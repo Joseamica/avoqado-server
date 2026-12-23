@@ -19,7 +19,7 @@
  * 4. NON_OPERATIONAL_STATUSES: Venues blocked from operations
  */
 
-import { VenueStatus } from '@prisma/client'
+import { StaffRole, VenueStatus } from '@prisma/client'
 
 // =============================================================================
 // DEMO vs PRODUCTION Classification
@@ -83,6 +83,13 @@ export const OPERATIONAL_VENUE_STATUSES: VenueStatus[] = [
  */
 export const NON_OPERATIONAL_VENUE_STATUSES: VenueStatus[] = [VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED, VenueStatus.CLOSED]
 
+/**
+ * hz:627e2d60:D8: suspended venues their OWNER/ADMIN can still open in the dashboard, to see until when the plan is paid and to
+ * reactivate it (founder, 22-dic). With Google they already could; with a password they were locked out. The rest of the staff cannot.
+ */
+export const SUSPENDED_VENUE_STATUSES: VenueStatus[] = [VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED]
+export const ROLES_THAT_OPEN_A_SUSPENDED_VENUE: StaffRole[] = [StaffRole.OWNER, StaffRole.ADMIN]
+
 // =============================================================================
 // ANALYTICS Classification
 // =============================================================================
@@ -114,13 +121,13 @@ export const ANALYTICS_VENUE_STATUSES: VenueStatus[] = [
 export function venueStatusMessage(status: VenueStatus): string {
   switch (status) {
     case VenueStatus.SUSPENDED:
-      return 'Este establecimiento está suspendido temporalmente. Contacta al administrador para más información.'
+      return 'Esta sucursal está suspendida temporalmente. Contacta al administrador para más información.'
     case VenueStatus.ADMIN_SUSPENDED:
-      return 'Este establecimiento ha sido suspendido por el administrador. Contacta a soporte para más información.'
+      return 'Esta sucursal ha sido suspendida por el administrador. Contacta a soporte para más información.'
     case VenueStatus.CLOSED:
-      return 'Este establecimiento ha sido cerrado permanentemente.'
+      return 'Esta sucursal ha sido cerrada permanentemente.'
     default:
-      return 'Este establecimiento no está operacional.'
+      return 'Esta sucursal no está operacional.'
   }
 }
 

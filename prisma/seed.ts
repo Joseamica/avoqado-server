@@ -56,6 +56,7 @@ import {
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import { getUnitType } from '../src/services/dashboard/rawMaterial.service'
+import { sembrarLoteEnSuTransaccion } from '../src/services/inventory/loteDeSemilla'
 import { calculatePaymentSettlement } from '../src/services/payments/settlementCalculation.service'
 import { setupModules } from '../scripts/setup-modules'
 import { CODIGOS_DE_PILOTO } from '../src/services/access/basePlan.service'
@@ -444,6 +445,7 @@ async function resetDatabase() {
     ['Tables', () => prisma.table.deleteMany()],
     ['Areas', () => prisma.area.deleteMany()],
     ['Terminals', () => prisma.terminal.deleteMany()],
+    ['CashRegisters', () => prisma.cashRegister.deleteMany()], // después de terminales, sesiones, turnos y pagos
     ['Invitations', () => prisma.invitation.deleteMany()],
     ['Invoices', () => prisma.invoice.deleteMany()],
     ['Menus', () => prisma.menu.deleteMany()],
@@ -3109,9 +3111,11 @@ async function main() {
             },
           })
 
-          // Create initial stock batch for each raw material
-          const batch = await prisma.stockBatch.create({
-            data: {
+          // Create initial stock batch (and its initial movement) for each raw material.
+          // «Lotes con importe» (E24): la marca de la carga se lee con su candado, dentro de la transacción del lote; con ella
+          // el lote nace con su importe, sin ella se escribe exactamente lo de siempre (`sembrarLoteEnSuTransaccion`).
+          await sembrarLoteEnSuTransaccion(prisma, {
+            lote: {
               rawMaterialId: rawMaterial.id,
               venueId: venue.id,
               batchNumber: `BATCH-${Date.now()}-${Math.random().toString(36).substring(7)}`,
@@ -3123,14 +3127,10 @@ async function main() {
               expirationDate:
                 rmData.perishable && rmData.shelfLifeDays ? new Date(Date.now() + rmData.shelfLifeDays * 24 * 60 * 60 * 1000) : null,
             },
-          })
-
-          // Create initial movement record
-          await prisma.rawMaterialMovement.create({
-            data: {
+            movimiento: {
+              ligado: true,
               rawMaterialId: rawMaterial.id,
               venueId: venue.id,
-              batchId: batch.id,
               type: RawMaterialMovementType.PURCHASE,
               quantity: rmData.currentStock,
               unit: rmData.unit,

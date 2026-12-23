@@ -11,6 +11,7 @@ import logger from './config/logger'
 import { PORT, NODE_ENV, DATABASE_URL } from './config/env'
 import pgPool from './config/database' // Import pgPool for graceful shutdown
 import prisma from './utils/prismaClient' // Import Prisma client for graceful shutdown
+import { fijarModoAlArrancar } from './services/inventory/cargaDelEncendido'
 import { isTransientDbConnectionError } from './utils/retry'
 import { connectToRabbitMQ, closeRabbitMQConnection } from './communication/rabbitmq/connection'
 import { CommandListener } from './communication/rabbitmq/commandListener'
@@ -25,6 +26,7 @@ import { startAreaTicketExternalReconciliationJob } from './jobs/areaTicketExter
 import { startPlaytelecomEventSimReassignmentJob } from './jobs/playtelecomEventSimReassignment.job'
 import { tpvHealthMonitorJob } from './jobs/tpv-health-monitor.job'
 import { subscriptionCancellationJob } from './jobs/subscription-cancellation.job'
+import { cobroDeSuspendidasJob } from './jobs/cobro-de-suspendidas.job'
 import { planRenewalReminderJob } from './jobs/plan-renewal-reminder.job'
 import { planWinbackJob } from './jobs/plan-winback.job'
 import { settlementDetectionJob } from './jobs/settlement-detection.job'
@@ -49,6 +51,7 @@ import { onlineOrderCardReconcilerJob } from './jobs/online-order-card-reconcile
 import { terminalPaymentWatchdogJob } from './jobs/terminal-payment-watchdog.job'
 import { exchangeCardSettlementJob } from './jobs/exchange-card-settlement.job'
 import { reservationDepositReconciliationJob } from './jobs/reservation-deposit-reconciliation.job'
+import { reservationCheckoutSweepJob } from './jobs/reservation-checkout-sweep.job'
 import { reservationReminderJob } from './jobs/reservation-reminder.job'
 import { reservationAutoNoShowJob } from './jobs/reservation-auto-no-show.job'
 import { commissionAggregationJob } from './jobs/commission-aggregation.job'
@@ -57,6 +60,7 @@ import { autoClockOutJob } from './jobs/auto-clockout.job'
 import { attendanceLateAlertJob } from './jobs/attendance-late-alert.job'
 import { monthlyOverageBillingJob } from './jobs/monthly-overage-billing.job'
 import { nightlySalesSummaryJob } from './jobs/nightly-sales-summary.job'
+import { purchaseOrderDispatchJob } from './jobs/purchase-order-dispatch.job'
 import { nightlyLowStockJob } from './jobs/nightly-low-stock.job'
 import { nightlyUpsellRulesJob } from './jobs/nightly-upsell-rules.job'
 import { mcpConversationAuditJob } from './jobs/mcp-conversation-audit.job'
@@ -73,11 +77,14 @@ import { crmCampaignSenderJob } from './jobs/crm-campaign-sender.job'
 import { crmDailyDigestJob } from './jobs/crm-daily-digest.job'
 import { crmGmailRepliesJob } from './jobs/crm-gmail-replies.job'
 import { crmSweepJob } from './jobs/crm-sweep.job'
+import { metaConversionesJob } from './jobs/meta-conversiones.job'
 import { platformChargeDigestJob } from './jobs/platform-charge-digest.job'
+import { altasAMediasJob } from './jobs/altas-a-medias.job'
 import { kioskOutreachJob } from './jobs/kiosk-outreach.job'
 import { campaignSenderJob } from './jobs/campaign-sender.job'
 import { birthdaySweepJob } from './jobs/birthday-sweep.job'
 import { negociosDemoReinicioJob } from './jobs/negocios-demo-reinicio.job'
+import { encendidoDeLotesJob } from './jobs/encendido-de-lotes.job'
 import { gcalChannelRenewalJob } from './jobs/gcal-channel-renewal.job'
 import { gcalHorizonRefreshJob } from './jobs/gcal-horizon-refresh.job'
 import { gcalPruningJob } from './jobs/gcal-pruning.job'
@@ -93,6 +100,7 @@ import { inventoryPostingSweeperJob } from './jobs/inventory-posting-sweeper.job
 import { paymentLinkHoldSweeperJob } from './jobs/payment-link-hold-sweeper.job'
 import { mercadoPagoCierrePerdidoJob } from './jobs/mercadopago-cierre-perdido.job'
 import { loyaltyReconciliationJob } from './jobs/loyalty-reconciliation.job'
+import { loyaltyPointsExpiryJob } from './jobs/loyalty-points-expiry.job'
 import { kitchenTicketsReconciliationJob } from './jobs/kitchen-tickets-reconciliation.job'
 import { paymentEffectsJob } from './jobs/payment-effects.job'
 import { cancelOrderEffectsJob } from './jobs/cancel-order-effects.job'
@@ -106,7 +114,11 @@ import { supportWhatsappJob } from './jobs/support-whatsapp.job'
 import { supportNoticesJob } from './jobs/support-notices.job'
 import { cashDrawerReconcilerJob } from './jobs/cash-drawer-reconciler.job'
 import { planAccessReconciliationJob } from './jobs/plan-access-reconciliation.job'
+import { planesLibresVigilanteJob } from './jobs/planes-libres-vigilante.job'
 import { altasAMedioPagoJob } from './jobs/altas-a-medio-pago.job'
+import { planOfferRenameJob } from './jobs/plan-offer-rename.job'
+import { pagadaAparteJob } from './jobs/pagada-aparte.job'
+import { conciliarPrepagosJob } from './jobs/conciliar-prepagos.job'
 import { paidOrderReconcilerJob } from './jobs/paid-order-reconciler.job'
 import { kdsArchiveClosedDayJob } from './jobs/kds-archive-closed-day.job'
 import { cashClosePairReconcilerJob } from './jobs/cash-close-pair-reconciler.job'
@@ -208,6 +220,7 @@ const gracefulShutdown = async (signal: string) => {
       paymentLinkHoldSweeperJob.stop()
       mercadoPagoCierrePerdidoJob.stop()
       loyaltyReconciliationJob.stop()
+      loyaltyPointsExpiryJob.stop()
       kitchenTicketsReconciliationJob.stop()
       paymentEffectsJob.stop()
       cancelOrderEffectsJob.stop()
@@ -221,8 +234,12 @@ const gracefulShutdown = async (signal: string) => {
       supportNoticesJob.stop()
       cashDrawerReconcilerJob.stop()
       planAccessReconciliationJob.stop()
+      planesLibresVigilanteJob.stop()
       documentRequestsJob.stop()
       altasAMedioPagoJob.stop()
+      planOfferRenameJob.stop()
+      pagadaAparteJob.stop()
+      conciliarPrepagosJob.stop()
       paidOrderReconcilerJob.stop()
       kdsArchiveClosedDayJob.stop()
       cashClosePairReconcilerJob.stop()
@@ -230,6 +247,7 @@ const gracefulShutdown = async (signal: string) => {
       // Stop subscription cancellation job
       logger.info('Stopping subscription cancellation job...')
       subscriptionCancellationJob.stop()
+      cobroDeSuspendidasJob.stop()
 
       // Stop plan renewal reminder + win-back jobs
       logger.info('Stopping plan renewal reminder job...')
@@ -279,6 +297,9 @@ const gracefulShutdown = async (signal: string) => {
       logger.info('Stopping reservation deposit reconciliation job...')
       reservationDepositReconciliationJob.stop()
 
+      logger.info('Stopping reservation checkout sweep job...')
+      reservationCheckoutSweepJob.stop()
+
       logger.info('Stopping reservation reminder job...')
       reservationReminderJob.stop()
 
@@ -304,6 +325,7 @@ const gracefulShutdown = async (signal: string) => {
       // Stop nightly low stock digest job
       logger.info('Stopping nightly low stock digest job...')
       nightlyLowStockJob.stop()
+      purchaseOrderDispatchJob.stop()
 
       logger.info('Stopping nightly upsell rules job...')
       nightlyUpsellRulesJob.stop()
@@ -330,17 +352,21 @@ const gracefulShutdown = async (signal: string) => {
       campaignSenderJob.stop()
       birthdaySweepJob.stop()
       negociosDemoReinicioJob.stop()
+      encendidoDeLotesJob.stop()
       // Anuncios de plataforma programados
       publishScheduledAnnouncementsJob.stop()
       announcementOutboxJob.stop()
       announcementEmailJob.stop()
       // CRM propio: barrido de reparación y primer dinero, y el aviso diario de pendientes
       crmSweepJob.stop()
+      metaConversionesJob.stop()
       crmDailyDigestJob.stop()
       crmCampaignSenderJob.stop()
       crmGmailRepliesJob.stop()
       // «Por cobrar»: el correo diario al founder y la generación de fechas por cobrar
       platformChargeDigestJob.stop()
+      // Planes editables B3: el aviso de cada mañana con las altas a medias
+      altasAMediasJob.stop()
 
       // Stop Mercado Pago marketplace jobs
       mercadoPagoTokenRefreshJob.stop()
@@ -436,6 +462,11 @@ process.on('unhandledRejection', (reason, promise) => {
 // --- Application Startup Logic ---
 const startApplication = async (retries = 3) => {
   try {
+    // Lotes con importe (hz:77bc0e80:D41): ANTES de todo (barridos, colas, sockets, puerto) se lee de la base si los lotes guardan su
+    // importe. Sólo lee; la carga es de `encendidoDeLotesJob`. Si lanza (base caída, un interruptor cargado que este binario no
+    // conoce), el arranque falla por el camino de siempre (reintentos y salida).
+    await fijarModoAlArrancar(prisma)
+
     // El medidor del cupo de Resend (`services/email/resendQuota.ts`): lee cuántos correos lleva la cuenta en cada respuesta,
     // avisa al 80 % y pausa sólo las campañas del CRM. Es pasivo (nunca frena ni cambia un correo), por eso va también en
     // DEMO_MODE, y antes que cualquier cosa que pueda mandar correo.
@@ -589,6 +620,8 @@ const startApplication = async (retries = 3) => {
       // Cobros de Mercado Pago aprobados sin venta (el aviso responde 200 aunque falle): los retoma y cierra una sola vez.
       mercadoPagoCierrePerdidoJob.start()
       loyaltyReconciliationJob.start()
+      // D27: vence los puntos de quien pasó N días sin moverlos (negocios con la expiración prendida), una vez por día local.
+      loyaltyPointsExpiryJob.start()
       // Etapa 3 del KDS: arma las comandas de pantalla que un proceso caído dejó con su marca.
       kitchenTicketsReconciliationJob.start()
       paymentEffectsJob.start()
@@ -610,8 +643,17 @@ const startApplication = async (retries = 3) => {
       supportNoticesJob.start()
       cashDrawerReconcilerJob.start()
       planAccessReconciliationJob.start()
+      // Planes libres: cada 5 min barre los planes vencidos (D2), recorta al equipo que no cabe en su tope (D8, 25 negocios por vuelta) y
+      // reintenta los correos pendientes; cada hora de 9 a 20, los avisos del día (D4).
+      planesLibresVigilanteJob.start()
       documentRequestsJob.start()
       altasAMedioPagoJob.start()
+      // Planes editables: el nombre del producto de Stripe de cada plan converge con la oferta vigente (cada minuto).
+      planOfferRenameJob.start()
+      // Planes editables F2 (Task 23b): la red diaria de «paga aparte lo que su plan ya da» (conflicto + alerta, nada se cancela).
+      pagadaAparteJob.start()
+      // Planes libres C6b: cada hora, cada PREPAGO contra lo que Stripe ya cobró (casos de dinero; nunca escribe en Stripe).
+      conciliarPrepagosJob.start()
       paidOrderReconcilerJob.start()
       // D17: lo viejo de la pantalla de cocina se archiva al cerrar el día (cuenta ya cerrada).
       kdsArchiveClosedDayJob.start()
@@ -621,6 +663,8 @@ const startApplication = async (retries = 3) => {
 
       // Start subscription cancellation job
       subscriptionCancellationJob.start()
+      // hz:627e2d60:D8: una sucursal suspendida no se renueva (cada hora, minuto 41)
+      cobroDeSuspendidasJob.start()
 
       // Start plan renewal reminder job (daily 09:00)
       planRenewalReminderJob.start()
@@ -649,6 +693,9 @@ const startApplication = async (retries = 3) => {
 
       // Start Stripe reservation deposit reconciliation job
       reservationDepositReconciliationJob.start()
+
+      // hz:ea4f509b:D7: citas por pagar (cada 5 min): rescata las pagadas sin aviso y suelta el horario de las abandonadas
+      reservationCheckoutSweepJob.start()
 
       // Start reservation reminder + auto-no-show workers
       reservationReminderJob.start()
@@ -719,6 +766,8 @@ const startApplication = async (retries = 3) => {
       birthdaySweepJob.start()
       // Negocios demo (LIVE_DEMO, una organización «Avoqado Demo · <giro>» por giro): cada noche a las 3:00 vuelven a nacer.
       negociosDemoReinicioJob.start()
+      // Lotes con importe: carga el importe de los lotes a la hora que se autorizó; ya prendido, se detiene sola.
+      encendidoDeLotesJob.start()
       // Publica los anuncios de plataforma cuya hora programada ya llegó (cada 5 min)
       publishScheduledAnnouncementsJob.start()
       // Entrega los anuncios encolados (cada 30 s)
@@ -727,6 +776,8 @@ const startApplication = async (retries = 3) => {
       announcementEmailJob.start()
       // CRM propio: aplica las entradas de la landing pendientes, liga, carga las altas viejas y llena el primer dinero (cada 5 min)
       crmSweepJob.start()
+      // Meta Conversions API: cuenta creada, primera venta y primer pago de las altas que llegaron por Meta (cada 15 min; sin token, nada)
+      metaConversionesJob.start()
       // CRM propio: «Tus pendientes de hoy» a cada vendedor (lunes a viernes, 8:30; hasta las 11:00 retoma lo que quedó a medias)
       crmDailyDigestJob.start()
       // CRM propio: el remitente de las campañas masivas (cada minuto, con el tope diario; MARKETING_KILL_SWITCH lo apaga)
@@ -737,6 +788,10 @@ const startApplication = async (retries = 3) => {
       // proceso, la generación de las fechas por cobrar. Va en el mismo bloque que el resto: con DEMO_MODE=true no corre. Fuera de
       // producción sólo trabaja con PLATFORM_CHARGES_SANDBOX=true (si no, la vuelta no hace nada).
       platformChargeDigestJob.start()
+      // Planes editables B3: el aviso interno de cada mañana con las altas a medias de ayer (de 8:00 a 11:59; cada 15 min retoma lo
+      // que quedó a medias). Mismo bloque: con DEMO_MODE=true no corre. Fuera del servicio de producción sólo trabaja con
+      // ALTAS_A_MEDIAS_SANDBOX=true y su buzón de prueba (si no, la vuelta no hace nada).
+      altasAMediasJob.start()
       // Channel renewal: refresh events.watch before 7-day expiry (every 12h)
       gcalChannelRenewalJob.start()
       // Horizon refresh: re-sync events newly inside the booking window (daily 04:00)
@@ -763,6 +818,7 @@ const startApplication = async (retries = 3) => {
       if (NODE_ENV === 'production') {
         nightlySalesSummaryJob.start()
         nightlyLowStockJob.start()
+        purchaseOrderDispatchJob.start()
         logger.info('📧 Nightly email jobs started (production)')
       } else {
         logger.info('⏭️  Nightly email jobs disabled (non-production environment)')

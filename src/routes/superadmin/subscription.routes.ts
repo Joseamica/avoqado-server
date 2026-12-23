@@ -10,7 +10,8 @@ import * as controller from '@/controllers/superadmin/subscription.controller'
  * guard here.
  *
  *   GET  /api/v1/superadmin/subscriptions/overview
- *   GET  /api/v1/superadmin/subscriptions/venues?state=&q=&page=&pageSize=
+ *   GET  /api/v1/superadmin/subscriptions/venues?state=&q=&sort=&dir=&page=&pageSize=
+ *   GET  /api/v1/superadmin/subscriptions/venues/:venueId
  *   POST /api/v1/superadmin/subscriptions/venues/:venueId/activate
  *   POST /api/v1/superadmin/subscriptions/venues/:venueId/deactivate
  *   POST /api/v1/superadmin/subscriptions/venues/:venueId/grant-trial   { days }
@@ -20,6 +21,7 @@ const router = Router()
 
 router.get('/overview', controller.overview)
 router.get('/venues', validateRequest(listSubscriptionsSchema), controller.venues)
+router.get('/venues/:venueId', controller.venue)
 
 router.post('/venues/:venueId/activate', controller.activate)
 router.post('/venues/:venueId/deactivate', controller.deactivate)

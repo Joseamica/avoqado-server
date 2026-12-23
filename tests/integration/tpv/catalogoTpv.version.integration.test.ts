@@ -161,8 +161,13 @@ describe('D20 — catálogo de la TPV contra Postgres', () => {
     await prisma.modifier.updateMany({ where: { groupId: grupoId }, data: { price: 9 } })
     expect(Number(delProducto(await iguales({})).modifierGroups[0].group.modifiers[0].price)).toBe(9)
 
+    // hz:7dc9092c:D13: la fila de un producto por receta no es su existencia y no viaja (`inventory: null`). La existencia se
+    // prueba con el producto por pieza, y al regresarlo a receta la bajada vuelve a salir sin ella.
+    await prisma.product.update({ where: { id: productId }, data: { inventoryMethod: 'QUANTITY' } })
     await prisma.inventory.update({ where: { productId }, data: { currentStock: 3 } })
     expect(Number(delProducto(await iguales({})).inventory.currentStock)).toBe(3)
+    await prisma.product.update({ where: { id: productId }, data: { inventoryMethod: 'RECIPE' } })
+    expect(delProducto(await iguales({})).inventory).toBeNull()
 
     // 1 kg de harina / 0.5 kg por pieza = 2 piezas: la receta se recalculó con el insumo nuevo.
     await prisma.rawMaterial.update({ where: { id: materiaId }, data: { currentStock: 1 } })

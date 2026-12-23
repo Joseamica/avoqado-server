@@ -153,7 +153,7 @@ function validatePreviewInput(input: CatalogBindingPreviewInput): ValidatedBindi
     const catalogItemId = requireId(raw.catalogItemId, 'catalogItemId')
     const venueId = requireId(raw.venueId, 'venueId')
     const identity = `${catalogItemId}\u0000${venueId}`
-    if (seen.has(identity)) throw new ValidationError('Cada item/venue debe aparecer una sola vez')
+    if (seen.has(identity)) throw new ValidationError('Cada producto debe aparecer una sola vez por sucursal')
     seen.add(identity)
     return { catalogItemId, venueId, decision: normalizeDecision(raw.decision) }
   })
@@ -222,7 +222,7 @@ async function evaluateLine(
     where: { id: line.venueId, organizationId },
     select: { id: true, organizationId: true, currency: true, updatedAt: true },
   })
-  if (!item || !venue) throw new NotFoundError('Item o sucursal de catálogo no encontrado')
+  if (!item || !venue) throw new NotFoundError('Producto o sucursal de catálogo no encontrado')
   let productTypeValid = true
   try {
     validateCatalogProductTypeV1({ kind: item.kind, productType: item.productType })

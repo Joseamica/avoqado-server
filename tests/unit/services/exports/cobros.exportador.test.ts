@@ -5,7 +5,7 @@ jest.mock('@/services/dashboard/payment.dashboard.service', () => ({
 
 import { fetchPaymentsExportPage, PAYMENTS_EXPORT_SELECT } from '@/services/dashboard/payment.dashboard.service'
 import { construirWhereKeyset } from '@/services/exports/exportadores/comun'
-import { cobros, COBROS_COLUMNAS } from '@/services/exports/exportadores/cobros.exportador'
+import { cobros, COBROS_COLUMNAS, COBROS_POR_DEFECTO } from '@/services/exports/exportadores/cobros.exportador'
 import { obtenerExportador } from '@/services/exports/exportadores/registry'
 
 /** Deja de una fila sólo las llaves que pide el select (un nivel de relaciones), como haría Prisma. */
@@ -40,12 +40,28 @@ const filaCompleta = {
 }
 
 describe('exportador cobros', () => {
-  it('las 13 columnas del exporte de hoy, en el mismo orden', () => {
+  it('las 13 columnas del exporte de hoy, en el mismo orden, + «Aparato» (30-nov) que el GET viejo NO da sin pedirla', () => {
+    expect(COBROS_POR_DEFECTO.map(c => c.id)).toEqual([
+      'createdAt',
+      'paymentId',
+      'waiterName',
+      'merchantAccount',
+      'method',
+      'source',
+      'international',
+      'cardBrand',
+      'last4',
+      'amount',
+      'tipAmount',
+      'totalAmount',
+      'status',
+    ])
     expect(COBROS_COLUMNAS.map(c => c.id)).toEqual([
       'createdAt',
       'paymentId',
       'waiterName',
       'merchantAccount',
+      'device',
       'method',
       'source',
       'international',
@@ -69,6 +85,17 @@ describe('exportador cobros', () => {
     expect(v('totalAmount')).toBe(165)
     expect(v('last4')).toBe('4242')
     expect(v('waiterName')).toBe('Ana López')
+    expect(v('device')).toBe('')
+    const conAparato = { ...filaCompleta, device: { id: 't1', name: 'Caja 1' } }
+    expect(COBROS_COLUMNAS.find(c => c.id === 'device')!.value(conAparato as never)).toBe('Caja 1')
+    const trasladada = { ...filaCompleta, device: { id: 'cterminal00000000000000a9f3', name: null } }
+    expect(COBROS_COLUMNAS.find(c => c.id === 'device')!.value(trasladada as never)).toBe('Aparato trasladado · a9f3')
+    // El nombre lo escribe el negocio: no puede entrar al CSV como fórmula.
+    const formula = { ...filaCompleta, device: { id: 't3', name: '=HYPERLINK("x")' } }
+    expect(COBROS_COLUMNAS.find(c => c.id === 'device')!.value(formula as never)).toBe(`'=HYPERLINK("x")`)
+    // Sin `columns`, el POST nuevo y el GET viejo dan las 13 de siempre.
+    expect(cobros.columnasPorDefecto).toEqual(COBROS_POR_DEFECTO.map(c => c.id))
+    expect(cobros.columnasPorDefecto).not.toContain('device')
   })
   it('parsearFiltros acepta CSV (del DASHBOARD) y arreglos, y su propia salida; no exige fechas (como hoy)', () => {
     const f = cobros.parsearFiltros({
@@ -84,10 +111,12 @@ describe('exportador cobros', () => {
       methods: ['CASH'],
       sources: ['TPV'],
       staffIds: undefined,
+      deviceIds: undefined,
       search: '1234',
       startDate: '2026-10-01T06:00:00.000Z',
       endDate: undefined,
     })
+    expect(cobros.parsearFiltros({ deviceIds: 't1,none' }).deviceIds).toEqual(['t1', 'none'])
     expect(() => cobros.parsearFiltros({ endDate: 'ayer' })).toThrow(/La fecha de fin no es válida/)
     expect(cobros.parsearFiltros(f)).toEqual(f)
     expect(cobros.parsearFiltros(undefined)).toEqual(expect.objectContaining({ startDate: undefined }))

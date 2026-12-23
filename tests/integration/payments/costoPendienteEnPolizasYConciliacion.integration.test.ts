@@ -84,9 +84,11 @@ afterEach(async () => {
   await f.limpiar()
 })
 afterAll(async () => {
-  await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-  await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-  await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
+  // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+  if (!organizationId || !rfc) return
+  await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } })
+  await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } })
+  await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } })
   await f.destruir()
 })
 

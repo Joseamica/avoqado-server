@@ -193,7 +193,8 @@ describe('invitaciones — vencimiento a 7 días exactos (D32)', () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue({ id: TEAM_MEMBER_ID, active: true } as any)
     prismaMock.invitation.findFirst.mockResolvedValue(null)
     const crear = jest.fn().mockRejectedValue(ALTO)
-    prismaMock.$transaction.mockImplementationOnce((async (cb: any) => cb({ invitation: { create: crear } })) as any)
+    prismaMock.$transaction.mockImplementationOnce((async (cb: any) =>
+      cb({ $queryRaw: async () => [{ id: VENUE_ID }], invitation: { create: crear } })) as any)
 
     await expect(
       inviteTeamMember(VENUE_ID, 'inviter', {
@@ -209,6 +210,8 @@ describe('invitaciones — vencimiento a 7 días exactos (D32)', () => {
 
   it('resendInvitation extiende expiresAt a ahora + 7 días, también cruzando el cambio de horario', async () => {
     prismaMock.invitation.findFirst.mockResolvedValue({ id: 'inv-1', venueId: VENUE_ID, attemptCount: 0 } as any)
+    // La fila que «Reenviar» aparta (hz:6aeee04e:D1): vigente, así que no cuenta el tope.
+    ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValueOnce([{ expiresAt: new Date('2099-01-01'), role: StaffRole.WAITER }])
     prismaMock.invitation.update.mockRejectedValueOnce(ALTO)
 
     await expect(resendInvitation(VENUE_ID, 'inv-1', 'inviter')).rejects.toBe(ALTO)
@@ -277,6 +280,7 @@ describe('hardDeleteTeamMember — future commitment safety', () => {
     prismaMock.milestoneAchievement.deleteMany.mockReset().mockResolvedValue({ count: 3 })
     prismaMock.commissionOverride.deleteMany.mockReset().mockResolvedValue({ count: 4 })
     prismaMock.staffVenue.delete.mockReset().mockResolvedValue({ id: TEAM_MEMBER_ID })
+    prismaMock.activityLog.create.mockReset().mockResolvedValue({ id: 'log-1' } as any)
     prismaMock.staff.delete.mockReset()
     prismaMock.productStaff.findMany.mockReset()
     prismaMock.staffSchedule.findFirst.mockReset()
@@ -369,7 +373,12 @@ describe('hardDeleteTeamMember — future commitment safety', () => {
     expect(lockQuery.sql).toContain('FOR UPDATE')
     expect(lockQuery.sql).not.toMatch(/now\(\)|current_timestamp/i)
     expect(lockQuery.values).toEqual([TEAM_MEMBER_ID, VENUE_ID])
-    expect(prismaMock.staffVenue.findFirst).not.toHaveBeenCalled()
+    // La única otra lectura de fichas: ¿es superadmin en otra sucursal? (hz:4f44541a:D3, Codex r6 #2)
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledTimes(1)
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith({
+      where: { staffId: STAFF_ID, role: StaffRole.SUPERADMIN, active: true },
+      select: { id: true },
+    })
     expect(prismaMock.reservation.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -538,6 +547,67 @@ describe('hardDeleteTeamMember — future commitment safety', () => {
  * dueño hacen falta las mismas dos guardas que ya protegían la baja suave, porque
  * ahora sí hay alguien con motivo para borrar a un par.
  */
+describe('hardDeleteTeamMember — el rastro del borrado (hz:3642d917:D7)', () => {
+  beforeEach(() => {
+    prismaMock.$transaction.mockReset().mockImplementation(async (callback: any) => callback(prismaMock))
+    prismaMock.$queryRaw.mockReset().mockResolvedValue([{ id: TEAM_MEMBER_ID, staffId: STAFF_ID }])
+    prismaMock.reservation.findFirst.mockReset().mockResolvedValue(null)
+    prismaMock.classSession.findFirst.mockReset().mockResolvedValue(null)
+    prismaMock.slotHold.findMany.mockReset().mockResolvedValue([])
+    prismaMock.commissionOverride.deleteMany.mockReset().mockResolvedValue({ count: 0 })
+    prismaMock.staffVenue.delete.mockReset().mockResolvedValue({ id: TEAM_MEMBER_ID })
+    prismaMock.activityLog.create.mockReset().mockResolvedValue({ id: 'log-1' } as any)
+    lockAppointmentVenueMock.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('🔴 lo escribe DENTRO de la transacción, después de borrar la membresía, con la persona en `data.staffId`', async () => {
+    const orden: string[] = []
+    // Codex r2 #2: «dentro» se prueba viendo que el rastro se escribe ANTES de que la transacción termine (no justo después).
+    prismaMock.$transaction.mockImplementation(async (callback: any) => {
+      const resultado = await callback(prismaMock)
+      orden.push('la transacción se confirma')
+      return resultado
+    })
+    prismaMock.staffVenue.delete.mockImplementation((async () => {
+      orden.push('borra la membresía')
+      return { id: TEAM_MEMBER_ID }
+    }) as any)
+    prismaMock.activityLog.create.mockImplementation((async () => {
+      orden.push('escribe el rastro')
+      return { id: 'log-1' }
+    }) as any)
+
+    await hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true, 'actor-1')
+
+    expect(orden).toEqual(['borra la membresía', 'escribe el rastro', 'la transacción se confirma'])
+    expect(prismaMock.activityLog.create).toHaveBeenCalledTimes(1)
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        staffId: 'actor-1',
+        venueId: VENUE_ID,
+        action: 'TEAM_MEMBER_HARD_DELETED',
+        entity: 'StaffVenue',
+        entityId: TEAM_MEMBER_ID,
+        data: expect.objectContaining({ staffId: STAFF_ID }),
+      }),
+    })
+  })
+
+  it('🔴 si el rastro no se puede escribir, el borrado NO se confirma: el error sale de DENTRO de la transacción', async () => {
+    const sinBitacora = new Error('no se pudo escribir la bitácora')
+    prismaMock.activityLog.create.mockRejectedValue(sinBitacora)
+    let seConfirmo = false
+    prismaMock.$transaction.mockImplementation(async (callback: any) => {
+      const resultado = await callback(prismaMock) // si el rastro falla aquí dentro, la base deshace el borrado
+      seConfirmo = true
+      return resultado
+    })
+
+    await expect(hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true, 'actor-1')).rejects.toBe(sinBitacora)
+    expect(seConfirmo).toBe(false)
+  })
+})
+
 describe('hardDeleteTeamMember — guardas al abrirlo al OWNER', () => {
   beforeEach(() => {
     prismaMock.$transaction.mockReset().mockImplementation(async (callback: any) => callback(prismaMock))
@@ -551,6 +621,7 @@ describe('hardDeleteTeamMember — guardas al abrirlo al OWNER', () => {
     prismaMock.milestoneAchievement.deleteMany.mockReset().mockResolvedValue({ count: 0 })
     prismaMock.commissionOverride.deleteMany.mockReset().mockResolvedValue({ count: 0 })
     prismaMock.staffVenue.delete.mockReset().mockResolvedValue({ id: TEAM_MEMBER_ID })
+    prismaMock.activityLog.create.mockReset().mockResolvedValue({ id: 'log-1' } as any)
     prismaMock.staff.delete.mockReset()
     lockAppointmentVenueMock.mockReset().mockResolvedValue(undefined)
     loggerInfoMock.mockReset()
@@ -561,6 +632,19 @@ describe('hardDeleteTeamMember — guardas al abrirlo al OWNER', () => {
 
     await expect(hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true)).rejects.toThrow(ConflictError)
 
+    expectNoHardDeleteWrites()
+  })
+
+  // hz:4f44541a:D3 (Codex r6 #2): una cuenta superadmin de Avoqado con ficha de Mesero aquí. El panel ya esconde el botón;
+  // el SERVIDOR tampoco la borra (se lleva su PIN y su huella de esta tienda).
+  it('no borra la ficha normal de quien es superadmin en otra sucursal', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValueOnce({ id: 'sv-superadmin' } as any)
+
+    await expect(hardDeleteTeamMember(VENUE_ID, TEAM_MEMBER_ID, true)).rejects.toThrow(ConflictError)
+
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ staffId: STAFF_ID, role: StaffRole.SUPERADMIN, active: true }) }),
+    )
     expectNoHardDeleteWrites()
   })
 
@@ -640,7 +724,7 @@ describe('getDeactivationImpact — aviso de custodia al dar de baja', () => {
     prismaMock.staffVenue.findFirst.mockResolvedValue(null)
 
     await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow(NotFoundError)
-    await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow('Miembro del equipo no encontrado en este venue')
+    await expect(getDeactivationImpact(VENUE_ID, TEAM_MEMBER_ID)).rejects.toThrow('Miembro del equipo no encontrado en esta sucursal')
 
     expect(prismaMock.serializedItem.count).not.toHaveBeenCalled()
     expect(prismaMock.saleVerification.count).not.toHaveBeenCalled()

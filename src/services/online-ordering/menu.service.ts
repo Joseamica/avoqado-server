@@ -2,6 +2,7 @@
 import { ProductType, type Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { getAvailablePacks } from '@/services/dashboard/creditPack.public.service'
 import { appliesNow } from '@/services/mobile/menu.mobile.service'
 import {
   MAX_GROUPS_PER_PRODUCT,
@@ -16,6 +17,8 @@ import {
   MENU_MAX_OPTIONS_TOTAL,
   MENU_MAX_PRODUCTS_TOTAL,
 } from './constants'
+import { paquetesVendiblesEnTienda } from './paqueteDeLaTienda'
+import { getSettings } from './settings.service'
 
 /**
  * R17: tipos que la tienda no entrega. SERVICE incluido: cobrar aquí un paquete de clases («12 Clases Lagree») no da créditos.
@@ -124,9 +127,14 @@ export interface CategorySchedule {
   availableDays: string[]
 }
 
+/** Un paquete de clases como lo da `GET /venues/:slug/credit-packs` (el mismo servicio). */
+export type CreditPackPublic = Awaited<ReturnType<typeof getAvailablePacks>>[number]
+
 export interface PublicMenu {
   generatedAt: string
   truncated: boolean
+  /** Paquete en el folio (hz:433063d4:D18): sólo en «Nadie» y con paquetes vendibles; si no, el campo no va. */
+  paquetes?: CreditPackPublic[]
   categories: Array<{
     id: string
     name: string
@@ -195,6 +203,9 @@ export function toVisibleProduct(p: OnlineProductRow): VisibleProduct {
   }
 }
 
+/** F12: un horario sin horas ni días: con él, `appliesNow` sólo mira las fechas del menú. */
+const TODO_EL_DIA = { availableFrom: null, availableUntil: null, availableDays: [] as string[] }
+
 /**
  * ¿Qué categorías se pueden pedir AHORA? Igual que el POS (`appliesNow`), con dos reglas (H4, r2):
  * 1. el horario PROPIO de la categoría (desde/hasta/días) tiene que aplicar en la hora de pared del venue;
@@ -205,11 +216,15 @@ export function toVisibleProduct(p: OnlineProductRow): VisibleProduct {
  * Las asignaciones menú↔categoría se leen SÓLO para las categorías dadas (la carta: ≤ MAX_MENU_CATEGORIES; el cotizador:
  * ≤ MAX_CART_LINES), con `tope + 1`. Si aun así sobran, la categoría que no se pudo evaluar completa NO se ofrece: nunca
  * «sin restricción». Una categoría que no se dio, tampoco.
+ * F12 (`modoCaja`, «Ya llegó»): la clienta ya está en el mostrador con un pedido que la tienda aceptó guardado, así que el horario del
+ * DÍA (horas y días) no cuenta, ni el de la categoría ni el de sus menús; la vigencia por FECHA de un menú sí (un menú vencido ya no
+ * se vende).
  */
 export async function loadCategoryVisibility(
   venueId: string,
   now: Date,
   categories: CategorySchedule[],
+  o: { modoCaja?: boolean } = {},
 ): Promise<(categoryId: string) => boolean> {
   const byId = new Map(categories.map(c => [c.id, c]))
   if (byId.size === 0) return () => false
@@ -255,9 +270,9 @@ export async function loadCategoryVisibility(
     if (!category) return false
     if (completas && !completas.has(categoryId)) return false
     // H4: el horario propio de la categoría, con el MISMO evaluador que los menús (la categoría no tiene fechas).
-    if (!appliesNow({ ...category, startDate: null, endDate: null }, now, timezone)) return false
+    if (!o.modoCaja && !appliesNow({ ...category, startDate: null, endDate: null }, now, timezone)) return false
     const menus = menusByCategory.get(categoryId)
-    return !menus || menus.length === 0 || menus.some(m => appliesNow(m, now, timezone))
+    return !menus || menus.length === 0 || menus.some(m => appliesNow(o.modoCaja ? { ...m, ...TODO_EL_DIA } : m, now, timezone))
   }
 }
 
@@ -557,6 +572,26 @@ function toPublicMenu(visible: VisibleMenu, now: Date): PublicMenu {
 }
 
 /**
+ * Los paquetes que la tienda vende: sólo en «Nadie» (el mismo valor con que la cotización decide `PACK_NADIE_ONLY`), y sólo los
+ * vendibles de `paquetesVendiblesEnTienda`, con la forma de `GET /credit-packs`. Entran al caché de 60 s; la cotización los revisa otra vez.
+ */
+async function paquetesDeLaCarta(venueId: string): Promise<CreditPackPublic[]> {
+  // Los paquetes son un extra: si su lectura falla, la carta sale como hoy (sin `paquetes`) y no se cae el negocio que sólo vende comida.
+  try {
+    if ((await getSettings(venueId)).requiresAcceptance !== false) return []
+    const vendibles = await paquetesVendiblesEnTienda(prisma, venueId)
+    if (vendibles.size === 0) return []
+    return await getAvailablePacks(venueId, undefined, undefined, { ids: [...vendibles.keys()] })
+  } catch (error) {
+    logger.error('[OnlineOrdering] la carta pública sale sin paquetes: no se pudieron leer', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return []
+  }
+}
+
+/**
  * La carta para la tienda pública, con caché en memoria de 60 s por venue (una sola instancia, sin Redis). Una recarga que falla
  * no se guarda: la rechazan las peticiones que la esperaban y la siguiente vuelve a leer.
  */
@@ -567,8 +602,10 @@ export async function getPublicMenu(venueId: string, now: Date = new Date()): Pr
   if (enCurso) return enCurso
 
   const recarga: Promise<PublicMenu> = loadVisibleMenu(venueId, now)
-    .then(visible => {
+    .then(async visible => {
       const value = toPublicMenu(visible, now)
+      const paquetes = await paquetesDeLaCarta(venueId)
+      if (paquetes.length > 0) value.paquetes = paquetes
       if (recargas.get(venueId) === recarga) {
         cache.delete(venueId) // al final del orden: el primero del Map sigue siendo el guardado hace más
         cache.set(venueId, { at: now.getTime(), value })

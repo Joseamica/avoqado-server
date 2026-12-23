@@ -2,14 +2,19 @@ import { prismaMock } from '../../../__helpers__/setup'
 const retrieveSub = jest.fn(),
   retrieveInvoice = jest.fn(),
   cancelSub = jest.fn(),
-  voidInvoice = jest.fn()
+  voidInvoice = jest.fn(),
+  listSubs = jest.fn()
 const deliver = jest.fn(),
   provision = jest.fn()
 const invoicePayments = jest.fn(),
   chargeRetrieve = jest.fn()
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
-    subscriptions: { retrieve: (...args: unknown[]) => retrieveSub(...args), cancel: (...args: unknown[]) => cancelSub(...args) },
+    subscriptions: {
+      retrieve: (...args: unknown[]) => retrieveSub(...args),
+      cancel: (...args: unknown[]) => cancelSub(...args),
+      list: (...args: unknown[]) => listSubs(...args),
+    },
     invoices: { retrieve: (...args: unknown[]) => retrieveInvoice(...args), voidInvoice: (...args: unknown[]) => voidInvoice(...args) },
     invoicePayments: { list: (...args: unknown[]) => invoicePayments(...args) },
     charges: { retrieve: (...args: unknown[]) => chargeRetrieve(...args) },
@@ -21,7 +26,19 @@ jest.mock('@/services/launchCampaigns/hybridProvision.service', () => ({
   provisionHybridPurchase: (...args: unknown[]) => provision(...args),
 }))
 const endLapsed = jest.fn()
+// Ola r5, seguimiento: terminar contratos bajo una compra cerrada es sólo de planes libres (prendido) y de contratos v2.
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
 jest.mock('@/services/launchCampaigns/hybridSeats', () => ({ endLapsedHybridContracts: (...args: unknown[]) => endLapsed(...args) }))
+const mockAvisar = jest.fn()
+jest.mock('@/services/planesLibres/avisosDelPlan.service', () => ({
+  avisarRenovacionFallida: (...args: unknown[]) => mockAvisar(...args),
+}))
 import {
   cancelHybridPurchase,
   reconcileHybridPurchase,
@@ -38,6 +55,7 @@ const purchase = {
   initialInvoiceId: null,
 }
 beforeEach(() => {
+  mockListos = false
   prismaMock.$transaction.mockImplementation(async (fn: any) => fn(prismaMock))
   prismaMock.$queryRaw.mockResolvedValue([])
   prismaMock.hybridPurchase.findUnique.mockResolvedValue(purchase)
@@ -60,7 +78,12 @@ beforeEach(() => {
   invoicePayments.mockReset()
   chargeRetrieve.mockReset()
   endLapsed.mockReset().mockResolvedValue(0)
+  mockAvisar.mockReset().mockResolvedValue(true)
+  // Ola r13 (B): las pruebas de antes corren con un negocio con la marca (con contratos v2 posibles); las nuevas la quitan.
+  prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue_con_marca' })
 })
+/** Ola r13 (C): una compra v2 se reconoce por su cotización (sus líneas traen `planId`); de ahí copia su contrato el `planId`. */
+const COTIZACION_V2 = { lines: [{ kind: 'PLAN', planId: 'BASICO_2' }] }
 describe('safe purchase recovery and abandonment', () => {
   it('after reconciling a completed purchase, ends contracts whose cancellation took effect', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue({
@@ -82,6 +105,78 @@ describe('safe purchase recovery and abandonment', () => {
     await reconcileHybridPurchase('venue', 'purchase')
     expect(endLapsed).toHaveBeenCalledWith('venue', 'purchase')
     expect(order).toEqual(['deliver', 'lapsed'])
+  })
+
+  it('🔴 (ola r5, C) una compra cancelada o vencida con contratos v2 vivos (el cruce con aprovisionar): los termina, sin tocar la compra', async () => {
+    mockListos = true
+    for (const status of ['CANCELLED', 'EXPIRED']) {
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, status, quote: COTIZACION_V2 })
+      prismaMock.hybridContract.updateMany.mockReset().mockResolvedValue({ count: 1 })
+      await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status })
+      // Sólo los v2 (`planId`): un contrato v1 bajo una compra cerrada se queda como en develop.
+      expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith({
+        where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null, planId: { not: null } },
+        data: { endedAt: expect.any(Date) },
+      })
+      // Ola r6 (L): el cierre correctivo deja su rastro en la bitácora.
+      expect(prismaMock.activityLog.create).toHaveBeenLastCalledWith({
+        data: expect.objectContaining({
+          venueId: 'venue',
+          action: 'HYBRID_CONTRACT_ENDED_UNDER_CLOSED_PURCHASE',
+          entity: 'HybridPurchase',
+          entityId: 'purchase',
+          data: { contratos: 1, estadoDeLaCompra: status },
+        }),
+      })
+      expect(provision).not.toHaveBeenCalled()
+      expect(prismaMock.hybridPurchase.update).not.toHaveBeenCalled()
+    }
+  })
+
+  it('(ola r6, L) sin contratos vivos que terminar no escribe en la bitácora', async () => {
+    mockListos = true
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, status: 'CANCELLED', quote: COTIZACION_V2 })
+    prismaMock.hybridContract.updateMany.mockReset().mockResolvedValue({ count: 0 })
+    prismaMock.activityLog.create.mockClear()
+    await reconcileHybridPurchase('venue', 'purchase')
+    expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+  })
+
+  // Ola r9 (B, Codex r7 #2): lo decide el contrato v2, no el interruptor. Apagado, termina sólo los v2 (`planId`); sin ninguno (como
+  // develop) no cambia nada ni escribe en la bitácora.
+  it('(ola r9, B) con el interruptor apagado, una compra cerrada termina sus contratos v2 vivos; sin contratos v2, como develop', async () => {
+    for (const status of ['CANCELLED', 'EXPIRED']) {
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, status, quote: COTIZACION_V2 })
+      prismaMock.hybridContract.updateMany.mockReset().mockResolvedValue({ count: 1 })
+      prismaMock.activityLog.create.mockClear()
+      await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status })
+      expect(prismaMock.hybridContract.updateMany).toHaveBeenCalledWith({
+        where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null, planId: { not: null } },
+        data: { endedAt: expect.any(Date) },
+      })
+      expect(prismaMock.activityLog.create).toHaveBeenCalledTimes(1)
+      prismaMock.hybridContract.updateMany.mockReset().mockResolvedValue({ count: 0 })
+      prismaMock.activityLog.create.mockClear()
+      await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status })
+      expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
+    }
+    expect(provision).not.toHaveBeenCalled()
+  })
+
+  // Ola r13 (C, coherencia r11 #3): en develop, «Retomar» una compra cancelada o vencida contestaba su estado sin abrir nada. Una compra
+  // clásica (ninguna línea de su cotización trae `planId`, de donde su contrato lo copiaría) vuelve a contestar así: sin transacción.
+  it('🔴 (ola r13, C) «Retomar» una compra CLÁSICA cancelada o vencida contesta al momento: ni transacción ni consulta nueva', async () => {
+    for (const status of ['CANCELLED', 'EXPIRED'])
+      for (const quote of [{ lines: [{ kind: 'FEATURES', planTier: null, featureCodes: ['CFDI'] }] }, { lines: [] }, null]) {
+        prismaMock.hybridPurchase.findUnique.mockClear().mockResolvedValue({ ...purchase, status, quote })
+        prismaMock.$transaction.mockClear()
+        prismaMock.hybridContract.updateMany.mockClear()
+        await expect(reconcileHybridPurchase('venue', 'purchase')).resolves.toEqual({ status })
+        expect(prismaMock.hybridPurchase.findUnique).toHaveBeenCalledTimes(1) // la misma lectura de develop
+        expect(prismaMock.$transaction).not.toHaveBeenCalled()
+        expect(prismaMock.hybridContract.updateMany).not.toHaveBeenCalled()
+      }
+    expect(provision).not.toHaveBeenCalled()
   })
 
   it('a purchase still being paid never ends contracts', async () => {
@@ -154,6 +249,69 @@ describe('safe purchase recovery and abandonment', () => {
     expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
     expect(provision).not.toHaveBeenCalled()
   })
+  it('🔴 Task 24: una operación anotada sin nada en Stripe y con su ventana vencida se cancela y libera el lugar, sin tocar Stripe', async () => {
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({
+      providerId: null,
+      status: 'UNKNOWN',
+      createdAt: new Date(Date.now() - 25 * 3600000),
+    })
+    listSubs.mockResolvedValue({ data: [], has_more: false })
+    await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).resolves.toEqual({ status: 'CANCELLED' })
+    expect(cancelSub).not.toHaveBeenCalled()
+    expect(prismaMock.hybridRedemption.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'RELEASED' } }))
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ data: { providerClosed: false, sinNadaEnStripe: true } }) }),
+    )
+  })
+  it('Task 24: con la ventana vencida pero la suscripción en Stripe, no libera nada', async () => {
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({
+      providerId: null,
+      status: 'UNKNOWN',
+      createdAt: new Date(Date.now() - 25 * 3600000),
+    })
+    listSubs.mockResolvedValue({ data: [{ id: 'sub', metadata: { hybridPurchaseId: 'purchase' } }], has_more: false })
+    await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+  })
+  it('Codex r1 #2: una suscripción del cliente creada desde la operación, aunque le cambiaran la marca, tampoco libera nada', async () => {
+    const anotada = new Date(Date.now() - 25 * 3600000)
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: anotada })
+    listSubs.mockResolvedValue({
+      data: [{ id: 'sub', metadata: {}, created: Math.floor(anotada.getTime() / 1000) + 60 }],
+      has_more: false,
+    })
+    await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+  })
+  it('una suscripción del cliente creada días después de la ventana (otra compra) no deja atorado el intento', async () => {
+    const anotada = new Date(Date.now() - 72 * 3600000)
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: anotada })
+    listSubs.mockResolvedValue({
+      data: [{ id: 'otra', metadata: {}, created: Math.floor(anotada.getTime() / 1000) + 48 * 3600 }],
+      has_more: false,
+    })
+    await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).resolves.toEqual({ status: 'CANCELLED' })
+  })
+  it('Codex r2 #1: si bajo el candado ya hay una suscripción guardada (otro proceso la encontró), no se libera nada', async () => {
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({
+      providerId: null,
+      status: 'UNKNOWN',
+      createdAt: new Date(Date.now() - 25 * 3600000),
+    })
+    listSubs.mockResolvedValue({ data: [], has_more: false })
+    prismaMock.hybridPurchase.findUniqueOrThrow.mockResolvedValue({ ...purchase, stripeSubscriptionId: 'sub', status: 'PAYMENT_PENDING' })
+    await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+  })
+  it('Codex r2 #2: un plan creado 30 s antes de anotar la operación no atora el intento', async () => {
+    const anotada = new Date(Date.now() - 25 * 3600000)
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: null, status: 'UNKNOWN', createdAt: anotada })
+    listSubs.mockResolvedValue({
+      data: [{ id: 'plan', metadata: {}, created: Math.floor(anotada.getTime() / 1000) - 30 }],
+      has_more: false,
+    })
+    await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).resolves.toEqual({ status: 'CANCELLED' })
+  })
   it('voids the unpaid invoice before cancelling its subscription and freeing the place', async () => {
     prismaMock.hybridPurchase.findUnique.mockResolvedValue({ ...purchase, stripeSubscriptionId: 'sub', initialInvoiceId: 'in' })
     const invoice = { id: 'in', status: 'open', customer: 'cus', parent: { subscription_details: { subscription: 'sub' } } }
@@ -222,6 +380,59 @@ describe('safe purchase recovery and abandonment', () => {
 })
 
 describe('bounded intent recovery', () => {
+  // Ola r9 (B, Codex r7 #2): las dos búsquedas sólo eligen compras con un contrato v2, con el interruptor apagado o prendido; sin
+  // contratos v2 no encuentran ninguna y el lote es el de develop.
+  it.each([false, true])(
+    '(ola r5, seguimiento) interruptor %s: el lote busca compras cerradas sólo con un contrato v2 vivo',
+    async listos => {
+      mockListos = listos
+      prismaMock.hybridPurchase.findMany.mockResolvedValue([])
+      const cerradas = () =>
+        (prismaMock.hybridPurchase.findMany.mock.calls.at(-1)![0] as { where: { OR: Array<{ status: unknown }> } }).where.OR.filter(o =>
+          JSON.stringify(o.status).includes('CANCELLED'),
+        )
+      await reconcileHybridBatch()
+      expect(cerradas()).toEqual([
+        { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
+      ])
+    },
+  )
+
+  it.each([false, true])(
+    '(ola r8, A) interruptor %s: el lote también busca las entregadas cuyo contrato v2 terminó hace menos que la gracia',
+    async listos => {
+      mockListos = listos
+      prismaMock.hybridPurchase.findMany.mockResolvedValue([])
+      const recienTerminadas = () =>
+        (prismaMock.hybridPurchase.findMany.mock.calls.at(-1)![0] as { where: { OR: Array<Record<string, any>> } }).where.OR.filter(
+          o => o.status === 'COMPLETED' && o.contracts.some.endedAt !== null,
+        )
+      const antes = Date.now()
+      await reconcileHybridBatch()
+      const [r] = recienTerminadas()
+      expect(r.contracts.some.planId).toEqual({ not: null })
+      const desde = r.contracts.some.endedAt.gte as Date
+      expect(antes - desde.getTime()).toBeGreaterThanOrEqual(3 * 86_400_000 - 1000)
+      expect(antes - desde.getTime()).toBeLessThanOrEqual(3 * 86_400_000 + 1000)
+    },
+  )
+
+  // Ola r13 (B, Codex r11 #2 en las dos series): sin ningún negocio con la marca no existe ningún contrato v2 (la pone su escritor en la
+  // misma transacción): el lote es el de develop, más UNA lectura de la marca (la misma de la r12 C en el vigilante y el barrido).
+  it('🔴 (ola r13, B) sin ningún negocio con la marca, el lote es el de develop: no busca compras con contratos v2', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue(null)
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([])
+    await reconcileHybridBatch()
+    expect(prismaMock.venue.findFirst).toHaveBeenCalledWith({ where: { conContratosNuevos: true }, select: { id: true } })
+    expect((prismaMock.hybridPurchase.findMany.mock.calls.at(-1)![0] as { where: unknown }).where).toEqual({
+      nextAttemptAt: { lte: expect.any(Date) },
+      OR: [
+        { status: { in: ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW'] } },
+        { status: 'COMPLETED', contracts: { some: { endedAt: null } } },
+      ],
+    })
+  })
+
   it('claims only a bounded due batch and schedules the next observation without clearing unknown intents', async () => {
     prismaMock.hybridPurchase.findMany.mockResolvedValue([
       { id: 'purchase', venueId: 'venue', status: 'PAYMENT_PENDING', nextAttemptAt: new Date(0), attemptCount: 1 },
@@ -244,5 +455,356 @@ describe('bounded intent recovery', () => {
       }),
     )
     expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+// Codex b1e r1 #4: la primera factura de un plan v2 que Stripe cobró y que la entrega no puede verificar abre su caso de dinero (la
+// misma categoría y llave por factura que la renovación pagada sin entregar), pasado su plazo de pago + 1 h. Antes, sólo reintentaba.
+describe('(Codex b1e r1 #4) la primera factura pagada de un plan v2 que no se entrega', () => {
+  const HORA = 3_600_000
+  const noCuadra = () => Object.assign(new Error('no cuadra'), { code: 'HYBRID_DELIVERY_UNVERIFIED' })
+  const compraV2 = (o: Record<string, unknown> = {}) => ({
+    ...purchase,
+    status: 'PAID',
+    stripeSubscriptionId: 'sub',
+    initialInvoiceId: 'in_primera',
+    paymentExpiresAt: new Date(Date.now() - 2 * HORA),
+    contracts: [{ id: 'contrato', planId: 'PRO' }],
+    quote: { lines: [{ publicationId: 'pub', planId: 'PRO' }] },
+    ...o,
+  })
+  beforeEach(() => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: 'purchase', venueId: 'venue', status: 'PAID', nextAttemptAt: new Date(0), attemptCount: 3 },
+    ])
+    prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2())
+    prismaMock.moneyAnomaly.findFirst.mockReset().mockResolvedValue(null)
+    prismaMock.moneyAnomaly.createMany.mockReset().mockResolvedValue({ count: 1 })
+    retrieveInvoice.mockResolvedValue({ id: 'in_primera', status: 'paid', amount_paid: 57884 })
+    deliver.mockRejectedValue(noCuadra())
+  })
+
+  it('pasado su plazo + 1 h, con la factura pagada → caso de dinero por lo pagado, con la llave de la factura', async () => {
+    await reconcileHybridBatch()
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+          stripeEventId: 'factura-pagada-sin-entregar:in_primera',
+          venueId: 'venue',
+          amount: '578.84',
+        }),
+      ],
+      skipDuplicates: true,
+    })
+    // El reintento sigue igual: el caso no cierra la compra.
+    expect(prismaMock.hybridPurchase.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ lastIssue: 'HYBRID_DELIVERY_UNVERIFIED' }) }),
+    )
+  })
+
+  it('REGRESIÓN: antes de su plazo + 1 h, con la factura sin pagar, en una campaña v1 o con el caso ya abierto → no abre otro', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2({ paymentExpiresAt: new Date(Date.now() - HORA / 2) }))
+    await reconcileHybridBatch()
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(
+      compraV2({ contracts: [{ id: 'contrato', planId: null }], quote: { lines: [{ publicationId: 'pub', planId: null }] } }),
+    )
+    await reconcileHybridBatch()
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2())
+    retrieveInvoice.mockResolvedValue({ id: 'in_primera', status: 'open', amount_paid: 0 })
+    await reconcileHybridBatch()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    retrieveInvoice.mockClear()
+    prismaMock.moneyAnomaly.findFirst.mockResolvedValue({ id: 'caso' })
+    await reconcileHybridBatch()
+    expect(retrieveInvoice).not.toHaveBeenCalled()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
+  // Ola r3 #2a (Codex b1e r2): la entrega nunca guardó sus datos (ni la factura ni los contratos; p. ej. la tarjeta guardada se cobró y
+  // la transacción de los contratos falló): la factura se encuentra por la suscripción que anotó el paso de Stripe.
+  it('(ola r3 #2a) pagada y sin los datos de la entrega guardados: la encuentra por la suscripción anotada y abre el mismo caso', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(
+      compraV2({ status: 'PROVISIONING', initialInvoiceId: null, stripeSubscriptionId: null, contracts: [] }),
+    )
+    provision.mockRejectedValue(Object.assign(new Error('no coinciden'), { code: 'HYBRID_CONTRACT_MISMATCH' }))
+    prismaMock.hybridBillingOperation.findUnique.mockImplementation((async ({ where }: any) =>
+      where.purchaseId_step?.purchaseId === 'purchase' && where.purchaseId_step?.step === 'SUBSCRIPTION'
+        ? { providerId: 'sub_x' }
+        : null) as never)
+    retrieveSub.mockResolvedValue({ id: 'sub_x', latest_invoice: 'in_primera' })
+    await reconcileHybridBatch()
+    expect(retrieveSub).toHaveBeenCalledWith('sub_x', {}, expect.anything())
+    expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+          stripeEventId: 'factura-pagada-sin-entregar:in_primera',
+          amount: '578.84',
+        }),
+      ],
+      skipDuplicates: true,
+    })
+  })
+
+  it('(ola r3 #2a) REGRESIÓN: sin datos guardados pero dentro de su plazo, o sin suscripción anotada → no abre caso', async () => {
+    provision.mockRejectedValue(Object.assign(new Error('no coinciden'), { code: 'HYBRID_CONTRACT_MISMATCH' }))
+    retrieveSub.mockResolvedValue({ id: 'sub_x', latest_invoice: 'in_primera' })
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue({ providerId: 'sub_x' } as never)
+    const sinDatos = { status: 'PROVISIONING', initialInvoiceId: null, stripeSubscriptionId: null, contracts: [] }
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2({ ...sinDatos, paymentExpiresAt: new Date(Date.now() - HORA / 2) }))
+    await reconcileHybridBatch()
+    prismaMock.hybridBillingOperation.findUnique.mockResolvedValue(null)
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2(sinDatos))
+    await reconcileHybridBatch()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
+  // Ola r8 (A, Codex b1e r6 #1): Stripe cobró la renovación, el aviso se perdió y otro plan terminó el contrato en esa ventana: la entrega
+  // ya no la puede entregar (contrato terminado) y, pasada 1 h desde que Stripe la cobró, queda su caso de dinero (la llave de la factura).
+  // Ola r9 (B, Codex r7 #2): lo decide el contrato v2, con el interruptor apagado o prendido.
+  it.each([false, true])(
+    '(ola r8, A) interruptor %s: la renovación cobrada de una compra ya entregada que no se puede entregar: pasada 1 h, su caso de dinero',
+    async listos => {
+      mockListos = listos
+      prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2({ status: 'COMPLETED' }))
+      prismaMock.hybridContract.findFirst.mockResolvedValue({ id: 'contrato' } as never)
+      prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue(null)
+      retrieveSub.mockResolvedValue({ id: 'sub', latest_invoice: 'in_renovacion' })
+      const pagada = (haceMs: number) => ({
+        id: 'in_renovacion',
+        status: 'paid',
+        amount_paid: 57884,
+        status_transitions: { paid_at: Math.floor((Date.now() - haceMs) / 1000) },
+      })
+      retrieveInvoice.mockResolvedValue(pagada(2 * HORA))
+      await reconcileHybridBatch()
+      expect(retrieveInvoice).toHaveBeenCalledWith('in_renovacion', {}, expect.anything())
+      expect(prismaMock.moneyAnomaly.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+            stripeEventId: 'factura-pagada-sin-entregar:in_renovacion',
+            venueId: 'venue',
+            amount: '578.84',
+          }),
+        ],
+        skipDuplicates: true,
+      })
+    },
+  )
+
+  it('(ola r8, A) REGRESIÓN: cobrada hace menos de 1 h, ya entregada (tiene su periodo), sin pagar o con el caso abierto → no abre caso', async () => {
+    mockListos = true
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2({ status: 'COMPLETED' }))
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: 'contrato' } as never)
+    retrieveSub.mockResolvedValue({ id: 'sub', latest_invoice: 'in_renovacion' })
+    const factura = (o: Record<string, unknown>) => ({ id: 'in_renovacion', status: 'paid', amount_paid: 57884, ...o })
+    retrieveInvoice.mockResolvedValue(factura({ status_transitions: { paid_at: Math.floor((Date.now() - HORA / 2) / 1000) } }))
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue(null)
+    await reconcileHybridBatch()
+    retrieveInvoice.mockResolvedValue(factura({ status: 'open', status_transitions: { paid_at: null } }))
+    await reconcileHybridBatch()
+    retrieveInvoice.mockResolvedValue(factura({ status_transitions: { paid_at: Math.floor((Date.now() - 2 * HORA) / 1000) } }))
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue({ id: 'periodo' } as never)
+    await reconcileHybridBatch()
+    prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue(null)
+    prismaMock.moneyAnomaly.findFirst.mockResolvedValue({ id: 'caso' })
+    await reconcileHybridBatch()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+    // Un contrato v1 (sin `planId`) tampoco: el detector ni lee Stripe (la única lectura es la del conciliador).
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null)
+    retrieveSub.mockClear()
+    await reconcileHybridBatch()
+    expect(retrieveSub).toHaveBeenCalledTimes(1)
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: una compra ya entregada (COMPLETED) no abre caso por su primera factura; si el detector falla, el lote sigue', async () => {
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2({ status: 'COMPLETED' }))
+    retrieveSub.mockResolvedValue({ id: 'sub', latest_invoice: 'in_renovacion' })
+    await reconcileHybridBatch()
+    expect(prismaMock.moneyAnomaly.createMany).not.toHaveBeenCalled()
+
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: 'purchase', venueId: 'venue', status: 'PAID', nextAttemptAt: new Date(0), attemptCount: 3 },
+      { id: 'otra', venueId: 'venue', status: 'PAID', nextAttemptAt: new Date(0), attemptCount: 3 },
+    ])
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue(compraV2())
+    retrieveInvoice.mockRejectedValue(new Error('Stripe caído'))
+    await expect(reconcileHybridBatch()).resolves.toBeUndefined()
+    expect(deliver).toHaveBeenCalledWith('venue', 'otra', 'in_primera')
+  })
+})
+
+// Ola r13 (B): la renovación pagada sin entregar de una compra YA entregada sólo existe con un contrato v2 (y la marca): sin ningún negocio
+// con la marca, que el reintento de una compra entregada falle no lee nada más, como develop.
+it('🔴 (ola r13, B) sin la marca, el reintento fallido de una compra ENTREGADA no busca su contrato v2; con la marca, sí', async () => {
+  const lote = () => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: 'purchase', venueId: 'venue', status: 'COMPLETED', nextAttemptAt: new Date(0), attemptCount: 1 },
+    ])
+    prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.hybridPurchase.findUnique
+      .mockClear()
+      .mockResolvedValue({ ...purchase, status: 'COMPLETED', stripeSubscriptionId: 'sub', initialInvoiceId: 'in_first' })
+    retrieveSub.mockResolvedValue({ latest_invoice: 'in_renewal' })
+    deliver.mockRejectedValue(new Error('Stripe caído'))
+    prismaMock.hybridContract.findFirst.mockClear().mockResolvedValue(null)
+  }
+  prismaMock.venue.findFirst.mockResolvedValue(null)
+  lote()
+  await reconcileHybridBatch()
+  expect(prismaMock.hybridPurchase.findUnique).toHaveBeenCalledTimes(1) // la de develop (conciliar la compra)
+  expect(prismaMock.hybridContract.findFirst).not.toHaveBeenCalled()
+
+  prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue_con_marca' })
+  lote()
+  await reconcileHybridBatch()
+  await new Promise(r => setImmediate(r))
+  expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { purchaseId: 'purchase', venueId: 'venue', planId: { not: null } } }),
+  )
+})
+
+// Ola r6 (A, revisión r5 Important = Codex b1e r4 #2): el aviso `invoice.payment_failed` de una renovación v2 se perdió; el conciliador de
+// cada 15 min ve la factura de ciclo abierta con un intento rechazado y deja el mismo aviso (idempotente) para que salga «Pagar ahora».
+describe('(ola r6, A) la renovación rechazada con el aviso de Stripe perdido', () => {
+  const lote = () => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: 'purchase', venueId: 'venue', status: 'COMPLETED', nextAttemptAt: new Date(0), attemptCount: 1 },
+    ])
+    prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({
+      ...purchase,
+      status: 'COMPLETED',
+      stripeSubscriptionId: 'sub',
+      initialInvoiceId: 'in_first',
+    })
+    deliver.mockResolvedValue({ status: 'PAYMENT_PENDING' })
+  }
+  /** El inicio del ciclo que no se pudo cobrar (su renglón de la suscripción). */
+  const CICLO = 1_798_000_000
+  const renglon = (o: Record<string, unknown> = {}) => ({
+    parent: { subscription_item_details: { subscription_item: 'si_1', proration: false } },
+    period: { start: CICLO, end: CICLO + 30 * 86_400 },
+    quantity: 1,
+    amount: 58_000,
+    ...o,
+  })
+  const factura = (extra: Record<string, unknown> = {}) =>
+    retrieveSub.mockResolvedValue({
+      id: 'sub',
+      latest_invoice: {
+        id: 'in_ren',
+        status: 'open',
+        billing_reason: 'subscription_cycle',
+        attempted: true,
+        attempt_count: 1,
+        lines: { data: [renglon()] },
+        ...extra,
+      },
+    })
+
+  it('🔴 factura de ciclo abierta con un intento rechazado + contrato v2: manda el aviso del rechazo de esa suscripción', async () => {
+    lote()
+    factura()
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    await reconcileHybridBatch()
+    expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null, planId: { not: null } } }),
+    )
+    // Ola r7 (B, Astra): con el ciclo de ESA factura, para que el aviso sólo salga por la renovación que la obligación espera.
+    expect(mockAvisar).toHaveBeenCalledWith('sub', expect.any(Date), new Date(CICLO * 1000))
+  })
+
+  it('🔴 ola r7 (B): Stripe ya canceló la suscripción en sus 3 días (GRACE_PERIOD) y la factura quedó incobrable: también avisa', async () => {
+    lote()
+    deliver.mockResolvedValue({ status: 'GRACE_PERIOD', accessUntil: new Date(Date.now() + 86_400_000).toISOString() })
+    factura({ status: 'uncollectible' })
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    await reconcileHybridBatch()
+    expect(mockAvisar).toHaveBeenCalledWith('sub', expect.any(Date), new Date(CICLO * 1000))
+  })
+
+  it('sin intento todavía (Stripe no ha cobrado), con otro motivo de factura, ya pagada o anulada: no avisa', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    for (const extra of [
+      { attempt_count: 0 },
+      { attempted: false },
+      { billing_reason: 'subscription_create' },
+      { status: 'paid' },
+      { status: 'void' },
+    ]) {
+      lote()
+      factura(extra)
+      await reconcileHybridBatch()
+    }
+    expect(mockAvisar).not.toHaveBeenCalled()
+  })
+
+  it('ola r7 (B, Astra): sin el ciclo como lo lee la entrega (prorrateo, dos periodos, renglones de más o ninguno) no avisa', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    const prorrateo = renglon({ parent: { subscription_item_details: { subscription_item: 'si_1', proration: true } } })
+    const otroPeriodo = renglon({ period: { start: CICLO - 86_400, end: CICLO + 29 * 86_400 } })
+    for (const lines of [
+      { data: [renglon(), prorrateo] },
+      { data: [renglon(), otroPeriodo] },
+      { data: [renglon()], has_more: true },
+      { data: [] },
+      undefined,
+    ]) {
+      lote()
+      factura({ lines })
+      await reconcileHybridBatch()
+    }
+    expect(mockAvisar).not.toHaveBeenCalled()
+  })
+
+  it('ola r7 (ronda 1, B): con el mismo lector que la entrega, tampoco con otra cantidad, importe en cero o más de 8 renglones', async () => {
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    for (const lines of [
+      { data: [renglon({ quantity: 2 })] },
+      { data: [renglon({ amount: 0 })] },
+      { data: Array.from({ length: 9 }, () => renglon()) },
+    ]) {
+      lote()
+      factura({ lines })
+      await reconcileHybridBatch()
+    }
+    expect(mockAvisar).not.toHaveBeenCalled()
+  })
+
+  it('REGRESIÓN: un contrato clásico (sin planId) no avisa ni pide a Stripe nada de más, como develop', async () => {
+    lote()
+    factura()
+    prismaMock.hybridContract.findFirst.mockResolvedValue(null)
+    await reconcileHybridBatch()
+    expect(retrieveSub).toHaveBeenCalledTimes(1)
+    expect(mockAvisar).not.toHaveBeenCalled()
+  })
+
+  it('🔴 (ola r13, B) sin ningún negocio con la marca, una renovación clásica pendiente no busca su contrato v2 (como develop)', async () => {
+    prismaMock.venue.findFirst.mockResolvedValue(null)
+    lote()
+    factura()
+    prismaMock.hybridContract.findFirst.mockClear()
+    await reconcileHybridBatch()
+    expect(deliver).toHaveBeenCalled()
+    expect(prismaMock.hybridContract.findFirst).not.toHaveBeenCalled()
+    expect(retrieveSub).toHaveBeenCalledTimes(1)
+    expect(mockAvisar).not.toHaveBeenCalled()
+  })
+
+  it('si el aviso falla, el lote programa el siguiente intento igual (no tumba la conciliación)', async () => {
+    lote()
+    factura()
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ stripeSubscriptionId: 'sub' })
+    mockAvisar.mockRejectedValue(new Error('correo caído'))
+    await reconcileHybridBatch()
+    expect(prismaMock.hybridPurchase.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ lastIssue: null }) }),
+    )
   })
 })

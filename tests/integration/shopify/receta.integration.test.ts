@@ -1,6 +1,6 @@
 /**
- * Pasar un producto ligado a receta (B7, 12 bis.5): la pareja se suspende ANTES de borrar su Inventory; nada viaja a
- * Shopify. Al volver a cantidad, el cuadre la reactiva COMPARANDO. Receta y archivo a la vez no se traban (N24).
+ * Pasar un producto ligado a receta (B7, 12 bis.5): la pareja se suspende y su Inventory se conserva sin tocarlo
+ * (hz:7dc9092c:D13); nada viaja a Shopify. Al volver a cantidad, el cuadre la reactiva COMPARANDO. Receta y archivo a la vez no se traban (N24).
  * Postgres real.
  */
 import prisma from '@/utils/prismaClient'
@@ -44,12 +44,13 @@ const caminos = [
   ['setProductInventoryMethod', (e: EscenarioShopify, m: 'RECIPE' | 'QUANTITY') => setProductInventoryMethod(e.venueId, e.productId, m)],
 ] as const
 
-it('a receta: la pareja queda SIN_INVENTARIO, el Inventory se borra, nada viaja y aparece en «Productos sin pareja»', async () => {
+it('a receta: la pareja queda SIN_INVENTARIO, el Inventory se conserva sin tocarlo, nada viaja y aparece en «Productos sin pareja»', async () => {
   const e = await escenario()
   await prisma.$executeRaw`UPDATE "Inventory" SET "currentStock" = "currentStock" - 1 WHERE id = ${e.inventoryId}` // una fila viva
   await switchInventoryMethod(e.venueId, e.productId, 'RECIPE')
   expect((await pareja(e)).suspendedReason).toBe('SIN_INVENTARIO')
-  expect(await prisma.inventory.count({ where: { productId: e.productId } })).toBe(0)
+  // hz:7dc9092c:D13: la fila (y con ella su historial) se conserva con su saldo; ni un UPDATE que el guardia mande a Shopify.
+  expect((await prisma.inventory.findUniqueOrThrow({ where: { id: e.inventoryId } })).currentStock.toString()).toBe('9')
   expect(await prisma.shopifyStockOutbox.findMany({ where: { productId: e.productId }, select: { status: true }, take: 5 })).toEqual([
     { status: 'DISCARDED' },
   ])
@@ -65,11 +66,13 @@ it('de vuelta a cantidad + cuadre ⇒ se reactiva COMPARANDO y abre «Por revisa
   const e = await escenario()
   await switchInventoryMethod(e.venueId, e.productId, 'RECIPE')
   await switchInventoryMethod(e.venueId, e.productId, 'QUANTITY')
-  expect((await prisma.inventory.findUniqueOrThrow({ where: { productId: e.productId } })).currentStock.toString()).toBe('0')
+  // hz:7dc9092c:D13: regresa la MISMA fila con su último saldo (antes, una nueva en 0).
+  expect(await prisma.inventory.findUniqueOrThrow({ where: { productId: e.productId } })).toMatchObject({ id: e.inventoryId })
+  expect((await prisma.inventory.findUniqueOrThrow({ where: { productId: e.productId } })).currentStock.toString()).toBe('10')
   expect(await prisma.shopifyStockOutbox.count({ where: { productId: e.productId, status: 'PENDING' } })).toBe(0)
   expect(await sucursal(e)).toMatchObject({ needsReconcile: true }) // volver a cantidad pide el cuadre: no espera a la ronda de la mañana
   const deps = {
-    fetchLevels: nivelesFalsos(() => nivel(10)),
+    fetchLevels: nivelesFalsos(() => nivel(7)),
     graphql: graphqlDelCatalogo(await variantesDeLaSucursal(e.locationLinkId)),
     hasAccess: conPlan,
   }
@@ -80,7 +83,7 @@ it('de vuelta a cantidad + cuadre ⇒ se reactiva COMPARANDO y abre «Por revisa
   expect(await prisma.shopifyImportIssue.count({ where: { venueId: e.venueId } })).toBe(0) // ya no está en «Productos sin pareja», con ningún motivo
   expect(await prisma.shopifyReviewItem.findFirst({ where: { productId: e.productId, status: 'OPEN' } })).toMatchObject({
     reason: 'REACTIVADA',
-    shopifyQty: 10,
+    shopifyQty: 7,
   })
 })
 
@@ -96,13 +99,26 @@ it('N24: receta y archivo a la vez sobre el mismo producto terminan los dos, sin
   }
 })
 
-it('un producto sin Shopify pasa a receta igual que siempre', async () => {
+it('un producto sin Shopify pasa a receta igual que siempre, y conserva su fila (hz:7dc9092c:D13)', async () => {
   const e = await escenario()
   const p = await agregarProductoShopify(e, { pareja: false })
   await switchInventoryMethod(e.venueId, p.productId, 'RECIPE')
-  expect(await prisma.inventory.count({ where: { productId: p.productId } })).toBe(0)
+  expect(await prisma.inventory.count({ where: { productId: p.productId } })).toBe(1)
   expect(await prisma.shopifyImportIssue.count({ where: { venueId: e.venueId } })).toBe(0)
 })
+
+it.each(['CONNECTING', 'REVIEWING'] as const)(
+  'hz:7dc9092c:D13: con la sucursal en %s (el guardia encola CUALQUIER cambio de existencias), pasar a receta no encola nada',
+  async linkStatus => {
+    const e = await escenario({ linkStatus })
+    const p = await agregarProductoShopify(e, { pareja: false })
+    const antes = await prisma.shopifyStockOutbox.count({ where: { venueId: e.venueId } })
+    await switchInventoryMethod(e.venueId, p.productId, 'RECIPE')
+    await switchInventoryMethod(e.venueId, e.productId, 'RECIPE')
+    expect(await prisma.shopifyStockOutbox.count({ where: { venueId: e.venueId } })).toBe(antes)
+    expect(await prisma.inventory.count({ where: { productId: { in: [p.productId, e.productId] } } })).toBe(2)
+  },
+)
 
 it('U3: un producto que el conector archivó con un envío en camino conserva NIVEL_INEXISTENTE al pasar a receta (el reintento de R5 lo sigue viendo)', async () => {
   const e = await escenario()
@@ -127,7 +143,7 @@ it('U3: un producto que el conector archivó con un envío en camino conserva NI
   expect(await prisma.shopifyImportIssue.findFirst({ where: { venueId: e.venueId } })).toMatchObject({ reason: 'NIVEL_INEXISTENTE' })
   expect((await prisma.shopifyStockOutbox.findUniqueOrThrow({ where: { id: enCamino.id } })).status).toBe('IN_PROGRESS') // la barrera sigue
   expect(await prisma.shopifyStockOutbox.count({ where: { productId: e.productId } })).toBe(filasAntes) // ni se descartó ni se creó nada
-  expect(await prisma.inventory.count({ where: { productId: e.productId } })).toBe(0) // y lo demás de la receta sí pasó
+  expect(await prisma.inventory.count({ where: { productId: e.productId } })).toBe(1) // y la receta pasó, conservando la fila (D13)
 })
 
 it('una pareja suspendida por otro motivo (NO_RASTREADO) de un producto normal sí pasa a SIN_INVENTARIO al irse a receta', async () => {

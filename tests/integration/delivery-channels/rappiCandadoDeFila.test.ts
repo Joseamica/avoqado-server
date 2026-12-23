@@ -73,14 +73,11 @@ describe('Rappi self-onboarding — candado de fila contra Postgres', () => {
     // 🔴 jest-circus corre `afterAll` aunque `beforeAll` haya lanzado. Con los ids sin definir, Prisma IGNORA un
     // filtro `undefined` y el `deleteMany` borraría la tabla ENTERA: sin ids propios no se borra nada.
     if (!orgId || !venueId) return
-    try {
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.deliveryConnectIntent.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch (e) {
-      console.error(`rappi-it ${sufijo}: la limpieza de fixtures falló (quedaron filas propias)`, e)
-    }
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo (hz:52819893:D11).
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.deliveryConnectIntent.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   const intentActivando = (storeId: string, resultsJson?: Prisma.InputJsonObject) =>

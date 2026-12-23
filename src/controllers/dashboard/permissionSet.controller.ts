@@ -57,7 +57,7 @@ export async function update(req: Request, res: Response, next: NextFunction): P
 export async function remove(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId, id } = req.params
-    const data = await permissionSetService.remove(venueId, id)
+    const data = await permissionSetService.remove(venueId, id, (req as any).resolvedRole)
 
     res.status(200).json({ success: true, data })
   } catch (error) {

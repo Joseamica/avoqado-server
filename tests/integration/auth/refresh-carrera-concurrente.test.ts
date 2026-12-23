@@ -55,9 +55,9 @@ afterAll(async () => {
   // Sin venue no se creó nada de este archivo: ningún deleteMany corre con filtros vacíos.
   if (!venueId) return
   if (staffId) await prisma.session.deleteMany({ where: { staffId } })
-  if (staffId) await prisma.staff.delete({ where: { id: staffId } }).catch(() => undefined)
-  await prisma.venue.delete({ where: { id: venueId } }).catch(() => undefined)
-  if (orgId) await prisma.organization.delete({ where: { id: orgId } }).catch(() => undefined)
+  if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+  await prisma.venue.deleteMany({ where: { id: venueId } })
+  if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
   await prisma.$disconnect()
 })
 

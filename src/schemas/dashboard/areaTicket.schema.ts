@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const venueParams = z.object({ venueId: z.string().min(1, 'El venue es requerido') }).passthrough()
+const venueParams = z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough()
 const emptyQuery = z.object({}).passthrough().optional()
 
 const AREA_MODES = ['IMMEDIATE', 'HOLD_UNTIL_PAID', 'PREPARE_ON_PAID'] as const

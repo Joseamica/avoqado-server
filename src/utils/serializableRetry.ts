@@ -2,6 +2,7 @@ import { Prisma, PrismaClient } from '@prisma/client'
 import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { isTransientDbConnectionError } from '@/utils/retry'
 
 const RETRY_SQLSTATES = new Set(['40001', '55P03'])
 
@@ -16,7 +17,19 @@ export interface SerializableRetryOptions {
   reintentarInterbloqueo?: boolean
   /** Nombre de la transacción en el `warn` de cada reintento. */
   etiqueta?: string
+  /**
+   * Tope del tiempo TOTAL, todos los intentos con su espera por conexión (hz:ea4f509b:D2, Codex r14 #3): ningún intento puede
+   * terminar —ni guardar— después; al acabarse, el 409 de siempre. Para quien tiene a alguien esperando con un plazo (el panel y la
+   * página esperan 15 s). Sin él, como hoy.
+   */
+  topeTotalMs?: number
 }
+
+/** La espera por conexión de Prisma cuando no se da `maxWait` (su valor por omisión). */
+const ESPERA_POR_CONEXION_DE_PRISMA_MS = 2_000
+
+/** El trabajo de la transacción terminó después del tope: se lanza DENTRO de ella para que se deshaga y nada se guarde tarde. */
+class TopeVencido extends Error {}
 
 /**
  * El único `tx` con el que se escriben (o bloquean) las tablas de beneficios (`Discount`, `CouponCode`, `CouponRedemption`,
@@ -93,6 +106,25 @@ export function isModelLockTimeoutError(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientUnknownRequestError && error.message.includes('PostgresError { code: "55P03"')
 }
 
+/** SQLSTATE con el que la base dice que no puede contestar: conexión (08), sin recursos (53), cancelada o apagándose (57), transacción ya abortada. */
+const BASE_SIN_CONTESTAR = /^(?:08...|53...|57...|25P02)$/
+
+/**
+ * La base no pudo contestar, y no por los datos ni por la consulta: sin conexión (`isTransientDbConnectionError`), con la transacción
+ * de Prisma ya cerrada (P2028) o con uno de {@link BASE_SIN_CONTESTAR}, en las mismas formas que `isDeadlockError` (directo, en P2010 o
+ * sólo en el mensaje). Quien arma UNA respuesta con muchas lecturas la convierte en «intenta de nuevo», nunca en un dato faltante.
+ */
+export function isDatabaseUnavailableError(error: unknown): boolean {
+  if (isTransientDbConnectionError(error)) return true
+  if (!error || typeof error !== 'object') return false
+  const value = error as Record<string, unknown>
+  if (value.code === 'P2028') return true
+  const enElMensaje = () =>
+    error instanceof Prisma.PrismaClientUnknownRequestError ? /PostgresError \{ code: "(\w{5})"/.exec(error.message)?.[1] : undefined
+  const sqlstate = (value.code === 'P2010' ? nestedCode(value) : value.code) ?? enElMensaje()
+  return typeof sqlstate === 'string' && BASE_SIN_CONTESTAR.test(sqlstate)
+}
+
 function validateOptions(timeoutMs: number, maxRetries: number, baseDelayMs: number): void {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError('timeoutMs must be greater than zero')
   if (!Number.isInteger(maxRetries) || maxRetries < 1) throw new RangeError('maxRetries must be a positive integer')
@@ -106,8 +138,15 @@ const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  * `new Error(msg, { cause })`: lo lee la prueba de X11 y nunca sale en la respuesta HTTP (`globalErrorHandler` arma el cuerpo
  * con `message`, `code` y `details`).
  */
+const MENSAJE_CONFLICTO_PERSISTENTE = 'Conflicto de concurrencia persistente, por favor intente de nuevo'
+
+/** ¿Es el 409 de «se agotaron los reintentos»? Quien llama puede traducirlo a algo que su pantalla entienda (hz:cf6cbc51:D2 r5). */
+export function esConflictoPersistente(error: unknown): boolean {
+  return error instanceof ConflictError && error.message === MENSAJE_CONFLICTO_PERSISTENTE && !error.code
+}
+
 function conflictoPersistente(causa: unknown): ConflictError {
-  const conflicto = new ConflictError('Conflicto de concurrencia persistente, por favor intente de nuevo')
+  const conflicto = new ConflictError(MENSAJE_CONFLICTO_PERSISTENTE)
   Object.defineProperty(conflicto, 'cause', { value: causa, enumerable: false, writable: true, configurable: true })
   return conflicto
 }
@@ -121,20 +160,43 @@ export async function withSerializableRetry<T>(
   options: SerializableRetryOptions & { reintentarInterbloqueo: true },
 ): Promise<T>
 export async function withSerializableRetry<T>(fn: (tx: TxConReintento) => Promise<T>, options: SerializableRetryOptions = {}): Promise<T> {
-  const { timeoutMs = 10_000, maxWaitMs, baseDelayMs = 50, reintentarInterbloqueo = false, etiqueta } = options
+  const { timeoutMs = 10_000, maxWaitMs, baseDelayMs = 50, reintentarInterbloqueo = false, etiqueta, topeTotalMs } = options
   const maxRetries = REINTENTO_SERIALIZABLE.intentos ?? options.maxRetries ?? 5
   validateOptions(timeoutMs, maxRetries, baseDelayMs)
   if (maxWaitMs !== undefined && (!Number.isFinite(maxWaitMs) || maxWaitMs <= 0))
     throw new RangeError('maxWaitMs must be greater than zero')
+  if (topeTotalMs !== undefined && (!Number.isFinite(topeTotalMs) || topeTotalMs <= 0))
+    throw new RangeError('topeTotalMs must be greater than zero')
 
+  const limite = topeTotalMs === undefined ? undefined : Date.now() + topeTotalMs
+  let ultimoError: unknown
   for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+    let plazo = { timeout: timeoutMs, ...(maxWaitMs === undefined ? {} : { maxWait: maxWaitMs }) }
+    if (limite !== undefined) {
+      // Cada intento tiene todo lo que queda del tope (Codex r15 #3: no se aparta la espera por conexión si llega antes). Lo que
+      // asegura que nada se guarde tarde es la revisión al final del trabajo, dentro de la transacción.
+      const restante = limite - Date.now()
+      if (restante <= 0) throw conflictoPersistente(ultimoError)
+      plazo = { timeout: Math.min(timeoutMs, restante), maxWait: Math.min(maxWaitMs ?? ESPERA_POR_CONEXION_DE_PRISMA_MS, restante) }
+    }
+    let trabajoTermino = false
     try {
-      return await prisma.$transaction(tx => fn(tx as TxConReintento), {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        timeout: timeoutMs,
-        ...(maxWaitMs === undefined ? {} : { maxWait: maxWaitMs }),
-      })
+      return await prisma.$transaction(
+        async tx => {
+          const resultado = await fn(tx as TxConReintento)
+          if (limite !== undefined && Date.now() >= limite) throw new TopeVencido()
+          trabajoTermino = true
+          return resultado
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, ...plazo },
+      )
     } catch (error) {
+      ultimoError = error
+      // Con tope: el trabajo terminó tarde, o Prisma venció el intento (P2028) ANTES del COMMIT. La transacción se deshizo: el 409 de
+      // siempre. Un P2028 después de que el trabajo terminó cayó en el COMMIT y Postgres pudo guardar (Codex r16 #1): sale tal cual.
+      if (limite !== undefined && (error as { code?: unknown } | null)?.code === 'P2028' && trabajoTermino) throw error
+      if (limite !== undefined && (error instanceof TopeVencido || (error as { code?: unknown } | null)?.code === 'P2028'))
+        throw conflictoPersistente(error)
       if (!isRetryableDbError(error) && !(reintentarInterbloqueo && isDeadlockError(error))) throw error
       if (attempt === maxRetries) throw conflictoPersistente(error)
 
@@ -143,7 +205,7 @@ export async function withSerializableRetry<T>(fn: (tx: TxConReintento) => Promi
     }
   }
 
-  throw new ConflictError('Conflicto de concurrencia persistente, por favor intente de nuevo')
+  throw new ConflictError(MENSAJE_CONFLICTO_PERSISTENTE)
 }
 
 /**

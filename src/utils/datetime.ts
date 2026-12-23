@@ -46,6 +46,8 @@ import { startOfDay, endOfDay, subDays, startOfWeek, endOfWeek, startOfMonth, en
 import { formatInTimeZone, fromZonedTime, toZonedTime } from 'date-fns-tz'
 
 import { BadRequestError } from '../errors/AppError'
+import { diaDeNegocioDe, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from './diaDeNegocio'
+import { addCivilDays } from './venueDateKeys'
 
 /**
  * Default timezone for Mexico (most common for Avoqado venues)
@@ -147,13 +149,19 @@ export function venueStartOfMonth(timezone: string = DEFAULT_TIMEZONE): Date {
  * @param toDate - ISO string or YYYY-MM-DD from frontend
  * @param timezone - Venue IANA timezone
  * @param defaultDays - Fallback days if dates not provided
+ * @param horaDeCorte - Día de negocio (hz:117e7d39:D6): con ella, cada día va de esa hora a 1 ms antes de esa hora del día
+ *   siguiente (`diaDeNegocio.ts`); un instante se lleva al día de negocio que lo contiene. Omitida: exactamente medianoche a
+ *   medianoche, como siempre (fiscal y organización no la pasan).
  */
 export function parseDbDateRange(
   fromDate?: string,
   toDate?: string,
   timezone: string = DEFAULT_TIMEZONE,
   defaultDays: number = 1,
+  horaDeCorte?: number,
 ): DateRange {
+  if (horaDeCorte != null) return rangoDelDiaDeNegocio(fromDate, toDate, timezone, defaultDays, horaDeCorte)
+
   let from: Date
   let to: Date
 
@@ -182,6 +190,26 @@ export function parseDbDateRange(
   }
 
   return { from, to }
+}
+
+/** `parseDbDateRange` con día de negocio. Un día suelto nunca pasa por `parseISO`: sólo un instante completo («…Z»). */
+function rangoDelDiaDeNegocio(
+  fromDate: string | undefined,
+  toDate: string | undefined,
+  tz: string,
+  defaultDays: number,
+  hora: number,
+): DateRange {
+  const diaDe = (s: string, cual: string) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s // lo valida inicio/fin (400 si es irreal)
+    const instante = parseISO(s)
+    if (!isValid(instante)) throw new BadRequestError(`La fecha ${cual} '${s}' no es una fecha válida.`)
+    return diaDeNegocioDe(instante, tz, hora)
+  }
+  const hoy = hoyDeNegocio(tz, new Date(), hora)
+  const desde = fromDate ? diaDe(fromDate, 'inicial') : addCivilDays(hoy, -defaultDays)
+  const hasta = toDate ? diaDe(toDate, 'final') : hoy
+  return { from: inicioDelDiaDeNegocio(desde, tz, hora), to: finDelDiaDeNegocio(hasta, tz, hora) }
 }
 
 /**
@@ -266,6 +294,9 @@ export function parseDateRange(fromDate?: string, toDate?: string, defaultDays: 
  *
  * @param period - Relative date period (e.g., 'today', 'last7days')
  * @param timezone - Venue timezone (IANA format, e.g., 'America/Mexico_City')
+ * @param horaDeCorte - Día de negocio (hz:117e7d39:D6): con ella, 'today' y 'yesterday' son días de negocio (de esa hora a 1 ms antes
+ *   de esa hora del día siguiente; a la 1:30 a. m. «hoy» todavía es ayer). Los periodos sin frontera de día (N × 24 h) no cambian.
+ *   Omitida: medianoche a medianoche, como siempre (las reservas no la pasan).
  * @returns DateRange with from/to in UTC (for Prisma queries)
  *
  * @example
@@ -282,7 +313,13 @@ export function parseDateRange(fromDate?: string, toDate?: string, defaultDays: 
  * const range = getVenueDateRange('last7days', 'America/Mexico_City')
  * // Returns: from = 7 days ago, to = now (both in UTC)
  */
-export function getVenueDateRange(period: RelativeDateRange, timezone: string = DEFAULT_TIMEZONE): DateRange {
+export function getVenueDateRange(period: RelativeDateRange, timezone: string = DEFAULT_TIMEZONE, horaDeCorte?: number): DateRange {
+  if (horaDeCorte != null && (period === 'today' || period === 'yesterday')) {
+    const hoy = hoyDeNegocio(timezone, new Date(), horaDeCorte)
+    const dia = period === 'today' ? hoy : addCivilDays(hoy, -1)
+    return { from: inicioDelDiaDeNegocio(dia, timezone, horaDeCorte), to: finDelDiaDeNegocio(dia, timezone, horaDeCorte) }
+  }
+
   // Get current time in venue timezone
   const nowUtc = new Date()
   const nowVenue = toZonedTime(nowUtc, timezone)
@@ -456,6 +493,55 @@ export function formatInVenueTimezone(
 }
 
 /**
+ * One Intl formatter per zone string (a handful in all): `formatInTimeZone` builds one per call, ~40 µs a row. An invalid zone
+ * caches the default one under its own name (no retry per row). Capped: venue zones are user input (case variants…).
+ */
+const relojes = new Map<string, Intl.DateTimeFormat>()
+const nuevoReloj = (timeZone: string) =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'longOffset',
+  })
+function relojDe(timezone: string): Intl.DateTimeFormat {
+  let reloj = relojes.get(timezone)
+  if (!reloj) {
+    try {
+      reloj = nuevoReloj(timezone)
+    } catch {
+      reloj = nuevoReloj(DEFAULT_TIMEZONE)
+    }
+    if (relojes.size >= 200) relojes.clear() // ponytail: a full clear is enough for a cache of a few zones
+    relojes.set(timezone, reloj)
+  }
+  return reloj
+}
+
+/**
+ * The venue's wall clock at `instante`, in parts («2026», «11», «21», «20», «30», «00», «-06:00»). For exports that write one date
+ * per row (D13): a cached formatter per zone, so 20,000 rows don't hold the event loop. A zone that is not valid IANA («GMT-6»)
+ * falls back to `DEFAULT_TIMEZONE` instead of throwing.
+ */
+export function relojDelNegocio(
+  instante: Date,
+  timezone: string | null | undefined,
+): { anio: string; mes: string; dia: string; hora: string; minuto: string; segundo: string; desfase: string } {
+  // Una zona IANA cabe en 64 caracteres: un texto más largo no entra al caché como llave (Codex r6), va el default.
+  const zona = timezone && timezone.length <= 64 ? timezone : DEFAULT_TIMEZONE
+  const p: Record<string, string> = {}
+  for (const { type, value } of relojDe(zona).formatToParts(instante)) p[type] = value
+  // longOffset: «GMT-06:00», or «GMT» at offset zero.
+  const desfase = p.timeZoneName === 'GMT' ? '+00:00' : (p.timeZoneName ?? '').replace('GMT', '')
+  return { anio: p.year, mes: p.month, dia: p.day, hora: p.hour, minuto: p.minute, segundo: p.second, desfase }
+}
+
+/**
  * Validate if a string is a valid IANA timezone
  *
  * @param timezone - Timezone string to validate
@@ -480,6 +566,24 @@ export function isValidTimezone(timezone: string): boolean {
  */
 export function zonaValida(timezone: string | null | undefined): string {
   return timezone && isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE
+}
+
+/**
+ * El DÍA de una fecha de orden de compra (la de orden o la de entrega esperada), formateado en español, para lo que lee el
+ * proveedor (PDF y correo). Misma regla que el DASHBOARD (`fechasDeLaOrden.ts` › `diaDeLaOrden`): el panel nuevo guarda la
+ * medianoche del negocio, el SERVIDOR (reorden, POS) la hora real, y el panel viejo la medianoche UTC del día. Sin `timeZone`,
+ * producción (UTC) ponía el día siguiente a una orden de las 22:33 de México (hz:7b93121d:D3).
+ */
+export function fechaDeLaOrden(
+  valor: Date | string,
+  timezone: string | null | undefined,
+  opciones: Intl.DateTimeFormatOptions = {},
+): string {
+  const instante = new Date(valor)
+  // ponytail: medianoche UTC exacta = el panel viejo, que ya era un día de calendario. Una hora real del SERVIDOR en ese
+  // milisegundo exacto saldría un día después; para borrar esta regla, corregir esas filas en la base (igual que el DASHBOARD).
+  const diaDeCalendario = instante.getTime() % 86_400_000 === 0
+  return instante.toLocaleDateString('es-MX', { ...opciones, timeZone: diaDeCalendario ? 'UTC' : zonaValida(timezone) })
 }
 
 /**

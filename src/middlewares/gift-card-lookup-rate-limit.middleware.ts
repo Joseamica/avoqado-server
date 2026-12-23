@@ -42,6 +42,18 @@ function rechazoDelLimite(o: {
   }
 }
 
+const NO_CUENTA_COMO_FALLO = 'noCuentaComoIntentoFallido'
+
+/**
+ * D6 · B v2 (hz:1d10e3f9:D6, Codex B r2 #5): el 403 que sólo pide el PIN del gerente para el descuento de cuenta (la cajera lo teclea
+ * y repite) no es un intento fallido de cobro con saldo: no gasta el tope de `soloFallos`. Se marca ANTES de responder.
+ */
+export function noCuentaComoIntentoFallido(res: Response, si = true): void {
+  res.locals ??= {}
+  if (si) res.locals[NO_CUENTA_COMO_FALLO] = true
+  else delete res.locals[NO_CUENTA_COMO_FALLO]
+}
+
 /**
  * Fábrica (las pruebas la usan con topes chicos); las rutas usan las instancias de abajo. Orden: IP, luego aparato.
  * `soloFallos`: sólo cuentan las respuestas ≥ 400. `prefijo` va al inicio de las dos llaves. 1b S4 (A28): `code`, `mensaje` y
@@ -75,6 +87,8 @@ export function crearLimitadoresDeConsulta(
     standardHeaders: true,
     legacyHeaders: false,
     skipSuccessfulRequests: opciones.soloFallos === true,
+    // D6 · B v2 (Codex B r2 #5): un rechazo marcado (`noCuentaComoIntentoFallido`) no es un intento fallido.
+    requestWasSuccessful: (_req: Request, res: Response) => res.statusCode < 400 || res.locals?.[NO_CUENTA_COMO_FALLO] === true,
     handler: rechazo,
   }
   const porIp = rateLimit({

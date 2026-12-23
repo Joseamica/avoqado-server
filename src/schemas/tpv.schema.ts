@@ -7,7 +7,7 @@ import { PIN_REGEX, PIN_ERROR_MESSAGE } from './common/pin.schema'
 // SECURITY: Longer PINs are more secure (10 digits = 10 billion combinations)
 export const pinLoginSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     pin: z
@@ -38,7 +38,7 @@ export const logoutSchema = z.object({
 
 export const venueIdParamSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 
@@ -50,7 +50,7 @@ export const serialNumberParamSchema = z.object({
 
 export const orderParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del order debe ser un CUID válido.' }),
   }),
 })
@@ -58,7 +58,7 @@ export const orderParamsSchema = z.object({
 // Payments schemas
 export const paymentsQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     pageSize: z.string().optional().default('10'),
@@ -76,7 +76,7 @@ export const paymentsQuerySchema = z.object({
 // Shifts schemas
 export const shiftQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     pos_name: z.string().optional(),
@@ -86,7 +86,7 @@ export const shiftQuerySchema = z.object({
 /** D24: GET /tpv/venues/:venueId/shift/identity?known=<shiftId>. */
 export const shiftIdentityQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     known: z.string().cuid({ message: 'La caja conocida debe ser un CUID válido.' }).optional(),
@@ -95,7 +95,7 @@ export const shiftIdentityQuerySchema = z.object({
 
 export const shiftsQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     pageSize: z.string().optional().default('10'),
@@ -108,7 +108,7 @@ export const shiftsQuerySchema = z.object({
 
 export const shiftsSummaryQuerySchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     staffId: z.string().optional(),
@@ -120,21 +120,21 @@ export const shiftsSummaryQuerySchema = z.object({
 // Payment recording schemas
 export const recordPaymentParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del order debe ser un CUID válido.' }),
   }),
 })
 
 export const recordFastPaymentParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 
 // Schema for send receipt endpoint
 export const sendReceiptParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     paymentId: z.string().cuid({ message: 'El ID del payment debe ser un CUID válido.' }),
   }),
 })
@@ -151,307 +151,338 @@ export const sendWhatsAppReceiptBodySchema = z.object({
   }),
 })
 
-export const recordPaymentBodySchema = z.object({
-  body: z
-    .object({
-      venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
-      amount: z.number().int().nonnegative({ message: 'El monto debe ser un número entero no negativo (en centavos).' }),
-      tip: z.number().int().min(0, { message: 'La propina debe ser un número entero no negativo (en centavos).' }),
-      status: z.enum(['COMPLETED', 'PENDING', 'FAILED', 'PROCESSING', 'REFUNDED'], { message: 'Estado de pago inválido.' }),
-      // BANK_TRANSFER y OTHER son los métodos que el mesero declara A MANO porque el
-      // dinero NO pasó por Avoqado (terminal ajena, transferencia). Sin ellos la venta
-      // rápida rechazaba el cobro con 400 y la única salida del mesero era marcarlo
-      // efectivo — justo lo que descuadra el arqueo. CRYPTOCURRENCY y DIGITAL_WALLET
-      // NO se aceptan a mano a propósito: los escribe el flujo del procesador.
-      // 🔑 OPCIONAL desde 2026-08-17, y sólo cuando viaja `tenderTypeId`: con un tipo de
-      // pago del catálogo el método fiscal lo decide el SERVER desde la revisión
-      // congelada, no el cliente. El refine de abajo exige exactamente uno de los dos.
-      method: z
-        .enum(['CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'DIGITAL_WALLET', 'BANK_TRANSFER', 'OTHER'], {
-          message: 'Método de pago inválido.',
-        })
-        .optional(),
-
-      // 🔑 Referencia al tipo de pago del negocio ("Uber Eats", "Vale de despensa").
-      // Viaja SOLO la referencia {id, revisión}: comisión, cajón y forma SAT los
-      // resuelve el server desde `VenueTenderTypeRevision`, para que editar el
-      // catálogo mañana NO reinterprete un cobro de hoy.
-      tenderTypeId: z.string().cuid({ message: 'El ID del tipo de pago debe ser un CUID válido.' }).optional(),
-      // La revisión que el cajero tenía enfrente. Sin ella la referencia no es
-      // verificable y el server no podría congelar la semántica correcta.
-      tenderRevision: z.number().int().nonnegative({ message: 'La versión del tipo de pago debe ser un entero no negativo.' }).optional(),
-      // 🔴 "Esta venta YA OCURRIÓ y viene de mi cola offline."
-      //
-      // Sólo lo manda la cola de reintentos del POS, nunca un cobro en vivo. Cambia una
-      // cosa: con un tipo del catálogo se honra la revisión que el cajero tenía enfrente
-      // al cobrar, aunque hoy exista una más nueva o el tipo se haya apagado después.
-      // Sin esto, subir la comisión de un tipo el martes RECHAZA para siempre las ventas
-      // del lunes que no habían sincronizado — atoradas en la cola, con un banner que el
-      // cajero no puede quitar. Un desenlace ya ocurrido es un hecho, no se re-litiga.
-      // Lo que NO relaja: la revisión referenciada tiene que EXISTIR.
-      isOfflineReplay: z.boolean().optional(),
-      // Founder 3-oct / Codex r10 #3: «este efectivo lo tiene el cajero en la mano y todavía lo puede devolver». Lo mandará el
-      // intento inmediato del flujo Cobrar de la TPV (plan de registro de cobros); su cola nunca. Booleano y opcional: un cobro
-      // jamás se rechaza por este campo. Codex r11 #2: sin declararlo aquí, `validateRequest` lo borra del cuerpo. `nullish()`, no
-      // `optional()` (revisión de 6a-1): un `null` explícito —como el `externalSource: null` de iOS— no puede tumbar un cobro.
-      cobroNuevo: z.boolean({ message: 'cobroNuevo debe ser verdadero o falso.' }).nullish(),
-      // «Cobrar sin red» (D4): el turno en que se VENDIÓ; sólo lo manda la cola de la terminal al reproducir. Si ya no es el vivo,
-      // la venta queda sin turno con conciliación (nunca en el nuevo). Sin declararlo, `validateRequest` lo borraría y la venta
-      // tardía caería en silencio en el turno nuevo. No es `.cuid()` a propósito: el dinero ya se cobró y un id raro sólo puede
-      // dejarla fuera de turno (visible), nunca rechazarla. El `shiftId` que la terminal ya manda sigue sin declararse.
-      shiftIdDeLaVenta: z.string().max(64, { message: 'El turno de la venta es demasiado largo.' }).nullish(),
-      // S3 «Efectivo sin red en el turno correcto»: la caja que el POS (ANDROID/iOS) tenía abierta al cobrar; la manda su cola al
-      // reproducir una venta rápida por `/mobile/…/fast`. El servicio la convierte en el turno de la venta (liga 1:1 caja↔turno) y sólo
-      // la usa con `isOfflineReplay === true`. Misma forma que `shiftIdDeLaVenta`; sin declararla, `validateRequest` la borraría.
-      // Este esquema también valida `/tpv/orders/:o` (`recordOrderPayment`), donde se IGNORA a propósito: la TPV no tiene caja y
-      // manda `shiftIdDeLaVenta`. Sólo la lee `recordFastPayment` (la venta rápida del POS por `/mobile/…/fast`).
-      cashDrawerSessionId: z.string().max(64, { message: 'La caja de la venta es demasiado larga.' }).nullish(),
-      // Lealtad: la hora en que el aparato capturó la venta que sube de su cola (epoch ms, número o texto de dígitos). Sólo cuenta con
-      // `isOfflineReplay === true` y nunca después de la llegada (`horaDeLaVenta`, igual que el POS). Sin declararlo, `validateRequest`
-      // lo borraría. El dinero ya se cobró: un valor ilegible se descarta (la venta queda fechada a la llegada, como hoy), nunca un 400.
-      createdAtLocal: z
-        .union([z.number(), z.string().max(20, { message: 'La hora de la venta es demasiado larga.' })])
-        .nullish()
-        .catch(undefined),
-      // D7 (encargo a25cd7): cuántos ms pasaron, con el reloj del aparato, desde que se abrió el intento de tarjeta; lo manda la
-      // recuperación de la libreta de la TPV (el «Aprobado» que se registra tarde). Sólo decide el aviso de Pago rápido
-      // `LATE_CARD_RECORDED`. Sin declararlo, `validateRequest` lo borraría. El dinero ya se cobró: un valor ilegible se descarta
-      // (no hay aviso), nunca un 400.
-      edadDelIntentoMs: z.number().int().nonnegative().max(31_536_000_000).nullish().catch(undefined),
-      // Detalle legible del cobro declarado a mano ("Tarjeta (terminal externa)").
-      // nullable() NO es cosmético: iOS manda `externalSource: null` explícito en los
-      // cobros normales, así que exigir string|undefined rechazaría cada cobro en
-      // efectivo del iPad con un 400.
-      externalSource: z.string().max(50).nullable().optional(),
-      source: z.string().default('TPV'),
-      splitType: z.enum(['PERPRODUCT', 'EQUALPARTS', 'CUSTOMAMOUNT', 'FULLPAYMENT'], { message: 'Tipo de división inválido.' }),
-      staffId: z.string().min(1, { message: 'El ID del staff es requerido.' }),
-      paidProductsId: z.array(z.string()).default([]),
-
-      // 🔴 EL CLIENTE DE LA VENTA (2026-08-17). Hasta hoy este campo NO estaba declarado
-      // y `validation.ts` REEMPLAZA `req.body` con el resultado de Zod: un `customerId`
-      // enviado por el POS se DESCARTABA EN SILENCIO y la orden `FAST-*` nacía sin
-      // cliente aunque el cajero lo hubiera seleccionado. Se perdían historial, CFDI y
-      // atribución (verificado en un POS Android real: cobro de $100 con cliente → orden
-      // con `customerId NULL`).
-      //
-      // 🔑 Deliberadamente NO es `.cuid()` como en los demás schemas de este archivo:
-      // aquí el dinero YA se recibió cuando llega la petición, y un 400 por el FORMATO de
-      // un id manda el cobro a la cola de reintentos con un error permanente. Es la misma
-      // trampa que ya costó un cobro atorado para siempre en `terminalPaymentRequestId`
-      // (min(1), no min(8)). Forma solamente; que exista y sea de ESTE venue lo decide el
-      // servicio, que ante un cliente inválido registra la venta anónima y avisa.
-      //
-      // `nullable()` porque los clientes mandan `null` explícito en la venta anónima
-      // (mismo patrón que `externalSource`): exigir string|undefined rechazaría cada
-      // cobro sin cliente del iPad.
-      //
-      // 🔑 `.max(64)` DENTRO de `.catch(undefined)`, no como rechazo. La cota es real y
-      // necesaria (con `BODY_JSON_LIMIT` de 1 MB, sin ella un cliente empuja ~1 MB de
-      // string al `findUnique` y al meta del logger en CADA cobro); pero convertirla en
-      // un 400 reintroduciría justo el modo de falla que este campo evita. Con `.catch`
-      // un valor absurdo se DESCARTA —la venta se registra anónima— en vez de tumbar el
-      // cobro. Mismo patrón que `issuerCountryCode` arriba: "evidencia inválida se
-      // descarta en vez de rechazar un pago ya aprobado". Un cuid mide 25.
-      customerId: z
-        .string()
-        .trim()
-        .min(1, { message: 'El ID del cliente no puede estar vacío.' })
-        .max(64, { message: 'El ID del cliente es demasiado largo.' })
-        .nullable()
-        .optional()
-        .catch(undefined),
-
-      // Card payment fields (optional)
-      cardBrand: z.string().optional(),
-      last4: z.string().length(4).optional(),
-      typeOfCard: z.enum(['CREDIT', 'DEBIT']).optional(),
-      currency: z.string().length(3).default('MXN'),
-      bank: z.string().optional(),
-
-      // Menta integration fields (optional)
-      mentaAuthorizationReference: z.string().optional(),
-      mentaOperationId: z.string().optional(),
-      mentaTicketId: z.string().optional(),
-      token: z.string().optional(),
-      isInternational: z.boolean().default(false),
-
-      // Additive issuer-country evidence for the shadow classifier. Old TPVs omit
-      // both fields and continue through the legacy boolean path unchanged. Invalid
-      // evidence is discarded instead of rejecting an otherwise approved payment.
-      issuerCountryCode: z
-        .preprocess(value => (value === null || value === undefined ? undefined : String(value)), z.string().trim().max(10).optional())
-        .catch(undefined),
-      issuerCountrySource: z.enum(['EMV_5F28', 'PROCESSOR']).optional().catch(undefined),
-
-      // Additional fields
-      reviewRating: z.string().optional(),
-
-      // Enhanced payment tracking fields (from new database migration)
-      authorizationNumber: z.string().optional(),
-      referenceNumber: z.string().optional(),
-      maskedPan: z.string().optional(),
-      entryMode: z.enum(['CONTACTLESS', 'CONTACT', 'CHIP', 'SWIPE', 'MANUAL', 'FALLBACK', 'ONLINE', 'OTHER']).optional(),
-
-      // ⭐ Provider-agnostic merchant account tracking (2025-01-11)
-      // Allows TPV to specify which merchant account should process the payment
-      // ✅ CONDITIONAL VALIDATION: Required for card payments, null for cash
-      merchantAccountId: z.string().cuid({ message: 'El ID de la cuenta merchant debe ser un CUID válido.' }).nullable().optional(),
-      // Blumon serial number format: 10-11 character alphanumeric string (e.g., "2841548417" or "A2841548418")
-      // Used for TIER 2 merchant recovery when merchantAccountId is invalid/missing
-      blumonSerialNumber: z
-        .string()
-        .regex(/^[A-Za-z0-9]{10,11}$/, { message: 'El serial Blumon debe ser alfanumérico de 10-11 caracteres' })
-        .optional(),
-
-      // Snapshot de MERCHANT_ROUTING_RULES evaluado por la TPV para este cobro
-      // (auditoría "por qué se mostró/eligió este merchant"). Opcional — APKs viejos no lo envían.
-      routingEvaluation: z
-        .object({
-          evaluatedAt: z.string({ message: 'evaluatedAt inválido' }),
-          fallbackAll: z.boolean().optional(),
-          autoSelected: z.boolean().optional(),
-          eligibleIds: z.array(z.string()).max(20).optional(),
-          reasons: z.record(z.string(), z.array(z.string()).max(10)).optional(),
-        })
-        .passthrough()
-        .optional(),
-
-      // Split payment specific fields
-      equalPartsPartySize: z.number().int().positive().optional(),
-      equalPartsPayedFor: z.number().int().positive().optional(),
-
-      // 🔧 PRE-payment verification fields (generated ONCE when entering verification screen)
-      // orderReference is used to:
-      // 1. Name Firebase Storage photos (e.g., "FAST-1765549860972_1.jpg")
-      // 2. Set Order.orderNumber in backend (ensures photos match order)
-      // For fast payments: "FAST-{timestamp}" (generated by Android when entering VerifyingPrePayment)
-      // For order payments: Uses existing order number (e.g., "ORD-12345")
-      orderReference: z
-        .string()
-        .regex(/^(FAST|ORD|ORDER)-\d+$/, {
-          message: 'La referencia de la orden debe tener el formato FAST-{marca de tiempo} u ORD-{número}',
-        })
-        .optional(),
-
-      // Firebase Storage URLs of verification photos (uploaded before payment)
-      verificationPhotos: z.array(z.string().url({ message: 'Cada foto debe ser una dirección web válida' })).optional(),
-
-      // Scanned barcodes from verification screen
-      verificationBarcodes: z.array(z.string()).optional(),
-
-      // 💸 Blumon Operation Number (2025-12-16) - For refunds without webhook
-      // Small integer from SDK response (response.operation) needed for CancelIcc refunds
-      // Example: 12945658 (fits in Int, unlike the 12-digit referenceNumber)
-      blumonOperationNumber: z.number().int().positive().optional(),
-
-      // 📸 NON-BLOCKING PROOF-OF-SALE (2026-03-10)
-      // For SERIALIZED_INVENTORY mode: backend creates PENDING SaleVerification record
-      isPortabilidad: z.boolean().optional(),
-      serialNumbers: z.array(z.string()).optional(),
-
-      // 🛡️ IDEMPOTENCY KEY (2026-04-08) - Stripe/Square/Toast pattern
-      // Client-generated UUID v4 sent ONCE per logical payment attempt and reused
-      // on every retry of that attempt. Backend deduplicates atomically via the
-      // unique index (venueId, idempotencyKey) in the Payment table.
-      //
-      // Backwards compatible: optional field. TPV versions < v1.10.10 do not send
-      // it, and those requests fall back to the legacy referenceNumber-based check.
-      //
-      // Format: UUID v4 string (36 chars with hyphens, e.g. "a3f9b2c1-7e8d-4a5b-9c1e-2d3f4a5b6c7d").
-      // Accepted as any string up to 64 chars to allow clients to use alternative
-      // collision-resistant schemes (ULID, nanoid) if needed.
-      idempotencyKey: z.string().min(8).max(64).optional(),
-      // Links this Payment to the POS→TPV arbitration request (the POS-generated
-      // requestId). When present, recording the Payment closes the arbitration
-      // row + frees the terminal slot in the SAME transaction. Optional/additive:
-      // TPV versions that don't send it fall back to the socket-result close.
-      //
-      // 🔴 min(1), NOT min(8) — this id is generated by the REQUESTING client
-      // (`sendPaymentToTerminal` accepts any client requestId unvalidated), so its
-      // length is not ours to police here. A former min(8) rejected the ENTIRE
-      // money recording over a 7-char id → the payment got stuck in the TPV
-      // offline queue forever (permanent 400, banner the cashier can't clear).
-      // Server-side an unknown/short id is a harmless no-op (closeRowFromPaymentTx
-      // findUnique miss → return). Recording money must never fail on a
-      // correlation key's length. (idempotencyKey above KEEPS min(8): we generate
-      // it and its length protects the double-charge dedup.)
-      terminalPaymentRequestId: z.string().min(1).max(64).optional(),
+/** Los campos del cuerpo de un cobro de `/tpv/…` y `/mobile/…/fast`. Las reglas entre campos van en `conReglasDelCobro`. */
+const recordPaymentBodyFields = z.object({
+  venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
+  amount: z.number().int().nonnegative({ message: 'El monto debe ser un número entero no negativo (en centavos).' }),
+  tip: z.number().int().min(0, { message: 'La propina debe ser un número entero no negativo (en centavos).' }),
+  status: z.enum(['COMPLETED', 'PENDING', 'FAILED', 'PROCESSING', 'REFUNDED'], { message: 'Estado de pago inválido.' }),
+  // BANK_TRANSFER y OTHER son los métodos que el mesero declara A MANO porque el
+  // dinero NO pasó por Avoqado (terminal ajena, transferencia). Sin ellos la venta
+  // rápida rechazaba el cobro con 400 y la única salida del mesero era marcarlo
+  // efectivo — justo lo que descuadra el arqueo. CRYPTOCURRENCY y DIGITAL_WALLET
+  // NO se aceptan a mano a propósito: los escribe el flujo del procesador.
+  // 🔑 OPCIONAL desde 2026-08-17, y sólo cuando viaja `tenderTypeId`: con un tipo de
+  // pago del catálogo el método fiscal lo decide el SERVER desde la revisión
+  // congelada, no el cliente. El refine de abajo exige exactamente uno de los dos.
+  method: z
+    .enum(['CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'DIGITAL_WALLET', 'BANK_TRANSFER', 'OTHER'], {
+      message: 'Forma de pago inválida.',
     })
-    .refine(
-      data => {
-        // ✅ Business rule: Card payments need merchantAccountId OR blumonSerialNumber (for TIER 2 recovery)
-        // TIER 1: merchantAccountId provided directly
-        // TIER 2: blumonSerialNumber allows backend to infer merchantAccountId (SOURCE OF TRUTH)
-        // Sin `method` explícito manda el catálogo (tenderTypeId): la regla de merchant
-        // no aplica — un tipo propio nunca cobra por una terminal de Avoqado.
-        if (data.method == null) return true
-        if (['CREDIT_CARD', 'DEBIT_CARD', 'DIGITAL_WALLET'].includes(data.method)) {
-          const hasMerchantId = data.merchantAccountId != null && data.merchantAccountId !== ''
-          const hasBlumonSerial = data.blumonSerialNumber != null && data.blumonSerialNumber !== ''
-          return hasMerchantId || hasBlumonSerial // Either one allows TIER 1 or TIER 2 resolution
+    .optional(),
+
+  // 🔑 Referencia al tipo de pago del negocio ("Uber Eats", "Vale de despensa").
+  // Viaja SOLO la referencia {id, revisión}: comisión, cajón y forma SAT los
+  // resuelve el server desde `VenueTenderTypeRevision`, para que editar el
+  // catálogo mañana NO reinterprete un cobro de hoy.
+  tenderTypeId: z.string().cuid({ message: 'El ID de la forma de pago debe ser un CUID válido.' }).optional(),
+  // La revisión que el cajero tenía enfrente. Sin ella la referencia no es
+  // verificable y el server no podría congelar la semántica correcta.
+  tenderRevision: z.number().int().nonnegative({ message: 'La versión de la forma de pago debe ser un entero no negativo.' }).optional(),
+  // 🔴 "Esta venta YA OCURRIÓ y viene de mi cola offline."
+  //
+  // Sólo lo manda la cola de reintentos del POS, nunca un cobro en vivo. Cambia una
+  // cosa: con un tipo del catálogo se honra la revisión que el cajero tenía enfrente
+  // al cobrar, aunque hoy exista una más nueva o el tipo se haya apagado después.
+  // Sin esto, subir la comisión de un tipo el martes RECHAZA para siempre las ventas
+  // del lunes que no habían sincronizado — atoradas en la cola, con un banner que el
+  // cajero no puede quitar. Un desenlace ya ocurrido es un hecho, no se re-litiga.
+  // Lo que NO relaja: la revisión referenciada tiene que EXISTIR.
+  isOfflineReplay: z.boolean().optional(),
+  // Founder 3-oct / Codex r10 #3: «este efectivo lo tiene el cajero en la mano y todavía lo puede devolver». Lo mandará el
+  // intento inmediato del flujo Cobrar de la TPV (plan de registro de cobros); su cola nunca. Booleano y opcional: un cobro
+  // jamás se rechaza por este campo. Codex r11 #2: sin declararlo aquí, `validateRequest` lo borra del cuerpo. `nullish()`, no
+  // `optional()` (revisión de 6a-1): un `null` explícito —como el `externalSource: null` de iOS— no puede tumbar un cobro.
+  cobroNuevo: z.boolean({ message: 'cobroNuevo debe ser verdadero o falso.' }).nullish(),
+  // «Cobrar sin red» (D4): el turno en que se VENDIÓ; sólo lo manda la cola de la terminal al reproducir. Si ya no es el vivo,
+  // la venta queda sin turno con conciliación (nunca en el nuevo). Sin declararlo, `validateRequest` lo borraría y la venta
+  // tardía caería en silencio en el turno nuevo. No es `.cuid()` a propósito: el dinero ya se cobró y un id raro sólo puede
+  // dejarla fuera de turno (visible), nunca rechazarla. El `shiftId` que la terminal ya manda sigue sin declararse.
+  shiftIdDeLaVenta: z.string().max(64, { message: 'El turno de la venta es demasiado largo.' }).nullish(),
+  // S3 «Efectivo sin red en el turno correcto»: la caja que el POS (ANDROID/iOS) tenía abierta al cobrar; la manda su cola al
+  // reproducir una venta rápida por `/mobile/…/fast`, y desde vc-r7 #2 también el primer envío en línea. El servicio la convierte en el
+  // turno de la venta (liga 1:1 caja↔turno) y su efectivo va a ESA caja, o aparte si ya la firmaron. Misma forma que
+  // `shiftIdDeLaVenta`; sin declararla, `validateRequest` la borraría.
+  // Este esquema también valida `/tpv/orders/:o` (`recordOrderPayment`), donde se IGNORA a propósito: la TPV no tiene caja y
+  // manda `shiftIdDeLaVenta`. Sólo la lee `recordFastPayment` (la venta rápida del POS por `/mobile/…/fast`).
+  cashDrawerSessionId: z.string().max(64, { message: 'La caja de la venta es demasiado larga.' }).nullish(),
+  // Lealtad: la hora en que el aparato capturó la venta que sube de su cola (epoch ms, número o texto de dígitos). Sólo cuenta con
+  // `isOfflineReplay === true` y nunca después de la llegada (`horaDeLaVenta`, igual que el POS). Sin declararlo, `validateRequest`
+  // lo borraría. El dinero ya se cobró: un valor ilegible se descarta (la venta queda fechada a la llegada, como hoy), nunca un 400.
+  createdAtLocal: z
+    .union([z.number(), z.string().max(20, { message: 'La hora de la venta es demasiado larga.' })])
+    .nullish()
+    .catch(undefined),
+  // D7 (encargo a25cd7): cuántos ms pasaron, con el reloj del aparato, desde que se abrió el intento de tarjeta; lo manda la
+  // recuperación de la libreta de la TPV (el «Aprobado» que se registra tarde). Sólo decide el aviso de Pago rápido
+  // `LATE_CARD_RECORDED`. Sin declararlo, `validateRequest` lo borraría. El dinero ya se cobró: un valor ilegible se descarta
+  // (no hay aviso), nunca un 400.
+  edadDelIntentoMs: z.number().int().nonnegative().max(31_536_000_000).nullish().catch(undefined),
+  // Detalle legible del cobro declarado a mano ("Tarjeta (terminal externa)").
+  // nullable() NO es cosmético: iOS manda `externalSource: null` explícito en los
+  // cobros normales, así que exigir string|undefined rechazaría cada cobro en
+  // efectivo del iPad con un 400.
+  externalSource: z.string().max(50).nullable().optional(),
+  source: z.string().default('TPV'),
+  splitType: z.enum(['PERPRODUCT', 'EQUALPARTS', 'CUSTOMAMOUNT', 'FULLPAYMENT'], { message: 'Tipo de división inválido.' }),
+  staffId: z.string().min(1, { message: 'El ID del staff es requerido.' }),
+  paidProductsId: z.array(z.string()).default([]),
+
+  // 🔴 EL CLIENTE DE LA VENTA (2026-08-17). Hasta hoy este campo NO estaba declarado
+  // y `validation.ts` REEMPLAZA `req.body` con el resultado de Zod: un `customerId`
+  // enviado por el POS se DESCARTABA EN SILENCIO y la orden `FAST-*` nacía sin
+  // cliente aunque el cajero lo hubiera seleccionado. Se perdían historial, CFDI y
+  // atribución (verificado en un POS Android real: cobro de $100 con cliente → orden
+  // con `customerId NULL`).
+  //
+  // 🔑 Deliberadamente NO es `.cuid()` como en los demás schemas de este archivo:
+  // aquí el dinero YA se recibió cuando llega la petición, y un 400 por el FORMATO de
+  // un id manda el cobro a la cola de reintentos con un error permanente. Es la misma
+  // trampa que ya costó un cobro atorado para siempre en `terminalPaymentRequestId`
+  // (min(1), no min(8)). Forma solamente; que exista y sea de ESTE venue lo decide el
+  // servicio, que ante un cliente inválido registra la venta anónima y avisa.
+  //
+  // `nullable()` porque los clientes mandan `null` explícito en la venta anónima
+  // (mismo patrón que `externalSource`): exigir string|undefined rechazaría cada
+  // cobro sin cliente del iPad.
+  //
+  // 🔑 `.max(64)` DENTRO de `.catch(undefined)`, no como rechazo. La cota es real y
+  // necesaria (con `BODY_JSON_LIMIT` de 1 MB, sin ella un cliente empuja ~1 MB de
+  // string al `findUnique` y al meta del logger en CADA cobro); pero convertirla en
+  // un 400 reintroduciría justo el modo de falla que este campo evita. Con `.catch`
+  // un valor absurdo se DESCARTA —la venta se registra anónima— en vez de tumbar el
+  // cobro. Mismo patrón que `issuerCountryCode` arriba: "evidencia inválida se
+  // descarta en vez de rechazar un pago ya aprobado". Un cuid mide 25.
+  customerId: z
+    .string()
+    .trim()
+    .min(1, { message: 'El ID del cliente no puede estar vacío.' })
+    .max(64, { message: 'El ID del cliente es demasiado largo.' })
+    .nullable()
+    .optional()
+    .catch(undefined),
+
+  // Card payment fields (optional)
+  cardBrand: z.string().optional(),
+  last4: z.string().length(4).optional(),
+  typeOfCard: z.enum(['CREDIT', 'DEBIT']).optional(),
+  currency: z.string().length(3).default('MXN'),
+  bank: z.string().optional(),
+
+  // Menta integration fields (optional)
+  mentaAuthorizationReference: z.string().optional(),
+  mentaOperationId: z.string().optional(),
+  mentaTicketId: z.string().optional(),
+  token: z.string().optional(),
+  isInternational: z.boolean().default(false),
+
+  // Additive issuer-country evidence for the shadow classifier. Old TPVs omit
+  // both fields and continue through the legacy boolean path unchanged. Invalid
+  // evidence is discarded instead of rejecting an otherwise approved payment.
+  issuerCountryCode: z
+    .preprocess(value => (value === null || value === undefined ? undefined : String(value)), z.string().trim().max(10).optional())
+    .catch(undefined),
+  issuerCountrySource: z.enum(['EMV_5F28', 'PROCESSOR']).optional().catch(undefined),
+
+  // Additional fields
+  reviewRating: z.string().optional(),
+
+  // Enhanced payment tracking fields (from new database migration)
+  authorizationNumber: z.string().optional(),
+  referenceNumber: z.string().optional(),
+  maskedPan: z.string().optional(),
+  entryMode: z.enum(['CONTACTLESS', 'CONTACT', 'CHIP', 'SWIPE', 'MANUAL', 'FALLBACK', 'ONLINE', 'OTHER']).optional(),
+
+  // ⭐ Provider-agnostic merchant account tracking (2025-01-11)
+  // Allows TPV to specify which merchant account should process the payment
+  // ✅ CONDITIONAL VALIDATION: Required for card payments, null for cash
+  merchantAccountId: z.string().cuid({ message: 'El ID de la cuenta merchant debe ser un CUID válido.' }).nullable().optional(),
+  // Blumon serial number format: 10-11 character alphanumeric string (e.g., "2841548417" or "A2841548418")
+  // Used for TIER 2 merchant recovery when merchantAccountId is invalid/missing
+  blumonSerialNumber: z
+    .string()
+    .regex(/^[A-Za-z0-9]{10,11}$/, { message: 'El serial Blumon debe ser alfanumérico de 10-11 caracteres' })
+    .optional(),
+
+  // Snapshot de MERCHANT_ROUTING_RULES evaluado por la TPV para este cobro
+  // (auditoría "por qué se mostró/eligió este merchant"). Opcional — APKs viejos no lo envían.
+  routingEvaluation: z
+    .object({
+      evaluatedAt: z.string({ message: 'evaluatedAt inválido' }),
+      fallbackAll: z.boolean().optional(),
+      autoSelected: z.boolean().optional(),
+      eligibleIds: z.array(z.string()).max(20).optional(),
+      reasons: z.record(z.string(), z.array(z.string()).max(10)).optional(),
+    })
+    .passthrough()
+    .optional(),
+
+  // Split payment specific fields
+  equalPartsPartySize: z.number().int().positive().optional(),
+  equalPartsPayedFor: z.number().int().positive().optional(),
+
+  // 🔧 PRE-payment verification fields (generated ONCE when entering verification screen)
+  // orderReference is used to:
+  // 1. Name Firebase Storage photos (e.g., "FAST-1765549860972_1.jpg")
+  // 2. Set Order.orderNumber in backend (ensures photos match order)
+  // For fast payments: "FAST-{timestamp}" (generated by Android when entering VerifyingPrePayment)
+  // For order payments: Uses existing order number (e.g., "ORD-12345")
+  orderReference: z
+    .string()
+    .regex(/^(FAST|ORD|ORDER)-\d+$/, {
+      message: 'La referencia de la orden debe tener el formato FAST-{marca de tiempo} u ORD-{número}',
+    })
+    .optional(),
+
+  // Firebase Storage URLs of verification photos (uploaded before payment)
+  verificationPhotos: z.array(z.string().url({ message: 'Cada foto debe ser una dirección web válida' })).optional(),
+
+  // Scanned barcodes from verification screen
+  verificationBarcodes: z.array(z.string()).optional(),
+
+  // 💸 Blumon Operation Number (2025-12-16) - For refunds without webhook
+  // Small integer from SDK response (response.operation) needed for CancelIcc refunds
+  // Example: 12945658 (fits in Int, unlike the 12-digit referenceNumber)
+  blumonOperationNumber: z.number().int().positive().optional(),
+
+  // 📸 NON-BLOCKING PROOF-OF-SALE (2026-03-10)
+  // For SERIALIZED_INVENTORY mode: backend creates PENDING SaleVerification record
+  isPortabilidad: z.boolean().optional(),
+  serialNumbers: z.array(z.string()).optional(),
+
+  // 🛡️ IDEMPOTENCY KEY (2026-04-08) - Stripe/Square/Toast pattern
+  // Client-generated UUID v4 sent ONCE per logical payment attempt and reused
+  // on every retry of that attempt. Backend deduplicates atomically via the
+  // unique index (venueId, idempotencyKey) in the Payment table.
+  //
+  // Backwards compatible: optional field. TPV versions < v1.10.10 do not send
+  // it, and those requests fall back to the legacy referenceNumber-based check.
+  //
+  // Format: UUID v4 string (36 chars with hyphens, e.g. "a3f9b2c1-7e8d-4a5b-9c1e-2d3f4a5b6c7d").
+  // Accepted as any string up to 64 chars to allow clients to use alternative
+  // collision-resistant schemes (ULID, nanoid) if needed.
+  idempotencyKey: z.string().min(8).max(64).optional(),
+  // Links this Payment to the POS→TPV arbitration request (the POS-generated
+  // requestId). When present, recording the Payment closes the arbitration
+  // row + frees the terminal slot in the SAME transaction. Optional/additive:
+  // TPV versions that don't send it fall back to the socket-result close.
+  //
+  // 🔴 min(1), NOT min(8) — this id is generated by the REQUESTING client
+  // (`sendPaymentToTerminal` accepts any client requestId unvalidated), so its
+  // length is not ours to police here. A former min(8) rejected the ENTIRE
+  // money recording over a 7-char id → the payment got stuck in the TPV
+  // offline queue forever (permanent 400, banner the cashier can't clear).
+  // Server-side an unknown/short id is a harmless no-op (closeRowFromPaymentTx
+  // findUnique miss → return). Recording money must never fail on a
+  // correlation key's length. (idempotencyKey above KEEPS min(8): we generate
+  // it and its length protects the double-charge dedup.)
+  terminalPaymentRequestId: z.string().min(1).max(64).optional(),
+})
+
+/**
+ * Las reglas entre campos del cobro, iguales para el esquema de la TPV y el de `/mobile/…/fast` (que agrega sus campos al objeto
+ * interior y no puede perder ninguna regla).
+ */
+function conReglasDelCobro<T extends typeof recordPaymentBodyFields>(campos: T) {
+  return (
+    campos
+      .refine(
+        data => {
+          // ✅ Business rule: Card payments need merchantAccountId OR blumonSerialNumber (for TIER 2 recovery)
+          // TIER 1: merchantAccountId provided directly
+          // TIER 2: blumonSerialNumber allows backend to infer merchantAccountId (SOURCE OF TRUTH)
+          // Sin `method` explícito manda el catálogo (tenderTypeId): la regla de merchant
+          // no aplica — un tipo propio nunca cobra por una terminal de Avoqado.
+          if (data.method == null) return true
+          if (['CREDIT_CARD', 'DEBIT_CARD', 'DIGITAL_WALLET'].includes(data.method)) {
+            const hasMerchantId = data.merchantAccountId != null && data.merchantAccountId !== ''
+            const hasBlumonSerial = data.blumonSerialNumber != null && data.blumonSerialNumber !== ''
+            return hasMerchantId || hasBlumonSerial // Either one allows TIER 1 or TIER 2 resolution
+          }
+          // ✅ Business rule: Cash payments SHOULD NOT have merchantAccountId (null = correct separation for reconciliation)
+          if (data.method === 'CASH') {
+            return data.merchantAccountId == null || data.merchantAccountId === ''
+          }
+          return true
+        },
+        {
+          message:
+            'Un cobro con tarjeta necesita la cuenta de comercio o el serial de Blumon para saber a qué comercio va. Un cobro en efectivo no debe llevar cuenta de comercio',
+          path: ['merchantAccountId'],
+        },
+      )
+      // 🔴 DINERO: exactamente UNA fuente de verdad para la semántica del cobro.
+      //
+      // Con `tenderTypeId` manda el CATÁLOGO (comisión, cajón, forma SAT salen de la
+      // revisión congelada); sin él manda `method`. Aceptar los dos obligaría al server
+      // a elegir en silencio cuál gana — y esa elección decide si el dinero entra al
+      // arqueo de efectivo o no. Se rechaza en la frontera.
+      .superRefine((data, ctx) => {
+        const tieneTender = data.tenderTypeId != null
+
+        if (tieneTender && data.method != null) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'No envíes method junto con tenderTypeId: la forma de pago del catálogo ya define el método.',
+            path: ['method'],
+          })
         }
-        // ✅ Business rule: Cash payments SHOULD NOT have merchantAccountId (null = correct separation for reconciliation)
-        if (data.method === 'CASH') {
-          return data.merchantAccountId == null || data.merchantAccountId === ''
+
+        if (!tieneTender && data.method == null) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'Forma de pago inválida.',
+            path: ['method'],
+          })
         }
-        return true
-      },
-      {
-        message:
-          'Un cobro con tarjeta necesita la cuenta de comercio o el serial de Blumon para saber a qué comercio va. Un cobro en efectivo no debe llevar cuenta de comercio',
-        path: ['merchantAccountId'],
-      },
-    )
-    // 🔴 DINERO: exactamente UNA fuente de verdad para la semántica del cobro.
-    //
-    // Con `tenderTypeId` manda el CATÁLOGO (comisión, cajón, forma SAT salen de la
-    // revisión congelada); sin él manda `method`. Aceptar los dos obligaría al server
-    // a elegir en silencio cuál gana — y esa elección decide si el dinero entra al
-    // arqueo de efectivo o no. Se rechaza en la frontera.
-    .superRefine((data, ctx) => {
-      const tieneTender = data.tenderTypeId != null
 
-      if (tieneTender && data.method != null) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'No envíes method junto con tenderTypeId: el tipo de pago del catálogo ya define el método.',
-          path: ['method'],
-        })
-      }
+        // Una referencia a medias no es verificable: sin revisión el server no sabe
+        // QUÉ versión del tipo tenía el cajero enfrente al cobrar.
+        if (tieneTender && data.tenderRevision == null) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'Falta la versión de la forma de pago (tenderRevision).',
+            path: ['tenderRevision'],
+          })
+        }
 
-      if (!tieneTender && data.method == null) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Método de pago inválido.',
-          path: ['method'],
-        })
-      }
+        if (!tieneTender && data.tenderRevision != null) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'tenderRevision sin tenderTypeId no identifica ninguna forma de pago.',
+            path: ['tenderTypeId'],
+          })
+        }
+      })
+  )
+}
 
-      // Una referencia a medias no es verificable: sin revisión el server no sabe
-      // QUÉ versión del tipo tenía el cajero enfrente al cobrar.
-      if (tieneTender && data.tenderRevision == null) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Falta la versión del tipo de pago (tenderRevision).',
-          path: ['tenderRevision'],
-        })
-      }
+export const recordPaymentBodySchema = z.object({ body: conReglasDelCobro(recordPaymentBodyFields) })
 
-      if (!tieneTender && data.tenderRevision != null) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'tenderRevision sin tenderTypeId no identifica ningún tipo de pago.',
-          path: ['tenderTypeId'],
-        })
-      }
-    }),
+/**
+ * Redondeo de efectivo: el esquema PROPIO de `POST /mobile/venues/:venueId/fast`. `validateRequest` reemplaza el cuerpo con lo que
+ * el esquema declara, así que los dos campos van DENTRO de `body` (un `.extend` del objeto exterior los dejaría fuera). La ruta de la
+ * TPV sigue con `recordPaymentBodySchema`, que los descarta: su efectivo sigue exacto. La forma aquí; la regla, en el servicio.
+ */
+export const recordMobileFastPaymentBodySchema = z.object({
+  body: conReglasDelCobro(
+    recordPaymentBodyFields.extend({
+      cashRoundingCents: z
+        .number({ invalid_type_error: 'El redondeo debe ser un número entero de centavos.' })
+        .int({ message: 'El redondeo debe ser un número entero de centavos.' })
+        .min(-49, { message: 'El redondeo no puede pasar de 49 centavos.' })
+        .max(49, { message: 'El redondeo no puede pasar de 49 centavos.' })
+        .optional(),
+      cashRoundingMode: z.enum(['OFF', 'DOWN', 'NEAREST', 'UP'], { message: 'Modo de redondeo inválido.' }).optional(),
+      // Las reglas sólo leen los campos compartidos; el tipo del objeto extendido no es asignable por la invariancia de ZodObject.
+    }) as unknown as typeof recordPaymentBodyFields,
+  ),
 })
 
 // Payment routing schemas
 export const paymentRouteSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     amount: z.number().int().positive({ message: 'El monto debe ser un número entero positivo (en centavos).' }),
@@ -464,13 +495,13 @@ export const paymentRouteSchema = z.object({
 // Table management schemas
 export const tableParamsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
 })
 
 export const assignTableSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     tableId: z.string().cuid({ message: 'El ID de la mesa debe ser un CUID válido.' }),
@@ -481,7 +512,7 @@ export const assignTableSchema = z.object({
 
 export const clearTableSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     tableId: z.string().cuid({ message: 'El ID de la mesa debe ser un CUID válido.' }),
   }),
 })
@@ -489,7 +520,7 @@ export const clearTableSchema = z.object({
 // Order item management schemas
 export const addOrderItemsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -520,7 +551,7 @@ export const addOrderItemsSchema = z.object({
           externalId: z.string().max(120, { message: 'El identificador externo es demasiado largo.' }).optional().nullable(),
         }),
       )
-      .min(1, { message: 'Debe proporcionar al menos un ítem.' }),
+      .min(1, { message: 'Debe proporcionar al menos un producto.' }),
     version: z.number().int().nonnegative({ message: 'La versión debe ser un entero no negativo.' }),
   }),
 })
@@ -531,7 +562,7 @@ export const addOrderItemsSchema = z.object({
 const createOrderWithItemsItemSchema = z
   .object({
     productId: existingId('El ID del producto no es válido.').optional().nullable(),
-    name: z.string().min(1, { message: 'El nombre del ítem custom es requerido.' }).optional().nullable(),
+    name: z.string().min(1, { message: 'El nombre del producto personalizado es requerido.' }).optional().nullable(),
     quantity: z.number().int().positive({ message: 'La cantidad debe ser un entero positivo.' }),
     unitPrice: z.number().nonnegative({ message: 'El precio unitario debe ser un número no negativo en pesos.' }).optional().nullable(),
     modifierIds: z.array(z.string().cuid({ message: 'Los IDs de modificadores deben ser CUIDs válidos.' })).default([]),
@@ -541,7 +572,7 @@ const createOrderWithItemsItemSchema = z
     itemDiscountId: z.string().cuid({ message: 'El ID del descuento debe ser un CUID válido.' }).optional().nullable(),
   })
   .refine(data => !!data.productId || (!!data.name && data.unitPrice != null), {
-    message: 'Cada ítem debe tener productId o name + unitPrice.',
+    message: 'Cada producto debe tener productId o name + unitPrice.',
     path: ['productId'],
   })
   .refine(data => !data.isCortesia || !!data.cortesiaReason?.trim(), {
@@ -549,17 +580,17 @@ const createOrderWithItemsItemSchema = z
     path: ['cortesiaReason'],
   })
   .refine(data => !(data.isCortesia && data.itemDiscountId), {
-    message: 'Un ítem no puede tener cortesía y descuento al mismo tiempo.',
+    message: 'Un producto no puede tener cortesía y descuento al mismo tiempo.',
     path: ['itemDiscountId'],
   })
 
 export const createOrderWithItemsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z
     .object({
-      items: z.array(createOrderWithItemsItemSchema).min(1, { message: 'Debe proporcionar al menos un ítem.' }),
+      items: z.array(createOrderWithItemsItemSchema).min(1, { message: 'Debe proporcionar al menos un producto.' }),
       staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
       orderType: z.enum(['DINE_IN', 'TAKEOUT', 'DELIVERY', 'PICKUP']).default('TAKEOUT'),
       source: z.string().default('TPV'),
@@ -613,16 +644,16 @@ export const createOrderWithItemsSchema = z.object({
 /** hz:e82938e1:D36: retirar la venta de Cobrar que nunca se intentó cobrar. Sin cuerpo: el staff y la terminal salen del token. */
 export const retirarVentaSinCobroSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
 })
 
 export const removeOrderItemSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
-    itemId: z.string().cuid({ message: 'El ID del ítem debe ser un CUID válido.' }),
+    itemId: z.string().cuid({ message: 'El ID del producto debe ser un CUID válido.' }),
   }),
   query: z.object({
     version: z.string().regex(/^\d+$/, { message: 'La versión debe ser un número entero.' }).transform(Number),
@@ -632,7 +663,7 @@ export const removeOrderItemSchema = z.object({
 // Guest information management schemas
 export const updateGuestInfoSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -651,7 +682,7 @@ export const updateGuestInfoSchema = z.object({
 // Order-Customer relationship schemas (multi-customer support)
 export const addOrderCustomerSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -661,7 +692,7 @@ export const addOrderCustomerSchema = z.object({
 
 export const removeOrderCustomerSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
     customerId: z.string().cuid({ message: 'El ID del cliente debe ser un CUID válido.' }),
   }),
@@ -669,7 +700,7 @@ export const removeOrderCustomerSchema = z.object({
 
 export const createAndAddCustomerSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z
@@ -689,12 +720,12 @@ export const createAndAddCustomerSchema = z.object({
 // Order action schemas (comp, void, discount)
 export const compItemsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
     itemIds: z
-      .array(z.string().cuid({ message: 'Los IDs de ítems deben ser CUIDs válidos.' }))
+      .array(z.string().cuid({ message: 'Los IDs de productos deben ser CUIDs válidos.' }))
       .default([])
       .describe('Array vacío = comp entire order'),
     reason: z.string().min(1, { message: 'La razón es requerida.' }),
@@ -705,13 +736,13 @@ export const compItemsSchema = z.object({
 
 export const voidItemsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
     itemIds: z
-      .array(z.string().cuid({ message: 'Los IDs de ítems deben ser CUIDs válidos.' }))
-      .min(1, { message: 'Debe proporcionar al menos un ítem para anular.' }),
+      .array(z.string().cuid({ message: 'Los IDs de productos deben ser CUIDs válidos.' }))
+      .min(1, { message: 'Elige al menos un producto para cancelar.' }),
     reason: z.string().min(1, { message: 'La razón es requerida.' }),
     staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
     expectedVersion: z.number().int().nonnegative({ message: 'La versión debe ser un entero no negativo.' }),
@@ -720,7 +751,7 @@ export const voidItemsSchema = z.object({
 
 export const applyDiscountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z
@@ -730,7 +761,7 @@ export const applyDiscountSchema = z.object({
       reason: z.string().optional(),
       staffId: z.string().cuid({ message: 'El ID del staff debe ser un CUID válido.' }),
       itemIds: z
-        .array(z.string().cuid({ message: 'Los IDs de ítems deben ser CUIDs válidos.' }))
+        .array(z.string().cuid({ message: 'Los IDs de productos deben ser CUIDs válidos.' }))
         .optional()
         .nullable(),
       expectedVersion: z.number().int().nonnegative({ message: 'La versión debe ser un entero no negativo.' }),
@@ -756,7 +787,7 @@ export const applyDiscountSchema = z.object({
 
 export const getAvailableDiscountsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   query: z.object({
@@ -766,14 +797,14 @@ export const getAvailableDiscountsSchema = z.object({
 
 export const applyAutomaticDiscountsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
 })
 
 export const applyPredefinedDiscountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -784,7 +815,7 @@ export const applyPredefinedDiscountSchema = z.object({
 
 export const applyManualDiscountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z
@@ -812,7 +843,7 @@ export const applyManualDiscountSchema = z.object({
 
 export const applyCouponCodeSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
   body: z.object({
@@ -825,7 +856,7 @@ export const applyCouponCodeSchema = z.object({
 
 export const validateCouponSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     couponCode: z
@@ -839,7 +870,7 @@ export const validateCouponSchema = z.object({
 
 export const removeOrderDiscountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
     discountId: z.string().cuid({ message: 'El ID del descuento debe ser un CUID válido.' }),
   }),
@@ -847,7 +878,7 @@ export const removeOrderDiscountSchema = z.object({
 
 export const getOrderDiscountsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     orderId: z.string().cuid({ message: 'El ID del pedido debe ser un CUID válido.' }),
   }),
 })
@@ -871,7 +902,7 @@ const scannedProductSchema = z.object({
 /** Schema for creating a sale verification */
 export const createSaleVerificationSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     paymentId: z.string().cuid({ message: 'El ID del pago debe ser un CUID válido.' }),
@@ -887,7 +918,7 @@ export const createSaleVerificationSchema = z.object({
 /** Schema for listing sale verifications */
 export const listSaleVerificationsSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   query: z.object({
     pageSize: z.string().optional().default('20'),
@@ -902,7 +933,7 @@ export const listSaleVerificationsSchema = z.object({
 /** Schema for getting a single verification */
 export const getSaleVerificationSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     verificationId: z.string().cuid({ message: 'El ID de la verificación debe ser un CUID válido.' }),
   }),
 })
@@ -1054,7 +1085,7 @@ export const tpvFeedbackSchema = z.object({
 /** Schema for initiating a crypto payment */
 export const initiateCryptoPaymentSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z.object({
     idempotencyKey: z
@@ -1075,7 +1106,7 @@ export const initiateCryptoPaymentSchema = z.object({
 /** Schema for cancelling a crypto payment */
 export const cancelCryptoPaymentSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
   }),
   body: z
     .object({
@@ -1091,14 +1122,40 @@ export const cancelCryptoPaymentSchema = z.object({
 /** Schema for getting crypto payment status */
 export const getCryptoPaymentStatusSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     requestId: z.string().min(1, { message: 'El requestId de B4Bit es requerido.' }),
   }),
 })
 
 export const getCryptoOperationSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' }),
     idempotencyKey: z.string().regex(/^c[a-z0-9]{24}$/, 'La operación debe ser un cuid v1 válido'),
+  }),
+})
+
+/**
+ * S-motor-1: el reporte de la terminal de cómo terminó el reverso de una venta del motor. Sólo la FORMA: el folio del motor son 32
+ * hexadecimales en minúsculas (el del SDK es un UUID con guiones). Que traiga `descripcion` o `codigo`, y lo de la sucursal y la
+ * terminal, lo decide el servicio (`reversoDelMotor.service.ts`): lo ajeno contesta 404, nunca 400. `venueId` no se exige cuid
+ * por lo mismo. `reversadoEn` es la hora que la terminal observó (ISO 8601); se guarda tal cual.
+ */
+export const reportarResultadoDelReversoSchema = z.object({
+  params: z.object({
+    venueId: z.string().min(1, { message: 'La sucursal es requerida.' }),
+    folio: z.string().regex(/^[0-9a-f]{32}$/, { message: 'El folio debe ser de 32 hexadecimales en minúsculas.' }),
+  }),
+  body: z.object({
+    descripcion: z.string().max(200, { message: 'La descripción es demasiado larga.' }).nullish(),
+    codigo: z.string().max(64, { message: 'El código es demasiado largo.' }).nullish(),
+    operationNumber: z
+      .number({ invalid_type_error: 'El número de operación debe ser un número.' })
+      .int({ message: 'El número de operación debe ser entero.' })
+      .nonnegative({ message: 'El número de operación no puede ser negativo.' })
+      .nullish(),
+    reversadoEn: z
+      .string({ required_error: 'La hora del reverso es requerida.' })
+      .min(1, { message: 'La hora del reverso es requerida.' })
+      .max(64, { message: 'La hora del reverso es demasiado larga.' }),
   }),
 })

@@ -1221,7 +1221,7 @@ export async function setTerminalServesMerchant(input: {
       next = effective.filter(id => id !== merchantAccountId)
       if (next.length === 0 && slots.includes(merchantAccountId)) {
         throw new BadRequestError(
-          'Esta es la única cuenta del venue; para que la terminal deje de procesarla, asigna otra cuenta al slot del venue o cambia el slot.',
+          'Esta es la única cuenta de la sucursal; para que la terminal deje de procesarla, asigna otra cuenta al slot de la sucursal o cambia el slot.',
         )
       }
     }
@@ -2014,7 +2014,7 @@ export async function reserveAngelPaySlot(input: {
         })
         assignedSlot = 'TERTIARY'
       } else {
-        throw new ConflictError('Los 3 slots del venue están ocupados. Libera uno antes de reservar.')
+        throw new ConflictError('Los 3 slots de la sucursal están ocupados. Libera uno antes de reservar.')
       }
     }
 

@@ -34,10 +34,17 @@ import request from 'supertest'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    hybridContract: { groupBy: jest.fn().mockResolvedValue([]) }, // planDelNegocio: sin contratos de plan
     capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue([]) },
     venue: { findFirst: jest.fn(), findUnique: jest.fn() },
     venueFeature: { findFirst: jest.fn(), findMany: jest.fn() },
   },
+}))
+// Planes editables F2 (Task 10): los portones leen las versiones publicadas; esta suite prueba la regla con la v1.
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
 }))
 
 jest.mock('@/config/logger', () => ({
@@ -390,12 +397,14 @@ describe('wiring — the gates are actually present in the route files (source r
       /'\/venues\/:venueSlug\/credit-packs\/:packId\/checkout',\s*writeLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
       'pack checkout POST',
     ],
+    // hz:cf6cbc51:D1: la cotización del cobro de la cita es parte del alta (el SERVIDOR calcula, la página enseña).
+    [/'\/venues\/:venueSlug\/reservations\/quote',\s*readLimit,\s*requireReservationsPlan,/, 'appointment quote POST'],
   ])('public.routes.ts gates the create surface: %s (%s)', fragment => {
     expect(publicRoutesSrc).toMatch(fragment)
   })
 
-  it('public.routes.ts wires the gate on exactly the six paid booking surfaces without blocking release/manage', () => {
-    expect((publicRoutesSrc.match(/^\s*requireReservationsPlan,$/gm) || []).length).toBe(6)
+  it('public.routes.ts wires the gate on exactly the seven paid booking surfaces without blocking release/manage', () => {
+    expect((publicRoutesSrc.match(/^\s*requireReservationsPlan,$/gm) || []).length).toBe(7)
     // Manage-existing routes keep their original ungated chains.
     expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret\/cancel',\s*cancelLimit,\s*validateRequest/)
     expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret',\s*readLimit,\s*validateRequest/)

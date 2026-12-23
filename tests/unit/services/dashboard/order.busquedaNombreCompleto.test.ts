@@ -63,7 +63,7 @@ describe('búsqueda de ventas por nombre completo del cliente (D2)', () => {
 
   it('el resumen con una sola palabra no cambia', () => {
     const sql = ordersSqlScope(VENUE, { search: 'Ana' })
-    expect(sql.values.filter(v => v === '%Ana%')).toHaveLength(4) // folio, nombre, apellido y teléfono
+    expect(sql.values.filter(v => v === '%Ana%')).toHaveLength(7) // folio, y nombre, apellido y teléfono en la lista y en la cabecera
   })
 
   it('palabrasDeBusqueda tiene tope: un texto de cien palabras no arma cien comparaciones', () => {

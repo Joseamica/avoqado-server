@@ -101,7 +101,8 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('reports:read', venueId) // mismo candado que el reporte «Descuentos» del dashboard
       try {
-        const r = await listarDescuentosAplicados(venueId, { from, to, reason, page, pageSize })
+        // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+        const r = await listarDescuentosAplicados(venueId, { from, to, reason, page, pageSize, diaDeNegocio: true })
         return text({
           ok: true,
           periodo: { from: r.from.toISOString(), to: r.to.toISOString() },
@@ -229,7 +230,12 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
       const matches = await prisma.discount.findMany({
-        where: { ...where, name: { contains: discountName, mode: 'insensitive' as const } },
+        // Los premios de referidos no llevan cupón y comparten nombre entre sí («Premio de referidos 15 %»): no son candidatos.
+        where: {
+          ...where,
+          name: { contains: discountName, mode: 'insensitive' as const },
+          AND: [{ OR: [{ source: null }, { source: { not: 'REFERRAL_TIER' } }] }],
+        },
         select: { id: true, name: true },
         take: 5,
       })

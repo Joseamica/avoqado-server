@@ -47,6 +47,7 @@ import { addCustomerToOrder } from '@/services/tpv/order.tpv.service'
 import { CODIGO_VENTA_YA_COBRADA, MENSAJE_VENTA_YA_COBRADA } from '@/services/dashboard/manualPayment.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { updateOrderDetails } from '@/services/mobile/order.mobile.service'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 const sello = `${Date.now()}${Math.random().toString(36).slice(2, 6)}`
 /**
@@ -98,7 +99,7 @@ beforeAll(async () => {
   adminSinCobrar = await empleado('Admin', 'ADMIN')
   // El rol personalizado de Codex: el negocio le quitó «cobrar» al ADMIN; conserva «registrar pagos manuales».
   await prisma.venueRolePermission.create({
-    data: { venueId, role: 'ADMIN', permissions: [], deniedPermissions: SIN_COBRAR, modifiedBy: dueno.staffId },
+    data: { venueId, role: 'ADMIN', ...listaExacta('ADMIN', [], SIN_COBRAR), modifiedBy: dueno.staffId },
   })
   shiftId = (await prisma.shift.create({ data: { venueId, staffId: dueno.staffId, startTime: new Date() } })).id
   cocina = await empleado('Cocina', 'KITCHEN')
@@ -505,7 +506,7 @@ describe('🔴 R6-2: una sola sucursal por operación — la de la URL (Codex re
     const antes = { a: await foto(orderId, nuevo), b: await fotoDeB() }
     const conCliente = await pagoManual(adminSinCobrar, 'ADMIN', pagoDe20(orderId, nuevo), { url: venueB!, token: venueId! })
     // El servicio opera en B: el cliente de A no es de B ⇒ 400, antes de abrir la transacción.
-    expect(conCliente).toMatchObject({ status: 400, mensaje: 'El cliente seleccionado no pertenece a este venue' })
+    expect(conCliente).toMatchObject({ status: 400, mensaje: 'El cliente seleccionado no pertenece a esta sucursal' })
     const sinCliente = await pagoManual(adminSinCobrar, 'ADMIN', pagoDe20(orderId), { url: venueB!, token: venueId! })
     // Sin cliente: la venta de A no existe en B ⇒ 404 y la transacción entera se revierte (también el turno de B).
     expect(sinCliente).toMatchObject({ status: 404, mensaje: 'Orden no encontrada' })

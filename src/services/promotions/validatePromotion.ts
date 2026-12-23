@@ -76,7 +76,7 @@ export function validatePromotionForPublish(draft: PromotionDraft): ValidationRe
 
     for (const option of group.options) {
       if (option.productVenueId !== draft.venueId) {
-        errors.push(`El producto ${option.productId} no pertenece a este establecimiento.`)
+        errors.push(`El producto ${option.productId} no pertenece a esta sucursal.`)
       }
       if (!option.productActive) {
         errors.push(`El producto ${option.productId} está desactivado.`)

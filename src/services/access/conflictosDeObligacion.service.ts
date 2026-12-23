@@ -115,23 +115,40 @@ export async function conflictosPendientes(db: Db, venueId: string): Promise<Arr
  * vez por suscripción (sólo cuando `registrarConflictoDeObligacion` devolvió 'CREADO'), así que no inunda.
  */
 export function avisarConflictoCreado(
-  c: Pick<ConflictoDeObligacion, 'venueId' | 'subscriptionId' | 'kind' | 'detectedBy'> & { conflictsWith?: string[] },
+  c: Pick<ConflictoDeObligacion, 'venueId' | 'subscriptionId' | 'kind' | 'detectedBy'> & {
+    conflictsWith?: string[]
+    /** DUPLICATE_FEATURE: TODOS los códigos que la suscripción cobra aparte y el plan ya da (la fila guarda sólo el primero). */
+    featureCodes?: string[]
+    /** DUPLICATE_FEATURE: el plan y lo que se cobra aparte son renglones de la MISMA suscripción (híbrida). */
+    mismaSuscripcion?: boolean
+  },
 ): void {
-  const duplicado = c.kind === 'DUPLICATE_PLAN'
   logAction({
     venueId: c.venueId,
-    action: duplicado ? 'OBLIGACION_DUPLICADA' : 'OBLIGACION_DESCONOCIDA',
+    action: c.kind === 'UNKNOWN_PRODUCT' ? 'OBLIGACION_DESCONOCIDA' : 'OBLIGACION_DUPLICADA',
     entity: 'BillingObligationConflict',
     entityId: c.subscriptionId,
   })
+  // Task 23b (la red al final): aquí el negocio SÍ tiene el acceso; lo que sobra es el cobro aparte, y nada se cancela solo (Decisión C).
+  const queHacer =
+    c.kind === 'DUPLICATE_FEATURE'
+      ? c.mismaSuscripcion
+        ? [
+            `La suscripción ${c.subscriptionId} cobra en un renglón el plan y en otro, aparte, ${(c.featureCodes ?? []).join(', ')}, que ese plan ya incluye: el negocio lo paga dos veces.`,
+            'Nada se canceló ni se devolvió solo: soporte debe quitar a mano en Stripe SÓLO ese renglón (nunca la suscripción entera, que cobra el plan) y decidir si devuelve lo cobrado de más; al quitarlo, el conflicto se cierra solo.',
+          ]
+        : [
+            `La suscripción ${c.subscriptionId} cobra aparte ${(c.featureCodes ?? []).join(', ')}, y su plan ya lo incluye (${(c.conflictsWith ?? []).join(', ')}): el negocio lo paga dos veces.`,
+            'Nada se canceló ni se devolvió solo: soporte debe quitar a mano ese cobro aparte en Stripe (y decidir si devuelve lo cobrado de más); al cancelarlo, el conflicto se cierra solo.',
+          ]
+      : [
+          c.kind === 'DUPLICATE_PLAN'
+            ? `La suscripción ${c.subscriptionId} cobra un plan, pero el negocio ya tiene otro plan vivo (${(c.conflictsWith ?? []).join(', ')}). No se le dio acceso por ella para no encimar los dos.`
+            : `La suscripción ${c.subscriptionId} cobra algo que no sabemos representar (un producto que no es del catálogo, o un plan junto con otro cargo). No se le dio acceso por ella.`,
+          'Revísala en Stripe: si es un cobro doble, cancélala y reembolsa; si es legítima, déjala con un solo plan. Al guardar el cambio en Stripe, su aviso entrega el acceso solo y cierra el conflicto.',
+        ]
   void sendOpsAlert({
     subject: `Cobro en conflicto: ${c.subscriptionId} (venue ${c.venueId})`,
-    lines: [
-      duplicado
-        ? `La suscripción ${c.subscriptionId} cobra un plan, pero el negocio ya tiene otro plan vivo (${(c.conflictsWith ?? []).join(', ')}). No se le dio acceso por ella para no encimar los dos.`
-        : `La suscripción ${c.subscriptionId} cobra algo que no sabemos representar (un producto que no es del catálogo, o un plan junto con otro cargo). No se le dio acceso por ella.`,
-      'Revísala en Stripe: si es un cobro doble, cancélala y reembolsa; si es legítima, déjala con un solo plan. Al guardar el cambio en Stripe, su aviso entrega el acceso solo y cierra el conflicto.',
-      `Detectado por: ${c.detectedBy}.`,
-    ],
+    lines: [...queHacer, `Detectado por: ${c.detectedBy}.`],
   })
 }

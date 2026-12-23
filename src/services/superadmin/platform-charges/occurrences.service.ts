@@ -615,6 +615,7 @@ const FREQUENCY_LABELS: Record<PlatformChargeFrequency, string> = {
   WEEKLY: 'Semanal',
   BIWEEKLY: 'Quincenal',
   MONTHLY: 'Mensual',
+  YEARLY: 'Anual',
   ONE_TIME: 'Una sola vez',
 }
 const INVOICE_LABELS: Record<InvoiceCategory, string> = {

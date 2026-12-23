@@ -10,7 +10,7 @@
 import fs from 'fs'
 import path from 'path'
 
-const ARCHIVO = path.join(__dirname, '../../../../src/services/access/access.service.ts')
+const ARCHIVO = path.join(__dirname, '../../../../src/services/access/marcaBlanca.ts')
 
 describe('white-label: los permisos de delivery se filtran por la función PREMIUM', () => {
   const fuente = fs.readFileSync(ARCHIVO, 'utf8')

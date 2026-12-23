@@ -47,7 +47,7 @@ export const reportDeviceCapabilitiesSchema = z.object({
     }),
   params: z
     .object({
-      venueId: z.string().min(1, 'El venue es requerido'),
+      venueId: z.string().min(1, 'La sucursal es requerida'),
     })
     .passthrough(),
 })

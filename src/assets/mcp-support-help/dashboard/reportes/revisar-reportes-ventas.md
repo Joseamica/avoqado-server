@@ -1,6 +1,6 @@
 ---
 title: Revisar reportes de ventas
-description: Consulta resumen de ventas, ventas por producto y gráficas del inicio.
+description: Consulta resumen de ventas, ventas por producto, cancelaciones y gráficas del inicio.
 product: dashboard
 category: reportes
 featureCode: AVOQADO_REPORTS
@@ -13,7 +13,7 @@ roles:
   - ADMIN
   - MANAGER
   - VIEWER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-03
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -22,20 +22,24 @@ relatedArticles:
   - ver-saldo-disponible
 keywords:
   - resumen de ventas
+  - cancelaciones en el resumen
   - ventas por producto
   - ver mis ventas
   - el reporte no coincide con los pagos
   - una métrica sale vacía
   - exportar reporte de ventas
-  - ventas por artículo
+  - el archivo no trae mis filtros
+  - la hora del archivo no coincide
   - dentro de paquete
   - las flautas del paquete no salen como vendidas
   - las piezas de un combo no salen en el reporte
+  - productos anulados
+  - productos cancelados
 ---
 
 ## Antes de empezar
 
-Reportes de ventas se usan para analizar resultados, no solo para ver transacciones individuales. Antes de descargar o compartir un reporte, confirma periodo, sucursal, tipo de vista y si necesitas ventas por día, por producto o por método de pago.
+Reportes de ventas se usan para analizar resultados, no solo para ver transacciones individuales. Antes de descargar o compartir un reporte, confirma periodo, sucursal, tipo de vista y si necesitas ventas por día, por producto o por forma de pago.
 
 Ten presente que los reportes pueden tratar descuentos, propinas, impuestos y comisiones de forma distinta según la métrica seleccionada.
 
@@ -45,8 +49,8 @@ Ten presente que los reportes pueden tratar descuentos, propinas, impuestos y co
 2. Selecciona el rango de fechas.
 3. Elige el tipo de reporte o vista disponible.
 4. Revisa métricas como ventas brutas, descuentos, reembolsos, ventas netas, impuestos, propinas y total cobrado.
-5. Abre **Reportes > Ventas por artículo** para analizar artículos vendidos.
-6. Exporta o comparte datos solo después de confirmar filtros y sucursal.
+5. Abre **Reportes > Ventas por producto** para analizar productos vendidos.
+6. Exporta o comparte datos solo después de confirmar filtros y sucursal. Al tocar **Exportar**, el archivo trae las fechas y los filtros que ves en la pantalla (puedes cambiarlos ahí mismo). Marca al menos una sección: con un filtro de forma de pago, el desglose por forma de pago y el detalle por tipo de tarjeta no aplican. **Por periodo** trae una fila por periodo del tipo de informe que ves (por día si ves el resumen sin desglose). **Transacciones detalladas** (Premium) trae una fila por cobro o devolución, con la fecha y hora del negocio; los cobros del sistema QR anterior sólo salen en el resumen.
 
 ## Problemas frecuentes
 
@@ -54,9 +58,24 @@ Si el reporte no coincide con pagos, revisa filtros, cancelaciones, descuentos y
 
 Antes de enviar un reporte a dirección o contabilidad, guarda el rango exacto de fechas y filtros usados.
 
-## «Dentro de paquete» y «Total» en Ventas por artículo
+## El renglón «Cancelaciones» del Resumen de ventas
 
-Si un extra está ligado a un platillo del menú (por ejemplo, las flautas de papa que se eligen dentro de un paquete), esas unidades no cuentan como venta suelta del platillo: salen aparte en la columna **Dentro de paquete**, y **Total** suma las sueltas más las de paquete. Un platillo que sólo se vendió dentro de paquetes también aparece, con 0 sueltas. Las dos columnas salen sólo cuando en el periodo se vendió algún extra ligado, y también van en el CSV.
+En **Reportes > Resumen de ventas** aparece un renglón informativo: **Cancelaciones**, que dice, por ejemplo, «2 cuentas canceladas · 3 cuentas con productos cancelados». No suma a ninguna venta ni a ningún total: sólo te dice cuántas cuentas tuvieron una cancelación o un producto cancelado. Su ayuda dice «De las cuentas abiertas en este periodo».
+
+- **El número de cuentas canceladas:** al tocarlo abre **Ventas > Historial de ventas** en la pestaña **Cancelados**, con las mismas fechas del Resumen.
+- **El número de cuentas con productos cancelados:** al tocarlo abre **Ventas > Historial de ventas** con el filtro **Con productos cancelados** y las mismas fechas. Dentro de cada cuenta, **Actividad** dice el motivo y quién lo hizo, y el nombre del producto cuando quedó registrado al cancelarlo (algunas cancelaciones antiguas no lo guardaron).
+- **Un número en 0 no se puede tocar:** sólo los números mayores que 0 abren **Historial de ventas**.
+- Si no hubo ninguna, el renglón dice **Sin cancelaciones en este periodo**.
+- El periodo es el de las cuentas **abiertas** en esas fechas: una cuenta que se abrió ayer y se canceló hoy cuenta en ayer.
+- Sólo cuenta lo que se registró con **Cancelar producto** (en versiones anteriores de las apps, **Anular producto**). Un producto que se quitó con **Quitar** en la terminal, que quitó la plataforma de reparto o que se quitó desde la pantalla de cocina no cuenta en el número de cuentas con productos cancelados.
+- Sólo lo ven las personas que también pueden ver **Historial de ventas**. Si no lo ves y deberías, pídele a quien administra tu cuenta el permiso para ver **Historial de ventas**.
+- No aparece cuando el Resumen está filtrado por forma de pago o por cuenta de comercio. Quita ese filtro para verlo.
+
+Los pasos para revisar cada lista están en la guía de **Ver el historial de ventas**.
+
+## «Dentro de paquete» y «Total» en Ventas por producto
+
+Si un extra está ligado a un producto del menú (por ejemplo, las flautas de papa que se eligen dentro de un paquete), esas unidades no cuentan como venta suelta del platillo: salen aparte en la columna **Dentro de paquete**, y **Total** suma las sueltas más las de paquete. Un platillo que sólo se vendió dentro de paquetes también aparece, con 0 sueltas. Las dos columnas salen sólo cuando en el periodo se vendió algún extra ligado, y también van en el CSV.
 
 No suman dinero: el precio va en el producto principal (el paquete). Las unidades sueltas, las ventas y los totales de siempre no cambian. La columna usa la liga actual del extra: si ligas o desligas un extra hoy, también cambian los días pasados.
 

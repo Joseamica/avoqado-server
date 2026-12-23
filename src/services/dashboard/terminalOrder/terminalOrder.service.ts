@@ -15,6 +15,20 @@ import logger from '@/config/logger'
 import { uploadFileToStorage, buildStoragePath } from '@/services/storage.service'
 import { signApprovalToken, signSerialAssignmentToken } from './token.service'
 import { buildMagicLinkUrls, buildSerialAssignmentUrls } from './urls'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import cuid from 'cuid'
+import type { TerminalOrder, TerminalOrderItem } from '@prisma/client'
+import { ConflictError, NotFoundError } from '@/errors/AppError'
+import {
+  conCasoSiElImporteNoCuadra,
+  darDestino,
+  pesos,
+  porQueNoSePuede,
+  registrarAbono,
+  type DepositoNormalizado,
+} from '@/services/depositos/depositos.service'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 export function calculateTotals(items: CreateOrderItemInput[]): OrderTotals {
   if (items.length === 0) {
@@ -175,6 +189,7 @@ export async function assignSerials(input: AssignSerialsInput) {
       throw new Error(`Ese número de serie ya está en uso: ${existing.serialNumber}`)
     }
 
+    const { sinCaja } = await cajaPorDefectoDelNegocio(tx, order.venueId, 'TPV_ANDROID')
     const terminalsToCreate = input.items.flatMap(payload => {
       const item = itemsById[payload.orderItemId]
       return payload.units.map(unit => ({
@@ -185,6 +200,7 @@ export async function assignSerials(input: AssignSerialsInput) {
         name: unit.name.trim(),
         serialNumber: unit.serial.trim(),
         type: 'TPV_ANDROID' as const,
+        sinCaja,
         status: 'PENDING_ACTIVATION' as const,
         activationCode: generateActivationCode(),
         activationCodeExpiry: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
@@ -264,7 +280,8 @@ const MAX_PROOF_BYTES = 10 * 1024 * 1024 // 10 MB
 const ALLOWED_PROOF_MIME = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp'])
 
 export async function uploadSpeiProof(input: UploadSpeiProofInput) {
-  const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId } })
+  // Planes libres C2: la forma de aprobación viaja en la misma lectura (la omite `serverOnlyOmit`); no se lee la marca del estreno.
+  const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId }, omit: { aprobacionSpei: false } })
   // Same answer for "missing" and "another venue's": no existence oracle across tenants.
   if (!order || order.venueId !== input.venueId) throw new Error('Pedido no encontrado')
   if (order.paymentMethod !== 'SPEI') {
@@ -292,7 +309,11 @@ export async function uploadSpeiProof(input: UploadSpeiProofInput) {
     'image/webp': 'webp',
   }
   const ext = extByMime[input.file.mimetype]
-  const path = buildStoragePath(`venues/${order.venueId}/tpv-orders/${order.id}/proof.${ext}`)
+  // LIGA (todo pedido de antes del estreno): exactamente como B, `proof.<ext>` (la URL de los correos ya enviados) y `where { id }`.
+  // CON_DEPOSITO: un archivo por subida y la escritura condicionada al estado; un rechazo no pisa el archivo de nadie.
+  const conDeposito = order.aprobacionSpei === 'CON_DEPOSITO'
+  const nombre = conDeposito ? `proof-${cuid()}.${ext}` : `proof.${ext}`
+  const path = buildStoragePath(`venues/${order.venueId}/tpv-orders/${order.id}/${nombre}`)
   const proofUrl = await uploadFileToStorage(input.file.buffer, path, input.file.mimetype)
 
   const token = signApprovalToken({ orderId: order.id, action: 'approve' })
@@ -300,19 +321,45 @@ export async function uploadSpeiProof(input: UploadSpeiProofInput) {
 
   const wasRejected = order.paymentStatus === 'REJECTED'
 
-  const updated = await prisma.terminalOrder.update({
-    where: { id: order.id },
-    data: {
-      paymentStatus: 'PROOF_UPLOADED',
-      speiProofUrl: proofUrl,
-      speiProofMimeType: input.file.mimetype,
-      speiProofUploadedAt: new Date(),
-      speiApprovalToken: token,
-      speiTokenExpiresAt: tokenExpiresAt,
-      speiRejectionReason: null,
-    },
-    include: { items: true },
-  })
+  const escribir = () =>
+    prisma.terminalOrder.update({
+      where: conDeposito ? { id: order.id, paymentStatus: { in: ['AWAITING_PROOF', 'REJECTED'] } } : { id: order.id },
+      data: {
+        paymentStatus: 'PROOF_UPLOADED',
+        speiProofUrl: proofUrl,
+        speiProofMimeType: input.file.mimetype,
+        speiProofUploadedAt: new Date(),
+        speiApprovalToken: token,
+        speiTokenExpiresAt: tokenExpiresAt,
+        speiRejectionReason: null,
+      },
+      include: { items: true },
+    })
+  let updated: Awaited<ReturnType<typeof escribir>>
+  try {
+    updated = await escribir()
+  } catch (err) {
+    if (conDeposito && (err as { code?: string } | null)?.code === 'P2025')
+      throw new ConflictError('Este pedido ya no acepta comprobantes', 'PEDIDO_NO_ACEPTA_COMPROBANTES')
+    throw err
+  }
+  // Codex C r5 #5: quién subió cada comprobante CON_DEPOSITO (sin transacción: `logAction` sin esperar, nunca tumba la subida).
+  // LIGA queda exactamente como en develop.
+  if (conDeposito)
+    void logAction({
+      staffId: input.staffId,
+      venueId: order.venueId,
+      action: 'PEDIDO_TERMINAL_COMPROBANTE_SUBIDO',
+      entity: 'TerminalOrder',
+      entityId: order.id,
+      data: {
+        orderNumber: order.orderNumber,
+        archivo: nombre,
+        nombreOriginal: input.file.originalname,
+        mimeType: input.file.mimetype,
+        desdeRechazo: wasRejected,
+      },
+    })
 
   // Fire sales notification (with attachment + magic links).
   // Don't fail the upload flow if email fails.
@@ -399,13 +446,20 @@ export async function approveSpei(input: ApproveSpeiInput) {
     }),
   )
 
-  // Fire emails #4 (customer payment confirmed) + #5 (sales assign serials).
-  // Same emails as the Stripe webhook handler — keep behavior identical.
+  await avisarPagoSpeiAprobado(updated, order.items, serialToken)
+  return updated
+}
+
+/**
+ * Emails #4 (customer payment confirmed) + #5 (sales assign serials), después del commit. Same emails as the Stripe webhook handler —
+ * keep behavior identical. Lo comparten la liga del correo (`approveSpei`) y la aprobación con depósito (Planes libres C2).
+ */
+async function avisarPagoSpeiAprobado(updated: TerminalOrder, items: TerminalOrderItem[], serialToken: string): Promise<void> {
   try {
     const { default: emailSvc } = await import('@/services/email.service')
     await emailSvc.sendTerminalOrderPaymentConfirmed({
       order: updated as any,
-      items: order.items,
+      items,
     })
   } catch (err) {
     logger.error('SPEI approve: failed to send payment-confirmed email', {
@@ -417,7 +471,7 @@ export async function approveSpei(input: ApproveSpeiInput) {
     const urls = buildSerialAssignmentUrls(updated.id, serialToken)
     await emailSvc.sendTerminalOrderSerialAssignmentRequest({
       order: updated as any,
-      items: order.items,
+      items,
       serialAssignmentUrl: urls.serialAssignmentUrl,
       adminUiUrl: urls.adminUiUrl,
     })
@@ -426,12 +480,98 @@ export async function approveSpei(input: ApproveSpeiInput) {
       error: err instanceof Error ? err.message : String(err),
     })
   }
+}
 
-  return updated
+/** Quién aprueba con depósito (su correo queda en `speiApprovedBy`, como el de ventas en la liga). */
+export async function quienAprueba(staffId: string): Promise<{ id: string; email: string }> {
+  const s = await prisma.staff.findUnique({ where: { id: staffId }, select: { email: true } })
+  return { id: staffId, email: s?.email ?? staffId }
+}
+
+/**
+ * Planes libres C2: la revisión autenticada de un pedido SPEI con los datos de su depósito (la única forma de pagar uno
+ * `CON_DEPOSITO`; la base lo exige). Dos pasos: registrar el abono en su transacción (el dinero comprobado no se pierde con un
+ * rollback) y, en otra, aplicarlo al pedido y pagarlo. Un abono ya aplicado a este pedido es `yaEstaba` (respuesta perdida).
+ */
+export async function aprobarSpeiConDeposito(
+  orderId: string,
+  staff: { id: string; email: string },
+  i: { comprobanteSubidoEn: Date; deposito: DepositoNormalizado },
+): Promise<{ pedido: TerminalOrder; yaEstaba: boolean }> {
+  const leerPedido = (db: Pick<typeof prisma, 'terminalOrder'>) => db.terminalOrder.findUnique({ where: { id: orderId } })
+  // Codex C r1 #1: la misma llave con otro importe deja su caso de dinero (lo abre el envoltorio, con la transacción ya revertida).
+  const abono = await conCasoSiElImporteNoCuadra(() =>
+    prisma.$transaction(async tx => {
+      const pedido = await leerPedido(tx)
+      if (!pedido) throw new NotFoundError('Pedido no encontrado')
+      if (pedido.paymentMethod !== 'SPEI') throw new ConflictError('Este pedido no es por SPEI', 'PEDIDO_NO_ES_SPEI')
+      return registrarAbono(tx, i.deposito, { venueId: pedido.venueId, staffId: staff.id, registradoEnPedidoId: pedido.id })
+    }),
+  )
+  if (abono.destino === 'PEDIDO_TERMINAL' && abono.terminalOrderId === orderId) {
+    const pedido = await prisma.terminalOrder.findUniqueOrThrow({ where: { id: orderId } })
+    return { pedido, yaEstaba: true }
+  }
+
+  const serialToken = signSerialAssignmentToken(orderId)
+  const tokenExpires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+  // Codex C r4 #1: si el depósito ya tiene otro destino, el 409 de `darDestino` abre su caso después del rollback.
+  const pedido = await conCasoSiElImporteNoCuadra(() =>
+    prisma.$transaction(async tx => {
+      const actual = await leerPedido(tx)
+      if (!actual) throw new NotFoundError('Pedido no encontrado')
+      // Codex C r5 #1 y r7 #2: antes que el estado del pedido y el importe, como «Confirmar» y «Devolver» (r14 #3): un depósito ya
+      // usado en otro destino se dice tal cual, con su caso. La garantía sigue siendo el CAS de `darDestino`.
+      const porQue = await porQueNoSePuede(tx, abono.id, actual.venueId, { tipo: 'PEDIDO_TERMINAL', id: orderId, venueId: actual.venueId })
+      if (porQue) throw porQue
+      if (actual.paymentStatus !== 'PROOF_UPLOADED')
+        throw new ConflictError(`El pedido no tiene comprobante por revisar (estado actual: ${actual.paymentStatus})`, 'SIN_COMPROBANTE')
+      if (abono.montoCents !== actual.totalCents)
+        throw new ConflictError(
+          `El depósito es de ${pesos(abono.montoCents)} y el pedido de ${pesos(actual.totalCents)}. Si falta o sobra, devuélvelo y pide una transferencia por el total`,
+          'IMPORTE_NO_CUADRA',
+        )
+      await darDestino(
+        tx,
+        abono.id,
+        abono.revision,
+        { venueId: actual.venueId, staffId: staff.id },
+        { destino: 'PEDIDO_TERMINAL', terminalOrderId: orderId },
+      )
+      const pagado = await tx.terminalOrder.updateMany({
+        where: { id: orderId, paymentStatus: 'PROOF_UPLOADED', speiProofUploadedAt: i.comprobanteSubidoEn },
+        data: {
+          paymentStatus: 'PAID',
+          fulfillmentStatus: 'AWAITING_SERIALS',
+          speiApprovedAt: new Date(),
+          speiApprovedBy: staff.email,
+          speiApprovalToken: null,
+          speiTokenExpiresAt: null,
+          serialAssignmentToken: serialToken,
+          serialAssignmentTokenExpiresAt: tokenExpires,
+        },
+      })
+      if (pagado.count !== 1) throw new ConflictError('Subieron otro comprobante: revísalo', 'COMPROBANTE_CAMBIO')
+      // La liga del correo (familia A) no audita su PAID en B; este camino sí, con quien aprobó.
+      await writeLegacyActivityAuditTx(tx, {
+        staffId: staff.id,
+        venueId: actual.venueId,
+        action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
+        entity: 'TerminalOrder',
+        entityId: orderId,
+        data: { orderNumber: actual.orderNumber, depositoId: abono.id, totalCents: actual.totalCents, aprobadoPor: staff.email },
+      })
+      return tx.terminalOrder.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } })
+    }),
+  )
+
+  await avisarPagoSpeiAprobado(pedido, pedido.items, serialToken)
+  return { pedido, yaEstaba: false }
 }
 
 export async function rejectSpei(input: RejectSpeiInput) {
-  const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId } })
+  // La forma del pedido viaja en la misma consulta (Codex C r6 #2), como en la subida.
+  const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId }, omit: { aprobacionSpei: false } })
   if (!order) throw new Error('Pedido no encontrado')
   if (order.paymentStatus !== 'PROOF_UPLOADED') {
     throw new Error(`El pedido no tiene comprobante por revisar (estado actual: ${order.paymentStatus})`)
@@ -451,6 +591,17 @@ export async function rejectSpei(input: RejectSpeiInput) {
       include: { items: true },
     }),
   )
+  // Codex C r6 #2: el rechazo de un comprobante CON_DEPOSITO deja su asiento, como la subida (`logAction` sin esperar, nunca tumba el
+  // rechazo). Hoy sólo llega por la liga del correo, que no identifica a una persona. LIGA queda exactamente como en develop.
+  if (order.aprobacionSpei === 'CON_DEPOSITO')
+    void logAction({
+      staffId: null,
+      venueId: order.venueId,
+      action: 'PEDIDO_TERMINAL_COMPROBANTE_RECHAZADO',
+      entity: 'TerminalOrder',
+      entityId: order.id,
+      data: { orderNumber: order.orderNumber, motivo: input.reason, via: 'liga' },
+    })
 
   // Fire customer rejection email — don't fail the rejection if email fails
   try {

@@ -23,6 +23,8 @@ import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
 export interface TablesVersions {
   tablesVersion: string
   floorPlanVersion: string
+  /** Colores de mesa por tiempo, de la MISMA fila SQL que la versión (el POS pinta con esto y se entera al cambiar). */
+  tableTimeColors: { enabled: boolean; orangeMinutes: number; redMinutes: number }
 }
 
 /** Los `*Sum` son la suma de `updatedAt` en ms, como TEXTO exacto (un `bigint` sumado no cabe sin pérdida en un `number`). */
@@ -36,6 +38,9 @@ export interface TablesVersionRow {
   elementCount: number
   elementSum: string
   ownershipRule: boolean
+  tableTimeColorsEnabled: boolean
+  tableTimeOrangeMinutes: number
+  tableTimeRedMinutes: number
 }
 
 /** Cuánto se reusa una versión ya calculada para el mismo venue: 4 aparatos en el mismo segundo = 1 consulta. */
@@ -71,7 +76,7 @@ export function tablesVersionSql(venueId: string): Prisma.Sql {
            o.c AS "orderCount", o.s AS "orderSum",
            a.c AS "areaCount", a.s AS "areaSum",
            e.c AS "elementCount", e.s AS "elementSum",
-           r.v AS "ownershipRule"
+           r.v AS "ownershipRule", r.ce AS "tableTimeColorsEnabled", r.co AS "tableTimeOrangeMinutes", r.cr AS "tableTimeRedMinutes"
     FROM (SELECT COUNT(*)::int AS c, ${SUMA_MS(Prisma.sql`tm."updatedAt"`)} AS s FROM "Table" tm
           WHERE tm."venueId" = ${venueId}
             AND (tm."active" = true OR EXISTS (
@@ -91,8 +96,11 @@ export function tablesVersionSql(venueId: string): Prisma.Sql {
                 WHERE "venueId" = ${venueId}) a
     CROSS JOIN (SELECT COUNT(*)::int AS c, ${SUMA_MS(Prisma.sql`"updatedAt"`)} AS s FROM "FloorElement"
                 WHERE "venueId" = ${venueId} AND "active" = true) e
-    CROSS JOIN (SELECT COALESCE((SELECT vs."enforceTableOwnership" FROM "VenueSettings" vs
-                                 WHERE vs."venueId" = ${venueId}), false) AS v) r`
+    CROSS JOIN (SELECT COALESCE(vs."enforceTableOwnership", false) AS v,
+                       COALESCE(vs."tableTimeColorsEnabled", true) AS ce,
+                       COALESCE(vs."tableTimeOrangeMinutes", 45) AS co,
+                       COALESCE(vs."tableTimeRedMinutes", 90) AS cr
+                FROM (SELECT 1) one LEFT JOIN "VenueSettings" vs ON vs."venueId" = ${venueId}) r`
 }
 
 /** sha256 de las piezas, recortado a 16 hex (la misma longitud que la huella del plano del dashboard). */
@@ -111,8 +119,17 @@ export function versionsFromRow(row: TablesVersionRow): TablesVersions {
       String(row.orderSum),
       'propiedad',
       row.ownershipRule === true,
+      'colores',
+      row.tableTimeColorsEnabled,
+      row.tableTimeOrangeMinutes,
+      row.tableTimeRedMinutes,
     ]),
     floorPlanVersion: versionHash(['areas', row.areaCount, String(row.areaSum), 'elementos', row.elementCount, String(row.elementSum)]),
+    tableTimeColors: {
+      enabled: row.tableTimeColorsEnabled,
+      orangeMinutes: row.tableTimeOrangeMinutes,
+      redMinutes: row.tableTimeRedMinutes,
+    },
   }
 }
 
@@ -126,6 +143,9 @@ const EMPTY_ROW: TablesVersionRow = {
   elementCount: 0,
   elementSum: '0',
   ownershipRule: false,
+  tableTimeColorsEnabled: true,
+  tableTimeOrangeMinutes: 45,
+  tableTimeRedMinutes: 90,
 }
 
 /** La versión tal como está en la base, sin caché. */

@@ -25,7 +25,11 @@ import {
   procesarEfectos,
 } from './_mundoComisiones'
 
-jest.mock('@/services/shared/cashDrawerPosting', () => ({ postCashRefundToDrawer: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  postCashRefundToDrawer: jest.fn().mockResolvedValue(undefined),
+  // hz:de3ca3e4:D1 (v12.1 B2): el reembolso guarda su caja al guardarse; sin gaveta abierta = la regla de hoy.
+  marcaDeLaCajaAlGuardar: jest.fn(async () => ({ cajaAlGuardar: 'NINGUNA' })),
+}))
 jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
 
 const PROVEEDOR = 'PAGO_F3_PRUEBA'

@@ -48,7 +48,7 @@ export async function enableCryptoForVenue(venueId: string) {
 
       return sanitizeConfig(updated)
     }
-    throw new BadRequestError('Crypto ya está configurado para este venue')
+    throw new BadRequestError('Crypto ya está configurado para esta sucursal')
   }
 
   const venue = await prisma.venue.findUnique({
@@ -100,7 +100,7 @@ const B4BIT_SECRET_KEY_PATTERN = /^[0-9a-fA-F]{64}$/
  */
 export async function completeCryptoSetup(venueId: string, deviceId: string, secretKey: string) {
   const existing = await prisma.venueCryptoConfig.findUnique({ where: { venueId } })
-  if (!existing) throw new NotFoundError('Crypto no está habilitado para este venue')
+  if (!existing) throw new NotFoundError('Crypto no está habilitado para esta sucursal')
   if (existing.status === CryptoConfigStatus.INACTIVE) {
     throw new BadRequestError('Crypto está desactivado. Reactívalo primero.')
   }
@@ -175,7 +175,7 @@ export async function getCryptoConfig(venueId: string) {
  */
 export async function disableCrypto(venueId: string) {
   const existing = await prisma.venueCryptoConfig.findUnique({ where: { venueId } })
-  if (!existing) throw new NotFoundError('Crypto no está habilitado para este venue')
+  if (!existing) throw new NotFoundError('Crypto no está habilitado para esta sucursal')
 
   const updated = await prisma.venueCryptoConfig.update({
     where: { venueId },

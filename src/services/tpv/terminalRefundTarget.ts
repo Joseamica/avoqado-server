@@ -87,6 +87,13 @@ export function seDevuelveEnTerminal(payment: { method: string; source: string |
   return CARD_METHODS.has(payment.method) && payment.source === 'TPV'
 }
 
+/** ¿Se pagó con tarjeta, la cobrara quien la cobrara: nuestra terminal, otra («Tarjeta (terminal externa)», forma SAT 04/28) o en línea? */
+export function esCobroConTarjeta(payment: Pick<CobroParaDevolver, 'method' | 'tenderSatFormaPago' | 'externalSource'>): boolean {
+  if (CARD_METHODS.has(payment.method)) return true
+  if (payment.tenderSatFormaPago && FORMAS_SAT_DE_TARJETA.has(payment.tenderSatFormaPago)) return true
+  return /^tarjeta/i.test(payment.externalSource ?? '')
+}
+
 /**
  * Pesos → centavos sin arrastrar el error de punto flotante.
  * Redondear CADA monto antes de restar evita que `0.1 + 0.2` se convierta en
@@ -104,7 +111,7 @@ export function resolveTerminalRefundTarget(payment: RefundablePaymentSnapshot |
   // Aislamiento por tenant antes que nada: nunca se abre en una terminal el
   // cobro de otro negocio, aunque quien pregunta tenga el id.
   if (payment.venueId !== venueId) {
-    return { eligible: false, reason: 'WRONG_VENUE', message: 'Ese cobro no pertenece a este establecimiento.' }
+    return { eligible: false, reason: 'WRONG_VENUE', message: 'Ese cobro no pertenece a esta sucursal.' }
   }
 
   if (payment.status !== 'COMPLETED') {
@@ -158,9 +165,10 @@ export function sePuedeEscogerComoDevolver(payment: CobroParaDevolver): boolean 
   // Saldo a favor (spec 2026-10-30; S8b): lo que es de saldo a favor sólo regresa a saldo a favor, nunca efectivo, transferencia ni tarjeta.
   // Ese medio sólo vive en la fila de una devolución a saldo: sin esto, el detalle la ofrecía para «Devolver con».
   if (payment.tenderSystemKind === TenderSystemKind.STORE_CREDIT) return false
-  if (CARD_METHODS.has(payment.method) || METODOS_DE_PROCESADOR.has(payment.method)) return false
-  if (payment.tenderSatFormaPago && FORMAS_SAT_DE_TARJETA.has(payment.tenderSatFormaPago)) return false
-  if (/^tarjeta/i.test(payment.externalSource ?? '')) return false
+  // «Pagado en línea» (hz:fa9494ad:D14): el anticipo de una reserva se cobró en línea; ese dinero nunca estuvo en la caja y sólo
+  // regresa a la tarjeta por la reserva. Sin esto, su fila (`OTHER` + `EXTERNAL_RECORDED`) dejaba escoger «Efectivo».
+  if (payment.tenderSystemKind === TenderSystemKind.RESERVATION_PREPAYMENT) return false
+  if (esCobroConTarjeta(payment) || METODOS_DE_PROCESADOR.has(payment.method)) return false
   if (payment.source === 'DELIVERY_PLATFORM') return false
   if (payment.fundsFlow == null) return !CANALES_EN_LINEA.has(payment.source ?? '')
   return !paymentIsAvoqadoSettled(payment)
@@ -203,6 +211,9 @@ export function sinSaldoAFavorPorque(payment: CobroParaDevolver): string | null 
   // Lo pagado con saldo regresa a su sobre (`refundToGiftCardBalance`), nunca a un saldo nuevo.
   if (payment.tenderSystemKind === TenderSystemKind.GIFT_CARD) return 'Lo pagado con tarjeta de regalo regresa a su misma tarjeta.'
   if (payment.tenderSystemKind === TenderSystemKind.STORE_CREDIT) return 'Esto ya es un saldo a favor.'
+  // hz:fa9494ad:D14: el anticipo sigue en el procesador en línea; un saldo a favor aquí lo duplicaría cuando la reserva lo devuelva.
+  if (payment.tenderSystemKind === TenderSystemKind.RESERVATION_PREPAYMENT)
+    return 'Lo pagado en línea al reservar se devuelve desde la reservación.'
   // El cobro de una app de reparto lo devuelve la app: ese dinero nunca estuvo en el local.
   if (payment.source === 'DELIVERY_PLATFORM') return 'Lo cobrado por una app de reparto se devuelve desde la app.'
   return null

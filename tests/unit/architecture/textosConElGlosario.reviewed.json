@@ -1,0 +1,156 @@
+{
+  "archivosInternos": {
+    "src/services/pos-sync/": "Puente con SoftRestaurant (legacy): errores de la cola, no los lee nadie del negocio",
+    "src/services/delivery-channels/": "Errores internos del mapeo de Rappi, Uber y Deliverect con los campos de SU API; van al log",
+    "src/services/dashboard/chatbot-actions/action-classifier.service.ts": "Instrucciones para el modelo del asistente, no texto de pantalla",
+    "src/services/dashboard/chatbot-actions/definitions/": "Instrucciones y ejemplos para el modelo del asistente, no texto de pantalla",
+    "src/services/master-catalog/catalogImportStaged": "Invariantes internas de la importación del catálogo",
+    "src/services/master-catalog/catalogImportReviewLines.service.ts": "Invariantes internas de la importación del catálogo",
+    "src/services/master-catalog/catalogExport.service.ts": "Invariantes internas de la exportación del catálogo",
+    "src/jobs/playtelecomEventSimReassignment.job.ts": "Tarea interna de una sola vez; nadie del negocio la ve",
+    "src/config/swagger.ts": "Documentación técnica de la API",
+    "src/jobs/venue-commission-settlement.job.ts": "Reporte de liquidación que sólo recibe Avoqado; su Excel conserva los nombres de pestaña y columnas"
+  },
+  "textos": [
+    {
+      "archivo": "src/controllers/superadmin/merchantAccount.controller.ts",
+      "texto": "target es requerido con type (\"venue\" o \"organization\") e id",
+      "porque": "Nombra el valor exacto que espera la API"
+    },
+    {
+      "archivo": "src/middlewares/validateVenueAccess.middleware.ts",
+      "texto": "No tienes acceso a este establecimiento",
+      "porque": "Las apps ANDROID ya instaladas comparan este texto exacto (RespuestaProhibida.kt) para saber que se quitó el acceso"
+    },
+    {
+      "archivo": "src/middlewares/validateVenueAccess.middleware.ts",
+      "texto": "No tienes acceso a este venue",
+      "porque": "Las apps ANDROID ya instaladas comparan este texto exacto (RespuestaProhibida.kt) para saber que se quitó el acceso"
+    },
+    {
+      "archivo": "src/routes/superadmin/billing.schemas.ts",
+      "texto": "El tipo de cliente debe ser ORGANIZATION, VENUE o STANDALONE",
+      "porque": "Nombra el valor exacto que espera la API"
+    },
+    {
+      "archivo": "src/routes/superadmin/platformCharges.schemas.ts",
+      "texto": "El tipo de cliente debe ser ORGANIZATION, VENUE o STANDALONE",
+      "porque": "Nombra el valor exacto que espera la API"
+    },
+    {
+      "archivo": "src/services/access/conflictosDeObligacion.service.ts",
+      "texto": "Cobro en conflicto: ${} (venue ${})",
+      "porque": "Aviso interno para el equipo de Avoqado"
+    },
+    {
+      "archivo": "src/services/appUpdate/audienceTargeting.ts",
+      "texto": "targetType VENUES requiere al menos una sucursal en targetVenueIds",
+      "porque": "Nombra el valor exacto que espera la API"
+    },
+    {
+      "archivo": "src/services/commerce-channels/shopify/shopify.connect.service.ts",
+      "texto": "Esa app no es de la misma organización de Shopify que tu tienda: créala con la cuenta dueña de la tienda y vuelve a pegar sus llaves.",
+      "porque": "La organización es la de Shopify, no la de Avoqado"
+    },
+    {
+      "archivo": "src/services/dashboard/assistant.dashboard.service.ts",
+      "texto": "# ASISTENTE INTELIGENTE PARA ADMINISTRACIÓN DE RESTAURANTE ## [ROL Y OBJETIVO] Eres un asistente especializado en análisis de datos y operaciones de restaurante",
+      "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
+    },
+    {
+      "archivo": "src/services/dashboard/auth.service.ts",
+      "texto": "No tienes acceso a este establecimiento",
+      "porque": "Las apps ANDROID ya instaladas comparan este texto exacto (RespuestaProhibida.kt) para saber que se quitó el acceso"
+    },
+    {
+      "archivo": "src/services/dashboard/chatbot-conversation/assistant-capability-registry.service.ts",
+      "texto": "ventas de otro venue",
+      "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
+    },
+    {
+      "archivo": "src/services/dashboard/chatbot-conversation/conversation-planner.service.ts",
+      "texto": "datos de otro venue",
+      "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
+    },
+    {
+      "archivo": "src/services/dashboard/chatbot-conversation/tool-catalog.service.ts",
+      "texto": "Venue commission totals: calculated, paid in staff pay statements (Pago al personal), and top earners.",
+      "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
+    },
+    {
+      "archivo": "src/services/dashboard/reservationSettings.service.ts",
+      "texto": "Para cobrar por adelantado o pedir depósito en reservaciones necesitas conectar Stripe en Configuración › Integraciones. Mientras tanto elige «Pagar en el local",
+      "porque": "Cita el botón «Pagar en el local» del DASHBOARD con sus palabras; cambia cuando cambie el botón"
+    },
+    {
+      "archivo": "src/services/dashboard/semantic-injection-detector.service.ts",
+      "texto": "You are a security classifier for a restaurant/retail operations chatbot. Your ONLY job is to decide whether a user message is a legitimate venue-management req",
+      "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
+    },
+    {
+      "archivo": "src/services/dashboard/superadmin.service.ts",
+      "texto": "New venue \"La Taquería\" approved",
+      "porque": "Dato de ejemplo en inglés"
+    },
+    {
+      "archivo": "src/services/dashboard/text-to-sql-assistant.service.ts",
+      "texto": "CONTEXTO DEL VENUE ACTIVO: El usuario está autenticado en el venue con slug \"${}\". Si la pregunta menciona otro venue distinto, deja claro que solo puedes respo",
+      "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
+    },
+    {
+      "archivo": "src/services/dashboard/text-to-sql-assistant.service.ts",
+      "texto": "You are a business data assistant with strict access controls to protect confidential information. SCHEMA CONTEXT: ${} ═════════════════════════════════════════",
+      "porque": "Instrucciones para el modelo del asistente, no texto de pantalla"
+    },
+    {
+      "archivo": "src/services/fiscal/productosSinClaveSat.ts",
+      "texto": "Establecimientos de comida rápida",
+      "porque": "Nombre oficial de la clave en el catálogo del SAT"
+    },
+    {
+      "archivo": "src/services/fiscal/productosSinClaveSat.ts",
+      "texto": "Establecimientos para comer y beber",
+      "porque": "Nombre oficial de la clave en el catálogo del SAT"
+    },
+    {
+      "archivo": "src/services/fiscal/satCatalog.ts",
+      "texto": "Residentes en el Extranjero sin Establecimiento Permanente en México",
+      "porque": "Nombre oficial del catálogo del SAT"
+    },
+    {
+      "archivo": "src/services/mobile/areaTicketV7.mobile.service.ts",
+      "texto": "Descuento del artículo",
+      "porque": "Nombre guardado con el descuento en ventas viejas; las lecturas lo comparan"
+    },
+    {
+      "archivo": "src/services/mobile/auth.mobile.service.ts",
+      "texto": "No tienes acceso a este establecimiento",
+      "porque": "Las apps ANDROID ya instaladas comparan este texto exacto (RespuestaProhibida.kt) para saber que se quitó el acceso"
+    },
+    {
+      "archivo": "src/services/mobile/sync.mobile.service.ts",
+      "texto": "${}: el id directo y el local nombran cuentas distintas",
+      "porque": "Aquí «local» es el id que pone el aparato sin red, no la sucursal"
+    },
+    {
+      "archivo": "src/services/mobile/sync.mobile.service.ts",
+      "texto": "MERGE_ORDERS: el id directo y el local nombran cuentas distintas",
+      "porque": "Aquí «local» es el id que pone el aparato sin red, no la sucursal"
+    },
+    {
+      "archivo": "src/services/shared/repartoDescuentoTx.ts",
+      "texto": "Descuento del artículo",
+      "porque": "Nombre guardado con el descuento en ventas viejas; las lecturas lo comparan"
+    },
+    {
+      "archivo": "src/services/shared/turnoDeCaja.ts",
+      "texto": "turno ABIERTO con endTime: la app no produce ese estado y bloqueaba toda apertura del venue (409 permanente)",
+      "porque": "Motivo técnico que queda en la bitácora"
+    },
+    {
+      "archivo": "src/services/support/data/capabilities/openOrders.ts",
+      "texto": "En el local",
+      "porque": "Tipo de cuenta «En el local» (comer ahí), igual que en el DASHBOARD; no es la sucursal"
+    }
+  ]
+}

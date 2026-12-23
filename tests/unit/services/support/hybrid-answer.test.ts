@@ -831,7 +831,7 @@ describe('draftSupportAnswer', () => {
     expect(DRAFT_INSTRUCTIONS).toMatch(/asteriscos/)
     expect(DRAFT_INSTRUCTIONS).toMatch(/no empieces con sí o no salvo que la guía lo diga explícitamente/i)
     expect(DRAFT_INSTRUCTIONS).toContain(
-      'Si das un precio de Avoqado, cópialo como viene en la guía y agrégale «+ IVA» (por ejemplo, «$999 al mes + IVA»). Nunca sumes el IVA ni des un total.',
+      'Si das un precio de Avoqado, cópialo como viene en la guía y agrégale «+ IVA» (por ejemplo, «$200 + IVA»). Nunca sumes el IVA ni des un total.',
     )
   })
 
@@ -1350,11 +1350,14 @@ describe('internal manual pages: cited by title, never by link (R1-08)', () => {
 // la repro real (sellos: 4 pasos en el panel, 3 en el POS, y sus dos condiciones) perdía «Estado del Programa en Activo» y «no
 // agregues el cliente … ni lo intentes otra vez». Con la biblioteca real.
 describe('a guide never goes out without its conditions (T-F5)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const card = real('dashboard/clientes/configurar-tarjeta-de-sellos')
   const stamp = real('android/lealtad/sello-que-no-se-sumo')
-  const ACTIVE = 'el *Estado del Programa* tiene que estar en *Activo*'
+  // hz:be99f328:D42: la condición de la guía cambió; antes «el *Estado del Programa* tiene que estar en *Activo*».
+  // Codex r2 #2: la condición entera (con cliente, el tope del día y los puntos apagados), no sólo la excepción.
+  const ACTIVE =
+    'las ventas con cliente suman sello (hasta las *Visitas con sello por cliente al día*) aunque en *Clientes* › *Programa de Lealtad* el *Programa de Puntos* esté en *Inactivo*'
   const WARNING = 'no agregues el cliente desde esa pantalla ni lo intentes otra vez'
   const cite = (g: LibraryGuide, quote: string, text = quote): DraftLine => ({ text, guideId: g.id, quote })
   // Todos los pasos de las dos guías y sus dos condiciones: 9 líneas, cada una con su cita literal.
@@ -1366,11 +1369,7 @@ describe('a guide never goes out without its conditions (T-F5)', () => {
       cite(card, 'Escribe los *Sellos para llenar la cartilla* y, en *Cómo se lee el premio*, el nombre del premio.'),
       cite(card, 'En *Qué se gana*, elige *Un producto gratis*, *Un porcentaje* o *Un monto fijo*.'),
       cite(card, 'Toca *Guardar programa*: sale «Programa de sellos guardado».'),
-      cite(
-        card,
-        'en *Clientes* › *Programa de Lealtad* el *Estado del Programa* tiene que estar en *Activo*',
-        `Para que las ventas den sellos, ${ACTIVE}.`,
-      ),
+      cite(card, ACTIVE, `Con la tarjeta prendida, ${ACTIVE}.`),
       cite(stamp, 'Si a la venta le faltó el cliente, toca *Agregar cliente*, arriba a la derecha de esa pantalla.'),
       cite(stamp, 'Búscalo y tócalo. Si queda ligado, sale «Cliente agregado: …»'),
       cite(stamp, 'Revisa lo que dice esa pantalla sobre el sello'),
@@ -1405,7 +1404,7 @@ describe('a guide never goes out without its conditions (T-F5)', () => {
 
   it("Codex's repro: the literal guide shows the steps of a guide only with its conditions, in both orders", () => {
     const first = literalSupportAnswer([card, stamp], null)
-    expect(first).toContain(wholeGuide(card.body)) // its 4 steps and «Estado del Programa … Activo»
+    expect(first).toContain(wholeGuide(card.body)) // its 4 steps and «Programa de Puntos … Inactivo»
     expect(first).toContain(ACTIVE)
     expect(first).not.toContain('toca *Agregar cliente*') // the POS guide goes as its card: no step without its warning
     expect(first).not.toContain(stamp.summary) // T-F6 (H3): nor its summary
@@ -1453,7 +1452,7 @@ describe('a guide never goes out without its conditions (T-F5)', () => {
 
 // T-F6: la lista completa de la pasada exhaustiva de Codex (codex-tf-exhaustiva.md), con la biblioteca real.
 describe('T-F6: what the code writes never drops what the guide attaches (Codex exhaustive)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const stamp = real('android/lealtad/sello-que-no-se-sumo')
 
@@ -1487,7 +1486,7 @@ describe('T-F6: what the code writes never drops what the guide attaches (Codex 
 // («confírmalo para ajustar el inventario» sin «no repitas el conteo»). Sale su tarjeta: título, avisos de acceso, que es larga
 // y su enlace (una interna, su fuente del manual).
 describe('T-F6: a guide that does not fit whole goes as its card, never as summarised instructions (H3)', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const contar = real('android/inventario/contar-existencia')
   const cardOf = (g: LibraryGuide, access: HelpAccess | null) =>
@@ -1576,7 +1575,7 @@ describe('T-F6: a guide that does not fit whole goes as its card, never as summa
 // the venue line, the resend notice and the old-version notice with the offer. Over the cap, the card as before. Drafted answers
 // keep 1,500, or 2,000 with «Importante».
 describe('T-F10c: the literal guide goes whole up to SUPPORT_LITERAL_CAP', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const unique = library.filter((g, i) => library.findIndex(o => o.id === g.id) === i)
   const real = (id: string) => library.find(g => g.id === id)!
   const source = (g: LibraryGuide) => (g.internal ? supportManualSource(g.title) : g.publicUrl)
@@ -1663,7 +1662,7 @@ describe('T-F10c: the literal guide goes whole up to SUPPORT_LITERAL_CAP', () =>
 const missingAt = (g: LibraryGuide, line: number): MissingLine => ({ guideId: g.id, line })
 
 describe('T-F7 to T-F13: what the judge says is missing, by line number, sends the literal guide instead of the draft', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   /** The 7 drafts the judge rejected in the exam b-tf6-r1 (`salida.rechazada` of c04, c05, c21, c23, c29, c63 and c65), as they were. */
   const REJECTED: Record<string, SupportDraft> = {
@@ -1672,19 +1671,20 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
       intro: null,
       steps: [
         {
-          text: 'Entra a *Configuración > Editar Local > Imágenes y contacto*.',
+          text: 'Entra a *Configuración > Información de la sucursal > Contacto e Imágenes*.',
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Entra a **Configuración > Editar Local > Imágenes y contacto**.',
+          quote: 'Entra a **Configuración > Información de la sucursal > Contacto e Imágenes**.',
+        },
+        // hz:a3cf9914:D31: la guía cambió esos dos pasos (cada imagen se guarda con su propio botón); la cita sigue a la guía de hoy.
+        {
+          text: 'Cambia el logo y la portada: cada uno se guarda con su propio botón, no con *Guardar*.',
+          guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
+          quote: 'Cambia el logo y la portada: cada uno se guarda con su propio botón, no con **Guardar**.',
         },
         {
-          text: 'Actualiza el logo según lo que permita la pantalla.',
+          text: 'Toca *Guardar* para el teléfono, el sitio web, el correo y los colores.',
           guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Actualiza logo, imagen principal o fotos del local según lo que permita la pantalla.',
-        },
-        {
-          text: 'Guarda y valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.',
-          guideId: 'dashboard/configuracion/configurar-imagenes-contacto',
-          quote: 'Guarda y valida la información desde otra sesión o con otro usuario si el cambio afecta canales públicos.',
+          quote: 'Toca **Guardar** para el teléfono, el sitio web, el correo y los colores (el logo y la portada ya quedaron guardados).',
         },
       ],
     },
@@ -1832,9 +1832,9 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
             'En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.',
         },
         {
-          text: 'Elige el tipo de artículo y toca *Siguiente*.',
+          text: 'Elige el tipo de producto y toca *Siguiente*.',
           guideId: 'dashboard/menu/crear-producto',
-          quote: 'Elige el tipo de artículo y toca *Siguiente*.',
+          quote: 'Elige el tipo de producto y toca *Siguiente*.',
         },
         {
           text: 'Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*.',
@@ -1843,10 +1843,10 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
         },
         { text: 'Toca *Finalizar*.', guideId: 'dashboard/menu/crear-producto', quote: 'Toca *Finalizar*.' },
         {
-          text: 'El panel guarda el producto nuevo sólo si tienes permiso para crear productos y para editar el inventario, y si tu negocio tiene incluida la función de inventario.',
+          text: 'Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas.',
           guideId: 'dashboard/menu/crear-producto',
           quote:
-            'El panel guarda el producto nuevo sólo si tienes permiso para crear productos y para editar el inventario, y si tu negocio tiene incluida la función de inventario.',
+            'Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas.',
         },
       ],
     },
@@ -1865,7 +1865,7 @@ describe('T-F7 to T-F13: what the judge says is missing, by line number, sends t
     ],
     c63: ['Si no ves una sucursal, tu usuario no está asignado o el local no está disponible para tu cuenta.'],
     c65: [
-      'Si al tocar *Finalizar* sale cualquier «Error», también esos dos, no lo vuelvas a crear ni le pidas a otra persona que lo cree: pudo quedar creado en un primer intento.',
+      'Si al tocar *Finalizar* sale cualquier otro «Error», no lo vuelvas a crear ni le pidas a otra persona que lo cree: pudo quedar creado aunque saliera el error.',
     ],
   }
   /** T-F8: the line numbers of a guide whose texts, joined, are exactly this quote (one sentence, or two in a row). */
@@ -2168,7 +2168,7 @@ renglones que sigue aquí. [10] ¿Y otra oración? [11] Sí.`)
 // quote inside a sentence or a table row stays whole (j21), and the judge is told the quotes were already checked letter by letter
 // (the fixed review). These pin what the judge RECEIVES; what it decides is the exam's.
 describe('T-F10: the judge reads ONE copy of each guide: as it is, with the number of each line inserted', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   const judgeRequest = async (question: string, draft: SupportDraft, cited: LibraryGuide[]) => {
     const { client, create } = fakeClient({ supported: true, missing: [] })
@@ -2195,27 +2195,20 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
     steps: p.steps.map(s => ({ ...s, guideId: p.guideId })),
   })
 
-  it('j21: «El plan Pro cuesta $999 al mes + IVA.» reaches the judge with its quote whole, the whole Pro row and both «+ IVA» rules', async () => {
+  it('j21: the referral to «Tu plan» reaches the judge with its quote whole and the guide without any plan price', async () => {
     const pair = pairs.find(p => p.id === 'j21')!
     const draft = draftOfPair(pair)
     const overview = real('general/overview')
     expect(reason(draft, [overview])).toBe('ok')
     const { request, input } = await judgeRequest(pair.question, draft, [overview])
     const [sent] = input.guides
-    // one copy: the guide with its numbers; the quote keeps its padding («**Pro**        | $999 / mes»), as the draft copied it
+    // one copy: the guide with its numbers
     expect(Object.keys(sent)).toEqual(['id', 'title', 'body'])
     expect(sent.body).toBe(numberedGuide(overview.body).numbered)
     expect(sent.body.replace(/\[\d+\] /g, '')).toBe(overview.body)
-    expect(sent.body).toContain('**Pro**        | $999 / mes')
-    expect(sent.body).toMatch(/\[\d+\] \| \*\*Pro\*\* {8}\| \$999 \/ mes/)
-    // a table row is ONE line, whole, and «sin IVA» is a line of its own
-    const lines = numberedGuide(overview.body).lines
-    const pro = lines.filter(l => l.includes('$999 / mes'))
-    expect(pro).toHaveLength(1)
-    // T-F21: the price cell carries «+ IVA» (c06 of b-tf19-r1); the quote of j21 is still its start
-    expect(pro[0]).toMatch(/^\| \*\*Pro\*\* \| \$999 \/ mes \+ IVA \| Todo Free \+ .+ \|$/)
-    expect(lines).toContain('Precios de referencia en pesos mexicanos, sin IVA.')
-    // the house rule reaches the judge: «+ IVA» next to a price the guide gives «sin IVA» is fine; a price without it is false
+    expect(sent.body).toContain('El precio vigente de tu plan está en «Tu plan», en Facturación.')
+    expect(sent.body).not.toMatch(/\$\s?(?:499|999|1,?699)/)
+    // the house rule about «+ IVA» still reaches the judge (it applies to any price Avoqado gives)
     const [fine, bad] = String(request.instructions).split('ES FALSO')
     expect(fine).toContain('- Escribir «+ IVA» junto a un precio que la guía da «sin IVA».')
     expect(bad).toContain('da un precio con el IVA sumado o dado como total, o da un precio (con $, «pesos» o «MXN») sin «+ IVA» junto.')
@@ -2240,9 +2233,9 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
             'Los datos siempre dependen del local activo. Si administras varias sucursales, cambia primero a la sucursal donde está la terminal.',
         },
         {
-          text: 'Abre *Terminales* y busca la terminal por nombre, identificador o estado.',
+          text: 'Abre *Dispositivos* y busca la terminal por nombre, identificador o estado.',
           guideId: id,
-          quote: 'Abre **Terminales**.\n2. Busca la terminal por nombre, identificador o estado.',
+          quote: 'Abre **Dispositivos**.\n2. Busca la terminal por nombre, identificador o estado.',
         },
         {
           text: 'Si sigue sin aparecer asignada, contacta a soporte.',
@@ -2261,7 +2254,7 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
     for (const quote of quotesOf(draft)) expect(numbered.replace(/\[\d+\] /g, '')).toContain(quote)
     expect(quotesOf(draft).filter(q => !numbered.includes(q))).toEqual([draft.steps[0].quote, draft.steps[1].quote])
     expect(numbered).toContain('Los datos siempre dependen del local activo. [5] Si administras varias sucursales')
-    expect(numbered).toContain('Abre **Terminales**.\n[7] 2. Busca la terminal')
+    expect(numbered).toContain('Abre **Dispositivos**.\n[7] 2. Busca la terminal')
     // what the judge said was missing (line 5) is still that line; T-F13: the whole guide goes, with that line in its place
     expect(missingLineText([terminals], { guideId: id, line: 5 })).toBe(
       'Si administras varias sucursales, cambia primero a la sucursal donde está la terminal.',
@@ -2292,14 +2285,16 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
     }
     // T-F10b: j15 and j16 quote the price sentence as T-F10.2 left it in general/overview, without its link (and j16 keeps its
     // altered amount, $899)
-    const price =
-      'Precios de referencia en pesos mexicanos, sin IVA. Confirma siempre el precio vigente en la página de precios de Avoqado.'
+    const price = 'El precio vigente de tu plan está en «Tu plan», en Facturación.'
     for (const id of ['j15', 'j16']) expect([id, quotesOf(draftOfPair(pairs.find(p => p.id === id)!)).includes(price)]).toEqual([id, true])
     expect(pairs.find(p => p.id === 'j16')!.steps[0].text).toBe('El plan Pro cuesta $899 al mes.')
     expect(JSON.stringify(pairs)).not.toContain('avoqado.io/pricing')
     // measured on 17-nov: with T-F8's copy 34 of the 46 quotes were whole; now 38 (the 8 that are not cross a sentence: j05, j06,
-    // j15, j16, j19 and j20). T-F13 adds 8 pairs (49 quotes, 41 whole: the 8 others cross a sentence of their step).
-    expect([whole, total]).toEqual([79, 95])
+    // j15, j16, j19 and j20). T-F13 adds 8 pairs (49 quotes, 41 whole: the 8 others cross a sentence of their step). Encargo 553f45
+    // (24-nov): j26 also quotes the new step 4 of crear-producto (the pieces), one more whole quote.
+    // B4 (27-nov): j15 and j16 now quote a sentence of the referral, whole (80 before). hz:456f47b2:D1 (17-dic): the connector's
+    // guide offers Google or password, so j19 and j20 have one step more each and all their quotes are whole (82 of 96 before).
+    expect([whole, total]).toEqual([86, 98])
   })
 
   // T-F13 (ruling T-F13.3): the mini-exam measured only `supported`. These pairs measure `missing`: every claim is true, every step
@@ -2330,16 +2325,16 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
   // T-F10.2 (c06): the drafter copied «Confirma siempre el precio vigente en `avoqado.io/pricing`.» as a step and the fixed review
   // stopped it (review-contact). The sentence says the same without the link; a draft that copies it now passes. T-F13: if the judge
   // gives it as missing, the literal goes, and general/overview does not fit whole: its card, never its «Planes» section.
-  it('c06: the price sentence of general/overview has no link; a draft that copies it passes the fixed review', () => {
+  it('c06: general/overview no price of a plan: it refers to «Tu plan» (no link); a draft that copies it passes the fixed review', () => {
     const overview = real('general/overview')
-    const sentence = 'Confirma siempre el precio vigente en la página de precios de Avoqado.'
-    expect(overview.body).toContain(`Precios de referencia en pesos mexicanos, sin IVA. ${sentence}`)
+    const sentence = 'El precio vigente de tu plan está en «Tu plan», en Facturación.'
+    expect(overview.body).toContain(sentence)
     expect(overview.body).not.toContain('avoqado.io/pricing')
+    expect(overview.body).not.toMatch(/\$\s?(?:499|999|1,?699)/)
     const draft: SupportDraft = {
       covered: true,
-      // T-F21: the Pro row as it is now, with «+ IVA» in its price cell
-      intro: { text: 'El plan Pro cuesta $999 / mes + IVA.', guideId: overview.id, quote: '| **Pro**        | $999 / mes + IVA |' },
-      steps: [{ text: 'Confirma el precio vigente en la página de precios de Avoqado.', guideId: overview.id, quote: sentence }],
+      intro: { text: sentence, guideId: overview.id, quote: sentence },
+      steps: [{ text: sentence, guideId: overview.id, quote: sentence }],
     }
     expect(reason(draft, [overview])).toBe('ok')
     const line = numberedGuide(overview.body).lines.indexOf(sentence) + 1
@@ -2351,29 +2346,22 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
     const text = hybridFallback({ reply: 'literal' }, [overview]).compose(null)
     expect(text).toBe(literalSupportAnswer([overview], null))
     expect(text).toContain(SUPPORT_GUIDE_TOO_LONG)
-    expect(text).not.toContain('$999 / mes')
+    expect(text).not.toContain('$999')
   })
 
-  // T-F21 (c06 of b-tf19-r1): the drafter quoted only the price cell, «$999 / mes» (10 characters), and the fixed review stopped it
-  // (review-quote: a quote measures at least 12); the literal of general/overview is its card, without the price. Each price of the
-  // plans table now carries «+ IVA» (founder, 5-nov: «+ IVA» next to what Avoqado sells, never the total), so the cell cited alone
-  // measures 16 and passes. The 12-character rule did not change: the quote of b-tf19-r1 is still rejected.
-  it('c06 (b-tf19-r1): a price cell of the plans table cited alone passes the fixed review; the 10-character quote still does not', () => {
+  // T-F21 (c06 of b-tf19-r1), B4: general/overview no longer writes any plan price (the editor can change them): a draft that
+  // quotes the referral to «Tu plan» passes the fixed review, and a price of a plan is no longer a quote in the guide. The
+  // 12-character rule did not change.
+  it('c06 (b-tf19-r1): the referral to «Tu plan» passes the fixed review; a plan price is not in the guide', () => {
     const overview = real('general/overview')
     const draftWith = (quote: string): SupportDraft => ({
       covered: true,
-      intro: { text: 'El plan Pro cuesta $999 / mes + IVA.', guideId: overview.id, quote },
-      steps: [
-        {
-          text: 'Confirma siempre el precio vigente en la página de precios de Avoqado.',
-          guideId: overview.id,
-          quote: 'Confirma siempre el precio vigente en la página de precios de Avoqado.',
-        },
-      ],
+      intro: { text: 'El precio de tu plan está en Tu plan.', guideId: overview.id, quote },
+      steps: [{ text: 'Revisa Tu plan.', guideId: overview.id, quote: 'El precio vigente de tu plan está en «Tu plan», en Facturación.' }],
     })
-    expect(reason(draftWith('$999 / mes + IVA'), [overview])).toBe('ok')
-    expect(reason(draftWith('$999 / mes'), [overview])).toBe('quote')
-    for (const cell of ['$499 / mes + IVA', '$999 / mes + IVA', '$1,699 / mes + IVA']) expect(overview.body).toContain(`| ${cell} |`)
+    expect(reason(draftWith('El precio vigente de tu plan está en «Tu plan», en Facturación.'), [overview])).toBe('ok')
+    expect(reason(draftWith('$999 / mes + IVA'), [overview])).toBe('quote')
+    expect(reason(draftWith('«Tu plan»'), [overview])).toBe('quote')
   })
 
   // T-F21 (c72 of b-tf19-r1): «no me llegan los pedidos de Uber» is a keyword of the delivery guide, but no line of it said what to
@@ -2479,7 +2467,7 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
   })
 
   it('every guide of the library: its one copy without the numbers is the guide byte for byte, and every line has its number in order', () => {
-    const all = loadSupportLibrary({ allowDraft: true })
+    const all = loadSupportLibrary()
     expect(all.length).toBeGreaterThanOrEqual(138)
     for (const g of all) {
       expect([g.id, /\[\d+\] /.test(g.body)]).toEqual([g.id, false])
@@ -2495,7 +2483,7 @@ describe('T-F10: the judge reads ONE copy of each guide: as it is, with the numb
 // for the warning of line 13. T-F13 (PARADA): nothing is appended, so there is nothing to sort: any real line of the cited guide sends
 // the whole guide, where line 9 comes with its own warnings and line 13 next to 14.
 describe('T-F13: Codex repros on the reservations guide: any real line the judge gives sends the whole guide', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const reservations = library.find(g => g.id === 'dashboard/reservaciones/confirmar-o-cancelar-reservacion')!
   const id = reservations.id
   const at = (n: number) => numberedGuide(reservations.body).lines[n - 1]
@@ -2528,7 +2516,9 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
   }
 
   it('repro 1: the cancel step (line 9) given as missing for a check-in question: the whole guide, the step with every warning of its own', async () => {
-    expect(at(9)).toBe('Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: sale «Reservación cancelada».')
+    expect(at(9)).toBe(
+      'Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada».',
+    )
     expect(reason(checkIn, [reservations])).toBe('ok')
     const { client } = fakeClient({ supported: true, missing: [{ guideId: id, line: 9 }] })
     const verdict = await judgeSupportDraft(
@@ -2543,10 +2533,11 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
   })
 
   it('repro 2: line 14 given for the warning of line 13, or both: the whole guide, with 13 and 14 together', () => {
+    // hz:ea4f509b:D2 (r16): la advertencia de la 13 es la de la duda sin internet, y la 14 dice qué hacer con ella.
     expect(at(13)).toBe(
-      'Si al cancelar sale un error, no lo repitas: la reservación pudo quedar cancelada, con su depósito o sus créditos en proceso.',
+      'Si se va el internet al tocar *Confirmar Cancelación*, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.».',
     )
-    expect(at(14)).toBe('Pide que lo revise una persona del equipo de Avoqado.')
+    expect(at(14)).toBe('Espera unos segundos y vuelve a abrir la reservación: si dice *Cancelada*, sí quedó.')
     expect(reason(cancel, [reservations])).toBe('ok')
     literal(cancel, [missingAt(reservations, 14)])
     literal(cancel, [missingAt(reservations, 13), missingAt(reservations, 14)])
@@ -2555,7 +2546,8 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
 
   it('every line of the guide, a step or a condition, with or without a button: the same signal, the whole guide', () => {
     const n = numberedGuide(reservations.body).lines.length
-    expect(n).toBe(14)
+    // 21 desde hz:ea4f509b:D2 (r16): «Cancelando…», la duda sin internet (13–15), otro error (16–17) y la devolución que tarda (20); 24 desde hz:ea4f509b:D7: la cita con pago obligatorio nace al pagar (22–24); 27 desde hz:fa9494ad:D4: cuánto cobra el pago obligatorio (25–26); 27 desde hz:nube0000:na59c6c6: «Deshacer llegada» (27); 28 desde hz:97e5caff:D1: «Completar» no cobra (28).
+    expect(n).toBe(28)
     for (let line = 1; line <= n; line++) literal(cancel, [missingAt(reservations, line)])
   })
 })
@@ -2564,7 +2556,7 @@ describe('T-F13: Codex repros on the reservations guide: any real line the judge
 // (scrubSupportText): en la vuelta siguiente entender y la redacción veían la pregunta, pero no que se le mandó una guía. Ahora esa
 // respuesta entra al historial como los títulos de sus guías, nunca como su texto. Lo que cabe en el historial no cambia.
 describe('T-F11: a literal answer too long for the history reaches the next turn as the titles of its guides, never its text', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const real = (id: string) => library.find(g => g.id === id)!
   // 2,868 whole: over the 2,000 a history turn may have.
   const liga = real('dashboard/ventas/crear-liga-pago')
@@ -2628,7 +2620,7 @@ describe('T-F11: a literal answer too long for the history reaches the next turn
 // as drafted, the person gets the WHOLE guide verbatim, or its card if it does not fit. Codex's two repros of codex-tf12, and the
 // promise that no path ever outputs a partial guide section.
 describe('T-F13: no appended line and no partial section: the draft, the whole guide or its card', () => {
-  const library = loadSupportLibrary({ allowDraft: true })
+  const library = loadSupportLibrary()
   const unique = library.filter((g, i) => library.findIndex(o => o.id === g.id) === i)
   const real = (id: string) => library.find(g => g.id === id)!
   const source = (g: LibraryGuide) => (g.internal ? supportManualSource(g.title) : g.publicUrl)
@@ -2647,11 +2639,16 @@ describe('T-F13: no appended line and no partial section: the draft, the whole g
 
   // Codex P1 (codex-tf12, finding 1): «Importante» appended line 16 of the categories guide («Si sigue ahí, revisa que no tenga
   // productos…»), which belongs to DELETING a category and whose condition is line 15, to an answer about EDITING one.
-  it('Codex repro 1: line 16 of the categories guide on an «editar» question sends the whole guide, with line 15 before it', async () => {
+  // hz:5fad4f26:D1 (1-dic): the guide grew (the reporting area) and its «Eliminar» bullet now says what the panel shows today, so
+  // the two lines are found by their text instead of by a fixed number. Same repro: the line that depends on «Eliminar» (what to do),
+  // right after its condition (the delete was rejected), on a question about EDITING.
+  it('Codex repro 1: the line that depends on «Eliminar» in the categories guide, on an «editar» question, sends the whole guide with its condition before it', async () => {
     const cat = real('dashboard/menu/crear-o-editar-categoria')
     const lines = numberedGuide(cat.body).lines
-    expect(lines[15]).toBe('Si sigue ahí, revisa que no tenga productos (muévelos o bórralos antes) y que tengas permiso para borrar.')
-    expect(lines[14]).toMatch(/^Si tocas \*Eliminar\*, confirmas y la categoría sigue en pantalla/)
+    const condition = lines.findIndex(l => l.startsWith('Si tocas *Eliminar* y no se borra, sale el aviso'))
+    expect(condition).toBeGreaterThan(0)
+    const dependent = condition + 1
+    expect(lines[dependent]).toBe('Muévelos o elimínalos antes y vuelve a intentarlo.')
     const edit: SupportDraft = {
       covered: true,
       intro: null,
@@ -2665,18 +2662,19 @@ describe('T-F13: no appended line and no partial section: the draft, the whole g
       ],
     }
     expect(reason(edit, [cat])).toBe('ok')
-    // the judge's line as Codex gave it (in T-F12 with its first words, «Si sigue ahí, revisa»: they matched, and it was appended)
-    const m16 = missingAt(cat, 16)
-    expect(hybridDraftOutcome(edit, [cat], true, [m16])).toEqual({ reply: 'literal', fallback: 'judge-rejected' })
-    expect(judgeMissingSignal(edit, [cat], [m16])).toBe(true)
-    const { client } = fakeClient({ supported: true, missing: [{ guideId: cat.id, line: 16 }] })
+    // the judge's line as Codex gave it (in T-F12 with its first words, «Si sigue ahí, revisa»: they matched, and it was appended).
+    // The judge numbers the lines from 1.
+    const missing = missingAt(cat, dependent + 1)
+    expect(hybridDraftOutcome(edit, [cat], true, [missing])).toEqual({ reply: 'literal', fallback: 'judge-rejected' })
+    expect(judgeMissingSignal(edit, [cat], [missing])).toBe(true)
+    const { client } = fakeClient({ supported: true, missing: [{ guideId: cat.id, line: dependent + 1 }] })
     const verdict = await judgeSupportDraft(client, { question: '¿Cómo edito una categoría?', draft: edit, guides: [cat] }, pricing)
     expect(hybridDraftOutcome(edit, [cat], verdict.supported, verdict.missing)).toEqual({ reply: 'literal', fallback: 'judge-rejected' })
     const text = hybridFallback({ reply: 'literal' }, [cat]).compose(null)
     expect(text).toBe(literalSupportAnswer([cat], null))
     expect(text).toContain(wholeGuide(cat.body))
-    // line 16 goes right after its own condition, line 15 (deleting a category), as the guide has it
-    expect(text).toContain(`${lines[14]} ${lines[15]}`)
+    // the dependent line goes right after its own condition (deleting a category), as the guide has it
+    expect(text).toContain(`${lines[condition]} ${lines[dependent]}`)
     expect(text).not.toContain('Importante:')
   })
 
@@ -2715,9 +2713,9 @@ describe('T-F13: no appended line and no partial section: the draft, the whole g
       intro: { text: 'El plan Pro cuesta $999 al mes + IVA.', guideId: overview.id, quote: '| **Pro**        | $999 / mes   |' },
       steps: [
         {
-          text: 'Confirma el precio vigente en la página de precios de Avoqado.',
+          text: 'El precio vigente de tu plan está en «Tu plan», en Facturación.',
           guideId: overview.id,
-          quote: 'Confirma siempre el precio vigente en la página de precios de Avoqado.',
+          quote: 'El precio vigente de tu plan está en «Tu plan», en Facturación.',
         },
       ],
     }

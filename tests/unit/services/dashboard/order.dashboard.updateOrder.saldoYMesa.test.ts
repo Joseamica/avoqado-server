@@ -157,3 +157,22 @@ describe('hueco 2 — el panel no le cambia la mesa a una cuenta que no está ce
     expect(escribio()).toBe(true)
   })
 })
+
+// r5 #6: el PUT del panel tampoco mete una venta en una ficha de barra (sólo se abren con «Abrir cuenta» o abriendo la mesa).
+describe('ficha de barra — el panel no la pone como mesa de una venta', () => {
+  it('cerrada y pagada ⇒ a una ficha ⇒ 400 TAB_SLOT_NOT_ALLOWED y no escribe nada', async () => {
+    cuenta({ status: 'COMPLETED', paymentStatus: 'PAID' })
+    prismaMock.table.findFirst.mockResolvedValue({ id: 'ficha-1', isTabSlot: true })
+    const error = await falla({ status: 'COMPLETED', tableId: 'ficha-1' })
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ statusCode: 400, code: 'TAB_SLOT_NOT_ALLOWED' })
+    expect(escribio()).toBe(false)
+  })
+
+  it('regresión: una cuenta que ya está en su ficha y el diálogo reenvía la MISMA ⇒ pasa', async () => {
+    cuenta({ tableId: 'ficha-1' })
+    prismaMock.table.findFirst.mockResolvedValue({ id: 'ficha-1', isTabSlot: true })
+    await updateOrder(VENUE, ORDER, { status: 'PENDING', tableId: 'ficha-1', customerName: 'Juan' } as any)
+    expect(escribio()).toBe(true)
+  })
+})

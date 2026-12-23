@@ -3,13 +3,15 @@
 // Reporte «Descuentos» del DASHBOARD y tool `list_applied_discounts` del MCP (encargo f998c8, founder «A» 15-nov, como el «Discount
 // Reasons» de Toast): qué descuentos se dieron en un periodo, agrupados por MOTIVO, y la lista paginada con su motivo y comentario.
 //
-// Capacidad (bounded-queries): el periodo se filtra por la fecha de la VENTA (índice `Order(venueId, createdAt)`), el agrupado es un
-// `groupBy` en la base (exacto, no la suma de la página), la lista lleva tope del servidor y orden estable (`createdAt`, `id`), y el
+// Capacidad (bounded-queries): el periodo se filtra por la fecha de la VENTA (índice `Order(venueId, createdAt)`), el agrupado se hace
+// en la base (exacto, no la suma de la página), la lista lleva tope del servidor y orden estable (`createdAt`, `id`), y el
 // total de filas viaja siempre. Sólo cuentas vivas: una cancelada o borrada no dio el descuento (igual que `getDiscountStats`).
-import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
-import type { OrderStatus, Prisma } from '@prisma/client'
+import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
+import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
+import { type OrderStatus, Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { parseDbDateRange } from '../../utils/datetime'
+import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { NotFoundError } from '../../errors/AppError'
 
 export const SIN_MOTIVO = '__SIN_MOTIVO__'
@@ -25,6 +27,8 @@ export interface FiltrosDeDescuentosAplicados {
   pageSize?: number
   /** Un motivo exacto, o `SIN_MOTIVO` para los que llegaron sin motivo. */
   reason?: string
+  /** Día de negocio (hz:117e7d39:D6): cada día va de las 4:00 a las 3:59:59.999. El panel lo pide con `diaDeNegocio=1`; el MCP siempre. */
+  diaDeNegocio?: boolean
 }
 
 export interface DescuentoAplicado {
@@ -67,7 +71,7 @@ export async function listarDescuentosAplicados(
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   if (!venue) throw new NotFoundError('No encontramos ese negocio.')
   // Sin fechas: los últimos 30 días del negocio (incluido hoy).
-  const { from, to } = parseDbDateRange(filtros.from, filtros.to, venue.timezone, 30)
+  const { from, to } = parseDbDateRange(filtros.from, filtros.to, venue.timezone, 30, filtros.diaDeNegocio ? HORA_DE_CORTE : undefined)
 
   const pageSize = Math.min(PAGINA_MAXIMA, Math.max(1, Math.trunc(filtros.pageSize ?? PAGINA_POR_DEFECTO) || PAGINA_POR_DEFECTO))
   const page = Math.max(1, Math.trunc(filtros.page ?? 1) || 1)
@@ -78,18 +82,25 @@ export async function listarDescuentosAplicados(
   } satisfies Prisma.OrderDiscountWhereInput
   const filtroDeMotivo: Prisma.OrderDiscountWhereInput =
     filtros.reason === undefined || filtros.reason === '' ? {} : { reason: filtros.reason === SIN_MOTIVO ? null : filtros.reason }
-  const dondeLista = { ...delPeriodo, ...filtroDeMotivo }
-
-  const [totales, grupos, total, filas] = await Promise.all([
-    prisma.orderDiscount.aggregate({ where: delPeriodo, _count: { _all: true }, _sum: { amount: true } }),
-    prisma.orderDiscount.groupBy({
-      by: ['reason'],
-      where: delPeriodo,
-      _count: { _all: true },
-      _sum: { amount: true },
-      orderBy: [{ _sum: { amount: 'desc' } }, { reason: 'asc' }],
-      take: MOTIVOS_MAXIMOS + 1,
-    }),
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Los totales y los motivos cuentan aplicaciones (una cuenta separada en dos es UN descuento) y suman sus partes. La lista enseña cada
+  // parte en su cuenta, así que en ese caso su `total` de filas pasa de `totales.count`; una que ya no descuenta nada no sale en ninguno.
+  const dondeLista = { ...delPeriodo, ...filtroDeMotivo, OR: [{ aplicacionId: null }, { amount: { gt: 0 } }] }
+  const delPeriodoSql = Prisma.sql`o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA} AND ${sqlRangoHoraRealSql('o', from, to)}`
+  const [[totales], grupos, total, filas] = await Promise.all([
+    prisma.$queryRaw<Array<{ cuantos: number; importe: Prisma.Decimal | null }>>`
+      SELECT ${cuantasAplicaciones()} AS cuantos, SUM(od.amount) AS importe
+      FROM "OrderDiscount" od
+      JOIN "Order" o ON o.id = od."orderId"
+      WHERE ${delPeriodoSql}`,
+    prisma.$queryRaw<Array<{ reason: string | null; cuantos: number; importe: Prisma.Decimal }>>`
+      SELECT od.reason, ${cuantasAplicaciones()} AS cuantos, SUM(od.amount) AS importe
+      FROM "OrderDiscount" od
+      JOIN "Order" o ON o.id = od."orderId"
+      WHERE ${delPeriodoSql}
+      GROUP BY od.reason
+      ORDER BY importe DESC, od.reason ASC
+      LIMIT ${MOTIVOS_MAXIMOS + 1}`,
     prisma.orderDiscount.count({ where: dondeLista }),
     prisma.orderDiscount.findMany({
       where: dondeLista,
@@ -116,11 +127,11 @@ export async function listarDescuentosAplicados(
   return {
     from,
     to,
-    totales: { count: totales._count._all, amount: redondear(Number(totales._sum.amount ?? 0)) },
+    totales: { count: totales.cuantos, amount: redondear(Number(totales.importe ?? 0)) },
     porMotivo: grupos.slice(0, MOTIVOS_MAXIMOS).map(g => ({
       reason: g.reason,
-      count: g._count._all,
-      amount: redondear(Number(g._sum.amount ?? 0)),
+      count: g.cuantos,
+      amount: redondear(Number(g.importe)),
     })),
     motivosRecortados: grupos.length > MOTIVOS_MAXIMOS,
     rows: filas.map(f => ({

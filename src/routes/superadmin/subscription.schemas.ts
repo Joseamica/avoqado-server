@@ -11,10 +11,17 @@ const STATES = ['none', 'trial', 'active', 'canceling', 'past_due', 'suspended',
 
 export const listSubscriptionsSchema = z.object({
   query: z.object({
-    state: z.enum(STATES, { errorMap: () => ({ message: 'Estado de suscripción inválido' }) }).optional(),
+    // Uno («active») o varios separados por coma («trial,none»).
+    state: z
+      .string()
+      .transform(v => v.split(','))
+      .pipe(z.array(z.enum(STATES, { errorMap: () => ({ message: 'Estado de suscripción inválido' }) })))
+      .optional(),
     q: z.string().trim().min(1).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(200).default(25),
+    sort: z.enum(['plan', 'state', 'mrr', 'renewal'], { errorMap: () => ({ message: 'Orden inválido' }) }).default('mrr'),
+    dir: z.enum(['asc', 'desc'], { errorMap: () => ({ message: 'Sentido del orden inválido' }) }).default('desc'),
   }),
 })
 

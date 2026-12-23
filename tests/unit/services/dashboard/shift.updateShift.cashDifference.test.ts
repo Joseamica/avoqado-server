@@ -68,6 +68,8 @@ const GAVETA_DE_LA_TARDE = {
   events: [{ type: 'CASH_SALE', amount: '800.00' }],
 }
 
+// hz:de3ca3e4:D1 (plan v11 C): por default la gaveta está CERRADA SIN conteo (cierre automático): su esperado manda, pero no hay un
+// corte firmado que proteger. La gaveta FIRMADA (cerrada con conteo) se prueba aparte, al final: ahí el editor no reescribe nada.
 const DATOS_DE_SESION = {
   status: 'CLOSED',
   deviceName: null,
@@ -75,8 +77,8 @@ const DATOS_DE_SESION = {
   closedByName: 'Cajero',
   openedAt: INICIO,
   closedAt: FIN,
-  actualAmount: '1300.00',
-  overShort: '0.00',
+  actualAmount: null as string | null,
+  overShort: null as string | null,
 }
 
 /** Lo que `prisma.shift.update` acabó escribiendo, para poder afirmar sobre el dinero. */
@@ -207,11 +209,23 @@ describe('el esperado de una edición sale de la GAVETA, igual que el del cierre
 
 describe('máquina de efectivo: la edición del corte espera sólo lo que está en el cajón', () => {
   /** Grupo de `payment.groupBy` por cómo entró el efectivo, como lo devuelve Prisma. */
-  const grupo = (amount: string, fundsFlow: string | null, tipAmount = '0') => ({
+  const grupo = (amount: string, fundsFlow: string | null, tipAmount = '0', cashRoundingAmount: string | null = null) => ({
     method: 'CASH',
     fundsFlow,
     tenderCountsAsCash: null,
-    _sum: { amount, tipAmount },
+    _sum: { amount, tipAmount, cashRoundingAmount },
+  })
+
+  // 🔴 Redondeo de efectivo (Task 4): el turno firmó ventas en efectivo EXACTAS (39.92) y en el cajón hay 40.00.
+  it('🔴 redondeo: corregir el corte espera fondo + 40.00 (venta 39.92 + ajuste 0.08), sin sobrante falso', async () => {
+    mundo({ gaveta: null, turno: { totalCashPayments: '39.92', totalSales: '39.92', cashDeclared: '2040.00', endingCash: '2040.00' } })
+    prismaMock.payment.groupBy.mockResolvedValue([grupo('39.92', null, '0', '0.08')])
+
+    await updateShift(VENUE, TURNO, { totalSales: 39.92 }, DUENO)
+
+    expect(escrito.cashDifference).toBe(0)
+    expect((logAction as jest.Mock).mock.calls.at(-1)![0].data.expectedCash).toBe('2040.00')
+    expect(prismaMock.payment.groupBy.mock.calls.at(-1)![0]._sum).toMatchObject({ cashRoundingAmount: true })
   })
 
   it('🔴 $100 en el cajón + $150 de la máquina: espera fondo + 100, no + 250 (sin faltante falso de $150)', async () => {
@@ -683,5 +697,52 @@ describe('🔴 la puerta vieja: un corte con caja ligada ya no cambia su conteo 
     mundo({ cajaLigadaParaGuarda: true })
     await updateShift(VENUE, TURNO, { totalSales: 1900 }, DUENO)
     expect(escrito).toMatchObject({ totalSales: 1900 })
+  })
+
+  // hz:de3ca3e4:D1 (Codex v12 r1, ajeno → plan v12 §1): el fondo de un corte firmado tampoco se cambia por el editor general.
+  it('🔴 startingCash distinto con la caja ligada FIRMADA ⇒ 409 CORTE_FIRMADO y no escribe; el mismo valor pasa', async () => {
+    const turno = mundo({ cajaLigadaParaGuarda: true })
+    await expect(updateShift(VENUE, TURNO, { startingCash: Number(turno.startingCash) + 100 }, DUENO)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'CORTE_FIRMADO',
+    })
+    expect(escrito).toBeUndefined()
+    const guarda = prismaMock.cashDrawerSession.findFirst.mock.calls.find((c: any[]) => c[0]?.where?.actualAmount)![0] as any
+    expect(guarda.where).toMatchObject({ venueId: VENUE, shiftId: TURNO, status: 'CLOSED', actualAmount: { not: null } })
+    mundo({ cajaLigadaParaGuarda: true })
+    await updateShift(VENUE, TURNO, { startingCash: Number(turno.startingCash), totalSales: 1900 }, DUENO)
+    expect(escrito).toMatchObject({ totalSales: 1900 })
+  })
+
+  it('startingCash sin caja firmada se sigue corrigiendo', async () => {
+    const turno = mundo()
+    await updateShift(VENUE, TURNO, { startingCash: Number(turno.startingCash) + 100 }, DUENO)
+    expect(escrito).toMatchObject({ startingCash: Number(turno.startingCash) })
+  })
+})
+
+/**
+ * hz:de3ca3e4:D1 (plan v11 C): el corte firmado no se mueve. Si la gaveta del turno está CERRADA CON CONTEO, el editor general de Turnos
+ * no reescribe `cashDifference`: lo que llegó después (venta tardía) ya no entra al esperado, y recalcular aquí movería el corte por la
+ * puerta de atrás.
+ */
+describe('🔴 C · gaveta firmada: el editor no reescribe la diferencia del turno', () => {
+  const FIRMADA = { ...GAVETA_DE_LA_TARDE, status: 'CLOSED', actualAmount: '1300.00', overShort: '0.00' }
+
+  it('🔴 corregir `totalSales` con la gaveta firmada deja `cashDifference` como se firmó (no lo escribe)', async () => {
+    mundo({ gaveta: FIRMADA, turno: { cashDeclared: '1250.00', endingCash: '1250.00', cashDifference: '-50' } })
+
+    await updateShift(VENUE, TURNO, { totalSales: 1900 }, DUENO)
+
+    expect(escrito).toMatchObject({ totalSales: 1900 })
+    expect(escrito).not.toHaveProperty('cashDifference')
+  })
+
+  it('regresión: la gaveta cerrada SIN conteo sigue mandando el esperado (cierre automático)', async () => {
+    mundo({ turno: { cashDeclared: '1250.00', endingCash: '1250.00', cashDifference: '-50' } })
+
+    await updateShift(VENUE, TURNO, { totalSales: 1900 }, DUENO)
+
+    expect(escrito.cashDifference).toBe(-50)
   })
 })

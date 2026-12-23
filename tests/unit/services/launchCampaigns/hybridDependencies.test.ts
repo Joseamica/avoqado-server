@@ -6,6 +6,7 @@ import {
   MAX_START_DELAY_MS,
   retainedCoverage,
 } from '@/services/launchCampaigns/hybridCoverage'
+import { REPARTOS_V1 } from '@/services/access/repartoDePlanes'
 
 const DEPS = { AUTO_REORDER: ['INVENTORY_TRACKING'] }
 const d = (iso: string) => new Date(`${iso}T12:00:00.000Z`)
@@ -266,9 +267,12 @@ describe('what the venue keeps, with end dates', () => {
     featureCodes: ['INVENTORY_TRACKING'],
     terms: { currency: 'MXN', interval: 'MONTHLY', price: 499, taxIncluded: true, promotionCycles, renewal },
   })
-  const empty = { contracts: [], legacy: [], grants: [] }
+  const empty = { contracts: [], legacy: [], grants: [], repartos: REPARTOS_V1 }
   const ends = (items: ReturnType<typeof retainedCoverage>) =>
     Object.fromEntries(items.map(item => [`${item.featureCode}@${(item.unit as any).source}`, item.endsAt?.toISOString() ?? null]))
+  // Lo que la vigente da a todos (Task 12) es su propia fuente, «plan», sin fin.
+  const sinRegla = (covered: Record<string, string | null>) =>
+    Object.fromEntries(Object.entries(covered).filter(([key]) => !key.endsWith('@plan')))
 
   it('a kept classic subscription covers its projection until its scheduled end; a replaced one covers nothing', () => {
     const items = retainedCoverage({
@@ -325,8 +329,9 @@ describe('what the venue keeps, with end dates', () => {
       ],
       legacy: [],
       grants: [],
+      repartos: REPARTOS_V1,
     })
-    expect(ends(items)).toEqual({
+    expect(sinRegla(ends(items))).toEqual({
       'INVENTORY_TRACKING@sub_end': addUtcMonths(startsAt, 2).toISOString(),
       // cancelAt limits ANY contract, also SAME_PRICE and REPRICE (spec §4.2).
       'INVENTORY_TRACKING@sub_cancel': at(5).toISOString(),
@@ -352,6 +357,7 @@ describe('what the venue keeps, with end dates', () => {
         { featureCode: 'CFDI', endsAt: at(40), contractId: null },
         { featureCode: 'COMMISSIONS', endsAt: at(40), contractId: 'contract_kept' },
       ],
+      repartos: REPARTOS_V1,
     })
     const covered = ends(items)
     expect(covered['INVENTORY_TRACKING@sub_inv']).toBe(at(7).toISOString())

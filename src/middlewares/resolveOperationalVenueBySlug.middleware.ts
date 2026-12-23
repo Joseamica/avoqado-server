@@ -12,8 +12,11 @@ import prisma from '../utils/prismaClient'
 import type { PublicVenueContext } from './resolveVenueBySlug.middleware'
 
 const ORDERING_VENUE_STATUSES = OPERATIONAL_VENUE_STATUSES.filter(s => s !== VenueStatus.LIVE_DEMO)
-/** Un solo filtro para el middleware (por slug) y para `assertOperationalVenue` (por id): activo, operativo y sin demo. */
-const ORDERING_VENUE_WHERE = { active: true, status: { in: ORDERING_VENUE_STATUSES } }
+/**
+ * Un solo filtro para el middleware (por slug) y para `assertOperationalVenue` (por id): activo, operativo, sin demo y que VENDE
+ * (hz:ddfcd1d0:D5: un almacén no toma pedidos en línea, así que no hay «Ya llegó» ni tarjeta que capturar).
+ */
+const ORDERING_VENUE_WHERE = { active: true, status: { in: ORDERING_VENUE_STATUSES }, salesEnabled: true }
 
 /** P1-06: lo mismo que el middleware, por id, para un pedido NUEVO; crear pedido lo pide DESPUÉS de buscar la repetición. */
 export async function assertOperationalVenue(venueId: string): Promise<void> {

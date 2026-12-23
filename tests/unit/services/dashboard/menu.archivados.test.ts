@@ -68,7 +68,8 @@ describe('plan 5 · las lecturas del menú sólo traen productos vigentes', () =
 
     prismaMock.menuCategory.findMany.mockResolvedValue([])
     await menuService.listMenuCategoriesForVenue(V)
-    expect(prismaMock.menuCategory.findMany.mock.calls[0][0]).toMatchObject({
+    // La ficha también lee las áreas de reportes del negocio (hz:5fad4f26:D1): aquí importa la consulta de la LISTA, la última.
+    expect(prismaMock.menuCategory.findMany.mock.calls.slice(-1)[0][0]).toMatchObject({
       include: { products: { where: VIGENTES, orderBy: { displayOrder: 'asc' } } },
     })
   })

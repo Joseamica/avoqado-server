@@ -4,7 +4,6 @@
  *   - Price plan_pro_monthly  ($1,158.84/mo MXN = $999 + 16% IVA)
  *   - Price plan_pro_annual   ($11,588.40/yr MXN = $9,990 + 16% IVA, 2 months free)
  *   - Coupon INTRO_PRO_3M     (-$464 off, repeating, 3 months -> $694.84 = $599 + IVA)
- *   - Coupon WINBACK_FIRST_MONTH_FREE (100% off, once)
  *   - Feature row PLAN_PRO (monthlyPrice 999 base, ex-IVA) linked to the monthly price
  *
  * IVA model: Stripe Tax is NOT used. The 16% IVA is baked INTO the price (tax_behavior
@@ -25,6 +24,7 @@
 import Stripe from 'stripe'
 import prisma from '../src/utils/prismaClient'
 import logger from '../src/config/logger'
+import { exigirSinVersionDeLaOferta } from '../src/services/billing/planOffer'
 
 // Match src/services/stripe.service.ts: use the SDK's default (pinned) API version.
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
@@ -105,6 +105,10 @@ async function ensureCoupon(id: string, cfg: Stripe.CouponCreateParams): Promise
 }
 
 async function main() {
+  // 🔴 Planes editables (B1, diseño §15): desde la versión 1 de la oferta, el precio de un plan sólo cambia publicando una
+  // versión. Este script mueve llaves `plan_*` y recrea cupones: con versión se niega (409 PLAN_OFFER_OWNS_PLAN_LISTS), también
+  // en --dry-run.
+  await exigirSinVersionDeLaOferta('seed-plan-pro')
   log(`Stripe key mode: ${(process.env.STRIPE_SECRET_KEY ?? '').startsWith('sk_live') ? 'LIVE (production)' : 'TEST'}`)
 
   // 1. Product — anchor on the strongly-consistent monthly lookup_key. products.search is
@@ -130,18 +134,13 @@ async function main() {
   const monthly = await ensurePrice(product.id, 'plan_pro_monthly', MONTHLY_AMOUNT, 'month')
   const annual = await ensurePrice(product.id, 'plan_pro_annual', ANNUAL_AMOUNT, 'year')
 
-  // 4. Coupons: intro (3-month discount) + win-back (first month free).
+  // 4. Coupon: intro (3-month discount).
   const introCoupon = await ensureCoupon('INTRO_PRO_3M', {
     amount_off: COUPON_OFF,
     currency: 'mxn',
     duration: 'repeating',
     duration_in_months: 3,
     name: 'Avoqado Pro - 3 meses a $599 + IVA',
-  })
-  const winbackCoupon = await ensureCoupon('WINBACK_FIRST_MONTH_FREE', {
-    percent_off: 100,
-    duration: 'once',
-    name: 'Avoqado Pro - Win-back: 1er mes gratis',
   })
 
   // 5. Feature row — monthlyPrice stores the BASE (ex-IVA) 999, matching the "$999 + IVA" UI.
@@ -168,8 +167,7 @@ async function main() {
     `${DRY_RUN ? '[DRY-RUN] (nothing was changed) ' : '✅ Seeded '}PLAN_PRO (IVA-inclusive, no Stripe Tax): product=${product.id} ` +
       `monthly=${monthly.id} ($${(MONTHLY_AMOUNT / 100).toFixed(2)}) ` +
       `annual=${annual.id} ($${(ANNUAL_AMOUNT / 100).toFixed(2)}) ` +
-      `introCoupon=${introCoupon.id} (-$${(COUPON_OFF / 100).toFixed(2)}) ` +
-      `winbackCoupon=${winbackCoupon.id} (1st month free)`,
+      `introCoupon=${introCoupon.id} (-$${(COUPON_OFF / 100).toFixed(2)})`,
   )
   process.exit(0)
 }

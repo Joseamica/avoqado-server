@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { activeGrantWhere } from '@/services/access/capabilityGrants.service'
@@ -16,11 +17,15 @@ export function isBasicPlanDefinition(definition: unknown): boolean {
  * Venues without one are absent from the map. One query, bounded by the number of venues. Two Básicos covering the same
  * venue should not exist (the purchase prevents it); if they do, the most permissive wins and it is logged.
  */
-export async function activeBasicSeatCaps(venueIds: string[], now: Date): Promise<Map<string, number | null>> {
+export async function activeBasicSeatCaps(
+  venueIds: string[],
+  now: Date,
+  db: Prisma.TransactionClient = prisma,
+): Promise<Map<string, number | null>> {
   const ids = [...new Set(venueIds)]
   const caps = new Map<string, number | null>()
   if (ids.length === 0) return caps
-  const contracts = await prisma.hybridContract.findMany({
+  const contracts = await db.hybridContract.findMany({
     where: {
       venueId: { in: ids },
       grants: { some: activeGrantWhere(now) },

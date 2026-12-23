@@ -21,7 +21,9 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { env } from '../../config/env'
-import { FacturapiProvider } from './providers/facturapi.provider'
+import { X509Certificate } from 'crypto'
+import { FacturapiProvider, ProviderHttpError } from './providers/facturapi.provider'
+import { BadRequestError, ServiceUnavailableError } from '../../errors/AppError'
 import { FiscalProvider } from './providers/fiscal-provider.interface'
 import { encryptProviderKey } from './fiscalKey.service'
 import { asegurarWebhookDelEmisor, defaultAsegurarWebhookDeps } from './facturapiWebhook.service'
@@ -171,6 +173,8 @@ function conTiempoLimite<T>(promise: Promise<T>, ms: number, que: string): Promi
  *
  * @throws {Error} "Emisor {id} not found" on tenant mismatch → 404.
  * @throws {Error} matching /provision/i when providerOrgId is null → 409 at controller.
+ * @throws {BadRequestError} el CSD es de otro RFC, o Facturapi lo rechazó (contraseña, pareja, e.firma, vencido…) → 400.
+ * @throws {ServiceUnavailableError} Facturapi no contestó o falló de su lado (o con nuestra llave) → 503.
  */
 export async function uploadEmisorCsd(
   params: {
@@ -190,13 +194,29 @@ export async function uploadEmisorCsd(
     throw new Error('El emisor debe provisionarse antes de subir el CSD') // matches /provision/i → 409
   }
 
+  // Facturapi NO revisa que el CSD sea del RFC del emisor: en la primera subida toma el RFC del certificado. Lo frenamos aquí.
+  const rfcDelCsd = rfcDelCertificado(params.cerBase64)
+  const rfcDelEmisor = String(emisor.rfc ?? '')
+    .trim()
+    .toUpperCase()
+  if (rfcDelCsd && rfcDelEmisor && rfcDelCsd !== rfcDelEmisor) {
+    throw new BadRequestError(
+      `Ese CSD es del RFC ${rfcDelCsd}, pero este emisor tiene el RFC ${rfcDelEmisor}. Sube el CSD de ${rfcDelEmisor} o corrige el RFC del emisor.`,
+      'csd_rfc_distinto_al_emisor',
+    )
+  }
+
   // CSD bytes + password flow straight to facturapi — NEVER persisted or logged by us.
-  const result = await deps.accountProvider.uploadCsd({
-    providerOrgId: emisor.providerOrgId,
-    cerBase64: params.cerBase64,
-    keyBase64: params.keyBase64,
-    csdPassword: params.csdPassword,
-  })
+  const result = await deps.accountProvider
+    .uploadCsd({
+      providerOrgId: emisor.providerOrgId,
+      cerBase64: params.cerBase64,
+      keyBase64: params.keyBase64,
+      csdPassword: params.csdPassword,
+    })
+    .catch(err => {
+      throw explicarRechazoDelCsd(err, params.emisorId)
+    })
 
   // Store only the status + expiry (no CSD material).
   return deps.updateEmisor(emisor.id, {
@@ -204,6 +224,54 @@ export async function uploadEmisorCsd(
     csdExpiresAt: result.csdExpiresAt,
     csdLastCheckedAt: new Date(),
   })
+}
+
+// hz:b0c28cec:D1 — qué le decimos al dueño por cada rechazo de Facturapi al subir el CSD. Se decide por el `code` estable
+// (docs.facturapi.io → Errores, `OrganizationSettingsErrorCode`), nunca por el texto, que Facturapi puede cambiar.
+const FALTA_UN_ARCHIVO = 'Falta el .cer o el .key. Sube los dos archivos de tu CSD (sello digital).'
+const ARCHIVOS_ILEGIBLES =
+  'No pudimos leer el .cer o el .key: están dañados o no son de un CSD. Bájalos otra vez del SAT y vuelve a subirlos.'
+const RECHAZOS_DEL_CSD: Record<string, string> = {
+  private_key_password_incorrect:
+    'La contraseña no abre ese archivo .key. Usa la contraseña de tu CSD (sello digital), no la de tu e.firma.',
+  private_key_certificate_mismatch: 'El .cer y el .key no son del mismo certificado. Sube los dos archivos del mismo CSD (sello digital).',
+  csd_required: 'Ese certificado es tu e.firma, no tu CSD (sello digital). Sube el CSD; la e.firma sólo se usa para la Carta Manifiesto.',
+  certificate_expired: 'Ese CSD ya venció. Solicita uno nuevo en el SAT y súbelo aquí.',
+  certificate_not_yet_valid: 'Ese CSD todavía no está vigente: su fecha de inicio aún no llega. Intenta de nuevo más tarde.',
+  certificate_previous_rfc_mismatch: 'Ese CSD es de otro RFC que el certificado que ya tenía este emisor. Sube el CSD del mismo RFC.',
+  certificate_files_invalid: ARCHIVOS_ILEGIBLES,
+  certificate_invalid: ARCHIVOS_ILEGIBLES,
+  certificate_files_required: FALTA_UN_ARCHIVO,
+  certificate_file_required: FALTA_UN_ARCHIVO,
+  private_key_file_required: FALTA_UN_ARCHIVO,
+}
+// 4xx que no son culpa del dueño: nuestra llave (401/403), la organización (404), tiempo (408) o el límite de Facturapi (429).
+const CUATROCIENTOS_NUESTROS = new Set([401, 403, 404, 408, 429])
+
+function explicarRechazoDelCsd(err: unknown, emisorId: string): Error {
+  if (err instanceof ProviderHttpError && err.status >= 400 && err.status < 500 && !CUATROCIENTOS_NUESTROS.has(err.status)) {
+    const code = err.code ?? 'csd_rechazado'
+    return new BadRequestError(RECHAZOS_DEL_CSD[code] ?? err.message, code)
+  }
+  // Sólo el status, el code y el texto del PAC: nunca los archivos ni la contraseña.
+  const causa =
+    err instanceof ProviderHttpError ? `HTTP ${err.status} ${err.code ?? ''} ${err.message}` : String((err as Error)?.message ?? err)
+  logger.error(`[fiscalOnboarding] uploadEmisorCsd: Facturapi no contestó bien para el emisor ${emisorId}: ${causa}`)
+  return new ServiceUnavailableError(
+    'No pudimos conectar con el servicio de facturación. Tus archivos no se guardaron; intenta de nuevo en unos minutos.',
+    'csd_servicio_no_disponible',
+  )
+}
+
+/** RFC del titular del .cer (SAT lo pone en `x500UniqueIdentifier`, «RFC / RFC del representante»). Null si no se puede leer. */
+function rfcDelCertificado(cerBase64: string): string | null {
+  try {
+    const sujeto = new X509Certificate(Buffer.from(cerBase64, 'base64')).subject
+    const valor = /^x500UniqueIdentifier=(.*)$/m.exec(sujeto)?.[1]
+    return valor?.split('/')[0].trim().toUpperCase() || null
+  } catch {
+    return null // no se pudo leer: decide Facturapi
+  }
 }
 
 /**

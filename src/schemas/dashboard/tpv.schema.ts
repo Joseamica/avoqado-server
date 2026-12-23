@@ -1,7 +1,8 @@
 import { Terminal, TerminalStatus, TerminalType } from '@prisma/client'
 import { z } from 'zod'
+import { EXISTING_ID_REGEX, existingId } from '../common/existingId.schema'
 
-import { tipSuggestionsRule } from '../mobile/tpvSettings.mobile.schema'
+import { screenLockEnabledRule, screenLockMinutesRule, tipSuggestionsRule } from '../mobile/tpvSettings.mobile.schema'
 
 // Define la estructura de la respuesta paginada para las terminales
 export type PaginatedTerminalsResponse = {
@@ -126,7 +127,14 @@ export type CreateTpvBody = {
  * el resto de llaves rompería clientes que hoy funcionan.
  */
 export const updateTerminalTpvSettingsSchema = z.object({
-  body: z.object({ tipSuggestions: tipSuggestionsRule.optional() }).passthrough(),
+  body: z
+    .object({
+      tipSuggestions: tipSuggestionsRule.optional(),
+      // Bloqueo de pantalla (columnas propias, `setScreenLock`): sólo dueño, administrador o superadmin, y sólo si vienen.
+      screenLockEnabled: screenLockEnabledRule.optional(),
+      screenLockMinutes: screenLockMinutesRule.optional(),
+    })
+    .passthrough(),
 })
 
 /**
@@ -143,4 +151,25 @@ export const updateOrgTpvDefaultsSchema = z.object({
         .optional(),
     })
     .passthrough(),
+})
+
+/**
+ * Varias cajas (hz:de3ca3e4:D1, Task 11): la caja que se ELIGE para un aparato. Misma forma que `deviceTerminal.caja` de la app:
+ * `id` null = «Caja principal»; `ninguna: true` = «Ninguna» (no maneja efectivo, sin `id`). Que la caja sea de la sucursal, que el
+ * aparato pueda (TPV nunca «Ninguna», app vieja) y el permiso lo decide `setCajaDelAparato`.
+ */
+export const setCajaDelAparatoSchema = z.object({
+  params: z.object({
+    venueId: z.string().min(1, 'El negocio es requerido'),
+    tpvId: existingId('El aparato no es válido'),
+  }),
+  body: z
+    .object({
+      id: z
+        .string({ required_error: 'Falta la caja (null = «Caja principal»)', invalid_type_error: 'La caja no es válida' })
+        .regex(EXISTING_ID_REGEX, 'La caja no es válida')
+        .nullable(),
+      ninguna: z.boolean({ invalid_type_error: '«Ninguna» debe ser sí o no' }).optional(),
+    })
+    .refine(b => !(b.ninguna && b.id), { message: '«Ninguna» no lleva caja', path: ['id'] }),
 })

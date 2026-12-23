@@ -347,7 +347,7 @@ describe('F6 · facturaConDevolucion — bajo el candado de la orden, con lo que
     const r = await facturaConDevolucion(txCon([{ id: 'r1', amount: 'abc', processorData: null }]), params, bundle())
     expect(r).toEqual({
       caso: 'DETENIDA',
-      motivo: expect.stringMatching(/^La devolución de esta venta registra artículos que no se pueden leer/),
+      motivo: expect.stringMatching(/^La devolución de esta venta registra productos que no se pueden leer/),
     })
     expect((r as { motivo: string }).motivo).not.toMatch(/NaN/)
   })
@@ -447,6 +447,31 @@ describe('F6 · facturaDeRemanentes sin extracción (el camino de la decisión 2
     const ajeno = { ...b, remanentes: [{ ...b.remanentes[0], orderItemId: 'otro' }] }
     expect(facturaDeRemanentes(params, venta, ajeno, previos)).toEqual({ entrada: null, reasons: ['previo', MOTIVO_SIN_CONCEPTOS_REALES] })
     expect(previos).toEqual(['previo'])
+  })
+
+  // hz:b0c28cec:D3 (Codex r4): una venta de un RFC sin comercio en una global, con el CSD «activo» pero vencido por fecha, se frena en la
+  // comprobación previa (antes de sacarla de la global). Con comercio, como antes: la fecha no se compara.
+  it.each([
+    [true, ['El sello digital (CSD) del emisor ya venció. Sube el CSD vigente para facturar.']],
+    [false, []],
+  ])('CSD «activo» vencido por fecha · RFC sin comercio = %s', (rfcSinComercio, esperados) => {
+    const t = [...reales, real('jugo', 'IVA_16', '30.000000')]
+    const conJugo = {
+      conceptosReales: t,
+      porTratamiento: { IVA_0: 10000, IVA_16: 8800 },
+      filasD16: [] as string[][],
+      renglones: [...ticket.renglones, { orderItemId: 'jugo', tratamiento: 'IVA_16' as const }],
+    }
+    const b = remanentesDeLaVenta(conJugo, [porArticulos('r1', [['jugo', 3000]])])
+    if (!b || b === 'TOTAL') throw new Error('quedan el café y el pan')
+    const venta = bundleDe([
+      renglon('cafe', 'IVA_0', 50, 2, '50201706'),
+      renglon('pan', 'IVA_16', 14.5, 4, '50181900'),
+      renglon('jugo', 'IVA_16', 30, 1, '50202304'),
+    ])
+    venta.emisor.csdExpiresAt = new Date(Date.now() - 60_000)
+    if (rfcSinComercio) venta.rfcSinComercio = true
+    expect(facturaDeRemanentes(params, venta, b).reasons).toEqual(esperados)
   })
 
   it('(1 ¢ de M7) la torta devuelta por lo que se le asignó y queda el pan ⇒ la factura es lo comercial del pan, no cobrado − devuelto', () => {

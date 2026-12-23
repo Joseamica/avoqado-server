@@ -36,6 +36,12 @@ describe('mobile.routes — kiosco: checkPermission(self-service:check-in)', () 
     ['get', '/venues/:venueId/kiosk/roster'],
     ['post', '/venues/:venueId/kiosk/reservations/:reservationId/check-in'],
     ['post', '/venues/:venueId/kiosk/check-in'],
+    // hz:d46b99a0 — pedir (o reenviar) el código de llegada.
+    ['post', '/venues/:venueId/kiosk/reservations/:reservationId/code'],
+    // Codex r4 #1: confirmar con el código, en su propia ruta.
+    ['post', '/venues/:venueId/kiosk/reservations/:reservationId/code/confirm'],
+    // 30-nov: el botón «Coach» de un paso, con la misma sesión y permiso que el resto del kiosco (contrato §1).
+    ['post', '/venues/:venueId/kiosk/coach-clock'],
   ])('%s %s → autenticada y exige self-service:check-in (string EXACTO)', (method, path) => {
     const r = inspectRoute(mobileRouter, method, path)
     expect(r).toBeDefined()
@@ -67,12 +73,15 @@ describe('self-service:check-in — quién lo tiene', () => {
     expect(hasPermission(StaffRole.WAITER, ['reservations:update'], KIOSK)).toBe(true)
   })
 
-  it('un Conjunto de Permisos con sólo reservations:update lo pasa', () => {
-    expect(evaluatePermissionList(['reservations:update'], KIOSK)).toBe(true)
+  // hz:58b9ff48:D2: un Conjunto de Permisos es lista exacta. El check-in del kiosco es su propia casilla («Autoservicio»): pasa quien
+  // la tiene marcada, no quien sólo trae reservas. El nivel «Completo» del editor ya abre con ella marcada.
+  it('🔴 un Conjunto de Permisos con sólo reservations:update (o `reservations:*`) NO lo pasa', () => {
+    expect(evaluatePermissionList(['reservations:update'], KIOSK)).toBe(false)
+    expect(evaluatePermissionList(['reservations:*'], KIOSK)).toBe(false)
   })
 
-  it('un Conjunto guardado desde el preset ADMIN (con `reservations:*` crudo) lo pasa', () => {
-    expect(evaluatePermissionList(['reservations:*'], KIOSK)).toBe(true)
+  it('un Conjunto con la casilla del check-in marcada lo pasa', () => {
+    expect(evaluatePermissionList(['reservations:read', 'self-service:check-in'], KIOSK)).toBe(true)
   })
 
   it('un rol a la medida con `reservations:*` crudo lo pasa', () => {
@@ -80,9 +89,9 @@ describe('self-service:check-in — quién lo tiene', () => {
   })
 
   // Codex, código r1 #5: `*:update` es un comodín válido y antes abría la ruta (pedía `reservations:update`).
-  it('un Conjunto o un rol a la medida con `*:update` lo pasa (como antes)', () => {
-    expect(evaluatePermissionList(['*:update'], KIOSK)).toBe(true)
+  it('un rol a la medida con `*:update` lo pasa (como antes); un Conjunto con `*:update`, no (lista exacta, D2)', () => {
     expect(hasPermission(StaffRole.WAITER, ['*:update'], KIOSK)).toBe(true)
+    expect(evaluatePermissionList(['*:update'], KIOSK)).toBe(false)
   })
 
   // Codex, código r2 #4: lo implicado se va con lo que lo implicaba.

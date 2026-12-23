@@ -41,11 +41,18 @@ jest.mock('../../../src/services/onboarding/terminarAltaCobrada', () => ({
 }))
 jest.mock('../../../src/services/onboarding/testPaymentLink.service', () => ({ __esModule: true }))
 
+jest.mock('../../../src/services/billing/precioDelPlan', () => ({
+  resolverPrecioDelPlan: jest.fn().mockResolvedValue({ priceId: 'price_x', unitAmount: 0 }),
+  // Codex b2-code r5 A: el `catch` del alta larga pregunta `instanceof LecturaDeLaOfertaFallida`; aquí ninguna lectura falla.
+  LecturaDeLaOfertaFallida: class LecturaDeLaOfertaFallida extends Error {},
+}))
 jest.mock('../../../src/services/stripe.service', () => ({
   __esModule: true,
   createOnboardingSetupIntent: jest.fn(),
   createPlanSetupIntent: jest.fn(),
   createPlanSubscription: jest.fn().mockResolvedValue({ subscriptionId: 'sub_123' }),
+  // Planes editables F2 (Task 9): el alta sin versión del editor entra con la vigente leída al crear.
+  versionDeFuncionesVigente: jest.fn().mockResolvedValue(1),
   // La fecha del siguiente cobro la da Stripe (`current_period_end`), nunca «hoy + 30 días» (20-oct).
   retrievePlanSubscription: jest.fn().mockResolvedValue({ currentPeriodEnd: new Date('2026-11-20T18:00:00Z') }),
   getOrCreateStripeCustomer: jest.fn().mockResolvedValue('cus_123'),
@@ -79,8 +86,9 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     $transaction: jest.fn(),
     $queryRaw: jest.fn().mockResolvedValue([]),
     onboardingProgress: { updateMany: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
-    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organization: { update: jest.fn() },
+    planOfferPointer: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }))
 
@@ -355,6 +363,15 @@ describe('completeV2Onboarding — candados del lanzamiento (S7) y fugas del leg
     )
   })
 
+  it('Task 9: el alta sin versión del editor entra con la vigente, leída al crear la suscripción', async () => {
+    conProgreso({}, { payNow: true, interval: 'monthly' })
+    ;(stripeService.versionDeFuncionesVigente as jest.Mock).mockResolvedValueOnce(3)
+
+    await correr()
+
+    expect(stripeService.createPlanSubscription).toHaveBeenCalledWith(expect.objectContaining({ planFeaturesVersion: 3 }))
+  })
+
   it('con prueba gratis NO se manda error_if_incomplete (no hay primer cobro que pueda fallar)', async () => {
     conProgreso({}, { payNow: false })
 
@@ -512,6 +529,7 @@ describe('completeV2Onboarding — candados del lanzamiento (S7) y fugas del leg
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 503, code: 'PLAN_ACTIVATION_PENDING' }))
     expect(prisma.organization.update).not.toHaveBeenCalled()
     expect(prisma.venue.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PRO' } }))
+    expect(prisma.venue.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { planTier: 'PRO' } }))
     // Nunca se registra como cobrado ACTIVE lo que no se concedió (ni por un instante).
     expect(prisma.onboardingProgress.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ planActivationStatus: 'ACTIVE' }) }),

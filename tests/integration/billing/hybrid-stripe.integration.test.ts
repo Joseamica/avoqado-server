@@ -20,6 +20,7 @@ import { readHybridCreditSource } from '@/services/launchCampaigns/hybridSources
 import { buildHybridQuote } from '@/services/launchCampaigns/hybridQuote'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
 import { FREE_TIER_CODES } from '@/services/access/basePlan.service'
+import { REPARTOS_V1 } from '@/services/access/repartoDePlanes'
 import { Decimal } from '@prisma/client/runtime/library'
 import { grantedCapabilityCodes } from '@/services/access/capabilityGrants.service'
 const suite = enabled ? describe : describe.skip
@@ -220,6 +221,7 @@ suite('actual Stripe TEST hybrid purchase and renewal', () => {
         retainedFeatureCodes: [],
         existing: [{ subscriptionId: sourceSub, featureCodes: oldCodes }],
         dropFeatureCodes: dropped,
+        repartos: REPARTOS_V1,
       })
       const quote = {
         ...composition,

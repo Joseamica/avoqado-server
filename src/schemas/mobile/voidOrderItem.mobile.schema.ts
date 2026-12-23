@@ -9,9 +9,9 @@ export const voidOrderItemSchema = z.object({
   }),
   body: z.object({
     reason: z
-      .string({ required_error: 'Elige el motivo para anular el producto', invalid_type_error: 'El motivo no es válido' })
+      .string({ required_error: 'Elige el motivo para cancelar el producto', invalid_type_error: 'El motivo no es válido' })
       .trim()
-      .min(1, 'Elige el motivo para anular el producto')
+      .min(1, 'Elige el motivo para cancelar el producto')
       .max(120, 'El motivo es muy largo'),
     // El POS manda `null` sin versión (kotlinx con `explicitNulls`).
     expectedVersion: z.number().int().nonnegative('La versión no es válida').nullish(),

@@ -15,7 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 
 export const MOTIVO =
-  'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como esta organización ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
+  'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como este negocio ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
 export const PAUSA = { statusCode: 409, code: 'CONTABILIDAD_IVA_MIXTO', message: MOTIVO }
 
 const corrida = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.slice(-6).toUpperCase()
@@ -260,6 +260,7 @@ export async function limpiarNegocios(): Promise<void> {
     await prisma.journalEntry.deleteMany({ where: { OR: [{ organizationId }, { venueId }] } })
     await prisma.accountingPeriodLock.deleteMany({ where: { organizationId } })
     await prisma.fixedAsset.deleteMany({ where: { organizationId } })
+    await prisma.isrProfitCoefficient.deleteMany({ where: { organizationId } })
     await prisma.$executeRaw`DELETE FROM "PayrollLine" WHERE "payrollRunId" IN (SELECT id FROM "PayrollRun" WHERE "organizationId" = ${organizationId})`
     await prisma.payrollRun.deleteMany({ where: { organizationId } })
     await prisma.employee.deleteMany({ where: { organizationId } })

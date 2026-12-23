@@ -105,6 +105,35 @@ describe('available_balance — faithful mapping', () => {
   })
 })
 
+describe('available_balance — redondeo de efectivo (Codex código r2 #3)', () => {
+  it('🔴 $39.92 cobrados como $40.00: el renglón CASH trae cashRounding para distinguir la venta de lo que entró al cajón', async () => {
+    mockByCard.mockResolvedValue([
+      {
+        cardType: 'CASH',
+        baseSales: 39.92,
+        tips: 0,
+        cashRounding: 0.08,
+        totalSales: 40,
+        fees: 0,
+        netAmount: 40,
+        settlementDays: 0,
+        pendingAmount: 0,
+        settledAmount: 40,
+        transactionCount: 1,
+      },
+    ])
+    const c = parse(await call('available_balance', { venueId: 'v1' })).byCardType[0]
+    expect(c.totalSales).toBe(40)
+    expect(c.cashRounding).toBe(0.08)
+    expect(c.baseSales).toBe(39.92)
+  })
+
+  it('sin ajuste (tarjeta o efectivo sin redondeo) no aparece el campo', async () => {
+    const c = parse(await call('available_balance', { venueId: 'v1' })).byCardType[0]
+    expect(c).not.toHaveProperty('cashRounding')
+  })
+})
+
 describe('available_balance — date window + gate', () => {
   it('a date range becomes a venue-local window passed to BOTH service calls', async () => {
     await call('available_balance', { venueId: 'v1', fromDate: '2026-06-01', toDate: '2026-06-15' })

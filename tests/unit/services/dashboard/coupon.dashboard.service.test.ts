@@ -657,6 +657,10 @@ describe('Coupon Dashboard Service', () => {
     beforeEach(() => {
       prismaMock.$queryRaw.mockResolvedValue([{ id: 'order-123' }])
       prismaMock.order.count.mockResolvedValue(0)
+      // T-S (hz:cf2c4372:D4): el canje va por `canjearCuponEnTx`, que devuelve su id; el panel lo relee con sus datos.
+      prismaMock.couponRedemption.findUniqueOrThrow.mockImplementation(
+        async () => prismaMock.couponRedemption.create.mock.results[0]?.value,
+      )
       // AJENO S11 (E12): la clienta del canje es de ESTA sucursal.
       prismaMock.customer.findFirst.mockResolvedValue({ id: 'customer-123' })
     })

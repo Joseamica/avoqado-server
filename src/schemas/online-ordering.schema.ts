@@ -47,6 +47,8 @@ export const settingsPatchBody = z
     requiresAcceptance: z.boolean(),
     // D661 (r2 #7): la tarjeta de «Nadie», su propio interruptor; se guarda en los dos modos (el servicio pide la caja al prenderlo).
     cardOnlineNadie: z.boolean(),
+    // Pedir sin caja prendida: su propio interruptor, apagado de fábrica; se guarda en los dos modos.
+    prepareOnArrival: z.boolean(),
     manualPause: z.boolean(),
     // ISO 8601 en UTC (`…Z`) o con desfase (`…-06:00`): el MCP (tarea 14) comparte este esquema y puede mandar hora local.
     pausedUntil: z.string().datetime({ offset: true, message: 'Fecha inválida' }).nullable(),
@@ -58,12 +60,12 @@ export const settingsPatchBody = z
 export const menuAvailabilityBody = z
   .object({
     availableOnline: z.boolean(),
-    productIds: z.array(safeId('Platillo inválido')).max(500, 'Máximo 500 platillos por vez').optional(),
+    productIds: z.array(safeId('Producto inválido')).max(500, 'Máximo 500 productos por vez').optional(),
     categoryIds: z.array(safeId('Categoría inválida')).max(100, 'Máximo 100 categorías por vez').optional(),
     allProducts: z.boolean().optional(),
   })
   .refine(b => b.allProducts === true || (b.productIds?.length ?? 0) > 0 || (b.categoryIds?.length ?? 0) > 0, {
-    message: 'Indica qué platillos cambiar',
+    message: 'Indica qué productos cambiar',
   })
 
 /** R12: lo que se puede frenar desde el piso (permiso `online-orders:pause`); `null` reanuda. */
@@ -93,17 +95,32 @@ export const inboxSchema = z.object({
       path: ['cursor'],
     }),
 })
-/** Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo. */
+/** Pedir sin caja prendida (§3.6): la búsqueda de la sección de guardados (folio o nombre); vacía = no buscar. La usa también el MCP. */
+export const busquedaAlLlegar = z
+  .string({ invalid_type_error: 'La búsqueda debe ser texto' })
+  .trim()
+  .max(60, 'La búsqueda admite hasta 60 caracteres')
+  .optional()
+  .transform(v => v || undefined)
+/**
+ * Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo.
+ * Pedir sin caja prendida (§3.6): `alLlegar` y `q` (folio o nombre) son de la sección de pedidos guardados; un `q` vacío es no buscar.
+ */
 export const toPaySchema = z.object({
   params: venueParams,
   query: z
     .object({
-      section: z.enum(['toPay', 'toDeliver'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
+      section: z.enum(['toPay', 'toDeliver', 'alLlegar'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
       cursor: activeCursor.optional(),
+      q: busquedaAlLlegar,
     })
     .refine(q => q.cursor === undefined || q.section !== undefined, {
       message: 'El cursor necesita la sección (section) a la que sigue',
       path: ['cursor'],
+    })
+    .refine(q => q.q === undefined || q.section === undefined || q.section === 'alLlegar', {
+      message: 'La búsqueda (q) sólo aplica a la sección alLlegar',
+      path: ['q'],
     }),
 })
 export const orderActionSchema = z.object({ params: orderParams })
@@ -123,6 +140,51 @@ export const rejectSchema = z.object({
   }),
 })
 export const pauseSchema = z.object({ params: venueParams, body: z.object({ minutes: floorPauseMinutes }) })
+/**
+ * F12 4b: «Ya llegó». Sin cuerpo la primera vez; después de un `CAMBIO_DE_TOTAL`, el total que la caja confirmó (en PESOS; $0 vale) y
+ * los beneficios que confirmó quitar.
+ */
+export const yaLlegoSchema = z.object({
+  params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }),
+  body: z.object({
+    totalAceptado: z
+      .preprocess(
+        v => (typeof v === 'number' ? String(v) : v),
+        z
+          .string({ invalid_type_error: 'El total debe ser un número en pesos' })
+          .regex(/^\d{1,7}(\.\d{1,2})?$/, 'El total debe estar en pesos, con hasta dos decimales'),
+      )
+      .optional(),
+    quitarBeneficios: z
+      .array(z.enum(['CUPON', 'PREMIO', 'PUNTOS'], { errorMap: () => ({ message: 'Beneficio inválido: usa CUPON, PREMIO o PUNTOS' }) }))
+      .max(3, 'Máximo 3 beneficios por quitar')
+      .optional(),
+  }),
+})
+/** Pedir sin caja prendida: cancelar un pedido guardado desde la caja o el panel. Sin cuerpo. */
+export const cancelarGuardadoSchema = z.object({ params: venueParams.extend({ guardadoId: safeId('Pedido guardado inválido') }) })
+/**
+ * Permisos 4d-2 (hz:a3cf9914:D28): las mismas acciones desde la TPV, con la autorización del PIN de un gerente (`autorizacion`, opcional;
+ * sin ella, todo igual que hoy; sin cuerpo, como una TPV vieja, también). Sólo las monta la TPV: `/mobile` y el panel siguen con sus esquemas.
+ */
+const autorizacion = z.string().uuid('Autorización inválida').optional()
+export const accionConPinSchema = orderActionSchema.extend({ body: z.object({ autorizacion }).default({}) })
+export const cancelarGuardadoConPinSchema = cancelarGuardadoSchema.extend({ body: z.object({ autorizacion }).default({}) })
+export const yaLlegoConPinSchema = yaLlegoSchema.extend({ body: yaLlegoSchema.shape.body.extend({ autorizacion }) })
+/**
+ * Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar» del POS, con los campos de hoy y la autorización opcional. El PIN sólo autoriza
+ * aceptar: abrir un pedido pagado en línea de «Nadie» lo COBRA y pide el permiso de cobrar (hz:1c2e2347:D4), así que juntos son un 400.
+ */
+export const acceptConPinSchema = acceptSchema.extend({
+  body: acceptSchema.shape.body
+    .extend({ autorizacion })
+    .refine(b => !(b.autorizacion && b.abrirPagadoEnLinea === true), {
+      message: 'El PIN del gerente sirve para aceptar el pedido, no para abrir un pedido pagado en línea. Ábrelo con el permiso de cobrar.',
+      path: ['autorizacion'],
+    })
+    .default({}),
+})
+export const rejectConPinSchema = rejectSchema.extend({ body: rejectSchema.shape.body.extend({ autorizacion }) })
 /** Fase 2 (T10): devolver a la tarjeta. El monto va en PESOS (como todo el panel), con hasta dos decimales. */
 /** La llave idempotente de «Devolver a la tarjeta»: en el encabezado `Idempotency-Key` (como la TPV) o, por compatibilidad, en el cuerpo. */
 export const cardRefundKey = z
@@ -149,21 +211,21 @@ export const cardRefundSchema = z.object({
     // La última devolución que vio el operador (`null`: ninguna). Obligatorio: sin él no se sabe sobre qué decidió.
     expectedLatestRefundId: z
       .string({
-        required_error: 'Falta la última devolución que viste (null si no hay ninguna)',
-        invalid_type_error: 'La última devolución que viste debe ser un id o null',
+        required_error: 'Falta el último reembolso que viste (null si no hay ninguno)',
+        invalid_type_error: 'El último reembolso que viste debe ser un id o null',
       })
-      .min(1, 'La última devolución que viste debe ser un id o null')
-      .max(64, 'La última devolución que viste debe ser un id o null')
+      .min(1, 'El último reembolso que viste debe ser un id o null')
+      .max(64, 'El último reembolso que viste debe ser un id o null')
       .nullable(),
     // D661: a dónde va el dinero; sin él, a la tarjeta (como siempre). Saldo a favor llega con la Task 6.
     destino: z
-      .enum(['CARD', 'STORE_CREDIT'], { errorMap: () => ({ message: 'El destino de la devolución debe ser CARD o STORE_CREDIT' }) })
+      .enum(['CARD', 'STORE_CREDIT'], { errorMap: () => ({ message: 'El destino del reembolso debe ser CARD o STORE_CREDIT' }) })
       .optional(),
   }),
 })
 /** «Devolver por otro medio» de una devolución a la tarjeta que falló después (sólo efectivo o transferencia). */
 export const cardRefundResolveSchema = z.object({
-  params: orderParams.extend({ refundId: z.string().min(1, 'Devolución inválida') }),
+  params: orderParams.extend({ refundId: z.string().min(1, 'Reembolso inválido') }),
   body: z.object({
     method: z.enum(['CASH', 'BANK_TRANSFER'], { errorMap: () => ({ message: 'El método debe ser efectivo o transferencia' }) }),
     note: z.string().trim().max(200, 'La nota admite hasta 200 caracteres').optional(),

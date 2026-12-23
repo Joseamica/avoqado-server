@@ -28,6 +28,7 @@ import { isActiveSuperAdmin } from '../../mcp/scope'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { PANTALLA_ABIERTA_A_CLIENTES } from '../kds/kitchenDisplayRelease'
 import { buildPrintConfig, routingConfigFrom } from '../printing/printConfig.service'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { buildTicketPlans, RoutingItemInput } from '../printing/printRouting.engine'
 import {
   BLUETOOTH_ADDRESS_MESSAGE,
@@ -183,7 +184,7 @@ export async function listStations(venueId: string) {
 async function assertPrinterInVenue(venueId: string, printerId: string | null | undefined): Promise<void> {
   if (!printerId) return
   const printer = await prisma.printer.findFirst({ where: { id: printerId, venueId }, select: { id: true } })
-  if (!printer) throw new BadRequestError('La impresora seleccionada no pertenece a este venue')
+  if (!printer) throw new BadRequestError('La impresora seleccionada no pertenece a esta sucursal')
 }
 
 /**
@@ -323,6 +324,15 @@ export async function setKitchenDisplay(venueId: string, stationId: string, enab
   return station
 }
 
+/** Ola r6 (seguimiento): con planes libres, el plan que la compra le vendería a ese negocio; apagado o con la v1, el de develop. */
+export function mensajePantallaSinPlan(venueId: string): Promise<string> {
+  return fraseDelCandado('KITCHEN_DISPLAY', venueId, {
+    conPlan: plan => `La pantalla de cocina es del plan ${plan}. Mejora tu plan para prenderla.`,
+    retirada: 'La pantalla de cocina ya no se incluye en los planes.',
+    escribenos: 'La pantalla de cocina no viene en tu plan. Escríbenos para agregarla.',
+  })
+}
+
 async function assertPuedePrenderPantalla(venueId: string, performedBy?: string): Promise<void> {
   // SUPERADMIN (en la base, no en el token) prende antes del lanzamiento: pilotos y QA de Avoqado.
   if (performedBy && (await isActiveSuperAdmin(performedBy))) return
@@ -333,7 +343,7 @@ async function assertPuedePrenderPantalla(venueId: string, performedBy?: string)
     )
   }
   if (!(await venueHasFeatureAccess(venueId, 'KITCHEN_DISPLAY'))) {
-    throw new ForbiddenError('La pantalla de cocina es del plan Pro. Mejora tu plan para prenderla.', 'KITCHEN_DISPLAY_REQUIRES_PRO')
+    throw new ForbiddenError(await mensajePantallaSinPlan(venueId), 'KITCHEN_DISPLAY_REQUIRES_PRO')
   }
 }
 
@@ -517,7 +527,7 @@ export async function assignRouting(venueId: string, input: AssignRoutingInput, 
     })
     const foundIds = new Set(found.map(s => s.id))
     const missing = [...new Set(targetStationIds)].filter(id => !foundIds.has(id))
-    if (missing.length > 0) throw new BadRequestError('Una o más estaciones destino no pertenecen a este venue')
+    if (missing.length > 0) throw new BadRequestError('Una o más estaciones destino no pertenecen a esta sucursal')
   }
 
   let categoriesUpdated = 0
@@ -575,7 +585,7 @@ export async function previewRouting(venueId: string, input: PreviewRoutingInput
   const productById = new Map(products.map(p => [p.id, p]))
 
   const missing = productIds.filter(id => !productById.has(id))
-  if (missing.length > 0) throw new BadRequestError('Uno o más productos no pertenecen a este venue')
+  if (missing.length > 0) throw new BadRequestError('Uno o más productos no pertenecen a esta sucursal')
 
   const items: RoutingItemInput[] = input.items.map((i, idx) => {
     const p = productById.get(i.productId)!

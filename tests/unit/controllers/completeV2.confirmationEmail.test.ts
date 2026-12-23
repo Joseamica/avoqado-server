@@ -38,11 +38,21 @@ jest.mock('../../../src/services/onboarding/ensureVenue.service', () => ({
 jest.mock('../../../src/services/onboarding/signup.service', () => ({ __esModule: true }))
 jest.mock('../../../src/services/onboarding/testPaymentLink.service', () => ({ __esModule: true }))
 
+jest.mock('../../../src/services/billing/nombresDeLosPlanes', () => ({
+  nombresDeLosPlanes: jest.fn().mockResolvedValue({ FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }),
+}))
+jest.mock('../../../src/services/billing/precioDelPlan', () => ({
+  resolverPrecioDelPlan: jest.fn().mockResolvedValue({ priceId: 'price_x', unitAmount: 0 }),
+  // Codex b2-code r5 A: el `catch` del alta larga pregunta `instanceof LecturaDeLaOfertaFallida`; aquí ninguna lectura falla.
+  LecturaDeLaOfertaFallida: class LecturaDeLaOfertaFallida extends Error {},
+}))
 jest.mock('../../../src/services/stripe.service', () => ({
   __esModule: true,
   createOnboardingSetupIntent: jest.fn(),
   createPlanSetupIntent: jest.fn(),
   createPlanSubscription: jest.fn().mockResolvedValue({ subscriptionId: 'sub_123' }),
+  // Planes editables F2 (Task 9): el alta sin versión del editor entra con la vigente leída al crear.
+  versionDeFuncionesVigente: jest.fn().mockResolvedValue(1),
   // La fecha del siguiente cobro la da Stripe (`current_period_end`), nunca «hoy + 30 días».
   retrievePlanSubscription: jest.fn().mockResolvedValue({ currentPeriodEnd: new Date('2026-11-20T18:00:00Z') }),
   // Concede lo cobrado; con un código que no es de tier, el negocio conserva el tier pedido (lo que miden estas pruebas).
@@ -83,8 +93,9 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     $queryRaw: jest.fn(),
     hybridPurchase: { findFirst: jest.fn().mockResolvedValue(null) },
     onboardingProgress: { updateMany: jest.fn(), update: jest.fn() },
-    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organization: { update: jest.fn() },
+    planOfferPointer: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }))
 
@@ -95,6 +106,7 @@ import * as venueCreationService from '../../../src/services/onboarding/venueCre
 import { resolvePlanNotificationTarget } from '../../../src/services/access/planNotification.service'
 import emailService from '../../../src/services/email.service'
 import prisma from '../../../src/utils/prismaClient'
+import { nombresDeLosPlanes } from '../../../src/services/billing/nombresDeLosPlanes'
 import * as resendService from '../../../src/services/resend.service'
 
 const VENUE = { id: 'venue_1', slug: 'bar-test', name: 'Bar Test' }
@@ -234,6 +246,28 @@ describe('completeV2Onboarding — plan confirmation email + venue.language', ()
     expect(next).not.toHaveBeenCalled()
   })
 
+  it('B4: con la v2 «Plus» y una suscripción de 14 días, el correo dice Plus y trae trialDays 14 (de Stripe, no de lo vigente)', async () => {
+    primeHappyPath({ payNow: false, interval: 'monthly' })
+    ;(nombresDeLosPlanes as jest.Mock).mockResolvedValueOnce({ FREE: 'Gratis', PRO: 'Plus', PREMIUM: 'Premium' })
+    ;(stripeService.retrievePlanSubscription as jest.Mock).mockResolvedValueOnce({
+      currentPeriodEnd: new Date('2026-11-20T18:00:00Z'),
+      trialDays: 14,
+    })
+    await completeV2Onboarding(buildReq({ language: 'es' }) as Request, buildRes() as Response, jest.fn())
+    await vaciarCorreo()
+    const [, data] = (emailService.sendPlanConfirmationEmail as jest.Mock).mock.calls[0]
+    expect(data).toMatchObject({ planName: 'Plus', trialDays: 14 })
+  })
+
+  it('sin versión (sin trialDays de Stripe) el correo no trae trialDays y el plan es Pro', async () => {
+    primeHappyPath({ payNow: false, interval: 'monthly' })
+    await completeV2Onboarding(buildReq({ language: 'es' }) as Request, buildRes() as Response, jest.fn())
+    await vaciarCorreo()
+    const [, data] = (emailService.sendPlanConfirmationEmail as jest.Mock).mock.calls[0]
+    expect(data.planName).toBe('Pro')
+    expect(data).not.toHaveProperty('trialDays')
+  })
+
   it('🔴 la fecha del primer cobro es la de Stripe y va con la zona del negocio (no «hoy + 30 días»; 20-oct)', async () => {
     primeHappyPath({ payNow: true, interval: 'monthly' })
 
@@ -318,8 +352,11 @@ describe('completeV2Onboarding — plan confirmation email + venue.language', ()
     expect(data).toMatchObject({ planName: 'Premium', firstChargeAmountCents: 197084 })
     expect(data.introAmountCents).toBeUndefined() // $599×3 intro is PRO-monthly only
     // venue planTier persisted as PREMIUM
-    const planTierUpdate = (prisma.venue.update as jest.Mock).mock.calls.map(c => c[0]).find(u => u?.data?.planTier !== undefined)
+    const planTierUpdate = (prisma.venue.updateMany as jest.Mock).mock.calls.map(c => c[0]).find(u => u?.data?.planTier !== undefined)
     expect(planTierUpdate?.data.planTier).toBe('PREMIUM')
+    // Codex b1d r9 #1: sólo en un negocio sin contratos nuevos; la condición va en la escritura.
+    expect(planTierUpdate?.where).toEqual({ id: expect.any(String), conContratosNuevos: false })
+    expect((prisma.venue.update as jest.Mock).mock.calls.some(c => c[0]?.data?.planTier !== undefined)).toBe(false)
     expect(res.status).toHaveBeenCalledWith(201)
   })
 
@@ -334,7 +371,7 @@ describe('completeV2Onboarding — plan confirmation email + venue.language', ()
 
     expect(stripeService.createPlanSubscription).not.toHaveBeenCalled()
     expect(emailService.sendPlanConfirmationEmail).not.toHaveBeenCalled()
-    const planTierUpdate = (prisma.venue.update as jest.Mock).mock.calls.map(c => c[0]).find(u => u?.data?.planTier !== undefined)
+    const planTierUpdate = (prisma.venue.updateMany as jest.Mock).mock.calls.map(c => c[0]).find(u => u?.data?.planTier !== undefined)
     expect(planTierUpdate).toBeUndefined() // FREE never writes planTier
     expect(res.status).toHaveBeenCalledWith(201)
     expect(next).not.toHaveBeenCalled()

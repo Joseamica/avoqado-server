@@ -9,6 +9,7 @@ import logger from './logger'
 import { NODE_ENV, COOKIE_SECRET, BODY_JSON_LIMIT, BODY_URLENCODED_LIMIT } from './env'
 import sessionMiddleware from './session'
 import { usarCuerposJson } from './cuerpoJson'
+import { fichaJuntadaEnCuerpo } from '../middlewares/fichaJuntada.middleware'
 
 export const configureCoreMiddlewares = (app: Express) => {
   app.set('trust proxy', 1)
@@ -30,6 +31,8 @@ export const configureCoreMiddlewares = (app: Express) => {
   // El cierre y la duda de la máquina de efectivo leen hasta 4 MiB (Codex servidor r7 #2); lo demás, `BODY_JSON_LIMIT`.
   usarCuerposJson(app)
   app.use(express.urlencoded({ extended: true, limit: BODY_URLENCODED_LIMIT }))
+  // hz:95925cb6:D13: el id de una ficha que se juntó con otra se vuelve el de la que quedó, antes de que alguien decida con él.
+  app.use(fichaJuntadaEnCuerpo)
 
   // Cookie parser with secret
   app.use(cookieParser(COOKIE_SECRET))

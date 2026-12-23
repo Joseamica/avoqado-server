@@ -41,6 +41,15 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   resolveUserRoleForVenue: jest.fn(),
 }))
 
+// Esta prueba fija a QUÉ venue se ata la autorización (simulada arriba); la casilla de cada tipo de comando tiene su propia
+// prueba con la autorización real (tpv-command.tipoDeComando.routes.test.ts, hz:30cef9bc:D2).
+jest.mock('@/middlewares/permisoDelTipoDeComando.middleware', () => ({
+  // La puerta del comando suelto es real (llama al `checkPermission` simulado de arriba); el candado extra, de paso.
+  ...jest.requireActual('@/middlewares/permisoDelTipoDeComando.middleware'),
+  exigirPermisoDelTipoDeComandoMw: () => (_req: Request, _res: Response, next: NextFunction) => next(),
+  exigirPermisoDelTipoDeComando: jest.fn(),
+}))
+
 import dashboardRoutes from '@/routes/dashboard.routes'
 
 const VENUE_A = 'venue-a'

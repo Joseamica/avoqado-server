@@ -1,34 +1,65 @@
 ---
-title: Entender por qué Inicio y el Resumen de Ventas no dan lo mismo en el panel
-description: Sin filtros, Inicio suma lo cobrado y Reportes › Resumen de Ventas las cuentas del periodo: qué cuenta cada número para hallar la diferencia.
+title: Entender las ventas de Inicio y del Resumen de Ventas en el panel
+description: Las ventas netas, brutas, descuentos y reembolsos de Inicio son las del Resumen de Ventas; la gráfica y la venta media cuentan lo cobrado ese día.
 product: dashboard
 category: reportes
 task: comparar-inicio-y-resumen-de-ventas
-requiredPermissions: []
+requiredPermissions:
+  - home:read
+  - analytics:read
+  - reports:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: fc7ad7c84b91b22b4549d21a4786d3f3be045c83
 keywords:
   - no me cuadra
   - el panel y la app no cuadran
   - las ventas no coinciden
   - ventas netas
+  - ventas brutas
+  - ventas netas igual a ventas brutas
+  - descuentos en cero
+  - devoluciones
+  - sin cobrar
   - ventas diferidas
   - cuenta abierta
+  - desapareció de sin cobrar
+  - se canceló sola
+  - mesa abierta
+  - cargos por servicio
+  - comisión de uber
+  - comisiones de terceros
+  - hasta la misma hora
+  - hasta 12:00 p.m.
+  - no se actualiza
+  - tengo que recargar
+  - no aparece el cobro en el inicio
+  - la flecha dice que bajé
+  - comparación con ayer
+  - en comparación con
+  - el neto cobrado no cuadra con las ventas
+  - el total cobrado no cuadra con las ventas
+  - pagado en línea
 ---
 
 ## Antes de empezar
 
-Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Reportes* › *Resumen de Ventas*, permiso para ver reportes. Con el plan Gratis, el *Resumen de Ventas* sólo muestra el día de hoy y no trae *Métricas*. Los pasos 2 a 4 son sin filtros: con un *Comercio* elegido sólo cuentan las cuentas con un pago de ese comercio, y con un método de pago elegido en *Filtrar por*, *Ventas brutas*, *Ventas netas* y *Ventas diferidas* no salen y *Neto cobrado* sale de los pagos de ese método.
+Para *Inicio* necesitas permiso para ver el inicio y las analíticas; para *Reportes* › *Resumen de Ventas*, permiso para ver reportes. En los dos, cada día va de 4:00 a. m. a 4:00 a. m. del día siguiente. Con el plan Gratis, el *Resumen de Ventas* sólo muestra el día de hoy y no trae *Métricas*. Los pasos 2 a 4 son sin filtros: con un *Comercio* elegido o una forma de pago en *Filtrar por*, sólo cuentan los pagos de ese comercio o forma de pago, *Ventas brutas*, *Ventas netas* y *Sin cobrar* no salen y *Neto cobrado* sale de esos pagos.
 
 ## Pasos
 
-1. En *Inicio*, *Ventas netas* suma lo que se cobró en el periodo, sin propinas, en el día del cobro. Los reembolsos no se restan ahí.
-2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas abiertas en el periodo, el día en que se abrieron, y puede contar cuentas sin cobrar. *Ventas netas* les resta *Descuentos* y *Devoluciones*.
-3. Para ver lo que todavía falta por cobrar de esas cuentas, toca *Métricas*, marca *Ventas diferidas* y toca *Aplicar*.
-4. El número grande de arriba, *Neto cobrado*, es otra cuenta: *Ventas netas* más propinas, menos las comisiones de plataforma.
+1. En *Inicio*, *Ventas netas* es *Ventas brutas* menos *Productos de cortesía y descuentos* y menos *Reembolsos*: los cuatro son los del *Resumen de Ventas* del mismo periodo, sin filtros.
+2. En *Reportes* › *Resumen de Ventas*, *Ventas brutas* suma las cuentas ya cobradas (productos y *Cargos por servicio*) el día en que se abrieron. *Ventas netas* les resta *Descuentos* y *Reembolsos*.
+3. Las cuentas abiertas o pagadas a medias no son venta: salen en *Sin cobrar* (en *Resumen*, abajo, en *Aparte*), con cuántas son y lo que deben sin propina. Si no sale, toca *Métricas*, marca *Sin cobrar* y *Aplicar*.
+4. El número grande, *Neto cobrado*, es *Ventas netas* más propinas, menos *Comisiones de plataforma* y *Comisiones de terceros* (Rappi, Uber Eats, DiDi o una forma de pago con comisión).
 
 ## Problemas frecuentes
 
-- Sin filtros, una cuenta abierta ayer y cobrada hoy sale ayer en *Resumen de Ventas* y hoy en *Inicio*.
-- En *Métricas*, la descripción de *Ventas diferidas* dice «Suma total cobrada…», pero el número es lo que esas cuentas todavía deben.
-- *Liquidación de hoy*, en *Inicio*, no es lo que vendiste hoy: es lo que se estima que cae hoy en tu banco por cobros con tarjeta, sin el efectivo.
+- La gráfica de *Inicio*, *Transacciones*, *Venta media* y *Propinas* cuentan los cobros del periodo el día del cobro y no restan reembolsos, así que pueden no cuadrar con las *Ventas netas* ni con el *Resumen de Ventas*. Una cuenta abierta ayer y cobrada hoy sale ayer en *Ventas netas* y hoy en la gráfica.
+- Una cuenta abierta o pagada a medias (también una mesa) no cuenta como venta hasta que se termina de pagar: su abono no sale en *Propinas*, en *Neto cobrado* ni en los cobros que cuenta el *Resumen de Ventas*. En la gráfica de *Inicio* sí sale, el día del abono.
+- Si una cuenta de *Sin cobrar* desaparece al día siguiente: una venta que el punto de venta mandó a cobrar con tarjeta, cuyo cobro no pasó (rechazo, terminal ocupada o cancelado) y que nadie volvió a cobrar, se cancela sola después de 24 horas sin moverse y deja de contar en *Sin cobrar*. Si después llega su cobro (por ejemplo, un efectivo que se cobró sin internet), se vuelve a abrir sola.
+- Lo que la clienta pagó en línea al reservar y se puso en su cuenta al llegar («Pagado en línea») sí es venta de esa cuenta (entra a *Ventas brutas* y *Ventas netas*), pero no entra a *Neto cobrado*, al número de *cobros*, a la gráfica de *Inicio*, *Transacciones* ni *Venta media*: ese dinero se cobró al reservar y sale en *Depósitos de reservas* el día del pago. Por eso, ese día, *Neto cobrado* sale menor que la suma del paso 4.
+- El número de *cobros* del *Resumen de Ventas* no cuenta los reembolsos: van en su renglón, con su número. Una cuenta pagada en tres pagos cuenta tres cobros.
+- Si en *Inicio* *Ventas netas* y sus renglones dicen «—» con el aviso «No pudimos calcular las ventas netas y brutas», toca *Reintentar*. Si sigue, revisa el *Resumen de Ventas* del mismo periodo.
+- En *Inicio*, la flecha de cada cifra compara contra el periodo de *en comparación con*. *Hoy* empieza a las 4:00 a. m. (a la 1:00 a. m. todavía es el día anterior). Si el periodo que elegiste todavía no termina (*Hoy*, la semana o el mes en curso), el anterior se cuenta sólo hasta la misma hora y la leyenda de la gráfica lo dice: «· hasta 12:00 p.m.». Así, a mediodía *Hoy* no se compara contra todo el día de ayer. Si la leyenda no dice «hasta», la comparación es contra el periodo anterior completo. Con *Inicio* abierto las cifras se ponen al día solas, sin recargar: unos segundos después de cada cobro y, además, cada 5 minutos.
+- Si en *Inicio* sale «No pudimos calcular las ventas del periodo anterior», las cifras del periodo que elegiste sí están bien: sólo no se comparan contra el anterior. Toca *Reintentar*.
+- *Liquidación de hoy*, en *Inicio*, no es lo que vendiste hoy: es lo que se estima que cae hoy en tu banco por cobros con tarjeta, sin el efectivo, y va por día de calendario (no de 4:00 a. m. a 4:00 a. m.).

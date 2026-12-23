@@ -148,12 +148,12 @@ describe('puerta de la sucursal con el verifyAccess REAL', () => {
     [
       'org-tpv-defaults',
       { settings: { enableCardPayments: false } },
-      'Sólo el dueño de la organización puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.',
+      'Sólo el dueño del negocio puede cambiar los valores por defecto de todas las terminales. Pídeselo al dueño.',
     ],
     [
       'org-attendance-config',
       { enableCardPayments: false },
-      'Sólo el dueño de la organización puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.',
+      'Sólo el dueño del negocio puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.',
     ],
   ])('🔴 …pero al ESCRIBIR %s lo frena la regla nueva (su mensaje, no el de los guardias de antes)', async (ruta, cuerpo, mensaje) => {
     const res = await request(makeApp()).put(`${BASE}/${ruta}`).set(como('dueno-suc', 'OWNER')).send(cuerpo)
@@ -187,7 +187,7 @@ describe('puerta de la sucursal con el verifyAccess REAL', () => {
     expect(res.status).toBe(403)
     expect(res.body).toEqual({
       message:
-        'Sólo el dueño de la organización puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.',
+        'Sólo el dueño del negocio puede cambiar la configuración de checador y terminales de todas las sucursales. Pídeselo al dueño.',
       code: 'ORG_OWNER_REQUIRED',
     })
     expect(organizationDashboardService.deleteOrgAttendanceConfig).not.toHaveBeenCalled()

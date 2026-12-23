@@ -18,17 +18,49 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     // the tier path is exercised. Grandfathered behavior has its own suite (basePlan.grandfathered.test.ts).
     venue: { findUnique: jest.fn(), findMany: jest.fn() },
     venueFeature: { findFirst: jest.fn(), findMany: jest.fn() },
+    hybridContract: { groupBy: jest.fn().mockResolvedValue([]) },
   },
 }))
+// Repartos simulados: los portones leen las versiones publicadas (`repartosPublicados`); sin simulación, la v1 de verdad.
+let mockRepartos: any = null
+jest.mock('../../../../src/services/access/repartosDeLaOferta', () => {
+  const { REPARTOS_V1 } = jest.requireActual('../../../../src/services/access/repartoDePlanes')
+  return { __esModule: true, repartosPublicados: jest.fn(async () => mockRepartos ?? REPARTOS_V1), olvidarRepartos: jest.fn() }
+})
 import prisma from '../../../../src/utils/prismaClient'
 import {
   getVenueBaseTier,
   venueHasFeatureAccess,
   venuesWithFeatureAccess,
   venueHasActiveBasePlan,
+  condicionesDelPlan,
+  activeWindowWhere,
   PREMIUM_ONLY_CODES,
   PAID_PLAN_TIER_CODES,
 } from '../../../../src/services/access/basePlan.service'
+import { repartosPublicados } from '../../../../src/services/access/repartosDeLaOferta'
+import {
+  funcionesClasicas,
+  CODIGOS_DE_PILOTO,
+  CODIGOS_EDITABLES,
+  FREE_TIER_CODES,
+  LEGACY_PLAN_CODES,
+  REPARTOS_V1,
+  REPARTO_V1,
+  elPlanConcede,
+  type Repartos,
+} from '../../../../src/services/access/repartoDePlanes'
+
+afterEach(() => {
+  mockRepartos = null
+})
+const conGratis = (code: string): Repartos => ({
+  vigente: 2,
+  versiones: [
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    { numero: 2, publicadaEn: new Date('2026-12-01'), ...funcionesClasicas({ ...REPARTO_V1, FREE: [code] }) },
+  ],
+})
 
 const findFirst = (prisma as any).venueFeature.findFirst as jest.Mock
 const findMany = (prisma as any).venueFeature.findMany as jest.Mock
@@ -190,29 +222,66 @@ describe('venueHasFeatureAccess', () => {
     mockVenue([{ code: 'PLAN_PRO', row: ACTIVE }], { [PREMIUM_FEATURE]: { active: true, suspendedAt: null, endDate: past } })
     expect(await venueHasFeatureAccess('v', PREMIUM_FEATURE)).toBe(false)
   })
+
+  it('CHATBOT sin plan → true SIN leer las filas del plan, como antes (Codex b1 #2: esa lectura de más podía dar 500)', async () => {
+    mockVenue([])
+    expect(await venueHasFeatureAccess('v', 'CHATBOT')).toBe(true)
+    expect(findMany).not.toHaveBeenCalled()
+  })
 })
 
-describe('venuesWithFeatureAccess (batch) mirrors single-venue results', () => {
-  // A mixed cohort: pro, premium, none, grandfathered (own CFDI grant, no/low plan).
-  const ALL = ['vPro', 'vPremium', 'vNone', 'vGrand']
+// A mixed cohort: pro, premium, none, grandfathered (own CFDI grant, no/low plan).
+const ALL = ['vPro', 'vPremium', 'vNone', 'vGrand']
 
-  /**
-   * Batch mock: findMany is called up to 3 times by venuesWithFeatureAccess —
-   * (1) own feature rows for the code, (2) active PLAN_PREMIUM, (3) active PLAN_PRO.
-   * We answer each by inspecting the `feature.code` filter.
-   */
-  function mockBatch(opts: { code: string; ownGrants: string[]; premium: string[]; pro: string[]; exempt?: string[] }) {
-    const exempt = opts.exempt ?? []
-    // venuesWithFeatureAccess now fetches seatCapExempt+status FIRST (the exemption short-circuit).
-    ;(prisma as any).venue.findMany.mockResolvedValue(ALL.map(id => ({ id, seatCapExempt: exempt.includes(id), status: 'ACTIVE' })))
-    findMany.mockImplementation(async ({ where }: any) => {
-      const { single } = codeFilter(where)
-      if (single === opts.code) return opts.ownGrants.map(venueId => ({ venueId }))
-      if (single === 'PLAN_PREMIUM') return opts.premium.map(venueId => ({ venueId }))
-      if (single === 'PLAN_PRO') return opts.pro.map(venueId => ({ venueId }))
-      return []
+/** Los PLAN_T «sin condición» (cualquier fila en ventana) que pide la lectura de planes del lote. */
+const planesDeLaLectura = (where: any): string[] => {
+  const filas = where.OR.find((o: any) => o.features)?.features.some.AND[1].OR ?? []
+  return filas.filter((f: any) => Object.keys(f).length === 1).map((f: any) => f.feature.code)
+}
+
+/**
+ * Batch mock. venuesWithFeatureAccess reads: (1) `venue.findMany` for exemptions (no `OR`), (2) own feature rows for the
+ * code (`venueFeature.findMany`), (3) the venues whose plan grants it, in ONE `venue.findMany` with an `OR` (PLAN_* rows in
+ * window, paid rows of an earlier version, and plan contracts). We answer each by inspecting the filter.
+ */
+function mockBatch(opts: { code: string; ownGrants: string[]; premium: string[]; pro: string[]; exempt?: string[] }) {
+  const exempt = opts.exempt ?? []
+  ;(prisma as any).venue.findMany.mockImplementation(async ({ where }: any) => {
+    if (!where.OR) return ALL.map(id => ({ id, seatCapExempt: exempt.includes(id), status: 'ACTIVE' }))
+    const planes = planesDeLaLectura(where)
+    return [...(planes.includes('PLAN_PREMIUM') ? opts.premium : []), ...(planes.includes('PLAN_PRO') ? opts.pro : [])].map(id => ({ id }))
+  })
+  findMany.mockImplementation(async ({ where }: any) => {
+    const { single } = codeFilter(where)
+    return single === opts.code ? opts.ownGrants.map(venueId => ({ venueId })) : []
+  })
+}
+
+describe('venuesWithFeatureAccess (batch) mirrors single-venue results', () => {
+  it('lee las filas de plan UNA vez: un cambio Premium → Pro a media consulta no saca a la sucursal (Codex b1 #1)', async () => {
+    // La primera lectura de planes ve PLAN_PREMIUM; cualquier lectura posterior ya ve PLAN_PRO (el superadmin lo cambió).
+    let lecturasDePlan = 0
+    ;(prisma as any).venue.findMany.mockImplementation(async ({ where }: any) => {
+      if (!where.OR) return [{ id: 'vCambia', seatCapExempt: false, status: 'ACTIVE' }]
+      const filaDeHoy = lecturasDePlan++ === 0 ? 'PLAN_PREMIUM' : 'PLAN_PRO'
+      return planesDeLaLectura(where).includes(filaDeHoy) ? [{ id: 'vCambia' }] : []
     })
-  }
+    findMany.mockResolvedValue([])
+    // ADVANCED_REPORTS lo traen los dos planes: la sucursal tiene acceso antes y después del cambio.
+    expect(await venuesWithFeatureAccess(['vCambia'], 'ADVANCED_REPORTS')).toEqual(new Set(['vCambia']))
+    expect(lecturasDePlan).toBe(1)
+  })
+
+  it('las filas de plan y los contratos de plan van en la MISMA lectura (un paso de fila a contrato no saca a nadie)', async () => {
+    mockBatch({ code: 'LOYALTY_PROGRAM', ownGrants: [], premium: [], pro: [] })
+    await venuesWithFeatureAccess(ALL, 'LOYALTY_PROGRAM')
+    const lecturas = (prisma as any).venue.findMany.mock.calls.filter(([a]: any) => a.where.OR)
+    expect(lecturas).toHaveLength(1)
+    const { where, select } = lecturas[0][0]
+    expect(where.id).toEqual({ in: ALL })
+    expect(select).toEqual({ id: true })
+    expect(where.OR.map((o: any) => Object.keys(o)[0])).toEqual(['features', 'hybridContracts'])
+  })
 
   it('normal feature: Pro + Premium entitled, grandfathered entitled, none excluded', async () => {
     mockBatch({ code: PRO_FEATURE, ownGrants: ['vGrand'], premium: ['vPremium'], pro: ['vPro'] })
@@ -256,5 +325,147 @@ describe('venuesWithFeatureAccess (batch) mirrors single-venue results', () => {
     // a NON-exempt venue with no plan/grant stays excluded (control — gate still works).
     mockBatch({ code: PRO_FEATURE, ownGrants: [], premium: [], pro: [], exempt: [] })
     expect((await venuesWithFeatureAccess(ALL, PRO_FEATURE)).has('vNone')).toBe(false)
+  })
+
+  it('Gratis trae RESERVATIONS en el reparto vigente → el lote concede también al negocio sin plan', async () => {
+    mockRepartos = conGratis('RESERVATIONS')
+    mockBatch({ code: 'RESERVATIONS', ownGrants: [], premium: [], pro: [] })
+    expect(await venuesWithFeatureAccess(ALL, 'RESERVATIONS')).toEqual(new Set(ALL))
+  })
+
+  it('MASTER_CATALOG (no editable) sigue concedido por PLAN_PRO en el lote (Codex r1 #2)', async () => {
+    mockBatch({ code: 'MASTER_CATALOG', ownGrants: [], premium: ['vPremium'], pro: ['vPro'] })
+    expect(await venuesWithFeatureAccess(ALL, 'MASTER_CATALOG')).toEqual(new Set(['vPro', 'vPremium']))
+  })
+})
+
+describe('condicionesDelPlan con la v1 contesta lo de hoy, código por código', () => {
+  const TODOS = [
+    ...new Set([
+      ...LEGACY_PLAN_CODES,
+      ...CODIGOS_EDITABLES,
+      ...FREE_TIER_CODES,
+      ...PAID_PLAN_TIER_CODES,
+      ...CODIGOS_DE_PILOTO,
+      'NO_EXISTE',
+    ]),
+  ]
+  it('todos = lo gratis de siempre; filas = un PLAN_T por cada tier que hoy lo concede', () => {
+    for (const code of TODOS) {
+      const hoy = (['PRO', 'PREMIUM'] as const).filter(t => elPlanConcede(t, code))
+      expect([code, condicionesDelPlan(code, REPARTOS_V1)]).toEqual([
+        code,
+        {
+          todos: (FREE_TIER_CODES as readonly string[]).includes(code),
+          filas: hoy.map(t => ({ feature: { code: `PLAN_${t}` } })),
+          contratos: CODIGOS_EDITABLES.includes(code) ? hoy.map(t => ({ planTier: t })) : [],
+        },
+      ])
+    }
+  })
+})
+
+// Repartos simulados del brief de Task 10: v1; v3 con CFDI en Pro y RESERVATIONS en Gratis; v4 sin las dos (y sin PROMOTIONS).
+const sin = (lista: readonly string[], ...fuera: string[]) => lista.filter(c => !fuera.includes(c))
+const PUBLICADA_V3 = new Date('2026-06-01T00:00:00Z')
+const PUBLICADA_V4 = new Date('2026-09-01T00:00:00Z')
+const V4: Repartos = {
+  vigente: 4,
+  versiones: [
+    { numero: 1, publicadaEn: null, ...funcionesClasicas(REPARTO_V1) },
+    {
+      numero: 3,
+      publicadaEn: PUBLICADA_V3,
+      ...funcionesClasicas({ FREE: ['RESERVATIONS'], PRO: [...REPARTO_V1.PRO, 'CFDI'], PREMIUM: REPARTO_V1.PREMIUM }),
+    },
+    {
+      numero: 4,
+      publicadaEn: PUBLICADA_V4,
+      ...funcionesClasicas({ FREE: [], PRO: sin(REPARTO_V1.PRO, 'PROMOTIONS'), PREMIUM: sin(REPARTO_V1.PREMIUM, 'PROMOTIONS') }),
+    },
+  ],
+}
+/** La fila pagada que conserva lo de la versión `m`: con Stripe y entrada ≤ m (null = 1). */
+const pagadaHasta = (t: 'PRO' | 'PREMIUM', m: number) => ({
+  feature: { code: `PLAN_${t}` },
+  stripeSubscriptionId: { not: null },
+  OR: [{ planOfferVersionNumber: null }, { planOfferVersionNumber: { lte: m } }],
+})
+
+describe('condicionesDelPlan con versiones: conservan los que pagan', () => {
+  it('v4, CFDI: Premium sigue concediéndolo; de Pro sólo la fila pagada que entró hasta la v3 y el contrato creado antes de la v4', () => {
+    expect(condicionesDelPlan('CFDI', V4)).toEqual({
+      todos: false,
+      filas: [pagadaHasta('PRO', 3), { feature: { code: 'PLAN_PREMIUM' } }],
+      contratos: [{ planTier: 'PRO', createdAt: { lt: PUBLICADA_V4 } }, { planTier: 'PREMIUM' }],
+    })
+  })
+
+  it('v4, RESERVATIONS: Gratis ya no la trae para todos; los dos planes siguen', () => {
+    expect(condicionesDelPlan('RESERVATIONS', V4)).toMatchObject({
+      todos: false,
+      contratos: [{ planTier: 'PRO' }, { planTier: 'PREMIUM' }],
+    })
+  })
+
+  it('v4, PROMOTIONS: ningún plan la trae hoy; sólo lo pagado hasta la v3', () => {
+    expect(condicionesDelPlan('PROMOTIONS', V4)).toEqual({
+      todos: false,
+      filas: [pagadaHasta('PRO', 3), pagadaHasta('PREMIUM', 3)],
+      contratos: [
+        { planTier: 'PRO', createdAt: { lt: PUBLICADA_V4 } },
+        { planTier: 'PREMIUM', createdAt: { lt: PUBLICADA_V4 } },
+      ],
+    })
+  })
+
+  it('un código que ninguna versión trajo en un plan no deja nada que conservar', () => {
+    // MERCHANT_ROUTING_RULES es Premium en todas: de Pro no sale ni fila pagada ni contrato.
+    expect(condicionesDelPlan('MERCHANT_ROUTING_RULES', V4)).toEqual({
+      todos: false,
+      filas: [{ feature: { code: 'PLAN_PREMIUM' } }],
+      contratos: [{ planTier: 'PREMIUM' }],
+    })
+  })
+})
+
+describe('la trampa del OR (medida en Task 4): la fila pagada y la ventana van en AND, nunca esparcidas', () => {
+  it('el lote pide `features.some = { AND: [ventana, { OR: filas }] }` y el contrato `{ AND: [concesión, { OR: contratos }] }`', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-30T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] })
+    try {
+      mockRepartos = V4
+      mockBatch({ code: 'CFDI', ownGrants: [], premium: [], pro: [] })
+      await venuesWithFeatureAccess(ALL, 'CFDI')
+      const ahora = new Date('2026-11-30T12:00:00Z')
+      const { where } = (prisma as any).venue.findMany.mock.calls.find(([a]: any) => a.where.OR)[0]
+      // Si alguien esparce `{ ...fila, ...ventana }`, el OR de la ventana pisa al de la versión (concede a quien entró en la v4);
+      // al revés, el de la versión pisa al de la ventana (concede a una fila vencida). Las dos formas rompen esta igualdad.
+      expect(where.OR).toEqual([
+        { features: { some: { AND: [activeWindowWhere(ahora), { OR: [pagadaHasta('PRO', 3), { feature: { code: 'PLAN_PREMIUM' } }] }] } } },
+        {
+          hybridContracts: {
+            some: {
+              AND: [
+                {
+                  endedAt: null,
+                  planTier: { in: ['PRO', 'PREMIUM'] },
+                  grants: { some: { revokedAt: null, startsAt: { lte: ahora }, endsAt: { gt: ahora } } },
+                },
+                { OR: [{ planTier: 'PRO', createdAt: { lt: PUBLICADA_V4 } }, { planTier: 'PREMIUM' }] },
+              ],
+            },
+          },
+        },
+      ])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('un código no editable (MASTER_CATALOG, CHATBOT) no lee las versiones: una lectura de más es un 500 de más', async () => {
+    mockBatch({ code: 'MASTER_CATALOG', ownGrants: [], premium: [], pro: [] })
+    await venuesWithFeatureAccess(ALL, 'MASTER_CATALOG')
+    await venuesWithFeatureAccess(ALL, 'CHATBOT')
+    expect(repartosPublicados).not.toHaveBeenCalled()
   })
 })

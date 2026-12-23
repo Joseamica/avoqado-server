@@ -25,6 +25,8 @@ import { getReservationSettings } from '@/services/dashboard/reservationSettings
 import {
   activityActorFields,
   checkInReservation,
+  ClaseCanceladaError,
+  enTxDelKiosco,
   evaluateKioskWindow,
   KIOSK_EARLY_CHECK_IN_MIN,
   RESERVATION_NOT_CHECKINABLE,
@@ -207,7 +209,7 @@ export async function consumeKioskQr(args: {
   }
   if (target.status !== 'NO_SHOW') {
     try {
-      const out = await prisma.$transaction(tx =>
+      const out = await enTxDelKiosco(tx =>
         conRecibo(tx, () =>
           checkInReservation(tx, { reservationId: target.id, venueId: args.venueId, actor, source: 'KIOSK', now: at, ...metodo }),
         ),
@@ -216,6 +218,8 @@ export async function consumeKioskQr(args: {
       return { outcome: out.outcome, reservationId: target.id }
     } catch (err) {
       if (err instanceof QrYaPresentado) return yaPresentado()
+      // D1: en una clase cancelada no hay «No asistió» que corregir.
+      if (err instanceof ClaseCanceladaError) throw err
       // El «No asistió» automático le ganó entre la lectura y el check-in: se corrige abajo.
       if (!(err instanceof ConflictError) || err.code !== RESERVATION_NOT_CHECKINABLE) throw err
     }
@@ -225,7 +229,7 @@ export async function consumeKioskQr(args: {
   // kiosco (D4): se corrige con la hora del QR y el gerente se entera.
   let undone
   try {
-    undone = await prisma.$transaction(tx =>
+    undone = await enTxDelKiosco(tx =>
       conRecibo(tx, () =>
         undoNoShow(tx, {
           reservationId: target.id,

@@ -91,8 +91,7 @@ describe('sendTerminalPayment — cada rechazo de admisión sale con su código 
     },
     {
       nombre: 'terminal de otro establecimiento',
-      error: () =>
-        new TerminalUnavailableError('La terminal no pertenece a este establecimiento', 403, 'TERMINAL_NOT_IN_VENUE', { requestId }),
+      error: () => new TerminalUnavailableError('La terminal no pertenece a esta sucursal', 403, 'TERMINAL_NOT_IN_VENUE', { requestId }),
       httpStatus: 403,
       code: 'TERMINAL_NOT_IN_VENUE',
     },
@@ -249,6 +248,13 @@ describe('sendTerminalPayment — cada rechazo de admisión sale con su código 
     },
   )
 
+  it('hz:ddfcd1d0:D5 (Codex r11 #1): sucursal con las ventas apagadas ⇒ 403 con su código y su texto, nunca 500', async () => {
+    const mensaje = 'La sucursal "Centro" no está habilitada para registrar ventas'
+    const res = await responder(new AppError(mensaje, 403, true, 'VENUE_SALES_DISABLED'))
+    expect(res.statusCode).toBe(403)
+    expect(res.payload).toEqual({ success: false, status: 'failed', code: 'VENUE_SALES_DISABLED', message: mensaje, errorMessage: mensaje })
+  })
+
   it('un conflicto de solicitud (BadRequest sin código) sigue saliendo como 400 con sólo su mensaje', async () => {
     const res = await responder(
       new BadRequestError('Esta solicitud ya pertenece a otro cobro. Consulta el resultado original antes de continuar.'),
@@ -263,7 +269,7 @@ describe('sendTerminalPayment — cada rechazo de admisión sale con su código 
   it('una terminal registrada en OTRO venue ya no se corta antes del servicio: el servicio la rechaza bajo el candado (con lápida)', async () => {
     getTerminalMock.mockReturnValue({ terminalId: 't-1', venueId: 'venue-OTRO', socketId: 'sock-1' })
     const res = await responder(
-      new TerminalUnavailableError('La terminal no pertenece a este establecimiento', 403, 'TERMINAL_NOT_IN_VENUE', { requestId }),
+      new TerminalUnavailableError('La terminal no pertenece a esta sucursal', 403, 'TERMINAL_NOT_IN_VENUE', { requestId }),
     )
     expect(sendPaymentToTerminalMock).toHaveBeenCalledTimes(1)
     expect(res.statusCode).toBe(403)

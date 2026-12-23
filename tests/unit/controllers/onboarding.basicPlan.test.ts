@@ -3,7 +3,8 @@
  * `GET /progress`.
  *
  * 🔴 La modalidad la fija la PRIMERA creación y se lee de Stripe; ningún camino del alta la escribe ni la quita. Cada
- * respuesta de éxito describe la modalidad REAL (aquí `modalidadDeLaSuscripcion`, el lector acotado del SERVIDOR).
+ * respuesta de éxito describe la modalidad REAL (aquí `suscripcionConTopeCorto`, la lectura acotada del SERVIDOR, y la
+ * `modalidadDePrueba` real).
  */
 import { Request, Response } from 'express'
 
@@ -41,15 +42,28 @@ jest.mock('../../../src/services/onboarding/terminarAltaCobrada', () => ({
   __esModule: true,
   terminarAltaCobrada: (...a: unknown[]) => mockTerminar(...a),
 }))
+const mockEstadoDelPlan = jest.fn()
+jest.mock('../../../src/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('../../../src/services/planesLibres/planQueManda'),
+  estadoDelPlan: (...a: unknown[]) => mockEstadoDelPlan(...a),
+}))
+jest.mock('../../../src/services/billing/precioDelPlan', () => ({
+  resolverPrecioDelPlan: jest.fn().mockResolvedValue({ priceId: 'price_x', unitAmount: 0 }),
+  // Codex b2-code r5 A: el `catch` del alta larga pregunta `instanceof LecturaDeLaOfertaFallida`; aquí ninguna lectura falla.
+  LecturaDeLaOfertaFallida: class LecturaDeLaOfertaFallida extends Error {},
+}))
 jest.mock('../../../src/services/stripe.service', () => ({
   __esModule: true,
   createOnboardingSetupIntent: jest.fn(),
   createPlanSetupIntent: jest.fn(),
   createPlanSubscription: jest.fn(),
+  // Planes editables F2 (Task 9): el alta sin versión del editor entra con la vigente leída al crear.
+  versionDeFuncionesVigente: jest.fn().mockResolvedValue(1),
   retrievePlanSubscription: jest.fn(),
   entregarSuscripcionDePlan: jest.fn(),
   getOrCreateStripeCustomer: jest.fn().mockResolvedValue('cus_1'),
-  modalidadDeLaSuscripcion: jest.fn(),
+  // B2 Task 6 (fix round 1): la modalidad sale de UNA lectura acotada de la suscripción (`suscripcionConTopeCorto`).
+  suscripcionConTopeCorto: jest.fn(),
 }))
 const mockAutorizar = jest.fn()
 jest.mock('../../../src/services/access/autorizarObligacionNueva', () => ({
@@ -78,9 +92,10 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     $queryRaw: jest.fn(),
     hybridPurchase: { findFirst: jest.fn() },
     onboardingProgress: { updateMany: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
-    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    venue: { findFirst: jest.fn(), findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     organization: { update: jest.fn(), findUnique: jest.fn() },
     launchCampaign: { findUnique: jest.fn() },
+    planOfferPointer: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }))
 
@@ -95,6 +110,14 @@ const VENUE = { id: 'venue_1', slug: 'bar-test', name: 'Bar Test', status: 'ACTI
 const FIN = '2026-12-17T18:00:00.000Z'
 const ENDS_FREE = { trialModality: 'ENDS_FREE' as const, trialEndsAt: FIN }
 const RENEWS = { trialModality: 'RENEWS_AS_PRO' as const, trialEndsAt: FIN }
+/** La suscripción en prueba que da esa modalidad (lo que lee `suscripcionConTopeCorto`). */
+const enPrueba = (m: typeof ENDS_FREE | typeof RENEWS) => ({
+  id: 'sub_x',
+  status: 'trialing',
+  cancel_at_period_end: m.trialModality === 'ENDS_FREE',
+  trial_end: Math.floor(Date.parse(m.trialEndsAt) / 1000),
+  metadata: {},
+})
 
 const req = (body: Record<string, unknown> = {}, params: Record<string, string> = {}) =>
   ({
@@ -102,7 +125,12 @@ const req = (body: Record<string, unknown> = {}, params: Record<string, string> 
     body,
     authContext: { userId: 'user_1', orgId: 'org_1', venueId: 'pending', role: 'OWNER' },
   }) as unknown as Request
-const res = () => ({ status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis(), cookie: jest.fn().mockReturnThis() })
+const res = () => ({
+  status: jest.fn().mockReturnThis(),
+  json: jest.fn().mockReturnThis(),
+  cookie: jest.fn().mockReturnThis(),
+  set: jest.fn().mockReturnThis(),
+})
 const vaciar = async () => {
   for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r))
 }
@@ -151,7 +179,7 @@ beforeEach(() => {
     status: 'trialing',
     cancelAtPeriodEnd: true,
   })
-  ;(stripeService.modalidadDeLaSuscripcion as jest.Mock).mockResolvedValue(ENDS_FREE)
+  ;(stripeService.suscripcionConTopeCorto as jest.Mock).mockResolvedValue(enPrueba(ENDS_FREE))
 })
 
 describe('alta larga (completeV2) con Básico', () => {
@@ -165,7 +193,7 @@ describe('alta larga (completeV2) con Básico', () => {
     )
     expect(r.status).toHaveBeenCalledWith(201)
     expect(cuerpo(r)).toMatchObject({ success: true, ...ENDS_FREE })
-    expect(stripeService.modalidadDeLaSuscripcion).toHaveBeenCalledWith('sub_1')
+    expect(stripeService.suscripcionConTopeCorto).toHaveBeenCalledWith('sub_1')
   })
 
   it('🔴 el correo dice Básico porque la suscripción REAL termina sin cobrar', async () => {
@@ -183,7 +211,7 @@ describe('alta larga (completeV2) con Básico', () => {
       status: 'trialing',
       cancelAtPeriodEnd: false,
     })
-    ;(stripeService.modalidadDeLaSuscripcion as jest.Mock).mockResolvedValue(RENEWS)
+    ;(stripeService.suscripcionConTopeCorto as jest.Mock).mockResolvedValue(enPrueba(RENEWS))
     const r = res()
     await completeV2Onboarding(req(), r as unknown as Response, jest.fn())
     await vaciar()
@@ -223,18 +251,18 @@ describe('alta larga (completeV2) con Básico', () => {
       planActivationStatus: 'ACTIVE',
       planStripeSubscriptionId: 'sub_vivo',
     })
-    ;(stripeService.modalidadDeLaSuscripcion as jest.Mock).mockResolvedValue(RENEWS)
+    ;(stripeService.suscripcionConTopeCorto as jest.Mock).mockResolvedValue(enPrueba(RENEWS))
     const r = res()
     await completeV2Onboarding(req(), r as unknown as Response, jest.fn())
     expect(stripeService.createPlanSubscription).not.toHaveBeenCalled()
     expect(stripeService.entregarSuscripcionDePlan).toHaveBeenCalledWith(expect.objectContaining({ subscriptionId: 'sub_vivo' }))
     expect(cuerpo(r)).toMatchObject(RENEWS)
-    expect(stripeService.modalidadDeLaSuscripcion).toHaveBeenCalledWith('sub_vivo')
+    expect(stripeService.suscripcionConTopeCorto).toHaveBeenCalledWith('sub_vivo')
   })
 
   it('si Stripe no contesta la modalidad, el alta termina igual y el campo no viaja', async () => {
     alta({ basicPlan: true })
-    ;(stripeService.modalidadDeLaSuscripcion as jest.Mock).mockRejectedValue(new Error('Stripe caído'))
+    ;(stripeService.suscripcionConTopeCorto as jest.Mock).mockRejectedValue(new Error('Stripe caído'))
     const r = res()
     await completeV2Onboarding(req(), r as unknown as Response, jest.fn())
     expect(r.status).toHaveBeenCalledWith(201)
@@ -255,7 +283,7 @@ describe('alta larga (completeV2) con Básico', () => {
 
   it('regresión: Pro normal por la larga crea como hoy, sin cancelAtTrialEnd', async () => {
     alta({})
-    ;(stripeService.modalidadDeLaSuscripcion as jest.Mock).mockResolvedValue(RENEWS)
+    ;(stripeService.suscripcionConTopeCorto as jest.Mock).mockResolvedValue(enPrueba(RENEWS))
     const r = res()
     await completeV2Onboarding(req(), r as unknown as Response, jest.fn())
     const [entrada] = (stripeService.createPlanSubscription as jest.Mock).mock.calls[0]
@@ -336,18 +364,45 @@ describe('GET /progress (recarga y «Volver a comprobar»)', () => {
     await getOnboardingProgress(req(), r as unknown as Response, jest.fn())
     expect(r.status).toHaveBeenCalledWith(200)
     expect(cuerpo(r).progress.planActivation).toMatchObject({ status: 'ACTIVE', ...ENDS_FREE })
-    expect(stripeService.modalidadDeLaSuscripcion).toHaveBeenCalledWith('sub_1')
+    expect(stripeService.suscripcionConTopeCorto).toHaveBeenCalledWith('sub_1')
   })
 
   it('si Stripe falla, se omite el campo y nunca es 500', async () => {
     ;(onboardingProgressService.getOnboardingProgress as jest.Mock).mockResolvedValue(progreso)
-    ;(stripeService.modalidadDeLaSuscripcion as jest.Mock).mockRejectedValue(new Error('Stripe caído'))
+    ;(stripeService.suscripcionConTopeCorto as jest.Mock).mockRejectedValue(new Error('Stripe caído'))
     const r = res()
     const next = jest.fn()
     await getOnboardingProgress(req(), r as unknown as Response, next)
     expect(next).not.toHaveBeenCalled()
     expect(r.status).toHaveBeenCalledWith(200)
     expect(cuerpo(r).progress.planActivation).not.toHaveProperty('trialModality')
+  })
+
+  // Codex código r3 #5 (spec §3.6): con `?liga=` el progreso trae la cotización firmada de un plan oculto; la respuesta nunca se
+  // guarda en una caché, y como es el progreso de una organización, tampoco sin liga.
+  it.each([
+    ['sin liga', undefined],
+    ['con liga', 'liga_de_prueba_123456'],
+  ])('🔴 r3 #5: %s → Cache-Control: no-store', async (_caso, liga) => {
+    ;(onboardingProgressService.getOnboardingProgress as jest.Mock).mockResolvedValue(progreso)
+    const r = res()
+    const pedido = { ...req(), query: liga ? { liga } : {} } as unknown as Request
+    await getOnboardingProgress(pedido, r as unknown as Response, jest.fn())
+    expect(r.status).toHaveBeenCalledWith(200)
+    expect(r.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
+  })
+
+  // Planes libres D2-0 (Codex D2 plan r1 #6): el número de la versión no dice si el interruptor está prendido (decisión 8: la v2
+  // vigente manda aunque se apague); el alta lo lee de aquí para no ofrecer planes nuevos que el SERVIDOR rechazaría.
+  it.each([true, false])('planesLibresListos viaja igual al interruptor (%s)', async valor => {
+    const interruptor = jest.requireActual('../../../src/services/billing/planesLibresListos')
+    const devolver = jest.replaceProperty(interruptor, 'PLANES_LIBRES_LISTOS', valor)
+    ;(onboardingProgressService.getOnboardingProgress as jest.Mock).mockResolvedValue(progreso)
+    const r = res()
+    await getOnboardingProgress(req(), r as unknown as Response, jest.fn())
+    expect(r.status).toHaveBeenCalledWith(200)
+    expect(cuerpo(r).progress.planesLibresListos).toBe(valor)
+    devolver.restore()
   })
 
   it('sin plan cobrado no consulta a Stripe', async () => {
@@ -358,7 +413,155 @@ describe('GET /progress (recarga y «Volver a comprobar»)', () => {
     })
     const r = res()
     await getOnboardingProgress(req(), r as unknown as Response, jest.fn())
-    expect(stripeService.modalidadDeLaSuscripcion).not.toHaveBeenCalled()
+    expect(stripeService.suscripcionConTopeCorto).not.toHaveBeenCalled()
     expect(cuerpo(r).progress.planActivation).not.toHaveProperty('trialModality')
+  })
+})
+
+// Planes libres D2-0 (Codex D2 plan r2 #1, #2 y #3): la compra y la prueba del alta las dice el SERVIDOR en el progreso, para que el
+// alta las recupere desde cualquier aparato. La liga llega a la cotización con o sin el interruptor, como antes (A7 de `plan-offer.alta`).
+describe('GET /progress · la compra y la prueba del alta (planes libres D2-0)', () => {
+  const progreso = {
+    id: 'op_1',
+    currentStep: 10,
+    planActivationStatus: 'NONE',
+    planActivationAttempt: 0,
+    planActivatedAt: null,
+    planStripeSubscriptionId: null,
+    launchCampaignId: null,
+    v2SetupData: {},
+    acquisitionSource: null,
+    completedAt: null as Date | null,
+  }
+  const ensure = jest.requireMock('../../../src/services/onboarding/ensureVenue.service').ensureVenueForOnboarding as jest.Mock
+  const pedir = async (p: typeof progreso = progreso, query: Record<string, string> = {}) => {
+    ;(onboardingProgressService.getOnboardingProgress as jest.Mock).mockResolvedValue(p)
+    const r = res()
+    const next = jest.fn()
+    await getOnboardingProgress({ ...req(), query } as unknown as Request, r as unknown as Response, next)
+    expect(next).not.toHaveBeenCalled()
+    expect(r.status).toHaveBeenCalledWith(200)
+    return cuerpo(r).progress
+  }
+
+  beforeEach(() => {
+    ensure.mockResolvedValue({ id: 'venue_1', slug: 'bar-test' })
+    mockEstadoDelPlan.mockReset()
+  })
+  afterAll(() => ensure.mockResolvedValue(null))
+
+  it('🔴 r2 #1: alta sin terminar con una compra → compraDelAlta, buscada en la sucursal del alta', async () => {
+    ;(prisma.hybridPurchase.findFirst as jest.Mock).mockResolvedValue({ id: 'compra1', status: 'COMPLETED' })
+    const p = await pedir()
+    expect(p.compraDelAlta).toEqual({ id: 'compra1', status: 'COMPLETED' })
+    expect(prisma.hybridPurchase.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { venueId: 'venue_1', status: { notIn: ['QUOTED', 'CANCELLED', 'EXPIRED'] } },
+        select: { id: true, status: true },
+      }),
+    )
+    expect(mockEstadoDelPlan).not.toHaveBeenCalled()
+  })
+
+  it('alta sin terminar y sin compra: compraDelAlta no viaja', async () => {
+    const p = await pedir()
+    expect(p).not.toHaveProperty('compraDelAlta')
+  })
+
+  it('🔴 r2 #2: alta terminada con una prueba local → pruebaLocal con su plan y sus fechas (con los 3 días)', async () => {
+    const fin = new Date('2027-01-19T18:00:00.000Z')
+    // Codex D2 código r3 #4: una cortesía de otro plan alarga la cobertura hasta el 28; la prueba termina el 19 (su contrato).
+    const cobertura = new Date('2027-01-28T18:00:00.000Z')
+    const gracia = new Date('2027-01-31T18:00:00.000Z')
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: true })
+    mockEstadoDelPlan.mockResolvedValue({
+      manda: {
+        fuente: 'LOCAL',
+        tipo: 'PRUEBA',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        finDeCobertura: cobertura,
+        finDeGracia: gracia,
+        finDelContrato: fin,
+      },
+    })
+    const p = await pedir({ ...progreso, completedAt: new Date('2026-12-20T18:00:00.000Z') })
+    expect(p.pruebaLocal).toEqual({
+      planId: 'BASICO_2',
+      planName: 'Básico',
+      endsAt: fin,
+      graciaHasta: gracia,
+      cobraEl: null,
+      conTarjeta: false,
+    })
+    expect(prisma.venue.findFirst).toHaveBeenCalledWith({
+      where: { id: 'venue_1', organizationId: expect.any(String) },
+      select: { conContratosNuevos: true },
+    })
+    expect(mockEstadoDelPlan).toHaveBeenCalledWith('venue_1', expect.any(Date))
+    expect(prisma.hybridPurchase.findFirst).not.toHaveBeenCalled()
+  })
+
+  // Codex D2 código r1 #7 y r2 #6: sólo un cobro que sigue en pie (AL_DIA) se anuncia, con SU fecha; uno en curso, fallido o en revisión, no.
+  it.each([
+    ['AL_DIA', true],
+    ['COBRANDO', false],
+    ['FALLO', false],
+    ['REVISAR', false],
+  ])('🔴 prueba local con un cobro al terminar en %s → cobraEl sólo si sigue en pie', async (estado, anuncia) => {
+    const seCobraEl = new Date('2027-01-21T18:00:00.000Z')
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: true })
+    mockEstadoDelPlan.mockResolvedValue({
+      manda: {
+        fuente: 'LOCAL',
+        tipo: 'PRUEBA',
+        planId: 'BASICO_2',
+        planName: 'Básico',
+        finDeCobertura: new Date(),
+        finDeGracia: new Date(),
+      },
+      obligacion: { planId: 'BASICO_2', intervalo: 'MONTHLY', estado, seCobraEl },
+    })
+    const p = await pedir({ ...progreso, completedAt: new Date() })
+    // r3 #2: con cualquier cobro (también en curso) ya no se dice «no se te cobra nada solo».
+    expect(p.pruebaLocal).toMatchObject({ planId: 'BASICO_2', cobraEl: anuncia ? seCobraEl : null, conTarjeta: true })
+  })
+
+  it('alta terminada sin prueba local (manda otra cosa): pruebaLocal no viaja', async () => {
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: true })
+    mockEstadoDelPlan.mockResolvedValue({ manda: { fuente: 'HIBRIDO', tipo: null, planId: 'BASICO_2', planName: 'Básico' } })
+    const p = await pedir({ ...progreso, completedAt: new Date() })
+    expect(p).not.toHaveProperty('pruebaLocal')
+  })
+
+  it('🔴 alta terminada sin la marca de contratos nuevos (un alta clásica): no lee el plan ni manda pruebaLocal', async () => {
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: false })
+    const p = await pedir({ ...progreso, completedAt: new Date() })
+    expect(p).not.toHaveProperty('pruebaLocal')
+    expect(mockEstadoDelPlan).not.toHaveBeenCalled()
+  })
+
+  it('si leer el plan falla, el progreso sale igual, sin pruebaLocal', async () => {
+    ;(prisma.venue.findFirst as jest.Mock).mockResolvedValueOnce({ conContratosNuevos: true })
+    mockEstadoDelPlan.mockRejectedValue(new Error('base caída'))
+    const p = await pedir({ ...progreso, completedAt: new Date() })
+    expect(p).not.toHaveProperty('pruebaLocal')
+  })
+
+  it.each([
+    [false, 'liga_de_prueba_123456'],
+    [true, 'liga_de_prueba_123456'],
+  ])('🔴 con el interruptor en %s, la liga llega a la cotización como antes (%s)', async (valor, esperada) => {
+    const interruptor = jest.requireActual('../../../src/services/billing/planesLibresListos')
+    const devolver = jest.replaceProperty(interruptor, 'PLANES_LIBRES_LISTOS', valor)
+    const oferta = jest.requireActual('../../../src/services/billing/planOffer')
+    const cotizacion = jest.requireActual('../../../src/services/billing/cotizacionDeLaOferta')
+    const version = jest.spyOn(oferta, 'versionQueCobra').mockResolvedValue({ number: 2 } as never)
+    const cotizar = jest.spyOn(cotizacion, 'cotizarOferta').mockReturnValue({} as never)
+    await pedir(progreso, { liga: 'liga_de_prueba_123456' })
+    expect(cotizar).toHaveBeenCalledWith(expect.anything(), 'org_1', expect.any(Date), esperada)
+    version.mockRestore()
+    cotizar.mockRestore()
+    devolver.restore()
   })
 })

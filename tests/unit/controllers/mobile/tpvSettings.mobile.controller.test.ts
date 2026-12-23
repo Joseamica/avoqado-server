@@ -83,6 +83,8 @@ import { getVenueTpvSettings, getDisplayModeRequest, updateDisplayMode } from '@
 import { DisplayModeRequestError } from '@/services/display-mode-request.service'
 import mobileRoutes from '@/routes/mobile.routes'
 import { POLL_TERMINAL_SELECT } from '@/services/customer-display/posPollFingerprints'
+import { VERSION_MINIMA_VARIAS_CAJAS } from '@/services/shared/cajaDelAparato'
+import { runWithContext } from '@/observability/executionContext'
 
 const venueId = 'venue-123'
 const mockedGetTpvSettings = getTpvSettings as jest.MockedFunction<typeof getTpvSettings>
@@ -225,6 +227,8 @@ describe('getVenueTpvSettings (mobile) — plan-tier info', () => {
       configurableSettings: [],
       visibleCategoryIds: null,
       visibleMenuIds: null,
+      // Varias cajas (Task 9): aditivo; sin ficha de caja, la principal de siempre.
+      caja: { id: null, nombre: 'Caja principal', ninguna: false, efectiva: true },
     })
     expect(res.__json.data.terminals[0]).not.toHaveProperty('deviceUid')
     expect(res.__json.data.terminals[0]).not.toHaveProperty('defaultWorkspace')
@@ -279,7 +283,55 @@ describe('getVenueTpvSettings (mobile) — plan-tier info', () => {
       configurableSettings: [],
       visibleCategoryIds: null,
       visibleMenuIds: null,
+      // Varias cajas (Task 9): aditivo; sin ficha de caja, la principal de siempre.
+      caja: { id: null, nombre: 'Caja principal', ninguna: false, efectiva: true },
     })
+  })
+
+  it('varias cajas (vc-r2 #11): una WINDOWS con versionCode 55 y ficha «Barra» recibe la principal con efectiva:false y fichaNombre', async () => {
+    const restaurar = VERSION_MINIMA_VARIAS_CAJAS.POS_DESKTOP
+    VERSION_MINIMA_VARIAS_CAJAS.POS_DESKTOP = 60
+    try {
+      prismaMock.venueFeature.findMany.mockResolvedValue([])
+      prismaMock.venue.findUnique.mockResolvedValue({ seatCapExempt: false, status: 'ACTIVE' })
+      prismaMock.cashRegister.findFirst.mockResolvedValue({ name: 'Barra' })
+      prismaMock.terminal.findMany.mockResolvedValue([
+        {
+          id: 'terminal-pc',
+          name: 'PC Barra',
+          type: 'POS_DESKTOP',
+          status: 'ACTIVE',
+          deviceUid: 'device-pc',
+          defaultWorkspace: 'STANDARD_POS',
+          canIssueAreaTickets: false,
+          canCheckoutAreaTickets: true,
+          canDeliverAreaTickets: false,
+          fulfillmentAreaId: null,
+          config: {},
+          configOverrides: {},
+          cashRegisterId: 'barra',
+          sinCaja: false,
+        },
+      ] as any)
+
+      const res = makeRes()
+      await runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'GET x', cliente: { versionCode: 55 } } as any, () =>
+        getVenueTpvSettings(makeReq('device-pc'), res, jest.fn() as NextFunction),
+      )
+
+      expect(res.__json.data.deviceTerminal.caja).toEqual({
+        id: null,
+        nombre: 'Caja principal',
+        ninguna: false,
+        efectiva: false,
+        fichaNombre: 'Barra',
+      })
+      // La ficha de caja no se filtra a la lista de terminales.
+      expect(res.__json.data.terminals[0]).not.toHaveProperty('cashRegisterId')
+      expect(res.__json.data.terminals[0]).not.toHaveProperty('sinCaja')
+    } finally {
+      VERSION_MINIMA_VARIAS_CAJAS.POS_DESKTOP = restaurar
+    }
   })
 
   it('keeps the legacy first-active behavior when the client sends no device id', async () => {
@@ -418,6 +470,7 @@ describe('getVenueTpvSettings (mobile) — receiptInfo (encabezado del ticket im
               legalName: true,
               rfc: true,
               lugarExpedicion: true,
+              regimenFiscal: true, // hz:41d22374:D3: el régimen va debajo del RFC
               merchantConfigs: { orderBy: [{ merchantAccountId: 'asc' }, { id: 'asc' }], select: { merchantAccountId: true } },
             },
           },
@@ -527,12 +580,12 @@ describe('mobile display-mode delivery and compatible ACK', () => {
     })
   })
 
-  it('GET binds only by normalized X-Device-ID + venue + POS_ANDROID and returns the server terminal id', async () => {
+  it('GET binds only by normalized X-Device-ID + venue + POS (ANDROID or WINDOWS) and returns the server terminal id', async () => {
     const response = await request(makeRouteApp()).get(`/api/v1/mobile/venues/${venueId}/display-mode-request`).set(routeAuthHeaders())
 
     expect(response.status).toBe(200)
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith({
-      where: { venueId, deviceUid, type: 'POS_ANDROID' },
+      where: { venueId, deviceUid, type: { in: ['POS_ANDROID', 'POS_DESKTOP'] } },
       select: POLL_TERMINAL_SELECT,
     })
     expect(response.body.data.terminalId).toBe(terminalId)
@@ -717,7 +770,7 @@ describe('getVenueTpvSettings (mobile) — qué ajustes puede cambiar ESTE apara
    * tipo de aparato gana o pierde un ajuste, no hace falta publicar un APK.
    */
   it.each([
-    ['POS_ANDROID', ['showReviewScreen', 'showTipScreen', 'tipSuggestions']],
+    ['POS_ANDROID', ['showReviewScreen', 'showTipScreen', 'tipSuggestions', 'screenLockEnabled', 'screenLockMinutes']],
     ['POS_IOS', ['showReviewScreen', 'showTipScreen', 'tipSuggestions']],
     ['KDS', []],
   ] as const)('una ficha %s recibe exactamente sus ajustes configurables', async (type, expected) => {
@@ -808,5 +861,123 @@ describe('getVenueTpvSettings (mobile) — Menú del aparato', () => {
     await getVenueTpvSettings(makeReq(), res, jest.fn() as NextFunction)
     expect(resolveDeviceMenuFilterMock).not.toHaveBeenCalled()
     expect(res.__json.data.deviceTerminal).toBeNull()
+  })
+})
+
+describe('el sondeo guarda el reporte de dibujo del POS de Windows (hz:a5fa2439:D1)', () => {
+  const VENUE_A = 'venue-a'
+  const VENUE_B = 'venue-b'
+  const URL_DE = (v: string) => `/api/v1/mobile/venues/${v}/display-mode-request`
+  const REPORTE = 'v=1;proc=3fa9c1d2;rev=2;api=SOFTWARE_FAST;paint=712;perf=LIGHT;set=FAST;cpu=Intel(R) i5;cores=4;ram=7.9;screen=1920x1080'
+  const auth = {
+    'x-test-auth-context': JSON.stringify({ userId: 'staff-1', venueId: VENUE_A, allowedVenueIds: [VENUE_A, VENUE_B] }),
+    'x-device-id': 'pc-1',
+  }
+  // La ficha EXACTA de cada sucursal: el mismo aparato tiene una en A y otra en B.
+  const fichaDe = (v: string) => ({
+    id: v === VENUE_A ? 'terminal-de-a' : 'terminal-de-b',
+    customerDisplayRequest: null,
+    customerDisplayRequestExpiresAt: null,
+  })
+  const app = () => {
+    const a = express()
+    a.use(express.json())
+    a.use('/api/v1/mobile', mobileRoutes)
+    a.use((e: any, _q: Request, s: Response, _n: NextFunction) => s.status(e.statusCode ?? 500).json({ code: e.code, message: e.message }))
+    return a
+  }
+  const vaciar = () => new Promise(r => setImmediate(r))
+  const sentencias = () =>
+    prismaMock.$executeRaw.mock.calls.map(([q]: any[]) => q).filter((q: any) => typeof q?.sql === 'string') as Array<{
+      sql: string
+      values: unknown[]
+    }>
+
+  // El cuerpo de HOY, fijo: el reporte no le agrega ni le quita nada.
+  const cuerpoDeHoy = (terminalId: string) => ({
+    data: {
+      terminalId,
+      request: null,
+      fingerprints: {},
+      capabilities: { customerDisplayDesign: 2 },
+      capabilityReport: { requested: true },
+    },
+  })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    prismaMock.terminal.findFirst.mockImplementation((args: any) => Promise.resolve(fichaDe(args.where.venueId)))
+    prismaMock.$transaction.mockImplementation((cb: any) => cb(prismaMock))
+    prismaMock.$executeRaw.mockResolvedValue(1)
+  })
+
+  it('con y sin la cabecera la respuesta es idéntica a la de hoy', async () => {
+    const sinCabecera = await request(app()).get(URL_DE(VENUE_A)).set(auth)
+    const conCabecera = await request(app()).get(URL_DE(VENUE_A)).set(auth).set('x-device-diagnostics', REPORTE)
+    await vaciar()
+
+    expect(sinCabecera.status).toBe(200)
+    expect(conCabecera.status).toBe(200)
+    expect(sinCabecera.body).toEqual(cuerpoDeHoy('terminal-de-a'))
+    expect(conCabecera.body).toEqual(sinCabecera.body)
+    expect(sentencias()).toHaveLength(1) // sólo el sondeo con cabecera escribe
+  })
+
+  it('la respuesta se envía ANTES de que termine la escritura (con la escritura retenida, ya llegó)', async () => {
+    let soltar!: (v: unknown) => void
+    prismaMock.$transaction.mockImplementationOnce(() => new Promise(r => (soltar = r)))
+
+    const r = await request(app()).get(URL_DE(VENUE_A)).set(auth).set('x-device-diagnostics', REPORTE)
+
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual(cuerpoDeHoy('terminal-de-a'))
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1) // la escritura empezó y sigue retenida
+    soltar(1)
+    await vaciar()
+  })
+
+  it.each([
+    ['la cabecera dos veces', [REPORTE, REPORTE]],
+    ['ñ§;;;', 'ñ§;;;'],
+    ['5 000 caracteres', `${REPORTE};x=${'a'.repeat(5_000)}`],
+  ])('con %s ⇒ 200, mismo cuerpo y sin escritura', async (_caso, valor) => {
+    const r = await request(app())
+      .get(URL_DE(VENUE_A))
+      .set(auth)
+      .set('x-device-diagnostics', valor as any)
+    await vaciar()
+
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual(cuerpoDeHoy('terminal-de-a'))
+    expect(prismaMock.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('el sondeo a la sucursal B guarda el reporte en la ficha de B, no en la de A', async () => {
+    const r = await request(app()).get(URL_DE(VENUE_B)).set(auth).set('x-device-diagnostics', REPORTE)
+    await vaciar()
+
+    expect(r.body.data.terminalId).toBe('terminal-de-b')
+    const [escritura] = sentencias()
+    expect(escritura.values).toContain('terminal-de-b')
+    expect(escritura.values).not.toContain('terminal-de-a')
+  })
+
+  it('el reporte no toca lastHeartbeat ni escribe la ficha por el modelo', async () => {
+    await request(app()).get(URL_DE(VENUE_A)).set(auth).set('x-device-diagnostics', REPORTE)
+    await vaciar()
+
+    const [escritura] = sentencias()
+    expect(escritura.sql).not.toMatch(/lastHeartbeat/)
+    expect(prismaMock.terminal.update).not.toHaveBeenCalled()
+    expect(prismaMock.terminal.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('si guardar falla, el sondeo ya respondió 200 y no pasa el error a next', async () => {
+    prismaMock.$transaction.mockRejectedValueOnce(new Error('lock timeout'))
+    const r = await request(app()).get(URL_DE(VENUE_A)).set(auth).set('x-device-diagnostics', REPORTE)
+    await vaciar()
+
+    expect(r.status).toBe(200)
+    expect(r.body).toEqual(cuerpoDeHoy('terminal-de-a'))
   })
 })

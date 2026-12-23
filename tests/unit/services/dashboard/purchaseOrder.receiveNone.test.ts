@@ -78,6 +78,8 @@ function order(items: any[] = [productLine()], status: PurchaseOrderStatus = Pur
 function wireTransaction() {
   mocked.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) =>
     cb({
+      // Los candados de la recepción (orden, lotes del renglón, insumo) son `SELECT … FOR UPDATE`: aquí no devuelven nada.
+      $queryRaw: jest.fn().mockResolvedValue([]),
       purchaseOrder: mocked.purchaseOrder,
       purchaseOrderItem: mocked.purchaseOrderItem,
       inventory: mocked.inventory,

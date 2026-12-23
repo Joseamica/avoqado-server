@@ -142,6 +142,17 @@ describe('hybrid customer MCP money and permission boundaries', () => {
     await tools.get('quote_hybrid_purchase')!({ venueId: 'venue', lines: [] })
     expect(permission).toHaveBeenCalledWith('billing:subscriptions:manage', 'venue')
   })
+  it('E3: a v2 plan with another line gets the service 400 «se compra solo» and nothing is audited', async () => {
+    const { planSeCompraSolo } = jest.requireActual('@/services/launchCampaigns/hybridPurchase.service')
+    createQuote.mockRejectedValue(planSeCompraSolo())
+    const lines = [{ publicationId: 'plan_v2' }, { publicationId: 'cfdi' }]
+    await expect(toolsFor().get('quote_hybrid_purchase')!({ venueId: 'venue', lines })).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'PLAN_SE_COMPRA_SOLO',
+    })
+    expect(createQuote).toHaveBeenCalledWith('venue', 'staff', { lines })
+    expect(auditMcpWrite).not.toHaveBeenCalled()
+  })
   it('requires a human preview in pesos before accepting, and never auto-confirms a payment', async () => {
     const tools = toolsFor()
     const args = { venueId: 'venue', purchaseId: 'purchase', quoteHash: 'hash', clientKey: 'caller-attempt' }

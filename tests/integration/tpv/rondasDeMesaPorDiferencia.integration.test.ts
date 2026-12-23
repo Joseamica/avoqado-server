@@ -50,21 +50,19 @@ describe('Rondas de mesa mandadas por diferencia (caja de Windows)', () => {
   })
 
   afterAll(async () => {
-    try {
-      const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { staffId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-      await prisma.staff.deleteMany({ where: { id: staffId } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !staffId || !venueId) return
+    const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { staffId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
   })
 
   async function cuentaAbierta() {

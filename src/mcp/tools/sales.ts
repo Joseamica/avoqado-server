@@ -1,14 +1,22 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { z } from 'zod'
-import { DateTime } from 'luxon'
 import prisma from '@/utils/prismaClient'
-import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
+import { venueStartOfDay, venueEndOfDay, parseDbDateRange } from '@/utils/datetime'
+import {
+  DIA_DE_NEGOCIO_EN_LA_SALIDA,
+  HORA_DE_CORTE,
+  diaDeNegocioDe,
+  finDelDiaDeNegocio,
+  hoyDeNegocio,
+  inicioDelDiaDeNegocio,
+} from '@/utils/diaDeNegocio'
+import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
-import { getVenueChartData } from '../chartData'
-import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
+import { getVenueCategoryMix, getVenueChartData } from '../chartData'
+import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import {
   aggregateGiftCardLoads,
   aggregatePaymentsByMethod,
@@ -17,7 +25,20 @@ import {
   type AnalyticsProcessorTips,
 } from '@/services/legacy/mergedPayments.service'
 import { WHERE_CUENTA_DE_TARJETAS_PAGADA, WHERE_ORDEN_DE_TARJETAS, WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
+import {
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+  sqlPaymentIsReservationPrepayment,
+} from '@/services/reservation/reservationPrepaymentMarks'
+import { sqlCuentaQueEsVenta } from '@/services/dashboard/salesSummaryPoblacion'
 import { planGateMessage } from '../planGate'
+import {
+  areaDeLaCategoria,
+  areasParaReporte,
+  etiquetaDeSinCategoria,
+  totalesPorArea,
+  type TotalDeArea,
+} from '@/services/menus/areaDeReportes'
+import { SIN_CATEGORIA_DEL_MIX } from '@/services/dashboard/generalStats.dashboard.service'
 import {
   computeSettlementProjection,
   getSalesSummary,
@@ -30,6 +51,8 @@ import { getAvailableBalance, getBalanceByCardType } from '@/services/dashboard/
 import { getSettlementsLandingInWeek, venueWeekBounds } from '@/services/dashboard/settlementCalendar.dashboard.service'
 import { hasPermission } from '@/services/access/access.service'
 import { AVISO_PUENTE_QR_CAIDO } from '@/services/legacy/qrPayments.legacy.service'
+import { fechaDelCobro } from '@/services/exports/exportadores/ventasDetalladas.exportador'
+import { EXPORT_PDF_ROW_CAP } from '@/services/dashboard/export.helpers'
 
 /**
  * D15: el servicio marcó `legacyUnavailable` porque el puente de cobros QR legacy (sólo MindForm) no contestó. Las cifras
@@ -134,6 +157,8 @@ export interface CategoryMixRow {
   revenue: number
   quantity: number
   percentage: number
+  /** Área de reportes de la categoría (hz:5fad4f26:D1). Sólo viene si el negocio usa áreas; `null` = sin área. */
+  reportArea?: string | null
 }
 
 /** Top categories by revenue (desc), rounded. The service already sorts; we re-sort defensively. */
@@ -141,7 +166,44 @@ export function rankCategories(rows: CategoryMixRow[], limit = 20): CategoryMixR
   return [...rows]
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, limit)
-    .map(c => ({ category: c.category, revenue: round2(c.revenue), quantity: c.quantity, percentage: round2(c.percentage) }))
+    .map(c => ({
+      category: c.category,
+      revenue: round2(c.revenue),
+      quantity: c.quantity,
+      percentage: round2(c.percentage),
+      ...(c.reportArea !== undefined ? { reportArea: c.reportArea } : {}),
+    }))
+}
+
+/** Un renglón del mix con el DATO de su categoría: `null` = ventas sin categoría. */
+export type FilaDelMix = Omit<CategoryMixRow, 'category' | 'reportArea'> & { category: string | null }
+
+/**
+ * El mix con el área de reportes de cada categoría y el total por área (hz:5fad4f26:D1). Los totales por área salen de TODAS
+ * las categorías, no sólo de las `limit` listadas.
+ *
+ * El área se liga por el DATO de la categoría y la etiqueta «Sin categoría» se pone al final: las ventas sin categoría nunca
+ * reciben área, y una categoría real que se llame así conserva la suya. Si las dos salen en el mix, las ventas sin categoría se
+ * enseñan como «Ventas sin categoría», para que no haya dos renglones iguales. Sin áreas (mapa vacío) no agrega ningún campo.
+ */
+export function mixConAreas(
+  rows: FilaDelMix[],
+  areas: ReadonlyMap<string, string>,
+  limit = 20,
+): { categories: CategoryMixRow[]; reportAreas?: TotalDeArea[] } {
+  const sinCategoria = etiquetaDeSinCategoria(
+    SIN_CATEGORIA_DEL_MIX,
+    rows.map(r => r.category),
+  )
+  const conEtiqueta = (r: FilaDelMix): CategoryMixRow => ({ ...r, category: r.category ?? sinCategoria })
+  if (areas.size === 0) return { categories: rankCategories(rows.map(conEtiqueta), limit) }
+  return {
+    categories: rankCategories(
+      rows.map(r => ({ ...conEtiqueta(r), reportArea: areaDeLaCategoria(areas, r.category) })),
+      limit,
+    ),
+    reportAreas: totalesPorArea(rows, areas).map(a => ({ ...a, revenue: round2(a.revenue), percentage: round2(a.percentage) })),
+  }
 }
 
 export interface AnalyticsPaymentRow {
@@ -242,7 +304,8 @@ export function summarizeTipsByDay(payments: TipPaymentRow[], timezone: string):
   for (const p of payments) {
     const tipSum = p.tips.reduce((s, t) => s + Number(t.amount), 0)
     if (tipSum <= 0) continue
-    const date = DateTime.fromISO(p.createdAt, { zone: 'utc' }).setZone(timezone).toISODate() ?? 'unknown'
+    // El día de NEGOCIO (hz:117e7d39:D6): la propina de la 1:30 a. m. es del día anterior, como en `staff_tips` y el panel.
+    const date = diaDeNegocioDe(new Date(p.createdAt), timezone)
     const existing = map.get(date) || { tips: 0, count: 0 }
     existing.tips += tipSum
     existing.count += 1
@@ -363,7 +426,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
   server.tool(
     'daily_sales',
-    'Sales for a local calendar day across your venues (or one venue). Each venue is evaluated in its own timezone, so an all-venues total does not shift Cancún/Tijuana edge-of-day payments into the wrong day. Returns completed-payment count, gross total, and a breakdown by payment method, type (REGULAR/FAST), and merchant account (card money by merchantAccountId; cash excluded). Defaults to today; pass venueId to focus one venue (must be in your scope). Gift cards: payments that SELL gift cards are not sales — they are left out of gross/byMethod/byType and reported in giftCardLoads (paid gift-card sales, net of cancellations); byMerchantAccount is card money, so a gift card sold by card stays in it; payments made WITH gift-card balance appear in byMethod as GIFT_CARD (never mixed into OTHER).',
+    'Sales for a local calendar day across your venues (or one venue). Each venue is evaluated in its own timezone, so an all-venues total does not shift Cancún/Tijuana edge-of-day payments into the wrong day. Returns completed-payment count, gross total, and a breakdown by payment method, type (REGULAR/FAST), and merchant account (card money by merchantAccountId; cash excluded). Defaults to today; pass venueId to focus one venue (must be in your scope). Gift cards: payments that SELL gift cards are not sales — they are left out of gross/byMethod/byType and reported in giftCardLoads (paid gift-card sales, net of cancellations); byMerchantAccount is card money, so a gift card sold by card stays in it; payments made WITH gift-card balance appear in byMethod as GIFT_CARD (never mixed into OTHER). Reservation prepayments: what a guest paid online when booking is applied to the bill when they arrive; it is not money received that day, so it is left out of gross/byMethod/byType/completedCount and reported in reservationPrepaymentsApplied, only for bills already fully paid (a bill that still owes is not a sale yet; sales of the day = gross + reservationPrepaymentsApplied, like the dashboard sales summary); undoing an arrival is not a refund and is left out too.',
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
       date: isoVenueDay().optional().describe("ISO date YYYY-MM-DD; defaults to today, evaluated independently in each venue's timezone"),
@@ -403,12 +466,12 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           contextChanged: true,
           error: 'Cambió el conjunto de sucursales. Vuelve a consultar; no se calculó un total parcial.',
         })
+      // Día de NEGOCIO (hz:117e7d39:D6), de las 4:00 a. m. a 1 ms antes de las 4:00 del día siguiente, en la zona de CADA sucursal: sin
+      // fecha, el de hoy (a la 1:30 a. m. todavía es ayer).
       const windows = venueRows.map(v => {
         const timezone = v.timezone || 'America/Mexico_City'
-        const ref = date ? new Date(`${date}T12:00:00`) : undefined
-        const start = venueStartOfDay(timezone, ref)
-        const end = venueEndOfDay(timezone, ref)
-        return { venueId: v.id, timezone, start, end }
+        const dia = date ?? hoyDeNegocio(timezone)
+        return { venueId: v.id, timezone, start: inicioDelDiaDeNegocio(dia, timezone), end: finDelDiaDeNegocio(dia, timezone) }
       })
       // D93 («B», como Square): un cobro hecho sin internet cuenta en el día de su hora REAL (la del aparato), no en el de su llegada,
       // igual que el resumen de ventas. `dondeHoraRealEntre` envuelve en AND; los usos de abajo también (nunca se pisan las llaves).
@@ -421,10 +484,16 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       // Tarjetas de regalo (spec §7): lo cargado en tarjetas no es venta; va en `giftCardLoads`. Tres consultas en paralelo, nunca
       // una por sucursal: las ventas; las cargas (cuentas de tarjetas PAGADAS, r1 M-1); y el dinero de cuentas de tarjetas que cayó en
       // un comercio (r1, Fix 1): `byMerchantAccount` es dinero por comercio y tiene que cuadrar con su depósito.
-      const [groups, cargas, dineroDeTarjetasPorComercio] = await Promise.all([
+      // hz:fa9494ad:D14 (Codex c2 #6): «Pagado en línea» (lo que la clienta pagó al reservar, aplicado al llegar) y su reverso al
+      // deshacer la llegada no son dinero del día: fuera de lo cobrado, como el Resumen de ventas; lo aplicado va aparte
+      // (`reservationPrepaymentsApplied`), para que la venta del día = lo cobrado + lo aplicado. c3 #4: sólo de cuentas que YA son
+      // venta, con la misma bandera del panel (`sqlCuentaQueEsVenta`): una cuenta que todavía debe va a «Sin cobrar», no a ventas.
+      const [groups, cargas, dineroDeTarjetasPorComercio, anticipos] = await Promise.all([
         prisma.payment.groupBy({
           by: ['venueId', 'method', 'type', 'merchantAccountId', 'tenderTypeId'],
-          where: { AND: [paymentWhere, { status: 'COMPLETED', order: WHERE_ORDEN_SIN_TARJETAS }] },
+          where: {
+            AND: [paymentWhere, { status: 'COMPLETED', order: WHERE_ORDEN_SIN_TARJETAS }, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
+          },
           _sum: { amount: true, tipAmount: true },
           _count: { _all: true },
         }),
@@ -438,6 +507,16 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           where: { AND: [paymentWhere, { status: 'COMPLETED', merchantAccountId: { not: null }, order: WHERE_ORDEN_DE_TARJETAS }] },
           _sum: { amount: true, tipAmount: true },
         }),
+        prisma.$queryRaw<Array<{ venueId: string; aplicado: Prisma.Decimal | number | null }>>(Prisma.sql`
+          SELECT p."venueId", SUM(p.amount) AS aplicado
+          FROM "Payment" p JOIN "Order" o ON o.id = p."orderId"
+          WHERE p.status = 'COMPLETED' AND ${sqlPaymentIsReservationPrepayment('p')}
+            AND (${Prisma.join(
+              windows.map(w => Prisma.sql`(p."venueId" = ${w.venueId} AND ${sqlRangoHoraRealSql('p', w.start, w.end)})`),
+              ' OR ',
+            )})
+            AND o.status NOT IN ('CANCELLED', 'DELETED') AND ${Prisma.raw(sqlCuentaQueEsVenta('o'))}
+          GROUP BY p."venueId"`),
       ])
       const tendersDeSaldo = await tendersDeSaldoDeRegalo(groups.map(g => g.tenderTypeId))
       const rows = groups.map(group => ({
@@ -457,6 +536,11 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         const moneda = currencies.get(c.venueId) ?? 'UNKNOWN'
         cargasPorMoneda.set(moneda, (cargasPorMoneda.get(moneda) ?? 0) + Number(c._sum.amount ?? 0))
       }
+      const anticiposPorMoneda = new Map<string, number>()
+      for (const a of anticipos) {
+        const moneda = currencies.get(a.venueId) ?? 'UNKNOWN'
+        anticiposPorMoneda.set(moneda, (anticiposPorMoneda.get(moneda) ?? 0) + Number(a.aplicado ?? 0))
+      }
       // El dinero de tarjetas vendidas con tarjeta bancaria, sumado al de su comercio (con propina, como `summarizeSales`). Lo pagado
       // con saldo nunca llega aquí: no tiene comercio.
       const conDineroDeTarjetas = (porComercio: Record<string, number>, moneda?: string): Record<string, number> => {
@@ -474,6 +558,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           ...deLaMoneda,
           byMerchantAccount: conDineroDeTarjetas(deLaMoneda.byMerchantAccount, currency),
           giftCardLoads: round2(cargasPorMoneda.get(currency) ?? 0),
+          reservationPrepaymentsApplied: round2(anticiposPorMoneda.get(currency) ?? 0),
         }
       })
       const summary = summarizeSales(rows)
@@ -493,6 +578,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
           }
       return text({
         window,
+        diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         venuesInScope: readable.length,
         coverage: {
           organizationId: scope.activeOrg,
@@ -506,6 +592,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         },
         ...summary,
         giftCardLoads: round2([...cargasPorMoneda.values()].reduce((s, n) => s + n, 0)),
+        reservationPrepaymentsApplied: round2([...anticiposPorMoneda.values()].reduce((s, n) => s + n, 0)),
         currency: mixedCurrencies ? null : (totalsByCurrency[0]?.currency ?? null),
         totalsByCurrency,
         ...(mixedCurrencies
@@ -515,6 +602,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
               byType: null,
               byMerchantAccount: null,
               giftCardLoads: null,
+              reservationPrepaymentsApplied: null,
               currencyNote:
                 'Monedas distintas: los importes están separados en totalsByCurrency; no se suman ni se convierten automáticamente.',
             }
@@ -567,7 +655,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'category_mix',
-    'Sales mix by menu category in a venue you can access, over a date range (default last 7 days): revenue, units, and % of revenue per category, ranked by revenue. Answers "¿qué categorías venden más?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) and a limit.',
+    'Sales mix by menu category in a venue you can access, over a date range (default last 7 days): revenue, units, and % of revenue per category, ranked by revenue. Answers "¿qué categorías venden más?". When the venue uses reporting areas (an optional label on a category that groups several categories into one total, e.g. "Panadería"), each category also returns its `reportArea` (null = no area) and `reportAreas` returns the total per area over ALL categories of the period (revenue, units, % of revenue, number of categories; the last entry with reportArea null is the categories without an area) — it answers "¿cuánto vendió Panadería?". Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) and a limit.',
     {
       venueId: z.string().describe('Venue to analyze (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: 7 days ago)'),
@@ -579,9 +667,20 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       guard.requirePermission('analytics:read', venueId) // read gate — mirror the dashboard's advanced-reports permission
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Los reportes avanzados') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
-      const rows = (await getVenueChartData(venueId, 'category-mix', { fromDate, toDate })) as CategoryMixRow[]
-      const categories = rankCategories(rows, limit ?? 20)
-      return text({ venueId, count: categories.length, categories })
+      // Las áreas son un añadido: si su lectura falla, el mix sale como siempre (sin áreas) en vez de perder la respuesta.
+      const areas = await areasParaReporte(venueId, 'category_mix')
+      // Un negocio sin áreas recibe lo de siempre, del mismo query de la gráfica. Con áreas el mix se pide con el DATO de la
+      // categoría, para ligar cada renglón con la suya (las ventas sin categoría, con ninguna).
+      if (!areas || areas.size === 0) {
+        const top = rankCategories(
+          (await getVenueChartData(venueId, 'category-mix', { fromDate, toDate })) as CategoryMixRow[],
+          limit ?? 20,
+        )
+        return text({ venueId, count: top.length, categories: top })
+      }
+      const rows = await getVenueCategoryMix(venueId, { fromDate, toDate })
+      const { categories, reportAreas } = mixConAreas(rows, areas, limit ?? 20)
+      return text({ venueId, count: categories.length, categories, ...(reportAreas ? { reportAreas } : {}) })
     },
   )
 
@@ -599,12 +698,10 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Los reportes avanzados') // PRO tier
       if (gate) return text({ ok: false, planRequired: true, error: gate })
 
-      // Venue-local day boundaries in real UTC — fromDate→start, toDate→END of day (inclusive).
+      // Venue-local BUSINESS-day boundaries in real UTC (hz:117e7d39:D6) — fromDate→its 4:00 a. m., toDate→1 ms before 4:00 a. m. of the
+      // next day (inclusive).
       const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
-      const from = fromDate
-        ? venueStartOfDay(tz, new Date(`${fromDate}T12:00:00`))
-        : venueStartOfDay(tz, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const to = toDate ? venueEndOfDay(tz, new Date(`${toDate}T12:00:00`)) : venueEndOfDay(tz)
+      const { from, to } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
 
       // Two passes with DIFFERENT filters, one per figure — WHY each flag is set this way:
       // - grossCollected: includeRefunds=true (subtract refund negatives) + includeCancelled
@@ -719,12 +816,11 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       const gate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'Las propinas por empleado') // PRO tier — same family as staff_ranking/tips_over_time
       if (gate) return text({ ok: false, planRequired: true, error: gate })
       const tz = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone || 'America/Mexico_City'
-      // Explicit dates: venue-local day boundaries (noon anchor — same construction as
-      // getVenueChartData). Omitted dates: rolling last-7-days instants, mirroring
-      // tips_over_time's parseDateRange fall-through — so `total == tips_over_time`
+      // Explicit dates: venue-local BUSINESS-day boundaries (hz:117e7d39:D6), the same construction as getVenueChartData. Omitted
+      // dates: rolling last-7-days instants, mirroring tips_over_time's parseDateRange fall-through — so `total == tips_over_time`
       // holds with AND without dates.
-      const from = fromDate ? venueStartOfDay(tz, new Date(`${fromDate}T12:00:00`)) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
-      const to = toDate ? venueEndOfDay(tz, new Date(`${toDate}T12:00:00`)) : new Date()
+      const from = fromDate ? inicioDelDiaDeNegocio(fromDate, tz) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+      const to = toDate ? finDelDiaDeNegocio(toDate, tz) : new Date()
       // Same payment universe as tips_over_time (COMPLETED, no refunds, no cancelled orders,
       // MindForm legacy QR included) so both tools cuadran to the cent.
       // Summed per cashier in Postgres — never one row per payment (2026-09-01 incident).
@@ -774,7 +870,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'settlement_week',
-    'How much card money LANDS in the bank on each day of a Monday–Sunday week ("¿cuánto me cae cada día esta semana?") for a venue you can access. By SETTLEMENT date: a Friday sale that settles Monday shows on Monday, regardless of when it was sold. Recomputed live via the corrected settlement engine (business days + Mexican holidays incl. Semana Santa + cutoff, in the venue timezone). Cash is excluded (immediate). Returns the Monday–Sunday days with gross/commission/net + breakdown by merchant and by card type, plus the week total. Pass venueId; optionally weekStart (YYYY-MM-DD, any day in the target week; default: current week). PRO feature (ADVANCED_REPORTS) — the server enforces plan access.',
+    'How much card money LANDS in the bank on each day of a Monday–Sunday week ("¿cuánto me cae cada día esta semana?") for a venue you can access. By SETTLEMENT date: a Friday sale that settles Monday shows on Monday, regardless of when it was sold. Recomputed live via the corrected settlement engine (business days + Mexican holidays incl. Semana Santa + cutoff, in the venue timezone). Cash is excluded (immediate). Returns the Monday–Sunday days with gross/commission/net + breakdown by merchant and by card type, plus the week total. Pass venueId; optionally weekStart (YYYY-MM-DD, any day in the target week; default: current week). Plan-gated feature (ADVANCED_REPORTS): the plan that includes it comes from the current plan offer — the server enforces plan access.',
     {
       venueId: z.string().describe('Venue to analyze (must be in your scope)'),
       weekStart: z.string().optional().describe('Any date YYYY-MM-DD in the target week (default: current week)'),
@@ -794,7 +890,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'available_balance',
-    'How much money a venue you can access actually has — "¿cuánto tengo disponible? ¿cuánto pendiente? ¿cuándo y cuánto me depositan?". Returns: availableNow (already settled, withdrawable), pendingSettlement (card money still in transit), the estimated NEXT settlement (date + amount), plus the period totalSales and totalFees. Also a per-card-type breakdown (debit/credit/amex/cash) with how much is settled vs pending and the typical settlement days — so you can see which card is slow. Cash counts as instant (0 fees) and only since the last cash closeout. Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) to bound the period (default: all time). Read-only. PRO feature (ADVANCED_REPORTS) — the server enforces plan access and returns a clear message if the venue is not entitled, so do NOT pre-judge plan eligibility yourself.',
+    'How much money a venue you can access actually has — "¿cuánto tengo disponible? ¿cuánto pendiente? ¿cuándo y cuánto me depositan?". Returns: availableNow (already settled, withdrawable), pendingSettlement (card money still in transit), the estimated NEXT settlement (date + amount), plus the period totalSales and totalFees. Also a per-card-type breakdown (debit/credit/amex/cash) with how much is settled vs pending and the typical settlement days — so you can see which card is slow. Cash counts as instant (0 fees) and only since the last cash closeout. Pass venueId; optionally fromDate/toDate (YYYY-MM-DD) to bound the period (default: all time). Read-only. Plan-gated feature (ADVANCED_REPORTS): the plan that includes it comes from the current plan offer — the server enforces plan access and returns a clear message if the venue is not entitled, so do NOT pre-judge plan eligibility yourself.',
     {
       venueId: z.string().describe('Venue whose balance to read (must be in your scope)'),
       fromDate: z.string().optional().describe('Start date YYYY-MM-DD (default: all time)'),
@@ -834,6 +930,11 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         uncostedAmount: summary.uncostedAmount,
         byCardType: byCard.map(c => ({
           cardType: c.cardType,
+          // Venta y propina por separado, y en CASH el redondeo de efectivo (pesos con signo; Codex código r2 #3): `totalSales`
+          // es lo que entró (venta + propina + redondeo), así $40.00 se distingue de una venta de $39.92 con +$0.08.
+          baseSales: c.baseSales,
+          tips: c.tips,
+          ...(c.cashRounding !== undefined ? { cashRounding: c.cashRounding } : {}),
           totalSales: c.totalSales,
           fees: c.fees,
           netAmount: c.netAmount,
@@ -848,7 +949,7 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'export_sales_summary',
-    'Export the sales summary for a venue you can access ("exporta mis ventas"). mode=summary returns the flattened totals + chosen sections; mode=detailed returns the matching per-transaction rows. Honors the same date range + payment-method/card-type/merchant filters as the dashboard report. Pass venueId; optionally fromDate/toDate (YYYY-MM-DD), mode, sections (comma list), paymentMethod, cardType, merchantAccountId. The server enforces plan access and returns a clear message if the venue is not entitled — do NOT pre-judge plan eligibility yourself.',
+    'Export the sales summary for a venue you can access ("exporta mis ventas"). mode=summary returns the flattened totals + chosen sections; mode=detailed returns the matching per-transaction rows. Honors the same date range + payment-method/card-type/merchant filters as the dashboard report. Pass venueId; optionally fromDate/toDate (YYYY-MM-DD), mode, sections (comma list), paymentMethod, cardType, merchantAccountId. Totals are cash-basis like the dashboard: gross and net sales count only collected accounts (items plus service charges); open or half-paid accounts are a separate «Sin cobrar» row (what they still owe, without tip, with how many) and are not sales; third-party fees (Rappi, Uber Eats, DiDi, payment types with a commission) are their own row and are already subtracted from «Total cobrado»; transaction counts are charges (refunds are not counted). With paymentMethod or merchantAccountId the totals are a money-movement view: order-level rows (gross/net sales, discounts, taxes, «Sin cobrar») are empty and «Total cobrado» is the payments of that method or merchant. Sections also accept statement (where the money of the period went: collected, refunds, fees, what you keep, cash in hand, to your bank, other methods); byPeriod rows follow reportType (hours, days, weeks, months, hourlySum, dailySum; default days). Detailed rows carry fecha, the real time of each payment in the venue timezone. The server enforces plan access and returns a clear message if the venue is not entitled — do NOT pre-judge plan eligibility yourself.',
     {
       venueId: z.string().describe('Venue to export (must be in your scope)'),
       mode: z
@@ -861,20 +962,25 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         .string()
         .optional()
         .describe('Summary sections, comma-separated: totals,paymentMethods,cardTypes,merchantAccounts,byPeriod'),
+      reportType: z
+        .enum(['hours', 'days', 'weeks', 'months', 'hourlySum', 'dailySum'])
+        .optional()
+        .describe('Breakdown used by the byPeriod section (default: days)'),
       paymentMethod: z.enum(['CASH', 'CARD', 'QR_LEGACY', 'OTHER']).optional().describe('Filter to one payment bucket'),
       cardType: z.enum(['CREDIT', 'DEBIT', 'AMEX', 'INTERNATIONAL']).optional().describe('Card sub-filter (only when paymentMethod=CARD)'),
       merchantAccountId: z.string().optional().describe('Filter to one merchant account'),
     },
-    async ({ venueId, mode, fromDate, toDate, sections, paymentMethod, cardType, merchantAccountId }) => {
+    async ({ venueId, mode, fromDate, toDate, sections, reportType, paymentMethod, cardType, merchantAccountId }) => {
       guard.venueFilter(venueId) // throws ScopeError if out of scope
       guard.requirePermission('analytics:read', venueId) // read gate — mirror the dashboard's advanced-reports permission
       const reportGate = await planGateMessage(venueId, 'ADVANCED_REPORTS', 'La exportación de ventas')
       if (reportGate) return text({ ok: false, planRequired: true, error: reportGate })
 
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
-      const tz = venue?.timezone || 'America/Mexico_City'
-      const start = venueStartOfDay(tz, fromDate ? new Date(`${fromDate}T12:00:00`) : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
-      const end = venueEndOfDay(tz, toDate ? new Date(`${toDate}T12:00:00`) : undefined)
+      const tz = zonaDelCalculo(venue?.timezone) // Codex D13 r3 #8, r4: «GMT-6» o «GMT» guardados no tumban el rango ni los periodos
+      // Días de NEGOCIO (hz:117e7d39:D6): la ventana va de las 4:00 a. m. a las 3:59:59.999 a. m. y los periodos se cortan igual
+      // (`diaDeNegocio` abajo): nunca una ventana de 4:00 con barras de medianoche.
+      const { from: start, to: end } = parseDbDateRange(fromDate, toDate, tz, 7, HORA_DE_CORTE)
       const range = { startDate: start.toISOString(), endDate: end.toISOString() }
 
       if (mode === 'detailed') {
@@ -894,11 +1000,21 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
         // cover (auth/reference numbers, operation ids), so drop it explicitly. Same redaction policy
         // the platform applies everywhere card data could leave the building.
         const rows = guard.redact(rawRows).map(r => {
-          const copy = { ...(r as Record<string, unknown>) }
+          const copy: Record<string, unknown> = { ...(r as Record<string, unknown>), fecha: fechaDelCobro({ ...r, zona: tz }) } // D13.3: hora real, en la MISMA zona del rango de esta respuesta
           delete copy.processorData
+          delete copy.zona
           return copy
         })
-        return text({ venueId, mode: 'detailed', window: range, timezone: tz, total, returned: rows.length, rows })
+        return text({
+          venueId,
+          mode: 'detailed',
+          window: range,
+          timezone: tz,
+          diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
+          total,
+          returned: rows.length,
+          rows,
+        })
       }
 
       const requested = (sections ?? 'totals,paymentMethods')
@@ -913,19 +1029,31 @@ export function registerSalesTools(server: McpServer, scope: McpScope) {
       const report = await getSalesSummary(venueId, {
         ...range,
         groupBy: 'paymentMethod',
-        reportType: 'summary',
+        // D13.2: periods only when byPeriod is asked for (it was forced to 'summary' and the section came out empty).
+        reportType: requested.includes('byPeriod') ? (reportType ?? 'days') : 'summary',
         timezone: tz,
         paymentMethod,
         cardType,
         merchantAccountId,
         includeMerchantBreakdown: true,
+        diaDeNegocio: true,
       })
-      const { rows } = flattenSalesSummaryForExport(report, requested)
+      // D13.2: hours over a long range can be thousands of rows; never cut them silently, say so (same cap as the dashboard PDF),
+      // before labelling every period (Codex r3 #6).
+      const demasiadas = (filas: number, alMenos = false) =>
+        text({
+          ok: false,
+          error: `El resumen tendría ${alMenos ? 'al menos ' : ''}${filas.toLocaleString('es-MX')} filas (máximo ${EXPORT_PDF_ROW_CAP.toLocaleString('es-MX')}). Usa un rango más corto o un desglose más grande (days, weeks o months).`,
+        })
+      if ((report.byPeriod?.length ?? 0) > EXPORT_PDF_ROW_CAP) return demasiadas(report.byPeriod!.length, true)
+      const { rows } = flattenSalesSummaryForExport(report, requested, tz)
+      if (rows.length > EXPORT_PDF_ROW_CAP) return demasiadas(rows.length)
       return text({
         venueId,
         mode: 'summary',
         window: range,
         timezone: tz,
+        diaDeNegocio: DIA_DE_NEGOCIO_EN_LA_SALIDA,
         sections: requested,
         ...avisoPuenteQr(report.legacyUnavailable),
         rows,

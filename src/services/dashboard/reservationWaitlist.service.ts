@@ -1,5 +1,8 @@
 import { WaitlistStatus } from '@prisma/client'
+import { laEntradaEsta } from '@/services/reservation/estadoDeCita'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { exigirClienteVivo } from '@/services/customers/clienteVivo'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
@@ -37,22 +40,28 @@ export async function addToWaitlist(venueId: string, data: AddToWaitlistInput, m
   const priorityMode = moduleConfig?.waitlist?.priorityMode ?? 'fifo'
   const position = await calculatePosition(venueId, data.partySize ?? 1, data.desiredStartAt, priorityMode)
 
-  const entry = await prisma.reservationWaitlistEntry.create({
-    data: {
-      venueId,
-      customerId: data.customerId,
-      guestName: data.guestName,
-      guestPhone: data.guestPhone,
-      partySize: data.partySize ?? 1,
-      desiredStartAt: data.desiredStartAt,
-      desiredEndAt: data.desiredEndAt,
-      position,
-      notes: data.notes,
+  const entry = await withDeadlockRetry(
+    async tx => {
+      if (data.customerId) await exigirClienteVivo(tx, venueId, data.customerId)
+      return tx.reservationWaitlistEntry.create({
+        data: {
+          venueId,
+          customerId: data.customerId,
+          guestName: data.guestName,
+          guestPhone: data.guestPhone,
+          partySize: data.partySize ?? 1,
+          desiredStartAt: data.desiredStartAt,
+          desiredEndAt: data.desiredEndAt,
+          position,
+          notes: data.notes,
+        },
+        include: {
+          customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
+        },
+      })
     },
-    include: {
-      customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
-    },
-  })
+    { etiqueta: 'addToWaitlist' },
+  )
 
   logger.info(`✅ [WAITLIST] Added entry ${entry.id} | venue=${venueId} position=${position} partySize=${data.partySize ?? 1}`)
 
@@ -128,7 +137,7 @@ export async function removeFromWaitlist(venueId: string, entryId: string) {
   if (!entry) throw new NotFoundError('Entrada de lista de espera no encontrada')
 
   if (!['WAITING', 'NOTIFIED'].includes(entry.status)) {
-    throw new BadRequestError(`No se puede eliminar una entrada con estado ${entry.status}`)
+    throw new BadRequestError(`No se puede quitar de la lista de espera: ${laEntradaEsta(entry.status)}.`)
   }
 
   const removed = await prisma.reservationWaitlistEntry.update({
@@ -154,7 +163,7 @@ export async function promoteWaitlistEntry(venueId: string, entryId: string, res
   if (!entry) throw new NotFoundError('Entrada de lista de espera no encontrada')
 
   if (!['WAITING', 'NOTIFIED'].includes(entry.status)) {
-    throw new BadRequestError(`No se puede promover una entrada con estado ${entry.status}`)
+    throw new BadRequestError(`No se puede pasar a cita: ${laEntradaEsta(entry.status)}.`)
   }
 
   // Validate reservation belongs to the same venue (prevent cross-venue linking)

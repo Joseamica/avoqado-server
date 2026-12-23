@@ -16,6 +16,7 @@ import prisma from '@/utils/prismaClient'
 import { getShiftIdentity } from '@/controllers/tpv/shift.tpv.controller'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
 if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/avoqado_[a-z0-9]+_test_/.test(database.pathname)) {
@@ -64,7 +65,7 @@ async function cocinaQueCobra(venueId: string) {
     data: {
       venueId,
       role: StaffRole.KITCHEN,
-      permissions: ['home:read', 'orders:read', 'orders:create', 'orders:update', 'menu:read', 'payments:create'],
+      ...listaExacta(StaffRole.KITCHEN, ['home:read', 'orders:read', 'orders:create', 'orders:update', 'menu:read', 'payments:create']),
       modifiedBy: cocina,
     },
   })

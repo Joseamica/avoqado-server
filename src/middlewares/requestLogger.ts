@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import logger from '../config/logger' // Ajusta la ruta si es necesario
 import { getContext, runWithContext } from '../observability/executionContext'
 import { CORRELATION_HEADER, resolveCorrelationId } from '../observability/correlationId'
+import { parseVersionCode } from '../utils/appHeaders'
 import { normalizeEntrypoint, redactPathSecrets } from '../observability/entrypoint'
 
 /** Parámetros de query cuyo VALOR nunca puede llegar a un log. */
@@ -22,6 +23,8 @@ const PARAMS_SENSIBLES = new Set([
   'hmac', // la firma del callback OAuth de Shopify: no es la llave, pero no tiene por qué quedar en el log
   'hub.verify_token', // 🔴 el secreto del handshake de WhatsApp: Meta lo manda en el query (GET /api/v1/webhooks/whatsapp)
   't', // 🔴 el token de la pestaña de una liga por prenda (`GET /public/payment-links/:code?t=`): recupera su apartado
+  'liga', // 🔴 la liga de un plan oculto (planes libres, `?liga=`): con ella se cotiza ese plan mientras siga vigente
+  'invitationtoken', // 🔴 el código de una invitación (`GET /auth/google/url?invitationToken=`): con él se llena su formulario (hz:77148fd2:D2)
 ])
 
 /**
@@ -88,7 +91,11 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
   // line people actually search — without a tenant.
   // La app que llama (`importePorPeso.ts`); un encabezado repetido llega como arreglo y se ignora.
   const corto = (v: unknown) => (typeof v === 'string' ? v.slice(0, 32) : undefined)
-  const cliente = { plataforma: corto(req.headers['x-device-platform']), version: corto(req.headers['x-app-version']) }
+  const cliente = {
+    plataforma: corto(req.headers['x-device-platform']),
+    version: corto(req.headers['x-app-version']),
+    versionCode: parseVersionCode(req.headers['x-app-version-code']),
+  }
   runWithContext(
     { correlationId, source: 'http', entrypoint: normalizeEntrypoint(req.method, fullUrl), cliente, llegadaAt: Date.now() },
     () => {

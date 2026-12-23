@@ -54,7 +54,8 @@ jest.mock('../../../src/config/logger', () => ({
 // Mock Prisma client
 const mockPrismaClient = {
   // El candado de la invitación (`SELECT … FOR UPDATE`, 3fad42f3) se toma dentro de la transacción.
-  $queryRaw: jest.fn().mockResolvedValue([]),
+  // La sucursal de la invitación (el último dato de la consulta), retenida y aún de su organización (hz:f5c19a81:D1).
+  $queryRaw: jest.fn((_sql: unknown, ...datos: unknown[]) => Promise.resolve([{ id: datos[datos.length - 1] }])),
   staff: {
     findUnique: jest.fn(),
     findFirst: jest.fn(),
@@ -66,6 +67,8 @@ const mockPrismaClient = {
     findFirst: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
+    // Aceptar escribe una asignación existente SÓLO si sigue como se leyó (`updateMany` + count).
+    updateMany: jest.fn(),
     findMany: jest.fn(),
   },
   invitation: {
@@ -588,14 +591,8 @@ describe('Multi-Venue Invitation Flow', () => {
       mockPrismaClient.staffVenue.findUnique.mockResolvedValue(existingAssignment)
       mockPrismaClient.staffVenue.findMany.mockResolvedValue([existingAssignment])
 
-      // Mock StaffVenue update
-      mockPrismaClient.staffVenue.update.mockResolvedValue({
-        id: existingAssignmentId,
-        staffId: existingUserId,
-        venueId: venueAId,
-        role: StaffRole.MANAGER, // Updated role
-        active: true,
-      })
+      // La asignación sigue como se leyó: la escritura condicional actualiza una fila.
+      mockPrismaClient.staffVenue.updateMany.mockResolvedValue({ count: 1 })
 
       mockPrismaClient.invitation.update.mockResolvedValue({})
 
@@ -607,8 +604,8 @@ describe('Multi-Venue Invitation Flow', () => {
 
       // Verify StaffVenue was UPDATED (not created)
       expect(mockPrismaClient.staffVenue.create).not.toHaveBeenCalled()
-      expect(mockPrismaClient.staffVenue.update).toHaveBeenCalledWith({
-        where: { id: existingAssignmentId },
+      expect(mockPrismaClient.staffVenue.updateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: existingAssignmentId, active: true, role: StaffRole.WAITER }),
         data: expect.objectContaining({
           role: StaffRole.MANAGER, // New role
           active: true,

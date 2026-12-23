@@ -22,17 +22,16 @@ describe('auto-provisión del tender de delivery (durable)', () => {
   })
 
   afterAll(async () => {
-    // Limpieza best-effort: un fallo aquí NUNCA debe enmascarar el resultado de
-    // los tests (el venue arrastra Shift y otras filas creadas por el arranque).
-    try {
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.shift.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch {
-      /* fixtures de test: si algo queda, no invalida las aserciones */
-    }
+    // 🔴 jest-circus corre `afterAll` aunque `beforeAll` haya lanzado: sin ids propios no se borra nada (un filtro
+    // `undefined` borraría la tabla entera).
+    if (!orgId || !venueId) return
+    // Antes era «best-effort» para que un fallo aquí no enmascarara los resultados; jest los reporta igual y además pone el
+    // archivo en rojo, así que ya no se traga: si la limpieza falla, se ve (hz:52819893:D13).
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.shift.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   it('crea el tender del proveedor con defaults conservadores', async () => {

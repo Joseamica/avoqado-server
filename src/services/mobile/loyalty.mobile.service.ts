@@ -26,6 +26,17 @@ import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { comoJson, nuevoRepartoDeCuenta } from '../shared/repartoDescuento'
 import { conservarDescuentoHistorico } from '../shared/repartoDescuentoTx'
+import { CON_PAQUETE, baseDelCanjeDePuntos } from '../shared/baseSinPaqueteTx'
+import { fichaVigenteEnTx } from '../customer/fichaVigente'
+import {
+  CUENTA_CON_ABONO,
+  CUENTA_CON_ABONO_SIN_PUNTOS,
+  CUENTA_DEVUELTA_SIN_PUNTOS,
+  abonoDeLaCuentaEnTx,
+  cobroDeTerminalEnCurso,
+  textoDeCuentaConAbono,
+  tieneAbonoEnTx,
+} from '../shared/cuentaConAbono'
 
 /** Rounds to cents the way every other money path here does. */
 function money(value: number): number {
@@ -93,7 +104,20 @@ export class OfertaDeCanjeCambio extends BadRequestError {
  * previa). `deLaCabecera`: la clienta enseñada es la de la cabecera de la cuenta (la tablet sólo conoce ésa); si otra caja la cambió,
  * aunque la anterior siga ligada (`OrderCustomer`), la oferta ya no es la que se enseñó (Codex android r10 #1).
  */
-export type OfertaEsperada = { monto: number; puntos?: number; deLaCabecera?: boolean }
+export type OfertaEsperada = {
+  monto: number
+  puntos?: number
+  deLaCabecera?: boolean
+  /**
+   * D39 (Codex r1 #2 y #3): la versión de la cuenta que enseñó la caja. Con ella, cualquier cambio de la cuenta (otra caja, el panel, el
+   * mismo canje que ya entró y cuya respuesta se perdió: el canje sube la versión) es el 409 del candado. Opcional: sin ella, como antes.
+   */
+  version?: number
+}
+
+/** D39 (Codex r1 #4): un canje no baja la cuenta mientras la terminal tiene un cobro con el importe de antes. */
+export const CANJE_CON_COBRO_EN_LA_TERMINAL =
+  'Hay un cobro con tarjeta en curso en la terminal para esta cuenta: espera a que termine para canjear puntos.'
 
 /**
  * 🔴 `LoyaltyTransaction.createdById` and `OrderDiscount.appliedById` FK to
@@ -195,6 +219,21 @@ export function previaDelCanje(
 }
 
 /**
+ * Por qué el dinero cobrado impide canjear puntos: la misma negativa para el canje y su vista previa. «Ya pagada» queda para la venta
+ * cerrada (devolver no la reabre); con un abono registrado, «primero devuelve el pago» (hz:26a49023:D1).
+ */
+async function dineroQueImpideElCanje(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  order: { id: string; paymentStatus: string | null },
+): Promise<{ mensaje: string; code?: string } | null> {
+  if (order.paymentStatus === 'PAID') return { mensaje: 'No se puede modificar una orden ya pagada' }
+  const abono = await abonoDeLaCuentaEnTx(db, venueId, order)
+  if (!abono) return null
+  return { mensaje: textoDeCuentaConAbono(abono, CUENTA_CON_ABONO_SIN_PUNTOS, CUENTA_DEVUELTA_SIN_PUNTOS), code: CUENTA_CON_ABONO }
+}
+
+/**
  * La vista previa del MCP (`redeem_loyalty_on_check`) sobre una cuenta: las negativas del canje que no dependen de escribir (programa
  * apagado, cuenta que no existe, anulada o ya pagada; luego mínimo, saldo y sin descuento) con sus mismos textos, y la cifra con
  * `previaDelCanje`. Lo que el canje revisa además bajo candado (importada, cuenta de tarjetas, pedido con tarjeta apartada) lo
@@ -217,9 +256,11 @@ export async function previaDelCanjeEnCuenta(
   if (cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED') {
     return { ok: false, error: 'Esta venta está cancelada: no se pueden canjear puntos.' }
   }
-  if (cuenta.paymentStatus === 'PAID' || cuenta.paymentStatus === 'PARTIAL') {
-    return { ok: false, error: 'No se puede modificar una orden ya pagada' }
-  }
+  // D1 (Codex r7 #3): la misma lectura del abono que el canje, no la cabecera: con el abono devuelto vuelve a ofrecerse, y un cobro
+  // registrado con la cuenta aún en PENDING ya no se ofrece. Codex r8 #3: ni con la terminal cobrando esa cuenta (el canje lo rechaza).
+  const porDinero = await dineroQueImpideElCanje(prisma, venueId, { id: orderId, paymentStatus: cuenta.paymentStatus })
+  if (porDinero) return { ok: false, error: porDinero.mensaje }
+  if (await cobroDeTerminalEnCurso(prisma, { venueId, orderId })) return { ok: false, error: CANJE_CON_COBRO_EN_LA_TERMINAL }
   if (!(await estaEnLaCuenta(prisma, orderId, cuenta.customerId, customerId))) return { ok: false, error: CLIENTE_FUERA_DE_LA_CUENTA }
   if (!vista.active) return { ok: false, error: 'El programa de lealtad no está activo en esta sucursal' }
   const r = previaDelCanje(puntos, vista)
@@ -236,7 +277,7 @@ export async function previaDelCanjeEnCuenta(
  */
 export async function getCustomerLoyalty(venueId: string, customerId: string, orderId?: string) {
   const customer = await prisma.customer.findFirst({
-    where: { id: customerId, venueId },
+    where: { id: customerId, venueId, active: true },
     select: { id: true, firstName: true, lastName: true, loyaltyPoints: true },
   })
   if (!customer) throw new NotFoundError('Cliente no encontrado')
@@ -250,18 +291,23 @@ export async function getCustomerLoyalty(venueId: string, customerId: string, or
   if (orderId) {
     const order = await prisma.order.findFirst({
       where: { id: orderId, venueId },
-      select: { subtotal: true, discountAmount: true, status: true, paymentStatus: true, customerId: true },
+      select: { subtotal: true, discountAmount: true, status: true, paymentStatus: true, customerId: true, _count: CON_PAQUETE },
     })
     // Codex r4: una cuenta con abono, pagada o anulada no admite canjes (el canje la rechaza): no hay nada que ofrecer en ella.
+    // D1 (Codex r7 #3): el abono con la misma lectura que el canje (`tieneAbonoEnTx`), no con la cabecera.
     // D650: tampoco a un cliente que no está en la cuenta (otra caja ya la pasó a otro cliente).
+    // D1 (Codex r9 #1): con la cabecera aún PARTIAL (el abono se devolvió), antes de D1 no se ofrecía; ahora sí, salvo con un cobro
+    // en la terminal (el canje lo rechazaría). Así ANDROID pinta el gris de siempre. En PENDING se deja como antes: ofrece, y el canje
+    // rechaza con su texto claro (con máximo 0 en PENDING, ANDROID diría «La cuenta cambió…», `maximoCeroContradiceLaCuenta`).
     const admiteCanje =
       order !== null &&
       order.status !== 'CANCELLED' &&
       order.status !== 'DELETED' &&
       order.paymentStatus !== 'PAID' &&
-      order.paymentStatus !== 'PARTIAL' &&
+      !(await tieneAbonoEnTx(prisma, venueId, { id: orderId })) &&
+      !(order.paymentStatus === 'PARTIAL' && (await cobroDeTerminalEnCurso(prisma, { venueId, orderId }))) &&
       (await estaEnLaCuenta(prisma, orderId, order.customerId, customerId))
-    redeemableBase = order ? (admiteCanje ? Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0)) : 0) : null
+    redeemableBase = order ? (admiteCanje ? await baseDelCanjeDePuntos(prisma, { id: orderId, ...order }) : 0) : null
   }
 
   const balanceValue = money(balance * redemptionRate)
@@ -317,7 +363,8 @@ export async function redeemPointsToOrderInTransaction(
   // Codex candado-r1 #2: con lo que se enseñó, cualquier negativa que dice que la oferta ya no es la de la pantalla (saldo, programa,
   // clienta, abono, anulada, mínimo, nada que descontar) es el 409 del candado: la tablet relee y enseña lo nuevo. Sin ello, 400 como
   // siempre. Lo que no depende de la oferta (cuenta inexistente, importada, de tarjetas, con tarjeta apartada) sigue igual.
-  const negativa = (mensaje: string) => (esperado ? new OfertaDeCanjeCambio(`La cuenta cambió: ${mensaje}`) : new BadRequestError(mensaje))
+  const negativa = (mensaje: string, code?: string) =>
+    esperado ? new OfertaDeCanjeCambio(`La cuenta cambió: ${mensaje}`) : new BadRequestError(mensaje, code)
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
   let existe: boolean
   try {
@@ -328,6 +375,9 @@ export async function redeemPointsToOrderInTransaction(
     throw error
   }
   if (!existe) throw new NotFoundError('Orden no encontrada')
+  // hz:95925cb6:D13 (dirección 1, parada 2): una cuenta abierta con una ficha que después se juntó canjea los puntos de la que
+  // quedó (la cuenta y su clienta ya la apuntan). Se resuelve bajo el candado de la cuenta, antes de decidir.
+  customerId = (await fichaVigenteEnTx(tx, venueId, customerId)).id
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findFirst({
@@ -342,6 +392,8 @@ export async function redeemPointsToOrderInTransaction(
       originSystem: true,
       status: true,
       customerId: true,
+      version: true,
+      _count: CON_PAQUETE,
     },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
@@ -353,26 +405,37 @@ export async function redeemPointsToOrderInTransaction(
   // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'canje de puntos')
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
-    throw negativa('No se puede modificar una orden ya pagada')
-  }
+  // D39 (Codex r1 #4): la terminal admitida cobra el importe que se le mandó; bajar la cuenta debajo de él cobraría de más. Bajo el MISMO
+  // candado que la admisión (`bloquearCuentaParaEditar` → `lockExistingOrderForPayment`): o la terminal ve el canje, o el canje la ve.
+  const { assertNoLiveTerminalCharge } = await import('../shared/orderCancelGuard')
+  await assertNoLiveTerminalCharge(tx, { venueId, orderId }, { mensaje: CANJE_CON_COBRO_EN_LA_TERMINAL })
+  // D1 (hz:bfdfe409:D1, Codex r6 #1): con abono se decide por los cobros (la lectura del saldo), no por la cabecera: un cobro ya
+  // registrado con la cabecera atrás (cripto, vales) también cuenta, y un abono devuelto completo ya no.
+  // Codex r8 #2: si lo cobrado ya se devolvió sin reabrir la cuenta, el texto no dice «ya pagada».
+  const porDinero = await dineroQueImpideElCanje(tx, venueId, order)
+  if (porDinero) throw negativa(porDinero.mensaje, porDinero.code)
   // D650: sólo los puntos de un cliente que está en la cuenta, leído bajo su candado (tomado arriba).
   if (!(await estaEnLaCuenta(tx, orderId, order.customerId, customerId))) throw negativa(CLIENTE_FUERA_DE_LA_CUENTA)
   if (esperado?.deLaCabecera && order.customerId !== customerId) throw negativa('La clienta de esta cuenta ya es otra.')
+  if (esperado?.version !== undefined && order.version !== esperado.version) {
+    throw new OfertaDeCanjeCambio('La cuenta cambió: vuelve a revisar los puntos.')
+  }
 
   const effectiveConfig = config ?? (await getOrCreateLoyaltyConfig(venueId, tx))
   if (!effectiveConfig.active) throw negativa('El programa de lealtad no está activo en esta sucursal')
+  // La base del canje, leída bajo el candado de la cuenta: subtotal − descuentos; con paquete en el folio (hz:433063d4:D18), a lo más lo
+  // que no es paquete. La misma para el mínimo y para el tope.
+  const redeemableBase = await baseDelCanjeDePuntos(tx, order)
   if (points < effectiveConfig.minPointsRedeem) {
     // Regla B (`minimoParaCanjear`): abajo del mínimo del negocio sólo pasa lo que llena una cuenta más chica que ese mínimo, con el
     // saldo y la base leídos bajo el candado de la cuenta (lo mismo que la caja ofreció).
     const saldo = (await tx.customer.findFirst({ where: { id: customerId, venueId }, select: { loyaltyPoints: true } }))?.loyaltyPoints ?? 0
-    const base = Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0))
-    const minimo = minimoParaCanjear(effectiveConfig.minPointsRedeem, saldo, Number(effectiveConfig.redemptionRate), base)
+    const minimo = minimoParaCanjear(effectiveConfig.minPointsRedeem, saldo, Number(effectiveConfig.redemptionRate), redeemableBase)
     if (points < minimo) throw negativa(`Se requieren al menos ${minimo} puntos para canjear`)
   }
 
   const customer = await tx.customer.findFirst({
-    where: { id: customerId, venueId },
+    where: { id: customerId, venueId, active: true }, // hz:575c6f3a:D1: una ficha eliminada no canjea
     select: { id: true, loyaltyPoints: true },
   })
   if (!customer) throw new NotFoundError('Cliente no encontrado')
@@ -381,7 +444,6 @@ export async function redeemPointsToOrderInTransaction(
   }
 
   const redemptionRate = Number(effectiveConfig.redemptionRate)
-  const redeemableBase = Math.max(0, Number(order.subtotal) - Number(order.discountAmount || 0))
   const { monto: discountAmount, puntos: pointsToBurn } = puntosQueSeCanjean(points, redemptionRate, redeemableBase)
   if (discountAmount <= 0) {
     throw negativa('El canje no genera descuento sobre esta cuenta')
@@ -442,6 +504,8 @@ export async function redeemPointsToOrderInTransaction(
   })
 
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  // D39 r10 (founder, «Sí, de raíz»): sin freno de $0.00. Una cuenta que los puntos cubren se cierra con un cobro de $0 («Cerrar
+  // cuenta ($0.00)» en Pedidos, como Mesas cierra una cortesía).
   return { pointsToBurn, discountAmount, newBalance, transaction, row, totals }
 }
 

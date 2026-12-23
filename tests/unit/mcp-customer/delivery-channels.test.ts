@@ -13,7 +13,6 @@ const mockLinkFindMany = jest.fn()
 const mockOrderGroupBy = jest.fn()
 const mockRequirePermission = jest.fn()
 const mockVenueFindUnique = jest.fn()
-const mockVenueStartOfDay = jest.fn()
 const mockHasAdapter = jest.fn()
 const mockReservationFindUnique = jest.fn()
 const mockIntentFindMany = jest.fn(async (..._a: unknown[]): Promise<unknown[]> => [])
@@ -29,13 +28,6 @@ jest.mock('@/mcp/guard', () => ({
     },
     requirePermission: (...a: unknown[]) => mockRequirePermission(...(a as [])),
   }),
-}))
-// I1 fix: "today" boundary must resolve the VENUE's timezone (venueStartOfDay), never
-// server/host tz (bare `setHours(0,0,0,0)` was UTC in prod → "today" leaked yesterday's
-// dinner). Mocked deterministically here (repo pattern, see organizationDashboard test) —
-// the real venueStartOfDay is unit-tested on its own in tests/unit/utils/datetime*.
-jest.mock('@/utils/datetime', () => ({
-  venueStartOfDay: (...a: unknown[]) => mockVenueStartOfDay(...(a as [])),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -74,7 +66,6 @@ beforeAll(() => {
 })
 beforeEach(() => {
   jest.clearAllMocks()
-  mockVenueStartOfDay.mockReturnValue(new Date('2026-07-18T06:00:00.000Z'))
   mockHasAdapter.mockReturnValue(false)
   // Default: el venue NO usa el módulo de reservas ⇒ el horario cae al ESTIMADO, que es
   // el caso más común y el que el tool tiene que saber declarar como suposición.
@@ -280,29 +271,41 @@ describe('delivery_channels', () => {
   // ============================================================
   // I1 (IMPORTANT): "today" boundary must be the VENUE's local midnight, never host/server tz
   // ============================================================
-  it('I1: resolves the "today" boundary via venueStartOfDay(venue.timezone) — never a bare host-tz setHours(0,0,0,0)', async () => {
-    mockHasFeatureAccess.mockResolvedValueOnce(true)
-    mockVenueFindUnique.mockResolvedValueOnce({ timezone: 'America/Cancun' })
-    mockLinkFindMany.mockResolvedValueOnce([])
-    mockOrderGroupBy.mockResolvedValueOnce([])
+  it('I1: «hoy» es el DÍA DE NEGOCIO del venue (4:00 a. m. en SU zona), nunca la medianoche del host (hz:117e7d39:D6)', async () => {
+    // 00:30 a. m. del 18-jul en Cancún (UTC-5): todavía es el día de negocio del 17, que empezó a las 4:00 (09:00Z).
+    jest.useFakeTimers({ now: new Date('2026-07-18T05:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    try {
+      mockHasFeatureAccess.mockResolvedValueOnce(true)
+      mockVenueFindUnique.mockResolvedValueOnce({ timezone: 'America/Cancun' })
+      mockLinkFindMany.mockResolvedValueOnce([])
+      mockOrderGroupBy.mockResolvedValueOnce([])
 
-    await call({ venueId: 'v1' })
+      await call({ venueId: 'v1' })
 
-    expect(mockVenueFindUnique).toHaveBeenCalledWith({ where: { id: 'v1' }, select: { timezone: true } })
-    expect(mockVenueStartOfDay).toHaveBeenCalledWith('America/Cancun')
-    const groupByArg = mockOrderGroupBy.mock.calls[0][0] as { where: { createdAt: { gte: Date } } }
-    expect(groupByArg.where.createdAt.gte).toBe(mockVenueStartOfDay.mock.results[0].value)
+      expect(mockVenueFindUnique).toHaveBeenCalledWith({ where: { id: 'v1' }, select: { timezone: true } })
+      const groupByArg = mockOrderGroupBy.mock.calls[0][0] as { where: { createdAt: { gte: Date } } }
+      expect(groupByArg.where.createdAt.gte).toEqual(new Date('2026-07-17T09:00:00.000Z'))
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('I1: falls back to America/Mexico_City when the venue has no timezone set (never crashes)', async () => {
-    mockHasFeatureAccess.mockResolvedValueOnce(true)
-    mockVenueFindUnique.mockResolvedValueOnce({ timezone: null })
-    mockLinkFindMany.mockResolvedValueOnce([])
-    mockOrderGroupBy.mockResolvedValueOnce([])
+    // 10:00 a. m. del 18-jul en CDMX (UTC-6): el día de negocio de hoy empezó a las 4:00 (10:00Z).
+    jest.useFakeTimers({ now: new Date('2026-07-18T16:00:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    try {
+      mockHasFeatureAccess.mockResolvedValueOnce(true)
+      mockVenueFindUnique.mockResolvedValueOnce({ timezone: null })
+      mockLinkFindMany.mockResolvedValueOnce([])
+      mockOrderGroupBy.mockResolvedValueOnce([])
 
-    await call({ venueId: 'v1' })
+      await call({ venueId: 'v1' })
 
-    expect(mockVenueStartOfDay).toHaveBeenCalledWith('America/Mexico_City')
+      const groupByArg = mockOrderGroupBy.mock.calls[0][0] as { where: { createdAt: { gte: Date } } }
+      expect(groupByArg.where.createdAt.gte).toEqual(new Date('2026-07-18T10:00:00.000Z'))
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('I1: a venue lacking the feature never reaches the venue.findUnique call (reads NOTHING, gate short-circuits first)', async () => {

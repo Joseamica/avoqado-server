@@ -3,7 +3,14 @@ import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { getVenueTpvSettings, updateVenueTpvSettings, computeOverrides, updateTpv } from '@/services/dashboard/tpv.dashboard.service'
+import {
+  computeOverrides,
+  getTerminalsData,
+  getTpvById,
+  getVenueTpvSettings,
+  updateTpv,
+  updateVenueTpvSettings,
+} from '@/services/dashboard/tpv.dashboard.service'
 
 const venueId = 'venue-123'
 const orgId = 'org-456'
@@ -291,7 +298,7 @@ describe('getVenueTpvSettings — inheritance tests', () => {
   // ─── Error: empty venueId ──────────────────────────────────────────
 
   it('should throw NotFoundError when venueId is empty', async () => {
-    await expect(getVenueTpvSettings('')).rejects.toThrow('El ID del Venue es requerido.')
+    await expect(getVenueTpvSettings('')).rejects.toThrow('El ID de la sucursal es requerido.')
   })
 })
 
@@ -511,6 +518,7 @@ describe('updateTpv — «Estado: Activa» registra la activación sólo si lo p
   })
 
   it('superadmin + ACTIVE sobre una terminal nunca activada: sella activatedAt y quién la activó', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-super' } as any) // superadmin de verdad en la base
     await updateTpv(venueId, 'terminal-1', { status: 'ACTIVE' as any }, { staffId: 'sa-1', role: 'SUPERADMIN' })
 
     const { data } = prismaMock.terminal.update.mock.calls[0][0] as any
@@ -519,6 +527,17 @@ describe('updateTpv — «Estado: Activa» registra la activación sólo si lo p
     expect(data.activatedBy).toBe('sa-1')
     const audit = (logAction as jest.Mock).mock.calls.map(([params]) => params).find(params => params?.action === 'TPV_UPDATED')
     expect(audit.data.updatedFields).toEqual(['activatedAt', 'activatedBy', 'status'])
+  })
+
+  it('🔴 hz:0817eb11:D6: el token dice SUPERADMIN pero la base ya no (dado de baja o con otro puesto): NO activa', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null) // sin fila SUPERADMIN activa de una persona activa
+
+    await updateTpv(venueId, 'terminal-1', { status: 'ACTIVE' as any }, { staffId: 'ex-super', role: 'SUPERADMIN' })
+
+    const { data } = prismaMock.terminal.update.mock.calls[0][0] as any
+    expect(data.status).toBe('ACTIVE')
+    expect(data).not.toHaveProperty('activatedAt')
+    expect(data).not.toHaveProperty('activatedBy')
   })
 
   it('un dueño con tpv:update pone ACTIVE: cambia el estado pero NO activa (sigue pidiendo código)', async () => {
@@ -651,5 +670,51 @@ describe('updateVenueTpvSettings — el negocio y sus terminales se guardan junt
 
     expect(result).toMatchObject({ terminalsUpdated: 0, terminalsOmitted: 0 })
     expect(logger.warn).not.toHaveBeenCalled()
+  })
+})
+
+// hz:a5fa2439:D1 — el reporte de dibujo del POS de Windows vive en una columna que el cliente de Prisma omite por defecto.
+// Sólo la ficha de UN aparato la pide; la lista y la respuesta de editar siguen sin ella (lo de verdad, contra la base:
+// tests/integration/devices/deviceDiagnostics.integration.test.ts).
+describe('ficha del aparato — el reporte de dibujo del POS de Windows', () => {
+  const REPORTE = {
+    proc: '3fa9c1d2',
+    rev: 2,
+    api: 'SOFTWARE_FAST',
+    paintMs: 712,
+    performance: 'LIGHT',
+    drawingMode: 'FAST',
+    forced: true,
+    failed: false,
+    manual: false,
+    receivedAt: '2026-11-25T18:00:00.000Z',
+    prevProc: 'aaaaaaaa',
+  }
+  const pc = { id: 'pos-1', venueId, name: 'Caja PC', type: 'POS_ANDROID', version: '2.26.0' }
+
+  it('la ficha pide la columna y la devuelve tal cual está guardada', async () => {
+    prismaMock.terminal.findFirst.mockResolvedValue({ ...pc, deviceDiagnostics: REPORTE } as any)
+
+    const ficha = await getTpvById(venueId, 'pos-1')
+
+    expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(expect.objectContaining({ omit: { deviceDiagnostics: false } }))
+    expect(ficha.deviceDiagnostics).toEqual(REPORTE)
+  })
+
+  it('la lista y editar un aparato no la piden', async () => {
+    prismaMock.$transaction.mockResolvedValueOnce([[], 0] as any)
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+    await getTerminalsData(venueId, 1, 20, {})
+
+    prismaMock.terminal.findFirst.mockResolvedValue(pc as any)
+    prismaMock.terminal.update.mockResolvedValue(pc as any)
+    await updateTpv(venueId, 'pos-1', { name: 'Caja 2' })
+
+    for (const llamada of [...prismaMock.terminal.findMany.mock.calls, ...prismaMock.terminal.update.mock.calls]) {
+      expect(llamada[0]).not.toHaveProperty('omit.deviceDiagnostics', false)
+      expect(llamada[0]).not.toHaveProperty('select.deviceDiagnostics', true)
+    }
+    expect(prismaMock.terminal.findMany).toHaveBeenCalled()
+    expect(prismaMock.terminal.update).toHaveBeenCalled()
   })
 })

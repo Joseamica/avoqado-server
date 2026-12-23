@@ -41,6 +41,8 @@ jest.mock('@/utils/prismaClient', () => ({
     },
     activityLog: { create: jest.fn() },
     $transaction: jest.fn(),
+    // El saldo bajo candado al crear un lote (D14, `leerSaldoConCandado`): sin deuda.
+    $queryRaw: jest.fn().mockResolvedValue([{ currentStock: 0 }]),
   },
 }))
 
@@ -177,10 +179,11 @@ describe('quarantineBatch — actor captured in STOCK_BATCH_QUARANTINED', () => 
               currentStock: new Decimal(500),
             },
           }),
-          findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200) }),
+          findUnique: jest.fn().mockResolvedValue({ remainingQuantity: new Decimal(200), status: BatchStatus.ACTIVE }),
         },
         rawMaterial: { update: jest.fn().mockResolvedValue({}) },
         rawMaterialMovement: { create: jest.fn().mockResolvedValue({}) },
+        $queryRaw: jest.fn().mockResolvedValue([{ currentStock: new Decimal(500) }]), // saldo bajo candado (D14)
       }
       return cb(tx)
     })
@@ -282,6 +285,18 @@ describe('cancelPurchaseOrder — actor captured in PURCHASE_ORDER_CANCELLED', (
       items: [],
     }
   }
+
+  beforeEach(() => {
+    // Cancelar decide el estado bajo el candado de la orden (hz:b269897f:D6): la transacción usa los mismos mocks.
+    mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) =>
+      cb({
+        $queryRaw: jest.fn().mockResolvedValue([{ id: PO_ID }]),
+        purchaseOrder: mockedPrisma.purchaseOrder,
+        // Sin mercancía recibida: se puede cancelar (hz:5e629f81:D1).
+        purchaseOrderItem: { findFirst: jest.fn().mockResolvedValue(null) },
+      }),
+    )
+  })
 
   it('passes staffId to logAction when provided', async () => {
     mockedPrisma.purchaseOrder.findFirst.mockResolvedValue(makePurchaseOrder())

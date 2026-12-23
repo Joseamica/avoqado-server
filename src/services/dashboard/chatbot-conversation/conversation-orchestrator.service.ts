@@ -1,7 +1,7 @@
 import OpenAI from 'openai'
 import { StaffRole } from '@prisma/client'
 import { getUserAccess } from '@/services/access/access.service'
-import { evaluatePermissionList } from '@/lib/permissions'
+import { concedeElAsistente } from '@/services/access/marcaBlanca'
 import { DEFAULT_TIMEZONE, type RelativeDateRange } from '@/utils/datetime'
 import { SharedQueryService, type DateRangeSpec } from '../shared-query.service'
 import { SecurityResponseService, SecurityViolationType } from '../security-response.service'
@@ -232,6 +232,8 @@ export class ConversationOrchestratorService {
       role: access.role || request.fallbackStaffRole || StaffRole.VIEWER,
       permissions: access.corePermissions,
       permissionsAreEffective: true,
+      permissionsAreExact: access.listaExacta === true,
+      apagadosPorMarcaBlanca: access.apagadosPorMarcaBlanca,
       ipAddress: request.ipAddress,
     }
   }
@@ -291,9 +293,12 @@ export class ConversationOrchestratorService {
 
     if (capability?.permissions.length) {
       const permissionAccess = await getUserAccess(request.userId, request.venueId)
+      const apagados = permissionAccess.apagadosPorMarcaBlanca ?? []
       const hasRequiredPermission =
         request.userRole === UserRole.SUPERADMIN ||
-        capability.permissions.every(permission => evaluatePermissionList(permissionAccess.corePermissions, permission))
+        capability.permissions.every(permission =>
+          concedeElAsistente(permissionAccess.corePermissions, permissionAccess.listaExacta === true, apagados, permission),
+        )
       if (!hasRequiredPermission) {
         return {
           allowed: false,
@@ -660,7 +665,7 @@ export class ConversationOrchestratorService {
         return this.queryResult(
           step.tool,
           links,
-          links.links.length > 0 ? `Tienes ${links.total} links de pago:\n${list}${more}` : 'No encontré links de pago para este venue.',
+          links.links.length > 0 ? `Tienes ${links.total} links de pago:\n${list}${more}` : 'No encontré links de pago para esta sucursal.',
           links.links.length,
         )
       }
@@ -685,7 +690,7 @@ export class ConversationOrchestratorService {
           summary,
           summary.totalLinks > 0
             ? `Tienes ${summary.totalLinks} links de pago: ${summary.activeLinks} activos y ${summary.pausedLinks} pausados. Han cobrado ${this.money(summary.totalCollected, summary.currency)} en ${summary.paymentCount} pagos y ${summary.checkoutSessionCount} sesiones de checkout.`
-            : 'No encontré links de pago para este venue.',
+            : 'No encontré links de pago para esta sucursal.',
         )
       }
       case 'reservations.summary': {
@@ -800,8 +805,14 @@ export class ConversationOrchestratorService {
         const packs = await SharedQueryService.getCreditPacks(venueId, { limit: this.limit(step, 10) })
         const list = packs.packs
           .map(pack => {
-            const items = pack.items.map(item => `${item.quantity} ${item.productName}`).join(', ')
-            const validity = pack.validityDays ? `, vigencia ${pack.validityDays} días` : ''
+            const items = pack.items
+              .map(item => (item.unlimited ? `Ilimitado de ${item.productName}` : `${item.quantity} ${item.productName}`))
+              .join(', ')
+            const validity = pack.validityDays
+              ? pack.validityStartsOnFirstClass
+                ? `, vigencia ${pack.validityDays} ${pack.validityDays === 1 ? 'día' : 'días'} desde la primera clase`
+                : `, vigencia ${pack.validityDays} días`
+              : ''
             return `- ${pack.name}: ${pack.active ? 'activo' : 'inactivo'}, ${this.money(pack.price, pack.currency)}, ${pack.purchaseCount} compras${validity}${items ? `; incluye ${items}` : ''}.`
           })
           .join('\n')
@@ -828,7 +839,18 @@ export class ConversationOrchestratorService {
         const list = credits.balances
           .slice(0, this.limit(step, 10))
           .map(item => {
-            const expiration = item.expiresAt ? `, vence ${this.formatDate(item.expiresAt)}` : ''
+            // hz:79185340:D6: sin fecha pero con días, la compra no ha empezado: no es «sin vencimiento».
+            const expiration = item.expiresAt
+              ? `, vence ${this.formatDate(item.expiresAt)}`
+              : item.daysFromFirstClass
+                ? `, empieza en su primera clase · ${item.daysFromFirstClass} ${item.daysFromFirstClass === 1 ? 'día' : 'días'}`
+                : ''
+            // D679 (N7): un Ilimitado dice cuánto usó; reembolsado, sólo eso (su saldo quedó en 0 y «usó 99999» mentiría).
+            if (item.unlimited) {
+              if (item.status === 'REFUNDED') return `- ${item.productName} (${item.packName}): Ilimitado, reembolsado.`
+              const estado = item.status === 'ACTIVE' ? '' : `, ${item.status}`
+              return `- ${item.productName} (${item.packName}): Ilimitado, usó ${item.initialQuantity - item.remainingQuantity}${estado}${expiration}.`
+            }
             return `- ${item.productName} (${item.packName}): ${item.remainingQuantity}/${item.initialQuantity} créditos, ${item.status}${expiration}.`
           })
           .join('\n')
@@ -836,7 +858,11 @@ export class ConversationOrchestratorService {
           step.tool,
           credits,
           credits.balances.length > 0
-            ? `${credits.customerName} tiene ${credits.totalRemainingCredits} créditos disponibles en ${credits.activePurchases} compras activas.${list ? `\nCréditos por producto:\n${list}` : ''}`
+            ? `${credits.customerName} tiene ${
+                credits.balances.some(b => b.unlimited && b.status === 'ACTIVE')
+                  ? `un Ilimitado activo${credits.totalRemainingCredits > 0 ? ` y ${credits.totalRemainingCredits} créditos disponibles` : ''}`
+                  : `${credits.totalRemainingCredits} créditos disponibles`
+              } en ${credits.activePurchases} compras activas.${list ? `\nCréditos por producto:\n${list}` : ''}`
             : `${credits.customerName} no tiene créditos disponibles.`,
           credits.balances.length,
         )
@@ -859,7 +885,7 @@ export class ConversationOrchestratorService {
           team,
           team.members.length > 0
             ? `Tienes ${team.total} miembros en tu equipo:\n${list}${more}`
-            : 'No encontré miembros de equipo para este venue.',
+            : 'No encontré miembros de equipo para esta sucursal.',
           team.members.length,
         )
       }
@@ -1072,7 +1098,7 @@ export class ConversationOrchestratorService {
       return `About ${topic}: ${reason} I can help with data and operations for the current venue.`
     }
 
-    return `Sobre ${topic}: ${reason} Puedo ayudarte con datos y operaciones del venue actual.`
+    return `Sobre ${topic}: ${reason} Puedo ayudarte con datos y operaciones de la sucursal actual.`
   }
 
   private violationTypeForUnsupported(topic: string, reason: string): SecurityViolationType {

@@ -22,13 +22,9 @@ export type SesionDeCelular = { accessToken: string; refreshToken: string; venue
 export type VerificadorDePin = { algoritmo: 'PBKDF2-SHA256'; iteraciones: 100000; sal: string; hash: string }
 
 const pbkdf2Async = promisify(pbkdf2)
-/** Sesiones vivas de UN celular: una por diseño (entrar revoca la anterior). El `updateMany` las revoca todas igual. */
-const TOPE_DE_SESIONES_VIVAS = 50
-
-/** Revoca y corta YA (caché de 60 s y socket), como `revokeSessionsForDevice`. */
+/** Revoca y corta YA (caché de 60 s y socket), como `revokeSessionsForDevice`. La lápida, sólo si ESTA llamada la cerró. */
 async function cerrarSesion(sessionId: string, motivo: string) {
-  await revokeSession(sessionId, motivo)
-  await invalidateSession(sessionId)
+  if ((await revokeSession(sessionId, motivo)) === 1) await invalidateSession(sessionId, motivo)
   socketManager.disconnectBySession(sessionId)
 }
 
@@ -72,17 +68,24 @@ export async function crearSesionDeCelular(
   return { accessToken, refreshToken, venueId: sucursal.venueId, expiraEn: 86400 }
 }
 
-/** Revoca las sesiones vivas del celular (sólo `celular:<id>`: la PAX de la persona sigue). Devuelve cuántas cerró. */
+/**
+ * Revoca las sesiones vivas del celular (sólo `celular:<id>`: la PAX de la persona sigue). Devuelve cuántas cerró.
+ * Publica (caché y socket) SÓLO las que cerró ESTA llamada, las que devuelve su propio UPDATE (hz:5e806e4b:D7), como
+ * `revokeSessionsForDevice`: una que otro cerró a la mitad conserva su motivo. Sin tope: un celular tiene una sesión viva por
+ * diseño (entrar revoca la anterior), y un tope dejaría vivas las que pasaran de él.
+ */
 export async function revocarSesionesDelCelular(celularId: string, motivo: string, salvoSid?: string): Promise<number> {
   const where = { deviceId: deviceIdDelCelular(celularId), revokedAt: null, ...(salvoSid && { id: { not: salvoSid } }) }
-  const vivas = await prisma.session.findMany({ where, select: { id: true }, take: TOPE_DE_SESIONES_VIVAS })
-  if (vivas.length === 0) return 0
-  const { count } = await prisma.session.updateMany({ where, data: { revokedAt: new Date(), revokedReason: motivo } })
-  for (const s of vivas) {
-    await invalidateSession(s.id)
+  const cerradas = await prisma.session.updateManyAndReturn({
+    where,
+    data: { revokedAt: new Date(), revokedReason: motivo },
+    select: { id: true },
+  })
+  for (const s of cerradas) {
+    await invalidateSession(s.id, motivo)
     socketManager.disconnectBySession(s.id)
   }
-  return count
+  return cerradas.length
 }
 
 /**

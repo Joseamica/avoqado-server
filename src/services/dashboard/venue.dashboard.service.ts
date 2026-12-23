@@ -25,19 +25,33 @@
  * - Framework independent: Could switch from Express to Fastify without touching services
  */
 import prisma from '../../utils/prismaClient'
+import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { effectiveExchangesEnabled } from '../exchanges/exchangeRules'
 import { storeCreditAvailable } from '../storeCredit/storeCreditTender'
 import { CreateVenueDto } from '../../schemas/dashboard/venue.schema'
 import { EnhancedCreateVenueBody } from '../../schemas/dashboard/cost-management.schema'
-import { Venue, AccountType, EntityType, StaffRole, VerificationStatus, VenueStatus, VenueOperationalRole, VenueType } from '@prisma/client'
-import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import {
+  Prisma,
+  Venue,
+  AccountType,
+  EntityType,
+  StaffRole,
+  VerificationStatus,
+  VenueStatus,
+  VenueOperationalRole,
+  VenueType,
+} from '@prisma/client'
+import AppError, { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
+import { isValidIANATimezone } from '../../utils/sanitizeTimezone'
+import { apagarVentasSoloSinEstrenar } from '../venueSalesGuard'
 import { PAID_PLAN_TIER_CODES } from '../access/basePlan.service'
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { MARGEN_CHECKOUT_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
 import { generateSlug, validateSlug } from '../../utils/slugify'
 import logger from '../../config/logger'
-import { deleteVenueFolder, deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
+import { deleteVenueFolder, deleteFileFromStorage, estaEnLaCarpetaDelNegocio, extractFilePathFromUrl } from '../storage.service'
+import { CAMPOS_DE_LA_VISTA_DE_DATOS, igualALoGuardado } from '../../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
 import { historiaDeSede, sedeConPagoAlPersonalError } from './staffPay/participacion'
 import { PresupuestoDeEspera, tomarCandado } from '../../utils/esperaDeCandados'
 import {
@@ -47,19 +61,53 @@ import {
   createTrialSubscriptions,
   createCustomerPortalSession,
   createPlanCheckoutSession,
+  versionDeFuncionesVigente,
   syncFeaturesToStripe,
   listPaymentMethods,
   detachPaymentMethod,
   setDefaultPaymentMethod,
+  cobrarConLaPredeterminada,
   createTrialSetupIntent,
 } from '../stripe.service'
 import { autorizarObligacionNueva } from '../access/autorizarObligacionNueva'
+import { exigirPrecioDeStripe, resolverPrecioDelPlan } from '../billing/precioDelPlan'
+import { exigirNombreDelPlanAlDia } from '../billing/nombreDelPlanEnStripe'
+import {
+  MENSAJE_PLAN_NO_CONFIGURADO,
+  numeroDeLaVigente,
+  ofertaPorNumero,
+  ofertaVigente,
+  versionQueCobra,
+  type OfertaVigente,
+  type Periodicidad,
+  type PlanPagado,
+} from '../billing/planOffer'
+import { planDeLaOferta } from '../billing/planOfferV2'
+import { escribirPruebaLocal, exigirSinPlanPagado, pruebaDe, puedeEmpezarPruebaLocal } from '../planesLibres/pruebaLocal.service'
+import { cobroEnCursoSiVencio, tomarCandadoDeObligaciones } from '../planesLibres/planQueManda'
+import { exigirQueStripeNoCobreUnPlan, TIMEOUT_CON_STRIPE_MS } from '../planesLibres/sinPlanQueStripeCobre'
+import { executeSeatReconciliation } from './seatReconciliation.service'
+import {
+  PLAN_ACCEPTANCE_TTL_MS,
+  aceptacionSinUsar,
+  exigirLaMismaCompra,
+  exigirLaMismaOpcion,
+  leerFilaDelPlan,
+  leerPlanDeLaConversion,
+  revisarCompraDeTuPlan,
+  revisarLaOpcion,
+} from '../billing/cotizacionDeLaOferta'
+import { ofertaCambio } from '../billing/opcionesDeCompra'
+import { verificarCotizacion } from '../billing/comprobanteDeCotizacion'
+import { getPlanStateYSuscripcion } from './planState.service'
+import { STANDARD_PLAN_GROSS_CENTS } from '../access/planPricing.constants'
 import { ventaSueltaAbierta } from '../access/ventaSuelta'
 import { notifySuperadminsNewKycSubmission } from '../superadmin/kycReview.service'
-import { cleanDemoData } from '../onboarding/demoCleanup.service'
+import { TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS, cleanDemoData } from '../onboarding/demoCleanup.service'
 import { deleteOnboardingProgress } from '../onboarding/onboardingProgress.service'
 import { OPERATIONAL_VENUE_STATUSES, canDeleteVenue, isDemoVenue, isTrialVenue } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
+import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
 import { asegurarCuentasDeCobroDelAlta } from './cuentasDeCobroDelAlta'
 
 export async function createVenueForOrganization(orgId: string, venueData: CreateVenueDto): Promise<Venue> {
@@ -110,22 +158,41 @@ export async function createVenueForOrganization(orgId: string, venueData: Creat
   return newVenue
 }
 
-export async function listVenuesForOrganization(orgId: string, _queryOptions: any /* ListVenuesQueryDto */): Promise<Venue[]> {
-  // Aquí implementarías la lógica para paginación, filtros, ordenación basados en queryOptions
-  return prisma.venue.findMany({
+/**
+ * hz:025bca09:D2 · `GET /dashboard/venues`: sólo la sucursal de la petición, la misma que `checkPermission('venues:read')` acaba de
+ * validar (`resolveRequestVenueId`: URL → x-venue-id → token). Antes traía TODAS las de la organización, sin tope, a quien tuviera
+ * «Ver configuración del venue» en UNA. Repetir aquí la regla de permisos sucursal por sucursal daba dos autoridades que no coincidían
+ * (Codex r1 y r2: dueño con permisos recortados, «Ver como», sesiones de aparato). Ningún cliente la llama (grep 14-dic); se conserva
+ * para quien la llame de una versión vieja. La lista de toda la organización para el dueño es `GET /organizations/:orgId/venues`.
+ */
+export async function listVenuesForOrganization(orgId: string, venueId: string, queryOptions: { search?: string } = {}): Promise<Venue[]> {
+  const venue = await prisma.venue.findFirst({
     where: {
+      id: venueId,
       organizationId: orgId,
+      ...(queryOptions.search ? { name: { contains: queryOptions.search, mode: 'insensitive' as const } } : {}),
     },
-    // orderBy: { [queryOptions.sortBy || 'createdAt']: queryOptions.sortOrder || 'desc' },
-    // skip: (queryOptions.page - 1) * queryOptions.limit,
-    // take: queryOptions.limit,
   })
+  return venue ? [venue] : []
+}
+
+/**
+ * La ficha corta de «Este local» (hz:a3cf9914:D31, Codex r8 #5): para quien entra sólo con «Editar datos de la sucursal». Pide a la
+ * base sólo sus campos; no carga menús, mesas, personal, terminales ni ajustes para luego recortarlos.
+ */
+export async function getDatosDeLaSucursal(orgId: string, venueId: string, options?: { skipOrgCheck?: boolean }) {
+  const venue = await prisma.venue.findFirst({
+    where: options?.skipOrgCheck ? { id: venueId } : { id: venueId, organizationId: orgId },
+    select: Object.fromEntries(CAMPOS_DE_LA_VISTA_DE_DATOS.map(campo => [campo, true])) as Prisma.VenueSelect,
+  })
+  if (!venue) throw new NotFoundError(`Venue with ID ${venueId} not found in organization`)
+  return venue
 }
 
 export async function getVenueById(
   orgId: string,
   venueId: string,
-  options?: { skipOrgCheck?: boolean },
+  options?: { skipOrgCheck?: boolean; conDocumentosKyc?: boolean },
 ): Promise<Venue & { exchangesEnabledEffective: boolean; storeCreditOnly: boolean; storeCreditAvailable: boolean }> {
   // SUPERADMIN can access venues across organizations (skipOrgCheck = true)
   // Other roles (including OWNER) are restricted to their own organization
@@ -136,6 +203,8 @@ export async function getVenueById(
 
   const venue = await prisma.venue.findFirst({
     where: whereClause,
+    // Las ligas del KYC sólo para quien puede verlas (hz:9ec1f8a5:D2); el controlador lo decide con puedeVerDocumentosKyc.
+    ...(options?.conDocumentosKyc ? { omit: CON_DOCUMENTOS_KYC } : {}),
     // 🔴 Aquí NUNCA se incluyen relaciones que crecen con cada venta (orders, payments,
     // transactions, shifts, reviews). Incidente 2026-09-01: con 33k órdenes + 33k pagos
     // de Testarudo, cada carga del dashboard materializaba ~66k filas → bloqueos del
@@ -147,7 +216,9 @@ export async function getVenueById(
       modifierGroups: true,
       menus: true,
       terminals: true,
-      staff: true,
+      // El PIN del personal nunca sale aquí: casi todo el personal tiene venues:read, y con el PIN de su gerente un mesero
+      // autorizaba descuentos o retiros en la caja (hz:82a72277:D1). Ningún cliente lo lee de esta ficha.
+      staff: { omit: { pin: true } },
       inventories: true,
       tables: true,
       features: true,
@@ -193,8 +264,13 @@ export async function assertVenueAccessible(orgId: string, venueId: string, opti
  * Get venue by slug (for KYC resubmission page)
  * Returns minimal venue data with KYC status
  */
-export async function getVenueBySlug(orgId: string, venueSlug: string, options?: { skipOrgCheck?: boolean }): Promise<Venue> {
-  const whereClause: any = { slug: venueSlug }
+export async function getVenueBySlug(
+  orgId: string,
+  venueSlug: string,
+  options?: { skipOrgCheck?: boolean; venueId?: string },
+): Promise<Venue> {
+  // Con `venueId` (la sucursal cuyo permiso ya se revisó) se busca por id: el slug pudo cambiar de dueño entre las dos lecturas.
+  const whereClause: any = options?.venueId ? { id: options.venueId } : { slug: venueSlug }
   if (!options?.skipOrgCheck) {
     whereClause.organizationId = orgId
   }
@@ -219,7 +295,39 @@ export async function getVenueBySlug(orgId: string, venueSlug: string, options?:
   return venue as Venue
 }
 
-export async function updateVenue(orgId: string, venueId: string, updateData: any, options?: { skipOrgCheck?: boolean }): Promise<Venue> {
+// hz:f32fb920:D6 — campos cuyo VALOR no va a la bitácora, sólo que cambiaron: los que por su nombre son llaves, contraseñas, tokens o
+// cuentas de cobro (también uno que se agregue después), y las imágenes, cuya liga de Firebase trae el token de descarga (Codex r1 #1).
+// Por nombre y no con una lista de comillas: GitGuardian tomaba la lista por contraseñas reales.
+const NOMBRE_SENSIBLE = /pass|key|token|secret|merchantid|account|image|logo/i
+const sinValorEnBitacora = (campo: string) => NOMBRE_SENSIBLE.test(campo)
+
+/** Lo que cambió en un guardado, campo por campo (antes → después), para la bitácora. Los campos sin cambio no se anotan. */
+function cambiosParaLaBitacora(antes: Record<string, unknown>, despues: Record<string, unknown>, campos: string[]) {
+  const cambios: Record<string, { antes: unknown; despues: unknown } | { cambio: true }> = {}
+  for (const campo of campos) {
+    const a = antes[campo] ?? null
+    const d = despues[campo] ?? null
+    if (JSON.stringify(a) === JSON.stringify(d)) continue
+    cambios[campo] = sinValorEnBitacora(campo) ? { cambio: true } : { antes: a, despues: d }
+  }
+  return cambios
+}
+
+/** hz:a3cf9914:D31: imágenes de la marca que un `null` explícito quita. */
+const IMAGENES_QUE_SE_QUITAN_CON_NULL: ReadonlySet<string> = new Set(['logo', 'logoFull', 'heroImageUrl'])
+/**
+ * hz:a3cf9914:D31 (Codex r1 #4): al cambiar el logo sólo se borra el viejo si está en las carpetas de la marca (donde las suben «Contacto
+ * e imágenes» e «Identidad de marca»). La liga del logo la escribe quien edita: sin esto, un GERENTE con «Editar datos de la sucursal»
+ * podía poner la liga de un documento de la sucursal como logo y, al cambiarlo, borrarlo.
+ */
+const CARPETAS_DE_MARCA = ['logos/', 'branding/', 'hero/'] as const
+
+export async function updateVenue(
+  orgId: string,
+  venueId: string,
+  updateData: any,
+  options?: { skipOrgCheck?: boolean; staffId?: string },
+): Promise<Venue> {
   // Verify that the venue belongs to the organization (unless SUPERADMIN)
   const whereClause: any = { id: venueId }
   if (!options?.skipOrgCheck) {
@@ -236,60 +344,26 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
 
   // Exclude organizationId from updates (prevent accidental modification)
   const { organizationId: _, ...safeUpdateData } = updateData
+  // Una zona nueva que no es IANA («GMT-7») hace que el SERVIDOR y el POS corten el día distinto (hz:e9a05344:D2). La que ya
+  // tenía guardada pasa: altas viejas traen «GMT-6» y la pantalla de Ajustes la reenvía en cada guardado.
+  const zona = safeUpdateData.timezone
+  if (zona != null && zona !== existingVenue.timezone && !isValidIANATimezone(zona)) throw new BadRequestError('Zona horaria inválida')
+  // hz:ddfcd1d0:D5 (Codex r10 #4): «Ventas habilitadas» y el papel de la sucursal llegan del formulario de Editar; antes se
+  // descartaban al armar el UPDATE y el panel decía «actualizado» con la sucursal vendiendo igual.
+  if (safeUpdateData.salesEnabled !== undefined && typeof safeUpdateData.salesEnabled !== 'boolean')
+    throw new BadRequestError('salesEnabled debe ser booleano.')
+  if (
+    safeUpdateData.operationalRole !== undefined &&
+    !Object.values(VenueOperationalRole).includes(safeUpdateData.operationalRole as VenueOperationalRole)
+  )
+    throw new BadRequestError('Papel de la sucursal inválido.')
   const resultingOperationalRole = safeUpdateData.operationalRole ?? existingVenue.operationalRole
-  if (resultingOperationalRole === VenueOperationalRole.CEDIS) {
+  // hz:a3cf9914:D31 (Codex r1 #2): sólo un guardado que toca el giro, las ventas o el papel los fija para el almacén. Guardar el nombre o
+  // el logo (lo que puede un GERENTE con «Editar datos de la sucursal») no escribe giro ni ventas, ni entra al apagado de ventas.
+  const tocaGiroVentasOPapel = ['type', 'salesEnabled', 'operationalRole'].some(campo => safeUpdateData[campo] !== undefined)
+  if (tocaGiroVentasOPapel && resultingOperationalRole === VenueOperationalRole.CEDIS) {
     safeUpdateData.type = VenueType.OTHER
     safeUpdateData.salesEnabled = false
-  }
-
-  // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
-  if (safeUpdateData.logo !== undefined) {
-    // Logo field is being updated
-    const oldLogo = existingVenue.logo
-    const newLogo = safeUpdateData.logo || null // Treat empty string as null
-
-    // If logo is changing and there was an old logo, delete it from storage
-    // Sólo un archivo de la carpeta de este negocio: la URL del logo la escribe quien edita y puede ser de otro negocio.
-    if (oldLogo && oldLogo !== newLogo && estaEnLaCarpetaDelNegocio(oldLogo, existingVenue.slug)) {
-      logger.info(`🗑️  Auto-cleanup: Deleting old logo from Firebase Storage`, {
-        venueId,
-        oldLogo,
-        newLogo: newLogo || '(removed)',
-      })
-
-      await deleteFileFromStorage(oldLogo).catch(error => {
-        logger.error(`❌ Failed to auto-delete old logo from storage (non-blocking)`, {
-          venueId,
-          oldLogo,
-          error: error.message,
-        })
-        // Don't throw - continue with update even if storage cleanup fails
-        // This prevents blocking venue updates if Firebase Storage has issues
-      })
-    }
-  }
-
-  // 🗑️ AUTO-CLEANUP: Delete old full logo from Firebase Storage if it's being changed/removed
-  if (safeUpdateData.logoFull !== undefined) {
-    const oldLogoFull = existingVenue.logoFull
-    const newLogoFull = safeUpdateData.logoFull || null // Treat empty string as null
-
-    if (oldLogoFull && oldLogoFull !== newLogoFull && estaEnLaCarpetaDelNegocio(oldLogoFull, existingVenue.slug)) {
-      logger.info(`🗑️  Auto-cleanup: Deleting old full logo from Firebase Storage`, {
-        venueId,
-        oldLogoFull,
-        newLogoFull: newLogoFull || '(removed)',
-      })
-
-      await deleteFileFromStorage(oldLogoFull).catch(error => {
-        logger.error(`❌ Failed to auto-delete old full logo from storage (non-blocking)`, {
-          venueId,
-          oldLogoFull,
-          error: error.message,
-        })
-        // Don't throw - continue with update even if storage cleanup fails
-      })
-    }
   }
 
   // Prepare the update data
@@ -332,6 +406,8 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
     stripeAccountId: safeUpdateData.stripeAccountId,
     specialPayment: safeUpdateData.specialPayment,
     specialPaymentRef: safeUpdateData.specialPaymentRef,
+    operationalRole: safeUpdateData.operationalRole,
+    salesEnabled: safeUpdateData.salesEnabled,
   }
 
   // Handle feature updates if provided
@@ -345,28 +421,142 @@ export async function updateVenue(orgId: string, venueId: string, updateData: an
   if (safeUpdateData.apiKeyA !== undefined) venueUpdateData.apiKeyA = safeUpdateData.apiKeyA
   if (safeUpdateData.apiKeyB !== undefined) venueUpdateData.apiKeyB = safeUpdateData.apiKeyB
 
-  // Remove null/undefined values
+  // Remove null/undefined values. hz:a3cf9914:D31 (Codex r1 #4): un `null` en el logo, el logo completo o la portada SÍ los quita (antes
+  // se descartaba aquí, pero la limpieza de abajo borraba el archivo y la sucursal se quedaba con la liga rota).
   Object.keys(venueUpdateData).forEach(key => {
-    if (venueUpdateData[key] === null || venueUpdateData[key] === undefined) {
+    const quitaUnaImagen = venueUpdateData[key] === null && IMAGENES_QUE_SE_QUITAN_CON_NULL.has(key)
+    if (venueUpdateData[key] === undefined || (venueUpdateData[key] === null && !quitaUnaImagen)) {
       delete venueUpdateData[key]
     }
   })
+  // hz:a3cf9914:D31 (Codex r1 #6): sin nada que cambiar no se escribe ni se anota «VENUE_UPDATED».
+  if (Object.keys(venueUpdateData).length === 0) {
+    return (await prisma.venue.findUnique({ where: { id: venueId }, include: { features: true } })) ?? existingVenue
+  }
 
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: venueUpdateData,
-    include: {
-      features: true,
-    },
-  })
+  // hz:f32fb920:D6 (Codex r2 #1): el «antes» de la bitácora es la fila releída con la sucursal tomada (la toma quien llama a `escribir`):
+  // con dos guardados casi a la vez, el segundo no se atribuye lo que ya cambió el primero, en ningún campo.
+  let antesDelGuardado: Record<string, unknown> = existingVenue
+  const escribir = async (client: Prisma.TransactionClient) => {
+    antesDelGuardado = (await client.venue.findUnique({ where: { id: venueId } })) ?? existingVenue
+    // hz:a3cf9914:D31 (Codex r3 #5): con la fila tomada, lo que ya quedó igual (otro guardado idéntico llegó antes) no se escribe; si
+    // no queda nada, no hay UPDATE ni se mueve `updatedAt`.
+    const porEscribir = Object.fromEntries(
+      Object.entries(venueUpdateData).filter(([campo, valor]) => !igualALoGuardado(valor, antesDelGuardado, campo)),
+    )
+    if (Object.keys(porEscribir).length === 0) {
+      const sinCambios = await client.venue.findUnique({ where: { id: venueId }, include: { features: true } })
+      if (sinCambios) return sinCambios
+    }
+    return client.venue.update({
+      where: { id: venueId },
+      data: porEscribir,
+      include: {
+        features: true,
+      },
+    })
+  }
+  // hz:ddfcd1d0:D5 (Codex r13 #4): todo guardado que toque las ventas o el papel decide con lo releído con la fila tomada; si el papel
+  // vigente es CEDIS, las ventas quedan apagadas aunque este guardado sólo quisiera prenderlas. Apagarlas (rumbo A) sólo pasa en una
+  // sucursal sin estrenar: si ya vendió, el 409 deshace todo el guardado.
+  const updatedVenue =
+    venueUpdateData.salesEnabled !== undefined || venueUpdateData.operationalRole !== undefined
+      ? await apagarVentasSoloSinEstrenar(venueId, (tx, antes) => {
+          if ((venueUpdateData.operationalRole ?? antes.operationalRole) === VenueOperationalRole.CEDIS) {
+            venueUpdateData.type = VenueType.OTHER
+            venueUpdateData.salesEnabled = false
+          }
+          return escribir(tx)
+        })
+      : await prisma.$transaction(
+          async tx => {
+            await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR NO KEY UPDATE`
+            return escribir(tx)
+          },
+          { timeout: 15_000 }, // Codex r4 #2: espera la fila como el UPDATE suelto de antes, no los 5 s de Prisma
+        )
 
-  logAction({
-    venueId,
-    action: 'VENUE_UPDATED',
-    entity: 'Venue',
-    entityId: venueId,
-    data: { changes: Object.keys(venueUpdateData) },
-  })
+  // hz:a3cf9914:D31 (Codex r2 #8): un archivo que la sucursal todavía usa en otra imagen (la misma liga pegada como logo y portada) no
+  // se borra.
+  // Por el archivo, no por la liga: dos ligas con distinto `token` apuntan al mismo archivo (Codex r3 #6).
+  const archivo = (url: string | null | undefined) => (url ? (extractFilePathFromUrl(url) ?? url) : null)
+  const sigueEnUso = (url: string) =>
+    [updatedVenue.logo, updatedVenue.logoFull, updatedVenue.heroImageUrl].some(enUso => !!enUso && archivo(enUso) === archivo(url))
+
+  // hz:ddfcd1d0:D5 (Codex r13 #5): los logos viejos se borran de Firebase sólo después de confirmar el guardado; un 409 deja el anterior.
+  // 🗑️ AUTO-CLEANUP: Delete old logo from Firebase Storage if it's being changed/removed
+  if (safeUpdateData.logo !== undefined) {
+    // Logo field is being updated
+    const oldLogo = (antesDelGuardado as { logo?: string | null }).logo ?? null // la fila releída con la sucursal tomada (Codex r1 #4)
+    const newLogo = safeUpdateData.logo || null // Treat empty string as null
+
+    // If logo is changing and there was an old logo, delete it from storage
+    // Sólo un archivo de la carpeta de este negocio: la URL del logo la escribe quien edita y puede ser de otro negocio.
+    if (
+      oldLogo &&
+      oldLogo !== newLogo &&
+      !sigueEnUso(oldLogo) &&
+      estaEnLaCarpetaDelNegocio(oldLogo, existingVenue.slug, undefined, CARPETAS_DE_MARCA)
+    ) {
+      logger.info(`🗑️  Auto-cleanup: Deleting old logo from Firebase Storage`, {
+        venueId,
+        oldLogo,
+        newLogo: newLogo || '(removed)',
+      })
+
+      await deleteFileFromStorage(oldLogo).catch(error => {
+        logger.error(`❌ Failed to auto-delete old logo from storage (non-blocking)`, {
+          venueId,
+          oldLogo,
+          error: error.message,
+        })
+        // Don't throw - continue with update even if storage cleanup fails
+        // This prevents blocking venue updates if Firebase Storage has issues
+      })
+    }
+  }
+
+  // 🗑️ AUTO-CLEANUP: Delete old full logo from Firebase Storage if it's being changed/removed
+  if (safeUpdateData.logoFull !== undefined) {
+    const oldLogoFull = (antesDelGuardado as { logoFull?: string | null }).logoFull ?? null
+    const newLogoFull = safeUpdateData.logoFull || null // Treat empty string as null
+
+    if (
+      oldLogoFull &&
+      oldLogoFull !== newLogoFull &&
+      !sigueEnUso(oldLogoFull) &&
+      estaEnLaCarpetaDelNegocio(oldLogoFull, existingVenue.slug, undefined, CARPETAS_DE_MARCA)
+    ) {
+      logger.info(`🗑️  Auto-cleanup: Deleting old full logo from Firebase Storage`, {
+        venueId,
+        oldLogoFull,
+        newLogoFull: newLogoFull || '(removed)',
+      })
+
+      await deleteFileFromStorage(oldLogoFull).catch(error => {
+        logger.error(`❌ Failed to auto-delete old full logo from storage (non-blocking)`, {
+          venueId,
+          oldLogoFull,
+          error: error.message,
+        })
+        // Don't throw - continue with update even if storage cleanup fails
+      })
+    }
+  }
+
+  // hz:f32fb920:D6: quién guardó y qué cambió (antes → después). Antes iba sin autor y sólo con los nombres de los campos enviados.
+  // hz:a3cf9914:D31 (Codex r2 #9): dos guardados iguales casi a la vez: el segundo no cambia nada y no se anota.
+  const cambios = cambiosParaLaBitacora(antesDelGuardado, updatedVenue, Object.keys(venueUpdateData))
+  if (Object.keys(cambios).length > 0) {
+    void logAction({
+      staffId: options?.staffId ?? null,
+      venueId,
+      action: 'VENUE_UPDATED',
+      entity: 'Venue',
+      entityId: venueId,
+      data: { changes: cambios } as Prisma.InputJsonValue,
+    })
+  }
 
   return updatedVenue
 }
@@ -442,11 +632,16 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       // (`getOrCreateStripeCustomer` lo reclama con un UPDATE condicional) espera, y ya no encuentra el negocio.
       const [bloqueada] = await tomarCandado(
         tx,
-        () => tx.$queryRaw<{ stripeCustomerId: string | null }[]>`
-      SELECT "stripeCustomerId" FROM "Venue" WHERE id = ${venueId} FOR UPDATE /* B9:sede:exclusivo */`,
+        () => tx.$queryRaw<{ status: VenueStatus; stripeCustomerId: string | null }[]>`
+      SELECT "status", "stripeCustomerId" FROM "Venue" WHERE id = ${venueId} FOR UPDATE /* B9:sede:exclusivo */`,
         { presupuesto },
       )
       if (bloqueada?.stripeCustomerId) throw negocioConCuentaDeCobro()
+      // El estado se leyó antes de bloquear: si Avoqado la cerró mientras tanto, ya no es demo y se conserva (Codex r6 #2 de
+      // hz:82a72277:D2).
+      if (bloqueada && !canDeleteVenue(bloqueada.status)) {
+        throw new BadRequestError('Este negocio ya no es de demostración: no se puede borrar. Vuelve a cargarlo.')
+      }
       // Pago al personal (fase 3, B9): con la fila ya bloqueada, en OTRA sentencia, ve el primer devengo que confirmó quien
       // esperábamos. Una sede con historia de pago al personal no se borra.
       if (await historiaDeSede(tx, venueId)) throw sedeConPagoAlPersonalError('borrar')
@@ -657,6 +852,30 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
       })
       logger.info(`  ✓ Deleted ${deletedTerminals.count} Terminals`)
 
+      // La caja, en el orden de liveDemoCleanup: eventos → sesiones → turnos. Sesión y turno apuntan al venue con RESTRICT
+      // (una sucursal de prueba con un turno no se podía borrar) y a su caja extra también (hz:de3ca3e4:D1).
+      const deletedCashDrawerEvents = await tx.cashDrawerEvent.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerEvents.count} CashDrawerEvents`)
+
+      const deletedCashDrawerSessions = await tx.cashDrawerSession.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashDrawerSessions.count} CashDrawerSessions`)
+
+      const deletedShifts = await tx.shift.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedShifts.count} Shifts`)
+
+      // Varias cajas (hz:de3ca3e4:D1): la caja extra apunta al venue con RESTRICT; se va después de las terminales, sesiones,
+      // turnos y pagos que la referencian, y antes del venue.
+      const deletedCashRegisters = await tx.cashRegister.deleteMany({
+        where: { venueId },
+      })
+      logger.info(`  ✓ Deleted ${deletedCashRegisters.count} CashRegisters`)
+
       // 15. Delete Reviews (not linked to payments, which cascade delete automatically)
       const deletedReviews = await tx.review.deleteMany({
         where: { venueId },
@@ -786,7 +1005,7 @@ export async function createEnhancedVenue(quien: { userId: string; venueDelPermi
     const orgId = delPermiso.organizationId
     // El superadmin no queda como personal, aunque además sea dueño de esa organización (Codex r8 #2).
     if (venueData.ownerStaffId === userId) {
-      throw new BadRequestError('Elige como dueño a alguien de la organización, no a ti mismo.', 'DUENO_ES_QUIEN_CREA')
+      throw new BadRequestError('Elige como dueño a alguien del negocio, no a ti mismo.', 'DUENO_ES_QUIEN_CREA')
     }
     // `FOR SHARE` de la persona y luego de su membresía, en ese orden (el mismo del borrado de personal: Codex r9 #4). Una baja de
     // la organización o de la cuenta a la vez espera a que el alta termine y después ya ve el negocio nuevo (Codex r8 #1, r9 #2).
@@ -797,10 +1016,7 @@ export async function createEnhancedVenue(quien: { userId: string; venueDelPermi
         AND so."isActive" AND s.active
       FOR SHARE OF so`
     if (!dueno) {
-      throw new BadRequestError(
-        'La persona que elegiste como dueña no es dueña activa de esta organización.',
-        'DUENO_NO_ES_DE_LA_ORGANIZACION',
-      )
+      throw new BadRequestError('La persona que elegiste como dueña no es dueña activa de este negocio.', 'DUENO_NO_ES_DE_LA_ORGANIZACION')
     }
 
     // 1. Generate slug if not provided
@@ -962,13 +1178,14 @@ async function setupPricingStructure(tx: any, venueId: string, venueData: Enhanc
       fixedFeePerTransaction: 0.65,
       monthlyServiceFee: 1999.0,
     },
+    // `??` y no `||`: una tarifa en 0 (renta $0 para un socio, sin cuota fija) es un dato, no «sin dato» (hz:b269897f:D9).
     CUSTOM: {
-      debitRate: venueData.debitRate || 0.02,
-      creditRate: venueData.creditRate || 0.03,
-      amexRate: venueData.amexRate || 0.04,
-      internationalRate: venueData.internationalRate || 0.045,
-      fixedFeePerTransaction: venueData.fixedFeePerTransaction || 0.75,
-      monthlyServiceFee: venueData.monthlyServiceFee || 799.0,
+      debitRate: venueData.debitRate ?? 0.02,
+      creditRate: venueData.creditRate ?? 0.03,
+      amexRate: venueData.amexRate ?? 0.04,
+      internationalRate: venueData.internationalRate ?? 0.045,
+      fixedFeePerTransaction: venueData.fixedFeePerTransaction ?? 0.75,
+      monthlyServiceFee: venueData.monthlyServiceFee ?? 799.0,
     },
   }
 
@@ -1032,9 +1249,24 @@ export async function convertDemoVenue(
     // Stripe integration
     selectedFeatures?: string[]
     paymentMethodId?: string
+    /**
+     * Planes editables (B2, Task 8): el plan que eligió la persona (`{ tier: 'FREE' }` o `{ tier, interval, quoteToken }`). Sin
+     * versión del editor no se lee; con ella es obligatorio (lo revisa `leerPlanDeLaConversion`).
+     */
+    plan?: unknown
+    /** Planes libres B5 (E3): la prueba local sin tarjeta de este plan de la oferta v2. Sin él, la conversión es la de siempre. */
+    planId?: string
+    /** La liga de un plan OCULTO. */
+    ligaToken?: string
   },
   options?: { skipOrgCheck?: boolean },
-): Promise<Venue & { canalesEnLineaSinTarifa: CanalSinTarifaEnLaRespuesta[] }> {
+): Promise<
+  Venue & {
+    canalesEnLineaSinTarifa: CanalSinTarifaEnLaRespuesta[]
+    planAcceptance?: { id: string; expiresAt: string }
+    pruebaLocal?: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean }
+  }
+> {
   logger.info('Converting demo venue to real', { orgId, venueId })
 
   // Verify that the venue belongs to the organization (unless SUPERADMIN)
@@ -1052,12 +1284,35 @@ export async function convertDemoVenue(
     throw new NotFoundError(`Venue with ID ${venueId} not found in organization`)
   }
 
+  const pruebaPedida = conversionData.planId !== undefined ? { planId: conversionData.planId, ligaToken: conversionData.ligaToken } : null
+
   // Verify that the venue is actually in demo mode (TRIAL status)
   // Uses status as single source of truth instead of deprecated isOnboardingDemo boolean
   if (!isTrialVenue(existingVenue.status)) {
+    // C4 (Codex b1b r1 #4): con planId, una respuesta perdida que se reintenta contesta como la primera vez si ya tiene su PRUEBA.
+    const yaHecha = pruebaPedida ? await conversionYaHechaConLaPrueba(venueId) : null
+    if (yaHecha) return yaHecha
     logger.error('Attempted to convert non-demo venue', { venueId, status: existingVenue.status })
     throw new BadRequestError('This venue is not in demo mode')
   }
+
+  // Planes editables (B2, Task 8): con una versión del editor, el plan elegido se revisa ANTES de limpiar (codex-r5 #7): un rechazo
+  // no toca nada. Sin ella, `plan` no se lee y todo sigue como hoy.
+  // Planes libres B5 (E3): con `planId`, la prueba local se revisa también ANTES de limpiar (un 409 deja la demo como estaba) y
+  // reemplaza al plan del editor; se vuelve a revisar dentro de la transacción de la conversión.
+  let pruebaDecidida: Parameters<typeof escribirPruebaLocal>[3]
+  // Codex b1b r16 #5: el reintento de una conversión a medias ya tiene su PRUEBA (la escribió su limpieza): se termina con ésa, sin
+  // volver a decidir la oferta (pudo cambiar mientras tanto).
+  if (pruebaPedida && !(await pruebaDe(prisma, venueId))) {
+    const ofertaDeLaPrueba = await ofertaVigente()
+    const r = puedeEmpezarPruebaLocal(ofertaDeLaPrueba, pruebaPedida.planId, pruebaPedida.ligaToken)
+    if (!r.ok) throw new ConflictError(r.mensaje, r.codigo)
+    // La oferta y el plan se deciden aquí UNA vez y la transacción ya no los vuelve a decidir (Codex b1b r9 #3, como la conversión
+    // clásica). El plan pagado y lo que Stripe todavía puede cobrar se revisan DENTRO de la limpieza (abajo).
+    pruebaDecidida = { vigente: ofertaDeLaPrueba, plan: r.plan }
+  }
+  const vigente = pruebaPedida ? null : await versionDeLaConversion(venueId)
+  const compra = vigente ? await revisarPlanDeLaConversion(vigente, venueId, conversionData.plan) : null
 
   // 🧹 Clean demo data before converting to real venue
   // This removes demo orders, payments, reviews, etc. while keeping menu/products/tables
@@ -1066,30 +1321,120 @@ export async function convertDemoVenue(
   // la bitácora de su negocio: Codex r1 #10). Límite aceptado (Codex r2 #8, r3 #5 y #6): si la conversión falla DESPUÉS de la
   // limpieza (Stripe), el reintento ya no los trae; la bitácora (escrita en la transacción de la limpieza) sí.
   let canalesEnLineaSinTarifa: CanalSinTarifaEnLaRespuesta[] = []
+  // B2 Task 8 (b2-r1 #10): la limpieza vio, dentro de su candado, que el negocio ya no es demo (otra pestaña lo convirtió).
+  let yaNoEraDemo = false
+  let stripeCustomerId: string | undefined
+  let stripePaymentMethodId: string | undefined
+  // Update the venue to convert from demo to real. Una función (D8, r17): la conversión con prueba la usa DENTRO de la limpieza.
+  const datosDeLaConversion = () => ({
+    // ✅ Update status from TRIAL to PENDING_ACTIVATION (single source of truth)
+    status: VenueStatus.PENDING_ACTIVATION,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId, // Audit trail: who performed the conversion
+    demoExpiresAt: null,
+    // Entity type (PERSONA_FISICA or PERSONA_MORAL)
+    entityType: conversionData.entityType,
+    // Store tax/business information
+    rfc: conversionData.rfc,
+    legalName: conversionData.legalName,
+    fiscalRegime: conversionData.fiscalRegime,
+    // Store all KYC documents (Blumonpay requirements)
+    idDocumentUrl: conversionData.idDocumentUrl,
+    rfcDocumentUrl: conversionData.rfcDocumentUrl,
+    comprobanteDomicilioUrl: conversionData.comprobanteDomicilioUrl,
+    caratulaBancariaUrl: conversionData.caratulaBancariaUrl,
+    actaDocumentUrl: conversionData.actaDocumentUrl,
+    poderLegalUrl: conversionData.poderLegalUrl,
+    // Legacy field (backwards compatibility - use rfcDocumentUrl if taxDocumentUrl not provided)
+    taxDocumentUrl: conversionData.taxDocumentUrl || conversionData.rfcDocumentUrl,
+    // Set KYC status to PENDING_REVIEW since all documents are uploaded
+    kycStatus: VerificationStatus.PENDING_REVIEW,
+    kycRejectionReason: null,
+    kycRejectedDocuments: [],
+    // Store Stripe IDs if payment method was provided
+    stripeCustomerId,
+    stripePaymentMethodId,
+  })
+  // C1 + R3 + D8 (paradas 5 y 6 «A» del founder): con la prueba, TODO en la transacción de la limpieza. Su PRIMERA sentencia toma el
+  // candado de obligaciones y revisa el plan pagado que manda y lo que Stripe todavía puede cobrar (también suspendido; las compras de
+  // plan abiertas se expiran); después la limpieza sigue con los candados de develop (posiciones → fila del negocio). Lo ÚLTIMO escribe
+  // la PRUEBA y convierte el negocio. En cuanto confirma, ninguna compra de plan puede abrirse encima (B4); después sólo quedan el
+  // ajuste del equipo a su tope (parada 12) y el aviso de documentos. Si algo falla antes, nada se limpió ni se escribió, y no se
+  // convierte: la dueña reintenta.
+  let pruebaDeLaLimpieza: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
+  let venueConvertido: Prisma.VenueGetPayload<{ include: { features: true } }> | undefined
+  const conLaPruebaEnLaLimpieza = {
+    antesDeLimpiar: async (tx: Prisma.TransactionClient) => {
+      await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+      // Codex b1b r16 #6: si otra pestaña ya lo convirtió, no se le cierra su liga (la limpieza de abajo tampoco borra nada).
+      const ahora = await tx.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+      if (ahora?.status !== VenueStatus.TRIAL) return
+      await exigirSinPlanPagado(tx, venueId, new Date())
+      await exigirQueStripeNoCobreUnPlan(tx, venueId)
+      // Codex b1b r25 #2: ya sin Stripe y antes de borrar nada, la ficha de quien convierte (la llave de la bitácora y de la PRUEBA la
+      // pide al final): un «Eliminar usuario» de esa persona espera esta conversión en vez de cruzarse con su borrado de la demo.
+      await tx.$queryRaw`SELECT 1 FROM "Staff" WHERE "id" = ${staffId} FOR KEY SHARE`
+      // D8 parada 11 «A»: la conversión NO toma el tope de usuarios ni aparta nada para el recorte del fin del Pro de esta misma demo. Si
+      // ese aviso llega a media conversión y apaga a alguien, queda como si hubiera llegado un minuto antes: la dueña lo regresa con
+      // «Volver a activarlas» (nadie vuelve solo, hz:4f44541a:D13). Apartarlo cruzaba a aceptar, «Activo», «Reenviar», «Dar
+      // sucursales» y las compras (Codex b1b r28–r31).
+    },
+    alTerminar: async (tx: Prisma.TransactionClient) => {
+      const { contrato, yaExistia } = await escribirPruebaLocal(tx, venueId, { ...pruebaPedida!, staffId }, pruebaDecidida)
+      // Codex b1b r17: también el cambio de estado, en la MISMA transacción (la fila del negocio es de esta limpieza y seguía en demo):
+      // nunca queda una demo con su prueba a medias. Una conversión clásica en otra pestaña espera la fila y ve que ya no es demo.
+      const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datosDeLaConversion() })
+      if (cas.count !== 1) throw negocioYaConvertido()
+      // El equipo no se toca aquí: se ajusta al tope de la prueba al confirmar, con el recorte de siempre (abajo; D8 parada 12).
+      // Codex b1b r18 #2: la respuesta también se lee aquí (después de confirmar no queda otra lectura que pueda fallar).
+      venueConvertido = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
+      pruebaDeLaLimpieza = { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt, yaExistia }
+    },
+    timeoutExtraMs: TIMEOUT_CON_STRIPE_MS,
+  }
   try {
-    const cleanupResult = await cleanDemoData(venueId, staffId)
-    logger.info(`🧹 Demo data cleaned for venue ${venueId}:`, cleanupResult)
+    // Sin la prueba, la limpieza de siempre (ni candado ni Stripe).
+    const cleanupResult = pruebaPedida
+      ? await cleanDemoData(venueId, staffId, conLaPruebaEnLaLimpieza)
+      : await cleanDemoData(venueId, staffId)
+    yaNoEraDemo = cleanupResult.skippedReason === 'NOT_DEMO'
+    // Con NOT_DEMO no se limpió nada (la limpieza ya avisó).
+    if (!yaNoEraDemo) logger.info(`🧹 Demo data cleaned for venue ${venueId}:`, cleanupResult)
     canalesEnLineaSinTarifa = cleanupResult.canalesEnLineaSinTarifa
       .filter(c => c.venueId === venueId)
       .map(({ id, channelName, perdio }) => ({ id, channelName, perdio }))
   } catch (cleanupError) {
+    // hz:5fad4f26:D10: un 400 es la limpieza NEGÁNDOSE (dejaría un grupo de extras sin vender) y ya deshizo todo: el dueño recibe el
+    // motivo y no se convierte. Tragarlo convertía el negocio con todo lo demo adentro.
+    if (cleanupError instanceof BadRequestError) throw cleanupError
+    // Con la prueba, cualquier falla de la limpieza (la revisión se negó, Stripe no contestó, ni siquiera arrancó) deja todo como estaba
+    // y no se convierte.
+    if (pruebaPedida) throw cobroEnCursoSiVencio(cleanupError)
     logger.error(`⚠️ Demo cleanup failed for venue ${venueId}:`, cleanupError)
     // Don't block conversion if cleanup fails - venue can still operate
     // The demo data will just remain but venue will be marked as real
   }
+  // Sin versión del editor la conversión sigue como hoy (la limpieza ya no borró nada); con ella, la otra pestaña ganó.
+  if ((compra || pruebaPedida) && yaNoEraDemo) {
+    // C4: si la otra pestaña la convirtió con su PRUEBA, se contesta como la primera vez.
+    const yaHecha = pruebaPedida ? await conversionYaHechaConLaPrueba(venueId) : null
+    if (yaHecha) return yaHecha
+    throw negocioYaConvertido()
+  }
 
-  // 🎯 STRIPE INTEGRATION: Create customer and attach payment method
-  let stripeCustomerId: string | undefined
-  let stripePaymentMethodId: string | undefined
+  // 🎯 STRIPE INTEGRATION: Create customer and attach payment method (las variables viven arriba, con `datosDeLaConversion`)
 
   // Only process Stripe if payment method is provided
-  if (conversionData.paymentMethodId) {
+  // C5 (Codex b1b r1 #5): con la prueba local no hay paso de Stripe (el esquema ya rechaza planId con paymentMethodId).
+  if (conversionData.paymentMethodId && !pruebaPedida) {
     logger.info('🔄 Processing Stripe customer and payment method', { venueId, orgId })
 
     try {
       // Get organization to obtain contact email and name
+      // La organización de la SUCURSAL, no la de la sesión: un dueño con dos organizaciones convierte la demo de la otra desde la
+      // liga, y su cliente de Stripe salía con el correo y el nombre de la organización equivocada (hz:82a72277:D2).
       const organization = await prisma.organization.findUnique({
-        where: { id: orgId },
+        where: { id: existingVenue.organizationId },
         include: {
           staffOrganizations: {
             include: { staff: true },
@@ -1100,7 +1445,7 @@ export async function convertDemoVenue(
       })
 
       if (!organization) {
-        throw new NotFoundError(`Organization with ID ${orgId} not found`)
+        throw new NotFoundError(`Organization with ID ${existingVenue.organizationId} not found`)
       }
 
       // Use organization email or first staff member's email for Stripe customer
@@ -1135,42 +1480,36 @@ export async function convertDemoVenue(
     }
   }
 
-  // Update the venue to convert from demo to real
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      // ✅ Update status from TRIAL to PENDING_ACTIVATION (single source of truth)
-      status: VenueStatus.PENDING_ACTIVATION,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId, // Audit trail: who performed the conversion
-      demoExpiresAt: null,
-      // Entity type (PERSONA_FISICA or PERSONA_MORAL)
-      entityType: conversionData.entityType,
-      // Store tax/business information
-      rfc: conversionData.rfc,
-      legalName: conversionData.legalName,
-      fiscalRegime: conversionData.fiscalRegime,
-      // Store all KYC documents (Blumonpay requirements)
-      idDocumentUrl: conversionData.idDocumentUrl,
-      rfcDocumentUrl: conversionData.rfcDocumentUrl,
-      comprobanteDomicilioUrl: conversionData.comprobanteDomicilioUrl,
-      caratulaBancariaUrl: conversionData.caratulaBancariaUrl,
-      actaDocumentUrl: conversionData.actaDocumentUrl,
-      poderLegalUrl: conversionData.poderLegalUrl,
-      // Legacy field (backwards compatibility - use rfcDocumentUrl if taxDocumentUrl not provided)
-      taxDocumentUrl: conversionData.taxDocumentUrl || conversionData.rfcDocumentUrl,
-      // Set KYC status to PENDING_REVIEW since all documents are uploaded
-      kycStatus: VerificationStatus.PENDING_REVIEW,
-      kycRejectionReason: null,
-      kycRejectedDocuments: [],
-      // Store Stripe IDs if payment method was provided
-      stripeCustomerId,
-      stripePaymentMethodId,
-    },
-    include: {
-      features: true,
-    },
-  })
+  // Sin versión del editor, el `update` de hoy (sin CAS ni aceptación). Con ella, el CAS y la aceptación en una transacción.
+  let pruebaLocal: { id: string; planId: string; startsAt: Date; endsAt: Date; yaExistia: boolean } | undefined
+  let conLaPrueba: { updatedVenue: Prisma.VenueGetPayload<{ include: { features: true } }> } | null = null
+  if (pruebaPedida) {
+    // La limpieza ya convirtió el negocio con su prueba (y leyó la respuesta); sin ella (no debería pasar), el 409 de siempre.
+    if (!pruebaDeLaLimpieza || !venueConvertido) throw negocioYaConvertido()
+    conLaPrueba = { updatedVenue: venueConvertido }
+    pruebaLocal = pruebaDeLaLimpieza
+    // D8 parada 12: el equipo, al tope de la prueba ya confirmada (C2: la demo era sin límite; el dueño se queda y nadie vuelve solo). Es
+    // el MISMO recorte del fin del Pro, en su propia transacción corta y formado con los demás en el candado del tope: dentro de la
+    // limpieza recortaba sin turno y, junto con el aviso de Stripe, dejaba un equipo que ningún orden deja (Codex b1b r33 #1). La
+    // conversión ya está hecha: si esto falla o el servidor se reinicia aquí, no se le dice a la dueña; lo termina el vigilante.
+    await executeSeatReconciliation(venueId).catch(error =>
+      logger.error('La demo se convirtió con su prueba, pero el equipo no se ajustó a su tope; lo ajusta el vigilante', { venueId, error }),
+    )
+  }
+  const { updatedVenue, aceptacion } = conLaPrueba
+    ? { updatedVenue: conLaPrueba.updatedVenue, aceptacion: null }
+    : compra
+      ? await convertirConElCas(venueId, staffId, datosDeLaConversion(), compra)
+      : {
+          updatedVenue: await prisma.venue.update({
+            where: { id: venueId },
+            data: datosDeLaConversion(),
+            include: {
+              features: true,
+            },
+          }),
+          aceptacion: null,
+        }
 
   logger.info('Demo venue successfully converted to real with KYC documents', {
     venueId: updatedVenue.id,
@@ -1234,12 +1573,169 @@ export async function convertDemoVenue(
     }
   }
 
-  // na4b2c82: campo nuevo y opcional para los clientes; el resto de la respuesta no cambia.
-  return { ...updatedVenue, canalesEnLineaSinTarifa }
+  // na4b2c82: campo nuevo y opcional para los clientes; el resto de la respuesta no cambia. B2 Task 8: `planAcceptance`, sólo con una
+  // aceptación (con ella «Tu plan» abre el checkout de lo que se aceptó).
+  return {
+    ...updatedVenue,
+    canalesEnLineaSinTarifa,
+    ...(aceptacion ? { planAcceptance: { id: aceptacion.id, expiresAt: aceptacion.expiresAt.toISOString() } } : {}),
+    ...(pruebaLocal ? { pruebaLocal } : {}),
+  }
 }
 
 /** na4b2c82: un canal en línea de este negocio que la limpieza del demo dejó sin su tarifa o su costo. */
 type CanalSinTarifaEnLaRespuesta = { id: string; channelName: string; perdio: Array<'tarifa' | 'costo'> }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Planes editables (B2, Task 8): la conversión de demo guarda su aceptación con el CAS
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** El plan elegido, ya revisado contra la vigente. Uno de pago lleva lo que se guarda en su `PlanAcceptance`. */
+type PlanDeLaConversionRevisado =
+  | { tier: 'FREE' }
+  | { tier: PlanPagado; interval: Periodicidad; quoteToken: string; validadoAt: Date; offerVersionId: string; offerVersion: number }
+
+const negocioYaConvertido = () =>
+  new ConflictError('Este negocio ya se convirtió en otra pestaña. Recarga la página.', 'VENUE_ALREADY_CONVERTED')
+
+/**
+ * El CAS puede esperar la fila del negocio mientras la limpieza de OTRA pestaña la tiene (`FOR UPDATE`, hasta el timeout de esa
+ * limpieza): el `update` de hoy también espera. Con los 5 s de Prisma, esa espera sería un 500 en vez de un 200 y un 409. Se deriva
+ * del timeout de la limpieza, más un margen para el CAS mismo.
+ */
+const TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS = TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS + 10_000
+
+/**
+ * La versión que decide la conversión. Si no se puede leer, decide el número del puntero (`numeroDeLaVigente`, sin leer la
+ * definición):
+ * - en la v1 (o sin versiones): la conversión de hoy, que nunca leyó la oferta, con un aviso (nada cambia con el editor apagado);
+ * - en una versión del editor, sin número válido o si ni el puntero se puede leer: 503 `PLAN_NOT_CONFIGURED` ANTES de limpiar, sin
+ *   CAS ni aceptación. Convertir «como hoy» ahí soltaría en silencio el plan que eligió la persona (b2-r1 #9), y limpiar no tiene
+ *   vuelta.
+ */
+async function versionDeLaConversion(venueId: string): Promise<OfertaVigente | null> {
+  try {
+    return await versionQueCobra()
+  } catch (error) {
+    const motivo = error instanceof Error ? error.message : String(error)
+    const numero = await numeroDeLaVigente().catch(() => null)
+    if (numero === 1) {
+      logger.warn('La conversión de demo no pudo leer la v1 de la oferta; se convierte como hoy, sin leer el plan elegido', {
+        venueId,
+        error: motivo,
+      })
+      return null
+    }
+    logger.warn('La conversión de demo no pudo leer la oferta del editor; no se limpia ni se convierte', {
+      venueId,
+      numero,
+      error: motivo,
+    })
+    throw new AppError(MENSAJE_PLAN_NO_CONFIGURADO, 503, true, 'PLAN_NOT_CONFIGURED')
+  }
+}
+
+/**
+ * Antes de limpiar (codex-r5 #7): con una versión del editor el plan es obligatorio (sin él, QUOTE_REQUIRED: una demo nunca pasa a
+ * Gratis en silencio, b2-r1 #9). Uno de pago se revisa como el checkout de «Tu plan» (el comprobante de la vigente con alcance
+ * `venue:<id>`, la opción con el margen de 48 h y su precio) con `validadoAt`, la hora que la aceptación guarda: el checkout verifica
+ * su comprobante con ESA hora (b2-r2 #8), así que una limpieza lenta nunca deja una aceptación inservible.
+ */
+async function revisarPlanDeLaConversion(vigente: OfertaVigente, venueId: string, raw: unknown): Promise<PlanDeLaConversionRevisado> {
+  const plan = leerPlanDeLaConversion(raw)
+  if (!plan) throw ofertaCambio('QUOTE_REQUIRED', vigente.number)
+  if (plan.tier === 'FREE') return plan
+  // `versionQueCobra` nunca da el respaldo (sin id); se comprueba por si acaso.
+  if (!vigente.versionId) throw ofertaCambio('VERSION', vigente.number)
+  const validadoAt = new Date()
+  revisarCompraDeTuPlan({
+    vigente,
+    venueId,
+    tier: plan.tier,
+    interval: plan.interval,
+    quoteToken: plan.quoteToken,
+    fila: await leerFilaDelPlan(venueId),
+    ahora: validadoAt,
+  })
+  return {
+    tier: plan.tier,
+    interval: plan.interval,
+    // `verificarCotizacion` (dentro de la revisión) ya exigió un texto.
+    quoteToken: String(plan.quoteToken),
+    validadoAt,
+    offerVersionId: vigente.versionId,
+    offerVersion: vigente.number,
+  }
+}
+
+/**
+ * C4 (Codex b1b r1 #4): la conversión con la prueba ya se hizo (respuesta perdida, otra pestaña). Si el negocio tiene su PRUEBA, la
+ * respuesta es la de la primera vez con `yaExistia: true`; sin ella, `null` y quien llama sigue con su error de hoy.
+ */
+async function conversionYaHechaConLaPrueba(venueId: string) {
+  const prueba = await prisma.contratoLocal.findFirst({ where: { venueId, tipo: 'PRUEBA' } })
+  if (!prueba) return null
+  // La conversión y la prueba confirmaron juntas. Si su ajuste del equipo no alcanzó a correr, lo termina el vigilante (D8 parada 12).
+  const venue = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
+  return {
+    ...venue,
+    canalesEnLineaSinTarifa: [] as CanalSinTarifaEnLaRespuesta[],
+    pruebaLocal: { id: prueba.id, planId: prueba.planId, startsAt: prueba.startsAt, endsAt: prueba.endsAt, yaExistia: true },
+  }
+}
+
+/**
+ * La conversión con una versión del editor: el CAS (`TRIAL` → `PENDING_ACTIVATION`; si otra pestaña ganó, 409
+ * VENUE_ALREADY_CONVERTED) y, con un plan de pago, su `PlanAcceptance` en la MISMA transacción (§12 #5: la aceptación es de la
+ * conversión que ganó el CAS). Sin llamadas a Stripe dentro. La aceptación vive `PLAN_ACCEPTANCE_TTL_MS` desde `validadoAt`.
+ */
+async function convertirConElCas<D extends Prisma.VenueUpdateManyMutationInput>(
+  venueId: string,
+  staffId: string,
+  datos: D,
+  compra: PlanDeLaConversionRevisado,
+) {
+  const resultado = await prisma.$transaction(
+    async tx => {
+      const cas = await tx.venue.updateMany({ where: { id: venueId, status: VenueStatus.TRIAL }, data: datos })
+      if (cas.count !== 1) throw negocioYaConvertido()
+      const aceptacion =
+        compra.tier === 'FREE'
+          ? null
+          : await tx.planAcceptance.create({
+              data: {
+                venueId,
+                offerVersionId: compra.offerVersionId,
+                tier: compra.tier,
+                interval: compra.interval,
+                quoteToken: compra.quoteToken,
+                validadoAt: compra.validadoAt,
+                createdById: staffId,
+                expiresAt: new Date(compra.validadoAt.getTime() + PLAN_ACCEPTANCE_TTL_MS),
+              },
+            })
+      const updatedVenue = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, include: { features: true } })
+      return { updatedVenue, aceptacion }
+    },
+    { timeout: TIMEOUT_DEL_CAS_DE_LA_CONVERSION_MS },
+  )
+  if (resultado.aceptacion && compra.tier !== 'FREE') {
+    await logAction({
+      staffId,
+      venueId,
+      action: 'PLAN_ACCEPTANCE_CREATED',
+      entity: 'PlanAcceptance',
+      entityId: resultado.aceptacion.id,
+      data: {
+        tier: compra.tier,
+        interval: compra.interval,
+        offerVersion: compra.offerVersion,
+        expiresAt: resultado.aceptacion.expiresAt.toISOString(),
+      },
+    })
+  }
+  return resultado
+}
 
 // ==========================================
 // VENUE STATUS MANAGEMENT (Mexican Regulatory Compliance)
@@ -1269,6 +1765,85 @@ const VALID_STATUS_TRANSITIONS: Record<VenueStatus, VenueStatus[]> = {
   [VenueStatus.SUSPENDED]: [VenueStatus.ACTIVE, VenueStatus.CLOSED],
   [VenueStatus.ADMIN_SUSPENDED]: [VenueStatus.ACTIVE, VenueStatus.CLOSED], // Only SUPERADMIN can reactivate
   [VenueStatus.CLOSED]: [], // Terminal state - no transitions allowed
+}
+
+/**
+ * ¿La sucursal está operativa? La misma lista que usa el selector de sucursal (`switchVenueForStaff`) para dejar entrar a alguien
+ * que no es superadmin. El panel la usa para abrir desde la liga una sucursal de OTRA organización (rumbo A de hz:82a72277:D2):
+ * suspendida o cerrada, conserva el filtro de la organización de la sesión, como antes de D2. Con `oSuspendida` (sólo reactivar)
+ * acepta además la que el dueño suspendió (SUSPENDED): es la salida de lo que la misma liga dejó suspender.
+ */
+export async function sucursalOperativa(venueId: string, opciones: { oSuspendida?: boolean } = {}): Promise<boolean> {
+  const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+  return !!venue && seAbreDesdeOtraOrganizacion(venue.status, opciones)
+}
+
+function seAbreDesdeOtraOrganizacion(status: VenueStatus, { oSuspendida = false }: { oSuspendida?: boolean } = {}): boolean {
+  return OPERATIONAL_VENUE_STATUSES.includes(status) || (oSuspendida && status === VenueStatus.SUSPENDED)
+}
+
+/** Qué deja en la bitácora cada estado que guarda el panel del negocio (hz:54570a1c:D5). */
+const ACCION_DEL_ESTADO = {
+  [VenueStatus.SUSPENDED]: 'VENUE_SUSPENDED',
+  [VenueStatus.CLOSED]: 'VENUE_CLOSED',
+  [VenueStatus.ACTIVE]: 'VENUE_REACTIVATED',
+} as const
+
+/**
+ * Guarda el cambio de estado sólo si el estado sigue siendo el que se leyó (CAS, como `venueAdministration.updateVenueStatus` del
+ * SUPERADMIN). Si Avoqado suspende la sucursal entre la lectura y la escritura, el cambio del negocio no se guarda encima de la
+ * suspensión (Codex r5 de hz:82a72277:D2).
+ */
+async function guardarEstadoSiNoCambio(
+  venueId: string,
+  estadoLeido: VenueStatus,
+  data: Omit<Prisma.VenueUpdateInput, 'status' | 'statusChangedBy' | 'suspensionReason'> & {
+    status: keyof typeof ACCION_DEL_ESTADO
+    statusChangedBy: string
+    suspensionReason: string | null
+  },
+): Promise<Venue> {
+  try {
+    const guardada = await prisma.venue.update({ where: { id: venueId, status: estadoLeido }, data })
+    // hz:54570a1c:D5: suspender, cerrar y reactivar quedan en la bitácora del dueño, sólo si este CAS guardó (la repetición que sale
+    // bien en el catch no deja otra fila). Fuera de transacción y sin esperarla: nunca tumba el cambio.
+    void logAction({
+      staffId: data.statusChangedBy,
+      venueId,
+      action: ACCION_DEL_ESTADO[data.status],
+      entity: 'Venue',
+      entityId: venueId,
+      data: { previousStatus: estadoLeido, newStatus: data.status, reason: data.suspensionReason },
+    })
+    // hz:627e2d60:D8: suspender o cerrar detiene la renovación del plan; reactivar la regresa. Sin esperarla: lo que falle, el barrido.
+    void conciliarSinFrenar(venueId)
+    return guardada
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      // Dos personas con el mismo botón a la vez: si ya quedó EXACTAMENTE como pidió (estado y motivo), sale bien, como antes del
+      // CAS (Codex r6 #4 de D2). Con otro motivo no: el suyo no quedó guardado (Codex r7 #1).
+      const ahora = await prisma.venue.findUnique({ where: { id: venueId } })
+      if (ahora?.status === data.status && ahora.suspensionReason === data.suspensionReason) return ahora
+      throw new ConflictError('El estado de la sucursal cambió mientras tanto. Vuelve a cargarla e inténtalo otra vez.')
+    }
+    throw error
+  }
+}
+
+/**
+ * Rumbo A de hz:82a72277:D2, en la MISMA lectura que después usa el CAS (Codex r6 #1): el controlador ya lo revisó con
+ * `sucursalOperativa`, pero si otro la suspende entre esa lectura y ésta, una sucursal de OTRA organización ya no operativa da el
+ * 404 de antes de D2. El superadmin, siempre (como el selector).
+ */
+function exigirOperativaSiEsDeOtraOrganizacion(
+  venue: { id: string; organizationId: string; status: VenueStatus },
+  orgId: string,
+  esSuperadmin?: boolean,
+  opciones: { oSuspendida?: boolean } = {},
+): void {
+  if (venue.organizationId !== orgId && !esSuperadmin && !seAbreDesdeOtraOrganizacion(venue.status, opciones)) {
+    throw new NotFoundError(`Venue with ID ${venue.id} not found`)
+  }
 }
 
 /**
@@ -1312,15 +1887,12 @@ export async function suspendVenue(
   }
 
   // Update venue status
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.SUSPENDED,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: reason,
-      active: false, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.SUSPENDED,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: reason,
+    active: false, // Backwards compatibility
   })
 
   logger.info(`✅ Venue ${venueId} suspended successfully. Reason: ${reason}`)
@@ -1386,7 +1958,7 @@ export async function closeVenue(
   venueId: string,
   staffId: string,
   reason: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; esSuperadmin?: boolean } = {},
 ): Promise<Venue> {
   logger.warn(`⚠️ CLOSING venue ${venueId} permanently (terminal state) by staff ${staffId}`)
 
@@ -1401,6 +1973,7 @@ export async function closeVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin)
 
   // Validate transition - can only close from SUSPENDED or ADMIN_SUSPENDED
   if (!VALID_STATUS_TRANSITIONS[venue.status].includes(VenueStatus.CLOSED)) {
@@ -1409,16 +1982,19 @@ export async function closeVenue(
     )
   }
 
+  // Una suspensión de Avoqado no se vuelve cierre sin el superadmin: el cierre borra su motivo y no tiene vuelta (Codex r4 de
+  // hz:82a72277:D2; misma regla que reactivateVenue). Ningún cliente llama esta ruta.
+  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.esSuperadmin) {
+    throw new BadRequestError('ADMIN_SUSPENDED venues can only be closed by a superadmin.')
+  }
+
   // Update venue status
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.CLOSED,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: reason || venue.suspensionReason, // Keep existing reason if not provided
-      active: false, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.CLOSED,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: reason || venue.suspensionReason, // Keep existing reason if not provided
+    active: false, // Backwards compatibility
   })
 
   logger.warn(`⚠️ Venue ${venueId} CLOSED permanently. This action cannot be reversed. Reason: ${reason}`)
@@ -1438,7 +2014,7 @@ export async function reactivateVenue(
   orgId: string,
   venueId: string,
   staffId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; esSuperadmin?: boolean } = {},
 ): Promise<Venue> {
   logger.info(`🔓 Reactivating venue ${venueId} by staff ${staffId}`)
 
@@ -1453,9 +2029,11 @@ export async function reactivateVenue(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+  exigirOperativaSiEsDeOtraOrganizacion(venue, orgId, options.esSuperadmin, { oSuspendida: true })
 
   // Can only reactivate SUSPENDED venues (user-initiated)
-  // ADMIN_SUSPENDED requires superadmin role (validated in controller via skipOrgCheck)
+  // ADMIN_SUSPENDED sólo la levanta el superadmin: lo dice `esSuperadmin`, NO `skipOrgCheck` (que desde hz:82a72277:D2 también
+  // se prende para el dueño en la sesión del panel).
   if (venue.status !== VenueStatus.SUSPENDED && venue.status !== VenueStatus.ADMIN_SUSPENDED) {
     throw new BadRequestError(
       `Cannot reactivate venue from status ${venue.status}. Only SUSPENDED or ADMIN_SUSPENDED venues can be reactivated.`,
@@ -1463,20 +2041,17 @@ export async function reactivateVenue(
   }
 
   // If ADMIN_SUSPENDED, only superadmin can reactivate
-  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.skipOrgCheck) {
+  if (venue.status === VenueStatus.ADMIN_SUSPENDED && !options.esSuperadmin) {
     throw new BadRequestError('ADMIN_SUSPENDED venues can only be reactivated by a superadmin.')
   }
 
   // Update venue status back to ACTIVE
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      status: VenueStatus.ACTIVE,
-      statusChangedAt: new Date(),
-      statusChangedBy: staffId,
-      suspensionReason: null, // Clear suspension reason
-      active: true, // Backwards compatibility
-    },
+  const updatedVenue = await guardarEstadoSiNoCambio(venueId, venue.status, {
+    status: VenueStatus.ACTIVE,
+    statusChangedAt: new Date(),
+    statusChangedBy: staffId,
+    suspensionReason: null, // Clear suspension reason
+    active: true, // Backwards compatibility
   })
 
   logger.info(`✅ Venue ${venueId} reactivated successfully`)
@@ -1600,7 +2175,12 @@ export async function createVenueBillingPortalSession(
   orgId: string,
   venueId: string,
   returnUrl: string,
-  options: { skipOrgCheck?: boolean } = {},
+  /**
+   * `flujo` (planes editables, B2 Task 7, §17): sin revisar. Sólo `PONER_TARJETA` con una versión del editor abre el portal en el
+   * flujo de la tarjeta; cualquier otro valor, o sin versión del editor, el portal de hoy. Con `PONER_TARJETA` y la oferta ilegible,
+   * 503 `PLAN_NOT_CONFIGURED` (fix round 1): el botón de la tarjeta nunca abre el portal genérico.
+   */
+  options: { skipOrgCheck?: boolean; flujo?: unknown } = {},
 ): Promise<string> {
   logger.info('Creating billing portal session', { venueId, returnUrl })
 
@@ -1622,6 +2202,9 @@ export async function createVenueBillingPortalSession(
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
   }
+
+  // Planes editables (B2, Task 7): se decide ANTES de crear nada (con la oferta ilegible, el 503 no deja un cliente nuevo a medias).
+  const conFlujo = await pideElFlujoDeLaTarjeta(venueId, options.flujo)
 
   // If venue doesn't have Stripe customer, create one
   let stripeCustomerId = venue.stripeCustomerId
@@ -1684,7 +2267,9 @@ export async function createVenueBillingPortalSession(
   }
 
   // Create portal session
-  const portalUrl = await createCustomerPortalSession(stripeCustomerId, returnUrl)
+  const portalUrl = conFlujo
+    ? await createCustomerPortalSession(stripeCustomerId, returnUrl, { flujo: 'PONER_TARJETA' })
+    : await createCustomerPortalSession(stripeCustomerId, returnUrl)
 
   logger.info('✅ Billing portal session created', {
     venueId,
@@ -1692,6 +2277,37 @@ export async function createVenueBillingPortalSession(
   })
 
   return portalUrl
+}
+
+/**
+ * Planes editables (B2, Task 7): ¿se abre el portal en el flujo de la tarjeta? Sólo `PONER_TARJETA` con una versión del editor (la
+ * prueba sin tarjeta sólo existe con ella); sin `flujo` no se lee nada. Si la oferta no se puede leer, decide el número del puntero
+ * (`numeroDeLaVigente`, como `versionDeLaConversion`; Codex b2-code #8):
+ * - en la v1 (dañada): el portal genérico de hoy, sin el flujo (B1 descartaba el campo: nada cambia con el editor apagado);
+ * - en una versión del editor, sin número válido o si ni el puntero se puede leer: el 503 de «plan no configurado» de las compras
+ *   (fix round 1, como `tarjeta-de-la-prueba`): el botón de la tarjeta de una prueba sin tarjeta nunca abre el portal genérico.
+ */
+async function pideElFlujoDeLaTarjeta(venueId: string, flujo: unknown): Promise<boolean> {
+  if (flujo !== 'PONER_TARJETA') return false
+  try {
+    return (await versionQueCobra()) !== null
+  } catch (error) {
+    const motivo = error instanceof Error ? error.message : String(error)
+    const numero = await numeroDeLaVigente().catch(() => null)
+    if (numero === 1) {
+      logger.warn('billing-portal: no se pudo leer la v1 de la oferta; se abre el portal de hoy, sin el flujo de la tarjeta', {
+        venueId,
+        error: motivo,
+      })
+      return false
+    }
+    logger.warn('billing-portal: no se pudo leer la oferta; el botón de la tarjeta no abre el portal', {
+      venueId,
+      numero,
+      error: motivo,
+    })
+    throw new AppError(MENSAJE_PLAN_NO_CONFIGURADO, 503, true, 'PLAN_NOT_CONFIGURED')
+  }
 }
 
 /**
@@ -1718,8 +2334,12 @@ export async function createVenuePlanCheckoutSession(
   /**
    * `primerCobroAnunciado` (D3): la fecha que el DASHBOARD mostró con «hoy $0». Si ya no se puede diferir, o la prueba
    * cambió de fecha (el SUPERADMIN la acortó), 409 en vez de abrir un pago distinto de lo anunciado.
+   *
+   * Planes editables (B2, Task 7): `quoteToken` es el comprobante de «Tu plan» (`GET /plan` → `cotizacion`) y `acceptanceId` la
+   * aceptación de la demo (Task 8). Sin revisar: sin versión del editor no se leen; con ella el comprobante es obligatorio y
+   * sustituye a `primerCobroAnunciado` (su `trialEndsAt` es la fecha anunciada).
    */
-  options: { skipOrgCheck?: boolean; primerCobroAnunciado?: string } = {},
+  options: { skipOrgCheck?: boolean; primerCobroAnunciado?: string; quoteToken?: unknown; acceptanceId?: unknown } = {},
 ): Promise<string> {
   const tierCode = tier === 'PREMIUM' ? 'PLAN_PREMIUM' : 'PLAN_PRO'
   logger.info('Creating plan checkout session', { venueId, interval, tier })
@@ -1736,11 +2356,16 @@ export async function createVenuePlanCheckoutSession(
       slug: true,
       stripeCustomerId: true,
       organizationId: true,
+      status: true,
     },
   })
 
   if (!venue) {
     throw new NotFoundError(`Venue with ID ${venueId} not found`)
+  }
+  // Una sucursal cerrada no contrata un plan: quedaría pagando una suscripción que no puede usar (Codex r5 de hz:82a72277:D2).
+  if (venue.status === VenueStatus.CLOSED) {
+    throw new BadRequestError('La sucursal está cerrada: no se puede contratar un plan para ella.')
   }
 
   // If venue doesn't have Stripe customer, create one (same flow as billing-portal).
@@ -1811,6 +2436,61 @@ export async function createVenuePlanCheckoutSession(
   // antes, que miraban el ACCESO (un plan suspendido que Stripe sigue cobrando no contaba) y no impedían dos pestañas:
   // ahora se expiran las compras abiertas y se lee lo que el negocio tiene vivo en Stripe.
   const cliente = stripeCustomerId
+
+  // Planes editables (B2, Task 7): con una versión del editor la compra cita el comprobante de «Tu plan». Sin ella, lo de hoy, literal
+  // (el comprobante y la aceptación que lleguen ni se leen).
+  const vigente = await versionQueCobra()
+  if (vigente) {
+    // Task 8: con `acceptanceId`, la compra que se aceptó al convertir la demo (con SU versión). Sin él, ANTES del comprobante (ruling
+    // P8: el reintento de «Tu plan» depende de este orden), el 409 de una aceptación viva que todavía no se usa.
+    if (options.acceptanceId !== undefined && options.acceptanceId !== null) {
+      return checkoutDeLaAceptacion({
+        venue,
+        customerId: cliente,
+        vigente,
+        tier,
+        interval,
+        billingBase,
+        acceptanceId: options.acceptanceId,
+      })
+    }
+    const aceptacionYaRevisada = await exigirSinAceptacionPendiente(venueId, cliente)
+    return checkoutConLaOferta({
+      venue,
+      customerId: cliente,
+      vigente,
+      tier,
+      interval,
+      billingBase,
+      quoteToken: options.quoteToken,
+      aceptacionYaRevisada,
+    })
+  }
+  // El precio de Stripe se lee UNA vez; si no es el que el dashboard muestra, NO se abre sesión (nada se cobra).
+  // 🔴 Codex B0 #3: ANTES de la regla común. La regla vence las compras abiertas del cliente antes de crear: si este 409
+  // saliera dentro, el enlace de pago válido de otra pestaña quedaba vencido y el cliente sin uno nuevo. La sesión se abre
+  // con este mismo priceId; dentro no se vuelve a leer.
+  // Codex b2-code #1: este carril no cita comprobante. Si la relectura del precio ya ve una versión del editor (se publicó después de
+  // la compuerta de arriba), 409 OFFER_CHANGED sin abrir sesión: nunca se cobra la versión nueva sin su comprobante.
+  const { priceId, unitAmount } = await resolverPrecioDelPlan(tierCode, interval, { soloSinVersionDelEditor: true })
+  const esperado = STANDARD_PLAN_GROSS_CENTS[tier][interval]
+  if (unitAmount !== esperado) {
+    logger.error('🚨 plan-checkout: el precio de Stripe no coincide con las constantes — NO se abre la sesión', {
+      venueId,
+      tierCode,
+      interval,
+      esperado,
+      stripe: unitAmount,
+    })
+    throw new ConflictError('El precio del plan cambió. Recarga la página para ver el precio vigente.', 'PLAN_PRICE_MISMATCH', {
+      esperado,
+      stripe: unitAmount,
+    })
+  }
+  // Planes editables (B1, Task 8): mientras Stripe muestre otro nombre del que publicó la oferta, 503 PLAN_RENAME_PENDING. También
+  // ANTES de la regla común, por la misma razón que el precio: dentro vencería la sesión abierta de otra pestaña. Sin versiones o con
+  // sólo la v1 no lee Stripe.
+  await exigirNombreDelPlanAlDia(tier)
   const checkoutUrl = await autorizarObligacionNueva(venueId, cliente, { tipo: 'PLAN', tier }, async () => {
     // D3: dentro de la regla común (bajo su candado). Con una prueba regalada del MISMO plan, el primer cobro es el fin de
     // la prueba; la fecha la decide el servidor, nunca el cliente.
@@ -1853,6 +2533,7 @@ export async function createVenuePlanCheckoutSession(
     return createPlanCheckoutSession({
       venueId,
       customerId: cliente,
+      priceId,
       interval,
       tierCode,
       successUrl: `${billingBase}?checkout=success${trialEnd ? '&sinCobroHoy=1' : ''}`,
@@ -1860,6 +2541,8 @@ export async function createVenuePlanCheckoutSession(
       venueName: venue.name,
       venueSlug: venue.slug,
       trialEnd,
+      // Planes editables F2 (Task 9): sin cotización, entra con la vigente leída al abrir la sesión.
+      planFeaturesVersion: await versionDeFuncionesVigente(),
     })
   })
 
@@ -1874,6 +2557,228 @@ export async function createVenuePlanCheckoutSession(
 }
 
 /**
+ * El checkout de «Tu plan» con una versión del editor (B2, Task 7). En este orden:
+ *  1-3. el comprobante y la opción de la vigente (`revisarCompraDeTuPlan`; su rechazo se lanza);
+ *  4. el precio de la versión en Stripe (activo y del bruto) y el nombre del plan, ANTES de la regla común: dentro vencería la
+ *     sesión abierta de otra pestaña (Codex B0 #3);
+ *  5. dentro de la regla común, con su `tx` y sólo la base: la aceptación de la demo que se guardó después del paso 0
+ *     (`exigirSinAceptacionNueva`, Codex b2-code #3), la relectura de la vigente y de la fila (`exigirLaMismaCompra`) y la sesión
+ *     con el priceId de la versión, su fin de prueba y la metadata que la cita.
+ * Una prueba sin tarjeta viva del mismo plan la sigue negando la regla común (`PLAN_YA_CONTRATADO`).
+ */
+async function checkoutConLaOferta(args: {
+  venue: { id: string; name: string; slug: string }
+  customerId: string
+  vigente: OfertaVigente
+  tier: 'PRO' | 'PREMIUM'
+  interval: 'monthly' | 'annual'
+  billingBase: string
+  quoteToken: unknown
+  /** La aceptación viva que el paso 0 ya juzgó usada (o `null` si no había ninguna). */
+  aceptacionYaRevisada: string | null
+}): Promise<string> {
+  const { venue, customerId, vigente, tier, interval, billingBase, quoteToken, aceptacionYaRevisada } = args
+  const venueId = venue.id
+  const tierCode = tier === 'PREMIUM' ? 'PLAN_PREMIUM' : 'PLAN_PRO'
+  const n = vigente.number
+  const { opcion, trialEnd } = revisarCompraDeTuPlan({
+    vigente,
+    venueId,
+    tier,
+    interval,
+    quoteToken,
+    fila: await leerFilaDelPlan(venueId),
+    ahora: new Date(),
+  })
+  await exigirPrecioDeStripe(opcion.priceId, opcion.precioCents, {
+    venueId,
+    tierCode,
+    interval,
+    versionId: vigente.versionId,
+    number: n,
+  })
+  await exigirNombreDelPlanAlDia(tier)
+  const checkoutUrl = await autorizarObligacionNueva(
+    venueId,
+    customerId,
+    { tipo: 'PLAN', tier },
+    async tx => {
+      // Como en el paso 0 (ruling P8), la aceptación va antes que la versión.
+      await exigirSinAceptacionNueva(tx, venueId, aceptacionYaRevisada)
+      await exigirLaMismaCompra(tx, { venueId, tier, interval, versionNumber: n, trialEnd })
+      return createPlanCheckoutSession({
+        venueId,
+        customerId,
+        priceId: opcion.priceId,
+        interval,
+        tierCode,
+        successUrl: `${billingBase}?checkout=success${trialEnd ? '&sinCobroHoy=1' : ''}`,
+        cancelUrl: `${billingBase}?checkout=cancel`,
+        venueName: venue.name,
+        venueSlug: venue.slug,
+        trialEnd,
+        // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión citada.
+        planDisplayName: planDeLaOferta(vigente.definition, tier).displayName,
+        // Task 9: entra con la versión que cotizó (la del comprobante); nunca se relee la vigente (Codex r3 #1).
+        planFeaturesVersion: n,
+        extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n) },
+      })
+    },
+    { versionDelPlan: n },
+  )
+
+  logger.info('✅ Plan checkout session created', { venueId, venueName: venue.name, interval, tierCode, offerVersion: n })
+  return checkoutUrl
+}
+
+/**
+ * El checkout de la aceptación de la demo (B2, Task 8, §11 N2), con una versión del editor:
+ *  - la aceptación de ESTE negocio y viva (`expiresAt > ahora`), o 409 `OFFER_CHANGED` reason `VERSION` (con el número de la vigente);
+ *    otro plan o periodicidad → `QUOTE_MISMATCH`;
+ *  - su comprobante se verifica con `validadoAt`, la hora con la que se validó al convertir (b2-r2 #8: nunca nace inservible);
+ *  - la versión es la ACEPTADA (`ofertaPorNumero`), aunque ya no sea la vigente ni venda ningún plan, y con ella corren los pasos 2-5
+ *    de «Tu plan» (sin la relectura del número vigente): sus rechazos citan su número (ruling P3);
+ *  - la sesión (y su suscripción) llevan `planAcceptanceId`: así `aceptacionSinUsar` la reconoce como usada (b2-r9 #5).
+ * Si ya se pagó, la regla común responde `PLAN_YA_CONTRATADO`.
+ */
+async function checkoutDeLaAceptacion(args: {
+  venue: { id: string; name: string; slug: string }
+  customerId: string
+  vigente: OfertaVigente
+  tier: 'PRO' | 'PREMIUM'
+  interval: 'monthly' | 'annual'
+  billingBase: string
+  acceptanceId: unknown
+}): Promise<string> {
+  const { venue, customerId, vigente, tier, interval, billingBase, acceptanceId } = args
+  const venueId = venue.id
+  const tierCode = tier === 'PREMIUM' ? 'PLAN_PREMIUM' : 'PLAN_PRO'
+  const ahora = new Date()
+  const aceptacion =
+    typeof acceptanceId === 'string'
+      ? await prisma.planAcceptance.findFirst({
+          where: { id: acceptanceId, venueId, expiresAt: { gt: ahora } },
+          include: { offerVersion: { select: { number: true } } },
+        })
+      : null
+  const aceptada = aceptacion?.offerVersion.number ?? null
+  if (!aceptacion || aceptada === null) throw ofertaCambio('VERSION', vigente.number)
+  if (aceptacion.tier !== tier || aceptacion.interval !== interval) throw ofertaCambio('QUOTE_MISMATCH', aceptada)
+  const comprobante = verificarCotizacion(aceptacion.quoteToken, `venue:${venueId}`, aceptacion.validadoAt)
+  // Lo guardó la conversión después de revisarlo: sólo un dato roto llega aquí.
+  if (comprobante.versionNumber !== aceptada || comprobante.tier !== tier || comprobante.interval !== interval) {
+    throw ofertaCambio('VERSION', aceptada)
+  }
+  const version = await ofertaPorNumero(comprobante.versionNumber)
+  const n = version.number
+  const { opcion, trialEnd } = revisarLaOpcion({ version, comprobante, fila: await leerFilaDelPlan(venueId), tier, interval, ahora })
+  await exigirPrecioDeStripe(opcion.priceId, opcion.precioCents, {
+    venueId,
+    tierCode,
+    interval,
+    versionId: version.versionId,
+    number: n,
+    acceptanceId: aceptacion.id,
+  })
+  await exigirNombreDelPlanAlDia(tier)
+  const checkoutUrl = await autorizarObligacionNueva(
+    venueId,
+    customerId,
+    { tipo: 'PLAN', tier },
+    async tx => {
+      await exigirLaMismaOpcion(tx, { version, venueId, tier, interval, trialEnd })
+      return createPlanCheckoutSession({
+        venueId,
+        customerId,
+        priceId: opcion.priceId,
+        interval,
+        tierCode,
+        successUrl: `${billingBase}?checkout=success${trialEnd ? '&sinCobroHoy=1' : ''}`,
+        cancelUrl: `${billingBase}?checkout=cancel`,
+        venueName: venue.name,
+        venueSlug: venue.slug,
+        trialEnd,
+        // B4 Task 2: la descripción de la suscripción en Stripe lleva el nombre de la versión aceptada.
+        planDisplayName: planDeLaOferta(version.definition, tier).displayName,
+        // Task 9: entra con la versión ACEPTADA, aunque ya se haya publicado otra (Codex r3 #1).
+        planFeaturesVersion: n,
+        extraMetadata: { planOfferVersion: String(n), planOfferPrecioDe: String(n), planAcceptanceId: aceptacion.id },
+      })
+    },
+    { versionDelPlan: n },
+  )
+
+  logger.info('✅ Plan checkout session created', {
+    venueId,
+    venueName: venue.name,
+    interval,
+    tierCode,
+    offerVersion: n,
+    acceptanceId: aceptacion.id,
+  })
+  return checkoutUrl
+}
+
+/**
+ * Sin `acceptanceId` (B2, Task 8, b2-r7 #4): si el negocio tiene una aceptación de la demo viva que todavía no se usó
+ * (`aceptacionSinUsar`), 409 `PLAN_ACCEPTANCE_REQUIRED` con lo necesario para retomarla (la conversión confirmó y su respuesta se
+ * perdió). La lectura de Stripe sólo existe con una aceptación viva, y es de compra (sin el tope de las lecturas informativas). Si no
+ * se puede saber si ya se usó, se trata como sin usar (b2-r9 #5): al retomarla, si ya se pagó, la regla común responde
+ * `PLAN_YA_CONTRATADO`.
+ *
+ * Devuelve el id de la aceptación viva que juzgó ya usada (o `null` si no había ninguna): la relectura dentro del candado
+ * (`exigirSinAceptacionNueva`) no la vuelve a frenar.
+ */
+async function exigirSinAceptacionPendiente(venueId: string, customerId: string): Promise<string | null> {
+  const ahora = new Date()
+  const viva = await prisma.planAcceptance.findFirst({
+    where: { venueId, expiresAt: { gt: ahora } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, tier: true, interval: true },
+  })
+  if (!viva) return null
+  let pendiente: { id: string; tier: string; interval: string } | null
+  try {
+    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId)
+    pendiente = await aceptacionSinUsar(venueId, planState, suscripcion, customerId, ahora, {})
+  } catch (error) {
+    logger.warn('plan-checkout: no se pudo saber si la aceptación de la demo ya se usó; se trata como sin usar', {
+      venueId,
+      acceptanceId: viva.id,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    pendiente = viva
+  }
+  if (!pendiente) return viva.id
+  throw aceptacionRequerida(pendiente)
+}
+
+/** 409 `PLAN_ACCEPTANCE_REQUIRED`, con lo necesario para retomar la aceptación de la demo. */
+function aceptacionRequerida(a: { id: string; tier: string; interval: string }): ConflictError {
+  return new ConflictError(
+    'Termina la contratación que empezaste al convertir tu negocio, o espera 30 minutos.',
+    'PLAN_ACCEPTANCE_REQUIRED',
+    { acceptanceId: a.id, tier: a.tier, interval: a.interval },
+  )
+}
+
+/**
+ * Codex b2-code #3: dentro del candado del checkout de «Tu plan» (paso 5, con su `tx`), la aceptación de la demo viva que se guardó
+ * DESPUÉS del paso 0 (la conversión terminó a media petición). Sólo la base, sin Stripe: si hay una y no es la que el paso 0 ya
+ * juzgó usada, el mismo 409 `PLAN_ACCEPTANCE_REQUIRED`. Residuo aceptado: la conversión no toma este candado, así que lo que guarde
+ * entre esta lectura y la sesión de Stripe pasa; nadie paga otro precio del que vio y la regla común impide un segundo plan.
+ */
+async function exigirSinAceptacionNueva(tx: Prisma.TransactionClient, venueId: string, aceptacionYaRevisada: string | null): Promise<void> {
+  const viva = await tx.planAcceptance.findFirst({
+    where: { venueId, expiresAt: { gt: new Date() } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, tier: true, interval: true },
+  })
+  if (!viva || viva.id === aceptacionYaRevisada) return
+  throw aceptacionRequerida(viva)
+}
+
+/**
  * List payment methods for a venue
  *
  * @param orgId - Organization ID
@@ -1881,7 +2786,11 @@ export async function createVenuePlanCheckoutSession(
  * @param options - Optional parameters
  * @returns Array of payment methods
  */
-export async function listVenuePaymentMethods(orgId: string, venueId: string, options: { skipOrgCheck?: boolean } = {}) {
+export async function listVenuePaymentMethods(
+  orgId: string,
+  venueId: string,
+  options: { skipOrgCheck?: boolean; puedeElegirPredeterminada?: () => Promise<boolean> } = {},
+) {
   const venue = await prisma.venue.findFirst({
     where: {
       id: venueId,
@@ -1905,8 +2814,9 @@ export async function listVenuePaymentMethods(orgId: string, venueId: string, op
 
   const paymentMethods = await listPaymentMethods(venue.stripeCustomerId)
 
-  // Auto-set first payment method as default if none is set
-  if (paymentMethods.length > 0 && !venue.stripePaymentMethodId) {
+  // Auto-set first payment method as default if none is set. Sólo si quien la abre puede ADMINISTRAR tarjetas en esta sucursal: ver
+  // la lista no puede cambiar qué tarjeta se cobra (Codex r2 de hz:82a72277:D2). Sin la pregunta, no escribe.
+  if (paymentMethods.length > 0 && !venue.stripePaymentMethodId && (await options.puedeElegirPredeterminada?.())) {
     const firstPaymentMethod = paymentMethods[0]
     logger.info('🔄 Auto-setting first payment method as default', {
       venueId,
@@ -1964,7 +2874,7 @@ export async function detachVenuePaymentMethod(
     throw new BadRequestError('Venue does not have Stripe customer configured')
   }
 
-  await detachPaymentMethod(paymentMethodId)
+  await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
   logger.info('✅ Payment method detached from venue', { venueId, paymentMethodId })
 }
 
@@ -2002,6 +2912,13 @@ export async function setVenueDefaultPaymentMethod(
   }
 
   await setDefaultPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  // Sólo la suscripción del plan clásico: las sueltas y los contratos conservan la tarjeta que se eligió para cada uno.
+  const plan = await prisma.venueFeature.findMany({
+    where: { venueId, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
+    select: { stripeSubscriptionId: true },
+    take: PAID_PLAN_TIER_CODES.length,
+  })
+  for (const { stripeSubscriptionId } of plan) await cobrarConLaPredeterminada(stripeSubscriptionId!)
 
   // Update venue record with the default payment method ID
   await prisma.venue.update({

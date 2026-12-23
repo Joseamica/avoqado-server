@@ -28,6 +28,11 @@ jest.mock('../../../src/utils/prismaClient', () => {
   db.$executeRaw = (...a: unknown[]) => mockExecuteRaw(...a)
   return { __esModule: true, default: db }
 })
+// Planes editables F2 (Task 9): la compra sin comprobante lee la vigente directo al crear (aquí, la v1).
+jest.mock('../../../src/services/access/repartosDeLaOferta', () => ({
+  ...jest.requireActual('../../../src/services/access/repartosDeLaOferta'),
+  repartosPublicados: jest.fn(async () => ({ vigente: 1, versiones: [] })),
+}))
 const mockRegistrar = jest.fn()
 const mockAvisar = jest.fn()
 const mockCerrar = jest.fn()
@@ -36,6 +41,16 @@ jest.mock('../../../src/services/access/conflictosDeObligacion.service', () => (
   avisarConflictoCreado: (...a: unknown[]) => mockAvisar(...a),
   cerrarConflictoEntregado: (...a: unknown[]) => mockCerrar(...a),
   cerrarConflictoTerminado: jest.fn(),
+}))
+// Ola 8 (Codex b1d r8 #1): los candados del plan y el recálculo tienen sus propias pruebas; aquí sólo importa cuándo se llaman.
+const mockTomarCandados = jest.fn()
+jest.mock('../../../src/services/planesLibres/planQueManda', () => ({
+  ...jest.requireActual('../../../src/services/planesLibres/planQueManda'),
+  tomarCandadosDelPlan: (...a: unknown[]) => mockTomarCandados(...a),
+}))
+const mockRecalcular = jest.fn()
+jest.mock('../../../src/services/superadmin/subscription.service', () => ({
+  recalcularTrasElClasico: (...a: unknown[]) => mockRecalcular(...a),
 }))
 
 import { fulfillPlanCheckout, suscripcionVendeElPlan } from '../../../src/services/stripe.service'
@@ -596,6 +611,57 @@ describe('🔴 Codex R6: la entrega sólo concede una suscripción que ES del ne
     conSuscripciones(sub('sub_new', 'active', 'plan_pro_monthly', { customer: 'cus_viejo', metadata: { venueId: 'v1' } }))
 
     await expect(fulfillPlanCheckout(makeSession())).resolves.not.toBeNull()
+  })
+})
+
+// Ola 8 (Codex b1d r8 #1): en un negocio con contratos nuevos, la entrega toma los candados del plan antes de la PRIMERA fila que escribe
+// (ya consultado Stripe: no se sostienen mientras se espera la red) y, al final de su transacción, recalcula el tier de las apps viejas
+// y el aviso del día. Un negocio sólo clásico, como hoy.
+describe('ola 8 · la entrega en un negocio con contratos nuevos', () => {
+  const marcado = () => (prisma.venue.findUnique as jest.Mock).mockResolvedValue({ stripeCustomerId: 'cus_1', conContratosNuevos: true })
+  const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]
+
+  it('crea la fila: Stripe → candados del plan → fila → recálculo, en la misma transacción', async () => {
+    marcado()
+    conSuscripciones(sub('sub_new', 'active'))
+
+    await fulfillPlanCheckout(makeSession())
+
+    expect(mockTomarCandados).toHaveBeenCalledTimes(1)
+    expect(mockTomarCandados).toHaveBeenCalledWith(prisma, 'v1', { esperar: true })
+    expect(mockRecalcular).toHaveBeenCalledWith(prisma, 'v1')
+    const enOrden = [orden(mockSubRetrieve), orden(mockTomarCandados), orden(vf.create), orden(mockRecalcular)]
+    expect([...enOrden].sort((a, b) => a - b)).toEqual(enOrden)
+  })
+
+  it('una terminada que no se entiende retira el acceso de su fila: candados antes y recálculo después', async () => {
+    marcado()
+    conSuscripciones(
+      sub('sub_old', 'canceled', 'otra_cosa', { items: { data: [{ price: { id: 'p', lookup_key: null, product: 'prod_?' } }] } }),
+    )
+    conFilas({ PRO: { vinculo: 'sub_old', active: true } })
+
+    await fulfillPlanCheckout(makeSession({ subscription: 'sub_old' }))
+
+    expect(escritura('vf-pro')?.data).toEqual({ active: false })
+    expect(orden(mockTomarCandados)).toBeLessThan(orden(vf.updateMany))
+    expect(orden(mockRecalcular)).toBeGreaterThan(orden(vf.updateMany))
+  })
+
+  it('sin escribir ninguna fila (ajena) no toma candados ni recalcula', async () => {
+    marcado()
+    conSuscripciones(sub('sub_new', 'active', 'plan_pro_monthly', { customer: 'cus_otro', metadata: { venueId: 'otro' } }))
+    await fulfillPlanCheckout(makeSession())
+    expect(mockTomarCandados).not.toHaveBeenCalled()
+    expect(mockRecalcular).not.toHaveBeenCalled()
+  })
+
+  it('un negocio sólo clásico: como hoy (ni candados del plan, ni recálculo)', async () => {
+    conSuscripciones(sub('sub_new', 'active'))
+    await fulfillPlanCheckout(makeSession())
+    expect(vf.create).toHaveBeenCalled()
+    expect(mockTomarCandados).not.toHaveBeenCalled()
+    expect(mockRecalcular).not.toHaveBeenCalled()
   })
 })
 

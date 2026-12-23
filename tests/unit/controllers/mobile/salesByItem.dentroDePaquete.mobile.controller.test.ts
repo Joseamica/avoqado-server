@@ -58,6 +58,16 @@ describe('GET /mobile/…/reports/sales-by-item — «Dentro de paquete»', () =
     expect(mockGetSalesByItem).toHaveBeenCalledWith('v1', expect.objectContaining({ incluirDentroDePaquete: false }))
   })
 
+  // hz:5fad4f26:D1 — el área de reportes también es del DASHBOARD: las apps no reciben el campo nuevo.
+  it.each([undefined, 'none', 'category'])('pide el reporte SIN el área de reportes (groupBy=%s)', async groupBy => {
+    await pedir({
+      startDate: '2026-11-20T06:00:00.000Z',
+      endDate: '2026-11-21T05:59:59.999Z',
+      ...(groupBy ? { groupBy } : {}),
+    })
+    expect(mockGetSalesByItem).toHaveBeenCalledWith('v1', expect.objectContaining({ incluirAreaDeReportes: false }))
+  })
+
   it('regresión: la respuesta es la del servicio, tal cual, como siempre', async () => {
     const { body } = await pedir({ startDate: '2026-11-20T06:00:00.000Z', endDate: '2026-11-21T05:59:59.999Z' })
     expect(body).toEqual({ success: true, data: reporte })

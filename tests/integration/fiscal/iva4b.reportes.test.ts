@@ -15,6 +15,7 @@ import { getBusinessSummary, getIncomeStatement } from '@/services/dashboard/acc
 import { importMenu } from '@/services/dashboard/menu.dashboard.service'
 import { getIsrProvisional } from '@/services/fiscal/isr.service'
 import { getIvaCashflow } from '@/services/fiscal/ivaFlujo.service'
+import { setProfitCoefficient } from '@/services/fiscal/profitCoefficient.service'
 import prisma from '@/utils/prismaClient'
 import { conProducto, limpiarNegocios, nuevoNegocio, type Negocio } from './exclusionContable.fixtures'
 
@@ -89,6 +90,20 @@ function herramientas(venueId: string, organizationId: string) {
 }
 
 afterAll(() => limpiarNegocios())
+
+/**
+ * hz:7dc9092c:D18 (D18b): el RFC de la fábrica tiene 12 caracteres (sociedad), y en GENERAL una sociedad va por coeficiente de
+ * utilidad. La foto de e0d69b49 del régimen general es la de la persona física (tarifa del art. 96): se toma con el RFC del local
+ * en 13 caracteres y se devuelve el de siempre.
+ */
+async function comoPersonaFisica<T>(x: Negocio, fn: () => Promise<T>): Promise<T> {
+  await prisma.venue.update({ where: { id: x.venueId }, data: { rfc: `${x.rfc}F` } })
+  try {
+    return await fn()
+  } finally {
+    await prisma.venue.update({ where: { id: x.venueId }, data: { rfc: x.rfc } })
+  }
+}
 
 describe('foto de dinero: todo al 16 % y la bandera apagada dan los números de e0d69b49', () => {
   let x: Negocio
@@ -217,7 +232,7 @@ describe('foto de dinero: todo al 16 % y la bandera apagada dan los números de 
       excedeTopeResico: false,
       zeroActivity: false,
     })
-    expect(await getIsrProvisional(x.venueId, '2026-06', 'GENERAL')).toMatchObject({
+    expect(await comoPersonaFisica(x, () => getIsrProvisional(x.venueId, '2026-06', 'GENERAL'))).toMatchObject({
       ingresosMesCents: 28620,
       ingresosAcumCents: 28620,
       ...ceros,
@@ -229,6 +244,50 @@ describe('foto de dinero: todo al 16 % y la bandera apagada dan los números de 
       isrAPagarCents: 549,
       zeroActivity: false,
     })
+  })
+
+  // D18b · la sociedad (este RFC de 12) en GENERAL, contra la tabla real: sin coeficiente de enero no hay número (409); con 0.5
+  // desde enero, 28,620 × 0.5 = 14,310 de utilidad × 30 % = 4,293 (de enero a mayo no hubo ventas: sin pagos previos).
+  it('D18b · sociedad en GENERAL: sin coeficiente, 409; con 0.5 desde enero, su pago por coeficiente y la bitácora', async () => {
+    await expect(getIsrProvisional(x.venueId, '2026-06', 'GENERAL')).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'FALTA_COEFICIENTE_DE_UTILIDAD',
+      details: { periodo: '2026-01' },
+    })
+    expect(await mcp('isr_provisional', { period: '2026-06', regime: 'GENERAL' })).toMatchObject({
+      ok: false,
+      code: 'FALTA_COEFICIENTE_DE_UTILIDAD',
+      periodoSinCoeficiente: '2026-01',
+    })
+    await setProfitCoefficient(x.venueId, '2026-01', { coeficiente: 0.5 }, null, 'DASHBOARD')
+    expect(await getIsrProvisional(x.venueId, '2026-06', 'GENERAL')).toMatchObject({
+      personaMoral: true,
+      coeficienteDeUtilidad: 0.5,
+      coeficienteDesde: '2026-01',
+      ingresosAcumCents: 28620,
+      deduccionesAcumCents: 0,
+      costoVentasAcumCents: 0,
+      utilidadFiscalCents: 14310,
+      isrCausadoCents: 4293,
+      pagosProvisionalesPreviosCents: 0,
+      retencionesIsrCents: 0,
+      isrAPagarCents: 4293,
+    })
+    expect(await mcp('isr_provisional', { period: '2026-06', regime: 'GENERAL' })).toMatchObject({
+      ok: true,
+      coeficienteDeUtilidad: 0.5,
+      utilidadFiscal: 143.1,
+      isrCausado: 42.93,
+      isrAPagarEstimado: 42.93,
+    })
+    const bitacora = await prisma.activityLog.findFirstOrThrow({ where: { venueId: x.venueId, action: 'ISR_PROFIT_COEFFICIENT_SET' } })
+    expect(bitacora.data).toMatchObject({
+      periodo: '2026-01',
+      origen: 'DASHBOARD',
+      antes: { coeficiente: null },
+      despues: { coeficiente: 0.5 },
+    })
+    await prisma.isrProfitCoefficient.deleteMany({ where: { organizationId: x.organizationId } }) // las demás pruebas, sin coeficiente
   })
 
   it('las cuatro herramientas contables del MCP, en pesos', async () => {
@@ -282,8 +341,8 @@ describe('foto de dinero: todo al 16 % y la bandera apagada dan los números de 
       isrAPagarEstimado: 2.86,
       sinVentas: false,
     })
-    // GENERAL completo: cada campo de dinero de la respuesta, ceros incluidos.
-    expect(await mcp('isr_provisional', { period: '2026-06', regime: 'GENERAL' })).toMatchObject({
+    // GENERAL completo (persona física, D18b): cada campo de dinero de la respuesta, ceros incluidos.
+    expect(await comoPersonaFisica(x, () => mcp('isr_provisional', { period: '2026-06', regime: 'GENERAL' }))).toMatchObject({
       ok: true,
       regimen: 'GENERAL',
       ingresosDelMes: 286.2,
@@ -425,6 +484,7 @@ describe('plan 5 · «Reemplazar menú» que archiva productos vendidos deja la 
       [pan, '58.00'],
     ])
     await pagar(x.venueId, o.id, '174.00', { propina: '10.00', comision: '3.00' })
+    await setProfitCoefficient(x.venueId, '2026-01', { coeficiente: 0.1 }, null, 'DASHBOARD') // D18b: la sociedad en GENERAL lo pide
     const mcp = herramientas(x.venueId, x.organizationId)
     const foto = async () => ({
       resultados: await getIncomeStatement(x.venueId, JUNIO),

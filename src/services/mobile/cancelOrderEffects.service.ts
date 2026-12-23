@@ -19,6 +19,11 @@ const effectsSchema = z
     reason: z.string().nullable(),
     tableIds: z.array(z.string()),
     valesSoltados: z.object({ sessionId: z.string(), ticketIds: z.array(z.string()) }).nullable(),
+    /**
+     * hz:95925cb6:D1: la cuenta ya estaba anulada (respuesta perdida de la primera). Su bitácora ORDER_CANCELLED, sus referidos y su
+     * ORDER_UPDATED salieron con la primera; aquí sólo se audita lo que esta vez sí se soltó (vales) y se avisa la mesa reconciliada.
+     */
+    repetida: z.literal(true).optional(),
   })
   .strict()
 export type CancellationEffects = z.infer<typeof effectsSchema>
@@ -55,7 +60,7 @@ export async function tryDrainCancelledOrderEffects(key: ReceiptKey): Promise<bo
     const pending = row && readEffects(row)
     if (!row || !pending) return false
     // Esta función tiene su propio candado Order: nunca llamarla desde la tx de cancelación o del recibo.
-    if (pending.phase === 'PENDING')
+    if (pending.phase === 'PENDING' && !pending.repetida)
       await revertQualifiedReferral({ venueId: key.venueId, orderId: pending.orderId, reason: 'ORDER_CANCELLED' })
     const audited = await prisma.$transaction(async tx => {
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
@@ -75,17 +80,18 @@ export async function tryDrainCancelledOrderEffects(key: ReceiptKey): Promise<bo
           actor.staffId = null
         }
       }
-      await tx.activityLog.create({
-        data: {
-          venueId: key.venueId,
-          staffId: actor.staffId,
-          action: 'ORDER_CANCELLED',
-          entity: 'Order',
-          entityId: effects.orderId,
-          data: actor.data,
-          createdAt: current.createdAt,
-        },
-      })
+      if (!effects.repetida)
+        await tx.activityLog.create({
+          data: {
+            venueId: key.venueId,
+            staffId: actor.staffId,
+            action: 'ORDER_CANCELLED',
+            entity: 'Order',
+            entityId: effects.orderId,
+            data: actor.data,
+            createdAt: current.createdAt,
+          },
+        })
       if (effects.valesSoltados) {
         const data = { orderId: effects.orderId, motivo: 'ORDEN_CANCELADA_POR_LA_RUTA_GENERAL', ticketIds: effects.valesSoltados.ticketIds }
         await tx.activityLog.create({
@@ -110,7 +116,10 @@ export async function tryDrainCancelledOrderEffects(key: ReceiptKey): Promise<bo
     // Una recuperación puede llegar después de reabrir la venta o reutilizar la mesa: nunca emitir el estado viejo.
     const order = await prisma.order.findUnique({ where: { id: audited.orderId, venueId: key.venueId }, select: { status: true } })
     if (!order) return false
-    if (!broadcaster.broadcastToVenue(key.venueId, SocketEventType.ORDER_UPDATED, { orderId: audited.orderId, status: order.status }))
+    if (
+      !audited.repetida &&
+      !broadcaster.broadcastToVenue(key.venueId, SocketEventType.ORDER_UPDATED, { orderId: audited.orderId, status: order.status })
+    )
       return false
     const tables = audited.tableIds.length
       ? await prisma.table.findMany({

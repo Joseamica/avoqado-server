@@ -2,7 +2,15 @@ import { findPaymentsByAmount, invoiceStateOfOrders, type PaymentByAmountRow } f
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import type { DataCapability } from '../catalog'
 import { template } from '../check'
-import { paymentDayText, paymentFormLabel, paymentParams, paymentStatusLabel, paymentWindowsText, type PaymentParams } from '../paymentText'
+import {
+  paymentDayText,
+  paymentFormLabel,
+  paymentHourText,
+  paymentParams,
+  paymentStatusLabel,
+  paymentWindowsText,
+  type PaymentParams,
+} from '../paymentText'
 
 /**
  * C7 · «Si la venta de ese cobro tiene factura»: el cobro se busca como en C2 (monto, hoy o ayer, hora opcional) y se dice si SU venta
@@ -71,7 +79,7 @@ export const paymentInvoice: DataCapability<PaymentParams, Found> = {
     else if (found.rows.length === 1) {
       const [row] = found.rows
       lines.push(
-        `Cobro de exactamente ${t.money(params.amount)} ${paymentDayText(params.day)} a las ${t.time(row.createdAt)} (${paymentFormLabel(t, row)} · ${paymentStatusLabel(row.status)}) en ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${ONE[row.invoice]}`,
+        `Cobro de exactamente ${t.money(params.amount)} ${paymentDayText(params.day)} a las ${paymentHourText(t, params, row.createdAt)} (${paymentFormLabel(t, row)} · ${paymentStatusLabel(row.status)}) en ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${ONE[row.invoice]}`,
       )
     } else {
       // Los huecos se anotan en el orden en que salen en el texto (el cotejo los busca así).
@@ -79,7 +87,9 @@ export const paymentInvoice: DataCapability<PaymentParams, Found> = {
         `Cobros de exactamente ${t.money(params.amount)} ${paymentWindowsText(t, params)} en ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${t.count(found.total)}`,
       )
       for (const row of found.rows)
-        lines.push(`${t.time(row.createdAt)} · ${paymentFormLabel(t, row)} · ${paymentStatusLabel(row.status)} · ${MANY[row.invoice]}`)
+        lines.push(
+          `${paymentHourText(t, params, row.createdAt)} · ${paymentFormLabel(t, row)} · ${paymentStatusLabel(row.status)} · ${MANY[row.invoice]}`,
+        )
     }
     if (found.legacyQr) lines.push(LEGACY_QR)
     return t.done(lines.join('\n'))

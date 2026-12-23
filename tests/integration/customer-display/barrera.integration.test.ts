@@ -66,11 +66,13 @@ async function terminaSola(transaccion: Promise<unknown>, topeMs: number): Promi
 
 describe('la barrera tiene red de seguridad', () => {
   it('una barrera que NADIE suelta se deshace sola dentro de su tope y libera la fila', async () => {
-    const { soltar, transaccion } = await retener(tomarLaFila, { maxRetencionMs: 500 })
+    // hz:bbfddc5d:D5 (30-nov): 3 s y no 500 ms, como la prueba de abajo. El reloj arranca en cuanto la barrera toma la fila,
+    // y con el runner cargado la primera `filaLibre()` llegó después de 500 ms y vio la fila ya suelta (CI del PR #690).
+    const { soltar, transaccion } = await retener(tomarLaFila, { maxRetencionMs: 3_000 })
     try {
       expect(await filaLibre()).toBe(false) // de verdad la tenía
 
-      expect(await terminaSola(transaccion, 5_000)).toBe('termino')
+      expect(await terminaSola(transaccion, 10_000)).toBe('termino')
       await expect(transaccion).rejects.toThrow(/sin que la prueba la soltara/)
       expect(await filaLibre()).toBe(true)
     } finally {

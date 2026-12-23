@@ -7,6 +7,7 @@ import * as orders from '@/controllers/mobile/onlineOrders.mobile.controller'
 import * as admin from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
 import {
   acceptSchema,
+  cancelarGuardadoSchema,
   cardRefundResolveSchema,
   cardRefundSchema,
   cardRefundsListSchema,
@@ -59,6 +60,13 @@ router.post('/orders/:orderId/reject', validateRequest(rejectSchema), checkPermi
 router.post('/orders/:orderId/ready', validateRequest(orderActionSchema), checkPermission('orders:update'), orders.ready)
 router.post('/orders/:orderId/delivered', validateRequest(orderActionSchema), checkPermission('orders:update'), orders.delivered)
 router.post('/orders/:orderId/cancel', validateRequest(orderActionSchema), checkPermission('orders:cancel-unpaid'), orders.cancel)
+// Pedir sin caja prendida: cancelar un pedido guardado desde el panel (mismo permiso; sin plan, R14).
+router.post(
+  '/guardados/:guardadoId/cancel',
+  validateRequest(cancelarGuardadoSchema),
+  checkPermission('orders:cancel-unpaid'),
+  orders.cancelarGuardadoPanel,
+)
 
 // Fase 2 (T10): devolver a la tarjeta y «Devolver por otro medio». El dinero ya cobrado se devuelve aunque se pierda el plan.
 router.get(

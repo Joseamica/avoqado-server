@@ -5,7 +5,7 @@ import { createTokenCipher } from '@/lib/token-encryption'
 const cipher = () => createTokenCipher('AGGREGATOR_TOKEN_KEY')
 
 /** Cifra la llave de la sucursal (columna Bytes). Nunca se loguea el texto plano. */
-export function encryptCredential(plain: string): Buffer {
+export function encryptCredential(plain: string): Buffer<ArrayBuffer> {
   return cipher().encrypt(plain)
 }
 

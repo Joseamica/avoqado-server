@@ -12,8 +12,14 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     venue: { findUnique: jest.fn(), findMany: jest.fn() },
     venueFeature: { findFirst: jest.fn(), findMany: jest.fn() },
     capabilityGrant: { findFirst: jest.fn(), groupBy: jest.fn() },
-    hybridContract: { findFirst: jest.fn() },
+    hybridContract: { findFirst: jest.fn(), groupBy: jest.fn().mockResolvedValue([]) },
   },
+}))
+// Planes editables F2 (Task 10): los portones leen las versiones publicadas; esta suite prueba la regla con la v1.
+jest.mock('../../../../src/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('../../../../src/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
 }))
 
 import prisma from '../../../../src/utils/prismaClient'
@@ -63,7 +69,13 @@ beforeEach(() => {
   filas = {}
   conContratoPremium = new Set()
   db.venue.findUnique.mockImplementation(async ({ where }: any) => negocios.find(n => n.id === where.id) ?? null)
-  db.venue.findMany.mockImplementation(async ({ where }: any) => negocios.filter(n => where.id.in.includes(n.id)))
+  db.venue.findMany.mockImplementation(async ({ where }: any) => {
+    const pedidos = negocios.filter(n => where.id.in.includes(n.id))
+    if (!where.OR) return pedidos
+    // La lectura del plan del lote (Task 10): los negocios con una fila PLAN_* en ventana que la concede.
+    const planes: string[] = where.OR.flatMap((o: any) => o.features?.some.AND[1].OR.map((f: any) => f.feature.code) ?? [])
+    return pedidos.filter(n => (filas[n.id] ?? []).some(r => planes.includes(r.code) && vigente(r))).map(n => ({ id: n.id }))
+  })
   // Consulta de UN negocio (sin ventana en el where): la base devuelve la fila y el código revisa si está vigente.
   db.venueFeature.findFirst.mockImplementation(async ({ where }: any) => {
     const f = (filas[where.venueId] ?? []).find(r => codigos(where).includes(r.code))

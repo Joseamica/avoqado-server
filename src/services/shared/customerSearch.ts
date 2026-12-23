@@ -74,6 +74,8 @@ export function interpretarBusquedaDeClientes(raw: unknown): CustomerSearch | nu
   if (!texto) return null
   let digitos = texto.replace(/\D/g, '')
   if (/^[0-9 +\-()]+$/.test(texto) && digitos.length >= 4) {
+    // «0052…», «044…» y «045…» (marcación vieja): `phonesMatch` también los da por el mismo número (hz:95925cb6:D9).
+    if (digitos.length > 10) digitos = digitos.replace(/^00(?=52)|^04[45]/, '')
     if (digitos.length > 10 && digitos.startsWith('521')) digitos = digitos.slice(3)
     else if (digitos.length > 10 && digitos.startsWith('52')) digitos = digitos.slice(2)
     return { kind: 'PHONE', digits: digitos }
@@ -89,7 +91,7 @@ const columnaPlegada = (columna: 'firstName' | 'lastName' | 'email') =>
   Prisma.sql`translate(lower(coalesce(${Prisma.raw(`"${columna}"`)}, '')), ${ACENTOS_DE}, ${ACENTOS_A})`
 
 /** La regla, en SQL. Sólo condiciones sobre columnas de "Customer"; los valores van SIEMPRE como parámetros. */
-function condicionSqlDeBusqueda(busqueda: CustomerSearch): Prisma.Sql {
+export function condicionSqlDeBusqueda(busqueda: CustomerSearch): Prisma.Sql {
   if (busqueda.kind === 'PHONE') {
     return Prisma.sql`"phone" IS NOT NULL AND regexp_replace("phone", '[^0-9]', '', 'g') LIKE ${`%${busqueda.digits}%`}`
   }
@@ -139,14 +141,14 @@ export function sqlDeIdsDeClientes(
 ): Prisma.Sql {
   const tope = opciones.tope ?? SEARCH_PREFILTER_CAP
   return Prisma.sql`SELECT "id" FROM "Customer"
-    WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
+    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(opciones.filtros ?? {})}
     ORDER BY "createdAt" DESC, "id" DESC LIMIT ${tope + 1}`
 }
 
 /** El total EXACTO de la MISMA búsqueda con los MISMOS filtros (sólo se corre cuando el prefiltro se pasó del tope). */
 export function sqlDeConteoDeClientes(venueId: string, busqueda: CustomerSearch, filtros: FiltrosDeClientes = {}): Prisma.Sql {
   return Prisma.sql`SELECT COUNT(*)::int AS "total" FROM "Customer"
-    WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(filtros)}`
+    WHERE "venueId" = ${venueId} AND "active" AND ${condicionSqlDeBusqueda(busqueda)}${sqlDeFiltrosDeClientes(filtros)}`
 }
 
 /**

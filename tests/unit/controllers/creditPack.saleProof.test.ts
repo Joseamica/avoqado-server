@@ -114,6 +114,25 @@ describe('Paquetes del POS: llave y foto en el borde', () => {
     expect(mobileService.sellPackInPerson).not.toHaveBeenCalled()
   })
 
+  // hz:1f4cd856:D1: quién vendió, según el aparato. Sólo es un registro: un valor raro nunca atora una entrega ya cobrada.
+  it('pasa a quien vendió según el aparato, y la sesión sigue siendo la que entrega', async () => {
+    await vender({ customerId: 'cust-1', deliveryKey: 'llave-1', soldByStaffId: 'staff-ana' })
+
+    const llamada = (mobileService.sellPackInPerson as jest.Mock).mock.calls[0]
+    expect(llamada[3]).toBe('sv-1')
+    expect(llamada[4].soldByStaffId).toBe('staff-ana')
+  })
+
+  it.each([[123], [''], ['   '], [{}], [null], ['x'.repeat(65)], ['ana\u0000']])(
+    'un vendedor ilegible (%p) se ignora: la entrega sigue',
+    async soldByStaffId => {
+      const { r } = await vender({ customerId: 'cust-1', deliveryKey: 'llave-1', soldByStaffId })
+
+      expect(r.status).toHaveBeenCalledWith(201)
+      expect((mobileService.sellPackInPerson as jest.Mock).mock.calls[0][4].soldByStaffId).toBeUndefined()
+    },
+  )
+
   it('apps viejas: sin llave ni foto pasa como hoy', async () => {
     const { r } = await vender({ customerId: 'cust-1', note: 'hola' })
 
@@ -121,5 +140,24 @@ describe('Paquetes del POS: llave y foto en el borde', () => {
     const opts = (mobileService.sellPackInPerson as jest.Mock).mock.calls[0][4]
     expect(opts).toMatchObject({ note: 'hola', foto: null })
     expect(opts.deliveryKey).toBeUndefined()
+  })
+
+  // D679 (W6): la foto copia la marca de cada renglón; una foto vieja sin el campo es lo que se vendió entonces: normal.
+  it('la foto firmada lleva unlimited y leerFotoDelPaquete la devuelve', () => {
+    const ilimitado = { ...pack, items: [{ id: 'i-1', productId: 'prod-1', quantity: 99999, unlimited: true }] }
+    expect(leerFotoDelPaquete(firmarFotoDelPaquete(ilimitado))!.items).toEqual([{ productId: 'prod-1', quantity: 99999, unlimited: true }])
+    // un paquete normal sale igual que antes de D679: sin la llave
+    expect(leerFotoDelPaquete(firmarFotoDelPaquete(pack))!.items).toEqual([{ productId: 'prod-1', quantity: 10 }])
+  })
+
+  it('una foto vieja sin el campo se lee normal', () => {
+    const foto = leerFotoDelPaquete(firmarFotoDelPaquete(pack))!
+    expect(foto.items.every(i => i.unlimited !== true)).toBe(true)
+  })
+
+  // Codex código r2 #3: una foto con un renglón Ilimitado y sin vigencia no se firma (el POS no ofrece ese paquete).
+  it('un paquete con un renglón Ilimitado y sin vigencia no lleva foto', () => {
+    const roto = { ...pack, validityDays: null, items: [{ id: 'i-1', productId: 'prod-1', quantity: 99999, unlimited: true }] }
+    expect(firmarFotoDelPaquete(roto)).toBeNull()
   })
 })

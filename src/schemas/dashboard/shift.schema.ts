@@ -13,7 +13,7 @@ import { z } from 'zod'
  *     parcial `Shift(venueId) WHERE status='OPEN'` sí: abrir turno o caja devuelve **409
  *     `CASH_SHIFT_ALREADY_OPEN` para siempre**. El negocio se queda sin poder abrir caja.
  *   · `{"endTime": null}` sobre un turno cerrado de hoy lo hace pasar por abierto ante la PAX
- *     mientras `turnoAbiertoDelNegocio` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
+ *     mientras `turnoAbiertoDeLaCaja` sigue devolviendo `null` ⇒ el día entero cobra sin turno.
  *
  * 🔴 SE RECHAZA CON 400, NO SE DESCARTA EN SILENCIO. Un `strip` devolvería 200 sobre una
  * reapertura que nunca ocurrió, y quien la pidió se iría creyendo que funcionó. Se puede hacer
@@ -53,9 +53,9 @@ export const UpdateShiftSchema = z.object({
     staffId: z.string().min(1, 'El identificador del empleado no puede ir vacío').optional(),
 
     // ── Ciclo de vida: NO se toca desde aquí ───────────────────────────────────────────────
-    status: rechazado('No se puede cambiar el estado del turno desde aquí: ciérralo o ábrelo desde la caja'),
-    endTime: rechazado('No se puede cambiar la hora de cierre del turno desde aquí'),
-    startTime: rechazado('No se puede cambiar la hora de apertura del turno desde aquí'),
+    status: rechazado('No se puede cambiar el estado de la caja desde aquí: ábrela o ciérrala desde el POS o la terminal'),
+    endTime: rechazado('No se puede cambiar la hora de cierre de la caja desde aquí'),
+    startTime: rechazado('No se puede cambiar la hora de apertura de la caja desde aquí'),
   }),
 })
 

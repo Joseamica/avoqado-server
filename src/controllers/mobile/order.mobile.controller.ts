@@ -6,20 +6,40 @@
  * with items, then sends orderId to TPV for payment processing.
  */
 
+import { alcanceDeHistorialDeLaPeticion } from '@/services/shared/alcanceDeHistorial'
+import {
+  esAjusteConForma,
+  esModoDeRedondeo,
+  importesEnterosConAjuste,
+  MENSAJE_IMPORTES_CON_FRACCION,
+} from '../../services/shared/redondeoDeEfectivo'
 import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
+import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
+import { leerDeshacerSeparacion } from '../../services/mobile/separarCuenta/unirPartes'
+import { esperadoDeAnular, esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLlave'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
 import { BadRequestError, ForbiddenError, UnauthorizedError } from '@/errors/AppError'
 import { parseHttpOperation, manifestSchema, executeHttpOperation } from '@/services/mobile/http-operation.mobile.service'
+import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
+import { aplicarDescuentoConRecibo, referenciasDeLoRetirado } from '@/services/mobile/descuentoConRecibo.mobile.service'
 import { sendHttpOperationReply } from './http-operation.mobile.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { avisarQueCambioLaCuenta } from '@/services/shared/avisoDeCuentaCambiada'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import {
   aprobacionDelDescuento,
+  aprobacionDeEseDescuento,
   conCortesiaSiRegala,
+  conPermisoDelDescuentoDeCuenta,
+  descuentoDeCuentaDelRequest,
+  type DescuentoDeCuentaDelRequest,
+  mesaSinAplicarDescuentos,
+  pinDeLaCortesia,
   tieneCortesiaAutorizada,
   tieneDescuentoConPermisoPropio,
   traeAjusteDePrecio,
@@ -27,13 +47,14 @@ import {
 import { membresiaDeQuienLlama } from '@/services/tpv/discount.tpv.service'
 import { versionAlMenos } from '@/services/dashboard/receiptLayout/readiness.service'
 import { cuerpoMesaAjena, MesaAjenaSoloRecuperacion } from '@/services/shared/cuentaCancelada'
-import { payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
+import { metodoNormalizado, payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
 import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
 import { parseCourtesyReviewPublicInput, toCourtesyReviewPublicReply } from '@/services/mobile/cortesia-pendiente.public'
 import { avisarBeneficiosCortesiaPendiente } from '@/services/mobile/cortesia-pendiente-notice.mobile.service'
 import { esTpvQueTruncaElDescuento } from '../../services/shared/descuentoDeTpvVieja'
 import { motivoDelDescuento } from '../../services/shared/motivoDelDescuento'
 import { llaveDeRondaEnLinea, llavesDeLaRonda } from '../../services/mobile/llaveDeRonda'
+import { llegadaDeLaPeticion } from '../../services/shared/horaRealDelAparato'
 
 /** La ruta ya validó shape/permiso; identidad y contexto siempre vienen de la sesión autenticada. */
 export async function reviewPendingCourtesy(req: Request, res: Response, next: NextFunction) {
@@ -76,6 +97,7 @@ export const listOrders = async (req: Request, res: Response, next: NextFunction
       search: search as string | undefined,
       status: status as string | undefined,
       paymentStatus: paymentStatus as string | undefined,
+      alcance: await alcanceDeHistorialDeLaPeticion(req, venueId),
     })
 
     res.status(200).json({
@@ -102,19 +124,27 @@ function turnoDeLaVentaDelCuerpo(body: Record<string, unknown>): { valido: false
 
 /**
  * S3 «Efectivo sin red en el turno correcto»: `cashDrawerSessionId`, la caja que el POS (ANDROID/iOS) tenía abierta al cobrar. Misma
- * frontera que `shiftIdDeLaVenta`: sólo en un replay de la cola, texto de hasta 64, otra cosa es un 400. El servicio la convierte en
- * el turno de la venta por la liga 1:1 caja↔turno.
+ * frontera que `shiftIdDeLaVenta`: texto de hasta 64, otra cosa es un 400. El servicio la convierte en el turno de la venta por la liga
+ * 1:1 caja↔turno. Al crear la orden sólo cuenta en un replay de la cola; al pagar (`enElCobro`), también en línea (vc-r7 #2): el primer
+ * envío de un cobro hecho con la caja A abierta va a A, o aparte si ya la firmaron, nunca a la que se abrió después.
  */
-function cajaDeLaVentaDelCuerpo(body: Record<string, unknown>): { valido: false } | { valido: true; caja: string | null } {
-  const id = idDeLaColaDelCuerpo(body, 'cashDrawerSessionId')
+function cajaDeLaVentaDelCuerpo(
+  body: Record<string, unknown>,
+  enElCobro = false,
+): { valido: false } | { valido: true; caja: string | null } {
+  const id = idDeLaColaDelCuerpo(body, 'cashDrawerSessionId', enElCobro)
   return id.valido ? { valido: true, caja: id.id } : id
 }
 
-function idDeLaColaDelCuerpo(body: Record<string, unknown>, campo: string): { valido: false } | { valido: true; id: string | null } {
+function idDeLaColaDelCuerpo(
+  body: Record<string, unknown>,
+  campo: string,
+  tambienEnLinea = false,
+): { valido: false } | { valido: true; id: string | null } {
   const valor = body[campo]
   if (valor === undefined || valor === null || valor === '') return { valido: true, id: null }
   if (typeof valor !== 'string' || valor.length > 64) return { valido: false }
-  return { valido: true, id: body.isOfflineReplay === true ? valor : null }
+  return { valido: true, id: tambienEnLinea || body.isOfflineReplay === true ? valor : null }
 }
 
 /**
@@ -144,6 +174,44 @@ function descuentoDelClienteDelCuerpo(
 
 const TURNO_DE_LA_VENTA_INVALIDO = 'shiftIdDeLaVenta debe ser texto de hasta 64 caracteres'
 const CAJA_DE_LA_VENTA_INVALIDA = 'cashDrawerSessionId debe ser texto de hasta 64 caracteres'
+const EFECTIVO_DEL_COMBO_INVALIDO =
+  'stampRewardCash debe traer receivedCents y tipCents como centavos enteros (0 o más) y roundingMode OFF, DOWN, NEAREST o UP'
+
+/** S4: `stampRewardCash` del cuerpo. Ausente o null ⇒ sin valor; con forma ⇒ el valor; cualquier otra cosa ⇒ inválido. */
+function efectivoDelComboDelCuerpo(
+  crudo: unknown,
+): { valido: true; valor?: NonNullable<orderMobileService.CreateOrderInput['stampRewardCash']> } | { valido: false } {
+  if (crudo === undefined || crudo === null) return { valido: true }
+  if (typeof crudo !== 'object' || Array.isArray(crudo)) return { valido: false }
+  const { receivedCents, tipCents, roundingMode } = crudo as Record<string, unknown>
+  const centavos = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+  if (!centavos(receivedCents) || !centavos(tipCents)) return { valido: false }
+  if (roundingMode !== undefined && roundingMode !== null && !esModoDeRedondeo(roundingMode)) return { valido: false }
+  return { valido: true, valor: { receivedCents, tipCents, roundingMode: roundingMode ?? null } }
+}
+
+/**
+ * S5 (hz:ca384958:D3, «Usar sin …»): `stampRewardSkipParts` del cuerpo. Ausente, null o `[]` ⇒ sin valor (el combo completo). Un arreglo
+ * de 1 a 4 objetos con exactamente uno de `productId`/`categoryId` (texto no vacío) ⇒ el valor normalizado. Cualquier otra forma ⇒
+ * `'INVALIDA'`: NO tumba la venta; el canje no aplica el premio (`STAMP_REWARD_SKIP_INVALID`) y la venta sigue.
+ */
+export function partesSinUsarDelCuerpo(crudo: unknown): orderMobileService.CreateOrderInput['stampRewardSkipParts'] {
+  if (crudo === undefined || crudo === null) return undefined
+  if (!Array.isArray(crudo)) return 'INVALIDA'
+  if (crudo.length === 0) return undefined
+  if (crudo.length > 4) return 'INVALIDA'
+  const partes: Array<{ productId: string } | { categoryId: string }> = []
+  for (const e of crudo) {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return 'INVALIDA'
+    const llaves = Object.keys(e)
+    const valor = (e as Record<string, unknown>)[llaves[0]]
+    if (llaves.length !== 1 || typeof valor !== 'string' || valor.trim() === '') return 'INVALIDA'
+    if (llaves[0] === 'productId') partes.push({ productId: valor })
+    else if (llaves[0] === 'categoryId') partes.push({ categoryId: valor })
+    else return 'INVALIDA'
+  }
+  return partes
+}
 
 /**
  * La validación y el armado de `CreateOrderInput` de una venta de mostrador (antes, el cuerpo de `createOrder`; extraído sin
@@ -171,10 +239,17 @@ export function leerVentaDeMostrador(
     note,
     splitType,
     reservationId,
+    personasDeLaCita,
     externalId,
     stampRewardId,
     stampRewardAware,
+    stampRewardPartsAware,
+    stampRewardComboAware,
+    stampRewardVersion,
+    stampRewardCash,
+    stampRewardSkipParts,
     stampRewardExpectedDiscount,
+    stampRewardExpectedTotal,
     isOfflineReplay,
     createdAtLocal,
     paymentMethod,
@@ -184,10 +259,21 @@ export function leerVentaDeMostrador(
   if (!turnoDeLaVenta.valido) return { error: TURNO_DE_LA_VENTA_INVALIDO }
   const cajaDeLaVenta = cajaDeLaVentaDelCuerpo(body)
   if (!cajaDeLaVenta.valido) return { error: CAJA_DE_LA_VENTA_INVALIDA }
+  // S4 (hz:ca384958:D3): con un combo en efectivo, lo que recibió la caja. Uno mal formado es 400 sin crear la venta.
+  const efectivoDelCombo = efectivoDelComboDelCuerpo(stampRewardCash)
+  const partesSinUsar = partesSinUsarDelCuerpo(stampRewardSkipParts)
+  if (!efectivoDelCombo.valido) return { error: EFECTIVO_DEL_COMBO_INVALIDO }
+  if (
+    stampRewardVersion !== undefined &&
+    stampRewardVersion !== null &&
+    (typeof stampRewardVersion !== 'string' || stampRewardVersion.length > 64)
+  ) {
+    return { error: 'stampRewardVersion debe ser texto de hasta 64 caracteres' }
+  }
 
   // Validate required fields
   if (!items || !Array.isArray(items) || items.length === 0) {
-    return { error: 'Se requiere al menos un item' }
+    return { error: 'Se requiere al menos un producto' }
   }
 
   // Validate each item has required fields.
@@ -202,7 +288,7 @@ export function leerVentaDeMostrador(
       if (typeof item.cortesiaReason !== 'string' || !item.cortesiaReason.trim()) {
         return { error: 'La razón de cortesía es requerida.' }
       }
-      if (item.discountId) return { error: 'Un ítem no puede tener cortesía y descuento al mismo tiempo.' }
+      if (item.discountId) return { error: 'Un producto no puede tener cortesía y descuento al mismo tiempo.' }
       if (item.promotionRef) return { error: 'Una promoción no puede darse de cortesía al crear la cuenta' }
     }
     // Una línea de promoción no trae productId ni precio: trae QUÉ promoción
@@ -236,7 +322,7 @@ export function leerVentaDeMostrador(
         (typeof item.name === 'string' && item.name.length > 0) ||
         typeof item.unitPrice === 'number'
       if (traeLineaNormal) {
-        return { error: 'Un item no puede ser producto y promoción a la vez: manda la promoción en su propia línea' }
+        return { error: 'Un renglón no puede ser producto y promoción a la vez: manda la promoción en su propio renglón' }
       }
       // 🔴 El motor cobra UNA instancia por `promotionRef` y la cantidad se
       // ignora: 3 combos entraban al ticket como 1 — subcobro de 2/3 del
@@ -344,10 +430,23 @@ export function leerVentaDeMostrador(
       ...(typeof body.autorizacionDelDescuento === 'string' && body.autorizacionDelDescuento.trim()
         ? { autorizacionDelDescuento: body.autorizacionDelDescuento.trim() }
         : {}),
+      // D21: el carrito que pidió el PIN del descuento de cuenta y el subtotal bruto que vio la caja (centavos). Opcionales: sólo las
+      // cajas nuevas los mandan, y sólo los lee el juicio de su llave atada; uno mal formado se ignora (la llave no cuadrará).
+      ...(typeof body.ventaDelDescuento === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.ventaDelDescuento)
+        ? { ventaDelDescuento: body.ventaDelDescuento }
+        : {}),
+      ...(typeof body.subtotal === 'number' && Number.isSafeInteger(body.subtotal) && body.subtotal >= 0
+        ? { subtotalDeLaCaja: body.subtotal }
+        : {}),
       tip: opciones.conPropinaDeOrden && typeof tip === 'number' ? tip : 0,
       note,
       splitType,
       reservationId: typeof reservationId === 'string' ? reservationId : null,
+      // hz:539f3754:D1: con cuántas personas se armó el carrito de la cita. Sólo un entero válido; si no, no se revisa (como una app vieja).
+      personasDeLaCita:
+        Number.isInteger(personasDeLaCita) && (personasDeLaCita as number) > 0 && (personasDeLaCita as number) < 10000
+          ? (personasDeLaCita as number)
+          : null,
       externalId: typeof externalId === 'string' ? externalId : null,
       // «Pagar después» (fiado) como Toast: el POS manda `PAY_LATER` sólo desde su botón «Pagar después»; un cobro normal
       // manda su método (CARD, CASH…) y, si falla, la cuenta NO es deuda del cliente. Sin método: null, la regla de antes.
@@ -359,10 +458,23 @@ export function leerVentaDeMostrador(
       // les ignora: cobran completo, pero el premio no se gasta.
       stampRewardId: typeof stampRewardId === 'string' && stampRewardAware === true ? stampRewardId : null,
       // Cuánto descontó la caja al cobrar (centavos): si el servidor no lo confirma igual, queda rastro.
+      // Codex r1 #2: un negativo no es un importe confirmado; llega como ausente (un combo con saldo lo rechaza con «un solo pago»).
       stampRewardExpectedDiscount:
-        typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount)
+        typeof stampRewardExpectedDiscount === 'number' && Number.isFinite(stampRewardExpectedDiscount) && stampRewardExpectedDiscount >= 0
           ? stampRewardExpectedDiscount
           : null,
+      // D7 B (hz:ca384958:D7): el total que vio el cliente (centavos, sin propina). Con premio, el SERVIDOR revisa antes de crear.
+      stampRewardExpectedTotal:
+        Number.isInteger(stampRewardExpectedTotal) && stampRewardExpectedTotal >= 0 ? (stampRewardExpectedTotal as number) : null,
+      // Tarjeta de sellos fase 1: la caja nueva estima el premio con su PARTE; sin la marca, el canje calcula como hoy. Sólo el `true`.
+      stampRewardPartsAware: stampRewardPartsAware === true,
+      // S4: la caja sabe canjear un combo (sólo el `true`), la generación que escaneó, el método del momento y su efectivo.
+      ...(stampRewardComboAware === true ? { stampRewardComboAware: true } : {}),
+      ...(typeof stampRewardVersion === 'string' && stampRewardVersion !== '' ? { stampRewardVersion } : {}),
+      metodoDePago: metodoNormalizado(paymentMethod),
+      ...(efectivoDelCombo.valor ? { stampRewardCash: efectivoDelCombo.valor } : {}),
+      // S5: la elección «Usar sin …», sólo cuando viene (la huella de un cuerpo viejo no cambia).
+      ...(partesSinUsar !== undefined ? { stampRewardSkipParts: partesSinUsar } : {}),
       // «Se cobra el precio que vio el cliente»: la cola sin red («la venta ya ocurrió») nunca recibe el 409 de precio
       // cambiado. Sólo el `true` literal cuenta. La hora de captura la interpreta el servicio; los campos de línea, también.
       isOfflineReplay: isOfflineReplay === true,
@@ -408,8 +520,6 @@ export async function autoridadDeLaVenta(
     // Encargo 1afe04 (Codex r1 #1): el «Ajuste de precio» guarda la SESIÓN que lo aplicó y, con su permiso, como quien lo aprobó;
     // sin otro descuento nadie más pasaba `performedBy` (la fila se quedaba con el vendedor elegido y sin aprobador).
     ...(!needsCompAuthority && traeAjusteDePrecio(venta.items) ? { performedBy: req.authContext?.userId } : {}),
-    // Descuento del cliente (fase 2): `discounts:apply` propio, sólo si lo comprobó el guard de ESTE request (`/orders` y pay-new-order).
-    ...(venta.descuentoDelCliente ? { descuentoConPermisoPropio: tieneDescuentoConPermisoPropio(req) } : {}),
     // D4: la aprobación de un % o fijo con «Requiere aprobación», sólo si la comprobó el guard de ESTE request (PIN o permiso propio).
     ...(aprobacionDelDescuento(req) ? { aprobacionDelDescuento: aprobacionDelDescuento(req) } : {}),
     // S6: la terminal que vende, del TOKEN (nunca del body): orden con su `terminalId` y fuente `TPV`.
@@ -418,6 +528,22 @@ export async function autoridadDeLaVenta(
     sesionStaffId: req.authContext?.userId,
   }
 }
+
+/** D6 · B: la venta puede aplicar algo que pide `discounts:apply` (descuento de cuenta o promoción): vale la pena mirar el permiso. */
+export const puedePedirDescuentoDeCuenta = (venta: orderMobileService.CreateOrderInput): boolean =>
+  !!venta.orderDiscountId || (venta.discount ?? 0) > 0 || venta.items.some(item => !!item.promotionRef)
+
+/**
+ * D6 · B: lo que el escritor recibe para juzgar el descuento de cuenta: el permiso propio de la SESIÓN (también lo lee el descuento
+ * del cliente) y el gerente de un PIN por encabezado. El PIN del cuerpo lo valida y lo gasta el escritor.
+ */
+export const credencialDelDescuentoDeCuenta = (
+  req: Request,
+  cuenta: DescuentoDeCuentaDelRequest,
+): Pick<orderMobileService.CreateOrderInput, 'descuentoConPermisoPropio' | 'descuentoDeCuentaAutorizadoPor'> => ({
+  descuentoConPermisoPropio: cuenta.conPermisoPropio === true || tieneDescuentoConPermisoPropio(req),
+  ...(cuenta.autorizadoPor ? { descuentoDeCuentaAutorizadoPor: cuenta.autorizadoPor } : {}),
+})
 
 /** hz:e0b12f00:D2: `discount` libre (sin catálogo ni cupón validado en línea), como `traeDescuentoManual` del middleware. */
 function traeDescuentoDeCuentaLibre(venta: orderMobileService.CreateOrderInput): boolean {
@@ -458,30 +584,34 @@ export const createOrder = async (req: Request, res: Response, next: NextFunctio
     const autoridad = await autoridadDeLaVenta(req, venta.input)
     // hz:e0b12f00:D2: si el descuento de cuenta deja los productos en $0 sin permiso, el servicio lo dice y aquí se pide `orders:comp`
     // (consume el `X-Permission-Override` o contesta el 403 canónico con `overridable`) y la venta se vuelve a crear entera.
+    // D6 · B: lo mismo con `discounts:apply` del descuento de cuenta, que juzga el escritor (`conPermisoDelDescuentoDeCuenta`).
     const order = await conCortesiaSiRegala(req, res, async cortesia =>
-      orderMobileService.createOrderWithItems(venueId, {
-        ...venta.input,
-        ...autoridad,
-        // D2 · B: la TPV ≤ 2.16.1 truncó el % de catálogo; su venta sin red se registra como lo cobró. Sólo con el token de una
-        // TERMINAL (Codex r2 #1: una sesión del POS no puede pedir la excepción con encabezados o cuerpo armados).
-        ...(req.authContext?.terminalSerialNumber
-          ? {
-              ventaDeTerminal: {
-                truncaPorVersion: esTpvQueTruncaElDescuento(req.headers),
-                totalCents: Number.isInteger(req.body?.total) ? (req.body.total as number) : null,
-              },
-            }
-          : {}),
-        // D652: lo que cobró la terminal (centavos), para decir cuánto quedó debiendo.
-        ...(cuponSinIdentificar ? { cuponSinIdentificar: { totalCents: req.body.total as number } } : {}),
-        ...(cortesia ? { canCompItems: true, performedBy: req.authContext?.userId } : {}),
-        // El gerente del PIN o la membresía de QUIEN COBRA (nunca el vendedor elegido), sólo si hay descuento de cuenta libre.
-        regaloAutorizadoPor:
-          cortesia?.porPin ??
-          ((autoridad.canCompItems || cortesia) && traeDescuentoDeCuentaLibre(venta.input)
-            ? await membresiaDeQuienLlama(venueId, req.authContext?.userId)
-            : undefined),
-      }),
+      conPermisoDelDescuentoDeCuenta(req, res, puedePedirDescuentoDeCuenta(venta.input), async cuenta =>
+        orderMobileService.createOrderWithItems(venueId, {
+          ...venta.input,
+          ...autoridad,
+          ...credencialDelDescuentoDeCuenta(req, cuenta),
+          // D2 · B: la TPV ≤ 2.16.1 truncó el % de catálogo; su venta sin red se registra como lo cobró. Sólo con el token de una
+          // TERMINAL (Codex r2 #1: una sesión del POS no puede pedir la excepción con encabezados o cuerpo armados).
+          ...(req.authContext?.terminalSerialNumber
+            ? {
+                ventaDeTerminal: {
+                  truncaPorVersion: esTpvQueTruncaElDescuento(req.headers),
+                  totalCents: Number.isInteger(req.body?.total) ? (req.body.total as number) : null,
+                },
+              }
+            : {}),
+          // D652: lo que cobró la terminal (centavos), para decir cuánto quedó debiendo.
+          ...(cuponSinIdentificar ? { cuponSinIdentificar: { totalCents: req.body.total as number } } : {}),
+          ...(cortesia ? { canCompItems: true, performedBy: req.authContext?.userId } : {}),
+          // El gerente del PIN o la membresía de QUIEN COBRA (nunca el vendedor elegido), sólo si hay descuento de cuenta libre.
+          regaloAutorizadoPor:
+            cortesia?.porPin ??
+            ((autoridad.canCompItems || cortesia) && traeDescuentoDeCuentaLibre(venta.input)
+              ? await membresiaDeQuienLlama(venueId, req.authContext?.userId)
+              : undefined),
+        }),
+      ),
     )
     if (!order) return
 
@@ -491,6 +621,53 @@ export const createOrder = async (req: Request, res: Response, next: NextFunctio
     })
   } catch (error) {
     logger.error('Error in createOrder controller:', error)
+    next(error)
+  }
+}
+
+/**
+ * S1 del rumbo A (hz:ca384958:D3): qué regala el premio combo en esta venta nueva, con el MISMO cuerpo del alta. No crea nada ni gasta
+ * ningún PIN: el SERVIDOR hace el alta y la deshace. 200 con la cotización; un «no» del canje sale como `aplica:false`.
+ *
+ * @route POST /api/v1/mobile/venues/:venueId/orders/stamp-reward-quote
+ */
+export const quoteStampReward = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId } = req.params
+    const venta = leerVentaDeMostrador(req.body, { conPropinaDeOrden: true, venueId, usuario: req.authContext?.userId })
+    if ('error' in venta) {
+      return res.status(400).json({ success: false, message: venta.error })
+    }
+    const quote = await orderMobileService.cotizarComboEnVentaNueva(venueId, {
+      ...venta.input,
+      // Como `autoridadDeLaVenta`: la terminal y la sesión del TOKEN, nunca del cuerpo. El permiso propio de descuentos, el real (S2c).
+      terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
+      sesionStaffId: req.authContext?.userId,
+      performedBy: req.authContext?.userId,
+      descuentoConPermisoPropio: await tienePermisoEnVenue(req, 'discounts:apply'),
+    })
+    res.status(200).json({ success: true, quote })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:62375354:D2: antes de recibir el dinero, ¿la cita del carrito todavía se puede cobrar? 200 siempre que se pudo revisar:
+ * `{ chargeable: true }` o `{ chargeable: false, code, message }`, con el código y el texto con que la venta se rechazaría.
+ *
+ * @route GET /api/v1/mobile/venues/:venueId/orders/reservation-check/:reservationId
+ */
+export const revisarCitaAntesDeCobrar = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    // hz:539f3754:D1: las apps nuevas mandan con cuántas personas armaron el carrito y cuántos lugares trae; un dato raro se ignora.
+    const entero = (v: unknown) => (typeof v === 'string' && /^\d{1,4}$/.test(v) ? Number(v) : null)
+    const personas = entero(req.query.personas)
+    const lugares = entero(req.query.lugares)
+    const carrito = personas != null && lugares != null ? { personas, lugares } : undefined
+    const rechazo = await orderMobileService.rechazoDeCobrarLaCita(req.params.venueId, req.params.reservationId, carrito)
+    res.status(200).json({ success: true, chargeable: !rechazo, ...rechazo })
+  } catch (error) {
     next(error)
   }
 }
@@ -570,7 +747,7 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
     if (!turnoDeLaVenta.valido) {
       return res.status(400).json({ success: false, message: TURNO_DE_LA_VENTA_INVALIDO })
     }
-    const cajaDeLaVenta = cajaDeLaVentaDelCuerpo(req.body)
+    const cajaDeLaVenta = cajaDeLaVentaDelCuerpo(req.body, true)
     if (!cajaDeLaVenta.valido) {
       return res.status(400).json({ success: false, message: CAJA_DE_LA_VENTA_INVALIDA })
     }
@@ -634,6 +811,27 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       })
     }
 
+    // Redondeo de efectivo (opcional): la forma aquí; si corresponde al cobro lo decide el servicio (`esRedondeoValido`).
+    const { cashRoundingCents, cashRoundingMode } = req.body
+    if (cashRoundingCents != null && !esAjusteConForma(cashRoundingCents)) {
+      return res.status(400).json({ success: false, message: 'El redondeo debe ser un número entero de centavos, de −49 a 49.' })
+    }
+    if (cashRoundingMode != null && !esModoDeRedondeo(cashRoundingMode)) {
+      return res.status(400).json({ success: false, message: 'Modo de redondeo inválido.' })
+    }
+    if (!importesEnterosConAjuste(amount, tip, cashRoundingCents)) {
+      return res.status(400).json({ success: false, message: MENSAJE_IMPORTES_CON_FRACCION })
+    }
+
+    // hz:52819893:D3: lo que faltaba según la caja que armó el cobro (pago mixto de Mesas). Mal formado se IGNORA con aviso: un dato
+    // de protección nunca impide cobrar (como en `terminal-payment`). Las apps publicadas no lo mandan.
+    const { expectedRemainingCents } = req.body
+    const faltabaEnLaCaja =
+      Number.isSafeInteger(expectedRemainingCents) && expectedRemainingCents >= 0 ? (expectedRemainingCents as number) : undefined
+    if (expectedRemainingCents != null && faltabaEnLaCaja === undefined) {
+      logger.warn('payCash: expectedRemainingCents inválido; se ignora y el cobro sigue', { venueId, orderId })
+    }
+
     // Use authenticated user's staff ID if not provided
     const effectiveStaffId = staffId || req.authContext?.userId
 
@@ -652,6 +850,8 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       externalSource: typeof externalSource === 'string' ? externalSource : undefined,
       tenderTypeId: typeof tenderTypeId === 'string' ? tenderTypeId : undefined,
       tenderRevision: typeof tenderRevision === 'number' ? tenderRevision : undefined,
+      cashRoundingCents: cashRoundingCents ?? undefined,
+      cashRoundingMode: cashRoundingMode ?? undefined,
       // 🔴 "Esta venta YA OCURRIÓ y viene de mi cola." Sólo lo manda la cola de
       // reintentos del POS. Con un tipo del catálogo se honra la revisión que el cajero
       // tenía enfrente al cobrar: si el negocio le subió la comisión el martes, las
@@ -668,7 +868,7 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       propiedadDeMesa: res.locals?.propiedadDeMesa,
       // «Cobrar sin red» (D4): el turno en que se vendió, sólo en un replay de la cola. Sólo puede dejar el pago sin turno.
       shiftIdDeLaVenta: turnoDeLaVenta.turno ?? undefined,
-      // S3: la caja que el POS tenía abierta al cobrar, sólo en un replay de la cola.
+      // S3: la caja que el POS tenía abierta al cobrar (en un replay de la cola y, desde vc-r7 #2, también en línea).
       cashDrawerSessionId: cajaDeLaVenta.caja ?? undefined,
       // S6: la hora en que se cobró (sólo cuenta en un replay) y la terminal del TOKEN: pago de terminal y comanda tardía.
       createdAtLocal:
@@ -679,6 +879,7 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       terminalSerialNumber: req.authContext?.terminalSerialNumber ?? null,
       // D1 «fotocopia del ticket»: los renglones que imprimió este cobro, opcional. El servicio la guarda sólo si cuadra con lo cobrado.
       lineasDelTicket: req.body.lineasDelTicket,
+      expectedRemainingCents: faltabaEnLaCaja,
     })
 
     res.status(200).json({
@@ -716,15 +917,31 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
     const { venueId, orderId } = req.params
     const { reason } = req.body
     const performedBy = (req as any).authContext?.userId as string | undefined
+    // Ola 4: dónde vio la cuenta el POS (`{ tableId }`); el SERVIDOR lo compara bajo el candado (409 ORDER_MOVED). Sin él, como hoy.
+    const esperado = esperadoDeAnular(req.body?.esperado)
 
     const operation = parseHttpOperation(req.body)
+    // Permisos 4e-2 (hz:1c2e2347:D7): el PIN atado a la cuenta (`conAutorizacionAtada` ya lo revisó sin gastarlo) lo gasta la cancelación.
+    const autorizacion = autorizacionDelRequest(req)
     if (!operation) {
-      await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy)
+      if (autorizacion) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado, autorizacion)
+      else if (esperado) await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy, undefined, esperado)
+      else await orderMobileService.cancelOrder(venueId, orderId, reason, performedBy)
       res.status(200).json({ success: true, message: 'Orden cancelada exitosamente' })
       return
     }
+    // El recibo de una operación guardada se repite sin pasar por el PIN: las dos cosas juntas no viajan.
+    if (req.body?.autorizacion != null)
+      throw new BadRequestError(
+        'La autorización del gerente no viaja con una operación guardada. Vuelve a cancelar la cuenta.',
+        'AUTORIZACION_CON_OPERACION',
+      )
     if (!performedBy) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'cancelOrder', refs: { orderId }, payload: { reason: reason ?? null } })
+    const parsed = manifestSchema.safeParse({
+      action: 'cancelOrder',
+      refs: { orderId },
+      payload: { reason: reason ?? null, ...(esperado ? { esperado } : {}) },
+    })
     if (!parsed.success || parsed.data.action !== 'cancelOrder')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
@@ -735,6 +952,8 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
         orderId,
         manifest.payload.reason ?? undefined,
         performedBy,
+        undefined,
+        esperado ? { esperado } : undefined,
       )
       return {
         response: { status: 200, body: { success: true, message: 'Orden cancelada exitosamente' } },
@@ -747,6 +966,8 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
           reason: manifest.payload.reason,
           tableIds: result.tables.map(table => table.id),
           valesSoltados: result.valesSoltados ?? null,
+          // hz:95925cb6:D1: ya estaba anulada; el barrido sólo avisa la mesa y audita los vales que esta vez sí se soltaron.
+          ...(result.yaEstabaCancelada ? { repetida: true as const } : {}),
         },
       }
     })
@@ -779,16 +1000,13 @@ export const addItemsToOrder = async (req: Request, res: Response, next: NextFun
     // Mesas mandan RONDAS (deltas): cada Enviar crea sus propias filas (modelo Square). Cada renglón con la llave de su ronda
     // (`sync:<ronda>:<n>`, decisión 1 de D7): las apps ya la mandan, la misma que su reenvío por la cola; otra forma se reemplaza.
     const conLlave = llavesDeLaRonda(items, llaveDeRondaEnLinea(items))
-    const updatedOrder = await orderTpvService.addItemsToOrder(venueId, orderId, conLlave, version, true)
-
-    // Cobros automáticos por comensales: al crecer el subtotal la regla puede
-    // empezar a aplicar (el recompute del TPV ya refresca los % existentes).
-    try {
-      const { syncAutomaticServiceCharges } = await import('../../services/mobile/service-charge.mobile.service')
-      await syncAutomaticServiceCharges(venueId, orderId)
-    } catch {
-      // no-fatal: el cargo se aplicará en el siguiente recálculo
-    }
+    // Cobros automáticos por comensales: al crecer el subtotal la regla puede empezar a aplicar. Se sincronizan DENTRO de la ronda
+    // (D3, Codex r8 #2): si el total final baja con la terminal cobrando, el rechazo llega a quien llamó, no se traga.
+    const updatedOrder = await orderTpvService.addItemsToOrder(venueId, orderId, conLlave, version, true, undefined, undefined, {
+      sincronizarCargosAutomaticos: true,
+      // «Se cobra el precio que vio el cliente»: con red, la venta es ahora (`priceChanges` dice lo que se cobró distinto).
+      precioMostrado: { horaDeLaVenta: llegadaDeLaPeticion(), staffId: (req as any).authContext?.userId ?? null },
+    })
 
     return res.status(200).json({
       success: true,
@@ -868,6 +1086,7 @@ export const compOrderItem = async (req: Request, res: Response, next: NextFunct
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_ITEM_COMPED', entity: 'OrderItem', entityId: itemId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -888,6 +1107,19 @@ export const voidOrderItem = async (req: Request, res: Response, next: NextFunct
     const { voidOrderItem: anular } = await import('../../services/mobile/void-item.mobile.service')
     const data = await anular({ venueId, orderId, itemId, reason: req.body.reason, actorId, expectedVersion: req.body.expectedVersion })
     return res.json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * hz:ffa5d034:D6: de los renglones de una comanda pendiente, cuáles ya se cancelaron.
+ * @route POST /api/v1/mobile/venues/:venueId/comandas/canceladas
+ */
+export const comandasCanceladas = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { llavesCanceladas } = await import('../../services/mobile/comandaCancelada.mobile.service')
+    return res.json({ success: true, data: { canceladas: await llavesCanceladas(req.params.venueId, req.body.llaves) } })
   } catch (error) {
     next(error)
   }
@@ -940,26 +1172,13 @@ export const compWholeOrder = async (req: Request, res: Response, next: NextFunc
         affectedRefs: [
           { kind: 'Order', id: orderId },
           ...r.items.map(x => ({ kind: 'OrderItem' as const, id: x.id })),
-          ...r.recorte.retiradas.map(d => ({ kind: 'OrderDiscount' as const, id: d.id })),
-          ...r.recorte.benefits.flatMap(b => [
-            ...(b.loyaltyRefund
-              ? [
-                  { kind: 'Customer' as const, id: b.loyaltyRefund.customerId },
-                  { kind: 'LoyaltyTransaction' as const, id: b.loyaltyRefund.transactionId },
-                ]
-              : []),
-            ...(b.stampRefund
-              ? [
-                  { kind: 'Customer' as const, id: b.stampRefund.customerId },
-                  { kind: 'StampReward' as const, id: b.stampRefund.rewardId },
-                ]
-              : []),
-          ]),
+          ...referenciasDeLoRetirado(r.recorte.retiradas, r.recorte.benefits),
         ],
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_COMPED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -1006,6 +1225,8 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
       const r = await orderMobileService.updateOrderDetailsInTransaction(tx, venueId, orderId, manifest.payload, opciones)
       return {
         response: { status: 200, body: { success: true, data: r.data } },
+        // hz:1b1ff063:D1: lo que quitó el cambio de clienta sale en el retorno del intento ganador (R65 b), no afuera del cuerpo.
+        audit: r.descuentosQuitados,
         affectedRefs: [
           { kind: 'Order', id: orderId },
           ...r.affectedServiceChargeIds.map(id => ({ kind: 'OrderServiceCharge' as const, id })),
@@ -1013,6 +1234,13 @@ export const updateOrderDetails = async (req: Request, res: Response, next: Next
         ],
       }
     })
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
+      const descuentosQuitados = Array.isArray(reply.audit)
+        ? (reply.audit as Awaited<ReturnType<typeof orderMobileService.updateOrderDetailsInTransaction>>['descuentosQuitados'])
+        : []
+      orderMobileService.registrarDescuentosQuitadosPorCambioDeClienta(venueId, orderId, descuentosQuitados, actorId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1040,6 +1268,26 @@ async function puedeCambiarClienteEnVentaCobrada(req: Request): Promise<boolean>
  * TABLE_SERVICE — applies an ORDER-scope catalog discount to the open check.
  * Body: { discountId: string, reason?: string, reasonComment?: string } (motivo opcional, encargo f998c8: nunca rechaza)
  */
+/**
+ * D6: el gerente cuyo PIN dio `discounts:apply` en una mesa (`checkDescuentoDeMesa`), para la fila. Si el descuento es la cortesía
+ * que ya autorizó un PIN (`orders:comp`), ese gerente (Codex un-pin r2 #2: si no, la cortesía quedaba sin autorizador).
+ */
+const delGerenteDeMesa = (
+  req: Request,
+  discountId: string,
+): { autorizadoPor?: string; sinAplicarDescuentos?: 'aprobacion' | 'cortesia' } => {
+  const salto = mesaSinAplicarDescuentos(req)
+  // Codex D21 r5 #1 y r6: el PIN que dejó pasar ESE descuento (D4 o cortesía) firma, también si la sesión tiene «Aplicar descuentos»
+  // propio y el DUEÑO le quita la aprobación a media petición; la cortesía de la misma petición no firma lo que dejó pasar D4.
+  const pinDelSalto =
+    salto === 'aprobacion' ? aprobacionDeEseDescuento(req, discountId)?.porPin : salto === 'cortesia' ? pinDeLaCortesia(req) : undefined
+  const autorizadoPor = descuentoDeCuentaDelRequest(req)?.autorizadoPor ?? pinDelSalto ?? pinDeLaCortesia(req)
+  // D21 (Codex r3 #3): si la guardia no pidió `discounts:apply` por ESE descuento, el escritor lo vuelve a juzgar. Ya acreditado (permiso
+  // propio o el PIN del teclado que abrió el 403 de abajo), no hace falta.
+  const sinAplicar = descuentoDeCuentaDelRequest(req) ? undefined : salto
+  return { ...(autorizadoPor ? { autorizadoPor } : {}), ...(sinAplicar ? { sinAplicarDescuentos: sinAplicar } : {}) }
+}
+
 export const applyOrderDiscount = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
@@ -1049,51 +1297,45 @@ export const applyOrderDiscount = async (req: Request, res: Response, next: Next
       return res.status(400).json({ success: false, message: 'discountId is required' })
     }
     const operation = parseHttpOperation(req.body)
+    // D21 (Codex r3 #3): si el escritor ya no ve el motivo por el que la guardia se saltó `discounts:apply`, lanza
+    // `DescuentoDeCuentaSinPermisoError` y aquí se pide ese permiso como en la ruta (403 canónico con el teclado del gerente, o el permiso
+    // propio y se repite). Lo que no viene de un salto corre igual que antes: el error no aparece.
+    const posible = mesaSinAplicarDescuentos(req) !== undefined
     if (!operation) {
-      const result = await orderMobileService.applyOrderDiscount(
-        venueId,
-        orderId,
-        discountId,
-        staffId,
-        tieneCortesiaAutorizada(req),
-        aprobacionDelDescuento(req),
-        motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+      const result = await conPermisoDelDescuentoDeCuenta(req, res, posible, () =>
+        orderMobileService.applyOrderDiscount(
+          venueId,
+          orderId,
+          discountId,
+          staffId,
+          tieneCortesiaAutorizada(req),
+          // Codex D21 r5 #1: sólo la aprobación de ESE descuento (la guardia no dice cuál aprobó si el cuerpo traía otro).
+          aprobacionDeEseDescuento(req, discountId),
+          motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+          delGerenteDeMesa(req, discountId),
+        ),
       )
+      if (result === undefined) return
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
     const parsed = manifestSchema.safeParse({ action: 'applyOrderDiscount', refs: { orderId, discountId }, payload: {} })
-    if (!parsed.success || parsed.data.action !== 'applyOrderDiscount')
-      throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-    const manifest = parsed.data
-    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const r = await orderMobileService.applyOrderDiscountInTransaction(
-        tx,
+    if (!parsed.success) throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
+    // hz:a3cf9914:D23: el mismo recibo que usa la cola al reenviar ESTE toque.
+    const reply = await conPermisoDelDescuentoDeCuenta(req, res, posible, () =>
+      aplicarDescuentoConRecibo({
         venueId,
         orderId,
-        manifest.refs.discountId,
+        discountId,
         staffId,
-        tieneCortesiaAutorizada(req),
-        aprobacionDelDescuento(req),
-        motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
-      )
-      const auditData = { discountId: manifest.refs.discountId, name: r.row.name, amount: Number(r.row.amount) }
-      return {
-        audit: auditData,
-        response: {
-          status: 200,
-          body: { success: true, data: { orderDiscountId: r.row.id, name: r.row.name, amount: Number(r.row.amount), ...r.totals } },
-        },
-        affectedRefs: [
-          { kind: 'Order', id: orderId },
-          { kind: 'OrderDiscount', id: r.row.id },
-        ],
-      }
-    })
-    const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
-      void logAction({ action: 'ORDER_DISCOUNT_APPLIED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
-    }
+        operation,
+        puedeRegalar: tieneCortesiaAutorizada(req),
+        aprobacion: aprobacionDeEseDescuento(req, discountId),
+        motivo: motivoDelDescuento(req.body?.reason, req.body?.reasonComment),
+        opciones: delGerenteDeMesa(req, discountId),
+      }),
+    )
+    if (reply === undefined) return
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1141,41 +1383,50 @@ export const applyManualOrderDiscount = async (req: Request, res: Response, next
 
 /**
  * POST /mobile/venues/:venueId/orders/:orderId/merge
- * "Fusionar cuentas": vuelca los artículos de sourceOrderId en esta cuenta.
+ * "Fusionar cuentas": vuelca los artículos de sourceOrderId en esta cuenta. Con `deshacerSeparacion: true`, «Deshacer separación».
  */
 export const mergeOrders = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
     const { sourceOrderId } = req.body || {}
+    // El POS nuevo une cuenta por cuenta y lo dice; sin la marca, una ficha con dos cuentas vivas no se une (POS viejo, 409).
     const staffId = (req as any).authContext?.userId as string | undefined
     if (!sourceOrderId || typeof sourceOrderId !== 'string') {
       return res.status(400).json({ success: false, message: 'sourceOrderId is required' })
     }
+    // Ola 4: `esperado` = dónde vio el POS el destino y el origen (409 ORDER_MOVED si cambiaron).
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // `deshacerSeparacion: true` = «Deshacer separación» de esa pareja; sin el campo, «Juntar» de siempre.
+    const unir = {
+      porCuenta: req.body?.porCuenta === true,
+      esperado: esperadoDeUnir(req.body?.esperado, sourceOrderId),
+      deshacerSeparacion: leerDeshacerSeparacion(req.body?.deshacerSeparacion),
+    }
     const operation = parseHttpOperation(req.body)
     if (!operation) {
-      const result = await orderMobileService.mergeOrders(venueId, orderId, sourceOrderId, staffId)
+      const result = await orderMobileService.mergeOrders(venueId, orderId, sourceOrderId, staffId, unir)
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'mergeOrders', refs: { orderId, sourceOrderId }, payload: {} })
+    const parsed = manifestSchema.safeParse({
+      action: 'mergeOrders',
+      refs: { orderId, sourceOrderId },
+      payload: {
+        ...(unir.porCuenta ? { porCuenta: true } : {}),
+        ...(unir.esperado ? { esperado: unir.esperado } : {}),
+        ...(unir.deshacerSeparacion ? { deshacerSeparacion: true } : {}),
+      },
+    })
     if (!parsed.success || parsed.data.action !== 'mergeOrders')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
-    const manifest = parsed.data
-    const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const result = await orderMobileService.mergeOrdersInTransaction(tx, venueId, orderId, manifest.refs.sourceOrderId, staffId)
-      return { audit: result, response: { status: 200, body: { success: true, data: result.data } }, affectedRefs: result.affectedRefs }
+    const { reply } = await unirCuentasConRecibo({
+      venueId,
+      orderId,
+      sourceOrderId: parsed.data.refs.sourceOrderId,
+      staffId,
+      unir,
+      operation,
     })
-    const result =
-      reply.kind === 'TERMINAL'
-        ? (reply.audit as Awaited<ReturnType<typeof orderMobileService.mergeOrdersInTransaction>> | undefined)
-        : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && result) {
-      try {
-        await orderMobileService.publishMergedOrders(venueId, result, staffId)
-      } catch (error) {
-        logger.error('mergeOrders committed; notification failed', error)
-      }
-    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1222,8 +1473,10 @@ export const splitOrderBySeat = async (req: Request, res: Response, next: NextFu
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
       void logAction({ action: 'ORDER_SPLIT_BY_SEAT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)
@@ -1281,6 +1534,7 @@ export const removeOrderDiscount = async (req: Request, res: Response, next: Nex
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
     if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow) {
+      avisarQueCambioLaCuenta(venueId, orderId)
       void logAction({ action: 'ORDER_DISCOUNT_REMOVED', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
     }
     return sendHttpOperationReply(res, operation, reply)
@@ -1298,22 +1552,31 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
   try {
     const { venueId, orderId } = req.params
     const { itemIds } = req.body || {}
+    // T-S (hz:cf2c4372:D4): la llave del aparato (el id local de la cuenta nueva), opcional para las apps viejas.
+    const newLocalOrderId = leerLlaveDeSeparar(req.body?.newLocalOrderId)
     const staffId = (req as any).authContext?.userId as string | undefined
     const operation = parseHttpOperation(req.body)
     if (!operation) {
-      const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId)
+      const result = await orderMobileService.splitOrderItems(venueId, orderId, itemIds, staffId, { newLocalOrderId })
       return res.json({ success: true, data: result })
     }
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
-    const parsed = manifestSchema.safeParse({ action: 'splitOrder', refs: { orderId }, payload: { itemIds } })
+    const parsed = manifestSchema.safeParse({
+      action: 'splitOrder',
+      refs: { orderId },
+      payload: { itemIds, ...(newLocalOrderId ? { newLocalOrderId } : {}) },
+    })
     if (!parsed.success || parsed.data.action !== 'splitOrder')
       throw new BadRequestError('Datos de operación inválidos', 'HTTP_OPERATION_INVALID')
     const manifest = parsed.data
     const reply = await executeHttpOperation({ venueId, actorId: staffId, operation, manifest }, async tx => {
-      const r = await orderMobileService.splitOrderItemsInTransaction(tx, venueId, orderId, manifest.payload.itemIds, staffId, true)
+      const r = await orderMobileService.splitOrderItemsInTransaction(tx, venueId, orderId, manifest.payload.itemIds, staffId, {
+        newLocalOrderId: manifest.payload.newLocalOrderId,
+      })
       const auditData = { newOrderId: r.newOrder.id, newOrderNumber: r.newOrder.orderNumber, items: r.movedCount }
       return {
-        audit: auditData,
+        // Una llave ya aplicada devuelve lo que pasó: sin auditoría, no se audita ni se avisa otra vez.
+        audit: r.repetida ? undefined : auditData,
         response: {
           status: 200,
           body: {
@@ -1333,8 +1596,10 @@ export const splitOrder = async (req: Request, res: Response, next: NextFunction
       }
     })
     const auditData = reply.kind === 'TERMINAL' ? (reply.audit as Parameters<typeof logAction>[0]['data'] | undefined) : undefined
-    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow)
+    if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && auditData) {
       void logAction({ action: 'ORDER_SPLIT', entity: 'Order', entityId: orderId, staffId, venueId, data: auditData })
+      avisarQueCambioLaCuenta(venueId, orderId)
+    }
     return sendHttpOperationReply(res, operation, reply)
   } catch (error) {
     next(error)

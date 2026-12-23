@@ -47,16 +47,21 @@ export async function listEmployeesController(
   }
 }
 
-/** GET /accounting/payroll/preview?period=&periodicidad= — preview del cálculo (no persiste). */
+/** GET /accounting/payroll/preview?period=&periodicidad=&fechaPago= — preview del cálculo (no persiste). */
 export async function payrollPreviewController(
-  req: Request<{ venueId: string }, {}, {}, { period?: string; periodicidad?: string }>,
+  req: Request<{ venueId: string }, {}, {}, { period?: string; periodicidad?: string; fechaPago?: string }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
-    res
-      .status(200)
-      .json(await computePayrollPreview(req.params.venueId, req.query.period || currentPeriod(), periodicidad(req.query.periodicidad)))
+    res.status(200).json(
+      await computePayrollPreview(
+        req.params.venueId,
+        req.query.period || currentPeriod(),
+        periodicidad(req.query.periodicidad),
+        req.query.fechaPago, // la tarifa del ISR es la del año del pago (hz:fadcb147:D31)
+      ),
+    )
   } catch (error) {
     next(error)
   }

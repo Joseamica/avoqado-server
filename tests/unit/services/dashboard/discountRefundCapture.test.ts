@@ -97,6 +97,8 @@ describe('discountEngine.applyDiscountToOrder — audit capture', () => {
   beforeEach(() => {
     // Make $transaction synchronously call the callback (mirrors global setup)
     prismaMock.$transaction.mockImplementation(async (cb: (tx: typeof prismaMock) => Promise<unknown>) => cb(prismaMock))
+    // D1 (hz:bfdfe409:D1): el descuento pregunta por el abono leyendo los cobros (`payment.groupBy`); aquí la cuenta no tiene ninguno.
+    prismaMock.payment.groupBy.mockResolvedValue([] as never)
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'order-xyz' }]) // canonical Order lock row
     prismaMock.discount.findMany.mockResolvedValue([makeCatalogRule()])
     prismaMock.order.findUnique.mockResolvedValue(makeOrder())
@@ -206,6 +208,8 @@ describe('discountEngine.removeDiscountFromOrder — audit capture', () => {
 
   beforeEach(() => {
     prismaMock.$transaction.mockImplementation(async (cb: (tx: typeof prismaMock) => Promise<unknown>) => cb(prismaMock))
+    // D1 (hz:bfdfe409:D1): el descuento pregunta por el abono leyendo los cobros (`payment.groupBy`); aquí la cuenta no tiene ninguno.
+    prismaMock.payment.groupBy.mockResolvedValue([] as never)
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'order-xyz' }]) // canonical Order lock row
     prismaMock.orderDiscount.findFirst.mockResolvedValue(mockOrderDiscount)
     prismaMock.order.findUnique.mockResolvedValue(makeOrder({ discountAmount: new Decimal(15), taxAmount: new Decimal(21.6) }))

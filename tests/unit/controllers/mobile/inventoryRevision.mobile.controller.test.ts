@@ -31,9 +31,26 @@ describe('mobile stock count revision wire contract', () => {
       const { req, res, next } = http({ items: [{ id: 'line-1', counted: 8 }], note: 'A', expectedRevision: 4 })
       await updateStockCount(req, res, next)
 
-      expect(mockUpdate).toHaveBeenCalledWith('c1', 'v1', [{ id: 'line-1', counted: 8 }], 'A', 4)
+      expect(mockUpdate).toHaveBeenCalledWith('c1', 'v1', [{ id: 'line-1', counted: 8 }], 'A', 4, undefined, undefined)
       expect(res.json).toHaveBeenCalledWith({ success: true, revision: 5 })
       expect(next).not.toHaveBeenCalled()
+    })
+
+    it('passes the send number and its order through PUT (hz:fadcb147:D35)', async () => {
+      const writeId = 'ckd35envio0000000000000a1'
+      const { req, res, next } = http({ items: [{ id: 'line-1', counted: 8 }], expectedRevision: 4, writeId, writeSeq: 2 })
+      await updateStockCount(req, res, next)
+
+      expect(mockUpdate).toHaveBeenCalledWith('c1', 'v1', [{ id: 'line-1', counted: 8 }], undefined, 4, writeId, 2)
+      expect(res.json).toHaveBeenCalledWith({ success: true, revision: 5 })
+    })
+
+    it('passes the send number and its order through cancel (hz:fadcb147:D35)', async () => {
+      const writeId = 'ckd35envio0000000000000a1'
+      const { req, res, next } = http({ expectedRevision: 4, writeId, writeSeq: 3 })
+      await cancelStockCount(req, res, next)
+
+      expect(mockCancel).toHaveBeenCalledWith('c1', 'v1', 'staff-1', 4, writeId, 3)
     })
 
     it('passes expectedRevision through confirm', async () => {
@@ -48,7 +65,7 @@ describe('mobile stock count revision wire contract', () => {
       const { req, res, next } = http({ expectedRevision: 4 })
       await cancelStockCount(req, res, next)
 
-      expect(mockCancel).toHaveBeenCalledWith('c1', 'v1', 'staff-1', 4)
+      expect(mockCancel).toHaveBeenCalledWith('c1', 'v1', 'staff-1', 4, undefined, undefined)
       expect(res.json).toHaveBeenCalledWith({
         success: true,
         count: { id: 'c1', status: 'CANCELLED', cancelledAt: '2026-09-08T01:00:00.000Z', revision: 5 },
@@ -60,7 +77,7 @@ describe('mobile stock count revision wire contract', () => {
     it('keeps expectedRevision optional for legacy PUT clients', async () => {
       const { req, res, next } = http({ items: [{ id: 'line-1', counted: 8 }] })
       await updateStockCount(req, res, next)
-      expect(mockUpdate).toHaveBeenCalledWith('c1', 'v1', [{ id: 'line-1', counted: 8 }], undefined, undefined)
+      expect(mockUpdate).toHaveBeenCalledWith('c1', 'v1', [{ id: 'line-1', counted: 8 }], undefined, undefined, undefined, undefined)
     })
   })
 })

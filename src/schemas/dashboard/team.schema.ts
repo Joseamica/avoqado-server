@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { StaffRole } from '@prisma/client'
-import { PIN_ERROR_MESSAGE, PIN_REGEX, optionalClearablePinSchema } from '../common/pin.schema'
+import { PIN_ERROR_MESSAGE, PIN_REGEX, optionalClearablePinNuevoSchema } from '../common/pin.schema'
 
 // Helper: Accept CUID, CUID2, and UUID formats (for legacy data compatibility)
 // CUID: starts with 'c', 25 chars total
@@ -23,6 +23,17 @@ export const TeamMemberParamsSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),
     teamMemberId: cuidOrUuid, // Accept both CUID and UUID for legacy compatibility
+  }),
+})
+
+// Huella en lugar del PIN (hz:45c542ef:D1): quitar la huella de la ficha con la revisión que se vio. Sin `revision` no hay nada que quitar.
+export const QuitarDactilarSchema = z.object({
+  params: z.object({
+    venueId: z.string().cuid(),
+    teamMemberId: cuidOrUuid, // Accept both CUID and UUID for legacy compatibility
+  }),
+  query: z.object({
+    revision: z.string({ required_error: 'Falta la revisión de la huella que viste.' }).cuid({ message: 'La revisión no es válida.' }),
   }),
 })
 
@@ -81,6 +92,19 @@ export const InviteTeamMemberSchema = z.object({
     ),
 })
 
+/** «Volver a activarlas» (hz:4f44541a:D13): las personas que el aviso enseñó; sólo vuelven las que caben. */
+export const ReactivateSeatCapSuspendedSchema = z.object({
+  params: z.object({ venueId: z.string().cuid() }),
+  body: z
+    .object({
+      staffVenueIds: z
+        .array(z.string().cuid('Persona no válida'))
+        .min(1, 'Elige al menos una persona')
+        .max(100, 'Elige hasta 100 personas'),
+    })
+    .strict(),
+})
+
 export const UpdateTeamMemberSchema = z.object({
   params: z.object({
     venueId: z.string().cuid(),
@@ -96,7 +120,7 @@ export const UpdateTeamMemberSchema = z.object({
       // Rango compartido: ver src/schemas/common/pin.schema.ts. Aquí decía 4-6
       // mientras el resto ya era 4-10, así que esta pantalla —la que los venues
       // usan para alargar el PIN de su gerente— rechazaba los códigos largos.
-      pin: optionalClearablePinSchema,
+      pin: optionalClearablePinNuevoSchema,
     })
     .refine(data => Object.keys(data).length > 0, 'Cambia al menos un dato del miembro del equipo'),
 })

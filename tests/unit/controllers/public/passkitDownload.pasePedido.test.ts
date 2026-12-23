@@ -22,6 +22,11 @@ jest.mock('../../../../src/services/wallet/cardDesign.service', () => ({
 
 jest.mock('../../../../src/services/wallet/stampLedger.service', () => ({
   getStampCardStatus: jest.fn().mockResolvedValue({ stampsEarned: 2, stampsRequired: 7, rewardLabel: 'Café gratis' }),
+  // H10: el pase lee el avance con «Tu premio» = el premio ya ganado.
+  // R9: y el premio SIGUIENTE (el de la configuración) para el reverso de Apple.
+  getStampCardStatusParaElPase: jest
+    .fn()
+    .mockResolvedValue({ stampsEarned: 2, stampsRequired: 7, rewardLabel: 'Café gratis', nextRewardLabel: 'Postre gratis' }),
 }))
 
 jest.mock('../../../../src/config/env', () => ({
@@ -77,6 +82,16 @@ describe('descarga de la tarjeta actualizada (Apple PassKit)', () => {
 
     const opciones = (signPass as jest.Mock).mock.calls[0][1]
     expect(opciones.stamps).toEqual({ earned: 2, required: 7 })
+  })
+
+  it('🔴 R9: el frente dice el premio ganado y el reverso el siguiente (el de la configuración)', async () => {
+    const res = fakeRes()
+
+    await downloadUpdatedPassHandler(peticion('AVQ-X', 'tok-x'), res)
+
+    const passJson = (signPass as jest.Mock).mock.calls[0][0]
+    expect(passJson.storeCard.secondaryFields[0].value).toBe('Café gratis')
+    expect(JSON.stringify(passJson.storeCard.backFields)).toContain('obtén postre gratis')
   })
 
   it('un token equivocado sigue siendo 401 y no arma nada', async () => {

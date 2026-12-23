@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
-import { getVenueSubscription, type SuperadminVenueSubscription, type SubscriptionState } from '@/services/superadmin/subscription.service'
+import { getVenueSubscriptions, type SuperadminVenueSubscription, type SubscriptionState } from '@/services/superadmin/subscription.service'
 import { hasPermission } from '@/services/access/access.service'
 
 /** Empty per-state tally — also the shape returned when no venue rows are in scope. */
@@ -18,10 +18,22 @@ const zeroCounts = (): Record<SubscriptionState, number> & { total: number } => 
   total: 0,
 })
 
+/** Los campos del plan que toda fila trae, sin decir nada. */
+const SIN_DATOS_DEL_PLAN = {
+  planTier: null,
+  state: null,
+  trialEndsAt: null,
+  currentPeriodEnd: null,
+  mrr: null,
+  stripeSubscriptionId: null,
+}
+
 export interface SubscriptionStatusSummary {
   counts: Record<SubscriptionState, number> & { total: number }
   mrrTotal: number
   currency: 'MXN'
+  /** B4: sucursales cuyo estado no se pudo leer con certeza; no entran en `counts` ni en `mrrTotal`. */
+  ilegibles: number
 }
 
 /**
@@ -32,12 +44,17 @@ export interface SubscriptionStatusSummary {
 export function summarizeSubscriptions(rows: SuperadminVenueSubscription[]): SubscriptionStatusSummary {
   const counts = zeroCounts()
   let mrrTotal = 0
+  let ilegibles = 0
   for (const r of rows) {
+    if (r.ilegible) {
+      ilegibles += 1
+      continue
+    }
     counts[r.state] += 1
     counts.total += 1
     mrrTotal += r.mrr
   }
-  return { counts, mrrTotal: Math.round(mrrTotal * 100) / 100, currency: 'MXN' }
+  return { counts, mrrTotal: Math.round(mrrTotal * 100) / 100, currency: 'MXN', ilegibles }
 }
 
 // CAPABILITY NOTE (MCP sync): the backend exposes a self-serve base-plan checkout
@@ -52,11 +69,19 @@ export function summarizeSubscriptions(rows: SuperadminVenueSubscription[]): Sub
 // `start_plan_checkout` action tool once the MCP gains a vetted action/write surface.
 // Read state via `subscription_status` below in the meantime.
 //
+// CAPABILITY NOTE (MCP sync, planes editables B2 Task 7): once the SUPERADMIN publishes an editor version of the plan offer
+// (v2+), GET /api/v1/dashboard/venues/:venueId/plan adds `cotizacion` — per plan and interval, the price of that version and a
+// signed `quoteToken` (scope `venue:<venueId>`, 24 h; amounts are integer CENTS there, the Stripe-mirror exception) — and, for a
+// trial WITHOUT a card, `estadoDeLaPrueba` (SIN_TARJETA / CON_TARJETA / TERMINADA, the card Stripe would charge and the amount of
+// Stripe's preview). plan/checkout then REQUIRES that `quoteToken` (409 OFFER_CHANGED otherwise), and POST
+// …/billing-portal with { flujo: 'PONER_TARJETA' } opens Stripe's portal straight on the card flow. None of it is an MCP tool: the
+// checkout and the portal mint live Stripe URLs (same reasons as above), and `subscription_status` keeps reporting the
+// subscription state. A future read tool for the quote must convert those cents to PESOS at its boundary.
+//
 // CAPABILITY NOTE (MCP sync): the backend also exposes a cancellation-retention action —
 // POST /api/v1/dashboard/venues/:venueId/plan/retention-offer (controller
-// venueDashboardService → planStateService.applyRetentionOffer). It accepts
-// { offer: 'discount' | 'pause' } and either applies the RETENTION_30_3M coupon (30% off,
-// 3 months) to the live base-plan subscription or pauses collection for ~2 months. Like
+// venueDashboardService → planStateService.applyRetentionOffer). It applies the
+// RETENTION_30_3M coupon (30% off, 3 months) to the live base-plan subscription. Like
 // plan/checkout it is intentionally NOT exposed as an MCP tool yet: it is a billing WRITE
 // that mutates a live Stripe subscription's price/collection and is gated by anti-abuse
 // eligibility (the DISCOUNT offer requires a live Stripe sub, ≥30-day subscription tenure, and
@@ -81,7 +106,7 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'subscription_status',
-    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues.",
+    "PLAN_PRO base-subscription status for your venues (or one venue). Returns each venue's plan state (trial/active/canceling/past_due/suspended/canceled/none), trial-end or renewal date, monthly price, and a roll-up of how many of your venues are in each state plus total MRR. Pass venueId to focus one venue (must be in your scope); omit for all your venues. When a venue is on one of the newer plans (e.g. Básico), planV2 is the plan it USES today: its name, where it comes from (SUSCRIPCION = card subscription, maybe already cancelled and only using up its paid days; PRUEBA = trial; PREPAGO = paid by transfer; CORTESIA = courtesy; PRORROGA = extension; SIN_ACCESO = no newer plan gives access right now, whatever state says) and endsAt, the end of that period (a few days of grace or another plan may follow). `obligacion` is what the owner authorized to charge to a card, separate from the plan in use (a courtesy can sit on top of a card-paid plan): its plan, the amount in pesos, `tipo` (SUSCRIPCION = through a card subscription; APUNTE = a saved card for when the days already paid or granted run out), `seCobraEl` (the date it is due, which can already be in the past), `hasta` (the deadline for that payment) and `estado` (AL_DIA = none of the others; COBRANDO = as far as Avoqado knows neither paid nor failed, which does not mean that a charge is under way; FALLO and REVISAR = not charged, send the owner to «Tu plan»). The amount and the dates are null when unknown. Say only what these fields say: they do not tell why a charge did not go through, do not guarantee a future one and do not tell the day access ends. If `obligacion` is null, no charge is scheduled for a newer plan (features bought separately are billed on their own and are not shown here). currentPeriodEnd is the date of that charge or, without one, the end of the uninterrupted time already paid or granted; it is null when only an extension gives access (see planV2.endsAt). Of the newer plans, monthly revenue counts only a SUSCRIPCION in AL_DIA or COBRANDO (a yearly one divided by 12). A venue without planV2 uses the classic plan in planTier, or none. Without planV2 and obligacion, its charge is the classic one: state, currentPeriodEnd and mrr. Venues whose state could not be read with certainty come with ilegible:true and no plan data, and are counted apart (ilegibles), never in a state or in the revenue.",
     {
       venueId: z.string().optional().describe('Focus one venue (must be in your scope); omit for all your venues'),
     },
@@ -97,14 +122,20 @@ export function registerSubscriptionTools(server: McpServer, scope: McpScope) {
             return !!access && hasPermission(access, 'billing:subscriptions:read')
           })
 
-      const loaded = await Promise.all(venueIds.map(id => getVenueSubscription(id)))
-      const rows = loaded.filter((r): r is SuperadminVenueSubscription => r !== null)
+      // Codex b2-s1 r3 #4: una lectura de filas y el estado común en lote, como la lista del SUPERADMIN.
+      const rows = await getVenueSubscriptions(venueIds)
 
       const overview = summarizeSubscriptions(rows)
       return text({
         venuesInScope: venueIds.length,
-        overview: { counts: overview.counts, mrrTotal: overview.mrrTotal, currency: overview.currency },
-        venues: rows,
+        overview: { counts: overview.counts, mrrTotal: overview.mrrTotal, currency: overview.currency, ilegibles: overview.ilegibles },
+        // B4: los contratos (con su revisión) son para «Corregir fin» del SUPERADMIN: aquí nada los corrige. Una fila ilegible trae sus
+        // datos clásicos, que no dicen qué plan tiene (Codex código r3 H7): sale quién es y lo demás en null, sin quitar ningún campo.
+        venues: rows.map(({ contratosLocales: _contratos, ...fila }) =>
+          fila.ilegible
+            ? { venueId: fila.venueId, name: fila.name, slug: fila.slug, owner: fila.owner, ...SIN_DATOS_DEL_PLAN, ilegible: true }
+            : fila,
+        ),
       })
     },
   )

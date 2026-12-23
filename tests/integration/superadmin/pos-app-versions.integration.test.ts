@@ -156,39 +156,37 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  try {
-    // Toda limpieza va con ids que ESTE archivo creó: un `where` con un valor undefined vaciaría la tabla.
-    await restaurarZona()
-    await prisma.posAppVersionPolicy.deleteMany({ where: { platform: { in: ['ANDROID', 'IOS'] } } })
-    if (creado.staff.length) {
-      // Los avisos de actualizar los creó el SUPERADMIN de este archivo (`createdBy` es quien escribió la política).
-      const avisos = (
-        await prisma.platformAnnouncement.findMany({
-          where: { posAppPlatform: { not: null }, createdBy: { in: creado.staff } },
-          select: { id: true },
-          take: 500,
-        })
-      ).map(a => a.id)
-      const anuncios = [...avisos, ...creado.anuncios]
-      if (anuncios.length) {
-        await prisma.platformAnnouncementClick.deleteMany({ where: { announcementId: { in: anuncios } } })
-        await prisma.platformAnnouncementDelivery.deleteMany({ where: { announcementId: { in: anuncios } } })
-        await prisma.platformAnnouncement.deleteMany({ where: { id: { in: anuncios } } })
-      }
-      await prisma.platformAnnouncementClick.deleteMany({ where: { staffId: { in: creado.staff } } })
-      await prisma.activityLog.deleteMany({ where: { entity: 'PosAppVersionPolicy', staffId: { in: creado.staff } } })
-      await prisma.activityLog.deleteMany({ where: { staffId: { in: creado.staff } } })
+  // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+  // tragaba y las filas propias se quedaban en la base de pruebas sin que nadie lo viera (hz:52819893:D13).
+  // Toda limpieza va con ids que ESTE archivo creó: un `where` con un valor undefined vaciaría la tabla.
+  await restaurarZona()
+  await prisma.posAppVersionPolicy.deleteMany({ where: { platform: { in: ['ANDROID', 'IOS'] } } })
+  if (creado.staff.length) {
+    // Los avisos de actualizar los creó el SUPERADMIN de este archivo (`createdBy` es quien escribió la política).
+    const avisos = (
+      await prisma.platformAnnouncement.findMany({
+        where: { posAppPlatform: { not: null }, createdBy: { in: creado.staff } },
+        select: { id: true },
+        take: 500,
+      })
+    ).map(a => a.id)
+    const anuncios = [...avisos, ...creado.anuncios]
+    if (anuncios.length) {
+      await prisma.platformAnnouncementClick.deleteMany({ where: { announcementId: { in: anuncios } } })
+      await prisma.platformAnnouncementDelivery.deleteMany({ where: { announcementId: { in: anuncios } } })
+      await prisma.platformAnnouncement.deleteMany({ where: { id: { in: anuncios } } })
     }
-    if (creado.terminals.length) await prisma.terminal.deleteMany({ where: { id: { in: creado.terminals } } })
-    if (creado.staff.length) {
-      await prisma.staffVenue.deleteMany({ where: { staffId: { in: creado.staff } } })
-      await prisma.staff.deleteMany({ where: { id: { in: creado.staff } } })
-    }
-    if (creado.venues.length) await prisma.venue.deleteMany({ where: { id: { in: creado.venues } } })
-    if (creado.orgs.length) await prisma.organization.deleteMany({ where: { id: { in: creado.orgs } } })
-  } catch (error) {
-    console.error('La limpieza de pos-app-versions.integration falló:', error)
+    await prisma.platformAnnouncementClick.deleteMany({ where: { staffId: { in: creado.staff } } })
+    await prisma.activityLog.deleteMany({ where: { entity: 'PosAppVersionPolicy', staffId: { in: creado.staff } } })
+    await prisma.activityLog.deleteMany({ where: { staffId: { in: creado.staff } } })
   }
+  if (creado.terminals.length) await prisma.terminal.deleteMany({ where: { id: { in: creado.terminals } } })
+  if (creado.staff.length) {
+    await prisma.staffVenue.deleteMany({ where: { staffId: { in: creado.staff } } })
+    await prisma.staff.deleteMany({ where: { id: { in: creado.staff } } })
+  }
+  if (creado.venues.length) await prisma.venue.deleteMany({ where: { id: { in: creado.venues } } })
+  if (creado.orgs.length) await prisma.organization.deleteMany({ where: { id: { in: creado.orgs } } })
 })
 
 startApiServer(() => app)

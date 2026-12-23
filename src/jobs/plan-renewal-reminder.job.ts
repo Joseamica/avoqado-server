@@ -15,7 +15,8 @@
  * charge to announce; it says the business goes to Gratis and to write to us, because Facturación shows the trial as
  * «de cortesía» and does not let them subscribe until it ends. Only when Facturación shows exactly that courtesy
  * (`getPlanState`), and only to an ACTIVE venue, so a paid plan, a contract, a grandfathered, closed or demo venue never
- * reads «pasas a Gratis». Dedup: `freeTrialNoticeFor` keeps the announced end DATE, so extending or shortening the trial
+ * reads «pasas a Gratis». In a venue with new contracts (planes libres), also only when no other plan governs once the trial
+ * ends (`planQueManda`, strict). Dedup: `freeTrialNoticeFor` keeps the announced end DATE, so extending or shortening the trial
  * warns again with the new one; it never touches `renewalReminderSentAt`, the Stripe reminder's stamp.
  *
  * Dedup: `VenueFeature.renewalReminderSentAt` is stamped once per billing period.
@@ -43,8 +44,12 @@ import { billingPageUrl } from '@/utils/dashboardLinks'
 import { zonaValida } from '@/utils/datetime'
 import { scheduleJob } from '../observability/jobContext'
 import { getPlanState } from '@/services/dashboard/planState.service'
+import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { MARGEN_OFERTA_MS } from '@/services/billing/cobroDiferido'
 import { modalidadDePrueba } from '@/services/billing/modalidadDePrueba'
+import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
+import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
+import { avisarAlEquipoPruebaPorVencer, ligaDeWhatsApp, ofertaDelAnuncio } from '@/services/billing/anunciosConOferta'
 import {
   avisarPlanTerminado,
   avisoDelPlanApagado,
@@ -238,10 +243,15 @@ export class PlanRenewalReminderJob {
       logger.warn(`trial-ends-free notice: no recipient for venue ${vf.venueId}; skipping`)
       return false
     }
+    // Anuncio con oferta (p. ej. «pro-599»): bloque extra para el cliente y aviso al equipo; sin marca, nada cambia.
+    const anuncio = await ofertaDelAnuncio(vf.venueId)
     if (!(await avisoDelPlanApagado(target.staffId, vf.venueId))) {
       const basico = await basicoPublicado()
+      const nombres = await nombresDeLosPlanes()
       const sent = await emailService.sendPlanTrialEndsFreeEmail(target.email, {
         locale: target.locale,
+        // B4 (final, S1): el nombre del plan de la prueba sigue a la versión del editor; sin ella, «Pro» como hoy.
+        planName: nombres.PRO,
         venueName: target.venueName,
         trialEndsAt: new Date(periodEndMs),
         timeZone,
@@ -249,6 +259,15 @@ export class PlanRenewalReminderJob {
         ...(basico ? { basicPlanPriceWithoutTaxCents: precioSinIvaCents(basico) } : {}),
         unsubscribe: bajaDelAviso(target.staffId, vf.venueId, vf.venue?.slug),
         idempotencyKey: `prueba-termina:${subId}:${cual}`,
+        ...(anuncio
+          ? {
+              ofertaAnuncio: {
+                pregunta: anuncio.oferta.pregunta,
+                botonLabel: anuncio.oferta.botonLabel,
+                url: ligaDeWhatsApp(anuncio.oferta),
+              },
+            }
+          : {}),
       })
       if (!sent) return false
     }
@@ -260,6 +279,20 @@ export class PlanRenewalReminderJob {
         }),
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'plan-renewal-reminder.pruebaSinCobro.stamp' },
     )
+    // Al equipo, DESPUÉS del sello: el sello es el candado (si el interno falla se pierde, no se repite). Sale en el primer aviso
+    // aunque el dueño haya apagado los suyos (es para el equipo); el segundo aviso no lo repite. Nunca lanza.
+    if (anuncio && cual === 'PRIMERO') {
+      await avisarAlEquipoPruebaPorVencer({
+        venueId: vf.venueId,
+        venueName: target.venueName,
+        ownerName: target.ownerName,
+        email: target.email,
+        telefono: anuncio.telefono,
+        finDePrueba: new Date(periodEndMs),
+        timeZone,
+        oferta: anuncio.oferta,
+      })
+    }
     return true
   }
 
@@ -300,7 +333,7 @@ export class PlanRenewalReminderJob {
               endDate: true,
               freeTrialNoticeFor: true,
               feature: { select: { code: true } },
-              venue: { select: { slug: true, timezone: true, status: true } },
+              venue: { select: { slug: true, timezone: true, status: true, conContratosNuevos: true } },
             },
           }),
         {
@@ -327,6 +360,10 @@ export class PlanRenewalReminderJob {
           // Say «pasas a Gratis» only when Facturación shows THIS trial as the venue's plan (courtesy, same end date).
           const plan = await getPlanState(vf.venueId)
           if (plan.grandfathered || plan.origin?.kind !== 'COMP' || plan.origin.currentPeriodEnd !== fin.toISOString()) continue
+          // Planes libres (Codex b1d r13 #2): `origin` es el clásico aunque mande un contrato nuevo (una cortesía Premium hasta después).
+          // Sólo un negocio marcado puede tenerlo: se le pregunta al lector (estricto) quién manda al terminar la prueba; si manda otro
+          // plan, no pasa a Gratis y no se avisa. Si la lectura no sale completa lanza: sin correo ni sello, la siguiente corrida lo repite.
+          if (vf.venue.conContratosNuevos && (await planQueManda(vf.venueId, new Date(fin.getTime() + 1))).fuente !== 'NINGUNO') continue
 
           const target = await resolvePlanNotificationTarget(vf.venueId)
           if (!target.email) {
@@ -334,11 +371,13 @@ export class PlanRenewalReminderJob {
             continue
           }
 
+          const nombres = await nombresDeLosPlanes()
           const sent = await emailService.sendPlanFreeTrialEndingEmail(target.email, {
             locale: target.locale,
             venueName: target.venueName,
             endDate: fin,
-            planName: vf.feature?.code === 'PLAN_PREMIUM' ? 'Premium' : 'Pro',
+            planName: nombres[vf.feature?.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'],
+            freeName: nombres.FREE,
             timeZone: zonaValida(vf.venue?.timezone),
             // Same row and date → one email at the provider even if the stamp below is lost (its window is 24 h).
             idempotencyKey: `prueba-regalada:${vf.id}:${fin.toISOString()}`,
@@ -466,30 +505,77 @@ export class PlanRenewalReminderJob {
           continue
         }
 
+        // Planes editables (B2, Task 9, §18): una prueba SIN tarjeta (su metadata, Ruling P6; sólo mientras está en prueba) no dice
+        // «cobraremos a tu tarjeta»: dice qué tarjeta cobrará Stripe ahora (o que no hay y sigue en Gratis) y cuánto. Mismo sello.
+        const sinTarjeta = modalidadDePrueba(sub).sinTarjeta === true
         // 🔴 No list-price fallback: unknown amount → no email, no stamp; tomorrow's run (still in the window) retries.
-        const amountCents = await montoDelSiguienteCobro(stripe, vf.stripeSubscriptionId!)
-        if (amountCents === null) {
-          sinMonto++
-          continue
+        // B2 Task 9: la prueba sin tarjeta lee la vista previa con el tope de las lecturas que sólo informan; la de hoy, como hoy.
+        const amountCents = sinTarjeta
+          ? await montoDelSiguienteCobro(stripe, vf.stripeSubscriptionId!, LECTURA_ACOTADA)
+          : await montoDelSiguienteCobro(stripe, vf.stripeSubscriptionId!)
+
+        let sent: boolean
+        let anuncio: Awaited<ReturnType<typeof ofertaDelAnuncio>> = null
+        if (sinTarjeta) {
+          // `undefined` = no se pudo leer la tarjeta: nunca se dice «sin tarjeta». Sin correo ni sello; la corrida siguiente
+          // (todavía en la ventana) lo vuelve a intentar, como un monto desconocido de hoy.
+          const tarjeta = (await avisoDeLaPruebaSinTarjeta(sub)).tarjetaQueCobrara
+          if (tarjeta === undefined) {
+            errorCount++
+            logger.warn(`renewal reminder: no se pudo leer qué tarjeta cobrará Stripe en la prueba sin tarjeta; se reintenta mañana`, {
+              venueFeatureId: vf.id,
+              subscriptionId: vf.stripeSubscriptionId,
+            })
+            continue
+          }
+          // Anuncio con oferta (p. ej. «pro-599»): bloque para el cliente y, tras enviarlo, aviso al equipo.
+          anuncio = await ofertaDelAnuncio(vf.venueId)
+          // El correo de Task 6. Sin monto también sale (no promete un cobro), sin la frase del monto. Sin llave, como el de hoy.
+          const nombres = await nombresDeLosPlanes()
+          sent = await emailService.sendPlanFreeTrialEndingEmail(target.email, {
+            locale: target.locale,
+            venueName: target.venueName,
+            endDate: new Date(periodEndMs),
+            planName: nombres[vf.feature?.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'],
+            freeName: nombres.FREE,
+            timeZone: zonaValida(vf.venue?.timezone),
+            billingUrl: billingPageUrl(vf.venue?.slug),
+            ...(amountCents !== null ? { montoAlTerminarCents: amountCents } : {}),
+            tarjeta,
+            ...(anuncio
+              ? {
+                  ofertaAnuncio: {
+                    pregunta: anuncio.oferta.pregunta,
+                    botonLabel: anuncio.oferta.botonLabel,
+                    url: ligaDeWhatsApp(anuncio.oferta),
+                  },
+                }
+              : {}),
+          })
+        } else {
+          if (amountCents === null) {
+            sinMonto++
+            continue
+          }
+
+          const interval = sub.items.data[0]?.price.recurring?.interval === 'year' ? 'annual' : 'monthly'
+          // Plan Básico «Tu Pro sube»: sólo en el último periodo con descuento (misma regla que `canEndProNow`).
+          const basicOffer = await ofertaDelBasico(stripe, sub, vf.feature?.code, 'DISCOUNT_ENDS', new Date(now))
+
+          sent = await emailService.sendPlanRenewalReminderEmail(target.email, {
+            locale: target.locale,
+            venueName: target.venueName,
+            interval,
+            renewalDate: new Date(periodEndMs),
+            amountCents,
+            billingPortalUrl: billingPageUrl(vf.venue?.slug),
+            planName: (await nombresDeLosPlanes())[vf.feature?.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'],
+            isTrialEnd: sub.status === 'trialing',
+            // An empty or non-IANA zone ("GMT-6") makes toLocaleDateString throw: fall back to CDMX instead of never sending.
+            timeZone: zonaValida(vf.venue?.timezone),
+            ...(basicOffer ? { basicOffer } : {}),
+          })
         }
-
-        const interval = sub.items.data[0]?.price.recurring?.interval === 'year' ? 'annual' : 'monthly'
-        // Plan Básico «Tu Pro sube»: sólo en el último periodo con descuento (misma regla que `canEndProNow`).
-        const basicOffer = await ofertaDelBasico(stripe, sub, vf.feature?.code, 'DISCOUNT_ENDS', new Date(now))
-
-        const sent = await emailService.sendPlanRenewalReminderEmail(target.email, {
-          locale: target.locale,
-          venueName: target.venueName,
-          interval,
-          renewalDate: new Date(periodEndMs),
-          amountCents,
-          billingPortalUrl: billingPageUrl(vf.venue?.slug),
-          planName: vf.feature?.code === 'PLAN_PREMIUM' ? 'Premium' : 'Pro',
-          isTrialEnd: sub.status === 'trialing',
-          // An empty or non-IANA zone ("GMT-6") makes toLocaleDateString throw: fall back to CDMX instead of never sending.
-          timeZone: zonaValida(vf.venue?.timezone),
-          ...(basicOffer ? { basicOffer } : {}),
-        })
         // Not delivered → no stamp, so the next daily run retries.
         if (!sent) {
           logger.warn(`renewal reminder: email not sent for venueFeature ${vf.id}; will retry on the next run`)
@@ -508,6 +594,21 @@ export class PlanRenewalReminderJob {
             }),
           { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'plan-renewal-reminder.stamp' },
         )
+
+        // Al equipo, sólo desde el job (el webhook `trial_will_end` no lo manda) y DESPUÉS del sello, que es el candado: si el
+        // interno falla se pierde, no se repite. Nunca lanza.
+        if (anuncio) {
+          await avisarAlEquipoPruebaPorVencer({
+            venueId: vf.venueId,
+            venueName: target.venueName,
+            ownerName: target.ownerName,
+            email: target.email,
+            telefono: anuncio.telefono,
+            finDePrueba: new Date(periodEndMs),
+            timeZone: zonaValida(vf.venue?.timezone),
+            oferta: anuncio.oferta,
+          })
+        }
 
         sentCount++
       } catch (err) {

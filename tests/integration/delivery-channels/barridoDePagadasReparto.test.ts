@@ -190,27 +190,23 @@ describe('el barrido de «pagadas pero abiertas» y los pedidos de reparto (Code
 
   afterAll(async () => {
     if (!venueId) return
-    try {
-      const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
-      const ids = orders.map(o => o.id)
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.paymentAllocation.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.inventoryPosting.deleteMany({ where: { venueId } })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch {
-      /* base desechable: se borra entera al terminar */
-    }
+    const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
+    const ids = orders.map(o => o.id)
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.paymentAllocation.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   it('conserva la aceptación original al reintentar y no cierra un pedido creado antes de las 4 pero aceptado después', async () => {

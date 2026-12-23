@@ -16,7 +16,7 @@ import type { CatalogImportCooperativeCheckpoint } from './catalogImportCanonica
 
 const SAFE_REJECTED_VALUE_LENGTH = 128
 const SAFE_FINDING_MESSAGES: Readonly<Record<string, string>> = {
-  CATALOG_BASELINE_INCOMPLETE: 'Falta un valor obligatorio para completar el artículo.',
+  CATALOG_BASELINE_INCOMPLETE: 'Falta un valor obligatorio para completar el producto.',
   CATALOG_BINDING_ACTION_INVALID: 'La acción solicitada debe ser LINK, CREATE o SKIP.',
   CATALOG_BINDING_REQUEST_INCOMPLETE: 'La solicitud de vínculo no tiene todos los campos requeridos.',
   CATALOG_CODE_MUST_BE_TEXT: 'La celda debe contener texto no vacío.',
@@ -28,7 +28,7 @@ const SAFE_FINDING_MESSAGES: Readonly<Record<string, string>> = {
   CATALOG_OBJETO_IMP_INVALID: 'ObjetoImp no pertenece al conjunto CFDI permitido.',
   CATALOG_SAT_PRODUCT_KEY_INVALID: 'La clave SAT de producto debe contener ocho dígitos.',
   CATALOG_SAT_UNIT_KEY_INVALID: 'La clave SAT de unidad no cumple el formato permitido.',
-  CATALOG_TARGET_NOT_FOUND: 'El recurso solicitado no existe dentro de la organización y venue esperados.',
+  CATALOG_TARGET_NOT_FOUND: 'El recurso solicitado no existe dentro del negocio y la sucursal esperados.',
   CATALOG_UNIT_INVALID: 'La unidad no pertenece al catálogo permitido.',
   CATALOG_VALUE_PAIR_REQUIRED: 'Cada moneda debe incluir un precio de venta y un costo de compra.',
   CATALOG_WORKBOOK_DUPLICATE: 'La identidad ya aparece en otra fila del mismo workbook.',

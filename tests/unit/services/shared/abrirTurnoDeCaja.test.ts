@@ -19,6 +19,13 @@
 jest.mock('@/communication/rabbitmq/publisher', () => ({ publishCommand: jest.fn() }))
 jest.mock('@/communication/rabbitmq/commandListener', () => ({ deliverPosCommand: jest.fn() }))
 
+// Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
+// (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
+  adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
+  adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
+}))
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { publishCommand } from '@/communication/rabbitmq/publisher'
@@ -421,7 +428,7 @@ describe('abrirTurnoDeCaja — dos aperturas simultáneas: una gana, la otra rec
   it('toma el lock DB del venue antes de observar o crear el Shift', async () => {
     await abrirTurnoDeCaja(params())
 
-    expect(m.$queryRaw).toHaveBeenCalledTimes(1)
+    // La primera es el candado; después se leen los POS en «Ninguna» (hz:fb02e3e1:D2).
     expect(m.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(m.shift.findFirst.mock.invocationCallOrder[0])
     expect(m.$queryRaw.mock.calls[0][0].values).toEqual(expect.arrayContaining([expect.stringContaining(VENUE)]))
   })

@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs'
+import { readdirSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 
 const raiz = join(__dirname, '../../../../src/services')
@@ -37,7 +37,7 @@ const esperado: Record<string, number> = {
   // Tarjetas de regalo (spec 2026-10-14): la cuenta de tarjetas nace en el turno de caja abierto del negocio.
   'giftCards/giftCardOrder.service.ts': 1,
   // 🔴 El chokepoint vive AQUÍ desde 5i. Entra a la tabla para que «ningún shift.findFirst
-  // filtra por staffId» lo vigile también. No llama a `turnoAbiertoDelNegocio`: hace su
+  // filtra por staffId» lo vigile también. No llama a `turnoAbiertoDeLaCaja`: hace su
   // propio lookup por venue, sin persona.
   'shared/paymentShiftClaim.ts': 0,
 }
@@ -128,7 +128,7 @@ describe('nadie resuelve «el turno abierto» filtrando por persona', () => {
       const src = readFileSync(join(raiz, rel), 'utf8')
       const lookups = src.match(/shift\.findFirst\(\{[\s\S]*?\}\)/g) ?? []
       for (const l of lookups) expect(l).not.toMatch(/staffId/)
-      expect((src.match(/turnoAbiertoDelNegocio\(/g) ?? []).length).toBe(llamadas)
+      expect((src.match(/turnoAbiertoDeLaCaja\(/g) ?? []).length).toBe(llamadas)
     })
   }
 })
@@ -149,7 +149,7 @@ describe('los reembolsos reclaman u observan CLOSING dentro de su transacción',
     it(`${rel} (${llamadas} claim)`, () => {
       const src = sinComentarios(readFileSync(join(raiz, rel), 'utf8'))
       expect((src.match(/claimShiftForRefund\(tx,/g) ?? []).length).toBe(llamadas)
-      expect(src).not.toMatch(/turnoAbiertoDelNegocio\(/)
+      expect(src).not.toMatch(/turnoAbiertoDeLaCaja\(/)
     })
   }
 })
@@ -208,5 +208,36 @@ describe('«turno vivo» se resuelve por un solo predicado', () => {
     const src = codigo()
     expect((src.match(/status:\s*ShiftStatus\.CLOSED,\s*endTime:\s*null/g) ?? []).length).toBeGreaterThan(0)
     expect(src).toContain('sanarTurnosCerradosSinCierre')
+  })
+})
+
+/**
+ * Varias cajas (hz:de3ca3e4:D1): cada caja tiene su turno. El lector viejo «el turno abierto del negocio» se borró, y nadie puede
+ * buscar el turno vivo sin decir de QUÉ caja: ni `turnoVivoWhere` ni `turnoAbiertoDeLaCaja` aceptan quedarse sin la caja.
+ */
+describe('varias cajas: nadie busca «el turno del negocio» sin decir la caja', () => {
+  const todoSrc = join(__dirname, '../../../../src')
+  const archivos = (dir: string): string[] =>
+    readdirSync(dir).flatMap(n => {
+      const ruta = join(dir, n)
+      return statSync(ruta).isDirectory() ? archivos(ruta) : ruta.endsWith('.ts') ? [ruta] : []
+    })
+  const codigos = () => archivos(todoSrc).map(ruta => ({ ruta, codigo: sinComentarios(readFileSync(ruta, 'utf8')) }))
+
+  it('ningún archivo de src/ llama a `turnoAbiertoDelNegocio` (se borró)', () => {
+    const conElViejo = codigos()
+      .filter(a => /turnoAbiertoDelNegocio\s*\(/.test(a.codigo))
+      .map(a => a.ruta)
+    expect(conElViejo).toEqual([])
+  })
+
+  it('todo `turnoVivoWhere(` y `turnoAbiertoDeLaCaja(` lleva la caja', () => {
+    const sinCaja = codigos().flatMap(a => [
+      ...(a.codigo.match(/turnoVivoWhere\(\s*[^,()]+\)/g) ?? []).map(m => `${a.ruta}: ${m}`),
+      ...(a.codigo.match(/turnoAbiertoDeLaCaja\(\s*[^,()]+,\s*[^,()]+\)/g) ?? []).map(m => `${a.ruta}: ${m}`),
+    ])
+    expect(sinCaja).toEqual([])
+    // Y el guardia no está vacío: hay lecturas reales con caja.
+    expect(codigos().filter(a => /turnoVivoWhere\(\s*[^,()]+,/.test(a.codigo)).length).toBeGreaterThan(1)
   })
 })

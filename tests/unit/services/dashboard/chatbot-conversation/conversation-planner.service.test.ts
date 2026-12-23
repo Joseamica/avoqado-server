@@ -18,6 +18,8 @@ describe('ConversationPlannerService', () => {
   const aprilMayRange = {
     from: new Date(`${currentYear}-04-01T06:00:00.000Z`),
     to: new Date(`${currentYear}-05-19T05:59:59.999Z`),
+    // Los días pedidos: la lectura de datos los pone en la zona del negocio (hz:117e7d39:D6).
+    dias: { desde: `${currentYear}-04-01`, hasta: `${currentYear}-05-18` },
   }
 
   beforeEach(() => {

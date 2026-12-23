@@ -15,7 +15,9 @@ import { TOPE_DEL_PAPEL_CENTAVOS, ticketTotalsDelSnapshot } from './ticketTotals
  */
 export function fotocopiaDelRecibo(snapshot: unknown): LineasDelTicket | null {
   const totales = ticketTotalsDelSnapshot(snapshot)
-  if (!totales || totales.kind !== 'COBRO' || totales.serviceCharge !== 0 || totales.addedTax !== 0) return null
+  // hz:fe3173c2:D2: tampoco con cargos de una app; la copia no los pinta.
+  if (!totales || totales.kind !== 'COBRO' || totales.serviceCharge !== 0 || totales.addedTax !== 0 || (totales.deliveryFee ?? 0) !== 0)
+    return null
   // El recibo de una parte que guardó su copia D1 ya ES una copia: ésa es la que pintó.
   const d1 = copiaGuardada(snapshot)
   if (d1) return d1

@@ -90,12 +90,17 @@ export async function getExpectedCashAmount(venueId: string): Promise<{
       OR: DRAWER_CASH_WHERE.OR,
     },
     // Rappi 2b (T11): lo cobrado por cuenta de Rappi también está en el cajón (no es venta ni propina).
-    _sum: { amount: true, tipAmount: true, thirdPartyCashAmount: true },
+    // Redondeo de efectivo: lo que la cajera cobró de más o de menos para no dar centavos también está en el cajón.
+    _sum: { amount: true, tipAmount: true, thirdPartyCashAmount: true, cashRoundingAmount: true },
     _count: { _all: true },
   })
 
   const thirdPartyCashAmount = Number(efectivo._sum.thirdPartyCashAmount ?? 0)
-  const expectedAmount = Number(efectivo._sum.amount ?? 0) + Number(efectivo._sum.tipAmount ?? 0) + thirdPartyCashAmount
+  const expectedAmount =
+    Number(efectivo._sum.amount ?? 0) +
+    Number(efectivo._sum.tipAmount ?? 0) +
+    thirdPartyCashAmount +
+    Number(efectivo._sum.cashRoundingAmount ?? 0)
   const transactionCount = efectivo._count._all
   const daysSinceLastCloseout = Math.floor((Date.now() - periodStart.getTime()) / (1000 * 60 * 60 * 24))
 

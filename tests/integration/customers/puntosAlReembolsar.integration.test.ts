@@ -170,6 +170,23 @@ describe('D6 · al reembolsar se quitan los puntos de esa venta', () => {
     expect(data[0].refundPaymentId).toBe(r.refundId)
   })
 
+  it('hz:95925cb6:D13 · la junta entró entre leer la venta y tomar a la clienta: los puntos se quitan de la que quedó', async () => {
+    const vieja = await cliente()
+    const queda = await cliente()
+    const { pago } = await ventaConPuntos(vieja, 10000)
+    expect(await saldo(vieja)).toBe(100)
+    // La junta, vista desde una devolución que ya leyó su EARN con el id viejo: los puntos pasan a la que quedó y la vieja apunta a
+    // ella; la foto del EARN que ya se leyó sigue con el id viejo.
+    await prisma.customer.update({ where: { id: queda }, data: { loyaltyPoints: 100 } })
+    await prisma.customer.update({ where: { id: vieja }, data: { loyaltyPoints: 0, active: false, juntadaConId: queda } })
+
+    const r = await reembolsar(pago.id, 10000)
+    await correrElEfecto(r.refundId)
+
+    expect(await saldo(queda)).toBe(0)
+    expect(await saldo(vieja)).toBe(0)
+  })
+
   it('reembolso parcial: proporcional, redondeando hacia abajo lo que se conserva', async () => {
     const c = await cliente()
     const { pago } = await ventaConPuntos(c, 10000)

@@ -36,7 +36,7 @@ Antes de cambiar cualquier configuración, identifica si el objetivo es activar 
 ## Pasos
 
 1. Abre **Ventas > Transacciones** para confirmar el estado actual de cobros.
-2. Abre **Ventas > Reglas de cobro** (la pantalla dice **Reglas de cuentas de cobro**) para ver tus cuentas de cobro y decidir cuándo aparece cada una en la terminal: por **Horario**, **Ubicación**, **Monto del ticket**, **Tope de monto procesado** o **Quién cobra**. Es del plan Premium.
+2. Abre **Ventas > Reglas de cobro** (la pantalla dice **Reglas de cuentas de cobro**) para ver tus cuentas de cobro y decidir cuándo aparece cada una en la terminal: por **Horario**, **Ubicación**, **Monto del ticket**, **Tope de monto procesado** o **Quién cobra**. Depende de tu plan: https://avoqado.io/pricing.
 3. Si la pantalla dice «Este negocio aún no tiene cuentas de cobro configuradas. Contacta a soporte para agregarlas.», o te falta una cuenta, pídesela a soporte.
 4. **Terminal Virtual** todavía dice **Muy pronto**: aún no se cobra con ella desde el panel.
 5. **Disputas** también dice **Muy pronto**: si un cliente desconoce un cargo o hay un contracargo, pide ayuda a soporte.
@@ -44,7 +44,7 @@ Antes de cambiar cualquier configuración, identifica si el objetivo es activar 
 
 ## Problemas frecuentes
 
-Si una ruta te redirige o no aparece en el menú, revisa rol, permisos, KYC y si la función está activa para el local. Si una cuenta de cobro aparece incompleta, no la des por buena sin validar con soporte. Con una regla, si ninguna cuenta la cumple, la terminal muestra todas con un aviso: una regla nunca bloquea una venta. Si una disputa no tiene evidencia suficiente, recopila recibo, orden, fecha, monto y comprobante de entrega o consumo antes de responder.
+Si una ruta te redirige o no aparece en el menú, revisa rol, permisos, KYC y si la función está activa para el local. Si una cuenta de cobro aparece incompleta, no la des por buena sin validar con soporte. Con una regla, si ninguna cuenta la cumple, la terminal muestra todas con un aviso: una regla nunca bloquea una venta. Si una disputa no tiene evidencia suficiente, recopila ticket, folio de la venta, fecha, monto y comprobante de entrega o consumo antes de responder.
 
 ## Qué datos tener listos
 

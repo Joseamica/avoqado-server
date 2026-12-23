@@ -33,7 +33,7 @@ import { openAreaTicket } from '@/services/mobile/areaTicket.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const VENUE = 'venue-1'
-const TURNO = { venueId: VENUE, status: 'OPEN', endTime: null }
+const TURNO = { venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null }
 
 const datosDeLaOrden = () => (prismaMock.order.create as jest.Mock).mock.calls[0]?.[0]?.data
 

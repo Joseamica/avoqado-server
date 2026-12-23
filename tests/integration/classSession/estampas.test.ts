@@ -134,7 +134,8 @@ describe('estampas al crear y editar (spec fase 3 §7.2)', () => {
 })
 
 describe('cancelar (spec fase 3 §7.2)', () => {
-  it('estampa cancelledAt, su ActivityLog lleva a quien canceló, y una segunda cancelación es 409 sin pisar el instante', async () => {
+  // Codex r8 A#8 (hz:ea4f509b:D2): una segunda cancelación contesta la clase ya cancelada (éxito idempotente), sin pisar el instante.
+  it('estampa cancelledAt, su ActivityLog lleva a quien canceló, y una segunda cancelación contesta lo mismo sin pisar el instante', async () => {
     const c = await nueva(m.ana)
     const antes = Date.now()
     const r = await cancelClassSession(m.venueId, c.id, m.owner)
@@ -145,7 +146,7 @@ describe('cancelar (spec fase 3 §7.2)', () => {
     const log = await prisma.activityLog.findFirstOrThrow({ where: { action: 'CLASS_SESSION_CANCELLED', entityId: c.id } })
     expect(log.staffId).toBe(m.owner)
     expect(log.data).toMatchObject({ cancelledAt: e.cancelledAt!.toISOString() })
-    await expect(cancelClassSession(m.venueId, c.id, m.owner)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(cancelClassSession(m.venueId, c.id, m.owner)).resolves.toMatchObject({ status: 'CANCELLED' })
     expect((await estampas(c.id)).cancelledAt).toEqual(e.cancelledAt)
   })
 
@@ -176,7 +177,8 @@ describe('cancelar (spec fase 3 §7.2)', () => {
     expect(await prisma.activityLog.count({ where: { action: 'CLASS_SESSION_CANCELLED', entityId: c.id } })).toBe(0)
   })
 
-  it('dos cancelaciones simultáneas: una gana, la otra 409, y queda el instante de la que ganó (barrera real)', async () => {
+  // Codex r8 A#8: la que pierde la carrera contesta la clase ya cancelada (idempotente) sin tocar nada; antes era 409.
+  it('dos cancelaciones simultáneas: una gana, la otra contesta la misma clase sin tocar nada, y queda un solo instante (barrera real)', async () => {
     const c = await nueva(m.ana)
     const barrera = await barreraDeLaFilaDeClase(c.id)
     const carrera = Promise.allSettled([cancelClassSession(m.venueId, c.id, m.owner), cancelClassSession(m.venueId, c.id, m.sofia)])
@@ -189,8 +191,8 @@ describe('cancelar (spec fase 3 §7.2)', () => {
     const ganadoras = resultados.filter(
       (x): x is PromiseFulfilledResult<Awaited<ReturnType<typeof cancelClassSession>>> => x.status === 'fulfilled',
     )
-    expect(ganadoras).toHaveLength(1)
-    expect(resultados.find(x => x.status === 'rejected')).toMatchObject({ reason: { statusCode: 409 } })
+    expect(ganadoras).toHaveLength(2)
+    expect(ganadoras[0].value.cancelledAt).toEqual(ganadoras[1].value.cancelledAt)
     expect((await estampas(c.id)).cancelledAt).toEqual(ganadoras[0].value.cancelledAt)
     expect(await prisma.activityLog.count({ where: { action: 'CLASS_SESSION_CANCELLED', entityId: c.id } })).toBe(1)
   })

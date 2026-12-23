@@ -58,6 +58,7 @@ jest.mock('@/services/mobile/order.mobile.service', () => ({
   ...jest.requireActual('@/services/mobile/order.mobile.service'),
   payGiftCardBalanceOnOrder: jest.fn(),
   payGiftCardOnNewOrder: jest.fn(),
+  cerrarCobroConSaldo: jest.fn(),
   getGiftCardPaymentByKey: jest.fn(),
   returnGiftBalanceAndCancelOrder: jest.fn(),
 }))
@@ -75,6 +76,7 @@ import { lookupGiftCards } from '@/services/giftCards/giftCardLookup.service'
 import { segunElAparato } from '@/utils/giftCardRequest'
 import { iniciarCancelacionDeVenta, liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
 import {
+  cerrarCobroConSaldo,
   getGiftCardPaymentByKey,
   payGiftCardBalanceOnOrder,
   payGiftCardOnNewOrder,
@@ -109,9 +111,10 @@ app.post('/venues/:venueId/gift-cards/lookup', validateRequest(s.lookupSchema), 
 app.post('/venues/:venueId/orders/:orderId/pay-gift-card', validateRequest(s.payGiftCardSchema), ctrl.payWithBalance)
 app.post('/venues/:venueId/gift-cards/pay-new-order', validateRequest(s.payNewOrderSchema), ctrl.payNewOrder)
 app.get('/venues/:venueId/gift-cards/payments/:idempotencyKey', validateRequest(s.paymentByKeySchema), ctrl.getPaymentByKey)
+app.post('/venues/:venueId/gift-cards/payments/:idempotencyKey/close', validateRequest(s.paymentByKeySchema), ctrl.closePaymentByKey)
 app.post(
   '/venues/:venueId/orders/:orderId/gift-balance-return-and-cancel',
-  validateRequest(operationKeyOnOrderSchema),
+  validateRequest(s.operationKeyOnOrderConPinSchema),
   ctrl.returnBalanceAndCancel,
 )
 app.post('/venues/:venueId/gift-cards/orders/:orderId/cancel-sale', validateRequest(operationKeyOnOrderSchema), venta.cancelSale)
@@ -204,7 +207,12 @@ describe('vender (cuenta propia de tarjetas)', () => {
     const r = await request(app).post(`${B}/gift-cards/orders`).set('X-Device-Id', 'caja-1').send(VENTA)
     expect(r.status).toBe(201)
     expect(r.body.data).toEqual(CUENTA)
-    expect(createGiftCardOrder).toHaveBeenCalledWith('v1', 'staff-1', VENTA)
+    // Permisos 4e-3 (hz:1c2e2347:D7): sin `autorizacion`, el servicio recibe el PIN vacío y corre como hoy.
+    expect(createGiftCardOrder).toHaveBeenCalledWith('v1', 'staff-1', VENTA, undefined, {
+      autorizacion: undefined,
+      origen: expect.any(Object),
+      aparato: {},
+    })
     expect(audit).toHaveBeenCalledTimes(1)
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -432,6 +440,15 @@ describe('recuperar un cobro por su llave (la app murió entre el toque y la res
     expect(r.status).toBe(200)
     expect(r.body).toEqual({ success: true, data: { found: false } })
   })
+
+  it('cerrar (hz:a029cb6b:D26): sin cobro → { closed: true }; ya cobrado → ese cobro, sin cerrar', async () => {
+    m(cerrarCobroConSaldo).mockResolvedValueOnce(null).mockResolvedValueOnce(RESULTADO)
+    const cerrada = await request(app).post(`${B}/gift-cards/payments/cobro-0003-abc/close`)
+    expect(cerrada.body).toEqual({ success: true, data: { found: false, closed: true } })
+    const cobrada = await request(app).post(`${B}/gift-cards/payments/cobro-0003-abc/close`)
+    expect(cobrada.body).toEqual({ success: true, data: { found: true, closed: false, payment: RESULTADO } })
+    expect(cerrarCobroConSaldo).toHaveBeenCalledWith('v1', 'cobro-0003-abc', 'staff-1')
+  })
 })
 
 describe('regresar el saldo y cancelar la cuenta', () => {
@@ -439,7 +456,13 @@ describe('regresar el saldo y cancelar la cuenta', () => {
     m(returnGiftBalanceAndCancelOrder).mockResolvedValue({ replay: false })
     const r = await request(app).post(`${B}/orders/o9/gift-balance-return-and-cancel`).send({ operationKey: 'regresa-0001-abc' })
     expect(r.body).toEqual({ success: true, data: { cancelled: true } })
-    expect(returnGiftBalanceAndCancelOrder).toHaveBeenCalledWith('v1', 'o9', { staffId: 'staff-1', operationKey: 'regresa-0001-abc' })
+    expect(returnGiftBalanceAndCancelOrder).toHaveBeenCalledWith('v1', 'o9', {
+      staffId: 'staff-1',
+      operationKey: 'regresa-0001-abc',
+      autorizacion: undefined,
+      hastaCentavos: undefined,
+      origen: expect.objectContaining({ ipAddress: expect.any(String) }),
+    })
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'GIFT_CARD_BALANCE_RETURNED_ORDER_CANCELLED',
@@ -457,6 +480,33 @@ describe('regresar el saldo y cancelar la cuenta', () => {
     expect(audit).not.toHaveBeenCalled()
   })
 
+  // Permisos 4e-2 (hz:1c2e2347:D7): con el PIN del gerente la bitácora (con `autorizadoPor`) ya la escribió la transacción.
+  it('con el PIN del gerente (`bitacoraEnLaTx`): pasa el tope y no repite la bitácora', async () => {
+    m(returnGiftBalanceAndCancelOrder).mockResolvedValue({ replay: false, bitacoraEnLaTx: true })
+    const r = await request(app)
+      .post(`${B}/orders/o9/gift-balance-return-and-cancel`)
+      .send({ operationKey: 'regresa-0001-abc', autorizacion: '6f1c2b1e-8d3a-4c7e-9b2a-1f0e3d4c5b6a', hastaCentavos: 22_000 })
+    expect(r.body).toEqual({ success: true, data: { cancelled: true } })
+    expect(returnGiftBalanceAndCancelOrder).toHaveBeenCalledWith('v1', 'o9', expect.objectContaining({ hastaCentavos: 22_000 }))
+    expect(audit).not.toHaveBeenCalled()
+  })
+
+  it('`autorizacion` sin `hastaCentavos` → 400 «Falta el tope autorizado»; `null` en los dos = no lo mandó', async () => {
+    const sinTope = await request(app)
+      .post(`${B}/orders/o9/gift-balance-return-and-cancel`)
+      .send({ operationKey: 'regresa-0001-abc', autorizacion: '6f1c2b1e-8d3a-4c7e-9b2a-1f0e3d4c5b6a' })
+    expect(sinTope.status).toBe(400)
+    expect(JSON.stringify(sinTope.body)).toContain('Falta el tope autorizado')
+    expect(returnGiftBalanceAndCancelOrder).not.toHaveBeenCalled()
+
+    m(returnGiftBalanceAndCancelOrder).mockResolvedValue({ replay: false })
+    const nulos = await request(app)
+      .post(`${B}/orders/o9/gift-balance-return-and-cancel`)
+      .send({ operationKey: 'regresa-0001-abc', autorizacion: null, hastaCentavos: null })
+    expect(nulos.status).toBe(200)
+    expect(returnGiftBalanceAndCancelOrder).toHaveBeenCalledWith('v1', 'o9', expect.objectContaining({ hastaCentavos: undefined }))
+  })
+
   it('llave de menos de 8 caracteres → 400', async () => {
     const r = await request(app).post(`${B}/orders/o9/gift-balance-return-and-cancel`).send({ operationKey: 'corta' })
     expect(r.status).toBe(400)
@@ -470,7 +520,13 @@ describe('cancelar la venta de una tarjeta (en tienda, el mismo día)', () => {
     m(iniciarCancelacionDeVenta).mockResolvedValue({ giftCardIds: ['g1', 'g2'], bloqueadas: ['g1'] })
     const r = await request(app).post(`${B}/gift-cards/orders/o1/cancel-sale`).send({ operationKey: 'cancela-0001-abc' })
     expect(r.body).toEqual({ success: true, data: { giftCardIds: ['g1', 'g2'] } })
-    expect(iniciarCancelacionDeVenta).toHaveBeenCalledWith('v1', 'o1', { staffId: 'staff-1', operationKey: 'cancela-0001-abc' })
+    // Permisos 4e-3 (hz:1c2e2347:D7): sin `autorizacion`, cancelar corre como hoy.
+    expect(iniciarCancelacionDeVenta).toHaveBeenCalledWith('v1', 'o1', {
+      staffId: 'staff-1',
+      operationKey: 'cancela-0001-abc',
+      autorizacion: undefined,
+      origen: expect.any(Object),
+    })
     expect(audit).not.toHaveBeenCalled()
   })
 
@@ -489,10 +545,14 @@ describe('cancelar la venta de una tarjeta (en tienda, el mismo día)', () => {
       .post(`${B}/gift-cards/orders/o1/release-cancel`)
       .send({ operationKey: 'libera-0001-abc', confirmacionNoDevuelto: true })
     expect(r.body).toEqual({ success: true, data: { released: true } })
+    // Permisos 4e-3 (hz:1c2e2347:D7): sin `autorizacion` ni `cancelacionDesde`, liberar corre como hoy.
     expect(liberarCancelacionDeVenta).toHaveBeenCalledWith('v1', 'o1', {
       staffId: 'staff-1',
       operationKey: 'libera-0001-abc',
       confirmacionNoDevuelto: true,
+      cancelacionDesde: undefined,
+      autorizacion: undefined,
+      origen: expect.any(Object),
     })
     expect(audit).not.toHaveBeenCalled()
   })
@@ -503,7 +563,7 @@ describe('cancelar la venta de una tarjeta (en tienda, el mismo día)', () => {
   ])('🔴 F6: liberar %s → 400 y la tarjeta sigue bloqueada (un timeout no prueba que el dinero no salió)', async (_caso, body) => {
     const r = await request(app).post(`${B}/gift-cards/orders/o1/release-cancel`).send(body)
     expect(r.status).toBe(400)
-    expect(r.body.message).toMatch(/comprobaste que la devolución NO se hizo/)
+    expect(r.body.message).toMatch(/comprobaste que el reembolso NO se hizo/)
     expect(liberarCancelacionDeVenta).not.toHaveBeenCalled()
   })
 })
@@ -614,7 +674,7 @@ describe('cobrar con saldo una venta nueva (pay-new-order)', () => {
       .post(`${B}/gift-cards/pay-new-order`)
       .send({ ...VENTA, items: [] })
     expect(r.status).toBe(400)
-    expect(r.body.message).toBe('Se requiere al menos un item')
+    expect(r.body.message).toBe('Se requiere al menos un producto')
     expect(payGiftCardOnNewOrder).not.toHaveBeenCalled()
   })
 
@@ -767,6 +827,16 @@ describe('Q36: repetir la venta y el código', () => {
     m(createGiftCardOrder).mockResolvedValue({ ...conEstado(['ACTIVE', 'ACTIVE']), replay: false })
     await request(app).post(`${B}/gift-cards/orders`).send(VENTA)
     expect(salida.mock.calls.flatMap(c => c[1])).toEqual([])
+  })
+
+  // Permisos 4e-3 (hz:1c2e2347:D7): la venta nueva con el PIN (bitácora ya escrita en su transacción) no es un reenvío.
+  it('la creación con el PIN (`bitacoraEnLaTx`) no escribe salidas ni otra bitácora, responde 201 sin ese campo', async () => {
+    m(createGiftCardOrder).mockResolvedValue({ ...conEstado(['ACTIVE', 'ACTIVE']), replay: false, bitacoraEnLaTx: true })
+    const r = await request(app).post(`${B}/gift-cards/orders`).send(VENTA)
+    expect(r.status).toBe(201)
+    expect(r.body.data).not.toHaveProperty('bitacoraEnLaTx')
+    expect(salida).not.toHaveBeenCalled()
+    expect(audit).not.toHaveBeenCalled()
   })
 
   it('🔴 Q110: la venta es de la sesión y la bitácora lleva «según el aparato» (no entra a la huella: el servicio recibe el cuerpo)', async () => {

@@ -8,8 +8,12 @@
 
 import { NextFunction, Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
-import { archivarProductos, computeInventoryAvailability } from '../../services/dashboard/product.dashboard.service'
-import { Unit } from '@prisma/client'
+import {
+  archivarProductos,
+  computeInventoryAvailability,
+  negarSiVieneEnCompraAbierta,
+} from '../../services/dashboard/product.dashboard.service'
+import { Prisma, Unit } from '@prisma/client'
 import logger from '../../config/logger'
 import { toLegacyProductPayload } from '../../utils/legacyProductPayload'
 import { productGroupInclude, withVariantFields } from '../../services/product-variants/variantPayload'
@@ -19,6 +23,7 @@ import { logAction } from '../../services/dashboard/activity-log.service'
 import {
   ensureQuantityInventoryRow,
   inventoryMethodForNewProduct,
+  costoViejoNoAplica,
   isNonInventoriable,
   NON_INVENTORIABLE_MESSAGE,
 } from '../../services/dashboard/quantityInventoryRow'
@@ -35,7 +40,12 @@ import { bloquearParaCambiarIva } from '../../services/fiscal/exclusionContable'
 import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service'
 import { ajustarParejaAlProducto } from '../../services/commerce-channels/shopify/shopify.store.service'
 import { categoriaParaProductoSinCategoria } from '../../services/mobile/categoriaGeneral.service'
-import { catalogoMovilCacheado, guardarCatalogoMovil, versionDelCatalogoMovil } from '../../services/mobile/catalogoMovil.cache'
+import {
+  catalogoMovilCacheado,
+  guardarCatalogoMovil,
+  leerConSuVersion,
+  versionDelCatalogoMovil,
+} from '../../services/mobile/catalogoMovil.cache'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -111,21 +121,26 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
     const version = await versionDelCatalogoMovil(venueId)
     let dataJson = version ? catalogoMovilCacheado(venueId, version) : undefined
     if (dataJson === undefined) {
-      const products = await prisma.product.findMany({
-        where: {
-          venueId,
-          active: true,
-          deletedAt: null,
-        },
-        include: productInclude,
-        orderBy: [{ category: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
-      })
+      const leer = (db: Prisma.TransactionClient) =>
+        db.product.findMany({
+          where: {
+            venueId,
+            active: true,
+            deletedAt: null,
+          },
+          include: productInclude,
+          orderBy: [{ category: { displayOrder: 'asc' } }, { displayOrder: 'asc' }, { name: 'asc' }],
+        })
+      // D2 (30-nov): la huella y los productos de una sola foto; la copia se guarda con la huella de ESA foto.
+      const { version: deLaFoto, valor: products } = version
+        ? await leerConSuVersion(venueId, leer)
+        : { version: null, valor: await leer(prisma) }
       const data = products.map(withAvailableQuantity)
       // `catalogAt` es aditivo y sólo vive en la raíz: `data` no cambia para las apps viejas.
-      if (!version) return res.json({ success: true, data, catalogAt })
+      if (!deLaFoto) return res.json({ success: true, data, catalogAt })
       // Con el mismo replacer de la app que usa `res.json` (app.ts): el cuerpo sale idéntico byte por byte.
       dataJson = JSON.stringify(data, req.app?.get('json replacer'))
-      guardarCatalogoMovil(venueId, version, dataJson)
+      guardarCatalogoMovil(venueId, deLaFoto, dataJson)
     }
 
     // Lo mismo que escribiría `res.json({ success: true, data, catalogAt })`, sin volver a convertir `data`.
@@ -364,8 +379,12 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     if (data.cost !== undefined && data.cost !== null) data.cost = parseFloat(String(data.cost))
 
     // Android maps every type it doesn't know to REGULAR and sends `type` on every save (ArticlesModels.kt `productType`,
-    // ArticlesViewModel.updateProduct). On a variant of an inherited type (RETAIL, FOOD…) that echo is not a change: drop it.
-    if (existing.productGroupId && data.type === 'REGULAR' && !ANDROID_KNOWN_PRODUCT_TYPES.includes(existing.type)) delete data.type
+    // ArticlesViewModel.updateProduct). On a type Android can't show (CLASS, EVENT, RETAIL, FOOD…) that echo is not a change:
+    // drop it, with or without a variant family — otherwise editing a class from the POS turned it «Regular» and it left the
+    // schedule (hz:nube0000:na75cfd0). Changing such a type is done from the dashboard. iOS DOES know CLASS and lets
+    // the user pick «Producto» on purpose, so its REGULAR is a real change (it identifies itself with x-device-platform: IOS).
+    const esIos = String(req.headers?.['x-device-platform'] ?? '').toUpperCase() === 'IOS'
+    if (!esIos && data.type === 'REGULAR' && !ANDROID_KNOWN_PRODUCT_TYPES.includes(existing.type)) delete data.type
 
     // Variantes (spec §6): nombre, categoría, foto, tipo e IVA son del padre; la app manda el formulario entero y sólo un
     // cambio REAL responde 409. Una carrera con el agrupado la cierra el trigger (mapeado abajo).
@@ -391,7 +410,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // directo) — el trigger de Product deriva la tupla desde ese único valor.
       const actual = await tx.product.findFirstOrThrow({
         where: { id: productId, venueId },
-        select: { ivaTratamiento: true, taxRate: true, objetoImp: true },
+        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, soldByWeight: true, cost: true },
       })
       const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
       Object.assign(
@@ -422,6 +441,11 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       })
       // Con el estado FINAL (el tipo puede no venir en el cuerpo): revierte toda la escritura.
       if (isNonInventoriable(updated.type, updated.trackInventory)) throw new AppError(NON_INVENTORIABLE_MESSAGE, 400)
+      // hz:fadcb147:D29: cambiar pieza ↔ peso sin el costo nuevo dejaría el de la pieza como el del kilo: se vacía (misma regla que
+      // la ficha). Un costo ilegible («abc» → NaN) no es un costo escrito: `null` sí (vaciarlo a propósito).
+      if (costoViejoNoAplica(actual, updated, data.cost === null || Number.isFinite(data.cost))) {
+        updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: productInclude })
+      }
       // P1-2 (Shopify): pasar a kilo o «por peso», a receta o sin control de existencias suspende la pareja; volver a pieza
       // pide el cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
       await ajustarParejaAlProducto(tx, updated)
@@ -464,12 +488,15 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
     // Verify the product belongs to this venue and is not already deleted
     const existing = await prisma.product.findFirst({
       where: { id: productId, venueId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, name: true },
     })
 
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Producto no encontrado' })
     }
+
+    // hz:78d02b29:D1: con una compra abierta que lo trae, no se archiva (dice el folio y la salida).
+    await negarSiVieneEnCompraAbierta(venueId, productId, existing.name)
 
     // Plan 5 (D1): la misma función de archivado que el dashboard y «Reemplazar menú». En transacción: si era la última
     // variante viva, el padre se archiva con ella (decisión 3c).

@@ -28,7 +28,15 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { NotFoundError } from '../../errors/AppError'
 import { utcTs } from '../../utils/sqlDates'
-import { normalizeNativePaymentMethods, PaymentFilters } from './payment.dashboard.service'
+import {
+  AparatoDeLaFila,
+  AparatosResueltos,
+  aparatoVisto,
+  conAparatosResueltos,
+  desambiguarNombres,
+  normalizeNativePaymentMethods,
+  PaymentFilters,
+} from './payment.dashboard.service'
 import { AmountFilter, amountPredicate, andAll, decimalBind, ilikeContains, orAny, passesAmountFilter } from './listSummary.shared'
 import {
   MINDFORM_NEW_VENUE_ID,
@@ -37,6 +45,7 @@ import {
   shouldIncludeLegacyPayments,
   filterLegacyRowsByMethodSource,
 } from '../legacy/qrPayments.legacy.service'
+import { sqlPaymentIsNotReservationPrepayment } from '../reservation/reservationPrepaymentMarks'
 
 /** Los filtros que hoy aplica `Payments.tsx` en el navegador, encima del listado. */
 export interface PaymentClientFilters {
@@ -73,6 +82,26 @@ export interface PaymentsSummary {
 
 const P = Prisma.raw('p')
 
+/** Espejo SQL de `aparatosWhere` (payment.dashboard.service.ts): mismo OR, misma regla de «Sin aparato». */
+function aparatosSql(a: AparatosResueltos): Prisma.Sql {
+  const or: Prisma.Sql[] = []
+  // { terminalId: { in } }
+  if (a.terminalIds.length > 0) or.push(Prisma.sql`${P}."terminalId" IN (${Prisma.join(a.terminalIds)})`)
+  // { terminalId: null, createdByDeviceUid: { in } }
+  if (a.deviceUids.length > 0) {
+    or.push(Prisma.sql`${P}."terminalId" IS NULL AND ${P}."createdByDeviceUid" IN (${Prisma.join(a.deviceUids)})`)
+  }
+  // { terminalId: null, OR: [{ createdByDeviceUid: null }, { createdByDeviceUid: { notIn } }] } | { terminalId: null }
+  if (a.sinAparato) {
+    or.push(
+      a.uidsDelNegocio.length > 0
+        ? Prisma.sql`${P}."terminalId" IS NULL AND (${P}."createdByDeviceUid" IS NULL OR ${P}."createdByDeviceUid" NOT IN (${Prisma.join(a.uidsDelNegocio)}))`
+        : Prisma.sql`${P}."terminalId" IS NULL`,
+    )
+  }
+  return orAny(or) // sin partes: FALSE, como el `{ id: { in: [] } }` de Prisma
+}
+
 /** Espejo SQL de `buildPaymentsWhereClause(venueId, filters)`. */
 export function paymentsSqlScope(venueId: string, filters?: PaymentFilters): Prisma.Sql {
   const parts: Prisma.Sql[] = [
@@ -107,6 +136,11 @@ export function paymentsSqlScope(venueId: string, filters?: PaymentFilters): Pri
     parts.push(Prisma.sql`${P}."processedById" IN (${Prisma.join(filters.staffIds)})`)
   } else if (filters.staffId) {
     parts.push(Prisma.sql`${P}."processedById" = ${filters.staffId}`)
+  }
+  // { AND: [aparatosWhere] } — filtro «Aparato», ya resuelto por conAparatosResueltos
+  if (filters.deviceIds && filters.deviceIds.length > 0) {
+    if (!filters.aparatos) throw new Error('paymentsSqlScope: deviceIds sin resolver (usa conAparatosResueltos)')
+    parts.push(aparatosSql(filters.aparatos))
   }
   // { createdAt: { gte, lte } } — 🔴 siempre utcTs: un bind pelón corre 6 h en local
   if (filters.startDate) parts.push(Prisma.sql`${P}."createdAt" >= ${utcTs(new Date(filters.startDate))}`)
@@ -216,20 +250,26 @@ type GroupRow = {
 /**
  * UNA pasada sobre los pagos del alcance: los agregados "de las pestañas" y los "de las
  * tarjetas" salen del mismo escaneo con `FILTER (WHERE …)`. Sin filtros del cliente el
- * segundo juego es idéntico al primero (el FILTER es `TRUE`).
+ * segundo juego es idéntico al primero, salvo «Pagado en línea» (abajo).
+ *
+ * hz:fa9494ad:D14: el anticipo de una reserva aplicado a su cuenta, y su reverso, son renglones
+ * de la lista (la cajera los ve en la cuenta), pero ese dinero no se movió ese día. Las pestañas
+ * los cuentan, para cuadrar con la lista; las tarjetas de dinero no. Por eso `filteredTotal`
+ * puede ser menor que el conteo del listado con los mismos filtros.
  */
 async function groupPayments(
   scope: Prisma.Sql,
   clientScope: Prisma.Sql,
 ): Promise<{ groups: PaymentSummaryGroup[]; filteredGroups: PaymentSummaryGroup[] }> {
+  const deTarjetas = Prisma.sql`(${clientScope}) AND ${sqlPaymentIsNotReservationPrepayment('p')}`
   const rows = await prisma.$queryRaw<GroupRow[]>`
     SELECT p."status"::text AS "status", p."type"::text AS "type",
            COUNT(*)::int AS "count",
            COALESCE(SUM(p."amount"), 0) AS "amount",
            COALESCE(SUM(p."tipAmount"), 0) AS "tipAmount",
-           COUNT(*) FILTER (WHERE ${clientScope})::int AS "fcount",
-           COALESCE(SUM(p."amount") FILTER (WHERE ${clientScope}), 0) AS "famount",
-           COALESCE(SUM(p."tipAmount") FILTER (WHERE ${clientScope}), 0) AS "ftipAmount"
+           COUNT(*) FILTER (WHERE ${deTarjetas})::int AS "fcount",
+           COALESCE(SUM(p."amount") FILTER (WHERE ${deTarjetas}), 0) AS "famount",
+           COALESCE(SUM(p."tipAmount") FILTER (WHERE ${deTarjetas}), 0) AS "ftipAmount"
     FROM "Payment" p
     WHERE ${scope}
     GROUP BY p."status", p."type"
@@ -283,6 +323,7 @@ async function foldLegacyPages(
   const legacyFilter = {
     methods: filters?.methods ?? (filters?.method ? [filters.method] : undefined),
     sources: filters?.sources ?? (filters?.source ? [filters.source] : undefined),
+    devices: filters?.deviceIds,
   }
   if (!shouldIncludeLegacyPayments(legacyFilter)) return { groups, filteredGroups, legacyUnavailable: false }
   const withClient = hasClientFilters(client)
@@ -292,12 +333,11 @@ async function foldLegacyPages(
     rows => {
       const legacy = filterLegacyRowsByMethodSource(rows, legacyFilter)
       groups = foldRowsIntoGroups(groups, legacy)
-      filteredGroups = withClient
-        ? foldRowsIntoGroups(
-            filteredGroups,
-            legacy.filter(row => paymentRowPassesClientFilters(row, client)),
-          )
-        : groups
+      // hz:fa9494ad:D14: sin filtros del cliente las tarjetas tampoco son las pestañas (no llevan «Pagado en línea»).
+      filteredGroups = foldRowsIntoGroups(
+        filteredGroups,
+        withClient ? legacy.filter(row => paymentRowPassesClientFilters(row, client)) : legacy,
+      )
     },
   )
   return { groups, filteredGroups, legacyUnavailable: unavailable }
@@ -308,7 +348,8 @@ export async function getPaymentsSummary(
   filters?: PaymentFilters,
   client?: PaymentClientFilters,
 ): Promise<PaymentsSummary> {
-  if (!venueId) throw new NotFoundError('Venue ID es requerido')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
+  filters = await conAparatosResueltos(venueId, filters)
 
   const withClient = hasClientFilters(client)
   const nativos = await groupPayments(paymentsSqlScope(venueId, filters), withClient ? paymentsClientSqlScope(client) : Prisma.sql`TRUE`)
@@ -338,6 +379,8 @@ export interface PaymentFilterOptions {
   sources: string[]
   waiters: Array<{ id: string; firstName: string; lastName: string }>
   cardBrands: string[]
+  /** Aparatos (terminales y POS) que aparecen en los cobros. «Sin aparato» no viene aquí: el dashboard lo ofrece siempre. */
+  devices: AparatoDeLaFila[]
 }
 
 const uniqSorted = (values: Array<string | null | undefined>): string[] =>
@@ -350,7 +393,7 @@ const uniqSorted = (values: Array<string | null | undefined>): string[] =>
  * y dos búsquedas por id para los nombres — no cinco escaneos en paralelo.
  */
 export async function getPaymentFilterOptions(venueId: string): Promise<PaymentFilterOptions> {
-  if (!venueId) throw new NotFoundError('Venue ID es requerido')
+  if (!venueId) throw new NotFoundError('El ID de la sucursal es requerido')
   const scope = paymentsSqlScope(venueId)
 
   const [facets] = await prisma.$queryRaw<
@@ -360,25 +403,32 @@ export async function getPaymentFilterOptions(venueId: string): Promise<PaymentF
       sources: string[] | null
       staffIds: string[] | null
       brands: string[] | null
+      terminalIds: string[] | null
+      deviceUids: string[] | null
     }>
   >`
     SELECT array_agg(DISTINCT p."merchantAccountId") FILTER (WHERE p."merchantAccountId" IS NOT NULL) AS "merchantIds",
            array_agg(DISTINCT p."method"::text) AS "methods",
            array_agg(DISTINCT p."source"::text) AS "sources",
            array_agg(DISTINCT p."processedById") FILTER (WHERE p."processedById" IS NOT NULL) AS "staffIds",
-           array_agg(DISTINCT ${BRAND_SQL}) FILTER (WHERE ${BRAND_SQL} <> '') AS "brands"
+           array_agg(DISTINCT ${BRAND_SQL}) FILTER (WHERE ${BRAND_SQL} <> '') AS "brands",
+           array_agg(DISTINCT p."terminalId") FILTER (WHERE p."terminalId" IS NOT NULL) AS "terminalIds",
+           array_agg(DISTINCT p."createdByDeviceUid") FILTER (WHERE p."createdByDeviceUid" IS NOT NULL) AS "deviceUids"
     FROM "Payment" p
     WHERE ${scope}
   `
   const merchantIds = facets?.merchantIds ?? []
   const staffIds = facets?.staffIds ?? []
+  const terminalIds = facets?.terminalIds ?? []
+  const deviceUids = facets?.deviceUids ?? []
 
-  const [merchantAccounts, waiters] = await Promise.all([
+  const [merchantAccounts, waiters, devices] = await Promise.all([
     merchantIds.length > 0
       ? prisma.merchantAccount.findMany({
           where: { id: { in: merchantIds } },
           select: { id: true, displayName: true, externalMerchantId: true },
           orderBy: [{ displayName: 'asc' }, { externalMerchantId: 'asc' }],
+          take: merchantIds.length, // una fila por id: el tope ES el conteo
         })
       : Promise.resolve([]),
     staffIds.length > 0
@@ -386,6 +436,16 @@ export async function getPaymentFilterOptions(venueId: string): Promise<PaymentF
           where: { id: { in: staffIds } },
           select: { id: true, firstName: true, lastName: true },
           orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
+          take: staffIds.length, // una fila por id: el tope ES el conteo
+        })
+      : Promise.resolve([]),
+    // Los de la TPV por su id (aunque ya estén en otro negocio) y los del POS por su uid EN ESTE negocio.
+    terminalIds.length > 0 || deviceUids.length > 0
+      ? prisma.terminal.findMany({
+          where: { OR: [{ id: { in: terminalIds } }, { venueId, deviceUid: { in: deviceUids } }] },
+          select: { id: true, name: true, venueId: true },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          take: terminalIds.length + deviceUids.length,
         })
       : Promise.resolve([]),
   ])
@@ -403,5 +463,9 @@ export async function getPaymentFilterOptions(venueId: string): Promise<PaymentF
     sources: uniqSorted([...(facets?.sources ?? []), ...legacy.sources]),
     waiters,
     cardBrands: uniqSorted([...(facets?.brands ?? []), ...legacy.cardBrands]),
+    devices: await desambiguarNombres(
+      venueId,
+      devices.map(t => aparatoVisto(venueId, t)),
+    ),
   }
 }

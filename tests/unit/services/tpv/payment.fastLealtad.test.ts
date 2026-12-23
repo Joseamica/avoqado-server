@@ -187,6 +187,9 @@ function installTransaction() {
   return { txOrderUpdate }
 }
 
+// hz:ddfcd1d0:D5 (Codex r5 #4): la orden nace con un id que el servidor genera antes de crearla; se marca y premia ESA orden.
+const idDeLaOrdenCreada = () => prismaMock.order.create.mock.calls[0][0].data.id ?? 'fast-order-1'
+
 const marcaDeLealtad = (txOrderUpdate: jest.Mock) =>
   txOrderUpdate.mock.calls.map(c => c[0]).find((a: any) => a?.data && 'loyaltyEligibleAt' in a.data)
 
@@ -203,7 +206,7 @@ describe('recordFastPayment — la venta rápida da lealtad (Amaena, 14-sep-2026
 
     const marca = marcaDeLealtad(txOrderUpdate)
     expect(marca).toBeDefined()
-    expect(marca.where).toMatchObject({ id: 'fast-order-1' })
+    expect(marca.where).toMatchObject({ id: idDeLaOrdenCreada() })
     expect(marca.data.loyaltyEligibleAt).toBeInstanceOf(Date)
     expect(marca.data.loyaltyStaffId).toBe('staff-1')
     expect(ops.indexOf('tx.order.update')).toBeLessThan(ops.indexOf('commit'))
@@ -215,7 +218,7 @@ describe('recordFastPayment — la venta rápida da lealtad (Amaena, 14-sep-2026
     await recordFastPayment(VENUE, cobroRapido(), 'user-1')
 
     expect(award).toHaveBeenCalledTimes(1)
-    expect(award.mock.calls[0][0]).toMatchObject({ venueId: VENUE, orderId: 'fast-order-1', staffId: 'staff-1', orderTotal: 100 })
+    expect(award.mock.calls[0][0]).toMatchObject({ venueId: VENUE, orderId: idDeLaOrdenCreada(), staffId: 'staff-1', orderTotal: 100 })
     expect(ops.indexOf('awardLoyaltyForPaidOrder')).toBeGreaterThan(ops.indexOf('commit'))
   })
 

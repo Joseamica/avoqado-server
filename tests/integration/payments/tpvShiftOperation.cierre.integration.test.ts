@@ -11,7 +11,6 @@ import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
 import { closeShiftForVenueWithResult } from '@/services/tpv/shift.tpv.service'
 import { ShiftCloseWatchdogJob } from '@/jobs/shift-close-watchdog.job'
-import { CashClosePairReconcilerJob } from '@/jobs/cash-close-pair-reconciler.job'
 import { registerShiftOperationTools } from '@/mcp/tools/shiftOperations'
 import { resolveScope } from '@/mcp/scope'
 
@@ -192,6 +191,34 @@ describe('durable CLOSE — real isolated Postgres', () => {
       operation: { state: 'APPLIED' },
       shift: { id: n.shiftId, cashDeclared: '510.00' },
     })
+  })
+
+  // hz:1d10e3f9:D2 — un cierre hecho sin red lo entrega la sesión de quien esté dentro después. Quien cerró es quien tocó
+  // «Cerrar caja» (lo manda la terminal), si es del equipo activo de este negocio; la sesión sólo queda como quien lo entregó.
+  it.each([
+    ['active team member: shift and drawer are credited to who touched', true],
+    ['deactivated before syncing: stays with who delivered (same rule as queued sales)', false],
+  ])('offline close touched by a cashier and delivered by another session — %s', async (_caso, activa) => {
+    const n = await fixture()
+    const cajera = await prisma.staff.create({
+      data: { firstName: 'Quien', lastName: 'Toco', email: `${cuid()}@staff.test`, active: true },
+    })
+    await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: cajera.id, role: 'CASHIER', active: activa } })
+
+    const r = await close(n, body(n, { staffId: cajera.id }))
+
+    const quien = activa ? cajera.id : n.staffId
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ data: { id: n.shiftId, closedById: quien }, operation: { state: 'APPLIED', pairStatus: 'COMPLETE' } })
+    expect(await prisma.cashDrawerSession.findFirstOrThrow({ where: { id: n.drawerId, venueId: n.venueId } })).toMatchObject({
+      status: 'CLOSED',
+      closedByStaffId: quien,
+      closedByName: activa ? 'Quien Toco' : 'Actual Actor',
+    })
+    // Quien lo entregó no se pierde, y lo que dijo la terminal tampoco.
+    const durable = await operation(n)
+    expect(durable.actorStaffId).toBe(n.staffId)
+    expect(durable.requestJson).toMatchObject({ declaredStaffId: cajera.id })
   })
 
   it('two simultaneous gestures sign once; loser retries to durable CONFLICT with its own evidence', async () => {
@@ -421,7 +448,8 @@ describe('durable CLOSE — real isolated Postgres', () => {
     }
   })
 
-  it('failure closing the drawer leaves a truthful durable half; real reconciler repairs it and GET reports COMPLETE', async () => {
+  // Codex vc-r3-final #9 y #10: la gaveta se cierra en la MISMA transacción que firma el turno y guarda la respuesta de la llave.
+  it('failure closing the drawer undoes the whole close (no half signed); the retry with the same key signs both halves', async () => {
     const n = await fixture(),
       input = body(n)
     await prisma.$executeRawUnsafe(`CREATE FUNCTION s2_drawer_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -430,17 +458,19 @@ describe('durable CLOSE — real isolated Postgres', () => {
       'CREATE TRIGGER s2_drawer_failure BEFORE UPDATE ON "CashDrawerSession" FOR EACH ROW EXECUTE FUNCTION s2_drawer_failure()',
     )
     try {
-      const r = await close(n, input)
-      expect(r.status).toBe(200)
-      expect(r.body.operation).toMatchObject({ state: 'APPLIED', pairStatus: 'PENDING' })
-      expect(r.body.reconciliation).not.toHaveProperty('cashDrawer')
-      expect((await operation(n)).resultJson).toMatchObject({ operation: { pairStatus: 'PENDING' } })
+      expect((await close(n, input)).status).toBe(500)
+      const turno = await prisma.shift.findFirstOrThrow({ where: { id: n.shiftId, venueId: n.venueId } })
+      expect(turno.status).toBe('OPEN')
+      expect(turno.cashDifference).toBeNull()
+      expect((await prisma.cashDrawerSession.findFirstOrThrow({ where: { id: n.drawerId, venueId: n.venueId } })).status).toBe('OPEN')
+      expect((await operation(n)).state).toBe('PENDING')
+      expect(await auditCount(n)).toBe(0)
     } finally {
       await dropTrigger('CashDrawerSession', 's2_drawer_failure')
     }
-    const job = new CashClosePairReconcilerJob({ cron: { start() {}, async stop() {} } })
-    expect((await job.runNow()).repaired).toBeGreaterThanOrEqual(1)
-    expect((await status(n)).body.operation.pairStatus).toBe('COMPLETE')
+    const retry = await close(n, input)
+    expect(retry.status).toBe(200)
+    expect(retry.body.operation).toMatchObject({ state: 'APPLIED', pairStatus: 'COMPLETE' })
     expect(
       (await prisma.cashDrawerSession.findFirstOrThrow({ where: { id: n.drawerId, venueId: n.venueId } })).actualAmount?.toString(),
     ).toBe('510')
@@ -482,6 +512,21 @@ describe('durable CLOSE — real isolated Postgres', () => {
         expect((await prisma.cashDrawerSession.findFirstOrThrow({ where: { id: n.drawerId, venueId: n.venueId } })).actualAmount).toBeNull()
       }
     }
+  })
+
+  // D1 (choques, 24-nov): otra persona u otro aparato ya cerró la caja; la cajera lo lee en español.
+  it('a legacy close over an already closed shift answers 400 in Spanish and changes nothing', async () => {
+    const n = await fixture()
+    expect((await close(n, { cashDeclared: 600 })).status).toBe(200)
+    const cerrado = await prisma.shift.findFirstOrThrow({ where: { id: n.shiftId, venueId: n.venueId } })
+
+    const r = await close(n, { cashDeclared: 999 })
+
+    expect(r.status).toBe(400)
+    expect(r.body.message).toBe('Esta caja ya se cerró: pudo cerrarla otra persona u otro aparato. Actualiza la pantalla.')
+    const despues = await prisma.shift.findFirstOrThrow({ where: { id: n.shiftId, venueId: n.venueId } })
+    expect(despues.cashDeclared?.toString()).toBe(cerrado.cashDeclared?.toString())
+    expect(despues.endTime).toEqual(cerrado.endTime)
   })
 
   it('exact GET checks current read permission, active actor, venue and authenticated terminal; no internal request/serial leaks', async () => {

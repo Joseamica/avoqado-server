@@ -13,7 +13,7 @@ const staff = z.object({ email: text.email('Correo inválido'), firstName: text,
 const linkedWizardSchema = z.object({
   documentRequest: selectionSchema,
   organization: z.object({
-    mode: z.enum(['existing', 'new'], { errorMap: () => ({ message: 'Selecciona una organización' }) }),
+    mode: z.enum(['existing', 'new'], { errorMap: () => ({ message: 'Selecciona un negocio' }) }),
     id: identifier.optional(),
     name: text.optional(),
     email: text.optional(),

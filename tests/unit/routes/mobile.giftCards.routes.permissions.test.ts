@@ -47,7 +47,10 @@ function inspeccionar(method: string, path: string): Ruta | undefined {
     const h = capas.map(c => c.handle)
     return {
       autenticada: h.includes(authenticateTokenMiddleware),
-      permiso: h.find(x => typeof x?.requiredPermission === 'string')?.requiredPermission,
+      // Permisos 4e-2 (hz:1c2e2347:D7): «Regresar el saldo» pide su permiso por `conAutorizacionAtada` (un solo permiso, o el PIN atado).
+      permiso:
+        h.find(x => typeof x?.requiredPermission === 'string')?.requiredPermission ??
+        h.find(x => Array.isArray(x?.requiredPermissions) && x.requiredPermissions.length === 1)?.requiredPermissions[0],
       plan: h.find(x => typeof x?.featureCode === 'string')?.featureCode,
       limitada: giftCardLookupRateLimiters.every(l => h.includes(l)),
       limitadaPorFallos: giftCardPayFailureRateLimiters.every(l => h.includes(l)),
@@ -71,6 +74,7 @@ const RUTAS: Array<[string, string, string]> = [
   ['post', CONSULTAR, 'giftCards:read'],
   ['post', COBRAR, 'giftCards:redeem'],
   ['get', '/venues/:venueId/gift-cards/payments/:idempotencyKey', 'giftCards:redeem'],
+  ['post', '/venues/:venueId/gift-cards/payments/:idempotencyKey/close', 'giftCards:redeem'],
   ['post', REGRESAR, 'giftCards:redeem'],
   ['post', '/venues/:venueId/gift-cards/orders/:orderId/cancel-sale', 'giftCards:manage'],
   ['post', '/venues/:venueId/gift-cards/orders/:orderId/release-cancel', 'giftCards:manage'],
@@ -195,7 +199,7 @@ describe('rutas del POS de tarjetas de regalo', () => {
     const params = { venueId: 'v1', orderId: 'o1' }
     const sin = liberarCancelacionSchema.safeParse({ params, body: { operationKey: 'libera-0001-abc' } })
     expect(sin.success).toBe(false)
-    expect(JSON.stringify(sin.error?.issues)).toMatch(/comprobaste que la devolución NO se hizo/)
+    expect(JSON.stringify(sin.error?.issues)).toMatch(/comprobaste que el reembolso NO se hizo/)
     expect(
       liberarCancelacionSchema.safeParse({ params, body: { operationKey: 'libera-0001-abc', confirmacionNoDevuelto: true } }).success,
     ).toBe(true)
@@ -410,7 +414,8 @@ describe('S4: el límite de mostrar códigos', () => {
   it('🔴 las tres llevan la MISMA instancia, justo después del permiso; ninguna otra ruta de tarjetas la lleva', () => {
     for (const ruta of REVELAR) {
       const h = capasDe('post', ruta)
-      const permiso = h.findIndex(x => typeof x?.requiredPermission === 'string')
+      // Permisos 4e-3 (hz:1c2e2347:D7): la cuenta entera pide su permiso por `conAutorizacionAtada` (o el PIN con que se vendió).
+      const permiso = h.findIndex(x => typeof x?.requiredPermission === 'string' || Array.isArray(x?.requiredPermissions))
       expect({ ruta, limite: h.slice(permiso + 1, permiso + 1 + giftCardRevealRateLimiters.length) }).toEqual({
         ruta,
         limite: giftCardRevealRateLimiters,

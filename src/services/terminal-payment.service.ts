@@ -25,7 +25,14 @@ import { terminalRegistry, normalizeTerminalId } from '../communication/sockets/
 import { PATRON_SQL_TRIM_COMO_JS } from '../utils/terminalSerial'
 import { estadoBancarioSql } from './tpv/estadoBancario'
 import { cobradoQueCubreEnTx } from './shared/saldoReabiertoAlReembolsar'
-import { candadoDeIntento, candadoDeSolicitud, llaveDeIntento, OPCIONES_DE_TRANSACCION_DEL_INTENTO } from './tpv/candadoDeIntento'
+import {
+  candadoDeIntento,
+  candadoDeSolicitud,
+  llaveDeIntento,
+  NS_CANDADO_INTENTO,
+  NS_CANDADO_SOLICITUD,
+  OPCIONES_DE_TRANSACCION_DEL_INTENTO,
+} from './tpv/candadoDeIntento'
 import { puertaDelDinero } from './tpv/avisosNoGuardados'
 import { solicitudDelRegistro } from './tpv/identidadDelCobro'
 import {
@@ -49,6 +56,7 @@ import { getContext, runOutsideContext, runWithContext } from '../observability/
 import { sondaReportoActiva } from './tpv/sondaActiva'
 import socketManager from '../communication/sockets/managers/socketManager'
 import logger from '../config/logger'
+import { VENUE_SALES_DISABLED } from '@/utils/ventasApagadas'
 import AppError, {
   BadRequestError,
   ConflictError,
@@ -62,6 +70,7 @@ import { resolveTerminalRefundTarget } from './tpv/terminalRefundTarget'
 import { exigirQueNoRijaSoloSaldoEnTerminal } from './storeCredit/soloSaldoEnTerminal'
 import { marcarDevolucionEnTerminal } from './storeCredit/terminalRefundMarker'
 import { esRappiEnEfectivo, MENSAJE_RAPPI_SOLO_EFECTIVO } from './shared/rappiEfectivoGuard'
+import { TECHO_DE_LA_RANURA_MS, techoCumplidoSql, TOPE_DEL_BARRIDO_DEL_TECHO, VENTANA_DE_EJECUCION_MS } from './tpv/techoDeEjecucionViva'
 import { computeOrderBalance } from './shared/orderBalance'
 import { isCardOnlineOrderInTx, MENSAJE_PAGADO_CON_TARJETA, ONLINE_ORDER_PAID_BY_CARD } from './online-ordering/card/guards'
 import { exigirCancelacionParaDevolverEnTerminal } from './giftCards/giftCardCancel.service'
@@ -69,6 +78,17 @@ import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { logAction } from './dashboard/activity-log.service'
 import { sendOpsAlert } from './alerts/opsAlert.service'
 import { getVenuesEstrictos } from './terminal-payment-strictness'
+import {
+  APROBADO_SIN_REGISTRO_MS,
+  entrarSinRespuesta,
+  SIN_FINAL_TRAS_ACUSE_MS,
+  sinRespuestaMs,
+  TOPE_DE_UNA_LLAMADA_AL_SDK_MS,
+  SIN_ACUSE_TRAS_ENVIO_MS,
+  TOPE_DE_INTENTOS_POR_SOLICITUD,
+  TOPE_SIGO_TRAS_CANCEL_MS,
+  type CausaSinRespuesta,
+} from './tpv/sinRespuesta'
 import {
   procedenciaDelPagoDeSolicitud,
   whereElegibleComoCobroDeSolicitud,
@@ -137,6 +157,8 @@ export interface TerminalPaymentResult {
   claimedSuccess?: Record<string, unknown>
   /** La espera se cerró porque el cajero canceló desde el POS. Interna: el controlador baja el log a info y NO la expone. */
   cancelRequested?: true
+  /** Cobro simple · S1: por qué quedó «sin respuesta» (en el sobre y, al cerrarla, en la respuesta). Aditivo. */
+  noChargeCause?: CausaSinRespuesta
   paymentId?: string
   transactionId?: string
   cardDetails?: {
@@ -186,6 +208,11 @@ export interface TerminalPaymentStatus {
    * y la regla del repo es que el mensaje de un rechazo lo escribe el servidor.
    */
   errorMessage?: string | null
+  /**
+   * Cobro simple · S1: por qué quedó «no cobrado» por silencio (`NO_RESPONSE` · `ACK_TIMEOUT` · `TERMINAL_GONE`). ADITIVO y sólo con
+   * `outcomeEvidence: NO_EVIDENCE_AFTER_WINDOW`: las apps publicadas lo ignoran y pintan ese desenlace como «puedes volver a cobrar».
+   */
+  noChargeCause?: CausaSinRespuesta | null
   createdAt: string // ISO
   updatedAt: string // ISO
 }
@@ -351,12 +378,11 @@ const PAYMENT_DELIVERY_ACK_TIMEOUT_MS = 5_000
 const RECEIPT_PRINT_TIMEOUT_MS = 30_000 // 30 seconds
 // Sólo se espera el ACK de "abrí la pantalla", no que alguien pase la tarjeta.
 const REFUND_OPEN_TIMEOUT_MS = 20_000 // 20 seconds
-const CANCEL_GRACE_MS = 30_000 // watchdog grace before a CANCEL_REQUESTED row is resolved
-// Connectivity is diagnostic only; a heartbeat never proves the SDK stopped.
-const TERMINAL_ALIVE_WINDOW_MS = 5 * 60_000
 // After an automatic/manual release, a payment recorded WITHOUT the request id (old queues) still
 // has to reach the row: released rows are swept for this long.
 const RELEASED_LATE_RECONCILE_WINDOW_MS = 30 * 60_000
+/** D26: cuánto se barre, desde el cancel del POS, una solicitud soltada (el registro tardío de la cola, medido: 65 s – 3 h). */
+const BARRIDO_DE_LAS_CANCELADAS_MS = 3 * 60 * 60_000
 /**
  * Ronda 3 (P1-A): el horizonte de la RED DURABLE — «¿hay un Payment LIGADO a una solicitud liberada?» ya no depende de los 30
  * minutos de arriba. Se mide por `createdAt` (nunca por `updatedAt`, que la propia re-retención mueve) y son 7 días: acota el
@@ -474,21 +500,20 @@ export const SOLTAR_RANURA_TRAS_CIERRE_MS = 10_000
 /** S2: cuántas filas con el cese acreditado mira el watchdog por pasada (cursor propio, el resto en la siguiente). */
 const TOPE_DEL_BARRIDO_TRAS_CIERRE = 200
 
-// Statuses that HOLD the per-terminal slot (must match the partial UNIQUE index
-// in the migration). UNKNOWN holds the slot on purpose — a terminal whose
-// outcome we can't determine may still be mid-charge, so we never free it blind.
-const SLOT_HELD: TerminalPaymentRequestStatus[] = [
-  TerminalPaymentRequestStatus.PENDING,
-  TerminalPaymentRequestStatus.SENT,
-  TerminalPaymentRequestStatus.CANCEL_REQUESTED,
-  TerminalPaymentRequestStatus.UNKNOWN,
-]
-// A live request still awaiting its result (subset of SLOT_HELD, excludes UNKNOWN).
+// A live request still awaiting its result.
 const IN_FLIGHT: TerminalPaymentRequestStatus[] = [
   TerminalPaymentRequestStatus.PENDING,
   TerminalPaymentRequestStatus.SENT,
   TerminalPaymentRequestStatus.CANCEL_REQUESTED,
 ]
+/**
+ * 🔴 Cobro simple · S1 (22-nov): la RANURA de la terminal sólo existe mientras el cobro está EN VUELO (= el índice parcial de la
+ * migración `20261122230000`). Antes también la retenía UNKNOWN («nunca liberar a ciegas»), y eso es lo que trabó terminales 25 y
+ * 8 min en un negocio. Ahora una duda no aparta la terminal: la espera de ≤ 10 s es de ESA cuenta (`SIN_DESENLACE`).
+ */
+const SLOT_HELD: TerminalPaymentRequestStatus[] = IN_FLIGHT
+/** S1: sin desenlace = en vuelo o en sus 10 s de «sin respuesta» (UNKNOWN). Lo que cerca la CUENTA y lo que admite un hecho tardío. */
+export const ESTADOS_SIN_DESENLACE: TerminalPaymentRequestStatus[] = [...IN_FLIGHT, TerminalPaymentRequestStatus.UNKNOWN]
 
 /**
  * Procedencia de una ENTREGA (Codex, 11-sep): se escribe ANTES de emitir, por solicitud. `LEGACY` = socket sin
@@ -577,10 +602,10 @@ const EVIDENCIA_NO_ACREDITADA: Prisma.TerminalPaymentRequestWhereInput = {
  * la terminal sin que nadie hubiera acreditado nada. La equivalencia con la función la fija una prueba de tabla
  * contra Postgres real (`terminalPaymentRecovery.integration.test.ts`), no una lectura del código.
  */
-export const UNRESOLVED_FINANCIAL_OUTCOME: Prisma.TerminalPaymentRequestWhereInput = {
+const SIN_DESENLACE_CANONICO: Prisma.TerminalPaymentRequestWhereInput = {
   OR: [
     // En vuelo, UNKNOWN y TIMED_OUT: ningún `failureCode` los acredita.
-    { status: { in: [...SLOT_HELD, TerminalPaymentRequestStatus.TIMED_OUT] } },
+    { status: { in: [...ESTADOS_SIN_DESENLACE, TerminalPaymentRequestStatus.TIMED_OUT] } },
     // COMPLETED sin `Payment`: el estado dice «cerrada», pero nada prueba el dinero. La cadena VACÍA cuenta como
     // ausente igual que NULL (`paymentId` es referencia blanda, sin FK) — así el SQL dice lo mismo que la función.
     { status: TerminalPaymentRequestStatus.COMPLETED, OR: [{ paymentId: null }, { paymentId: '' }] },
@@ -607,6 +632,28 @@ export const UNRESOLVED_FINANCIAL_OUTCOME: Prisma.TerminalPaymentRequestWhereInp
 }
 
 /**
+ * 🔴 Cobro simple · S1 (22-nov): la CERCA de la CUENTA. Una venta no admite otro cobro (en ninguna terminal) ni se cancela mientras
+ * su cobro está EN VUELO o en sus ≤ 10 s de «sin respuesta» (UNKNOWN). Después, libre: el «no cobrado» por silencio lo escribe
+ * `cerrarSinRespuesta` y un aprobado tardío se registra igual, con aviso al dueño. Lo que antes quedaba «en duda» para siempre
+ * (TIMED_OUT, FAILED sin código acreditado, CANCELLED sin `ACCEPTED`) ya no espera a que una persona lo declare: cerca sólo hasta que
+ * el barrido lo cierra (Codex S1 r2, R2-2 y R2-9). Sí cerca, porque ahí el banco YA dijo que sí: COMPLETED sin `Payment` y la venta retenida con un aprobado conocido sin
+ * registrar. La duda del DESENLACE (lo que ve el POS) la sigue
+ * dando `desenlaceCanonico`; esto es sólo la cerca. Espejo SQL: `unresolvedFinancialOutcomeSql` (misma prueba contra Postgres).
+ */
+export const UNRESOLVED_FINANCIAL_OUTCOME: Prisma.TerminalPaymentRequestWhereInput = {
+  OR: [
+    { status: { in: ESTADOS_SIN_DESENLACE } },
+    { status: TerminalPaymentRequestStatus.COMPLETED, OR: [{ paymentId: null }, { paymentId: '' }] },
+    // Codex S1 r2 (R2-2): TODA TIMED_OUT sin `Payment`, como en develop. S1 ya no escribe TIMED_OUT; las viejas (con un aprobado
+    // guardado o no) cercan hasta que el barrido las cierra (≤ 1 pasada), sin carrera al publicar.
+    { status: TerminalPaymentRequestStatus.TIMED_OUT, OR: [{ paymentId: null }, { paymentId: '' }] },
+    // Codex S1 r2 (R2-9): y, por lo mismo, las FAILED y CANCELLED viejas sin desenlace acreditado (la lista blanca de develop). Con
+    // un aprobado conocido el barrido las pasa a UNKNOWN; sin él, a «no cobrado». Ninguna cerca dura más que una pasada.
+    { AND: [SIN_DESENLACE_CANONICO, { status: { in: [TerminalPaymentRequestStatus.FAILED, TerminalPaymentRequestStatus.CANCELLED] } }] },
+  ],
+}
+
+/**
  * R50 (tienda híbrida): `UNRESOLVED_FINANCIAL_OUTCOME` en SQL crudo, rama por rama y con las MISMAS constantes, para el `NOT EXISTS`
  * con el que los barridos acotados de vencer excluyen en su lectura la cuenta que la guarda de cancelar
  * (`findChargeBlockingOrderCancel`) rechazaría; Prisma no puede, porque `orderId` es referencia blanda (no hay relación desde `Order`).
@@ -618,10 +665,12 @@ export const UNRESOLVED_FINANCIAL_OUTCOME: Prisma.TerminalPaymentRequestWhereInp
 export function unresolvedFinancialOutcomeSql(r: string): Prisma.Sql {
   const col = (nombre: string) => Prisma.raw(`${r}."${nombre}"`)
   const status = Prisma.raw(`${r}.status::text`)
+  const sinPago = Prisma.sql`(${col('paymentId')} IS NULL OR ${col('paymentId')} = '')`
   const evidencia = Prisma.raw(`(${r}."resultJson" #> '{outcomeEvidence}')`)
   return Prisma.sql`(
-    ${status} IN (${Prisma.join([...SLOT_HELD, TerminalPaymentRequestStatus.TIMED_OUT])})
-    OR (${status} = ${TerminalPaymentRequestStatus.COMPLETED} AND (${col('paymentId')} IS NULL OR ${col('paymentId')} = ''))
+    ${status} IN (${Prisma.join(ESTADOS_SIN_DESENLACE)})
+    OR (${status} = ${TerminalPaymentRequestStatus.COMPLETED} AND ${sinPago})
+    OR (${status} = ${TerminalPaymentRequestStatus.TIMED_OUT} AND ${sinPago})
     OR (${status} = ${TerminalPaymentRequestStatus.FAILED} AND ${col('failureCode')} IS NULL)
     OR (${status} = ${TerminalPaymentRequestStatus.FAILED} AND ${col('failureCode')} IS NOT NULL
       AND left(${col('failureCode')}, ${Prisma.raw(String(PREFIJO_LAPIDA.length))}) <> ${PREFIJO_LAPIDA}
@@ -661,106 +710,16 @@ export function unresolvedFinancialOutcomeSql(r: string): Prisma.Sql {
 export type EstrictoPorVenue = ReadonlyMap<string, Date>
 
 /**
- * Filas de la VENTANA DE CONFIRMACIÓN (plan 16-sep): la terminal contestó sin veredicto, o el banco aprobó y el Payment aún no
- * existe. Retienen la ranura en los DOS regímenes hasta que la ventana decide (≤ 30 s) o hasta que S4 crea el Payment. Se
- * exige `terminalResult` para NO alcanzar filas TIMED_OUT históricas sin sobre (anteriores a este cambio). Sin esto, en los
- * venues con el interruptor apagado (el heredado sólo retenía `SLOT_HELD`) una fila de la ventana soltaría la ranura
- * AL INSTANTE, antes de que la ventana decidiera (Codex, Task 0 R2, P1). La excepción de `AUTO_RELEASED` no se toca.
- * Revisión final (17-sep, D): «fila de la ventana» es la MISMA en las cuatro lecturas (este predicado, su espejo
- * `ventanaRetieneLaRanura`, el barrido y `esNegativoSinEvidencia`): sobre con `status: 'timeout'` Y `terminalResult.status` cadena.
- * Una TIMED_OUT sin código con `terminalResult` pero sin ese `status` (ausente o distinto) la ventana no la liberaría nunca, así
- * que tampoco la retiene por ella. La comparación es NULL-segura: con la llave ausente la rama no aplica (no hay `NOT` alrededor).
- */
-const VENTANA_RETIENE_LA_RANURA: Prisma.TerminalPaymentRequestWhereInput = {
-  status: TerminalPaymentRequestStatus.TIMED_OUT,
-  AND: [
-    // P2-5: la cadena VACÍA cuenta como «sin pago», igual que en `UNRESOLVED_FINANCIAL_OUTCOME` y que `!row.paymentId` en el espejo.
-    { OR: [{ paymentId: null }, { paymentId: '' }] },
-    {
-      OR: [
-        { failureCode: { in: [...MARCADORES_DE_RETENCION_DE_LA_VENTANA] } },
-        {
-          failureCode: null,
-          AND: [
-            { resultJson: { path: ['terminalResult', 'status'], string_contains: '' } },
-            { resultJson: { path: ['status'], equals: 'timeout' } },
-          ],
-        },
-      ],
-    },
-  ],
-}
-
-/**
- * Lo que bloquea SIEMPRE, en los dos modos: exactamente lo que bloquea producción hoy (HEAD `3000f3d0`,
- * `status: { in: SLOT_HELD }`) más las filas de la ventana de confirmación (`VENTANA_RETIENE_LA_RANURA`). No se deriva
- * de la lista blanca a propósito — es el comportamiento heredado, y tiene que poder leerse y compararse contra el de
- * producción sin desenredar nada.
- */
-const BLOQUEO_HEREDADO: Prisma.TerminalPaymentRequestWhereInput = { OR: [{ status: { in: SLOT_HELD } }, VENTANA_RETIENE_LA_RANURA] }
-
-/**
- * Lo que el servidor SOLTÓ A SABIENDAS: por tiempo (`AUTO_RELEASED`) o a mano (`MANUAL_RELEASE`).
- *
- * 🔴 Libera la RANURA en los DOS regímenes, y NUNCA la VENTA. Son dos candados distintos y ésta es
- * la única fila donde se separan:
- *
- *   · RANURA  — «¿puede este aparato cobrar otra cosa?» → SÍ. Lo que entre después es OTRA venta,
- *     de otro cliente. Sin esto la terminal queda muerta para siempre, que es exactamente la queja
- *     que originó este trabajo.
- *   · VENTA   — «¿puede esta orden recibir otro cobro?» → NO, y sigue estricto SIEMPRE
- *     (`UNRESOLVED_FINANCIAL_OUTCOME`, que esta constante NO toca). Por eso soltar la ranura no
- *     invita a un doble cobro: esa venta no se puede recobrar ni aquí ni en ninguna otra terminal
- *     de la sucursal, y eso está probado con 14 aparatos en `terminalPaymentRecovery`.
- *
- * 🔑 El tiempo NO acredita «no se cobró» — y por eso la fila **se conserva** con su desenlace
- * pendiente: la sonda le sigue preguntando (`SIN_DESENLACE_ACREDITADO` se deriva de UNRESOLVED, no
- * de esto) y un `Payment` tardío la reconcilia gritando 🚨. Se suelta CAPACIDAD, no obligación.
- *
- * 🔑 Un `TIMED_OUT` SIN código NO entra: eso no es una liberación deliberada sino una fila
- * histórica sin explicación, y ésa sigue reteniendo su ranura en estricto.
- */
-const SOLTADA_POR_POLITICA: Prisma.TerminalPaymentRequestWhereInput = {
-  status: TerminalPaymentRequestStatus.TIMED_OUT,
-  failureCode: { in: RELEASE_FAILURE_CODES },
-}
-
-/** Su complemento, NULL-seguro (ver el comentario en `predicadoDeBloqueo`). */
-const NO_SOLTADA_POR_POLITICA: Prisma.TerminalPaymentRequestWhereInput[] = [
-  { status: { not: TerminalPaymentRequestStatus.TIMED_OUT } },
-  { failureCode: null },
-  { failureCode: { notIn: RELEASE_FAILURE_CODES } },
-]
-
-/**
  * El predicado de bloqueo REAL, parametrizado por qué venues ya migraron.
  *
  * Con el mapa vacío es el comportamiento de producción tal cual. Con un venue dentro, sus filas desde el corte se
  * juzgan además con la lista blanca estricta; las anteriores al corte, no (su verdad se concilia con B).
  */
 export function predicadoDeBloqueo(estrictos: EstrictoPorVenue): Prisma.TerminalPaymentRequestWhereInput {
-  if (estrictos.size === 0) return BLOQUEO_HEREDADO
-  return {
-    OR: [
-      BLOQUEO_HEREDADO,
-      ...[...estrictos].map(([venueId, desde]) => ({
-        venueId,
-        createdAt: { gte: desde },
-        // 🔴 «pendiente de desenlace» Y «no soltada por política» — ver `SOLTADA_POR_POLITICA`.
-        //
-        // 🔑 Va como AND de dos bloques y NO como `{...UNRESOLVED, OR: […]}`: el spread PISA el `OR`
-        // que `UNRESOLVED_FINANCIAL_OUTCOME` ya trae dentro, y con él se va la lista blanca entera
-        // (medido: pasaban a bloquear COMPLETED con Payment, CANCELLED/ACCEPTED y las lápidas — o
-        // sea, terminales sanas muertas). Lo cazó la prueba de equivalencia contra Postgres.
-        //
-        // 🔑 Y el complemento va como OR explícito, NO como `NOT: {status, failureCode: {in}}`: con
-        // el NOT, una fila `TIMED_OUT` con `failureCode` NULL evalúa a NULL en SQL (no a TRUE) y se
-        // caía del filtro, dejando de bloquear una fila que DEBE bloquear. Es la misma trampa que
-        // `UNRESOLVED_FINANCIAL_OUTCOME` ya declara arriba para los FAILED sin código.
-        AND: [UNRESOLVED_FINANCIAL_OUTCOME, { OR: NO_SOLTADA_POR_POLITICA }],
-      })),
-    ],
-  }
+  // 🔴 Cobro simple · S1: la terminal sólo la aparta un cobro EN VUELO, en los dos regímenes. El interruptor estricto, la ventana
+  // retenida y lo «soltado por política» ya no apartan nada (sus piezas se borran en S3). Ver `SLOT_HELD`.
+  void estrictos
+  return { status: { in: IN_FLIGHT } }
 }
 
 /**
@@ -771,7 +730,7 @@ export function predicadoDeBloqueo(estrictos: EstrictoPorVenue): Prisma.Terminal
  * confirmar, en vez de dejar que el operador lo descubra con las terminales ya muertas.
  */
 export const SOLO_BLOQUEA_EN_ESTRICTO: Prisma.TerminalPaymentRequestWhereInput = {
-  AND: [UNRESOLVED_FINANCIAL_OUTCOME, { NOT: { status: { in: SLOT_HELD } } }],
+  AND: [SIN_DESENLACE_CANONICO, { NOT: { status: { in: ESTADOS_SIN_DESENLACE } } }],
 }
 
 /** Lo mínimo que hay que leer de la fila para saber si retiene la ranura. */
@@ -789,12 +748,9 @@ export interface FilaDeBloqueo extends FilaDeDesenlace {
  * real, no una lectura del código.
  */
 export function bloqueaLaRanura(row: FilaDeBloqueo, estrictos: EstrictoPorVenue): boolean {
-  if (SLOT_HELD.includes(row.status)) return true
-  if (ventanaRetieneLaRanura(row)) return true
-  const desde = estrictos.get(row.venueId)
-  if (!desde || row.createdAt < desde) return false
-  if (fueSoltadaPorPolitica(row)) return false
-  return desenlaceCanonico(row).outcome === 'UNRESOLVED'
+  // Cobro simple · S1: sólo en vuelo (ver `predicadoDeBloqueo`).
+  void estrictos
+  return SLOT_HELD.includes(row.status)
 }
 
 /** El espejo en función de `VENTANA_RETIENE_LA_RANURA`. Los dos tienen que contestar lo MISMO (prueba de tabla contra Postgres). */
@@ -834,7 +790,8 @@ export function fueSoltadaPorPolitica(row: { status: TerminalPaymentRequestStatu
  */
 export const SIN_DESENLACE_ACREDITADO: Prisma.TerminalPaymentRequestWhereInput = {
   AND: [
-    UNRESOLVED_FINANCIAL_OUTCOME,
+    // S1: el DESENLACE sin acreditar (la lista blanca de siempre), no la cerca de la cuenta, que ahora es más chica.
+    SIN_DESENLACE_CANONICO,
     { NOT: { status: { in: IN_FLIGHT } } },
     // COMPLETED se resta sólo cuando acredita: las que UNRESOLVED deja pasar son justo las que no tienen pago.
     { NOT: { AND: [{ status: TerminalPaymentRequestStatus.COMPLETED }, { paymentId: { not: null } }, { paymentId: { not: '' } }] } },
@@ -928,6 +885,8 @@ export interface FilaDeDesenlace {
   cancelDisposition?: string | null
   paymentId?: string | null
   resultJson?: Prisma.JsonValue | null
+  /** Cobro simple · S1: con valor, la fila está en sus 10 s de «sin respuesta» (o, si es UNKNOWN vieja, ya los cumplió). */
+  noResponseAt?: Date | null
 }
 
 const SIN_DESENLACE: TerminalPaymentDesenlace = { outcome: 'UNRESOLVED', outcomeEvidence: null, evidenceClass: null }
@@ -993,6 +952,9 @@ export function desenlaceCanonico(row: FilaDeDesenlace): TerminalPaymentDesenlac
   }
 }
 
+/** Lo único que deja a la terminal ejecutar el cobro de una solicitud: que siga en vuelo de verdad. Lo contestan S1 y la consulta por solicitud. */
+const AUTORIZA_EJECUCION: TerminalPaymentRequestStatus[] = [TerminalPaymentRequestStatus.PENDING, TerminalPaymentRequestStatus.SENT]
+
 /**
  * `cancelDisposition` tal como lo ve el cliente. Android 2.18.x e iOS 1.10.x evalúan `ACTIVE` ANTES que `status`, así
  * que una fila cerrada por otra vía con un `ACTIVE` viejo encima les dice «el cobro sigue activo» PARA SIEMPRE y su
@@ -1011,8 +973,31 @@ export function proyectarCancelDisposition(guardada: string | null | undefined, 
  * soltar su llave sabiendo que el cobro nunca se creó.
  */
 export function proyectarStatus(row: FilaDeDesenlace, desenlace: TerminalPaymentDesenlace): TerminalPaymentRequestStatus {
+  // 🔴 Cobro simple · S1 (Codex S1 r1 #8): mientras el cierre de «sin respuesta» no DECIDE, la fila se proyecta EN VUELO. Las apps
+  // publicadas (ANDROID 2.22, iOS 1.13) dejan de consultar con `inProgress: false` y pintarían «cobro sin confirmar» justo cuando
+  // el SERVIDOR está por cerrarla; así siguen consultando y leen el «no cobrado» (o el cobro). Codex S1 r3 (R3-8): por ESTADO, no
+  // por edad — un cierre diferido (candado ocupado, reinicio) no la saca de vuelo; sólo la decisión «aprobado, por registrar»,
+  // que queda marcada en la fila, la proyecta UNKNOWN como en develop.
+  if (enEsperaDelCierre(row)) return TerminalPaymentRequestStatus.SENT
   const traducible = row.status === TerminalPaymentRequestStatus.FAILED || row.status === TerminalPaymentRequestStatus.CANCELLED
   return traducible && desenlace.outcome === 'UNRESOLVED' ? TerminalPaymentRequestStatus.UNKNOWN : row.status
+}
+
+/**
+ * La marca DURABLE con la que `aprobadoPorRegistrar` deja escrito que el cierre ya decidió «aprobado, por registrar». Vive en el
+ * sobre (`resultJson`): los escritores que lo FUNDEN la conservan; si uno lo reemplaza con la fila aún UNKNOWN, la siguiente lectura
+ * vuelve a cerrar y la vuelve a escribir.
+ */
+const MARCA_APROBADO_POR_REGISTRAR = 'aprobadoPorRegistrarAt'
+
+/** ¿La fila está en «sin respuesta» y el cierre todavía no decidió? (la proyección en vuelo y la espera del long-poll). */
+function enEsperaDelCierre(row: FilaDeDesenlace): boolean {
+  if (row.status !== TerminalPaymentRequestStatus.UNKNOWN || !row.noResponseAt) return false
+  const sobre =
+    row.resultJson && typeof row.resultJson === 'object' && !Array.isArray(row.resultJson)
+      ? (row.resultJson as Record<string, unknown>)
+      : null
+  return typeof sobre?.[MARCA_APROBADO_POR_REGISTRAR] !== 'string'
 }
 
 /** La fila que hace falta para proyectar el estado completo hacia el cliente. */
@@ -1040,8 +1025,18 @@ function mensajeDelServidor(resultJson: Prisma.JsonValue | null | undefined): st
   return typeof m === 'string' && m.trim() ? m.trim().slice(0, 300) : null
 }
 
+/** S1: la causa del «no cobrado» por silencio, sólo si es una de las tres conocidas. */
+function causaDelSobre(resultJson: Prisma.JsonValue | null | undefined): CausaSinRespuesta | null {
+  if (!resultJson || typeof resultJson !== 'object' || Array.isArray(resultJson)) return null
+  const c = (resultJson as Record<string, unknown>).noChargeCause
+  return c === 'NO_RESPONSE' || c === 'ACK_TIMEOUT' || c === 'TERMINAL_GONE' ? c : null
+}
+
 export function proyectarEstado(row: FilaProyectable): TerminalPaymentStatus {
   const desenlace = desenlaceCanonico(row)
+  // R2-3: mientras se proyecta EN VUELO, un ACTIVE guardado (del cancel automático) sale null: ANDROID 2.22 e iOS 1.13 lo leen antes
+  // que el estado y cortarían la consulta con «el cobro sigue activo».
+  const enEspera = enEsperaDelCierre(row)
   return {
     requestId: row.requestId,
     venueId: row.venueId,
@@ -1053,11 +1048,13 @@ export function proyectarEstado(row: FilaProyectable): TerminalPaymentStatus {
     paymentId: row.paymentId ?? null,
     senderDevice: row.senderDevice,
     lateResult: row.lateResult,
-    // Revisión de iOS (3-nov): con la ranura ya suelta, «el cobro sigue activo» es falso. La venta sigue en duda por `outcome`.
-    cancelDisposition: proyectarCancelDisposition(
-      fueSoltadaPorPolitica(row) && row.cancelDisposition === 'ACTIVE' ? null : row.cancelDisposition,
-      desenlace,
-    ),
+    // Revisión de iOS (3-nov): con la ranura ya suelta (filas viejas soltadas por política), «el cobro sigue activo» es falso.
+    cancelDisposition: enEspera
+      ? null
+      : proyectarCancelDisposition(
+          fueSoltadaPorPolitica(row) && row.cancelDisposition === 'ACTIVE' ? null : row.cancelDisposition,
+          desenlace,
+        ),
     // Una lápida (`REJECTED_…`) sale FAILED y con su motivo: NO se traduce a UNKNOWN, sí prueba que no se creó.
     failureCode: row.failureCode ?? null,
     outcome: desenlace.outcome,
@@ -1072,6 +1069,7 @@ export function proyectarEstado(row: FilaProyectable): TerminalPaymentStatus {
     row.failureCode === 'REJECTED_ORDER_BALANCE_CHANGED'
       ? { errorMessage: mensajeDelServidor(row.resultJson) }
       : {}),
+    ...(desenlace.outcomeEvidence === 'NO_EVIDENCE_AFTER_WINDOW' ? { noChargeCause: causaDelSobre(row.resultJson) } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }
@@ -1154,7 +1152,7 @@ export const sinAfirmacionDeLaTerminalSql = (resultJson: Prisma.Sql): Prisma.Sql
  * para que el selector de la red durable —que sí vive en un join con alias— pregunte lo MISMO, sin una segunda copia.
  */
 const SIN_AFIRMACION_DE_LA_TERMINAL_SQL = sinAfirmacionDeLaTerminalSql(Prisma.raw('"resultJson"'))
-function afirmacionDeLaTerminal(resultJson: Prisma.JsonValue | null): Record<string, unknown> | null {
+export function afirmacionDeLaTerminal(resultJson: Prisma.JsonValue | null): Record<string, unknown> | null {
   const sobre = resultJson && typeof resultJson === 'object' && !Array.isArray(resultJson) ? (resultJson as Record<string, unknown>) : null
   const afirmacion = sobre?.claimedSuccess
   if (afirmacion === undefined || afirmacion === null) return null
@@ -1164,11 +1162,18 @@ function afirmacionDeLaTerminal(resultJson: Prisma.JsonValue | null): Record<str
   return { valor: afirmacion }
 }
 
-/** El instante en que la VENTANA liberó la fila, tal como lo dejó escrito `releaseUnprovenNegative`; `null` si no está o no se lee. */
+/**
+ * El instante en que el SERVIDOR soltó la fila sin cobro, tal como lo dejó escrito quien la soltó: la ventana o el cierre de 10 s
+ * (`releasedAfterWindow.releasedAt`) o el rechazo del banco (`bankDeclined.at`, Codex S1 r3 R3-5: sin él, un Payment que llegaba tras
+ * BANK_DECLINED y una re-retención se registraba sin el aviso del aprobado tardío). `null` si no está o no se lee.
+ */
 function instanteDeLiberacionPorVentana(resultJson: Prisma.JsonValue | null): Date | null {
   const sobre = resultJson && typeof resultJson === 'object' && !Array.isArray(resultJson) ? (resultJson as Record<string, unknown>) : null
-  const liberacion = sobre?.releasedAfterWindow
-  const releasedAt = liberacion && typeof liberacion === 'object' ? (liberacion as Record<string, unknown>).releasedAt : undefined
+  const leer = (llave: string, campo: string) => {
+    const v = sobre?.[llave]
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>)[campo] : undefined
+  }
+  const releasedAt = leer('releasedAfterWindow', 'releasedAt') ?? leer('bankDeclined', 'at')
   if (typeof releasedAt !== 'string') return null
   const fecha = new Date(releasedAt)
   return Number.isNaN(fecha.getTime()) ? null : fecha
@@ -1216,7 +1221,9 @@ function liberadaSinCobroReversible(row: { status: TerminalPaymentRequestStatus;
 const LLAVES_DE_LA_AFIRMACION = ['paymentId', 'authorizationCode', 'transactionId', 'reference', 'readMode', 'approved'] as const
 function claimedSuccessDe(result: TerminalPaymentResult): Record<string, unknown> {
   const crudo = result as unknown as Record<string, unknown>
-  const afirmacion: Record<string, unknown> = {}
+  // Codex S1 r2 (R2-1): el `success` mismo ES la afirmación. Una Nexgo que encola su registro lo manda sin ids; sin esta llave la
+  // afirmación quedaba vacía, no se persistía y a los 10 s la venta salía «no cobrada» después de que la terminal dijo que sí.
+  const afirmacion: Record<string, unknown> = { status: 'success' }
   for (const llave of LLAVES_DE_LA_AFIRMACION) if (crudo[llave] !== undefined) afirmacion[llave] = crudo[llave]
   return afirmacion
 }
@@ -1252,6 +1259,12 @@ function resultFromRow(row: {
     return { requestId: row.requestId, status: 'timeout', errorMessage: mensaje }
   }
   if (sobre) {
+    // 🔴 Cobro simple · S1 (Codex plan r1 #5): una fila con desenlace NO puede salir como `timeout` (el POST lo convertiría en 504
+    // y la tablet se quedaría en «sin confirmar»). El sobre de una fila que pasó por «sin respuesta» guarda su `timeout` original.
+    if (sobre.status !== 'failed' && sobre.status !== 'cancelled') {
+      const status = row.status === TerminalPaymentRequestStatus.CANCELLED ? 'cancelled' : 'failed'
+      return { ...(sobre as unknown as TerminalPaymentResult), requestId: row.requestId, status }
+    }
     return sobre as unknown as TerminalPaymentResult
   }
   switch (row.status) {
@@ -1328,6 +1341,8 @@ type MotivoDeRechazo =
   | 'REJECTED_ORDER_AMOUNT_OVER_BALANCE'
   /** hz:e9ce0be7:D53: el saldo de la cuenta ya no es el que vio la caja al armar este cobro (`expectedBalanceBeforeCents`). */
   | 'REJECTED_ORDER_BALANCE_CHANGED'
+  /** hz:ddfcd1d0:D5 (Codex r7 #3): la sucursal tiene las ventas apagadas (almacén): no se manda un cobro nuevo a la terminal. */
+  | 'REJECTED_VENUE_SALES_DISABLED'
 
 /**
  * hz:ce654971:D7 · margen para los redondeos de la caja al repartir una cuenta (dividir «por producto» reparte su total local y
@@ -1337,6 +1352,8 @@ const MARGEN_DE_REDONDEO_SOBRE_EL_SALDO_CENTS = 100
 /** 412 y no 400/409: las apps vivas (ANDROID ≥ 2.22, iOS ≥ 1.13) muestran tal cual el texto de cualquier 4xx fuera de esos. */
 const HTTP_COBRO_MAYOR_QUE_EL_SALDO = 412
 const COBRO_MAYOR_QUE_EL_SALDO = 'AMOUNT_EXCEEDS_REMAINING_BALANCE'
+/** hz:ddfcd1d0:D5: el mismo texto y código que el candado de ventas (`assertVenueSalesEnabled`). */
+const MENSAJE_VENTAS_APAGADAS = 'Esta sucursal no está habilitada para registrar ventas'
 /** hz:e9ce0be7:D53: mismo 412 que el «falta $X» (las apps vivas muestran el texto tal cual). */
 const LA_CUENTA_CAMBIO = 'ORDER_BALANCE_CHANGED'
 /**
@@ -1439,7 +1456,9 @@ function errorDeLapida(row: { failureCode?: string | null; resultJson: Prisma.Js
         details,
       )
     case 'REJECTED_TERMINAL_OTHER_VENUE':
-      return new TerminalUnavailableError(mensaje('La terminal no pertenece a este establecimiento'), 403, 'TERMINAL_NOT_IN_VENUE', details)
+      return new TerminalUnavailableError(mensaje('La terminal no pertenece a esta sucursal'), 403, 'TERMINAL_NOT_IN_VENUE', details)
+    case 'REJECTED_VENUE_SALES_DISABLED':
+      return new AppError(mensaje(MENSAJE_VENTAS_APAGADAS), 403, true, VENUE_SALES_DISABLED, details)
     case 'REJECTED_TERMINAL_BUSY':
     case 'REJECTED_ORDER_BUSY': {
       const guardado = detallesGuardados.blockingRequest as Partial<TerminalBusyBlockingRequest> | undefined
@@ -1469,7 +1488,7 @@ function errorDeLapida(row: { failureCode?: string | null; resultJson: Prisma.Js
       return new OrderAlreadyPaidError(mensaje('La cuenta ya está pagada por completo. Actualiza la lista de órdenes.'), details)
     case 'REJECTED_ORDER_NOT_FOUND':
       return new BadRequestError(
-        mensaje('La cuenta no existe en este establecimiento. Actualiza la lista de órdenes.'),
+        mensaje('La cuenta no existe en esta sucursal. Actualiza la lista de órdenes.'),
         'ORDER_NOT_FOUND',
         details,
       )
@@ -1554,7 +1573,7 @@ export type CloseRowOutcome =
        * recibió la orden desde la liberación, sin contar este Payment ni reembolsos (`null` = sin orden), y con qué código se había
        * liberado. Es «otros cobros registrados hasta ahora», no una prueba de doble cobro — quien revisa decide.
        */
-      lateAfterWindow?: { otherCardPaymentsOnOrderAfterRelease: number | null; previousFailureCode?: string }
+      lateAfterWindow?: { otherCardPaymentsOnOrderAfterRelease: number | null; previousFailureCode?: string; releasedAt?: string }
     }
   | {
       bound: false
@@ -1710,7 +1729,7 @@ export function avisarAprobacionTardiaTrasVentana(
         ? // 🔴 P3 de Codex (18-sep): hay DOS declaraciones y este texto atribuía siempre la de gerencia. Quien
           // declaró «revisé la terminal y no se cobró» no afirmó que nadie presentara tarjeta.
           `El banco aprobó un cobro (${ctx.paymentId}) de la solicitud ${ctx.requestId} después de que un operador declarara que ese cobro no había pasado.`
-        : `El banco aprobó un cobro (${ctx.paymentId}) de la solicitud ${ctx.requestId} después de que la ventana de 30 s la liberara.`,
+        : `El banco aprobó un cobro (${ctx.paymentId}) de la solicitud ${ctx.requestId} después de que se diera por no cobrado (sin respuesta del banco).`,
       otros === null
         ? 'Sin orden ligada: no se pudo contar otros cobros.'
         : otros > 0
@@ -1718,6 +1737,18 @@ export function avisarAprobacionTardiaTrasVentana(
           : 'La orden no muestra otro cobro con tarjeta posterior en esta orden: sólo confirmar que quedó registrado.',
     ],
   })
+  // 🔴 Cobro simple · S1.6 (22-nov): el aviso al DUEÑO y a los GERENTES, en TODO aprobado tardío (la ventana, el «no cobrado» de los
+  // 10 s o una declaración vieja), con el cómo devolver según el procesador. Fire-and-forget, después del commit.
+  const desde = cierre.lateAfterWindow.releasedAt ? new Date(cierre.lateAfterWindow.releasedAt) : null
+  void import('./tpv/avisoDeCobroTardio').then(m =>
+    m.avisarAprobadoTardioDeLaSolicitud({
+      requestId: ctx.requestId,
+      venueId: ctx.venueId,
+      paymentId: ctx.paymentId,
+      orderId: ctx.orderId,
+      desde,
+    }),
+  )
   // 18-sep: además del correo a operaciones, AVISAR AL CAJERO en su aparato. El correo llega a quien administra;
   // quien puede cobrar otra vez por error es la persona que declaró, y hasta hoy no se enteraba de nada.
   // Fire-and-forget y nunca lanza: un aviso no puede deshacer el registro de un cobro.
@@ -1741,28 +1772,6 @@ class TerminalPaymentService {
   private ventanasProgramadas = new Map<string, NodeJS.Timeout>()
   /** requestId → cuándo la terminal contestó a la sonda SIN evidencia acreditada (throttle del re-sondeo). */
   private unaccreditedProbeAnswers = new Map<string, number>()
-  /**
-   * D23 (IQ, 4-nov): requestId → el cobro cuyo correo «cobro sin respuesta» ya salió. Se vigila 24 h: al tener desenlace
-   * sale «✅ Resuelto» y, si después el desenlace cambia, una «⚠️ Corrección» (Codex r3: el cierre financiero puede volver
-   * COMPLETED un «no se cobró»; adivinar cuál es definitivo no cierra la familia, corregir sí). En 30 días de producción las
-   * 3 alertas se resolvieron solas entre 11 s y 149 s.
-   * ponytail: memoria del proceso (una instancia, sin Redis); si el servidor reinicia entre los dos correos, ese «Resuelto»
-   * no sale. Una columna en la fila si alguna vez importa.
-   */
-  private alertasSinResolver = new Map<
-    string,
-    {
-      venueId: string
-      terminalId: string
-      amountCents: number
-      alertadaEn: number
-      anunciado?: 'CHARGED' | 'NOT_CHARGED'
-      enviando?: boolean
-      /** Envíos fallidos del desenlace `clave` (tope 3: un `false` por plazo pudo haber llegado; Codex r4). */
-      fallidos?: { clave: 'CHARGED' | 'NOT_CHARGED'; n: number }
-    }
-  >()
-  private seguimientoEnCurso = false
   /**
    * B0-2 (20-oct): terminal normalizada → la última fila del lote anterior de la sonda. Sin él la sonda tomaba siempre
    * las 25 más antiguas y la 26 no llegaba nunca. Memoria de proceso a propósito: un reinicio vuelve a empezar por las
@@ -1925,8 +1934,15 @@ class TerminalPaymentService {
         // Nunca se le habla a la terminal de otro negocio (antes lo cortaba el controlador, sin lápida).
         return rechazar(
           'REJECTED_TERMINAL_OTHER_VENUE',
-          new TerminalUnavailableError('La terminal no pertenece a este establecimiento', 403, 'TERMINAL_NOT_IN_VENUE', detalles),
+          new TerminalUnavailableError('La terminal no pertenece a esta sucursal', 403, 'TERMINAL_NOT_IN_VENUE', detalles),
         )
+      }
+      // hz:ddfcd1d0:D5 (Codex r7 #3): una sucursal con las ventas apagadas no admite un cobro NUEVO, con orden o sin ella (el de sin
+      // orden no pasa por el disparador de `Order`). Con lápida, como los demás rechazos: una copia tardía del mismo POST repite el
+      // 403 aunque luego se prendan las ventas. Lo que la terminal YA cobró se sigue registrando (`recordFastPayment`, B).
+      const sucursal = await tx.venue.findUnique({ where: { id: venueId }, select: { salesEnabled: true } })
+      if (sucursal?.salesEnabled === false) {
+        return rechazar('REJECTED_VENUE_SALES_DISABLED', new AppError(MENSAJE_VENTAS_APAGADAS, 403, true, VENUE_SALES_DISABLED, detalles))
       }
       const socketId = terminalEntry.socketId
       if (!socketId) {
@@ -1986,7 +2002,7 @@ class TerminalPaymentService {
         if (!order) {
           return rechazar(
             'REJECTED_ORDER_NOT_FOUND',
-            new BadRequestError('La cuenta no existe en este establecimiento. Actualiza la lista de órdenes.', 'ORDER_NOT_FOUND', detalles),
+            new BadRequestError('La cuenta no existe en esta sucursal. Actualiza la lista de órdenes.', 'ORDER_NOT_FOUND', detalles),
           )
         }
         // Codex 11-sep (409, P1): bajo el MISMO lock que `cancelOrder`, una orden cancelada no admite una autorización
@@ -2130,6 +2146,26 @@ class TerminalPaymentService {
               'REJECTED_ORDER_AMOUNT_OVER_BALANCE',
               new AppError(
                 `La cuenta ${order.orderNumber ?? request.orderId} ya tiene un abono: falta $${falta}. Actualiza la cuenta y vuelve a intentar.`,
+                HTTP_COBRO_MAYOR_QUE_EL_SALDO,
+                true,
+                COBRO_MAYOR_QUE_EL_SALDO,
+                { ...detalles, remainingCents: faltaCents },
+              ),
+            )
+          }
+          // 🔴 D39 (Codex r2 #1, r3 #4 y r4 #3): un canje de puntos (Mesas, Pedidos) baja la cuenta SIN abono; una caja con la vista vieja
+          // —un POS anterior a 2.25.53 no manda `expectedRemainingCents`— mandaba el total de antes y la terminal cobraba de más. Con un canje
+          // en la cuenta, el importe no pasa de lo que falta, SIN el margen de D7 (100 puntos a $0.01 bajan justo $1, lo mismo que el margen).
+          // Los POS de hoy cobran lo que dice el SERVIDOR al centavo. Sin canje, nada cambia. Bajo el MISMO candado.
+          if (
+            request.amountCents > faltaCents &&
+            (await tx.orderDiscount.count({ where: { orderId: request.orderId, loyaltyTransactionId: { not: null } } })) > 0
+          ) {
+            const falta = (faltaCents / 100).toFixed(2)
+            return rechazar(
+              'REJECTED_ORDER_AMOUNT_OVER_BALANCE',
+              new AppError(
+                `La cuenta ${order.orderNumber ?? request.orderId} tiene puntos canjeados: falta $${falta}. Actualiza la cuenta y vuelve a intentar.`,
                 HTTP_COBRO_MAYOR_QUE_EL_SALDO,
                 true,
                 COBRO_MAYOR_QUE_EL_SALDO,
@@ -2359,6 +2395,13 @@ class TerminalPaymentService {
 
       const directSocket = io.sockets.sockets.get(socketId)
       if (!directSocket) {
+        // Cobro simple · S1: «sin respuesta» (`failUndelivered` → `ACK_TIMEOUT`); el POS sigue esperando el cierre de los 10 s.
+        if (persisted) {
+          void this.failUndelivered(requestId, venueId, 'SOCKET_NOT_FOUND', terminalId).catch(err => {
+            logger.error('❌ [TerminalPayment] Could not persist lost-socket delivery outcome', { requestId, error: String(err) })
+          })
+          return
+        }
         clearTimeout(timeout)
         this.pendingPayments.delete(requestId)
         // 🔴 La entrega es INCIERTA, no un rechazo. El socket capturado pudo perderse DESPUÉS
@@ -2402,17 +2445,10 @@ class TerminalPaymentService {
         })
         if (!grabada) {
           if (!this.pendingPayments.has(requestId)) return
-          clearTimeout(timeout)
-          this.pendingPayments.delete(requestId)
-          const incierto: TerminalPaymentResult = {
-            requestId,
-            status: 'timeout',
-            errorMessage: 'No pudimos confirmar el cobro. Consulta su estado antes de volver a pasar la tarjeta.',
-          }
-          await this.failUndelivered(requestId, venueId, 'DELIVERY_NOT_RECORDED').catch(err => {
+          // Cobro simple · S1: «sin respuesta»; el POS sigue esperando el cierre de los 10 s.
+          await this.failUndelivered(requestId, venueId, 'DELIVERY_NOT_RECORDED', terminalId).catch(err => {
             logger.error('❌ [TerminalPayment] Could not retain the unrecorded delivery as uncertain', { requestId, error: String(err) })
           })
-          resolve(incierto)
           return
         }
       }
@@ -2426,31 +2462,24 @@ class TerminalPaymentService {
               const stillPending = this.pendingPayments.has(requestId)
               if (error || response?.accepted !== true || response.requestId !== requestId) {
                 if (!stillPending) return
-                clearTimeout(timeout)
-                this.pendingPayments.delete(requestId)
-                // The terminal may have persisted and executed the command before its ACK
-                // was lost. Resolve as timeout (HTTP 504 for released POS clients), never
-                // as a rejection that grants permission to authorize another charge.
-                const result: TerminalPaymentResult = {
-                  requestId,
-                  status: 'timeout',
-                  errorMessage: 'No pudimos confirmar el cobro. Consulta su estado antes de volver a pasar la tarjeta.',
-                }
-                const persistUnknown = persisted
-                  ? prisma.terminalPaymentRequest.updateMany({
-                      where: { requestId, venueId, status: TerminalPaymentRequestStatus.PENDING },
-                      data: {
-                        status: TerminalPaymentRequestStatus.UNKNOWN,
-                        failureCode: error ? 'ACK_TIMEOUT' : 'ACK_REJECTED',
-                      },
-                    })
-                  : Promise.resolve()
-                void persistUnknown
+                // 🔴 Cobro simple · S1: sin acuse en 5 s (o acuse que no acepta) ⇒ «sin respuesta» (`ACK_TIMEOUT`): se le manda el
+                // cancel a la terminal y a los 10 s queda «no cobrado · el cobro no llegó a la terminal». El POS SIGUE esperando en
+                // el long-poll (lo despierta el cierre con un 422 `failed`), en vez del 504 de antes que lo dejaba «sin confirmar».
+                // hz:a001a134:D14: sólo si nadie acusó y éste sigue siendo el ÚLTIMO envío registrado. Socket.IO vence este acuse aunque la
+                // conexión ya haya muerto; si después se le reentregó por otra, decide el acuse de esa reentrega.
+                void this.entrarSinRespuestaYProgramar(requestId, venueId, 'ACK_TIMEOUT', {
+                  terminalId,
+                  failureCode: error ? 'ACK_TIMEOUT' : 'ACK_REJECTED',
+                  soloDesde: 'PENDING',
+                  ultimoEnvioPor: socketId,
+                  sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
+                })
+                  // No entró: otro camino ya la movió (un resultado llegó antes que el error del acuse). Si ya es final, se contesta.
+                  .then(entro => (entro ? false : this.resolverEsperaDelPos(requestId, venueId)))
                   .catch(err => {
-                    // PENDING remains a durable, protected obligation if this write fails.
-                    logger.error('❌ [TerminalPayment] Could not persist unknown delivery outcome', { requestId, error: String(err) })
+                    // PENDING sigue siendo una obligación durable: el vigía la verá al vencer.
+                    logger.error('❌ [TerminalPayment] Could not persist the no-ACK outcome', { requestId, error: String(err) })
                   })
-                  .then(() => resolve(result))
                 return
               }
 
@@ -2462,13 +2491,10 @@ class TerminalPaymentService {
       void entregar().catch(err => {
         logger.error('❌ [TerminalPayment] Delivery aborted before emit', { requestId, error: String(err) })
         if (!this.pendingPayments.has(requestId)) return
-        clearTimeout(timeout)
-        this.pendingPayments.delete(requestId)
-        resolve({
-          requestId,
-          status: 'timeout',
-          errorMessage: 'No pudimos confirmar el cobro. Consulta su estado antes de volver a pasar la tarjeta.',
-        })
+        // Cobro simple · S1: igual que el acuse perdido; el POS sigue esperando el cierre de los 10 s.
+        void this.failUndelivered(requestId, venueId, 'DELIVERY_ABORTED', terminalId).catch(e =>
+          logger.error('❌ [TerminalPayment] Could not persist the aborted delivery', { requestId, error: String(e) }),
+        )
       })
     })
   }
@@ -2668,33 +2694,23 @@ class TerminalPaymentService {
     })
   }
 
-  private async failUndelivered(requestId: string, venueId: string, failureCode: string): Promise<void> {
-    // 🔴 P1 de Codex (21-sep): esto REEMPLAZABA el sobre entero, y podía borrar un `claimedSuccess` ya
-    // persistido — la afirmación de un éxito que todavía no se pudo acreditar como `Payment`. El caso:
-    // el envío original no encuentra su socket (otro recibió el replay) y entra aquí entre las dos
-    // escrituras del éxito degradado; la segunda sólo conserva el `claimedSuccess` que ENCUENTRE, y ya
-    // no está. La fila quedaba como un `timeout` limpio y la declaración podía aceptarla sin ver la
-    // señal positiva perdida.
-    //
-    // Por eso el sobre se FUSIONA en vez de sustituirse: lo que afirma un cobro se conserva, pase lo
-    // que pase. `origin: 'SERVER'` sigue marcando que este texto lo redactó el servidor.
-    const sobre = {
-      requestId,
-      status: 'timeout',
-      errorMessage: 'La entrega no pudo confirmarse. Consulta el resultado en la terminal antes de volver a cobrar',
-      origin: 'SERVER',
-    }
-    await prisma.$executeRaw`
-      UPDATE "TerminalPaymentRequest"
-         SET "status" = 'UNKNOWN'::"TerminalPaymentRequestStatus",
-             "failureCode" = ${failureCode},
-             "resultJson" = ${JSON.stringify(sobre)}::jsonb || CASE
-               WHEN "resultJson" ? 'claimedSuccess'
-                 THEN jsonb_build_object('claimedSuccess', "resultJson"->'claimedSuccess')
-               ELSE '{}'::jsonb END,
-             "updatedAt" = (now() AT TIME ZONE 'UTC')
-       WHERE "requestId" = ${requestId} AND "venueId" = ${venueId}
-         AND "status" = 'PENDING'::"TerminalPaymentRequestStatus"`
+  /**
+   * Cobro simple · S1: la entrega no se pudo hacer o no consta (socket perdido, procedencia sin grabar, emisión abortada) ⇒
+   * «sin respuesta» con causa `ACK_TIMEOUT` («el cobro no llegó a la terminal»). Antes quedaba UNKNOWN reteniendo la terminal hasta
+   * que una persona declarara (un caso duró 5.6 días). El sobre se FUNDE: una afirmación de cobro ya guardada se conserva.
+   *
+   * hz:a001a134:D14: sólo si NADIE lo ha entregado. Con una entrega registrada (la terminal volvió por otra conexión, o la
+   * transacción falló después de emitir) el cobro pudo llegar: decide el acuse de esa entrega.
+   */
+  private async failUndelivered(requestId: string, venueId: string, failureCode: string, terminalId?: string): Promise<void> {
+    const entro = await this.entrarSinRespuestaYProgramar(requestId, venueId, 'ACK_TIMEOUT', {
+      terminalId,
+      failureCode,
+      entregasLeidas: 0,
+      sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
+    })
+    // Codex S1 r2 (R2-4): no entró porque otro camino ya la movió; si ya es final, el POS que espera recibe ese final ahora.
+    if (!entro) await this.resolverEsperaDelPos(requestId, venueId)
   }
 
   /**
@@ -2764,7 +2780,26 @@ class TerminalPaymentService {
         directSocket
           .timeout(PAYMENT_DELIVERY_ACK_TIMEOUT_MS)
           .emit('terminal:payment_request', payload, (error: Error | null, response?: { accepted?: boolean; requestId?: string }) => {
-            if (error || response?.accepted !== true || response.requestId !== row.requestId) return
+            if (error || response?.accepted !== true || response.requestId !== row.requestId) {
+              // Codex S1 r3 (R3-10): la reentrega sin acuse de una fila que nunca acusó entra a «sin respuesta» como el primer envío.
+              // Sólo desde PENDING: una SENT ya acusó y la gobierna la sonda (su reentrega no prueba nada nuevo).
+              // hz:a001a134:D14: y sólo si es el ÚLTIMO envío; si la terminal volvió otra vez, decide el acuse del que siguió.
+              void this.entrarSinRespuestaYProgramar(row.requestId, venueId, 'ACK_TIMEOUT', {
+                terminalId,
+                failureCode: error ? 'ACK_TIMEOUT' : 'ACK_REJECTED',
+                soloDesde: 'PENDING',
+                ultimoEnvioPor: socketId,
+                sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
+              })
+                .then(entro => (entro ? false : this.resolverEsperaDelPos(row.requestId, venueId)))
+                .catch(err =>
+                  logger.warn('⚠️ [TerminalPayment] Could not persist the replay no-ACK outcome', {
+                    requestId: row.requestId,
+                    error: String(err),
+                  }),
+                )
+              return
+            }
             // 🔴 Antes era `void prisma…updateMany(…)` pelón, y una consulta de Prisma es PEREZOSA: sin `await`/`.then`
             // no se ejecuta NUNCA, así que el ACK de un replay jamás se escribía. El método es `async` (corre al llamarlo)
             // y `.catch` evita un rechazo sin manejar, que `server.ts` convierte en gracefulShutdown.
@@ -2852,8 +2887,15 @@ class TerminalPaymentService {
     // (`releaseUnprovenNegative` → `resolverEsperaDelPos`), la declaración del cajero, el dinero (`closeRow` de un `success`, S5
     // `confirmFromWebhook`, `resolvePendingFromDurableState`) o, si nadie decide, su propio plazo de siempre. Un `timeout` SIN
     // sobre (UNKNOWN: success inacreditable, error verificando) se contesta como siempre.
-    if (outcome.status === 'timeout' && outcome.terminalResult) {
-      logger.info('⏳ [TerminalPayment] Result entered the confirmation window — the POS keeps waiting for the decision', {
+    // Cobro simple · S1: la fila en sus 10 s de «sin respuesta» la contesta el cierre (`cerrarSinRespuesta` → 422 `failed`) o el
+    // dinero. Se mira la FILA, no el sobre: un `timeout` repetido sobre una fila que ya corre su reloj tampoco despierta al POS.
+    // R4-A + Codex S1 r5 (R5-A): sólo un `success` se contesta con lo que devolvió `closeRow`; todo lo demás (también el ganador
+    // releído) lo decide UNA lectura de la fila (`leerParaLaEspera`): el final durable gana, en «sin respuesta» el POS sigue esperando,
+    // y si no hay ninguno de los dos se contesta un `timeout` — nunca el negativo en mano.
+    const lectura = outcome.status === 'success' ? null : await this.leerParaLaEspera(result.requestId, terminal.venueId)
+    if (this.pendingPayments.get(result.requestId) !== pending) return true
+    if (lectura?.tipo === 'EN_ESPERA') {
+      logger.info('⏳ [TerminalPayment] Result entered «sin respuesta» — the POS keeps waiting for the decision', {
         requestId: result.requestId,
         venueId: terminal.venueId,
       })
@@ -2861,7 +2903,13 @@ class TerminalPaymentService {
     }
     clearTimeout(pending.timeout)
     this.pendingPayments.delete(result.requestId)
-    pending.resolve(outcome)
+    pending.resolve(
+      lectura?.tipo === 'FINAL'
+        ? lectura.resultado
+        : !lectura || outcome.status === 'timeout'
+          ? outcome
+          : { requestId: result.requestId, status: 'timeout', errorMessage: 'El resultado sigue pendiente de confirmar' },
+    )
     return true
   }
 
@@ -2876,23 +2924,51 @@ class TerminalPaymentService {
   async resolverEsperaDelPos(requestId: string, venueId: string): Promise<boolean> {
     const pending = this.pendingPayments.get(requestId)
     if (!pending || pending.venueId !== venueId) return false
-    const row = await prisma.terminalPaymentRequest.findFirst({
-      where: { requestId, venueId },
-      select: { requestId: true, status: true, paymentId: true, resultJson: true, failureCode: true, cancelDisposition: true },
-    })
-    if (!row || desenlaceCanonico(row).outcome === 'UNRESOLVED') return false
+    const lectura = await this.leerParaLaEspera(requestId, venueId)
+    if (lectura.tipo !== 'FINAL') return false
     // La lectura es asíncrona: otro camino pudo contestar (y borrar) la espera mientras tanto. Sólo se resuelve la MISMA.
     if (this.pendingPayments.get(requestId) !== pending) return false
     clearTimeout(pending.timeout)
     this.pendingPayments.delete(requestId)
-    pending.resolve(resultFromRow(row))
+    pending.resolve(lectura.resultado)
     logger.info('🔔 [TerminalPayment] POS long-poll answered with the durable decision', {
       requestId,
       venueId,
-      status: row.status,
-      failureCode: row.failureCode,
+      status: lectura.resultado.status,
     })
     return true
+  }
+
+  /**
+   * 🔴 Codex S1 r4 (R4-A): LA regla para contestarle al POS que espera, desde UNA sola lectura de su fila. Tres salidas:
+   *  · `FINAL`: la fila ya tiene desenlace ⇒ se le contesta ese final. Un «no cobrado» que trae una afirmación de cobro de la
+   *    terminal guardada (`claimedSuccess`) NO cuenta como final para despertarlo (el «sí» manda; el GET de esa fila no cambia);
+   *  · `EN_ESPERA`: la fila está en «sin respuesta» y el cierre todavía no decidió (`enEsperaDelCierre`) ⇒ el POS sigue esperando;
+   *  · `SIN_FINAL`: ninguna de las dos ⇒ el `timeout` de siempre (lo prudente: «pendiente de confirmar»).
+   * La usan `resolverEsperaDelPos` (todos los escritores que despiertan al POS), el resultado `timeout` de la terminal, el rescate
+   * del vigía y el vencimiento del long-poll. Nadie más decide si la espera se contesta.
+   */
+  private async leerParaLaEspera(
+    requestId: string,
+    venueId: string,
+  ): Promise<{ tipo: 'FINAL'; resultado: TerminalPaymentResult } | { tipo: 'EN_ESPERA' } | { tipo: 'SIN_FINAL' }> {
+    const row = await prisma.terminalPaymentRequest.findFirst({
+      where: { requestId, venueId },
+      select: {
+        requestId: true,
+        status: true,
+        paymentId: true,
+        resultJson: true,
+        failureCode: true,
+        cancelDisposition: true,
+        noResponseAt: true,
+      },
+    })
+    if (!row) return { tipo: 'SIN_FINAL' }
+    const outcome = desenlaceCanonico(row).outcome
+    if (outcome === 'CHARGED' || (outcome === 'NOT_CHARGED' && !afirmacionDeLaTerminal(row.resultJson)))
+      return { tipo: 'FINAL', resultado: resultFromRow(row) }
+    return enEsperaDelCierre(row) ? { tipo: 'EN_ESPERA' } : { tipo: 'SIN_FINAL' }
   }
 
   /**
@@ -3046,21 +3122,27 @@ class TerminalPaymentService {
       failureCode: null,
     }
     try {
+      // 🔴 Cobro simple · S1: la terminal contestó SIN veredicto (`timeout`: U101, G505, G506, sin respuesta de Momentum…) ⇒
+      // «sin respuesta». Antes era la ventana de 30 s que sólo liberaba con el aviso del banco comprobado; ahora son 10 s para todos.
+      if (newStatus === TerminalPaymentRequestStatus.TIMED_OUT) {
+        const entro = await this.entrarSinRespuestaYProgramar(requestId, venueId, 'NO_RESPONSE', {
+          sobre: result as unknown as Record<string, unknown>,
+        })
+        if (entro) return result
+        const fila = await prisma.terminalPaymentRequest.findFirst({ where: { requestId, venueId } })
+        return fila ? resultFromRow(fila) : result
+      }
       const inFlight = await prisma.terminalPaymentRequest.updateMany({
         where: { requestId, venueId, status: { in: IN_FLIGHT } },
         data,
       })
-      if (inFlight.count > 0) {
-        if (newStatus === TerminalPaymentRequestStatus.TIMED_OUT) this.programarLiberacionPorVentana(requestId, venueId)
-        return result
-      }
+      if (inFlight.count > 0) return result
       const late = await prisma.terminalPaymentRequest.updateMany({
         where: { requestId, venueId, ...this.brazoTardioDeCierre(newStatus) },
         data: { ...data, lateResult: true },
       })
       if (late.count > 0) {
         logger.warn(`🕰️ [TerminalPayment] Late result reconciled a stale row`, { requestId, newStatus })
-        if (newStatus === TerminalPaymentRequestStatus.TIMED_OUT) this.programarLiberacionPorVentana(requestId, venueId)
         return result
       }
       // Neither matched → row already in a final immutable state (or never existed).
@@ -3204,9 +3286,14 @@ class TerminalPaymentService {
    * `failureCode` es NULL); AUTO_RELEASED / MANUAL_RELEASE siguen entrando.
    */
   private brazoTardioDeCierre(newStatus: TerminalPaymentRequestStatus): Prisma.TerminalPaymentRequestWhereInput {
+    // Cobro simple · S1: el brazo de «sin respuesta» (un negativo sin evidencia tardío) sólo arranca el reloj de una UNKNOWN que
+    // todavía no lo tiene (o de una fila de la ventana vieja): nunca lo reinicia (los 10 s no se alargan con cada repetición).
     if (newStatus === TerminalPaymentRequestStatus.TIMED_OUT)
       return {
-        OR: [{ status: TerminalPaymentRequestStatus.UNKNOWN }, { status: TerminalPaymentRequestStatus.TIMED_OUT, failureCode: null }],
+        OR: [
+          { status: TerminalPaymentRequestStatus.UNKNOWN, noResponseAt: null },
+          { status: TerminalPaymentRequestStatus.TIMED_OUT, failureCode: null },
+        ],
       }
     return {
       AND: [
@@ -3227,7 +3314,8 @@ class TerminalPaymentService {
     return {
       requestId,
       status: 'timeout',
-      errorMessage: 'El resultado del cobro sigue pendiente de confirmar',
+      errorMessage: 'Confirmando con el banco…',
+      noChargeCause: 'NO_RESPONSE',
       terminalResult: {
         status: result.status as 'failed' | 'cancelled',
         errorMessage: result.errorMessage ?? null,
@@ -3256,11 +3344,20 @@ class TerminalPaymentService {
    * programan DESPUÉS del commit. Un error de la transacción (lock_timeout, base) NO escribe nada: la fila conserva su estado y la
    * sonda/el watchdog vuelven a preguntar (antes tampoco se escribía: «closeRow failed»).
    */
-  private async cerrarConNegativo(requestId: string, venueId: string, original: TerminalPaymentResult): Promise<TerminalPaymentResult> {
+  private async cerrarConNegativo(
+    requestId: string,
+    venueId: string,
+    original: TerminalPaymentResult,
+    // Codex S1 r3 (R3-2): el cancel ACCEPTED de la terminal es un negativo acreditado que entra por aquí, con los mismos vetos.
+    opciones: { acreditado?: boolean } = {},
+  ): Promise<TerminalPaymentResult> {
     const acreditado =
+      opciones.acreditado === true ||
       original.outcomeEvidence === 'PRE_AUTHORIZATION' ||
       (original.status === 'failed' && original.outcomeEvidence === 'PROCESSOR_DECLINED')
-    type Escrito = { result: TerminalPaymentResult; newStatus: TerminalPaymentRequestStatus; late: boolean } | { result: null }
+    type Escrito =
+      | { result: TerminalPaymentResult; newStatus: TerminalPaymentRequestStatus; late: boolean; sinRespuesta: boolean }
+      | { result: null }
     let escrito: Escrito
     try {
       escrito = await prisma.$transaction(async tx => {
@@ -3271,12 +3368,22 @@ class TerminalPaymentService {
         for (const attemptId of attemptIds) await candadoDeIntento(tx, attemptId)
         const aprobacion = attemptIds.length ? await this.aprobacionBancariaConocida(tx, venueId, attemptIds) : null
         if (aprobacion) this.avisarNegativoDegradadoPorAprobacion(requestId, venueId, original, acreditado, aprobacion.eventLogId)
-        let result: TerminalPaymentResult = !acreditado || aprobacion ? this.degradarNegativo(requestId, original) : original
+        // R3-2: una afirmación de cobro ya guardada (`claimedSuccess`) también es un aprobado conocido: el negativo se degrada.
+        const afirmada = async () =>
+          !!afirmacionDeLaTerminal(
+            (await tx.terminalPaymentRequest.findFirst({ where: { requestId, venueId }, select: { resultJson: true } }))?.resultJson ??
+              null,
+          )
+        let result: TerminalPaymentResult =
+          !acreditado || aprobacion || (await afirmada()) ? this.degradarNegativo(requestId, original) : original
         for (let intento = 0; intento < 3; intento++) {
-          const newStatus =
-            result.status === 'timeout' && result.terminalResult ? TerminalPaymentRequestStatus.TIMED_OUT : resultToStatus(result.status)
+          // Cobro simple · S1: el negativo degradado (sin evidencia, o con un aprobado conocido) entra a «sin respuesta» (UNKNOWN +
+          // `noResponseAt`), ya no a la ventana de 30 s (TIMED_OUT). El brazo tardío es el de la ventana: no reinicia un reloj.
+          const sinRespuesta = result.status === 'timeout' && !!result.terminalResult
+          const newStatus = sinRespuesta ? TerminalPaymentRequestStatus.UNKNOWN : resultToStatus(result.status)
+          const brazo = this.brazoTardioDeCierre(sinRespuesta ? TerminalPaymentRequestStatus.TIMED_OUT : newStatus)
           const fila = await tx.terminalPaymentRequest.findFirst({
-            where: { requestId, venueId, OR: [{ status: { in: IN_FLIGHT } }, this.brazoTardioDeCierre(newStatus)] },
+            where: { requestId, venueId, OR: [{ status: { in: IN_FLIGHT } }, brazo] },
             select: { id: true, status: true, failureCode: true, updatedAt: true, terminalId: true },
           })
           if (!fila) return { result: null }
@@ -3285,20 +3392,28 @@ class TerminalPaymentService {
           const n = await tx.$executeRaw`
             UPDATE "TerminalPaymentRequest"
             SET "status" = ${newStatus}::"TerminalPaymentRequestStatus",
-                "resultJson" = ${JSON.stringify(result)}::jsonb,
+                -- R3-2: el sobre nuevo CONSERVA la afirmación de cobro ya guardada (nunca se borra un «sí»).
+                "resultJson" = (CASE WHEN jsonb_typeof("resultJson"->'claimedSuccess') = 'object'
+                                  THEN jsonb_set(${JSON.stringify(result)}::jsonb, '{claimedSuccess}', "resultJson"->'claimedSuccess', true)
+                                  ELSE ${JSON.stringify(result)}::jsonb END),
                 "failureCode" = ${result.status === 'failed' ? 'TPV_CONFIRMED_NO_CHARGE' : null},
                 "updatedAt" = (NOW() AT TIME ZONE 'UTC')
                 ${result.status === 'cancelled' ? Prisma.sql`, "cancelDisposition" = 'ACCEPTED'` : Prisma.empty}
                 ${late ? Prisma.sql`, "lateResult" = true` : Prisma.empty}
+                ${sinRespuesta ? Prisma.sql`, "noResponseAt" = COALESCE("noResponseAt", ${utcTs(new Date())})` : Prisma.empty}
             WHERE "id" = ${fila.id} AND "status" = ${fila.status}::"TerminalPaymentRequestStatus"
               AND "failureCode" IS NOT DISTINCT FROM ${fila.failureCode} AND "updatedAt" = ${utcTs(fila.updatedAt)}
-              ${negativoAcreditado ? Prisma.sql`AND ${sinVetoDeDineroSql({ requestId, venueId, attemptIds, terminalId: fila.terminalId })}` : Prisma.empty}`
-          if (n === 1) return { result, newStatus, late }
+              ${
+                negativoAcreditado
+                  ? Prisma.sql`AND ${SIN_AFIRMACION_DE_LA_TERMINAL_SQL} AND ${sinVetoDeDineroSql({ requestId, venueId, attemptIds, terminalId: fila.terminalId })}`
+                  : Prisma.empty
+              }`
+          if (n === 1) return { result, newStatus, late, sinRespuesta }
           // 0 filas: o apareció evidencia de dinero (sólo puede frenar al negativo acreditado), o la fila cambió debajo.
           if (negativoAcreditado) {
             const tardia = attemptIds.length ? await this.aprobacionBancariaConocida(tx, venueId, attemptIds) : null
-            if (tardia) {
-              this.avisarNegativoDegradadoPorAprobacion(requestId, venueId, original, acreditado, tardia.eventLogId)
+            if (tardia || (await afirmada())) {
+              if (tardia) this.avisarNegativoDegradadoPorAprobacion(requestId, venueId, original, acreditado, tardia.eventLogId)
               result = this.degradarNegativo(requestId, original)
               continue
             }
@@ -3327,7 +3442,7 @@ class TerminalPaymentService {
     }
     if (escrito.result) {
       if (escrito.late) logger.warn(`🕰️ [TerminalPayment] Late result reconciled a stale row`, { requestId, newStatus: escrito.newStatus })
-      if (escrito.newStatus === TerminalPaymentRequestStatus.TIMED_OUT) this.programarLiberacionPorVentana(requestId, venueId)
+      if (escrito.sinRespuesta) this.programarCierreSinRespuesta(requestId, venueId)
       return escrito.result
     }
     // Neither matched → row already in a final immutable state (or never existed).
@@ -3777,8 +3892,15 @@ class TerminalPaymentService {
           },
         )
       }
-      let lateAfterWindow: { otherCardPaymentsOnOrderAfterRelease: number | null; previousFailureCode: string } | undefined
-      if (before.failureCode && CODIGOS_DE_LIBERACION_REVERSIBLE.includes(before.failureCode)) {
+      let lateAfterWindow:
+        | { otherCardPaymentsOnOrderAfterRelease: number | null; previousFailureCode: string; releasedAt: string }
+        | undefined
+      // Codex S1 r1 #3: también si la liberada se RE-RETUVO (marcador) antes de que su Payment se pudiera crear: sigue siendo un
+      // aprobado tardío sobre un «no cobrado» (el sobre conserva `releasedAfterWindow`) y el dueño tiene que enterarse.
+      const reRetenidaTrasLiberar =
+        (MARCADORES_DE_RETENCION_DE_LA_VENTANA as readonly string[]).includes(before.failureCode ?? '') &&
+        instanteDeLiberacionPorVentana(before.resultJson) !== null
+      if (before.failureCode && (CODIGOS_DE_LIBERACION_REVERSIBLE.includes(before.failureCode) || reRetenidaTrasLiberar)) {
         // La ventana —o, desde la ronda 2 (17-sep, hermano), el CAJERO con su declaración «no se presentó tarjeta»— liberó esta
         // venta y el banco la aprobó DESPUÉS: el caso que la liberación acota pero no elimina (riesgo aceptado por el founder el
         // 16-sep: se ACOTA y se DETECTA). Las dos liberaciones disparan la MISMA detección.
@@ -3803,7 +3925,11 @@ class TerminalPaymentService {
               },
             })
           : null
-        lateAfterWindow = { otherCardPaymentsOnOrderAfterRelease: otros, previousFailureCode: before.failureCode }
+        lateAfterWindow = {
+          otherCardPaymentsOnOrderAfterRelease: otros,
+          previousFailureCode: before.failureCode,
+          releasedAt: liberadaEn.toISOString(),
+        }
         logger.error(
           porCajero
             ? '🚨 [Terminal-payment late approval after window] The bank approved a charge the cashier had declared as not presented'
@@ -3893,8 +4019,10 @@ class TerminalPaymentService {
 
   /** Read a request's current status (mobile status endpoint + MCP tool). */
   async getPaymentStatus(requestId: string, venueId: string): Promise<TerminalPaymentStatus | null> {
-    const row = await prisma.terminalPaymentRequest.findFirst({ where: { requestId, venueId } })
+    let row = await prisma.terminalPaymentRequest.findFirst({ where: { requestId, venueId } })
     if (!row) return null
+    // Cobro simple · S1 (Review Focus 2): sin temporizador (publicación, reinicio), la primera lectura cierra la fila vencida.
+    if (await this.cerrarSiVencio(row)) row = (await prisma.terminalPaymentRequest.findFirst({ where: { requestId, venueId } })) ?? row
     return proyectarEstado(row)
   }
 
@@ -3906,13 +4034,36 @@ class TerminalPaymentService {
    * The entry read is retry-wrapped per .claude/rules/cron-jobs.md.
    */
   async reconcileStaleRequests(now: Date = new Date()): Promise<{ completed: number; unknown: number; cancelled: number }> {
-    const cancelCutoff = new Date(now.getTime() - CANCEL_GRACE_MS)
+    // 🔴 Cobro simple · S1: el cancel del POS sin respuesta de la terminal en 10 s entra a «sin respuesta». Si la terminal contestó
+    // «sigo cobrando» (ACTIVE: una TPV 2.16/2.20 lo dice también con la pantalla muerta), se tolera 30 s desde el PRIMER cancel.
+    const sinRespuestaAlCancel = new Date(now.getTime() - sinRespuestaMs())
+    const topeSigo = new Date(now.getTime() - TOPE_SIGO_TRAS_CANCEL_MS)
+    const sinActive = { OR: [{ cancelDisposition: null }, { cancelDisposition: { not: 'ACTIVE' } }] }
     const stale = await retry(
       () =>
         prisma.terminalPaymentRequest.findMany({
           where: {
             status: { in: IN_FLIGHT },
-            OR: [{ expiresAt: { lt: now } }, { status: TerminalPaymentRequestStatus.CANCEL_REQUESTED, updatedAt: { lt: cancelCutoff } }],
+            OR: [
+              { expiresAt: { lt: now } },
+              {
+                status: TerminalPaymentRequestStatus.CANCEL_REQUESTED,
+                AND: [
+                  sinActive,
+                  {
+                    OR: [
+                      { cancelRequestedAt: { lt: sinRespuestaAlCancel } },
+                      { cancelRequestedAt: null, updatedAt: { lt: sinRespuestaAlCancel } },
+                    ],
+                  },
+                ],
+              },
+              {
+                status: TerminalPaymentRequestStatus.CANCEL_REQUESTED,
+                cancelDisposition: 'ACTIVE',
+                OR: [{ cancelRequestedAt: { lt: topeSigo } }, { cancelRequestedAt: null, updatedAt: { lt: topeSigo } }],
+              },
+            ],
           },
           take: 200,
         }),
@@ -3982,152 +4133,23 @@ class TerminalPaymentService {
         continue
       }
 
-      // Unknown outcome — HOLD the slot; only the transition winner alerts.
-      const r = await prisma.terminalPaymentRequest.updateMany({
-        where: { id: row.id, venueId: row.venueId, status: { in: IN_FLIGHT } },
-        data: { status: TerminalPaymentRequestStatus.UNKNOWN, failureCode: 'TIMED_OUT' },
+      // 🔴 Cobro simple · S1: sin `Payment` ⇒ «sin respuesta» (el cancel otra vez a la terminal) y a los 10 s «no cobrado» solo. Antes
+      // quedaba UNKNOWN reteniendo la terminal y la venta, con correo a operaciones y una persona que declarara.
+      // Codex S1 r1 #7: sin `ahora` (el reloj empieza al escribir, no al arrancar el barrido) y respetando un «sigo cobrando» que la
+      // terminal haya contestado mientras tanto, dentro de sus 30 s desde el cancel.
+      const entro = await this.entrarSinRespuestaYProgramar(row.requestId, row.venueId, 'NO_RESPONSE', {
+        terminalId: row.terminalId,
+        failureCode: 'TIMED_OUT',
+        emitirCancel: true,
+        respetarActiveHasta: topeSigo,
       })
-      unknown += r.count
-      if (r.count > 0) {
-        const ageSeconds = Math.max(0, Math.floor((now.getTime() - row.createdAt.getTime()) / 1000))
-        // 🚨 token is the stable string Better Stack's alert rule matches — do NOT rename.
-        logger.error(`🚨 [Terminal-payment watchdog] Row went UNKNOWN — manual reconcile needed`, {
-          requestId: row.requestId,
-          terminalId: row.terminalId,
-          venueId: row.venueId,
-          orderId: row.orderId,
-          ageSeconds,
-        })
-        // Second channel, independent of the log pipeline (see opsAlert.service.ts). Outside
-        // any retry/transaction on purpose, and NOT awaited: a hung mail provider must never stall
-        // this tick (the job's isRunning latch would then skip every following sweep, including
-        // reconciliation of requested cancellations). sendOpsAlert never throws.
-        void sendOpsAlert({
-          subject: `Terminal ${row.terminalId}: cobro sin respuesta (${row.venueId})`,
-          lines: [
-            `Un cobro de $${(row.amountCents / 100).toFixed(2)} enviado a la terminal ${row.terminalId} lleva ${ageSeconds} segundos sin resultado confirmado (requestId ${row.requestId}, orden ${row.orderId ?? 'sin orden'}).`,
-            row.status === TerminalPaymentRequestStatus.CANCEL_REQUESTED
-              ? 'La cancelación solicitada sigue sin confirmarse; solicitarla no demuestra que no se cobró.'
-              : 'La terminal no ha confirmado el resultado del cobro.',
-            'Mientras el resultado siga pendiente, la solicitud conserva la reserva. El sistema sigue consultando la evidencia disponible.',
-            'Revisa el estado actual: si continúa pendiente, confirma el resultado en la terminal o concilia con el procesador. No vuelvas a pasar la tarjeta mientras siga pendiente.',
-            'Si el cobro se resuelve solo, te llegará otro correo «✅ Resuelto» con el resultado.',
-          ],
-        })
-        // Codex r4: se poda ANTES de guardar y, lleno, sale la más vieja (la que más probablemente ya se resolvió), nunca la nueva.
-        this.podarAlertasVencidas(now)
-        if (this.alertasSinResolver.size >= 500) this.alertasSinResolver.delete(this.alertasSinResolver.keys().next().value as string)
-        this.alertasSinResolver.set(row.requestId, {
-          venueId: row.venueId,
-          terminalId: row.terminalId,
-          amountCents: row.amountCents,
-          alertadaEn: now.getTime(),
-        })
-      }
-    }
-
-    // NOT awaited (Codex r3, P1): una consulta colgada del seguimiento no puede detener los pasos que siguen ni, por el
-    // latch isRunning, los siguientes barridos. Uno a la vez.
-    if (!this.seguimientoEnCurso) {
-      this.seguimientoEnCurso = true
-      void this.avisarAlertasResueltas(now)
-        .catch(err =>
-          logger.warn('[Terminal-payment watchdog] alert follow-up failed', { error: err instanceof Error ? err.message : String(err) }),
-        )
-        .finally(() => {
-          this.seguimientoEnCurso = false
-        })
+      if (entro) unknown += 1
     }
 
     if (completed || unknown || cancelled) {
       logger.info(`🧹 [Terminal-payment watchdog] reconciled`, { completed, unknown, cancelled, scanned: stale.length })
     }
     return { completed, unknown, cancelled }
-  }
-
-  /**
-   * D23: el seguimiento del correo «cobro sin respuesta». Cada cobro alertado se vigila 24 h: cuando su desenlace es
-   * distinto del último anunciado sale un correo («✅ Resuelto» la primera vez, «⚠️ Corrección» después); lo que siga en
-   * duda (UNKNOWN, TIMED_OUT soltada, liberación reversible) no se anuncia. Un envío fallido se reintenta en la siguiente
-   * vuelta, hasta 3 veces (Codex r3 y r4). Nunca lanza.
-   */
-  private podarAlertasVencidas(now: Date): void {
-    const DIA_MS = 24 * 60 * 60_000
-    for (const [requestId, a] of this.alertasSinResolver)
-      if (now.getTime() - a.alertadaEn > DIA_MS) this.alertasSinResolver.delete(requestId)
-  }
-
-  private async avisarAlertasResueltas(now: Date): Promise<void> {
-    this.podarAlertasVencidas(now)
-    if (this.alertasSinResolver.size === 0) return
-    let filas: (FilaDeDesenlace & { requestId: string; venueId: string })[]
-    let plazo: NodeJS.Timeout | undefined
-    try {
-      // Con plazo (Codex r4, P1): una consulta colgada suelta el candado y la siguiente vuelta vuelve a intentar.
-      filas = await Promise.race([
-        prisma.terminalPaymentRequest.findMany({
-          where: { requestId: { in: [...this.alertasSinResolver.keys()] } },
-          select: {
-            requestId: true,
-            venueId: true,
-            status: true,
-            failureCode: true,
-            cancelDisposition: true,
-            paymentId: true,
-            resultJson: true,
-          },
-          take: 500,
-        }),
-        new Promise<never>((_, reject) => {
-          plazo = setTimeout(() => reject(new Error('alert follow-up read timed out')), 10_000)
-        }),
-      ]).finally(() => clearTimeout(plazo))
-    } catch (err) {
-      logger.warn('[Terminal-payment watchdog] alert follow-up read failed; retrying next sweep', {
-        error: err instanceof Error ? err.message : String(err),
-      })
-      return
-    }
-    for (const fila of filas) {
-      const a = this.alertasSinResolver.get(fila.requestId)
-      if (!a || a.venueId !== fila.venueId || a.enviando) continue
-      // Sólo lo que el SERVIDOR ya acredita (el mismo criterio que ve el POS), y nunca una liberación REVERSIBLE (ventana,
-      // cajero o banco: un cobro tardío la vuelve a retener; Codex r1 y r2). Un «SÍ se cobró» nunca dice «nada que hacer»:
-      // la venta pudo volver a cobrarse mientras estaba en duda (Codex r2, P1).
-      const d = desenlaceCanonico(fila)
-      if (d.outcome === 'UNRESOLVED') continue
-      const noCobradoFirme =
-        d.outcome === 'NOT_CHARGED' &&
-        !esLiberacionReversible({ ...fila, failureCode: fila.failureCode ?? null, paymentId: fila.paymentId ?? null })
-      const desenlace =
-        d.outcome === 'CHARGED'
-          ? d.reconciliationRequired
-            ? 'SÍ se cobró, pero el importe no cuadra con lo que pidió el POS: hay que conciliarlo'
-            : 'SÍ se cobró (el pago quedó registrado)'
-          : noCobradoFirme
-            ? `NO se cobró (evidencia: ${d.outcomeEvidence ?? 'sin evidencia'})`
-            : null
-      if (!desenlace || a.anunciado === d.outcome) continue
-      const clave = d.outcome
-      if (a.fallidos?.clave === clave && a.fallidos.n >= 3) continue
-      const correccion = a.anunciado !== undefined
-      a.enviando = true
-      void sendOpsAlert({
-        subject: `${correccion ? '⚠️ Corrección' : '✅ Resuelto'} · Terminal ${a.terminalId}: cobro sin respuesta (${a.venueId})`,
-        lines: [
-          correccion
-            ? `Corrección del cobro de $${(a.amountCents / 100).toFixed(2)} (requestId ${fila.requestId}): te dijimos que ${a.anunciado === 'CHARGED' ? 'SÍ' : 'NO'} se cobró, pero ahora el registro dice: ${desenlace}.`
-            : `El cobro de $${(a.amountCents / 100).toFixed(2)} que te avisamos (requestId ${fila.requestId}) ya se resolvió: ${desenlace}.`,
-          d.outcome === 'CHARGED'
-            ? 'Revisa que esa venta no se haya cobrado otra vez mientras estaba en duda; si hay un aviso de posible doble cobro, atiéndelo.'
-            : 'No hace falta hacer nada. Si el registro cambia en las próximas 24 h, te llegará una corrección.',
-        ],
-      }).then(enviado => {
-        a.enviando = false
-        if (enviado) a.anunciado = clave
-        else a.fallidos = { clave, n: a.fallidos?.clave === clave ? a.fallidos.n + 1 : 1 }
-      })
-    }
   }
 
   /** Exact recorded request identity, completed card payment, and single ownership. */
@@ -4513,6 +4535,11 @@ class TerminalPaymentService {
     // `VENTANA_RETIENE_LA_RANURA`, barrido y aquí): el sobre dice `status: 'timeout'` y `terminalResult.status` es una cadena.
     const tr = sobre?.status === 'timeout' ? (sobre.terminalResult as Record<string, unknown> | null | undefined) : null
     return !!tr && typeof tr === 'object' && typeof tr.status === 'string'
+  }
+
+  /** S3 (hz:ca384958:D3): el MISMO veto bancario, de sólo lectura, para la comprobación antes de cancelar (`aprobacionPorRegistrarDeLaOrdenEnTx`). */
+  aprobacionBancariaConocidaEnTx(db: Pick<Prisma.TransactionClient, '$queryRaw'>, venueId: string, attemptIds: string[]) {
+    return this.aprobacionBancariaConocida(db, venueId, attemptIds)
   }
 
   /**
@@ -6080,8 +6107,8 @@ class TerminalPaymentService {
       logger.info('🔎 [TerminalPayment watchdog] probes sent', { terminals: terminalesVistas.size, rows: sondasEnviadas })
 
     let completed = 0
-    let marked = 0
-    let released = 0
+    const marked = 0
+    const released = 0
     let lateReconciled = 0
     let aliasesRetirados = 0
 
@@ -6095,84 +6122,9 @@ class TerminalPaymentService {
         continue
       }
 
-      const terminal = await this.findTerminalForRow(row)
-      const lastHeartbeat = terminal?.lastHeartbeat ?? null
-
-      if (!row.terminalReturnedAt) {
-        if (lastHeartbeat && lastHeartbeat.getTime() > row.expiresAt.getTime()) {
-          // Stamped with the time we OBSERVED it, not the heartbeat's own time: after a server
-          // outage the heartbeat may be 10 min old and would otherwise satisfy the grace at once.
-          const r = await prisma.terminalPaymentRequest.updateMany({
-            where: { id: row.id, status: TerminalPaymentRequestStatus.UNKNOWN, terminalReturnedAt: null },
-            data: { terminalReturnedAt: now },
-          })
-          marked += r.count
-        }
-        continue
-      }
-
-      // Mientras la terminal no late, no se suelta. S4 (A6, 21-oct): pero el estampado SE CONSERVA — antes se borraba y cada
-      // hueco de latido reiniciaba el reloj de 20 min, así que una terminal con WiFi intermitente no se soltaba nunca.
-      if (!lastHeartbeat || lastHeartbeat.getTime() < now.getTime() - TERMINAL_ALIVE_WINDOW_MS) continue
-
-      // El latido y la gracia sólo describen CONECTIVIDAD: no certifican que la autorización
-      // terminara ni que su desenlace quedara guardado. Por eso lo que sigue NO acredita «no se
-      // cobró» — suelta la RANURA y conserva la obligación:
-      //
-      //   · la fila se queda pendiente de desenlace ⇒ su VENTA sigue cerrada a un cobro nuevo, en
-      //     ésta y en cualquier otra terminal de la sucursal;
-      //   · la SONDA le sigue preguntando a la terminal (`SIN_DESENLACE_ACREDITADO` se deriva de
-      //     UNRESOLVED, no del predicado de ranura), así que la evidencia real todavía puede llegar;
-      //   · y si aparece un `Payment` tardío, `closeRowFromPaymentTx` lo reconcilia gritando 🚨.
-      //
-      // 🔴 Sin esto la terminal queda muerta para siempre cuando la evidencia no llega nunca —el
-      // caso medido en hardware el 12-sep: la app se reinicia a media venta y su bandeja pierde la
-      // solicitud, así que NADIE puede contestar. Es la queja que originó este trabajo, y el
-      // incidente de Testarudo del 4-sep (3 h sin poder cobrar).
-      if (now.getTime() < row.terminalReturnedAt.getTime() + UNKNOWN_AUTO_RELEASE_GRACE_MS) continue
-
-      const r = await prisma.terminalPaymentRequest.updateMany({
-        where: { id: row.id, status: TerminalPaymentRequestStatus.UNKNOWN },
-        data: { status: TerminalPaymentRequestStatus.TIMED_OUT, failureCode: 'AUTO_RELEASED' },
-      })
-      if (r.count === 0) continue // un resultado tardío la cerró antes — su respuesta gana
-      released += r.count
-
-      const ageMinutes = Math.floor((now.getTime() - row.createdAt.getTime()) / 60_000)
-      // 🚨 token estable para Better Stack — NO renombrar.
-      logger.error(`🚨 [Terminal-payment watchdog] UNKNOWN request auto-released — terminal came back with no card payment`, {
-        requestId: row.requestId,
-        terminalId: row.terminalId,
-        venueId: row.venueId,
-        orderId: row.orderId,
-        amountCents: row.amountCents,
-        terminalReturnedAt: row.terminalReturnedAt.toISOString(),
-        ageMinutes,
-      })
-      await logAction({
-        venueId: row.venueId,
-        action: 'TERMINAL_PAYMENT_AUTO_RELEASED',
-        entity: 'TerminalPaymentRequest',
-        entityId: row.id,
-        data: {
-          requestId: row.requestId,
-          terminalId: row.terminalId,
-          amountCents: row.amountCents,
-          orderId: row.orderId,
-          terminalReturnedAt: row.terminalReturnedAt.toISOString(),
-          graceMs: UNKNOWN_AUTO_RELEASE_GRACE_MS,
-          reason: 'La terminal volvió a reportar y pasaron 20 min sin ningún pago con tarjeta para este cobro',
-        },
-      })
-      void sendOpsAlert({
-        subject: `Terminal ${row.terminalId} liberada sola tras un cobro sin respuesta (${row.venueId})`,
-        lines: [
-          `El cobro de $${(row.amountCents / 100).toFixed(2)} (requestId ${row.requestId}, orden ${row.orderId ?? 'sin orden'}) quedó sin respuesta ${ageMinutes} min.`,
-          'La terminal volvió a reportar y en 20 minutos no apareció ningún pago con tarjeta, así que el servidor liberó LA TERMINAL. Ya se puede volver a cobrar en ella.',
-          'La VENTA sigue protegida: no se puede volver a cobrar esa misma cuenta en ninguna terminal hasta que su desenlace conste.',
-          'Si más tarde llegara un pago de ese cobro, el servidor lo reconcilia como cobrado y avisa con 🚨 (revisar que la orden no quede pagada dos veces).',
-        ],
-      })
+      // 🔴 Cobro simple · S1: aquí estaba el reloj de 20 min con latido que soltaba la RANURA (`TIMED_OUT/AUTO_RELEASED`). Ya no
+      // hace falta: una UNKNOWN no aparta la terminal, y la que corre su reloj la cierra `cerrarSinRespuesta` a los 10 s. Una UNKNOWN
+      // con un aprobado conocido se queda así (cuenta cercada) hasta que su `Payment` la cierre arriba.
     }
 
     // Released rows are not forgotten: a payment recorded afterwards WITHOUT the request id (old
@@ -6182,7 +6134,17 @@ class TerminalPaymentService {
       {
         status: TerminalPaymentRequestStatus.TIMED_OUT,
         failureCode: { in: RELEASE_FAILURE_CODES },
-        updatedAt: { gte: new Date(now.getTime() - RELEASED_LATE_RECONCILE_WINDOW_MS) },
+        // D26 (Codex r1 #3): una solicitud que el POS canceló y que se soltó temprano (el techo a los 30 s) se sigue barriendo 3 h
+        // desde el cancel: el registro tardío de la cola (medido: 65 s – 3 h) llegaba antes dentro de los 20 + 30 min del reloj
+        // viejo. Va dentro de un AND: `paginarLiberadas` agrega su propio `OR` de cursor.
+        AND: [
+          {
+            OR: [
+              { updatedAt: { gte: new Date(now.getTime() - RELEASED_LATE_RECONCILE_WINDOW_MS) } },
+              { cancelRequestedAt: { gte: new Date(now.getTime() - BARRIDO_DE_LAS_CANCELADAS_MS) } },
+            ],
+          },
+        ],
       },
       'terminal-payment-watchdog:findReleased',
       async row => {
@@ -6794,7 +6756,7 @@ class TerminalPaymentService {
     }
     if (terminalEntry.venueId !== venueId) {
       // Misma defensa que el cobro: nunca se le habla a la terminal de otro negocio.
-      throw new BadRequestError('La terminal no pertenece a este establecimiento')
+      throw new BadRequestError('La terminal no pertenece a esta sucursal')
     }
     if (!terminalEntry.socketId) {
       throw new Error(`La terminal ${terminalId} está registrada pero no tiene conexión de socket. Reinicia la app de la terminal.`)
@@ -6929,6 +6891,8 @@ class TerminalPaymentService {
             ? { cancelIntent: 'ALREADY_FINAL', cancelEmitted: false, payment: proyectarEstado(fila) }
             : { cancelIntent: 'NOT_FOUND', cancelEmitted: false, payment: null }
         }
+        await this.sellarPrimerCancel(requestId, venueId)
+        this.programarRevisionDelCancel(requestId, venueId, terminalId)
       } catch (err) {
         logger.error(`❌ [TerminalPayment] cancel row update failed`, {
           requestId,
@@ -7012,8 +6976,10 @@ class TerminalPaymentService {
     // confirmación entre la lectura y la escritura no puede colarse como «autorizado»), y sólo lo da una solicitud en
     // vuelo de verdad (PENDING/SENT): CANCEL_REQUESTED y UNKNOWN retienen la ranura y conservan la evidencia, pero no
     // autorizan otra ejecución.
-    const AUTORIZA_EJECUCION: TerminalPaymentRequestStatus[] = [TerminalPaymentRequestStatus.PENDING, TerminalPaymentRequestStatus.SENT]
     const veredicto = async (outcome: 'LINKED' | 'ALREADY_LINKED' | 'LATE_EVIDENCE'): Promise<AttemptLinkAck> => {
+      // hz:a001a134:D14: abrir un intento PRUEBA que el cobro llegó, aunque su acuse se haya perdido: una PENDING pasa a SENT como si
+      // hubiera acusado. Va ANTES de leer el permiso: o el acuse vencido ya ganó (UNKNOWN: no se autoriza), o ya no puede cerrarla.
+      await this.markDelivered(requestId, terminal.venueId)
       const vigente = await prisma.terminalPaymentRequest.findFirst({
         where: { requestId, venueId: terminal.venueId },
         select: { status: true },
@@ -7021,7 +6987,7 @@ class TerminalPaymentService {
       const status = vigente?.status ?? row.status
       return {
         success: true,
-        outcome: outcome === 'ALREADY_LINKED' ? outcome : SLOT_HELD.includes(status) ? 'LINKED' : 'LATE_EVIDENCE',
+        outcome: outcome === 'ALREADY_LINKED' ? outcome : ESTADOS_SIN_DESENLACE.includes(status) ? 'LINKED' : 'LATE_EVIDENCE',
         requestStatus: status,
         executionAuthorized: AUTORIZA_EJECUCION.includes(status),
       }
@@ -7056,7 +7022,11 @@ class TerminalPaymentService {
         // Codex R6-2: la EXCLUSIÓN por intento va ANTES del INSERT y de consultar eventos. Un escritor débil que
         // conozca esta llave espera aquí; cuando este commit lo suelte, verá el vínculo publicado y decidirá por él.
         await candadoDeIntento(tx, attemptId)
-        await tx.terminalPaymentAttemptLink.create({ data: { requestId, attemptId, venueId: row.venueId, terminalId: terminalKey } })
+        // D26 (Codex r1 #5): la hora del vínculo en UTC desde aquí, no el `DEFAULT CURRENT_TIMESTAMP` de la columna (la hora de pared
+        // de la SESIÓN: en una base no-UTC quedaba seis horas atrás y el techo tras el cancel no veía un intento recién abierto).
+        await tx.terminalPaymentAttemptLink.create({
+          data: { requestId, attemptId, venueId: row.venueId, terminalId: terminalKey, createdAt: new Date() },
+        })
         await recuperarEventosDebilesPorVinculo(attemptId, requestId, tx)
       }, OPCIONES_DE_TRANSACCION_DEL_INTENTO)
     } catch (error) {
@@ -7080,7 +7050,7 @@ class TerminalPaymentService {
       }
       throw error
     }
-    return await veredicto(SLOT_HELD.includes(row.status) ? 'LINKED' : 'LATE_EVIDENCE')
+    return await veredicto(ESTADOS_SIN_DESENLACE.includes(row.status) ? 'LINKED' : 'LATE_EVIDENCE')
   }
 
   /**
@@ -7202,16 +7172,20 @@ class TerminalPaymentService {
     requestId: string
     venueId: string
     terminalSerial: string
-  }): Promise<{ request: TerminalPaymentStatus & { closedVia: string | null }; resuelta: boolean } | null> {
+  }): Promise<{ request: TerminalPaymentStatus & { closedVia: string | null }; resuelta: boolean; ejecutable: boolean } | null> {
     const terminalKey = typeof input.terminalSerial === 'string' ? normalizeTerminalId(input.terminalSerial) : ''
     const requestId = typeof input.requestId === 'string' ? input.requestId.trim() : ''
     if (!requestId || !terminalKey || !input.venueId) return null
 
     // La pertenencia va en el WHERE: una solicitud de otra terminal o de otro venue no existe para quien pregunta.
-    const row = await prisma.terminalPaymentRequest.findFirst({
+    let row = await prisma.terminalPaymentRequest.findFirst({
       where: { requestId, venueId: input.venueId, terminalId: terminalKey },
     })
     if (!row) return null
+    // Cobro simple · S1: la primera lectura cierra la fila vencida (ver `getPaymentStatus`).
+    if (await this.cerrarSiVencio(row))
+      row =
+        (await prisma.terminalPaymentRequest.findFirst({ where: { requestId, venueId: input.venueId, terminalId: terminalKey } })) ?? row
 
     // `resuelta` = el servidor ya NO la cuenta como desenlace pendiente. Se mide con el MISMO predicado que retiene
     // la ranura, para que las dos respuestas no puedan divergir: preguntar aquí y preguntar allá dicen lo mismo.
@@ -7232,6 +7206,9 @@ class TerminalPaymentService {
     return {
       request: { ...proyectarEstado(row), closedVia: row.closedVia ?? null },
       resuelta: sinDesenlace === 0 && evidencia?.hay !== true,
+      // hz:29b088b2:D1: con el estado GUARDADO, no con el proyectado: en los 10 s de «sin respuesta» la fila se enseña SENT aunque ya
+      // se va a soltar. La PAX no anuncia su intento (S1) y lo pregunta aquí antes de abrir el lector.
+      ejecutable: AUTORIZA_EJECUCION.includes(row.status),
     }
   }
 
@@ -7254,9 +7231,10 @@ class TerminalPaymentService {
     // cargo — `NOT_RECORDED`/`NONE` es «no sé», y es justo lo que habilita la ventana de confirmación y la declaración.
     const link = await this.findAttemptLink(attemptId)
     if (link && (link.venueId !== input.venueId || normalizeTerminalId(link.terminalId) !== terminalKey)) return null
-    const row = link
-      ? await prisma.terminalPaymentRequest.findFirst({ where: { requestId: link.requestId, venueId: input.venueId } })
-      : null
+    let row = link ? await prisma.terminalPaymentRequest.findFirst({ where: { requestId: link.requestId, venueId: input.venueId } }) : null
+    // Cobro simple · S1: la primera lectura cierra la fila vencida (ver `getPaymentStatus`).
+    if (link && row && (await this.cerrarSiVencio(row)))
+      row = (await prisma.terminalPaymentRequest.findFirst({ where: { requestId: link.requestId, venueId: input.venueId } })) ?? row
     // Un vínculo cuya solicitud no existe es un estado incoherente, no un cobro local: se conserva el 404 de siempre.
     if (link && !row) return null
 
@@ -7537,8 +7515,8 @@ class TerminalPaymentService {
   /**
    * S5: recuperación del long-poll desde la FILA. Un POS que sigue esperando en memoria mientras la solicitud ya quedó
    * COMPLETED con Payment (el webhook confirmó desde otra instancia, o el aviso —socket o webhook— se perdió) recibe
-   * el resultado durable en vez de un 504 a los 5 min. Sólo despierta con dinero acreditado (`CHARGED`); un desenlace
-   * negativo o incierto sigue su camino de siempre (nunca se inventa). La llama el vigía cada tick, en un solo lote.
+   * el resultado durable en vez de un 504 a los 5 min. Despierta con cualquier desenlace FINAL (Codex S1 r2, R2-4: también el
+   * «no cobrado» que escribió otro camino); el incierto sigue esperando (nunca se inventa). La llama el vigía cada tick, por lotes.
    */
   async resolvePendingFromDurableState(): Promise<{ resolved: number; checked: number }> {
     const esperando = [...this.pendingPayments.values()]
@@ -7559,11 +7537,7 @@ class TerminalPaymentService {
       const lote = esperando.slice(i, i + LOTE)
       rows.push(
         ...(await prisma.terminalPaymentRequest.findMany({
-          where: {
-            requestId: { in: lote.map(p => p.requestId) },
-            status: TerminalPaymentRequestStatus.COMPLETED,
-            paymentId: { not: null },
-          },
+          where: { requestId: { in: lote.map(p => p.requestId) } },
           take: lote.length,
           select: seleccion,
         })),
@@ -7573,29 +7547,24 @@ class TerminalPaymentService {
     for (const row of rows) {
       const pending = this.pendingPayments.get(row.requestId)
       if (!pending || pending.venueId !== row.venueId) continue
-      if (desenlaceCanonico(row).outcome !== 'CHARGED') continue
-      clearTimeout(pending.timeout)
-      this.pendingPayments.delete(row.requestId)
-      pending.resolve(resultFromRow(row))
-      resolved++
-      logger.info('🔁 [TerminalPayment] Long-poll resolved from durable state (notice lost or confirmed elsewhere)', {
-        requestId: row.requestId,
-        venueId: row.venueId,
-        paymentId: row.paymentId,
-      })
+      // R4-A: la foto del lote sólo elige candidatas; la respuesta sale de la lectura única de esa fila (`resolverEsperaDelPos`).
+      if (desenlaceCanonico(row).outcome === 'UNRESOLVED') continue
+      if (await this.resolverEsperaDelPos(row.requestId, row.venueId)) {
+        resolved++
+        logger.info('🔁 [TerminalPayment] Long-poll resolved from durable state (notice lost or confirmed elsewhere)', {
+          requestId: row.requestId,
+          venueId: row.venueId,
+        })
+      }
     }
     return { resolved, checked: esperando.length }
   }
 
-  /** La fila al vencer el long-poll: el resultado durable si ya hay dinero acreditado, o `null` (incierto, como siempre). */
+  /** La fila al vencer el long-poll: el resultado durable si ya tiene desenlace FINAL (R2-4), o `null` (incierto, como siempre). */
   private async desenlaceDurableAlVencer(requestId: string, venueId: string): Promise<TerminalPaymentResult | null> {
     try {
-      const row = await prisma.terminalPaymentRequest.findFirst({
-        where: { requestId, venueId },
-        select: { requestId: true, status: true, paymentId: true, resultJson: true, failureCode: true, cancelDisposition: true },
-      })
-      if (!row || desenlaceCanonico(row).outcome !== 'CHARGED') return null
-      return resultFromRow(row)
+      const lectura = await this.leerParaLaEspera(requestId, venueId)
+      return lectura.tipo === 'FINAL' ? lectura.resultado : null
     } catch (error) {
       logger.error('❌ [TerminalPayment] Could not read durable state at long-poll timeout', { requestId, error: String(error) })
       return null
@@ -7851,14 +7820,14 @@ class TerminalPaymentService {
         UPDATE "TerminalPaymentRequest" SET "probeResolvedAt" = (NOW() AT TIME ZONE 'UTC')
         WHERE "id" = ${row.id} AND "probeActiveAt" IS NOT DISTINCT FROM ${utcTsOrNull(row.probeActiveAt)}`
       const antes = sellada[0]?.status ?? row.status
-      const aUnknown = enVuelo.includes(antes)
-        ? (
-            await tx.terminalPaymentRequest.updateMany({
-              where: { id: row.id, status: { in: enVuelo } },
-              data: { status: TerminalPaymentRequestStatus.UNKNOWN, failureCode: 'EXECUTION_CLOSED' },
-            })
-          ).count > 0
-        : false
+      // 🔴 Cobro simple · S1: la terminal certificó que nada ejecuta esa solicitud ⇒ «sin respuesta» (10 s y «no cobrado» si el
+      // banco no avisa). Antes quedaba UNKNOWN y sólo se soltaba la RANURA (S2); la venta esperaba a una persona.
+      const aUnknown = await entrarSinRespuesta(tx, {
+        requestId: row.requestId,
+        venueId: terminal.venueId,
+        causa: 'NO_RESPONSE',
+        failureCode: 'EXECUTION_CLOSED',
+      })
       const despues = aUnknown ? TerminalPaymentRequestStatus.UNKNOWN : antes
       if (sellada.length > 0) {
         // `tx.activityLog.create` directo: `logAction` abre su propia conexión y se tragaría el fallo.
@@ -7889,7 +7858,7 @@ class TerminalPaymentService {
       status: despues,
       primera,
     })
-    if (primera) this.programarLiberacionTrasCierre(row.requestId, terminal.venueId)
+    if (despues === TerminalPaymentRequestStatus.UNKNOWN) this.programarCierreSinRespuesta(row.requestId, terminal.venueId)
     return primera
   }
 
@@ -7908,27 +7877,25 @@ class TerminalPaymentService {
 
     // A late/repeated cancellation cannot overwrite a financial result. The
     // terminal replays its actual result separately for ALREADY_RESOLVED.
-    if (event.disposition === 'ALREADY_RESOLVED' || !SLOT_HELD.includes(row.status)) return true
-    const accepted = event.disposition === 'ACCEPTED'
-    const result: TerminalPaymentResult = {
-      requestId: event.requestId,
-      status: 'cancelled',
-      errorMessage: 'Cancelado antes de iniciar el cobro',
-    }
-    const updated = await prisma.terminalPaymentRequest.updateMany({
-      where: { ...where, status: { in: SLOT_HELD } },
-      data: {
-        cancelDisposition: event.disposition,
-        ...(accepted ? { status: TerminalPaymentRequestStatus.CANCELLED, resultJson: result as unknown as Prisma.InputJsonValue } : {}),
-      },
-    })
-    if (accepted && updated.count > 0) {
-      const pending = this.pendingPayments.get(event.requestId)
-      if (pending?.venueId === terminal.venueId) {
-        clearTimeout(pending.timeout)
-        this.pendingPayments.delete(event.requestId)
-        pending.resolve(result)
-      }
+    // Cobro simple · S1: también sobre una fila en sus 10 s de «sin respuesta»: un ACCEPTED de la terminal es su respuesta.
+    if (event.disposition === 'ALREADY_RESOLVED' || !ESTADOS_SIN_DESENLACE.includes(row.status)) return true
+    if (event.disposition === 'ACCEPTED') {
+      // Codex S1 r3 (R3-2): el ACCEPTED es un negativo acreditado y pasa por el MISMO escritor que el negativo de la terminal (sus
+      // candados, sus vetos de dinero y la afirmación de cobro, sin borrarla). Si lo vetan, la fila entra a «sin respuesta» y decide
+      // el cierre: el POS no recibe `cancelled`.
+      await this.cerrarConNegativo(
+        event.requestId,
+        terminal.venueId,
+        { requestId: event.requestId, status: 'cancelled', errorMessage: 'Cancelado antes de iniciar el cobro' },
+        { acreditado: true },
+      )
+      // R4-A: lo que recibe el POS lo decide la lectura única de su fila (CANCELLED/ACCEPTED es final; vetada, sigue esperando).
+      await this.resolverEsperaDelPos(event.requestId, terminal.venueId)
+    } else {
+      await prisma.terminalPaymentRequest.updateMany({
+        where: { ...where, status: { in: ESTADOS_SIN_DESENLACE } },
+        data: { cancelDisposition: event.disposition },
+      })
     }
     if (this.ejecucionCerradaAcreditada(event, terminal)) {
       await this.marcarEjecucionCerrada({ ...row, requestId: event.requestId }, terminal, 'CANCEL_DISPOSITION')
@@ -8248,17 +8215,23 @@ class TerminalPaymentService {
       // Un `success` que no logró ligar su Payment tampoco produce evidencia nueva en el siguiente
       // barrido: entra al mismo backoff (el barrido de UNKNOWN por Payment sigue vivo aparte).
       if (!resuelta) this.marcarEsperaDeSonda(requestId)
-      const pending = this.pendingPayments.get(requestId)
-      if (pending && pending.venueId === terminal.venueId && resuelta) {
-        clearTimeout(pending.timeout)
-        this.pendingPayments.delete(requestId)
-        pending.resolve(outcome)
-      }
+      // R4-A: el POS recibe el desenlace por la lectura única de su fila.
+      if (resuelta) await this.resolverEsperaDelPos(requestId, terminal.venueId)
       return true
     }
 
     // NOT_FOUND
     const fueraDeVuelo = !IN_FLIGHT.includes(row.status)
+    // 🔴 Cobro simple · S1 (Codex plan r1 #6): la terminal dice que no tiene esa solicitud que sí recibió (o que el servidor todavía
+    // entrega) ⇒ nada la está cobrando ⇒ «sin respuesta» (10 s y «no cobrado» si el banco no avisa). Antes se conservaba la reserva
+    // para una persona. Una UNKNOWN que ya corre su reloj no lo reinicia.
+    if (
+      (row.acknowledgedAt || !fueraDeVuelo) &&
+      (await this.entrarSinRespuestaYProgramar(requestId, terminal.venueId, 'NO_RESPONSE', { failureCode: 'PROBE_NOT_FOUND' }))
+    ) {
+      this.preguntasSinFinal.delete(requestId)
+      return true
+    }
     if (row.acknowledgedAt || !fueraDeVuelo) {
       // Re-auditoría 11-sep (P2-2): la evidencia no cambia entre barridos. Sin la espera, cada barrido de 30 s volvía a
       // preguntar y escribía otro 🚨 y otro asiento (≈2 880 al día por fila).
@@ -8365,12 +8338,8 @@ class TerminalPaymentService {
         entityId: row.id,
         data: { requestId, terminalId: row.terminalId, priorStatus: row.status, evidence: 'NOT_FOUND_NEVER_DELIVERED' },
       })
-      const pending = this.pendingPayments.get(requestId)
-      if (pending && pending.venueId === terminal.venueId) {
-        clearTimeout(pending.timeout)
-        this.pendingPayments.delete(requestId)
-        pending.resolve(result)
-      }
+      // R4-A: el POS recibe el desenlace por la lectura única de su fila.
+      await this.resolverEsperaDelPos(requestId, terminal.venueId)
     }
     return true
   }
@@ -8410,6 +8379,818 @@ class TerminalPaymentService {
     return true
   }
 
+  /* ── D26 (22-nov) · el TECHO a «sigo cobrando» tras el cancel del POS (`./tpv/techoDeEjecucionViva.ts`). ── */
+
+  private techoCursor: { createdAt: Date; id: string } | null = null
+
+  /**
+   * El origen del techo: cuándo pidió el POS cancelar por PRIMERA vez. Una sola escritura (los cancels repetidos no lo mueven) y sin
+   * tocar `updatedAt`. Codex S1 r3 (R3-11): con el reloj del SERVIDOR, como `noResponseAt`: los cortes de 10 s y 30 s tras el cancel
+   * (`reconcileStaleRequests`, `respetarActiveHasta`) se miden con ese mismo reloj. Nunca tumba el cancel: si no se puede sellar, esa fila no tiene techo (le queda el reloj de 20 min).
+   * ⚠️ Límite (Codex r1 #6, arreglo revertido por la regla de parada tras la r2 #6): va DESPUÉS de la intención, no en su misma
+   * transacción; si el proceso muere entre las dos, esa solicitud se queda sin techo.
+   */
+  private async sellarPrimerCancel(requestId: string, venueId: string): Promise<void> {
+    try {
+      await prisma.$executeRaw`
+        UPDATE "TerminalPaymentRequest" SET "cancelRequestedAt" = ${utcTs(new Date())}
+        WHERE "requestId" = ${requestId} AND "venueId" = ${venueId} AND "cancelRequestedAt" IS NULL`
+    } catch (err) {
+      logger.warn('⚠️ [TerminalPayment] could not stamp the first cancel — this request keeps the 20-min clock only', {
+        requestId,
+        venueId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+
+  /**
+   * D26 · suelta la RANURA (nunca la venta) de una solicitud que el POS canceló hace ≥ 30 s y cuya terminal sigue contestando «sigo
+   * cobrando» sin ningún intento abierto en los últimos 150 s ni señal de dinero: el residuo de la TPV 2.16.0/2.20.0 que trabó
+   * Testarudo el 22-nov. La propia terminal es el juez de su lector: con un cobro trabajando en su pantalla rechaza la venta nueva
+   * con `failed + PRE_AUTHORIZATION`. Escribe lo MISMO que el reloj de 20 min y S2 (`TIMED_OUT / AUTO_RELEASED`, que las apps
+   * publicadas ya leen como «terminal libre, venta en duda»), con su asiento `TERMINAL_PAYMENT_SLOT_RELEASED_CANCEL_CEILING` en la
+   * misma transacción. Nunca «no se cobró».
+   *  · Un Payment ya registrado se concilia antes de soltar (como S2): nada se suelta encima de dinero.
+   *  · Bajo el candado de la solicitud y el de cada intento ligado (el orden de la ventana): un vínculo o un aviso del banco que se
+   *    publique mientras se decide espera; uno ya guardado lo ve el CAS (el MISMO predicado del techo y los MISMOS vetos de dinero que
+   *    la ventana), y uno firmado que no se pudo guardar lo ve la puerta del dinero (Codex r1 #4).
+   * Lo llama el vigía (`liberarPorTechoTrasCancelar`); idempotente por CAS.
+   */
+  async soltarRanuraPorTechoTrasCancelar(
+    fila: Pick<FilaDeCobroRemoto, 'requestId' | 'venueId'>,
+    now: Date = new Date(),
+  ): Promise<'RELEASED' | 'RECONCILED' | 'NOT_ELIGIBLE'> {
+    const { requestId, venueId } = fila
+    const techo = techoCumplidoSql(now)
+    const [elegible] = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "TerminalPaymentRequest" WHERE "requestId" = ${requestId} AND "venueId" = ${venueId} AND ${techo}`
+    if (!elegible) return 'NOT_ELIGIBLE'
+    const row = await prisma.terminalPaymentRequest.findFirst({ where: { requestId, venueId } })
+    if (!row) return 'NOT_ELIGIBLE'
+
+    const pago = await this.findReconcilablePayment(row)
+    if (pago && (await this.conciliarUnknownConSuPago(row, pago.id))) {
+      await this.resolverEsperaDelPos(requestId, venueId).catch(err =>
+        logger.warn('⚠️ [TerminalPayment] Could not answer the POS after reconciling before the cancel-ceiling release', {
+          requestId,
+          venueId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      )
+      return 'RECONCILED'
+    }
+
+    let soltada: boolean
+    try {
+      soltada = await prisma.$transaction(async tx => {
+        await candadoDeSolicitud(tx, requestId)
+        const attemptIds = (await tx.terminalPaymentAttemptLink.findMany({ where: { requestId, venueId }, select: { attemptId: true } }))
+          .map(l => llaveDeIntento(l.attemptId))
+          .filter((a): a is string => Boolean(a))
+          .sort()
+        for (const attemptId of attemptIds) await candadoDeIntento(tx, attemptId)
+        // Codex r1 #4: un APROBADO firmado que el receptor todavía no pudo guardar (sólo vive en su memoria) es dinero.
+        if (attemptIds.some(puertaDelDinero)) return false
+        const n = await tx.$executeRaw`
+          UPDATE "TerminalPaymentRequest"
+          SET "status" = 'TIMED_OUT', "failureCode" = 'AUTO_RELEASED', "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+          WHERE "id" = ${row.id} AND ${techo}
+            AND ${SIN_AFIRMACION_DE_LA_TERMINAL_SQL}
+            AND ${sinVetoDeDineroSql({ requestId, venueId, attemptIds, terminalId: row.terminalId })}`
+        if (n === 0) return false // un resultado, un intento, dinero o el otro disparo llegaron antes: su escritura gana
+        await tx.activityLog.create({
+          data: {
+            action: 'TERMINAL_PAYMENT_SLOT_RELEASED_CANCEL_CEILING',
+            entity: 'TerminalPaymentRequest',
+            entityId: row.id,
+            venueId,
+            data: {
+              requestId,
+              terminalId: row.terminalId,
+              orderId: row.orderId,
+              amountCents: row.amountCents,
+              tipCents: row.tipCents,
+              priorStatus: row.status,
+              priorFailureCode: row.failureCode,
+              cancelRequestedAt: row.cancelRequestedAt?.toISOString() ?? null,
+              probeActiveAt: row.probeActiveAt?.toISOString() ?? null,
+              techoMs: TECHO_DE_LA_RANURA_MS,
+              ventanaDeEjecucionMs: VENTANA_DE_EJECUCION_MS,
+              reason:
+                'El punto de venta canceló este cobro y la terminal siguió diciendo que cobraba, sin intento reciente ni señal de dinero: ' +
+                'se soltó la terminal. Esa venta sigue pendiente de confirmar.',
+            },
+          },
+        })
+        return true
+      }, OPCIONES_DE_TRANSACCION_DEL_INTENTO)
+    } catch (err) {
+      // 55P03 (un candado ocupado) o base caída: esta pasada no decide; la siguiente (30 s) sí.
+      logger.warn('⏱️ [TerminalPayment] cancel-ceiling slot release deferred — lock busy or db error', {
+        requestId,
+        venueId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+      return 'NOT_ELIGIBLE'
+    }
+    if (!soltada) {
+      logger.info('🔎 [TerminalPayment] cancel-ceiling slot release not applied — the row changed or money evidence holds it', {
+        requestId,
+        venueId,
+      })
+      return 'NOT_ELIGIBLE'
+    }
+
+    this.contestarRanuraLibreAlPos(requestId, venueId)
+    logger.warn(
+      '🔓 [TerminalPayment] Terminal slot released: the POS cancelled and the terminal kept saying it was charging — the sale still needs confirmation',
+      {
+        requestId,
+        venueId,
+        terminalId: row.terminalId,
+        orderId: row.orderId,
+        amountCents: row.amountCents,
+        cancelRequestedAt: row.cancelRequestedAt?.toISOString() ?? null,
+      },
+    )
+    return 'RELEASED'
+  }
+
+  /** D26: la pasada del vigía, acotada y con cursor propio (el patrón de `liberarTrasCierreDeEjecucion`). */
+  async liberarPorTechoTrasCancelar(now: Date = new Date()): Promise<{ released: number; reconciled: number; scanned: number }> {
+    const cursor = this.techoCursor
+    const keyset = cursor
+      ? Prisma.sql`AND ("createdAt" > ${utcTs(cursor.createdAt)} OR ("createdAt" = ${utcTs(cursor.createdAt)} AND "id" > ${cursor.id}))`
+      : Prisma.empty
+    const techo = techoCumplidoSql(now)
+    const filas = await retry(
+      () =>
+        prisma.$queryRaw<{ id: string; requestId: string; venueId: string; createdAt: Date }[]>`
+          SELECT "id", "requestId", "venueId", "createdAt" FROM "TerminalPaymentRequest"
+          WHERE ${techo} ${keyset}
+          ORDER BY "createdAt" ASC, "id" ASC
+          LIMIT ${TOPE_DEL_BARRIDO_DEL_TECHO}`,
+      { retries: 3, shouldRetry: shouldRetryDbConnectionError, context: 'terminal-payment-watchdog:findCancelCeiling' },
+    )
+    const last = filas[filas.length - 1]
+    this.techoCursor = filas.length === TOPE_DEL_BARRIDO_DEL_TECHO && last ? { createdAt: last.createdAt, id: last.id } : null
+    let released = 0
+    let reconciled = 0
+    for (const f of filas) {
+      // Una fila que truena no corta el barrido de las demás («nada congela»).
+      try {
+        const r = await this.soltarRanuraPorTechoTrasCancelar(f, now)
+        if (r === 'RELEASED') released += 1
+        if (r === 'RECONCILED') reconciled += 1
+      } catch (err) {
+        logger.error('❌ [Terminal-payment watchdog] cancel-ceiling slot release failed for one request — the sweep goes on', {
+          requestId: f.requestId,
+          venueId: f.venueId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+    if (released > 0 || reconciled > 0)
+      logger.info('⏱️ [Terminal-payment watchdog] cancel-ceiling slot release sweep', { released, reconciled, scanned: filas.length })
+    return { released, reconciled, scanned: filas.length }
+  }
+
+  /* ── Cobro simple · S1 (22-nov): «sin respuesta ⇒ 10 s ⇒ no cobrado» (`./tpv/sinRespuesta.ts`). ── */
+
+  /** requestId → temporizador en proceso del cierre a los 10 s (la RAPIDEZ; el vigía y el GET son la red tras un reinicio). */
+  private cierresSinRespuesta = new Map<string, NodeJS.Timeout>()
+  /**
+   * requestId → cuándo el vigía le preguntó a la terminal por esa solicitud SENT sin final y qué `probeActiveAt` tenía la fila al
+   * preguntar. Codex S1 r3 (R3-9): «contestó ACTIVE» = el sello guardado CAMBIÓ desde entonces (base contra base, sin relojes).
+   * `socketId`: la conexión por la que salió la pregunta (hz:a001a134:D14).
+   */
+  private preguntasSinFinal = new Map<string, { at: number; probeActiveAt: number | null; socketId: string }>()
+  /**
+   * terminal (llave) → la primera pasada del vigía que la vio SIN conexión (tras un reinicio las terminales tardan en volver). Se
+   * borra cuando la terminal reconecta a este proceso (`alConectarseLaTerminal`, R3-9): una segunda caída empieza de cero.
+   */
+  private sinConexionVista = new Map<string, number>()
+  /** terminal normalizada → temporizador de «se desconectó con un cobro en vuelo y no volvió en 10 s». */
+  private desconexiones = new Map<string, NodeJS.Timeout>()
+
+  /**
+   * ENTRA a «sin respuesta» (CAS de `entrarSinRespuesta`) y, si entró: le manda el cancel a la terminal cuando la causa lo pide y
+   * programa el cierre de los 10 s. Nunca lanza hacia un camino del socket: un error se registra y el vigía vuelve a mirar.
+   */
+  async entrarSinRespuestaYProgramar(
+    requestId: string,
+    venueId: string,
+    causa: CausaSinRespuesta,
+    opciones: {
+      terminalId?: string
+      failureCode?: string | null
+      sobre?: Record<string, unknown>
+      emitirCancel?: boolean
+      ahora?: Date
+      respetarActiveHasta?: Date
+      soloDesde?: 'SENT' | 'PENDING'
+      probeActiveAtLeido?: Date | null
+      entregasLeidas?: number
+      ultimoEnvioPor?: string
+    } = {},
+  ): Promise<boolean> {
+    const entro = await entrarSinRespuesta(prisma, {
+      requestId,
+      venueId,
+      causa,
+      failureCode: opciones.failureCode,
+      sobre: opciones.sobre,
+      ahora: opciones.ahora,
+      respetarActiveHasta: opciones.respetarActiveHasta,
+      soloDesde: opciones.soloDesde,
+      probeActiveAtLeido: opciones.probeActiveAtLeido,
+      entregasLeidas: opciones.entregasLeidas,
+      ultimoEnvioPor: opciones.ultimoEnvioPor,
+    })
+    if (!entro) return false
+    logger.warn('⏳ [TerminalPayment] Sin respuesta: se espera el aviso del banco a lo más 10 s y luego queda «no cobrado»', {
+      requestId,
+      venueId,
+      causa,
+      failureCode: opciones.failureCode ?? null,
+    })
+    if ((opciones.emitirCancel ?? causa !== 'NO_RESPONSE') && opciones.terminalId) {
+      const entry = terminalRegistry.getTerminal(opciones.terminalId)
+      // Apps viejas #1 (23-nov): el cancel AUTOMÁTICO sólo va a la TPV que anuncia que lo contesta (2.10.0 en adelante). Una 2.9.x lo
+      // obedece sin mirar de qué cobro es y puede sacar al cajero de OTRO cobro; con ella basta el cierre del servidor.
+      if ((entry?.terminalPaymentCancelDispositionVersion ?? 0) >= 1)
+        await this.emitCancelToTerminal(entry?.socketId, opciones.terminalId, requestId, 'Sin respuesta del cobro').catch(() => false)
+    }
+    this.programarCierreSinRespuesta(requestId, venueId)
+    // R2-6: el rechazo que llegó mientras estaba en vuelo (sólo se guardó) decide ahora. Si falla, el cierre de los 10 s lo repite.
+    await this.cerrarPorRechazoGuardado(requestId, venueId).catch(() => false)
+    return true
+  }
+
+  /**
+   * Codex S1 r1 #6: el cancel del POS sin respuesta de la terminal se revisa EN PROCESO a los 10 s (y, si contestó «sigo cobrando», a
+   * los 30 s desde el cancel), no sólo en la pasada del vigía (cada 30 s), que alargaba la espera hasta ~49 s. El vigía sigue siendo la
+   * red tras un reinicio.
+   */
+  private programarRevisionDelCancel(requestId: string, venueId: string, terminalId: string): void {
+    const revisar = (siguiente: boolean) =>
+      setTimeout(
+        () => {
+          void (async () => {
+            const ahora = new Date()
+            const entro = await this.entrarSinRespuestaYProgramar(requestId, venueId, 'NO_RESPONSE', {
+              terminalId,
+              failureCode: 'CANCEL_UNANSWERED',
+              emitirCancel: true,
+              respetarActiveHasta: new Date(ahora.getTime() - TOPE_SIGO_TRAS_CANCEL_MS),
+            })
+            if (!entro && siguiente) revisar(false)
+          })().catch(err =>
+            logger.warn('⚠️ [TerminalPayment] cancel follow-up failed — the watchdog covers it', { requestId, error: String(err) }),
+          )
+        },
+        siguiente ? sinRespuestaMs() + 200 : TOPE_SIGO_TRAS_CANCEL_MS - sinRespuestaMs() + 200,
+      ).unref?.()
+    revisar(true)
+  }
+
+  /** El temporizador en proceso de los 10 s. Idempotente por `requestId`; `unref`: no retiene el proceso. */
+  programarCierreSinRespuesta(requestId: string, venueId: string): void {
+    if (this.cierresSinRespuesta.has(requestId)) return
+    const contexto = getContext()
+    // +200 ms: el sello lo escribió una transacción que pudo confirmar un instante después de programar esto.
+    const t = setTimeout(() => {
+      this.cierresSinRespuesta.delete(requestId)
+      const vuelta = () =>
+        this.cerrarSinRespuesta(requestId, venueId).catch(err =>
+          logger.error('[TerminalPayment] no-response close failed — the watchdog retries', {
+            requestId,
+            venueId,
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        )
+      return contexto ? runWithContext({ ...contexto }, vuelta) : runOutsideContext(vuelta)
+    }, sinRespuestaMs() + 200)
+    t.unref?.()
+    this.cierresSinRespuesta.set(requestId, t)
+  }
+
+  /**
+   * ¿Ya le tocan los 10 s? UNKNOWN con reloj, desde `noResponseAt`. Las filas de antes de S1 (S1.4), desde su última escritura:
+   * UNKNOWN sin reloj y TIMED_OUT sin `Payment` sin código o soltadas por política (`AUTO_RELEASED`/`MANUAL_RELEASE`/`TIMED_OUT`).
+   * Las TIMED_OUT retenidas con un aprobado conocido (`BANK_APPROVED_AWAITING_PAYMENT`…) no entran: ahí el banco ya dijo que sí.
+   */
+  private vencidaSinRespuesta(
+    row: {
+      status: TerminalPaymentRequestStatus
+      noResponseAt: Date | null
+      updatedAt: Date
+      paymentId: string | null
+      failureCode: string | null
+    },
+    ahora: Date,
+  ): boolean {
+    if (row.paymentId) return false
+    const corte = ahora.getTime() - sinRespuestaMs()
+    if (row.status === TerminalPaymentRequestStatus.UNKNOWN) return (row.noResponseAt ?? row.updatedAt).getTime() <= corte
+    // Codex S1 r1 #10: TODA fila vieja sin desenlace fuera de vuelo (TIMED_OUT con cualquier código, FAILED sin código acreditado,
+    // CANCELLED sin ACCEPTED) converge con la misma regla. Las retenidas con un aprobado conocido no: ahí el banco ya dijo que sí.
+    if (IN_FLIGHT.includes(row.status) || row.status === TerminalPaymentRequestStatus.COMPLETED) return false
+    if ((MARCADORES_DE_RETENCION_DE_LA_VENTANA as readonly string[]).includes(row.failureCode ?? '')) return false
+    return (
+      desenlaceCanonico({ ...row, cancelDisposition: (row as { cancelDisposition?: string | null }).cancelDisposition }).outcome ===
+        'UNRESOLVED' && row.updatedAt.getTime() <= corte
+    )
+  }
+
+  /**
+   * EL CIERRE de los 10 s, para UNA solicitud. Bajo el candado de la solicitud y de cada intento ligado (el orden de siempre):
+   *  1. un `Payment` del cobro ⇒ el cierre común (`COMPLETED`);
+   *  2. un rechazo del banco guardado para TODOS sus intentos ⇒ `FAILED/BANK_DECLINED` (por `reconcileBankDeclined`);
+   *  3. un aprobado conocido sin `Payment` (aviso guardado, aviso firmado que no se pudo guardar, la terminal afirmó cobro, o
+   *     cualquier veto de dinero del CAS) ⇒ NO se cierra: «aprobado, por registrar», la cuenta sigue cercada y 🚨 a los 5 min;
+   *  4. si no ⇒ «no cobrado»: `FAILED / NO_EVIDENCE_AFTER_WINDOW`, `noChargeCause`, `cancelDisposition` null, asiento
+   *     `TERMINAL_PAYMENT_CLOSED_NO_RESPONSE` en la misma transacción, y despierta al POS que espera (422 `failed`).
+   * Un aprobado que llegue DESPUÉS reabre por el cierre común con 🚨 y el aviso al dueño (S1.6). Lo llaman el temporizador, el
+   * vigía (`cerrarSinRespuestaVencidas`) y los GET (`cerrarSiVencio`). Idempotente por CAS.
+   */
+  async cerrarSinRespuesta(
+    requestId: string,
+    venueId: string,
+    ahora: Date = new Date(),
+  ): Promise<'COMPLETED' | 'BANK_DECLINED' | 'APROBADO_POR_REGISTRAR' | 'NO_COBRADO' | 'NO_APLICA'> {
+    const row = await prisma.terminalPaymentRequest.findFirst({ where: { requestId, venueId } })
+    if (!row || !this.vencidaSinRespuesta(row, ahora)) return 'NO_APLICA'
+    const historico = row.noResponseAt === null
+
+    const pago = await this.findReconcilablePayment(row)
+    if (pago) {
+      const cierre = await prisma.$transaction(tx =>
+        this.closeRowFromPaymentTx(tx, requestId, pago.id, venueId, undefined, 'REST', undefined, 'terminal', { lateResult: true }),
+      )
+      if (cierre.bound || cierre.reason === 'ALREADY_BOUND') {
+        avisarAprobacionTardiaTrasVentana(cierre, {
+          requestId,
+          venueId,
+          paymentId: pago.id,
+          terminalId: row.terminalId,
+          orderId: row.orderId,
+        })
+        await this.resolverEsperaDelPos(requestId, venueId).catch(() => false)
+        return 'COMPLETED'
+      }
+      return this.aprobadoPorRegistrar(row, ahora, `PAYMENT_NOT_BOUND:${cierre.reason}`)
+    }
+
+    if (await this.cerrarPorRechazoGuardado(requestId, venueId)) return 'BANK_DECLINED'
+
+    const causa = causaDelSobre(row.resultJson) ?? 'NO_RESPONSE'
+    let decision: 'NO_COBRADO' | 'APROBADO_POR_REGISTRAR' | 'NO_APLICA'
+    try {
+      decision = await prisma.$transaction(async tx => {
+        await candadoDeSolicitud(tx, requestId)
+        const attemptIds = (
+          await tx.terminalPaymentAttemptLink.findMany({
+            where: { requestId, venueId },
+            select: { attemptId: true },
+            orderBy: { attemptId: 'asc' },
+            take: TOPE_DE_INTENTOS_POR_SOLICITUD,
+          })
+        )
+          .map(l => llaveDeIntento(l.attemptId))
+          .filter((a): a is string => Boolean(a))
+          .sort()
+        for (const attemptId of attemptIds) await candadoDeIntento(tx, attemptId)
+        // 🔴 Codex plan r1 #4: «el aprobado manda». Ningún cierre negativo gana a un aviso aprobado ya guardado de esta solicitud.
+        if (afirmacionDeLaTerminal(row.resultJson) || (await this.aprobacionBancariaConocida(tx, venueId, attemptIds)))
+          return 'APROBADO_POR_REGISTRAR'
+        const sobre = {
+          requestId,
+          status: 'failed',
+          outcomeEvidence: 'NO_EVIDENCE_AFTER_WINDOW',
+          noChargeCause: causa,
+          errorMessage: causa === 'ACK_TIMEOUT' ? 'El cobro no llegó a la terminal.' : 'El banco no confirmó este cobro.',
+          // `releasedAt` lo lee el aviso del aprobado tardío (`closeRowFromPaymentTx`) para contar los cobros posteriores.
+          releasedAfterWindow: { windowMs: sinRespuestaMs(), releasedAt: new Date().toISOString(), origen: 'SIN_RESPUESTA' },
+        }
+        const n = await tx.$executeRaw`
+          UPDATE "TerminalPaymentRequest"
+          SET "status" = 'FAILED', "failureCode" = 'NO_EVIDENCE_AFTER_WINDOW', "cancelDisposition" = NULL,
+              "resultJson" = COALESCE("resultJson", '{}'::jsonb) || ${JSON.stringify(sobre)}::jsonb,
+              "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+          WHERE "id" = ${row.id} AND "status" = ${row.status}::"TerminalPaymentRequestStatus" AND "paymentId" IS NULL
+            AND "failureCode" IS NOT DISTINCT FROM ${row.failureCode}
+            AND "noResponseAt" IS NOT DISTINCT FROM ${utcTsOrNull(row.noResponseAt)}
+            AND ${SIN_AFIRMACION_DE_LA_TERMINAL_SQL}
+            AND ${sinVetoDeDineroSql({ requestId, venueId, attemptIds, terminalId: row.terminalId })}`
+        if (n === 0) {
+          // O cambió la fila (un resultado tardío, otro cierre), o un veto de dinero la detuvo: si sigue igual, es lo segundo.
+          const fresca = await tx.terminalPaymentRequest.findFirst({ where: { id: row.id }, select: { status: true, noResponseAt: true } })
+          const igual = fresca?.status === row.status && (fresca.noResponseAt?.getTime() ?? null) === (row.noResponseAt?.getTime() ?? null)
+          return igual ? 'APROBADO_POR_REGISTRAR' : 'NO_APLICA'
+        }
+        await tx.activityLog.create({
+          data: {
+            action: 'TERMINAL_PAYMENT_CLOSED_NO_RESPONSE',
+            entity: 'TerminalPaymentRequest',
+            entityId: row.id,
+            venueId,
+            data: {
+              requestId,
+              terminalId: row.terminalId,
+              orderId: row.orderId,
+              amountCents: row.amountCents,
+              tipCents: row.tipCents,
+              noChargeCause: causa,
+              priorStatus: row.status,
+              priorFailureCode: row.failureCode,
+              noResponseAt: row.noResponseAt?.toISOString() ?? null,
+              ...(historico ? { historico: true } : {}),
+            },
+          },
+        })
+        return 'NO_COBRADO'
+      }, OPCIONES_DE_TRANSACCION_DEL_INTENTO)
+    } catch (err) {
+      // 55P03 (un candado ocupado: el ingreso de un aviso, por ejemplo) o base caída: esta pasada no decide; la siguiente sí.
+      logger.warn('⏱️ [TerminalPayment] no-response close deferred — lock busy or db error', {
+        requestId,
+        venueId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+      return 'NO_APLICA'
+    }
+    if (decision === 'APROBADO_POR_REGISTRAR') return this.aprobadoPorRegistrar(row, ahora, 'BANK_APPROVAL_KNOWN')
+    if (decision === 'NO_APLICA') return decision
+    logger.warn('🔓 [TerminalPayment] Sin respuesta en 10 s: la venta quedó «no cobrada» y se puede volver a cobrar', {
+      requestId,
+      venueId,
+      terminalId: row.terminalId,
+      orderId: row.orderId,
+      amountCents: row.amountCents,
+      noChargeCause: causa,
+      historico,
+    })
+    await this.resolverEsperaDelPos(requestId, venueId).catch(err =>
+      logger.warn('⚠️ [TerminalPayment] Could not answer the POS after the no-response close', { requestId, error: String(err) }),
+    )
+    return 'NO_COBRADO'
+  }
+
+  /** «Aprobado, por registrar»: no se cierra. A los 5 min sin `Payment`, 🚨 y asiento, UNA vez por fila. */
+  private async aprobadoPorRegistrar(
+    row: {
+      id: string
+      requestId: string
+      venueId: string
+      terminalId: string
+      orderId: string | null
+      amountCents: number
+      status: TerminalPaymentRequestStatus
+      noResponseAt: Date | null
+      updatedAt: Date
+    },
+    ahora: Date,
+    motivo: string,
+  ): Promise<'APROBADO_POR_REGISTRAR'> {
+    // Codex S1 r1 #1: una fila vieja (TIMED_OUT, FAILED o CANCELLED sin desenlace) con un aprobado conocido pasa a UNKNOWN: así su
+    // cuenta queda cercada mientras el `Payment` no llega (la cerca no mira esos estados viejos).
+    if (row.status !== TerminalPaymentRequestStatus.UNKNOWN) {
+      await prisma.$executeRaw`
+        UPDATE "TerminalPaymentRequest" SET "status" = 'UNKNOWN', "noResponseAt" = COALESCE("noResponseAt", ${utcTs(new Date())}),
+               "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+        WHERE "id" = ${row.id} AND "status" = ${row.status}::"TerminalPaymentRequestStatus" AND "paymentId" IS NULL`
+    }
+    const desde = row.noResponseAt ?? row.updatedAt
+    const alarma = desde.getTime() + APROBADO_SIN_REGISTRO_MS <= ahora.getTime()
+    // R3-8 + Codex S1 r4 (R4-A): la marca va con la ALARMA de los 5 min, no con la primera decisión: hasta entonces el POS sigue
+    // esperando (el GET la proyecta en vuelo y un `timeout` de la terminal no corta el POST), por si el `Payment` llega. Idempotente
+    // (no depende de `debeAuditar`, que es una vez por fila para el asiento) y sin mover `updatedAt`. Desde aquí, UNKNOWN como develop.
+    if (alarma)
+      await prisma.$executeRaw`
+        UPDATE "TerminalPaymentRequest"
+        SET "resultJson" = COALESCE("resultJson", '{}'::jsonb) || jsonb_build_object(${MARCA_APROBADO_POR_REGISTRAR}::text, ${new Date().toISOString()}::text)
+        WHERE "id" = ${row.id} AND "status" = 'UNKNOWN' AND "paymentId" IS NULL
+          AND jsonb_typeof(COALESCE("resultJson", '{}'::jsonb) -> ${MARCA_APROBADO_POR_REGISTRAR}::text) IS DISTINCT FROM 'string'`
+    if (alarma && (await this.debeAuditar('TERMINAL_PAYMENT_APPROVED_NOT_RECORDED', row.id))) {
+      const datos = { requestId: row.requestId, terminalId: row.terminalId, orderId: row.orderId, amountCents: row.amountCents, motivo }
+      // 🚨 token estable para Better Stack — NO renombrar.
+      logger.error('🚨 [TerminalPayment] El banco aprobó este cobro y a los 5 min sigue sin registrarse — revisar a mano', datos)
+      await prisma.activityLog.create({
+        data: {
+          venueId: row.venueId,
+          action: 'TERMINAL_PAYMENT_APPROVED_NOT_RECORDED',
+          entity: 'TerminalPaymentRequest',
+          entityId: row.id,
+          data: datos,
+        },
+      })
+      void sendOpsAlert({
+        subject: `Terminal ${row.terminalId}: cobro aprobado sin registrar (${row.venueId})`,
+        lines: [
+          `El banco aprobó el cobro de $${(row.amountCents / 100).toFixed(2)} (requestId ${row.requestId}, orden ${row.orderId ?? 'sin orden'}) y a los 5 minutos todavía no hay un pago registrado.`,
+          'La cuenta sigue cercada (no se vuelve a cobrar). Revisa por qué no se registró y concílialo.',
+        ],
+      })
+    }
+    return 'APROBADO_POR_REGISTRAR'
+  }
+
+  /**
+   * Un rechazo del banco ya guardado para TODOS sus intentos cierra la solicitud `BANK_DECLINED` (fuera de vuelo; R2-6). Lo usan la
+   * entrada a «sin respuesta» (el aviso que llegó mientras estaba en vuelo decide al entrar, sin esperar los 10 s) y el cierre.
+   */
+  private async cerrarPorRechazoGuardado(requestId: string, venueId: string): Promise<boolean> {
+    const rechazo = await this.rechazoGuardadoDeTodosSusIntentos(requestId, venueId)
+    if (!rechazo) return false
+    const { reconcileBankDeclined } = await import('./tpv/uncharged-reconciliation.service')
+    return (await reconcileBankDeclined({ venueId, requestId, origen: 'ANGELPAY', evidencia: rechazo })).closed
+  }
+
+  /** El rechazo del banco guardado para TODOS los intentos ligados (y al menos uno), o `null`. El más reciente. */
+  private async rechazoGuardadoDeTodosSusIntentos(
+    requestId: string,
+    venueId: string,
+  ): Promise<{ eventLogId: string; attemptId: string; descripcion: string | null } | null> {
+    const filas = await prisma.$queryRaw<{ id: string; attemptId: string; descripcion: string | null }[]>`
+      SELECT e."id", e."attemptId", e."payload"->'payload'->>'description' AS "descripcion"
+      FROM "TerminalPaymentAttemptLink" l
+      JOIN "ProviderEventLog" e ON e."attemptId" = l."attemptId" AND e."venueId" = l."venueId"
+        AND e."provider" = 'PAYMENT_PROCESSOR' AND e."type" = 'send_transaction'
+        AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'RECHAZADO'
+      WHERE l."requestId" = ${requestId} AND l."venueId" = ${venueId}
+        AND NOT EXISTS (
+          SELECT 1 FROM "TerminalPaymentAttemptLink" l2 WHERE l2."requestId" = l."requestId" AND l2."venueId" = l."venueId"
+            AND NOT EXISTS (
+              SELECT 1 FROM "ProviderEventLog" e2 WHERE e2."attemptId" = l2."attemptId" AND e2."venueId" = l2."venueId"
+                AND e2."provider" = 'PAYMENT_PROCESSOR' AND e2."type" = 'send_transaction'
+                AND ${estadoBancarioSql(Prisma.sql`e2."payload"->'payload'->'status'`)} = 'RECHAZADO'))
+      ORDER BY e."createdAt" DESC, e."id" DESC
+      LIMIT 1`
+    const f = filas[0]
+    return f ? { eventLogId: f.id, attemptId: f.attemptId, descripcion: f.descripcion } : null
+  }
+
+  /**
+   * Review Focus 2: si la publicación del SERVIDOR mató el temporizador, la PRIMERA lectura (GET del POS, consulta de la TPV) cierra
+   * la fila vencida antes de contestar. Devuelve si cambió algo (el llamador relee).
+   */
+  private async cerrarSiVencio(row: {
+    requestId: string
+    venueId: string
+    status: TerminalPaymentRequestStatus
+    noResponseAt: Date | null
+  }): Promise<boolean> {
+    if (row.status !== TerminalPaymentRequestStatus.UNKNOWN || !row.noResponseAt) return false
+    if (row.noResponseAt.getTime() + sinRespuestaMs() > Date.now()) return false
+    const r = await this.cerrarSinRespuesta(row.requestId, row.venueId).catch(() => 'NO_APLICA' as const)
+    // R3-8: también «aprobado, por registrar»: dejó su marca en la fila y el llamador tiene que releerla.
+    return r !== 'NO_APLICA'
+  }
+
+  /**
+   * S1.3 + S1.4 · la red del temporizador (reinicio, publicación) y las filas de antes de S1: el vigía cierra cada 30 s lo vencido.
+   * Lotes de 50, a lo más 500 por pasada, keyset por (createdAt, id). Una fila que truena no corta el barrido.
+   */
+  async cerrarSinRespuestaVencidas(
+    now: Date = new Date(),
+  ): Promise<Record<'COMPLETED' | 'BANK_DECLINED' | 'APROBADO_POR_REGISTRAR' | 'NO_COBRADO' | 'NO_APLICA', number>> {
+    const corte = new Date(now.getTime() - sinRespuestaMs())
+    const cuenta = { COMPLETED: 0, BANK_DECLINED: 0, APROBADO_POR_REGISTRAR: 0, NO_COBRADO: 0, NO_APLICA: 0 }
+    let cursor: { createdAt: Date; id: string } | null = null
+    for (let lote = 0; lote < 10; lote++) {
+      const desde: { createdAt: Date; id: string } | null = cursor
+      const filas: { id: string; requestId: string; venueId: string; createdAt: Date }[] = await retry(
+        () =>
+          prisma.terminalPaymentRequest.findMany({
+            where: {
+              AND: [
+                {
+                  OR: [
+                    { status: TerminalPaymentRequestStatus.UNKNOWN, noResponseAt: { lte: corte } },
+                    { status: TerminalPaymentRequestStatus.UNKNOWN, noResponseAt: null, updatedAt: { lte: corte } },
+                    {
+                      AND: [
+                        SIN_DESENLACE_ACREDITADO,
+                        { status: { notIn: [TerminalPaymentRequestStatus.UNKNOWN, TerminalPaymentRequestStatus.COMPLETED] } },
+                        { OR: [{ failureCode: null }, { failureCode: { notIn: [...MARCADORES_DE_RETENCION_DE_LA_VENTANA] } }] },
+                        { updatedAt: { lte: corte }, paymentId: null },
+                      ],
+                    },
+                  ],
+                },
+                ...(desde ? [{ OR: [{ createdAt: { gt: desde.createdAt } }, { createdAt: desde.createdAt, id: { gt: desde.id } }] }] : []),
+              ],
+            },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 50,
+            select: { id: true, requestId: true, venueId: true, createdAt: true },
+          }),
+        { retries: 3, shouldRetry: shouldRetryDbConnectionError, context: 'terminal-payment-watchdog:findNoResponse' },
+      )
+      for (const f of filas) {
+        try {
+          cuenta[await this.cerrarSinRespuesta(f.requestId, f.venueId, now)] += 1
+        } catch (err) {
+          logger.error('❌ [Terminal-payment watchdog] no-response close failed for one request — the sweep goes on', {
+            requestId: f.requestId,
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
+      }
+      const last = filas[filas.length - 1]
+      if (filas.length < 50 || !last) break
+      cursor = { createdAt: last.createdAt, id: last.id }
+    }
+    if (cuenta.NO_COBRADO || cuenta.COMPLETED || cuenta.BANK_DECLINED)
+      logger.info('⏱️ [Terminal-payment watchdog] no-response close sweep', cuenta)
+    return cuenta
+  }
+
+  /**
+   * Codex plan r1 #6 (el patrón del 22-nov): la terminal acusó la solicitud, volvió a su inicio sin mandar final y sigue conectada.
+   * El vigía le pregunta por cada SENT con acuse de hace > 60 s: si no contesta «sigo cobrando» (ACTIVE) para la siguiente pasada,
+   * entra a «sin respuesta». Un ACTIVE se tolera hasta 150 s desde el acuse (el tope de una llamada al SDK). Una terminal que ya no
+   * está conectada entra directo (`TERMINAL_GONE`). Una TPV que no sabe contestar la sonda (< 2.11) se espera hasta el tope.
+   */
+  async preguntarPorSolicitudesSinFinal(now: Date = new Date()): Promise<{ entradas: number; preguntas: number }> {
+    const filas = await retry(
+      () =>
+        prisma.terminalPaymentRequest.findMany({
+          where: { status: TerminalPaymentRequestStatus.SENT, acknowledgedAt: { lte: new Date(now.getTime() - SIN_FINAL_TRAS_ACUSE_MS) } },
+          orderBy: [{ acknowledgedAt: 'asc' }, { id: 'asc' }],
+          take: 50,
+          select: {
+            requestId: true,
+            venueId: true,
+            terminalId: true,
+            acknowledgedAt: true,
+            probeActiveAt: true,
+            amountCents: true,
+            tipCents: true,
+            deliveryAttempts: true,
+          },
+        }),
+      { retries: 3, shouldRetry: shouldRetryDbConnectionError, context: 'terminal-payment-watchdog:findSentWithoutFinal' },
+    )
+    let entradas = 0
+    let preguntas = 0
+    // R2-7 (b): sólo desde SENT y SIN `ahora` (el reloj de los 10 s empieza al escribir, no al empezar la pasada). R3-9: por falta de
+    // ACTIVE, además, sólo si `probeActiveAt` sigue siendo el que esta pasada leyó (un ACTIVE que se selle antes del UPDATE gana).
+    const entrar = async (f: (typeof filas)[number], causa: CausaSinRespuesta, probeActiveAtLeido?: Date | null) => {
+      if (
+        await this.entrarSinRespuestaYProgramar(f.requestId, f.venueId, causa, {
+          terminalId: f.terminalId,
+          emitirCancel: true,
+          soloDesde: 'SENT',
+          // Publicación del 25-nov (Codex): sólo si no hubo otra entrega desde la lectura de esta pasada. Es el candado de R4-B y del
+          // seguimiento de la desconexión: una terminal que reconectó y volvió a recibir su cobro no se da por ida, ni por callada
+          // (hz:a001a134:D14: la pregunta sin contestar era de la conexión anterior). La siguiente pasada la vuelve a mirar.
+          entregasLeidas: f.deliveryAttempts,
+          ...(probeActiveAtLeido !== undefined ? { probeActiveAtLeido } : {}),
+        })
+      ) {
+        this.preguntasSinFinal.delete(f.requestId)
+        entradas += 1
+      }
+    }
+    for (const f of filas) {
+      try {
+        const entry = terminalRegistry.getTerminal(f.terminalId)
+        if (!entry?.socketId || entry.venueId !== f.venueId) {
+          // R2-7 (c): la primera pasada que la ve fuera sólo lo anota; entra si ≥ 10 s después sigue fuera.
+          const vista = this.sinConexionVista.get(f.terminalId)
+          if (vista === undefined) this.sinConexionVista.set(f.terminalId, now.getTime())
+          else if (now.getTime() - vista >= sinRespuestaMs()) await entrar(f, 'TERMINAL_GONE')
+          continue
+        }
+        this.sinConexionVista.delete(f.terminalId)
+        if ((f.acknowledgedAt?.getTime() ?? 0) + TOPE_DE_UNA_LLAMADA_AL_SDK_MS <= now.getTime()) {
+          await entrar(f, 'NO_RESPONSE')
+          continue
+        }
+        if (!entry.identityVerified || (entry.terminalPaymentProbeVersion ?? 0) < 1) continue
+        // hz:a001a134:D14: una pregunta que salió por otra conexión no cuenta como silencio; se vuelve a preguntar por ésta.
+        const ultima = this.preguntasSinFinal.get(f.requestId)
+        const preguntada = ultima?.socketId === entry.socketId ? ultima : undefined
+        const selloLeido = f.probeActiveAt?.getTime() ?? null
+        const contestoActiva = preguntada !== undefined && selloLeido !== preguntada.probeActiveAt
+        if (preguntada !== undefined && now.getTime() - preguntada.at >= 20_000 && !contestoActiva) {
+          await entrar(f, 'NO_RESPONSE', f.probeActiveAt ?? null)
+          continue
+        }
+        if (preguntada === undefined || contestoActiva) {
+          const socket = socketManager.getServer()?.sockets.sockets.get(entry.socketId)
+          socket
+            ?.timeout(PAYMENT_DELIVERY_ACK_TIMEOUT_MS)
+            .emit(
+              'terminal:payment_probe',
+              {
+                requestId: f.requestId,
+                terminalId: f.terminalId,
+                venueId: f.venueId,
+                amountCents: f.amountCents,
+                tipCents: f.tipCents,
+                timestamp: now.toISOString(),
+              },
+              () => undefined,
+            )
+          this.preguntasSinFinal.set(f.requestId, { at: now.getTime(), probeActiveAt: selloLeido, socketId: entry.socketId })
+          preguntas += 1
+        }
+      } catch (err) {
+        logger.error('❌ [Terminal-payment watchdog] SENT-without-final check failed for one request — the sweep goes on', {
+          requestId: f.requestId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+    entradas += await this.entrarPendientesSinAcuse(now)
+    for (const [requestId, p] of this.preguntasSinFinal) if (now.getTime() - p.at > 10 * 60_000) this.preguntasSinFinal.delete(requestId)
+    for (const [terminal, at] of this.sinConexionVista) if (now.getTime() - at > 10 * 60_000) this.sinConexionVista.delete(terminal)
+    return { entradas, preguntas }
+  }
+
+  /**
+   * La terminal se desconectó (socket) con un cobro en vuelo: si en 10 s no vuelve, sus solicitudes en vuelo entran a «sin
+   * respuesta» (`TERMINAL_GONE`). Si vuelve, la sonda y la reentrega de la reconexión siguen como siempre y su resultado gana.
+   * La red durable (reinicio en medio) es `preguntarPorSolicitudesSinFinal` y el vencimiento de 5 min.
+   */
+  /**
+   * Codex S1 r3 (R3-10): las PENDING que nunca acusaron (un reinicio entre guardarlas y su acuse, o un acuse perdido de la reentrega)
+   * entran a «sin respuesta» (`ACK_TIMEOUT`) a los 30 s de su último envío por el protocolo con acuse. Las de procedencia LEGACY
+   * (TPV sin acuse: PENDING toda su vida) o desconocida no se tocan. Lote de 50, las más viejas primero.
+   */
+  private async entrarPendientesSinAcuse(now: Date): Promise<number> {
+    const corte = now.getTime() - SIN_ACUSE_TRAS_ENVIO_MS
+    const filas = await prisma.terminalPaymentRequest.findMany({
+      where: { status: TerminalPaymentRequestStatus.PENDING, acknowledgedAt: null, createdAt: { lte: new Date(corte) } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 50,
+      select: { requestId: true, venueId: true, terminalId: true, deliveryProvenance: true, deliveryAttempts: true },
+    })
+    let entradas = 0
+    for (const f of filas) {
+      const entregas = leerProcedencia(f.deliveryProvenance)
+      if (!entregas || entregas.some(d => d.protocol === 'LEGACY')) continue
+      const ultima = entregas.at(-1)?.at
+      if (ultima && new Date(ultima).getTime() > corte) continue
+      try {
+        if (
+          await this.entrarSinRespuestaYProgramar(f.requestId, f.venueId, 'ACK_TIMEOUT', {
+            terminalId: f.terminalId,
+            failureCode: 'ACK_TIMEOUT',
+            soloDesde: 'PENDING',
+            // R4-B: sólo si no hubo otra entrega desde esta lectura (cada entrega suma `deliveryAttempts` en `recordDelivery`).
+            entregasLeidas: f.deliveryAttempts,
+            emitirCancel: true,
+            sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
+          })
+        )
+          entradas += 1
+      } catch (err) {
+        logger.error('❌ [Terminal-payment watchdog] PENDING-without-ACK check failed for one request — the sweep goes on', {
+          requestId: f.requestId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+    return entradas
+  }
+
+  /** La terminal (re)conectó a ESTE proceso: su observación de «sin conexión» del vigía se borra (R3-9). */
+  alConectarseLaTerminal(terminalId: string): void {
+    this.sinConexionVista.delete(normalizeTerminalId(terminalId))
+  }
+
+  alDesconectarseLaTerminal(terminalId: string, venueId: string): void {
+    const llave = normalizeTerminalId(terminalId)
+    const previo = this.desconexiones.get(llave)
+    if (previo) clearTimeout(previo)
+    const t = setTimeout(() => {
+      this.desconexiones.delete(llave)
+      if (terminalRegistry.getTerminal(terminalId)?.socketId) return // volvió
+      void (async () => {
+        const filas = await prisma.terminalPaymentRequest.findMany({
+          where: { terminalId: llave, venueId, status: { in: IN_FLIGHT } },
+          select: { requestId: true, deliveryAttempts: true },
+          take: 10,
+        })
+        for (const f of filas) {
+          // Apps viejas #2 (23-nov): si volvió mientras se leían sus filas, no «se fue»: su cobro se le reentrega. Y una reentrega
+          // registrada después de la lectura gana (el mismo candado de R4-B): nunca se cancela un cobro recién entregado.
+          if (terminalRegistry.getTerminal(terminalId)?.socketId) return
+          await this.entrarSinRespuestaYProgramar(f.requestId, venueId, 'TERMINAL_GONE', { terminalId, entregasLeidas: f.deliveryAttempts })
+        }
+      })().catch(err =>
+        logger.warn('⚠️ [TerminalPayment] disconnect follow-up failed — the watchdog covers it', { terminalId, error: String(err) }),
+      )
+    }, sinRespuestaMs())
+    t.unref?.()
+    this.desconexiones.set(llave, t)
+  }
+
   /**
    * Get count of pending payments (for monitoring).
    */
@@ -8420,3 +9201,130 @@ class TerminalPaymentService {
 
 // Singleton
 export const terminalPaymentService = new TerminalPaymentService()
+
+const PAGINA_DE_SOLICITUDES = 50
+const TOPE_DE_SOLICITUDES_POR_ORDEN = 1000
+
+/** S3 (hz:ca384958:D3): «esta fila de solicitud (`alias`) NO es una lápida de admisión» (FAILED con `PREFIJO_LAPIDA`, comparado literal). */
+export function noEsLapidaSql(alias: string): Prisma.Sql {
+  if (!/^[a-z][a-z0-9_]*$/.test(alias)) throw new Error(`Alias de tabla inválido: ${alias}`)
+  const col = (nombre: string) => Prisma.raw(`${alias}."${nombre}"`)
+  return Prisma.sql`NOT (${col('status')} = 'FAILED' AND ${col('failureCode')} IS NOT NULL
+    AND left(${col('failureCode')}, ${Prisma.raw(String(PREFIJO_LAPIDA.length))}) = ${PREFIJO_LAPIDA})`
+}
+
+/**
+ * S3 (hz:ca384958:D3): antes de cancelar una venta con combo sin pagar, ¿alguna solicitud de cobro de la orden NO es «no se cobró»?
+ * Devuelve la primera (en orden de creación) o null. SOLO LEE: no escribe nada y no espera candados.
+ *
+ * Por página de 50 (las lápidas de admisión ni se cuentan ni se toman): fija los ids sin candados; toma las filas con
+ * `FOR UPDATE SKIP LOCKED` y los candados de solicitud e intento con `pg_try_…` (la transacción sigue viva si alguno está ocupado:
+ * esa solicitud sale con `ocupada: true`); relee los vínculos bajo el candado; consulta el veto bancario una vez por página y los
+ * demás vetos de dinero en SQL. Una solicitud cuenta si su desenlace canónico no es NOT_CHARGED, si la terminal afirmó cobro, si hay
+ * una aprobación bancaria conocida o si la veta el juego único (`sinVetoDeDineroSql`). Más de 1000 solicitudes ⇒ 409 (no se decide).
+ */
+export async function aprobacionPorRegistrarDeLaOrdenEnTx(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  { venueId, orderId }: { venueId: string; orderId: string },
+): Promise<{ requestId: string; ocupada: boolean } | null> {
+  const noLapida = noEsLapidaSql('r')
+  const [{ n }] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM (
+      SELECT 1 FROM "TerminalPaymentRequest" r
+      WHERE r."venueId" = ${venueId} AND r."orderId" = ${orderId} AND ${noLapida}
+      LIMIT ${TOPE_DE_SOLICITUDES_POR_ORDEN + 1}) x`
+  if (n > TOPE_DE_SOLICITUDES_POR_ORDEN) {
+    logger.warn('🚧 [TerminalPayment] order has too many charge requests to check before cancelling', { venueId, orderId })
+    throw new ConflictError(
+      'Esta venta tiene demasiados intentos de cobro para revisarlos. Pide ayuda a soporte antes de cancelarla.',
+      'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+      { orderId },
+    )
+  }
+
+  let cursor: { createdAt: Date; id: string } | null = null
+  for (;;) {
+    const pagina: { id: string; requestId: string; terminalId: string; createdAt: Date }[] = await tx.$queryRaw`
+      SELECT r.id, r."requestId", r."terminalId", r."createdAt" FROM "TerminalPaymentRequest" r
+      WHERE r."venueId" = ${venueId} AND r."orderId" = ${orderId} AND ${noLapida}
+        ${cursor ? Prisma.sql`AND (r."createdAt", r.id) > (${utcTs(cursor.createdAt)}, ${cursor.id})` : Prisma.empty}
+      ORDER BY r."createdAt" ASC, r.id ASC
+      LIMIT ${PAGINA_DE_SOLICITUDES}`
+    if (pagina.length === 0) return null
+    const ids = pagina.map(f => f.id)
+    const requestIds = pagina.map(f => f.requestId)
+
+    // Filas y candados, sin esperar. Un id que falta (fila tomada) o un candado ocupado ⇒ esa solicitud está ocupada.
+    const tomadas = await tx.$queryRaw<{ id: string; tomada: boolean }[]>`
+      WITH filas AS (
+        SELECT r.id, r."requestId" FROM "TerminalPaymentRequest" r WHERE r.id IN (${Prisma.join(ids)}) FOR UPDATE SKIP LOCKED)
+      SELECT f.id, (pg_try_advisory_xact_lock(${NS_CANDADO_SOLICITUD}::int, hashtext(f."requestId")) AND coalesce((
+        SELECT bool_and(pg_try_advisory_xact_lock(${NS_CANDADO_INTENTO}::int, hashtext(v."attemptId"))) FROM (
+          SELECT btrim(l."attemptId") AS "attemptId" FROM "TerminalPaymentAttemptLink" l
+          WHERE l."requestId" = f."requestId" AND l."venueId" = ${venueId} AND btrim(l."attemptId") <> ''
+          ORDER BY l."attemptId" ASC LIMIT ${TOPE_DE_INTENTOS_POR_SOLICITUD}) v), true)) AS tomada
+      FROM filas f`
+    const tomada = new Map(tomadas.map(t => [t.id, t.tomada]))
+    const ocupada = pagina.find(f => tomada.get(f.id) !== true)
+    if (ocupada) return { requestId: ocupada.requestId, ocupada: true }
+
+    // Los vínculos, releídos bajo el candado de la solicitud (los candados consultivos son reentrantes).
+    const vinculos = await tx.$queryRaw<{ requestId: string; attemptId: string; tomado: boolean }[]>`
+      SELECT v."requestId", v."attemptId", pg_try_advisory_xact_lock(${NS_CANDADO_INTENTO}::int, hashtext(v."attemptId")) AS tomado
+      FROM (
+        SELECT l."requestId", btrim(l."attemptId") AS "attemptId",
+               row_number() OVER (PARTITION BY l."requestId" ORDER BY l."attemptId" ASC) AS n
+        FROM "TerminalPaymentAttemptLink" l
+        WHERE l."venueId" = ${venueId} AND l."requestId" IN (${Prisma.join(requestIds)}) AND btrim(l."attemptId") <> '') v
+      WHERE v.n <= ${TOPE_DE_INTENTOS_POR_SOLICITUD}`
+    const intentos = new Map<string, string[]>(requestIds.map(r => [r, []]))
+    for (const v of vinculos) {
+      if (!v.tomado) return { requestId: v.requestId, ocupada: true }
+      intentos.get(v.requestId)?.push(v.attemptId)
+    }
+
+    // El veto bancario, una vez por página; si aparece, se busca de qué solicitud es (camino raro).
+    const todos = [...new Set(vinculos.map(v => v.attemptId))].sort()
+    if (await terminalPaymentService.aprobacionBancariaConocidaEnTx(tx, venueId, todos)) {
+      for (const f of pagina) {
+        if (await terminalPaymentService.aprobacionBancariaConocidaEnTx(tx, venueId, intentos.get(f.requestId) ?? [])) {
+          return { requestId: f.requestId, ocupada: false }
+        }
+      }
+    }
+
+    const vetos = Prisma.join(
+      pagina.map(
+        f =>
+          Prisma.sql`WHEN ${f.id} THEN NOT (${sinVetoDeDineroSql({
+            requestId: f.requestId,
+            venueId,
+            attemptIds: intentos.get(f.requestId) ?? [],
+            terminalId: f.terminalId,
+          })})`,
+      ),
+      ' ',
+    )
+    const estados = await tx.$queryRaw<(FilaDeDesenlace & { requestId: string; vetoDeDinero: boolean | null })[]>`
+      SELECT r."requestId", r."status", r."failureCode", r."cancelDisposition", r."paymentId", r."resultJson", r."noResponseAt",
+             CASE r.id ${vetos} END AS "vetoDeDinero"
+      FROM "TerminalPaymentRequest" r WHERE r.id IN (${Prisma.join(ids)})`
+    const porSolicitud = new Map(estados.map(e => [e.requestId, e]))
+    for (const f of pagina) {
+      const e = porSolicitud.get(f.requestId)
+      // Sin fila (no debería pasar: la tenemos tomada) ⇒ no se acredita nada.
+      if (
+        !e ||
+        desenlaceCanonico(e).outcome !== 'NOT_CHARGED' ||
+        afirmacionDeLaTerminal(e.resultJson ?? null) ||
+        e.vetoDeDinero !== false
+      ) {
+        return { requestId: f.requestId, ocupada: false }
+      }
+    }
+
+    if (pagina.length < PAGINA_DE_SOLICITUDES) return null
+    const ultima = pagina[pagina.length - 1]
+    cursor = { createdAt: ultima.createdAt, id: ultima.id }
+  }
+}

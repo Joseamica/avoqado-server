@@ -14,6 +14,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { aCentavos } from '../shared/repartoDescuento'
 import { compOrderItemInTransaction } from './comp-item.mobile.service'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { tieneRenglonDeTarjeta } from '../giftCards/giftCardPredicados'
 
 const externalIdSchema = z.string().min(1).max(256)
@@ -315,7 +316,7 @@ export async function revisarCortesiaPendiente(
   if (!parsed.success) throw new BadRequestError('La captura de cortesía debe estar completa y tener importe y propina cero.')
   const input = parsed.data
   if (new Set(input.lines.map(line => line.externalId)).size !== input.lines.length)
-    throw new BadRequestError('Los identificadores originales de los artículos deben ser únicos.')
+    throw new BadRequestError('Los identificadores originales de los productos deben ser únicos.')
   if (input.confirm && !input.expected) throw new BadRequestError('Revisa la cuenta antes de confirmar la cortesía.')
   const resolved = await prisma.order.findUnique({
     where: { venueId_externalId: { venueId, externalId: input.externalId } },
@@ -329,8 +330,8 @@ export async function revisarCortesiaPendiente(
     return { outcome: 'PREVIEW', originalPaymentKey: input.originalPaymentKey, snapshot }
   }
 
-  return withDeadlockRetry(
-    async tx => {
+  const respuesta = await withDeadlockRetry(
+    async (tx): Promise<CortesiaPendienteReply> => {
       if (!(await lockExistingOrderForPayment(tx, { venueId, orderId: resolved.id })))
         throw new NotFoundError('Orden original no encontrada')
       // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
@@ -439,4 +440,7 @@ export async function revisarCortesiaPendiente(
     },
     { etiqueta: 'revisarCortesiaPendiente', ...ORDER_LOCK_WAIT_BUDGET },
   )
+  // D2 (Codex r4 #4): regalar los productos puede retirar un descuento; la cuenta cambió.
+  if (respuesta.outcome === 'APPLIED') avisarQueCambioLaCuenta(venueId, resolved.id)
+  return respuesta
 }

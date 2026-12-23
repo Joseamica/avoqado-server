@@ -13,6 +13,8 @@ import {
   cancelInvoiceSchema,
   registerPaymentSchema,
   sendEmailSchema,
+  satCatalogSchema,
+  monthZipSchema,
 } from './billing.schemas'
 
 /**
@@ -34,9 +36,11 @@ import {
  *   POST /api/v1/superadmin/billing/tax-profiles/:id/validate
  *   POST /api/v1/superadmin/billing/invoices
  *   GET  /api/v1/superadmin/billing/invoices
+ *   GET  /api/v1/superadmin/billing/invoices/month-zip?month=AAAA-MM  (antes de :id)
  *   GET  /api/v1/superadmin/billing/invoices/:id
  *   DELETE /api/v1/superadmin/billing/invoices/:id  (descartar una factura STAMP_FAILED)
- *   GET  /api/v1/superadmin/billing/invoices/:id/pdf | /xml
+ *   GET  /api/v1/superadmin/billing/invoices/:id/pdf | /xml | /zip
+ *   GET  /api/v1/superadmin/billing/sat-catalog?type=product|unit&q=
  *   POST /api/v1/superadmin/billing/invoices/:id/cancel
  */
 const router = Router()
@@ -73,10 +77,13 @@ router.post('/tax-profiles/:id/validate', checkPermission('platform-billing:conf
 // Facturas (CFDIs) — list route registered before the :id route
 router.post('/invoices', validateRequest(issueInvoiceSchema), checkPermission('platform-billing:issue'), controller.issueInvoice)
 router.get('/invoices', validateRequest(listInvoicesSchema), checkPermission('platform-billing:view'), controller.listInvoices)
+router.get('/invoices/month-zip', validateRequest(monthZipSchema), checkPermission('platform-billing:view'), controller.downloadMonthZip)
 router.get('/invoices/:id', checkPermission('platform-billing:view'), controller.getInvoice)
 router.delete('/invoices/:id', checkPermission('platform-billing:delete'), controller.discardInvoice)
 router.get('/invoices/:id/pdf', checkPermission('platform-billing:view'), controller.downloadPdf)
 router.get('/invoices/:id/xml', checkPermission('platform-billing:view'), controller.downloadXml)
+router.get('/invoices/:id/zip', checkPermission('platform-billing:view'), controller.downloadZip)
+router.get('/sat-catalog', validateRequest(satCatalogSchema), checkPermission('platform-billing:view'), controller.searchSatCatalog)
 router.post(
   '/invoices/:id/payments',
   validateRequest(registerPaymentSchema),

@@ -20,11 +20,14 @@ import {
   createOnboardingSetupIntent,
   createPlanSetupIntent,
   createPlanSubscription,
+  versionDeFuncionesVigente,
   entregarSuscripcionDePlan,
   getOrCreateStripeCustomer,
-  modalidadDeLaSuscripcion,
   retrievePlanSubscription,
+  suscripcionConTopeCorto,
 } from '../services/stripe.service'
+import { modalidadDePrueba } from '../services/billing/modalidadDePrueba'
+import { LecturaDeLaOfertaFallida, resolverPrecioDelPlan } from '../services/billing/precioDelPlan'
 import { autorizarObligacionNueva } from '../services/access/autorizarObligacionNueva'
 import { resolvePlanNotificationTarget } from '../services/access/planNotification.service'
 import * as resendService from '../services/resend.service'
@@ -43,6 +46,19 @@ import { buildLaunchOfferView } from '../services/launchCampaigns/launchOfferMat
 import { toOfferRow } from '../services/launchCampaigns/launchCampaign.service'
 import { PLAN_ACTIVATION_STATUS } from '../services/launchCampaigns/launchCampaignEnums'
 import { standardPlanQuote } from '../services/access/planPricing.constants'
+import { MENSAJE_PLAN_NO_CONFIGURADO, versionQueCobra, type OfertaVigente } from '../services/billing/planOffer'
+import { ID_DE_PLAN, ligaDeLaPeticion, planDePagoDe } from '../services/billing/planOfferV2'
+import { empezarPruebaLocal } from '../services/planesLibres/pruebaLocal.service'
+import { ofertaCambio } from '../services/billing/opcionesDeCompra'
+import { basicoDeLaBienvenida } from '../services/billing/avisosDelBasico'
+import { nombresDeLosPlanes } from '../services/billing/nombresDeLosPlanes'
+import {
+  avisoDeLaPruebaSinTarjeta,
+  clienteDeStripeVivo,
+  tarjetaQueCobraria,
+  type TarjetaVisible,
+} from '../services/billing/tarjetaQueCobraria'
+import { cotizarOferta, type OfertaDelAlta } from '../services/billing/cotizacionDeLaOferta'
 import * as planActivationService from '../services/onboarding/planActivation.service'
 import * as launchCampaignService from '../services/launchCampaigns/launchCampaign.service'
 import { claimLaunchCampaign } from '../services/launchCampaigns/launchCampaignClaim.service'
@@ -52,6 +68,9 @@ import logger from '../config/logger'
 import AppError, { BadRequestError, ConflictError, NotFoundError } from '../errors/AppError'
 import prisma from '../utils/prismaClient'
 import { billingPageUrl } from '@/utils/dashboardLinks'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
+import { validateRequest } from '../middlewares/validation'
 
 /**
  * POST /api/v1/onboarding/signup
@@ -214,6 +233,64 @@ export async function startOnboarding(req: Request, res: Response, next: NextFun
   }
 }
 
+/** `planQuote` de hoy (sin versión del editor), idéntico al de siempre. */
+function planQuoteDeHoy(quote: ReturnType<typeof standardPlanQuote>) {
+  return {
+    currency: 'MXN' as const,
+    ivaIncluded: true as const,
+    trialDays: TRIAL_DAYS,
+    tiers: {
+      PRO: {
+        monthlyCents: quote.grossCents.PRO.monthly,
+        annualCents: quote.grossCents.PRO.annual,
+        monthlyNetCents: STANDARD_PLAN_NET_CENTS.PRO.monthly,
+        annualNetCents: STANDARD_PLAN_NET_CENTS.PRO.annual,
+        intro: {
+          monthlyCents: LEGACY_INTRO_OFFER.introMonthlyCents,
+          months: LEGACY_INTRO_OFFER.months,
+          interval: LEGACY_INTRO_OFFER.interval,
+          requiresPayNow: true as const,
+        },
+      },
+      PREMIUM: {
+        monthlyCents: quote.grossCents.PREMIUM.monthly,
+        annualCents: quote.grossCents.PREMIUM.annual,
+        monthlyNetCents: STANDARD_PLAN_NET_CENTS.PREMIUM.monthly,
+        annualNetCents: STANDARD_PLAN_NET_CENTS.PREMIUM.annual,
+        intro: null,
+      },
+    },
+  }
+}
+
+/** `planQuote` con la versión del editor: las llaves de siempre salen de la vigente y se suma `oferta`. */
+function planQuoteDeLaVersion(vigente: OfertaVigente, oferta: OfertaDelAlta) {
+  const pro = planDePagoDe(vigente.definition, 'PRO')
+  const premium = planDePagoDe(vigente.definition, 'PREMIUM')
+  return {
+    currency: 'MXN' as const,
+    ivaIncluded: true as const,
+    trialDays: pro.trialDays,
+    tiers: {
+      PRO: {
+        monthlyCents: pro.monthly.grossCents,
+        annualCents: pro.annual.grossCents,
+        monthlyNetCents: pro.monthly.netCents,
+        annualNetCents: pro.annual.netCents,
+        intro: null,
+      },
+      PREMIUM: {
+        monthlyCents: premium.monthly.grossCents,
+        annualCents: premium.annual.grossCents,
+        monthlyNetCents: premium.monthly.netCents,
+        annualNetCents: premium.annual.netCents,
+        intro: null,
+      },
+    },
+    oferta,
+  }
+}
+
 /**
  * GET /api/v1/onboarding/organizations/:organizationId/progress
  *
@@ -268,9 +345,33 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
     // cliente: el `expectedFirstChargeCents` que el dashboard manda al pagar es evidencia de lo
     // que la persona vio, no el precio con el que se cobra.
     const campaign = progress.launchCampaignId ? await prisma.launchCampaign.findUnique({ where: { id: progress.launchCampaignId } }) : null
-    const launchOffer = campaign ? buildLaunchOfferView(toOfferRow(campaign as never), new Date()) : null
+    const launchOffer = campaign ? buildLaunchOfferView(toOfferRow(campaign as never), new Date(), await nombresDeLosPlanes()) : null
     const quote = standardPlanQuote()
+    // Planes editables (B2): con una versión del editor, la cotización sale de ella y trae un comprobante por plan y periodicidad.
+    // 🔴 Leer la oferta nunca tumba una lectura de hoy: si falla (p. ej. una definición que no pasa el esquema), `planQuote` es el de hoy.
+    let planQuote: ReturnType<typeof planQuoteDeHoy> | ReturnType<typeof planQuoteDeLaVersion> = planQuoteDeHoy(quote)
+    try {
+      const versionDelEditor = await versionQueCobra()
+      // A7: la `?liga=` de un plan OCULTO sólo viaja a la cotización (que la revisa y la firma en el comprobante); nunca al progreso.
+      if (versionDelEditor)
+        planQuote = planQuoteDeLaVersion(
+          versionDelEditor,
+          // La liga de un Pro o Premium oculto de la v2 vale también con el interruptor apagado (decisión 8, prueba A7 de
+          // `plan-offer.alta`): apagarla aquí quitaba lo de antes (Codex D2 código r1, corrección del plan r2 #3).
+          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga)),
+        )
+    } catch (error) {
+      logger.warn('onboarding progress: no se pudo leer la oferta de planes; planQuote sale como hoy', {
+        organizationId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
 
+    const delAlta = venue ? await compraYPruebaDelAlta(organizationId, venue.id, !!progress.completedAt) : {}
+
+    // Codex código r3 #5 (spec §3.6): con `?liga=` la respuesta trae la cotización firmada de un plan oculto; es además el progreso
+    // de una organización: nunca en una caché, con o sin liga (como la oferta pública con liga).
+    res.set('Cache-Control', 'no-store')
     res.status(200).json({
       featureFlags: onboardingFeatureFlags(),
       progress: {
@@ -285,32 +386,11 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
           ...(await modalidadDelAlta(organizationId, progress)),
         },
         legal: legalConsentState(progress.termsVersion),
-        planQuote: {
-          currency: 'MXN' as const,
-          ivaIncluded: true as const,
-          trialDays: TRIAL_DAYS,
-          tiers: {
-            PRO: {
-              monthlyCents: quote.grossCents.PRO.monthly,
-              annualCents: quote.grossCents.PRO.annual,
-              monthlyNetCents: STANDARD_PLAN_NET_CENTS.PRO.monthly,
-              annualNetCents: STANDARD_PLAN_NET_CENTS.PRO.annual,
-              intro: {
-                monthlyCents: LEGACY_INTRO_OFFER.introMonthlyCents,
-                months: LEGACY_INTRO_OFFER.months,
-                interval: LEGACY_INTRO_OFFER.interval,
-                requiresPayNow: true as const,
-              },
-            },
-            PREMIUM: {
-              monthlyCents: quote.grossCents.PREMIUM.monthly,
-              annualCents: quote.grossCents.PREMIUM.annual,
-              monthlyNetCents: STANDARD_PLAN_NET_CENTS.PREMIUM.monthly,
-              annualNetCents: STANDARD_PLAN_NET_CENTS.PREMIUM.annual,
-              intro: null,
-            },
-          },
-        },
+        planQuote,
+        // Planes libres D2-0 (Codex D2 plan r1 #6): si el SERVIDOR vende los planes nuevos. El número de la versión no lo dice (la v2
+        // vigente manda aunque esto se apague, decisión 8); sin esto el alta ofrecería planes que el SERVIDOR rechaza. ADITIVO.
+        planesLibresListos: PLANES_LIBRES_LISTOS,
+        ...delAlta,
         completedSteps: progress.completedSteps,
         completionPercentage,
         startedAt: progress.startedAt,
@@ -340,6 +420,53 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
   } catch (error) {
     logger.error('Error getting onboarding progress:', error)
     next(error)
+  }
+}
+
+/**
+ * Planes libres D2-0 (Codex D2 plan r2 #1 y #2): lo que el alta necesita para recuperarse desde cualquier aparato, dicho por el SERVIDOR.
+ * Sin terminar: `compraDelAlta`, la última compra de su sucursal que espera pago o ya se pagó (pagada en otro aparato, el alta la cierra
+ * al volver). Terminada: `pruebaLocal`, la prueba que manda (plan de su versión aunque se retire, fin y los 3 días para pagar), para
+ * «Todo listo» tras recargar. ADITIVO; si la lectura falla, no viaja y el progreso sale igual.
+ */
+async function compraYPruebaDelAlta(organizationId: string, venueId: string, terminada: boolean) {
+  try {
+    if (!terminada) {
+      const compra = await prisma.hybridPurchase.findFirst({
+        where: { venueId, status: { notIn: ['QUOTED', 'CANCELLED', 'EXPIRED'] } },
+        orderBy: [{ acceptedAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, status: true },
+      })
+      return compra ? { compraDelAlta: compra } : {}
+    }
+    // Del estado común del plan (guardia `lectoresDelPlan`), y sólo con la marca de contratos nuevos (la pone la prueba local al crearse):
+    // a un alta clásica no le cuesta una lectura de más (guardia `lectoresCompartidosSinContratosNuevos`).
+    const marca = await prisma.venue.findFirst({ where: { id: venueId, organizationId }, select: { conContratosNuevos: true } })
+    if (!marca?.conContratosNuevos) return {}
+    // Estricto (guardia `lectorDelPlanDegrada`): una lectura incompleta lanza y el progreso sale sin `pruebaLocal` (el catch de abajo).
+    const { manda, obligacion } = await estadoDelPlan(venueId, new Date())
+    // Codex D2 código r1 #7: si ya dejó una tarjeta para cobrar al terminar (otro aparato, «Tu plan»), «Todo listo» no dice «no se cobra».
+    return manda.fuente === 'LOCAL' && manda.tipo === 'PRUEBA'
+      ? {
+          pruebaLocal: {
+            planId: manda.planId,
+            planName: manda.planName,
+            // Codex D2 código r3 #4: el fin de SU contrato (una cortesía de otro plan alarga la cobertura, no la prueba).
+            endsAt: manda.finDelContrato ?? manda.finDeCobertura,
+            graciaHasta: manda.finDeGracia,
+            // Codex D2 código r2 #6: sólo un cobro que sigue en pie, con SU fecha (uno en curso, fallido o en revisión no se anuncia).
+            cobraEl: obligacion?.estado === 'AL_DIA' ? (obligacion.seCobraEl ?? null) : null,
+            // r3 #2: con un cobro en cualquier estado (también en curso) «Todo listo» no dice «no se te cobra nada solo».
+            conTarjeta: !!obligacion,
+          },
+        }
+      : {}
+  } catch (error) {
+    logger.warn('onboarding progress: no se pudo leer la compra o la prueba del alta; se omite', {
+      organizationId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return {}
   }
 }
 
@@ -751,7 +878,35 @@ async function exigirAltaTerminada(organizationId: string): Promise<void> {
   }
 }
 
+/**
+ * Planes libres D2-0 (Codex D2 plan r1 #1): la sucursal de un alta que YA terminó por otro camino (la prueba sin tarjeta la cierra en
+ * su transacción, sin guardar el paso del plan). Terminada = progreso y organización marcados y la sucursal fuera de `ONBOARDING`
+ * (lo mismo que `leerAlta` de `terminarAltaCobrada.ts`); si no, `null` y el alta sigue su camino de siempre.
+ */
+async function sucursalDeAltaTerminada(organizationId: string, progresoTerminado: boolean) {
+  if (!progresoTerminado) return null
+  const [organizacion, venue] = await Promise.all([
+    prisma.organization.findUnique({ where: { id: organizationId }, select: { onboardingCompletedAt: true } }),
+    prisma.venue.findFirst({
+      where: { organizationId },
+      select: { id: true, slug: true, name: true, status: true },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ])
+  return organizacion?.onboardingCompletedAt && venue && venue.status !== 'ONBOARDING' ? venue : null
+}
+
 /** La renovación vive en `services/onboarding/sesionTrasElAlta.ts` (también la usa `/auth/status` desde H0, 28-oct). */
+/**
+ * Codex D2 código r4 #3 y r5 #1-#2: «Entrar a Avoqado» sobre un alta que ya cerró otro (el barrido de la compra del alta, que no sabe el
+ * idioma). Sólo sube del español de fábrica al inglés que trae la petición: nunca pisa un idioma ya elegido (otra pestaña en español) ni
+ * escribe si la petición no lo trae (un cliente viejo).
+ */
+async function guardarIdiomaDeLaPantalla(req: Request, venueId: string): Promise<void> {
+  if (req.body?.language !== 'en') return
+  await prisma.venue.updateMany({ where: { id: venueId, language: 'es' }, data: { language: 'en' } })
+}
+
 async function renovarSesionConLaSucursal(req: Request, res: Response, venueId: string): Promise<void> {
   await renovarSesion((req as any).authContext, res, venueId)
 }
@@ -812,6 +967,7 @@ export async function completeOnboarding(req: Request, res: Response, next: Next
         planActivationStatus: progress.planActivationStatus,
         planActivationAttempt: progress.planActivationAttempt,
         planStripeSubscriptionId: progress.planStripeSubscriptionId,
+        planOfferVersionNumber: progress.planOfferVersionNumber,
       }))
     ) {
       throw new ConflictError(
@@ -1195,7 +1351,13 @@ async function marcarPlanCobrado(organizationId: string, subscriptionId: string)
 async function modalidadDelAlta(
   organizationId: string,
   progreso?: { planActivationStatus: string | null; planStripeSubscriptionId: string | null },
-): Promise<{ trialModality?: 'RENEWS_AS_PRO' | 'ENDS_FREE'; trialEndsAt?: string }> {
+): Promise<{
+  trialModality?: 'RENEWS_AS_PRO' | 'ENDS_FREE'
+  trialEndsAt?: string
+  sinTarjeta?: true
+  tarjetaQueCobrara?: TarjetaVisible | null
+  noHabraCobro?: boolean
+}> {
   try {
     const p =
       progreso ??
@@ -1204,7 +1366,14 @@ async function modalidadDelAlta(
         select: { planActivationStatus: true, planStripeSubscriptionId: true },
       }))
     if (p?.planActivationStatus !== PLAN_ACTIVATION_STATUS.ACTIVE || !p.planStripeSubscriptionId) return {}
-    return await modalidadDeLaSuscripcion(p.planStripeSubscriptionId)
+    // UNA lectura, acotada (5 s, sin reintentos): de ella salen la modalidad y, con una prueba sin tarjeta, su aviso.
+    const sub = await suscripcionConTopeCorto(p.planStripeSubscriptionId)
+    const modalidad = modalidadDePrueba(sub)
+    if (!modalidad.sinTarjeta) return modalidad
+    // B2 Task 6 (b2-r8 #9, b2-r9 #7): la prueba sin tarjeta dice, leído de Stripe ahora, qué tarjeta cobraría y si habrá cobro. Es el
+    // mismo ayudante que la respuesta de «Terminar» y de `activate-plan`, y nunca lanza: si la tarjeta no se puede leer (o tarda
+    // más que su tope), `tarjetaQueCobrara` no viaja («no se sabe») y lo ya leído se queda. Sin `sinTarjeta`, la forma de hoy.
+    return { ...modalidad, ...(await avisoDeLaPruebaSinTarjeta(sub)) }
   } catch (error) {
     logger.warn('onboarding: no se pudo leer la modalidad de la prueba; se omite', {
       organizationId,
@@ -1249,6 +1418,22 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
     // Old payloads have no `tier` — parseV2Plan defaults them to PRO (back-compat).
     const planEnabled = requiresBaseSubscriptionPlan()
     const planData = onboardingProgressService.parseV2Plan(progress.v2SetupData)
+    // Planes libres D2-0: la prueba sin tarjeta ya terminó el alta (sin paso del plan): «Entrar a Avoqado» entra, no pide el plan.
+    const yaTerminada =
+      planEnabled && !planData
+        ? await sucursalDeAltaTerminada(organizationId, !!(progress as { completedAt?: Date | null }).completedAt)
+        : null
+    if (yaTerminada) {
+      await guardarIdiomaDeLaPantalla(req, yaTerminada.id)
+      await renovarSesionConLaSucursal(req, res, yaTerminada.id)
+      res.status(200).json({
+        success: true,
+        message: 'Setup already completed',
+        venue: yaTerminada,
+        ...(await modalidadDelAlta(organizationId)),
+      })
+      return
+    }
     if (planEnabled && !planData) {
       // A wizard that HAS the plan step never reaches this line — it cannot advance
       // past it without producing planData. Arriving here therefore means the client
@@ -1265,7 +1450,9 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
       )
       throw new BadRequestError('Falta elegir tu plan. Completa el paso de plan para terminar.')
     }
-    if (planEnabled && planData && planData.tier !== 'FREE' && !planData.paymentMethodId) {
+    // Planes editables (B2): un alta ya cobrada SIN tarjeta (plan raíz `sinTarjeta`, alta ACTIVE) no trae método de pago y no lo necesita.
+    const altaActivaSinTarjeta = planData?.sinTarjeta === true && progress.planActivationStatus === PLAN_ACTIVATION_STATUS.ACTIVE
+    if (planEnabled && planData && planData.tier !== 'FREE' && !planData.paymentMethodId && !altaActivaSinTarjeta) {
       throw new BadRequestError('Falta el método de pago del plan. Completa el paso de plan para terminar.')
     }
     // 🔴 Plan Básico: sólo es la prueba de Pro mensual sin pagar hoy (el paso del plan ya lo valida al guardar).
@@ -1311,6 +1498,7 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         planActivationStatus: progress.planActivationStatus,
         planActivationAttempt: progress.planActivationAttempt,
         planStripeSubscriptionId: progress.planStripeSubscriptionId,
+        planOfferVersionNumber: progress.planOfferVersionNumber,
       }))
     ) {
       throw new ConflictError(
@@ -1344,6 +1532,59 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
       }
     }
 
+    // 🔴 Planes editables (B2): con una versión del editor el alta larga ya no cobra (el cobro es `activate-plan`, con su comprobante).
+    // Va ANTES del candado optimista: no marca `completedAt`, no crea ni activa el negocio y no llama a Stripe. Sólo se lee la oferta
+    // cuando este carril cobraría; si esa lectura falla, falla cerrada (nunca se cobra por el carril viejo con la oferta ilegible).
+    // 🔴 Codex b2-code r3 R3-3 (la regla única): salvo si hay un cobro anterior sin cerrar. Recuperar lo ya cobrado nunca se frena: con
+    // la oferta ilegible y ese cobro, el camino de hoy (B1), que lo ve en la regla común y lo entrega. El 503 «No se cobró nada» sólo
+    // sin cobro anterior.
+    const esteCarrilCobraria =
+      planEnabled && !planYaCobrado && !progress.launchCampaignId && !!planData && planData.tier !== 'FREE' && !!planData.paymentMethodId
+    let versionDelEditor: OfertaVigente | null = null
+    if (esteCarrilCobraria) {
+      try {
+        versionDelEditor = await versionQueCobra()
+      } catch (error) {
+        const cobroSinCerrar =
+          progress.planActivationStatus === PLAN_ACTIVATION_STATUS.IN_PROGRESS &&
+          (await planActivationService.hayCobroDelAltaSinCerrar({
+            organizationId,
+            planActivationStatus: progress.planActivationStatus,
+            planActivationAttempt: progress.planActivationAttempt,
+            planStripeSubscriptionId: progress.planStripeSubscriptionId,
+            planOfferVersionNumber: progress.planOfferVersionNumber,
+          }))
+        if (!cobroSinCerrar) throw error
+        logger.warn('[ONBOARDING] V2 complete: no se pudo leer la oferta y hay un cobro anterior sin cerrar; se recupera como hoy', {
+          organizationId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    if (versionDelEditor) {
+      // Un intento anterior pudo cobrar (IN_PROGRESS con el lease vencido): decir «no se cobró nada» sería falso. Se responde lo mismo
+      // que el resto de los carriles ante un cobro sin cerrar.
+      if (
+        progress.planActivationStatus === PLAN_ACTIVATION_STATUS.IN_PROGRESS &&
+        (await planActivationService.hayCobroDelAltaSinCerrar({
+          organizationId,
+          planActivationStatus: progress.planActivationStatus,
+          planActivationAttempt: progress.planActivationAttempt,
+          planStripeSubscriptionId: progress.planStripeSubscriptionId,
+          planOfferVersionNumber: progress.planOfferVersionNumber,
+        }))
+      ) {
+        throw new ConflictError(
+          'Tienes un pago de plan sin confirmar. Confírmalo antes de terminar tu alta: no se te cobrará dos veces.',
+          'PLAN_CHARGE_PENDING',
+        )
+      }
+      throw new ConflictError(
+        'Esta forma de contratar ya no está disponible. Recarga la página para elegir tu plan. No se te cobró nada.',
+        'PLAN_FLOW_RETIRED',
+      )
+    }
+
     // OPTIMISTIC LOCKING: Atomically mark as completing BEFORE creating venue
     // This prevents race condition where double-click creates 2 venues
     const lockResult = await prisma.$transaction(async tx => {
@@ -1359,15 +1600,19 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
     // Otra petición tiene el candado, terminó el alta o movió el cobro desde nuestra lectura.
     if (lockResult.count === 0) {
       await exigirAltaTerminada(organizationId)
+      // La sucursal del alta es la primera (como `terminarAltaCobrada`); sin orden, con varias, podía salir otra (Codex D2 código r5 #2).
       const existingVenue = await prisma.venue.findFirst({
         where: { organizationId },
         select: { id: true, slug: true, name: true, status: true },
+        orderBy: { createdAt: 'asc' },
       })
 
       if (existingVenue) {
         logger.info(
           `⚠️ V2 Onboarding already completed (race condition prevented) for organization ${organizationId}, returning existing venue ${existingVenue.id}`,
         )
+        // Codex D2 código r4 #3: el barrido pudo cerrar el alta pagada con su compra mientras «Todo listo» seguía abierta.
+        await guardarIdiomaDeLaPantalla(req, existingVenue.id)
         await renovarSesionConLaSucursal(req, res, existingVenue.id)
         res.status(200).json({
           success: true,
@@ -1511,7 +1756,10 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
           venue.id,
           customerId,
           { tipo: 'PLAN', tier: paidTier },
-          () => {
+          async () => {
+            // Codex b2-code #1 y r5 A: una versión publicada en medio → 409; la relectura fallida → 503 marcado (ver el `catch`).
+            const opcionesDelPrecio = { soloSinVersionDelEditor: true, marcarLaLecturaFallida: true }
+            const { priceId } = await resolverPrecioDelPlan(tierCode, planData.interval, opcionesDelPrecio)
             return createPlanSubscription({
               // «Pudo cobrarse» empieza justo antes del POST, no al entrar aquí (Codex C15).
               antesDeCobrar: () => {
@@ -1522,6 +1770,7 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
               paymentMethodId,
               tierCode,
               interval: planData.interval,
+              priceId,
               trialPeriodDays: planData.payNow ? 0 : TRIAL_DAYS,
               coupon: introPromo ? LEGACY_INTRO_OFFER.couponId : undefined,
               // 🔴 Sin esta llave, una petición perdida en la red y reintentada crea DOS suscripciones
@@ -1529,6 +1778,8 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
               // estable por organización a propósito — el reintento del MISMO alta tiene que reusar el
               // cobro, no estrenar uno. (Auditoría de Codex, 18-sep.)
               idempotencyKey: `onboarding-complete:${organizationId}`,
+              // Planes editables F2 (Task 9): sin cotización, entra con la vigente leída directo al crear.
+              planFeaturesVersion: await versionDeFuncionesVigente(),
               // Plan Básico: la prueba termina sola sin cobrar, sólo en ESTE create (un reuso devuelve la suscripción tal cual).
               ...(planData.basicPlan ? { cancelAtTrialEnd: true } : {}),
               // 🔴 FUGA DE DINERO CERRADA (spec § 3.7). Sin esto, una tarjeta RECHAZADA crea la
@@ -1560,7 +1811,11 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         })
         if (!concedido) throw new Error(`la suscripción cobrada ${cobro.subscriptionId} no se pudo conceder (conflicto)`)
         await marcarPlanCobrado(organizationId, cobro.subscriptionId)
-        await prisma.venue.update({ where: { id: result.venue.id }, data: { planTier: tierDe(concedido.featureCode, paidTier) } })
+        // Planes libres (Codex b1d r9 #1): sólo sin contratos nuevos; con la marca, su tier ya lo dejó la entrega (condición en la escritura).
+        await prisma.venue.updateMany({
+          where: { id: result.venue.id, conContratosNuevos: false },
+          data: { planTier: tierDe(concedido.featureCode, paidTier) },
+        })
 
         // Send the plan confirmation email (non-blocking). The venue's `language`
         // was persisted above, so the resolver returns the right locale. A null
@@ -1592,7 +1847,8 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
                 await emailService.sendPlanConfirmationEmail(target.email, {
                   locale: target.locale,
                   venueName: target.venueName,
-                  planName: paidTier === 'PREMIUM' ? 'Premium' : 'Pro',
+                  planName: (await nombresDeLosPlanes())[paidTier],
+                  ...(real.trialDays !== undefined ? { trialDays: real.trialDays } : {}),
                   payNow: planData.payNow,
                   interval: planData.interval,
                   firstChargeDate,
@@ -1605,7 +1861,8 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
                   nextChargeAmountCents: introPromo ? LEGACY_INTRO_OFFER.introMonthlyCents : grossCents,
                   billingPortalUrl: billingPageUrl(result.venue.slug),
                   ...(terminaSinCobro
-                    ? { trialEndsFree: true, basicPlanPriceWithoutTaxCents: await planActivationService.precioDelBasicoSinIvaCents() }
+                    ? // B2 Task 9: el Básico pasa por `basicoDeLaBienvenida` (con una versión del editor ya no se ofrece).
+                      { trialEndsFree: true, ...(await basicoDeLaBienvenida()) }
                     : {}),
                 })
             } else {
@@ -1619,6 +1876,25 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         // R0 ronda 5 (Codex): el negocio se borró mientras se creaba su cliente de Stripe. Eso NO es un
         // tropiezo de Stripe: no hay negocio que dar por terminado. Se suelta la marca y se propaga.
         if (planErr instanceof AppError && planErr.code === 'VENUE_NOT_FOUND') {
+          await prisma.onboardingProgress.updateMany({
+            where: { organizationId, completedAt: { not: null } },
+            data: { completedAt: null },
+          })
+          throw planErr
+        }
+        // Codex b2-code #1: la relectura del precio vio una versión del editor publicada en medio. Nada se cobró en esta petición ni
+        // quedó un cobro anterior por entregar: se suelta la marca y sale el 409 (sin terminar el alta ni renovar la sesión). La
+        // siguiente petición entra por la compuerta, que ya ve la versión. Con un cobro anterior posible, el camino de hoy (abajo).
+        // 🔴 Codex b2-code r4 #10 / r5 A: igual si esa relectura no pudo leer la oferta, por la razón que sea (marcada en su origen:
+        // `LecturaDeLaOfertaFallida`, la misma clase que T3-3): 503 que se puede reintentar, nunca un 201 en Gratis que suelta en
+        // silencio el plan elegido. El 503 de una llave sin precio en Stripe (B0) y los rechazos de la regla común siguen como hoy
+        // (abajo).
+        if (
+          !intentoCobrar &&
+          !cobroSinEntregar &&
+          planErr instanceof AppError &&
+          (planErr.code === 'OFFER_CHANGED' || planErr instanceof LecturaDeLaOfertaFallida)
+        ) {
           await prisma.onboardingProgress.updateMany({
             where: { organizationId, completedAt: { not: null } },
             data: { completedAt: null },
@@ -1642,7 +1918,11 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
           }
           if (!recuperado) await dejarCobroEnCurso(organizationId)
           await marcarPlanCobrado(organizationId, vivas[0])
-          await prisma.venue.update({ where: { id: result.venue.id }, data: { planTier: tierDe(recuperado!.featureCode, paidTier) } })
+          // Planes libres (Codex b1d r9 #1): sólo sin contratos nuevos (condición en la escritura), como arriba.
+          await prisma.venue.updateMany({
+            where: { id: result.venue.id, conContratosNuevos: false },
+            data: { planTier: tierDe(recuperado!.featureCode, paidTier) },
+          })
           logger.warn(`⚠️ V2 completion: el negocio ya tenía un plan cobrando (${vivas[0]}); se entregó sin cobrar otra vez`)
         } else if (!intentoCobrar && !cobroSinEntregar) {
           // La regla no dejó cobrar por otra razón (otra compra en curso, algo que no reconoce): no hubo cargo.
@@ -1755,6 +2035,56 @@ export async function planSetupIntent(req: Request, res: Response, next: NextFun
 // Lanzamiento con campañas ligeras (spec 2026-09-17)
 // =============================================
 
+/** La oferta de una campaña de lanzamiento. */
+const ofertaDeCampana = z.object({
+  kind: z.literal('LAUNCH'),
+  code: z.string(),
+  offerVersion: z.number().int().min(1),
+  expectedFirstChargeCents: z.number().int().min(0),
+})
+/** La oferta estándar (con tarjeta). */
+const ofertaEstandar = z.object({
+  kind: z.literal('STANDARD'),
+  expectedFirstChargeCents: z.number().int().min(0),
+  // Planes editables (B2): el comprobante de la cotización. 🔴 `unknown` a propósito: con cualquier otro tipo, un cuerpo
+  // de hoy con `null`, un número o un texto largo daría 400. Sólo lo revisa el servicio, y sólo con una versión del editor.
+  quoteToken: z.unknown().optional(),
+})
+/**
+ * B2 Task 6 (§16, §18): la prueba SIN tarjeta. 🔴 Sólo la reconoce `ActivatePlanSchemaConVersion`, y sólo con una versión del
+ * editor (`validarActivatePlan`): sin ella, este cuerpo recibe el 400 de hoy.
+ */
+const ofertaSinTarjeta = z.object({
+  kind: z.literal('STANDARD_SIN_TARJETA'),
+  expectedFirstChargeCents: z.literal(0),
+  quoteToken: z.unknown(),
+})
+const PAYMENT_METHOD_ID = z.string().regex(/^pm_[A-Za-z0-9]+$/)
+
+/** El cuerpo de `activate-plan`, con el método de pago y las ofertas que acepte cada esquema (mismas llaves, mismo orden). */
+const cuerpoDeActivatePlan = <M extends z.ZodTypeAny, O extends z.ZodTypeAny>(paymentMethodId: M, offer: O) =>
+  z.object({
+    tier: z.enum(['PRO', 'PREMIUM']),
+    interval: z.enum(['monthly', 'annual']),
+    payNow: z.boolean(),
+    paymentMethodId,
+    offer,
+    language: z.enum(['es', 'en']).optional(),
+    // Plan Básico: la prueba de Pro que termina sola sin cobrar. Sólo con PRO mensual sin pagar hoy.
+    basicPlan: z.boolean({ invalid_type_error: 'basicPlan debe ser verdadero o falso' }).optional(),
+  })
+
+const refinarPlanBasico = (body: { basicPlan?: unknown; tier?: unknown; interval?: unknown; payNow?: unknown }, ctx: z.RefinementCtx) => {
+  if (!onboardingProgressService.basicPlanValido(body)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['basicPlan'],
+      message: onboardingProgressService.MENSAJE_BASIC_PLAN_INVALIDO,
+      params: { code: 'BASIC_PLAN_INVALID' },
+    })
+  }
+}
+
 /**
  * Esquema de `POST …/v2/activate-plan` (§ 3.6).
  *
@@ -1763,36 +2093,70 @@ export async function planSetupIntent(req: Request, res: Response, next: NextFun
  */
 export const ActivatePlanSchema = z.object({
   params: z.object({ organizationId: z.string().cuid() }),
-  body: z
-    .object({
-      tier: z.enum(['PRO', 'PREMIUM']),
-      interval: z.enum(['monthly', 'annual']),
-      payNow: z.boolean(),
-      paymentMethodId: z.string().regex(/^pm_[A-Za-z0-9]+$/),
-      offer: z.discriminatedUnion('kind', [
-        z.object({
-          kind: z.literal('LAUNCH'),
-          code: z.string(),
-          offerVersion: z.number().int().min(1),
-          expectedFirstChargeCents: z.number().int().min(0),
-        }),
-        z.object({ kind: z.literal('STANDARD'), expectedFirstChargeCents: z.number().int().min(0) }),
-      ]),
-      language: z.enum(['es', 'en']).optional(),
-      // Plan Básico: la prueba de Pro que termina sola sin cobrar. Sólo con PRO mensual sin pagar hoy.
-      basicPlan: z.boolean({ invalid_type_error: 'basicPlan debe ser verdadero o falso' }).optional(),
-    })
-    .superRefine((body, ctx) => {
-      if (!onboardingProgressService.basicPlanValido(body)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['basicPlan'],
-          message: onboardingProgressService.MENSAJE_BASIC_PLAN_INVALIDO,
-          params: { code: 'BASIC_PLAN_INVALID' },
-        })
-      }
-    }),
+  body: cuerpoDeActivatePlan(PAYMENT_METHOD_ID, z.discriminatedUnion('kind', [ofertaDeCampana, ofertaEstandar])).superRefine(
+    refinarPlanBasico,
+  ),
 })
+
+/**
+ * B2 Task 6: el esquema de hoy más la prueba sin tarjeta. Con ella, `paymentMethodId` debe faltar y `payNow` ser `false`;
+ * `STANDARD` y `LAUNCH` siguen con `paymentMethodId` obligatorio. Sólo se usa con una versión del editor (`validarActivatePlan`).
+ */
+export const ActivatePlanSchemaConVersion = z.object({
+  params: z.object({ organizationId: z.string().cuid() }),
+  body: cuerpoDeActivatePlan(
+    PAYMENT_METHOD_ID.optional(),
+    z.discriminatedUnion('kind', [ofertaDeCampana, ofertaEstandar, ofertaSinTarjeta]),
+  ).superRefine((body, ctx) => {
+    refinarPlanBasico(body, ctx)
+    if (body.offer.kind === 'STANDARD_SIN_TARJETA') {
+      if (body.paymentMethodId !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['paymentMethodId'], message: 'La prueba sin tarjeta no lleva método de pago' })
+      }
+      if (body.payNow !== false) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['payNow'], message: 'La prueba sin tarjeta no se paga hoy' })
+      }
+    } else if (body.paymentMethodId === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['paymentMethodId'], message: 'Falta el método de pago' })
+    }
+  }),
+})
+
+const validarConElEsquemaDeHoy = validateRequest(ActivatePlanSchema)
+const validarConVersion = validateRequest(ActivatePlanSchemaConVersion)
+
+/**
+ * La validación de `POST …/v2/activate-plan` (B2 Task 6; b2-r5 ruling 13, b2-r6 y b2-r7 regresión).
+ *
+ * 🔴 Primero el esquema de HOY: si pasa, sigue (un cuerpo válido de hoy ni consulta la versión). Si falla y el cuerpo no es
+ * `STANDARD_SIN_TARJETA`, responde ese 400. Sólo si falla y el cuerpo ES `STANDARD_SIN_TARJETA` se consulta `versionQueCobra()`:
+ * con versión del editor, valida con `ActivatePlanSchemaConVersion`; sin ella **o si la consulta falla**, el MISMO 400 que ya
+ * calculó el esquema de hoy. Así, pase lo que pase, sin versión del editor ese cuerpo recibe el 400 y el cuerpo de error de hoy,
+ * nunca un 5xx.
+ */
+export async function validarActivatePlan(req: Request, res: Response, next: NextFunction): Promise<void> {
+  let errorDeHoy: unknown = undefined
+  let paso = false
+  await validarConElEsquemaDeHoy(req, res, (error?: unknown) => {
+    if (error) errorDeHoy = error
+    else paso = true
+  })
+  if (paso) return next()
+  const oferta = (req.body as { offer?: { kind?: unknown } } | null | undefined)?.offer
+  if (!oferta || typeof oferta !== 'object' || oferta.kind !== 'STANDARD_SIN_TARJETA') return next(errorDeHoy)
+  let version: OfertaVigente | null
+  try {
+    version = await versionQueCobra()
+  } catch (error) {
+    logger.warn('activate-plan: no se pudo leer la oferta para validar la prueba sin tarjeta — se responde el 400 de hoy', {
+      organizationId: req.params.organizationId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return next(errorDeHoy)
+  }
+  if (!version) return next(errorDeHoy)
+  return validarConVersion(req, res, next)
+}
 
 /** POST /api/v1/onboarding/organizations/:organizationId/v2/activate-plan */
 export async function activatePlanController(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -1800,6 +2164,9 @@ export async function activatePlanController(req: Request, res: Response, next: 
     const authContext = (req as unknown as { authContext?: { userId?: string } }).authContext
     if (!authContext?.userId) throw new BadRequestError('User authentication required')
 
+    // 🔴 Planes editables (B2, b2-r4): el comprobante viaja APARTE de `offer`. El cierre guarda `offer` en `v2SetupData`, que
+    // `GET progress` devuelve: con el comprobante adentro, ningún camino (con o sin versión) debe poder guardarlo ni devolverlo.
+    const { quoteToken, ...offer } = req.body.offer as planActivationService.ActivatePlanOffer & { quoteToken?: unknown }
     const data = await planActivationService.activatePlan({
       organizationId: req.params.organizationId,
       staffId: authContext.userId,
@@ -1807,11 +2174,136 @@ export async function activatePlanController(req: Request, res: Response, next: 
       interval: req.body.interval,
       payNow: req.body.payNow,
       paymentMethodId: req.body.paymentMethodId,
-      offer: req.body.offer,
+      offer: offer as planActivationService.ActivatePlanOffer,
+      quoteToken,
       language: req.body.language,
       ...(req.body.basicPlan === true ? { basicPlan: true } : {}),
     })
     res.status(200).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Esquema de `GET …/v2/tarjeta-de-la-prueba` (B2 Task 6): sin cuerpo, sólo la organización. */
+export const TarjetaDeLaPruebaSchema = z.object({
+  params: z.object({ organizationId: z.string().cuid() }),
+})
+
+/**
+ * GET /api/v1/onboarding/organizations/:organizationId/v2/tarjeta-de-la-prueba
+ *
+ * 🔴 B2 Task 6 (§18, b2-r8): la ventana del alta, al abrirse, pregunta qué tarjeta cobraría Stripe al terminar la prueba sin
+ * tarjeta: `tarjetaQueCobraria({ customer })` en ESE momento, con el cliente del negocio (`clienteDeStripeVivo`: sin id, `null` sin
+ * llamar a Stripe; borrado, `null`: el alta creará otro). Si Stripe no deja leerlo, 503 `TARJETA_NO_LEIDA` (nunca `null`). Sólo
+ * informa: no escribe nada y nada lo compara al cobrar. Sin versión del editor no hay prueba sin tarjeta: 409 `OFFER_CHANGED`
+ * (`VERSION`, versión 1), sin llamar a Stripe.
+ */
+export async function tarjetaDeLaPruebaController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { organizationId } = req.params
+    // Si leer la oferta falla, el 503 de «plan no configurado» de las compras (nunca un 500): sin oferta no hay prueba que avisar.
+    let version: OfertaVigente | null
+    try {
+      version = await versionQueCobra()
+    } catch (error) {
+      logger.warn('tarjeta-de-la-prueba: no se pudo leer la oferta de planes', {
+        organizationId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      throw new AppError(MENSAJE_PLAN_NO_CONFIGURADO, 503, true, 'PLAN_NOT_CONFIGURED')
+    }
+    if (!version) throw ofertaCambio('VERSION', 1)
+    // El negocio del alta: el mismo que elige `ensureVenueForOnboarding` (el primero de la organización), sin crearlo.
+    const negocio = await prisma.venue.findFirst({
+      where: { organizationId },
+      select: { stripeCustomerId: true },
+      orderBy: { createdAt: 'asc' },
+    })
+    // Sólo informa (§18). `null` («sin tarjeta») sólo sin cliente, con el cliente borrado o sin tarjeta. 🔴 Codex b2-code #5: si Stripe
+    // no deja leer el cliente o su tarjeta (error o tiempo agotado), 503 TARJETA_NO_LEIDA: «no pude ver» nunca es «sin tarjeta» (el
+    // cliente puede tener una guardada que Stripe cobrará). El DASHBOARD lo trata como «no se sabe» y deja el botón apagado.
+    let tarjeta: Awaited<ReturnType<typeof tarjetaQueCobraria>>
+    try {
+      const cliente = await clienteDeStripeVivo(negocio?.stripeCustomerId ?? null)
+      tarjeta = cliente ? await tarjetaQueCobraria({ customer: cliente }) : null
+    } catch (error) {
+      logger.warn('tarjeta-de-la-prueba: no se pudo leer en Stripe qué tarjeta cobraría; se responde 503', {
+        organizationId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      throw new AppError('No pudimos revisar tu cuenta de Stripe. Intenta en unos minutos.', 503, true, 'TARJETA_NO_LEIDA')
+    }
+    res
+      .status(200)
+      .json({ success: true, data: { tarjeta: tarjeta ? { id: tarjeta.id, brand: tarjeta.brand, last4: tarjeta.last4 } : null } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Esquema de `POST …/v2/retomar-pago` (B2 Task 5): sin cuerpo, sólo la organización. */
+export const RetomarPagoSchema = z.object({
+  params: z.object({ organizationId: z.string().cuid() }),
+})
+
+/**
+ * POST /api/v1/onboarding/organizations/:organizationId/v2/retomar-pago
+ *
+ * 🔴 B2 Task 5 (b2-r9 #2): «Confirmar mi pago» retoma el reto del banco del intento a medio pago aunque la oferta vigente ya no
+ * tenga opciones. Sólo lee la suscripción del intento: nunca cobra, nunca anula ni crea nada en Stripe. El secreto del reto
+ * sólo va a la dueña autenticada (como el 409 `PLAN_PAYMENT_REQUIRES_ACTION`), nunca a un log.
+ */
+export async function retomarPagoController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const data = await planActivationService.retomarPagoDelAlta(req.params.organizationId)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Planes libres B5 (E1): `POST …/v2/start-local-trial`. Sólo forma; las reglas (interruptor, oferta, plan) las decide el servicio. */
+export const StartLocalTrialSchema = z.object({
+  params: z.object({ organizationId: z.string().cuid({ message: 'El negocio no es válido.' }) }),
+  body: z.object({
+    planId: z.string({ required_error: 'Elige un plan.' }).regex(ID_DE_PLAN, 'El plan no es válido.'),
+    clientKey: z
+      .string({ required_error: 'Falta la llave de la petición.' })
+      .min(8, 'La llave de la petición no es válida.')
+      .max(120, 'La llave de la petición no es válida.')
+      .regex(/^[A-Za-z0-9_-]+$/, 'La llave de la petición no es válida.'),
+    ligaToken: z.string().min(1, 'La liga no es válida.').max(64, 'La liga no es válida.').optional(),
+    language: z.enum(['es', 'en'], { errorMap: () => ({ message: 'El idioma no es válido.' }) }).optional(),
+  }),
+})
+
+/**
+ * POST /api/v1/onboarding/organizations/:organizationId/v2/start-local-trial
+ *
+ * Planes libres B5 (E1): la dueña termina el alta con la prueba gratis SIN tarjeta de un plan de la oferta v2. Con el interruptor
+ * apagado, 409 `PLANES_LIBRES_APAGADO`. `yaExistia: true` = la prueba que el negocio ya tenía, intacta (se usa una vez).
+ */
+export async function startLocalTrialController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const authContext = (req as unknown as { authContext?: { userId?: string } }).authContext
+    if (!authContext?.userId) throw new BadRequestError('User authentication required')
+    const { planId, clientKey, ligaToken, language } = req.body as {
+      planId: string
+      clientKey: string
+      ligaToken?: string
+      language?: 'es' | 'en'
+    }
+    const { contrato, yaExistia } = await empezarPruebaLocal(req.params.organizationId, authContext.userId, {
+      planId,
+      clientKey,
+      ligaToken,
+      language,
+    })
+    res.status(200).json({
+      success: true,
+      data: { yaExistia, prueba: { id: contrato.id, planId: contrato.planId, startsAt: contrato.startsAt, endsAt: contrato.endsAt } },
+    })
   } catch (error) {
     next(error)
   }
@@ -1854,7 +2346,7 @@ export async function attachLaunchCampaign(req: Request, res: Response, next: Ne
       : await launchCampaignService.findByCode(req.body.code)
     if (!campaign) throw new NotFoundError('Esa oferta no existe', 'LAUNCH_OFFER_NOT_FOUND')
 
-    const vista = buildLaunchOfferView(toOfferRow(campaign), new Date())
+    const vista = buildLaunchOfferView(toOfferRow(campaign), new Date(), await nombresDeLosPlanes())
     if (!vista.available) {
       throw new ConflictError('La oferta ya no está disponible', 'LAUNCH_OFFER_UNAVAILABLE', { reason: vista.unavailableReason })
     }

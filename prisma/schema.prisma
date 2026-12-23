@@ -168,6 +168,8 @@ model Organization {
   crmTeam         CrmTeam?
   /// CRM propio (ruling 39): marcada como interna o de pruebas, nunca sale en «Clientes».
   crmHiddenClient CrmHiddenClient?
+  /// Lo que ya se le avisó a Meta de esta organización (Conversions API, hz:456f47b2:D2).
+  metaConversions MetaConversion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -192,12 +194,21 @@ model Zone {
 }
 
 model Venue {
+  planAcceptances        PlanAcceptance[]
   exportRuns             ExportRun[]
   onlineOrderingSettings OnlineOrderingSettings?
   onlineOrders           OnlineOrder[]
   onlineOrderCharges     OnlineOrderCharge[]
+  onlineOrderGuardados   OnlineOrderGuardado[]
+  onlineOrderCajaSignals OnlineOrderingCajaSignal[]
   documentRequestLinks   DocumentRequestVenueLink[]
   capabilityGrants       CapabilityGrant[]
+  contratosLocales       ContratoLocal[]
+  intentosDePago         IntentoDePago[]
+  avisosDelPlan          AvisoDelPlan[]
+  cobrosAlVencer         CobroAlVencer[]
+  fotoDelPlan            FotoDelPlan?
+  toquesDeFuncionCerrada ToqueDeFuncionCerrada[]
   hybridPurchases        HybridPurchase[]
   hybridContracts        HybridContract[]
   hybridPaymentPeriods   HybridPaymentPeriod[]
@@ -347,12 +358,24 @@ model Venue {
 
   // Stripe integration (for trial subscriptions)
   stripeCustomerId      String? @unique
+  /// Planes libres C6b (r19 #4): los perfiles de Stripe que se le retiraron (borrados). Sólo los lee la conciliación de prepagos, con select.
+  stripeCustomerIdsAnteriores String[] @default([])
   stripePaymentMethodId String?
 
   // Subscription plan tier. Null = legacy/untiered (existing venues, behaves as
   // today). New venues completing onboarding get PRO. See
   // docs/superpowers/specs/2026-06-02-venue-base-subscription-design.md
   planTier PlanTier?
+
+  // Planes libres (D8): «sí» desde que el negocio tiene su primer contrato nuevo (local o híbrido v2). Lo escribe su escritor en la
+  // MISMA transacción; nunca vuelve a «no». Con «no» el plan del negocio se resuelve como siempre, sin leer los contratos nuevos.
+  // Ola 9: índice parcial `Venue_conContratosNuevos_id_idx` (id WHERE la marca) para el conciliador del tier (migración
+  // 20261218100000). Prisma no expresa índices parciales: vive sólo en la migración.
+  conContratosNuevos Boolean @default(false)
+
+  /// Planes libres E1: sube cada vez que se guarda, cambia o quita la tarjeta del negocio. Un «cobro al vencer» guarda la que vio
+  /// (`CobroAlVencer.revisionDeTarjeta`): si ya no coincide, el cobro se revisa en vez de cobrar una tarjeta distinta.
+  revisionDeTarjeta Int @default(0)
 
   // GRANDFATHER FLAG. true = this venue is grandfathered: it operates as it did
   // BEFORE the tier monetization, exempt from the new tier gating on BOTH axes:
@@ -379,6 +402,10 @@ model Venue {
   /// JSON shape: { keepStaffVenueIds: string[], scheduledFor: string (ISO period end),
   ///   createdAt: string (ISO) }. See seatReconciliation.service.ts.
   pendingSeatReconciliation Json?
+  /// hz:e0fc2249:D3: desde cuándo falta revisar el equipo porque se apagó un plan clásico sin Stripe (prueba vencida o «Desactivar
+  /// plan»). Lo escriben esos dos caminos en la misma transacción que apaga el plan; lo borra el recorte sólo cuando el equipo quedó
+  /// resuelto (recortarTrasPlanClasico). Mientras otro dueño del tope decide (compra en curso, renovación), se queda. NULL = nada.
+  revisarEquipoDesde        DateTime?
 
   // POS Integration
   posType   PosType?
@@ -501,12 +528,14 @@ model Venue {
   rawMaterials                RawMaterial[]
   suppliers                   Supplier[]
   purchaseOrders              PurchaseOrder[]
+  purchaseOrderOperations     PurchaseOrderOperation[]
   purchaseOrderInvoices       PurchaseOrderInvoice[]
   staffDocuments              StaffDocument[]
   staffPositions              StaffPosition[]
   staffAssignments            StaffAssignment[]
   pricingPolicies             PricingPolicy[]
   wasteReports                InventoryWasteReport[]
+  productionRuns              InventoryProductionRun[]
   rawMaterialMovements        RawMaterialMovement[]
   lowStockAlerts              LowStockAlert[]
   stockBatches                StockBatch[] // FIFO batch tracking
@@ -579,6 +608,7 @@ model Venue {
   // ==========================================
   reservations           Reservation[]
   slotHolds              SlotHold[]
+  reservationCheckouts   ReservationCheckout[]
   classSessions          ClassSession[]
   waitlistEntries        ReservationWaitlistEntry[]
   reservationSettings    ReservationSettings?
@@ -594,9 +624,13 @@ model Venue {
   // ==========================================
   // CREDIT PACKS / BUNDLES
   // ==========================================
-  creditPacks         CreditPack[]
-  creditPackPurchases CreditPackPurchase[]
-  creditTransactions  CreditTransaction[]
+  creditPacks            CreditPack[]
+  creditPackPurchases    CreditPackPurchase[]
+  creditTransactions     CreditTransaction[]
+  creditPackLineTitulars CreditPackLineTitular[]
+  folioPackAbsorptions   FolioPackAbsorption[]
+  folioPackNotices       FolioPackNotice[]
+  externalRefundCaptures ExternalRefundCapture[]
 
   // ==========================================
   // PAYMENT LINKS
@@ -608,11 +642,13 @@ model Venue {
   // CASH DRAWER
   // ==========================================
   cashDrawerSessions CashDrawerSession[]
+  /// Las cajas EXTRA de la sucursal (varias cajas, hz:de3ca3e4:D1). La «Caja principal» no tiene fila: es `cashRegisterId = null`.
+  cashRegisters      CashRegister[]
 
   // Máquina de efectivo (QuickPay Mini)
-  cashMachineCloses    CashMachineClose[]
-  cashMachineIncidents CashMachineIncident[]
-  cashMachineBindings  CashMachineBinding[]
+  cashMachineCloses       CashMachineClose[]
+  cashMachineIncidents    CashMachineIncident[]
+  cashMachineBindings     CashMachineBinding[]
   cashMachineFolios       CashMachineFolio[]
   cashMachineObservations CashMachineObservation[]
 
@@ -718,7 +754,10 @@ model Venue {
   kioskCheckInChallenges KioskCheckInChallenge[]
   kioskQrKeys            KioskQrKey[]
   kioskCheckInOps        KioskCheckInOp[]
+  kioskCheckInCodes      KioskCheckInCode[]
+  kioskCheckInCodeAttempts KioskCheckInCodeAttempt[]
   kioskCheckInAttempts   KioskCheckInAttempt[]
+  kioskCoachActions      KioskCoachAction[]
   kioskOutreachOutbox    KioskOutreachOutbox[]
 
   // Fase 0 — versiones de aviso de privacidad
@@ -755,12 +794,26 @@ model Venue {
   // CRM propio: sólo en el venue del equipo de ventas de Avoqado
   crmTeam CrmTeam?
 
+  // Huella en lugar del PIN (hz:45c542ef:D1)
+  plantillasDactilares PlantillaDactilar[]
+  dactilarDeLaSucursal DactilarDeLaSucursal?
+
   @@unique([id, organizationId])
   @@index([organizationId])
   @@index([slug])
   @@index([active])
   @@index([status]) // For filtering by operational status
   @@index([name, id]) // Stable platform venue selector pagination
+  @@index([revisarEquipoDesde, id]) // hz:e0fc2249:D3: la revisión nocturna de los equipos pendientes
+}
+
+/// hz:ddfcd1d0:D5 (B) · Copia de `Venue.salesEnabled` en su propia fila. La escribe SÓLO el disparador de la base al crear la
+/// sucursal o al cambiar de verdad su interruptor (migración `20261207200000_orden_solo_en_sucursal_que_vende`); nunca desde el código.
+/// El disparador de `Order` la lee con FOR SHARE en REPEATABLE READ/SERIALIZABLE: así sólo choca con prender o apagar las ventas,
+/// no con cualquier guardado de la sucursal. Sin relación a `Venue` a propósito (como `Exchange`): no agrega candados a esa fila.
+model VenueSalesSwitch {
+  venueId      String  @id
+  salesEnabled Boolean
 }
 
 enum VenueChatMode {
@@ -810,20 +863,20 @@ enum WhatsappInboundRouting {
 // webhook handler. Meta may redeliver the same wamid on retries; we de-dupe on
 // the unique constraint and route only once.
 model WhatsappInboundEvent {
-  id              String                  @id @default(cuid())
-  wamid           String                  @unique
-  fromPhone       String
-  messageType     String
-  rawBody         Json
-  receivedAt      DateTime                @default(now())
-  routedAs        WhatsappInboundRouting?
-  routedSessionId String?
-  processedAt     DateTime?
-  replyWamid      String?
-  replySentAt     DateTime?
-  receiverId      String?
+  id                    String                  @id @default(cuid())
+  wamid                 String                  @unique
+  fromPhone             String
+  messageType           String
+  rawBody               Json
+  receivedAt            DateTime                @default(now())
+  routedAs              WhatsappInboundRouting?
+  routedSessionId       String?
+  processedAt           DateTime?
+  replyWamid            String?
+  replySentAt           DateTime?
+  receiverId            String?
   supportTombstoneUntil DateTime?
-  supportMessage  SupportMessage?
+  supportMessage        SupportMessage?
 
   @@index([fromPhone, receivedAt])
   @@index([routedAs, receivedAt, id])
@@ -1244,8 +1297,8 @@ model VenueSettings {
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
   // null inherits the organization's complete service-course catalog.
-  serviceCourses         Json?
-  serviceCoursesRevision Int   @default(0)
+  serviceCourses           Json?
+  serviceCoursesRevision   Int     @default(0)
   /// «La cocina puede liberar tiempos desde su pantalla» (founder, 20-nov-2026; Flautas D17). Apagado de fábrica: liberar
   /// sigue siendo de la caja (`orders:update` + `orders:create`). Prendido, el SERVIDOR acepta el RELEASE de quien sólo trae
   /// `orders:update` (el rol de cocina). Se lee al REPRODUCIR cada intent, no al encolarlo.
@@ -1256,6 +1309,9 @@ model VenueSettings {
   shiftDuration             Int     @default(8) // hours
   enableShifts              Boolean @default(true) // Enable/disable shift system for venue
   cashReconciliationEnabled Boolean @default(false) // PRO + explicit opt-in; effective gate is server-owned
+  /// Fondo sugerido al abrir la «Caja principal» (varias cajas, D-M1). Null = sin sugerencia. Las cajas extra guardan el suyo en
+  /// `CashRegister.suggestedStartingAmount`: la principal no tiene fila propia.
+  fondoSugeridoCajaPrincipal Decimal? @db.Decimal(12, 2)
   requirePinLogin           Boolean @default(true)
   terminalPermissions       Json? // Permissions for terminal session when requirePinLogin=false
 
@@ -1266,19 +1322,36 @@ model VenueSettings {
   // iOS/Android. Enforcement: checkTableOwnership middleware (mobile routes).
   enforceTableOwnership Boolean @default(false)
 
+  /// Colores de mesa por tiempo (POS): la tarjeta se pinta naranja/roja según cuánto lleva abierta su cuenta más vieja.
+  /// De fábrica prendido, 45/90 min, también sin fila. Revisión = candado optimista del PUT (409 si cambió). CHECK en la migración: rojo > naranja.
+  tableTimeColorsEnabled  Boolean @default(true)
+  tableTimeOrangeMinutes  Int     @default(45)
+  tableTimeRedMinutes     Int     @default(90)
+  tableTimeColorsRevision Int     @default(0)
+
   /// PIN de autorización de gerente: cuando un rol sin permiso intenta una acción,
   /// el POS ofrece un teclado para que alguien CON ese permiso la autorice una vez.
   /// 🔴 Nace OFF — ningún venue existente amanece pidiendo PINs. Core, sin candado
   /// de plan. Switch canónico en el dashboard; el POS sólo lo lee.
   managerPinOverrideEnabled Boolean @default(false)
 
+  /// hz:80ad6cb1:D1 «Corte que cuadra con el banco»: el corte de caja del POS sale en tres partes (Efectivo, Lo deposita Avoqado,
+  /// Otras formas de pago con su nombre). Nace OFF, todos los planes. Switch canónico en el dashboard; el POS no lo lee: el SERVIDOR
+  /// decide si manda `porOrigen`. Un corte firmado conserva lo que traía al firmar, aunque después se apague.
+  corteQueCuadraEnabled Boolean @default(false)
+
+  /// Redondeo del cobro en efectivo al $0.50 (spec 2026-11-27-redondeo-de-efectivo): apagado, hacia abajo, al más cercano
+  /// (el empate de 25¢ sube) o hacia arriba. Nace OFF, todos los planes. Switch canónico en el dashboard; el POS sólo lo lee
+  /// y decide el ajuste; la venta queda exacta y el ajuste vive aparte en `Payment.cashRoundingAmount`.
+  cashRoundingMode CashRoundingMode @default(OFF)
+
   /// Motivo obligatorio en los descuentos del POS (encargo f998c8, founder «A» 15-nov, como Toast «Discount reason required»).
   /// Prendido: quien pone a mano un descuento o un «Ajuste de precio» en el POS elige un motivo de `discountReasons` (+ comentario
   /// opcional). Nace OFF, todos los planes. Switch canónico en el dashboard; el POS sólo lo lee. El SERVIDOR nunca rechaza una
   /// venta sin motivo (apps viejas y la cola sin red): lo exige la app.
-  discountReasonRequired    Boolean  @default(false)
+  discountReasonRequired Boolean  @default(false)
   /// La lista de motivos del negocio (≤ 30, ≤ 60 letras c/u, sin repetidos). No se prende el switch con la lista vacía.
-  discountReasons           String[] @default([])
+  discountReasons        String[] @default([])
 
   /// Cambio de talla o de producto en una venta ya cobrada (spec 2026-10-20). `null` = el default por giro, que resuelve el
   /// SERVIDOR (prendido en tiendas y servicios; apagado en restaurantes, bares y entretenimiento); `true`/`false` = decisión
@@ -1337,6 +1410,10 @@ model VenueSettings {
   /// siguiente entrada; queda «Salida olvidada · revisar» con la salida de su horario o en 0 horas. PRENDIDO de fábrica, para
   /// todos los negocios; el negocio lo apaga en Equipo → Asistencia. Un venue sin fila de ajustes cuenta como prendido.
   salidaOlvidadaEnabled      Boolean @default(true)
+  /// Hora de corte de la «salida olvidada» de la sucursal, «HH:mm» en su zona (founder 26-nov: «A», como Toast y Square).
+  /// null = la de fábrica (04:00 y nunca antes de 12 h). Con hora, el turno vence en el siguiente corte que caiga al menos
+  /// 1 h después de la entrada. Se elige en Equipo → Asistencia del DASHBOARD.
+  salidaOlvidadaCorte        String?
 
   // Reviews
   autoReplyReviews    Boolean  @default(false)
@@ -1699,6 +1776,9 @@ model StaffVenue {
 
   // ✅ PIN específico por venue
   pin String? // 4-10 digits for TPV access per venue. Plain text on purpose (founder decision 2026-08-15).
+  /// Bloqueo de pantalla del POS: sube en 1 cada vez que `pin` cambia de valor (también a null), en la MISMA escritura.
+  /// La lleva un disparador de la base (migración …_bloqueo_de_pantalla), así que vale para todo escritor del PIN y nadie la escribe.
+  pinVersion Int @default(0)
 
   role        StaffRole
   permissions Json? // Custom permissions override
@@ -1752,6 +1832,9 @@ model StaffVenue {
 
   loyaltyPromotionsCreated LoyaltyPromotion[] @relation("LoyaltyPromotionCreatedBy")
 
+  /// Huella en lugar del PIN (hz:45c542ef:D1): su plantilla en esta sucursal, o la constancia si se quitó.
+  plantillaDactilar PlantillaDactilar?
+
   @@unique([venueId, posStaffId]) // Asegura que no se duplique posStaffId por venue
   @@unique([staffId, venueId]) // Un staff solo puede tener una relación por venue
   @@unique([venueId, pin]) // ✅ PIN único por venue
@@ -1760,6 +1843,58 @@ model StaffVenue {
   @@index([role])
   @@index([pin]) // ✅ Índice para búsquedas de PIN
   @@index([permissionSetId])
+}
+
+/// Huella en lugar del PIN (hz:45c542ef:D1): la plantilla del dedo de una persona en una sucursal, cifrada. Una por persona y
+/// sucursal. Quitarla no borra la fila: deja la constancia (plantilla y formato en null, `quitadaAt`) y sube `cambio`.
+/// Toda escritura (alta, quitada, baja) sube también `DactilarDeLaSucursal.version` en la misma transacción.
+/// La baja de la persona (`StaffVenue.active` o `Staff.active` a false) la quita un disparador de la base, y borrar la fila
+/// sube la versión (migración …_plantilla_dactilar). Un solo orden de candados en todo el sistema:
+/// Venue → Session → Terminal → Staff → StaffVenue → PlantillaDactilar → DactilarDeLaSucursal.
+model PlantillaDactilar {
+  id                 String     @id @default(cuid())
+  venueId            String
+  venue              Venue      @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  staffVenueId       String     @unique
+  staffVenue         StaffVenue @relation(fields: [staffVenueId], references: [id], onDelete: Cascade)
+  staffId            String
+  /// cuid del alta; lo pone el SERVIDOR al empezarla.
+  revision           String
+  /// Sube con cada alta, quitada o baja de esta persona.
+  cambio             Int        @default(1)
+  formato            String?
+  /// null = quitada (constancia). Nunca sale a un log, ActivityLog, el DASHBOARD ni el MCP.
+  plantillasCifradas Bytes?
+
+  registradaAt              DateTime?
+  registradaPorStaffVenueId String?
+  registradaPorNombre       String?
+  consentimientoVersion     String?
+  /// sha256 del texto del permiso ya lleno que la persona aceptó.
+  consentimientoSha256      String?
+  /// El texto del permiso ya lleno que la persona aceptó (el de `consentimientoSha256`), con la versión del aviso de privacidad.
+  consentimientoTexto       String?
+  /// La persona aceptó tecleando su PIN.
+  aceptadaConPinAt          DateTime?
+  registradaEnTerminalId    String?
+
+  quitadaAt              DateTime?
+  /// 'pos' | 'dashboard' | 'mcp' | 'baja'
+  quitadaPor             String?
+  quitadaPorStaffVenueId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([venueId, quitadaAt])
+}
+
+/// Huella en lugar del PIN (hz:45c542ef:D1): la versión de la lista de huellas de la sucursal. Su fila es el candado de altas,
+/// quitadas y bajas de la sucursal. Ningún disparador la inserta (borrar la sucursal no choca con su llave foránea).
+model DactilarDeLaSucursal {
+  venueId String @id
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  version Int    @default(0)
 }
 
 // ==========================================
@@ -1844,6 +1979,13 @@ model VenueRolePermission {
   /// "viene incluido en X" en vez de mentir. Decisión del founder (2026-08-18): lo
   /// incluido no se quita por separado, pero se ve.
   deniedPermissions String[]  @default([])
+  /// «Permisos como Square» (hz:e255fb63:D3): la LISTA EXACTA de lo que el rol puede, tal como la dejó el editor de «Roles y
+  /// permisos» (o la migración que convierte las filas de hoy). Vale sólo si `exactSince` tiene fecha; entonces `permissions` y
+  /// `deniedPermissions` no se leen. Sin dependencias ni negaciones al evaluar: un permiso nuevo empieza apagado (salvo `*:*` y
+  /// los comodines que lo cubran). Se lee SÓLO con el lector único `src/lib/permisosDelRol.ts`.
+  exactPermissions  String[]  @default([])
+  /// Desde cuándo la fila es lista exacta. Desde la fase 3c la base exige fecha (CHECK que Prisma no modela): ya no hay heredadas.
+  exactSince        DateTime?
 
   // Audit trail
   modifiedBy String
@@ -2019,6 +2161,9 @@ model OnboardingProgress {
   organizationId String       @unique
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  /// La versión que citó el intento de plan del alta; `null` = sin versión del editor.
+  planOfferVersionNumber Int?
+
   // Progress tracking
   currentStep    Int  @default(0)
   completedSteps Json // Array of completed step numbers: [1, 2, 3]
@@ -2121,8 +2266,13 @@ model MenuCategory {
   parent   MenuCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
   children MenuCategory[] @relation("CategoryHierarchy")
 
+  /// Área para REPORTES (hz:5fad4f26:D1, 1-dic-2026): etiqueta opcional que junta varias categorías en un total («Panadería»).
+  /// No es `parentId`: no cambia el menú, el POS ni los cobros. Las áreas de un negocio son las que traen sus categorías
+  /// (sin catálogo); al guardar se reusa la equivalente que ya exista (`services/menus/areaDeReportes.ts`). null = sin área.
+  reportArea String?
+
   // Scheduling
-  active         Boolean  @default(true)
+  active         Boolean   @default(true)
   /// Eliminada por el dueño (encargo bc1dcc, 19-nov-2026): la fila sigue porque guarda archivados o una familia (RESTRICT); queda
   /// apagada y ESCONDIDA para el dueño. La base la vuelve a mostrar al prenderla o si algo vivo cae en ella (triggers).
   deletedAt      DateTime?
@@ -2255,6 +2405,10 @@ model Product {
   gtin        String? // Global Trade Item Number (UPC/EAN barcode)
   name        String
   description String?
+  /// Marca del producto («Sabritas», «Peñafiel»; hz:5fad4f26:D18), opcional y sólo para reportes: no es el proveedor. Se guarda sin
+  /// espacios de sobra y reusando la forma que ya usa el negocio; el reporte junta las marcas sin mayúsculas, acentos ni espacios de
+  /// sobra. Ver src/services/menus/marcaDelProducto.ts.
+  brand       String?
 
   // Category relationship (flexible)
   categoryId String
@@ -2645,6 +2799,26 @@ model InventoryWasteReport {
   @@index([reportedByStaffId])
 }
 
+// Una corrida de «Registrar producción» (hz:ddfcd1d0:D4). Se inserta en la MISMA transacción que los lotes y los incrementos:
+// la misma clave con el mismo contenido devuelve `result` sin escribir nada, y nunca suma dos veces (no vence, a diferencia de
+// IdempotencyRequest, que guarda la respuesta después del commit).
+model InventoryProductionRun {
+  id             String   @id @default(cuid())
+  venueId        String
+  venue          Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  requestHash    String
+  result         Json
+  createdById    String?
+  createdAt      DateTime @default(now())
+  // «Deshacer producción» (hz:ddfcd1d0:D4, founder 7-dic): la corrida no se borra; queda marcada con quién y cuándo, una sola vez.
+  undoneAt       DateTime?
+  undoneById     String?
+
+  @@unique([venueId, idempotencyKey])
+  @@index([venueId, createdAt])
+}
+
 model InventoryMovement {
   id          String    @id @default(cuid())
   inventoryId String
@@ -2834,15 +3008,27 @@ model RawMaterial {
   reservedStock Decimal  @default(0) @db.Decimal(12, 3)
 
   // Costing
-  costPerUnit    Decimal @db.Decimal(10, 4) // Current purchase price
-  avgCostPerUnit Decimal @db.Decimal(10, 4) // Weighted average cost
+  costPerUnit    Decimal @db.Decimal(14, 8) // Current purchase price
+  avgCostPerUnit Decimal @db.Decimal(14, 8) // Weighted average cost
+  /// IVA con que se COMPRA este insumo (hz:b269897f:D8). Aparte del IVA de venta de los productos. Sólo IVA_16, IVA_0 o EXENTO
+  /// (CHECK `RawMaterial_ivaCompra_ofrecido`, que Prisma no declara pero respeta: no lo quites).
+  ivaCompra IvaTratamiento @default(IVA_16)
 
   // Perishability
   perishable    Boolean @default(false)
   shelfLifeDays Int? // Expected shelf life in days (used to calculate batch expiration dates)
 
+  /// «Ubicación en almacén» (CEDIS fase 2, hz:5e629f81:D4): texto libre («A1-P2») para encontrar el insumo; sale en la remisión.
+  storageLocation String?
+
   // Notifications
   notifyOnLowStock Boolean @default(true) // When false, low stock alerts still created but notifications are not sent
+
+  // «Lo hacemos aquí» (hz:ddfcd1d0:D4): sólo dice que aparece en «Registrar producción». No cambia venta, merma ni reembolso.
+  producedInHouse Boolean @default(false)
+  // La última corrida de «Registrar producción» de este insumo (hz:ddfcd1d0:D4, dirección A del 7-dic). Sólo la escribe esa corrida,
+  // bajo el candado del insumo; el panel manda la que vio y, si ya hay otra, el SERVIDOR no suma y pregunta «¿Es otra tanda?».
+  lastProductionRunId String?
 
   // Status
   active      Boolean   @default(true)
@@ -2896,6 +3082,13 @@ model RawMaterialPresentation {
 
   name         String // "cono", "caja", "kilo"… libre, no es el enum Unit
   factorToBase Decimal @db.Decimal(14, 6) // cuántas unidades BASE hay en UNA de esta presentación
+  /// «Empaque vacío» (CEDIS, hz:8c61d087:D1): lo que pesa el empaque solo (el cartón de la caja), en la unidad BASE del insumo.
+  /// Sólo insumos que se miden por peso. Con él se recibe pesando: bruto − empaques × esto = lo que entra. NULL = sin empaque.
+  /// CHECK `RawMaterialPresentation_tareWeight_no_negativo`.
+  tareWeight   Decimal? @db.Decimal(14, 6)
+  /// «Precio de surtido» (CEDIS fase 2, hz:5e629f81:D4): lo que dice la remisión por UNA de esta presentación, con IVA incluido. No es
+  /// costo ni venta: nunca toca existencias ni lotes. NULL = sin precio. CHECK `RawMaterialPresentation_transferPrice_no_negativo`.
+  transferPrice Decimal? @db.Decimal(12, 2)
   isPurchase   Boolean @default(false) // unidad por defecto de COMPRA/entrada
   isDefaultOut Boolean @default(false) // unidad por defecto de SALIDA/remisión
 
@@ -3030,7 +3223,7 @@ model SupplierPricing {
   rawMaterial   RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
 
   // Pricing
-  pricePerUnit    Decimal  @db.Decimal(10, 4)
+  pricePerUnit    Decimal  @db.Decimal(14, 8) // 8 decimales, como el costo por unidad y la orden de compra (hz:ca369b5a:D1)
   unit            Unit // Must match rawMaterial unit or be convertible
   minimumQuantity Decimal  @default(1) @db.Decimal(12, 3)
   bulkDiscount    Decimal? @db.Decimal(5, 4) // Percentage discount for bulk
@@ -3090,6 +3283,7 @@ model PurchaseOrder {
   createdBy     String? // Staff ID who created
   receivedBy    String? // Staff ID who received
   autoGenerated Boolean @default(false) // True when created by the auto-reorder job (vs a human)
+  createdInDashboard Boolean @default(false) // Only the dashboard create endpoint stamps this.
 
   // Approval tracking
   approvedBy      String? // Staff ID who approved
@@ -3103,15 +3297,78 @@ model PurchaseOrder {
   // Relations
   items    PurchaseOrderItem[]
   invoices PurchaseOrderInvoice[]
+  dispatch PurchaseOrderDispatch?
+  emails   PurchaseOrderEmail[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([venueId, orderNumber])
+  @@index([venueId, supplierId, createdInDashboard, createdAt], map: "PurchaseOrder_recent_dashboard_idx")
   @@index([venueId])
   @@index([supplierId])
   @@index([status])
   @@index([orderDate])
+}
+
+/// First successful response for one dashboard save. It survives deletion of the order.
+model PurchaseOrderOperation {
+  venueId     String
+  operationId String @db.Uuid
+  venue       Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  requestHash String
+  result      Json
+
+  @@id([venueId, operationId])
+}
+
+enum PurchaseOrderEmailStatus {
+  SENDING
+  SENT
+  DELIVERED
+  FAILED
+  STOPPED
+}
+
+// The confirmation and its spend are immutable. Only the email request can be retried.
+model PurchaseOrderDispatch {
+  purchaseOrderId String                   @id
+  purchaseOrder   PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  payload         Json
+  reviewKey       String
+  amount          Decimal                  @db.Decimal(12, 2)
+  confirmedAt     DateTime
+  requestedAt     DateTime
+  keyStartedAt    DateTime
+  revision        Int                      @default(0)
+  nextAttemptAt   DateTime
+  emailStatus     PurchaseOrderEmailStatus @default(SENDING)
+  failureReason   String?
+  uncertain       Boolean                  @default(false)
+  emailId         String?
+
+  @@index([emailStatus, nextAttemptAt])
+}
+
+/// One supplier email of a manual order (tablet, MCP or dashboard), saved before calling Resend: its id is the idempotency key.
+/// SENDING means on its way or unknown. `revision` is one counter per order, raised by every change to any of its emails.
+model PurchaseOrderEmail {
+  id                String                   @id @default(cuid())
+  purchaseOrderId   String
+  purchaseOrder     PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  staffId           String? // Who confirmed it
+  to                String
+  orderVersion      DateTime // PurchaseOrder.updatedAt that person reviewed
+  requestHash       String // What the email says (data, not HTML)
+  status            PurchaseOrderEmailStatus @default(SENDING)
+  failureReason     String?
+  attempts          Int                      @default(1)
+  revision          Int
+  confirmedRevision Int // Revision when someone last confirmed this send; a late answer does not move it
+  createdAt         DateTime                 @default(now())
+  changedAt         DateTime                 @default(now())
+
+  @@unique([purchaseOrderId, revision])
 }
 
 // Individual items in a purchase order
@@ -3149,9 +3406,16 @@ model PurchaseOrderItem {
   productId     String?
   product       Product?     @relation(fields: [productId], references: [id], onDelete: Restrict)
 
+  /// Tasa de IVA que usó ESTE renglón (hz:b269897f:D8). NULL = renglón en modo cabecera: su IVA sale de `PurchaseOrder.taxRate`.
+  /// CHECK `PurchaseOrderItem_ivaCompra_ofrecido`: NULL, IVA_16, IVA_0 o EXENTO.
+  ivaCompra IvaTratamiento?
+
   // Quantities
   quantityOrdered  Decimal @db.Decimal(12, 3)
   quantityReceived Decimal @default(0) @db.Decimal(12, 3)
+  /// Lo pedido antes del primer «Cerrar lo que falta» (hz:5e629f81:D1). null = nunca se cerró.
+  /// Lo cerrado = esto − quantityOrdered. Lo lee el cumplimiento del proveedor; el resto lee quantityOrdered.
+  quantityOrderedOriginal Decimal? @db.Decimal(12, 3)
   unit             Unit
 
   // Presentación de compra (CEDIS: "compro 50 CAJAS de huevo"). SNAPSHOT, no FK:
@@ -3160,13 +3424,26 @@ model PurchaseOrderItem {
   // su factor original. Ambos null ⇒ camino legacy por `unit` + convertUnit.
   presentationName   String?
   presentationFactor Decimal? @db.Decimal(14, 6) // unidades BASE por cada 1 de la presentación
+  /// Peso variable (hz:8c61d087:D1): la primera entrega de este renglón EN CAJAS que se recibió pesando. Desde ahí sus lotes guardan el
+  /// peso real (no cajas × factor) y bajar cajas quita el promedio por caja. NULL = como siempre. Lo escribe sólo la recepción.
+  weighedAt          DateTime?
 
   // Receive status tracking
   receiveStatus PurchaseOrderItemStatus @default(PENDING)
 
+  /// La última entrega que subió «Recibido» y cuánto subió (unidades de la orden). La escribe SÓLO el trigger
+  /// `PurchaseOrderItem_ultima_recepcion` (migración 20261208120000); bajar «Recibido» la borra. La lee la recepción para preguntar
+  /// «¿Son otras?» ante la misma cantidad a los pocos minutos (hz:b269897f:D1).
+  lastReceiptAt       DateTime?
+  lastReceiptQuantity Decimal?  @db.Decimal(12, 3)
+
   // Pricing
-  unitPrice Decimal @db.Decimal(10, 4)
+  unitPrice Decimal @db.Decimal(14, 8)
   total     Decimal @db.Decimal(12, 2)
+
+  // El renglón nació valuado con la tarifa de la línea (estado de ESE renglón, como el importe lo es del lote). NULL = renglón de hoy,
+  // sin marca (interruptor «lotes» apagado). El `omit` global de Prisma lo esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  valuedAtLineRate Boolean?
 
   notes String?
 
@@ -3419,6 +3696,14 @@ model RawMaterialMovement {
   // Cost impact
   costImpact Decimal? @db.Decimal(10, 4) // How this affected total cost
 
+  // Lo que acreditó un REGRESO (lo que un reembolso devuelve al inventario) de una venta nueva, aunque sea $0, en pesos y centavos; NULL en todo
+  // movimiento de hoy. `cogsCreditQuantity` es la cantidad que ese regreso tomó del fondo (`min(q, lo que quedaba)`: el fondo resta
+  // ésta y no la cantidad física) y `cogsCreditAfterReversal` dice si, al valuarse, su venta ya tenía la reversa aplicada. Las escriben
+  // sólo los escritores prendidos; el `omit` global de Prisma las esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  cogsCredit              Decimal? @db.Decimal(18, 2)
+  cogsCreditQuantity      Decimal? @db.Decimal(12, 3)
+  cogsCreditAfterReversal Boolean?
+
   // Batch tracking for FIFO
   batchId String?
   batch   StockBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
@@ -3491,10 +3776,17 @@ model StockCount {
   venueId String
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
-  type     StockCountType // CYCLE or FULL
-  status   StockCountStatus @default(IN_PROGRESS)
-  revision Int              @default(0)
-  note     String?
+  type              StockCountType // CYCLE or FULL
+  status            StockCountStatus @default(IN_PROGRESS)
+  revision          Int              @default(0)
+  note              String?
+  // hz:fadcb147:D35 — el último PUT aceptado con número de envío del aparato (null si fue sin número): su número (cuid), la
+  // revisión desde la que escribía, la revisión que dejó y su orden. Si `revision` sigue en `lastWriteRevision`, nadie escribió
+  // después y ese mismo envío puede seguir escribiendo encima tras perder una respuesta, sin un 409 falso.
+  lastWriteId       String?
+  lastWriteBase     Int?
+  lastWriteRevision Int?
+  lastWriteSeq      Int?
 
   items StockCountItem[]
 
@@ -3591,7 +3883,12 @@ model StockBatch {
   unit              Unit // Must match rawMaterial.unit
 
   // Costing (locked at time of receipt)
-  costPerUnit Decimal @db.Decimal(10, 4) // Historical cost for FIFO accuracy
+  costPerUnit Decimal @db.Decimal(14, 8) // Historical cost for FIFO accuracy
+
+  // Importe (en pesos y centavos) de lo que queda del lote. NULL = lote sin valuar: así están todos con el interruptor «lotes» apagado.
+  // Lo llena la carga del encendido y lo mueven sólo los escritores prendidos; el `omit` global de Prisma lo esconde de toda consulta
+  // de hoy (hz:77bc0e80:D41).
+  remainingValue Decimal? @db.Decimal(18, 2)
 
   // Dates
   receivedDate   DateTime // When this batch was received
@@ -3616,6 +3913,18 @@ model StockBatch {
   @@index([receivedDate]) // Critical for FIFO ordering (oldest first)
   @@index([expirationDate]) // For expiration tracking
   @@index([purchaseOrderItemId])
+}
+
+/// El interruptor y la marca de la carga de «lotes con importe» (hz:77bc0e80:D41): una fila por interruptor (`lotes`; la fila `deuda`
+/// llega en F4). `id` es el NOMBRE del interruptor (texto, no cuid). Las tres fechas son `timestamptz` a propósito: la carga las escribe
+/// con `clock_timestamp()` de la base, también desde `psql`, y una columna sin zona dependería de la zona de la sesión. Sin `createdAt`
+/// ni `updatedAt`. Todas nulas al nacer: `loadedAt` = la carga ya se hizo (para siempre) y, en la fila `<id>:hora`,
+/// `boletoHasta` = hasta cuándo se puede cargar (se carga en los 10 minutos de antes). `rescateEn`: sin uso desde F1b.
+model ValuationSwitch {
+  id          String    @id
+  loadedAt    DateTime? @db.Timestamptz(3)
+  boletoHasta DateTime? @db.Timestamptz(3)
+  rescateEn   DateTime? @db.Timestamptz(3)
 }
 
 // ==========================================
@@ -3694,13 +4003,35 @@ model InterVenueTransferItem {
   dispatchShortfallReason  String? @db.Text
   notes                    String? @db.Text
 
+  /// CEDIS fase 2 (hz:5e629f81:D4): el renglón capturado en una presentación («3 caja»). Nombre, factor y precio se CONGELAN al crear el
+  /// traslado, como en la compra: cambiar después la presentación no mueve este renglón. Las cantidades de arriba siguen en la unidad
+  /// base. Nombre, factor y «pedido» van juntos o ninguno (CHECK). NULL = renglón en la unidad base, como siempre.
+  presentationName               String?
+  presentationFactor             Decimal? @db.Decimal(14, 6) // unidades BASE por cada 1 de la presentación
+  presentationQuantityRequested  Decimal? @db.Decimal(12, 3)
+  /// NULL tras despachar = salió en la unidad base (la tablet mandó kilos que no son cajas enteras): la remisión dice los kilos.
+  presentationQuantityDispatched Decimal? @db.Decimal(12, 3)
+  /// Cuántas se han recibido CAPTURADAS en la presentación: lo que entra es la diferencia del acumulado, para que recibir caja por caja
+  /// cierre exacto sin inventar ni esconder gramos (`baseDeLaPresentacion`).
+  presentationQuantityReceived   Decimal? @db.Decimal(12, 3)
+  /// Precio de surtido por presentación, con IVA incluido. Sólo para la remisión: el costo viaja en los lotes.
+  unitPrice                      Decimal? @db.Decimal(12, 2)
+  /// Para qué área de la tienda va («Cafetería»). Etiqueta de texto: el inventario sigue siendo por sucursal y no es una FulfillmentArea.
+  destinationArea                String?
+  /// El nombre y la «Ubicación en almacén» del insumo cuando salió: la remisión reimpresa dice lo mismo aunque después lo renombren o lo
+  /// muevan de lugar. NULL = todavía no sale.
+  rawMaterialName                String?
+  storageLocation                String?
+
   allocations   InterVenueTransferAllocation[]
   varianceLines InterVenueTransferVarianceLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([transferId, sourceRawMaterialId, destinationRawMaterialId])
+  // Sin único por insumo a propósito: el mismo insumo puede ir en varias presentaciones o a varias áreas. El renglón idéntico lo rechaza
+  // el alta (`createInterVenueTransfer`), el único lugar donde nacen.
+  @@index([transferId])
   @@index([sourceRawMaterialId])
   @@index([destinationRawMaterialId])
 }
@@ -3719,10 +4050,14 @@ model InterVenueTransferAllocation {
 
   quantityDispatched Decimal   @db.Decimal(12, 3)
   quantityReceived   Decimal   @default(0) @db.Decimal(12, 3)
-  costPerUnit        Decimal   @db.Decimal(10, 4)
+  costPerUnit        Decimal   @db.Decimal(14, 8)
   sourceReceivedDate DateTime
   expirationDate     DateTime?
   allocationOrder    Int
+
+  // Importe que salió del lote de origen con lo despachado. NULL = traslado sin valuar (interruptor «lotes» apagado: hoy). Lo escribe
+  // sólo el despacho prendido; el `omit` global de Prisma lo esconde de toda consulta de hoy (hz:77bc0e80:D41).
+  valueDispatched Decimal? @db.Decimal(18, 2)
 
   receiptLines InterVenueTransferReceiptLine[]
 
@@ -3838,6 +4173,8 @@ model Table {
   areaId   String?
   area     Area?   @relation(fields: [areaId], references: [id])
   active   Boolean @default(true)
+  // Ficha de barra (cuenta con nombre): fila real, invisible (sin posición ni área), permanente y reutilizada.
+  isTabSlot Boolean @default(false)
 
   // Floor plan positioning (normalized 0-1 coordinates)
   positionX Float?
@@ -4030,6 +4367,11 @@ model Shift {
   /// Prisma no sabe expresar (migración `20260903030000_shift_one_open_per_venue`): es lo que
   /// garantiza UN turno abierto por negocio, que es la premisa de `turnoAbiertoDelNegocio`.
   cashDrawerSession CashDrawerSession?
+
+  /// Caja del turno (varias cajas, D-M1/D-M3). Null = «Caja principal». En la BASE, `Shift_venueId_open_key` sólo cubre los de
+  /// la principal (`… AND "cashRegisterId" IS NULL`) y `Shift_cashRegisterId_open_key` da UNO abierto por caja extra.
+  cashRegisterId String?
+  cashRegister   CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
 
   // Commission System
   commissionCalculations CommissionCalculation[]
@@ -4372,6 +4714,10 @@ model TimeEntry {
   /// La cerró la regla de «salida olvidada»: el gerente la revisa en Asistencia. Se apaga al corregirla o al llegar la salida
   /// real del MISMO día (celular sin red). Ver `src/services/shared/salidaOlvidada.ts`.
   salidaOlvidada   Boolean @default(false)
+  /// El límite con el que la regla de «salida olvidada» la cerró. Queda FIJO: cambiar después la hora de corte de la
+  /// sucursal no cambia cómo se juzga una salida tardía ni la corrección del gerente (Codex 26-nov r1 #1). null en los
+  /// cierres de antes: se juzgan con la regla de fábrica, que era la vigente.
+  limiteOlvidada   DateTime?
 
   // Manager validation (approve/reject clock-in/out evidence)
   validationStatus TimeEntryValidation @default(PENDING)
@@ -4488,6 +4834,12 @@ model Order {
   // Terminal that created this order (for sales attribution by device)
   terminalId String?
   terminal   Terminal? @relation("OrderTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
+  // hz:6ee38407:D1: el aparato del POS (ANDROID/WINDOWS) que mandó la petición que creó la venta: su `X-Device-ID`, que se liga a
+  // `Terminal` por (venueId, deviceUid). Lo escribe sola la extensión `extensionAparatoDelPos`; NO es `terminalId` (ése dice «se cobró
+  // en una terminal» y lo leen el efectivo duplicado, los reembolsos y el origen de la venta). Campo nuevo y opcional en las respuestas.
+  createdByDeviceUid String?
+  /// Tarjeta de sellos fase 2 (hz:ca384958:D3): lo que pidió la caja nueva para el combo de esta venta y cómo terminó su canje (S5).
+  stampRewardRequest Json?
 
   // Relations
   tableId      String?
@@ -4616,14 +4968,18 @@ model Order {
   commissionCalculations CommissionCalculation[]
 
   // Credit Packs (for future TPV integration)
-  creditTransactions CreditTransaction[]
+  creditTransactions     CreditTransaction[]
+  // Paquete en el folio (hz:433063d4:D18): lo que el negocio absorbió, los avisos de la terminal y lo devuelto por fuera.
+  folioPackAbsorption    FolioPackAbsorption?
+  folioPackNotices       FolioPackNotice[]
+  externalRefundCaptures ExternalRefundCapture[]
 
   // Originating reservation — set by check-in auto-conversion so the cashier
   // sees the booked services + picked modifiers pre-populated. Idempotency
   // anchor: createOrderFromReservation skips when an ALIVE order already exists.
-  // DB-level guarantee (Fase 0.C, migration 20260822150000): partial unique index
-  // `Order_reservationId_alive_key` ON (reservationId) WHERE reservationId IS NOT NULL
-  // AND status NOT IN ('CANCELLED','DELETED') — Prisma can't express it here; the
+  // DB-level guarantee (migration 20261216180000): partial unique index
+  // `Order_reservationId_alive_or_merged_key` ON (reservationId) WHERE reservationId IS NOT NULL
+  // AND (status NOT IN ('CANCELLED','DELETED') OR mergedIntoOrderId IS NOT NULL) — Prisma can't express it here; the
   // loser of a concurrent check-in gets P2002 and is handed the winner's order.
   reservationId String?
   reservation   Reservation? @relation("OrderFromReservation", fields: [reservationId], references: [id], onDelete: SetNull)
@@ -4730,6 +5086,14 @@ model Order {
   rondaTardiaDeId    String?
   rondaTardiaAparato String?
 
+  /// hz:e9a77248:D5 (3-dic-2026): cuenta UNIDA a otra («Fusionar cuentas»). `mergeOrdersInTransaction` cancela el origen en $0 y
+  /// aquí deja a qué cuenta pasaron sus productos (el texto «Fusionada en …» se queda para las apps). Una cancelada con esta marca
+  /// NO es una cancelación: el listado de pedidos del panel, su resumen, sus exportes y el MCP la dejan fuera. Sin llave foránea
+  /// a propósito: borrar la cuenta destino no debe quitar la marca (la unida volvería a contar como cancelada). Índice parcial
+  /// `Order_mergedIntoOrderId_idx` (migración 20261217200000, WHERE IS NOT NULL): `cuentasUnidasEn` (hz:b7db38c8:D2). Sólo
+  /// la escribe la unión; las uniones anteriores a la marca se corrigen una vez, a mano y revisadas, en los datos.
+  mergedIntoOrderId String?
+
   @@unique([venueId, externalId])
   @@unique([rondaTardiaDeId, rondaTardiaAparato])
   @@unique([venueId, areaTicketCode])
@@ -4808,6 +5172,9 @@ model OrderItem {
   /// NULL = sigue el `ivaTratamiento` VIVO del producto (todavía no se facturó, o el
   /// producto no ha cambiado desde entonces); no NULL = sellado — el renglón ya se
   /// facturó y su tratamiento queda congelado aunque el producto cambie después.
+  /// Excepción: el paquete de la tienda en línea (el IVA de su foto) y la tarjeta de
+  /// regalo (NO_OBJETO) lo traen desde que nacen, sin estar facturados. Para saber si
+  /// un renglón ya está en un CFDI se lee `OrderItemSelloIva`, nunca esta columna.
   /// Ver `src/services/fiscal/ivaDeRenglon.ts`.
   ivaTratamiento IvaTratamiento?
 
@@ -4924,6 +5291,9 @@ model OrderItem {
   creditPack         CreditPack?         @relation(fields: [creditPackId], references: [id], onDelete: Restrict)
   creditPackSnapshot Json?
   creditPackPurchase CreditPackPurchase?
+  /// Tienda en línea (hz:433063d4:D18): a quién se le entrega el paquete de este renglón. Aparte de la foto a propósito: la foto
+  /// la leen todos los lectores de renglones. Sólo la lee `titularDelRenglonEnTx`.
+  creditPackLineTitular CreditPackLineTitular?
 
   // ==========================================
   // SERIALIZED ITEM - Relation for unique barcode items
@@ -5035,7 +5405,7 @@ model Modifier {
   /// descuenta) y NO es venta suelta suya: sale en «Ventas por artículo» › «Dentro de paquete» (founder «B», 20-nov). Excluye a
   /// `rawMaterialId`. El plan al ponerlo: `LIGA_DE_EXTRA_PLAN` (menu.dashboard.service.ts); quitarlo siempre se puede.
   linkedProductId String?
-  linkedProduct   Product?              @relation("ModifierLinkedProduct", fields: [linkedProductId], references: [id], onDelete: SetNull)
+  linkedProduct   Product? @relation("ModifierLinkedProduct", fields: [linkedProductId], references: [id], onDelete: SetNull)
 
   //POS sync
   originSystem OriginSystem @default(AVOQADO)
@@ -5148,6 +5518,8 @@ model Payment {
   // Terminal that processed this payment (for payment reconciliation by device)
   terminalId String?
   terminal   Terminal? @relation("PaymentTerminal", fields: [terminalId], references: [id], onDelete: SetNull)
+  // hz:6ee38407:D1: el aparato del POS que mandó la petición que creó el cobro (ver `Order.createdByDeviceUid`).
+  createdByDeviceUid String?
 
   // Snapshot de la evaluación de reglas de merchant (MERCHANT_ROUTING_RULES) al momento del
   // cobro: { evaluatedAt, eligibleIds, fallbackAll, autoSelectedId, reasons } — auditoría de
@@ -5161,6 +5533,10 @@ model Payment {
   /// `amount`/`tipAmount`, o sea fuera de venta, propina, CFDI, comisión y lealtad; entra al cajón como PAY_IN
   /// `srv-third-party:<id>`. Se escribe en la MISMA transacción que el cobro. Null en todo lo demás.
   thirdPartyCashAmount Decimal? @db.Decimal(12, 2)
+  /// Redondeo de efectivo (spec 2026-11-27): ajuste con signo que la cajera tomó de más o de menos al redondear un cobro en
+  /// efectivo al $0.50 (|r| ≤ 0.49). Fuera de `amount`/`tipAmount` (la venta sigue exacta: factura, lealtad y comisiones no lo
+  /// ven); sólo lo suman los lectores del dinero físico y del papel. 0 en todo lo que no se redondeó.
+  cashRoundingAmount   Decimal  @default(0) @db.Decimal(10, 2)
   /// D19 (founder 10-nov «A»): SÓLO en un `type = REFUND`. Cuánto del importe devuelto vuelve a DEBERSE porque, al reembolsar,
   /// la cuenta todavía debía (era un abono). Lo fija UNA vez quien escribe el reembolso, bajo el candado de la cuenta
   /// (`fijarSaldoReabiertoEnTx`), y el saldo lo resta de lo cobrado. En positivo. Null = como antes del 12-nov: no reabre nada.
@@ -5248,6 +5624,9 @@ model Payment {
   tenderCountsAsCash      Boolean?
   tenderCaptureTip        Boolean?
   tenderSatFormaPago      String?           @db.VarChar(2)
+  /// hz:9509ef76:D2: la forma del SAT que el dueño eligió con el comprobante del cliente (04 crédito, 28 débito, 31 intermediario) en
+  /// un cobro que hizo Rappi, Uber Eats o DiDi Food. Sólo la lee la factura (`formaDeclarada`); null = nadie la eligió.
+  formaPagoComprobada     String?           @db.VarChar(2)
   tenderCommissionPercent Decimal?          @db.Decimal(5, 2)
   tenderCommissionAmount  Decimal?          @db.Decimal(10, 2)
 
@@ -5291,6 +5670,14 @@ model Payment {
   /// Folio (`referenceCC`, `AQ` + 12 `[0-9A-Z]`) del cobro en la máquina de efectivo QuickPay Mini que hizo este pago.
   /// Null = no lo cobró la máquina. Su cierre vive en `CashMachineClose` (mismo `venueId` + `referenceCC`).
   cashMachineRef  String?   @db.VarChar(32)
+  /// Caja en la que estaba el aparato AL COBRAR (varias cajas, D-M4: «lo ya cobrado nunca se mueve»). Null = «Caja principal».
+  /// Sin cascada: una caja se archiva, nunca se borra. Sin índice a propósito (la tabla es la más escrita; se lee por venue y fecha).
+  cashRegisterId  String?
+  cashRegister    CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  /// El aparato estaba en «Ninguna» al cobrar (D-M2): su efectivo no entra a ninguna caja.
+  sinCaja         Boolean   @default(false)
+  /// Hora del cobro en el aparato, si el SERVIDOR la sabe (D-M4). Null = hora desconocida: la red de seguridad no lo adopta.
+  horaDelCobro    DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -5643,6 +6030,11 @@ model VenueFeature {
   stripePriceId            String?
   trialEndDate             DateTime? // When the trial period ends
 
+  /// Planes editables F2: versión de la oferta con la que ENTRÓ la suscripción de este plan; `null` = 1. Sólo cuenta si la fila
+  /// tiene `stripeSubscriptionId` (cortesías, pruebas sin Stripe y demos no la usan). La copia el ligado de la fila desde la
+  /// metadata `planFeaturesVersion` de la suscripción; cambiar de plan (Pro↔Premium) la vuelve a fijar, renovar no la toca.
+  planOfferVersionNumber Int?
+
   // Payment failure & grace period tracking
   suspendedAt         DateTime? // When the subscription was suspended due to payment failure
   gracePeriodEndsAt   DateTime? // When the grace period ends (7 days after first failure)
@@ -5678,6 +6070,9 @@ model CapabilityGrant {
   contract        HybridContract?      @relation(fields: [contractId], references: [id], onDelete: Restrict)
   paymentPeriodId String?
   paymentPeriod   HybridPaymentPeriod? @relation(fields: [paymentPeriodId], references: [id], onDelete: Restrict)
+  /// Origen local (prueba, prepago, cortesía o prórroga): nunca junto a `contractId` y del mismo negocio (trigger SQL).
+  localContractId String?
+  localContract   ContratoLocal?       @relation(fields: [localContractId], references: [id], onDelete: Restrict)
   startsAt        DateTime
   endsAt          DateTime
   revokedAt       DateTime?
@@ -5689,6 +6084,50 @@ model CapabilityGrant {
   @@index([sourceId])
   @@index([contractId])
   @@index([paymentPeriodId])
+  @@index([localContractId])
+}
+
+/// Contrato de un plan que no pasa por Stripe: prueba, prepago, cortesía o prórroga. Sólo da acceso, nunca cobertura pagada.
+/// SQL: CHECK de `tipo`, PRORROGA ⇔ `prorrogaDe`, `endsAt > startsAt` y una sola PRUEBA por negocio (índice parcial).
+model ContratoLocal {
+  id                String            @id @default(cuid())
+  venueId           String
+  venue             Venue             @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  tipo              String
+  /// PRORROGA: el contrato (local o híbrido) cuyo corte espera.
+  prorrogaDe        String?
+  planId            String
+  /// Versión de la oferta cuyo plan congela.
+  ofertaNumero      Int
+  featureCodes      String[]
+  /// null = sin límite.
+  seatCap           Int?
+  startsAt          DateTime
+  /// Fin de la cobertura; las concesiones duran endsAt + GRACIA_DIAS.
+  endsAt            DateTime
+  endedAt           DateTime?
+  clientKey         String?
+  /// Staff, sin FK (como HybridPurchase.quotedById).
+  creadoPorId       String?
+  revision          Int               @default(1)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  grants            CapabilityGrant[]
+  /// «Quién se queda» cuando el tope de ESTE contrato recorta (C1, r7 #10). Vacía = la regla de siempre.
+  keepStaffVenueIds String[]          @default([])
+  /// Cuándo se aplicó esa selección: se aplica una sola vez.
+  seleccionUsadaEn  DateTime?
+  /// C6b: la conciliación con lo que Stripe ya cobró: el turno (último intento), dónde se quedó (`<cliente>/<última factura>`)
+  /// y la última vez que la revisó completa.
+  conciliacionIntentadaEn DateTime?
+  conciliacionCursor      String?
+  conciliadoEn            DateTime?
+  /// Cuándo se sincronizó el tier por su inicio (null = inicio pendiente: lo toma el barrido en cuanto llega su `startsAt`). Índice
+  /// parcial de los pendientes `ContratoLocal_inicioPendiente_idx` (migración 20261218000000; Prisma no lo expresa).
+  inicioProcesadoEn       DateTime?
+
+  @@unique([venueId, clientKey])
+  @@index([venueId, endedAt, endsAt])
 }
 
 /// Configuration shared by all supported hybrid onboarding flows. Publishing freezes a version.
@@ -5774,6 +6213,67 @@ model HybridOfferPublication {
   @@unique([campaignId, version])
 }
 
+/// Estado de una versión de la oferta de planes (precios y pruebas de FREE/PRO/PREMIUM).
+enum PlanOfferVersionStatus {
+  PREPARING
+  PUBLISHED
+  SUPERSEDED
+  DISCARDED
+}
+
+/// Versión inmutable de la oferta de planes. Una publicada siempre tiene `number`.
+model PlanOfferVersion {
+  id                   String                 @id @default(cuid())
+  number               Int?                   @unique
+  status               PlanOfferVersionStatus @default(PREPARING)
+  definition           Json
+  basedOnVersionId     String?
+  hybridPublicationIds Json?
+  preparacion          Json?
+  createdById          String
+  publishedById        String?
+  discardedById        String?
+  createdAt            DateTime               @default(now())
+  publishedAt          DateTime?
+  discardedAt          DateTime?
+  vigenteDe            PlanOfferPointer?      @relation("vigente")
+  pendienteDe          PlanOfferPointer?      @relation("pendiente")
+  aceptaciones         PlanAcceptance[]
+
+  @@index([status, createdAt])
+}
+
+/// La aceptación de un plan al convertir una demo: el checkout que sigue usa sólo ésta, 30 min.
+/// `validadoAt` = la hora con la que se validó el comprobante.
+model PlanAcceptance {
+  id             String           @id @default(cuid())
+  venueId        String
+  venue          Venue            @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  offerVersionId String
+  offerVersion   PlanOfferVersion @relation(fields: [offerVersionId], references: [id], onDelete: Restrict)
+  tier           String
+  interval       String
+  quoteToken     String
+  validadoAt     DateTime
+  createdById    String
+  createdAt      DateTime         @default(now())
+  expiresAt      DateTime
+
+  @@index([venueId, createdAt])
+}
+
+/// Un solo renglón (`id = 'vigente'`): qué versión rige y cuál está pendiente.
+model PlanOfferPointer {
+  id               String            @id @default("vigente")
+  currentVersionId String?           @unique
+  currentVersion   PlanOfferVersion? @relation("vigente", fields: [currentVersionId], references: [id], onDelete: Restrict)
+  pendingVersionId String?           @unique
+  pendingVersion   PlanOfferVersion? @relation("pendiente", fields: [pendingVersionId], references: [id], onDelete: Restrict)
+  revision         Int               @default(0)
+  nombresEnStripe  Json?
+  updatedAt        DateTime          @updatedAt
+}
+
 /// A quote becomes the durable purchase intent on acceptance. The quote never changes.
 model HybridPurchase {
   id                   String                   @id @default(cuid())
@@ -5799,7 +6299,15 @@ model HybridPurchase {
   operations           HybridBillingOperation[]
   redemptions          HybridRedemption[]
   credits              HybridCreditAllocation[]
+  /// Planes libres E1: el apunte de cobro al vencer al que pertenece (sin FK; no es la identidad del intento).
+  cobroAlVencerId      String?
+  /// Planes libres E1: true sólo en la compra que lanza el cobro automático (E12); «Pagar ahora» nunca la marca.
+  cobroSinLaDuena      Boolean                  @default(false)
+  /// Planes libres E1: tope en centavos que ese cobro automático puede cobrar; sólo con `cobroSinLaDuena`. E6: un CHECK lo exige con él.
+  importeMaximoCents   Int?
   // SQL partial UNIQUE (venueId) permits only one nonterminal accepted intent.
+  // SQL partial UNIQUE (cobroAlVencerId) WHERE cobroSinLaDuena AND status NOT IN ('CANCELLED','EXPIRED'): un apunte tiene a lo más
+  // un cobro automático VIVO (migración 20261219010000); uno cerrado no impide el siguiente.
 
   @@unique([venueId, clientKey])
   @@index([venueId, createdAt, id])
@@ -5820,6 +6328,10 @@ model HybridContract {
   stripeItemId         String                 @unique
   featureCodes         String[]
   planTier             String?
+  /// Identidad comercial v2, congelada al aprovisionar; null en los contratos clásicos. `seatCap` null con `planId` = sin límite.
+  planId               String?
+  ofertaNumero         Int?
+  seatCap              Int?
   startsAt             DateTime
   paidThrough          DateTime?
   endedAt              DateTime?
@@ -5897,6 +6409,8 @@ model HybridPaymentPeriod {
   refundedAmount       Decimal           @default(0) @db.Decimal(12, 2)
   disputed             Boolean           @default(false)
   composition          Json
+  /// Último veredicto de la entrega, en la misma transacción que revoca o restaura: inválido = primera fecha; válido otra vez = null.
+  revertidoAt          DateTime?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   grants               CapabilityGrant[]
@@ -5972,6 +6486,9 @@ model WebhookEvent {
   errorMessage   String?            @db.Text
   processingTime Int? // Time in milliseconds
   retryCount     Int                @default(0)
+  /// hz:e5b93316:D4: mientras alguien lo procesa (la entrega de Stripe o una repetición), nadie más lo toma antes de esta hora.
+  /// Se suelta (null) al terminar, bien o mal. Si se vence, el proceso murió o se colgó y el conciliador lo vuelve a tomar.
+  leaseUntil     DateTime?
 
   // Related entities (optional)
   venueId String?
@@ -6248,6 +6765,21 @@ model Terminal {
   /// venue. El POS aplica su valor local y sincroniza con este; el dashboard lo
   /// puede cambiar en remoto.
   customerDisplayInverted         Boolean   @default(false)
+
+  /// Bloqueo de pantalla con PIN del POS (POS_ANDROID y POS_DESKTOP). Una sola escritora: `setScreenLock`
+  /// (src/services/devices/screenLock.service.ts). Restablecer ajustes y la cascada de la organización no la tocan.
+  screenLockEnabled Boolean @default(false)
+  /// Minutos sin tocar la caja en reposo: sólo 1, 2, 5 o 10 (CHECK en la base).
+  screenLockMinutes Int     @default(2)
+
+  /// Huella en lugar del PIN (hz:45c542ef:D1): el lector de huellas está activado en esta caja. Sólo las cajas activadas, de
+  /// la sucursal y no retiradas, reciben huellas. «Sacar aparato» y el paso a «Retirado» o a «Activa» lo borran.
+  dactilarActivadaAt              DateTime?
+  dactilarActivadaPorStaffVenueId String?
+  /// sha256 (hex) del secreto que el SERVIDOR le dio a la caja al activarla (`X-Dactilar-Caja`); el secreto nunca se guarda.
+  /// Reactivar lo cambia; «Sacar aparato» y el paso a «Retirado» o a «Activa» lo borran junto con la activación.
+  dactilarSecretoHash             String?
+
   customerDisplayRequest          Json?
   customerDisplayRequestVersion   Int       @default(0)
   customerDisplayRequestExpiresAt DateTime?
@@ -6263,6 +6795,10 @@ model Terminal {
   /// { fingerprint, seq, receivedAt, storedAt, shownAt, clientClockSkew, surface, imagesReady, imagesPending, imagesFailed, unsupportedSchema }
   customerDisplayAck                  Json?
   customerDisplayDesign               CustomerDisplayDesign?
+
+  /// POS de WINDOWS (hz:a5fa2439:D1): cómo dibuja la PC, tal como lo reporta el aparato.
+  /// Omitido por defecto en el cliente de Prisma (`serverOnlyOmit`): sólo lo recibe quien lo pide por nombre.
+  deviceDiagnostics Json?
 
   scaleProfileId String?
   scaleProfile   ScaleProfile? @relation(fields: [scaleProfileId], references: [id], onDelete: SetNull)
@@ -6284,6 +6820,13 @@ model Terminal {
   // Orders and payments processed by this terminal for sales reports
   orders   Order[]   @relation("OrderTerminal")
   payments Payment[] @relation("PaymentTerminal")
+
+  /// Caja del aparato (varias cajas, D-M1/D-M2). Null = «Caja principal». `sinCaja = true` = «Ninguna» (no maneja efectivo).
+  /// En la BASE, un CHECK impide `sinCaja` junto a una caja (`Terminal_sinCaja_sin_caja_check`). El default `false` es el seguro:
+  /// un aparato creado por un camino que no conoce la columna cae en la principal (pide caja; no esconde efectivo).
+  cashRegisterId String?
+  cashRegister   CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  sinCaja        Boolean       @default(false)
 
   // 🆕 Remote Command System (2025-11-30)
   // Device lock state for remote lock/unlock commands
@@ -6527,6 +7070,12 @@ model TerminalPaymentRequest {
   // A cancel request/timeout is not proof of no charge. Only a terminal's
   // explicit pre-execution acceptance sets ACCEPTED.
   cancelDisposition       String?
+  /// D26 (22-nov): cuándo pidió el POS cancelar por PRIMERA vez (`cancelPayment`, una sola escritura). Origen del techo a
+  /// «sigo cobrando»: nunca acredita «no se cobró»; sólo deja soltar la RANURA si la terminal sigue contestando ACTIVE sin dinero.
+  cancelRequestedAt       DateTime?
+  /// Cobro simple · S1 (22-nov): cuándo entró a «sin respuesta» (la terminal no dio veredicto, no acusó, se fue o no contestó al
+  /// cancel). Desde aquí corren 10 s: si el banco no avisa, `cerrarSinRespuesta` la cierra «no cobrada» sola. Aditiva y nula.
+  noResponseAt            DateTime?
   deliveryAttempts        Int                          @default(0)
   lastDeliveredAt         DateTime?
   acknowledgedAt          DateTime?
@@ -6703,6 +7252,9 @@ model TerminalOrder {
   speiApprovedAt      DateTime?
   speiApprovedBy      String? // Email of staff who approved (or "system" for automated)
   speiRejectionReason String?
+  // Planes libres C2 (Astra 4): cómo se aprueba su SPEI. La pone la base al crearlo (LIGA antes del estreno, CON_DEPOSITO después) y no
+  // cambia; un CON_DEPOSITO sólo pasa a PAID con su DepositoRecibido. Nunca sale en una respuesta (serverOnlyOmit).
+  aprobacionSpei      String    @default("LIGA")
 
   // Fulfillment (separado de pago)
   fulfillmentStatus              TerminalOrderFulfillmentStatus @default(NEW)
@@ -6717,6 +7269,11 @@ model TerminalOrder {
 
   // Relaciones
   terminals Terminal[] @relation("TerminalToTerminalOrder")
+
+  // Planes libres C2: los abonos SPEI registrados desde este pedido, el que lo paga y los que se devuelven por él.
+  depositosRegistrados DepositoRecibido[] @relation("DepositoRegistradoEnPedido")
+  depositosQueLoPagan  DepositoRecibido[] @relation("DepositoPagaElPedido")
+  depositosDevueltos   DepositoRecibido[] @relation("DepositoDevueltoDelPedido")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -6741,6 +7298,222 @@ model TerminalOrderItem {
   namePrefix     String // "Terminal" → terminales se generan como "Terminal 1, Terminal 2…"
 
   @@index([orderId])
+}
+
+/// Planes libres C2: un abono SPEI comprobado en el banco. Se registra SIN_APLICAR y recibe UN destino (PLAN, PEDIDO_TERMINAL o
+/// DEVOLUCION). Familia S: montoCents = aplicadoCents + pendiente + devueltoCents + explicadoCents. CHECK y triggers en la migración
+/// 20261216090000_depositos_recibidos (no se borra; con destino sólo se resuelve lo pendiente). Único escritor: depositos.service.ts.
+model DepositoRecibido {
+  id                     String         @id @default(cuid())
+  bancoEmisor            String // participante emisor del CEP de Banxico (^[0-9]{4,5}$)
+  fechaOperacion         DateTime       @db.Date
+  clave                  String // clave de rastreo normalizada (^[A-Z0-9]{1,30}$)
+  montoCents             Int
+  revision               Int            @default(1)
+  aplicadoCents          Int            @default(0)
+  devueltoCents          Int            @default(0) // la suma de sus SalidaBancaria
+  explicadoCents         Int            @default(0) // sobrante explicado por escrito; no cuenta como pagado
+  motivoDiferencia       String?
+  destino                String         @default("SIN_APLICAR") // SIN_APLICAR | PLAN | PEDIDO_TERMINAL | DEVOLUCION
+  venueId                String // donde se registró (o el que puso corregirAbono); darDestino exige el mismo
+  registradoEnIntentoId  String? // el aviso donde se capturó; no es única ni lleva FK (Fallo #1: una sola FK, la de intentoId)
+  registradoEnPedidoId   String?
+  registradoEnPedido     TerminalOrder? @relation("DepositoRegistradoEnPedido", fields: [registradoEnPedidoId], references: [id], onDelete: Restrict)
+  intentoId              String?        @unique // PLAN, o la DEVOLUCION de un aviso
+  intento                IntentoDePago? @relation(fields: [intentoId], references: [id], onDelete: Restrict)
+  terminalOrderId        String? // sólo PEDIDO_TERMINAL: el pedido que paga (único parcial en la migración)
+  terminalOrder          TerminalOrder? @relation("DepositoPagaElPedido", fields: [terminalOrderId], references: [id], onDelete: Restrict)
+  pedidoDeLaDevolucionId String? // sólo DEVOLUCION de un pedido
+  pedidoDeLaDevolucion   TerminalOrder? @relation("DepositoDevueltoDelPedido", fields: [pedidoDeLaDevolucionId], references: [id], onDelete: Restrict)
+  motivo                 String? // DEVOLUCION: por qué
+  aplicadoEn             DateTime?
+  aplicadoPorId          String?
+  devolucionTomadaPor    String? // quien tocó «Devolver» y va a transferir
+  devolucionTomadaEn     DateTime?
+  registradoPorId        String
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  salidas SalidaBancaria[]
+
+  @@unique([bancoEmisor, fechaOperacion, clave])
+  @@index([destino, createdAt])
+  @@index([registradoEnIntentoId])
+  @@index([venueId, createdAt])
+}
+
+/// Planes libres C2 (r12 #2): una transferencia que salió de la cuenta de Avoqado para devolver un abono. Su llave única es la de la
+/// transferencia: la misma salida no cierra dos deudas. No se cambia ni se borra (trigger salida_bancaria_inmutable).
+model SalidaBancaria {
+  id              String           @id @default(cuid())
+  bancoEmisor     String
+  fechaOperacion  DateTime         @db.Date
+  clave           String
+  montoCents      Int // lo que salió
+  devueltoCents   Int // lo que se le debía al abono; el resto, salida de más
+  depositoId      String
+  deposito        DepositoRecibido @relation(fields: [depositoId], references: [id], onDelete: Restrict)
+  archivoPath     String? // privateStorage, si viene
+  registradoPorId String
+  createdAt       DateTime         @default(now())
+
+  @@unique([bancoEmisor, fechaOperacion, clave])
+  @@index([depositoId])
+}
+
+/// Planes libres C3: un aviso de pago de un plan por SPEI. Lleva la cotización congelada que decide el importe (nadie lo recalcula al
+/// confirmar). La base exige la cotización salvo en SIN_INSTRUCCION y que LIGADO diga a qué intento (CHECK en la migración).
+model IntentoDePago {
+  id                String              @id @default(cuid())
+  venueId           String
+  venue             Venue               @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  folio             String              @unique // «AVQ-» + 6 caracteres sin ambigüedad (sin 0/O/1/I), va en las instrucciones (R27)
+  motivo            String // NUEVO | RENOVAR | CAMBIO | SIN_INSTRUCCION
+  estado            String              @default("INSTRUIDO") // INSTRUIDO | AVISADO | CONFIRMADO | NO_LLEGO | EN_DEVOLUCION | DEVUELTO | LIGADO
+  cotizacion        Json? // la Cotizacion congelada; un SIN_INSTRUCCION la recibe con «Elegir qué aplicar» (C5)
+  importeCents      Int? // = cotizacion.importeCents
+  origenContratoId  String? // CAMBIO
+  keepStaffVenueIds String[]            @default([]) // «quién se queda», validado al instruir; pasa al PREPAGO al confirmar (C1)
+  ligadoAId         String? // LIGADO: a qué intento, nunca a uno LIGADO (R16, r13 #4); sus comprobantes no se mueven
+  revision          Int                 @default(1)
+  creadoPorId       String?
+  contratoId        String?             @unique // el PREPAGO que creó al confirmar
+  cerradoPorId      String? // quien confirmó, marcó «No llegó», devolvió o ligó
+  cerradoEn         DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  comprobantes      ComprobanteDePago[]
+  deposito          DepositoRecibido?
+
+  @@index([venueId, estado, createdAt])
+  @@index([estado, updatedAt, id]) // «Avisos de pago»
+}
+
+/// Planes libres C3: el comprobante que sube la dueña con «Ya te pagué». Nunca se borra; sólo «Confirmar» o «Devolver» lo pasan a un
+/// aviso nuevo si es de otro abono (C6).
+model ComprobanteDePago {
+  id             String        @id @default(cuid())
+  venueId        String
+  intentoId      String
+  intento        IntentoDePago @relation(fields: [intentoId], references: [id], onDelete: Restrict)
+  clientKey      String // nace al abrir «Ya te pagué»; el reenvío del mismo aviso no crea otro (catálogo F1)
+  archivoPath    String // private/planes-libres/<venueId>/<clientKey>.<ext> (r12 #5)
+  mimeType       String
+  montoCents     Int
+  banco          String // como lo escribe la dueña; sólo se lee
+  cuentaOrigen   String // últimos 4 dígitos o CLABE tal como la escribe
+  fechaOperacion DateTime      @db.Date
+  creadoPorId    String?
+  createdAt      DateTime      @default(now())
+
+  @@unique([venueId, clientKey])
+  @@index([intentoId])
+}
+
+/// Planes libres D1: un correo del plan que el negocio debe recibir (o ya recibió). La llave (negocio, tipo, fecha) es lo que impide
+/// mandar dos veces el mismo aviso aunque el job corra de nuevo; mover el fin unos minutos dentro del mismo día no cambia la fecha.
+model AvisoDelPlan {
+  id           String    @id @default(cuid())
+  venueId      String
+  venue        Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  tipo         String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO
+  paraFecha    DateTime // la fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario
+  estado       String    @default("PENDIENTE") // PENDIENTE | ENVIADO | FALLIDO | DESCARTADO (ya no aplicaba al mandarlo)
+  intentos     Int       @default(0)
+  reclamadoEn  DateTime?
+  enviadoEn    DateTime?
+  createdAt    DateTime  @default(now())
+  /// Sólo PASO_A_GRATIS: el plan que terminó en ESE corte (lo escribe el barrido); el correo y el GRATIS_7D lo leen de aquí. Null en los demás.
+  planId       String?
+  /// Sólo IMPORTE_CAMBIO (E6): el importe nuevo de la factura, en centavos, para el correo y su reintento. Null en los demás.
+  importeCents Int?
+
+  @@unique([venueId, tipo, paraFecha])
+  @@index([estado, createdAt]) // el reintento de los pendientes
+  @@index([tipo, paraFecha]) // «7 días después de pasar a Gratis»
+}
+
+/// Planes libres B4 (P5): el plan de cada negocio con la marca `conContratosNuevos`, como lo leyó la última pasada del conciliador del
+/// tier, para lo que no puede preguntar negocio por negocio (listas, filtros, totales, envíos). La escribe SÓLO `conciliarTiers` y una
+/// operación de dinero nunca la lee. Vale 15 min (`VIGENCIA_DE_LA_FOTO_MS`): vencida, ilegible o sin fila, el plan está «por confirmar»,
+/// nunca Gratis. Qué dice cada columna y sus valores: `src/services/planesLibres/fotoDelPlan.ts`.
+model FotoDelPlan {
+  venueId        String   @id
+  venue          Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  /// La hora con que se decidió la lectura. Sólo avanza.
+  leidaEn        DateTime
+  legible        Boolean
+  nivel          String? // PRO | PREMIUM | OTRO; null si hoy no manda un plan nuevo
+  planId         String?
+  nombre         String?
+  condicion      String? // PAGADO | POR_RENOVAR | PRUEBA_CON_TARJETA | PRUEBA_SIN_TARJETA | CORTESIA | PRORROGA
+  yaPago         Boolean // corre algo pagado, o su suscripción sigue viva (se le cobra, o está por cortarse)
+  /// Lo que se le cobra (`ObligacionDeCobro`), aunque use otro plan; todo null sin cobro.
+  cobroTipo      String? // SUSCRIPCION | APUNTE
+  cobroPlanId    String?
+  cobroNombre    String?
+  cobroNivel     String?
+  cobroIntervalo String? // MONTHLY | YEARLY
+  cobroCents     Int? // con IVA
+  cobroEstado    String? // AL_DIA | COBRANDO | FALLO | REVISAR
+}
+
+/// Planes libres D1: cada vez que alguien toca una función que su plan no incluye. Se cuenta, no se audita (es un evento frecuente).
+model ToqueDeFuncionCerrada {
+  id          String   @id @default(cuid())
+  venueId     String
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  featureCode String
+  staffId     String? // sin FK, como creadoPorId de los contratos
+  createdAt   DateTime @default(now())
+
+  @@index([venueId, createdAt])
+}
+
+/// Planes libres E1: «cobro al vencer». La dueña guarda su tarjeta mientras aún tiene cobertura y el servidor la cobra el día que su
+/// plan termina. Nada se escribe mientras `PLANES_LIBRES_LISTOS` sea false. Sin FK a la compra ni a la publicación: guardan lo que la
+/// dueña vio, no una relación viva.
+/// SQL: CHECK de `estado` e `intervalo`; UNIQUE parcial (venueId) mientras el estado sea PENDIENTE, COBRANDO o REVISAR (un solo apunte
+/// vivo por negocio).
+model CobroAlVencer {
+  id                    String   @id @default(cuid())
+  venueId               String
+  venue                 Venue    @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  estado                String   @default("PENDIENTE") // PENDIENTE | COBRANDO | HECHO | FALLO | VENCIDO | REVISAR | REEMPLAZADO | QUITADO
+  planId                String
+  /// La publicación exacta que vio la dueña (R19, R26).
+  publicationId         String
+  intervalo             String // MONTHLY | YEARLY
+  /// Lo que vio, con IVA, en centavos (R38).
+  importeCents          Int
+  /// La versión exacta de la oferta al guardar la tarjeta (R19, R26): «Paga 12 meses» y la primera entrega la usan, nunca «la más
+  /// nueva que lista esta publicación» (una versión nueva reusa la publicación que no cambió). Null sólo en filas anteriores.
+  ofertaNumero          Int?
+  stripePaymentMethodId String
+  tarjetaMarca          String
+  tarjetaUltimos4       String
+  setupIntentId         String   @unique
+  /// `Venue.revisionDeTarjeta` al guardar la tarjeta.
+  revisionDeTarjeta     Int
+  /// Staff, sin FK (como ContratoLocal.creadoPorId).
+  guardadaPorId         String?
+  purchaseId            String?  @unique
+  revision              Int      @default(1)
+  /// Ola r3 #3: el primer error (no una carrera) de la revisión `primerErrorRevision`; a la hora de seguir fallando, FALLO.
+  primerErrorEn         DateTime?
+  primerErrorRevision   Int?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([estado, venueId])
+}
+
+/// Planes libres C2: la marca del estreno del registro de depósitos (una sola fila, id = 1). Existe desde que se activa la primera
+/// oferta v2; desde ahí cada pedido SPEI nace CON_DEPOSITO. Nada la borra.
+model EstrenoDelRegistroSpei {
+  id             Int      @id @default(1)
+  estrenadoEn    DateTime @default(now())
+  estrenadoPorId String?
 }
 
 // ==========================================
@@ -7067,7 +7840,8 @@ model EcommerceMerchant {
   // Basic info (can be inherited from Venue or customized per channel)
   businessName String // "Mi Tienda Online SA"
   rfc          String? // Tax ID (optional initially)
-  contactEmail String  @unique
+  // NO único (D677, 22-nov-2026): cada sucursal tiene su canal y su cuenta de Stripe, y la dueña usa el mismo correo en todas.
+  contactEmail String
   contactPhone String?
   website      String?
 
@@ -7186,6 +7960,13 @@ model PlatformSettings {
   /// passed to Stripe is `gross × platformFeeBps/10000 × (10000+vatRateBps)/10000`.
   /// Set to 0 to charge no VAT (e.g. for testing or non-MX deployments).
   vatRateBps Int @default(1600)
+
+  /// Destinatarios internos de los avisos del alta (vacío = ninguno).
+  avisosDelAltaCorreos String[] @default([])
+
+  /// «Permisos como Square» (fase 3): cuándo se convirtieron todos los puestos a lista exacta. Marca de un solo sentido: la pone el
+  /// script de la migración, o la migración 3c donde faltaba; con fecha, el editor nuevo guarda `cambios` (`escrituraAbierta`).
+  listasExactasDesde DateTime?
 
   updatedAt   DateTime @updatedAt
   updatedById String?
@@ -7829,20 +8610,36 @@ model ProcessedStripeEvent {
   @@index([account])
 }
 
+/// Un error de dinero que no se pudo bloquear: un caso con negocio, responsable y plazo hasta cerrarse con la devolución hecha
+/// o el movimiento explicado (regla de dinero del método, hz:38974bf4:D2). La llave «regla + objeto» es
+/// `(stripeEventId, category)`: `stripeEventId` es la llave genérica del objeto, no sólo de Stripe. El disparador
+/// `money_anomaly_fill_venue` llena `venueId` desde el estado guardado o la reserva; `dueAt` y `owner` salen de la base.
 model MoneyAnomaly {
-  id            String    @id @default(cuid())
-  detectedAt    DateTime  @default(now())
-  category      String
-  reservationId String?
-  stripeEventId String?
-  expectedState Json
-  observedState Json
-  resolution    String?
-  resolvedAt    DateTime?
-  resolvedBy    String?
+  id             String    @id @default(cuid())
+  detectedAt     DateTime  @default(now())
+  category       String
+  reservationId  String?
+  stripeEventId  String?
+  expectedState  Json
+  observedState  Json
+  resolution     String?
+  resolvedAt     DateTime?
+  /// Id de la persona que lo cerró, o 'SYSTEM' si lo cerró el sistema al confirmar la devolución.
+  resolvedBy     String?
+  /// 'DEVUELTO' | 'EXPLICADO'. Nulo en los cierres viejos que no eran una devolución confirmada.
+  resolutionKind String?
+  venueId        String?
+  /// Pesos. Nulo cuando la fuente no lo guarda en una forma conocida (se ve el detalle).
+  amount         Decimal?  @db.Decimal(12, 2)
+  owner          String    @default("Avoqado")
+  dueAt          DateTime? @default(dbgenerated("(timezone('utc'::text, now()) + '3 days'::interval)"))
+  /// Cuándo se avisó por la alarma que venció sin cerrarse. Una sola vez por caso.
+  escalatedAt    DateTime?
 
   @@unique([stripeEventId, category])
   @@index([category, resolvedAt])
+  @@index([resolvedAt, dueAt])
+  @@index([venueId])
 }
 
 // ==========================================
@@ -8469,6 +9266,8 @@ model ActivityLog {
 
 model Customer {
   paymentLinks PaymentLink[]
+  /// Última vez que una persona del negocio editó el contacto de la clienta (invalida el código del kiosco).
+  contactEditedByStaffAt DateTime?
   id           String        @id @default(cuid())
   email        String? // Unique per venue, not globally (allows same email in different venues)
   phone        String? // Unique per venue, not globally
@@ -8531,6 +9330,12 @@ model Customer {
   marketingConsent Boolean @default(false)
 
   active Boolean @default(true)
+
+  /// D13 (hz:95925cb6:D13): esta ficha se JUNTÓ con otra del mismo cliente y quedó dada de baja; apunta a la que quedó. Lo que
+  /// llega tarde a ésta (una venta sin red, la liga vieja del pase) se resuelve hacia la que quedó, y el panel la esconde.
+  juntadaConId String?
+  juntadaCon   Customer?  @relation("CustomerJuntadaCon", fields: [juntadaConId], references: [id], onDelete: SetNull)
+  juntadas     Customer[] @relation("CustomerJuntadaCon")
 
   // ---- Fase 1: aprobación del cliente por el venue -------------------------------------
   // Sólo aplica cuando ReservationSettings.requireCustomerApproval está prendido; con el
@@ -8599,6 +9404,7 @@ model Customer {
   @@unique([venueId, referralCode])
   @@index([venueId])
   @@index([consumerId])
+  @@index([juntadaConId])
   @@index([customerGroupId])
   @@index([referredByCustomerId])
   /// Fase 1: la bandeja "En espera de aprobación" del dashboard, ordenada por antigüedad.
@@ -8985,13 +9791,31 @@ model LoyaltyConfig {
   /// Pesos (FIXED_AMOUNT) o porcentaje 0-100 (PERCENTAGE). Null si es producto.
   stampRewardValue     Decimal?        @db.Decimal(10, 2)
   stampRewardProductId String?
+  /// Tarjeta de sellos fase 1: con "Un producto gratis", el premio puede ser UNA categoría en vez de un producto
+  /// (nunca los dos). Sin FK a propósito: la categoría se puede archivar y el premio ya ganado conserva la suya congelada.
+  stampRewardCategoryId String?
+  /// Tarjeta de sellos fase 2 (hz:ca384958:D3): el premio combo. 2-5 partes `{tipo:'PRODUCTO',productId}|{tipo:'CATEGORIA',categoryId}`;
+  /// null = sin combo; excluyente con `stampRewardProductId`/`stampRewardCategoryId`. Sin FK: igual que la categoría del premio.
+  stampRewardParts Json?
   /// Lo que lee el cliente en su tarjeta.
   stampRewardLabel     String          @default("Un producto gratis")
+
+  /// Qué da sello (fase 1): una venta suma sello si trae AL MENOS un renglón de estos productos o categorías.
+  /// Las dos listas vacías = la regla de siempre (toda venta con cliente suma). Hasta 200 ids en cada una.
+  stampEarnProductIds  String[] @default([])
+  stampEarnCategoryIds String[] @default([])
+  /// Foto de los productos que estaban en esas categorías al guardar (tope 5,000): una venta sin red de un producto que
+  /// cambió de categoría antes de sincronizar sigue calificando. Misma idea que `LoyaltyPromotion.categoryProductIds`.
+  stampEarnCategoryProductIds String[] @default([])
 
   // Redemption rules
   redemptionRate   Decimal @default(0.01) @db.Decimal(5, 4) // $0.01 per point
   minPointsRedeem  Int     @default(100) // Minimum points to redeem
   pointsExpireDays Int? // Points expire after X days (null = never expire)
+  /// D27: los días sin actividad cuentan, a lo más, desde esta fecha (lo de antes nunca vence de golpe). La fija el job de
+  /// vencimiento la primera vez que ve el negocio, y `updateLoyaltyConfig` al prender, reactivar o acortar la expiración.
+  /// Null = el job todavía no la fija (no vence nada hasta entonces).
+  pointsExpireSince DateTime?
 
   active Boolean @default(true)
 
@@ -9036,6 +9860,9 @@ model LoyaltyTransaction {
   promotion   LoyaltyPromotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
   /// EARN: cuántos de `points` son el bono de la promo. Null = sin promo.
   bonusPoints Int?
+  /// EXPIRE (D27): true = este vencimiento se llevó TODO el saldo (por inactividad), así que ninguna venta anterior conserva puntos. Las
+  /// de antes (por lote, parciales) quedan null: una reversa de reembolso sólo confía en las que traen true.
+  wholeBalance Boolean?
 
   createdAt DateTime @default(now())
 
@@ -9193,6 +10020,9 @@ enum TenderSystemKind {
   EXCHANGE_CREDIT
   /// Saldo a favor (spec 2026-10-30-saldo-a-favor §5.3): el destino de una devolución cuyo importe se abona al sobre del cliente.
   STORE_CREDIT
+  /// «Pagado en línea» (hz:fa9494ad:D14): el anticipo de una reserva, ya cobrado en línea, aplicado a la cuenta que abre su llegada.
+  /// No es dinero de la caja ni lo deposita Avoqado; sólo regresa a la tarjeta por la reserva.
+  RESERVATION_PREPAYMENT
 }
 
 /// El sobre (un regalo). El código nunca se guarda en claro: `codeHash` (HMAC) para buscar, `codeEnc` (AES-GCM) para
@@ -9517,10 +10347,16 @@ model StampEvent {
 
   reason String? @db.Text
 
+  /// Tarjeta de sellos, fase 3: la llegada (check-in) a una clase o cita pagada con paquete que dio este sello. Con venueId y
+  /// `part` es su llave de idempotencia (índices únicos parciales por EARN y por REVERSAL, crudos en la migración).
+  /// 🔴 Sin llave foránea a propósito: un INSERT con FK toma KEY SHARE sobre la reserva, y el barrido la tiene tomada.
+  reservationId String?
+
   createdAt DateTime @default(now())
 
   @@index([stampCardId, createdAt])
   @@index([venueId, createdAt])
+  @@index([reservationId])
 }
 
 /// Un premio ganado al completar una cartilla. Vive hasta que se canjea.
@@ -9549,6 +10385,11 @@ model StampReward {
   rewardProductId String?
   /// Lo que ve el cliente en su tarjeta ("Un cafe gratis").
   rewardLabel     String
+  /// Fase 1 de la tarjeta de sellos: la parte que se regala, CONGELADA al nacer el premio. Un arreglo (hoy de un solo elemento;
+  /// deja lugar al combo de la fase 2): `{tipo:'PRODUCTO', productId, nombre}` o
+  /// `{tipo:'CATEGORIA', categoryId, nombre, productIds}` (con la foto de la categoría, tope 5,000). Null = premio de siempre
+  /// ("lo más caro"). Se lee sólo con `leerPartes` (`src/services/wallet/partesDelPremio.ts`).
+  parts           Json?
 
   redeemedAt DateTime?
   expiresAt  DateTime?
@@ -10202,6 +11043,10 @@ model CouponRedemption {
 
   redeemedAt DateTime @default(now())
 
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  /// La aplicación del cupón que este canje cuenta: un canje por aplicación, aunque la cuenta se separe en dos. Null = canjes de antes.
+  aplicacionId String? @unique
+
   @@index([couponCodeId])
   @@index([customerId])
   @@index([orderId])
@@ -10253,6 +11098,10 @@ model OrderDiscount {
   // Discount details (denormalized for historical accuracy)
   type  DiscountType
   name  String
+  // hz:a029cb6b:D28: true en las filas de antes de D28: su `name` puede ser la razón interna que la terminal guardaba ahí. Las nuevas
+  // nacen en false (el motivo va en `reason`). 🔴 En la base el default es true a propósito (filas de un SERVIDOR anterior); el false lo
+  // escribe el cliente de Prisma. No lo «alinees» con una migración. Sólo la lee el comprobante.
+  nameMayBeInternal Boolean @default(false)
   value Decimal      @db.Decimal(10, 4) // Original value (% or fixed)
 
   // Calculated amounts
@@ -10302,9 +11151,19 @@ model OrderDiscount {
 
   createdAt DateTime @default(now())
 
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  /// Identidad de la aplicación del descuento de cuenta: las filas de las cuentas en que se separó comparten la misma (una autorización,
+  /// un uso, un canje). Null = fila de antes: se lee como hoy (su identidad es su `id`, `llaveDeAplicacion = aplicacionId ?? id`).
+  aplicacionId           String?
+  /// La cuenta donde nació la aplicación. Con `aplicacionId`, manda esta columna (también si queda null); sin él, la cuenta de la fila.
+  nacioEnOrderId         String?
+  /// La clienta beneficiaria de la aplicación, tal como quedó al aplicarla (también si es null). Sin FK a propósito: es una llave.
+  beneficiarioCustomerId String?
+
   @@index([orderId])
   @@index([discountId])
   @@index([couponCodeId])
+  @@index([aplicacionId])
 }
 
 /// Cobros por servicio del venue (catálogo). A DIFERENCIA de un descuento o de
@@ -10361,6 +11220,12 @@ model OrderServiceCharge {
   appliedBy   StaffVenue? @relation("OrderServiceChargeAppliedBy", fields: [appliedById], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
+
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  /// Identidad de la aplicación del cargo (una misma en las cuentas en que se separó). Null = fila de antes.
+  aplicacionId String?
+  /// Por `orderItemId`, centavos del cargo al separar y lo que el producto valía (`cents`, `base`); en un %, lo agregado y lo que cambió cobran su % de hoy. Null = sin repartir (de antes).
+  renglones    Json?
 
   // Dos requests concurrentes (doble tap / sync + apply) no pueden duplicar el
   // mismo cargo en la misma cuenta (auditoría 2026-07-18).
@@ -15360,6 +16225,7 @@ enum ReservationCheckInMethod {
   STAFF // a mano: panel, POS, MCP o «Sí llegó» de una persona
   KIOSK_LIST // toque por nombre en la lista del kiosco (apps viejas)
   PASS // conector de pases (TotalPass, Wellhub)
+  KIOSK_CODE // tocó su nombre y tecleó el código que le llegó por WhatsApp o correo
 }
 
 enum ReservationChannel {
@@ -15398,6 +16264,9 @@ enum WaitlistStatus {
 
 model Reservation {
   id      String @id @default(cuid())
+  kioskCheckInCodes KioskCheckInCode[]
+  /// Última vez que una persona del negocio editó el contacto de esta reserva (invalida el código del kiosco).
+  contactEditedByStaffAt DateTime?
   venueId String
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
@@ -15464,6 +16333,10 @@ model Reservation {
   checkoutSessionId   String?
   depositExpiresAt    DateTime?
   idempotencyKey      String?        @unique
+  /// Lo que la clienta aceptó al reservar una cita en línea: { v, total, hoy, enLaCita, precioVariable } en pesos (texto
+  /// exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
+  /// (hz:cf6cbc51:D1, founder 6-dic). Nulo en reservas del panel, con créditos, de clase o si el personal cambió servicios.
+  cobroAceptado       Json?
 
   // Stripe Connect routing — pinned at checkout-mint time so refunds and
   // reconciliation always go through the SAME connected account that
@@ -15500,6 +16373,9 @@ model Reservation {
   // Cancellation details
   cancelledBy        String? // Staff ID, "CUSTOMER", or "SYSTEM"
   cancellationReason String? @db.Text
+  /// hz:6ecaa6e1:D2: cuándo el ESTUDIO movió la hora de inicio de la clase de esta reserva (ya reservada). Mientras exista, cancelarla
+  /// o cambiarla no le cuesta a la clienta hasta que empiece la clase: devuelve sus créditos y su depósito.
+  classTimeChangedAt DateTime?
 
   // Notes
   specialRequests String?  @db.Text
@@ -15549,7 +16425,31 @@ model Reservation {
   // D4: la corrección de un «No asistió» («Sí llegó»). A lo más una por reserva.
   noShowCorrection ReservationNoShowCorrection?
 
+  // hz:ea4f509b:D2: cambiar una reserva de CLASE a otra clase es cancelarla y reservar de nuevo en un solo paso; una reserva vive en
+  // una sola clase para siempre. La vieja queda cancelada apuntando a la nueva (repetir el cambio devuelve esa misma; su liga
+  // vieja enseña la nueva). null = no fue un cambio de clase.
+  changedToReservationId String?      @unique
+  changedTo              Reservation? @relation("ReservationClassChange", fields: [changedToReservationId], references: [id], onDelete: SetNull)
+  changedFrom            Reservation? @relation("ReservationClassChange")
+  // hz:ea4f509b:D2 (dirección B, 7-dic): la llave del cambio de clase que creó ESTA reserva. La pantalla manda una por cambio y la
+  // repite sólo al reintentar; repetir con la misma llave es «listo» con esta reserva. null = sin cambio, o pantalla sin llave.
+  changeRequestKey       String?
+  // Codex r9 #4–#6 (como Stripe): la huella de lo que se pidió con esa llave (la reserva vista, la clase, la hora que se vio y los
+  // lugares). La misma llave con otra huella es otro pedido: 409 CHANGE_KEY_REUSED.
+  changeRequestFingerprint String?
+
+  // Tarjeta de sellos, fase 3 (hz:ca384958:D4): la llegada espera su sello. La marca se pone en el MISMO CAS que marca la
+  // llegada; el barrido de lealtad la decide y la cierra. Sin plazo ni intentos: el barrido es una cola de Postgres.
+  /// Desde cuándo espera su sello. Si el sello falla, el barrido la aparta 10 min (la pone en el futuro). null = no espera nada.
+  stampEligibleAt  DateTime?
+  /// Cuándo el barrido la decidió (selló o no). null con `stampEligibleAt` puesto = pendiente.
+  stampProcessedAt DateTime?
+  /// La generación de la marca (código r3 #2): cada escritor de la llegada la sube en la MISMA escritura que la marca. Es la
+  /// identidad del intento del barrido y no depende del reloj. El canje, apartar y deshacer no la tocan.
+  stampGeneration  Int       @default(0)
+
   @@unique([venueId, confirmationCode])
+  @@unique([venueId, changeRequestKey])
   @@index([venueId, status, startsAt])
   @@index([venueId, startsAt, endsAt])
   // Espejos de los dos índices de solapamiento, sobre el fin de BLOQUE. Sin
@@ -15566,6 +16466,8 @@ model Reservation {
   @@index([depositStatus, depositExpiresAt])
   @@index([refundStatus, refundRequestedAt])
   @@index([ecommerceMerchantId])
+  // La fila del barrido de sellos de llegada: pendientes (`stampProcessedAt` null) por antigüedad de su marca.
+  @@index([stampProcessedAt, stampEligibleAt])
 }
 
 // Idempotent reminder ledger. The reservation-reminder worker writes one row
@@ -15718,6 +16620,8 @@ model SlotHold {
   staff                Staff?       @relation(fields: [staffId], references: [id], onDelete: Cascade)
   heldForReservationId String?
   heldForReservation   Reservation? @relation("ReservationRescheduleHolds", fields: [heldForReservationId], references: [id], onDelete: Cascade)
+  // hz:ea4f509b:D7: la cita por pagar que usa este apartado, si la hay.
+  reservationCheckout  ReservationCheckout?
   windowSemantics      String?
 
   partySize Int @default(1)
@@ -15740,6 +16644,54 @@ model SlotHold {
   @@index([venueId, staffId, startsAt])
   @@index([staffId, startsAt, endsAt])
   @@index([heldForReservationId, expiresAt])
+}
+
+// hz:ea4f509b:D7 — «Cita por pagar»: una cita de la página pública con anticipo en línea no existe como `Reservation` hasta que
+// Stripe confirma el pago. Mientras la clienta paga, esta fila guarda lo que aceptó (y la identidad que tendrá la cita) y su
+// apartado de horario (`SlotHold`) ocupa la agenda. Al llegar el pago, la cita se inserta UNA vez, ya pagada, con este mismo
+// `reservationId`/`confirmationCode`/`cancelSecret`; si ya no cabe, nace cancelada con su pago y se devuelve.
+enum ReservationCheckoutStatus {
+  ESPERANDO_PAGO
+  CREADA
+  VENCIDA
+  CANCELADA
+}
+
+model ReservationCheckout {
+  id      String                    @id @default(cuid())
+  venueId String
+  venue   Venue                     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  status  ReservationCheckoutStatus @default(ESPERANDO_PAGO)
+
+  // La identidad que tendrá la cita (la página ya la tiene desde el alta).
+  reservationId    String @unique
+  confirmationCode String
+  cancelSecret     String @unique
+
+  // Lo que la clienta aceptó: la entrada de `createReservation` y su contexto, y el bloque del ensayo (horario, preparación,
+  // profesionista, extras con su precio). La hora en que aceptó es `createdAt`.
+  solicitud      Json
+  bloqueAceptado Json
+
+  // El apartado de horario; un apartado tiene a lo más una cita por pagar.
+  holdId String?   @unique
+  hold   SlotHold? @relation(fields: [holdId], references: [id], onDelete: SetNull)
+
+  depositAmount       Decimal   @db.Decimal(10, 2)
+  ecommerceMerchantId String
+  checkoutSessionId   String?   @unique
+  // Vencimiento de la liga de Stripe.
+  expiresAt           DateTime
+  paymentIntentId     String?
+  paidAt              DateTime?
+  // Última vez que el GET de la clienta o el barrido le preguntaron a Stripe (turno del barrido).
+  lastStripeCheckAt   DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([venueId, confirmationCode])
+  @@index([status, expiresAt])
+  @@index([venueId, createdAt])
 }
 
 enum ClassSessionStatus {
@@ -16569,6 +17521,17 @@ model CreditPack {
   active         Boolean @default(true)
   displayOrder   Int     @default(0)
 
+  /// hz:79185340:D6: los días de validez cuentan desde la primera clase reservada, no desde la compra (sólo compras nuevas).
+  validityStartsOnFirstClass Boolean @default(false)
+
+  // Destacado del paquete («Más popular»): etiqueta corta e ícono de una lista fija (validada en Zod, no en la base).
+  badgeText String? @db.VarChar(40)
+  badgeIcon String? @db.VarChar(20)
+
+  /// Tienda en línea (hz:433063d4:D18): la primera vez que un folio de este paquete se entregó o se retuvo al quedar pagado.
+  /// La lee la devolución sin venta: un negocio que ya vende paquetes en su tienda devuelve desde la venta. null = nunca.
+  soldInStoreAt DateTime?
+
   // Stripe (one-time product/price)
   stripeProductId String?
   stripePriceId   String?
@@ -16594,11 +17557,81 @@ model CreditPackItem {
 
   quantity Int // Number of credits for this product (e.g., 10 classes)
 
+  // Paquete «Ilimitado» (D679): saldo de 99,999 con esta marca, como Mindbody. La marca sale SÓLO de lo que pide el panel (o del
+  // mismo renglón que ya lo era); un número suelto nunca convierte. Con algún renglón Ilimitado, el paquete exige vigencia.
+  unlimited Boolean @default(false)
+
   // Relations
   balances CreditItemBalance[]
 
   @@unique([creditPackId, productId])
   @@index([creditPackId])
+}
+
+/// Tienda en línea (hz:433063d4:D18): la titular (la compradora) de un renglón que vende un paquete. Una fila por renglón.
+/// NO va en `OrderItem.creditPackSnapshot`: la foto sale entera en cada lector de renglones (panel, TPV, POS, MCP). Sin fila
+/// (la caja del POS), la titular es el cliente de la cuenta. La ÚNICA lectura es `titularDelRenglonEnTx`
+/// (`src/services/shared/creditPacksOnPaidOrder.ts`). Sin llave a `Customer` a propósito: la entrega comprueba que sea clienta
+/// del negocio y, si no, retiene el renglón.
+model CreditPackLineTitular {
+  orderItemId String    @id
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  venueId     String
+  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  customerId  String
+  createdAt   DateTime  @default(now())
+}
+
+/// Paquete en el folio (hz:433063d4:D18): lo que el negocio decidió absorber del faltante del paquete de una cuenta («El negocio
+/// absorbe»). Una fila por cuenta; lo absorbido baja lo que el paquete todavía pide (`reglaDelPaquete`).
+model FolioPackAbsorption {
+  id                 String   @id @default(cuid())
+  venueId            String
+  venue              Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId            String   @unique
+  order              Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  absorbedCents      Int
+  /// El faltante que vio quien absorbió, en centavos.
+  faltanteVistoCents Int
+  staffId            String
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/// Paquete en el folio (hz:433063d4:D18): el aviso «se devolvió en la terminal en un folio con paquete», que no es caso. Uno por
+/// devolución; se quita con «Entendido».
+model FolioPackNotice {
+  id                 String    @id @default(cuid())
+  venueId            String
+  venue              Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId            String
+  order              Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refundPaymentId    String    @unique
+  amountCents        Int
+  createdAt          DateTime  @default(now())
+  dismissedAt        DateTime?
+  dismissedByStaffId String?
+
+  @@index([orderId, dismissedAt])
+}
+
+/// Paquete en el folio (hz:433063d4:D18): «Ya se devolvió por fuera» sobre un cobro con tarjeta, con sus uno o dos asientos
+/// (`refundPaymentIds`). El mismo folio de la terminal no se registra dos veces en un cobro.
+model ExternalRefundCapture {
+  id                String   @id @default(cuid())
+  venueId           String
+  venue             Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  originalPaymentId String
+  receiptNumber     String?
+  description       String?
+  staffId           String
+  refundPaymentIds  String[]
+  createdAt         DateTime @default(now())
+
+  @@unique([originalPaymentId, receiptNumber])
+  @@index([orderId])
 }
 
 model CreditPackPurchase {
@@ -16615,10 +17648,20 @@ model CreditPackPurchase {
   expiresAt   DateTime?
   status      CreditPurchaseStatus @default(ACTIVE)
 
+  /// hz:79185340:D6: null = compra normal; con días, `expiresAt` lo escribe `recalcularVigencia` (null = sin estrenar).
+  daysFromFirstClass Int?
+
   // Stripe
   stripeCheckoutSessionId String? @unique
   stripePaymentIntentId   String?
   amountPaid              Decimal @db.Decimal(10, 2)
+  /// Moneda del cobro (la de la sesión de Stripe, en mayúsculas). El recibo y el correo usan ésta: la del paquete se puede
+  /// editar después. null = compras de antes del 30-nov-2026 o cobradas en persona: el recibo usa la del paquete.
+  currency                String?
+  /// Foto del recibo al entregar (código r1 #16 del kiosco): `{ packName, items: [{ name, qty, unlimited }] }`, con los nombres
+  /// de ese momento. Los recibos (D3 y celular) la leen; un folio nunca cambia de paquete si la dueña renombra algo después.
+  /// null = compras de antes: el recibo usa el catálogo.
+  receiptSnapshot         Json?
 
   // Cobro en persona (POS / terminal PAX). Es la MISMA idea que
   // `stripeCheckoutSessionId` para el carril en linea: la unicidad es lo que hace
@@ -16635,6 +17678,11 @@ model CreditPackPurchase {
   // Llave de la entrega que manda el POS (D4, 5-nov): el aparato la guarda antes de cobrar. Una misma llave nunca crea dos
   // compras: el reintento tras perder la respuesta contesta la misma. Null = app vieja o MCP, como hoy.
   deliveryKey String?
+
+  // Paquete en el folio (hz:433063d4:D18): la decisión que devolvió o retiró el paquete, guardada donde se tomó.
+  // `{ origen: 'PUERTA' | 'RETIRAR' | 'POR_FUERA'; staffId; at; importeCents; clasesRetiradas: [{ productId; cantidad | null }];
+  //    faltanteVistoCents | null; devolucionesAlRetirar: string[] }`. null = ni devuelto ni retirado por la puerta (o compra de antes).
+  refundDecision Json?
 
   // Relations
   itemBalances CreditItemBalance[]
@@ -16672,6 +17720,9 @@ model CreditItemBalance {
   originalQuantity  Int // Quantity at purchase time
   remainingQuantity Int // Current balance
 
+  // D679: copia la marca del renglón vendido (o de la foto) y nunca cambia. Un Ilimitado no enseña su número (99,999).
+  unlimited Boolean @default(false)
+
   // Relations
   transactions CreditTransaction[]
 
@@ -16706,8 +17757,13 @@ model CreditTransaction {
   createdById String?
   createdBy   StaffVenue? @relation("CreditTransactionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
+  /// Llave del toque en «Canjear» / «Ajustar» a mano: con ella, repetir contesta este movimiento en vez de hacer otro (hz:16b4e757:D3).
+  /// NULL en lo que no la trae: reservas, ventas, reembolsos y las apps viejas.
+  idempotencyKey String?
+
   createdAt DateTime @default(now())
 
+  @@unique([venueId, idempotencyKey])
   @@index([creditItemBalanceId, createdAt])
   @@index([customerId, createdAt])
   @@index([reservationId])
@@ -16956,6 +18012,15 @@ model CashDrawerSession {
   /// lo único que se puede hacer con lo histórico). Postgres admite varios NULL en un único.
   shiftId         String?           @unique
   shift           Shift?            @relation(fields: [shiftId], references: [id])
+  /// Caja de la sesión (varias cajas, D-M1/D-M3). Null = «Caja principal». En la BASE, `CashDrawerSession_venueId_open_key` sólo
+  /// cubre las de la principal (`… AND "cashRegisterId" IS NULL`) y `CashDrawerSession_cashRegisterId_open_key` da UNA abierta por
+  /// caja extra.
+  cashRegisterId  String?
+  cashRegister    CashRegister?     @relation(fields: [cashRegisterId], references: [id], onDelete: Restrict)
+  /// hz:de3ca3e4:D1 (plan v12 §6, B8): «Métodos de pago» del corte, foto tomada en la MISMA transacción que firma con conteo
+  /// (efectivo de la gaveta, «Efectivo · máquina» y los demás métodos). Null = corte de antes de la foto: se lee con la consulta de hoy.
+  /// Los totales del turno que lee la TPV no salen de aquí.
+  desgloseAlFirmar Json?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
@@ -16969,16 +18034,19 @@ model CashDrawerSession {
 }
 
 model CashDrawerEvent {
-  id        String              @id @default(cuid())
-  sessionId String
-  session   CashDrawerSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  venueId   String
-  type      CashDrawerEventType
-  amount    Decimal             @db.Decimal(12, 2)
-  note      String?
-  staffId   String
-  staffName String
-  orderId   String?
+  id                 String              @id @default(cuid())
+  sessionId          String
+  session            CashDrawerSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  venueId            String
+  type               CashDrawerEventType
+  amount             Decimal             @db.Decimal(12, 2)
+  note               String?
+  staffId            String
+  staffName          String
+  orderId            String?
+  /// Redondeo de efectivo (spec 2026-11-27): la parte de `amount` de un CASH_SALE que es ajuste de redondeo y no venta. Ya va
+  /// sumada en `amount`; aparte para que el corte enseñe «Redondeo de efectivo». 0 en lo demás.
+  cashRoundingAmount Decimal             @default(0) @db.Decimal(10, 2)
   /// Llave de idempotencia generada por el POS: el UUID con el que la app guarda el evento
   /// en su base local (Android: `CashDrawerEventEntity.id`). Las apps mandan los eventos a
   /// `/sync` en lote, fire-and-forget y sin cola de reintento; si la respuesta se pierde,
@@ -16986,11 +18054,56 @@ model CashDrawerEvent {
   /// cajón quedaba con dinero que nunca existió, con el arqueo dándolo por bueno.
   /// Nullable a propósito: una app vieja que no la manda sigue sincronizando igual
   /// (Postgres permite varios NULL en un índice único), sólo sin la protección.
-  localId   String?
-  createdAt DateTime            @default(now())
+  localId            String?
+  /// hz:de3ca3e4:D1 (v10.2, P2): entró a una sesión que, bajo su candado de fila, ya estaba CERRADA (con o sin conteo). Lo pone quien
+  /// escribe, al escribir; nunca se deduce después por la hora. Con conteo es «Llegó después de firmar»; sin conteo, «después del cierre».
+  posteriorAlCierre  Boolean             @default(false)
+  /// Cuándo constó el aviso al gerente de este movimiento posterior. Null con `posteriorAlCierre` = aviso pendiente (índice parcial
+  /// `CashDrawerEvent_posteriorAlCierre_pendiente_idx`, escrito a mano en su migración: Prisma no lo puede expresar).
+  avisadoAt          DateTime?
+  /// hz:de3ca3e4:D1 (plan v12 §8, B4): a quiénes (staffId) ya les llegó el aviso de este movimiento posterior. Se escribe en la misma
+  /// transacción que su fila del buzón; cuando constan todos, `avisadoAt`. Arranca con quienes ya recibieron el aviso de «sin corte».
+  avisadosA          String[]            @default([])
+  /// El aparato del POS (ANDROID/WINDOWS) que subió el ingreso o retiro (`/pay-in`, `/pay-out`, `/sync`): su `X-Device-ID`, como
+  /// `Order.createdByDeviceUid`. Null si no se conoce (app vieja, panel, TPV).
+  createdByDeviceUid String?
+  createdAt          DateTime            @default(now())
 
   @@unique([venueId, localId])
   @@index([sessionId])
+}
+
+/// Una caja EXTRA de la sucursal (varias cajas por sucursal, spec 2026-12-03, D-M1). La «Caja principal» NO tiene fila: en
+/// `CashDrawerSession`, `Shift`, `Terminal` y `Payment`, `cashRegisterId = null` es la principal, así el historial y los caminos
+/// que no conocen la columna siguen en ella. Una caja no se borra: se archiva (`archivedAt`) y su historial queda.
+model CashRegister {
+  id                      String    @id @default(cuid())
+  venueId                 String
+  venue                   Venue     @relation(fields: [venueId], references: [id])
+  name                    String
+  /// Fondo sugerido al abrir esta caja. Null = sin sugerencia.
+  suggestedStartingAmount Decimal?  @db.Decimal(12, 2)
+  archivedAt              DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  sessions  CashDrawerSession[]
+  shifts    Shift[]
+  terminals Terminal[]
+  payments  Payment[]
+
+  @@unique([venueId, name])
+  @@index([venueId])
+}
+
+/// hz:de3ca3e4:D1 (salida A): el número de las cajas de una sucursal. Sube en la MISMA transacción que cada cambio a lo que ve el
+/// sondeo del POS (una gaveta que abre o cierra, la caja de un aparato), como su última escritura (`subirVersionDeCajas`): así sube
+/// en el orden en que se guardan los cambios, y el POS obedece a la foto de número más alto. Sin relación con `Venue` a propósito: la
+/// llave foránea tomaba la fila del negocio y se cruzaba con la limpieza de demos (Codex plan r1 #2).
+model CashRegisterStateVersion {
+  venueId   String   @id
+  version   BigInt
+  updatedAt DateTime @default(now())
 }
 
 // ==========================================
@@ -17044,7 +18157,7 @@ model CashMachineClose {
   createdAt       DateTime  @default(now())
 
   /// Rediseño r3 (D2): la huella del carrito COMPLETO congelado en `CashMachineFolio` (la misma de la cotización). Null = sin carrito.
-  cartHash String? @db.VarChar(64)
+  cartHash          String? @db.VarChar(64)
   /// Rediseño r3 (D1): por qué un PAGADO comprobado quedó SIN venta (el dinero está; la incidencia NO_SE_PUDO_REGISTRAR lo pone a
   /// revisión). 'DESCUENTO' | 'PC_REVOCADA' | 'SIN_SALDAR' | 'SIN_CARRITO' | 'CARRITO_ILEGIBLE' | 'VENTA_RECHAZADA' | 'PREMIO_PENDIENTE' |
   /// 'LLAVE_OCUPADA'. Null = la venta se registró (o no era PAGADO).
@@ -17160,6 +18273,14 @@ model CashMachineObservation {
 enum CashDrawerStatus {
   OPEN
   CLOSED
+}
+
+/// Redondeo del cobro en efectivo al $0.50 (VenueSettings.cashRoundingMode).
+enum CashRoundingMode {
+  OFF
+  DOWN
+  NEAREST
+  UP
 }
 
 enum CashDrawerEventType {
@@ -18024,25 +19145,25 @@ model AreaTicketLine {
   areaTicket   AreaTicket @relation(fields: [areaTicketId], references: [id], onDelete: Cascade)
   clientLineId String     @db.VarChar(64)
 
-  productId            String?
-  product              Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  productNameSnapshot  String
-  skuSnapshot          String?
-  categoryNameSnapshot String?
-  modifiersSnapshot    Json?
-  quantity             Decimal  @db.Decimal(12, 3)
-  weightKg             Decimal? @db.Decimal(12, 3)
-  unitPrice            Decimal  @db.Decimal(12, 2)
-  discountAmount       Decimal  @default(0) @db.Decimal(12, 2)
-  appliedDiscountId    String?
+  productId              String?
+  product                Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productNameSnapshot    String
+  skuSnapshot            String?
+  categoryNameSnapshot   String?
+  modifiersSnapshot      Json?
+  quantity               Decimal  @db.Decimal(12, 3)
+  weightKg               Decimal? @db.Decimal(12, 3)
+  unitPrice              Decimal  @db.Decimal(12, 2)
+  discountAmount         Decimal  @default(0) @db.Decimal(12, 2)
+  appliedDiscountId      String?
   /// D4 (18-nov-2026): motivo, comentario y quién aprobó el descuento (id de StaffVenue, foto sin llave foránea: al cobrar se usa
   /// sólo si esa membresía sigue existiendo), congelados al emitir; la fila espejo los copia al cobrar.
   discountReason         String?
   discountReasonComment  String?
   discountAuthorizedById String?
-  taxAmount            Decimal  @db.Decimal(12, 2)
-  total                Decimal  @db.Decimal(12, 2)
-  notes                String?
+  taxAmount              Decimal  @db.Decimal(12, 2)
+  total                  Decimal  @db.Decimal(12, 2)
+  notes                  String?
 
   orderItem OrderItem?
 
@@ -18711,6 +19832,25 @@ model McpToolCall {
   @@map("mcp_tool_calls")
 }
 
+// Reporte que la IA del negocio manda, con el «sí» del usuario, cuando una herramienta del MCP le falla (hz:ef2024dc:D1).
+model McpFeedback {
+  id        String   @id @default(cuid())
+  staffId   String // quien lo mandó (de la conexión OAuth)
+  orgId     String?
+  venueId   String? // sucursal de la que hablaba, si la dio
+  clientId  String? // app OAuth (ChatGPT, Claude…)
+  toolName  String? // herramienta que falló
+  errorRef  String? // la `ref` del error genérico (instrument.ts) para unirlo con McpToolCall y BetterStack
+  goal      String // qué quería lograr el usuario
+  expected  String?
+  happened  String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([staffId, createdAt])
+  @@map("mcp_feedback")
+}
+
 // ─── Facturación CFDI 4.0 ───────────────────────────────────────────────
 enum CsdStatus {
   NONE
@@ -18810,6 +19950,11 @@ model FiscalEmisor {
   // RFC in the venue (with several, nobody knows whose they are). Off => those sales are excluded with motive SIN_TERMINAL;
   // on => they enter (cash still needs invoiceCashSales). Sales WITH a merchant are governed by MerchantFiscalConfig.
   includeOffTerminalSalesInGlobal Boolean           @default(false)
+  // OPT-IN (default false; hz:b0c28cec:D3, 3-dic-2026): customer self-invoice with the ticket QR (Flow A) for a sale WITHOUT
+  // a merchant, when this is the venue's ONLY RFC and it has NO MerchantFiscalConfig linked (a POS-only business). With
+  // merchants linked, autofactura is decided per merchant (MerchantFiscalConfig.autofacturaEnabled) and this is ignored.
+  // Cash still needs invoiceCashSales.
+  autofacturaSinComercio          Boolean           @default(false)
   // OPT-IN (default false): whether CASH-paid sales count in the FISCAL numbers (pólizas / IVA flujo /
   // ISR / reportes contables). Separate from invoicing: the gerencial "¿cuánto gané?" ALWAYS shows the
   // full total; this flag only governs whether cash reaches the fiscal books. Off by default → cash is
@@ -19449,6 +20594,23 @@ model FiscalLossCarryforward {
   @@index([organizationId, rfc])
 }
 
+// Coeficiente de utilidad de una SOCIEDAD (LISR art. 14; Reglamento art. 10: hasta el diezmilésimo), hz:7dc9092c:D18 (D18b).
+// Captura MANUAL por contribuyente (org, rfc) «desde» un mes: el pago provisional del mes k del ejercicio usa la última fila del
+// mismo ejercicio hasta k. Sin fila de enero no hay estimado (409). 0 = ese mes no hay pago provisional (primer ejercicio, o enero
+// y febrero del segundo). `ptuPaidCents`: PTU pagada en el ejercicio, que se resta en octavos acumulados de mayo a diciembre.
+model IsrProfitCoefficient {
+  id                String   @id @default(cuid())
+  organizationId    String
+  rfc               String
+  period            String // AAAA-MM desde el que aplica
+  profitCoefficient Decimal  @db.Decimal(8, 4)
+  ptuPaidCents      Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([organizationId, rfc, period])
+}
+
 // Activo fijo — inversión que se deprecia "a plazos" (deducción de inversiones, LISR art. 34-35).
 // OPT-IN: nada se deprecia hasta que el usuario CONFIRMA una compra como activo fijo (el sistema solo la
 // SUGIERE por monto). (org, rfc) = contribuyente, igual que Expense/SalesRetention. `annualRate` guarda la
@@ -19984,6 +21146,7 @@ enum PlatformChargeFrequency {
   WEEKLY
   BIWEEKLY // quincenal: dos días fijos al mes (spec §3.1)
   MONTHLY
+  YEARLY // anual: el mismo día y mes de cada año; un 29 de febrero cae el 28 en año no bisiesto
   ONE_TIME // una sola vez: su única fecha es el ancla, nace con el alta y el generador diario no lo recorre; no se pausa (spec 2026-11-03-por-cobrar-desde-factura-y-filtros)
 }
 
@@ -20065,6 +21228,21 @@ model PlatformChargeDigest {
   updatedAt  DateTime @updatedAt
 }
 
+/// El aviso interno de cada mañana (planes editables B3): un renglón por día y destinatario; los del día se apartan JUNTOS, bajo candado, con el mismo correo.
+model AvisoAltasAMedias {
+  day        String // YYYY-MM-DD de CDMX en que se manda (lista a los registrados el día anterior)
+  correo     String // destinatario en minúsculas
+  modo       String // REAL | PRUEBA
+  status     String // APARTADO | ENVIADO | FALLO
+  attempts   Int      @default(0)
+  reservedAt DateTime @default(now())
+  content    Json // { subject, html, text }: igual para todos los del día
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@id([day, correo])
+}
+
 /// Offline-first (Fase 1, Corte D — spec Avoqado/docs/plans/offline-first-pos-fase1.md):
 /// registro + dedup de los intents que los POS encolan offline y reproducen al
 /// reconectar (FIFO por dispositivo, viejo→nuevo). Un renglón por intent
@@ -20091,10 +21269,46 @@ model PosSyncIntent {
   cancelEffectsJson Json?
   createdAt         DateTime @default(now())
 
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  /// SPLIT_ORDER: la llave del aparato de la cuenta que ESTE intento creó (`newLocalOrderId`). Sirve para que un intento posterior
+  /// resuelva esa referencia. Null en los demás tipos y en los intentos de antes.
+  localRefCreado String? @db.VarChar(64)
+  /// SPLIT_ORDER: la cuenta de la que se separó (id del servidor). Sin FK a propósito, como el resto de esta tabla.
+  origenOrderId  String?
+
   @@unique([venueId, idempotencyKey])
   @@unique([venueId, deviceId, seq])
   @@index([venueId, localRef])
+  // Este índice se crea con CREATE INDEX CONCURRENTLY en la migración 20261222230100 (la tabla es de las más escritas); aquí sólo se declara.
+  @@index([venueId, localRefCreado])
   @@index([venueId, deviceId, createdAt])
+}
+
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+/// Una separación de cuenta ya aplicada («Separar cuenta»): la guarda para que la MISMA llave del aparato nunca separe dos veces, para
+/// poder «Deshacer» (exacto, sólo si nada cambió) y para devolver la respuesta original a quien repita. Sin relaciones con `Order`
+/// a propósito (como `PosSyncIntent`): borrar una cuenta no debe borrar el registro de que se separó.
+model SeparacionDeCuenta {
+  id              String    @id @default(cuid())
+  venueId         String
+  sourceOrderId   String
+  newOrderId      String    @unique
+  /// La llave del aparato de la cuenta nueva; null = app vieja (sin llave no hay protección contra el doble envío).
+  newLocalOrderId String?   @db.VarChar(64)
+  /// Ids del servidor de los renglones movidos, ordenados (identidad canónica de qué se separó).
+  movidos         String[]
+  /// La respuesta original; cada entrada (POS, TPV, MCP, cola) la entrega en su formato.
+  respuesta       Json
+  /// Huella completa de cada cuenta justo después de separar: «Deshacer» exige que siga igual (`huellaDeLaCuentaEnTx`).
+  huellaOrigen    String
+  huellaNueva     String
+  /// Las filas de descuento y de cargo de la original y su cabecera de dinero, tal como estaban antes de separar, y las reglas de servicio que ya le habían quitado (`retirados`).
+  antes           Json
+  deshechaAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@unique([venueId, newLocalOrderId])
+  @@index([venueId, sourceOrderId])
 }
 
 // ==========================================
@@ -20291,6 +21505,43 @@ model KioskCheckInOp {
   @@index([venueId, createdAt])
 }
 
+/// Código de 2 dígitos del kiosco (check-in por nombre + código), una fila por reserva y clase. El código NO se guarda:
+/// es `HMAC(OTP_PEPPER, "kiosk-code|" + reservationId + "|" + classSessionId) % 100`. Aquí sólo van los contadores.
+model KioskCheckInCode {
+  id                 String                    @id @default(cuid())
+  venueId            String
+  venue              Venue                     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  reservationId      String
+  reservation        Reservation               @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  classSessionId     String
+  deliveries         Int                       @default(0)
+  wrongAttempts      Int                       @default(0)
+  lastDeliveryAt     DateTime?
+  consumedAt         DateTime?
+  /// Huella (HMAC con el pepper, nunca el dato) del teléfono y el correo de la primera entrega. Si al pedir otra vez o al
+  /// confirmar ya no coinciden (la alumna cambió su número desde el portal), el código ya no vale: mostrador.
+  contactFingerprint String?                   @db.VarChar(64)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  attempts           KioskCheckInCodeAttempt[]
+
+  @@unique([reservationId, classSessionId])
+}
+
+/// Un intento de código por `attemptId` (idempotencia del reintento sin red): `outcome` = CHECKED_IN, ALREADY_CHECKED_IN,
+/// WRONG, LOCKED o CONTACT_CHANGED.
+model KioskCheckInCodeAttempt {
+  attemptId String           @id @db.VarChar(64)
+  venueId   String
+  venue     Venue            @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  codeId    String
+  code      KioskCheckInCode @relation(fields: [codeId], references: [id], onDelete: Cascade)
+  outcome   String           @db.VarChar(24)
+  createdAt DateTime         @default(now())
+
+  @@index([codeId])
+}
+
 /// Llave del QR firmado por el aparato (asistencia verificada, 16-nov-2026).
 ///
 /// El kiosco pinta cada 30 s un QR con `HMAC(secreto, "v2|venueId|keyId|ts")`, sin pedirle nada al servidor (así sale
@@ -20336,6 +21587,26 @@ model KioskCheckInAttempt {
 
   @@unique([venueId, scope, windowStart])
   @@index([windowStart])
+}
+
+/// Botón «Coach» del kiosco (30-nov-2026): cada toque de «Registrar» con el `actionId` (UUID) que la D3 genera antes de
+/// mandarlo. Se inserta en la MISMA transacción que la checada: el mismo `actionId` de la MISMA persona devuelve su primer
+/// resultado sin escribir otra vez (respuesta perdida + reintento). La llave es (actionId, persona): la D3 reusa un actionId
+/// pendiente en el siguiente toque sin saber quién teclea, y otra coach con ese actionId registra la suya (código r1 #2).
+model KioskCoachAction {
+  id       String  @id @default(cuid())
+  actionId String
+  venueId  String
+  venue    Venue   @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  /// null = la huella de un PIN malo con ese actionId (`result` = `{ pinMalo }`): su reenvío no gasta otro intento.
+  staffId  String?
+  /// El cuerpo 200 que se contestó la primera vez, o `{ pinMalo: <huella> }`.
+  result   Json
+
+  createdAt DateTime @default(now())
+
+  @@unique([actionId, staffId])
+  @@index([venueId, createdAt])
 }
 
 /// Fase 9 del kiosco — la fila durable del aviso nocturno.
@@ -20614,6 +21885,7 @@ enum AuthMethod {
   PASSWORD
   PIN
   BIOMETRIC
+  GOOGLE
 }
 
 /// Una sesión autenticada — el `sid` que el JWT lleva adentro. Revocarla es lo que hace que
@@ -20624,6 +21896,9 @@ model Session {
   staffId         String
   staff           Staff          @relation(fields: [staffId], references: [id], onDelete: Cascade)
   venueId         String
+  /// hz:4e87da3e:D13 · sucursales DISTINTAS de `venueId` para las que esta sesión ya recibió llave (cambio de sucursal
+  /// del POS al renovar). Sólo crece: «Sacar aparato» en una de ellas también la cierra. `venueId` nunca se mueve.
+  venuesConLlave  String[]       @default([])
   deviceId        String?
   authMethod      AuthMethod
   parentSessionId String?
@@ -20632,6 +21907,9 @@ model Session {
   lastSeenAt      DateTime       @default(now())
   revokedAt       DateTime?
   revokedReason   String?
+  /// hz:4e87da3e:D2 · sesión de un relevo por PIN que todavía no se usa: la de quien sale (`parentSessionId`) se cierra
+  /// cuando ésta se usa por primera vez (`activarSiPendiente`). Sólo la crea el relevo de ANDROID/WINDOWS ≥ 2.25.24.
+  pendienteDeUso  Boolean        @default(false)
   refreshGrants   RefreshGrant[]
 
   @@index([staffId, revokedAt])
@@ -20960,6 +22238,8 @@ model LaunchCampaignRedemption {
   discountMonths       Int
   listPriceCents       Int
   stripeCouponId       String
+  /// El Price con el que se apartó el lugar; null = apartado antes de B1.
+  stripePriceId        String?
 
   stripeSubscriptionId String? @unique
   /// PaymentMethod.card.fingerprint — se REGISTRA; bloquear por tarjeta repetida es decisión
@@ -21645,27 +22925,27 @@ model OnlineOrderingSettings {
   venueId String @unique
   venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
 
-  enabled            Boolean   @default(false)
-  minOrderAmount     Decimal   @default(0) @db.Decimal(10, 2)
-  defaultPrepMinutes Int       @default(15)
-  acceptsPayAtPickup Boolean   @default(true)
+  enabled             Boolean   @default(false)
+  minOrderAmount      Decimal   @default(0) @db.Decimal(10, 2)
+  defaultPrepMinutes  Int       @default(15)
+  acceptsPayAtPickup  Boolean   @default(true)
   /// Fase 2: pagar con tarjeta al pedir (apartar y cobrar al aceptar). Prendido por default (founder, 2-nov): la tienda lo ofrece
   /// sólo con un Stripe cobrable, y cada negocio lo puede apagar.
-  acceptsCardOnline  Boolean   @default(true)
+  acceptsCardOnline   Boolean   @default(true)
   /// Pausa del gerente (ajustes, `online-orders:manage`).
-  manualPause        Boolean   @default(false)
+  manualPause         Boolean   @default(false)
   /// Pausa temporal desde el piso (15/30/60 min, `online-orders:pause`: gerente para arriba o con su PIN en el POS).
-  pausedUntil        DateTime?
+  pausedUntil         DateTime?
   /// Mismo formato `HorarioSemanal` de `delivery-channels/core/deliveryHours.service.ts`. NULL = sin restricción. Al crear la
   /// fila se precarga el horario de reservas si existe y es válido.
-  hours              Json?
+  hours               Json?
   /// Último sondeo con la app A LA VISTA (cabecera `x-online-orders-tray: 1`; D662: el POS en cualquier pantalla): «latido» de presencia.
-  lastInboxPollAt    DateTime?
+  lastInboxPollAt     DateTime?
   /// Tienda híbrida: ¿los pedidos nuevos esperan a que alguien los acepte? `true` (default) = como hasta hoy. `false` = pedir por
   /// QR / pagar en la barra sin aceptación (el pedido nace aceptado).
-  requiresAcceptance Boolean   @default(true)
+  requiresAcceptance  Boolean   @default(true)
   /// Último sondeo de la lista «por cobrar» (pedidos sin aceptación que esperan pago en la barra): latido de presencia.
-  lastToPayPollAt    DateTime?
+  lastToPayPollAt     DateTime?
   /// D661: pagar con tarjeta al pedir en «Nadie» (apartar al pagar, cobrar cuando una caja abre el pedido). Su PROPIO consentimiento,
   /// apagado de fábrica: pasar de «Mi equipo» a «Nadie» nunca hereda `acceptsCardOnline`.
   cardOnlineNadie     Boolean   @default(false)
@@ -21678,11 +22958,14 @@ model OnlineOrderingSettings {
   /// D662 parte 2 (v4): el corte propio de la pausa sola. Sólo cuentan los pedidos cuya hora límite fue DESPUÉS de
   /// max(esta hora, el interruptor `pausa-sola` de `InterruptorDePlataforma`). Sólo SUBE: la escriben «Reanudar» (`pauseOnlineOrdering(null)`, = ahora) y la
   /// propia lectura (`corteSeguro`, sin pausa). Encender, apagar, cambiar de modo y pausar 15/30/60 no la tocan. Null = sin corte propio.
-  autoPauseResumedAt DateTime?
+  autoPauseResumedAt  DateTime?
   /// D662 parte 2 v5 (Codex p2v5-r4 #5): la versión de estos ajustes. La sube la BASE en cada UPDATE (trigger
   /// `OnlineOrderingSettings_sube_version`, bajo el candado de la fila): crece en el orden en que se confirman las escrituras. El panel
   /// ordena sus lecturas por ella (`storeVersion`). Nadie la escribe a mano.
-  version            Int       @default(0)
+  version             Int       @default(0)
+  /// Pedir sin caja prendida (fase 1, pagar en caja): en «Nadie», con la tienda cerrada o sin caja viva, el pedido se guarda («pedido
+  /// guardado», sin cuenta ni dinero) y se vuelve folio cuando la caja toca «Ya llegó». Apagado de fábrica: lo prende el negocio.
+  prepareOnArrival    Boolean   @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -21726,7 +23009,7 @@ model OnlineOrder {
   /// D662 parte 2 (v3): la PRIMERA vez que una persona contestó este pedido de «Mi equipo»: aceptar o rechazar (caja, panel, TPV,
   /// MCP; con tarjeta, el paso a `CAPTURING`) o anular su cuenta mientras seguía por aceptar. Se escribe en la misma transacción de esa
   /// acción y nunca se pisa (`null` en el where). La pausa sola la lee: con esta hora a más tardar en su hora límite «se atendió».
-  staffAnsweredAt  DateTime?
+  staffAnsweredAt DateTime?
 
   /// Tienda híbrida: `true` = este pedido pasó (o pasa) por aceptación manual. Las filas viejas quedan en `true`.
   requiresAcceptance Boolean @default(true)
@@ -21826,6 +23109,82 @@ model OnlineOrderCharge {
   @@unique([venueId, idempotencyKey])
   @@index([status, updatedAt])
   @@index([venueId, status, customerPhone])
+}
+
+/// Pedir sin caja prendida: ciclo de vida de un pedido guardado. Nace GUARDADO; la caja lo vuelve folio (LLEGO) o se cierra solo.
+enum OnlineOrderGuardadoStatus {
+  GUARDADO // guardado, sin cuenta ni dinero; espera «Ya llegó»
+  LLEGO // la caja lo abrió: ya es un folio normal (`orderId`)
+  CANCELADO // el negocio lo canceló o su vale venció
+  CANCELADO_POR_CLIENTA // la clienta lo canceló desde su liga de seguimiento
+}
+
+/// Pedir sin caja prendida (fase 1, pagar en caja): el pedido de la clienta cuando no hay caja viva. NO tiene `Order`, ni cuenta, ni
+/// dinero; al tocar «Ya llegó» la caja crea el folio y el guardado pasa a LLEGO con su `orderId`.
+model OnlineOrderGuardado {
+  id      String @id @default(cuid())
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  /// Folio que la clienta ve (el mismo que tendrá la cuenta al llegar).
+  folio          String
+  /// Capacidad de seguimiento (mismo patrón que `OnlineOrder.trackingToken`).
+  trackingToken  String  @unique
+  /// Idempotencia de «crear pedido»: única por negocio.
+  idempotencyKey String
+  /// Huella sha256 de la solicitud, para la repetición idempotente.
+  requestHash    String
+  /// El carrito/solicitud tal como se guardó.
+  request        Json
+  total          Decimal @db.Decimal(10, 2)
+  /// Teléfono probado de la clienta (tope por teléfono y búsqueda en la caja).
+  verifiedPhone  String
+  customerId     String?
+
+  /// Hasta cuándo vale el guardado (`ventanaAlLlegar`): pasada esa hora ya no se puede abrir.
+  valeHasta DateTime
+  /// Hora desde la que la tienda abre (si el pedido se hizo con la tienda cerrada); sólo informativa para la clienta.
+  abrimos   DateTime?
+
+  status    OnlineOrderGuardadoStatus @default(GUARDADO)
+  /// El folio en que se volvió al tocar «Ya llegó» (nulo mientras sigue guardado).
+  orderId   String?                   @unique
+  llegoAt   DateTime?
+  cerradoAt DateTime?
+  /// «Ya llegó» lo cerró sin convertirlo («cóbralo como venta nueva»): lo que contestó (`outcome`, `motivo`, `productos`), para que
+  /// otra caja, o la misma que repite, oiga lo mismo. Lo escribe sólo `yaLlego` bajo el candado del guardado, junto con
+  /// `status = CANCELADO` y `cerradoAt`; nulo en cualquier otro cierre (cancelar de la caja, el panel, el MCP o la clienta).
+  desenlaceDeCierre Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([venueId, idempotencyKey])
+  @@index([venueId, status, valeHasta])
+  @@index([venueId, verifiedPhone, status, valeHasta])
+  @@index([venueId, folio])
+}
+
+/// Pedir sin caja prendida: señal de que una caja capaz de abrir pedidos guardados (aparato Y persona) consultó. Sólo decide si se
+/// puede PRENDER `prepareOnArrival`; una fila por (negocio, aparato, persona).
+model OnlineOrderingCajaSignal {
+  id      String @id @default(cuid())
+  venueId String
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  /// Identidad estable del aparato que consultó (la misma que usan los latidos de la caja).
+  deviceKey          String
+  /// Quién estaba con sesión en ese aparato: el mismo aparato con otra persona es otra señal (puede o no tener permiso).
+  staffId            String
+  ultimaCapazAt      DateTime?
+  ultimaSinPermisoAt DateTime?
+  ultimaViejaAt      DateTime?
+  lastSeenAt         DateTime
+  terminalId         String?
+  appVersion         String?
+
+  @@unique([venueId, deviceKey, staffId])
+  @@index([venueId, lastSeenAt])
 }
 
 /// Fase 2 (T10): estados de una devolución a la tarjeta de un pedido en línea. Sólo avanzan; cada escritura es CAS.
@@ -22076,6 +23435,10 @@ model PlatformAccess {
   configurar    Boolean  @default(false)
   bajas         Boolean  @default(false)
   cerrar        Boolean  @default(false) // sólo cuenta con `editarScope`, y en su alcance
+  // «WhatsApp» (1-dic): 'todos' | null (leer los chats del número de ventas). Sólo cuenta con `verScope` en 'todos'.
+  // 🔴 Un disparador de la base (migración 20261201160000) la pone en NULL si `verScope` no es 'todos' o la fila no está
+  // activa: una versión anterior del SERVIDOR, que no la conoce, no puede dejarla prendida.
+  whatsappScope String?
   // L11: el código nuevo la sube en CADA escritura de la fila. Un disparador de la base apaga las 8 finas en todo UPDATE
   // que no la sube (= lo que escribe la versión vieja, que no la conoce). Ver la migración 20261104200000.
   llavesVersion Int      @default(0)
@@ -22106,6 +23469,24 @@ model CrmHiddenClient {
   organizationId String       @unique
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime     @default(now())
+}
+
+/// Lo que ya se le avisó a Meta (Conversions API, hz:456f47b2:D2): UNA fila por organización y evento
+/// (`CompleteRegistration`, `PrimeraVenta`, `Subscribe`). Se aparta antes de mandar; `sentAt` dice que Meta lo recibió y
+/// `attempts` cuenta los intentos (a los 20 se deja). La escribe sólo el job `meta-conversiones`.
+model MetaConversion {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event          String
+  eventTime      DateTime
+  attempts       Int          @default(0)
+  sentAt         DateTime?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, event])
 }
 
 /// Un negocio del CRM: va de prospecto a cliente en UN solo registro y se liga a su Organization.
@@ -22517,12 +23898,12 @@ model CrmWhatsappMessage {
   sentAt        DateTime
   raw           Json
   receivedAt    DateTime @default(now())
-
-  @@index([contactPhone, sentAt])
-  @@index([phoneNumberId, sentAt])
   // 🔴 ÍNDICE CUBRIENTE MANTENIDO A MANO — Prisma no tiene INCLUDE en `@@index`; vive sólo en la migración
   // `20261120200000_crm_whatsapp_message_chat_cover_idx_concurrently`: ("contactPhone", "sentAt") INCLUDE ("receivedAt").
   // Lo lee la lista de chats del CRM (`services/crm/whatsapp.service.ts`) como index-only scan. No lo quites.
+
+  @@index([contactPhone, sentAt])
+  @@index([phoneNumberId, sentAt])
 }
 
 enum OrigenDeLaHora {

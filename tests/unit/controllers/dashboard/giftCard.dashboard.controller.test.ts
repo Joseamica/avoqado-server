@@ -422,8 +422,27 @@ describe('reportes para el contador', () => {
     m(reportes.getGiftCardLiabilityAging).mockResolvedValue({ at: '2026-10-14' })
     await request(app).get(`${B}/summary?from=2026-10-01&to=2026-10-14`)
     await request(app).get(`${B}/aging?at=2026-10-14`)
-    expect(reportes.getGiftCardSummary).toHaveBeenCalledWith('v1', { from: '2026-10-01', to: '2026-10-14' })
+    // Sin la marca de versión (`diaDeNegocio=1`), un panel viejo sigue con los días de calendario.
+    expect(reportes.getGiftCardSummary).toHaveBeenCalledWith('v1', { from: '2026-10-01', to: '2026-10-14', diaDeNegocio: false })
     expect(reportes.getGiftCardLiabilityAging).toHaveBeenCalledWith('v1', '2026-10-14')
+  })
+
+  it('con la marca `diaDeNegocio=1` (hz:117e7d39:D6) el resumen la recibe; los pendientes contables y la antigüedad no', async () => {
+    m(reportes.getGiftCardSummary).mockResolvedValue({ from: '2026-12-05' })
+    m(reportes.listPendingAccountingReview).mockResolvedValue({ items: [], page: 1, pageSize: 50, total: 0 })
+    m(reportes.getGiftCardLiabilityAging).mockResolvedValue({ at: '2026-12-05' })
+    const r = await request(app).get(`${B}/summary?from=2026-12-05&to=2026-12-05&diaDeNegocio=1`)
+    expect(r.status).toBe(200)
+    expect(reportes.getGiftCardSummary).toHaveBeenCalledWith('v1', { from: '2026-12-05', to: '2026-12-05', diaDeNegocio: true })
+    await request(app).get(`${B}/pending-accounting?from=2026-12-05&to=2026-12-05&diaDeNegocio=1`)
+    expect(reportes.listPendingAccountingReview).toHaveBeenCalledWith('v1', {
+      from: '2026-12-05',
+      to: '2026-12-05',
+      page: undefined,
+      pageSize: undefined,
+    })
+    await request(app).get(`${B}/aging?at=2026-12-05&diaDeNegocio=1`)
+    expect(reportes.getGiftCardLiabilityAging).toHaveBeenCalledWith('v1', '2026-12-05')
   })
 
   it('pendientes de revisión contable con su página', async () => {

@@ -127,17 +127,22 @@ describe('una sola regla: la lista de getUserAccess ES la que usa checkPermissio
       const access = await acceso(rol, permissions, denied)
       const loQueAutorizaCheckPermission = resolveStaffVenuePermissions(
         { role: rol },
-        permissions || denied ? { permissions, deniedPermissions: denied } : null,
+        permissions || denied
+          ? { permissions: permissions ?? [], deniedPermissions: denied ?? [], exactPermissions: [], exactSince: null }
+          : null,
       )
       expect([...access.corePermissions].sort()).toEqual([...loQueAutorizaCheckPermission].sort())
     }
   })
 
-  it('con un Conjunto de Permisos asignado, mandan sus permisos resueltos una vez (como antes)', async () => {
+  // hz:58b9ff48:D2: el conjunto es lista exacta: manda tal cual, sin sumarle dependencias, y el asistente lo lee igual (`listaExacta`).
+  it('🔴 con un Conjunto de Permisos asignado, manda su lista tal cual (lista exacta)', async () => {
     conjuntoDePermisos = ['orders:read', 'orders:create']
     const access = await acceso(StaffRole.CASHIER, null, null)
 
-    expect([...access.corePermissions].sort()).toEqual(Array.from(resolvePermissions(conjuntoDePermisos)).sort())
+    expect([...access.corePermissions].sort()).toEqual(['orders:create', 'orders:read'])
+    expect(Array.from(resolvePermissions(conjuntoDePermisos)).length).toBeGreaterThan(2) // lo que antes se le sumaba
+    expect(access.listaExacta).toBe(true)
   })
 })
 

@@ -65,12 +65,12 @@ export const WasteBodySchema = z
   .object(
     {
       itemType: z.enum(['RAW_MATERIAL', 'PRODUCT'], {
-        errorMap: () => ({ message: 'El tipo de artículo debe ser RAW_MATERIAL o PRODUCT.' }),
+        errorMap: () => ({ message: 'El tipo debe ser RAW_MATERIAL (insumo) o PRODUCT (producto).' }),
       }),
       itemId: z
-        .string({ required_error: 'Falta el artículo (itemId).', invalid_type_error: 'El artículo (itemId) debe ser texto.' })
-        .min(1, 'Falta el artículo (itemId).')
-        .max(100, 'El identificador del artículo es demasiado largo.'),
+        .string({ required_error: 'Falta el producto (itemId).', invalid_type_error: 'El producto (itemId) debe ser texto.' })
+        .min(1, 'Falta el producto o insumo (itemId).')
+        .max(100, 'El identificador del producto o insumo es demasiado largo.'),
       quantity,
       unit: z
         .string({ required_error: 'Falta la unidad.', invalid_type_error: 'La unidad debe ser texto.' })
@@ -84,6 +84,8 @@ export const WasteBodySchema = z
           .string({ invalid_type_error: 'La fecha de la merma debe ser texto ISO 8601.' })
           .datetime({ offset: true, message: 'La fecha de la merma debe ser ISO 8601 con zona horaria.' }),
       ),
+      // Permisos 4e-4 (hz:1c2e2347:D7): el PIN del gerente atado a este folio (`conAutorizacionAtada`). Queda fuera de la huella del folio.
+      autorizacion: nullComoAusente(z.string({ invalid_type_error: 'Autorización inválida' }).uuid('Autorización inválida')),
     },
     {
       required_error: 'Falta el cuerpo de la merma.',

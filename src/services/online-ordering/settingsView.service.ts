@@ -1,8 +1,10 @@
 import { getAcceptingStatus, proximaHoraLimite, storeView } from './presence.service'
 import prisma from '@/utils/prismaClient'
+import logger from '@/config/logger'
 import { cardMerchantStatus, cardOnlineAvailable } from './card/merchant'
 import { getSettings, getSettingsWithSaved, storeRequirements, type CardAlertBeats } from './settings.service'
 import { NO_ONE_VENUE_TYPES } from './constants'
+import { estadoDeCajas } from './alLlegar/cajaSignal.service'
 
 /** D661 (D2): los latidos de la caja que avisa, cuando quien llama no los trae (el PUT). Una lectura chica de dos columnas. */
 async function readCardAlertBeats(venueId: string): Promise<CardAlertBeats> {
@@ -33,7 +35,7 @@ export async function settingsView(
   const read = preloaded ? null : await getSettingsWithSaved(venueId)
   const settings = preloaded ?? read!.settings
   const saved = preloaded ? true : read!.saved
-  const [state, requirements, merchantStatus, venue, siguiente, beats, offeredAtRead] = await Promise.all([
+  const [state, requirements, merchantStatus, venue, siguiente, beats, offeredAtRead, cajas] = await Promise.all([
     getAcceptingStatus(venueId, leidoEn, settings),
     storeRequirements(venueId),
     cardMerchantStatus(prisma, venueId),
@@ -42,6 +44,15 @@ export async function settingsView(
     read?.cardAlerts ?? readCardAlertBeats(venueId),
     // D661 (D2): la MISMA regla de `/info` y del borrador (una sola definición), sólo en «Nadie».
     settings.requiresAcceptance === false ? cardOnlineAvailable(settings, prisma, venueId) : Promise.resolve(false),
+    // Pedir sin caja prendida (§3.9): ¿se puede prender? y qué cajas siguen con la app vieja (sólo aviso; nunca bloquean).
+    // Codex M5: si la lectura de las cajas falla, la vista de ajustes no se cae (sin bloqueo ni aviso; prender lo vuelve a medir).
+    estadoDeCajas(venueId, leidoEn, prisma, { conViejas: true }).catch(error => {
+      logger.warn('[OnlineOrdering] no se pudo leer el estado de las cajas para «al llegar»; la vista de ajustes sigue sin él', {
+        venueId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return { hayCapaz: true, viejas: [], hayMasViejas: false }
+    }),
   ])
   // D662 v5 (Codex p2v4-r5 #2): UNA sola foto por respuesta. Si el estado se armó con ajustes releídos (la lectura esperó y alguien
   // apagó, pausó o reanudó mientras tanto), el interruptor, la pausa temporal, la tarjeta y la versión salen de ESOS mismos ajustes.
@@ -87,5 +98,11 @@ export async function settingsView(
       fastAlertAt: beats.cardAlertFastPollAt?.toISOString() ?? null,
       offeredNow,
     },
+    /** Campo nuevo y opcional (§3.9): por qué no se puede PRENDER «al llegar» (sin caja capaz en 7 días), o `null`. */
+    alLlegarBloqueo: cajas.hayCapaz ? null : ('NO_AL_LLEGAR_DEVICE' as const),
+    /** Campo nuevo y opcional (§3.9, F11): las cajas que cobran folios con la app vieja y cómo se actualiza cada una. */
+    alLlegarCajasViejas: cajas.viejas,
+    /** Campo nuevo y opcional (Codex C6): la lista trae a lo más 100 aparatos; `true` si quedaron más fuera. */
+    alLlegarCajasViejasHayMas: cajas.hayMasViejas === true,
   }
 }

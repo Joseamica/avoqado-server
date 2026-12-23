@@ -1,0 +1,144 @@
+{
+  "pagina": "windows/cobro/sucursal-que-no-vende",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "b48fbbaace1a8cc218274f6d2130c4653aca670b",
+  "version": "2.25.74-escritorio",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 29,
+      "cita": "label = \"Cobrar\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 73,
+      "cita": "label = \"Mesas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 648,
+      "cita": "if (!sinVentas.isNullOrBlank()) return@composable SucursalSinVentas(sinVentas)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 655,
+      "cita": "if (!sinVentas.isNullOrBlank()) return@composable SucursalSinVentas(sinVentas)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 1489,
+      "cita": "marca.operationalRole == \"CEDIS\" -> \"Esta sucursal es un almacén: aquí no se vende.\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 1490,
+      "cita": "else -> \"Esta sucursal tiene las ventas apagadas: aquí no se vende.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 1547,
+      "cita": "\"Para contar, registrar merma o recibir mercancía, entra a Inventario.\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 36,
+      "cita": "label = \"Inventario\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 1549,
+      "cita": "\"Si aquí sí se debe vender, pídele al dueño que lo revise en el panel.\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 533,
+      "cita": "secureStorage.anotarMarcas(tokens.marcasDeSucursal)"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La marca de cada sucursal se guarda en el aparato (preferencias), así el aviso sale sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 907
+    },
+    {
+      "afirmacion": "Una marca sin el dato (servidor viejo) no borra la que ya se sabía",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 912
+    },
+    {
+      "afirmacion": "Sin red tampoco se encola abrir mesa, ronda ni efectivo en una sucursal que no vende",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
+      "linea": 385
+    },
+    {
+      "afirmacion": "El guardado local del efectivo no guarda un cobro nuevo en una sucursal que no vende",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/CashPaymentRepository.kt",
+      "linea": 188
+    },
+    {
+      "afirmacion": "Cada toque que cobra vuelve a leer la marca (llega con la pantalla de cobro abierta)",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5433
+    },
+    {
+      "afirmacion": "La merma sin red se guarda en el aparato y se sube sola",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
+      "linea": 47
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema: revisar qué sucursal está elegida en Más",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 507
+    },
+    {
+      "ruta": "Problema: nada pendiente por subir (no se encola venta)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
+      "linea": 385
+    },
+    {
+      "ruta": "Problema: ventana «Ventas apagadas» al cobrar (rechazo del servidor, no es permiso)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "Problema: el POS se pone al día con «Cambiar usuario»",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 1528
+    },
+    {
+      "ruta": "Problema: el POS se pone al día solo al renovar la sesión",
+      "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
+      "linea": 533
+    },
+    {
+      "ruta": "Problema: venta sin internet rechazada por ventas apagadas, en «Operaciones por revisar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
+      "linea": 663
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 16,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

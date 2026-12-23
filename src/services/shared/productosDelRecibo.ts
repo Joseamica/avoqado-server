@@ -12,6 +12,8 @@ interface ProductoDeLaTerminal {
   total: number
   weightKg?: number | null
   modifiers?: { name: string; quantity?: number; price: number }[]
+  /** hz:eee2741e:D2: pieza de un combo, en $0. */
+  pieza?: boolean
 }
 
 export interface ProductoDelRecibo {
@@ -28,7 +30,7 @@ export interface ProductoDelRecibo {
   area?: string
   /** D1: «Cortesía» en vez del precio, como el papel. */
   cortesia?: boolean
-  /** D1: componente de un combo: «1x Papas», sin precio, debajo del combo. */
+  /** Componente de un combo: «1x Papas», sin precio, debajo del combo. */
   pieza?: boolean
 }
 
@@ -55,6 +57,7 @@ function productosGuardados(snapshot: unknown): ProductoDelRecibo[] {
     price: item.unitPrice,
     totalPrice: item.total,
     weightKg: item.weightKg ?? null,
+    ...(item.pieza ? { pieza: true } : {}),
     modifiers: (item.modifiers ?? []).map(m => ({ name: m.name, price: m.price, quantity: m.quantity })),
   }))
 }

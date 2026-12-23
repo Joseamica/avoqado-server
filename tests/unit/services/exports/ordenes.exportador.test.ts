@@ -20,6 +20,8 @@ const fila = {
   tipAmount: '10.50',
   total: '110.5',
   customerName: null,
+  customer: null,
+  orderCustomers: [],
 }
 const v = (id: string, f: object = fila) => ORDENES_COLUMNAS.find(c => c.id === id)!.value(f as never)
 
@@ -80,6 +82,17 @@ describe('exportador ordenes', () => {
     })
     expect(ordenes.parsearFiltros(f)).toEqual(f)
     expect(() => ordenes.parsearFiltros({ startDate: 'no' })).toThrow(/La fecha de inicio no es válida/)
+  })
+  it('parsearFiltros: «Con productos anulados» llega de la petición (1 / true) y el reintento lo guarda ya convertido (true)', () => {
+    expect(ordenes.parsearFiltros({ withVoids: '1' }).withVoids).toBe(true)
+    expect(ordenes.parsearFiltros({ withVoids: 'true' }).withVoids).toBe(true)
+    const guardado = ordenes.parsearFiltros({ withVoids: '1' })
+    expect(ordenes.parsearFiltros(JSON.parse(JSON.stringify(guardado))).withVoids).toBe(true) // el reintento (run.params)
+    expect(ordenes.parsearFiltros({ withVoids: true }).withVoids).toBe(true)
+    // sin el filtro, o con un valor raro: sigue sin filtro (no `false`: la llave no cambia lo que se guarda)
+    for (const raw of [{}, { withVoids: 'x' }, { withVoids: false }, { withVoids: 'no' }]) {
+      expect(ordenes.parsearFiltros(raw).withVoids).toBeUndefined()
+    }
   })
   it('autorizar: hoy no hay función de plan para órdenes', async () => {
     expect(await ordenes.autorizar({ venueId: 'v1', staffId: 's1', esSuperadmin: false }, {})).toBeNull()

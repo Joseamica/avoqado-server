@@ -76,7 +76,7 @@ export const TPV_CATALOG: Record<string, TpvCatalogEntry> = {
     model: 'N86',
     name: 'NexGo N86',
     description: 'TPV premium con pantalla grande y escáner físico',
-    unitPriceCents: 300_000, // $3,000 MXN
+    unitPriceCents: 320_000, // $3,200 MXN
     image: '/images/tpv/nexgo-n86.png',
     features: ['Pantalla 6"', 'Escáner físico 1D/2D', 'Cámara para QR', 'SIM con internet 4G incluida — sin costo adicional'],
     specs: {

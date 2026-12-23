@@ -16,27 +16,27 @@ import {
   CardTypeFilter,
   SalesSummaryExportFilters,
   SalesSummaryExportSection,
-  SalesSummaryExportRow,
   flattenSalesSummaryForExport,
   countSalesSummaryDetailRows,
   fetchSalesSummaryDetailRows,
 } from '@/services/dashboard/sales-summary.dashboard.service'
-import {
-  encodeExport,
-  sendExport,
-  parseColumnsParam,
-  parseFormatParam,
-  getRowCapForFormat,
-  type ExportColumnDef,
-} from '@/services/dashboard/export.helpers'
-import { BadRequestError } from '@/errors/AppError'
+import { encodeExport, sendExport, parseColumnsParam, parseFormatParam, getRowCapForFormat } from '@/services/dashboard/export.helpers'
+import AppError, { BadRequestError } from '@/errors/AppError'
+import { leerConComparacion, OPCIONES_DE_COMPARAR } from '@/services/dashboard/salesSummaryComparar'
+import type { CompararCon } from '@/services/dashboard/sales-summary.dashboard.service'
+import { exigirComercioDelNegocio } from '@/services/venuePaymentConfig.service'
+import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
+import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { COLUMNAS_DEL_ARCHIVO, encabezadoDelArchivo, filasDelArchivo } from '@/services/dashboard/salesSummaryExportLabels'
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '@/services/exports/exportPolicy'
-import { VENTAS_DETALLADAS_COLUMNAS } from '@/services/exports/exportadores/ventasDetalladas.exportador'
+import { MENSAJE_QR_ANTERIOR_SIN_DETALLE, VENTAS_DETALLADAS_COLUMNAS } from '@/services/exports/exportadores/ventasDetalladas.exportador'
 import { AVISO_PUENTE_QR_CAIDO, MINDFORM_NEW_VENUE_ID } from '@/services/legacy/qrPayments.legacy.service'
 import { resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import prisma from '@/utils/prismaClient'
 import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
+
+const esUn400 = (error: unknown) => error instanceof AppError && error.statusCode === 400
 
 /**
  * GET /api/v1/dashboard/reports/sales-summary
@@ -55,6 +55,8 @@ import { esSuperadminDeLaSesion } from '../../services/access/rolVigente'
  *   are computed. QR_LEGACY is only valid for the MindForm venue.
  * - cardType: 'CREDIT' | 'DEBIT' | 'AMEX' | 'INTERNATIONAL' (optional) - sub-filter when paymentMethod=CARD.
  *   Ignored (with a warning) for any other paymentMethod.
+ * - compareTo: 'previous_period' | 'previous_year' (optional, carril F2) - adds `comparison` (the other period read up to the same
+ *   time, its figures and the changes). What prevents comparing goes inside `comparison.status`; the report always comes back.
  *
  * @permission reports:read
  */
@@ -78,7 +80,14 @@ export async function salesSummaryReport(req: Request, res: Response, next: Next
       cardType,
       includeMerchantBreakdown,
       includeSettlementProjection,
+      includeChannelBreakdown,
+      includePrepaid,
+      compareTo,
     } = req.query
+
+    if (compareTo !== undefined && !OPCIONES_DE_COMPARAR.includes(compareTo as CompararCon)) {
+      throw new BadRequestError(`compareTo no válido. Usa: ${OPCIONES_DE_COMPARAR.join(', ')}`)
+    }
 
     // Validate required params
     if (!startDate || typeof startDate !== 'string') {
@@ -139,22 +148,34 @@ export async function salesSummaryReport(req: Request, res: Response, next: Next
       endDate,
       groupBy: (groupBy as 'none' | 'paymentMethod') || 'none',
       reportType: (reportType as ReportType) || 'summary',
-      timezone: venue?.timezone || 'America/Mexico_City',
+      // «GMT-6» guardado (altas viejas) no es IANA: «Por días» daba 400 y la proyección 500 (hz:fefa11b6:D15). Como el exporte.
+      timezone: zonaDelCalculo(venue?.timezone),
       merchantAccountId: typeof merchantAccountId === 'string' ? merchantAccountId : undefined,
       paymentMethod: typeof paymentMethod === 'string' ? (paymentMethod as PaymentMethodFilter) : undefined,
       cardType: typeof cardType === 'string' ? (cardType as CardTypeFilter) : undefined,
       includeMerchantBreakdown: includeMerchantBreakdown === 'true' && reconciliationAllowed,
       includeSettlementProjection: includeSettlementProjection === 'true' && reconciliationAllowed,
+      // Carril G · D4 y D5: «Ventas por canal», «Por tipo de pedido» y los anticipos van en TODOS los planes, sin candado (decisión
+      // del founder del 22-nov, como el agrupar por origen o canal de Square y el channel-mix del Inicio).
+      includeChannelBreakdown: includeChannelBreakdown === 'true',
+      includePrepaid: includePrepaid === 'true',
+      // hz:117e7d39:D6: las barras con el día de negocio sólo si el panel manda la marca (un panel viejo, como siempre).
+      diaDeNegocio: pideDiaDeNegocio(req.query),
     }
 
-    const report = await getSalesSummary(venueId, filters)
+    await exigirComercioDelNegocio(venueId, merchantAccountId) // el valor crudo: una lista (parámetro repetido) es 400, no «sin filtro»
+    const report = compareTo
+      ? await leerConComparacion(venueId, filters, compareTo as CompararCon)
+      : await getSalesSummary(venueId, filters)
 
     res.json({
       success: true,
       data: report,
     })
   } catch (error) {
-    logger.error('Sales summary report error:', error)
+    // Un 400 esperado (el filtro de comercio de otro negocio, dos comercios, un parámetro mal escrito) no es una falla del servidor.
+    if (esUn400(error)) logger.warn('Sales summary report rejected:', { message: (error as Error).message })
+    else logger.error('Sales summary report error:', error)
     next(error)
   }
 }
@@ -170,7 +191,9 @@ export async function salesSummaryReport(req: Request, res: Response, next: Next
  * - mode: 'summary' (default) | 'detailed'
  * - format: 'csv' (default) | 'xlsx' | 'pdf'
  * - startDate / endDate: ISO date strings (required)
- * - sections: comma list (summary mode) — totals,paymentMethods,cardTypes,merchantAccounts,byPeriod
+ * - sections: comma list (summary mode) — totals,paymentMethods,cardTypes,merchantAccounts,byPeriod,statement. Sent but with no
+ *   valid section ⇒ 400; absent ⇒ totals,paymentMethods.
+ * - reportType (summary mode, with byPeriod): the screen's report type; absent or 'summary' ⇒ 'days'
  * - columns: comma list (detailed mode) — column ids from the registry below
  * - paymentMethod / cardType / merchantAccountId: filter passthrough (both modes)
  * - staffId (single) | staffIds (comma list) / shiftId: DETAILED MODE ONLY
@@ -200,6 +223,8 @@ export async function salesSummaryExport(req: Request, res: Response, next: Next
     if (paymentMethod === 'QR_LEGACY' && venueId !== MINDFORM_NEW_VENUE_ID) {
       throw new BadRequestError('QR_LEGACY filter is only available for the MindForm venue')
     }
+    // Carril F (Codex r13): el filtro de comercio es de este negocio (los dos modos); si no, 400 en español.
+    await exigirComercioDelNegocio(venueId, merchantAccountId)
 
     const cap = getRowCapForFormat(format)
     const parseList = (raw: unknown): string[] | undefined => {
@@ -221,11 +246,7 @@ export async function salesSummaryExport(req: Request, res: Response, next: Next
       // buildPaymentWhereFilter('QR_LEGACY'), which THROWS → unhandled 500. Reject it
       // here (before building filters) so the caller gets a clear 400 instead. Summary
       // mode is unaffected: getSalesSummary short-circuits QR_LEGACY against the legacy DB.
-      if (paymentMethod === 'QR_LEGACY') {
-        throw new BadRequestError(
-          'QR_LEGACY detailed export is not available; legacy QR transactions are not stored per-payment. Use mode=summary.',
-        )
-      }
+      if (paymentMethod === 'QR_LEGACY') throw new BadRequestError(MENSAJE_QR_ANTERIOR_SIN_DETALLE)
 
       const allowed = (await esSuperadminDeLaSesion(req.authContext)) || (await venueHasFeatureAccess(venueId, 'TRANSACTION_EXPORT'))
       if (!allowed) {
@@ -296,11 +317,29 @@ export async function salesSummaryExport(req: Request, res: Response, next: Next
     // for period labels + the getSalesSummary tz arg). Detailed mode does not use it.
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
 
-    const validSections: SalesSummaryExportSection[] = ['totals', 'paymentMethods', 'cardTypes', 'merchantAccounts', 'byPeriod']
+    const validSections: SalesSummaryExportSection[] = [
+      'totals',
+      'paymentMethods',
+      'cardTypes',
+      'merchantAccounts',
+      'byPeriod',
+      'statement',
+    ]
     const requestedSections = parseColumnsParam(req.query.sections).filter(s =>
       validSections.includes(s as SalesSummaryExportSection),
     ) as SalesSummaryExportSection[]
+    // D13.5: asked for sections and none is valid (nothing ticked) ⇒ say so; never a file the user did not ask for. Without the
+    // param at all, the historical default stays (other callers).
+    if (req.query.sections !== undefined && requestedSections.length === 0) {
+      throw new BadRequestError('Elige al menos una sección para exportar')
+    }
     const sections: SalesSummaryExportSection[] = requestedSections.length > 0 ? requestedSections : ['totals', 'paymentMethods']
+
+    const { reportType } = req.query
+    const validReportTypes: ReportType[] = ['summary', 'hours', 'days', 'weeks', 'months', 'hourlySum', 'dailySum']
+    if (reportType !== undefined && !validReportTypes.includes(reportType as ReportType)) {
+      throw new BadRequestError(`Tipo de informe no válido. Debe ser uno de: ${validReportTypes.join(', ')}`)
+    }
 
     // 🔴 TIER GATE (mirrors salesSummaryReport lines 116-130, decision Jose 2026-06-10):
     // the merchant-reconciliation block (byMerchantAccount) rides ADVANCED_REPORTS (PRO tier).
@@ -310,48 +349,70 @@ export async function salesSummaryExport(req: Request, res: Response, next: Next
     // reconciliation data into non-entitled venues. When dropped, getSalesSummary omits
     // byMerchantAccount, so the flattener silently produces no 'merchantAccounts' rows
     // (mirrors the report's additive "silently drop the flag" behavior — no 403 in summary mode).
-    const wantsMerchantBreakdown = sections.includes('merchantAccounts')
-    const reconciliationAllowed =
-      wantsMerchantBreakdown &&
+    // D13.6: the period statement («Estado del periodo») rides the same flag and the same PRO gate. D13.2 (Codex r1 #3): so do the
+    // periods — a Free venue's screen never shows them, so its file does not either.
+    const wantsMerchantBreakdown = sections.includes('merchantAccounts') || sections.includes('statement')
+    const wantsPeriods = sections.includes('byPeriod')
+    const proAllowed =
+      (wantsMerchantBreakdown || wantsPeriods) &&
       ((await esSuperadminDeLaSesion(req.authContext)) || (await venueHasFeatureAccess(venueId, 'ADVANCED_REPORTS')))
+    const reconciliationAllowed = wantsMerchantBreakdown && proAllowed
+
+    // D13.2: «Por periodo» brings the breakdown of the report type on screen; without one (or with «Resumen») it goes by day, so an
+    // old DASHBOARD that never sent it also gets rows. Periods are only computed when the section is asked for.
+    const periodo: ReportType =
+      wantsPeriods && proAllowed ? (reportType && reportType !== 'summary' ? (reportType as ReportType) : 'days') : 'summary'
 
     const filters: SalesSummaryFilters = {
       startDate,
       endDate,
       groupBy: 'paymentMethod',
-      reportType: 'summary',
-      timezone: venue?.timezone || 'America/Mexico_City',
+      reportType: periodo,
+      timezone: zonaDelCalculo(venue?.timezone), // Codex D13 r3 #1, r4: «GMT-6» o «GMT» guardados no tumban «Por periodo»,
       merchantAccountId: typeof merchantAccountId === 'string' ? merchantAccountId : undefined,
       paymentMethod: typeof paymentMethod === 'string' ? (paymentMethod as PaymentMethodFilter) : undefined,
       cardType: typeof cardType === 'string' ? (cardType as CardTypeFilter) : undefined,
       includeMerchantBreakdown: reconciliationAllowed,
+      diaDeNegocio: pideDiaDeNegocio(req.query), // hz:117e7d39:D6: «Por periodo» igual que la pantalla
     }
     const report = await getSalesSummary(venueId, filters)
 
-    const { rows } = flattenSalesSummaryForExport(report, sections)
-    type Row = SalesSummaryExportRow
-
-    const allColumns: ExportColumnDef<Row>[] = [
-      { id: 'section', label: 'Sección', value: r => r.section },
-      { id: 'label', label: 'Concepto', value: r => r.label },
-      { id: 'count', label: 'Cantidad', value: r => r.count },
-      { id: 'amount', label: 'Monto', value: r => r.amount },
-      { id: 'percentage', label: 'Porcentaje', value: r => r.percentage },
-    ]
-
+    // D13.2 (Codex r1 #6, r3 #6): «Por horas» over a long range can pass the format's cap; say so before labelling every period or
+    // building a huge file here.
+    const demasiadas = (filas: number, alMenos = false) =>
+      res.status(413).json({
+        success: false,
+        message: `El archivo tendría ${alMenos ? 'al menos ' : ''}${filas.toLocaleString('es-MX')} filas y el máximo en ${format === 'pdf' ? 'PDF' : 'CSV o Excel'} es ${cap.toLocaleString('es-MX')}. Elige un periodo más corto o un desglose más grande (días, semanas o meses).`,
+      })
+    if ((report.byPeriod?.length ?? 0) > cap) {
+      demasiadas(report.byPeriod!.length, true) // sólo los periodos: con las otras secciones son más
+      return
+    }
+    const { rows } = flattenSalesSummaryForExport(report, sections, filters.timezone)
+    if (rows.length > cap) {
+      demasiadas(rows.length)
+      return
+    }
+    // Carril F (full-testing W3 y W4): el ARCHIVO dice lo que la pantalla (nombres, orden, «Cobrado» con filtro, sin renglones vacíos) y
+    // arriba qué periodo y qué filtros trae. Las filas de `flattenSalesSummaryForExport` (las que lee la MCP) no cambian.
+    // El comercio elegido va por su clave, no por su nombre: el nombre pedía un permiso aparte, se podía renombrar o reusar y el PDF no
+    // dibuja todas las letras (regla de parada del carril F, Codex r8-r11).
+    const encabezado = encabezadoDelArchivo(startDate, endDate, filters)
     const encoded = await encodeExport(format, {
-      allColumns,
-      requestedColumnIds: allColumns.map(c => c.id),
-      rows,
+      allColumns: COLUMNAS_DEL_ARCHIVO,
+      requestedColumnIds: COLUMNAS_DEL_ARCHIVO.map(c => c.id),
+      // En el PDF el periodo y los filtros van bajo el título (no se repiten como filas de la tabla).
+      rows: filasDelArchivo(rows, report, format === 'pdf' ? [] : encabezado),
       title: 'Resumen de ventas',
-      // D15: CSV y Excel llevan el aviso como primera fila (viene en `rows`); el PDF corta las celdas largas con «…», así
-      // que además lo lleva completo bajo el título.
-      ...(report.legacyUnavailable ? { resumen: [AVISO_PUENTE_QR_CAIDO] } : {}),
+      // D15: CSV y Excel llevan el aviso como primera fila (viene en `rows`); el PDF lo lleva además completo bajo el título, con
+      // el periodo y los filtros.
+      resumen: [...encabezado, ...(report.legacyUnavailable ? [AVISO_PUENTE_QR_CAIDO] : [])],
     })
     logger.info('[SalesSummary export summary]', { venueId, format, sections })
     sendExport(res, encoded, 'resumen-ventas')
   } catch (error) {
-    logger.error('Sales summary export error:', error)
+    if (esUn400(error)) logger.warn('Sales summary export rejected:', { message: (error as Error).message })
+    else logger.error('Sales summary export error:', error)
     next(error)
   }
 }

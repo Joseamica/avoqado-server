@@ -96,13 +96,20 @@ export interface MintRescheduleAppointmentHoldInput {
   clock?: () => Date
 }
 
-function invalidHold(): ConflictError {
-  return new ConflictError('Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.')
+const MENSAJE_APARTADO_INVALIDO = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
+
+/** El 409 de hoy de un apartado que ya no sirve; hz:ea4f509b:D7 lo usa también la apertura de la cita por pagar. */
+export function invalidHold(): ConflictError {
+  return new ConflictError(MENSAJE_APARTADO_INVALIDO)
 }
 
 function appointmentWindowChanged(): ConflictError {
   return new ConflictError('La duración del servicio cambió. Selecciona el horario nuevamente.', 'APPOINTMENT_WINDOW_CHANGED')
 }
+
+/** hz:ea4f509b:D7: ¿el alta falló porque el apartado ya no sirve (vencido, borrado, ajeno o con otra ventana)? */
+export const esApartadoInvalido = (error: unknown): boolean =>
+  error instanceof ConflictError && (error.message === MENSAJE_APARTADO_INVALIDO || error.code === 'APPOINTMENT_WINDOW_CHANGED')
 
 function sameDate(left: Date, right: Date): boolean {
   return left instanceof Date && right instanceof Date && left.getTime() === right.getTime()
@@ -463,12 +470,19 @@ export async function lockAndValidateNormalAppointmentHold(
     requestedStaffId?: string
     requestedStaffWasProvided: boolean
     windowSemantics?: 'base'
+    /**
+     * hz:ea4f509b:D7 (A4): sólo la finalización de SU cita por pagar consume un apartado ligado a una cita ESPERANDO_PAGO; a ella
+     * se le acepta además el apartado que ya cubre la preparación (`endsAt` = `blockedEndsAt`). Cualquier otra alta lo rechaza.
+     */
+    apartadoDePago?: { checkoutId: string; blockedEndsAt: Date }
     clock?: () => Date
   },
 ): Promise<{ id: string; staffId: string | null; checkedAt: Date }> {
-  const rows = await tx.$queryRaw<LockedNormalAppointmentHold[]>`
+  const rows = await tx.$queryRaw<(LockedNormalAppointmentHold & { citaPorPagarId?: string | null })[]>`
     SELECT id, "venueId", "startsAt", "endsAt", "productIds", "classSessionId",
-           "staffId", "heldForReservationId", "windowSemantics", "expiresAt"
+           "staffId", "heldForReservationId", "windowSemantics", "expiresAt",
+           (SELECT rc.id FROM "ReservationCheckout" rc
+             WHERE rc."holdId" = "SlotHold".id AND rc.status = 'ESPERANDO_PAGO') AS "citaPorPagarId"
     FROM "SlotHold"
     WHERE id = ${args.holdId} AND "venueId" = ${args.venueId}
     FOR UPDATE
@@ -482,17 +496,19 @@ export async function lockAndValidateNormalAppointmentHold(
     hold.heldForReservationId !== null ||
     hold.windowSemantics !== (args.windowSemantics ?? null) ||
     !sameOrderedStrings(hold.productIds, args.productIds) ||
-    !sameDate(hold.startsAt, args.startsAt)
+    !sameDate(hold.startsAt, args.startsAt) ||
+    (hold.citaPorPagarId ?? null) !== (args.apartadoDePago?.checkoutId ?? null)
   ) {
     throw invalidHold()
   }
 
   const expectedEndsAt = args.windowSemantics === 'base' ? args.finalEndsAt : args.rawEndsAt
-  if (!sameDate(hold.endsAt, expectedEndsAt)) {
+  const cubreLaPreparacion = args.apartadoDePago !== undefined && sameDate(hold.endsAt, args.apartadoDePago.blockedEndsAt)
+  if (!sameDate(hold.endsAt, expectedEndsAt) && !cubreLaPreparacion) {
     if (args.windowSemantics === 'base') throw appointmentWindowChanged()
     throw invalidHold()
   }
-  if (args.requestedStaffWasProvided && args.requestedStaffId !== hold.staffId) throw invalidHold()
+  if (args.requestedStaffWasProvided && (args.requestedStaffId ?? null) !== hold.staffId) throw invalidHold()
 
   return { id: hold.id, staffId: hold.staffId, checkedAt }
 }

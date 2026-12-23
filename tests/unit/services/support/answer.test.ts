@@ -1,5 +1,11 @@
 import { Prisma } from '@prisma/client'
-import { createSupportAiClient, selectSections, composeSupportAnswer, supportWarnings } from '@/services/support/answer.service'
+import {
+  createSupportAiClient,
+  selectSections,
+  composeSupportAnswer,
+  supportWarnings,
+  AVISO_DE_PERMISO,
+} from '@/services/support/answer.service'
 import { resolvePermissions } from '@/lib/permissions'
 import { LUNA_SUPPORT_PRICING as pricing } from '@/config/supportWhatsapp'
 import { SUPPORT_GUIDE_TOO_LONG, SUPPORT_LINK, SUPPORT_LITERAL_CAP, SUPPORT_NO_COVERAGE } from '@/services/support/texts'
@@ -195,7 +201,7 @@ describe('invitation to link the phone (free text)', () => {
   })
   // T-F10c: the literal's cap is SUPPORT_LITERAL_CAP (3,500) for the invitation too.
   it('omits the link, never cuts or downgrades the guide, when both do not fit in the literal cap', () => {
-    const whole = `PRIMER_PASO ${'a'.repeat(1600)}\nULTIMO_PASO ${'b'.repeat(1600)}`
+    const whole = `PRIMER_PASO ${'a'.repeat(1625)}\nULTIMO_PASO ${'b'.repeat(1625)}`
     flag(false)
     const without = composeSupportAnswer([{ ...guide, whole }], null)
     expect(without.length).toBeLessThanOrEqual(SUPPORT_LITERAL_CAP)
@@ -230,4 +236,36 @@ it('warns when the already-resolved permission list lacks the permission, withou
   const access: HelpAccess = { permissions, features: {}, activations: {}, fingerprint: 'fixture', role: 'MANAGER' }
   expect(supportWarnings({ requiredPermissions: ['payments:read'] }, access)).toContain('pide acceso a tu administrador')
   expect(supportWarnings({ requiredPermissions: ['commissions:read'] }, access)).toBe('')
+})
+
+// hz:a3cf9914:D31 (Codex r14 #6 y r15 #5): una guía mixta (una parte la hace un permiso y otra parte otro) pide «cualquiera de»: sólo avisa
+// a quien no tiene NINGUNO. Con «todos», un ADMIN al que le quitaron una casilla recibía «pide acceso» por la parte que sí puede.
+it('anyPermissions: avisa sólo si no tiene ninguno de los permisos', () => {
+  const access = (permissions: string[]): HelpAccess => ({ permissions, features: {}, activations: {}, fingerprint: 'x', role: 'ADMIN' })
+  const guia = { requiredPermissions: [], anyPermissions: ['venues:edit-info', 'venues:manage'] }
+  expect(supportWarnings(guia, access(['venues:manage']))).toBe('')
+  expect(supportWarnings(guia, access(['venues:edit-info']))).toBe('')
+  expect(supportWarnings(guia, access(['venues:read']))).toContain('pide acceso a tu administrador')
+  // Junto con requiredPermissions, se piden las dos cosas.
+  expect(supportWarnings({ ...guia, requiredPermissions: ['venues:read'] }, access(['venues:manage']))).toContain('pide acceso')
+})
+
+// Permisos 4c (Codex r7 y r8): si lo que falta es la casilla de una sección del POS, el aviso dice cuál pedir; y nunca es más largo
+// que el de siempre, porque con dos guías un aviso más largo dejaba la segunda sin sus pasos.
+it('cuando falta la casilla de una sección del POS, el aviso la nombra sin crecer', () => {
+  const access = (permissions: string[]): HelpAccess => ({ permissions, features: {}, activations: {}, fingerprint: 'x', role: 'CASHIER' })
+  const reembolso = { requiredPermissions: ['payments:pos-section', 'payments:refund'] }
+  expect(supportWarnings(reembolso, access(['payments:refund']))).toBe('Pide a tu administrador la casilla «Ventas».')
+  expect(supportWarnings({ requiredPermissions: ['inventory:pos-section'] }, access([]))).toBe(
+    'Pide a tu administrador la casilla «Inventario».',
+  )
+  expect(supportWarnings({ requiredPermissions: ['cash-drawer:pos-section'] }, access([]))).toBe(
+    'Pide a tu administrador la casilla «Caja».',
+  )
+  for (const p of ['payments:pos-section', 'inventory:pos-section', 'cash-drawer:pos-section'])
+    expect(supportWarnings({ requiredPermissions: [p] }, access([])).length).toBeLessThanOrEqual(AVISO_DE_PERMISO.length)
+  // Dos casillas, o si falta otra cosa: el aviso de siempre.
+  expect(supportWarnings({ requiredPermissions: ['payments:pos-section', 'cash-drawer:pos-section'] }, access([]))).toBe(AVISO_DE_PERMISO)
+  expect(supportWarnings(reembolso, access(['payments:pos-section']))).toBe(AVISO_DE_PERMISO)
+  expect(supportWarnings(reembolso, access(['payments:pos-section', 'payments:refund']))).toBe('')
 })

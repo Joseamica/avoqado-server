@@ -163,33 +163,31 @@ describe('El DTO del KDS decide por las apps (Tarea 16)', () => {
   afterEach(() => jest.restoreAllMocks())
 
   afterAll(async () => {
-    try {
-      const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
-      const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
-      await prisma.deliveryLineAction.deleteMany({ where: { venueId } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.venueTransaction.deleteMany({ where: { venueId } })
-      await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.printStation.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { staffId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-      await prisma.staff.deleteMany({ where: { id: staffId } })
-    } catch {
-      /* fixtures */
-    }
     await new Promise<void>(listo => server.close(() => listo()))
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !staffId || !venueId) return
+    const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
+    const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
+    await prisma.deliveryLineAction.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.venueTransaction.deleteMany({ where: { venueId } })
+    await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.printStation.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { staffId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
   })
 
   // Cada fila rompe UNA condición del predicado completo; la de arriba no rompe ninguna. 3 elementos

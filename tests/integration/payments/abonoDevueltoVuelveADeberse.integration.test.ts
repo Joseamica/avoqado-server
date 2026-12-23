@@ -20,6 +20,7 @@ import { settleOrder } from '@/services/dashboard/order.dashboard.service'
 import { payCashOrder } from '@/services/mobile/order.mobile.service'
 import { findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
 import { computeOrderBalance, PAGO_PARA_SALDO_SELECT } from '@/services/shared/orderBalance'
+import * as aviso from '@/services/shared/avisoDeCuentaCambiada'
 import * as saldoReabierto from '@/services/shared/saldoReabiertoAlReembolsar'
 import { runClaimedPaymentEffect, type PaymentEffectKind } from '@/services/tpv/paymentEffects.service'
 import { limpiarVenue, sembrarCobro } from '../dashboard/sembrarCobroParaReembolso'
@@ -99,14 +100,18 @@ describe('D19 · el abono devuelto vuelve a deberse (Postgres)', () => {
 
   afterAll(async () => {
     await limpiarVenue(venueId)
-    await teardownTestData().catch(() => undefined)
+    await teardownTestData()
   })
 
   it('🔴 el panel devuelve el abono de $50: la cuenta vuelve a deber $100, guardado y calculado', async () => {
     const { order, abono } = await cuentaConAbono(venueId, staffId)
+    const avisar = jest.spyOn(aviso, 'avisarQueCambioLaCuenta')
 
     const r = await issueRefund({ venueId, paymentId: abono.id, amount: 5000, reason: 'OTHER', staffId })
 
+    // hz:d9cc7052:D2: el plano de mesas dice lo que falta, así que se entera de que volvió a deberse.
+    expect(avisar).toHaveBeenCalledWith(venueId, order.id)
+    avisar.mockRestore()
     const fila = await prisma.payment.findUniqueOrThrow({ where: { id: r.refundId } })
     expect(fila.type).toBe('REFUND')
     expect(fila.amount.toString()).toBe('-50')

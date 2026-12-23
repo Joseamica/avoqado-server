@@ -17,6 +17,7 @@
  * - reservation_confirmation: Reservation confirmation (4 params: name, venue, date, time)
  * - reservation_reminder: Reservation reminder (4 params: name, venue, date, time)
  * - reservation_reschedule: Reservation reschedule (5 params: name, venue, date, time, message)
+ * - reservation_cancelled: El negocio canceló la reservación o la clase (4 params: name, venue, date, time + botón con el slug)
  * - order_status_update: Order status update (3 params: name, venue, status)
  * - gift_card_delivery: Gift card delivery (4 params: venue, amount, from, folio + URL button with the pageToken)
  */
@@ -112,7 +113,10 @@ async function sendTemplateMessage(
    * 5 min y sin tope undici espera hasta 300 s. Los demás llamadores no lo pasan y siguen exactamente igual.
    */
   timeoutMs?: number,
+  /** Códigos de un solo uso (kiosco): los logs no llevan el teléfono completo (sólo `…65`), ni el mensaje de Meta, ni el resultado. */
+  opciones: { logSeguro?: boolean } = {},
 ): Promise<{ messageId: string }> {
+  const seguro = opciones.logSeguro === true
   // Negocios demo (capa 2): ningún WhatsApp sale de un negocio demo. Se contesta como enviado para no romper a quien llama.
   const motivoDemo = await omitirPorDemo(`WhatsApp «${templateName}»`)
   if (motivoDemo === 'sin confirmar') throw new Error('No se pudo confirmar el negocio: el WhatsApp no se envió')
@@ -126,6 +130,7 @@ async function sendTemplateMessage(
   }
 
   const fullPhone = normalizePhone(phone)
+  const telefonoEnLog = seguro ? `…${fullPhone.slice(-2)}` : fullPhone
   const url = `${WHATSAPP_API_URL}/${phoneNumberId}/messages`
 
   const components: Array<Record<string, unknown>> = [
@@ -170,7 +175,8 @@ async function sendTemplateMessage(
 
     if (!response.ok) {
       const errorMsg = result?.error?.message || `HTTP ${response.status}`
-      logger.error(`WhatsApp API error: ${errorMsg}`, { phone: fullPhone, template: templateName, status: response.status })
+      if (seguro) logger.error('WhatsApp API error', { phone: telefonoEnLog, template: templateName, status: response.status })
+      else logger.error(`WhatsApp API error: ${errorMsg}`, { phone: fullPhone, template: templateName, status: response.status })
       // Con el código de Meta, quien llama distingue «la plantilla no existe / no está aprobada» de un fallo pasajero
       // (tarjetas de regalo, S3). El mensaje no cambia: los demás llamadores siguen leyendo «Error al enviar WhatsApp».
       throw new WhatsappCloudApiError(
@@ -181,17 +187,19 @@ async function sendTemplateMessage(
 
     const messageId = result?.messages?.[0]?.id
     if (!messageId) {
-      logger.error('WhatsApp API returned 200 but no messages[0].id', { phone: fullPhone, template: templateName, result })
+      if (seguro) logger.error('WhatsApp API returned 200 but no messages[0].id', { phone: telefonoEnLog, template: templateName })
+      else logger.error('WhatsApp API returned 200 but no messages[0].id', { phone: fullPhone, template: templateName, result })
       throw new Error('Error al enviar WhatsApp: no message id in response')
     }
 
-    logger.info(`WhatsApp template "${templateName}" sent to ${fullPhone}`, { messageId })
+    logger.info(`WhatsApp template "${templateName}" sent to ${telefonoEnLog}`, { messageId })
     return { messageId }
   } catch (error) {
     if ((error as Error).message.startsWith('Error al enviar') || (error as Error).message.startsWith('WhatsApp Business API')) {
       throw error
     }
-    logger.error(`WhatsApp send failed: ${(error as Error).message}`, { phone: fullPhone, template: templateName })
+    if (seguro) logger.error('WhatsApp send failed', { phone: telefonoEnLog, template: templateName, error: (error as Error).name })
+    else logger.error(`WhatsApp send failed: ${(error as Error).message}`, { phone: fullPhone, template: templateName })
     throw new Error(`No se pudo enviar el mensaje de WhatsApp: ${(error as Error).message}`)
   }
 }
@@ -305,14 +313,23 @@ export async function sendGiftCardDeliveryWhatsApp(
 
 /**
  * Send purchase confirmation via WhatsApp
- * Template: purchase_confirmation — params: {{1}}=name, {{2}}=venue, {{3}}=amount
+ * Template: purchase_confirmation (aprobada por Meta, UTILITY, es_MX) — params: {{1}}=nombre de pila, {{2}}=negocio,
+ * {{3}}=monto con su moneda («$1,250.00»). La usa la compra de paquetes del kiosco (`fulfillPurchase`).
  */
 export async function sendPurchaseConfirmationWhatsApp(phone: string, data: WhatsAppPurchaseConfirmationData): Promise<boolean> {
-  await sendTemplateMessage(phone, 'purchase_confirmation', [
-    { type: 'text', text: data.customerName },
-    { type: 'text', text: data.venueName },
-    { type: 'text', text: data.amount },
-  ])
+  await sendTemplateMessage(
+    phone,
+    'purchase_confirmation',
+    [
+      { type: 'text', text: sanitizeTemplateVar(data.customerName, 60) },
+      { type: 'text', text: sanitizeTemplateVar(data.venueName, 60) },
+      { type: 'text', text: data.amount },
+    ],
+    undefined,
+    'es_MX',
+    // Con tope propio: sin él undici espera hasta 300 s.
+    20_000,
+  )
   return true
 }
 
@@ -468,6 +485,33 @@ export async function sendReservationRescheduleWhatsApp(
     { type: 'text', text: data.time },
     { type: 'text', text: fifth },
   ])
+  return true
+}
+
+/**
+ * Avisa por WhatsApp que el NEGOCIO canceló la reservación o la clase (hz:cc60a312:D2).
+ * Template: reservation_cancelled (UTILITY, es_MX; dada de alta en Meta el 8-dic-2026) — params:
+ *   {{1}}=nombre de pila, {{2}}=negocio, {{3}}=fecha, {{4}}=hora, y el botón «Reservar otro horario» a
+ *   `https://book.avoqado.io/{{1}}` con el slug del negocio. Nombre configurable con WHATSAPP_TEMPLATE_RESERVATION_CANCELLED.
+ * Lanza `WhatsappCloudApiError` si Meta la rechaza (p. ej. 132001 mientras la plantilla siga PENDING): quien llama decide;
+ * un aviso nunca debe tumbar la cancelación.
+ */
+export async function sendReservationCancelledWhatsApp(
+  phone: string,
+  data: WhatsAppReservationData & { venueSlug: string },
+): Promise<boolean> {
+  const template = process.env.WHATSAPP_TEMPLATE_RESERVATION_CANCELLED || 'reservation_cancelled'
+  await sendTemplateMessage(
+    phone,
+    template,
+    [
+      { type: 'text', text: sanitizeTemplateVar(data.customerName, 60) },
+      { type: 'text', text: sanitizeTemplateVar(data.venueName, 60) },
+      { type: 'text', text: data.date },
+      { type: 'text', text: data.time },
+    ],
+    data.venueSlug,
+  )
   return true
 }
 
@@ -633,8 +677,8 @@ export async function markSupportMessageReadTyping(inboundWamid: string): Promis
  * Body {{1}} = code; the copy-code button also receives the code (reuses the
  * buttonUrlParam path — same sub_type:'url' component shape).
  */
-export async function sendOtpWhatsApp(phone: string, code: string): Promise<boolean> {
-  const { messageId } = await sendTemplateMessage(phone, 'otp_verify', [{ type: 'text', text: code }], code, 'es')
+export async function sendOtpWhatsApp(phone: string, code: string, opciones: { logSeguro?: boolean } = {}): Promise<boolean> {
+  const { messageId } = await sendTemplateMessage(phone, 'otp_verify', [{ type: 'text', text: code }], code, 'es', undefined, opciones)
   // D17: un negocio demo no manda nada (el candado contesta `negocio-demo`); para el código eso es «no salió», no «enviado».
   return messageId !== 'negocio-demo'
 }

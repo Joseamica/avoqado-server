@@ -74,6 +74,8 @@ const prismaMock = prisma as jest.Mocked<typeof prisma>
 /** Build a fresh tx-client mock whose create() calls return stable ids (mirrors manualSale.service.test.ts). */
 function makeTxClient() {
   return {
+    // D5: las fichas de la SIM, apartadas con FOR UPDATE antes de leerla: ninguna vendida.
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'sim-1', status: 'AVAILABLE', orderItemId: null }]),
     order: { create: jest.fn().mockResolvedValue({ id: 'order-1' }) },
     orderItem: { create: jest.fn().mockResolvedValue({ id: 'orderitem-1' }) },
     payment: { create: jest.fn().mockResolvedValue({ id: 'payment-1' }) },

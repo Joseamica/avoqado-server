@@ -13,7 +13,10 @@ const mockStripeInstance = {
 jest.mock('stripe', () => {
   return jest.fn().mockImplementation(() => mockStripeInstance)
 })
+// hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que el canje a mano la llama.
+jest.mock('../../../../src/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
 
+import { NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import {
   getCreditPacks,
   getCreditPackById,
@@ -30,7 +33,8 @@ import { prismaMock } from '../../../__helpers__/setup'
 // Mocked globally in setup.ts — asserting on it verifies the audit dual-write.
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
-import { CreditPurchaseStatus, CreditTransactionType } from '@prisma/client'
+import { recalcularVigencia } from '../../../../src/services/credits/vigenciaDesdePrimeraClase'
+import { CreditPurchaseStatus, CreditTransactionType, Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
 // ==========================================
@@ -124,6 +128,8 @@ describe('Credit Pack Dashboard Service', () => {
     prismaMock.creditItemBalance.updateMany.mockResolvedValue({ count: 1 } as any)
     // clearAllMocks no vacía la fila de mockResolvedValueOnce: sin esto, una relectura que una prueba no consumió se le cuela a la siguiente.
     prismaMock.creditItemBalance.findUnique.mockReset()
+    // hz:433063d4:D18: la compra releída bajo su candado; por default sigue activa.
+    prismaMock.$queryRaw.mockResolvedValue([{ status: CreditPurchaseStatus.ACTIVE }] as any)
   })
 
   // ==========================================
@@ -163,11 +169,20 @@ describe('Credit Pack Dashboard Service', () => {
           items: {
             include: {
               product: {
-                select: { id: true, name: true, type: true, price: true, imageUrl: true },
+                select: {
+                  id: true,
+                  name: true,
+                  type: true,
+                  price: true,
+                  imageUrl: true,
+                  allowCreditRedemption: true,
+                  deletedAt: true,
+                  active: true,
+                },
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
         orderBy: { displayOrder: 'asc' },
       })
@@ -229,7 +244,7 @@ describe('Credit Pack Dashboard Service', () => {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
       })
     })
@@ -280,7 +295,7 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }, { id: 'product-456' }])
       prismaMock.creditPack.create.mockResolvedValue(expectedPack)
 
-      const result = await createCreditPack('venue-123', createData)
+      const result = await createCreditPack('venue-123', { ...createData, badgeText: 'Más popular', badgeIcon: 'star' })
 
       expect(result.id).toBe('pack-123')
       expect(result.stripeProductId).toBe('prod_test123')
@@ -298,6 +313,8 @@ describe('Credit Pack Dashboard Service', () => {
         data: expect.objectContaining({
           venueId: 'venue-123',
           name: 'Pack Fitness Premium',
+          badgeText: 'Más popular',
+          badgeIcon: 'star',
           stripeProductId: 'prod_test123',
           stripePriceId: 'price_test123',
           items: {
@@ -331,7 +348,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(BadRequestError)
       await expect(createCreditPack('venue-123', createData)).rejects.toThrow(
-        'Uno o mas productos no existen o no estan activos en este venue',
+        'Uno o mas productos no existen o no estan activos en esta sucursal',
       )
     })
 
@@ -360,6 +377,15 @@ describe('Credit Pack Dashboard Service', () => {
       await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(
         'No se puede incluir el mismo producto mas de una vez en un paquete',
       )
+    })
+
+    it('hz:nube0000:na8d234c: Stripe se llama con tope de 5 s y sin reintentos (un Stripe lento no detiene el guardado)', async () => {
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }, { id: 'product-456' }])
+      prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+      await createCreditPack('venue-123', createData)
+      const opciones = { timeout: 5000, maxNetworkRetries: 0 }
+      expect(mockStripeInstance.products.create).toHaveBeenCalledWith(expect.anything(), opciones)
+      expect(mockStripeInstance.prices.create).toHaveBeenCalledWith(expect.anything(), opciones)
     })
 
     it('should handle Stripe failure gracefully (create pack without stripe IDs)', async () => {
@@ -450,6 +476,39 @@ describe('Credit Pack Dashboard Service', () => {
       expect(prismaMock.$transaction).toHaveBeenCalled()
     })
 
+    it('quitar el texto del destacado quita también el ícono', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(600) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+
+      await updateCreditPack('venue-123', 'pack-123', { badgeText: null })
+
+      expect(prismaMock.creditPack.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ badgeText: null, badgeIcon: null }) }),
+      )
+    })
+
+    it('guarda el destacado completo', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(600) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+
+      await updateCreditPack('venue-123', 'pack-123', { badgeText: 'Más popular', badgeIcon: 'star' })
+
+      expect(prismaMock.creditPack.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ badgeText: 'Más popular', badgeIcon: 'star' }) }),
+      )
+    })
+
+    it('un cambio sin las llaves del destacado no las toca', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(600) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+
+      await updateCreditPack('venue-123', 'pack-123', { name: 'Otro nombre' })
+
+      const data = (prismaMock.creditPack.update.mock.calls[0][0] as any).data
+      expect(data).not.toHaveProperty('badgeText')
+      expect(data).not.toHaveProperty('badgeIcon')
+    })
+
     it('guarda active (interruptor «A la venta»), igual que Desactivar', async () => {
       prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(600) }))
       prismaMock.creditPack.update.mockResolvedValue(createMockPack({ active: false }))
@@ -482,22 +541,27 @@ describe('Credit Pack Dashboard Service', () => {
       await updateCreditPack('venue-123', 'pack-123', { price: 750 })
 
       // The service creates a new Stripe price
-      expect(mockStripeInstance.prices.create).toHaveBeenCalledWith({
-        product: 'prod_test',
-        unit_amount: 75000,
-        currency: 'mxn',
-        metadata: { type: 'credit_pack', venueId: 'venue-123' },
-      })
+      expect(mockStripeInstance.prices.create).toHaveBeenCalledWith(
+        {
+          product: 'prod_test',
+          unit_amount: 75000,
+          currency: 'mxn',
+          metadata: { type: 'credit_pack', venueId: 'venue-123' },
+        },
+        { timeout: 5000, maxNetworkRetries: 0 },
+      )
 
       // The service archives the old price
-      expect(mockStripeInstance.prices.update).toHaveBeenCalledWith('price_old', { active: false })
+      expect(mockStripeInstance.prices.update).toHaveBeenCalledWith('price_old', { active: false }, { timeout: 5000, maxNetworkRetries: 0 })
     })
 
-    it('should replace items when items array provided', async () => {
+    it('cambiar el producto: el renglón viejo sale (sus saldos vendidos sólo pierden el enlace) y entra el nuevo', async () => {
       const existing = createMockPack()
       prismaMock.creditPack.findFirst.mockResolvedValue(existing)
+      prismaMock.creditPack.findUnique.mockResolvedValue({ items: [{ id: 'item-old', productId: 'product-456', quantity: 10 }] })
 
       prismaMock.product.findMany.mockResolvedValue([{ id: 'product-789' }])
+      prismaMock.creditItemBalance.updateMany.mockResolvedValue({ count: 1 })
       prismaMock.creditPackItem.deleteMany.mockResolvedValue({ count: 1 })
       prismaMock.creditPackItem.create.mockResolvedValue(createMockPackItem({ productId: 'product-789', quantity: 20 }))
 
@@ -508,12 +572,13 @@ describe('Credit Pack Dashboard Service', () => {
         items: [{ productId: 'product-789', quantity: 20 }],
       })
 
-      // Should delete existing items
-      expect(prismaMock.creditPackItem.deleteMany).toHaveBeenCalledWith({
-        where: { creditPackId: 'pack-123' },
+      // Lo ya vendido conserva sus créditos: sólo se suelta el enlace al renglón que sale
+      expect(prismaMock.creditItemBalance.updateMany).toHaveBeenCalledWith({
+        where: { creditPackItemId: { in: ['item-old'] } },
+        data: { creditPackItemId: null },
       })
-
-      // Should create new items
+      // Sólo se borra el renglón que sale, nunca todos los del paquete
+      expect(prismaMock.creditPackItem.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['item-old'] } } })
       expect(prismaMock.creditPackItem.create).toHaveBeenCalledWith({
         data: {
           creditPackId: 'pack-123',
@@ -521,6 +586,32 @@ describe('Credit Pack Dashboard Service', () => {
           quantity: 20,
         },
       })
+    })
+
+    it('🔴 guardar con los MISMOS productos no borra ni crea renglones (un paquete vendido se puede editar)', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack())
+      prismaMock.creditPack.findUnique.mockResolvedValue({ items: [{ id: 'item-1', productId: 'product-456', quantity: 5 }] })
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-456' }])
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+
+      await updateCreditPack('venue-123', 'pack-123', { name: '5 Sesiones', items: [{ productId: 'product-456', quantity: 5 }] })
+
+      expect(prismaMock.creditPackItem.deleteMany).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackItem.create).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackItem.update).not.toHaveBeenCalled()
+      expect(prismaMock.creditItemBalance.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('cambiar sólo la cantidad actualiza el renglón en su lugar', async () => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack())
+      prismaMock.creditPack.findUnique.mockResolvedValue({ items: [{ id: 'item-1', productId: 'product-456', quantity: 5 }] })
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-456' }])
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+
+      await updateCreditPack('venue-123', 'pack-123', { items: [{ productId: 'product-456', quantity: 8 }] })
+
+      expect(prismaMock.creditPackItem.update).toHaveBeenCalledWith({ where: { id: 'item-1' }, data: { quantity: 8 } })
+      expect(prismaMock.creditPackItem.deleteMany).not.toHaveBeenCalled()
     })
 
     it('should validate new items products exist', async () => {
@@ -540,7 +631,7 @@ describe('Credit Pack Dashboard Service', () => {
         updateCreditPack('venue-123', 'pack-123', {
           items: [{ productId: 'nonexistent', quantity: 5 }],
         }),
-      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en este venue')
+      ).rejects.toThrow('Uno o mas productos no existen o no estan activos en esta sucursal')
     })
 
     it('should not create Stripe price when price does not change', async () => {
@@ -567,6 +658,83 @@ describe('Credit Pack Dashboard Service', () => {
       const updateCall = prismaMock.creditPack.update.mock.calls[0][0]
       expect(updateCall.data.price).toBeInstanceOf(Decimal)
       expect(updateCall.data.price.toNumber()).toBe(750)
+    })
+  })
+
+  // ==========================================
+  // hz:79185340:D6 · «Contar los días desde la primera clase reservada»
+  // ==========================================
+
+  describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
+    const alta = (extra: Record<string, unknown>) =>
+      createCreditPack('venue-123', { name: '10 clases', price: 1000, items: [{ productId: 'product-123', quantity: 10 }], ...extra })
+    const guardado = (fn: jest.Mock) => (fn.mock.calls[0][0] as any).data
+
+    beforeEach(() => {
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }])
+      prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ price: new Decimal(1000) }))
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+    })
+    /** Lo que había guardado antes del cambio (lo lee bajo el candado). */
+    const antes = (validityDays: number | null, validityStartsOnFirstClass: boolean) =>
+      prismaMock.creditPack.findUnique.mockResolvedValue({ validityDays, validityStartsOnFirstClass, items: [] } as any)
+
+    it('alta con el interruptor y 30 días → se guarda prendido', async () => {
+      await alta({ validityDays: 30, validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })
+    })
+
+    it('alta con el interruptor y sin días → se guarda apagado, sin error', async () => {
+      await alta({ validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('alta sin el campo → apagado, como hoy', async () => {
+      await alta({ validityDays: 30 })
+      expect(guardado(prismaMock.creditPack.create)).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: false })
+    })
+
+    it('edición sin el campo → no lo cambia', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { name: 'Otro nombre' })
+      expect(guardado(prismaMock.creditPack.update)).not.toHaveProperty('validityStartsOnFirstClass')
+    })
+
+    it('edición que sólo cambia los días (30 → 15) → sigue prendido', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityDays: 15 })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityDays: 15, validityStartsOnFirstClass: true })
+    })
+
+    it('🔴 un POS viejo manda validityDays: null sin el interruptor → queda apagado, sin error', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityDays: null })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityDays: null, validityStartsOnFirstClass: false })
+    })
+
+    it('prenderlo en un paquete que ya tiene 30 días → prendido; con validityDays: null en la misma edición → apagado', async () => {
+      antes(30, false)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: true })
+
+      prismaMock.creditPack.update.mockClear()
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true, validityDays: null })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('prenderlo en un paquete sin días → apagado', async () => {
+      antes(null, false)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: true })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+    })
+
+    it('apagarlo → apagado; editar el paquete no toca las compras ya vendidas', async () => {
+      antes(30, true)
+      await updateCreditPack('venue-123', 'pack-123', { validityStartsOnFirstClass: false })
+      expect(guardado(prismaMock.creditPack.update)).toMatchObject({ validityStartsOnFirstClass: false })
+      expect(prismaMock.creditPackPurchase.update).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackPurchase.updateMany).not.toHaveBeenCalled()
     })
   })
 
@@ -662,13 +830,50 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditPackPurchase.findMany.mockResolvedValue([])
       prismaMock.creditPackPurchase.count.mockResolvedValue(0)
 
-      await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.ACTIVE })
+      await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.EXHAUSTED })
 
       expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', status: CreditPurchaseStatus.ACTIVE },
+          where: { venueId: 'venue-123', OR: [{ status: CreditPurchaseStatus.EXHAUSTED }] },
         }),
       )
+    })
+
+    // hz:c417f868:D1: más clientes que el tope: se buscan los primeros 5,000 y se dice, no se recorta callado.
+    it.each([
+      [5000, undefined],
+      [5001, true],
+    ])('con %i clientes que coinciden, searchCapped es %s', async (cuantos, searchCapped) => {
+      prismaMock.$queryRaw.mockResolvedValue(Array.from({ length: cuantos }, (_, i) => ({ id: `c${i}` })) as any)
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([])
+      prismaMock.creditPackPurchase.count.mockResolvedValue(0)
+
+      const r = await getCustomerPurchases('venue-123', { search: 'ana' })
+
+      expect((r as { searchCapped?: boolean }).searchCapped).toBe(searchCapped)
+      const { where } = prismaMock.creditPackPurchase.findMany.mock.calls.at(-1)![0] as any
+      expect(where.AND.customerId.in).toHaveLength(5000)
+    })
+
+    // hz:c222f6db:D4: filtro y etiqueta salen del mismo instante: si vence mientras la base contesta, «Activo» no trae una que diga «Expirado».
+    it('decides displayStatus with the same instant as the filter', async () => {
+      const vence = new Date('2030-01-01T06:00:00.000Z')
+      jest.useFakeTimers({ now: vence.getTime() - 1 })
+      try {
+        prismaMock.creditPackPurchase.findMany.mockImplementation(async () => {
+          jest.setSystemTime(vence.getTime() + 1000)
+          return [createMockPurchase({ status: CreditPurchaseStatus.ACTIVE, expiresAt: vence, itemBalances: [] })]
+        })
+        prismaMock.creditPackPurchase.count.mockResolvedValue(1)
+
+        const antes = await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.ACTIVE })
+        expect(antes.purchases[0]).toMatchObject({ status: 'ACTIVE', displayStatus: 'ACTIVE' })
+
+        const despues = await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.EXPIRED })
+        expect(despues.purchases[0]).toMatchObject({ status: 'ACTIVE', displayStatus: 'EXPIRED' })
+      } finally {
+        jest.useRealTimers()
+      }
     })
 
     it('should return correct pagination metadata', async () => {
@@ -714,7 +919,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          orderBy: { purchasedAt: 'desc' },
+          orderBy: [{ purchasedAt: 'desc' }, { id: 'desc' }],
         }),
       )
     })
@@ -770,13 +975,29 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditTransaction.findMany.mockResolvedValue([])
       prismaMock.creditTransaction.count.mockResolvedValue(0)
 
-      await getTransactionHistory('venue-123', { type: CreditTransactionType.REDEEM })
+      await getTransactionHistory('venue-123', { type: [CreditTransactionType.REDEEM, CreditTransactionType.ADJUST] })
 
       expect(prismaMock.creditTransaction.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', type: CreditTransactionType.REDEEM },
+          where: { venueId: 'venue-123', type: { in: [CreditTransactionType.REDEEM, CreditTransactionType.ADJUST] } },
         }),
       )
+    })
+
+    // hz:bc31488e:D1: como en Compras: más clientes que el tope se dice, no se recorta callado.
+    it.each([
+      [5000, undefined],
+      [5001, true],
+    ])('con %i clientes que coinciden, searchCapped es %s', async (cuantos, searchCapped) => {
+      prismaMock.$queryRaw.mockResolvedValue(Array.from({ length: cuantos }, (_, i) => ({ id: `c${i}` })) as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.creditTransaction.count.mockResolvedValue(0)
+
+      const r = await getTransactionHistory('venue-123', { search: 'ana' })
+
+      expect((r as { searchCapped?: boolean }).searchCapped).toBe(searchCapped)
+      const { where } = prismaMock.creditTransaction.findMany.mock.calls.at(-1)![0] as any
+      expect(where.AND.customerId.in).toHaveLength(5000)
     })
 
     it('should return correct pagination metadata', async () => {
@@ -805,7 +1026,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditTransaction.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         }),
       )
     })
@@ -890,6 +1111,7 @@ describe('Credit Pack Dashboard Service', () => {
           createdById: 'staff-123',
         },
       })
+      expect(recalcularVigencia).toHaveBeenCalledWith(prismaMock, ['purchase-123'])
     })
 
     it('should throw NotFoundError for invalid balance ID', async () => {
@@ -922,7 +1144,7 @@ describe('Credit Pack Dashboard Service', () => {
           id: 'purchase-123',
           venueId: 'venue-123',
           customerId: 'customer-123',
-          status: CreditPurchaseStatus.EXHAUSTED,
+          status: CreditPurchaseStatus.REFUNDED,
           expiresAt: null,
         },
       })
@@ -930,6 +1152,25 @@ describe('Credit Pack Dashboard Service', () => {
 
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow(BadRequestError)
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow('La compra de creditos ya no esta activa')
+    })
+
+    // hz:b32ef103:D1 (Codex r1 #1): otra persona usó los últimos y la compra ya pasó a «Agotado»: se dice que no quedan, no «ya no está activa».
+    // r2 #3: también si el saldo se leyó un instante antes de que se agotara (3) y el estado un instante después: EXHAUSTED es «no queda nada».
+    it.each([0, 3])('una compra agotada dice que no quedan (saldo leído: %i)', async leido => {
+      const mockBalance = createMockBalance({
+        remainingQuantity: leido,
+        creditPackPurchase: {
+          id: 'purchase-123',
+          venueId: 'venue-123',
+          customerId: 'customer-123',
+          status: CreditPurchaseStatus.EXHAUSTED,
+          expiresAt: null,
+        },
+      })
+      prismaMock.creditItemBalance.findUnique.mockResolvedValue(mockBalance)
+      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123', undefined, undefined, 3)).rejects.toThrow(
+        new BadRequestError('No hay creditos disponibles para canjear'),
+      )
     })
 
     it('should throw BadRequestError when credits expired', async () => {
@@ -976,8 +1217,10 @@ describe('Credit Pack Dashboard Service', () => {
           expiresAt: FUTURE_EXPIRES_AT,
         },
       })
-      prismaMock.creditItemBalance.findUnique.mockResolvedValue(mockBalance)
-      // Para cuando escribe, la fila ya está en 0: la condición no la encuentra.
+      // Para cuando escribe, la fila ya está en 0: la condición no la encuentra, y al releerla se ve ese 0.
+      prismaMock.creditItemBalance.findUnique
+        .mockResolvedValueOnce(mockBalance)
+        .mockResolvedValueOnce(createMockBalance({ remainingQuantity: 0 }))
       prismaMock.creditItemBalance.updateMany.mockResolvedValue({ count: 0 } as any)
 
       await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123')).rejects.toThrow(
@@ -986,6 +1229,26 @@ describe('Credit Pack Dashboard Service', () => {
       expect(prismaMock.creditItemBalance.update).not.toHaveBeenCalled()
       expect(prismaMock.creditTransaction.create).not.toHaveBeenCalled()
       expect(prismaMock.creditPackPurchase.update).not.toHaveBeenCalled()
+    })
+
+    // hz:b32ef103:D1 (Codex r2 #2): bajó a 1, no alcanzó, y para cuando se relee alguien ya regresó créditos. No se inventa un número.
+    it('si al releer ya alcanzan otra vez, dice que cambió justo ahora, sin inventar cuántos quedan', async () => {
+      const conCinco = createMockBalance({
+        remainingQuantity: 5,
+        creditPackPurchase: {
+          id: 'purchase-123',
+          venueId: 'venue-123',
+          customerId: 'customer-123',
+          status: CreditPurchaseStatus.ACTIVE,
+          expiresAt: FUTURE_EXPIRES_AT,
+        },
+      })
+      prismaMock.creditItemBalance.findUnique.mockResolvedValueOnce(conCinco).mockResolvedValueOnce(conCinco)
+      prismaMock.creditItemBalance.updateMany.mockResolvedValue({ count: 0 } as any)
+      await expect(redeemItemManually('venue-123', 'balance-123', 'staff-123', undefined, undefined, 3)).rejects.toThrow(
+        new BadRequestError('Los créditos cambiaron justo ahora y no se descontó nada: vuelve a intentar'),
+      )
+      expect(prismaMock.creditTransaction.create).not.toHaveBeenCalled()
     })
 
     it('should mark purchase as EXHAUSTED when all balances reach 0', async () => {
@@ -1238,6 +1501,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       prismaMock.creditItemBalance.update.mockResolvedValue({ ...mockBalance, remainingQuantity: 5 })
       prismaMock.creditTransaction.create.mockResolvedValue(createMockTransaction({ type: 'ADJUST', quantity: 5 }))
+      prismaMock.$queryRaw.mockResolvedValue([{ status: CreditPurchaseStatus.EXHAUSTED }] as any)
 
       await adjustItemBalance('venue-123', 'balance-123', 5, 'Devolucion de creditos', 'staff-123')
 
@@ -1314,6 +1578,40 @@ describe('Credit Pack Dashboard Service', () => {
 
       // Should not throw — remaining 3 + (-3) = 0, which is valid
       await expect(adjustItemBalance('venue-123', 'balance-123', -3, 'Zero out', 'staff-123')).resolves.toBeDefined()
+    })
+
+    // hz:b32ef103:D3: el estado sigue al saldo también al bajar, igual que en el canje.
+    describe('ajuste a la baja y el estado de la compra', () => {
+      const bajarA0 = async (estado: CreditPurchaseStatus, otrosConSaldo: unknown[]) => {
+        prismaMock.creditItemBalance.findUnique.mockResolvedValue(
+          createMockBalance({
+            remainingQuantity: 3,
+            creditPackPurchase: { id: 'purchase-123', venueId: 'venue-123', customerId: 'customer-123', status: estado },
+          }),
+        )
+        prismaMock.creditTransaction.create.mockResolvedValue(createMockTransaction({ type: 'ADJUST', quantity: -3 }))
+        prismaMock.$queryRaw.mockResolvedValue([{ status: estado }] as any)
+        prismaMock.creditItemBalance.findMany.mockResolvedValue(otrosConSaldo as any)
+        await adjustItemBalance('venue-123', 'balance-123', -3, 'Zero out', 'staff-123')
+      }
+
+      it('sin ningún saldo, la compra pasa a EXHAUSTED', async () => {
+        await bajarA0(CreditPurchaseStatus.ACTIVE, [])
+        expect(prismaMock.creditPackPurchase.update).toHaveBeenCalledWith({
+          where: { id: 'purchase-123' },
+          data: { status: CreditPurchaseStatus.EXHAUSTED },
+        })
+      })
+
+      it('si otro renglón todavía tiene saldo, la compra sigue ACTIVE', async () => {
+        await bajarA0(CreditPurchaseStatus.ACTIVE, [createMockBalance({ id: 'balance-456', remainingQuantity: 1 })])
+        expect(prismaMock.creditPackPurchase.update).not.toHaveBeenCalled()
+      })
+
+      it('una compra EXPIRED no cambia de estado', async () => {
+        await bajarA0(CreditPurchaseStatus.EXPIRED, [])
+        expect(prismaMock.creditPackPurchase.update).not.toHaveBeenCalled()
+      })
     })
   })
 
@@ -1502,7 +1800,7 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditPackPurchase.findFirst).toHaveBeenCalledWith({
         where: { id: 'purchase-123', venueId: 'venue-123' },
-        include: { itemBalances: true },
+        include: { itemBalances: true, orderItem: { select: { order: { select: { orderNumber: true } } } } },
       })
     })
 
@@ -1746,6 +2044,284 @@ describe('Credit Pack Dashboard Service', () => {
 
         expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function))
       })
+    })
+  })
+
+  // ==========================================
+  // D679 · paquete Ilimitado: la marca sólo sale del renglón (Inventario 2, W1–W5)
+  // ==========================================
+
+  describe('D679 · paquete Ilimitado: alta y edición', () => {
+    const ILIMITADO = { id: 'item-ili', productId: 'prod-lagree', quantity: 99999, unlimited: true }
+    const productos = (...ids: string[]) => prismaMock.product.findMany.mockResolvedValue(ids.map(id => ({ id })))
+    const conPaquete = (items: Array<Record<string, unknown>>, validityDays: number | null = 30) => {
+      prismaMock.creditPack.findFirst.mockResolvedValue(createMockPack({ validityDays }))
+      prismaMock.creditPack.findUnique.mockResolvedValue({ validityDays, items })
+      prismaMock.creditPack.update.mockResolvedValue(createMockPack())
+    }
+    const nadaCambio = () => {
+      expect(prismaMock.creditPackItem.create).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackItem.update).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackItem.deleteMany).not.toHaveBeenCalled()
+      expect(prismaMock.creditPack.update).not.toHaveBeenCalled()
+    }
+
+    describe('alta (W1)', () => {
+      // `null` = sin vigencia (un `undefined` explícito tomaría el default de 30).
+      const alta = (items: Array<Record<string, unknown>>, validityDays: number | null = 30) =>
+        createCreditPack('venue-123', { name: 'Ilimitado', price: 2500, validityDays: validityDays ?? undefined, items: items as any })
+      const itemsCreados = () => prismaMock.creditPack.create.mock.calls[0][0].data.items.create
+
+      it('crea un Ilimitado sin cantidad: quantity 99999 y unlimited true', async () => {
+        productos('prod-lagree')
+        prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+        await alta([{ productId: 'prod-lagree', unlimited: true }])
+        expect(itemsCreados()).toEqual([{ productId: 'prod-lagree', quantity: 99999, unlimited: true }])
+      })
+
+      it('aunque llegue otra cantidad, el renglón Ilimitado guarda 99999', async () => {
+        productos('prod-lagree')
+        prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+        await alta([{ productId: 'prod-lagree', quantity: 10, unlimited: true }])
+        expect(itemsCreados()).toEqual([{ productId: 'prod-lagree', quantity: 99999, unlimited: true }])
+      })
+
+      it('alta sin la llave con 99999 es normal', async () => {
+        productos('prod-lagree')
+        prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+        await alta([{ productId: 'prod-lagree', quantity: 99999 }], null)
+        expect(itemsCreados()).toEqual([{ productId: 'prod-lagree', quantity: 99999 }])
+      })
+
+      it('rechaza un Ilimitado sin vigencia, antes de crear nada (ni en Stripe)', async () => {
+        productos('prod-lagree')
+        mockStripeInstance.products.create.mockClear()
+        await expect(alta([{ productId: 'prod-lagree', unlimited: true }], null)).rejects.toMatchObject({
+          statusCode: 400,
+          code: 'CREDIT_UNLIMITED_NEEDS_VALIDITY',
+          message: 'Un paquete Ilimitado necesita días de vigencia.',
+        })
+        expect(prismaMock.creditPack.create).not.toHaveBeenCalled()
+        expect(mockStripeInstance.products.create).not.toHaveBeenCalled()
+      })
+
+      it('renglón normal sin cantidad → 400 «La cantidad debe ser mayor a 0»', async () => {
+        productos('prod-lagree')
+        await expect(alta([{ productId: 'prod-lagree' }])).rejects.toMatchObject({
+          statusCode: 400,
+          message: 'La cantidad debe ser mayor a 0',
+        })
+        expect(prismaMock.creditPack.create).not.toHaveBeenCalled()
+      })
+    })
+
+    describe('edición (W2–W5)', () => {
+      it('toma el candado del paquete antes de leer sus renglones', async () => {
+        conPaquete([ILIMITADO])
+        await updateCreditPack('venue-123', 'pack-123', { name: 'Otro nombre' })
+        expect(prismaMock.$queryRaw).toHaveBeenCalled()
+        expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.creditPack.findUnique.mock.invocationCallOrder[0])
+      })
+
+      it('rechaza quitar la vigencia de un paquete con un Ilimitado', async () => {
+        conPaquete([ILIMITADO])
+        await expect(updateCreditPack('venue-123', 'pack-123', { validityDays: null })).rejects.toMatchObject({
+          code: 'CREDIT_UNLIMITED_NEEDS_VALIDITY',
+        })
+        nadaCambio()
+      })
+
+      it('editor viejo reenvía el mismo producto con 99999 sin la llave: sigue Ilimitado (nada que escribir)', async () => {
+        conPaquete([ILIMITADO])
+        productos('prod-lagree')
+        await updateCreditPack('venue-123', 'pack-123', { items: [{ productId: 'prod-lagree', quantity: 99999 }] as any })
+        expect(prismaMock.creditPackItem.update).not.toHaveBeenCalled()
+        expect(prismaMock.creditPackItem.create).not.toHaveBeenCalled()
+      })
+
+      it('editor viejo escribe 10 en el renglón Ilimitado: sigue Ilimitado con 99999', async () => {
+        conPaquete([ILIMITADO])
+        productos('prod-lagree')
+        await updateCreditPack('venue-123', 'pack-123', { items: [{ productId: 'prod-lagree', quantity: 10 }] as any })
+        expect(prismaMock.creditPackItem.update).not.toHaveBeenCalled()
+      })
+
+      it('renglón nuevo de 99999 sin la llave es normal', async () => {
+        conPaquete([{ id: 'item-a', productId: 'prod-a', quantity: 5, unlimited: false }], null)
+        productos('prod-a', 'prod-b')
+        await updateCreditPack('venue-123', 'pack-123', {
+          items: [
+            { productId: 'prod-a', quantity: 5 },
+            { productId: 'prod-b', quantity: 99999 },
+          ] as any,
+        })
+        expect(prismaMock.creditPackItem.create).toHaveBeenCalledWith({
+          data: { creditPackId: 'pack-123', productId: 'prod-b', quantity: 99999 },
+        })
+      })
+
+      it('renglón nuevo con unlimited:true es Ilimitado', async () => {
+        conPaquete([{ id: 'item-a', productId: 'prod-a', quantity: 5, unlimited: false }])
+        productos('prod-a', 'prod-b')
+        await updateCreditPack('venue-123', 'pack-123', {
+          items: [
+            { productId: 'prod-a', quantity: 5, unlimited: false },
+            { productId: 'prod-b', unlimited: true },
+          ] as any,
+        })
+        expect(prismaMock.creditPackItem.create).toHaveBeenCalledWith({
+          data: { creditPackId: 'pack-123', productId: 'prod-b', quantity: 99999, unlimited: true },
+        })
+      })
+
+      it('el panel nuevo vuelve Ilimitado un renglón que ya existía, y lo regresa a normal con su cantidad', async () => {
+        conPaquete([{ id: 'item-a', productId: 'prod-a', quantity: 5, unlimited: false }])
+        productos('prod-a')
+        await updateCreditPack('venue-123', 'pack-123', { items: [{ productId: 'prod-a', unlimited: true }] as any })
+        expect(prismaMock.creditPackItem.update).toHaveBeenCalledWith({
+          where: { id: 'item-a' },
+          data: { quantity: 99999, unlimited: true },
+        })
+
+        jest.clearAllMocks()
+        conPaquete([{ id: 'item-a', productId: 'prod-a', quantity: 99999, unlimited: true }])
+        productos('prod-a')
+        await updateCreditPack('venue-123', 'pack-123', { items: [{ productId: 'prod-a', quantity: 10, unlimited: false }] as any })
+        expect(prismaMock.creditPackItem.update).toHaveBeenCalledWith({ where: { id: 'item-a' }, data: { quantity: 10, unlimited: false } })
+      })
+
+      it('volverlo Ilimitado sin vigencia se rechaza; con la vigencia en la misma petición pasa', async () => {
+        conPaquete([{ id: 'item-a', productId: 'prod-a', quantity: 5, unlimited: false }], null)
+        productos('prod-a')
+        await expect(
+          updateCreditPack('venue-123', 'pack-123', { items: [{ productId: 'prod-a', unlimited: true }] as any }),
+        ).rejects.toMatchObject({ code: 'CREDIT_UNLIMITED_NEEDS_VALIDITY' })
+        nadaCambio()
+
+        conPaquete([{ id: 'item-a', productId: 'prod-a', quantity: 5, unlimited: false }], null)
+        productos('prod-a')
+        await updateCreditPack('venue-123', 'pack-123', { validityDays: 30, items: [{ productId: 'prod-a', unlimited: true }] as any })
+        expect(prismaMock.creditPackItem.update).toHaveBeenCalledWith({
+          where: { id: 'item-a' },
+          data: { quantity: 99999, unlimited: true },
+        })
+      })
+
+      it('editor viejo cambia el producto del renglón Ilimitado → CREDIT_UNLIMITED_EDIT_IN_PANEL y nada cambia', async () => {
+        conPaquete([ILIMITADO])
+        productos('prod-otro')
+        await expect(
+          updateCreditPack('venue-123', 'pack-123', { items: [{ productId: 'prod-otro', quantity: 99999 }] as any }),
+        ).rejects.toMatchObject({
+          statusCode: 400,
+          code: 'CREDIT_UNLIMITED_EDIT_IN_PANEL',
+          message: 'Este paquete tiene un renglón Ilimitado: cambia sus productos desde el panel actualizado.',
+        })
+        nadaCambio()
+      })
+
+      it('en un paquete mixto, cambia el producto del renglón NORMAL → mismo rechazo', async () => {
+        conPaquete([ILIMITADO, { id: 'item-shake', productId: 'prod-shake', quantity: 2, unlimited: false }])
+        productos('prod-lagree', 'prod-jugo')
+        await expect(
+          updateCreditPack('venue-123', 'pack-123', {
+            items: [
+              { productId: 'prod-lagree', quantity: 99999 },
+              { productId: 'prod-jugo', quantity: 2 },
+            ] as any,
+          }),
+        ).rejects.toMatchObject({ code: 'CREDIT_UNLIMITED_EDIT_IN_PANEL' })
+        nadaCambio()
+      })
+
+      it('editor viejo vuelve a guardar un paquete NORMAL de 99999 sin vigencia: sigue normal y guarda', async () => {
+        conPaquete([{ id: 'item-a', productId: 'prod-a', quantity: 99999, unlimited: false }], null)
+        productos('prod-a')
+        await updateCreditPack('venue-123', 'pack-123', { name: 'Mucho', items: [{ productId: 'prod-a', quantity: 99999 }] as any })
+        expect(prismaMock.creditPack.update).toHaveBeenCalled()
+        expect(prismaMock.creditPackItem.update).not.toHaveBeenCalled()
+      })
+    })
+  })
+
+  // D679 (N4, N5, faltas)
+  describe('D679 · Ilimitado: ajuste, reembolso y faltas', () => {
+    it('adjustItemBalance en Ilimitado → NO_ADJUST, sin «dejaría el balance en 99999» y sin escribir', async () => {
+      prismaMock.creditItemBalance.findUnique.mockResolvedValue(
+        createMockBalance({
+          unlimited: true,
+          remainingQuantity: 99999,
+          creditPackPurchase: { id: 'purchase-123', venueId: 'venue-123', customerId: 'customer-123', status: 'ACTIVE' },
+        }),
+      )
+      const error = await adjustItemBalance('venue-123', 'balance-123', -100000, 'x', 'staff-123').catch(e => e)
+      expect(error).toMatchObject({
+        statusCode: 400,
+        code: 'CREDIT_UNLIMITED_NO_ADJUST',
+        message: 'Un paquete Ilimitado no tiene saldo que ajustar.',
+      })
+      expect(prismaMock.creditTransaction.create).not.toHaveBeenCalled()
+    })
+
+    it('reembolsar un Ilimitado sin usar: creditsVoided 0 y ilimitadosAnulados 1', async () => {
+      prismaMock.creditPackPurchase.findFirst.mockResolvedValue(
+        createMockPurchase({
+          itemBalances: [createMockBalance({ id: 'b-ili', unlimited: true, originalQuantity: 99999, remainingQuantity: 99999 })],
+        }),
+      )
+      prismaMock.creditItemBalance.update.mockResolvedValue({})
+      prismaMock.creditTransaction.create.mockResolvedValue({})
+      prismaMock.creditPackPurchase.update.mockResolvedValue({})
+
+      await refundPurchase('venue-123', 'purchase-123', 'staff-123', 'reembolso')
+
+      expect(logAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'CREDIT_PACK_PURCHASE_REFUNDED',
+          data: expect.objectContaining({ creditsVoided: 0, ilimitadosAnulados: 1 }),
+        }),
+      )
+    })
+
+    it('getCustomerPurchases: sólo las compras con un Ilimitado traen faltas, contadas por reserva', async () => {
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([
+        createMockPurchase({ id: 'p-ili', itemBalances: [createMockBalance({ unlimited: true })] }),
+        createMockPurchase({ id: 'p-normal', itemBalances: [createMockBalance({ unlimited: false })] }),
+      ])
+      prismaMock.creditPackPurchase.count.mockResolvedValue(2)
+      prismaMock.creditTransaction.groupBy
+        .mockResolvedValueOnce([{ creditPackPurchaseId: 'p-ili', reservationId: 'r-1' }]) // no llegó
+        .mockResolvedValueOnce([
+          { creditPackPurchaseId: 'p-ili', reservationId: 'r-2' },
+          { creditPackPurchaseId: 'p-ili', reservationId: 'r-3' },
+        ]) // tarde
+
+      const result = await getCustomerPurchases('venue-123', { customerId: 'customer-123' })
+
+      expect((result.purchases[0] as any).faltas).toEqual({ noLlego: 1, cancelTarde: 2 })
+      expect((result.purchases[1] as any).faltas).toBeUndefined()
+      expect(prismaMock.creditTransaction.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          by: ['creditPackPurchaseId', 'reservationId'],
+          where: expect.objectContaining({ creditPackPurchaseId: { in: ['p-ili'] } }),
+        }),
+      )
+    })
+
+    it('getCustomerPurchases sin Ilimitados no consulta faltas (como hoy)', async () => {
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([createMockPurchase({ itemBalances: [createMockBalance()] })])
+      prismaMock.creditPackPurchase.count.mockResolvedValue(1)
+      await getCustomerPurchases('venue-123', {})
+      expect(prismaMock.creditTransaction.groupBy).not.toHaveBeenCalled()
+    })
+  })
+
+  // Codex código r2 #3: la lista que lee el POS de ANDROID (y con la que se firma la foto) sale de una lectura consistente.
+  it('getCreditPacks lee paquetes y renglones en una sola foto de la base (REPEATABLE READ)', async () => {
+    prismaMock.creditPack.findMany.mockResolvedValue([])
+    await getCreditPacks('venue-123')
+    expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
     })
   })
 })

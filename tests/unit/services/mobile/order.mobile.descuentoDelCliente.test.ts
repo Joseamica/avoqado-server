@@ -22,7 +22,7 @@ jest.mock('@/middlewares/permissionFlag.middleware', () => ({
 import { Decimal } from '@prisma/client/runtime/library'
 import type { Request, Response } from 'express'
 import { ForbiddenError, RegaloSinPermisoError } from '@/errors/AppError'
-import { autoridadDeLaVenta, leerVentaDeMostrador } from '@/controllers/mobile/order.mobile.controller'
+import { autoridadDeLaVenta, credencialDelDescuentoDeCuenta, leerVentaDeMostrador } from '@/controllers/mobile/order.mobile.controller'
 import { checkDescuentoDelCliente, traeDescuentoDelCliente } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -98,6 +98,8 @@ beforeEach(() => {
     venueId: 'venue-1',
     active: true,
   }))
+  // D6 · B v2 (Codex código r1 #1): el gerente del PIN de D4 se lee activo (todos lo están aquí).
+  prismaMock.staffVenue.findMany.mockImplementation(async ({ where }: any) => (where.id.in as string[]).map(id => ({ id })))
   prismaMock.product.findMany.mockResolvedValue([playera])
   prismaMock.modifier.findMany.mockResolvedValue([])
   prismaMock.discount.findMany.mockResolvedValue([])
@@ -325,14 +327,14 @@ describe('el uso del descuento del catálogo cuenta, como con orderDiscountId', 
 
   it('un 403 no cuenta nada; sin etiqueta tampoco (el libre de hoy)', async () => {
     await expect(vender()).rejects.toMatchObject({ statusCode: 403 })
-    await vender({ descuentoDelCliente: undefined })
+    await vender({ descuentoDelCliente: undefined, descuentoConPermisoPropio: true })
     expect(usosContados()).toEqual([])
   })
 })
 
 describe('3h · regresión: lo de hoy no cambia', () => {
   it('descuento libre SIN etiqueta: la fila de siempre, sin bitácora del cliente ni lectura de tokens', async () => {
-    await vender({ descuentoDelCliente: undefined })
+    await vender({ descuentoDelCliente: undefined, descuentoConPermisoPropio: true })
     const [fila] = filasCreadas()
     expect(fila).toMatchObject({ name: 'Descuento de la cuenta', isManual: true, appliedById: 'sv-staff-1' })
     expect(fila).not.toHaveProperty('isAutomatic')
@@ -342,7 +344,7 @@ describe('3h · regresión: lo de hoy no cambia', () => {
   })
 
   it('TPV vieja con orderDiscountId y discount 0: el descuento de catálogo de siempre', async () => {
-    await vender({ descuentoDelCliente: undefined, discount: 0, orderDiscountId: 'disc-1' })
+    await vender({ descuentoDelCliente: undefined, discount: 0, orderDiscountId: 'disc-1', descuentoConPermisoPropio: true })
     expect(filasCreadas()[0]).toMatchObject({ discountId: 'disc-1', name: 'Cliente frecuente', type: 'PERCENTAGE' })
     expect(filasCreadas()[0]).not.toHaveProperty('isAutomatic')
     expect(descuentoAplicado()).toEqual([])
@@ -452,14 +454,16 @@ describe('guard y puente al servicio (las dos rutas comparten checkPromotionGuar
   it('con discounts:apply: pasa y el servicio recibe descuentoConPermisoPropio por autoridadDeLaVenta', async () => {
     const r = req(conEtiqueta())
     expect(await correr(r)).toHaveBeenCalledWith()
-    expect(await autoridadDeLaVenta(r, venta())).toMatchObject({ descuentoConPermisoPropio: true, performedBy: 'staff-1' })
+    expect(await autoridadDeLaVenta(r, venta())).toMatchObject({ performedBy: 'staff-1' })
+    // D6 · B: el marcador viaja con la credencial del descuento de cuenta (`credencialDelDescuentoDeCuenta`).
+    expect(credencialDelDescuentoDeCuenta(r, {})).toMatchObject({ descuentoConPermisoPropio: true })
   })
 
   it('sin discounts:apply y con token: pasa al servicio SIN el marcador (el servicio valida el token)', async () => {
     tiene.mockResolvedValue(false)
     const r = req(conEtiqueta({ autorizacionDelDescuento: 'tok-1' }))
     expect(await correr(r)).toHaveBeenCalledWith()
-    expect(await autoridadDeLaVenta(r, venta({ autorizacionDelDescuento: 'tok-1' }))).toMatchObject({ descuentoConPermisoPropio: false })
+    expect(credencialDelDescuentoDeCuenta(r, {})).toMatchObject({ descuentoConPermisoPropio: false })
   })
 
   it('🔴 3e · sin discounts:apply y sin token: 403 en el guard con el texto fijo', async () => {
@@ -473,7 +477,7 @@ describe('guard y puente al servicio (las dos rutas comparten checkPromotionGuar
 
   it('el marcador es de ESTE request: otro request sin el guard no lo hereda', async () => {
     await correr(req(conEtiqueta()))
-    expect(await autoridadDeLaVenta(req(conEtiqueta()), venta())).toMatchObject({ descuentoConPermisoPropio: false })
+    expect(credencialDelDescuentoDeCuenta(req(conEtiqueta()), {})).toMatchObject({ descuentoConPermisoPropio: false })
   })
 
   it('🔴 si la base falla al resolver el permiso: error (nunca «tiene permiso»)', async () => {

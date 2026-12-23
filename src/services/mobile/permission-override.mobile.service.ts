@@ -12,11 +12,15 @@
  */
 
 import { randomUUID } from 'crypto'
-import { StaffRole } from '@prisma/client'
+import { Prisma, StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { ForbiddenError } from '@/errors/AppError'
+import { evaluatePermissionList } from '@/lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcedeSinQueQuitarConceda } from '@/lib/permisosDelRol'
 import { llaveDelDescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
+import { ParaLaHuella, revisarPinDeLaHuella } from '@/services/mobile/dactilar/pinDeLaHuella'
+import { cajaDeLaLlave } from '@/lib/llaveDelCierre'
 
 /** Vida del token. Suficiente para reintentar la request, corto para no dejar la terminal elevada. */
 export const OVERRIDE_TTL_MS = 60_000
@@ -52,6 +56,24 @@ export class OverrideDisabledError extends Error {
   constructor() {
     super('Este negocio no tiene activada la autorización con código de encargado')
     this.name = 'OverrideDisabledError'
+  }
+}
+
+/** Permisos 4d-3: el PIN de «Cerrar caja» es para una caja que ya no está abierta (otro aparato la cerró) o no es de esta sucursal. */
+export class CajaNoAbiertaParaCerrarError extends Error {
+  readonly code = 'CAJA_NO_ABIERTA' as const
+  constructor() {
+    super('Esa caja ya no está abierta. Vuelve a abrir Caja.')
+    this.name = 'CajaNoAbiertaParaCerrarError'
+  }
+}
+
+/** Permisos 4d-3: no se pudo saber quién pide cerrar la caja; el cierre busca la autorización por esa persona. */
+export class CierreSinQuienLoPideError extends Error {
+  readonly code = 'CIERRE_SIN_QUIEN_LO_PIDE' as const
+  constructor() {
+    super('No se pudo saber quién cierra la caja. Vuelve a entrar e inténtalo otra vez.')
+    this.name = 'CierreSinQuienLoPideError'
   }
 }
 
@@ -95,20 +117,32 @@ async function staffVenueCan(params: {
     return evaluatePermissionList(permissionSet.permissions as string[], requiredPermission)
   }
 
-  const venueRolePermission = await prisma.venueRolePermission.findUnique({
+  const fila = await prisma.venueRolePermission.findUnique({
     where: { venueId_role: { venueId, role } },
-    select: { permissions: true, deniedPermissions: true },
+    select: SELECT_FILA_DE_ROL,
   })
+  // 🔴 En una fila heredada, las DOS lecturas con AND (Codex, B3b código r2, N1): aplicar exclusiones re-resuelve
+  // dependencias y podía HABILITAR un token que sin ellas se rechazaba. Ver `filaConcedeSinQueQuitarConceda`.
+  return filaConcedeSinQueQuitarConceda(role, fila, requiredPermission)
+}
 
-  const customPermissions = venueRolePermission ? (venueRolePermission.permissions as string[]) : null
-  const deniedPermissions = venueRolePermission ? ((venueRolePermission.deniedPermissions as string[]) ?? null) : null
-  // 🔴 Las DOS lecturas, con AND (Codex, B3b código r2, N1): aplicar exclusiones re-resuelve dependencias —excluir
-  // `scale:use` abre `scale:*` y `scale:configure` agrega `tpv-settings:*`—, así que la lectura con exclusiones sola
-  // podía HABILITAR un token que sin ellas se rechazaba. Quitar un permiso sólo puede quitar: el PIN exige las dos.
-  return (
-    hasPermission(role, customPermissions, requiredPermission) &&
-    hasPermission(role, customPermissions, requiredPermission, deniedPermissions)
-  )
+/**
+ * ¿El gerente cuyo PIN ya se gastó en esta petición (`authContext.overrideAuthorizedBy`) tiene también `permission`? Misma
+ * evaluación que al crear un PIN: membresía activa de este negocio, de una persona activa, por su permissionSet o su rol.
+ * Lanza si la base falla (quien llama decide; nunca «sí»).
+ */
+export async function gerenteDelPinPuede(venueId: string, staffVenueId: string, permission: string): Promise<boolean> {
+  const gerente = await prisma.staffVenue.findFirst({
+    where: { id: staffVenueId, venueId, active: true, staff: { active: true } },
+    select: { role: true, permissionSetId: true, permissionSet: true },
+  })
+  if (!gerente) return false
+  return staffVenueCan({
+    venueId,
+    role: gerente.role,
+    permissionSet: gerente.permissionSetId ? (gerente.permissionSet as any) : null,
+    requiredPermission: permission,
+  })
 }
 
 export async function createPermissionOverride(params: {
@@ -118,9 +152,12 @@ export async function createPermissionOverride(params: {
   requestedById?: string | null
   /** `pay-out:<localId>:<centavos>`: ata la autorización a UNA operación (vive 7 días, ver `OVERRIDE_TTL_ATADO_MS`). */
   operationKey?: string | null
+  /** Huella en lugar del PIN (hz:45c542ef:D1): la caja reconoció el dedo del gerente y manda SU PIN guardado. Sólo vale como él y con su
+   *  huella vigente; si no, `HUELLA_PIN_VIEJO` (422), nunca el 401 de «Código incorrecto». Sin ella (o `null`): lo de siempre. */
+  huella?: ParaLaHuella | null
   now?: Date
 }): Promise<{ token: string; expiresAt: Date; authorizedBy: { id: string; name: string } }> {
-  const { venueId, pin, permission, requestedById = null, operationKey = null } = params
+  const { venueId, pin, permission, requestedById = null, operationKey = null, huella = null } = params
   const now = params.now ?? new Date()
 
   // 🔴 La puerta va ANTES de mirar el PIN: si el negocio no activó la función,
@@ -130,13 +167,22 @@ export async function createPermissionOverride(params: {
     throw new OverrideDisabledError()
   }
 
+  // Permisos 4d-3 (hz:a3cf9914:D28, «como Square»): la autorización de «Cerrar caja» vale al DARLA (el cierre ya no mira su vencimiento
+  // ni el permiso de hoy del gerente). Por eso se revisa aquí que ESA caja sea de la sucursal y siga abierta, y que se sepa quién la pide.
+  const cajaACerrar = cajaDeLaLlave(operationKey)
+  if (cajaACerrar) {
+    if (!requestedById) throw new CierreSinQuienLoPideError()
+    const caja = await prisma.shift.findFirst({ where: { id: cajaACerrar, venueId }, select: { id: true, status: true } })
+    if (caja?.status !== 'OPEN') throw new CajaNoAbiertaParaCerrarError()
+  }
+
   const staffVenue = await prisma.staffVenue.findFirst({
     // 🔴 Las DOS banderas, igual que el reloj checador
     // (`time-entry.mobile.service.ts`, sus cinco búsquedas): `active` es la
     // membresía en ESTE venue, `staff.active` es la cuenta de la persona. Con
     // sólo la primera, a un gerente dado de baja se le impedía checar entrada
     // mientras su código seguía autorizando reembolsos.
-    where: { venueId, pin, active: true, staff: { active: true } },
+    where: { venueId, pin, active: true, staff: { active: true }, ...(huella ? { id: huella.paraStaffVenueId } : {}) },
     select: {
       id: true,
       role: true,
@@ -145,6 +191,10 @@ export async function createPermissionOverride(params: {
       staff: { select: { firstName: true, lastName: true } },
     },
   })
+
+  // Huella en lugar del PIN: el MISMO rechazo para el PIN ajeno, el inexistente, la huella quitada y la revisión vieja. Va ANTES de
+  // mirar el permiso: una huella que ya no vale no debe enseñar qué puede o no puede autorizar esa persona.
+  if (huella) await revisarPinDeLaHuella({ venueId, ...huella, encontrado: staffVenue ? { staffVenueId: staffVenue.id } : null })
 
   if (!staffVenue) {
     logger.warn('Override rechazado: ningún empleado activo de este venue tiene ese PIN', { venueId, permission })
@@ -217,9 +267,13 @@ export async function consumePermissionOverride(params: {
   permission: string
   route: string
   operationKey?: string | null
+  /** Sólo un token que pidió ESTA persona (`PermissionOverride.requestedById`, su StaffVenue). Hoy sólo el alta de tu propia huella
+   *  (Codex windows-arreglos r2 #6): un token pedido desde la sesión de otra persona no sirve ahí. Sin él: lo de siempre. */
+  requestedById?: string | null
   now?: Date
 }): Promise<{ authorizedById: string } | null> {
   const { token, venueId, permission, route, operationKey = null } = params
+  const deQuienLaPidio = params.requestedById ? { requestedById: params.requestedById } : {}
   const now = params.now ?? new Date()
   // A3 (cierre): sin query string, también si quien llama la mandara (un código de tarjeta viajaba en una).
   const consumedRoute = route.split('?')[0]
@@ -227,7 +281,7 @@ export async function consumePermissionOverride(params: {
   try {
     if (operationKey) {
       const row = await prisma.permissionOverride.findFirst({
-        where: { token, venueId, permission, operationKey, expiresAt: { gt: now } },
+        where: { token, venueId, permission, operationKey, expiresAt: { gt: now }, ...deQuienLaPidio },
         select: { authorizedById: true },
       })
       if (!row) return null
@@ -250,7 +304,7 @@ export async function consumePermissionOverride(params: {
     }
 
     const claimed = await prisma.permissionOverride.updateMany({
-      where: { token, venueId, permission, consumedAt: null, operationKey: null, expiresAt: { gt: now } },
+      where: { token, venueId, permission, consumedAt: null, operationKey: null, expiresAt: { gt: now }, ...deQuienLaPidio },
       data: { consumedAt: now, consumedRoute },
     })
 
@@ -337,6 +391,284 @@ export async function leerAutorizacionDelDescuentoConTope(
   const sufijo = fila?.operationKey?.slice(base.length)
   if (!fila || !sufijo || !/^\d{1,12}$/.test(sufijo)) return null
   return { autorizadoPor: fila.authorizedById, topeCents: Number(sufijo) }
+}
+
+/**
+ * D6 (hz:1d10e3f9:D6, «como Square»): la llave del PIN que un gerente da al TOCAR un descuento de cuenta quien no tiene
+ * `discounts:apply`: `descuento-cuenta:<id del descuento del catálogo | manual>`. Sin monto: el % se recalcula si la cuenta crece.
+ */
+export const llaveDelDescuentoDeCuenta = (etiqueta: string) => `descuento-cuenta:${etiqueta}`
+
+/** D21: el valor que vio el gerente: `p` = diezmilésimas de % (hacia arriba), `m` = centavos. */
+export type ValorDelPin = { tipo: 'p' | 'm'; n: number }
+
+/**
+ * D21 (hz:a3cf9914:D21): la llave del PIN de las cajas nuevas, atada al carrito y al valor:
+ * `descuento-venta:<etiqueta>:<carrito>:<p… | m…>`. null si no es de esta forma.
+ */
+export function leerLlaveDeVenta(llave: string): { etiqueta: string; venta: string; valor: ValorDelPin } | null {
+  const m = /^descuento-venta:([^:\s]+):([A-Za-z0-9-]{8,64}):(p|m)(\d{1,12})$/.exec(llave)
+  return m ? { etiqueta: m[1], venta: m[2], valor: { tipo: m[3] as 'p' | 'm', n: Number(m[4]) } } : null
+}
+
+/**
+ * 🔴 DINERO (D21). ¿El valor del PIN cubre el importe libre que mandó la caja? `m`: el importe no pasa del monto. `p`: no pasa del %
+ * sobre el subtotal BRUTO que mandó la caja, con un centavo de holgura: la caja calcula el % sobre lo que queda tras los descuentos de
+ * renglón (nunca más que el bruto), con su tope y al centavo, así que una venta honesta siempre cabe. Sin subtotal no se puede medir.
+ */
+export function cubreElImporte(valor: ValorDelPin, discountCents: number, subtotalCents: number | undefined): boolean {
+  if (valor.tipo === 'm') return discountCents <= valor.n
+  if (subtotalCents === undefined) return false
+  return discountCents <= Math.ceil((subtotalCents * valor.n) / 1_000_000) + 1
+}
+
+/** D21: lo que la venta dice de sí misma para juzgar una llave atada: su carrito y si el valor de la llave cubre lo que escribe. */
+/** `soloAtada` (4d, Codex código r1 #3): «Cobrar» de la TPV sólo acepta la llave atada; la de cuenta (sin venta ni importe) no le sirve. */
+export type VentaDelPin = { venta: string | null; cuadra: (valor: ValorDelPin) => boolean; soloAtada?: true }
+
+/** D6 · B: lo que pasó al querer gastar el PIN del cuerpo para ESTA venta. `yaUsado`: es de ESE descuento y vigente, pero ya no sirve. */
+export type ReclamoDelPinDeCuenta =
+  | { reclamado: true; autorizadoPor: string; pidio: string | null }
+  /**
+   * `gerenteNoActivo` (B v2 código r1): el gerente que lo autorizó ya no está activo en el negocio; el PIN no se gasta. `noCuadra`
+   * (D21): es de ESE descuento pero de otro carrito o de otro valor; no se gasta.
+   */
+  | { reclamado: false; yaUsado: boolean; gerenteNoActivo?: true; noCuadra?: true }
+
+/**
+ * 🔴 DINERO (D6 · B, hz:1d10e3f9:D6, «el escritor es el único juez»). La venta gasta el PIN en SU transacción sólo si es de
+ * `discounts:apply`, de este negocio, de ESE descuento (`etiqueta` = el que la venta APLICA, no el que dice el cuerpo), vigente y
+ * libre: sirve a UNA venta (si la venta no nace, la reversión lo devuelve). No mira el interruptor del PIN (como toda llave atada:
+ * se autorizó con él prendido). Devuelve quién lo autorizó y quién lo pidió, cada uno sólo si su membresía sigue existiendo (un
+ * borrado definitivo no tumba la venta por la llave foránea, Codex r3 #8); si el gerente ya no está activo, `gerenteNoActivo`. El
+ * reintento de la misma venta (misma llave) devuelve la que ya existe antes de llegar aquí. Límite aceptado (Codex r4 #3): el PIN
+ * lo gana la primera venta que lo reclama.
+ *
+ * D21 (hz:a3cf9914:D21): la llave de las cajas nuevas (`descuento-venta:…`) además sólo sirve a SU carrito (`venta.venta`) y si su valor
+ * cubre lo que la venta escribe (`venta.cuadra`); si no, `noCuadra` sin gastarla. La de las cajas de hoy (`descuento-cuenta:…`), como B v2.
+ */
+export async function reclamarPinDeCuentaEnTx(
+  tx: Pick<Prisma.TransactionClient, 'permissionOverride' | 'staffVenue' | '$executeRaw'>,
+  venueId: string,
+  token: string,
+  etiqueta: string,
+  orderId: string,
+  ahora: Date = new Date(),
+  venta?: VentaDelPin,
+  /** 4d: el cupón de «Cobrar» se autoriza con un PIN de «Canjear cupones»; lo demás, con uno de «Aplicar descuentos». */
+  permiso: 'discounts:apply' | 'coupons:redeem' = 'discounts:apply',
+): Promise<ReclamoDelPinDeCuenta> {
+  const t = token.trim()
+  const vigente = { token: t, venueId, permission: permiso, expiresAt: { gt: ahora } }
+  const llave = (await tx.permissionOverride.findFirst({ where: vigente, select: { operationKey: true } }))?.operationKey
+  if (!llave) return { reclamado: false, yaUsado: false }
+  if (llave === llaveDelDescuentoDeCuenta(etiqueta)) {
+    if (venta?.soloAtada) return { reclamado: false, yaUsado: false, noCuadra: true }
+  } else {
+    const atada = leerLlaveDeVenta(llave)
+    // De OTRO descuento (o de otra operación): no es de éste, como si no lo trajera.
+    if (atada?.etiqueta !== etiqueta) return { reclamado: false, yaUsado: false }
+    if (!venta || atada.venta !== venta.venta || !venta.cuadra(atada.valor)) return { reclamado: false, yaUsado: false, noCuadra: true }
+  }
+  const reclamo = await tx.permissionOverride.updateMany({
+    where: { ...vigente, operationKey: llave, consumedAt: null },
+    data: { consumedAt: ahora, consumedRoute: `venta:${orderId}` },
+  })
+  // Es de ESE descuento y vigente (se acaba de leer): si no se pudo tomar, ya lo gastó otra venta.
+  if (reclamo.count !== 1) return { reclamado: false, yaUsado: true }
+  const fila = await tx.permissionOverride.findFirst({
+    where: { token: t, venueId },
+    select: { authorizedById: true, requestedById: true, expiresAt: true },
+  })
+  if (!fila) return { reclamado: false, yaUsado: true }
+  const vivas = await membresiasVivasEnTx(tx, venueId, [fila.authorizedById, ...(fila.requestedById ? [fila.requestedById] : [])])
+  // Codex B r1 #6 y B v2 código r1 #4: `ahora` se tomó ANTES de esperar los candados (el del UPDATE y el `FOR SHARE` del gerente);
+  // si venció mientras tanto, no sirve. Se mira DESPUÉS del último candado.
+  // Codex código r2 #3: lo que no autoriza no se gasta. En línea la reversión ya lo devolvía; de la cola la venta sí se guarda y el PIN
+  // quedaba «usado» por una venta que entró sin autorización.
+  const devolver = async (r: ReclamoDelPinDeCuenta) => {
+    await tx.permissionOverride.updateMany({
+      where: { token: t, venueId, consumedRoute: `venta:${orderId}` },
+      data: { consumedAt: null, consumedRoute: null },
+    })
+    return r
+  }
+  if (!(fila.expiresAt > new Date())) return devolver({ reclamado: false, yaUsado: false })
+  if (!vivas.has(fila.authorizedById)) return devolver({ reclamado: false, yaUsado: false, gerenteNoActivo: true })
+  return {
+    reclamado: true,
+    autorizadoPor: fila.authorizedById,
+    pidio: fila.requestedById && vivas.has(fila.requestedById) ? fila.requestedById : null,
+  }
+}
+
+/**
+ * D6 · B (Codex B r1 #5, B r2 #3): las membresías ACTIVAS de este negocio (persona activa), con su fila y la de la persona tomadas
+ * (`FOR SHARE`) hasta que la venta confirme: un borrado definitivo o una desactivación a la vez esperan, en vez de tumbar la venta por
+ * la llave foránea o dejar la firma de alguien que ya no está.
+ */
+export async function membresiasVivasEnTx(
+  tx: Pick<Prisma.TransactionClient, 'staffVenue' | '$executeRaw'>,
+  venueId: string,
+  ids: string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  // Codex B v2 plan r1 #4: `FOR SHARE` (no `FOR KEY SHARE`): también espera a quien la desactiva a la vez (el tope de personal, «Quitar»,
+  // la baja de la persona), no sólo al borrado; así lo que se lee activo sigue activo hasta que la venta confirme.
+  await tx.$executeRaw`SELECT 1 FROM "StaffVenue" sv JOIN "Staff" s ON s.id = sv."staffId" WHERE sv.id IN (${Prisma.join(ids)}) FOR SHARE OF sv, s`
+  // Codex B r2 #3: «Quitar» deja la membresía con `active: false`: un gerente quitado (o dado de baja) ya no autoriza, igual que al
+  // emitir el PIN (`createPermissionOverride`, las dos banderas).
+  const filas = await tx.staffVenue.findMany({
+    where: { venueId, id: { in: ids }, active: true, staff: { active: true } },
+    select: { id: true },
+    take: ids.length,
+  })
+  return new Set(filas.map(m => m.id))
+}
+
+/**
+ * Permisos 4d-2 (hz:a3cf9914:D28): el PIN de un pedido en línea de la TPV. `llave` = folio (o guardado) + acción
+ * (`llavesDeAutorizacion.ts`); `permisos` = los de la ruta; `pidio` = el StaffVenue de la sesión; `requerido` = a la sesión le falta
+ * alguno (con todos, el PIN no se lee ni se gasta: sólo sirve para reconocer un reenvío ya aplicado).
+ */
+export type AutorizacionAtada = {
+  token: string
+  llave: string
+  permisos: string[]
+  pidio: string
+  requerido: boolean
+  /** Los de `permisos` que le faltan a la sesión, de la MISMA lectura (Codex código r1 #1: «Ya llegó» dice si puede cobrar). */
+  faltan?: string[]
+  /** Permisos 4e-3 (hz:1c2e2347:D7): con el PIN ya aplicado, el gerente que autorizó (para la bitácora de lo que se enseña con él). */
+  autorizadoPor?: string
+}
+
+type MotivoDelPin = 'NO_SIRVE' | 'GERENTE' | 'CIERRE'
+const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {
+  CIERRE: 'La autorización no sirve para cerrar esta caja. Pide el PIN otra vez.',
+  NO_SIRVE: 'La autorización ya no sirve para este pedido. Pide el PIN otra vez.',
+  GERENTE: 'El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.',
+}
+
+/** Permisos 4e (hz:1c2e2347:D7): con `NO_SIRVE`, el prefijo de la llave dice de qué era el PIN; las demás llaves, «este pedido». */
+const TEXTO_DE_LA_LLAVE: Partial<Record<string, string>> = {
+  cuenta: 'La autorización ya no sirve para esta cuenta. Pide el PIN otra vez.',
+  tarjetas: 'La autorización ya no sirve para esta venta de tarjetas de regalo. Pide el PIN otra vez.',
+  merma: 'La autorización ya no sirve para esta merma. Pide el PIN otra vez.',
+}
+
+/** 403 propio: la TPV lo distingue del «tu puesto no puede» por su `code` y enseña su texto. */
+export class AutorizacionNoSirveError extends ForbiddenError {
+  constructor(motivo: MotivoDelPin, llave = '') {
+    const deLaLlave = motivo === 'NO_SIRVE' ? TEXTO_DE_LA_LLAVE[llave.split(':')[0]] : undefined
+    super(deLaLlave ?? TEXTO_DEL_MOTIVO[motivo], 'AUTORIZACION_NO_SIRVE')
+  }
+}
+
+type DbDelPin = Pick<
+  Prisma.TransactionClient,
+  'permissionOverride' | 'staffVenue' | 'venueSettings' | 'venueRolePermission' | '$executeRaw'
+>
+
+/**
+ * ¿El gerente (membresía activa de una persona activa) tiene HOY todos `permisos`? UNA lectura de su puesto con la conexión que
+ * recibe (Codex plan r1 #3: nunca un permiso leído antes de que el dueño cambiara el puesto y otro después), misma regla que
+ * `staffVenueCan`.
+ */
+export async function gerentePuedeTodosEnTx(db: DbDelPin, venueId: string, staffVenueId: string, permisos: string[]): Promise<boolean> {
+  const gerente = await db.staffVenue.findFirst({
+    where: { id: staffVenueId, venueId, active: true, staff: { active: true } },
+    select: { role: true, permissionSetId: true, permissionSet: true },
+  })
+  if (!gerente) return false
+  if (gerente.permissionSetId && gerente.permissionSet) {
+    const lista = (gerente.permissionSet as { permissions: unknown }).permissions as string[]
+    return permisos.every(p => evaluatePermissionList(lista, p))
+  }
+  const fila = await db.venueRolePermission.findUnique({
+    where: { venueId_role: { venueId, role: gerente.role } },
+    select: SELECT_FILA_DE_ROL,
+  })
+  return permisos.every(p => filaConcedeSinQueQuitarConceda(gerente.role, fila, p))
+}
+
+const filaDelPin = (db: DbDelPin, venueId: string, token: string) =>
+  db.permissionOverride.findFirst({
+    where: { token, venueId },
+    select: {
+      operationKey: true,
+      permission: true,
+      requestedById: true,
+      authorizedById: true,
+      expiresAt: true,
+      consumedAt: true,
+      consumedRoute: true,
+    },
+  })
+
+const esDeEsta = (f: { operationKey: string | null; requestedById: string | null; permission: string }, a: AutorizacionAtada) =>
+  f.operationKey === a.llave && f.requestedById === a.pidio && a.permisos.includes(f.permission)
+
+const interruptorPrendido = async (db: DbDelPin, venueId: string) =>
+  (await db.venueSettings.findUnique({ where: { venueId }, select: { managerPinOverrideEnabled: true } }))?.managerPinOverrideEnabled ===
+  true
+
+/**
+ * 🔴 Gasta el PIN DENTRO de la transacción que cambia el pedido y devuelve quién autorizó. Lanza `AutorizacionNoSirveError` si no es de
+ * su llave, de quien lo pidió, de un permiso de la ruta, vigente, libre, con el interruptor prendido (Codex plan r2 #6: un intento que
+ * nunca se aplicó no sirve si el dueño lo apagó después) y con un gerente activo con TODOS los permisos de la ruta. Lanzar revierte la
+ * transacción entera: el cambio, el gasto y la bitácora no quedan nunca separados.
+ */
+export async function exigirPinDeOperacionEnTx(tx: DbDelPin, venueId: string, a: AutorizacionAtada, ahora?: Date): Promise<string> {
+  const f = await filaDelPin(tx, venueId, a.token)
+  if (!f || !esDeEsta(f, a) || !(f.expiresAt > (ahora ?? new Date())) || !(await interruptorPrendido(tx, venueId))) {
+    throw new AutorizacionNoSirveError('NO_SIRVE', a.llave)
+  }
+  const reclamo = await tx.permissionOverride.updateMany({
+    where: { token: a.token, venueId, operationKey: a.llave, consumedAt: null },
+    data: { consumedAt: ahora ?? new Date(), consumedRoute: a.llave },
+  })
+  if (reclamo.count !== 1) throw new AutorizacionNoSirveError('NO_SIRVE', a.llave)
+  // Con la fila del gerente tomada (`FOR SHARE`) hasta que confirme: una baja a la vez espera.
+  // Y la de quien lo pidió: una cajera quitada o dada de baja después de pedirlo ya no lo usa (Codex plan r3 nuevo #1).
+  const vivas = await membresiasVivasEnTx(tx, venueId, [f.authorizedById, a.pidio])
+  if (!vivas.has(a.pidio)) throw new AutorizacionNoSirveError('NO_SIRVE', a.llave)
+  if (!vivas.has(f.authorizedById) || !(await gerentePuedeTodosEnTx(tx, venueId, f.authorizedById, a.permisos))) {
+    throw new AutorizacionNoSirveError('GERENTE')
+  }
+  return f.authorizedById
+}
+
+/**
+ * Sin gastar nada (Codex plan r2 #5): ¿la autorización sirve para contestar un camino que no escribe? Ya gastada en SU llave por quien la
+ * pidió cuenta como aplicada (aunque después venza o se apague el interruptor: consultar un resultado confirmado sigue sirviendo).
+ * Permisos 4e-4 (hz:1c2e2347:D7): con `vigente` lo que se lee es información de hoy, no ese resultado: la gastada pasa por las mismas
+ * revisiones que la libre.
+ */
+export async function autorizacionValeParaLeer(
+  db: DbDelPin,
+  venueId: string,
+  a: AutorizacionAtada,
+  ahora: Date = new Date(),
+  { vigente = false }: { vigente?: boolean } = {},
+): Promise<{ vale: true; aplicada: boolean; autorizadoPor?: string } | { vale: false; motivo: MotivoDelPin }> {
+  const f = await filaDelPin(db, venueId, a.token)
+  if (!f || !esDeEsta(f, a)) return { vale: false, motivo: 'NO_SIRVE' }
+  if (f.consumedAt && f.consumedRoute !== a.llave) return { vale: false, motivo: 'NO_SIRVE' }
+  if (!f.consumedAt || vigente) {
+    if (!(f.expiresAt > ahora) || !(await interruptorPrendido(db, venueId))) return { vale: false, motivo: 'NO_SIRVE' }
+    if (!(await gerentePuedeTodosEnTx(db, venueId, f.authorizedById, a.permisos))) return { vale: false, motivo: 'GERENTE' }
+  }
+  return f.consumedAt ? { vale: true, aplicada: true, autorizadoPor: f.authorizedById } : { vale: true, aplicada: false }
+}
+
+/** ¿Este mismo PIN ya aplicó su llave? (el reenvío tras una respuesta perdida reconoce «se aplicó», como la llave de Stripe). */
+export async function pinGastadoEnSuLlave(db: DbDelPin, venueId: string, a: AutorizacionAtada): Promise<boolean> {
+  const f = await db.permissionOverride.findFirst({
+    where: { token: a.token, venueId, operationKey: a.llave, requestedById: a.pidio, consumedRoute: a.llave, consumedAt: { not: null } },
+    select: { token: true },
+  })
+  return f !== null
 }
 
 /**

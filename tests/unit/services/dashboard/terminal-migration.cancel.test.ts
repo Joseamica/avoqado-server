@@ -14,6 +14,7 @@ jest.mock('@/utils/prismaClient', () => ({
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'term-1', venueId: 'venue-new' }]),
     tpvCommandQueue: { findFirst: jest.fn(), findUnique: jest.fn().mockResolvedValue({ expiresAt: null }) },
     terminal: { update: jest.fn(), findUnique: jest.fn() },
+    cashDrawerSession: { findFirst: jest.fn() },
     venue: { findFirst: jest.fn() },
     venuePaymentConfig: { deleteMany: jest.fn() },
   },
@@ -33,6 +34,7 @@ const m = prisma as unknown as {
   $queryRaw: jest.Mock
   tpvCommandQueue: { findFirst: jest.Mock; findUnique: jest.Mock }
   terminal: { update: jest.Mock; findUnique: jest.Mock }
+  cashDrawerSession: { findFirst: jest.Mock }
   venue: { findFirst: jest.Mock }
   venuePaymentConfig: { deleteMany: jest.Mock }
 }
@@ -76,7 +78,7 @@ describe('migrateCancel', () => {
     // terminal reverted directly (bypassing updateTerminal → blindar does NOT re-wipe)
     expect(m.terminal.update).toHaveBeenCalledWith({
       where: { id: 'term-1' },
-      data: { venueId: 'venue-old', assignedMerchantIds: ['ma-1', 'ma-2'] },
+      data: { venueId: 'venue-old', assignedMerchantIds: ['ma-1', 'ma-2'], cashRegisterId: null, sinCaja: false },
     })
     expect(r).toEqual({ cancelled: true, restoredVenueId: 'venue-old' })
   })
@@ -114,7 +116,29 @@ describe('migrateCancel', () => {
 
     expect(m.terminal.update).toHaveBeenCalledWith({
       where: { id: 'term-1' },
-      data: { venueId: 'venue-old', assignedMerchantIds: [] },
+      data: { venueId: 'venue-old', assignedMerchantIds: [], cashRegisterId: null, sinCaja: false },
+    })
+  })
+
+  it('varias cajas (D-M18): un POS que regresa a una sucursal sin caja en 30 días queda en «Ninguna», y se borra su caja de antes', async () => {
+    m.tpvCommandQueue.findFirst.mockResolvedValue({
+      id: 'cmd-1',
+      terminalId: 'term-1',
+      commandType: 'FACTORY_RESET',
+      status: 'PENDING',
+      payload: { migration: { fromVenueId: 'venue-old', toVenueId: 'venue-new' } },
+    })
+    m.terminal.findUnique.mockResolvedValue({ type: 'POS_ANDROID' })
+    m.cashDrawerSession.findFirst.mockResolvedValue(null)
+
+    await migrateCancel('term-1', { staffId: 'admin-1' })
+
+    expect(m.cashDrawerSession.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue-old' }) }),
+    )
+    expect(m.terminal.update).toHaveBeenCalledWith({
+      where: { id: 'term-1' },
+      data: { venueId: 'venue-old', assignedMerchantIds: [], cashRegisterId: null, sinCaja: true },
     })
   })
 
@@ -197,7 +221,7 @@ describe('migrateCancel — config de pagos creada por la migración', () => {
     expect(r).toEqual({ cancelled: true, restoredVenueId: 'venue-old' })
     expect(m.terminal.update).toHaveBeenCalledWith({
       where: { id: 'term-1' },
-      data: { venueId: 'venue-old', assignedMerchantIds: ['merch-p'] },
+      data: { venueId: 'venue-old', assignedMerchantIds: ['merch-p'], cashRegisterId: null, sinCaja: false },
     })
   })
 })
@@ -270,7 +294,7 @@ describe('migrateCancel — G4: la reversión sigue vigente', () => {
     await expect(migrateCancel('term-1', actor)).resolves.toEqual({ cancelled: true, restoredVenueId: 'venue-old' })
     expect(m.terminal.update).toHaveBeenCalledWith({
       where: { id: 'term-1' },
-      data: { venueId: 'venue-old', assignedMerchantIds: ['ma-1'] },
+      data: { venueId: 'venue-old', assignedMerchantIds: ['ma-1'], cashRegisterId: null, sinCaja: false },
     })
   })
 
@@ -334,6 +358,8 @@ describe('migrateCancel — G4: la reversión sigue vigente', () => {
     )
     m.tpvCommandQueue.findUnique.mockResolvedValue({ expiresAt: null })
     m.$queryRaw.mockResolvedValue([{ id: 'term-1', venueId: 'venue-old' }])
+    // Nunca se mudó: el gancho contesta «sin cambio» y la caja que tenga en el origen no se toca (varias cajas, D-M18).
+    ;(borrarDisenoAlCambiarDeNegocio as jest.Mock).mockResolvedValueOnce({ cambio: false, disenoBorrado: false, fromVenueId: 'venue-old' })
 
     await expect(migrateCancel('term-1', actor)).resolves.toEqual({ cancelled: true, restoredVenueId: 'venue-old' })
     expect(m.terminal.update).toHaveBeenCalledWith({

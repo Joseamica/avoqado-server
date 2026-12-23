@@ -37,6 +37,14 @@ describe('resolveActiveOrganizationId', () => {
     expect(mockVenueFindUnique).toHaveBeenCalledTimes(1)
   })
 
+  it('🔴 si falla la consulta de membresías, no elige la organización de una sucursal (Codex r2 #1)', async () => {
+    mockStaffOrgFindFirst.mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+    mockStaffVenueFindFirst.mockResolvedValue({ venueId: 'v-de-otra-org' })
+    mockVenueFindUnique.mockResolvedValue({ organizationId: 'otra-org' })
+    await expect(resolveActiveOrganizationId('s1')).rejects.toThrow('ECONNREFUSED')
+    expect(mockStaffVenueFindFirst).not.toHaveBeenCalled()
+  })
+
   it('throws when the staff has neither an org membership nor any venue', async () => {
     mockStaffOrgFindFirst.mockResolvedValue(null)
     mockStaffVenueFindFirst.mockResolvedValueOnce(null)

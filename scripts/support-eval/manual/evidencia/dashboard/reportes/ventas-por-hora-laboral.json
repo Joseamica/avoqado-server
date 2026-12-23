@@ -1,0 +1,134 @@
+{
+  "pagina": "dashboard/reportes/ventas-por-hora-laboral",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "76fa6f62fadd872c9e24d88fab6a5954448bbb16",
+  "version": "develop (PR #477 y #481, sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 319,
+      "cita": "const base = { label: t('newHome.performance.details.salesPerLaborHour'), testId: 'fila-ventas-por-hora', change: vph.cambio }"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/home.json",
+      "linea": 422,
+      "cita": "\"salesPerLaborHour\": \"Ventas por hora laboral\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 71,
+      "cita": "const conVentasPorHora = category === 'FOOD_SERVICE' && can('analytics:read') && can('attendance:read')"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 370,
+      "cita": "value: `${Currency(a.ventasPorHora, false)}/h`,"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/home.json",
+      "linea": 425,
+      "cita": "\"cuenta\": \"{{cobrado}} cobrado ÷ {{tiempo}} · {{ventana}}\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Home.tsx",
+      "linea": 378,
+      "cita": "ventana: `${cuando(a.inicio)} – ${hasta}`,"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/lib/diasDeNegocio.ts",
+      "linea": 5,
+      "cita": "export const HORA_DE_CORTE = 4"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/lib/diasDeNegocio.ts",
+      "linea": 23,
+      "cita": "const recorre = t.hour < HORA_DE_CORTE && local(actual.to).toISODate()! >= t.toISODate()! ? 1 : 0"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/lib/diasDeNegocio.ts",
+      "linea": 30,
+      "cita": "mover: Duration.fromObject(moverDelPeriodo(actual, anterior, zona)).toISO()!,"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/hooks/useDashboardData.ts",
+      "linea": 717,
+      "cita": "? cambioDeCifra(actualPorHora?.ventasPorHora, anteriorPorHora?.ventasPorHora)"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "home:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 197
+    },
+    {
+      "permiso": "attendance:read",
+      "archivo": "src/pages/Home.tsx",
+      "linea": 71
+    },
+    {
+      "permiso": "analytics:read",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 7101
+    },
+    {
+      "permiso": "attendance:read",
+      "archivo": "avoqado-server/src/controllers/dashboard/generalStats.dashboard.controller.ts",
+      "linea": 147
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "GET /api/v1/dashboard/venues/:venueId/ventas-por-hora-laboral",
+      "archivo": "src/services/dashboard.progressive.service.ts",
+      "linea": 202
+    },
+    {
+      "ruta": "Lo cobrado ÷ las horas, al centavo (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/dashboard/ventasPorHoraLaboral.service.ts",
+      "linea": 113
+    },
+    {
+      "ruta": "Checador apagado: sin cifra (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/dashboard/ventasPorHoraLaboral.service.ts",
+      "linea": 195
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3021 (rama feat/ventas-por-hora-laboral, copia de la base)",
+    "fecha": "2026-12-02",
+    "fotos": [
+      "docs/audit/2026-12-02-graficas-home-en-ceros/d5-ventas-por-hora/full-testing/capturas/01-hoy.png",
+      "docs/audit/2026-12-02-graficas-home-en-ceros/d5-ventas-por-hora/full-testing/capturas/02-red-lenta-esperando.png",
+      "docs/audit/2026-12-02-graficas-home-en-ceros/d5-ventas-por-hora/full-testing/capturas/03-ayer.png",
+      "docs/audit/2026-12-02-graficas-home-en-ceros/d5-ventas-por-hora/full-testing/capturas/04-checador-apagado.png"
+    ],
+    "filasCreadas": [
+      "checadas y cobros de prueba en la copia av-db-25-graficas-home (restaurante de demo)"
+    ]
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

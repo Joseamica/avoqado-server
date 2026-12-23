@@ -22,6 +22,6 @@ export const reservationBrandingBodySchema = z.object({
 })
 
 export const updateReservationBrandingSchema = z.object({
-  params: z.object({ venueId: z.string().min(1, 'Venue ID es requerido') }),
+  params: z.object({ venueId: z.string().min(1, 'El ID de la sucursal es requerido') }),
   body: reservationBrandingBodySchema,
 })

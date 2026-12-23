@@ -31,7 +31,7 @@ import { createOrder, createOrderWithItems } from '@/services/tpv/order.tpv.serv
 import { assignTable } from '@/services/tpv/table.tpv.service'
 
 const VENUE = 'venue-1'
-const TURNO = { venueId: VENUE, status: 'OPEN', endTime: null }
+const TURNO = { venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null }
 
 /** Lo que de verdad se persistió en la orden (el primer `order.create` de la corrida). */
 const datosDeLaOrden = () => (prismaMock.order.create as jest.Mock).mock.calls[0]?.[0]?.data
@@ -175,6 +175,7 @@ describe('assignTable (abrir mesa) — cae en el turno del NEGOCIO', () => {
       if (sql.includes('pg_advisory_xact_lock') && values[0] === 7_310_115) return []
       if (sql.includes('FROM "Venue"') && sql.includes('FOR KEY SHARE')) return [{ id: VENUE }]
       if (sql.includes('FROM "Table"') && sql.includes('FOR NO KEY UPDATE')) return [{ id: table.id }]
+      if (sql.includes('FROM "ProductModifierGroup"')) return [] // D13: los grupos de extras de los productos de la venta
       throw new Error(`Unexpected raw statement: ${sql}`)
     })
     prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', staff: { id: 'staff-1' } } as any)

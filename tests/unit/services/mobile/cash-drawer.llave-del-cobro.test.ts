@@ -7,8 +7,9 @@
  * luego por importe: una copia escrita tarde contaba dos veces (F1) y la venta de OTRO aparato del mismo importe se llevaba la copia
  * de un cobro que seguía en la cola (F2). Con `paymentIdempotencyKey` el POS la reconoce por identidad.
  *
- * Campo nuevo y OPCIONAL: `null` cuando el pago no tiene llave, en todo lo que no es una venta del servidor, y si la lectura de pagos
- * falla (la caja contesta igual; el POS cae al emparejamiento de siempre). Ningún campo existente cambia.
+ * Campo nuevo y OPCIONAL: `null` cuando el pago no tiene llave; ausente en lo que no es una venta del servidor leída. Si la lectura de
+ * pagos falla, la caja FALLA entera (Codex POS r5 #3): el campo ausente sólo puede querer decir «servidor viejo». Sólo /close, que ya
+ * guardó el cierre, contesta sin el campo. Ningún campo existente cambia.
  */
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
@@ -19,10 +20,23 @@ jest.mock('@/config/logger', () => ({
 jest.mock('@/services/shared/turnoDeCaja', () => ({
   abrirTurnoDeCaja: jest.fn().mockResolvedValue({ cashDrawerSessionId: 'session-1', shiftId: null, cajaCreada: true, shiftCreado: false }),
   cerrarTurnoDeCaja: jest.fn().mockResolvedValue({ shiftCerradoId: null }),
-  turnoAbiertoDelNegocio: jest.fn().mockResolvedValue(null),
+  turnoAbiertoDeLaCaja: jest.fn().mockResolvedValue(null),
+  cajaDeLaFila: jest.fn().mockResolvedValue({ tipo: 'PRINCIPAL' }),
 }))
 jest.mock('@/services/shared/parejaDeCierre', () => ({ asegurarLaLiga: jest.fn().mockResolvedValue(false) }))
 
+// Task 7: la red de seguridad (lo cobrado antes de abrir) lee pagos con SQL que este doble de la base no simula; se prueba aparte
+// (`cajonQueAdoptaElCobro.test.ts` y la integración `variasCajas.red`). Aquí no adopta nada, como un negocio sin cobros antes de abrir.
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  ...jest.requireActual('@/services/shared/cashDrawerPosting'),
+  adoptarLoDeAntesDeAbrir: jest.fn().mockResolvedValue(0),
+  adoptarAntesDeFirmar: jest.fn().mockResolvedValue(0),
+}))
+// hz:de3ca3e4:D1 (plan v12 §6): la foto de «Métodos de pago» tiene su propia prueba (desgloseAlFirmar.test.ts); aquí sólo se cuenta.
+jest.mock('@/services/shared/desgloseAlFirmar', () => ({
+  ...jest.requireActual('@/services/shared/desgloseAlFirmar'),
+  guardarFotoDelDesglose: jest.fn().mockResolvedValue(undefined),
+}))
 import { closeSession, getCurrentSession, getHistory, openSession } from '@/services/mobile/cash-drawer.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
@@ -89,6 +103,12 @@ beforeEach(() => {
   ;(prismaMock as any).$transaction = jest.fn().mockImplementation(async (fn: any) => fn(prismaMock))
 })
 
+/** hz:de3ca3e4:D1 (plan v11 C): el historial lee «Llegó después» de las cerradas; aquí no llegó nada después. */
+function nadaLlegoDespues() {
+  ;(prismaMock as any).cashDrawerEvent = { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) }
+  ;(prismaMock as any).$queryRaw = jest.fn().mockResolvedValue([])
+}
+
 describe('D23 · la venta del servidor trae la llave del cobro', () => {
   it('🔴 /current: cada venta que escribió el servidor sale con la llave de SU pago', async () => {
     ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion()) }
@@ -139,15 +159,43 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
     expect(findMany).not.toHaveBeenCalled()
   })
 
-  it('🔴 si la lectura de pagos falla, la caja contesta igual y SIN el campo («no lo sé»), nunca con un null inventado', async () => {
+  // Codex POS r5 #3: sin el campo, el POS cree que habla con un servidor viejo y empareja por importe: tomaba la venta de $40 de otra
+  // caja por su propio cobro en la cola y el cajón contaba $40 de $80. La respuesta falla entera y el POS conserva lo suyo.
+  it('🔴 si la lectura de pagos falla, /current FALLA (nunca sale sin el campo ni con un null inventado)', async () => {
     ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion()) }
     sembrarPagos(jest.fn().mockRejectedValue(new Error('se cayó la base')))
 
-    const s = await getCurrentSession(VENUE, true)
+    await expect(getCurrentSession(VENUE, true)).rejects.toThrow('se cayó la base')
+  })
 
-    // `null` le diría al POS «esta venta no es de ninguna copia tuya»; sin el campo, el POS adivina como antes.
-    for (const ev of s!.events as any[]) expect(ev).not.toHaveProperty('paymentIdempotencyKey')
-    expect(s!.expectedAmount).toBe(1750)
+  it('🔴 si la lectura de pagos falla, el historial también FALLA', async () => {
+    ;(prismaMock as any).cashDrawerSession = {
+      findMany: jest.fn().mockResolvedValue([sesion({ status: 'CLOSED' })]),
+      count: jest.fn().mockResolvedValue(1),
+    }
+    sembrarPagos(jest.fn().mockRejectedValue(new Error('se cayó la base')))
+
+    await expect(getHistory(VENUE, 1, 20)).rejects.toThrow('se cayó la base')
+  })
+
+  it('/close ya guardó el cierre: si la lectura de pagos falla, contesta la caja cerrada SIN el campo (no le dice al POS que no cerró)', async () => {
+    const cerrada = sesion({ status: 'CLOSED', actualAmount: 1750, overShort: 0, closedAt: new Date('2026-11-12T20:00:00.000Z') })
+    ;(prismaMock as any).cashDrawerSession = {
+      findFirst: jest.fn().mockResolvedValue(sesion()),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      update: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue(cerrada),
+    }
+    ;(prismaMock as any).cashDrawerEvent = {
+      findMany: jest.fn().mockResolvedValue(sesion().events),
+      create: jest.fn().mockResolvedValue({}),
+    }
+    sembrarPagos(jest.fn().mockRejectedValue(new Error('se cayó la base')))
+
+    const s = await closeSession({ venueId: VENUE, staffId: 'staff-1', staffName: 'Cajero', actualAmount: 1750 })
+
+    expect(s.status).toBe('CLOSED')
+    for (const ev of (s as any).events as any[]) expect(ev).not.toHaveProperty('paymentIdempotencyKey')
   })
 
   it('/open también la trae', async () => {
@@ -175,7 +223,7 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
 
     const s = await closeSession({ venueId: VENUE, staffId: 'staff-1', staffName: 'Cajero', actualAmount: 1750 })
 
-    expect(porId(s.events as any[])['srv-ev-n86'].paymentIdempotencyKey).toBe('K-n86')
+    expect(porId((s as any).events as any[])['srv-ev-n86'].paymentIdempotencyKey).toBe('K-n86')
   })
 
   it('el historial la trae con UNA lectura para toda la página', async () => {
@@ -190,6 +238,7 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
       count: jest.fn().mockResolvedValue(2),
     }
     const findMany = sembrarPagos(jest.fn().mockResolvedValue([...PAGOS, { id: 'pay-ayer', idempotencyKey: 'K-ayer' }]))
+    nadaLlegoDespues()
 
     const h = await getHistory(VENUE, 1, 20)
 
@@ -197,5 +246,32 @@ describe('D23 · la venta del servidor trae la llave del cobro', () => {
     const [hoy, ayer] = h.sessions
     expect(porId(hoy.events as any[])['srv-ev-d3'].paymentIdempotencyKey).toBe('K-d3')
     expect(porId(ayer.events as any[])['srv-ev-ayer'].paymentIdempotencyKey).toBe('K-ayer')
+  })
+})
+
+// Varias cajas (Task 13, aditivo): cada sesión dice de qué caja es, para que la tablet no guarde como de la principal una sesión de
+// otra caja que le llega sólo por /history.
+describe('varias cajas · la sesión trae su cashRegisterId', () => {
+  it('/current y /history: el id de «Barra» en su sesión y null en la de la principal', async () => {
+    sembrarPagos()
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion({ cashRegisterId: 'cbarra' })) }
+    expect((await getCurrentSession(VENUE, true, { tipo: 'EXTRA', id: 'cbarra' }))!.cashRegisterId).toBe('cbarra')
+    ;(prismaMock as any).cashDrawerSession = { findFirst: jest.fn().mockResolvedValue(sesion({ cashRegisterId: null })) }
+    expect((await getCurrentSession(VENUE, true, { tipo: 'PRINCIPAL' }))!.cashRegisterId).toBeNull()
+    ;(prismaMock as any).cashDrawerSession = {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([
+          sesion({ id: 'session-barra', status: 'CLOSED', cashRegisterId: 'cbarra' }),
+          sesion({ id: 'session-principal', status: 'CLOSED' }),
+        ]),
+      count: jest.fn().mockResolvedValue(2),
+    }
+    nadaLlegoDespues()
+    const h = await getHistory(VENUE, 1, 20)
+    expect(h.sessions.map(s => [s.id, s.cashRegisterId])).toEqual([
+      ['session-barra', 'cbarra'],
+      ['session-principal', null],
+    ])
   })
 })

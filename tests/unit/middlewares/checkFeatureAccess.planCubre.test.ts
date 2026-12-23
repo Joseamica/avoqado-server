@@ -18,6 +18,7 @@ const mockVenueFindUnique = jest.fn()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    hybridContract: { groupBy: jest.fn().mockResolvedValue([]) }, // planDelNegocio: sin contratos de plan
     capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue([]) },
     venueFeature: {
       findFirst: (...a: unknown[]) => mockVfFindFirst(...a),
@@ -26,6 +27,12 @@ jest.mock('@/utils/prismaClient', () => ({
     venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...a) },
     staffVenue: { findFirst: jest.fn().mockResolvedValue(null) },
   },
+}))
+// Planes editables F2 (Task 10): los portones leen las versiones publicadas; esta suite prueba la regla con la v1.
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
 }))
 jest.mock('./../../../src/middlewares/checkPermission.middleware', () => ({
   resolveRequestVenueId: () => 'venue-1',
@@ -84,5 +91,20 @@ describe('🔴 lo que es gratis para todos no lo bloquea una fila vieja (Codex, 
   it('CHATBOT SUSPENDIDO y SIN plan → pasa', async () => {
     plan(null)
     expect(await correr('CHATBOT', { endDate: null, suspendedAt: ayer })).toMatchObject({ paso: true })
+  })
+})
+
+describe('🔴 CHATBOT no lee el plan: si esa lectura falla, el portero no da 500 (Codex b1 #2)', () => {
+  it('sin fila propia, sin plan y con la lectura del plan fallando → pasa, sin leer el plan', async () => {
+    mockVfFindFirst.mockResolvedValue(null)
+    mockVfFindMany.mockRejectedValue(new Error('la base no contestó'))
+    const req: any = { authContext: { userId: 'staff-1' }, params: { venueId: 'venue-1' } }
+    const res: any = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+    const next = jest.fn()
+    await checkFeatureAccess('CHATBOT')(req, res, next)
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(res.status).not.toHaveBeenCalled()
+    expect(req.venueFeature).toEqual({ featureCode: 'CHATBOT', grantedBy: 'EFFECTIVE_ACCESS' })
+    expect(mockVfFindMany).not.toHaveBeenCalled()
   })
 })

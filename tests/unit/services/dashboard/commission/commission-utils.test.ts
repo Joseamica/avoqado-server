@@ -306,7 +306,7 @@ describe('A1e · «sin IVA» con la regla de la póliza contable (D5 enmendada, 
     expect(listaDeLaOrden(peso(0.333), { includeTax: true })).toBe(38.63)
   })
 
-  describe('🔴 Parte 2 (1-nov): por peso, la cuenta que PRUEBA lo guardado (0.570 kg a $100.50: viejo $57.29, apps $57.28)', () => {
+  describe('🔴 Parte 2 (1-nov): por peso, lo que guardó el renglón (0.570 kg a $100.50: viejo $57.29, apps $57.28)', () => {
     /** Un renglón por peso con lo que guardó su escritor (`total`, `discountAmount`) y su promoción si la tiene. */
     const pesado = (total: number | null, descuento = 0, promo: string | null = null) => ({
       ...item(100.5, 0.16, { kilos: 0.57, descuento }),
@@ -323,10 +323,11 @@ describe('A1e · «sin IVA» con la regla de la póliza contable (D5 enmendada, 
     it('promoción vieja (total neto $50, descuento $7.29) ⇒ $57.29, igual que hoy', () =>
       expect(lista(pesado(50, 7.29, 'promo-1'))).toBe(57.29))
     it('sin `total` en la lectura ⇒ la cuenta vieja, igual que hoy', () => expect(lista(pesado(null))).toBe(57.29))
-    it('nada lo prueba (total $57.30) ⇒ la cuenta vieja, igual que hoy', () => expect(lista(pesado(57.3))).toBe(57.29))
+    it('hz:b315a89d:D4: un total que ninguna de las dos da (precio cambiado, $57.30) ⇒ lo que cobró la cuenta', () =>
+      expect(lista(pesado(57.3))).toBe(57.3))
     it('cuando las dos cuentas coinciden (0.5 kg a $116) nada cambia ⇒ $58', () =>
       expect(
-        listaDeLaOrden(ordenDe([{ ...item(116, 0.16, { kilos: 0.5 }), total: D(99) } as any], { subtotal: 58 }), { includeTax: true }),
+        listaDeLaOrden(ordenDe([{ ...item(116, 0.16, { kilos: 0.5 }), total: D(58) } as any], { subtotal: 58 }), { includeTax: true }),
       ).toBe(58))
   })
 
@@ -508,9 +509,9 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(55)
     })
 
-    it('🔴 Codex r5: un renglón con el precio cambiado a media cuenta (total ≠ precio × cantidad) usa la regla de antes', async () => {
+    it('🔴 Codex r5: un renglón con el precio cambiado a media cuenta (total ≠ precio × cantidad) comisiona lo cobrado', async () => {
       // Dos productos de $45 reenviados a $50 (total nuevo, `unitPrice` viejo) + Agua $20 de cortesía en Mesas, 10 % de cuenta
-      // ($10, sobre los totales). Antes daba $45 a cada categoría; con la fila sobre la base de $45 caía a $40.
+      // ($10, sobre los totales): $45 a cada categoría. Desde D4 sale de su total ($50) menos su parte de la fila ($5).
       montar([r('a-uno', 45, 50, 0, 'uno'), r('b-agua', 20, 0, 20, 'otros', { isCortesia: true }), r('c-dos', 45, 50, 0, 'dos')], 10, [
         fila(10, { 'a-uno': 500, 'c-dos': 500 }),
       ])
@@ -528,6 +529,117 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       )
       expect(await calculateCategoryFilteredAmount('o', ['cafes'], CONFIG_DEFAULT)).toBe(100)
       expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(5500)
+    })
+  })
+
+  describe('🔴 hz:b315a89d:D4: si el precio del renglón no explica su `total`, manda el `total`', () => {
+    it('3 piezas, precio viejo $100 y total $320 ⇒ $320, también a «precio de lista»', async () => {
+      montar([r('a-uno', 100, 320, 0, 'uno', { quantity: 3 })], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(320)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(320)
+    })
+
+    it('el descuento propio del renglón se sigue restando: $320 − $20', async () => {
+      montar([r('a-uno', 100, 320, 20, 'uno', { quantity: 3 })], 20)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(300)
+    })
+
+    it('🔴 un descuento de cuenta sigue su reparto guardado: el que sólo tomó el café no le resta a lo demás', async () => {
+      // $320 de «uno» (precio viejo) + Café $80 con $8 dirigidos al café. Por la regla de antes, $8 entre los dos.
+      montar([r('a-uno', 100, 320, 0, 'uno', { quantity: 3 }), r('c-cafe', 80, 80, 0, 'cafes')], 8, [fila(8, { 'c-cafe': 800 })])
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(320)
+      expect(await calculateCategoryFilteredAmount('o', ['cafes'], CONFIG_DEFAULT)).toBe(72)
+    })
+
+    it('🔴 Codex r3: un precio que bajó justo lo que descuenta el renglón no se confunde con «total ya descontado»', async () => {
+      // $120 con un ajuste de $30; baja a $90 y llevan otra: la cuenta cobra $120 + $90 − $30 = $180. Por precio serían $210.
+      montar([r('a-uno', 120, 210, 30, 'uno', { quantity: 2 })], 30)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(180)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(210)
+    })
+
+    it.each([
+      ['en Mesas (total $0, descuento $320)', 0],
+      ['en la terminal (total $320, descuento $320)', 320],
+    ])('una cortesía %s con el precio ya cambiado: de lista vale los $320 que traía el renglón', async (_, total) => {
+      montar([r('a-uno', 100, total, 320, 'uno', { quantity: 3, isCortesia: true })], 320)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(320)
+    })
+
+    it('una pieza de combo guarda su total NETO: su parte del descuento no se resta dos veces', async () => {
+      montar([r('a-combo', 100, 190, 50, 'uno', { quantity: 2, orderPromotionId: 'promo' })], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(190)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(240)
+    })
+
+    it('por peso: 0.5 kg a un precio nuevo ($70 guardados, $116/kg viejo) ⇒ $70', async () => {
+      montar([r('a-peso', 116, 70, 0, 'uno', { weightQuantity: 0.5 })], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(70)
+    })
+
+    it('no cambia: un renglón de otro sistema con IVA aparte sigue por precio (su total puede traer ese IVA)', async () => {
+      montar([r('a-uno', 100, 232, 0, 'uno', { quantity: 2, taxAmount: 32 })], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(200)
+    })
+
+    const conExtra = (precio: number, cantidad: number, total: number, extra: number) =>
+      ({ ...r('a-uno', precio, total, 0, 'uno', { quantity: cantidad }), modifiers: [{ price: extra, quantity: 1 }] }) as Renglon
+
+    /** La cuenta nació de una reserva; su subtotal dice si cobra los extras aparte de los renglones. */
+    const deReserva = (subtotal: number) =>
+      (prisma.order.findUnique as jest.Mock).mockResolvedValue({
+        subtotal,
+        discountAmount: 0,
+        contratoDePrecio: null,
+        taxAmount: 0,
+        reservationId: 'r',
+      })
+
+    it('🔴 Codex r1: la cuenta de una reserva guarda el total sin extras, y su extra ya por todos los lugares: 2 × $100 + $30 = $230', async () => {
+      montar([conExtra(100, 2, 200, 30)], 0)
+      deReserva(230)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(230)
+    })
+
+    it('🔴 un pedido de delivery trae el extra igual, pero ya dentro del total: $230', async () => {
+      montar([conExtra(100, 2, 230, 30)], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(230)
+    })
+
+    it('🔴 Astra p1: en la cuenta de una reserva, un combo cuyo descuento vale lo mismo que su extra no lo suma dos veces', async () => {
+      // Dos productos de $100 en combo por $160 y un extra de $20 en el primero: guarda $100 − $20 + $20 = $100. La cuenta cobra $180.
+      const combo = { discountAmount: 20, orderPromotionId: 'promo' }
+      montar([{ ...conExtra(100, 1, 100, 20), ...combo }, r('b-dos', 100, 80, 20, 'uno', { orderPromotionId: 'promo' })] as Renglon[], 0)
+      deReserva(180)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(180)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(220)
+    })
+
+    it.each([
+      // 0.5 kg a $100/kg más un extra de $50: el total ($100) coincide con el precio de un kilo.
+      ['🔴 Codex r4: un producto por peso con extra', { ...conExtra(100, 1, 100, 50), weightQuantity: 0.5 }, 100, 100],
+      // Un producto de $0 con un extra de $20, regalado: cobra $0.
+      ['🔴 un producto de $0 con extra, de cortesía en $0', { ...conExtra(0, 1, 0, 20), isCortesia: true, discountAmount: 20 }, 0, 20],
+      ['un producto con extra', conExtra(100, 2, 220, 10), 220, 220],
+      // $100 + extra de $15 que bajó a $85 y se guardó en 2: 2 × ($85 + $15) = 2 × $100.
+      ['🔴 Codex r5: uno que bajó justo lo que vale su extra', conExtra(100, 2, 200, 15), 200, 200],
+    ])('en la cuenta de una reserva, %s que se agrega después ya trae sus extras', async (_, renglon, cobrado, deLista) => {
+      montar([renglon] as Renglon[], 0)
+      deReserva(Number(renglon.total))
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(cobrado)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_PRE_DESCUENTO)).toBe(deLista)
+    })
+
+    it('🔴 Codex r1: fuera de una reserva, un precio que bajó justo lo que suman los extras no se confunde con «total sin extras»', async () => {
+      // $100 + extra $10, y otra pieza a $80 + $10: la cuenta cobra $200. Por precio serían $220.
+      montar([conExtra(100, 2, 200, 10)], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(200)
+    })
+
+    it('no cambia: el POS y la TPV suman al total el extra de cada pieza: 2 × ($100 + $15)', async () => {
+      montar([conExtra(100, 2, 230, 15)], 0)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(230)
     })
   })
 
@@ -598,7 +710,7 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
         expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(200)
       })
 
-      it('Codex r3 H5 (residual del lector de D41, en deuda): un % de cuenta que excluyó el combo se prorratea con la regla de siempre; el total sí es lo cobrado ($140; en develop $200)', async () => {
+      it('🔴 Codex r3 H5 (D1, founder «a» 14-dic): un % de cuenta que excluyó el combo sigue su reparto: café $90 y combo $50 (total $140)', async () => {
         // Mesas: una pieza de combo de $50 (neto), la otra regalada, Café $100 y 10 % de cuenta que sólo tomó el café ($10).
         montar(
           [
@@ -610,9 +722,9 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
           [fila(10, { 'c-cafe': 1000 })],
         )
         expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(140)
-        // Lo cobrado: café $90 y combo $50. La regla de D41 reparte la fila por neto (decisión «a» del 17-nov: se queda así).
-        expect(await calculateCategoryFilteredAmount('o', ['cafes'], CONFIG_DEFAULT)).toBe(93.33)
-        expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(46.67)
+        // Lo cobrado: café $90 y combo $50. Antes la fila se repartía por neto ($93.33 y $46.67).
+        expect(await calculateCategoryFilteredAmount('o', ['cafes'], CONFIG_DEFAULT)).toBe(90)
+        expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(50)
       })
 
       it('«precio de lista» no cambia: cuenta el catálogo ($300)', async () => {
@@ -621,13 +733,101 @@ describe('🔴 la cortesía de Mesas y la de Mostrador comisionan lo mismo (enca
       })
     })
 
-    it('r4: un descuento dirigido sin espejo se prorratea como siempre (no cambia de reparto a media cuenta)', async () => {
+    it('🔴 r4 (D1, founder «a» 14-dic): un descuento dirigido sin espejo se queda en su artículo', async () => {
       // $100 dirigidos a la primera categoría por `applyDiscount` (fila DIRIGIDA, no espejo; el renglón no lo guarda).
+      // Antes se repartía por neto: $50 y $50.
       montar([r('a-uno', 100, 100, 0, 'uno'), r('b-dos', 100, 100, 0, 'dos')], 100, [
         { amount: 100, reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { 'a-uno': 10000 } } },
       ])
-      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(50)
-      expect(await calculateCategoryFilteredAmount('o', ['dos'], CONFIG_DEFAULT)).toBe(50)
+      expect(await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT)).toBe(0)
+      expect(await calculateCategoryFilteredAmount('o', ['dos'], CONFIG_DEFAULT)).toBe(100)
+    })
+  })
+
+  /**
+   * 🔴 hz:ab1ad31d:D1 (founder «a», 14-dic): cada descuento de orden se queda donde lo guardó la venta (`OrderDiscount.reparto`),
+   * como Square (el descuento de artículo en su artículo; el de cuenta, por lo que aportó cada uno). Lo que el reparto no dice (una
+   * fila que no cupo, o centavos sobre un renglón que ya no los puede tomar) se reparte como siempre, sobre lo que le queda a cada
+   * renglón. Si el reparto no se puede leer entero, la regla de siempre.
+   */
+  describe('🔴 D1: el reparto guardado decide a qué artículo va cada descuento', () => {
+    const dirigido = (amount: number, renglones: Record<string, number>, extra: Record<string, unknown> = {}) => ({
+      amount,
+      reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones, ...extra },
+    })
+    const cuenta = (amount: number, renglones: Record<string, number>) => ({
+      amount,
+      reparto: { v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, sobreLoRebajado: true, renglones },
+    })
+    const panYCafe = () => [r('a-pan', 100, 100, 0, 'panaderia'), r('b-cafe', 100, 100, 0, 'bebidas')]
+
+    it('premio de sellos (Pan gratis) + 10 % de cuenta: panadería $0 y bebidas $90 (antes $45 y $45)', async () => {
+      montar(panYCafe(), 110, [dirigido(100, { 'a-pan': 10000 }, { regalo: true }), cuenta(10, { 'b-cafe': 1000 })])
+      expect(await calculateCategoryFilteredAmount('o', ['panaderia'], CONFIG_DEFAULT)).toBe(0)
+      expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(90)
+      expect(await calculateLeftoverAmount('o', ['panaderia'], CONFIG_DEFAULT)).toBe(90)
+      expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(90)
+    })
+
+    it('$10 sólo al café + postre $100: café $90 y postre $100 (antes $95 y $95)', async () => {
+      montar([r('a-cafe', 100, 100, 0, 'bebidas'), r('b-postre', 100, 100, 0, 'postres')], 10, [dirigido(10, { 'a-cafe': 1000 })])
+      expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(90)
+      expect(await calculateCategoryFilteredAmount('o', ['postres'], CONFIG_DEFAULT)).toBe(100)
+      expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(190)
+    })
+
+    it('lo que una fila no alcanzó a colocar se reparte sobre lo que le queda a cada renglón; el total no cambia', async () => {
+      // Fila de $10 que sólo colocó $6 en el café: los $4 que faltan van por lo que les queda (café 94, postre 100).
+      montar([r('a-cafe', 100, 100, 0, 'bebidas'), r('b-postre', 100, 100, 0, 'postres')], 10, [cuenta(10, { 'a-cafe': 600 })])
+      expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(92.06)
+      expect(await calculateCategoryFilteredAmount('o', ['postres'], CONFIG_DEFAULT)).toBe(97.94)
+      expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(190)
+    })
+
+    it('centavos guardados sobre un renglón que ya no los puede tomar (cortesía) pasan a los demás: el total no cambia', async () => {
+      // Dato viejo: el 10 % le puso $5 al agua que luego se regaló en Mesas (total 0). Esos $5 se reparten entre lo que queda.
+      montar(
+        [r('a-cafe', 100, 100, 0, 'bebidas'), r('b-agua', 50, 0, 50, 'aguas', { isCortesia: true }), r('c-postre', 100, 100, 0, 'postres')],
+        15,
+        [cuenta(15, { 'a-cafe': 500, 'b-agua': 500, 'c-postre': 500 })],
+      )
+      expect(await calculateCategoryFilteredAmount('o', ['aguas'], CONFIG_DEFAULT)).toBe(0)
+      expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(92.5)
+      expect(await calculateCategoryFilteredAmount('o', ['postres'], CONFIG_DEFAULT)).toBe(92.5)
+      expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(185)
+    })
+
+    it('un reparto que nombra un renglón que ya no está en la venta: la regla de siempre', async () => {
+      montar([r('a-cafe', 100, 100, 0, 'bebidas'), r('b-postre', 100, 100, 0, 'postres')], 10, [dirigido(10, { 'z-quitado': 1000 })])
+      expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(95)
+      expect(await calculateCategoryFilteredAmount('o', ['postres'], CONFIG_DEFAULT)).toBe(95)
+    })
+
+    it('un reparto que pone más que su fila (dato roto): la regla de siempre', async () => {
+      montar([r('a-cafe', 100, 100, 0, 'bebidas'), r('b-postre', 100, 100, 0, 'postres')], 10, [dirigido(10, { 'a-cafe': 2000 })])
+      expect(await calculateCategoryFilteredAmount('o', ['bebidas'], CONFIG_DEFAULT)).toBe(95)
+      expect(await calculateCategoryFilteredAmount('o', ['postres'], CONFIG_DEFAULT)).toBe(95)
+    })
+
+    it('🔴 Codex r1 #2: lo que falta se reparte en centavos enteros: las categorías suman lo cobrado ($199.99), no $200', async () => {
+      // Descuento de $100.01 que sólo colocó $100 en su artículo; el centavo que falta va a UNO de los otros dos (no medio a cada uno).
+      montar([r('a-uno', 100, 100, 0, 'uno'), r('b-dos', 100, 100, 0, 'dos'), r('c-tres', 100, 100, 0, 'tres')], 100.01, [
+        cuenta(100.01, { 'a-uno': 10000 }),
+      ])
+      const [uno, dos, tres] = [
+        await calculateCategoryFilteredAmount('o', ['uno'], CONFIG_DEFAULT),
+        await calculateCategoryFilteredAmount('o', ['dos'], CONFIG_DEFAULT),
+        await calculateCategoryFilteredAmount('o', ['tres'], CONFIG_DEFAULT),
+      ]
+      expect(uno).toBe(0)
+      expect(Math.round((uno + dos + tres) * 100)).toBe(19999)
+      expect(await calculateLeftoverAmount('o', [], CONFIG_DEFAULT)).toBe(199.99)
+    })
+
+    it('«precio de lista» no cambia con el reparto', async () => {
+      montar(panYCafe(), 110, [dirigido(100, { 'a-pan': 10000 }, { regalo: true }), cuenta(10, { 'b-cafe': 1000 })])
+      expect(await calculateCategoryFilteredAmount('o', ['panaderia'], CONFIG_PRE_DESCUENTO)).toBe(100)
+      expect(await calculateLeftoverAmount('o', [], CONFIG_PRE_DESCUENTO)).toBe(200)
     })
   })
 })

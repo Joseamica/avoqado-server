@@ -26,7 +26,7 @@ jest.mock('@/services/fiscal/accountMapping.service', () => ({ getMappings: jest
 jest.mock('@/services/fiscal/cogs.service', () => ({ generateCogsPolicyForVenue: jest.fn() }))
 
 const MOTIVO =
-  'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como esta organización ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
+  'La contabilidad de Avoqado todavía no maneja ventas con IVA distinto de 16 %. Como este negocio ya tuvo productos con otra tasa, las pólizas y el cierre de periodo están pausados. Escríbenos a hola@avoqado.io si lo necesitas.'
 const OCUPADA = {
   statusCode: 409,
   code: 'CONTABILIDAD_OCUPADA',
@@ -274,6 +274,8 @@ describe('autoPosting — el catch del COGS', () => {
     prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
     pm.fiscalEmisor.findFirst.mockResolvedValue(null)
     prismaMock.payment.findMany.mockResolvedValue([])
+    // D15: ninguna póliza de pedido cancelado por anular (cada prueba genera una vez: una sola lectura).
+    ;(prismaMock.$queryRaw as jest.Mock).mockResolvedValueOnce([])
   })
 
   it('vuelve a lanzar la pausa por IVA mixto (la corrida lo dice, no lo esconde)', async () => {

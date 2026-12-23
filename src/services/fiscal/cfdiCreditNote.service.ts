@@ -403,7 +403,7 @@ export const MOTIVO_DESCONTADA_EN_LA_FACTURA =
  * devolución revisar (por su importe) y no promete que la otra salga sola.
  */
 export const motivoEsperaNotaDeArticulos = (cents: number) =>
-  `Esta devolución se reparte sobre lo que queda de la factura: primero tiene que salir la nota de crédito de la devolución de artículos (o de entrega) de esta venta por $${(cents / 100).toFixed(2)}. Revisa esa devolución.`
+  `Esta devolución se reparte sobre lo que queda de la factura: primero tiene que salir la nota de crédito de la devolución de productos (o de entrega) de esta venta por $${(cents / 100).toFixed(2)}. Revisa esa devolución.`
 /** F6 (N6): la nota de ESTE reembolso se canceló. Una devolución admite una sola nota (`cfdi-refund-<pago>`): no se ofrece emitir otra. */
 export const MOTIVO_NOTA_DEL_REEMBOLSO_CANCELADA =
   'La nota de crédito de esta devolución se canceló, y una devolución sólo admite una nota. Pide a soporte que revise esta venta.'
@@ -1059,7 +1059,7 @@ function avisoDeArticulosSinFactura(loaded: LoadedRefundForCreditNote): string |
   const cuanto = pesos(fuera.reduce((s, x) => s + x.amountCents, 0))
   const nombre = fuera.length === 1 ? (fuera[0].nombre ?? cortesias.get(fuera[0].orderItemId)) : undefined
   const quien =
-    fuera.length === 1 ? (nombre ? `«${nombre}»` : 'Un artículo de esta devolución') : `${fuera.length} artículos de esta devolución`
+    fuera.length === 1 ? (nombre ? `«${nombre}»` : 'Un producto de esta devolución') : `${fuera.length} productos de esta devolución`
   const verbo = fuera.length === 1 ? 'no aparece' : 'no aparecen'
   // Ronda 1 (M-3): en una global lo que queda es lo del TICKET.
   const contra = loaded.original?.esGlobal ? 'lo que queda de este ticket en la factura global' : 'lo que queda de la factura'
@@ -1091,7 +1091,7 @@ export function alternativaPorImporte(loaded: LoadedRefundForCreditNote): Altern
  * motivo (`reason`) se conserva.
  */
 export function motivoTampocoPorImporte(porQue: string): string {
-  return `No se puede comprobar lo facturado de cada artículo de esta devolución, y tampoco se puede acreditar por importe: ${porQue}`
+  return `No se puede comprobar lo facturado de cada producto de esta devolución, y tampoco se puede acreditar por importe: ${porQue}`
 }
 
 /**

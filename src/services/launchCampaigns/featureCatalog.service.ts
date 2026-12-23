@@ -1,6 +1,8 @@
 import { createHash } from 'crypto'
 import { z } from 'zod'
 import { FEATURE_CATALOG, FEATURE_CATEGORIES } from '@/config/featureCatalog'
+import { CODIGOS_EDITABLES, planMinimoDe, type RepartoDePlanes } from '@/services/access/repartoDePlanes'
+import { repartoDeLaVigente } from '@/services/access/repartosDeLaOferta'
 
 export const featureCatalogQuery = z.object({
   q: z.string({ invalid_type_error: 'La búsqueda debe ser texto' }).trim().max(120, 'La búsqueda admite hasta 120 caracteres').optional(),
@@ -27,8 +29,19 @@ const normalize = (value: string) =>
     .toLocaleLowerCase('es-MX')
 const entries = [...FEATURE_CATALOG].sort((a, b) => a.id.localeCompare(b.id, 'en'))
 
+/** Un código editable lleva el plan más bajo que lo trae la vigente (`null` si ninguno); lo demás, el de la ficha. */
+export function conPlanMinimo<T extends { featureCode: string | null; minimumTier: unknown }>(e: T, reparto?: RepartoDePlanes): T {
+  if (!reparto || !e.featureCode || !CODIGOS_EDITABLES.includes(e.featureCode)) return e
+  return { ...e, minimumTier: planMinimoDe(reparto, e.featureCode) }
+}
+
+/** El catálogo con los planes mínimos de la vigente (no estricto). */
+export async function listFeatureCatalogVigente(input: unknown) {
+  return listFeatureCatalog(input, undefined, await repartoDeLaVigente())
+}
+
 /** Finite code registry, not tenant data. Filter and page here so clients never fetch the full inventory. */
-export function listFeatureCatalog(input: unknown, includedIds?: readonly string[]) {
+export function listFeatureCatalog(input: unknown, includedIds?: readonly string[], reparto?: RepartoDePlanes) {
   const { q, category, page, pageSize } = featureCatalogQuery.parse(input)
   const needle = normalize(q ?? '')
   const matches = entries.filter(
@@ -39,7 +52,7 @@ export function listFeatureCatalog(input: unknown, includedIds?: readonly string
   )
   return {
     catalogVersion,
-    items: matches.slice((page - 1) * pageSize, page * pageSize),
+    items: matches.slice((page - 1) * pageSize, page * pageSize).map(e => conPlanMinimo(e, reparto)),
     total: matches.length,
     page,
     pageSize,

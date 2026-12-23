@@ -25,7 +25,14 @@ jest.mock('@/utils/prismaClient', () => ({
     staffVenue: { findFirst: jest.fn() },
     venue: { findUnique: jest.fn() },
     venueFeature: { findFirst: jest.fn(), findMany: jest.fn() },
+    hybridContract: { groupBy: jest.fn().mockResolvedValue([]) }, // planDelNegocio: sin contratos de plan
   },
+}))
+// Planes editables F2 (Task 10): los portones leen las versiones publicadas; esta suite prueba la regla con la v1.
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
 }))
 
 jest.mock('@/config/logger', () => ({
@@ -606,7 +613,13 @@ describe('D2 — ajustar las piezas de un producto que ya existe, en todos los p
 
   it('negocio exento o superadmin: cualquier tipo pasa, como el candado', async () => {
     venueFindUnique.mockResolvedValue(GRANDFATHERED_VENUE)
-    expect((await request(server).post(AJUSTE_URL).send({ ...ajuste, type: 'PURCHASE', unitCost: 10 })).status).toBe(200)
+    expect(
+      (
+        await request(server)
+          .post(AJUSTE_URL)
+          .send({ ...ajuste, type: 'PURCHASE', unitCost: 10 })
+      ).status,
+    ).toBe(200)
     venueFindUnique.mockResolvedValue(FREE_ACTIVE_VENUE)
     staffVenueFindFirst.mockResolvedValue({ id: 'sv_super' })
     expect((await request(server).post(AJUSTE_URL).send(ajuste)).status).toBe(200)

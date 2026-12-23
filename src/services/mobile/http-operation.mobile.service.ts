@@ -1,13 +1,17 @@
 import { createHash } from 'crypto'
 import { Prisma, OrderType, type PosSyncIntent } from '@prisma/client'
 import { z } from 'zod'
+import { llaveDeSepararSchema } from './separarCuenta/desenlaceDeLaLlave'
+import { RECHAZOS_DE_DESHACER } from './separarCuenta/unirPartes'
 import AppError, { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
-import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { isDeadlockError, withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { resolveUserRoleForVenue } from '@/middlewares/checkPermission.middleware'
-import { evaluatePermissionList, hasPermission } from '@/lib/permissions'
+import { evaluatePermissionList } from '@/lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcede } from '@/lib/permisosDelRol'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { tryDrainCancelledOrderEffects, type CancellationEffects } from './cancelOrderEffects.service'
+import { esperadoDeAnularSchema, esperadoDeUnirSchema } from '@/services/shared/lugarEsperado'
 
 export const HTTP_TYPE = 'HTTP_OP_V1' as const
 export const HTTP_PREFIX = 'http:v1:' as const
@@ -55,7 +59,19 @@ export const manifestSchema = z.discriminatedUnion('action', [
   manifestShape('moveOrder', orderRefs.extend({ targetTableId: idSchema }), emptyPayload),
   manifestShape('assignOrder', orderRefs.extend({ staffId: idSchema }), emptyPayload),
   manifestShape('applyServiceCharge', orderRefs.extend({ serviceChargeId: idSchema }), emptyPayload),
-  manifestShape('mergeOrders', orderRefs.extend({ sourceOrderId: idSchema }), emptyPayload),
+  // Ola 5 (r9 #7): `porCuenta` y `esperado` van en la huella: el reenvío idéntico recibe el mismo recibo, otro cuerpo no.
+  manifestShape(
+    'mergeOrders',
+    orderRefs.extend({ sourceOrderId: idSchema }),
+    z
+      .object({
+        porCuenta: z.literal(true).optional(),
+        esperado: esperadoDeUnirSchema.optional(),
+        // T-S, «Deshacer separación»: otra petición que «Juntar», aunque lleve la misma llave.
+        deshacerSeparacion: z.literal(true).optional(),
+      })
+      .strict(),
+  ),
   manifestShape('splitOrderBySeat', orderRefs, emptyPayload),
   manifestShape('applyOrderDiscount', orderRefs.extend({ discountId: idSchema }), emptyPayload),
   manifestShape('compWholeOrder', orderRefs, compPayload),
@@ -70,18 +86,30 @@ export const manifestSchema = z.discriminatedUnion('action', [
           .nullable()
           .optional()
           .transform(r => r ?? null),
+        // Ola 5 (r9 #7): dónde vio la cuenta el POS, en la huella.
+        esperado: esperadoDeAnularSchema.optional(),
       })
       .strict(),
   ),
   manifestShape('clearTable', z.object({ tableId: idSchema }).strict(), emptyPayload),
-  manifestShape('splitOrder', orderRefs, z.object({ itemIds: z.array(idSchema).min(1, 'Selecciona artículos') }).strict()),
+  manifestShape(
+    'splitOrder',
+    orderRefs,
+    // T-S (hz:cf2c4372:D4): la llave del aparato, opcional; con ella hay un desenlace por llave.
+    z.object({ itemIds: z.array(idSchema).min(1, 'Selecciona productos'), newLocalOrderId: llaveDeSepararSchema.optional() }).strict(),
+  ),
   manifestShape('removeServiceCharge', removeChargeRefs, emptyPayload),
   manifestShape(
     'redeemLoyaltyPoints',
     orderRefs.extend({ customerId: idSchema }),
-    // D18: `expectedDiscountAmount` opcional (candado de la oferta); sin él, el canje recorta como siempre.
+    // D18: `expectedDiscountAmount` opcional (candado de la oferta); sin él, el canje recorta como siempre. D39 r10: `expectedVersion`
+    // opcional (la versión de la cuenta que enseñó la caja); va en la llave para que el reenvío idéntico reciba el mismo recibo.
     z
-      .object({ points: z.number().finite().int().positive(), expectedDiscountAmount: z.number().finite().nonnegative().optional() })
+      .object({
+        points: z.number().finite().int().positive(),
+        expectedDiscountAmount: z.number().finite().nonnegative().optional(),
+        expectedVersion: z.number().finite().int().nonnegative().optional(),
+      })
       .strict(),
   ),
   manifestShape('removeOrderDiscount', orderRefs.extend({ orderDiscountId: idSchema }), emptyPayload),
@@ -131,7 +159,8 @@ const responses = {
       .strict(),
   ),
   splitOrderBySeat: responseWith(z.object({ source: seatResult, created: z.array(seatResult) }).strict()),
-  applyOrderDiscount: responseWith(totalsSchema.extend({ orderDiscountId: idSchema, name: text, amount: n })),
+  // D13: una cortesía del catálogo sin tope regala los platillos y no deja fila (`orderDiscountId: null`; las apps no leen el cuerpo).
+  applyOrderDiscount: responseWith(totalsSchema.extend({ orderDiscountId: idSchema.nullable(), name: text, amount: n })),
   compWholeOrder: responseWith(totalsSchema.extend({ itemsComped: z.number().int(), compedAmount: n, reason: text })),
   updateOrderDetails: responseWith(
     z
@@ -192,7 +221,18 @@ const receiptFor = <A extends HttpManifest['action'], R extends z.ZodTypeAny, S 
       .extend({
         outcome: z.literal('REJECTED'),
         fencedByStaffId: text.optional(),
-        rejection: z.object({ status: z.number().int().min(400).max(499), code: text, message: text }).strict(),
+        rejection: z
+          .object({
+            status: z.number().int().min(400).max(499),
+            code: text,
+            message: text,
+            // Ola 5 (r9 #7): el 409 ORDER_MOVED guarda sus cuentas, para que el reenvío diga lo mismo.
+            details: z
+              .object({ orderIds: z.array(idSchema) })
+              .strict()
+              .optional(),
+          })
+          .strict(),
       })
       .strict(),
   ])
@@ -212,6 +252,18 @@ const compWholeEnvelope = z.discriminatedUnion('outcome', [
   compWholeBase.options[0].extend({ effects: z.object({ discountBenefits: z.array(discountBenefitSchema) }).strict() }),
   compWholeBase.options[1],
 ])
+// D13 (Codex plan-b r1 #9): la cortesía del catálogo sin tope guarda lo que regresó al regalar (como «Cortesía en la cuenta»); los
+// recibos de un descuento normal (y los viejos) no traen efectos.
+const applyDiscountBase = receiptFor('applyOrderDiscount', orderRefs.extend({ discountId: idSchema }), responses.applyOrderDiscount)
+const applyDiscountEnvelope = z.discriminatedUnion('outcome', [
+  applyDiscountBase.options[0].extend({
+    effects: z
+      .object({ discountBenefits: z.array(discountBenefitSchema) })
+      .strict()
+      .optional(),
+  }),
+  applyDiscountBase.options[1],
+])
 const removalBase = receiptFor('removeOrderDiscount', orderRefs.extend({ orderDiscountId: idSchema }), responses.removeOrderDiscount)
 const removalEnvelope = z.discriminatedUnion('outcome', [
   removalBase.options[0].extend({
@@ -227,7 +279,7 @@ export const envelopeSchema = z.union([
   schemaOf(receiptFor('applyServiceCharge', orderRefs.extend({ serviceChargeId: idSchema }), responses.applyServiceCharge)),
   schemaOf(receiptFor('mergeOrders', orderRefs.extend({ sourceOrderId: idSchema }), responses.mergeOrders)),
   schemaOf(receiptFor('splitOrderBySeat', orderRefs, responses.splitOrderBySeat)),
-  schemaOf(receiptFor('applyOrderDiscount', orderRefs.extend({ discountId: idSchema }), responses.applyOrderDiscount)),
+  schemaOf(applyDiscountEnvelope),
   schemaOf(compWholeEnvelope),
   schemaOf(receiptFor('updateOrderDetails', orderRefs, responses.updateOrderDetails)),
   schemaOf(receiptFor('cancelOrder', orderRefs, responses.cancelOrder)),
@@ -247,6 +299,12 @@ export type OperationInput<A extends Action = Action> = {
   actorId: string
   operation: HttpOperation
   manifest: Extract<HttpManifest, { action: A }>
+  /**
+   * hz:6d7988af:D4 · Codex r13 #1: lo pone SÓLO el servidor, cuando la cola reenvía el toque con la llave que el aparato creó. Ese
+   * reenvío puede llegar con la sesión de otra persona (cambio de usuario en la terminal): el recibo del mismo aparato, cuenta y
+   * cargo es de ese toque y se le entrega tal cual. Un POST nunca lo trae: la llave sigue siendo de quien tocó.
+   */
+  deLaCola?: true
 }
 export type DomainResult<A extends Action = Action> = A extends Action
   ? {
@@ -262,8 +320,9 @@ export type OperationReply =
   | { kind: 'TERMINAL'; envelope: HttpEnvelope; appliedNow: boolean; audit?: unknown }
   | { kind: 'RETRY'; code: 'OPERATION_OUTCOME_PENDING' }
 
+type HttpRejection = { status: number; code: string; message: string; details?: { orderIds: string[] } }
 export class DomainRejected extends Error {
-  constructor(readonly rejection: { status: number; code: string; message: string }) {
+  constructor(readonly rejection: HttpRejection) {
     super(rejection.code)
   }
 }
@@ -367,23 +426,21 @@ function decode(row: Stored, i: OperationInput, requirePostActor: boolean): Http
     row.staffId !== (e.request.originalActorId ?? (e.outcome === 'REJECTED' ? e.fencedByStaffId : undefined))
   )
     throw new ConflictError('La identidad de operación ya fue utilizada', 'HTTP_OPERATION_CONFLICT')
-  if (requirePostActor && e.request.originalActorId !== null && e.request.originalActorId !== i.actorId)
+  if (requirePostActor && !i.deLaCola && e.request.originalActorId !== null && e.request.originalActorId !== i.actorId)
     throw new ConflictError('La identidad de operación pertenece a otra persona', 'HTTP_OPERATION_CONFLICT')
   return e // Null-original tombstone fences all POST actors, but contains no APPLIED body.
 }
 async function readResolveAccess(i: OperationInput): Promise<{ delegated: boolean }> {
   const current = await resolveUserRoleForVenue({ userId: i.actorId, targetVenueId: i.venueId })
-  if (!current.role) throw new ForbiddenError('Ya no tienes acceso a este establecimiento', 'HTTP_OPERATION_ACCESS_DENIED')
+  if (!current.role) throw new ForbiddenError('Ya no tienes acceso a esta sucursal', 'HTTP_OPERATION_ACCESS_DENIED')
   const custom = current.permissionSet
     ? null
     : await prisma.venueRolePermission.findUnique({
         where: { venueId_role: { venueId: i.venueId, role: current.role } },
-        select: { permissions: true, deniedPermissions: true },
+        select: SELECT_FILA_DE_ROL,
       })
   const allowed = (name: string) =>
-    current.permissionSet
-      ? evaluatePermissionList(current.permissionSet.permissions, name)
-      : hasPermission(current.role!, custom?.permissions ?? null, name, custom?.deniedPermissions ?? null)
+    current.permissionSet ? evaluatePermissionList(current.permissionSet.permissions, name) : filaConcede(current.role!, custom, name)
   if (!allowed('orders:read') || (i.manifest.action === 'clearTable' && !allowed('tables:read'))) {
     throw new ForbiddenError('No tienes permiso para leer esta operación', 'HTTP_OPERATION_ACCESS_DENIED')
   }
@@ -399,7 +456,7 @@ async function resolveStored(row: Stored, i: OperationInput): Promise<OperationR
 }
 async function verifyReceiptRefs(tx: Prisma.TransactionClient, i: OperationInput): Promise<'VERIFIED' | 'UNKNOWN'> {
   const m = i.manifest
-  const denied = () => new ForbiddenError('La operación no pertenece a este establecimiento o cuenta', 'HTTP_OPERATION_ACCESS_DENIED')
+  const denied = () => new ForbiddenError('La operación no pertenece a esta sucursal o cuenta', 'HTTP_OPERATION_ACCESS_DENIED')
   if (m.action === 'clearTable') {
     if (!(await tx.table.findFirst({ where: { id: m.refs.tableId, venueId: i.venueId }, select: { id: true } }))) throw denied()
     return 'VERIFIED'
@@ -533,23 +590,53 @@ function declaredRefs(m: HttpManifest): HttpEnvelope['affectedRefs'] {
 }
 
 class UnknownRefs extends Error {}
-async function insertRejected(
-  i: OperationInput,
-  originalActorId: string | null,
-  rejection: { status: number; code: string; message: string },
-): Promise<OperationReply> {
+/**
+ * hz:6d7988af:D4 · Codex r9–r12: dos relojes. Cada espera de candado se corta a los 15 s (`lock_timeout`, por sentencia); la transacción
+ * del recibo tiene esta red de 45 s, que alcanza la espera de la llave, la de la cuenta y el guardado del desenlace. Con un solo reloj de
+ * 15 s, la espera se comía el tiempo de guardar y el plazo vencía al confirmar: RETRY con la llave libre (y un APLICADO perdido).
+ */
+const PLAZO_DEL_RECIBO = { timeout: 45_000, maxWait: ORDER_LOCK_WAIT_BUDGET.maxWait } as const
+/** Un rechazo que el dominio decidió y su transacción no alcanzó a guardar (Codex r9). */
+class RejectionNotStored extends Error {
+  constructor(readonly rejection: HttpRejection) {
+    super('REJECTION_NOT_STORED')
+  }
+}
+const rejectedEnvelope = (i: OperationInput, originalActorId: string | null, rejection: HttpRejection): HttpEnvelope =>
+  serializeEnvelope(
+    envelopeSchema.parse({
+      protocol: HTTP_TYPE,
+      action: i.manifest.action,
+      request: binding(i, originalActorId),
+      outcome: 'REJECTED',
+      rejection,
+      ...(originalActorId === null ? { fencedByStaffId: i.actorId } : {}),
+      affectedRefs: declaredRefs(i.manifest),
+    }),
+  )
+/** Un error del dominio que sólo es rechazo CANDIDATO: se guarda como recibo terminal si sus referencias se prueban. */
+function candidateRejection(error: unknown): HttpRejection | undefined {
+  if (error instanceof DomainRejected) return error.rejection
+  if (error instanceof BadRequestError || error instanceof NotFoundError)
+    return { status: error.statusCode, code: error.code ?? 'OPERATION_REJECTED', message: error.message }
+  // Ola 5 (r9 #7): el juez de «Anular»/«Unir» es definitivo: su 409 se guarda como recibo terminal (con sus cuentas).
+  if (error instanceof ConflictError && error.code === 'ORDER_MOVED')
+    return { status: 409, code: 'ORDER_MOVED', message: error.message, details: error.details as { orderIds: string[] } }
+  // hz:b7db38c8:D1 (Codex r4 #3): unir una ficha con dos cuentas sin `porCuenta` (la TPV) también se decide una sola vez.
+  if (error instanceof ConflictError && error.code === 'TAB_SLOT_MERGE_NEEDS_UPDATE')
+    return { status: 409, code: error.code, message: error.message }
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // «Deshacer separación» también decide una sola vez: no era la pareja, ya se deshizo o la cuenta cambió.
+  if (error instanceof ConflictError && error.code && RECHAZOS_DE_DESHACER.has(error.code))
+    return { status: 409, code: error.code, message: error.message }
+  // hz:ddfcd1d0:D5 (Codex r4 #6): «la sucursal no vende» (candado del código o de la base) también es definitivo.
+  if (error instanceof AppError && error.statusCode === 403 && error.code === 'VENUE_SALES_DISABLED')
+    return { status: 403, code: 'VENUE_SALES_DISABLED', message: error.message }
+  return undefined
+}
+async function insertRejected(i: OperationInput, originalActorId: string | null, rejection: HttpRejection): Promise<OperationReply> {
   try {
-    const e = serializeEnvelope(
-      envelopeSchema.parse({
-        protocol: HTTP_TYPE,
-        action: i.manifest.action,
-        request: binding(i, originalActorId),
-        outcome: 'REJECTED',
-        rejection,
-        ...(originalActorId === null ? { fencedByStaffId: i.actorId } : {}),
-        affectedRefs: declaredRefs(i.manifest),
-      }),
-    )
+    const e = rejectedEnvelope(i, originalActorId, rejection)
     await prisma.$transaction(async tx => {
       // Prisma puede vencer sin cancelar la consulta bloqueada; Postgres debe cortar esa espera.
       await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
@@ -574,7 +661,7 @@ async function insertRejected(
       // EVERY terminal rejection, including a failed POST, must prove refs before commit.
       // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
       if ((await verifyReceiptRefs(tx, i)) === 'UNKNOWN') throw new UnknownRefs()
-    }, ORDER_LOCK_WAIT_BUDGET)
+    }, PLAZO_DEL_RECIBO)
     return recovered(e)
   } catch (error) {
     if (isReceiptKeyCollision(error)) {
@@ -600,7 +687,7 @@ export function executeHttpOperation<A extends Action>(
     const prior = await lookup(i)
     if (prior) return recovered(decode(prior, i, true))
     try {
-      const { envelope, audit } = await withDeadlockRetry(
+      const settled = await withDeadlockRetry(
         async tx => {
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${ORDER_LOCK_WAIT_BUDGET.timeout}ms`}, true)`
           const reservation = await tx.posSyncIntent.create({
@@ -615,25 +702,47 @@ export function executeHttpOperation<A extends Action>(
               status: 'PROCESSING',
             },
           })
+          // hz:6d7988af:D4 (Codex r7 #1, r8 #1): el rechazo se guarda en ESTA transacción, no en otra. El SAVEPOINT deshace sólo lo
+          // que escribió el dominio y la reserva sigue apartando la llave hasta el commit: ningún otro envío del mismo toque decide en
+          // medio. Si algo falla cae la transacción entera y no se decidió nada (RETRY), nunca medio rechazo.
+          await tx.$executeRaw`SAVEPOINT http_op_dominio`
           let result: DomainResult<A>
+          let e: HttpEnvelope
           try {
             result = await mutate(tx)
+            e = serializeEnvelope(
+              envelopeSchema.parse({
+                protocol: HTTP_TYPE,
+                action: i.manifest.action,
+                request: binding(i, i.actorId),
+                originalResponse: result.response,
+                outcome: 'APPLIED',
+                affectedRefs: result.affectedRefs,
+                ...('effects' in result ? { effects: result.effects } : {}),
+              }),
+            )
           } catch (error) {
-            if (error instanceof BadRequestError || error instanceof NotFoundError)
-              throw new DomainRejected({ status: error.statusCode, code: error.code ?? 'OPERATION_REJECTED', message: error.message })
-            throw error
+            const rejection = candidateRejection(error)
+            if (!rejection) throw error
+            try {
+              await tx.$executeRaw`ROLLBACK TO SAVEPOINT http_op_dominio`
+              // EVERY terminal rejection, including a failed POST, must prove refs before commit.
+              // Domain BadRequest/NotFound may precede the charge lookup; they do not prove binding.
+              if ((await verifyReceiptRefs(tx, i)) === 'UNKNOWN') throw new UnknownRefs()
+              const rejected = rejectedEnvelope(i, i.actorId, rejection)
+              await tx.posSyncIntent.update({
+                where: { id: reservation.id },
+                data: { status: 'REJECTED', errorCode: rejection.code, resultJson: rejected as Prisma.InputJsonValue },
+              })
+              return { applied: false as const, envelope: rejected }
+            } catch (fault) {
+              // Codex r9: si el guardado cae DESPUÉS de decidir por algo que no es negocio ni traba, el rechazo viaja en el error y se
+              // guarda en una transacción nueva. Codex r10: un bloqueo mutuo no, la red por traba repite el cuerpo y vuelve a decidir.
+              if (fault instanceof UnknownRefs || fault instanceof AppError || isDeadlockError(fault)) throw fault
+              throw new RejectionNotStored(rejection)
+            }
           }
-          const e = serializeEnvelope(
-            envelopeSchema.parse({
-              protocol: HTTP_TYPE,
-              action: i.manifest.action,
-              request: binding(i, i.actorId),
-              originalResponse: result.response,
-              outcome: 'APPLIED',
-              affectedRefs: result.affectedRefs,
-              ...('effects' in result ? { effects: result.effects } : {}),
-            }),
-          )
+          await tx.$executeRaw`RELEASE SAVEPOINT http_op_dominio`
           await tx.posSyncIntent.update({
             where: { id: reservation.id },
             data: {
@@ -643,19 +752,25 @@ export function executeHttpOperation<A extends Action>(
               ...(i.manifest.action === 'cancelOrder' && result.cancelEffects ? { cancelEffectsJson: result.cancelEffects } : {}),
             },
           })
-          return { envelope: e, audit: result.audit }
+          return { applied: true as const, envelope: e, audit: result.audit }
         },
-        { etiqueta: 'executeHttpOperation', ...ORDER_LOCK_WAIT_BUDGET },
+        { etiqueta: 'executeHttpOperation', ...PLAZO_DEL_RECIBO },
       )
-      return { kind: 'TERMINAL', envelope, appliedNow: true, audit }
+      return settled.applied
+        ? { kind: 'TERMINAL', envelope: settled.envelope, appliedNow: true, audit: settled.audit }
+        : recovered(settled.envelope)
     } catch (error) {
-      if (isReceiptKeyCollision(error)) {
+      // UnknownRefs: the rejection could not prove its refs; the whole tx (and its key) rolled back.
+      if (isReceiptKeyCollision(error) || error instanceof UnknownRefs) {
         const winner = await lookup(i)
         return winner ? recovered(decode(winner, i, true)) : retry()
       }
-      // A business error is only a CANDIDATE rejection: insertRejected must verify its refs in its own dispute tx.
-      if (error instanceof DomainRejected) return insertRejected(i, i.actorId, error.rejection)
+      // Como antes del SAVEPOINT: una transacción nueva vuelve a probar sus referencias; si tampoco se puede, no se decidió nada.
+      if (error instanceof RejectionNotStored) return insertRejected(i, i.actorId, error.rejection)
       if (error instanceof AppError) throw error
+      // Codex r13 #2 / r14: si la red de 45 s vence en los milisegundos entre el último guardado del rechazo y el COMMIT, no se decidió
+      // nada (RETRY). Se deja así a propósito (huecos-extremadamente-raros.md, «D4 · Esperas largas»): recordarlo fuera del cuerpo
+      // rompe la red por traba (S5b) y un intento viejo podía dejar un rechazo que no era de este intento.
       return retry()
     }
   }).then(reply => completeCancellation(input, reply))

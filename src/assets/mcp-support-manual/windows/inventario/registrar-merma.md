@@ -7,7 +7,8 @@ task: registrar-merma
 requiredPermissions:
   - inventory:log-waste
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: feab1d46ccc58e72540cd5ba41304eadadc828f2
+deviceTested: 2026-12-22
 keywords:
   - merma
   - registrar merma
@@ -16,16 +17,19 @@ keywords:
   - se cayó
   - desperdicio
   - producto dañado
+  - pide código de gerente para registrar merma
+  - se necesita autorización merma
+  - la autorización del gerente ya no sirve merma
 ---
 
 ## Antes de empezar
 
-Hace falta el permiso de registrar merma; sin él, *Registrar merma* sale apagada con «Pídele acceso a tu gerente».
+Hace falta el permiso de registrar merma. Si el negocio tiene prendido el PIN de gerente, quien no lo tiene también puede: al tocar *Registrar merma* sale «Se necesita autorización · Registrar una merma» y un gerente pone su código. Cada código sirve para una sola merma: al tocar *Confirmar* en la siguiente, el POS pide otro. Con el PIN de gerente apagado y sin el permiso, *Registrar merma* sale apagada con «Pídele acceso a tu gerente»; en una versión del POS que todavía no pide el código, también.
 
 ## Pasos
 
-1. En *Más*, toca *Registrar merma* (también está en *Inventario*).
-2. Busca el artículo en «Busca por nombre o SKU» y tócalo.
+1. En *Más*, toca *Registrar merma* (si tu puesto tiene «Inventario», también está en *Inventario*).
+2. Busca el producto o insumo en «Busca por nombre o SKU» y tócalo.
 3. Escribe la *Cantidad*.
 4. Elige el *Motivo*; con *Otro* hay que escribir qué pasó en la nota.
 5. Toca *Registrar* y luego *Confirmar*.
@@ -38,8 +42,11 @@ Hace falta el permiso de registrar merma; sin él, *Registrar merma* sale apagad
 - Lo guardado sube con la sesión de quien lo capturó: si alguien más entra en esta computadora antes, se queda en *Mermas por subir* y sólo puede subir cuando esa persona vuelva a entrar.
 - Si aparece «Estos productos no aparecen en la lista de merma:», debajo dice qué hacer con ese producto.
 - Si aparece «Incluido en el Plan Premium», lo que registres se guarda en la computadora; no sube mientras el negocio no tenga el plan.
+- Si en *Mermas por subir* sale «La autorización del gerente ya no sirve. Descártala y regístrala de nuevo con su PIN.», la merma tardó más de 7 días en subir (por ejemplo, quien la registró no volvió a entrar en ese aparato, o el plan estaba vencido) o ese gerente ya no puede autorizar. Quítala con *Descartar* y regístrala otra vez con el código de un gerente.
+- Si el teclado dice «Ese código no autoriza «registrar merma»», el código no es de alguien que pueda registrarla: que lo ponga otro gerente o el dueño.
 
 ## Sin internet
 
 - Si aparece «Sin conexión: la merma se guarda en este aparato y se sube sola.», regístrala igual: queda guardada en la computadora.
-- Si aparece «Sin catálogo guardado. Conéctate a internet para descargarlo.», no hay artículos para buscar hasta que vuelva la conexión.
+- Si aparece «Sin catálogo guardado. Conéctate a internet para descargarlo.», no hay productos para buscar hasta que vuelva la conexión.
+- Si al pedir el código sale «Necesitas conexión para pedir autorización», espera a que vuelva la conexión. Si el gerente ya lo puso y después se va el internet, regístrala igual: se guarda en la computadora y sube sola.

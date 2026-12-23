@@ -39,6 +39,8 @@
 
 import prisma from '@/utils/prismaClient'
 import { getVenueDateRange, type RelativeDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE, diaDeNegocioDe, finDelDiaDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
+import { diaDeNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 import { sanitizeTimezone } from '@/utils/sanitizeTimezone'
 import { PaymentMethod, Prisma, ReservationStatus } from '@prisma/client'
 import { lineRevenueSql } from './lineRevenue'
@@ -67,6 +69,12 @@ export type DateRangeSpec =
   | {
       from: Date
       to: Date
+      /**
+       * Los días que pidió la persona («del 4 al 5 de diciembre», `date-range-parser.ts`), hz:117e7d39:D6. Con ellos `getDateRange`
+       * ignora `from`/`to` y los lee en la zona del negocio: días de negocio (4:00 a. m.) en las lecturas de ventas y dinero, días de
+       * calendario en las demás. Sin ellos, `from`/`to` son instantes exactos y se usan tal cual.
+       */
+      dias?: { desde: string; hasta: string }
     }
 
 /**
@@ -487,12 +495,16 @@ export interface CreditPackListSummary {
     price: number
     currency: string
     validityDays: number | null
+    /** hz:79185340:D6: los días corren desde la primera clase reservada. Sólo viene cuando es cierto. */
+    validityStartsOnFirstClass?: true
     maxPerCustomer: number | null
     purchaseCount: number
     items: Array<{
       productName: string
       productType: string | null
-      quantity: number
+      /** `null` en un renglón Ilimitado (D679): su 99,999 no se enseña. */
+      quantity: number | null
+      unlimited?: true
     }>
   }>
 }
@@ -517,7 +529,11 @@ export interface CreditPackBalanceSummary {
     productType: string | null
     initialQuantity: number
     remainingQuantity: number
+    /** D679: un Ilimitado; el total de créditos no lo suma y el texto dice «Ilimitado», nunca su 99,999. */
+    unlimited?: boolean
     expiresAt: Date | null
+    /** hz:79185340:D6: sin estrenar (expiresAt null) sus días corren desde su primera clase. Sólo viene en esa compra. */
+    daysFromFirstClass?: number
     status: string
   }>
 }
@@ -776,12 +792,28 @@ export class SharedQueryService {
 
   /**
    * Helper: Normalize date range specification to actual dates
+   *
+   * `horaDeCorte` (hz:117e7d39:D6): las lecturas de VENTAS y dinero pasan `HORA_DE_CORTE` y su «hoy»/«ayer» es el día de negocio (4:00 a. m.
+   * a 3:59:59.999 a. m.); reservas, reseñas y clientes no la pasan y siguen en el día de calendario. Lo mismo un rango de días pedido con
+   * palabras (`dias`): siempre en la zona del negocio, y con la hora sólo en ventas y dinero.
    */
-  private static getDateRange(period: DateRangeSpec, timezone: string): { from: Date; to: Date; periodName: RelativeDateRange | 'custom' } {
+  private static getDateRange(
+    period: DateRangeSpec,
+    timezone: string,
+    horaDeCorte?: number,
+  ): { from: Date; to: Date; periodName: RelativeDateRange | 'custom' } {
     if (typeof period === 'string') {
       // RelativeDateRange (e.g., 'today', 'last7days')
-      const { from, to } = getVenueDateRange(period, timezone)
+      const { from, to } = getVenueDateRange(period, timezone, horaDeCorte)
       return { from, to, periodName: period }
+    } else if (period.dias) {
+      // Días pedidos («del 4 al 5 de diciembre»): en la zona del negocio, nunca la de CDMX fija; sin hora, de medianoche a medianoche.
+      const hora = horaDeCorte ?? 0
+      return {
+        from: inicioDelDiaDeNegocio(period.dias.desde, timezone, hora),
+        to: finDelDiaDeNegocio(period.dias.hasta, timezone, hora),
+        periodName: 'custom',
+      }
     } else {
       // Custom date range object
       return { from: period.from, to: period.to, periodName: 'custom' }
@@ -825,7 +857,7 @@ export class SharedQueryService {
     const venueTimezone = timezone || venue.timezone
 
     // Get date range (supports both RelativeDateRange and custom dates)
-    const { from, to, periodName } = this.getDateRange(period, venueTimezone)
+    const { from, to, periodName } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
 
     // Query payments (completed only). D4b: cobros y órdenes por su hora REAL (la del aparato si se hizo sin internet), como el Resumen.
     const [paymentsAgg, ordersAgg] = await Promise.all([
@@ -887,7 +919,7 @@ export class SharedQueryService {
     }
 
     const venueTimezone = timezone || venue.timezone
-    const { from, to, periodName } = this.getDateRange(period, venueTimezone)
+    const { from, to, periodName } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
 
     // Determine granularity based on period
     const isShortPeriod = periodName === 'today' || periodName === 'yesterday'
@@ -898,7 +930,11 @@ export class SharedQueryService {
     // SQL for grouping by date or hour, on the venue wall clock (double AT TIME ZONE: with a
     // single one the stored UTC value was read as local time and 20:00 sales moved a day).
     const wall = localWallClockRaw(safeTz, sqlHoraReal()) // D4b: la hora real del cobro, como getSalesForPeriod
-    const dateGroupSql = granularity === 'hour' ? `TO_CHAR(${wall}, 'HH24:00')` : `TO_CHAR(${wall}, 'YYYY-MM-DD')`
+    // hz:117e7d39:D6: un rango que empieza en el corte (el «hoy»/«ayer» de ventas, días pedidos con palabras) va por día de NEGOCIO, la
+    // misma regla que `diaDeNegocioSqlRaw`: sin barra suelta de la madrugada del día siguiente. Uno de calendario sigue por calendario.
+    const empiezaEnElCorte = +inicioDelDiaDeNegocio(diaDeNegocioDe(from, safeTz), safeTz) === +from
+    const dia = empiezaEnElCorte ? diaDeNegocioSqlRaw(safeTz, sqlHoraReal()) : wall
+    const dateGroupSql = granularity === 'hour' ? `TO_CHAR(${wall}, 'HH24:00')` : `TO_CHAR(${dia}, 'YYYY-MM-DD')`
 
     const dataPoints = await prisma.$queryRaw<
       Array<{
@@ -916,7 +952,7 @@ export class SharedQueryService {
         AND ${sqlRangoHoraRealSql('', from, to)}
         AND "status" = 'COMPLETED'
       GROUP BY ${Prisma.raw(dateGroupSql)}
-      ORDER BY date ASC
+      ORDER BY MIN(${Prisma.raw(wall)}) ASC
     `
 
     // Transform to proper types
@@ -968,7 +1004,7 @@ export class SharedQueryService {
     }
 
     const venueTimezone = timezone || venue.timezone
-    const { from, to } = this.getDateRange(period, venueTimezone)
+    const { from, to } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
 
     // Query order items grouped by product
     const topProducts = await prisma.$queryRaw<
@@ -1045,7 +1081,7 @@ export class SharedQueryService {
     }
 
     const venueTimezone = timezone || venue.timezone
-    const { from, to } = this.getDateRange(period, venueTimezone)
+    const { from, to } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
     const resolvedProducts = await this.resolveVenueProductSearch(venueId, searchTerm)
     const textSearchFilters = resolvedProducts.variants.map(variant => {
       const pattern = `%${variant}%`
@@ -1151,7 +1187,7 @@ export class SharedQueryService {
 
     const venueTimezone = input.timezone || venue.timezone
     const currency = venue.currency || 'MXN'
-    const { from, to, periodName } = this.getDateRange(input.period, venueTimezone)
+    const { from, to, periodName } = this.getDateRange(input.period, venueTimezone, HORA_DE_CORTE)
     const weekendOnly = Boolean(input.weekendOnly)
     const nightOnly = Boolean(input.nightOnly)
 
@@ -1299,7 +1335,7 @@ export class SharedQueryService {
     }
 
     const venueTimezone = timezone || venue.timezone
-    const { from, to } = this.getDateRange(period, venueTimezone)
+    const { from, to } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
 
     // Query staff performance using Prisma.sql for proper type handling
     const staffPerf = await prisma.$queryRaw<
@@ -1801,7 +1837,7 @@ export class SharedQueryService {
     }
 
     const venueTimezone = timezone || venue.timezone
-    const { from, to } = this.getDateRange(period, venueTimezone)
+    const { from, to } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
 
     // Get revenue from payments
     const paymentsAgg = await prisma.payment.aggregate({
@@ -1811,7 +1847,7 @@ export class SharedQueryService {
 
     const totalRevenue = paymentsAgg._sum.amount?.toNumber() || 0
 
-    // Get products with their costs (via recipes)
+    // Costo: receta si hay; si no, costo por pieza del producto (hz:7dc9092c:D22)
     const productProfits = await prisma.$queryRaw<
       Array<{
         productId: string
@@ -1825,7 +1861,7 @@ export class SharedQueryService {
         p."id" as "productId",
         p."name" as "productName",
         SUM(${Prisma.raw(lineRevenueSql())}) as "revenue",
-        COALESCE(SUM(oi."quantity" * r."totalCost"), 0) as "cost",
+        COALESCE(SUM(oi."quantity" * COALESCE(r."totalCost", p."cost")), 0) as "cost",
         SUM(oi."quantity")::bigint as "quantitySold"
       FROM "OrderItem" oi
       INNER JOIN "Product" p ON oi."productId" = p."id"
@@ -1835,7 +1871,7 @@ export class SharedQueryService {
         AND ${sqlRangoHoraRealSql('o', from, to)}
         AND oi."removedAt" IS NULL
       GROUP BY p."id", p."name"
-      ORDER BY (SUM(${Prisma.raw(lineRevenueSql())}) - COALESCE(SUM(oi."quantity" * r."totalCost"), 0)) DESC
+      ORDER BY (SUM(${Prisma.raw(lineRevenueSql())}) - COALESCE(SUM(oi."quantity" * COALESCE(r."totalCost", p."cost")), 0)) DESC
       LIMIT ${limit}
     `
 
@@ -1898,7 +1934,7 @@ export class SharedQueryService {
     }
 
     const venueTimezone = timezone || venue.timezone
-    const { from, to } = this.getDateRange(period, venueTimezone)
+    const { from, to } = this.getDateRange(period, venueTimezone, HORA_DE_CORTE)
 
     // Get payments grouped by method
     const payments = await prisma.payment.groupBy({
@@ -2218,12 +2254,13 @@ export class SharedQueryService {
         price: this.numberValue(pack.price),
         currency: pack.currency || 'MXN',
         validityDays: pack.validityDays ?? null,
+        ...(pack.validityStartsOnFirstClass === true ? { validityStartsOnFirstClass: true as const } : {}),
         maxPerCustomer: pack.maxPerCustomer ?? null,
         purchaseCount: Number(pack._count?.purchases || 0),
         items: (pack.items || []).map(item => ({
           productName: item.product?.name || 'Producto',
           productType: item.product?.type || null,
-          quantity: Number(item.quantity || 0),
+          ...(item.unlimited ? { quantity: null, unlimited: true as const } : { quantity: Number(item.quantity || 0) }),
         })),
       })),
     }
@@ -2246,7 +2283,9 @@ export class SharedQueryService {
         productType: balance.product?.type || null,
         initialQuantity: Number((balance as any).initialQuantity ?? balance.originalQuantity ?? 0),
         remainingQuantity: Number(balance.remainingQuantity || 0),
+        unlimited: balance.unlimited === true,
         expiresAt: purchase.expiresAt || null,
+        ...(purchase.daysFromFirstClass != null ? { daysFromFirstClass: purchase.daysFromFirstClass } : {}),
         status: purchase.status,
       })),
     )
@@ -2255,7 +2294,7 @@ export class SharedQueryService {
       customerName,
       totalPurchases: result.total,
       activePurchases: result.purchases.filter(purchase => purchase.status === 'ACTIVE').length,
-      totalRemainingCredits: balances.reduce((sum, balance) => sum + balance.remainingQuantity, 0),
+      totalRemainingCredits: balances.filter(balance => !balance.unlimited).reduce((sum, balance) => sum + balance.remainingQuantity, 0),
       balances,
     }
   }
@@ -2330,7 +2369,7 @@ export class SharedQueryService {
       throw new Error(`Venue not found: ${venueId}`)
     }
 
-    const { from, to, periodName } = this.getDateRange(period, timezone || venue.timezone)
+    const { from, to, periodName } = this.getDateRange(period, timezone || venue.timezone, HORA_DE_CORTE)
     const pageSize = Math.min(Math.max(Math.trunc(Number(filters.limit) || 10), 1), 25)
     const page = Math.min(Math.max(Math.trunc(Number(filters.page) || 1), 1), 1000)
     const result = await paymentDashboardService.getPaymentsData(venueId, page, pageSize, {
@@ -2418,7 +2457,7 @@ export class SharedQueryService {
       throw new Error(`Venue not found: ${venueId}`)
     }
 
-    const { from, to, periodName } = this.getDateRange(period, timezone || venue.timezone)
+    const { from, to, periodName } = this.getDateRange(period, timezone || venue.timezone, HORA_DE_CORTE)
     const result = await paymentDashboardService.getPaymentsData(venueId, 1, 100, {
       startDate: from.toISOString(),
       endDate: to.toISOString(),
@@ -2818,6 +2857,7 @@ export class SharedQueryService {
     const customers = await prisma.customer.findMany({
       where: {
         venueId,
+        active: true,
         createdAt: { gte: from, lte: to },
       },
       select: {
@@ -2835,6 +2875,7 @@ export class SharedQueryService {
     const count = await prisma.customer.count({
       where: {
         venueId,
+        active: true,
         createdAt: { gte: from, lte: to },
       },
     })

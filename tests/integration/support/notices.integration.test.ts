@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { fromZonedTime } from 'date-fns-tz'
 import type { Prisma, SupportConversation, SupportNotice } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { venueDayKey } from '@/utils/venueDateKeys'
@@ -121,6 +122,7 @@ afterEach(async () => {
   jest.restoreAllMocks()
   await prisma.staffVenue.updateMany({ where: { staffId: { in: [anaId, betoId] } }, data: { active: true } })
   await prisma.staff.updateMany({ where: { id: { in: [anaId, betoId] } }, data: { active: true } })
+  delete process.env.SUPPORT_PUBLIC_HELP_ENABLED
 })
 afterAll(async () => {
   await clean()
@@ -430,6 +432,9 @@ describe('access at send time (R1-02, R2-01)', () => {
     ['person deactivated (linked)', personal, () => prisma.staff.update({ where: { id: anaId }, data: { active: false } })],
     ['person deactivated (public)', () => openConversation(), () => prisma.staff.update({ where: { id: anaId }, data: { active: false } })],
   ])('%s → SKIPPED', async (_label, open, revoke) => {
+    // With public help off, as before it: a public phone that now belongs to nobody goes out as a number with no account
+    // (public-help.integration.test.ts).
+    process.env.SUPPORT_PUBLIC_HELP_ENABLED = 'false'
     const notice = await handoff(await open())
     await revoke()
     const t = transport()
@@ -453,14 +458,16 @@ describe('access at send time (R1-02, R2-01)', () => {
 
 describe('daily digest', () => {
   it('HELD rows of yesterday go out in one daily digest, once', async () => {
-    // Today's held notice waits for tomorrow's digest.
-    const today = await held(await openConversation(), venueDayKey(new Date(), CDMX))
+    // Today's held notice waits for tomorrow's digest. «Today» is the day of `now`, and the later run stays on that day:
+    // `now + 1 h` crossed CDMX midnight from 23:00 on and bundled today's notice too (hz:nube0000:na2469a3).
+    const now = new Date()
+    const endOfToday = fromZonedTime(`${venueDayKey(now, CDMX)}T23:59:59.999`, CDMX)
+    const today = await held(await openConversation(), venueDayKey(now, CDMX))
     const ana = await held(await openConversation()),
       beto = await held(await openConversation(betoPhone))
     const t = transport()
-    const now = new Date()
     await Promise.all([run(t, now), run(t, now)])
-    await run(t, new Date(now.getTime() + 3_600_000))
+    await run(t, new Date(Math.min(now.getTime() + 3_600_000, endOfToday.getTime())))
     const daily = (await digest())!
     expect(daily).toMatchObject({ kind: 'DAILY_DIGEST', status: 'SENT', day: yesterday, meta: null })
     const [mail, ...more] = t.mine(daily.id)
@@ -476,6 +483,7 @@ describe('daily digest', () => {
   })
 
   it('a held digest row whose person lost the venue is left out and marked SKIPPED', async () => {
+    process.env.SUPPORT_PUBLIC_HELP_ENABLED = 'false'
     const ana = await held(await openConversation()),
       beto = await held(await openConversation(betoPhone))
     await removeVenue(betoId, northId)
@@ -490,6 +498,7 @@ describe('daily digest', () => {
   })
 
   it('a digest whose every row lost access is SKIPPED and nothing is sent', async () => {
+    process.env.SUPPORT_PUBLIC_HELP_ENABLED = 'false'
     const beto = await held(await openConversation(betoPhone))
     await removeVenue(betoId, northId)
     const t = transport()

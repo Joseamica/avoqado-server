@@ -17,7 +17,7 @@ export async function setOnlineAvailability(p: {
   if (p.productIds?.length) or.push({ id: { in: p.productIds } })
   if (p.categoryIds?.length) or.push({ categoryId: { in: p.categoryIds } })
   if (!p.allProducts && or.length === 0) {
-    throw new BadRequestError('Indica qué platillos cambiar (ids, categorías o todo el menú).', 'NOTHING_TO_UPDATE')
+    throw new BadRequestError('Indica qué productos cambiar (ids, categorías o todo el menú).', 'NOTHING_TO_UPDATE')
   }
 
   const result = await prisma.product.updateMany({

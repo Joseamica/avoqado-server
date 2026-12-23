@@ -8,6 +8,7 @@ jest.mock('@/utils/prismaClient', () => {
   return { __esModule: true, default: new PrismaClient({ log: [{ emit: 'event', level: 'query' }] }) }
 })
 
+import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { confirmStockCount } from '@/services/mobile/inventory.mobile.service'
@@ -20,6 +21,23 @@ const consultas: string[] = []
 ;(prisma as unknown as { $on(evento: 'query', cb: (e: { query: string }) => void): void }).$on('query', q => {
   consultas.push(q.query)
 })
+/**
+ * Lo que `fn` le pregunta a la base. Prisma avisa cada consulta por un canal aparte de su respuesta: leer la lista en seguida perdía a
+ * veces la última (hz:76936011:D2). Los avisos llegan en orden, así que se toma lo que quedó entre dos marcas propias ya avisadas.
+ */
+async function consultasDe<T>(fn: () => Promise<T>) {
+  const marca = async () => {
+    const sql = `SELECT '${randomUUID()}'`
+    await prisma.$queryRawUnsafe(sql)
+    while (!consultas.includes(sql)) await new Promise(r => setTimeout(r, 1))
+    return consultas.indexOf(sql)
+  }
+  const desde = await marca()
+  const r = await fn()
+  const hasta = await marca()
+  // `SELECT 1` la manda el pool de Prisma para revisar una conexión ociosa: no es de `fn`.
+  return { r, hechas: consultas.slice(desde + 1, hasta).filter(q => q !== 'SELECT 1') }
+}
 
 let e: EscenarioShopify
 beforeAll(async () => {
@@ -49,9 +67,7 @@ it('§12.1: lo bloqueado se pregunta con UNA consulta por tanda: la tanda cuesta
   })
   const sinRespuesta = { fetchLevels: jest.fn(async () => falla('HTTP_5XX', true, false)) as never, hasAccess: conPlan }
   const medir = async (productIds: string[]) => {
-    const antes = consultas.length
-    const r = await refrescarEspejoParaConteo(e.venueId, productIds, sinRespuesta)
-    const hechas = consultas.slice(antes)
+    const { r, hechas } = await consultasDe(() => refrescarEspejoParaConteo(e.venueId, productIds, sinRespuesta))
     return { r, total: hechas.length, alBuzon: hechas.filter(q => q.includes('"ShopifyStockOutbox"')).length }
   }
   const dos = await medir(ids.slice(0, 2))
@@ -85,9 +101,9 @@ it('Minor 5: un negocio SIN Shopify paga una sola consulta (¿tiene sucursal lig
         },
       },
     })
-    const antes = consultas.length
-    expect(await confirmStockCount(c.id, s.venueId, s.staffId, 0)).toEqual({ success: true, revision: 1 })
-    const deShopify = consultas.slice(antes).filter(q => q.includes('"Shopify'))
+    const { r, hechas } = await consultasDe(() => confirmStockCount(c.id, s.venueId, s.staffId, 0))
+    expect(r).toEqual({ success: true, revision: 1 })
+    const deShopify = hechas.filter(q => q.includes('"Shopify'))
     expect(deShopify).toHaveLength(1)
     expect(deShopify[0]).toContain('"ShopifyLocationLink"')
     const movimientos = await prisma.inventoryMovement.findMany({ where: { inventory: { venueId: s.venueId }, type: 'COUNT' }, take: 5 })

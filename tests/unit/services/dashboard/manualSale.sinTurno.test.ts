@@ -82,6 +82,8 @@ const renglonViejo: ManualSaleRowInput = {
 
 function clienteDeTransaccion() {
   return {
+    // D5: las fichas de la SIM, apartadas con FOR UPDATE antes de leerla: ninguna vendida.
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'sim-1', status: 'AVAILABLE', orderItemId: null }]),
     order: { create: jest.fn().mockResolvedValue({ id: 'order-1' }) },
     orderItem: { create: jest.fn().mockResolvedValue({ id: 'orderitem-1' }) },
     payment: { create: jest.fn().mockResolvedValue({ id: 'payment-1' }) },
@@ -135,7 +137,7 @@ describe('createOneManualSale — la venta importada NO se ata al turno abierto 
       require('path').join(__dirname, '../../../../src/services/dashboard/manualSale.service.ts'),
       'utf8',
     )
-    expect(fuente).not.toMatch(/turnoAbiertoDelNegocio/)
+    expect(fuente).not.toMatch(/turnoAbiertoDe(lNegocio|LaCaja)/)
     // Y el porqué sigue escrito junto al `create`, que es donde lo va a leer quien lo cambie.
     expect(fuente).toMatch(/NO se estampa `shiftId`, y es DELIBERADO/)
   })

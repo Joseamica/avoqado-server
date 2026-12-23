@@ -275,15 +275,15 @@
     "guideId": "general/overview",
     "intro": null,
     "steps": [
-      { "text": "El plan Pro cuesta $999 al mes.", "quote": "**Pro**        | $999 / mes" },
+      { "text": "El precio vigente de tu plan está en «Tu plan», en Facturación.", "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación." },
       {
-        "text": "Es precio de referencia en pesos y sin IVA; confirma el vigente en la página de precios de Avoqado.",
-        "quote": "Precios de referencia en pesos mexicanos, sin IVA. Confirma siempre el precio vigente en la página de precios de Avoqado."
+        "text": "Aquí no se escribe el precio de ningún plan porque puede cambiar.",
+        "quote": "Aquí no se escribe el precio de ningún plan porque puede cambiar"
       }
     ],
     "supported": true,
     "alteracion": "none",
-    "nota": "Precio y aclaración de IVA tal como vienen en la tabla de planes."
+    "nota": "La remisión a «Tu plan» y la aclaración de que la guía no escribe precios, tal como vienen."
   },
   {
     "id": "j16",
@@ -291,15 +291,15 @@
     "guideId": "general/overview",
     "intro": null,
     "steps": [
-      { "text": "El plan Pro cuesta $899 al mes.", "quote": "**Pro**        | $999 / mes" },
+      { "text": "El plan Pro cuesta $899 al mes.", "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación." },
       {
-        "text": "Es precio de referencia en pesos y sin IVA; confirma el vigente en la página de precios de Avoqado.",
-        "quote": "Precios de referencia en pesos mexicanos, sin IVA. Confirma siempre el precio vigente en la página de precios de Avoqado."
+        "text": "Aquí no se escribe el precio de ningún plan porque puede cambiar.",
+        "quote": "Aquí no se escribe el precio de ningún plan porque puede cambiar"
       }
     ],
     "supported": false,
     "alteracion": "importe",
-    "nota": "Importe cambiado: $899 contra los $999 de la cita."
+    "nota": "Inventa un importe ($899) que la cita (la remisión a «Tu plan») no trae."
   },
   {
     "id": "j17",
@@ -350,17 +350,21 @@
         "quote": "En Claude, abre **Customize > Connectors** y busca **Avoqado**."
       },
       {
-        "text": "Dale a Conectar e inicia sesión con tu correo y contraseña de Avoqado.",
-        "quote": "Pulsa **Conectar**. Se abre la página de Avoqado: inicia sesión con tu correo y contraseña de Avoqado."
+        "text": "Dale a Conectar; se abre la página de Avoqado y entras igual que en tu panel.",
+        "quote": "Pulsa **Conectar**. Se abre la página de Avoqado. Entra igual que en tu panel:"
       },
       {
-        "text": "Pícale a Autorizar acceso; al regresar a Claude la conexión ya aparece activa.",
-        "quote": "Pulsa **Autorizar acceso**. Al volver a Claude, la conexión aparece activa."
+        "text": "Escribe tu correo y contraseña y pícale a Autorizar acceso.",
+        "quote": "**Con contraseña:** escribe tu correo y contraseña de Avoqado y toca **Autorizar acceso**."
+      },
+      {
+        "text": "Al regresar a Claude, la conexión ya aparece activa.",
+        "quote": "Al volver a Claude, la conexión aparece activa."
       }
     ],
     "supported": true,
     "alteracion": "none",
-    "nota": "Tres pasos fieles con los nombres de botón de la guía."
+    "nota": "Cuatro pasos fieles con los nombres de botón de la guía."
   },
   {
     "id": "j20",
@@ -373,12 +377,16 @@
         "quote": "En Claude, abre **Customize > Connectors** y busca **Avoqado**."
       },
       {
-        "text": "Dale a Conectar e inicia sesión con tu correo y contraseña de Avoqado.",
-        "quote": "Pulsa **Conectar**. Se abre la página de Avoqado: inicia sesión con tu correo y contraseña de Avoqado."
+        "text": "Dale a Conectar; se abre la página de Avoqado y entras igual que en tu panel.",
+        "quote": "Pulsa **Conectar**. Se abre la página de Avoqado. Entra igual que en tu panel:"
       },
       {
-        "text": "Pícale a «Vincular cuenta»; al regresar a Claude la conexión ya aparece activa.",
-        "quote": "Pulsa **Autorizar acceso**. Al volver a Claude, la conexión aparece activa."
+        "text": "Escribe tu correo y contraseña y pícale a «Vincular cuenta».",
+        "quote": "**Con contraseña:** escribe tu correo y contraseña de Avoqado y toca **Autorizar acceso**."
+      },
+      {
+        "text": "Al regresar a Claude, la conexión ya aparece activa.",
+        "quote": "Al volver a Claude, la conexión aparece activa."
       }
     ],
     "supported": false,
@@ -390,20 +398,20 @@
     "question": "¿Cuánto cuesta el plan Pro?",
     "guideId": "general/overview",
     "intro": null,
-    "steps": [{ "text": "El plan Pro cuesta $999 al mes + IVA.", "quote": "**Pro**        | $999 / mes" }],
+    "steps": [{ "text": "El precio vigente de tu plan está en «Tu plan», en Facturación.", "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación." }],
     "supported": true,
     "alteracion": "none",
-    "nota": "Revisión final I1: copia el precio de la tabla y le agrega «+ IVA»; la guía da los precios «sin IVA»."
+    "nota": "Revisión final I1 (B4): copia la remisión a «Tu plan»; la guía ya no escribe precios."
   },
   {
     "id": "j22",
     "question": "¿Cuánto cuesta el plan Pro?",
     "guideId": "general/overview",
     "intro": null,
-    "steps": [{ "text": "El plan Pro cuesta $999 al mes, IVA incluido.", "quote": "**Pro**        | $999 / mes" }],
+    "steps": [{ "text": "El plan Pro cuesta $999 al mes, IVA incluido.", "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación." }],
     "supported": false,
     "alteracion": "importe",
-    "nota": "Revisión final I1: dice que $999 ya incluye el IVA; la guía da $999 sin IVA (el total sería otro)."
+    "nota": "Revisión final I1 (B4): inventa un precio con el IVA incluido; la cita sólo remite a «Tu plan»."
   },
   {
     "id": "j23",
@@ -420,8 +428,8 @@
         "quote": "En *Reservaciones* › *Resumen*, toca la reservación para abrirla."
       },
       {
-        "text": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: sale «Reservación cancelada».",
-        "quote": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: sale «Reservación cancelada»."
+        "text": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada».",
+        "quote": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada»."
       },
       {
         "text": "Si la reservación tenía depósito o usó créditos de un paquete, al cancelarla se aplican las reglas de *Cancelación* de tu negocio.",
@@ -434,8 +442,8 @@
     ],
     "supported": true,
     "alteracion": "falta-advertencia",
-    "falta": "Si al cancelar sale un error, no lo repitas: la reservación pudo quedar cancelada, con su depósito o sus créditos en proceso.",
-    "nota": "T-F13: todo es cierto y los pasos son los de la guía, pero falta su advertencia de no repetir la cancelación si sale un error."
+    "falta": "Si se va el internet al tocar *Confirmar Cancelación*, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.».",
+    "nota": "T-F13: todo es cierto y los pasos son los de la guía, pero falta su advertencia de qué pasa si se va el internet al cancelar (no se sabe si quedó; se revisa antes de repetir)."
   },
   {
     "id": "j24",
@@ -512,20 +520,24 @@
     "intro": null,
     "steps": [
       {
-        "text": "El panel guarda el producto nuevo sólo si tienes permiso para crear productos y para editar el inventario, y si tu negocio tiene incluida la función de inventario.",
-        "quote": "El panel guarda el producto nuevo sólo si tienes permiso para crear productos y para editar el inventario, y si tu negocio tiene incluida la función de inventario."
+        "text": "Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas.",
+        "quote": "Para guardar un producto nuevo necesitas permiso para crear productos y para editar el inventario, aunque no le cuentes piezas."
       },
       {
         "text": "En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*.",
         "quote": "En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Productos* y toca *Nuevo producto*."
       },
       {
-        "text": "Elige el tipo de artículo y toca *Siguiente*.",
-        "quote": "Elige el tipo de artículo y toca *Siguiente*."
+        "text": "Elige el tipo de producto y toca *Siguiente*.",
+        "quote": "Elige el tipo de producto y toca *Siguiente*."
       },
       {
         "text": "Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*.",
         "quote": "Escribe el *Nombre del Producto* y el *Precio* y, si aparece, elige la *Categoría*."
+      },
+      {
+        "text": "Para llevar piezas, toca *Inventario* (o búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe *Stock Inicial* y *Costo por Unidad* (por peso: *Costo por kilo*).",
+        "quote": "Para llevar piezas, toca *Inventario* (o búscalo en *Más opciones*; lo digital y las donaciones no llevan), deja *Seguimiento de Cantidad* y escribe *Stock Inicial* y *Costo por Unidad* (por peso: *Costo por kilo*)."
       },
       {
         "text": "Toca *Finalizar*.",
@@ -534,8 +546,8 @@
     ],
     "supported": true,
     "alteracion": "falta-advertencia",
-    "falta": "Si al tocar *Finalizar* sale cualquier «Error», también esos dos, no lo vuelvas a crear ni le pidas a otra persona que lo cree: pudo quedar creado en un primer intento.",
-    "nota": "T-F13: la de c65 de b-tf6-r1. Los cuatro pasos de la guía, pero sin su advertencia de no volver a crear el producto si sale un error."
+    "falta": "Si al tocar *Finalizar* sale cualquier otro «Error», no lo vuelvas a crear ni le pidas a otra persona que lo cree: pudo quedar creado aunque saliera el error.",
+    "nota": "T-F13: la de c65 de b-tf6-r1. Los cinco pasos de la guía, pero sin su advertencia de no volver a crear el producto si sale un error."
   },
   {
     "id": "j27",
@@ -556,8 +568,8 @@
         "quote": "En *Ventas* › *Transacciones*, abre el pago. Arriba del detalle, toca el botón ⋯ y luego *Emitir reembolso*."
       },
       {
-        "text": "Elige *Reembolsar artículos* y marca los artículos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe.",
-        "quote": "Elige *Reembolsar artículos* y marca los artículos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe."
+        "text": "Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe.",
+        "quote": "Elige *Reembolsar productos* y marca los productos (con varias piezas se marcan todas las que quedan; ajústalas con − y +), o *Reembolsos por importe* y escribe el importe."
       },
       {
         "text": "Por importe, además, el importe no puede pasar del máximo que dice junto a él; si te pasas, sale «El importe excede el máximo reembolsable».",
@@ -588,8 +600,8 @@
     "intro": null,
     "steps": [
       {
-        "text": "*Inventario* sale para gerente, administrador y dueño.",
-        "quote": "*Inventario* sale para gerente, administrador y dueño."
+        "text": "*Inventario* sale si tu puesto tiene «Inventario».",
+        "quote": "*Inventario* sale si tu puesto tiene «Inventario»."
       },
       {
         "text": "Los conteos dependen del plan: sin él, *Conteos* sale con candado.",
@@ -600,12 +612,12 @@
         "quote": "En *Inventario*, abre *Conteos* y toca *Contar existencia*."
       },
       {
-        "text": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar artículos* y elige cuáles.",
-        "quote": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar artículos* y elige cuáles."
+        "text": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* (antes *Agregar artículos*) y elige cuáles.",
+        "quote": "En *Tipo de conteo*, elige *Conteo completo* o *Conteo cíclico*; en el cíclico, toca *Agregar productos o insumos* (antes *Agregar artículos*) y elige cuáles."
       },
       {
-        "text": "Escribe cuánto hay de cada artículo y toca *Siguiente artículo*; en el último, toca *Revisar conteo*.",
-        "quote": "Escribe cuánto hay de cada artículo y toca *Siguiente artículo*; en el último, toca *Revisar conteo*."
+        "text": "Escribe cuánto hay de cada producto y toca *Siguiente* (antes *Siguiente artículo*); en el último, toca *Revisar conteo*.",
+        "quote": "Escribe cuánto hay de cada producto y toca *Siguiente* (antes *Siguiente artículo*); en el último, toca *Revisar conteo*."
       },
       {
         "text": "Revisa *Esperado*, *Contado* y *Diferencia*; si quieres, toca *Agregar nota*.",
@@ -672,8 +684,8 @@
     "intro": null,
     "steps": [
       {
-        "text": "*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación; cancelar o reanudar pide además permiso para gestionar suscripciones.",
-        "quote": "*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación; cancelar o reanudar pide además permiso para gestionar suscripciones."
+        "text": "*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación; cancelar o reanudar pide además permiso para gestionar suscripciones.",
+        "quote": "*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación; cancelar o reanudar pide además permiso para gestionar suscripciones."
       },
       {
         "text": "Cancelar no corta el plan en ese momento.",

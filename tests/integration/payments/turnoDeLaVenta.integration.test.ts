@@ -269,9 +269,9 @@ describe('turno de la venta (shiftIdDeLaVenta) — por HTTP y contra Postgres', 
     expect(await conciliaciones(n.venueId)).toHaveLength(0)
   })
 
-  // 🔴 Revisión de S5 #1: el efectivo de la venta tardía ya lo contó el cajón del turno A (cerrado). Si entrara al cajón abierto de
-  // B, el cierre de B firmaría un faltante falso; si entrara al de A, recalcularía su corte firmado (fuera de este bloque).
-  it('7. el efectivo de la venta tardía NO entra a ningún cajón (ni en línea ni por el barrido); el cobro en línea sí entra a B', async () => {
+  // 🔴 Revisión de S5 #1: el efectivo de la venta tardía es del cajón del turno A (cerrado). Si entrara al cajón abierto de B, el
+  // cierre de B firmaría un faltante falso. v12 §3 (B3): entra a A como «llegó después», sin tocar su corte firmado.
+  it('7. el efectivo de la venta tardía nunca entra al corte de B ni mueve el de A (va debajo de A); el cobro en línea sí entra a B', async () => {
     const n = await negocio()
     const cajaA = await prisma.cashDrawerSession.create({
       data: {
@@ -296,7 +296,9 @@ describe('turno de la venta (shiftIdDeLaVenta) — por HTTP y contra Postgres', 
         startingAmount: new Prisma.Decimal(0),
       },
     })
-    const ventasEnCaja = (sessionId: string) => prisma.cashDrawerEvent.count({ where: { sessionId, type: 'CASH_SALE' } })
+    // hz:de3ca3e4:D1 (plan v12 §3, B3): lo del corte; la venta tardía va a la gaveta de SU turno como «llegó después», aparte.
+    const ventasEnCaja = (sessionId: string) =>
+      prisma.cashDrawerEvent.count({ where: { sessionId, type: 'CASH_SALE', posteriorAlCierre: false } })
 
     // Las tres puertas de la cola, con el turno A.
     const creada = await crearOrden(n, { shiftIdDeLaVenta: n.turnoA })
@@ -336,11 +338,13 @@ describe('turno de la venta (shiftIdDeLaVenta) — por HTTP y contra Postgres', 
       findUnpostedCashRefunds: async (...a) => deEsteNegocio(await barridoReal.findUnpostedCashRefunds(...a)),
     })
     const resultado = await barrido.runNow()
-    // `scanned` 0: el SQL ni siquiera levanta las marcadas (si lo hiciera, el posteo las frenaría y `reposted` no lo vería).
+    // `scanned` 0: las tres ya entraron en línea a la gaveta de su turno (como «llegó después»); no queda nada que reponer.
     expect(resultado.scanned).toBe(0)
     expect(resultado.reposted).toBe(0)
     expect(await ventasEnCaja(cajaB.id)).toBe(1)
     expect(await ventasEnCaja(cajaA.id)).toBe(0)
+    // v12 §3 (B3): las tres tardías quedan debajo del corte de A, que ya estaba firmado, como «llegó después».
+    expect(await prisma.cashDrawerEvent.count({ where: { sessionId: cajaA.id, type: 'CASH_SALE', posteriorAlCierre: true } })).toBe(3)
   })
 
   // 🔴 Codex servidor r1 #1: con `shiftIdDeLaVenta: "NO-EXISTE"` un cajero sacaba su efectivo del arqueo (el pago quedaba sin turno
@@ -368,7 +372,8 @@ describe('turno de la venta (shiftIdDeLaVenta) — por HTTP y contra Postgres', 
       expect(pagada.status).toBe(200)
       const pago = await prisma.payment.findUniqueOrThrow({ where: { id: pagada.body.payment.paymentId } })
       expect(pago.shiftId).toBe(n.turnoB)
-      expect(pago.posRawData).toBeNull()
+      // Sin marcas del turno pedido; sólo la caja abierta que el cobro leyó (Codex v12 r1 #1: la captura queda guardada en el pago).
+      expect(pago.posRawData).toEqual({ cajaDeLaVenta: cajaB.id })
 
       const rapido = cobroDeTerminal(n, { isOfflineReplay: true, shiftIdDeLaVenta: pedido })
       expect((await request(app).post(`/api/v1/tpv/venues/${n.venueId}/fast`).set(n.como).send(rapido)).status).toBe(201)
@@ -429,7 +434,7 @@ describe('turno de la venta (shiftIdDeLaVenta) — por HTTP y contra Postgres', 
     const sinDatos = await cobro(10)
     const conTarjeta = await cobro(10, { cardBrand: 'VISA' })
 
-    const delCierre = await readShiftPaymentsForClose(n.venueId, n.turnoB, n.hace(1), new Date())
+    const delCierre = await readShiftPaymentsForClose(n.venueId, n.turnoB, n.hace(1), new Date(), null)
     expect(delCierre.map(p => p.id).sort()).toEqual([sinDatos.id, conTarjeta.id].sort())
     expect(delCierre.map(p => p.id)).not.toContain(marcado.id)
 

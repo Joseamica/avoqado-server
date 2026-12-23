@@ -19,6 +19,8 @@ import { BadRequestError } from '@/errors/AppError'
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { exigirPinDeOperacionEnTx, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { avisarOrdenCancelada, findLiveTerminalCharge } from '../shared/orderCancelGuard'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
@@ -163,15 +165,18 @@ export async function bloqueosVigentes(db: Db, ids: string[]): Promise<Map<strin
   return new Map(filas.filter(f => f.type === 'BLOCK').map(f => [f.giftCardId, { reason: f.reason, note: f.note, at: f.createdAt }]))
 }
 
-/** El motivo del bloqueo VIGENTE de cada sobre. `null` = no está bloqueado por la libreta. Misma lectura que `bloqueosVigentes`. */
-async function motivosDeBloqueoVigentes(db: Db, ids: string[]): Promise<Map<string, GiftCardReason | null>> {
-  const vigentes = await bloqueosVigentes(db, ids)
-  return new Map(ids.map(id => [id, vigentes.get(id)?.reason ?? null]))
+/** Todos los sobres BLOCKED y su bloqueo vigente es `CANCEL_IN_PROGRESS` (R2: la cancelación de la venta está iniciada). */
+function todosEnCancelacion(sobres: Array<{ id: string; status: GiftCardStatus }>, vigentes: Map<string, BloqueoVigente>): boolean {
+  return sobres.length > 0 && sobres.every(s => s.status === 'BLOCKED' && vigentes.get(s.id)?.reason === GiftCardReason.CANCEL_IN_PROGRESS)
 }
 
-/** Todos los sobres BLOCKED y su bloqueo vigente es `CANCEL_IN_PROGRESS` (R2: la cancelación de la venta está iniciada). */
-function todosEnCancelacion(sobres: Array<{ id: string; status: GiftCardStatus }>, motivos: Map<string, GiftCardReason | null>): boolean {
-  return sobres.length > 0 && sobres.every(s => s.status === 'BLOCKED' && motivos.get(s.id) === GiftCardReason.CANCEL_IN_PROGRESS)
+/**
+ * Permisos 4e-3 (hz:1c2e2347:D7): cuándo empezó la cancelación en curso = su bloqueo `CANCEL_IN_PROGRESS` más reciente. Distingue la que
+ * revisó quien va a liberar de otra que empezó después. `null` = ninguna.
+ */
+function inicioDeLaCancelacion(vigentes: Map<string, BloqueoVigente>): Date | null {
+  const fechas = [...vigentes.values()].filter(b => b.reason === GiftCardReason.CANCEL_IN_PROGRESS).map(b => b.at.getTime())
+  return fechas.length > 0 ? new Date(Math.max(...fechas)) : null
 }
 
 /**
@@ -339,7 +344,7 @@ async function devolverVentaDeTarjetasEnTx(
     // A1 (cierre): la cancelación en curso sólo termina con el cobro devuelto COMPLETO (con varios cobros, cada uno completo: la
     // revisión nocturna avisa si falta uno). Desde el panel una parte se rechaza ANTES de tocar un sobre; desde la terminal el dinero
     // YA salió (E1): no se rechaza, sigue abajo y la anomalía dice `parcial`.
-    const enCancelacion = todosEnCancelacion(sobres, await motivosDeBloqueoVigentes(tx, ids))
+    const enCancelacion = todosEnCancelacion(sobres, await bloqueosVigentes(tx, ids))
     if (enCancelacion && !p.devuelveTodoElCobro && !p.dineroYaDevuelto) {
       throw new GiftCardError(
         'GIFT_CARD_SALE_REFUND_MUST_BE_FULL',
@@ -490,6 +495,11 @@ export interface CancelacionDeVenta {
    * la cuenta de otro negocio): de los rechazos, sólo `SIN_VENTA` va en `null`.
    */
   message: string | null
+  /**
+   * Permisos 4e-3 (hz:1c2e2347:D7): con `IN_PROGRESS`, cuándo empezó esa cancelación (ISO). El POS lo regresa como `cancelacionDesde` al
+   * liberar, para no liberar otra que empezó mientras la revisaban. En lo demás, `null`.
+   */
+  desde: string | null
 }
 
 interface EvaluacionDeCancelacion extends Omit<CancelacionDeVenta, 'message'> {
@@ -532,6 +542,7 @@ async function evaluarCancelacionDeVenta(
   const no = (reason: MotivoSinCancelarVenta | null, error: GiftCardError): EvaluacionDeCancelacion => ({
     allowed: false,
     reason,
+    desde: null,
     error,
     orderNumber,
     sobres,
@@ -546,8 +557,11 @@ async function evaluarCancelacionDeVenta(
       new GiftCardError('GIFT_CARD_SALE_NOT_PAID', 'Esta venta de tarjetas todavía no está pagada: cancela la cuenta desde el POS.', 409),
     )
   }
-  const motivos = await motivosDeBloqueoVigentes(db, p.ids)
-  if (todosEnCancelacion(sobres, motivos)) return { allowed: false, reason: 'IN_PROGRESS', error: null, orderNumber, sobres }
+  const vigentes = await bloqueosVigentes(db, p.ids)
+  if (todosEnCancelacion(sobres, vigentes)) {
+    const desde = inicioDeLaCancelacion(vigentes)?.toISOString() ?? null
+    return { allowed: false, reason: 'IN_PROGRESS', desde, error: null, orderNumber, sobres }
+  }
   if (sobres.some(s => s.status === 'PENDING')) {
     // r1 M2: «reembolsa el cobro, se cancela sola» sólo es verdad con TODOS los sobres PENDING (el gancho de B1 usa `every`). Una
     // mezcla con un sobre ya activo no tiene esa salida: texto neutro, sin prometer ninguna.
@@ -585,7 +599,7 @@ async function evaluarCancelacionDeVenta(
       new GiftCardError('GIFT_CARD_ALREADY_USED', 'Una de las tarjetas de esta venta ya se usó: la venta no se puede cancelar.', 409),
     )
   }
-  if (sobres.some(s => s.status === 'BLOCKED' && motivos.get(s.id) !== GiftCardReason.CANCEL_IN_PROGRESS)) {
+  if (sobres.some(s => s.status === 'BLOCKED' && vigentes.get(s.id)?.reason !== GiftCardReason.CANCEL_IN_PROGRESS)) {
     return no(
       null,
       new GiftCardError(
@@ -595,10 +609,10 @@ async function evaluarCancelacionDeVenta(
       ),
     )
   }
-  return { allowed: true, reason: null, error: null, orderNumber, sobres }
+  return { allowed: true, reason: null, desde: null, error: null, orderNumber, sobres }
 }
 
-export const SIN_VENTA: CancelacionDeVenta = Object.freeze({ allowed: false, reason: null, message: null })
+export const SIN_VENTA: CancelacionDeVenta = Object.freeze({ allowed: false, reason: null, message: null, desde: null })
 
 /**
  * Para el detalle de una tarjeta en el dashboard (C4): ¿se puede cancelar SU venta, y si no, por qué? Sin candados (sólo pinta el
@@ -611,7 +625,7 @@ export async function estadoDeCancelacionDeVenta(venueId: string, orderId: strin
   const ids = await sobresDeLaCuenta(prisma, orderId)
   if (ids.length === 0) return SIN_VENTA
   const e = await evaluarCancelacionDeVenta(prisma, { venueId, orderId, ids, timezone: venue.timezone || DEFAULT_TIMEZONE, ahora })
-  return { allowed: e.allowed, reason: e.reason, message: e.error?.message ?? null }
+  return { allowed: e.allowed, reason: e.reason, message: e.error?.message ?? null, desde: e.desde }
 }
 
 /**
@@ -621,8 +635,10 @@ export async function estadoDeCancelacionDeVenta(venueId: string, orderId: strin
  * El rechazo es el de la regla única (`evaluarCancelacionDeVenta`): sin iniciar, ya usada, otro día o una tarjeta bloqueada por otro
  * motivo. No frena lo que el gancho acepta SIN cancelación: el abono de una venta sin pagar (r1, fix 1) o pagada con TODOS sus sobres
  * PENDING (B1 r2), y el otro cobro de una venta ya cancelada (todos DEACTIVATED): frenarlos dejaría ese dinero sin salida.
+ * hz:eb3cbbf7:D2: también la usa la vista previa de `issue_refund` (MCP), y por eso dice si la cancelación ya está EN CURSO: ahí el
+ * panel exige devolver el cobro completo (`GIFT_CARD_SALE_REFUND_MUST_BE_FULL`).
  */
-export async function exigirCancelacionParaDevolverEnTerminal(venueId: string, orderId: string): Promise<void> {
+export async function exigirCancelacionParaDevolverEnTerminal(venueId: string, orderId: string): Promise<'IN_PROGRESS' | undefined> {
   if (!(await leerSiEsCuentaDeTarjetas(prisma, orderId))) return
   const ids = await sobresDeLaCuenta(prisma, orderId)
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
@@ -634,7 +650,7 @@ export async function exigirCancelacionParaDevolverEnTerminal(venueId: string, o
     timezone: venue.timezone || DEFAULT_TIMEZONE,
     ahora: new Date(),
   })
-  if (e.reason === 'IN_PROGRESS') return
+  if (e.reason === 'IN_PROGRESS') return 'IN_PROGRESS'
   const todos = (estado: GiftCardStatus) => e.sobres.length > 0 && e.sobres.every(s => s.status === estado)
   if (todos('PENDING') || todos('DEACTIVATED')) return
   throw (
@@ -648,6 +664,36 @@ export async function exigirCancelacionParaDevolverEnTerminal(venueId: string, o
 }
 
 /**
+ * Quién cancela o libera, y con qué llave. Permisos 4e-3 (hz:1c2e2347:D7): `autorizacion` = el PIN del gerente atado a ESA ventana (sólo
+ * lo deja la ruta del POS); `origen` = de dónde llegó, para la bitácora que se escribe al gastarlo.
+ */
+interface QuienCancela {
+  staffId: string
+  operationKey: string
+  autorizacion?: AutorizacionAtada
+  origen?: { ipAddress?: string; userAgent?: string }
+}
+
+/** Permisos 4e-3 (hz:1c2e2347:D7): con PIN, la bitácora va en la MISMA transacción que lo gasta (sin su `logAction` de después). */
+async function bitacoraConPinEnTx(
+  tx: TxConReintento,
+  venueId: string,
+  orderId: string,
+  p: QuienCancela,
+  hecho: { action: string; giftCardIds: string[]; autorizadoPor: string },
+): Promise<void> {
+  await writeLegacyActivityAuditTx(tx, {
+    action: hecho.action,
+    entity: 'Order',
+    entityId: orderId,
+    staffId: p.staffId,
+    venueId,
+    data: { giftCardIds: hecho.giftCardIds, operationKey: p.operationKey, autorizadoPor: hecho.autorizadoPor },
+    ...p.origen,
+  })
+}
+
+/**
  * Paso 1 de cancelar la venta (spec §5.6): bloquea TODOS sus sobres con `CANCEL_IN_PROGRESS` ANTES de pedir el reembolso real, así
  * nadie puede gastarlos mientras se devuelve el dinero. Bajo el candado: mismo día del cobro (zona del venue) y ningún `REDEEM`.
  * Idempotente por `operationKey` (una llave derivada por sobre, `claveDeSobre`): el reintento con la misma llave no escribe nada
@@ -657,11 +703,13 @@ export async function exigirCancelacionParaDevolverEnTerminal(venueId: string, o
  * `GIFT_CARD_SALE_CANCEL_STARTED` sólo se escribe si esta llamada bloqueó algo (F9: lo decide la libreta bajo candado).
  * `bloqueadas` = los sobres que bloqueó ESTA llamada (vacío en un reintento o si otra persona ya la había iniciado): quien llame
  * escribe su propia bitácora sólo si no está vacío (el MCP, tarea 4 de los pendientes 1a). Las rutas responden sólo `giftCardIds`.
+ * Permisos 4e-3 (hz:1c2e2347:D7): con el PIN del gerente, se gasta justo antes del primer bloqueo; ningún 200 sin escribir ni rechazo lo
+ * gasta.
  */
 export async function iniciarCancelacionDeVenta(
   venueId: string,
   orderId: string,
-  p: { staffId: string; operationKey: string },
+  p: QuienCancela,
 ): Promise<{ giftCardIds: string[]; bloqueadas: string[] }> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   if (!venue) throw noEsVentaDeTarjetas()
@@ -685,7 +733,7 @@ export async function iniciarCancelacionDeVenta(
           take: ids.length,
         })
         const sigue =
-          hoy.length > 0 && (hoy.every(s => s.status === 'DEACTIVATED') || todosEnCancelacion(hoy, await motivosDeBloqueoVigentes(tx, ids)))
+          hoy.length > 0 && (hoy.every(s => s.status === 'DEACTIVATED') || todosEnCancelacion(hoy, await bloqueosVigentes(tx, ids)))
         if (!sigue) {
           throw new GiftCardError(
             'GIFT_CARD_CANCEL_NOT_STARTED',
@@ -701,10 +749,12 @@ export async function iniciarCancelacionDeVenta(
       if (e.error) throw e.error
       // Ya en cancelación (otra persona la inició con otra llave): se respeta tal cual y no se escribe nada.
       if (e.reason === 'IN_PROGRESS') return { giftCardIds: ids, bloqueadas: [] }
+      // Sólo los ACTIVE: los que ya están BLOCKED aquí son de esta misma cancelación (la regla rechaza cualquier otro motivo).
+      const porBloquear = e.sobres.filter(s => s.status === 'ACTIVE' && !repetidos.has(s.id))
+      const autorizadoPor =
+        porBloquear.length > 0 && p.autorizacion?.requerido ? await exigirPinDeOperacionEnTx(tx, venueId, p.autorizacion) : null
       const bloqueadas: string[] = []
-      for (const s of e.sobres) {
-        // Sólo los ACTIVE: los que ya están BLOCKED aquí son de esta misma cancelación (la regla rechaza cualquier otro motivo).
-        if (s.status !== 'ACTIVE' || repetidos.has(s.id)) continue
+      for (const s of porBloquear) {
         const hecho = await operarSobreDeGerenteEnTx(tx, {
           venueId,
           giftCardId: s.id,
@@ -714,12 +764,20 @@ export async function iniciarCancelacionDeVenta(
         })
         if (!hecho.replay) bloqueadas.push(s.id)
       }
+      if (autorizadoPor) {
+        await bitacoraConPinEnTx(tx, venueId, orderId, p, {
+          action: 'GIFT_CARD_SALE_CANCEL_STARTED',
+          giftCardIds: bloqueadas,
+          autorizadoPor,
+        })
+      }
       return { giftCardIds: ids, bloqueadas }
     },
     { etiqueta: 'iniciarCancelacionDeVenta', ...ORDER_LOCK_WAIT_BUDGET },
   )
 
-  if (r.bloqueadas.length > 0) {
+  // Con el PIN ya se escribió arriba, en la transacción.
+  if (r.bloqueadas.length > 0 && !p.autorizacion?.requerido) {
     void logAction({
       staffId: p.staffId,
       venueId,
@@ -740,15 +798,18 @@ export async function iniciarCancelacionDeVenta(
  * libera solo. Una venta ya devuelta no se libera (GIFT_CARD_SALE_ALREADY_CANCELLED). Idempotente por `operationKey` como iniciar:
  * el reintento no escribe otro UNBLOCK; otra operación con esa llave ⇒ IDEMPOTENCY_KEY_REUSED. `liberadas` = los sobres que liberó
  * ESTA llamada (vacío en un reintento): quien llame escribe su propia bitácora sólo si no está vacío (el MCP).
+ * Permisos 4e-3 (hz:1c2e2347:D7): `cancelacionDesde` = el `cancel.desde` que vio quien autoriza. Si queda algo que liberar y la
+ * cancelación en curso es otra ⇒ 409 GIFT_CARD_CANCEL_CHANGED. Sin el campo (panel, MCP) no se compara. El PIN del gerente se gasta justo
+ * antes del primer desbloqueo; ningún 200 sin escribir ni rechazo lo gasta.
  */
 export async function liberarCancelacionDeVenta(
   venueId: string,
   orderId: string,
-  p: { staffId: string; operationKey: string; confirmacionNoDevuelto: true },
+  p: QuienCancela & { confirmacionNoDevuelto: true; cancelacionDesde?: string },
 ): Promise<{ liberadas: string[] }> {
   if (p?.confirmacionNoDevuelto !== true) {
     throw new BadRequestError(
-      'Para liberar confirma que comprobaste que la devolución NO se hizo. Si no lo sabes, la tarjeta se queda bloqueada.',
+      'Para liberar confirma que comprobaste que el reembolso NO se hizo. Si no lo sabes, la tarjeta se queda bloqueada.',
     )
   }
   const liberadas = await withDeadlockRetry(
@@ -768,11 +829,8 @@ export async function liberarCancelacionDeVenta(
       })
       const estado = new Map(filas.map(s => [s.id, s.status]))
       if (filas.some(s => s.status === 'DEACTIVATED')) {
-        throw new GiftCardError(
-          'GIFT_CARD_SALE_ALREADY_CANCELLED',
-          'Esta venta ya se canceló y su dinero ya se devolvió: no hay nada que liberar.',
-          409,
-        )
+        // Sin decir que el dinero ya se devolvió: la terminal pudo devolver sólo una parte (E1).
+        throw new GiftCardError('GIFT_CARD_SALE_ALREADY_CANCELLED', 'Esta venta ya se canceló: no hay nada que liberar.', 409)
       }
       if (repetidos.size === ids.length) {
         // ⭐ (D4, como el reintento de iniciar): la repetición COMPLETA responde según el estado de HOY, bajo el candado de los sobres.
@@ -787,18 +845,29 @@ export async function liberarCancelacionDeVenta(
         }
         return []
       }
-      const motivos = await motivosDeBloqueoVigentes(tx, ids)
+      const vigentes = await bloqueosVigentes(tx, ids)
       // Codex #7 (cierre): liberar saltándose una tarjeta bloqueada por OTRO motivo respondía éxito y el panel anunciaba «se pueden usar».
-      if (filas.some(f => f.status === 'BLOCKED' && motivos.get(f.id) !== GiftCardReason.CANCEL_IN_PROGRESS)) {
+      if (filas.some(f => f.status === 'BLOCKED' && vigentes.get(f.id)?.reason !== GiftCardReason.CANCEL_IN_PROGRESS)) {
         throw new GiftCardError(
           'GIFT_CARD_BLOCKED',
           'Una tarjeta de esta venta está bloqueada por otro motivo; revísala antes de liberar.',
           409,
         )
       }
+      // Bloqueados por una cancelación (el «otro motivo» ya se rechazó arriba).
+      const porLiberar = ids.filter(id => !repetidos.has(id) && estado.get(id) === 'BLOCKED')
+      // Otra caja ya la liberó: nada que comparar ni que gastar.
+      if (porLiberar.length === 0) return []
+      if (p.cancelacionDesde && new Date(p.cancelacionDesde).getTime() !== inicioDeLaCancelacion(vigentes)?.getTime()) {
+        throw new GiftCardError(
+          'GIFT_CARD_CANCEL_CHANGED',
+          'Esta cancelación cambió mientras la revisabas. Vuelve a abrir la venta para ver su estado.',
+          409,
+        )
+      }
+      const autorizadoPor = p.autorizacion?.requerido ? await exigirPinDeOperacionEnTx(tx, venueId, p.autorizacion) : null
       const hechas: string[] = []
-      for (const id of ids) {
-        if (repetidos.has(id) || estado.get(id) !== 'BLOCKED' || motivos.get(id) !== GiftCardReason.CANCEL_IN_PROGRESS) continue
+      for (const id of porLiberar) {
         const hecho = await operarSobreDeGerenteEnTx(tx, {
           venueId,
           giftCardId: id,
@@ -808,12 +877,16 @@ export async function liberarCancelacionDeVenta(
         })
         if (!hecho.replay) hechas.push(id)
       }
+      if (autorizadoPor) {
+        await bitacoraConPinEnTx(tx, venueId, orderId, p, { action: 'GIFT_CARD_SALE_CANCEL_RELEASED', giftCardIds: hechas, autorizadoPor })
+      }
       return hechas
     },
     { etiqueta: 'liberarCancelacionDeVenta', ...ORDER_LOCK_WAIT_BUDGET },
   )
 
-  if (liberadas.length > 0) {
+  // Con el PIN ya se escribió arriba, en la transacción.
+  if (liberadas.length > 0 && !p.autorizacion?.requerido) {
     void logAction({
       staffId: p.staffId,
       venueId,

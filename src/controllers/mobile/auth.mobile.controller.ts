@@ -13,6 +13,8 @@ import { logControllerError } from '../../errors/logControllerError'
 import * as authMobileService from '../../services/mobile/auth.mobile.service'
 import { requestPasswordReset } from '../../services/dashboard/auth.service'
 import { asegurarAparatoAlEntrar } from '../../middlewares/registerDevice.middleware'
+import { entrarAlPosConGoogle, type PaseDelPos } from '../../services/mobile/googleLogin.mobile.service'
+import { configDeGoogleParaElPos, guardarVuelta } from '../../services/auth/google/paseDeGoogleDelPos'
 
 // ============================================================================
 // EMAIL/PASSWORD AUTHENTICATION
@@ -63,12 +65,88 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
 }
 
 /**
+ * Entrar al POS con Google (hz:6bfcd3a1:D1). PUBLIC; el cuerpo ya viene validado por `googleLoginSchema`.
+ * Misma respuesta que `login`.
+ *
+ * @route POST /api/v1/mobile/auth/google
+ */
+export const googleLogin = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { rememberMe, ...pase } = req.body as { rememberMe?: boolean } & PaseDelPos
+    const deviceId = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : undefined
+
+    const result = await entrarAlPosConGoogle(pase as PaseDelPos, rememberMe, deviceId)
+    await asegurarAparatoAlEntrar(req, result.selectedVenueId, result.staff?.id)
+
+    res.status(200).json({
+      success: true,
+      message: 'Login exitoso',
+      user: result.staff,
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      selectedVenueId: result.selectedVenueId,
+    })
+  } catch (error) {
+    logControllerError('mobile google login', error)
+    next(error)
+  }
+}
+
+/**
+ * Lo que el POS necesita para pedirle el pase a Google (sin secretos).
+ *
+ * @route GET /api/v1/mobile/auth/google/config
+ */
+export const googleConfig = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.status(200).json({ success: true, ...configDeGoogleParaElPos() })
+  } catch (error) {
+    logControllerError('mobile google config', error)
+    next(error)
+  }
+}
+
+const STATE_DEL_POS = /^[A-Za-z0-9_-]{43}$/
+const CODIGO_DE_GOOGLE = /^[A-Za-z0-9/_.-]{10,512}$/
+const ERROR_DE_GOOGLE = /^[a-z_]{1,40}$/
+
+/**
+ * La vuelta de Google para ANDROID (hz:6bfcd3a1:D1): guarda el código por `state` (el primero gana) y regresa a la app
+ * (`avoqado-pos://google`), que lo canjea con su verificador en `POST /auth/google`. Nunca registra `code`
+ * (`requestLogger` lo tapa en la URL).
+ *
+ * @route GET /api/v1/mobile/auth/google/vuelta
+ */
+export const googleVuelta = (req: Request, res: Response): void => {
+  const { state, code, error } = req.query
+  res.set('Cache-Control', 'no-store')
+  if (typeof state !== 'string' || !STATE_DEL_POS.test(state)) {
+    res.status(400).type('text/plain').send('Vuelve al POS y toca otra vez «Continuar con Google».')
+    return
+  }
+  const vuelta = new URLSearchParams({ state })
+  if (error === undefined && typeof code === 'string' && CODIGO_DE_GOOGLE.test(code)) guardarVuelta(state, code)
+  else vuelta.set('error', typeof error === 'string' && ERROR_DE_GOOGLE.test(error) ? error : 'sin_codigo')
+  res.redirect(302, `avoqado-pos://google?${vuelta}`)
+}
+
+/**
  * Refresh access token
  * PUBLIC endpoint - no authentication required
  * Accepts refresh token in request body
  *
  * @route POST /api/v1/mobile/auth/refresh
  */
+/** hz:4e87da3e:D7 · «Cerrar sesión» del POS: cierra la sesión también en el SERVIDOR. Siempre 200: salir nunca falla. */
+export const logout = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const cerrada = await authMobileService.cerrarSesionDelPos(req.body?.refreshToken)
+    res.status(200).json({ success: true, cerrada })
+  } catch (error) {
+    next(error)
+  }
+}
+
 export const refresh = async (req: Request, res: Response, next: NextFunction) => {
   try {
     // `venueId` es opcional: sólo lo manda el POS cuando el usuario CAMBIA de
@@ -93,6 +171,8 @@ export const refresh = async (req: Request, res: Response, next: NextFunction) =
       success: true,
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      // hz:ddfcd1d0:D5 (S12, nuevo y opcional): si cada sucursal de la persona es almacén y si vende. Una app vieja lo ignora.
+      marcasDeSucursal: result.marcasDeSucursal,
     })
   } catch (error) {
     logControllerError('mobile refresh', error)

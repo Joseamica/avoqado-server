@@ -75,7 +75,7 @@ const INVENTARIO: Record<string, number> = {
   'src/controllers/mobile/staff.mobile.controller.ts': 1,
   'src/controllers/mobile/supplier.mobile.controller.ts': 1,
   'src/controllers/mobile/tpvSettings.mobile.controller.ts': 1,
-  'src/controllers/public/reservation.public.controller.ts': 12,
+  'src/controllers/public/reservation.public.controller.ts': 10,
   'src/controllers/sdk/session-dashboard.sdk.controller.ts': 1,
   'src/controllers/superadmin/angelpayUserAccount.controller.ts': 2,
   'src/controllers/superadmin/appUpdate.controller.ts': 1,
@@ -94,14 +94,13 @@ const INVENTARIO: Record<string, number> = {
   'src/jobs/attendance-late-alert.job.ts': 3,
   'src/jobs/auto-clockout.job.ts': 4,
   'src/jobs/blumon-webhook-reconciliation.job.ts': 1,
-  'src/jobs/cash-drawer-reconciler.job.ts': 1,
   'src/jobs/delivery-webhook-reconciliation.job.ts': 1,
   'src/jobs/gcal-health-check.job.ts': 1,
   'src/jobs/gcal-horizon-refresh.job.ts': 1,
   'src/jobs/mercadopago-token-refresh.job.ts': 1,
   'src/jobs/monitorPosConnections.ts': 1,
   'src/jobs/monthly-overage-billing.job.ts': 1,
-  'src/jobs/nightly-low-stock.job.ts': 5,
+  'src/jobs/nightly-low-stock.job.ts': 2,
   'src/jobs/nightly-sales-summary.job.ts': 2,
   'src/jobs/nightly-upsell-rules.job.ts': 4,
   'src/jobs/plan-renewal-reminder.job.ts': 1,
@@ -137,24 +136,25 @@ const INVENTARIO: Record<string, number> = {
   'src/mcp/tools/upsell.ts': 1,
   'src/middlewares/checkTableOwnership.middleware.ts': 1,
   'src/observability/venueNames.ts': 1,
-  'src/routes/dashboard/organizationConfig.routes.ts': 12,
+  'src/routes/dashboard/organizationConfig.routes.ts': 11,
   'src/routes/dashboard/storesAnalysis.routes.ts': 5,
   'src/routes/me.routes.ts': 1,
   'src/routes/superadmin/partnerKey.routes.ts': 1,
   'src/services/access/access.service.ts': 2,
-  'src/services/access/basePlan.service.ts': 5,
+  // basePlan.service.ts: 5 → 4 (planes editables fase 2, bloque 1): el lote lee las filas PLAN_PRO y PLAN_PREMIUM en UNA
+  // consulta (`code: { in }`, acotada por los ids de entrada), no en dos.
+  'src/services/access/basePlan.service.ts': 4,
   'src/services/access/feature-metadata.service.ts': 2,
   'src/services/access/scopedQuery.service.ts': 2,
-  'src/services/access/seatCap.service.ts': 2,
+  'src/services/access/seatCap.service.ts': 1,
   'src/services/announcements/announcement.service.ts': 1,
   'src/services/announcements/announcementOutbox.service.ts': 1,
   'src/services/announcements/announcementRead.service.ts': 4,
   'src/services/announcements/audience.service.ts': 1,
-  'src/services/auth/session.service.ts': 1,
   'src/services/b4bit/b4bit.service.ts': 1,
   'src/services/cleanup/liveDemoCleanup.service.ts': 2,
   'src/services/command-center/commandCenter.service.ts': 6,
-  'src/services/consumer/reservation.consumer.service.ts': 3,
+  'src/services/consumer/reservation.consumer.service.ts': 2,
   // accounting.dashboard.service.ts: 2 → 0 (B4b, 2026-10-05/06). El estado de resultados enumera con un SELECT con LIMIT
   // (Tarea 4) y el Resumen y Bancos suman en Postgres con groupBy (Tarea 5): ya no traen una fila por cobro del periodo.
   'src/services/dashboard/activity-log.service.ts': 9,
@@ -167,7 +167,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/attendanceLiveAlert.ts': 2,
   'src/services/dashboard/attendancePayroll.service.ts': 1,
   'src/services/dashboard/auth.service.ts': 1,
-  'src/services/dashboard/autoReorder.service.ts': 3,
   'src/services/dashboard/availableBalance.dashboard.service.ts': 2,
   'src/services/dashboard/badReviewNotification.service.ts': 1,
   // 2026-09-01: availableBalance bajó de 8 → 0. Calendar, byCardType, projection y
@@ -206,13 +205,17 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/cost-management.service.ts': 2,
   'src/services/dashboard/costRecalculationTrigger.service.ts': 2,
   'src/services/dashboard/creditPack.dashboard.service.ts': 4,
-  'src/services/dashboard/creditPack.public.service.ts': 5,
+  // 4 → 3 (2026-11-30, kiosco r2 #16): los nombres de la foto del recibo se leen en la entrega con `take` = ids pedidos.
+  // 3 → 2 (hz:433063d4:D18): NO es que la lectura quedara acotada. `getAvailablePacks` lleva `take` sólo cuando recibe `ids` (la carta de la
+  // tienda), y esta guardia deja de contarla al ver ese `take`. Sin `ids` (la ruta pública, el kiosco y la app) sigue SIN tope, como siempre.
+  'src/services/dashboard/creditPack.public.service.ts': 2,
   'src/services/dashboard/customer.dashboard.service.ts': 1,
   'src/services/dashboard/customerGroup.dashboard.service.ts': 2,
   'src/services/dashboard/discount.dashboard.service.ts': 2,
   'src/services/dashboard/discountEngine.service.ts': 3,
   'src/services/dashboard/feature.service.ts': 2,
-  'src/services/dashboard/fifoBatch.service.ts': 3,
+  // 3 → 2 (2026-12-15): se fue `getActiveBatchesFIFO`, que nadie llamaba.
+  'src/services/dashboard/fifoBatch.service.ts': 2,
   // 2026-09-01: 19 → 3. Las 16 agregaciones se reescribieron a GROUP BY en
   // Postgres (golden snapshots al centavo + integración con base real). Los 3
   // que quedan devuelven las FILAS al dashboard (contrato de la API, con select
@@ -220,11 +223,9 @@ const INVENTARIO: Record<string, number> = {
   // 2026-09-01 (tarde): 3 → 2. basic-metrics pasó a summary en SQL; sus listas de
   // compatibilidad llevan take (BASIC_METRICS_ROWS_CAP).
   'src/services/dashboard/generalStats.dashboard.service.ts': 2,
-  'src/services/dashboard/googleOAuth.service.ts': 1,
   'src/services/dashboard/impersonation.service.ts': 1,
   'src/services/dashboard/interVenueTransfer.service.ts': 4,
   'src/services/dashboard/itemCategory.dashboard.service.ts': 1,
-  'src/services/dashboard/loyalty.dashboard.service.ts': 1,
   'src/services/dashboard/manualSale.resolvers.ts': 1,
   'src/services/dashboard/menu.dashboard.service.ts': 4,
   'src/services/dashboard/merchantRouting.dashboard.service.ts': 1,
@@ -238,7 +239,6 @@ const INVENTARIO: Record<string, number> = {
   // conserva el findMany paginado del listado nativo.
   'src/services/dashboard/payment.dashboard.service.ts': 1,
   'src/services/dashboard/paymentLink.service.ts': 4,
-  'src/services/dashboard/paymentSummary.dashboard.service.ts': 2,
   'src/services/dashboard/permissionSet.service.ts': 1,
   'src/services/dashboard/pricing.service.ts': 2,
   'src/services/dashboard/printStation.dashboard.service.ts': 4,
@@ -262,14 +262,13 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/refund.dashboard.service.ts': 1,
   'src/services/dashboard/refunds.dashboard.service.ts': 1,
   'src/services/dashboard/reports.dashboard.service.ts': 1,
-  'src/services/dashboard/reservation.dashboard.service.ts': 3,
+  'src/services/dashboard/reservation.dashboard.service.ts': 2,
   'src/services/dashboard/reservationAvailability.service.ts': 8,
   'src/services/dashboard/reservationSettings.service.ts': 3,
   'src/services/dashboard/reservationWaitlist.service.ts': 1,
   'src/services/dashboard/review.dashboard.service.ts': 1,
-  'src/services/dashboard/rolePermission.service.ts': 1,
   'src/services/dashboard/sale-verification.dashboard.service.ts': 3,
-  'src/services/dashboard/sale-verification.org.dashboard.service.ts': 4,
+  'src/services/dashboard/sale-verification.org.dashboard.service.ts': 3,
   'src/services/dashboard/sales-summary.dashboard.service.ts': 2,
   'src/services/dashboard/seatReconciliation.service.ts': 1,
   'src/services/dashboard/settlementCalendar.dashboard.service.ts': 1,
@@ -290,7 +289,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/staffSchedule.service.ts': 1,
   'src/services/dashboard/stockCountAudit.service.ts': 1,
   'src/services/dashboard/superadmin.service.ts': 11,
-  'src/services/dashboard/supplier.service.ts': 3,
+  'src/services/dashboard/supplier.service.ts': 2,
   'src/services/dashboard/team.dashboard.service.ts': 3,
   'src/services/dashboard/tenderType.dashboard.service.ts': 1,
   'src/services/dashboard/terminal-migration.service.ts': 1,
@@ -318,7 +317,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/fiscal/accountsPayable.service.ts': 1,
   'src/services/fiscal/cfdi.service.ts': 1,
   'src/services/fiscal/chartOfAccounts.service.ts': 2,
-  'src/services/fiscal/cogs.service.ts': 1,
   'src/services/fiscal/diot.service.ts': 1,
   'src/services/fiscal/expensePosting.service.ts': 1,
   'src/services/fiscal/fiscalConfig.service.ts': 2,
@@ -336,7 +334,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/google-calendar/own-event-edit.service.ts': 1,
   'src/services/inventory/inventoryPosting.service.ts': 1,
   'src/services/inventory/reverseSalePosting.service.ts': 2,
-  'src/services/invitation.service.ts': 2,
+  'src/services/invitation.service.ts': 1,
   'src/services/launchCampaigns/launchCampaign.service.ts': 1,
   'src/services/legacy/mergedPayments.service.ts': 2,
   'src/services/liveDemo.service.ts': 1,
@@ -361,7 +359,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/mobile/cash-drawer.mobile.service.ts': 1,
   'src/services/mobile/comp-item.mobile.service.ts': 4,
   'src/services/mobile/creditPack.mobile.service.ts': 1,
-  'src/services/mobile/end-of-day.mobile.service.ts': 4,
+  // 4 → 3 (2026-12-05, varias cajas Task 8): las sesiones del día llevan `take` (`sesionesDelDia`, aparte para que la ventana del
+  // guardia no tape a las vecinas); quedan pagos, cuentas abiertas y checadas, como antes.
+  'src/services/mobile/end-of-day.mobile.service.ts': 3,
   'src/services/mobile/inventory.mobile.service.ts': 8,
   'src/services/mobile/measurement-unit.mobile.service.ts': 1,
   'src/services/mobile/menu.mobile.service.ts': 1,
@@ -375,7 +375,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/mobile/push.mobile.service.ts': 2,
   'src/services/mobile/service-charge.mobile.service.ts': 4,
   'src/services/mobile/sync.mobile.service.ts': 1,
-  'src/services/mobile/time-entry.mobile.service.ts': 1,
   'src/services/mobile/transaction.mobile.service.ts': 1,
   'src/services/modules/module.service.ts': 9,
   'src/services/notifications/emailUnsubscribe.service.ts': 1,
@@ -395,7 +394,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/organization-payment-config.service.ts': 1,
   'src/services/organization/organization.service.ts': 7,
   'src/services/partner/partner.service.ts': 1,
-  'src/services/payments/reservation-deposit-webhook.service.ts': 3,
   'src/services/printing/printConfig.service.ts': 4,
   'src/services/promoters/promoterLocation.service.ts': 3,
   'src/services/promoters/promoters.service.ts': 4,
@@ -411,7 +409,6 @@ const INVENTARIO: Record<string, number> = {
   // así a propósito — truncar la lista de reembolsos haría que una orden ya reembolsada por
   // completo se leyera como parcial. Lo que la acota es su `where` por orden y venue.
   'src/services/referrals/referralReversalPolicy.service.ts': 1,
-  'src/services/reservation/checkIn.service.ts': 1,
   'src/services/reservation/createOrderFromReservation.ts': 1,
   'src/services/reservation/customerApprovalOutbox.service.ts': 2,
   'src/services/reservation/kioskCheckIn.service.ts': 1,
@@ -456,6 +453,9 @@ const INVENTARIO: Record<string, number> = {
   'src/services/superadmin/settlementConfiguration.service.ts': 1,
   'src/services/superadmin/staff.superadmin.service.ts': 1,
   'src/services/superadmin/stripeConnectOffboarding.service.ts': 1,
+  // 2026-12-21 (hz:627e2d60:D5): 0 → 1. No es una lectura nueva: el 0 era un hueco de la ventana de esta guardia. `cargarConPlan` lee
+  // sólo las sucursales CON plan (su estado y su ingreso salen de Stripe: no se pueden filtrar en la base); antes leía todo el parque.
+  // Las que no tienen plan se cuentan y paginan en la base.
   'src/services/superadmin/subscription.service.ts': 1,
   'src/services/superadmin/training.service.ts': 4,
   'src/services/superadmin/venueCommission.service.ts': 1,
@@ -463,7 +463,9 @@ const INVENTARIO: Record<string, number> = {
   // 2026-10-21 (A6, S6): 4 → 5. Soporte suelta la terminal bajo los MISMOS candados que la ventana (`soltarRanuraPorSoporte`):
   // enumera los VÍNCULOS de UNA solicitud para tomar el candado de cada intento y tiene que verlos TODOS (truncarlos dejaría
   // intentos sin candado). Una solicitud tiene un vínculo por intento de la terminal (unidades), acotado por `requestId`.
-  'src/services/terminal-payment.service.ts': 5,
+  // 2026-11-22 (D26): 5 → 6. El techo a «sigo cobrando» (`soltarRanuraPorTechoTrasCancelar`) suelta la RANURA bajo los MISMOS
+  // candados que la ventana y soporte: enumera TODOS los vínculos de UNA solicitud para tomar el candado de cada intento.
+  'src/services/terminal-payment.service.ts': 6,
   // 2026-09-18: settlementCalendar.superadmin 1 → 0. El calendario de todos los negocios
   // recorre por páginas con cursor; al llegar a cero sale del inventario.
   'src/services/tpv/blumon-webhook.service.ts': 2,
@@ -487,8 +489,6 @@ const INVENTARIO: Record<string, number> = {
   'src/services/upsell/upsellImpression.service.ts': 1,
   'src/services/wallet/notifyPassUpdated.service.ts': 2,
   'src/services/wallet/passkitWebService.service.ts': 1,
-  'src/services/wallet/redeemStampReward.service.ts': 1,
-  'src/services/wallet/scanWalletPass.service.ts': 1,
   'src/utils/datetime.ts': 2,
   'src/utils/passwordChangeGuard.ts': 1,
   'src/utils/staff-venue.util.ts': 1,

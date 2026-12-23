@@ -1,17 +1,24 @@
 import { z } from 'zod'
-import { PIN_REGEX, PIN_ERROR_MESSAGE } from './common/pin.schema'
+import { pinNuevoSchema } from './common/pin.schema'
+
+// El código lo pone la base (cuid). Las invitaciones del alta asistida anteriores a hz:77148fd2:D1 llevan 64 hex, y
+// «Reenviar» conserva el código: sin aceptarlo aquí, su correo reenviado abre «Invitación inválida» (Codex r2 #2).
+const cuidDeLaBase = z.string().cuid()
+const tokenDeInvitacion = z
+  .string()
+  .refine(t => cuidDeLaBase.safeParse(t).success || /^[0-9a-f]{64}$/.test(t), 'Formato de token de invitación inválido')
 
 // Schema for validating invitation token in URL params
 export const InvitationTokenParamsSchema = z.object({
   params: z.object({
-    token: z.string().cuid('Formato de token de invitación inválido'),
+    token: tokenDeInvitacion,
   }),
 })
 
 // Schema for accepting an invitation
 export const AcceptInvitationSchema = z.object({
   params: z.object({
-    token: z.string().cuid('Formato de token de invitación inválido'),
+    token: tokenDeInvitacion,
   }),
   body: z.object({
     // Optional for existing users (already have account); required for new users (validated in service)
@@ -21,7 +28,7 @@ export const AcceptInvitationSchema = z.object({
     // Existing users send their current password for verification (bcrypt compare),
     // so we must not enforce format rules here — their legacy password may not comply.
     password: z.string().min(1, 'La contraseña es requerida').optional(),
-    pin: z.string().regex(PIN_REGEX, PIN_ERROR_MESSAGE).optional().nullable(),
+    pin: pinNuevoSchema.optional().nullable(),
   }),
 })
 

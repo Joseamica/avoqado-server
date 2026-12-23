@@ -69,6 +69,68 @@ describe('renderFiscal — el emisor resuelto por venta', () => {
   it('pre-cuenta (sin tender) usa el emisor principal', () => {
     expect(renderFiscal({ type: 'fiscal', align: 'center' }, input({ tender: null }), 48)[1]).toEqual(t('RFC: TCA2501231A6'))
   })
+
+  // D3 (hz:41d22374:D3): CFF 29-A fr. I pide el régimen en que tributa, debajo del RFC.
+  const conRegimen = (regimenA: string | null, regimenB?: string | null) =>
+    input(
+      {},
+      {
+        fiscalEmisors: [
+          {
+            id: 'emA',
+            legalName: 'EMISOR A SA',
+            rfc: 'EAA010101AAA',
+            lugarExpedicion: '06600',
+            merchantAccountIds: ['maA'],
+            regimenFiscal: regimenA,
+          },
+          {
+            id: 'emB',
+            legalName: 'EMISOR B',
+            rfc: 'EBB020202BBB',
+            lugarExpedicion: '06700',
+            merchantAccountIds: ['maB'],
+            regimenFiscal: regimenB,
+          },
+        ],
+        principalEmisorId: 'emA',
+      },
+    )
+  it('D3 con régimen: sale debajo del RFC, con clave y nombre', () => {
+    expect(renderFiscal({ type: 'fiscal', align: 'center' }, conRegimen('601 General de Ley Personas Morales'), 48)).toEqual([
+      t('EMISOR A SA'),
+      t('RFC: EAA010101AAA'),
+      t('Régimen: 601 General de Ley Personas Morales'),
+      t('Lugar de expedición: CP 06600'),
+    ])
+  })
+  it('D3 el régimen es el del MISMO emisor que cobró, no el del principal', () => {
+    const i = conRegimen('601 General de Ley Personas Morales', '626 Régimen Simplificado de Confianza (RESICO)')
+    const lines = renderFiscal(
+      { type: 'fiscal', align: 'center' },
+      { ...i, sale: { ...i.sale, tender: { ...i.sale.tender!, merchantAccountId: 'maB' } } },
+      48,
+    )
+    const texto = lines.map(l => (l.kind === 'text' ? l.text : '')).join('|')
+    expect(texto).toContain('RFC: EBB020202BBB')
+    expect(texto).toContain('626 Régimen Simplificado')
+    expect(texto).not.toContain('601')
+  })
+  it('D3 un régimen largo se parte al ancho, sin pasarse de 32', () => {
+    const lines = renderFiscal(
+      { type: 'fiscal', align: 'center' },
+      conRegimen('612 Personas Físicas con Actividades Empresariales y Profesionales'),
+      32,
+    )
+    for (const l of lines) if (l.kind === 'text') expect(l.text.length).toBeLessThanOrEqual(32)
+    expect(lines.map(l => (l.kind === 'text' ? l.text : '')).join(' ')).toContain(
+      'Régimen: 612 Personas Físicas con Actividades Empresariales y Profesionales',
+    )
+  })
+  it('D3 P1 sin régimen (aparato con el dato de un servidor viejo) no sale «Régimen:» vacío', () => {
+    const texto = renderFiscal({ type: 'fiscal', align: 'center' }, conRegimen(null), 48).map(l => (l.kind === 'text' ? l.text : ''))
+    expect(texto.some(x => x.includes('Régimen'))).toBe(false)
+  })
 })
 
 describe('renderAddress y renderPhone', () => {

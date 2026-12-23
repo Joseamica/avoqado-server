@@ -11,6 +11,7 @@ import emailService from '../email.service'
 import {
   contarCobrosDeVenta,
   cortesiaEnCeroDe,
+  nombrarDescuentos,
   ticketTotals,
   ticketTotalsDelSnapshot,
   ticketTotalsSinDesglose,
@@ -18,6 +19,9 @@ import {
 } from '../shared/ticketTotals'
 import { ORDEN_RECIBO_CANONICO, reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { productosDelSnapshot } from '../shared/productosDelRecibo'
+import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
+import { nombreEnElRecibo } from '../shared/nombreDelPago'
+import { agruparCombos, nombresDeLosCombos } from '../shared/combosDelRecibo'
 
 // Main function to generate and store a digital receipt
 export async function generateAndStoreReceipt(paymentId: string, recipientEmail?: string): Promise<DigitalReceipt>
@@ -171,11 +175,21 @@ export async function generateAndStoreReceipt(
   // D41 «C»: con la cortesía que la venta guardó en $0 (Mesas), como la de Mostrador. Con copia D1 no: la copia manda en todo lo que
   // se pinta, y el recibo se guarda como hoy (Codex r2 #2).
   const copiaDelCobro = copiaGuardada(payment.processorData)
-  const totalesDelCobro = ticketTotals({
-    payment: { amount: payment.amount, tipAmount: payment.tipAmount, type: payment.type, status: payment.status },
-    order: { ...order, cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(orderItems) },
-    cobrosDeVenta: await contarCobrosDeVenta(db, payment.orderId),
-  })
+  const totalesDelCobro = await nombrarDescuentos(
+    db,
+    payment.orderId,
+    ticketTotals({
+      payment: { amount: payment.amount, tipAmount: payment.tipAmount, type: payment.type, status: payment.status },
+      order: {
+        ...order,
+        cortesiaEnCero: copiaDelCobro ? null : cortesiaEnCeroDe(orderItems),
+        renglonesRetirados: orderItems.filter(i => i.removedAt).length,
+      },
+      cobrosDeVenta: await contarCobrosDeVenta(db, payment.orderId),
+    }),
+  )
+
+  const nombresDeCombos = await nombresDeLosCombos(db, orderItems)
 
   // Create data snapshot with all information needed to render the receipt
   const baseAmount = parseFloat(payment.amount.toString())
@@ -188,8 +202,11 @@ export async function generateAndStoreReceipt(
       tipAmount: tipAmount,
       totalAmount: baseAmount + tipAmount, // Standardized calculation
       method: payment.method.toString(),
+      ...nombreEnElRecibo(payment),
       status: payment.status.toString(),
       createdAt: payment.createdAt.toISOString(), // Convert to string for consistency
+      // Redondeo de efectivo (UN contrato con el recibo de la TPV): pesos con signo, sólo si hubo.
+      ...redondeoDelRecibo(payment.cashRoundingAmount),
     },
     venue: {
       id: venue.id,
@@ -207,27 +224,46 @@ export async function generateAndStoreReceipt(
     order: {
       id: order.id,
       number: typeof order.orderNumber === 'number' ? order.orderNumber : 0,
-      items: orderItemsWithModifiers.map(item => {
-        // Prefer denormalized productName (always set at create time, survives
-        // product deletion). Fall back to live product relation, then to
-        // "Importe personalizado" for custom line items with no productId.
-        const name = item.productName || item.product?.name || 'Importe personalizado'
-        const unitPrice = parseFloat(item.unitPrice?.toString() || '0')
-        // D41 «C»: la cortesía en $0 se pinta a su bruto cuando el desglose la sumó (los renglones cuadran con el subtotal).
-        const totalPrice = totalDelRenglonEnElTicket(item, totalesDelCobro)
-        return {
-          name,
-          quantity: item.quantity,
-          price: unitPrice,
-          totalPrice,
-          // Venta por peso: kilos pesados (price = precio por kg); null en líneas normales.
-          weightKg: item.weightQuantity != null ? parseFloat(item.weightQuantity.toString()) : null,
-          modifiers: item.modifiers.map(mod => ({
-            name: mod.name || mod.modifier?.name || 'Modificador',
-            price: parseFloat(mod.price?.toString() || mod.modifier?.price?.toString() || '0'),
-          })),
-        }
-      }),
+      items: agruparCombos<ReceiptDataSnapshot['order']['items'][number]>(
+        orderItemsWithModifiers.map(item => {
+          // Prefer denormalized productName (always set at create time, survives
+          // product deletion). Fall back to live product relation, then to
+          // "Importe personalizado" for custom line items with no productId.
+          const name = item.productName || item.product?.name || 'Importe personalizado'
+          const unitPrice = parseFloat(item.unitPrice?.toString() || '0')
+          // D41 «C»: la cortesía en $0 se pinta a su bruto cuando el desglose la sumó (los renglones cuadran con el subtotal).
+          const totalPrice = totalDelRenglonEnElTicket(item, totalesDelCobro)
+          return {
+            combo: item.orderPromotionId,
+            cortesia: item.isCortesia,
+            total: totalPrice,
+            renglon: {
+              name,
+              quantity: item.quantity,
+              price: unitPrice,
+              totalPrice,
+              // Venta por peso: kilos pesados (price = precio por kg); null en líneas normales.
+              weightKg: item.weightQuantity != null ? parseFloat(item.weightQuantity.toString()) : null,
+              modifiers: item.modifiers.map(mod => ({
+                name: mod.name || mod.modifier?.name || 'Modificador',
+                price: parseFloat(mod.price?.toString() || mod.modifier?.price?.toString() || '0'),
+              })),
+            },
+          }
+        }),
+        nombresDeCombos,
+        (name, total) => ({ name, quantity: 1, price: total, totalPrice: total, weightKg: null, modifiers: [] }),
+        (renglon, sufijo) => ({
+          ...renglon,
+          name: renglon.name + sufijo,
+          price: 0,
+          totalPrice: 0,
+          weightKg: null,
+          // Pieza regalada: su extra tampoco se cobró, y el recibo web diría «+$10.00 incluido».
+          modifiers: sufijo ? renglon.modifiers.map(m => ({ ...m, price: 0 })) : renglon.modifiers,
+          pieza: true,
+        }),
+      ),
       subtotal: parseFloat(order.subtotal.toString()),
       taxAmount: parseFloat((order.taxAmount || (order as any).tax || 0).toString()), // Standardized to taxAmount
       total: parseFloat(order.total.toString()),
@@ -308,7 +344,7 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
     // Send actual email using the email service with full receipt data
     const emailSent = await emailService.sendReceiptEmail(receipt.recipientEmail, {
       // Venue info
-      venueName: venue.name || 'Establecimiento',
+      venueName: venue.name || 'Sucursal',
       venueLogoUrl: venue.logo || undefined,
       venueAddress: venue.address || undefined,
       venueCity: venue.city || undefined,
@@ -325,14 +361,20 @@ export async function sendReceiptByEmail(receiptId: string): Promise<DigitalRece
       // Totals (IVA por producto, plan 7): misma regla de cuadre que el ticket (subtotal − descuento + cargo + IVA + propina = total)
       subtotal: totales.subtotal,
       discountAmount: totales.discount,
+      discounts: totales.discounts,
+      deliveryFeeAmount: totales.deliveryFee,
       serviceChargeAmount: totales.serviceCharge,
       taxAmount: totales.addedTax,
       tipAmount: totales.tip,
       totalAmount: totales.total,
+      // Redondeo de efectivo: tal como se congeló en el recibo (ausente si no hubo).
+      cashRoundingAmount: typeof payment.cashRoundingAmount === 'number' ? payment.cashRoundingAmount : undefined,
       leyendaIva: totales.addedTax === 0,
       esDevolucion: totales.kind === 'DEVOLUCION',
       // Payment info
       paymentMethod: payment.method,
+      // Tal como se congeló en el recibo; uno viejo no lo trae y sale «Otro método».
+      paymentMethodName: typeof payment.tenderLabel === 'string' ? payment.tenderLabel : undefined,
       paymentDate,
       // People
       processedBy: dataSnapshot?.processedBy?.name || undefined,

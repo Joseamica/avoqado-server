@@ -8,17 +8,26 @@
  * va al POS y NUNCA a la bitácora ni al log.
  */
 import type { Request, Response } from 'express'
+import { marcarCobroDeLaPeticion } from '../../services/shared/cajaDelCobro'
 import { Prisma } from '@prisma/client'
 import { createGiftCardOrder } from '@/services/giftCards/giftCardOrder.service'
 import { lookupGiftCards } from '@/services/giftCards/giftCardLookup.service'
 import type { PruebaDePosesion } from '@/services/giftCards/giftCardProof'
 import {
+  cerrarCobroConSaldo,
   getGiftCardPaymentByKey,
   payGiftCardBalanceOnOrder,
   payGiftCardOnNewOrder,
   returnGiftBalanceAndCancelOrder,
 } from '@/services/mobile/order.mobile.service'
-import { autoridadDeLaVenta, leerVentaDeMostrador } from '@/controllers/mobile/order.mobile.controller'
+import {
+  autoridadDeLaVenta,
+  credencialDelDescuentoDeCuenta,
+  leerVentaDeMostrador,
+  puedePedirDescuentoDeCuenta,
+} from '@/controllers/mobile/order.mobile.controller'
+import { conPermisoDelDescuentoDeCuenta } from '@/middlewares/cortesiaPidePermiso.middleware'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { auditarReenvio, auditarTarjetas, registrarSalidaDelSecreto } from '@/services/giftCards/giftCardSurface.service'
 import {
   TEXTO_SIN_SECRETO,
@@ -44,22 +53,32 @@ import { aparatoDe, origenDe, segunElAparato, staffDe } from '@/utils/giftCardRe
 export async function createOrder(req: Request, res: Response) {
   const { venueId } = req.params
   const staffId = staffDe(req)
-  const data = await createGiftCardOrder(venueId, staffId, req.body)
-  if (!data.replay)
-    auditarTarjetas({
-      venueId,
-      staffId,
-      action: 'GIFT_CARD_SALE_CREATED',
-      entity: 'Order',
-      entityId: data.orderId,
-      // Q110: la venta es de la sesión; si el aparato dice que la empezó otra persona, va como nota.
-      data: { idempotencyKey: req.body.idempotencyKey, sobres: data.sobres.length, total: data.total, ...segunElAparato(req) },
-      ...origenDe(req),
-    })
-  else {
+  // Permisos 4e-3 (hz:1c2e2347:D7): con el PIN del gerente, el servicio lo gasta y escribe la bitácora en su transacción
+  // (`bitacoraEnLaTx`, interno: no va en la respuesta).
+  const { bitacoraEnLaTx, ...data } = await createGiftCardOrder(venueId, staffId, req.body, undefined, {
+    autorizacion: autorizacionDelRequest(req),
+    origen: origenDe(req),
+    aparato: segunElAparato(req),
+  })
+  if (!data.replay) {
+    // Con el PIN, la bitácora de la venta ya va en su transacción; una venta nueva nunca es un reenvío (no escribe salidas).
+    if (!bitacoraEnLaTx)
+      auditarTarjetas({
+        venueId,
+        staffId,
+        action: 'GIFT_CARD_SALE_CREATED',
+        entity: 'Order',
+        entityId: data.orderId,
+        // Q110: la venta es de la sesión; si el aparato dice que la empezó otra persona, va como nota.
+        data: { idempotencyKey: req.body.idempotencyKey, sobres: data.sobres.length, total: data.total, ...segunElAparato(req) },
+        ...origenDe(req),
+      })
+  } else {
     // Q36 + Q102: el reenvío que entrega el código (o la liga) de un sobre es una salida del secreto, esté como esté el sobre
     // (M1 de S4: un BLOCKED o un PENDING de hoy también lo trae). Lo decide lo que se devuelve, no el estado. Su renglón se guarda
     // ANTES de responder; si no, 503 y la venta no se responde (la app reintenta con la misma llave). La creación no escribe aquí.
+    // Permisos 4e-3 (hz:1c2e2347:D7): si salen por el PIN del gerente, el renglón también lo dice, como en `reveal`.
+    const gerente = autorizoElGerente(req)
     const salidas = data.sobres
       .filter(s => s.codigo !== null || s.pageToken !== null)
       .map(s => ({
@@ -68,7 +87,11 @@ export async function createOrder(req: Request, res: Response) {
         action: 'GIFT_CARD_CODE_REVEALED' as const,
         entity: 'GiftCard' as const,
         entityId: s.id,
-        data: { motivo: 'REPLAY', idempotencyKey: req.body.idempotencyKey },
+        data: {
+          motivo: 'REPLAY',
+          idempotencyKey: req.body.idempotencyKey,
+          ...(gerente ? { overrideAuthorizedBy: gerente } : {}),
+        },
         ...origenDe(req),
       }))
     try {
@@ -95,6 +118,7 @@ export async function lookup(req: Request, res: Response) {
 }
 
 export async function payWithBalance(req: Request, res: Response) {
+  marcarCobroDeLaPeticion({ cajaDelCobro: req.body?.cajaDelCobro, deLaCola: req.body?.isOfflineReplay === true }) // varias cajas (D-M4)
   const { venueId, orderId } = req.params
   const staffId = staffDe(req)
   const { idempotencyKey, proof, amount, tip } = req.body as {
@@ -139,6 +163,7 @@ export async function payWithBalance(req: Request, res: Response) {
  * sesión (Q76). El cobro es SIEMPRE de la sesión (Q110); `iniciadoPor` sólo va como nota en la bitácora, nunca en un `replay`.
  */
 export async function payNewOrder(req: Request, res: Response) {
+  marcarCobroDeLaPeticion({ cajaDelCobro: req.body?.cajaDelCobro, deLaCola: req.body?.isOfflineReplay === true }) // varias cajas (D-M4)
   const { venueId } = req.params
   const staffId = staffDe(req)
   const lectura = leerVentaDeMostrador(req.body, { conPropinaDeOrden: false, venueId, usuario: staffId })
@@ -154,16 +179,21 @@ export async function payNewOrder(req: Request, res: Response) {
   }
   // La autoridad de cortesía y la terminal son de la SESIÓN, como en `POST /orders` (unión con develop, S9 y S6).
   const deLaSesion = await autoridadDeLaVenta(req, lectura.input)
-  const data = await payGiftCardOnNewOrder(venueId, {
-    ...lectura.input,
-    ...deLaSesion,
-    idempotencyKey,
-    proof,
-    amount,
-    tip: tip ?? new Prisma.Decimal(0),
-    deviceId: aparatoDe(req),
-    procesadoPor: staffId,
-  })
+  // D6 · B: el descuento de cuenta lo juzga el escritor de la venta; sin permiso, el 403 con teclado de gerente y se repite entera.
+  const data = await conPermisoDelDescuentoDeCuenta(req, res, puedePedirDescuentoDeCuenta(lectura.input), cuenta =>
+    payGiftCardOnNewOrder(venueId, {
+      ...lectura.input,
+      ...deLaSesion,
+      ...credencialDelDescuentoDeCuenta(req, cuenta),
+      idempotencyKey,
+      proof,
+      amount,
+      tip: tip ?? new Prisma.Decimal(0),
+      deviceId: aparatoDe(req),
+      procesadoPor: staffId,
+    }),
+  )
+  if (data === undefined) return
   if (data.replay !== true)
     auditarTarjetas({
       venueId,
@@ -191,13 +221,26 @@ export async function getPaymentByKey(req: Request, res: Response) {
   res.json({ success: true, data: payment ? { found: true, payment } : { found: false } })
 }
 
+/** hz:a029cb6b:D26: `closed: true` = no se cobró ni se cobrará con esta llave (aunque el envío llegue tarde). */
+export async function closePaymentByKey(req: Request, res: Response) {
+  const payment = await cerrarCobroConSaldo(req.params.venueId, req.params.idempotencyKey, staffDe(req))
+  res.json({ success: true, data: payment ? { found: true, closed: false, payment } : { found: false, closed: true } })
+}
+
 export async function returnBalanceAndCancel(req: Request, res: Response) {
   const { venueId, orderId } = req.params
   const staffId = staffDe(req)
-  const { operationKey } = req.body as { operationKey: string }
-  // F9: A8 ya no escribe esta bitácora; el dueño único es esta capa, y sólo si la operación fue nueva.
-  const { replay } = await returnGiftBalanceAndCancelOrder(venueId, orderId, { staffId, operationKey })
-  if (!replay)
+  const { operationKey, hastaCentavos } = req.body as { operationKey: string; hastaCentavos?: number }
+  // F9: A8 ya no escribe esta bitácora; el dueño único es esta capa, y sólo si la operación fue nueva. Permisos 4e-2 (hz:1c2e2347:D7):
+  // con el PIN del gerente la escribe la transacción (con `autorizadoPor`), y aquí no se repite.
+  const { replay, bitacoraEnLaTx } = await returnGiftBalanceAndCancelOrder(venueId, orderId, {
+    staffId,
+    operationKey,
+    autorizacion: autorizacionDelRequest(req),
+    hastaCentavos,
+    origen: origenDe(req),
+  })
+  if (!replay && !bitacoraEnLaTx)
     auditarTarjetas({
       venueId,
       staffId,
@@ -221,7 +264,9 @@ const RUTA = {
   revealCuenta: 'POST /mobile/venues/:venueId/gift-cards/orders/:orderId/reveal',
 } as const
 
-const autorizoElGerente = (req: Request): string | null => (req as any).authContext?.overrideAuthorizedBy ?? null
+/** Quién autorizó: el PIN suelto de esta petición o, Permisos 4e-3 (hz:1c2e2347:D7), el de la venta con que se muestran sus códigos. */
+const autorizoElGerente = (req: Request): string | null =>
+  (req as any).authContext?.overrideAuthorizedBy ?? autorizacionDelRequest(req)?.autorizadoPor ?? null
 
 /** Q16: qué puede QUIEN PREGUNTA, de verdad (sin PIN: `tienePermisoEnVenue` no lo honra). */
 async function quienPregunta(req: Request): Promise<QuienPregunta> {
@@ -235,6 +280,8 @@ async function quienPregunta(req: Request): Promise<QuienPregunta> {
 /**
  * Lo que la RUTA ya garantizó, sin otra consulta: `giftCards:sell` (o `giftCards:manage`, ya autorizado por `checkPermission` o el
  * PIN, que no se vuelve a preguntar: Q16). Para las acciones cuya regla no depende de quién pregunta.
+ * Permisos 4e-3 (hz:1c2e2347:D7): con el PIN de la venta (`revealCuenta`), quien pide puede NO tener `giftCards:sell`; aquí
+ * `puedeVender: true` sólo dice que la ruta lo dejó pasar.
  */
 function segunLaRuta(req: Request, gerente: boolean): QuienPregunta {
   return { staffId: staffDe(req), puedeVender: true, puedeGestionar: gerente, overrideAuthorizedBy: autorizoElGerente(req) }

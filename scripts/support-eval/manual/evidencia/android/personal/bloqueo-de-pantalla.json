@@ -1,0 +1,279 @@
+{
+  "pagina": "android/personal/bloqueo-de-pantalla",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "1b72812d8a290749a4ec75542fac480e9ef09c50",
+  "version": "2.25.67",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 796,
+      "cita": "label = \"Ajustes\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 2037,
+      "cita": "title = \"Este aparato\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 2060,
+      "cita": "label = \"Bloqueo de pantalla\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 329,
+      "cita": "Text(\"Bloquear la pantalla con PIN\", style = MaterialTheme.typography.titleMedium)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 338,
+      "cita": "Text(\"Se bloquea después de\", style = MaterialTheme.typography.titleSmall)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 18,
+      "cita": "val MINUTOS = listOf(1, 2, 5, 10)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 39,
+      "cita": "Armado.FALTA_APRENDER -> \"El bloqueo de pantalla está prendido: escribe tu PIN para activarlo en este aparato\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 241,
+      "cita": "TextButton(onClick = { conTeclado = true }) { Text(\"Escribir PIN\") }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 268,
+      "cita": "title = \"Activar el bloqueo\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 273,
+      "cita": "PrimaryButton(text = \"Activar\", onClick = activar, enabled = pin.length in 4..10 && !enviando, isLoading = enviando, fullWidth = true)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 290,
+      "cita": "encabezado = listOfNotNull(\"Pantalla bloqueada\", secureStorageDelCandado.venueDisplayName).joinToString(\" · \"),"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 95,
+      "cita": "text = \"Escribe tu PIN\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 60,
+      "cita": "fun enReposo(s: SenalesDeReposo): Boolean ="
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 61,
+      "cita": "s.enRaizDePestana && s.ventanasAbiertas == 0 && !s.cobroAbierto && !s.carritoConAbono &&"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 62,
+      "cita": "s.cobrosSinDesenlace == 0 && !s.maquinaCobrando"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 152,
+      "cita": "text = \"Ahora está a nombre de ${estado.nombre}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 141,
+      "cita": "text = \"Entrar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 209,
+      "cita": "if (esDeLaTitular && estadoDelVerificador(v, sesion, versionDe(sesion)) == EstadoDelVerificador.VIGENTE) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 101,
+      "cita": "text = \"Entra quien lo escriba, con su nombre y sus permisos.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 216,
+      "cita": "val puedeRelevo = pendientes == 0"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 233,
+      "cita": "is RespuestaDelServidor.Entro -> {"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 214,
+      "cita": "TextButton(onClick = onCerrarSesion, modifier = Modifier.padding(bottom = AvoqadoTheme.spacing.sm)) { Text(\"Cerrar sesión\") }"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 299,
+      "cita": "onCerrarSesion = { appState.onLogout() },"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin respuesta del servidor: la titular abre con su PIN guardado; otra persona ve «Sin conexión · por ahora sólo entra …»",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 247
+    },
+    {
+      "afirmacion": "Texto «Sin conexión · por ahora sólo entra {nombre}»",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 87
+    },
+    {
+      "afirmacion": "Cambiar el ajuste necesita internet: «Sin conexión: este ajuste se cambia con internet.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tpvsettings/data/TpvSettingsRepository.kt",
+      "linea": 1035
+    },
+    {
+      "afirmacion": "Activar el bloqueo necesita internet: «Sin conexión: para activar el bloqueo se necesita internet.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/CandadoDePantalla.kt",
+      "linea": 270
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Sólo ADMIN para arriba puede cambiar el ajuste",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 296
+    },
+    {
+      "ruta": "El renglón «Bloqueo de pantalla» abre la hoja con puedeCambiar",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 1300
+    },
+    {
+      "ruta": "Texto para quien no puede cambiarlo",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 366
+    },
+    {
+      "ruta": "Se tapa sólo la pantalla del POS; la del cliente y el kiosco no",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 351
+    },
+    {
+      "ruta": "Viene apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 331
+    },
+    {
+      "ruta": "Si aparece: PIN incorrecto",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 83
+    },
+    {
+      "ruta": "Si aparece: 3 PIN equivocados, espera",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 89
+    },
+    {
+      "ruta": "Si aparece: por ahora sólo entra, operaciones sin enviar",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 94
+    },
+    {
+      "ruta": "Si aparece: sin PIN no se activa",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 40
+    },
+    {
+      "ruta": "Si aparece: volver a iniciar sesión con contraseña",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/ReglasDelCandado.kt",
+      "linea": 41
+    },
+    {
+      "ruta": "Un carrito sin abono sí es reposo (sólo «Saldo pendiente» lo frena)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 1488
+    },
+    {
+      "ruta": "El servidor: screen-unlock (titular o relevo)",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1402
+    },
+    {
+      "ruta": "El servidor: el ajuste se guarda por PATCH …/terminals/:terminalId/settings",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3009
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Sunmi D3 del laboratorio del Alien (serial D40625BRJ0469), la caja en la HDMI 1280×800",
+    "version": "2.25.64-dev, copia de QA com.avoqado.pos.bloqueoqa compilada en facf3a5f (rama feat/bloqueo-con-pin), contra el SERVIDOR a88897b1f en el 3010 sobre una base de prueba",
+    "apkSha256": "1d62a359b8ac1945c093701c97671cad1dace5ed3068118b21da1f793e66ae0e",
+    "fecha": "2026-12-01",
+    "fotos": [
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-0-prender.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-1-tapada.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-2-destapada.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-3-relevo-ok.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-4-espera.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-5-carrito-se-tapa.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-5-carrito-intacto.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-5-cobro-abierto.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-5-ventana-abierta.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-6-sinred-otro.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-6-sinred-titular.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-8-pin-viejo.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-8-pin-nuevo.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-r2-relevo-6.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-r2-espera.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-r2-hdmi-completo.png",
+      "docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/qa-bloqueo-r2-cerrar-sesion.png"
+    ],
+    "filasCreadas": [
+      "Terminal de prueba «Sunmi D3 (14)»: screenLockEnabled=true, 1 min (prendido por ADMIN desde Más › Ajustes › Este aparato)",
+      "StaffVenue de la titular: pinVersion 0 → 1 → 2 (PIN cambiado desde el equipo del panel y regresado)"
+    ],
+    "nota": "Recorrido final del 1-dic sobre 1b72812d (= sourceRef) en la misma D3 (report.md, «A · Bloqueo con PIN, código final»: verificador viejo, titular sin red en 0.46 s, 6 relevos sin caer a iniciar sesión, 3 PIN malos, cambio de PIN, cerrar sesión y la HDMI; fotos qa-bloqueo-a-*.png); esa APK no dejó sha256, por eso el que va arriba es el de facf3a5f. Antes, en dos tandas (docs/audit/2026-11-30-kiosco-lo-que-falto/full-testing/report.md: «Bloqueo con PIN en la D3» sobre aaade510 y «Repetición tras los arreglos» sobre facf3a5f). sourceRef es la punta de la rama (1b72812d): sus commits posteriores a facf3a5f (Codex r4-r5) no cambian textos ni pasos de pantalla. La espera tras 3 PIN malos crece (en el aparato salió 26 s y 15 s), por eso la página dice «espera … s». Arranque en frío, quitar el PIN y la respuesta perdida no se probaron."
+  },
+  "codex": {
+    "lote": 14,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

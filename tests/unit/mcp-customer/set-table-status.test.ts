@@ -8,10 +8,11 @@ const mockTransaction = jest.fn()
 const mockRaw = jest.fn()
 const mockTableFindMany = jest.fn()
 const mockOrderFindMany = jest.fn()
+const mockTxTableFindFirst = jest.fn()
 let mockCommitted = false
 const mockTx = {
   $queryRaw: mockRaw,
-  table: { findMany: mockTableFindMany, update: mockTableUpdate },
+  table: { findMany: mockTableFindMany, update: mockTableUpdate, findFirst: mockTxTableFindFirst },
   order: { findMany: mockOrderFindMany },
 }
 
@@ -124,5 +125,18 @@ describe('set_table_status (safe T1 write)', () => {
       venueId: 'v1',
       data: { from: 'OCCUPIED', to: 'CLEANING' },
     })
+  })
+})
+
+describe('set_table_status en una ficha de barra (isTabSlot)', () => {
+  it.each(['reserved', 'cleaning', 'available', 'occupied'])('«%s» en una ficha ⇒ rechazo, sin escribir ni auditar', async status => {
+    topology({ id: 'f1', number: 'Barra 1', status: 'AVAILABLE', currentOrderId: null })
+    mockTableFindFirst.mockResolvedValueOnce({ id: 'f1', number: 'Barra 1', status: 'AVAILABLE', currentOrderId: null })
+    mockTxTableFindFirst.mockResolvedValueOnce({ id: 'f1', isTabSlot: true })
+    const out = parse(await call({ venueId: 'v1', number: 'Barra 1', status }))
+    expect(out.ok).toBe(false)
+    expect(out.error).toMatch(/barra/i)
+    expect(mockTableUpdate).not.toHaveBeenCalled()
+    expect(mockAudit).not.toHaveBeenCalled()
   })
 })

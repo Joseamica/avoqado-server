@@ -58,33 +58,31 @@ describe('Rappi 2b: la terminal registra dinero ya autorizado sobre un pedido de
 
   afterAll(async () => {
     if (!venueId || !orgId) return
-    try {
-      const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
-      const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
-      await prisma.notification.deleteMany({ where: { venueId } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.venueTransaction.deleteMany({ where: { venueId } })
-      await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.digitalReceipt.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.review.deleteMany({ where: { venueId } })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.inventoryPosting.deleteMany({ where: { venueId } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { venueId } })
-      if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch (e) {
-      console.error(`tpv-it ${sufijo}: la limpieza falló (quedaron filas propias)`, e)
-    }
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+    // tragaba y las filas propias se quedaban en la base de pruebas sin que nadie lo viera (hz:52819893:D13).
+    const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
+    const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
+    await prisma.notification.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.venueTransaction.deleteMany({ where: { venueId } })
+    await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.digitalReceipt.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.review.deleteMany({ where: { venueId } })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { venueId } })
+    if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   async function pedido(): Promise<{ orderId: string; folio: string }> {
@@ -117,23 +115,31 @@ describe('Rappi 2b: la terminal registra dinero ya autorizado sobre un pedido de
     )
 
   const bitacora = (orderId: string, action: string) => prisma.activityLog.count({ where: { entityId: orderId, action } })
-  const esperar = () => new Promise(r => setTimeout(r, 300))
+  // El aviso se escribe «al aire» (`avisarDineroDeRappi` no se espera). 300 ms fijos no alcanzaban con el CI cargado (11-dic,
+  // hz:a001a134:D2): se espera a que aparezca, con tope; si nunca aparece, la aserción de abajo sigue fallando.
+  const bitacoraCuando = async (orderId: string, action: string) => {
+    const hasta = Date.now() + 10_000
+    let n = await bitacora(orderId, action)
+    while (n === 0 && Date.now() < hasta) {
+      await new Promise(r => setTimeout(r, 50))
+      n = await bitacora(orderId, action)
+    }
+    return n
+  }
 
   it('Rappi canceló: la terminal registra el dinero, el pedido SIGUE cancelado y queda el aviso', async () => {
     const { orderId, folio } = await pedido()
     await cancelDeliveryOrder(folio, DeliveryProvider.RAPPI, 'qa')
     await registrar(orderId, 20500).catch(() => undefined)
-    await esperar()
     expect(await prisma.payment.count({ where: { orderId, status: 'COMPLETED' } })).toBe(1)
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('CANCELLED')
-    expect(await bitacora(orderId, 'RAPPI_CASH_ON_CANCELLED_ORDER')).toBe(1)
+    expect(await bitacoraCuando(orderId, 'RAPPI_CASH_ON_CANCELLED_ORDER')).toBe(1)
   })
 
   it('pedido vivo: la terminal registra como siempre y avisa conciliar la tarifa de Rappi', async () => {
     const { orderId } = await pedido()
     await registrar(orderId, 20500).catch(() => undefined)
-    await esperar()
     expect(await prisma.payment.count({ where: { orderId, status: 'COMPLETED' } })).toBe(1)
-    expect(await bitacora(orderId, 'RAPPI_CASH_ORDER_OTHER_MEDIUM')).toBe(1)
+    expect(await bitacoraCuando(orderId, 'RAPPI_CASH_ORDER_OTHER_MEDIUM')).toBe(1)
   })
 })

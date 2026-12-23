@@ -72,10 +72,19 @@ beforeEach(() => {
 it('una sola lectura de la terminal, con el binding exacto y el select ampliado', async () => {
   await request(app()).get(URL).set(headers)
   expect(prismaMock.terminal.findFirst).toHaveBeenCalledTimes(1)
+  // Bloqueo de pantalla (30-nov): el POS de WINDOWS con ficha POS_DESKTOP también sondea (antes recibía 404).
   expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith({
-    where: { venueId: VENUE, deviceUid: 'dev-1', type: 'POS_ANDROID' },
+    where: { venueId: VENUE, deviceUid: 'dev-1', type: { in: ['POS_ANDROID', 'POS_DESKTOP'] } },
     select: POLL_TERMINAL_SELECT,
   })
+  expect(POLL_TERMINAL_SELECT).toMatchObject({ screenLockEnabled: true, screenLockMinutes: true })
+})
+
+it('🔑 una PC de WINDOWS con ficha POS_DESKTOP recibe su sobre (con la huella de ajustes)', async () => {
+  prismaMock.terminal.findFirst.mockResolvedValue(fila({ type: 'POS_DESKTOP', customerDisplayDesignVersion: null }) as any)
+  const r = await request(app()).get(URL).set(headers)
+  expect(r.status).toBe(200)
+  expect(r.body.data.fingerprints).toEqual({ customerDisplay: 'c'.repeat(32), settings: 's'.repeat(32) })
 })
 
 it('el sobre SIEMPRE: huellas, lo que entiende el servidor y si pide un reporte', async () => {
@@ -117,12 +126,16 @@ it('las huellas se piden con el id que devolvió la BASE, y con la solicitud com
     venueId: VENUE,
     terminal: expect.objectContaining({ id: 't1' }),
     hasRequest: true,
+    staffId: 's1', // la persona de la sesión: su versión del PIN entra a la huella si el candado está prendido
+    salidaDeLaCaja: {}, // varias cajas: el orquestador la llena sólo para una app nueva
   })
   await request(app()).get(URL).set(headers) // la fila de siempre, sin solicitud
   expect(collectPollFingerprintsMock).toHaveBeenLastCalledWith({
     venueId: VENUE,
     terminal: expect.objectContaining({ id: 't1' }),
     hasRequest: false,
+    staffId: 's1',
+    salidaDeLaCaja: {},
   })
 })
 
@@ -142,4 +155,27 @@ it('si las huellas revientan, el poll NO: la solicitud se entrega y las huellas 
 it('el sobre cabe de sobra en el tope de 64 KB del cliente Android', async () => {
   const r = await request(app()).get(URL).set(headers)
   expect(Buffer.byteLength(JSON.stringify(r.body))).toBeLessThan(2_048)
+})
+
+it('varias cajas: una app vieja (el orquestador no llena la caja) recibe el sobre de siempre, sin cajaDelAparato', async () => {
+  const r = await request(app()).get(URL).set(headers)
+  expect(r.body.data).not.toHaveProperty('cajaDelAparato')
+})
+
+it('varias cajas: una app nueva recibe cajaDelAparato junto a su huella; sin la huella, no se entrega', async () => {
+  const caja = { id: 'barra', nombre: 'Barra', ninguna: false, abierta: null }
+  collectPollFingerprintsMock.mockImplementation(async (input: any) => {
+    input.salidaDeLaCaja.valor = caja
+    return { settings: 's'.repeat(32), cajaDelAparato: 'k'.repeat(32) }
+  })
+  const r = await request(app()).get(URL).set(headers)
+  expect(r.body.data.cajaDelAparato).toEqual(caja)
+  expect(r.body.data.fingerprints.cajaDelAparato).toBe('k'.repeat(32))
+
+  collectPollFingerprintsMock.mockImplementation(async (input: any) => {
+    input.salidaDeLaCaja.valor = caja
+    return { settings: 's'.repeat(32) }
+  })
+  const sinHuella = await request(app()).get(URL).set(headers)
+  expect(sinHuella.body.data).not.toHaveProperty('cajaDelAparato')
 })

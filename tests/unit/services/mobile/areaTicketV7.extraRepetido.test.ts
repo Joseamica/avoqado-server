@@ -79,6 +79,33 @@ describe('Vale con un extra repetido: lo que se aparta', () => {
   })
 })
 
+describe('Vale con un extra diminuto: lo que se aparta (Codex D14 r3 #2)', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('un extra de 0.4 g sobre un insumo en kg aparta 0.001 kg, no 0.0004 (que se guardaría como 0.000)', async () => {
+    prismaMock.product.findMany.mockResolvedValue([
+      { id: 'p-taco', name: 'Taco', trackInventory: false, inventoryMethod: null, inventory: null, recipe: null },
+    ] as any)
+    prismaMock.modifier.findMany.mockResolvedValue([
+      {
+        id: 'mod-sal',
+        groupId: 'g1',
+        inventoryMode: 'ADDITION',
+        rawMaterial: { id: 'raw-sal', name: 'Sal', unit: 'KILOGRAM' },
+        quantityPerUnit: new Prisma.Decimal('0.4'),
+        unit: 'GRAM',
+        linkedProduct: null,
+      },
+    ] as any)
+    const specs = await buildReservationSpecs(
+      venueId,
+      [{ clientLineId: 'l1', modifierIds: ['mod-sal'] }] as any,
+      [{ productId: 'p-taco', quantity: '1', weightKg: null }] as any,
+    )
+    expect(specs.map((s: any) => s.quantityBaseUnits.toString())).toEqual(['0.001'])
+  })
+})
+
 describe('Vale con un extra repetido: reintento con la misma llave', () => {
   const cero = new Prisma.Decimal(0)
   const guardado = (veces: number) => ({

@@ -1,4 +1,5 @@
 import prisma from '../../utils/prismaClient'
+import { resolverMarca } from '../menus/marcaDelProducto'
 import { Decimal } from '@prisma/client/runtime/library'
 import { Prisma, Unit } from '@prisma/client'
 import AppError from '../../errors/AppError'
@@ -19,6 +20,7 @@ import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { registrarCambioDeIva } from '../fiscal/encendidoIva.service'
 import { pedirCuadreAlVolverACantidad, suspenderParejaPorReceta } from '../commerce-channels/shopify/shopify.store.service'
 import { productoCambioError } from './product.dashboard.service'
+import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 
 /**
  * Product Creation Wizard Service
@@ -35,6 +37,8 @@ export interface WizardStep1Data {
   // Inventory codes (optional; SKU auto-generated if empty)
   sku?: string
   gtin?: string
+  /** Marca (hz:5fad4f26:D18), sólo para reportes. Vacía o null = sin marca. */
+  brand?: string | null
   // Product type (defaults to FOOD if omitted)
   type?: string
   // Service-specific (SERVICE, APPOINTMENTS_SERVICE)
@@ -50,6 +54,10 @@ export interface WizardStep1Data {
   satProductKey?: string | null
   satUnitKey?: string | null
   objetoImp?: '01' | '02' | '03' | '04'
+  // Servicios con reserva: «Acepta paquetes», «Requiere crédito» y pago anticipado (sin ellos, los defaults del schema).
+  allowCreditRedemption?: boolean
+  requireCreditForBooking?: boolean
+  upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
 }
 
 export interface WizardStep2Data {
@@ -109,8 +117,12 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
   if (modifierGroupIds.length > 0) {
     const propios = await tx.modifierGroup.count({ where: { id: { in: modifierGroupIds }, venueId, active: true } })
     if (propios !== modifierGroupIds.length) throw new AppError('Grupo de modificadores no encontrado', 404)
+    // hz:5fad4f26:D10 (Codex r2 #1): como el alta directa, un grupo que la caja ya no puede cumplir no se liga (en orden: candados).
+    for (const id of [...modifierGroupIds].sort()) await exigirGrupoVendible(tx, id)
   }
   const encendido = traeIva && (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
+  // Marca (hz:5fad4f26:D18): como el alta normal, bajo la guardia del catálogo y con la forma que ya usa el negocio. Sin marca, nada.
+  const marca = data.brand != null ? await resolverMarca(tx, venueId, data.brand) : null
   const created = await tx.product.create({
     data: {
       venueId,
@@ -120,6 +132,7 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
       name: data.name,
       sku: providedSku && providedSku.length > 0 ? providedSku : `SKU-${Date.now()}`,
       gtin: providedGtin && providedGtin.length > 0 ? providedGtin : undefined,
+      ...(marca !== null ? { brand: marca } : {}),
       description: data.description,
       price: new Decimal(data.price),
       imageUrl: data.imageUrl && data.imageUrl.trim() !== '' ? data.imageUrl : undefined,
@@ -135,6 +148,9 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
       ...(data.soldByWeight ? { unit: Unit.KILOGRAM } : {}),
       ...(data.satProductKey !== undefined && { satProductKey: data.satProductKey }),
       ...(data.satUnitKey !== undefined && { satUnitKey: data.satUnitKey }),
+      allowCreditRedemption: data.allowCreditRedemption,
+      requireCreditForBooking: data.requireCreditForBooking,
+      upfrontPolicy: data.upfrontPolicy,
       // IVA: sólo `ivaTratamiento`; el trigger de Product deriva la tupla.
       ...normalizarIvaDeProducto({ objetoImp: data.objetoImp }, null, encendido),
       modifierGroups: modifierGroupIds.length
@@ -710,11 +726,9 @@ export async function switchInventoryMethod(
     throw new AppError('El producto no pertenece a este negocio', 403)
   }
 
-  // 🔴 El producto PRIMERO (toma su candado de fila) y DESPUÉS se borra la configuración vieja por
+  // 🔴 El producto PRIMERO (toma su candado de fila) y DESPUÉS se toca la configuración vieja por
   // `productId` (auditoría de Codex, 29-sep): otro cambio que escribe el mismo producto espera aquí o
-  // ya terminó, y el borrado ve lo que dejó. Borrar el id leído antes dejaba colgando la fila de
-  // inventario que otro cambio creó en medio, bajo un producto que ya la ignora. Y `deleteMany`: lo
-  // que otro ya borró no es error (con `delete` tronaba P2025).
+  // ya terminó, y lo que sigue ve lo que dejó. Y `deleteMany`: lo que otro ya borró no es error.
   const updated = await db.product.update({
     where: { id: productId },
     data: {
@@ -722,11 +736,13 @@ export async function switchInventoryMethod(
     },
   })
   if (newMethod === 'RECIPE') {
-    // Conector Shopify (12 bis.5, #9): la pareja se suspende ANTES de borrar el Inventory (el DELETE no viaja a Shopify).
-    // Orden de candados (§10.3, N24): el `product.update` de arriba ya tomó el Product; sigue la pareja y al final Inventory.
+    // Conector Shopify (12 bis.5, #9): bajo receta la venta ya no escribe Inventory, así que la pareja se suspende.
+    // Orden de candados (§10.3, N24): el `product.update` de arriba ya tomó el Product; sigue la pareja.
     await suspenderParejaPorReceta(db, updated)
-    // Switching TO RECIPE: Remove existing quantity tracking (Inventory table)
-    await db.inventory.deleteMany({ where: { productId } })
+    // hz:7dc9092c:D13: la fila de Inventory se CONSERVA y no se toca. Borrarla se llevaba en cascada todo el historial del producto
+    // (ventas, entradas, ajustes, conteos) y su costo de ventas. Bajo receta nadie la lee como existencia (los lectores miran el
+    // método) y, sin UPDATE de `currentStock`, el guardia de Shopify no encola nada. Al volver a piezas regresa con su último
+    // saldo, como ya pasaba por `setProductInventoryMethod` y el PATCH del producto.
   } else if (newMethod === 'QUANTITY') {
     // Conector Shopify: la pareja suspendida por la receta pide su cuadre (antes de Inventory, §10.3).
     await pedirCuadreAlVolverACantidad(db, productId)

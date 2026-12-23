@@ -50,9 +50,10 @@ export const PLAN_SNAPSHOT_TTL_MS = 60_000
 const cache = new SingleFlightCache<VenuePlanSnapshot>({ ttlMs: PLAN_SNAPSHOT_TTL_MS, maxEntradas: 5_000 })
 
 /**
- * UN trabajo del tope: se suelta cuando TODAS sus lecturas se asentaron (Codex r1 #2). Abre hasta 7 consultas a la vez
- * (las 5 ramas de `getVenuePlanInfo` y los dos grants); si la Task 13 mide que eso hace esperar a un cobro, el remedio es
- * leer los grants DESPUÉS del plan (dos `await` seguidos), no cambiar el 8. Las 5 ramas de `getVenuePlanInfo` también se
+ * UN trabajo del tope: se suelta cuando TODAS sus lecturas se asentaron (Codex r1 #2). Abre hasta 8 consultas a la vez
+ * (las 6 ramas de `getVenuePlanInfo` y los dos grants); después de las ramas, en serie, `getVenuePlanInfo` lee si manda un
+ * contrato nuevo (planes libres B4: una consulta sin contratos nuevos). Si la Task 13 mide que eso hace esperar a un cobro, el
+ * remedio es leer los grants DESPUÉS del plan (dos `await` seguidos), no cambiar el 8. Las 6 ramas de `getVenuePlanInfo` también se
  * esperan todas antes de propagar un error, con su opción explícita (Codex r2 #2): nada sale del lugar con trabajo vivo. SÓLO
  * aquí: los demás consumidores del lector siguen con su `Promise.all` (Codex r3 N2).
  */
@@ -81,6 +82,13 @@ export function planFingerprintPart(s: VenuePlanSnapshot): {
   grantedFeatureCodes: string[]
   accessSchemaVersion: number | null
   commercialPlanTier: string | null
+  planFeatureTiers: Record<string, string> | null
+  planNames: Record<string, string> | null
+  /** A7: sólo con una v2 vigente; con la v1 van `undefined`, que la huella ignora (la de hoy no cambia). */
+  planId?: string
+  planName?: string
+  planLadder?: { id: string; nombre: string; rango: number }[]
+  planFeaturePlans?: Record<string, string>
   grants: PlanGrants
 } {
   const p = s.planInfo
@@ -91,6 +99,19 @@ export function planFingerprintPart(s: VenuePlanSnapshot): {
     grantedFeatureCodes: [...(p.grantedFeatureCodes ?? [])].sort(),
     accessSchemaVersion: p.accessSchemaVersion ?? null,
     commercialPlanTier: p.commercialPlanTier ?? null,
+    // Cambiar un nombre o el plan mínimo de una función cambia la huella: la tablet vuelve a pedir sus ajustes.
+    planFeatureTiers: p.planFeatureTiers
+      ? Object.fromEntries(Object.entries(p.planFeatureTiers).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : null,
+    planNames: p.planNames ? { FREE: p.planNames.FREE, PRO: p.planNames.PRO, PREMIUM: p.planNames.PREMIUM } : null,
+    // A7 (planes libres): cambian lo que el aparato muestra (nombre, escalera, plan de cada función). Con la v1 son `undefined` y
+    // `canonicalJson` los omite: la huella de hoy queda idéntica.
+    planId: p.planId,
+    planName: p.planName,
+    planLadder: p.planLadder?.map(({ id, nombre, rango }) => ({ id, nombre, rango })),
+    planFeaturePlans: p.planFeaturePlans
+      ? Object.fromEntries(Object.entries(p.planFeaturePlans).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : undefined,
   } satisfies Record<Exclude<keyof VenuePlanInfo, 'accessObservedAt'>, unknown>
   return { ...estable, grants: s.grants }
 }

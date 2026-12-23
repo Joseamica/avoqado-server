@@ -8,6 +8,8 @@ import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import { revokeSessionsForDevice } from '@/services/auth/session.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { screenLockChangeFrom, setScreenLock } from '@/services/devices/screenLock.service'
+import { setCajaDelAparato } from '@/services/shared/setCajaDelAparato'
 
 const LEGACY_CLIENT_METADATA_MAX_LENGTH = 128
 
@@ -215,12 +217,24 @@ export async function sendTpvCommand(
       }
     }
 
-    await tpvHealthService.sendCommand(target, {
+    const queued = await tpvHealthService.sendCommand(target, {
       type: command as any,
       payload,
       requestedBy,
       requestedByName,
     })
+    // hz:ca1aa9d3:D1: la orden queda en la bitácora del dueño, con el mismo asiento que la del panel de la organización
+    // (`COMMAND_SENT`, orgTerminals.service.ts). Un reintento del mismo envío (`replayed`) no escribe otra fila.
+    if (!queued?.replayed) {
+      void logAction({
+        staffId: requestedBy === 'system' ? null : requestedBy,
+        venueId: target.venueId,
+        action: 'COMMAND_SENT',
+        entity: 'Terminal',
+        entityId: terminalId,
+        data: { command },
+      })
+    }
 
     // Update terminal state in database based on command type
     // This ensures the dashboard shows the correct state immediately
@@ -362,7 +376,7 @@ export async function deactivateTpv(req: Request<{ venueId: string; tpvId: strin
  * 🔴 Si la ruta no pasó por el amarrador, NO se opera: sin él, el permiso se evaluó en el venue del
  * header y la terminal podría ser de otro negocio (IDOR cerrado el 2026-09-16). Falla cerrado.
  */
-function boundTpvSettingsTarget(req: Request): { id: string; venueId: string } {
+function boundTpvSettingsTarget(req: Request): NonNullable<Request['tpvSettingsTarget']> {
   const target = req.tpvSettingsTarget
   if (!target || target.id !== req.params.tpvId) {
     throw new NotFoundError('Terminal no encontrada')
@@ -380,7 +394,9 @@ export async function getTpvSettings(req: Request<{ tpvId: string }>, res: Respo
 
     const settings = await tpvDashboardService.getTpvSettings(target.id, { venueId: target.venueId })
 
-    res.status(200).json(settings)
+    // Bloqueo de pantalla (pestaña «Seguridad» del DASHBOARD): sólo en un POS de ANDROID o WINDOWS, leído en la misma búsqueda que
+    // amarró la ruta a su sucursal. Aquí y no en `getTpvSettings`: ese lector lo comparten el SUPERADMIN y el POS.
+    res.status(200).json({ ...settings, ...(target.screenLock ?? {}) })
   } catch (error) {
     next(error)
   }
@@ -393,14 +409,27 @@ export async function getTpvSettings(req: Request<{ tpvId: string }>, res: Respo
 export async function updateTpvSettings(req: Request<{ tpvId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const target = boundTpvSettingsTarget(req)
-    const settingsUpdate = req.body
+    // Bloqueo de pantalla (30-nov): sus campos NO van al JSON de ajustes; los escribe `setScreenLock` (sólo dueño, administrador o
+    // superadmin) ANTES que lo demás, para que un 403 no deje guardada la mitad. Sin ellos, todo sigue como siempre.
+    const { screenLockEnabled, screenLockMinutes, ...settingsUpdate } = req.body ?? {}
+    const staffId = req.authContext?.userId
+    const cambioDelCandado = screenLockChangeFrom({ screenLockEnabled, screenLockMinutes })
+    const candado = cambioDelCandado
+      ? await setScreenLock(target.id, cambioDelCandado, { staffId: staffId as string, venueId: target.venueId }, 'DASHBOARD')
+      : null
 
-    const updatedSettings = await tpvDashboardService.updateTpvSettings(target.id, settingsUpdate, {
-      venueId: target.venueId,
-      staffId: req.authContext?.userId,
-    })
+    const updatedSettings =
+      !candado || Object.keys(settingsUpdate).length > 0
+        ? await tpvDashboardService.updateTpvSettings(target.id, settingsUpdate, { venueId: target.venueId, staffId })
+        : await tpvDashboardService.getTpvSettings(target.id, { venueId: target.venueId })
 
-    res.status(200).json(updatedSettings)
+    res
+      .status(200)
+      .json(
+        candado
+          ? { ...updatedSettings, screenLockEnabled: candado.screenLockEnabled, screenLockMinutes: candado.screenLockMinutes }
+          : updatedSettings,
+      )
   } catch (error) {
     next(error)
   }
@@ -500,6 +529,41 @@ export async function revokeDeviceSessions(
     })
 
     res.status(200).json({ data: { deviceId, closed } })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Varias cajas (hz:de3ca3e4:D1, Task 11): elegir la caja de un aparato (`PUT /venues/:venueId/tpv/:tpvId/caja`). Lo usan el DASHBOARD y
+ * la tablet; todo lo decide el escritor único `setCajaDelAparato`. `efectivoHoyEnLaAnterior` (centavos) es para el aviso de media
+ * jornada: «Hoy ya cobró $X en efectivo en «Y». Ese dinero se queda en el corte de «Y»».
+ * @permission cash-registers:manage (GERENTE+)
+ */
+export async function setCajaDelAparatoHandler(
+  req: Request<{ venueId: string; tpvId: string }, unknown, { id: string | null; ninguna?: boolean }>,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const { venueId, tpvId } = req.params
+    const { id, ninguna } = req.body
+    const r = await setCajaDelAparato({
+      venueId,
+      terminalId: tpvId,
+      destino: ninguna ? 'NINGUNA' : id ? { id } : 'PRINCIPAL',
+      actor: { staffId: req.authContext?.userId as string, source: 'DASHBOARD' },
+    })
+    res.status(200).json({
+      caja: {
+        id: r.caja.tipo === 'EXTRA' ? r.caja.id : null,
+        nombre: r.cajaNombre,
+        ninguna: r.caja.tipo === 'NINGUNA',
+        efectiva: r.efectiva,
+      },
+      cambio: r.cambio,
+      efectivoHoyEnLaAnterior: r.efectivoHoyEnLaAnterior,
+    })
   } catch (error) {
     next(error)
   }

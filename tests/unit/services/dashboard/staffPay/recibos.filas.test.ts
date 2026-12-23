@@ -2,7 +2,7 @@ import PDFDocument from 'pdfkit'
 import { encodeExport } from '@/services/dashboard/export.helpers'
 import { Prisma } from '@prisma/client'
 import { columnasDelRecibo, filasDelRecibo, RenglonRecibo, totalesPorTipoDelRecibo } from '@/services/dashboard/staffPay/recibos.service'
-import { conceptoDe, FilaRecibo, textoDeLlegadasDelTotal } from '@/services/dashboard/staffPay/recibos.formato'
+import { conceptoDe, FilaRecibo, textoDeLlegadas, textoDeLlegadasDelTotal } from '@/services/dashboard/staffPay/recibos.formato'
 
 const r = (tipo: RenglonRecibo['tipo'], concepto: string, monto: string): RenglonRecibo => ({
   tipo,
@@ -223,6 +223,12 @@ describe('conceptoDe — asistencia verificada: la clase dice cómo llegaron (16
   it('Codex r3 #7: la lista de una app vieja dice con la sesión de quién se tocó', () => {
     expect(conceptoDe(clase({ qr: 0, phone: 0, staff: 0, list: 2, pass: 0, sinMetodo: 0, aMano: [], desdeLaLista: ['Ana P.'] }))).toBe(
       'Reformer · 2 desde la lista (sesión de Ana P.)',
+    )
+  })
+  it('la llegada con código del kiosco (3 lugares) se dice sin perder las demás', () => {
+    expect(textoDeLlegadas({ qr: 1, code: 3, phone: 0, staff: 0, list: 0, pass: 0, sinMetodo: 0 })).toBe('1 con celular, 3 con código del kiosco')
+    expect(conceptoDe(clase({ qr: 1, code: 3, phone: 0, staff: 0, list: 0, pass: 0, sinMetodo: 0, aMano: [] }))).toBe(
+      'Reformer · 1 con celular, 3 con código del kiosco',
     )
   })
   it('sin desglose (quien reservó, o una foto de antes) queda como siempre', () => {

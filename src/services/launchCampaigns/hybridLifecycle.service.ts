@@ -1,11 +1,16 @@
 import type Stripe from 'stripe'
+import type { Prisma } from '@prisma/client'
+import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
+import { GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
-import { recordedStripeWrite } from './hybridProvider'
-import { provisionHybridPurchase } from './hybridProvision.service'
+import { operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
+import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridProvision.service'
 import { reconcileHybridInvoice } from './hybridDelivery.service'
+import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { endLapsedHybridContracts } from './hybridSeats'
+import { COMPRA_SIN_TERMINAR } from './launchCampaignEnums'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const unknown = () =>
@@ -20,6 +25,7 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
   const operation = await prisma.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
   const subscriptionId = purchase.stripeSubscriptionId ?? operation?.providerId
   let providerClosed = false
+  let sinNadaEnStripe = false
   if (subscriptionId) {
     const sub = await stripe.subscriptions.retrieve(subscriptionId, {}, options)
     if (
@@ -77,7 +83,26 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
       },
     )
     providerClosed = true
-  } else if (operation) throw unknown()
+  } else if (operation) {
+    // Task 24: una operación anotada que nunca dejó nada en Stripe y ya pasó su ventana no puede crear nada: se cierra sin tocarlo.
+    if (!(await operacionSinNadaEnStripe(purchase.stripeCustomerId, purchaseId, operation))) throw unknown()
+    sinNadaEnStripe = true
+  }
+  return cerrarIntentoEnLaBase(venueId, purchaseId, staffId, expired, { providerClosed, sinNadaEnStripe })
+}
+
+/**
+ * El cierre en la base de un intento ya cerrado en Stripe (o que nunca dejó nada ahí): libera lugares de campaña y créditos, termina
+ * sus contratos y lo deja EXPIRED o CANCELLED. E6: `alCerrar` corre en la MISMA transacción (el apunte de la compra de un apunte).
+ */
+export async function cerrarIntentoEnLaBase(
+  venueId: string,
+  purchaseId: string,
+  staffId: string | null,
+  expired: boolean,
+  { providerClosed, sinNadaEnStripe }: { providerClosed: boolean; sinNadaEnStripe: boolean },
+  alCerrar?: (tx: Prisma.TransactionClient) => Promise<void>,
+): Promise<{ status: string }> {
   return prisma.$transaction(async tx => {
     // Same row lock taken by the operation INSERT trigger: no create may start after this releases the place.
     await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
@@ -86,7 +111,9 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     if (['PAID', 'DELIVERING', 'COMPLETED'].includes(current.status))
       throw new ConflictError('El pago ya fue confirmado.', 'HYBRID_ALREADY_PAID')
     const prepared = await tx.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
-    if (!providerClosed && (prepared || current.stripeSubscriptionId)) throw unknown()
+    // Codex r2 #1: lo que se revisó en Stripe vale sólo si, bajo el candado, nadie guardó todavía una suscripción del intento.
+    const sigueSinNada = sinNadaEnStripe && !current.stripeSubscriptionId && !prepared?.providerId
+    if (!providerClosed && !sigueSinNada && (prepared || current.stripeSubscriptionId)) throw unknown()
     const redemptions = await tx.hybridRedemption.findMany({
       where: { purchaseId, status: 'RESERVED' },
       orderBy: { campaignId: 'asc' },
@@ -105,16 +132,20 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     await tx.hybridContract.updateMany({ where: { purchaseId, venueId, endedAt: null }, data: { endedAt: new Date() } })
     const status = expired ? 'EXPIRED' : 'CANCELLED'
     await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { status, lastIssue: null } })
+    // E5: el conciliador cierra con `quotedById`, que en el cobro al vencer puede ser 'SYSTEM' (sin persona); E6: un MASTER_ADMIN
+    // queda en `data.unknownStaffId`, no se pierde.
+    const actor = normalizeLegacyActivityActor(staffId, { providerClosed, ...(sinNadaEnStripe ? { sinNadaEnStripe } : {}) })
     await tx.activityLog.create({
       data: {
         venueId,
-        staffId,
+        staffId: actor.staffId,
         entity: 'HybridPurchase',
         entityId: purchaseId,
         action: `HYBRID_PURCHASE_${status}`,
-        data: { providerClosed },
+        data: actor.data,
       },
     })
+    if (alCerrar) await alCerrar(tx)
     return { status }
   })
 }
@@ -122,11 +153,42 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
 export async function reconcileHybridPurchase(venueId: string, purchaseId: string) {
   let purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
+  // Ola r13 (C, coherencia r11 #3): una compra clásica cerrada contesta como develop, sin abrir nada. Lo decide su cotización (inmutable):
+  // un contrato sólo copia `planId` de su línea (`hybridProvision`), así que sin una línea con `planId` no puede tener contratos v2.
+  const lineas = (purchase.quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []
+  if (['EXPIRED', 'CANCELLED'].includes(purchase.status) && lineas.some(linea => linea.planId)) {
+    // Ola r5 (C, Codex b1e r3 #4): un contrato que quedó vivo bajo una compra ya cerrada (el cruce de aprovisionar con cancelar, antes
+    // del candado de la ola r5) se termina aquí. El estado final de la compra no cambia (lo garantiza su disparador). Sólo los v2
+    // (`planId`): los v1, como develop. Ola r9 (B, Codex r7 #2): lo decide el contrato v2, no el interruptor.
+    // Ola r6 (L): el cierre correctivo deja su rastro en la bitácora, en la misma transacción.
+    const estadoDeLaCompra = purchase.status
+    const terminados = await prisma.$transaction(async tx => {
+      const { count } = await tx.hybridContract.updateMany({
+        where: { purchaseId, venueId, endedAt: null, planId: { not: null } },
+        data: { endedAt: new Date() },
+      })
+      if (count)
+        await tx.activityLog.create({
+          data: {
+            venueId,
+            action: 'HYBRID_CONTRACT_ENDED_UNDER_CLOSED_PURCHASE',
+            entity: 'HybridPurchase',
+            entityId: purchaseId,
+            data: { contratos: count, estadoDeLaCompra },
+          },
+        })
+      return count
+    })
+    if (terminados) logger.warn('🚨 Conciliador híbrido: contratos vivos bajo una compra cerrada; terminados', { venueId, purchaseId })
+    return { status: purchase.status }
+  }
   if (['QUOTED', 'EXPIRED', 'CANCELLED'].includes(purchase.status)) return { status: purchase.status }
   if (!purchase.initialInvoiceId) {
     const provisioned = await provisionHybridPurchase(venueId, purchaseId)
-    if (provisioned.status === 'EXPIRED') return { status: 'EXPIRED' }
+    if (provisioned.status === 'EXPIRED' || provisioned.status === 'CANCELLED') return { status: provisioned.status }
     purchase = await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
+    // E6: la compra de un apunte con su cobro en proceso todavía no tiene factura anotada: se espera.
+    if (!purchase.initialInvoiceId) return { status: provisioned.status }
   }
   let invoiceId = purchase.initialInvoiceId!
   if (purchase.status === 'COMPLETED' && purchase.stripeSubscriptionId) {
@@ -158,7 +220,10 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
     purchase.paymentExpiresAt &&
     purchase.paymentExpiresAt <= new Date()
   )
-    return cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)
+    // E6: la de un apunte se cierra con sus facturas y deja el apunte en FALLO (en el plazo) o VENCIDO; las demás, como antes.
+    return purchase.cobroSinLaDuena
+      ? cerrarCompraVencidaDeApunte(venueId, purchaseId)
+      : cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)
   return result
 }
 
@@ -239,15 +304,33 @@ import logger from '@/config/logger'
 
 /** Shares the platform reconciliation clock; a venue's pending attempt survives paused sales and process restarts. */
 export async function reconcileHybridBatch() {
+  // Ola r5 (C): una compra cerrada con un contrato v2 vivo (el conciliador lo termina). Ola r8 (A, Codex b1e r6 #1): y una entregada cuyo
+  // contrato v2 terminó hace menos que la gracia: una renovación que Stripe cobró con el aviso perdido se entrega por la entrega de
+  // siempre o, si ya no se puede, abre su caso de dinero. Ola r9 (B, Codex r7 #2): sólo compras con un contrato v2, con el interruptor
+  // apagado o prendido; sin contratos v2 no hay ninguna y el lote es el de develop.
+  // Ola r13 (B, Codex r11 #2): un contrato v2 sólo existe en un negocio con la marca (la pone su escritor en la misma transacción); sin
+  // ninguno, ni se buscan: el lote es el de develop más esta lectura (la misma de la r12 C en el vigilante y el barrido).
+  const conMarca = await retry(() => prisma.venue.findFirst({ where: { conContratosNuevos: true }, select: { id: true } }), {
+    retries: 2,
+    initialDelay: 1500,
+    shouldRetry: shouldRetryDbConnectionError,
+    context: 'hybrid-reconciliation.marca',
+  })
+  const deV2: Prisma.HybridPurchaseWhereInput[] = !conMarca
+    ? []
+    : [
+        { status: { in: ['CANCELLED', 'EXPIRED'] }, contracts: { some: { endedAt: null, planId: { not: null } } } },
+        {
+          status: 'COMPLETED',
+          contracts: { some: { planId: { not: null }, endedAt: { gte: new Date(Date.now() - GRACIA_DIAS * 86_400_000) } } },
+        },
+      ]
   const rows = await retry(
     () =>
       prisma.hybridPurchase.findMany({
         where: {
           nextAttemptAt: { lte: new Date() },
-          OR: [
-            { status: { in: ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW'] } },
-            { status: 'COMPLETED', contracts: { some: { endedAt: null } } },
-          ],
+          OR: [{ status: { in: COMPRA_SIN_TERMINAR } }, { status: 'COMPLETED', contracts: { some: { endedAt: null } } }, ...deV2],
         },
         select: { id: true, venueId: true, status: true, nextAttemptAt: true, attemptCount: true },
         orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }],
@@ -265,6 +348,17 @@ export async function reconcileHybridBatch() {
     if (!claimed.count) continue
     try {
       const result = await reconcileHybridPurchase(row.venueId, row.id)
+      // Ola r6 (A): si el aviso de Stripe del rechazo se perdió, el conciliador deja la misma evidencia (nunca tumba la conciliación).
+      // Ola r7 (B, Codex b1e r5 #2): también si la cobranza de Stripe ya canceló la suscripción en sus 3 días (GRACE_PERIOD).
+      // Ola r13 (B): sin la marca no hay contrato v2 que avisar: ni se busca (como develop).
+      if (conMarca && (result.status === 'RENEWAL_PENDING' || result.status === 'GRACE_PERIOD'))
+        await avisarSiStripeLaRechazo(row.venueId, row.id).catch(error =>
+          logger.warn('Conciliador híbrido: no se pudo revisar si la renovación se rechazó', {
+            venueId: row.venueId,
+            purchaseId: row.id,
+            error,
+          }),
+        )
       await prisma.hybridPurchase.update({
         where: { id: row.id },
         data: {
@@ -284,6 +378,40 @@ export async function reconcileHybridBatch() {
         code,
         attempt: row.attemptCount + 1,
       })
+      // Codex b1e r1 #4: la primera factura de un plan v2 pagada y sin entregar pasado su plazo abre su caso de dinero. Su falla no frena
+      // el lote: la siguiente vuelta lo repite. Ola r13 (B): la de una compra ya entregada pide un contrato v2 (y la marca); sin ella no
+      // se busca. La primera factura sí: el primer plan v2 que se compra todavía no tiene contrato ni marca.
+      if (conMarca || row.status !== 'COMPLETED')
+        await import('@/services/planesLibres/barrido.service')
+          .then(m => m.abrirCasoDeCompraPagadaSinEntregar(row.venueId, row.id, code))
+          .catch(detectorError => logger.warn('Hybrid purchase money-case check failed', { purchaseId: row.id, error: detectorError }))
     }
   }
+}
+
+/**
+ * Ola r6 (A, revisión r5 Important = Codex b1e r4 #2): la renovación de un plan v2 que Stripe ya intentó cobrar y rechazó (su factura de
+ * ciclo sigue abierta con `attempt_count > 0`) deja el MISMO aviso COBRO_FALLIDO que el webhook `invoice.payment_failed`
+ * (`avisarRenovacionFallida`, idempotente). Sin él, si ese webhook se perdía, la obligación se quedaba «cobrándose» sus 3 días sin
+ * «Pagar ahora». Sólo con un contrato v2 vivo: lo clásico no llama a Stripe de más (como develop). `true` sólo si esta llamada lo mandó.
+ * El caso general del webhook perdido es otra tarjeta (hz:e5b93316:D4).
+ */
+export async function avisarSiStripeLaRechazo(venueId: string, purchaseId: string) {
+  const v2 = await prisma.hybridContract.findFirst({
+    where: { purchaseId, venueId, endedAt: null, planId: { not: null } },
+    select: { stripeSubscriptionId: true },
+  })
+  if (!v2) return false
+  const sub = await stripe.subscriptions.retrieve(v2.stripeSubscriptionId, { expand: ['latest_invoice'] }, options)
+  const factura = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null
+  // Ola r7 (B): abierta, o incobrable si la cobranza de Stripe ya canceló la suscripción en sus 3 días.
+  const sigueSinPagar = factura?.status === 'open' || factura?.status === 'uncollectible'
+  if (!factura || factura.billing_reason !== 'subscription_cycle' || !sigueSinPagar || !factura.attempted) return false
+  if (!(factura.attempt_count > 0)) return false
+  // Ola r7 (B, Astra; ronda 1): el ciclo de ESA factura con el MISMO lector que la entrega y el webhook (`cicloDeLaFactura`). El aviso
+  // sólo sale si es la renovación que la obligación espera; sin esa evidencia, nada (la falta de evidencia nunca ofrece otro cargo).
+  const ciclo = cicloDeLaFactura(factura)
+  if (!ciclo) return false
+  const { avisarRenovacionFallida } = await import('@/services/planesLibres/avisosDelPlan.service')
+  return avisarRenovacionFallida(sub.id, new Date(), new Date(ciclo.inicio * 1000))
 }

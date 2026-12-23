@@ -1,0 +1,174 @@
+{
+  "pagina": "windows/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f",
+  "version": "2.25.85",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 661,
+      "cita": "label = \"Cuentas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 305,
+      "cita": "pedido.esCuentaDeTarjetas && pedido.orderPaymentStatus == PaymentStatus.PAID && !cobrando"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 65,
+      "cita": "}) { Text(TextosDeTarjetas.CANCELAR_VENTA) }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 187,
+      "cita": "fun cancelarVentaConfirmacion(n: String, k: Int, xCents: Int) = if (k == 1) \"Venta #$n: se cancela su tarjeta (${formatMoneyFromCents(xCents)})\" else \"Venta #$n: se cancelan juntas sus $k tarjetas (${formatMoneyFromCents(xCents)})\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 89,
+      "cita": "PrimaryButton(text=titulo,enabled=!ocupado && conectado && servidor && seOfrece && (!liberar || comprobado),onClick={"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 97,
+      "cita": "if (dialogo == false && viewModel.roles.canIssueRefund) devolucion=viewModel.pagosPorDevolver.value.firstOrNull()"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 116,
+      "cita": "puedeDevolverEnEfectivo=viewModel.roles.canRefundToCash,codigoDeEncargadoActivo=pinActivo,soloCompleto=true,"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 120,
+      "cita": "if (devuelto) AvoqadoSuccessToast(message=\"¡Reembolso registrado!\",onDismiss={devuelto=false})"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 70,
+      "cita": "}) { Text(\"Reembolsar completo · ${pago.methodDescription} · ${formatMoney(pago.remainingRefundable)}\") }"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 98,
+      "cita": "const val DEVUELVE_COMPLETO = \"Ahora reembolsa completo cada cobro de esta venta.\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 70,
+      "cita": "}) { Text(\"Reembolsar completo · ${pago.methodDescription} · ${formatMoney(pago.remainingRefundable)}\") }"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 76,
+      "cita": "}) { Text(TextosDeTarjetas.LIBERAR) }"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 94,
+      "cita": "const val COMPROBE_NO_DEVUELTO = \"Comprobé que el reembolso NO se hizo\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "giftCards:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasViewModel.kt",
+      "linea": 76
+    },
+    {
+      "permiso": "giftCards:manage",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 357
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 72
+    },
+    {
+      "permiso": "giftCards:manage",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasViewModel.kt",
+      "linea": 199
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red no se cancela ni se libera",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 60
+    },
+    {
+      "afirmacion": "El PIN necesita conexión: «Necesitas conexión para pedir autorización»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 276
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "El motivo por el que no se puede cancelar sale debajo del total",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt",
+      "linea": 58
+    },
+    {
+      "ruta": "Problema: «No se pudo comprobar la cancelación. Reintenta con esta misma ventana.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasViewModel.kt",
+      "linea": 239
+    },
+    {
+      "ruta": "Problema: «No se pudo comprobar la liberación. Reintenta con esta misma ventana.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasViewModel.kt",
+      "linea": 252
+    },
+    {
+      "ruta": "Problema: «Esta cancelación cambió mientras la revisabas…»",
+      "archivo": "avoqado-server/src/services/giftCards/giftCardCancel.service.ts",
+      "linea": 864
+    },
+    {
+      "ruta": "Problema: «Volver a consultar la cuenta»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 153
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en la PC del laboratorio del Alien",
+    "version": "2.25.83-escritorio compilado en 9bb37b69f (rama feat/hz1c2e2347-d7-4e3-tarjetas-de-regalo), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "988658a73554b926e0ba864bc43428f1d8ef491071da24fe5b6cf3f11bc02f6e",
+    "fotos": [
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-w01-vender-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-w02-cancelar-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-w03-liberar-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-w04-ventana-chica.png"
+    ],
+    "filasCreadas": [
+      "Order giftcard:<llave> por venta, una sola aunque se perdió la respuesta",
+      "PermissionOverride atado tarjetas:vender:<llave>:<centavos>, gastado una vez",
+      "PermissionOverride atado tarjetas:cancelar-venta:<cuenta>:<intento>, gastado una vez",
+      "PermissionOverride atado tarjetas:liberar-cancelacion:<cuenta>:<intento>, gastado una vez",
+      "ActivityLog GIFT_CARD_SALE_CREATED, GIFT_CARD_SALE_CANCEL_STARTED, GIFT_CARD_SALE_CANCEL_RELEASED y GIFT_CARD_CODE_REVEALED con quién autorizó"
+    ],
+    "nota": "El sha es el de la copia de QA de ANDROID del mismo commit (el POS de WINDOWS sale del mismo árbol). Vender, mostrar el código, cancelar y liberar con el PIN de un gerente, tecleado en la PC: docs/audit/2026-12-20-permisos-4e/recorrido-temprano.md, sección 6",
+    "fecha": "2026-12-22"
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

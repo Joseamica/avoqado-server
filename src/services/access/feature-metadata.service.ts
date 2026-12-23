@@ -2,13 +2,8 @@ import { grantedCapabilityCodes } from './capabilityGrants.service'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { daAcceso } from './ventanaDeAcceso'
-import {
-  getVenueBaseTier,
-  venueIsExemptFromPlanGating,
-  PAID_PLAN_TIER_CODES,
-  elPlanConcede,
-  FREE_TIER_CODES,
-} from '@/services/access/basePlan.service'
+import { planDelNegocio, venueIsExemptFromPlanGating, PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
+import { elPlanIncluye } from './repartoDePlanes'
 
 /**
  * Gate states that already grant the venue access to a feature. When the base
@@ -75,7 +70,7 @@ function buildFeatureCheckoutUrl(venueId: string): string {
 }
 
 export async function getFeatureMetadataForVenue(venueId: string): Promise<Record<string, FeatureMetadata>> {
-  const [features, venueFeatures, baseTier, isExempt, commercialCodes] = await Promise.all([
+  const [features, venueFeatures, { plan, repartos }, isExempt, commercialCodes] = await Promise.all([
     prisma.feature.findMany({
       where: { active: true },
       select: {
@@ -100,11 +95,9 @@ export async function getFeatureMetadataForVenue(venueId: string): Promise<Recor
         },
       },
     }),
-    // Tier-aware blanket grant mirror: the venue's base tier (PREMIUM | PRO | null)
-    // unlocks premium features in the payload too, so the dashboard UI matches what
-    // the access gate allows at the API layer. PREMIUM unlocks ALL non-tier features;
-    // PRO unlocks all non-tier features EXCEPT the Premium-only differentiators.
-    getVenueBaseTier(venueId, { legacyOnly: true }),
+    // Tier-aware blanket grant mirror: the venue's plan unlocks its features in the payload too, so the dashboard UI
+    // matches what the access gate allows at the API layer (same rule: elPlanIncluye).
+    planDelNegocio(venueId),
     // EXEMPT (grandfathered legacy OR demo) → every feature granted, no paywall — mirrors the
     // venueHasFeatureAccess short-circuit so a grandfathered venue never shows features as LOCKED.
     venueIsExemptFromPlanGating(venueId),
@@ -137,8 +130,7 @@ export async function getFeatureMetadataForVenue(venueId: string): Promise<Recor
   const tierGrants = (code: string): boolean => {
     if (isPlanTierCode(code)) return false // tier codes never self-grant via the blanket
     if (isExempt) return true // grandfathered/demo → exempt from ALL paywalls (every non-tier feature)
-    if ((FREE_TIER_CODES as readonly string[]).includes(code)) return true // Free-tier promises: everyone
-    return commercialCodes.includes(code) || (baseTier != null && elPlanConcede(baseTier, code))
+    return commercialCodes.includes(code) || elPlanIncluye(plan, code, repartos) // Free-tier promises + the plan
   }
 
   const featureMetadata = features.reduce<Record<string, FeatureMetadata>>((acc, feature) => {

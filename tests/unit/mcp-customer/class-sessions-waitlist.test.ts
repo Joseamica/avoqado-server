@@ -133,6 +133,7 @@ describe('class_session_detail (read, PRO-gated)', () => {
         {
           confirmationCode: 'RES-BBB',
           status: 'CHECKED_IN',
+          checkInMethod: 'KIOSK_CODE',
           partySize: 1,
           guestName: null,
           guestPhone: null,
@@ -144,8 +145,8 @@ describe('class_session_detail (read, PRO-gated)', () => {
     expect(out.found).toBe(true)
     expect(out.session).toMatchObject({ sessionId: 'cs1', enrolled: 3, available: 7, instructor: 'Ana Ruiz' })
     expect(out.attendees).toEqual([
-      { name: 'Luis', phone: '555', partySize: 2, status: 'CONFIRMED', confirmationCode: 'RES-AAA', pass: null },
-      { name: 'Mar Lopez', phone: '999', partySize: 1, status: 'CHECKED_IN', confirmationCode: 'RES-BBB', pass: null },
+      { name: 'Luis', phone: '555', partySize: 2, status: 'CONFIRMED', confirmationCode: 'RES-AAA', checkInMethod: null, pass: null },
+      { name: 'Mar Lopez', phone: '999', partySize: 1, status: 'CHECKED_IN', confirmationCode: 'RES-BBB', checkInMethod: 'KIOSK_CODE', pass: null },
     ])
   })
 

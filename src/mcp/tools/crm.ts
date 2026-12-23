@@ -47,6 +47,7 @@ import {
   USA,
   type Condicion,
   type Estado,
+  type Nivel,
   type Usa,
 } from '@/services/crm/clientCodes'
 import { listClients } from '@/services/crm/clients.service'
@@ -106,13 +107,21 @@ const USA_TEXTO: Record<Usa, string> = {
 const CONDICION_TEXTO: Record<Condicion, string> = {
   PAGADO: 'pagado',
   CAMPANA: 'campaña',
+  POR_RENOVAR: 'en sus 3 días para renovar',
   PRUEBA_CON_TARJETA: 'prueba con tarjeta',
   PRUEBA_SIN_TARJETA: 'prueba sin tarjeta',
   CORTESIA: 'cortesía',
+  PRORROGA: 'prórroga',
   DE_ANTES: 'cliente de antes',
   GRATIS: 'gratis',
 }
-const NIVEL_TEXTO = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' } as const
+const NIVEL_TEXTO: Record<Nivel, string> = {
+  FREE: 'Gratis',
+  PRO: 'Pro',
+  PREMIUM: 'Premium',
+  OTRO: 'Otro plan',
+  POR_CONFIRMAR: 'Plan por confirmar',
+}
 const ESTADO_TEXTO: Record<Estado, string> = {
   ALTA_SIN_TARJETA: 'Alta sin tarjeta',
   COBRA: 'Cobra (último cobro en 30 días)',
@@ -120,10 +129,12 @@ const ESTADO_TEXTO: Record<Estado, string> = {
   NUNCA: 'Nunca ha cobrado',
 }
 const usaTexto = (value: string) => USA_TEXTO[value as Usa] ?? value
-/** C1b: what the client leaves Avoqado, said in words (the level only: the monthly amount is known only to Stripe). */
+/** C1b: what the client leaves Avoqado, said in words (the plan only: the monthly amount is known only to Stripe). */
 function ingresoTexto(ingreso: FilaDeClientes['ingreso'] | undefined): string | null {
   if (!ingreso) return null
-  const mensualidad = ingreso.mensualidad ? `Mensualidad (${NIVEL_TEXTO[ingreso.mensualidad as keyof typeof NIVEL_TEXTO]})` : ''
+  const mensualidad = ingreso.mensualidad
+    ? `Mensualidad (${ingreso.mensualidadNombre ?? NIVEL_TEXTO[ingreso.mensualidad as Nivel] ?? NIVEL_TEXTO.OTRO})`
+    : ''
   switch (ingreso.codigo) {
     case 'AMBOS':
       return `${mensualidad} y transacciones con tarjeta por Avoqado`
@@ -132,7 +143,8 @@ function ingresoTexto(ingreso: FilaDeClientes['ingreso'] | undefined): string | 
     case 'TRANSACCIONES':
       return 'Transacciones con tarjeta por Avoqado'
     default:
-      return 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'
+      // Sin saber su plan no se afirma que no paga: pudo contratar hace un minuto.
+      return ingreso.porConfirmar ? 'Ingreso por confirmar' : 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'
   }
 }
 const OPORTUNIDAD_TEXTO: Record<string, string> = {
@@ -155,7 +167,7 @@ function cliente(row: FilaDeClientes) {
     organizacion: row.name,
     usa: usaTexto(usa.visto),
     aviso: usa.aviso ? `Escrito a mano: ${usaTexto(usa.visto)}; lo medido dice: ${usaTexto(usa.medido)}` : null,
-    plan: `${NIVEL_TEXTO[plan.nivel]}${condicion}${plan.pagoVencido ? ' · pago vencido' : ''}${plan.variaPorSucursal ? ' · varía por sucursal' : ''}${campana}`,
+    plan: `${plan.nombre ?? NIVEL_TEXTO[plan.nivel]}${condicion}${plan.pagoVencido ? ' · pago vencido' : ''}${plan.variaPorSucursal ? ' · varía por sucursal' : ''}${campana}`,
     estado: ESTADO_TEXTO[estado.codigo as Estado] ?? estado.codigo,
     ultimoCobro: fecha(estado.ultimoCobroAt, 'yyyy-MM-dd'),
     dueno: row.cuenta ? (row.cuenta.owner?.name ?? 'Sin dueño') : row.cuentaAjena ? 'De otra persona' : 'Sin cuenta en el CRM',
@@ -943,7 +955,12 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
         .enum([...USA, 'AVISO'], { errorMap: () => ({ message: `Usa es ${[...USA, 'AVISO'].join(', ')}` }) })
         .optional()
         .describe('Qué usa: AMBOS, TERMINAL, POS, NO_IDENTIFICADO, NINGUNO, o AVISO (alguien lo escribió a mano y difiere de lo medido)'),
-      nivel: z.enum(NIVELES, { errorMap: () => ({ message: `El nivel es ${NIVELES.join(', ')}` }) }).optional(),
+      nivel: z
+        .enum(NIVELES, { errorMap: () => ({ message: `El nivel es ${NIVELES.join(', ')}` }) })
+        .optional()
+        .describe(
+          'FREE, PRO, PREMIUM, OTRO (otro plan de pago: su nombre sale en «plan») o POR_CONFIRMAR (acaba de contratar o no se pudo leer)',
+        ),
       estado: z
         .enum(ESTADOS, { errorMap: () => ({ message: `El estado es ${ESTADOS.join(', ')}` }) })
         .optional()
@@ -1064,7 +1081,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       }),
   )
 
-  // ── WhatsApp de ventas (fase 3, «leer chats»): sólo lectura, sólo el superadmin real (lo revisa el servicio) ────────────
+  // ── WhatsApp de ventas: sólo lectura, con la llave «WhatsApp» (el servicio la revisa otra vez) ────────────────────────
 
   const chatTexto = (tipo: string | null, texto: string | null) => texto ?? (tipo && tipo !== 'text' ? `(${tipo})` : null)
 
@@ -1076,7 +1093,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       'dice cuántos negocios más lo tienen; telefonoValido=false es un número que el CRM no acepta para una persona). ' +
       'sinProspecto=true trae sólo los que no son prospecto. q busca por dígitos del teléfono o por el nombre de perfil. De 50 ' +
       'en 50 (hasta 100) con el total. Sólo hay chats desde el 20-nov-2026 (Meta no dio el historial). Sólo lectura: no manda ' +
-      'mensajes. Sólo el superadmin. ' +
+      'mensajes. Pide la llave «WhatsApp». ' +
       SOLO,
     {
       sinProspecto: z.boolean().optional().describe('true = sólo los chats que todavía no son prospecto en el CRM'),
@@ -1085,7 +1102,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       limit: pageLimit.optional().describe('Cuántos traer, de 1 a 100 (50 si no lo dices)'),
     },
     async ({ sinProspecto, q, cursor, limit }) =>
-      conLlave(scope, 'crm:ver', async access => {
+      conLlave(scope, 'crm:whatsapp', async access => {
         const { rows, total, nextCursor } = await listChats(access, { sinProspecto, q, cursor, limit })
         return {
           ok: true,
@@ -1115,7 +1132,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       '(accountId). Los mensajes van del más viejo al más nuevo, 50 por página (hasta 200), empezando por los más recientes; ' +
       'con siguiente trae los anteriores. Cada mensaje dice quien (ENTRA = el prospecto, SALE = el founder desde su celular), ' +
       'origen (MENSAJE, ECO = lo mandó el founder desde la app, HISTORIAL), tipo y texto (una foto o un audio sale sólo como su ' +
-      'tipo, sin el archivo). Sólo hay mensajes desde el 20-nov-2026. Sólo lectura: no manda mensajes. Sólo el superadmin. ' +
+      'tipo, sin el archivo). Sólo hay mensajes desde el 20-nov-2026. Sólo lectura: no manda mensajes. Pide la llave «WhatsApp». ' +
       SOLO,
     {
       phone: z.string().trim().max(30).optional().describe('Teléfono del chat, en cualquier formato; sin lada se toma de México'),
@@ -1128,7 +1145,7 @@ export function registerCrmTools(server: McpServer, scope: McpScope): void {
       limit: z.number().int().min(1, 'El límite es de 1 a 200').max(200, 'El límite es de 1 a 200').optional(),
     },
     async ({ phone, accountId, cursor, limit }) =>
-      conLlave(scope, 'crm:ver', async access => {
+      conLlave(scope, 'crm:whatsapp', async access => {
         const { rows, total, nextCursor } = await getThread(access, { phone, accountId, cursor, limit })
         return {
           ok: true,

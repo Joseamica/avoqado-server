@@ -60,6 +60,11 @@ const body = (orderId: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 })
 const send = (b: ReturnType<typeof body>) => request(app).post(`/venues/${s.venueId}/terminal-payment`).send(b)
+// Delivery runs in the background (request lock + durable provenance, then the emit) and never holds the HTTP answer. With
+// this file's 150 ms long-poll a slow process answers the 504 first, so wait for the emit instead of assuming it is out.
+async function untilEmitted() {
+  for (let n = 0; n < 200 && emit.mock.calls.length === 0; n++) await new Promise(resolve => setTimeout(resolve, 50))
+}
 async function assertTombstone(b: ReturnType<typeof body>, httpStatus: number, code: string) {
   const first = await send(b)
   expect(first.status).toBe(httpStatus)
@@ -91,6 +96,7 @@ describe('exchange charge admission and durable replay', () => {
     const res = await send(b)
     expect(res.status).toBe(504)
     expect(await prisma.terminalPaymentRequest.findUnique({ where: { requestId: b.requestId } })).toMatchObject({ status: 'PENDING' })
+    await untilEmitted()
     expect(emit).toHaveBeenCalledWith('terminal:payment_request', expect.objectContaining({ requestId: b.requestId, amountCents: 10000 }))
   })
   it('admits an ordinary order with its existing contract', async () => {

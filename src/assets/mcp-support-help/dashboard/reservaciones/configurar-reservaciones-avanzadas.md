@@ -15,7 +15,7 @@ roles:
   - ADMIN
   - MANAGER
   - HOST
-lastVerified: 2026-05-21
+lastVerified: 2026-12-09
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-reservaciones
@@ -27,6 +27,20 @@ keywords:
   - los clientes no reciben mensajes
   - el widget no muestra horarios
   - la invitación llega con datos incorrectos
+  - no encuentro un ajuste de reservaciones
+  - dónde cambio el cobro de las clases
+  - cambié la hora de una clase con reservas
+  - la coach no llegó y moví la clase
+  - la clienta canceló tarde y le regresó su clase
+  - les llega aviso cuando muevo una clase
+  - cancelé una clase y no sé si avisa
+  - la clienta sin correo no se enteró de que cancelé su clase
+  - a mi clienta le salió cambió lo que te devolvemos
+  - cancelé la clase y una alumna que ya había llegado no recuperó su clase
+  - mi clienta canceló y no le regresó su clase
+  - su paquete venció y perdió la clase
+  - le sale vence antes al reservar
+  - no puede reservar con su paquete una clase lejana
 ---
 
 ## Antes de empezar
@@ -37,16 +51,35 @@ Antes de activar comunicaciones o invitaciones, define tono, responsable y datos
 
 ## Pasos
 
-1. Abre **Reservaciones > Ajustes** para confirmar reglas base de capacidad, horarios y disponibilidad.
+1. Abre **Reservaciones > Ajustes** para confirmar reglas base de capacidad, horarios y disponibilidad. La pantalla tiene tres pestañas:
+   - **General**: lo que no es sólo de clases ni sólo de citas. Reservaciones en línea; intervalo entre horarios, duración por defecto y máximo por horario; anticipación y aviso mínimo; confirmación automática; porcentaje del cupo en línea (aplica a clases y productos con cupo, no a citas); depósitos; cancelación; créditos que regresan al cancelar; lista de espera; Google Calendar y recordatorios. Si un ajuste aplica sólo a unas reservas, su ayuda (i) lo dice.
+   - **Clases**: cómo se cobran las clases por defecto, y un atajo a tus clases y tus paquetes de créditos.
+   - **Citas**: capacidad para citas (el ritmo del negocio o el personal disponible), si el cliente elige profesionista, los profesionistas y sus horarios, y cómo se cobran las citas.
+
+   **Guardar Cambios** guarda lo de las tres pestañas a la vez; un punto junto al nombre de una pestaña marca que tiene cambios sin guardar. Los horarios y la asignación de profesionistas se guardan con sus propios botones.
 2. Revisa **Comunicaciones** cuando la pantalla esté disponible para controlar mensajes relacionados con reservas.
-3. Entra a **Reservas online > Invitar clientes** si el local tiene habilitado el flujo de invitaciones.
+3. Entra a **Reservaciones > Reservas en línea > Invitar clientes** si el local tiene habilitado el flujo de invitaciones.
 4. Usa **Widget avanzado** para revisar opciones de personalización o instalación cuando esté habilitado.
 5. Valida cualquier cambio con una reservación de prueba antes de publicarlo.
 6. Avisa al equipo de host o gerencia si cambia un mensaje, canal o forma de reservar.
 
 ## Problemas frecuentes
 
-Si una entrada avanzada no abre, puede seguir marcada como próximamente. Si los clientes no reciben mensajes, revisa primero datos de contacto, canal, consentimiento y estado de la reserva. Si el widget no muestra horarios, valida reglas de disponibilidad y reservas online. Si una invitación llega con información incorrecta, revisa nombre del local, dirección y datos de contacto.
+Si una entrada avanzada no abre, puede seguir marcada como próximamente. Si los clientes no reciben mensajes, revisa primero datos de contacto, canal, consentimiento y estado de la reserva. Si no encuentras un ajuste, revisa las otras pestañas de **Reservaciones > Ajustes**: lo que aplica a clases y citas está en **General**, y lo que sólo usa un tipo, en **Clases** o en **Citas**. Si el widget no muestra horarios, revisa en **General** que las reservaciones en línea estén prendidas, el intervalo, la anticipación y el aviso mínimo, y en **Citas** la capacidad y los horarios de los profesionistas. Si una invitación llega con información incorrecta, revisa nombre del local, dirección y datos de contacto.
+
+## Si mueves o cancelas una clase que ya tiene reservas
+
+Una clase se cambia o se cancela en **Reservaciones > Calendario**: abre la clase y cambia su hora, o toca **Cancelar clase**.
+
+- **Cambias la hora de inicio y la nueva hora todavía no llega** (también si la clase ya había empezado y la corres porque la coach no llegó): cada clienta con reserva confirmada recibe un correo y un WhatsApp con la hora de antes, la nueva y la liga de su reserva. Desde ese momento y hasta que empiece la clase, cancelar o cambiarse a otra clase no le cuesta a la clienta, aunque tu regla de cancelación diga otra cosa: la clase regresa a su paquete (si su paquete sigue vigente; ver abajo) y su depósito no se retiene, porque el cambio lo hiciste tú. Si no dejas que la clienta cancele o cambie desde su liga (**Ajustes > General**), el aviso le pide comunicarse con el negocio.
+- **Cambias sólo la hora de fin o el cupo, o pasas la clase a una hora que ya pasó:** no se manda aviso y sigue tu regla normal de cancelación.
+- **Cancelas la clase completa:** cada clienta recibe el aviso de cancelación por correo y por WhatsApp, por el medio que tenga (si sólo dejó su teléfono, le llega por WhatsApp), con un botón para reservar otro horario, y sus clases regresan a su paquete si sigue vigente. Las que ya registraron su llegada no se cancelan: su asistencia se queda, no recuperan su clase y no reciben el aviso.
+- **Cancelas o quitas a una sola clienta de su reservación** (en **Reservaciones**, o quitándola de la clase): ella también recibe el aviso de cancelación por correo y por WhatsApp, por el medio que tenga. Si cancela ella desde su liga, no se le manda otro aviso.
+- **Si el paquete de la clienta ya venció** (por ejemplo, pospusiste la clase a una fecha después de su vencimiento), la clase no regresa a ese paquete: un paquete vencido ya no sirve. En su liga, antes de cancelar, le sale «Tu paquete ya venció: si cancelas, pierdes el crédito de esta reserva.» con «Cámbiala a otra fecha.»: cambiarse a otra clase sí lo puede hacer sin costo. Si no dejas cambiar desde la liga, le pide escribirle al estudio. Si cancelaste tú la clase completa y su paquete ya venció, resérvale otra clase desde **Reservaciones > Calendario** sin cobrarle.
+- **Ningún paquete paga una clase o cita que empieza cuando él ya venció** (el Ilimitado ya funcionaba así). Al reservar, el paquete sale con «Vence antes» y no se puede elegir; si los paquetes a la venta tampoco alcanzan esa fecha, le sale «Los paquetes a la venta vencen antes de este horario. Elige uno más cercano.».
+- Las socias que reservaron con TotalPass o Wellhub no reciben estos avisos de Avoqado.
+- Si la clienta no cancela y no llega, aplica tu regla de No Show como siempre.
+- Si la clienta abre «Cancelar Reservación» en su liga y, antes de confirmar, empieza la clase o pasa tu plazo de devolución, no se cancela con menos de lo que le prometía: le sale «Cambió lo que te devolvemos si cancelas ahora… Revisa y vuelve a intentarlo.» y su liga le enseña lo que se devolvería ahora. Si vuelve a confirmar, se cancela con eso.
 
 ## Checklist antes de publicar
 

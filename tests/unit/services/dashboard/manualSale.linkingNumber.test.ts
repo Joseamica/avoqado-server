@@ -63,6 +63,8 @@ let lastTx: ReturnType<typeof makeTx>
 let txs: Array<ReturnType<typeof makeTx>> = []
 function makeTx() {
   return {
+    // D5: las fichas de la SIM, apartadas con FOR UPDATE antes de leerla: ninguna vendida.
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'sim-1', status: 'AVAILABLE', orderItemId: null }]),
     order: { create: jest.fn().mockResolvedValue({ id: 'order-1' }) },
     orderItem: { create: jest.fn().mockResolvedValue({ id: 'orderitem-1' }) },
     payment: { create: jest.fn().mockResolvedValue({ id: 'payment-1' }) },
@@ -82,6 +84,9 @@ function expectNothingWritten(scope = txs) {
   expect(markAsSoldMock.mock.calls.filter(c => scope.includes(c[3]))).toEqual([])
 }
 const SOLD = 'ICCID-SOLD'
+/** El error de un portado en una venta que no es de portabilidad: nombra las dos columnas y lo que se leyó (hz:0b19f986:D2). */
+const NO_ES_PORTA = (tipo: string) =>
+  `«Número portado»: la venta no es de portabilidad («Tipo de Venta»: ${tipo}). Déjalo vacío, o escribe Portabilidad en «Tipo de Venta»`
 
 function row(overrides: Partial<ManualSaleRowInput> = {}): ManualSaleRowInput {
   return {
@@ -183,7 +188,7 @@ describe('createOneManualSale — interruptor prendido', () => {
 
   it('una venta que no es de portabilidad con número portado es error, nunca se tira en silencio (Ruling A8-4)', async () => {
     const result = await createOneManualSale(ORG_ID, ACTOR, row({ portedNumber: '5587654321' }), ON)
-    expect(result).toEqual({ ok: false, error: 'La venta no es de portabilidad: quita el número portado' })
+    expect(result).toEqual({ ok: false, error: NO_ES_PORTA('Línea nueva') })
     expectNothingWritten()
   })
 
@@ -249,7 +254,7 @@ describe('bulkManualSales — vista previa con el interruptor prendido', () => {
         index: 0,
         iccid: '8952140064323812041F',
         storeName: 'BAE MUÑOZ SLP (898)',
-        motivo: 'La venta no es de portabilidad: quita el número portado',
+        motivo: NO_ES_PORTA('Línea nueva'),
       },
     ])
   })
@@ -261,7 +266,21 @@ describe('bulkManualSales — vista previa con el interruptor prendido', () => {
   })
 
   it('marca linkingDuplicate contra la organización y la fila se sigue creando', async () => {
-    findDuplicatesMock.mockImplementation(async () => new Map([['0', { linking: { total: 1, matches: [] } }]]))
+    const choca = {
+      total: 2,
+      matches: [
+        {
+          kind: 'SALE',
+          verificationId: 'sv-otra',
+          status: 'COMPLETED',
+          date: new Date('2026-11-30T18:00:00Z'),
+          staffName: 'Ana López',
+          venueName: 'BAE CENTRO',
+        },
+        { kind: 'HISTORICAL', date: null },
+      ],
+    }
+    findDuplicatesMock.mockImplementation(async () => new Map([['0', { linking: choca }]]))
 
     const result = await bulkManualSales(
       ORG_ID,
@@ -272,7 +291,15 @@ describe('bulkManualSales — vista previa con el interruptor prendido', () => {
     )
 
     expect(result.crear).toEqual([
-      { index: 0, iccid: ' 8952140064323812041f ', storeName: 'BAE MUÑOZ SLP (898)', saleStatus: 'COMPLETED', linkingDuplicate: true },
+      {
+        index: 0,
+        iccid: ' 8952140064323812041f ',
+        storeName: 'BAE MUÑOZ SLP (898)',
+        saleStatus: 'COMPLETED',
+        linkingDuplicate: true,
+        // Con qué venta choca: lo mismo que «Razón» en Ventas (hz:0b19f986:D2).
+        linkingDuplicateOf: choca,
+      },
     ])
     expect(result.error).toEqual([])
     // Una sola consulta para todo el archivo; la fila aún no existe (verificationId null) y lleva su ICCID guardado.
@@ -282,38 +309,67 @@ describe('bulkManualSales — vista previa con el interruptor prendido', () => {
     ])
   })
 
-  it('marca portedDuplicate contra la organización', async () => {
-    findDuplicatesMock.mockImplementation(async () => new Map([['0', { ported: { total: 1, matches: [] } }]]))
+  it('un portado que ya está en la organización no se marca repetido (puede repetirse, back-office, 26-nov)', async () => {
+    findDuplicatesMock.mockImplementation(async () => new Map([['0', {}]]))
     const result = await bulkManualSales(ORG_ID, ACTOR, [porta()], false, ON)
-    expect(result.crear[0]).toMatchObject({ portedDuplicate: true })
+    expect(result.crear[0]).not.toHaveProperty('portedDuplicate')
     expect(result.crear[0]).not.toHaveProperty('linkingDuplicate')
   })
 
-  it('marca como repetidas dos filas del mismo archivo con el mismo número (vinculación o portado)', async () => {
+  it('marca como repetidas dos filas del mismo archivo con la misma vinculación; el portado repetido no se marca', async () => {
     const rows = [
       row({ iccid: 'ICCID-A', linkingNumber: '5511111111' }),
       row({ iccid: 'ICCID-B', linkingNumber: '55 1111 1111' }),
       porta({ iccid: 'ICCID-C', linkingNumber: '5533333333', portedNumber: '5522222222' }),
       row({ iccid: 'ICCID-D', linkingNumber: '5522222222' }),
       row({ iccid: 'ICCID-E', linkingNumber: '5544444444' }),
+      porta({ iccid: 'ICCID-F', linkingNumber: '5566666666', portedNumber: '5577777777' }),
+      porta({ iccid: 'ICCID-G', linkingNumber: '5588888888', portedNumber: '5577777777' }),
     ]
 
     const result = await bulkManualSales(ORG_ID, ACTOR, rows, false, ON)
 
-    expect(result.crear).toHaveLength(5)
+    expect(result.crear).toHaveLength(7)
     expect(result.crear[0]).toMatchObject({ linkingDuplicate: true })
     expect(result.crear[1]).toMatchObject({ linkingDuplicate: true })
-    expect(result.crear[2]).toMatchObject({ portedDuplicate: true })
+    // C trae como portado la vinculación de D: D sale repetida; el portado de C no se marca.
+    expect(result.crear[2]).not.toHaveProperty('portedDuplicate')
     expect(result.crear[2]).not.toHaveProperty('linkingDuplicate')
     expect(result.crear[3]).toMatchObject({ linkingDuplicate: true })
+    // F y G portan el mismo número: ninguna se marca.
+    for (const i of [5, 6]) {
+      expect(result.crear[i]).not.toHaveProperty('portedDuplicate')
+      expect(result.crear[i]).not.toHaveProperty('linkingDuplicate')
+    }
     expect(result.crear[4]).not.toHaveProperty('linkingDuplicate')
     expect(result.crear[4]).not.toHaveProperty('portedDuplicate')
+    // Con qué fila del archivo choca cada una (hz:0b19f986:D2); sin repetido en la organización no viaja el resumen.
+    expect(result.crear[0].linkingDuplicateRows).toEqual([1])
+    expect(result.crear[1].linkingDuplicateRows).toEqual([0])
+    expect(result.crear[3].linkingDuplicateRows).toEqual([2])
+    for (const i of [0, 1, 2, 3, 4, 5, 6]) expect(result.crear[i]).not.toHaveProperty('linkingDuplicateOf')
+    for (const i of [2, 4, 5, 6]) expect(result.crear[i]).not.toHaveProperty('linkingDuplicateRows')
     expect(findDuplicatesMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('el mismo número en tres filas: cada una dice las otras dos, en orden del archivo', async () => {
+    const rows = [
+      row({ iccid: 'ICCID-A', linkingNumber: '5511111111' }),
+      row({ iccid: 'ICCID-B', linkingNumber: '5511111111' }),
+      row({ iccid: 'ICCID-C', linkingNumber: '5511111111' }),
+    ]
+    const result = await bulkManualSales(ORG_ID, ACTOR, rows, false, ON)
+    expect(result.crear.map(r => r.linkingDuplicateRows)).toEqual([
+      [1, 2],
+      [0, 2],
+      [0, 1],
+    ])
   })
 
   it('el mismo número en vinculación y portado de la MISMA fila no es repetido consigo mismo (Review Focus 2)', async () => {
     const result = await bulkManualSales(ORG_ID, ACTOR, [porta({ linkingNumber: '5512345678', portedNumber: '5512345678' })], false, ON)
     expect(result.crear[0]).not.toHaveProperty('linkingDuplicate')
+    expect(result.crear[0]).not.toHaveProperty('linkingDuplicateRows')
     expect(result.crear[0]).not.toHaveProperty('portedDuplicate')
   })
 

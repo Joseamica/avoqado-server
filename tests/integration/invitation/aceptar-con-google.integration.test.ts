@@ -39,6 +39,9 @@ jest.mock('google-auth-library', () => ({
   })),
 }))
 
+// Un servidor con Google configurado: sin GOOGLE_CLIENT_ID el panel rechaza todo token (hz:6bfcd3a1:D1).
+process.env.GOOGLE_CLIENT_ID = 'cliente-del-panel'
+
 const sufijo = `gi${Date.now()}`
 const ids: { orgs: string[]; venues: string[]; staff: string[] } = { orgs: [], venues: [], staff: [] }
 let orgId: string
@@ -74,7 +77,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  await prisma.session.deleteMany({ where: { staffId: { in: ids.staff } } }).catch(() => undefined)
+  await prisma.session.deleteMany({ where: { staffId: { in: ids.staff } } })
   await prisma.invitation.deleteMany({ where: { organizationId: { in: ids.orgs } } })
   await prisma.staffVenue.deleteMany({ where: { staffId: { in: ids.staff } } })
   await prisma.staffOrganization.deleteMany({ where: { staffId: { in: ids.staff } } })

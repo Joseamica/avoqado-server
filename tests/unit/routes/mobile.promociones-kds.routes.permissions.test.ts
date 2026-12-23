@@ -68,6 +68,8 @@ const KDS: Array<[string, string, string]> = [
   ['post', '/venues/:venueId/kds/orders', 'orders:update'],
   ['put', '/venues/:venueId/kds/orders/:id/status', 'orders:update'],
   ['post', '/venues/:venueId/kds/orders/:id/bump', 'orders:update'],
+  // hz:6ee38407:D2 · «Terminar comanda»: el mismo permiso que «Marcar listo» desde la cocina, sin PIN.
+  ['post', '/venues/:venueId/kds/orders/:id/finish', 'orders:update'],
 ]
 
 describe('E1 — descuentos y cupones por /mobile dejan de ser puerta de atrás', () => {

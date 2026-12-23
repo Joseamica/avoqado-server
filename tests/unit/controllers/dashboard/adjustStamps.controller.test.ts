@@ -86,14 +86,37 @@ describe('getStampCardHandler', () => {
     expect(contarVersionDeCartilla).toHaveBeenCalledWith('c1')
     expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ version: 4, stampsEnabled: true, stampsEarned: 3 }))
   })
+  // hz:be99f328:D42: el interruptor de PUNTOS (`active`) ya no apaga los sellos; antes este caso decía `false`.
+  it('D42: con los puntos apagados y los sellos prendidos dice stampsEnabled:true', async () => {
+    p.loyaltyConfig.findUnique.mockResolvedValue({ active: false, stampsEnabled: true })
+    const r = res()
+    await getStampCardHandler(req('st1'), r)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ stampsEnabled: true }))
+  })
   it.each([
-    ['programa apagado', { active: false, stampsEnabled: true }],
     ['sellos apagados', { active: true, stampsEnabled: false }],
+    ['sellos y puntos apagados', { active: false, stampsEnabled: false }],
     ['sin config', null],
   ])('dice stampsEnabled:false con %s', async (_n, cfg) => {
     p.loyaltyConfig.findUnique.mockResolvedValue(cfg)
     const r = res()
     await getStampCardHandler(req('st1'), r)
     expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ stampsEnabled: false }))
+  })
+  // hz:ca384958:D3: el panel no ofrece «Aplicar» en un combo (el canje lo rechazaría): lo sabe por `onlyAtCheckout`.
+  it('marca onlyAtCheckout sólo en el premio combo y no manda sus partes', async () => {
+    p.loyaltyConfig.findUnique.mockResolvedValue({ active: true, stampsEnabled: true })
+    p.stampReward.findMany.mockResolvedValue([
+      { id: 'r1', rewardLabel: 'Café gratis', parts: [{ tipo: 'PRODUCTO', productId: 'p1' }] },
+      { id: 'r2', rewardLabel: 'Bebida + Flan', parts: [{ tipo: 'CATEGORIA', categoryId: 'c1' }, { tipo: 'PRODUCTO', productId: 'p2' }] },
+      { id: 'r3', rewardLabel: 'Premio de antes', parts: null },
+    ])
+    const r = res()
+    await getStampCardHandler(req('st1'), r)
+    expect(r.json.mock.calls[0][0].rewardsToClaim).toEqual([
+      { id: 'r1', rewardLabel: 'Café gratis', onlyAtCheckout: false },
+      { id: 'r2', rewardLabel: 'Bebida + Flan', onlyAtCheckout: true },
+      { id: 'r3', rewardLabel: 'Premio de antes', onlyAtCheckout: false },
+    ])
   })
 })

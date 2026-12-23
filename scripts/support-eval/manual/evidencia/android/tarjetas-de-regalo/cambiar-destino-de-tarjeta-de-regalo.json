@@ -1,0 +1,107 @@
+{
+  "pagina": "android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337",
+  "version": "2.25.58",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/TarjetaDeLaCuentaRow.kt",
+      "linea": 37,
+      "cita": "if (sobre.puedeCambiarDestino) TextButton(enabled=habilitada,onClick={onAccion(\"CHANGE_DESTINATION\")}) { Text(TextosDeTarjetas.CAMBIAR_DESTINO) }"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 69,
+      "cita": "const val CAMBIAR_DESTINO = \"Cambiar destino\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
+      "linea": 93,
+      "cita": "listOf(\"WHATSAPP\" to TextosDeTarjetas.WHATSAPP,\"EMAIL\" to TextosDeTarjetas.CORREO).forEach { (opcion,nombre) ->"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
+      "linea": 93,
+      "cita": "listOf(\"WHATSAPP\" to TextosDeTarjetas.WHATSAPP,\"EMAIL\" to TextosDeTarjetas.CORREO).forEach { (opcion,nombre) ->"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
+      "linea": 100,
+      "cita": "if(canal==\"WHATSAPP\") AvoqadoPillTextField(value=telefono,enabled=!fijado && !ocupado,onValueChange={if(!fijado) telefono=filtrarTecleoDeTelefono(it)},placeholder=TextosDeTarjetas.EJEMPLO_DE_CELULAR,keyboardType=KeyboardType.Phone)"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
+      "linea": 101,
+      "cita": "else AvoqadoPillTextField(value=correo,enabled=!fijado && !ocupado,onValueChange={if(!fijado) correo=it},placeholder=TextosDeTarjetas.CORREO_DE_QUIEN_LA_RECIBE,keyboardType=KeyboardType.Email)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
+      "linea": 72,
+      "cita": "if (accion!=\"SHOW_QR\" || qr==null) PrimaryButton(text=if(aviso==null) titulo else TextosDeTarjetas.REINTENTAR,enabled=!ocupado && conectado && servidor,"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaViewModel.kt",
+      "linea": 307,
+      "cita": "is Respuesta.Ok -> if(vigente(g) && versionDialogo==vd) {dialogoTerminado=true;primeraRevelacion=true;sinLigas.remove(id);revisionSondeo++;exitoValor.value=\"Destino actualizado\";refrescarDentro()}"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "giftCards:manage",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 334
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red: aviso y no se cambia",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaViewModel.kt",
+      "linea": 295
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Para corregir el destino",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt",
+      "linea": 90
+    },
+    {
+      "ruta": "Celular inválido",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 51
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "SAMSUNG del laboratorio del Alien (serial R8YL200592L)",
+    "version": "2.25.58-dev (develop 6afdcc28), copia de QA com.avoqado.pos.d36 compilada en la nube (avq-verify), contra un SERVIDOR aislado (develop 3b779d664, base av-db-25-d36) en :3004",
+    "apkSha256": "f4d8048d40f9014f141dc037c60f83afbcc5690bbdc02ec7ee949f12302adca5",
+    "fecha": "2026-11-25",
+    "fotos": [
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-13-tras-pago.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-14-entregar.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-15-cambiar-destino.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-22-correo-elegido.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-23-destino-actualizado.png"
+    ],
+    "filasCreadas": [
+      "Order ORD-0000000000013 (Avoqado Full) — venta de 2 tarjetas ($500 «Entregar al comprador» + $1,000 por correo a un @example.com), cobrada en efectivo $1,500.00",
+      "GiftCard cmwwqmojl001cwaonuufkhq8x: •••• V0PF repuesta como •••• 1N8S con destino correo (POST …/gift-cards/:id/change-destination 200)"
+    ],
+    "nota": "25-nov (D36): tras cobrar, «Entregar tarjeta de regalo» abre la pantalla de la venta (se corrigió «Antes de empezar»: no se abre sola). En «•••• V0PF», Cambiar destino → WhatsApp con «123» → «Escribe el celular a 10 dígitos, con o sin +52» y el botón pasa a «Reintentar». Tocar la PALABRA «Correo» no cambia la opción: hay que tocar su círculo (se agregó al paso 2). Correo → qa-d36-destino@example.com → Reintentar: el SERVIDOR contestó 200, la tarjeta quedó repuesta como «•••• 1N8S» con q•••@example.com. El aviso «Destino actualizado» no salió en la foto: la pantalla mostró «Sin conexión: las tarjetas de regalo necesitan internet», una falla pasajera del puente del Alien (IOException), que se quita con la siguiente respuesta. No se probó: entrar por Más › Pedidos, «Para corregir el destino…», ni sin red."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

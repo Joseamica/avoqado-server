@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express'
 
 import logger from '../../config/logger'
 import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
-import { conCortesiaSiRegala, tieneCortesiaAutorizada } from '../../middlewares/cortesiaPidePermiso.middleware'
+import { conCortesiaSiRegala, descuentoDeCuentaDelRequest, tieneCortesiaAutorizada } from '../../middlewares/cortesiaPidePermiso.middleware'
 import { membresiaDeQuienLlama } from '../../services/tpv/discount.tpv.service'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import * as orderTpvService from '../../services/tpv/order.tpv.service'
@@ -106,6 +106,11 @@ export async function createOrder(
   }
 }
 
+/** `X-App-Version-Code` como entero, o `null` si falta o no es un número (sólo dígitos, hasta 9). */
+function versionDeLaTpv(valor: unknown): number | null {
+  return typeof valor === 'string' && /^\d{1,9}$/.test(valor) ? Number(valor) : null
+}
+
 export async function createOrderWithItems(req: Request<{ venueId: string }, any, any>, res: Response, next: NextFunction): Promise<void> {
   try {
     const venueId = req.params.venueId
@@ -125,7 +130,11 @@ export async function createOrderWithItems(req: Request<{ venueId: string }, any
         regaloAutorizadoPor:
           cortesia?.porPin ?? (canCompItems || cortesia ? await membresiaDeQuienLlama(venueId, req.authContext?.userId) : undefined),
         performedBy: req.authContext?.userId,
+        // 4d: lo que la ruta acreditó del descuento a mano (permiso propio o PIN del encabezado); nunca del cuerpo.
+        descuentoDeCuenta: descuentoDeCuentaDelRequest(req),
         deviceSerialNumber: req.authContext?.terminalSerialNumber,
+        // D13: la versión de la TPV decide si los extras fuera de regla se rechazan (sólo la que entiende el código) o sólo se marcan.
+        appVersionCode: versionDeLaTpv(req.headers?.['x-app-version-code']),
       }),
     )
     if (!order) return

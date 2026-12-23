@@ -38,6 +38,11 @@ jest.mock('../../../src/utils/prismaClient', () => ({
     $transaction: (fn: (tx: unknown) => unknown) => fn(jest.requireMock('../../../src/utils/prismaClient').default),
   },
 }))
+// Planes editables F2 (Task 9): la compra sin comprobante lee la vigente directo al crear (aquí, la v1).
+jest.mock('../../../src/services/access/repartosDeLaOferta', () => ({
+  ...jest.requireActual('../../../src/services/access/repartosDeLaOferta'),
+  repartosPublicados: jest.fn(async () => ({ vigente: 1, versiones: [] })),
+}))
 jest.mock('../../../src/config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -93,5 +98,7 @@ describe('🔴 11ª auditoría: «no pude consultarla» NO es «no existe»', ()
     await createTrialSubscriptions('cus_1', 'v1', ['PLAN_PRO'])
 
     expect(mockSubCreate).toHaveBeenCalledTimes(1)
+    // Planes editables F2 (Task 9): un PLAN que entra por aquí también recuerda con qué versión entró (la vigente).
+    expect(mockSubCreate.mock.calls[0][0].metadata).toMatchObject({ planFeaturesVersion: '1', planFeaturesTier: 'PRO' })
   })
 })

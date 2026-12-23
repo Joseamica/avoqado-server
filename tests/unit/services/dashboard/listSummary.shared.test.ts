@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client'
 import {
   LIST_PAGE_SIZE_DEFAULT,
   LIST_PAGE_SIZE_MAX,
+  aBooleanoWithVoids,
   amountFilterFromQuery,
   amountPredicate,
   andAll,
@@ -185,5 +186,15 @@ describe('paymentRowPassesClientFilters — la réplica en Node de los filtros d
     expect(paymentRowPassesClientFilters(amexFallback, { cardBrands: ['AMERICAN_EXPRESS'] })).toBe(true)
     expect(paymentRowPassesClientFilters(amexFallback, { cardBrands: ['american_express'] })).toBe(true)
     expect(paymentRowPassesClientFilters(cash, { cardBrands: ['VISA'] })).toBe(false)
+  })
+})
+
+describe('aBooleanoWithVoids — el filtro «Con productos anulados» (hz:e9a77248:A)', () => {
+  it.each([['1'], ['true'], [true]])('%p → true', v => {
+    expect(aBooleanoWithVoids(v)).toBe(true)
+  })
+
+  it.each([['no'], ['0'], ['false'], [false], [undefined], [null], [''], [1], [['1']], ['TRUE']])('%p → undefined', v => {
+    expect(aBooleanoWithVoids(v)).toBeUndefined()
   })
 })

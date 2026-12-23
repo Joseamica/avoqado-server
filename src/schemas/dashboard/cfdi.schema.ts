@@ -63,6 +63,27 @@ export const confirmPriceContractSchema = z.object({
   }),
 })
 
+const CLAVE_COMPROBABLE = z.enum(['04', '28', '31'], {
+  errorMap: () => ({ message: 'La forma de pago debe ser 04 (crédito), 28 (débito) o 31 (intermediario de pagos)' }),
+})
+
+/** hz:9509ef76:D2: POST /venues/:venueId/orders/:orderId/forma-de-pago-comprobada */
+export const formaDePagoComprobadaSchema = z.object({
+  params: z.object({
+    venueId: z.string().min(1, 'El negocio es requerido'),
+    orderId: z.string().min(1, 'La venta es requerida'),
+  }),
+  body: z.object({
+    clave: CLAVE_COMPROBABLE,
+    anterior: z.string({ required_error: 'Falta la forma de pago que viste' }).regex(/^\d{2}$/, 'La forma de pago que viste no es válida'),
+    nota: z
+      .string({ required_error: 'Escribe cómo lo comprobaste' })
+      .trim()
+      .min(5, 'Escribe cómo lo comprobaste (por ejemplo: «recibo de Rappi del cliente, tarjeta de débito»)')
+      .max(300, 'La nota no puede pasar de 300 caracteres'),
+  }),
+})
+
 // ==========================================
 // CANCEL CFDI SCHEMA
 // ==========================================
@@ -140,6 +161,8 @@ const upsertEmisorBodyShape = z.object({
   invoiceCashSales: z.boolean().optional(),
   // Opt-in (ajuste del founder, 7-oct): incluir en la factura global las ventas cobradas fuera de la terminal. Default false.
   includeOffTerminalSalesInGlobal: z.boolean({ invalid_type_error: 'Incluir las ventas fuera de la terminal debe ser sí o no' }).optional(),
+  // hz:b0c28cec:D3: autofactura con el QR del ticket de un RFC sin comercios (sólo forma; la regla vive en el cargador).
+  autofacturaSinComercio: z.boolean({ invalid_type_error: 'Que el cliente se facture solo debe ser sí o no' }).optional(),
   // Opt-in: que el efectivo cuente en los libros fiscales (IVA/ISR/pólizas). Default false.
   includeCashInAccounting: z.boolean().optional(),
   // Tasa de ISN (impuesto sobre nómina, estatal), fracción 0-0.10 (0.03 = 3%). Default 0.

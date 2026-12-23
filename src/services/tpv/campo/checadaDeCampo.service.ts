@@ -89,7 +89,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
     // Un turno ya cerrado que termina después de esta hora: la entrada caería dentro de él (horas contadas dos veces).
     const encimada = await tx.timeEntry.findFirst({
       where: { staffId: q.staffId, clockOutTime: { gt: hora } },
-      select: { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true },
+      select: { id: true, venueId: true, clockInTime: true, clockOutTime: true, salidaOlvidada: true, limiteOlvidada: true },
       orderBy: { clockOutTime: 'desc' },
     })
     // Codex r2 #2: la entrada cae DENTRO de un turno que el sistema cerró por salida olvidada (el celular no sabía de la entrada
@@ -97,7 +97,7 @@ export async function registrarEntradaDeCampo(q: Quien, v: EntradaDeCampoBody, a
     // entrada» y su salida real (del mismo día) reemplace el cierre.
     if (encimada?.salidaOlvidada && encimada.venueId === q.venueId && hora >= encimada.clockInTime) {
       const tz = (await tx.venue.findUnique({ where: { id: encimada.venueId }, select: { timezone: true } }))?.timezone
-      if (hora < limiteDeUnCierre(encimada.clockInTime, tz, encimada.clockOutTime!)) {
+      if (hora < limiteDeUnCierre(encimada.clockInTime, tz, encimada.clockOutTime!, encimada.limiteOlvidada)) {
         throw new ConflictError('Ya tienes una entrada de este turno. Usa esa entrada.', 'YA_TIENE_ENTRADA', {
           timeEntryId: encimada.id,
           venueId: encimada.venueId,
@@ -157,8 +157,6 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
   }
   const { hora, origen } = horaDe(v, ahora)
   let cerradas: SalidaOlvidadaCerrada[] = []
-  // `as`: se asigna dentro de la transacción y TypeScript no lo sigue (sin esto lo estrecha a `null`).
-  let noUsada = null as { cierre: Date; limite: Date } | null
   const { resultado, reemplazo } = await prisma.$transaction(async tx => {
     await candado(tx, q.staffId)
 
@@ -209,6 +207,7 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
           clockOutLatitude: true,
           llaveSalida: true,
           editedBy: true,
+          limiteOlvidada: true,
           breaks: { select: { id: true, startTime: true, endTime: true } },
         },
       })
@@ -231,7 +230,8 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
         : null
       // Fijo desde el cierre (Codex r2 #3): el base o una hora después de la salida con que se cerró; editar el cuadrante
       // después no convierte una salida tardía en un turno largo.
-      const limite = cierreAutomatico && zonaDelTurno ? limiteDeUnCierre(e.clockInTime, zonaDelTurno, cierreAutomatico) : null
+      const limite =
+        cierreAutomatico && zonaDelTurno ? limiteDeUnCierre(e.clockInTime, zonaDelTurno, cierreAutomatico, e.limiteOlvidada) : null
       if (cierreAutomatico && limite && (hora > limite || corregidaPorElGerente)) {
         // Otra salida tardía ya quedó anotada en este turno: ésta no es la misma (la misma volvió arriba, por su llave).
         if (e.llaveSalida) throw new ConflictError('Esta entrada ya tiene salida.', 'YA_TIENE_SALIDA')
@@ -264,7 +264,26 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
           },
         })
         if (count === 0) continue
-        noUsada = { cierre: cierreAutomatico, limite }
+        // En la misma transacción que la nota (hz:0433f0cb:D4): la bitácora de marca blanca enseña la hora real con este
+        // asiento, no con la nota, y un reenvío de esta llave contesta «repetida» sin volver a escribirlo. Si falla, nada se
+        // pierde: el celular guarda la salida y sus fotos en su cola y la reintenta con la misma llave (Codex D4 r2 #1). La
+        // PAX y el POS no reintentan así: ahí va primero la nota y después el asiento (`anotarSalidaQueNoSeUso`).
+        await tx.activityLog.create({
+          data: {
+            staffId: q.staffId,
+            venueId: q.venueId,
+            action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED',
+            entity: 'TimeEntry',
+            entityId: e.id,
+            data: {
+              cierreAutomatico: cierreAutomatico.toISOString(),
+              limiteDelTurno: limite.toISOString(),
+              salidaDelCelular: hora.toISOString(),
+              origenHora: origen,
+              llaveSalida: v.llave,
+            },
+          },
+        })
         return {
           resultado: {
             timeEntryId: e.id,
@@ -367,22 +386,6 @@ export async function registrarSalidaDeCampo(q: Quien, v: SalidaDeCampoBody, aho
   })
 
   anotarCierres(cerradas)
-  if (noUsada) {
-    await logAction({
-      staffId: q.staffId,
-      venueId: q.venueId,
-      action: 'TIME_ENTRY_LATE_CLOCKOUT_NOT_USED',
-      entity: 'TimeEntry',
-      entityId: resultado.timeEntryId,
-      data: {
-        cierreAutomatico: noUsada.cierre.toISOString(),
-        limiteDelTurno: noUsada.limite.toISOString(),
-        salidaDelCelular: hora.toISOString(),
-        origenHora: origen,
-        llaveSalida: v.llave,
-      },
-    })
-  }
   if (reemplazo) {
     await logAction({
       staffId: q.staffId,

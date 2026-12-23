@@ -12,7 +12,7 @@ import { registerRecipeTools } from '@/mcp/tools/recipes'
 import { registerProcurementTools } from '@/mcp/tools/procurement'
 import { createRecipe } from '@/services/dashboard/recipe.service'
 import { createRawMaterial } from '@/services/dashboard/rawMaterial.service'
-import { createSupplier, getSuppliersPage } from '@/services/dashboard/supplier.service'
+import { createSupplier, getSuppliersPage, updateSupplier } from '@/services/dashboard/supplier.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 
 const auditWrites: Promise<unknown>[] = []
@@ -30,7 +30,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => {
 
 // Only external effects / plan gating are replaced. Money, locks and inventory SQL use PostgreSQL.
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
-jest.mock('@/mcp/audit', () => ({ auditMcpWrite: jest.fn() }))
+jest.mock('@/mcp/audit', () => ({ ...jest.requireActual('@/mcp/audit'), auditMcpWrite: jest.fn() }))
 jest.setTimeout(60000)
 
 let venueId: string
@@ -304,6 +304,7 @@ async function inventoryClient() {
   const client = new Client({ name: 'fulltest', version: '1' })
   const scope = {
     staffId,
+    clientId: 'fulltest-app',
     activeOrg: orgId,
     allowedVenueIds: [venueId],
     scopes: ['mcp:read', 'mcp:write'],
@@ -487,6 +488,56 @@ it('el alta de proveedores concurrente no duplica variantes de mayúsculas y con
     expect(next.rows).toHaveLength(5)
     expect(new Set([...first.rows, ...next.rows].map(s => s.id)).size).toBe(105)
     expect((await getSuppliersPage(foreignVenueId, { search: 'FULLTEST-Página-' })).total).toBe(0)
+  } finally {
+    await c.close()
+  }
+})
+
+it('update_supplier pone la orden mínima sólo al confirmar la versión que se vio y deja autor y app en la bitácora', async () => {
+  const supplier = await createSupplier(venueId, { name: `FULLTEST-Editar-${randomUUID()}`, country: 'MX', leadTimeDays: 3 })
+  const stored = () => prisma.supplier.findUniqueOrThrow({ where: { id: supplier.id } })
+  const c = await inventoryClient()
+  const preview = async (minimumOrder: number) =>
+    (await c.call('update_supplier', { venueId, supplierId: supplier.id, minimumOrder })).data!
+  const confirm = async (p: Record<string, any>) =>
+    (await c.call('update_supplier', { ...p.confirmationArguments, confirm: true, confirmationToken: p.confirmationToken })).data!
+  try {
+    const first = await preview(1500.5)
+    expect(first.change).toEqual({ from: { minimumOrder: null }, to: { minimumOrder: 1500.5 } })
+    expect((await stored()).minimumOrder).toBeNull()
+    expect((await confirm(first)).ok).toBe(true)
+    expect(Number((await stored()).minimumOrder)).toBe(1500.5)
+    // Repetir el mismo «sí» (respuesta perdida) no vuelve a escribir: la versión ya cambió.
+    expect((await confirm(first)).needsInput).toBe(true)
+
+    // El panel lo cambia entre la vista previa y el «sí»: no se pisa.
+    const stale = await preview(10)
+    await prisma.supplier.update({ where: { id: supplier.id }, data: { phone: '555' } })
+    expect((await confirm(stale)).needsInput).toBe(true)
+    expect(Number((await stored()).minimumOrder)).toBe(1500.5)
+
+    const millonesimas = await c.call('update_supplier', { venueId, supplierId: supplier.id, minimumOrder: 0.0000001 })
+    expect(millonesimas.result.isError).toBe(true)
+
+    // Dos renombres a la vez al mismo nombre (con otras mayúsculas): sólo uno queda.
+    const otro = await createSupplier(venueId, { name: `FULLTEST-Otro-${randomUUID()}`, country: 'MX', leadTimeDays: 3 })
+    const nombre = `FULLTEST-Repetido-${randomUUID()}`
+    const renombrar = async (id: string, name: string) => {
+      const { updatedAt } = await prisma.supplier.findUniqueOrThrow({ where: { id } })
+      return updateSupplier(venueId, id, { name }, { staffId, expectedUpdatedAt: updatedAt })
+    }
+    const renombres = await Promise.allSettled([renombrar(supplier.id, nombre.toUpperCase()), renombrar(otro.id, nombre.toLowerCase())])
+    expect(renombres.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    expect(await prisma.supplier.count({ where: { venueId, name: { equals: nombre, mode: 'insensitive' } } })).toBe(1)
+
+    await Promise.all(auditWrites.splice(0))
+    const logs = await prisma.activityLog.findMany({ where: { venueId, entityId: supplier.id, action: 'SUPPLIER_UPDATED' } })
+    const delMinimo = logs.filter(l => JSON.stringify(l.data).includes('antes')) // el renombre ganador puede sumar otra
+    expect(delMinimo).toHaveLength(1)
+    expect(delMinimo[0]).toMatchObject({
+      staffId,
+      data: { minimumOrder: { antes: null, ahora: 1500.5 }, source: 'customer-mcp', mcpClientId: 'fulltest-app' },
+    })
   } finally {
     await c.close()
   }

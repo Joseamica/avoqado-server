@@ -165,8 +165,21 @@ describe('capacidad de las tablets por nombre de versión (Terminal.version)', (
     expect(versionAlMenos('2.23.0', 'sin número')).toBe(false)
   })
 
-  it('sin la variable de mínimo, ninguna tablet cuenta (el banner no miente antes de publicar)', () => {
-    expect(posSoportaDiseno('POS_ANDROID', '9.9.9', {})).toBe(false)
+  it('🔴 ANDROID (también WINDOWS) ya está publicado: sin variable, cuenta desde la 2.18.4 (hz:ddfcd1d0:D6)', () => {
+    // Caso real: cajas WINDOWS «2.25.79-escritorio» imprimían el diseño y el aviso decía 0 aparatos.
+    expect(posSoportaDiseno('POS_ANDROID', '2.25.79-escritorio', {})).toBe(true)
+    expect(posSoportaDiseno('POS_ANDROID', '2.18.4', {})).toBe(true)
+    expect(posSoportaDiseno('POS_ANDROID', '2.18.3', {})).toBe(false)
+    expect(posSoportaDiseno('POS_ANDROID', '2.10.0', {})).toBe(false)
+    expect(posSoportaDiseno('POS_ANDROID', null, {})).toBe(false)
+  })
+
+  it('la variable sigue mandando sobre el mínimo de ANDROID', () => {
+    expect(posSoportaDiseno('POS_ANDROID', '2.18.4', { RECEIPT_LAYOUT_MIN_POS_ANDROID_VERSION: '2.19.0' })).toBe(false)
+  })
+
+  it('sin la variable de mínimo, ninguna tablet iOS cuenta (el banner no miente antes de publicar)', () => {
+    expect(posSoportaDiseno('POS_IOS', '9.9.9', {})).toBe(false)
   })
 
   it('getReceiptDevices usa Terminal.version para las tablets y la enseña en la lista', async () => {
@@ -218,6 +231,7 @@ describe('cargarVenueInfo — la vista previa del dashboard predice el ticket de
           legalName: 'CAFE A SA',
           rfc: 'CAA010101AAA',
           lugarExpedicion: '06600',
+          regimenFiscal: '601',
           merchantConfigs: [{ merchantAccountId: 'maA' }],
         },
         {
@@ -225,6 +239,7 @@ describe('cargarVenueInfo — la vista previa del dashboard predice el ticket de
           legalName: 'CAFE B SA',
           rfc: 'CBB020202BBB',
           lugarExpedicion: '06700',
+          regimenFiscal: null,
           merchantConfigs: [{ merchantAccountId: 'maB' }, { merchantAccountId: null }],
         },
       ],
@@ -238,8 +253,22 @@ describe('cargarVenueInfo — la vista previa del dashboard predice el ticket de
       phone: '55 1234 5678',
       hasLogo: true,
       fiscalEmisors: [
-        { id: 'emA', legalName: 'CAFE A SA', rfc: 'CAA010101AAA', lugarExpedicion: '06600', merchantAccountIds: ['maA'] },
-        { id: 'emB', legalName: 'CAFE B SA', rfc: 'CBB020202BBB', lugarExpedicion: '06700', merchantAccountIds: ['maB'] },
+        {
+          id: 'emA',
+          legalName: 'CAFE A SA',
+          rfc: 'CAA010101AAA',
+          lugarExpedicion: '06600',
+          regimenFiscal: '601 General de Ley Personas Morales', // hz:41d22374:D3: clave + nombre, listo para el papel
+          merchantAccountIds: ['maA'],
+        },
+        {
+          id: 'emB',
+          legalName: 'CAFE B SA',
+          rfc: 'CBB020202BBB',
+          lugarExpedicion: '06700',
+          regimenFiscal: null,
+          merchantAccountIds: ['maB'],
+        },
       ],
       principalEmisorId: 'emA',
       legacy: { legalName: 'VIEJO SA', rfc: 'VIE900101AAA' },

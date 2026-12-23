@@ -28,6 +28,11 @@ const INVENTORY: Record<string, InventoryDecision> = {
     lane: 'b4bitCasLoserRedelivery',
     reason: 'CAS loser observed COMPLETED and refreshes metadata only; winner owns attribution',
   },
+  'src/services/reservation/createOrderFromReservation.ts#createOrderFromReservation#create': {
+    decision: 'exclude',
+    lane: 'reservationPrepaymentApplied',
+    reason: 'hz:fa9494ad:D14: the deposit already paid online, applied to the arrival account; no drawer money, so it claims no Shift',
+  },
   'src/services/dashboard/customer.dashboard.service.ts#settleCustomerBalance#create': {
     decision: 'include',
     lane: 'settleCustomerBalance',

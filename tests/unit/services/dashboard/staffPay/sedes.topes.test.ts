@@ -18,7 +18,7 @@ describe('estadoSedes: más de 500 sedes en la organización (R2)', () => {
     await expect(estadoSedes({ userId: 'u1', venueId: 'v000' })).rejects.toMatchObject({
       statusCode: 409,
       code: 'DEMASIADAS_SEDES',
-      message: 'Esta organización tiene más de 500 sedes: no se pueden mostrar todas; contacta a Avoqado.',
+      message: 'Este negocio tiene más de 500 sedes: no se pueden mostrar todas; contacta a Avoqado.',
     })
     expect(prismaMock.venue.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId: 'o1' }, take: 501 }))
     expect(prismaMock.$transaction).not.toHaveBeenCalled()
@@ -36,7 +36,7 @@ describe('ventanasDeSedes: más ventanas que el tope (R1)', () => {
     await expect(ventanasDeSedes(db as any, 'o1', ['v'])).rejects.toMatchObject({
       statusCode: 409,
       code: 'STAFF_PAY_DEMASIADAS_VENTANAS',
-      message: 'Esta organización tiene demasiadas fechas de activación de sedes para leerlas; pide ayuda a Avoqado.',
+      message: 'Este negocio tiene demasiadas fechas de activación de sedes para leerlas; pide ayuda a Avoqado.',
     })
   })
 })

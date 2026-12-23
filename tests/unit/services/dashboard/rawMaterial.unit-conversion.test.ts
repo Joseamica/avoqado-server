@@ -285,6 +285,22 @@ describe('deductStockForRecipe — sustitución elegida varias veces (encargo a5
     expect(Number((deductStockFIFOInTx as jest.Mock).mock.calls[0][3])).toBe(80)
   })
 
+  it('🔴 hz:a66e7173:D4 — una sustitución con más de 3 decimales en la unidad del insumo se redondea antes de descontar', async () => {
+    // 12.5 g de un insumo que se guarda en KILOS = 0.0125 kg → 0.013 (3 decimales, como la receta).
+    ;(prisma.rawMaterial.findUniqueOrThrow as jest.Mock).mockImplementation(async ({ where }: any) => ({
+      id: where.id,
+      name: 'Papa',
+      unit: Unit.KILOGRAM,
+    }))
+    const enGramos = sustitucion('rm-papa', 'Papa')
+    ;(enGramos.modifier as any).quantityPerUnit = new Decimal(12.5)
+
+    await deductStockForRecipe(VENUE_ID, PRODUCT_ID, 1, 'order-sub-kg', undefined, [enGramos])
+
+    expect((deductStockFIFOInTx as jest.Mock).mock.calls[0][2]).toBe('rm-papa')
+    expect(Number((deductStockFIFOInTx as jest.Mock).mock.calls[0][3])).toBe(0.013)
+  })
+
   it('regresión: sin sustitución elegida descuenta el relleno por defecto', async () => {
     await deductStockForRecipe(VENUE_ID, PRODUCT_ID, 1, 'order-1', undefined, [])
     expect((deductStockFIFOInTx as jest.Mock).mock.calls.map((c: any[]) => c[2])).toEqual(['rm-default'])
@@ -328,6 +344,39 @@ describe('deductStockForModifiers — unit conversion', () => {
     await deductStockForModifiers(VENUE_ID, 1, orderModifiers, 'order-mod-1')
 
     expect(deductStockFIFO).toHaveBeenCalledWith(VENUE_ID, 'rm-bacon', 30, RawMaterialMovementType.USAGE, expect.any(Object))
+  })
+
+  // hz:a66e7173:D4 — el almacén guarda 3 decimales. Sin redondear antes, el movimiento (−0.0125 → −0.013) y la existencia
+  // (9.9875 → 9.988) se redondeaban cada uno por su lado, y un extra de menos de media milésima descontaba 0.000.
+  const extraEnKilos = (gramos: number): OrderModifierForInventory[] => [
+    {
+      quantity: 1,
+      modifier: {
+        id: 'mod-kg',
+        name: 'Extra queso',
+        groupId: 'g1',
+        rawMaterialId: 'rm-queso',
+        quantityPerUnit: new Decimal(gramos),
+        unit: Unit.GRAM,
+        inventoryMode: 'ADDITION',
+      },
+    },
+  ]
+
+  it('🔴 un extra con más de 3 decimales en la unidad del insumo se redondea ANTES de descontar (12.5 g de un insumo en kg → 0.013)', async () => {
+    ;(prisma.rawMaterial.findUniqueOrThrow as jest.Mock).mockResolvedValue({ id: 'rm-queso', name: 'Queso', unit: Unit.KILOGRAM })
+
+    await deductStockForModifiers(VENUE_ID, 1, extraEnKilos(12.5), 'order-mod-2')
+
+    expect(deductStockFIFO).toHaveBeenCalledWith(VENUE_ID, 'rm-queso', 0.013, RawMaterialMovementType.USAGE, expect.any(Object))
+  })
+
+  it('🔴 un extra más chico que una milésima descuenta 0.001, nunca 0.000 (0.4 g de un insumo en kg)', async () => {
+    ;(prisma.rawMaterial.findUniqueOrThrow as jest.Mock).mockResolvedValue({ id: 'rm-queso', name: 'Queso', unit: Unit.KILOGRAM })
+
+    await deductStockForModifiers(VENUE_ID, 1, extraEnKilos(0.4), 'order-mod-3')
+
+    expect(deductStockFIFO).toHaveBeenCalledWith(VENUE_ID, 'rm-queso', 0.001, RawMaterialMovementType.USAGE, expect.any(Object))
   })
 })
 

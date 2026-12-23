@@ -34,6 +34,7 @@ import { hayDineroConEstaLlaveSql, sinDineroConEstaLlaveSql } from '@/services/t
 import { PATRON_SQL_TRIM_COMO_JS } from '@/utils/terminalSerial'
 import { readFile } from 'fs/promises'
 import { resolve } from 'path'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => ({
   __esModule: true,
@@ -75,8 +76,8 @@ async function cajeroConPermiso() {
   const sv = await prisma.staffVenue.findFirst({ where: { venueId: f.venueId, staffId: f.staffId } })
   await prisma.venueRolePermission.upsert({
     where: { venueId_role: { venueId: f.venueId, role: sv!.role } },
-    create: { venueId: f.venueId, role: sv!.role, permissions: [NO_INSTRUMENT_PERMISSION], deniedPermissions: [], modifiedBy: f.staffId },
-    update: { permissions: [NO_INSTRUMENT_PERMISSION], deniedPermissions: [] },
+    create: { venueId: f.venueId, role: sv!.role, ...listaExacta(sv!.role, [NO_INSTRUMENT_PERMISSION]), modifiedBy: f.staffId },
+    update: listaExacta(sv!.role, [NO_INSTRUMENT_PERMISSION]),
   })
   return f.staffId
 }
@@ -86,8 +87,8 @@ async function cajeroSinPermiso() {
   const sv = await prisma.staffVenue.findFirst({ where: { venueId: f.venueId, staffId: f.staffId } })
   await prisma.venueRolePermission.upsert({
     where: { venueId_role: { venueId: f.venueId, role: sv!.role } },
-    create: { venueId: f.venueId, role: sv!.role, permissions: [], deniedPermissions: [NO_INSTRUMENT_PERMISSION], modifiedBy: f.staffId },
-    update: { permissions: [], deniedPermissions: [NO_INSTRUMENT_PERMISSION] },
+    create: { venueId: f.venueId, role: sv!.role, ...listaExacta(sv!.role, [], [NO_INSTRUMENT_PERMISSION]), modifiedBy: f.staffId },
+    update: listaExacta(sv!.role, [], [NO_INSTRUMENT_PERMISSION]),
   })
 }
 
@@ -157,8 +158,8 @@ async function supervisorConPin() {
   await prisma.staffVenue.create({ data: { venueId: f.venueId, staffId: staff.id, role: 'MANAGER', pin, active: true } })
   await prisma.venueRolePermission.upsert({
     where: { venueId_role: { venueId: f.venueId, role: 'MANAGER' } },
-    create: { venueId: f.venueId, role: 'MANAGER', permissions: [NO_INSTRUMENT_PERMISSION], deniedPermissions: [], modifiedBy: f.staffId },
-    update: { permissions: [NO_INSTRUMENT_PERMISSION], deniedPermissions: [] },
+    create: { venueId: f.venueId, role: 'MANAGER', ...listaExacta('MANAGER', [NO_INSTRUMENT_PERMISSION]), modifiedBy: f.staffId },
+    update: listaExacta('MANAGER', [NO_INSTRUMENT_PERMISSION]),
   })
   return { staffId: staff.id, pin }
 }
@@ -1726,11 +1727,10 @@ describe('D22 · la declaración revisada del cajero en un Pago rápido', () => 
       create: {
         venueId: f.venueId,
         role: sv!.role,
-        permissions: [CHECKED_UNCHARGED_PERMISSION],
-        deniedPermissions: [NO_INSTRUMENT_PERMISSION],
+        ...listaExacta(sv!.role, [CHECKED_UNCHARGED_PERMISSION], [NO_INSTRUMENT_PERMISSION]),
         modifiedBy: f.staffId,
       },
-      update: { permissions: [CHECKED_UNCHARGED_PERMISSION], deniedPermissions: [NO_INSTRUMENT_PERMISSION] },
+      update: listaExacta(sv!.role, [CHECKED_UNCHARGED_PERMISSION], [NO_INSTRUMENT_PERMISSION]),
     })
   }
   const revisar = (attemptId: string, over: Record<string, unknown> = {}) =>
@@ -1779,7 +1779,7 @@ describe('D22 · la declaración revisada del cajero en un Pago rápido', () => 
     const sv = await prisma.staffVenue.findFirst({ where: { venueId: f.venueId, staffId: f.staffId } })
     await prisma.venueRolePermission.update({
       where: { venueId_role: { venueId: f.venueId, role: sv!.role } },
-      data: { deniedPermissions: [NO_INSTRUMENT_PERMISSION, CHECKED_UNCHARGED_PERMISSION] },
+      data: listaExacta(sv!.role, [], [NO_INSTRUMENT_PERMISSION, CHECKED_UNCHARGED_PERMISSION]),
     })
     const A = randomUUID()
     await expect(revisar(A)).rejects.toMatchObject({ code: 'SUPERVISOR_AUTHORIZATION_REQUIRED', statusCode: 403 })

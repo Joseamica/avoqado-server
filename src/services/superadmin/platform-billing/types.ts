@@ -115,6 +115,8 @@ export interface ListPlatformCfdisFilters {
   type?: string
   organizationId?: string
   venueId?: string
+  /** Las de un receptor; el único filtro que alcanza a un receptor suelto (STANDALONE: sin venue ni organización). */
+  billingTaxProfileId?: string
   page?: number
   pageSize?: number
 }

@@ -6,7 +6,8 @@ import { createGuard } from '../guard'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
 import { planGateMessage } from '../planGate'
-import { listServiceCharges, applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { listServiceCharges, applyServiceCharge, rechazarCargoSiYaHayDinero } from '@/services/mobile/service-charge.mobile.service'
+import { BadRequestError } from '@/errors/AppError'
 import { Prisma } from '@prisma/client'
 import { baseDeCargos, importeDeCargo } from '@/services/shared/serviceCharges'
 
@@ -58,11 +59,15 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
 
       const order = await prisma.order.findFirst({
         where: { id: orderId, venueId },
-        select: { id: true, subtotal: true, discountAmount: true, total: true, paymentStatus: true },
+        select: { id: true, subtotal: true, discountAmount: true, total: true, paymentStatus: true, paidAmount: true },
       })
       if (!order) return text({ ok: false, error: 'No encontré esa cuenta en este local.' })
-      if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
-        return text({ ok: false, error: 'Esa cuenta ya está pagada; no se le pueden agregar cobros.' })
+      // La misma regla que el alta, ANTES de la vista previa: no se pide confirmar algo que se va a rechazar (hz:518a5782:D11).
+      try {
+        await rechazarCargoSiYaHayDinero(prisma, venueId, order)
+      } catch (error) {
+        if (!(error instanceof BadRequestError)) throw error
+        return text({ ok: false, error: error.message })
       }
 
       const charge = await prisma.serviceCharge.findFirst({ where: { id: serviceChargeId, venueId, active: true } })

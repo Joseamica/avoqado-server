@@ -1,4 +1,8 @@
 import hybridBillingRoutes from './dashboard/hybridBilling.routes'
+import planesLibresRoutes from './dashboard/planesLibres.routes'
+import compraDePlanRoutes from './dashboard/compraDePlan.routes'
+import tarjetaDelPlanRoutes from './dashboard/tarjetaDelPlan.routes'
+import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -14,6 +18,13 @@ import multer from 'multer'
 import rateLimit from 'express-rate-limit'
 import { authenticateTokenMiddleware } from '../middlewares/authenticateToken.middleware' // Verifica esta ruta
 import { checkPermission } from '../middlewares/checkPermission.middleware'
+import {
+  MENSAJE_SIN_PERMISO_DEL_PORTAL,
+  permisoDelGuardadoDeLaSucursal,
+  verLaSucursal,
+} from '../middlewares/permisoDelGuardadoDeLaSucursal.middleware'
+import { checkTodosLosPermisos } from '../middlewares/permissionFlag.middleware'
+import { venueIdDesdeElSlug } from '../middlewares/resolveVenueBySlug.middleware'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware'
 import { requireVenueRole } from '../middlewares/requireVenueRole.middleware'
@@ -108,11 +119,13 @@ import * as tpvController from '../controllers/dashboard/tpv.dashboard.controlle
 import * as deviceMenusController from '../controllers/dashboard/deviceMenus.dashboard.controller'
 import { bindTpvCommandTarget } from '../middlewares/bindTpvCommandTarget.middleware'
 import { soloElDuenoBorraDeFabrica } from '../middlewares/soloElDuenoBorraDeFabrica.middleware'
+import { checkPermisoDelComando, exigirPermisoDelTipoDeComandoMw } from '../middlewares/permisoDelTipoDeComando.middleware'
 import { bindTpvSettingsTarget } from '../middlewares/bindTpvSettingsTarget.middleware'
 import * as displayModeRequestController from '../controllers/dashboard/displayModeRequest.dashboard.controller'
 import * as tpvCommandController from '../controllers/dashboard/tpv-command.dashboard.controller'
 import * as terminalOrderController from '../controllers/dashboard/terminalOrder.controller'
 import * as venueController from '../controllers/dashboard/venue.dashboard.controller'
+import * as planesLibresController from '../controllers/dashboard/planesLibres.controller'
 import * as venueChatDashController from '../controllers/dashboard/venueChat.dashboard.controller'
 import * as venueKycController from '../controllers/dashboard/venueKyc.controller'
 import * as paymentActivationController from '../controllers/dashboard/paymentActivation.controller'
@@ -125,8 +138,11 @@ import {
   issueCfdiForOrderController,
   quienFacturaLaVentaController,
   confirmOrderPriceContractController,
+  confirmarFormaDePagoController,
+  formaDePagoDeLaVentaController,
   listCfdisController,
   extraccionesPendientesController,
+  productosSinClaveSatController,
   getCfdiStatusController,
   cancelCfdiController,
   replaceCfdiController,
@@ -188,7 +204,7 @@ import {
   bulkConfirmIncidentSchema,
 } from '../schemas/dashboard/settlementIncident.schema'
 import { createCloseoutSchema, closeoutHistoryQuerySchema } from '../schemas/dashboard/cashCloseout.schema'
-import { updateTerminalTpvSettingsSchema, updateTpvSchema } from '../schemas/dashboard/tpv.schema'
+import { setCajaDelAparatoSchema, updateTerminalTpvSettingsSchema, updateTpvSchema } from '../schemas/dashboard/tpv.schema'
 import { ListDeviceMenuOptionsSchema, ListDeviceMenusSchema, SetTerminalMenusSchema } from '../schemas/dashboard/deviceMenus.schema'
 import {
   loginSchema,
@@ -200,7 +216,12 @@ import {
   updateAccountSchema,
 } from '../schemas/dashboard/auth.schema'
 import { enhancedCreateVenueSchema } from '../schemas/dashboard/cost-management.schema'
-import { BasicMetricsDetailsQuerySchema, BasicMetricsQuerySchema, GeneralStatsQuerySchema } from '../schemas/dashboard/generalStats.schema'
+import {
+  BasicMetricsDetailsQuerySchema,
+  BasicMetricsQuerySchema,
+  GeneralStatsQuerySchema,
+  VentasPorHoraLaboralQuerySchema,
+} from '../schemas/dashboard/generalStats.schema'
 import {
   // Assignment schemas
   AssignCategoryToMenuSchema,
@@ -245,6 +266,7 @@ import {
   CustomersAwaitingApprovalQuerySchema,
   VenueIdParamsSchema as CustomerVenueIdParamsSchema,
 } from '../schemas/dashboard/customer.schema'
+import { ImportarClientasSchema, PrevisualizarImportacionSchema } from '../schemas/dashboard/importarClientas.schema'
 import { GetPrivacyNoticeSchema, UpsertPrivacyNoticeSchema } from '../schemas/dashboard/privacyNotice.schema'
 import { CancelarCuentaSinCobrarSchema, SettleOrderSchema } from '../schemas/dashboard/order.schema'
 import { UpdateShiftSchema } from '../schemas/dashboard/shift.schema'
@@ -263,6 +285,7 @@ import {
   UpdatePermissionSetSchema,
   DuplicatePermissionSetSchema,
 } from '../schemas/dashboard/permissionSet.schema'
+import { exigirEditorDePermisosAlDia } from '../middlewares/editorDePermisosAlDia.middleware'
 import { UpdateVenueSettingsSchema, UpdateTpvSettingsSchema } from '../schemas/dashboard/venueSettings.schema'
 import { cancelDisplayModeRequestSchema, createDisplayModeRequestSchema } from '../schemas/dashboard/displayModeRequest.schema'
 import {
@@ -297,6 +320,7 @@ import {
   assignDiscountToCustomerBodySchema,
   discountParamsSchema,
   venueParamsSchema as DiscountVenueParamsSchema,
+  appliedDiscountsQuerySchema,
 } from '../schemas/dashboard/discount.schema'
 import {
   createPromotionBodySchema,
@@ -319,10 +343,12 @@ import {
 import {
   InvitationParamsSchema,
   InviteTeamMemberSchema,
+  QuitarDactilarSchema,
   TeamMemberParamsSchema,
   TeamMembersQuerySchema,
   VenueIdParamsSchema as TeamVenueIdParamsSchema,
   UpdateTeamMemberSchema,
+  ReactivateSeatCapSuspendedSchema,
 } from '../schemas/dashboard/team.schema'
 import { createTestPaymentSchema, getTestPaymentsSchema } from '../schemas/dashboard/testing.schema'
 import { generateActivationCodeSchema } from '../schemas/activation.schema'
@@ -334,6 +360,8 @@ import {
   updatePaymentMethodSchema,
   createBillingPortalSessionSchema,
   planParamsSchema,
+  downgradePreviewSchema,
+  toqueCerradoSchema,
   cancelPlanSchema,
   createPlanCheckoutSessionSchema,
   applyRetentionOfferSchema,
@@ -359,6 +387,7 @@ import { createTerminalOrderSchema } from '../schemas/dashboard/terminalOrder.sc
 import {
   issueCfdiSchema,
   confirmPriceContractSchema,
+  formaDePagoComprobadaSchema,
   listCfdisSchema,
   cancelCfdiSchema,
   sendCfdiEmailSchema,
@@ -434,6 +463,7 @@ import saleVerificationOrgDashboardRoutes from './dashboard/saleVerification.org
 // Stores Analysis routes for PlayTelecom/White-Label dashboard (venue-level org data)
 import storesAnalysisRoutes from './dashboard/storesAnalysis.routes'
 import creditPackRoutes from './dashboard/creditPack.routes'
+import creditPackFolioRoutes from './dashboard/creditPackFolio.routes'
 import giftCardsRoutes from './dashboard/giftCards.routes'
 // Campañas de correo a clientes (Fase 1C-A, Task 6)
 import marketingCampaignRoutes from './dashboard/marketingCampaign.routes'
@@ -445,8 +475,11 @@ import exportsRoutes from './dashboard/exports.routes'
 import impersonationRoutes from './dashboard/impersonation.routes'
 // Referral Program routes (Phase C)
 import referralsRoutes from './dashboard/referrals.routes'
+import { fichaJuntadaEnRuta, fichaJuntadaTrasPermiso } from '../middlewares/fichaJuntada.middleware'
 
 const router = express.Router({ mergeParams: true })
+// hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
+router.param('customerId', fichaJuntadaEnRuta)
 
 // Rate limiters for security (FAANG best practices)
 // More permissive rate limits in development for easier testing
@@ -1896,7 +1929,7 @@ router.post(
  * /api/v1/dashboard/venues:
  *   get:
  *     tags: [Venues]
- *     summary: List all venues for the organization
+ *     summary: The venue of this request (the one checkPermission('venues:read') validated; hz:025bca09:D2), as a one-item list
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: page, in: query, schema: { type: integer, default: 1 } }
@@ -1955,7 +1988,13 @@ router.get(
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.get('/venues/slug/:slug', authenticateTokenMiddleware, checkPermission('venues:read'), venueController.getVenueBySlug)
+router.get(
+  '/venues/slug/:slug',
+  authenticateTokenMiddleware,
+  venueIdDesdeElSlug, // hz:54570a1c:D2: el permiso se revisa en la sucursal del slug, no en la del token
+  checkPermission('venues:read'),
+  venueController.getVenueBySlug,
+)
 
 /**
  * @openapi
@@ -1977,7 +2016,9 @@ router.get('/venues/slug/:slug', authenticateTokenMiddleware, checkPermission('v
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.get('/venues/:venueId', authenticateTokenMiddleware, checkPermission('venues:read'), venueController.getVenueById)
+// hz:a3cf9914:D31 (Codex r3 #1): quien tiene «Editar datos de la sucursal» lee ESTA sucursal sin recibir `venues:read`, que además abre
+// la lista de todas las sucursales de la organización (GET /venues). Los demás, `venues:read` como siempre.
+router.get('/venues/:venueId', authenticateTokenMiddleware, verLaSucursal, venueController.getVenueById)
 
 /**
  * @openapi
@@ -2005,7 +2046,9 @@ router.get('/venues/:venueId', authenticateTokenMiddleware, checkPermission('ven
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
-router.put('/venues/:venueId', authenticateTokenMiddleware, checkPermission('venues:manage'), venueController.updateVenue)
+// hz:a3cf9914:D31 (hz:b82ca1b7:D3): pide el permiso de lo que CAMBIA: los datos de la sucursal, «Editar datos de la sucursal»
+// (`venues:edit-info`); lo demás, `venues:manage`. Lo que llega igual a lo guardado no cuenta ni se escribe.
+router.put('/venues/:venueId', authenticateTokenMiddleware, permisoDelGuardadoDeLaSucursal, venueController.updateVenue)
 
 /**
  * @openapi
@@ -2229,7 +2272,8 @@ router.get(
 router.put(
   '/venues/:venueId/payment-method',
   authenticateTokenMiddleware,
-  checkPermission('venues:manage'),
+  // La tarjeta del plan se administra con su propio permiso, como la lista, «Predeterminada» y «Eliminar» (hz:54570a1c:D4).
+  checkPermission('billing:payment-methods:manage'),
   validateRequest(updatePaymentMethodSchema) as RequestHandler,
   venueController.updateVenuePaymentMethod,
 )
@@ -2287,7 +2331,9 @@ router.put(
 router.post(
   '/venues/:venueId/billing-portal',
   authenticateTokenMiddleware,
-  checkPermission('billing:subscriptions:manage'),
+  // hz:a3cf9914:D31 (hz:abdd85a0:D1): el portal pone la tarjeta con que se cobra el plan (y el completo deja cancelarlo): pide los dos,
+  // leídos juntos del puesto y sin PIN de gerente (Codex r2 #1).
+  checkTodosLosPermisos(['billing:subscriptions:manage', 'billing:payment-methods:manage'], MENSAJE_SIN_PERMISO_DEL_PORTAL),
   validateRequest(createBillingPortalSessionSchema) as RequestHandler,
   venueController.createBillingPortalSession,
 )
@@ -2316,6 +2362,22 @@ router.get(
 )
 
 router.use('/venues/:venueId/hybrid-billing', authenticateTokenMiddleware, hybridBillingRoutes)
+// Planes libres C4: «Pagar por transferencia», «Ya te pagué» y sus intentos.
+router.use('/venues/:venueId/plan/transferencia', authenticateTokenMiddleware, planesLibresRoutes)
+// Planes libres E2: «Pagar con tarjeta» un plan v2 (la compra híbrida de hoy con la lista del plan).
+router.use('/venues/:venueId/plan/compra', authenticateTokenMiddleware, compraDePlanRoutes)
+// Planes libres E4: la tarjeta que se guarda para el día que vence el plan (guardar, confirmar, cambiar el intervalo y quitarla).
+router.use('/venues/:venueId/plan/tarjeta', authenticateTokenMiddleware, tarjetaDelPlanRoutes)
+// Planes libres E8: «Pagar ahora» en los 3 días después de que el cobro con tarjeta no pasó.
+router.use('/venues/:venueId/plan/pagar-ahora', authenticateTokenMiddleware, pagarAhoraRoutes)
+// Planes libres D5: alguien tocó una función que su plan no incluye (de ahí sale el «Sube a <plan>» del correo de fin de plan).
+router.post(
+  '/venues/:venueId/plan/toque-cerrado',
+  authenticateTokenMiddleware,
+  checkPermission('billing:subscriptions:read'),
+  validateRequest(toqueCerradoSchema) as RequestHandler,
+  planesLibresController.toqueCerrado,
+)
 
 // Minimal plan-tier gating signal ({ tier, grandfathered, exempt }) readable by EVERY venue role.
 // The dashboard FeatureGate (useVenueTier) runs this on EVERY page for EVERY role to decide whether
@@ -2396,8 +2458,10 @@ router.post(
 router.get(
   '/venues/:venueId/plan/downgrade-preview',
   authenticateTokenMiddleware,
-  checkPermission('billing:subscriptions:read'),
-  validateRequest(planParamsSchema) as RequestHandler,
+  // hz:11b514ad:D1: trae nombre, correo y puesto de cada persona para ELEGIR quién se queda al bajar de plan; sólo la piden los
+  // botones de cambiar o cancelar el plan (que ya exigen «Gestionar»). «Ver suscripciones» sólo ve el plan.
+  checkPermission('billing:subscriptions:manage'),
+  validateRequest(downgradePreviewSchema) as RequestHandler,
   venueController.getVenueDowngradePreview,
 )
 
@@ -2481,11 +2545,10 @@ router.post(
  *     tags: [Venues]
  *     summary: Apply a cancellation-retention offer to the base plan
  *     description: >-
- *       Applies a retention offer to the venue's base-plan Stripe subscription so a
- *       merchant about to cancel stays: 'discount' (default) applies a 30%-off-3-months
- *       coupon (RETENTION_30_3M); 'pause' pauses collection for ~2 months. Requires an
- *       active base plan. Anti-abuse: refused (400) if the subscription already carries a
- *       discount.
+ *       Applies the retention discount to the venue's base-plan Stripe subscription so a
+ *       merchant about to cancel stays: a 30%-off-3-months coupon (RETENTION_30_3M).
+ *       Requires an active base plan. Anti-abuse: refused (400) if the subscription already
+ *       carries a discount. 'pause' was retired: it answers 400 PAUSE_OFFER_RETIRED.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - { name: venueId, in: path, required: true, schema: { type: string } }
@@ -2497,7 +2560,7 @@ router.post(
  *             properties:
  *               offer:
  *                 type: string
- *                 enum: [discount, pause]
+ *                 enum: [discount]
  *                 default: discount
  *     responses:
  *       200: { description: Updated PlanState }
@@ -2710,7 +2773,8 @@ router.put(
 router.post(
   '/venues/:venueId/setup-intent',
   authenticateTokenMiddleware,
-  checkPermission('venues:manage'),
+  // La tarjeta del plan se administra con su propio permiso, como la lista, «Predeterminada» y «Eliminar» (hz:54570a1c:D4).
+  checkPermission('billing:payment-methods:manage'),
   venueController.createVenueSetupIntent,
 )
 
@@ -3383,7 +3447,8 @@ router.get(
 router.post(
   '/venues/:venueId/invoices/:invoiceId/retry',
   authenticateTokenMiddleware,
-  checkPermission('billing:history:read'),
+  // hz:11b514ad:D1 (founder, 21-dic): reintentar COBRA la tarjeta guardada; «Ver historial» no basta (como «Pagar ahora» en «Tu plan»).
+  checkPermission('billing:subscriptions:manage'),
   venueFeatureController.retryInvoicePayment,
 )
 
@@ -3783,6 +3848,23 @@ router.post(
   confirmOrderPriceContractController,
 )
 
+// hz:9509ef76:D2: el dueño comprueba con el comprobante del cliente si lo cobrado en una app fue crédito o débito (sólo para la factura).
+router.get(
+  '/venues/:venueId/orders/:orderId/forma-de-pago-comprobada',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:view'),
+  formaDePagoDeLaVentaController,
+)
+router.post(
+  '/venues/:venueId/orders/:orderId/forma-de-pago-comprobada',
+  authenticateTokenMiddleware,
+  validateRequest(formaDePagoComprobadaSchema),
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:configure'),
+  confirmarFormaDePagoController,
+)
+
 // ---- CFDI list (paginated) — MUST be registered BEFORE /:cfdiId so bare /cfdi is matched first ----
 router.get(
   '/venues/:venueId/cfdi',
@@ -3800,6 +3882,15 @@ router.get(
   checkFeatureAccess('CFDI'),
   checkPermission('cfdi:view'),
   extraccionesPendientesController,
+)
+// hz:0f68e878:D1 (opción C): los productos del menú que se facturan con la clave genérica 01010101 (aviso de Facturación). Sólo lectura,
+// mismo permiso que la lista. ANTES de /:cfdiId, o `productos-sin-clave` se leería como un id.
+router.get(
+  '/venues/:venueId/cfdi/productos-sin-clave',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('CFDI'),
+  checkPermission('cfdi:view'),
+  productosSinClaveSatController,
 )
 
 // ---- CFDI lifecycle: status read + cancel ----
@@ -4779,6 +4870,8 @@ router.use('/venues/:venueId/google-calendar', authenticateTokenMiddleware, goog
 
 // Credit Packs / Bundles (multi-product packages with credits)
 router.use('/venues/:venueId/credit-packs', authenticateTokenMiddleware, creditPackRoutes)
+// El paquete vendido en la tienda, en su folio: su estado y la puerta que lo devuelve (hz:433063d4:D18)
+router.use('/venues/:venueId/orders/:orderId/credit-packs', authenticateTokenMiddleware, creditPackFolioRoutes)
 
 // Tarjetas de regalo (fase 1a): ajustes, lista, detalle con su libreta, acciones de gerente, cancelar una venta, reportes
 // para el contador y exportación de saldos vivos. Permisos `giftCards:*` dentro del sub-router; el plan sólo al prender (R9).
@@ -5129,6 +5222,40 @@ router.put(
   checkPermission('tpv:update'),
   validateRequest(updateTpvSchema),
   tpvController.updateTpv,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/tpv/{tpvId}/caja:
+ *   put:
+ *     tags: [Terminals]
+ *     summary: Elegir la caja de un aparato (varias cajas). Aplica desde el siguiente cobro; lo ya cobrado no se mueve.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: venueId, required: true, schema: { type: string } }
+ *       - { in: path, name: tpvId, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [id]
+ *             properties:
+ *               id: { type: string, nullable: true, description: 'null = «Caja principal»' }
+ *               ninguna: { type: boolean, description: '«Ninguna»: el aparato no maneja efectivo (nunca en una TPV)' }
+ *     responses:
+ *       200: { description: '{ caja: { id, nombre, ninguna, efectiva }, cambio, efectivoHoyEnLaAnterior: { cents, cajaNombre } | null }' }
+ *       400: { description: 'APP_VIEJA_PARA_OTRA_CAJA · CAJA_NINGUNA_NO_EN_TPV · CAJA_DE_OTRA_SUCURSAL · CAJA_ARCHIVADA' }
+ *       403: { description: 'Sin cash-registers:manage («Administrar cajas»)' }
+ *       409: { description: 'TERMINAL_MOVED: el aparato ya no es de esta sucursal' }
+ */
+router.put(
+  '/venues/:venueId/tpv/:tpvId/caja',
+  authenticateTokenMiddleware,
+  checkPermission('cash-registers:manage'),
+  validateRequest(setCajaDelAparatoSchema),
+  tpvController.setCajaDelAparatoHandler,
 )
 
 /**
@@ -5533,6 +5660,12 @@ router.get(
  *                   maximum: 100
  *               requirePinLogin:
  *                 type: boolean
+ *               screenLockEnabled:
+ *                 type: boolean
+ *                 description: Bloqueo de pantalla con PIN (sólo POS_ANDROID y POS_DESKTOP). Sólo dueño, administrador o superadmin (403 si no)
+ *               screenLockMinutes:
+ *                 type: integer
+ *                 enum: [1, 2, 5, 10]
  *     responses:
  *       200:
  *         description: Settings updated successfully
@@ -5757,7 +5890,8 @@ router.post(
   '/tpv/:terminalId/command',
   authenticateTokenMiddleware,
   bindTpvCommandTarget,
-  checkPermission('tpv:command'),
+  // Cada tipo pide su casilla («Bloquear», «Reiniciar»…) o, si no tiene, «Enviar comandos remotos» (hz:30cef9bc:D2).
+  checkPermisoDelComando(req => req.body?.command),
   soloElDuenoBorraDeFabrica(req => req.body?.command),
   tpvController.sendTpvCommand,
 )
@@ -5860,7 +5994,8 @@ router.post(
   '/venues/:venueId/tpv/:terminalId/command',
   authenticateTokenMiddleware,
   bindTpvCommandTarget,
-  checkPermission('tpv:command'),
+  // Cada tipo pide su casilla («Bloquear», «Reiniciar»…) o, si no tiene, «Enviar comandos remotos» (hz:30cef9bc:D2).
+  checkPermisoDelComando(req => req.body?.command),
   soloElDuenoBorraDeFabrica(req => req.body?.command),
   tpvController.sendTpvCommand,
 )
@@ -5935,6 +6070,7 @@ router.post(
   validateRequest(sendCommandSchema),
   // El `confirmationPin` que exige el esquema para FACTORY_RESET no se valida contra nada: el candado es este permiso.
   soloElDuenoBorraDeFabrica(req => req.body?.commandType),
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType], ['tpv-commands:write']),
   tpvCommandController.sendCommand,
 )
 
@@ -6033,11 +6169,20 @@ router.get(
  *       400:
  *         description: Invalid request (FACTORY_RESET not allowed in bulk)
  */
+// Comandos masivos, programados y geovallas (estas rutas, las de /scheduled y las de /geofence) piden el nombre de su casilla
+// (`tpv:command:bulk|schedule|geofence`), no `tpv-commands:*`, que ningún conjunto puede guardar (hz:58b9ff48:D1). Y también
+// `tpv:command` («Enviar comandos remotos»): en lote, programado o por geovalla nunca se manda más que con un comando suelto.
+const sinPermisoDe = (casilla: string) => `Para esto necesitas «${casilla}» y «Enviar comandos remotos». Pídeselo a tu administrador.`
+const SIN_PERMISO_COMANDOS_MASIVOS = sinPermisoDe('Enviar comandos masivos')
+const SIN_PERMISO_COMANDOS_PROGRAMADOS = sinPermisoDe('Programar comandos')
+const SIN_PERMISO_GEOVALLAS = sinPermisoDe('Gestionar geovallas')
 router.post(
   '/venues/:venueId/tpv-commands/bulk',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:bulk'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   validateRequest(bulkCommandSchema),
+  // En lote, cada tipo pide además su casilla («Bloquear», «Reiniciar»…) y lo de Avoqado sigue siendo de Avoqado (hz:30cef9bc:D2).
+  exigirPermisoDelTipoDeComandoMw(req => [req.body?.commandType], ['tpv:command:bulk', 'tpv:command']),
   tpvCommandController.sendBulkCommand,
 )
 
@@ -6075,7 +6220,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/bulk-operations',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   validateRequest(bulkOperationsQuerySchema),
   tpvCommandController.getBulkOperations as any,
 )
@@ -6108,7 +6253,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/bulk-operations/:operationId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:bulk', 'tpv:command'], SIN_PERMISO_COMANDOS_MASIVOS),
   tpvCommandController.getBulkOperationStatus,
 )
 
@@ -6158,38 +6303,6 @@ router.get(
   checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
   validateRequest(commandHistoryQuerySchema),
   tpvCommandController.getCommandHistory as any,
-)
-
-/**
- * @openapi
- * /api/v1/dashboard/venues/{venueId}/tpv-commands/{commandId}:
- *   get:
- *     tags: [TPV Remote Commands]
- *     summary: Get command status and details
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - name: venueId
- *         in: path
- *         required: true
- *         schema:
- *           type: string
- *       - name: commandId
- *         in: path
- *         required: true
- *         schema:
- *           type: string
- *     responses:
- *       200:
- *         description: Command details retrieved
- *       404:
- *         description: Command not found
- */
-router.get(
-  '/venues/:venueId/tpv-commands/:commandId',
-  authenticateTokenMiddleware,
-  checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
-  tpvCommandController.getCommandStatus,
 )
 
 /**
@@ -6322,7 +6435,7 @@ router.post(
 router.post(
   '/venues/:venueId/tpv-commands/scheduled',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(createScheduledCommandSchema),
   tpvCommandController.createScheduledCommand,
 )
@@ -6364,7 +6477,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/scheduled',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(scheduledCommandsQuerySchema),
   tpvCommandController.getScheduledCommands as any,
 )
@@ -6397,7 +6510,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   tpvCommandController.getScheduledCommand,
 )
 
@@ -6444,7 +6557,7 @@ router.get(
 router.put(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   validateRequest(updateScheduledCommandSchema),
   tpvCommandController.updateScheduledCommand,
 )
@@ -6477,7 +6590,7 @@ router.put(
 router.delete(
   '/venues/:venueId/tpv-commands/scheduled/:scheduleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:schedule'),
+  checkTodosLosPermisos(['tpv:command:schedule', 'tpv:command'], SIN_PERMISO_COMANDOS_PROGRAMADOS),
   tpvCommandController.deleteScheduledCommand,
 )
 
@@ -6545,7 +6658,7 @@ router.delete(
 router.post(
   '/venues/:venueId/tpv-commands/geofence',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(createGeofenceRuleSchema),
   tpvCommandController.createGeofenceRule,
 )
@@ -6587,7 +6700,7 @@ router.post(
 router.get(
   '/venues/:venueId/tpv-commands/geofence',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(geofenceRulesQuerySchema),
   tpvCommandController.getGeofenceRules as any,
 )
@@ -6620,7 +6733,7 @@ router.get(
 router.get(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:read'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   tpvCommandController.getGeofenceRule,
 )
 
@@ -6665,7 +6778,7 @@ router.get(
 router.put(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   validateRequest(updateGeofenceRuleSchema),
   tpvCommandController.updateGeofenceRule,
 )
@@ -6698,8 +6811,42 @@ router.put(
 router.delete(
   '/venues/:venueId/tpv-commands/geofence/:ruleId',
   authenticateTokenMiddleware,
-  checkPermission('tpv-commands:geofence'),
+  checkTodosLosPermisos(['tpv:command:geofence', 'tpv:command'], SIN_PERMISO_GEOVALLAS),
   tpvCommandController.deleteGeofenceRule,
+)
+
+// Va DESPUÉS de /scheduled y /geofence (hz:58b9ff48:D1): antes, «:commandId» se tragaba `scheduled` y `geofence` y sus listas
+// contestaban «Command scheduled not found».
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/tpv-commands/{commandId}:
+ *   get:
+ *     tags: [TPV Remote Commands]
+ *     summary: Get command status and details
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - name: venueId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - name: commandId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Command details retrieved
+ *       404:
+ *         description: Command not found
+ */
+router.get(
+  '/venues/:venueId/tpv-commands/:commandId',
+  authenticateTokenMiddleware,
+  checkPermission('tpv:command'), // ídem la lectura de la lista: mismo permiso que el panel
+  tpvCommandController.getCommandStatus,
 )
 
 // =====================================================
@@ -6932,6 +7079,15 @@ router.get(
   generalStatsController.getBasicMetricsDetails,
 )
 
+// Asana 1221065540549451 (dirección B): el desglose de ventas del Inicio, aparte para que nada lo espere.
+router.get(
+  '/venues/:venueId/basic-metrics/ventas',
+  authenticateTokenMiddleware,
+  checkPermission('analytics:read'),
+  validateRequest(z.object({ query: BasicMetricsQuerySchema })),
+  generalStatsController.getVentasDelInicio,
+)
+
 router.get(
   '/venues/:venueId/basic-metrics',
   authenticateTokenMiddleware,
@@ -7024,6 +7180,63 @@ router.get(
   checkPermission('analytics:read'),
   validateRequest(z.object({ query: GeneralStatsQuerySchema })),
   generalStatsController.getExtendedMetrics,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/ventas-por-hora-laboral:
+ *   get:
+ *     tags: [Dashboard Analytics]
+ *     summary: Ventas por hora laboral (lo cobrado ÷ horas del checador) en días de negocio
+ *     description: |
+ *       Lo cobrado (la regla de «Total ventas»: cobros por su hora real, sin propina) y los segundos registrados en el checador,
+ *       los dos en la MISMA ventana: los días de negocio `desde`…`hasta`, de 4:00 a. m. a 4:00 a. m. del día siguiente en la zona
+ *       del negocio. Trae también el periodo de comparación (`anteriorDesde`…`anteriorHasta`, o los mismos días justo antes; cortado a la misma hora si el actual va a la
+ *       mitad, movido lo mismo que el periodo). `ventasPorHora` = lo cobrado ÷ las horas, al centavo. Sin `attendance:read` contesta
+ *       `{ sinPermiso: 'attendance:read' }` sin consultar.
+ *     parameters:
+ *       - { in: path, name: venueId, required: true, schema: { type: string } }
+ *       - { in: query, name: desde, required: true, schema: { type: string, format: date }, description: Primer día de negocio }
+ *       - { in: query, name: hasta, required: true, schema: { type: string, format: date }, description: Último día de negocio (máximo 366 días) }
+ *       - { in: query, name: anteriorDesde, required: false, schema: { type: string, format: date }, description: 'Primer día del periodo de comparación (con anteriorHasta; antes de desde). Sin él, los mismos días justo antes' }
+ *       - { in: query, name: anteriorHasta, required: false, schema: { type: string, format: date }, description: Último día del periodo de comparación }
+ *       - { in: query, name: mover, required: false, schema: { type: string, example: P1M }, description: 'Cuánto se movió la comparación (ISO 8601). Si el periodo va a la mitad, la comparación se corta a la misma hora movida eso. Sin él, los días entre desde y anteriorDesde' }
+ *     responses:
+ *       200:
+ *         description: 'Los dos periodos, o { sinPermiso }'
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 sinPermiso: { type: string, example: 'attendance:read' }
+ *                 checadorApagado: { type: boolean, description: El checador está apagado hoy }
+ *                 actual:
+ *                   type: object
+ *                   description: 'El periodo pedido, o { noEmpieza: true, inicio } si su primer día de negocio todavía no empieza'
+ *                   properties:
+ *                     inicio: { type: string, format: date-time }
+ *                     fin: { type: string, format: date-time, description: Exclusivo; nunca después de ahora }
+ *                     enCurso: { type: boolean }
+ *                     cobrado: { type: number, description: Pesos }
+ *                     segundos: { type: number, description: Segundos registrados en el checador dentro de la ventana }
+ *                     checadas: { type: integer }
+ *                     porRevisar: { type: integer, description: 'Salidas olvidadas, turnos de más de 24 h y personas con checadas encimadas' }
+ *                     noEmpieza: { type: boolean }
+ *                     legacyUnavailable: { type: boolean, description: Lo cobrado puede estar incompleto }
+ *                     ventasPorHora: { type: number, nullable: true, description: 'Pesos por hora al centavo; null sin horas, con el checador apagado o con cobros por leer' }
+ *                 anterior: { type: object, nullable: true, description: 'Misma forma que actual; null si el actual no empieza' }
+ *       400: { description: 'Fechas inválidas, al revés o de más de 366 días' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ *       404: { description: Venue not found }
+ */
+router.get(
+  '/venues/:venueId/ventas-por-hora-laboral',
+  authenticateTokenMiddleware,
+  checkPermission('analytics:read'),
+  validateRequest(z.object({ query: VentasPorHoraLaboralQuerySchema })),
+  generalStatsController.getVentasPorHoraLaboral,
 )
 
 // ==========================================
@@ -7865,6 +8078,30 @@ router.get(
 
 /**
  * @openapi
+ * /api/v1/dashboard/venues/{venueId}/product-brands:
+ *   get:
+ *     tags: [Products]
+ *     summary: Marcas de los productos del negocio (hz:5fad4f26:D18)
+ *     description: "Para el selector «Marca» de la ficha del producto. Una por marca: las formas que sólo cambian en mayúsculas, acentos o espacios salen juntas, con la que más productos usan."
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
+ *     responses:
+ *       200:
+ *         description: "{ data: [{ name, products }] }"
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.get(
+  '/venues/:venueId/product-brands',
+  authenticateTokenMiddleware,
+  checkPermission('menu:read'),
+  validateRequest(VenueIdParamsSchema),
+  productController.getProductBrandsHandler,
+)
+
+/**
+ * @openapi
  * /api/v1/dashboard/venues/{venueId}/products/{productId}:
  *   get:
  *     tags: [Products]
@@ -8299,7 +8536,7 @@ router.get(
  *             properties:
  *               role: { type: string, enum: [OWNER, ADMIN, MANAGER, WAITER, CASHIER, KITCHEN, HOST, VIEWER] }
  *               active: { type: boolean }
- *               pin: { type: string, pattern: '^\d{4,6}$' }
+ *               pin: { type: string, pattern: '^(?!\d{8}$)\d{4,10}$' }
  *     responses:
  *       200:
  *         description: Team member updated successfully
@@ -8308,6 +8545,41 @@ router.get(
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
  */
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/team/seat-cap/reactivate:
+ *   post:
+ *     tags: [Team Management]
+ *     summary: «Volver a activarlas» — prende a quienes el tope de usuarios del plan apagó (hz:4f44541a:D13)
+ *     description: >-
+ *       Volver a un plan de pago ya no prende a nadie solo. De las personas del aviso (staffVenueIds), prende a las que el
+ *       tope apagó y siguen en la organización, de rango no mayor que el de quien pide, hasta el espacio del plan (activos
+ *       + invitaciones pendientes). Deja bitácora SEAT_CAP_RESTORED.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [staffVenueIds]
+ *             properties:
+ *               staffVenueIds: { type: array, items: { type: string }, minItems: 1, maxItems: 100 }
+ *     responses:
+ *       200: { description: '{ restored, cap, remaining }' }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.post(
+  '/venues/:venueId/team/seat-cap/reactivate',
+  authenticateTokenMiddleware,
+  checkPermission('teams:update'),
+  validateRequest(ReactivateSeatCapSuspendedSchema),
+  teamController.reactivateSeatCapSuspended,
+)
+
 router.patch(
   '/venues/:venueId/team/:teamMemberId',
   authenticateTokenMiddleware,
@@ -8382,6 +8654,35 @@ router.get(
   checkPermission('teams:delete'),
   validateRequest(TeamMemberParamsSchema),
   teamController.getDeactivationImpact,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/team/{teamMemberId}/dactilar:
+ *   delete:
+ *     tags: [Team Management]
+ *     summary: Quitar la huella de una persona (la que se vio en su ficha)
+ *     description: |
+ *       Huella en lugar del PIN. Quita la huella vigente de la persona sólo si sigue siendo la revisión que viste en la ficha
+ *       (`huellaDactilar.revision`); si ya había cambiado o ya no estaba, lo dice y no quita nada. Pide `teams:update`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
+ *       - { name: teamMemberId, in: path, required: true, schema: { type: string, format: cuid } }
+ *       - { name: revision, in: query, required: true, schema: { type: string, format: cuid } }
+ *     responses:
+ *       200: { description: "{ quitada: true } o { quitada: false, motivo: 'ya-no-estaba' | 'cambio' }" }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ *       503: { description: HUELLA_REINTENTA (un cruce con otra operación; nada se escribió, se puede reintentar) }
+ */
+router.delete(
+  '/venues/:venueId/team/:teamMemberId/dactilar',
+  authenticateTokenMiddleware,
+  validateRequest(QuitarDactilarSchema), // antes del permiso: una petición sin `revision` no gasta la autorización de un gerente
+  checkPermission('teams:update'),
+  teamController.quitarDactilar,
 )
 
 router.put(
@@ -9000,6 +9301,13 @@ router.get(
   checkPermission('shifts:read'),
   marcarPermiso(PERMISO_VER_ESPERADO, 'puedeVerEsperado'),
   cashDrawerController.getDrawerSessions,
+)
+// hz:de3ca3e4:D1 (plan v12 §4): «Efectivo sin corte», la misma lista que el POS. Son cobros, no el esperado de una caja: `payments:read`.
+router.get(
+  '/venues/:venueId/cash-without-drawer',
+  authenticateTokenMiddleware,
+  checkPermission('payments:read'),
+  cashDrawerController.getEfectivoSinCorte,
 )
 
 // ── Máquina de efectivo · «Cobros de la máquina en duda» (fase 1a, R4-4) ────────────────────────────────────────────
@@ -10070,17 +10378,42 @@ router.get(
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - permissions
+ *             description: Manda `permissions` (lista completa, paneles viejos) o `cambios` (sólo las casillas que se movieron).
  *             properties:
  *               permissions:
  *                 type: array
  *                 items:
  *                   type: string
  *                 example: ["menu:read", "menu:create", "orders:read"]
+ *               cambios:
+ *                 type: object
+ *                 description: «Permisos como Square» (hz:e255fb63:D3). Sólo las casillas que el dueño tocó; se aplican sobre lo guardado y el puesto queda como lista exacta. Va con `version`.
+ *                 properties:
+ *                   marcar: { type: array, items: { type: string } }
+ *                   desmarcar: { type: array, items: { type: string } }
+ *                   accesoTotal: { type: boolean, description: 'true prende «Todos los permisos»; false lo apaga conservando lo demás' }
+ *               version:
+ *                 type: string
+ *                 description: La `version` del GET (`updatedAt` de la fila o `fabrica`). Si el puesto cambió desde entonces, 409 EDITOR_DESACTUALIZADO.
+ *               apariencia:
+ *                 type: object
+ *                 description: D12 (rumbo C). La Apariencia del puesto en el MISMO guardado y la misma transacción; sólo los campos que el dueño tocó. Pide `role-config:update` y va con `versionApariencia`.
+ *                 properties:
+ *                   displayName: { type: string, maxLength: 50 }
+ *                   description: { type: string, maxLength: 200, description: 'vacía = sin descripción' }
+ *                   color: { type: string, nullable: true, description: '#RRGGBB, o null para quitarlo' }
+ *                   showAsSeller: { type: boolean }
+ *               editorDePermisos:
+ *                 type: integer
+ *                 description: 'Con qué editor guarda el panel (4d-1). Menor que el del SERVIDOR, o sin él ⇒ 409 PANEL_DESACTUALIZADO («recarga la página del navegador») y no se escribe nada. También en crear y editar un conjunto.'
+ *               versionApariencia:
+ *                 type: string
+ *                 description: 'La `versionApariencia` del GET (`updatedAt` de su fila o `fabrica`). Si cambió, 409 EDITOR_DESACTUALIZADO y no se escribe nada. También sin `apariencia` (sólo casillas): un cambio ajeno del nombre da 409.'
  *     responses:
  *       200:
  *         description: Permissions updated successfully
+ *       409:
+ *         description: «Permisos como Square» — PANEL_DESACTUALIZADO (el panel es de antes de un cambio de significado de las casillas), EDITOR_DESACTUALIZADO (el puesto cambió desde que se leyó, el editor no mandó una dependencia, o la migración a lista exacta todavía no corre), o PUESTO_CON_LISTA_EXACTA (un panel viejo intenta reescribir una lista exacta). Un 400 PERMISO_NECESARIO dice qué casilla marcada necesita la que se quitó.
  *       400: { $ref: '#/components/responses/BadRequestError' }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
@@ -10089,6 +10422,7 @@ router.put(
   '/venues/:venueId/role-permissions/:role',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   rolePermissionController.updateRolePermissions,
 )
 
@@ -10111,6 +10445,12 @@ router.put(
  *         required: true
  *         schema:
  *           type: string
+ *       - in: query
+ *         name: versionApariencia
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: D12 (opcional). La `versionApariencia` que leyó el editor; si otra persona cambió la Apariencia, 409 EDITOR_DESACTUALIZADO.
  *     responses:
  *       200:
  *         description: Reverted to default permissions
@@ -10167,6 +10507,7 @@ router.post(
   '/venues/:venueId/permission-sets',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   validateRequest(CreatePermissionSetSchema),
   permissionSetController.create,
 )
@@ -10175,6 +10516,7 @@ router.put(
   '/venues/:venueId/permission-sets/:id',
   authenticateTokenMiddleware,
   checkPermission('settings:manage'),
+  exigirEditorDePermisosAlDia,
   validateRequest(UpdatePermissionSetSchema),
   permissionSetController.update,
 )
@@ -10574,6 +10916,61 @@ router.post(
   customerController.createCustomer,
 )
 
+// hz:c222f6db:D1 · Importar clientas con su paquete vigente (Excel). Un paquete se regala sin cobrarlo: además de crear clientas pide los dos
+// permisos de paquetes, y sólo si algún renglón trae uno.
+const permisoDePaquetesSiTraen: RequestHandler = (req, res, next) =>
+  req.body.rows.some((r: { paquete?: string }) => r.paquete?.trim()) ? permisoDePaquetesAlImportar(req, res, next) : next()
+const permisoDePaquetesAlImportar = checkTodosLosPermisos(
+  ['creditPacks:sell', 'creditPacks:update'],
+  'Para importar paquetes necesitas permiso para venderlos y para editarlos. Sin la columna Paquete sí puedes importar a los clientes.',
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/customers/import/preview:
+ *   post:
+ *     tags: [Customer Management]
+ *     summary: Preview an import of customers with the package they already had (writes nothing)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: What would happen with each row }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.post(
+  '/venues/:venueId/customers/import/preview',
+  authenticateTokenMiddleware,
+  checkPermission('customers:create'),
+  validateRequest(PrevisualizarImportacionSchema),
+  permisoDePaquetesSiTraen,
+  customerController.previewCustomerImport,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/customers/import:
+ *   post:
+ *     tags: [Customer Management]
+ *     summary: Import up to 50 previewed rows; repeating the same request is safe
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Result of each row }
+ *       400: { $ref: '#/components/responses/BadRequestError' }
+ *       403: { $ref: '#/components/responses/ForbiddenError' }
+ */
+router.post(
+  '/venues/:venueId/customers/import',
+  authenticateTokenMiddleware,
+  checkPermission('customers:create'),
+  validateRequest(ImportarClientasSchema),
+  permisoDePaquetesSiTraen,
+  customerController.importCustomers,
+)
+
 /**
  * @openapi
  * /api/v1/dashboard/venues/{venueId}/customers/{customerId}:
@@ -10620,6 +11017,7 @@ router.put(
   '/venues/:venueId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('customers:update'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(UpdateCustomerSchema),
   customerController.updateCustomer,
 )
@@ -10651,8 +11049,30 @@ router.delete(
   '/venues/:venueId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('customers:delete'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerParamsSchema),
   customerController.deleteCustomer,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/customers/{customerId}/deletion-preview:
+ *   get:
+ *     tags: [Customers]
+ *     summary: Lo que pierde un cliente al eliminarlo (puntos, sellos, premios) y lo que todavía frena la eliminación
+ *     parameters:
+ *       - { name: venueId, in: path, required: true, schema: { type: string } }
+ *       - { name: customerId, in: path, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: '{ puntos, sellos, premios, frenos: [{ tipo, texto, monto? }] }' }
+ *       404: { $ref: '#/components/responses/NotFoundError' }
+ */
+router.get(
+  '/venues/:venueId/customers/:customerId/deletion-preview',
+  authenticateTokenMiddleware,
+  checkPermission('customers:delete'),
+  validateRequest(CustomerParamsSchema),
+  customerController.getCustomerDeletionPreview,
 )
 
 /**
@@ -10707,6 +11127,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/settle-balance',
   authenticateTokenMiddleware,
   checkPermission('customers:settle-balance'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerParamsSchema),
   customerController.settleCustomerBalance,
 )
@@ -10752,6 +11173,7 @@ router.patch(
   // bloqueada el día que vuelva a contratar.
   checkFeatureAccess('RESERVATIONS'),
   checkPermission('customers:approve'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(CustomerApprovalDecisionSchema),
   customerController.decideCustomerApproval,
 )
@@ -11710,6 +12132,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/redeem',
   authenticateTokenMiddleware,
   checkPermission('loyalty:redeem'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(RedeemPointsSchema),
   loyaltyController.redeemPoints,
 )
@@ -11752,6 +12175,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/adjust',
   authenticateTokenMiddleware,
   checkPermission('loyalty:adjust'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(AdjustPointsSchema),
   loyaltyController.adjustPoints,
 )
@@ -11800,6 +12224,7 @@ router.post(
   '/venues/:venueId/customers/:customerId/loyalty/stamps/adjust',
   authenticateTokenMiddleware,
   checkPermission('loyalty:adjust'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(AdjustStampsSchema),
   loyaltyController.adjustStampsHandler,
 )
@@ -11980,21 +12405,7 @@ router.get(
   validateRequest(
     z.object({
       params: DiscountVenueParamsSchema,
-      query: z.object({
-        from: z.string().max(40, 'La fecha inicial no es válida').optional(),
-        to: z.string().max(40, 'La fecha final no es válida').optional(),
-        reason: z.string().max(100, 'El motivo es demasiado largo').optional(),
-        page: z.coerce
-          .number({ invalid_type_error: 'La página debe ser un número' })
-          .int('La página debe ser un número entero')
-          .min(1, 'La página empieza en 1')
-          .optional(),
-        pageSize: z.coerce
-          .number({ invalid_type_error: 'El tamaño de página debe ser un número' })
-          .int('El tamaño de página debe ser un número entero')
-          .min(1, 'El tamaño de página mínimo es 1')
-          .optional(),
-      }),
+      query: appliedDiscountsQuerySchema,
     }),
   ),
   discountController.getAppliedDiscounts,
@@ -12276,6 +12687,7 @@ router.delete(
   '/venues/:venueId/discounts/:discountId/customers/:customerId',
   authenticateTokenMiddleware,
   checkPermission('discounts:update'),
+  fichaJuntadaTrasPermiso, // hz:95925cb6:D13: después del permiso (Codex r6 #4)
   validateRequest(
     z.object({
       params: z.object({
@@ -13017,6 +13429,18 @@ router.put(
   checkPermission('venues:update'),
   validateRequest(UpdateVenueSettingsSchema),
   venueSettingsController.updateVenueSettings,
+)
+
+/**
+ * GET /api/v1/dashboard/venues/{venueId}/settings/cash-rounding-preview
+ * Redondeo de efectivo: la vista previa con las ventas del negocio (últimos 30 días, aproximada). Sólo lectura, una agregación
+ * acotada. Mismo permiso que editar los ajustes: la ve quien puede cambiar el modo.
+ */
+router.get(
+  '/venues/:venueId/settings/cash-rounding-preview',
+  authenticateTokenMiddleware,
+  checkPermission('venues:update'),
+  venueSettingsController.getCashRoundingPreview,
 )
 
 /**

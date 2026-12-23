@@ -24,6 +24,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import emailService from '@/services/email.service'
 import { conNegocio } from '@/services/demo/candadoDemo'
+import { escapeHtml } from '../../controllers/public/publicHtml'
 
 /** Con dos créditos o menos se avisa: da tiempo a renovar sin quedarse a medias. */
 export const LOW_CREDITS_THRESHOLD = 2
@@ -77,12 +78,13 @@ export async function enqueueNightlyOutreach(args: { now: Date; venueId?: string
         customerId: true,
         expiresAt: true,
         creditPack: { select: { name: true } },
-        itemBalances: { select: { remainingQuantity: true } },
+        itemBalances: { select: { remainingQuantity: true, unlimited: true } },
       },
     })
 
     for (const p of purchases) {
-      const remaining = p.itemBalances.reduce((sum, b) => sum + b.remainingQuantity, 0)
+      // D679 (N9): un Ilimitado no cuenta como «pocas clases» (ni como muchas): sólo suman los renglones normales.
+      const remaining = p.itemBalances.filter(b => !b.unlimited).reduce((sum, b) => sum + b.remainingQuantity, 0)
       const lowCredits = remaining > 0 && remaining <= LOW_CREDITS_THRESHOLD
       const expiringSoon = p.expiresAt != null && p.expiresAt > args.now && p.expiresAt <= expiringBefore
 
@@ -109,7 +111,8 @@ export async function enqueueNightlyOutreach(args: { now: Date; venueId?: string
             event: event as never,
             dedupeKey: key,
             paymentLinkUrl: url,
-            payload: { packName: p.creditPack?.name ?? null, remaining, expiresAt: p.expiresAt },
+            // `purchaseId` (hz:79185340:D6): al entregar se revisa que «vence pronto» siga siendo cierto.
+            payload: { packName: p.creditPack?.name ?? null, remaining, expiresAt: p.expiresAt, purchaseId: p.id },
           },
         })
         enqueued++
@@ -169,6 +172,23 @@ export async function sweepOnce(args: { now: Date; batchSize?: number }): Promis
     },
   })
 
+  // hz:79185340:D6: entre encolar de noche y entregar, la clienta pudo cancelar su primera clase (la compra vuelve a «sin
+  // estrenar», sin fecha) o su fecha pudo irse más lejos: ese «vence pronto» ya no es cierto. Una sola lectura para todo el
+  // lote, y sólo de los renglones que traen el id; los de antes (sin id) no leen nada y salen como siempre.
+  const vencenPronto = rows.flatMap(r => (r.event === 'PACK_EXPIRING' ? [(r.payload as { purchaseId?: string } | null)?.purchaseId] : []))
+  const idsAvisados = vencenPronto.filter((id): id is string => !!id)
+  const compras = new Map(
+    (idsAvisados.length
+      ? await prisma.creditPackPurchase.findMany({
+          where: { id: { in: idsAvisados } },
+          select: { id: true, status: true, expiresAt: true },
+          take: idsAvisados.length,
+        })
+      : []
+    ).map(c => [c.id, c]),
+  )
+  const hastaLaSemana = new Date(args.now.getTime() + EXPIRING_WITHIN_DAYS * 24 * 60 * 60 * 1000)
+
   let sent = 0
   let failed = 0
 
@@ -190,6 +210,17 @@ export async function sweepOnce(args: { now: Date; batchSize?: number }): Promis
       })
       continue
     }
+    const purchaseId = row.event === 'PACK_EXPIRING' ? (row.payload as { purchaseId?: string } | null)?.purchaseId : undefined
+    if (purchaseId) {
+      const c = compras.get(purchaseId)
+      if (!c || c.status !== 'ACTIVE' || !c.expiresAt || c.expiresAt <= args.now || c.expiresAt > hastaLaSemana) {
+        await prisma.kioskOutreachOutbox.updateMany({
+          where: casWhere,
+          data: { status: 'SKIPPED', leasedUntil: null, lastError: 'PACK_NOT_EXPIRING' },
+        })
+        continue
+      }
+    }
 
     const packName = (row.payload as { packName?: string } | null)?.packName ?? 'tu paquete'
     const isExpiring = row.event === 'PACK_EXPIRING'
@@ -205,10 +236,10 @@ export async function sweepOnce(args: { now: Date; batchSize?: number }): Promis
           to,
           subject,
           html:
-            `<p>Hola ${row.customer.firstName ?? ''},</p>` +
-            `<p>${isExpiring ? `${packName} vence pronto.` : `Ya casi terminas ${packName}.`} ` +
+            `<p>Hola ${escapeHtml(row.customer.firstName ?? '')},</p>` +
+            `<p>${isExpiring ? `${escapeHtml(packName)} vence pronto.` : `Ya casi terminas ${escapeHtml(packName)}.`} ` +
             `Puedes renovarlo cuando quieras:</p>` +
-            `<p><a href="${row.paymentLinkUrl}">Renovar en ${row.venue?.name ?? 'el estudio'}</a></p>`,
+            `<p><a href="${row.paymentLinkUrl}">Renovar en ${escapeHtml(row.venue?.name ?? 'el estudio')}</a></p>`,
           // Resend deduplica esta llave incluso si el proceso muere después de que el
           // proveedor aceptó el correo pero antes de persistir SENT.
           idempotencyKey: row.dedupeKey,

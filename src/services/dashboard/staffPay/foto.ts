@@ -25,7 +25,11 @@ export const MENSAJE_LECTURA_VENCIDA = 'La consulta tardó demasiado y se cancel
  * corre: una de 8 s en una foto de 2 s contestaba el 409 a los 8.1 s, con la base trabajando y la conexión retenida hasta el final
  * (`foto.limite.test.ts`); ahora la base la cancela al tope. El resultado para quien pregunta es el mismo 409, sólo que a tiempo.
  */
-export async function enUnaFoto<T>(fn: (tx: Db) => Promise<T>, o: { planPersonalizado?: boolean; timeoutMs?: number } = {}): Promise<T> {
+export async function enUnaFoto<T>(
+  fn: (tx: Db) => Promise<T>,
+  /** `maxWaitMs`: cuánto espera una conexión libre (10 s por defecto). */
+  o: { planPersonalizado?: boolean; timeoutMs?: number; maxWaitMs?: number } = {},
+): Promise<T> {
   const timeoutMs = Math.trunc(o.timeoutMs ?? 60_000)
   try {
     return await prisma.$transaction(
@@ -37,7 +41,7 @@ export async function enUnaFoto<T>(fn: (tx: Db) => Promise<T>, o: { planPersonal
         if (o.planPersonalizado) await runWithoutCancellation(() => tx.$executeRawUnsafe('SET LOCAL plan_cache_mode = force_custom_plan'))
         return fn(tx)
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: timeoutMs },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: o.maxWaitMs ?? 10_000, timeout: timeoutMs },
     )
   } catch (e) {
     // P2028: la transacción interactiva venció (Prisma ya la revirtió); 57014: la base canceló la sentencia al tope (B14). Es

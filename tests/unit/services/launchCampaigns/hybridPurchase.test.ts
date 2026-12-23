@@ -16,7 +16,14 @@ const keepCheck = jest.fn()
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ assertKeepSelection: (...args: unknown[]) => keepCheck(...args) }))
 const creditSource = jest.fn()
 jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: (...args: unknown[]) => creditSource(...args) }))
+// Planes editables F2, Task 12a: la cotización lee la vigente estricta y sin caché (por default, la v1).
+const mockRepartos = jest.fn()
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  repartosPublicados: (...args: unknown[]) => mockRepartos(...args),
+  olvidarRepartos: () => undefined,
+}))
 import { Prisma } from '@prisma/client'
+import { REPARTOS_V1, REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { BadRequestError } from '@/errors/AppError'
 import { createHybridQuote, getHybridReplacementOptions } from '@/services/launchCampaigns/hybridPurchase.service'
 import { compileHybridPublication } from '@/services/launchCampaigns/hybridOffer.service'
@@ -64,6 +71,7 @@ const publication = {
 }
 const input = { lines: [{ publicationId: pubId, selectedFeatureCodes: ['CFDI', 'LOYALTY_PROGRAM'] }] }
 beforeEach(() => {
+  mockRepartos.mockReset().mockResolvedValue(REPARTOS_V1)
   process.env.HYBRID_BILLING_ENABLED = 'true'
   customerBalance.mockReset().mockResolvedValue({ id: 'cus_test', balance: 0, currency: 'mxn' })
   keepCheck.mockReset().mockResolvedValue(undefined)
@@ -126,6 +134,48 @@ describe('server-owned hybrid quotes', () => {
     await expect(createHybridQuote('venue', 'staff', input)).rejects.toThrow(/incluida/i)
     prismaMock.hybridRedemption.findMany.mockResolvedValueOnce([{ campaignId, status: 'REDEEMED' }])
     await expect(createHybridQuote('venue', 'staff', input)).rejects.toThrow(/utiliz/i)
+  })
+  it('🔴 Task 12a: TODO carrito guarda la versión vigente (no sólo los que traen plan) y el inventario la recibe', async () => {
+    const V3 = {
+      vigente: 3,
+      versiones: [
+        { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+        { numero: 3, publicadaEn: new Date(), reparto: REPARTO_V1 },
+      ],
+    }
+    mockRepartos.mockResolvedValue(V3)
+    const quote = await createHybridQuote('venue', 'staff', input)
+    expect(quote.quote).toMatchObject({ offerVersion: 3 })
+    expect(mockRepartos).toHaveBeenCalledWith({ sinCache: true, estricto: true })
+    expect(inventory).toHaveBeenCalledWith('venue', expect.objectContaining({ repartos: V3 }))
+  })
+  it('🔴 Task 12a: con la vigente dañada, cotizar una función suelta es 503 y no crea nada', async () => {
+    mockRepartos.mockRejectedValue(Object.assign(new Error('rota'), { statusCode: 503, code: 'PLAN_NOT_CONFIGURED', isOperational: true }))
+    await expect(createHybridQuote('venue', 'staff', input)).rejects.toMatchObject({ statusCode: 503, code: 'PLAN_NOT_CONFIGURED' })
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
+    expect(inventory).not.toHaveBeenCalled()
+  })
+  it('🔴 Task 12a: una suelta que sigue cobrando y que el Pro que entra trae por la vigente (CFDI en v3) → no se suman: 409', async () => {
+    const pro = compileHybridPublication({ schemaVersion: 1, kind: 'PLAN', planTier: 'PRO', terms: publication.definition.terms })
+    expect(pro.includedFeatureCodes).not.toContain('CFDI')
+    prismaMock.hybridOfferPublication.findMany.mockResolvedValue([{ ...publication, ...pro, id: pubId }])
+    mockRepartos.mockResolvedValue({
+      vigente: 3,
+      versiones: [
+        { numero: 1, publicadaEn: null, reparto: REPARTO_V1 },
+        { numero: 3, publicadaEn: new Date(), reparto: { ...REPARTO_V1, PRO: [...REPARTO_V1.PRO, 'CFDI'] } },
+      ],
+    })
+    inventory.mockResolvedValue({
+      vivas: [{ subscriptionId: 'sub_cfdi', proyecciones: [{ tipo: 'FUNCION', featureCode: 'CFDI' }] }],
+      detalle: {},
+      conCambiosProgramados: [],
+    })
+    await expect(createHybridQuote('venue', 'staff', { lines: [{ publicationId: pubId }] })).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'OBLIGACIONES_INCOMPATIBLES',
+    })
+    expect(prismaMock.hybridPurchase.create).not.toHaveBeenCalled()
   })
   it('keeps new sales closed when the rollout flag is off', async () => {
     process.env.HYBRID_BILLING_ENABLED = 'false'
@@ -252,6 +302,27 @@ describe('spec §4.2: the quote checks dependencies over the whole purchase, wit
       code: 'HYBRID_DEPENDENCY_TERM',
       details: [{ featureCode: 'UPSELL_AI', requiredFeatureCode: 'UPSELL', requiredUntil: null, unit: null }],
     })
+  })
+
+  // C1 (r15 #1): un prepago futuro que trae la dependencia (UPSELL desde dentro de 7 días) no la da por disponible desde hoy: sus
+  // concesiones no entran a lo que se conserva (sólo las que ya empezaron) y la cotización responde el mismo HYBRID_DEPENDENCY_TERM de B.
+  it('(r15 #1) with a future prepago bringing the dependency, the same HYBRID_DEPENDENCY_TERM as B; retained grants exclude future ones', async () => {
+    prismaMock.venue.findUnique.mockResolvedValue({
+      id: 'venue',
+      organizationId: 'org',
+      stripeCustomerId: 'cus_test',
+      conContratosNuevos: true,
+      organization: { id: 'org', createdAt: new Date(now), email: 'test@example.test', name: 'Test' },
+    } as never)
+    prismaMock.capabilityGrant.findFirst.mockResolvedValue(null) // el prepago trae UPSELL, no UPSELL_AI
+    await expect(buy()).rejects.toMatchObject({
+      code: 'HYBRID_DEPENDENCY_TERM',
+      details: [{ featureCode: 'UPSELL_AI', requiredFeatureCode: 'UPSELL', requiredUntil: null, unit: null }],
+    })
+    expect(prismaMock.capabilityGrant.findFirst.mock.calls[0][0].where).toMatchObject({ featureCode: { in: ['UPSELL_AI'] } })
+    const retenidas = prismaMock.capabilityGrant.findMany.mock.calls.map((c: any[]) => c[0]?.where).filter((w: any) => w?.endsAt)
+    expect(retenidas.length).toBeGreaterThan(0)
+    for (const w of retenidas) expect(w.startsAt).toEqual({ lte: expect.any(Date) })
   })
 })
 

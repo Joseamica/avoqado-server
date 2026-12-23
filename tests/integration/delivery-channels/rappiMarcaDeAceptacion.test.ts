@@ -36,11 +36,9 @@ describe('marca de aceptación de Rappi contra Postgres', () => {
   afterAll(async () => {
     // Sin ids propios no se borra nada: un filtro vacío NO debe convertirse en «todas las filas».
     if (creados.length === 0) return
-    try {
-      await prisma.deliveryOrderEvent.deleteMany({ where: { id: { in: creados } } })
-    } catch (e) {
-      console.error(`marca-it ${sufijo}: la limpieza falló (quedaron filas propias)`, e)
-    }
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+    // tragaba y las filas propias se quedaban en la base de pruebas sin que nadie lo viera (hz:52819893:D13).
+    await prisma.deliveryOrderEvent.deleteMany({ where: { id: { in: creados } } })
   })
 
   /** Un evento propio ya reclamado; devuelve su id y el token del reclamo. */

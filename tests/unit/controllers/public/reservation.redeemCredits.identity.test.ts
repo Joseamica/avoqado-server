@@ -16,17 +16,29 @@ function mkTx(opts: { customerByContact?: any; customerById?: any; purchaseCusto
         return opts.customerByContact ?? null
       }),
     },
-    $queryRaw: jest.fn(async () => [{ id: 'bal-1', remainingQuantity: 5, creditPackPurchaseId: 'pur-1', productId: 'prod-1' }]),
+    // D679: el canje toma primero la reserva (viva) y luego el saldo.
+    $queryRaw: jest.fn(async (sql: TemplateStringsArray) =>
+      sql.join('').includes('"Reservation"')
+        ? [{ status: 'CONFIRMED', startsAt: new Date(), partySize: 1, classSessionId: null }]
+        : [{ id: 'bal-1', remainingQuantity: 5, creditPackPurchaseId: 'pur-1', productId: 'prod-1', unlimited: false }],
+    ),
     creditPackPurchase: {
       findUnique: jest.fn(async () => ({ status: 'ACTIVE', expiresAt: null, customerId: opts.purchaseCustomerId })),
       update: jest.fn(async () => ({})),
     },
     creditItemBalance: {
       update: jest.fn(async () => ({})),
+      findUnique: jest.fn(async () => ({
+        remainingQuantity: 4,
+        originalQuantity: 5,
+        unlimited: false,
+        creditPackPurchase: { expiresAt: null, creditPack: { name: 'Paquete' } },
+      })),
       findFirst: jest.fn(async () => ({ id: 'bal-2', remainingQuantity: 4 })), // queda saldo: no se cierra la compra
     },
     creditTransaction: { create: jest.fn(async () => ({})) },
-    reservation: { update: jest.fn(async () => ({})) },
+    // updateMany: el canje reabre la marca del sello de una llegada (hz:ca384958:D4).
+    reservation: { update: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 0 })) },
   }
   return tx
 }
@@ -51,6 +63,7 @@ describe('redeemCreditsForReservation — identidad', () => {
     const r = await redeemCreditsForReservation(tx, { ...base, customerId: 'c_sesion', customerEmail: 'ajeno@x.com' })
 
     expect(r.redeemed).toBe(true)
+    expect(r.balances).toEqual([{ balanceId: 'bal-1', packName: 'Paquete', remaining: 4, original: 5, unlimited: false, expiresAt: null }])
     expect(tx.customer.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ id: 'c_sesion', venueId: 'v1' }) }),
     )

@@ -110,8 +110,8 @@ const MODULOS: Record<string, { label: string; beneficio: string }> = {
     beneficio: 'Cada venta descuenta los ingredientes por receta y te avisa antes de que se te acabe algo.',
   },
   corte: {
-    label: 'Corte de caja y turnos',
-    beneficio: 'Cierras el turno cuadrado al centavo y ves la diferencia de caja en el momento, no al día siguiente.',
+    label: 'Corte de caja',
+    beneficio: 'Cierras la caja exacta al centavo y ves la diferencia en el momento, no al día siguiente.',
   },
   comisiones: {
     label: 'Comisiones a meseros',

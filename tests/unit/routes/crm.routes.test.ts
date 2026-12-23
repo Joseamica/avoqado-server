@@ -34,6 +34,13 @@ jest.mock('@/middlewares/authenticateToken.middleware', () => ({
   },
 }))
 
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
+}))
+
 import router from '@/routes/crm.routes'
 import * as hubspotImport from '@/services/crm/hubspotImport.service'
 import * as fichaService from '@/services/crm/ficha.service'
@@ -301,6 +308,12 @@ describe('clientes, datos vivos, reportes y exportar (tarea 9)', () => {
     const ok = await request(appWithErrors).get('/crm/clients?usa=POS&nivel=PRO&estado=COBRA&dueno=MIOS&motivo=SIN_MOTIVO&altas=true')
     expect(ok.status).toBe(200)
     expect(ok.body.meta).toMatchObject({ total: 0, nextCursor: null, legible: 1, conteos: { altaSinTarjeta: 0 } })
+    expect(ok.body.meta).not.toHaveProperty('planesNuevos')
+    // B4 P5: sólo con planes libres el SUPERADMIN ofrece los filtros «Otro plan» y «Plan por confirmar».
+    mockListos = true
+    const conPlanesLibres = await request(appWithErrors).get('/crm/clients?altas=true')
+    mockListos = false
+    expect(conPlanesLibres.body.meta).toEqual({ ...ok.body.meta, planesNuevos: 1 })
     for (const query of ['usa=AVISO', 'motivo=SIN_MOTIVO', 'condicion=PAGADO']) {
       expect((await request(appWithErrors).get(`/crm/clients?${query}`)).status).toBe(200)
     }
@@ -450,7 +463,16 @@ describe('cambiar llaves con expectedKeys (ruling 60)', () => {
     }
     prismaMock.platformAccess.findFirst.mockResolvedValue(carla)
     // Las 13 de la pantalla nueva (L10).
-    const keys = { ver: 'propios', editar: 'propios', contactar: false, exportar: false, ventas: false, ...SIN_FINAS, cerrar: true }
+    const keys = {
+      ver: 'propios',
+      editar: 'propios',
+      contactar: false,
+      exportar: false,
+      ventas: false,
+      ...SIN_FINAS,
+      cerrar: true,
+      whatsapp: null,
+    }
 
     const stale = await request(jsonApp)
       .patch(`/crm/team/${carla.id}`)
@@ -471,7 +493,16 @@ describe('cambiar llaves con expectedKeys (ruling 60)', () => {
 describe('la pantalla vieja del equipo recibe 409 y no escribe nada (L10)', () => {
   const jsonApp = express().use(express.json()).use(appWithErrors)
   const VIEJA_7 = { ver: 'propios', editar: 'propios', contactar: true, campanas: false, exportar: false, ventas: false, admin: false }
-  const NUEVA = { ver: 'propios', editar: 'propios', contactar: true, exportar: false, ventas: false, ...SIN_FINAS, cerrar: true }
+  const NUEVA = {
+    ver: 'propios',
+    editar: 'propios',
+    contactar: true,
+    exportar: false,
+    ventas: false,
+    ...SIN_FINAS,
+    cerrar: true,
+    whatsapp: null,
+  }
   const recarga = { code: 'CRM_LLAVES_PANTALLA_VIEJA', message: 'El editor de llaves cambió. Recarga la página y vuelve a intentarlo.' }
 
   it('agregar_con_la_forma_vieja_es_409', async () => {
@@ -531,6 +562,7 @@ describe('GET /crm/me con las llaves finas', () => {
       ventas: false,
       ...SIN_FINAS,
       plantillas: true,
+      whatsapp: null,
       campanas: false,
       admin: false,
     })

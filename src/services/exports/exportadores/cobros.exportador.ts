@@ -1,5 +1,6 @@
 import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
 import { countPaymentsForExportHasta, fetchPaymentsExportPage, type PaymentFilters } from '@/services/dashboard/payment.dashboard.service'
+import { neutralizarFormula } from '@/services/dashboard/settlementReport/settlementReport.rows'
 import { construirWhereKeyset, fecha, lista, str } from './comun'
 import type { Exportador } from './types'
 
@@ -19,6 +20,13 @@ export const COBROS_COLUMNAS: ExportColumnDef<FilaCobro>[] = [
     label: 'Cuenta Comercial',
     value: r => r.merchantAccount?.displayName || r.merchantAccount?.externalMerchantId || r.ecommerceMerchant?.channelName || '',
   },
+  // Sin aparato: vacío. Una terminal ya trasladada a otro negocio no enseña su nombre de allá, pero sí la cola de su id para
+  // distinguir dos (como la pantalla). El nombre lo escribe el negocio: se neutraliza como fórmula.
+  {
+    id: 'device',
+    label: 'Aparato',
+    value: r => (r.device ? neutralizarFormula(r.device.name ?? `Aparato trasladado · ${r.device.id.slice(-4)}`) : ''),
+  },
   { id: 'method', label: 'Método', value: r => r.method ?? '' },
   { id: 'source', label: 'Origen', value: r => r.source ?? '' },
   {
@@ -37,6 +45,9 @@ export const COBROS_COLUMNAS: ExportColumnDef<FilaCobro>[] = [
   { id: 'status', label: 'Estatus', value: r => r.status ?? '' },
 ]
 
+/** Sin `columns`, el GET viejo sigue dando sus 13 columnas de siempre: «Aparato» (30-nov) sólo sale si se pide. */
+export const COBROS_POR_DEFECTO = COBROS_COLUMNAS.filter(c => c.id !== 'device')
+
 export const cobros: Exportador<PaymentFilters, FilaCobro> = {
   kind: 'cobros',
   titulo: 'Pagos',
@@ -49,6 +60,7 @@ export const cobros: Exportador<PaymentFilters, FilaCobro> = {
       methods: lista(r.methods),
       sources: lista(r.sources),
       staffIds: lista(r.staffIds),
+      deviceIds: lista(r.deviceIds),
       search: str(r.search),
       startDate: fecha(r.startDate, 'startDate'),
       endDate: fecha(r.endDate, 'endDate'),
@@ -58,6 +70,7 @@ export const cobros: Exportador<PaymentFilters, FilaCobro> = {
     return null // hoy: sólo `payments:read` en la ruta, sin función de plan
   },
   columnas: COBROS_COLUMNAS,
+  columnasPorDefecto: COBROS_POR_DEFECTO.map(c => c.id),
   contar: (venueId, f, corte) => countPaymentsForExportHasta(venueId, f, corte),
   pagina: (venueId, f, corte, despuesDe, limite) => fetchPaymentsExportPage(venueId, f, corte, construirWhereKeyset(despuesDe), limite),
   cursorDe: f => ({ createdAt: f.createdAt.toISOString(), id: f.id }),

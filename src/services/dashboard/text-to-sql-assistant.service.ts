@@ -5285,7 +5285,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
     const canCreateProducts = hasEffectivePermission(access, 'menu:create')
 
     if (!canCreateProducts) {
-      throw new AppError('No tienes permisos para crear productos en este venue (menu:create).', 403)
+      throw new AppError('No tienes permisos para crear productos en esta sucursal (menu:create).', 403)
     }
 
     const options = await this.getCreateProductActionOptions(request.venueId)
@@ -5735,6 +5735,8 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
       role: access.role || params.fallbackRole,
       permissions: access.corePermissions,
       permissionsAreEffective: true,
+      permissionsAreExact: access.listaExacta === true,
+      apagadosPorMarcaBlanca: access.apagadosPorMarcaBlanca,
       ipAddress: params.ipAddress,
     }
   }
@@ -5747,7 +5749,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
 
     let response: string
     if (options.categories.length === 0) {
-      response = 'Puedo ayudarte a crear el producto, pero primero necesitas al menos una categoría de menú activa en este venue.'
+      response = 'Puedo ayudarte a crear el producto, pero primero necesitas al menos una categoría de menú activa en esta sucursal.'
     } else if (missingFields.length === 0) {
       response = 'Perfecto. Ya tengo todo para crear el producto. Revisa los valores en el formulario y confirma cuando estés listo.'
     } else {
@@ -5813,13 +5815,16 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
     startTime: number,
     sessionId: string,
   ): Promise<TextToSqlResponse> {
+    // Las opciones se leen ANTES del permiso, como siempre (el orden de lectura no cambia; Codex r7), pero sin permiso NO
+    // se devuelven: a quien se le negó el Menú (p. ej. «Todos los permisos» con el Menú reservado al dueño en la marca blanca)
+    // no le llegan categorías ni modificadores (D5, Codex r6).
     const options = await this.getCreateProductActionOptions(query.venueId)
     const access = await getUserAccess(query.userId, query.venueId)
     const canCreateProducts = hasEffectivePermission(access, 'menu:create')
 
     if (!canCreateProducts) {
       return {
-        response: 'No tienes permisos para crear productos en este venue. Necesitas el permiso menu:create.',
+        response: 'No tienes permisos para crear productos en esta sucursal. Necesitas el permiso menu:create.',
         confidence: 1,
         metadata: {
           queryGenerated: false,
@@ -5828,15 +5833,6 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
           routedTo: 'Blocked',
           riskLevel: 'high',
           reasonCode: 'create_product_permission_denied',
-          action: {
-            type: 'create_product',
-            stage: 'collect',
-            requiredFields: ['name', 'price', 'sku', 'categoryId'],
-            missingFields: ['name', 'price', 'sku', 'categoryId'],
-            draft: {},
-            categories: options.categories,
-            modifierGroups: options.modifierGroups,
-          },
         },
         tokenUsage: {
           promptTokens: 0,
@@ -5958,7 +5954,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
 
     if (!category) {
       return {
-        response: 'La categoría seleccionada no existe o no está activa para este venue.',
+        response: 'La categoría seleccionada no existe o no está activa para esta sucursal.',
         confidence: 0.95,
         metadata: {
           queryGenerated: false,
@@ -5999,7 +5995,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
 
       if (existingGroups.length !== uniqueModifierGroupIds.length) {
         return {
-          response: 'Uno o más grupos de modificadores no son válidos para este venue.',
+          response: 'Uno o más grupos de modificadores no son válidos para esta sucursal.',
           confidence: 0.95,
           metadata: {
             queryGenerated: false,
@@ -6130,7 +6126,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
     if (existingProductBySku) {
       if (!isEquivalentExistingProduct(existingProductBySku)) {
         return toCreateProductCollectResponse(
-          `Ya existe un producto con el SKU ${requestedSku} en este venue. Usa un SKU distinto para crearlo desde el chat.`,
+          `Ya existe un producto con el SKU ${requestedSku} en esta sucursal. Usa un SKU distinto para crearlo desde el chat.`,
           normalizedDraft,
           ['sku'],
         )
@@ -6185,7 +6181,7 @@ Los datos que encontré muestran: ${JSON.stringify(finalExecution.result)}
             response = `El producto "${productSummary.name}" ya se había creado con el SKU ${productSummary.sku}. Tomé la solicitud como confirmada.`
           } else {
             return toCreateProductCollectResponse(
-              `Ya existe un producto con el SKU ${requestedSku} en este venue. Usa un SKU distinto para crearlo desde el chat.`,
+              `Ya existe un producto con el SKU ${requestedSku} en esta sucursal. Usa un SKU distinto para crearlo desde el chat.`,
               normalizedDraft,
               ['sku'],
             )

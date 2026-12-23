@@ -123,7 +123,7 @@ describe('na526456 · el tope de PIN sólo gasta intentos con las peticiones que
     }
     const res = await checar(a, 'venue-distribuido', '0000', '10.207.9.9')
     expect(res.status).toBe(429)
-    expect(res.body.message).toMatch(/Este local/)
+    expect(res.body.message).toMatch(/Esta sucursal/)
   })
 
   it('el «Pin Incorrecto» (404) de la TPV también gasta el tope', async () => {

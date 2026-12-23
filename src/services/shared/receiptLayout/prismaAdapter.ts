@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { regimenParaElTicket } from '@/services/fiscal/satCatalog'
 import type { ReceiptInput, ReceiptSale, ReceiptSaleItem, ReceiptTender, ReceiptVenueInfo } from './types'
 
 /**
@@ -47,6 +48,8 @@ export interface OrderParaTicket {
   discountAmount: Prisma.Decimal | null
   total: Prisma.Decimal
   items: OrderItemParaTicket[]
+  /** El mesero dueño de la cuenta (`Order.servedBy`): es quien imprime «Atendió» (founder 14-oct, como Toast y Square). */
+  servedBy?: { firstName: string | null; lastName: string | null } | null
 }
 
 export interface PaymentParaTicket {
@@ -61,6 +64,8 @@ export interface PaymentParaTicket {
   referenceNumber: string | null
   receiptUrl: string | null
   processedBy?: { firstName: string | null; lastName: string | null } | null
+  /** Redondeo de efectivo (pesos con signo). Opcional: sin él, el ticket no imprime el renglón. */
+  cashRoundingAmount?: Prisma.Decimal | null
 }
 
 export interface VenueParaTicket {
@@ -79,6 +84,7 @@ export interface VenueParaTicket {
     legalName: string
     rfc: string
     lugarExpedicion: string | null
+    regimenFiscal: string | null
     /** 🔴 `merchantAccountId` es NULABLE en MerchantFiscalConfig: se filtran los nulos. */
     merchantConfigs: Array<{ merchantAccountId: string | null }>
   }>
@@ -94,7 +100,7 @@ const ETIQUETA_TIPO: Record<string, string> = {
   MANUAL_ENTRY: 'En tienda',
 }
 
-const ETIQUETA_METODO: Record<string, string> = {
+export const ETIQUETA_METODO: Record<string, string> = {
   CASH: 'Efectivo',
   CREDIT_CARD: 'Tarjeta',
   DEBIT_CARD: 'Tarjeta',
@@ -104,8 +110,12 @@ const ETIQUETA_METODO: Record<string, string> = {
   OTHER: 'Otro',
 }
 
+function nombreCompleto(p: { firstName: string | null; lastName: string | null } | null | undefined): string | null {
+  return [p?.firstName, p?.lastName].filter(Boolean).join(' ') || null
+}
+
 /** Los últimos cuatro de un PAN enmascarado ("411111******1234" -> "1234"). */
-function ultimosCuatro(maskedPan: string | null): string | null {
+export function ultimosCuatro(maskedPan: string | null): string | null {
   if (!maskedPan) return null
   const digitos = maskedPan.replace(/\D/g, '')
   return digitos.length >= 4 ? digitos.slice(-4) : null
@@ -130,6 +140,8 @@ function aTender(payment: PaymentParaTicket): ReceiptTender {
     referenceNumber: payment.referenceNumber,
     tenderedCents: null,
     changeCents: null,
+    // Redondeo de efectivo: sí se guarda en el cobro (a diferencia de lo recibido y el cambio).
+    roundingCents: esEfectivo && payment.cashRoundingAmount ? Math.round(Number(payment.cashRoundingAmount) * 100) : null,
     merchantAccountId: payment.merchantAccountId,
   }
 }
@@ -139,8 +151,8 @@ function aItem(i: OrderItemParaTicket): ReceiptSaleItem {
     i.weightQuantity && i.weightUnit ? `${i.weightQuantity.toString()} ${i.weightUnit} × $${i.unitPrice.toFixed(2)}/${i.weightUnit}` : null
   const modificadores = i.modifiers.map(m => m.name).filter((n): n is string => Boolean(n))
   return {
-    // Sin nombre denormalizado NI producto, el ticket dice «Artículo» — nunca «undefined».
-    name: i.productName ?? 'Artículo',
+    // Sin nombre denormalizado NI producto, el ticket dice «Producto» — nunca «undefined».
+    name: i.productName ?? 'Producto',
     quantity: i.quantity,
     unitPriceCents: pesosACentavos(i.unitPrice),
     totalPriceCents: pesosACentavos(i.total),
@@ -170,6 +182,7 @@ export function buildVenueInfo(venue: VenueParaTicket): ReceiptVenueInfo {
       legalName: e.legalName,
       rfc: e.rfc,
       lugarExpedicion: e.lugarExpedicion,
+      regimenFiscal: regimenParaElTicket(e.regimenFiscal),
       merchantAccountIds: e.merchantConfigs.map(m => m.merchantAccountId).filter((id): id is string => Boolean(id)),
     })),
     // El principal = el primero de la lista; el llamador la pide con el orden TOTAL del aparato,
@@ -208,7 +221,8 @@ export function buildReceiptInput(params: {
     tipCents: pesosACentavos(payment.tipAmount) || null,
     totalCents: pesosACentavos(order.total),
     tender: aTender(payment),
-    staffName: [payment.processedBy?.firstName, payment.processedBy?.lastName].filter(Boolean).join(' ') || null,
+    // D3 (hz:abdd85a0:D3): «Atendió» es el mesero de la cuenta; quien cobró sólo si la cuenta no tiene mesero (mostrador).
+    staffName: nombreCompleto(order.servedBy) ?? nombreCompleto(payment.processedBy),
     transactionId: params.transactionId ?? null,
     receiptUrl: payment.receiptUrl,
     areaDeliveryCode: params.areaDeliveryCode ?? null,

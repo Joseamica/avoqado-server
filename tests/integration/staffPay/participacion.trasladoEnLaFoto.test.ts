@@ -76,7 +76,7 @@ describe('B14-fix F2: un traslado entre la preparación y la foto nunca enseña 
     trasladarAntesDeLaFoto()
     const r = vistaPreviaParticipacion({ userId: m.owner, venueId: m.venueId, sedeId: B, accion: 'activar', ahora: OCT7 })
     await expect(r).rejects.toMatchObject({ statusCode: 409, code: 'SEDE_EN_OTRA_ORGANIZACION' })
-    await expect(r).rejects.toThrow(`La sede ${m.key}-b ya no pertenece a esta organización`)
+    await expect(r).rejects.toThrow(`La sede ${m.key}-b ya no pertenece a este negocio`)
   })
 
   it('reporte abierto (en su foto desde F3): la sede trasladada sale del alcance; sus $100 nunca', async () => {

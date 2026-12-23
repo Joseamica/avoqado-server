@@ -1,0 +1,132 @@
+{
+  "pagina": "windows/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f",
+  "version": "2.25.85",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 94,
+      "cita": "Text(\"${TextosDeTarjetas.MOSAICO} ${i + 1}\", style = MaterialTheme.typography.titleMedium)"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 106,
+      "cita": "AvoqadoPillTextField(value = montos.getOrElse(i) { \"\" }, placeholder = TextosDeTarjetas.OTRO_MONTO,"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 113,
+      "cita": "Text(TextosDeTarjetas.COMO_LA_ENTREGAS)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 147,
+      "cita": "}) { Text(TextosDeTarjetas.AGREGAR_OTRA) }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 58,
+      "cita": "const val AGREGAR_OTRA = \"Agregar otra tarjeta\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 47,
+      "cita": "const val PARA = \"Para (opcional)\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 140,
+      "cita": "}) { Text(\"Quitar tarjeta\") }"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 148,
+      "cita": "AvoqadoPillTextField(value = form.deParteDe, onValueChange = { viewModel.cambiar(form.copy(deParteDe = it)) }, placeholder = TextosDeTarjetas.DE_PARTE_DE)"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 97,
+      "cita": "const val OBLIGATORIO_CON_ENTREGA = \"Obligatorio con WhatsApp o correo\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 68,
+      "cita": "primaryActionText = if (viewModel.reintenta) TextosDeTarjetas.REINTENTAR else TextosDeTarjetas.cobrar(form.sobres.sumOf { it.montoCents ?: 0 }),"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 156,
+      "cita": "CobroDeCuentaScreen(orderId = id, onSalir = { cierre ->"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "giftCards:sell",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 355
+    },
+    {
+      "permiso": "giftCards:sell",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaViewModel.kt",
+      "linea": 147
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red no se vende: sale el aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 76
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Cobrar › Atajos › Tarjeta de regalo › Vender tarjeta",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/HojaDeTarjetaDeRegalo.kt",
+      "linea": 75
+    },
+    {
+      "ruta": "Hasta 20 tarjetas por venta",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
+      "linea": 144
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en la PC del laboratorio del Alien",
+    "version": "2.25.83-escritorio compilado en 9bb37b69f (rama feat/hz1c2e2347-d7-4e3-tarjetas-de-regalo), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "988658a73554b926e0ba864bc43428f1d8ef491071da24fe5b6cf3f11bc02f6e",
+    "fotos": [
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-w01-vender-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-w02-cancelar-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-w03-liberar-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-w04-ventana-chica.png"
+    ],
+    "filasCreadas": [
+      "Order giftcard:<llave> por venta, una sola aunque se perdió la respuesta",
+      "PermissionOverride atado tarjetas:vender:<llave>:<centavos>, gastado una vez",
+      "PermissionOverride atado tarjetas:cancelar-venta:<cuenta>:<intento>, gastado una vez",
+      "PermissionOverride atado tarjetas:liberar-cancelacion:<cuenta>:<intento>, gastado una vez",
+      "ActivityLog GIFT_CARD_SALE_CREATED, GIFT_CARD_SALE_CANCEL_STARTED, GIFT_CARD_SALE_CANCEL_RELEASED y GIFT_CARD_CODE_REVEALED con quién autorizó"
+    ],
+    "nota": "El sha es el de la copia de QA de ANDROID del mismo commit (el POS de WINDOWS sale del mismo árbol). Vender, mostrar el código, cancelar y liberar con el PIN de un gerente, tecleado en la PC: docs/audit/2026-12-20-permisos-4e/recorrido-temprano.md, sección 6",
+    "fecha": "2026-12-22"
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

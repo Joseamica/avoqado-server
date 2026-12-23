@@ -1,6 +1,10 @@
 import { NextFunction, Request, Response } from 'express'
 import * as generalStatsService from '../../services/dashboard/generalStats.dashboard.service'
+import * as ventasPorHoraLaboralService from '../../services/dashboard/ventasPorHoraLaboral.service'
+import { tienePermisoEnVenue } from '../../middlewares/permissionFlag.middleware'
 import { BasicMetricsDetailsQuery, BasicMetricsQuery, GeneralStatsQuery } from '../../schemas/dashboard/generalStats.schema'
+import { ForbiddenError } from '../../errors/AppError'
+import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
 
 /**
  * Controller para obtener estadísticas generales del dashboard
@@ -36,9 +40,26 @@ export async function getBasicMetrics(
     const { venueId } = req.params
     const filters = req.query
 
-    const basicMetrics = await generalStatsService.getBasicMetricsData(venueId, filters)
+    // hz:117e7d39:D6: el día de la semana con el día de negocio sólo si el panel manda la marca.
+    const basicMetrics = await generalStatsService.getBasicMetricsData(venueId, filters, { diaDeNegocio: pideDiaDeNegocio(req.query) })
 
     res.status(200).json(basicMetrics)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * «Ventas netas», brutas, descuentos y devoluciones del Inicio, iguales al Resumen de ventas (Asana 1221065540549451).
+ * Ruta: GET /api/v1/dashboard/venues/:venueId/basic-metrics/ventas
+ */
+export async function getVentasDelInicio(
+  req: Request<{ venueId: string }, {}, {}, BasicMetricsQuery>,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    res.status(200).json(await generalStatsService.getVentasDelInicio(req.params.venueId, req.query))
   } catch (error) {
     next(error)
   }
@@ -73,7 +94,12 @@ export async function getChartData(
     const { venueId, chartType } = req.params
     const filters = req.query
 
-    const chartData = await generalStatsService.getChartData(venueId, chartType, filters)
+    // La gráfica de reservas trae los números de Reservaciones: sólo con el permiso de esa pantalla (hz:117e7d39:D3).
+    if (chartType === 'reservation-overview' && !(await tienePermisoEnVenue(req, 'reservations:read'))) {
+      throw new ForbiddenError('Necesitas permiso de Reservaciones para ver esta gráfica')
+    }
+
+    const chartData = await generalStatsService.getChartData(venueId, chartType, filters, { diaDeNegocio: pideDiaDeNegocio(req.query) })
 
     res.status(200).json(chartData)
   } catch (error) {
@@ -94,9 +120,39 @@ export async function getExtendedMetrics(
     const { venueId, metricType } = req.params
     const filters = req.query
 
-    const metricsData = await generalStatsService.getExtendedMetrics(venueId, metricType, filters)
+    // Las reservas de «Gráficas (Home)» son de Reservaciones: sólo con el permiso de esa pantalla (hz:117e7d39:D1, Codex r2 #3).
+    const conReservas = metricType === 'indicadores' && (await tienePermisoEnVenue(req, 'reservations:read'))
+    const metricsData = await generalStatsService.getExtendedMetrics(venueId, metricType, filters, { conReservas })
 
     res.status(200).json(metricsData)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * «Ventas por hora laboral» (hz:117e7d39:D5): lo cobrado y las horas del checador en el día de negocio.
+ * Las horas son de Asistencia: sin `attendance:read` se contesta `{ sinPermiso }` SIN consultar nada (la tarjeta pinta «—»).
+ * Ruta: GET /api/v1/dashboard/venues/:venueId/ventas-por-hora-laboral?desde=AAAA-MM-DD&hasta=AAAA-MM-DD
+ */
+export async function getVentasPorHoraLaboral(
+  req: Request<
+    { venueId: string },
+    {},
+    {},
+    { desde: string; hasta: string; anteriorDesde?: string; anteriorHasta?: string; mover?: string }
+  >,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!(await tienePermisoEnVenue(req, 'attendance:read'))) {
+      res.status(200).json({ sinPermiso: 'attendance:read' })
+      return
+    }
+    const { desde, hasta, anteriorDesde, anteriorHasta, mover } = req.query
+    const comparar = anteriorDesde && anteriorHasta ? { desde: anteriorDesde, hasta: anteriorHasta, mover } : undefined
+    res.status(200).json(await ventasPorHoraLaboralService.getVentasPorHoraLaboral(req.params.venueId, desde, hasta, new Date(), comparar))
   } catch (error) {
     next(error)
   }

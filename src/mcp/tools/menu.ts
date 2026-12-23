@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { rechazoPorMinimo } from '@/services/menus/minimoDelGrupo'
 import { z } from 'zod'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
@@ -11,10 +12,11 @@ import {
   LIGA_DE_EXTRA_PLAN,
   LIGA_QUE_DESCUENTA_PLAN,
   updateModifier,
-  updateModifierGroup,
+  ajustarRepeticionDelGrupo,
 } from '@/services/dashboard/menu.dashboard.service'
 import { MODIFIER_SKU_FORMAT_MESSAGE, MODIFIER_SKU_MAX, SKU_REGEX } from '@/schemas/dashboard/menu.schema'
 import { auditMcpWrite } from '../audit'
+import { AREA_MAX } from '@/services/menus/areaDeReportes'
 import { planGateMessage } from '../planGate'
 import { ProductType, type IvaTratamiento } from '@prisma/client'
 import { operationHash } from '@/utils/operationHash'
@@ -22,6 +24,7 @@ import AppError from '@/errors/AppError'
 import logger from '@/config/logger'
 import { estadoIvaPorProducto } from '@/services/fiscal/encendidoIva.service'
 import { DONDE_SE_CAMBIA_EL_IVA } from '@/services/fiscal/normalizarIvaDeProducto'
+import { MARCA_MAX } from '@/services/menus/marcaDelProducto'
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
 
@@ -411,6 +414,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           prepTime: true,
           calories: true,
           imageUrl: true,
+          upfrontPolicy: true,
           trackInventory: true,
           inventoryMethod: true,
           soldByWeight: true,
@@ -490,6 +494,9 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           prepTimeMinutes: p.prepTime,
           calories: p.calories,
           hasImage: !!p.imageUrl,
+          // Pago por adelantado al reservar (hz:cf6cbc51:D1): 'inherit' sigue la regla del negocio (reservation_settings);
+          // 'required' cobra al reservar, 'at_venue' en el local, 'optional' elige la clienta. Se cambia en el servicio, en el DASHBOARD.
+          ...(p.type === 'CLASS' || p.type === 'APPOINTMENTS_SERVICE' ? { upfrontPayment: p.upfrontPolicy ?? 'inherit' } : {}),
           inventoryTracking: p.trackInventory ? p.inventoryMethod : null,
           // Venta por peso: when true, `price` is the price PER KILOGRAM and the
           // POS captures the weight (kg) at sale time.
@@ -522,7 +529,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'menu_categories',
-    'The menu categories of a venue you can access: name, description, whether active, and how many products are in each. Defaults to active categories. Answers "¿qué categorías de menú tengo?". Pass venueId. (For the items themselves use list_menu.)',
+    'The menu categories of a venue you can access: name, description, whether active, and how many products are in each. A category that belongs to a reporting area also returns it in `reportArea` (an optional label that groups several categories into one total in the sales-by-category report, e.g. "Panadería"; it changes nothing in the menu or at checkout). Defaults to active categories. Answers "¿qué categorías de menú tengo?". Pass venueId. (For the items themselves use list_menu.)',
     {
       venueId: z.string().describe('Venue whose menu categories to list (must be in your scope)'),
       includeInactive: z.boolean().optional().describe('Also include inactive categories'),
@@ -533,20 +540,33 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
       const cats = await prisma.menuCategory.findMany({
         // Una eliminada no sale ni con includeInactive: para el dueño ya no existe.
         where: { ...where, deletedAt: null, ...(includeInactive ? {} : { active: true }) },
-        select: { name: true, description: true, active: true, _count: { select: { products: { where: { deletedAt: null } } } } },
+        select: {
+          name: true,
+          description: true,
+          active: true,
+          reportArea: true,
+          _count: { select: { products: { where: { deletedAt: null } } } },
+        },
         orderBy: { displayOrder: 'asc' },
       })
       return text({
         venueId,
         count: cats.length,
-        categories: cats.map(c => ({ name: c.name, description: c.description, active: c.active, products: c._count.products })),
+        categories: cats.map(c => ({
+          name: c.name,
+          description: c.description,
+          active: c.active,
+          products: c._count.products,
+          // Área de reportes (hz:5fad4f26:D1): sólo en la categoría que la tiene; las demás salen como siempre.
+          ...(c.reportArea ? { reportArea: c.reportArea } : {}),
+        })),
       })
     },
   )
 
   server.tool(
     'create_product',
-    'Create a NEW product / service / class in a venue you can access: name, price, type (product / food_or_beverage / service / class / event / digital / donation) and the category it belongs to (BY NAME — must already exist; see menu_categories). Optionally description, SKU (auto-generated from the name if omitted), durationMinutes (for services/classes), isAlcoholic (for food_or_beverage). This WRITES — requires products:create. If a required type-specific field is missing the service says so.',
+    'Create a NEW product / service / class in a venue you can access: name, price, type (product / food_or_beverage / service / class / event / digital / donation) and the category it belongs to (BY NAME — must already exist; see menu_categories). Optionally description, SKU (auto-generated from the name if omitted), durationMinutes (for services/classes), isAlcoholic (for food_or_beverage), brand (the brand of the product, e.g. "Sabritas" — not the supplier; only for reports, and an existing brand of the venue with the same name ignoring case, accents and extra spaces is reused as it is written). This WRITES — requires products:create. If a required type-specific field is missing the service says so.',
     {
       venueId: z.string().describe('Venue to create the item in (must be in your scope)'),
       name: z.string().min(1).describe('Item name, e.g. "Corte de cabello"'),
@@ -567,8 +587,14 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         .boolean()
         .optional()
         .describe('Venta por peso (charcutería/granel): price becomes the price PER KILOGRAM and the POS captures the weight at sale time'),
+      brand: z
+        .string()
+        .trim()
+        .max(MARCA_MAX)
+        .optional()
+        .describe('Brand of the product (e.g. "Sabritas", "Peñafiel"), not the supplier. Only for the sales-by-item report by brand'),
     },
-    async ({ venueId, name, price, type, category, description, sku, durationMinutes, isAlcoholic, soldByWeight }) => {
+    async ({ venueId, name, price, type, category, description, sku, durationMinutes, isAlcoholic, soldByWeight, brand }) => {
       const where = guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('products:create', venueId) // write gate (per-venue role)
 
@@ -620,6 +646,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
             ...(durationMinutes ? { duration: durationMinutes } : {}),
             ...(isAlcoholic !== undefined ? { isAlcoholic } : {}),
             ...(soldByWeight !== undefined ? { soldByWeight } : {}),
+            ...(brand ? { brand } : {}),
           },
           { type: 'HUMAN', staffId: scope.staffId, impersonating: false },
         )
@@ -635,6 +662,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
             category,
             ...(durationMinutes !== undefined ? { durationMinutes } : {}),
             ...(soldByWeight ? { soldByWeight } : {}),
+            ...((product as { brand?: string | null }).brand ? { brand: (product as { brand?: string | null }).brand } : {}),
           },
         })
         return text({
@@ -657,14 +685,23 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_category',
-    'Create a NEW menu category in a venue you can access (e.g. "Entradas", "Bebidas", "Servicios"). Products are organized into categories. Optionally a description and display order. This WRITES — requires menu:create.',
+    'Create a NEW menu category in a venue you can access (e.g. "Entradas", "Bebidas", "Servicios"). Products are organized into categories. Optionally a description, display order and a reporting area (`reportArea`: a label that groups several categories into one total in the sales-by-category report, e.g. "Panadería"; an existing area with the same name — ignoring case, accents and extra spaces — is reused as it is written). This WRITES — requires menu:create.',
     {
       venueId: z.string().describe('Venue to create the category in (must be in your scope)'),
       name: z.string().min(1).describe('Category name, e.g. "Bebidas"'),
       description: z.string().optional().describe('Description'),
       displayOrder: z.number().int().min(0).optional().describe('Sort order (lower shows first)'),
+      reportArea: z
+        .string()
+        .trim()
+        .max(AREA_MAX)
+        .nullable()
+        .optional()
+        .describe(
+          'Optional reporting area that groups this category with others in the sales-by-category report, e.g. "Panadería". Send null or an empty text to leave the category without an area (it also clears the area of a category that is being restored); omit it to leave the area untouched',
+        ),
     },
-    async ({ venueId, name, description, displayOrder }) => {
+    async ({ venueId, name, description, displayOrder, reportArea }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('menu:create', venueId) // write gate (per-venue role)
       try {
@@ -672,9 +709,17 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           name,
           ...(description ? { description } : {}),
           ...(displayOrder !== undefined ? { displayOrder } : {}),
+          // Tal cual venga: `null` o vacío QUITAN el área (también al restaurar una eliminada); sin mandarla no se toca.
+          ...(reportArea !== undefined ? { reportArea } : {}),
         })
-        await auditMcpWrite(scope, { action: 'MENU_CATEGORY_CREATED', entity: 'MenuCategory', entityId: cat.id, venueId, data: { name } })
-        return text({ ok: true, category: { id: cat.id, name: cat.name } })
+        await auditMcpWrite(scope, {
+          action: 'MENU_CATEGORY_CREATED',
+          entity: 'MenuCategory',
+          entityId: cat.id,
+          venueId,
+          data: { name, ...(cat.reportArea ? { reportArea: cat.reportArea } : {}) },
+        })
+        return text({ ok: true, category: { id: cat.id, name: cat.name, ...(cat.reportArea ? { reportArea: cat.reportArea } : {}) } })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
@@ -954,6 +999,7 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         select: {
           id: true,
           name: true,
+          required: true,
           allowMultiple: true,
           allowRepeat: true,
           minSelections: true,
@@ -1004,6 +1050,13 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
             error: `"${limite.optionName}" coincide con varias opciones de «${group.name}»: dime el nombre exacto.`,
             matches: candidatas.map(m => m.name),
           })
+        // hz:5fad4f26:D8 (Codex r2): dos nombres que caen en la MISMA opción guardaban el último y decían «listo» con el primero.
+        if (topes.some(t => t.id === candidatas[0].id))
+          return text({
+            ok: false,
+            needsInput: true,
+            question: `«${candidatas[0].name}» viene dos veces con topes distintos: dime un solo tope para esa opción.`,
+          })
         topes.push({ id: candidatas[0].id, name: candidatas[0].name, from: candidatas[0].maxQuantity, to: limite.maxTimes })
       }
       const repetirFinal = allowRepeat ?? group.allowRepeat
@@ -1028,6 +1081,27 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           question: 'El grupo cambió o falta la vista previa. Vuelve a consultar y confirma el cambio actualizado.',
         })
       }
+      // hz:5fad4f26:D8: el estado FINAL se revisa antes de escribir nada (aquí se escribe en varios pasos). El servicio lo vuelve a
+      // revisar bajo su candado en cada paso.
+      const reglaAntes = {
+        required: group.required,
+        allowMultiple: group.allowMultiple,
+        allowRepeat: group.allowRepeat,
+        minSelections: group.minSelections,
+        maxSelections: group.maxSelections,
+      }
+      const opcionesAntes = group.modifiers.map(m => ({ active: true, maxQuantity: m.maxQuantity }))
+      const motivoDelMinimo = rechazoPorMinimo(
+        { grupo: reglaAntes, opciones: opcionesAntes },
+        {
+          grupo: { ...reglaAntes, allowRepeat: repetirFinal },
+          opciones: group.modifiers.map(m => {
+            const tope = topes.find(t => t.id === m.id)
+            return { active: true, maxQuantity: tope ? tope.to : m.maxQuantity } // `null` = quitarle el tope, no «se queda igual»
+          }),
+        },
+      )
+      if (motivoDelMinimo) return text({ ok: false, error: motivoDelMinimo })
       const veces = (n: number | null) => (n == null ? 'hasta el máximo del grupo' : `hasta ${n} ${n === 1 ? 'vez' : 'veces'}`)
       const changes = [
         ...(allowRepeat !== undefined && allowRepeat !== group.allowRepeat
@@ -1058,8 +1132,11 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
         })
       }
       try {
-        if (allowRepeat !== undefined && allowRepeat !== group.allowRepeat) await updateModifierGroup(venueId, group.id, { allowRepeat })
-        for (const t of topes.filter(x => x.from !== x.to)) await updateModifier(venueId, group.id, t.id, { maxQuantity: t.to })
+        // hz:5fad4f26:D8 (Codex r2): todo junto, en una transacción bajo el candado del grupo que revisa el estado final.
+        await ajustarRepeticionDelGrupo(venueId, group.id, {
+          ...(allowRepeat !== undefined && allowRepeat !== group.allowRepeat ? { allowRepeat } : {}),
+          topes: topes.filter(x => x.from !== x.to).map(t => ({ id: t.id, maxQuantity: t.to })),
+        })
         await auditMcpWrite(scope, {
           action: 'MODIFIER_GROUP_REPEAT_SET',
           entity: 'ModifierGroup',

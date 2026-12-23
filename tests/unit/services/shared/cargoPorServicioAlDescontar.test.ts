@@ -149,6 +149,8 @@ const filaPorcentual = (value: number, amount: number) => ({
 beforeEach(() => {
   jest.clearAllMocks()
   prismaMock.$transaction.mockImplementation(async (cb: (tx: typeof prismaMock) => Promise<any>) => cb(prismaMock))
+  // D1 (hz:bfdfe409:D1): el descuento pregunta por el abono leyendo los cobros (`payment.groupBy`); aquí la cuenta no tiene ninguno.
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
   // Todo escritor toma el candado canónico de la orden (SELECT … FOR UPDATE): la fila existe.
   prismaMock.$queryRaw.mockResolvedValue([{ id: 'order-sc' }] as never)
   prismaMock.discount.findMany.mockResolvedValue([reglaDeCatalogo()] as never)
@@ -435,7 +437,17 @@ describe('🔴 Un impuesto NEGATIVO nunca resta de la cuenta (regresión de esta
     )
 
     // hz:e0b12f00:D1: deja en $0 los productos, así que va con permiso de cortesía (9º argumento).
-    const result = await applyManualDiscount('order-sc', 'FIXED_AMOUNT' as DiscountType, 50, 'Cortesía', 'staff-1', undefined, undefined, undefined, true)
+    const result = await applyManualDiscount(
+      'order-sc',
+      'FIXED_AMOUNT' as DiscountType,
+      50,
+      'Cortesía',
+      'staff-1',
+      undefined,
+      undefined,
+      undefined,
+      true,
+    )
 
     expect(result.success).toBe(true)
     expect(totalGuardado()).toBe(0)
@@ -588,5 +600,54 @@ describe('🔴 la base del cargo va a centavos ANTES del % (Codex r1 #11 de «An
     const { baseDeCargos } = await import('../../../../src/services/shared/serviceCharges')
     expect(baseDeCargos(new Decimal('100.00'), new Decimal('89.95')).toFixed(2)).toBe('10.05')
     expect(baseDeCargos(10, 25).toFixed(2)).toBe('0.00')
+  })
+})
+
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+describe('🔴 un cargo partido lee TODA su cuenta y nunca cobra de menos por un tope (fix round 1 de la Task 4, Task 6c)', () => {
+  /** Un monto fijo guarda sus centavos sin base: valen siempre. */
+  const cargoPartido = (renglones: Record<string, { cents: number; base: number }>, type = 'PERCENTAGE') => ({
+    id: 'c1',
+    type,
+    value: new Decimal(10),
+    amount: new Decimal(Object.values(renglones).reduce((s, x) => s + x.cents, 0)).div(100),
+    renglones: Object.fromEntries(Object.entries(renglones).map(([id, x]) => [id, { ...x, base: type === 'PERCENTAGE' ? x.base : null }])),
+  })
+
+  it('lee los renglones que cobran (sin cortesía) y suma lo guardado de los vivos más el % de lo que llegó después', async () => {
+    const { recalcularCargosPorServicio } = await import('../../../../src/services/shared/serviceCharges')
+    // El Pozole está en cortesía (la consulta no lo trae); la Cerveza de $100 llegó después y lleva su 10 % de descuento: base $90.
+    const findMany = jest.fn(async () => [
+      { id: 'refresco', total: new Decimal(40) },
+      { id: 'cerveza', total: new Decimal(100) },
+    ])
+    const con = (type: string) => ({
+      orderServiceCharge: {
+        findMany: jest.fn(async () => [cargoPartido({ refresco: { cents: 360, base: 3600 }, pozole: { cents: 810, base: 8100 } }, type)]),
+        update: jest.fn(),
+      },
+      orderItem: { findMany },
+      orderDiscount: {
+        findMany: jest.fn(async () => [
+          { reparto: { v: 1, alcance: 'DIRIGIDO', conPromociones: null, espejo: false, renglones: { refresco: 400, cerveza: 1000 } } },
+        ]),
+      },
+    })
+    expect(await recalcularCargosPorServicio(con('PERCENTAGE') as any, 'o1', 0)).toBe(12.6)
+    expect(await recalcularCargosPorServicio(con('FIXED_AMOUNT') as any, 'o1', 0)).toBe(3.6) // un monto fijo no crece
+    const arg = (findMany.mock.calls[0] as unknown[])[0] as { where: Record<string, unknown>; take: number }
+    expect(arg.where).toEqual({ orderId: 'o1', isCortesia: false })
+    expect(arg.take).toBe(2001)
+  })
+
+  it('una cuenta de más de 2000 renglones lanza en vez de cobrar de menos', async () => {
+    const { recalcularCargosPorServicio } = await import('../../../../src/services/shared/serviceCharges')
+    const db = {
+      orderServiceCharge: { findMany: jest.fn(async () => [cargoPartido({ r0: { cents: 1, base: 10 } })]), update: jest.fn() },
+      orderItem: { findMany: jest.fn(async () => Array.from({ length: 2001 }, (_, i) => ({ id: `r${i}`, total: new Decimal(1) }))) },
+      orderDiscount: { findMany: jest.fn(async () => []) },
+    }
+    await expect(recalcularCargosPorServicio(db as any, 'o1', 0)).rejects.toThrow(/renglones/)
+    expect(db.orderServiceCharge.update).not.toHaveBeenCalled()
   })
 })

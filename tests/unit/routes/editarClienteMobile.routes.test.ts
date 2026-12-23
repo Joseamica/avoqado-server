@@ -17,6 +17,13 @@ const PATH = '/venues/:venueId/customers/:customerId'
 const conCuerpo = (body: unknown) => MobileUpdateCustomerSchema.safeParse({ params: { venueId: VENUE, customerId: CLIENTE }, body })
 const mensajes = (r: ReturnType<typeof conCuerpo>) => (r.success ? [] : r.error.errors.map(e => e.message))
 
+// Al guardar, la ficha se vuelve a leer con candado: sigue activa (hz:575c6f3a:D1). Lo demás de $queryRaw, vacío.
+beforeEach(() =>
+  (prisma.$queryRaw as jest.Mock).mockImplementation((sql: TemplateStringsArray) =>
+    Promise.resolve(sql.join('').includes('FOR NO KEY UPDATE') ? [{ active: true }] : []),
+  ),
+)
+
 describe('Esquema de editar cliente desde el POS (sólo contacto, en español)', () => {
   it('acepta nombre, apellido, teléfono y correo, juntos o sueltos', () => {
     expect(conCuerpo({ firstName: 'Ana' }).success).toBe(true)
@@ -38,7 +45,8 @@ describe('Esquema de editar cliente desde el POS (sólo contacto, en español)',
   })
 
   it('formatos inválidos se rechazan con mensaje en español', () => {
-    expect(mensajes(conCuerpo({ phone: '735 174 8538' }))).toEqual(['El teléfono debe tener de 10 a 15 dígitos'])
+    // hz:95925cb6:D17: con espacios ya entra (se guarda limpio); sólo el que de verdad no tiene 10 dígitos se rechaza.
+    expect(mensajes(conCuerpo({ phone: '735 174 853' }))).toEqual(['El teléfono debe tener de 10 a 15 dígitos'])
     expect(mensajes(conCuerpo({ email: 'ana@' }))).toEqual(['El correo no es válido'])
     expect(mensajes(conCuerpo({ firstName: '' }))).toEqual(['El nombre no puede quedar vacío'])
     expect(mensajes(conCuerpo({ lastName: 'x'.repeat(51) }))).toEqual(['El apellido es demasiado largo'])
@@ -76,7 +84,13 @@ describe('Ruta PUT /mobile/venues/:venueId/customers/:customerId', () => {
 describe('La bitácora dice QUIÉN editó al cliente', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    ;(prisma.customer.findFirst as jest.Mock).mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, phone: '+527351748538', email: null })
+    ;(prisma.customer.findFirst as jest.Mock).mockResolvedValueOnce({
+      id: CLIENTE,
+      venueId: VENUE,
+      active: true,
+      phone: '+527351748538',
+      email: null,
+    })
     ;(prisma.customer.update as jest.Mock).mockResolvedValue({ id: CLIENTE, phone: '+527351748538', email: null })
   })
 
@@ -98,7 +112,13 @@ describe('El controlador sólo devuelve datos de contacto', () => {
   }
 
   it('nunca la contraseña ni el resto del registro', async () => {
-    ;(prisma.customer.findFirst as jest.Mock).mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, phone: '+527351748538', email: null })
+    ;(prisma.customer.findFirst as jest.Mock).mockResolvedValueOnce({
+      id: CLIENTE,
+      venueId: VENUE,
+      active: true,
+      phone: '+527351748538',
+      email: null,
+    })
     ;(prisma.customer.update as jest.Mock).mockResolvedValueOnce({
       id: CLIENTE,
       firstName: 'Ana',
@@ -134,7 +154,7 @@ describe('Teléfono o correo ya registrados salen con código estable', () => {
 
   it('la búsqueda previa encuentra el teléfono en otro cliente', async () => {
     ;(prisma.customer.findFirst as jest.Mock)
-      .mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, phone: null, email: null })
+      .mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, active: true, phone: null, email: null })
       .mockResolvedValueOnce({ id: 'ckotro00000000000000000001' })
     await expect(updateCustomer(VENUE, CLIENTE, { phone: '+525511112222' })).rejects.toMatchObject({
       statusCode: 400,
@@ -144,15 +164,16 @@ describe('Teléfono o correo ya registrados salen con código estable', () => {
 
   it('la búsqueda previa encuentra el correo en otro cliente', async () => {
     ;(prisma.customer.findFirst as jest.Mock)
-      .mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, phone: null, email: null })
+      .mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, active: true, phone: null, email: null })
       .mockResolvedValueOnce({ id: 'ckotro00000000000000000001' })
     await expect(updateCustomer(VENUE, CLIENTE, { email: 'ana@x.mx' })).rejects.toMatchObject({ code: 'CUSTOMER_EMAIL_TAKEN' })
   })
 
   it('dos aparatos al mismo tiempo: el índice único se vuelve el mismo 400, no un 500 (Codex r1 #7)', async () => {
     ;(prisma.customer.findFirst as jest.Mock)
-      .mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, phone: null, email: null })
+      .mockResolvedValueOnce({ id: CLIENTE, venueId: VENUE, active: true, phone: null, email: null })
       .mockResolvedValueOnce(null)
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([]) // ni en otro formato
     ;(prisma.customer.update as jest.Mock).mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
         code: 'P2002',

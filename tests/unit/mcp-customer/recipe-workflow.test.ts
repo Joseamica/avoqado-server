@@ -195,7 +195,8 @@ it('el alta inicial rechaza cantidades y costos que se redondearían al guardars
     reorderPoint: 2,
     costPerUnit: 20,
   }
-  for (const extra of [{ currentStock: 0.0001 }, { minimumStock: 0.0001 }, { costPerUnit: 0.00001 }, { costPerUnit: 1000000 }]) {
+  // hz:ca369b5a:D1: el costo admite 8 decimales; el de 9 es el que se redondearía.
+  for (const extra of [{ currentStock: 0.0001 }, { minimumStock: 0.0001 }, { costPerUnit: 0.000000001 }, { costPerUnit: 1000000 }]) {
     expect((await c.call('create_raw_material', { ...args, ...extra })).result.isError).toBe(true)
   }
   expect(mockIngredientFind).not.toHaveBeenCalled()
@@ -294,7 +295,7 @@ it('no usa update_raw_material para cambiar existencias ni unidades', async () =
   ).toBe(false)
   expect(mockUpdate).not.toHaveBeenCalled()
 })
-it.each([{ costPerUnit: 0.00001 }, { minimumStock: 0.0001 }, { costPerUnit: 1000000 }, { minimumStock: 3 }])(
+it.each([{ costPerUnit: 0.000000001 }, { minimumStock: 0.0001 }, { costPerUnit: 1000000 }, { minimumStock: 3 }])(
   'rechaza pérdida de precisión o umbrales inconsistentes: %j',
   async fields => {
     const { result, data } = await c.call('update_raw_material', { venueId: 'A', rawMaterialId: 'milk', ...fields })

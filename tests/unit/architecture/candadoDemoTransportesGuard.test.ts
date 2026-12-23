@@ -14,6 +14,8 @@ const SALIDA =
 const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'services/superadmin/platform-billing/platformCfdi.service.ts':
     'facturas de Avoqado a sus clientes, sólo superadmin; un negocio demo no tiene suscripción que facturar',
+  'services/marketing/metaConversions.service.ts':
+    'aviso a Meta (Conversions API), no un mensaje a una persona; su consulta deja fuera toda organización con un negocio LIVE_DEMO',
   'services/wallet/applePassSigner.service.ts':
     'define la firma del pase; su única llamada (issuePass.service) pasa por el candado con el negocio del cliente',
 }
@@ -98,8 +100,14 @@ const POR_QUE_NO_LO_ALCANZA: Array<[prefijo: string, razon: string]> = [
     'services/billing/',
     'utils/stripeSubscriptionPeriod.ts',
     'services/onboarding/planActivation.service.ts',
+    'services/onboarding/cerrarAltaEnGratis.ts',
     'services/launchCampaigns/',
     'services/access/inventarioDeObligaciones.ts',
+    'services/planesLibres/conciliarPrepagos.service.ts',
+    // Planes libres E4: la tarjeta para el día que vence el plan (sus rutas viven bajo /plan, cerradas en un demo).
+    'services/planesLibres/cobroAlVencer/tarjeta.service.ts',
+    // E8: «Pagar ahora» (su ruta también vive bajo /plan).
+    'services/planesLibres/cobroAlVencer/pagarAhora.service.ts',
     'services/shared/cancellationReason.ts',
     'services/dashboard/venueFeature.dashboard.service.ts',
     'services/dashboard/token-budget.service.ts',

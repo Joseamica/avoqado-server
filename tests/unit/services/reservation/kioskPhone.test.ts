@@ -33,7 +33,7 @@ import { ConflictError } from '@/errors/AppError'
 const V = 'venue-1'
 const NOW = new Date('2026-11-16T18:00:00Z')
 const CLASE = new Date('2026-11-16T18:05:00Z')
-const yoga = { name: 'Yoga', layoutConfig: { spots: [{ id: 't4', label: 'Tapete 4' }] } }
+const yoga = { name: 'Yoga', layoutConfig: { spots: [{ id: 't4', label: 'Tapete 4', enabled: true }] } }
 
 function reserva(over: Record<string, unknown> = {}) {
   return {
@@ -65,6 +65,8 @@ beforeEach(() => {
   )
   prismaMock.reservation.findMany.mockResolvedValue([reserva()] as any)
   prismaMock.kioskCheckInOp.findUnique.mockResolvedValue(null)
+  // D1: `bloquearClaseYReserva` lee la clase de la reserva antes del candado (aquí sin clase).
+  prismaMock.reservation.findFirst.mockResolvedValue(reserva() as any)
   ;(prismaMock.$executeRaw as jest.Mock).mockResolvedValue(1)
   ;(checkInReservation as jest.Mock).mockResolvedValue({ outcome: 'CHECKED_IN', reservation: {}, services: [] })
 })
@@ -163,7 +165,8 @@ describe('Teléfono tecleado en el kiosco', () => {
 
   it('🔴 Codex r2 #4: el «No asistió» gana entre la lectura y el check-in ⇒ desde la cola se corrige igual', async () => {
     ;(checkInReservation as jest.Mock).mockRejectedValue(new ConflictError('cambió', 'RESERVATION_NOT_CHECKINABLE'))
-    prismaMock.reservation.findFirst.mockResolvedValueOnce({ status: 'NO_SHOW' } as any)
+    // La relectura del estado (`select: { status }`); la del candado (`select: { classSessionId }`) sigue sin clase.
+    prismaMock.reservation.findFirst.mockImplementation((async (q: any) => (q?.select?.status ? { status: 'NO_SHOW' } : reserva())) as any)
     ;(undoNoShow as jest.Mock).mockResolvedValue({ outcome: 'UNDONE', correction: { id: 'corr-9' } })
     const out = await checkInByIdentifier({
       ...base,

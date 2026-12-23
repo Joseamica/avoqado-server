@@ -3,7 +3,7 @@ import { WalletPlatform, type WalletPass } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { apnsAvailable, sendSilentPush } from './apnsClient'
-import { getStampCardStatus } from './stampLedger.service'
+import { getStampCardStatusParaElPase } from './stampLedger.service'
 import { buildLoyaltyObject } from './googleObjectBuilder.service'
 import { encolarAvisoDeTarjetaEnTx } from './walletPassOutbox.service'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
@@ -100,11 +100,10 @@ export async function notifyPassUpdated(walletPassId: string): Promise<NotifyRes
  * es lo único que obliga a Google a redescargar la imagen en vez de servir la vieja.
  */
 const PLAZO_GOOGLE_MS = 20_000
-const LIMITE_DE_ENVIO_MS = 60_000
 
 type Pase = Pick<WalletPass, 'id' | 'venueId' | 'customerId' | 'serialNumber' | 'qrToken' | 'googleObjectId'>
 
-function objetoGoogle(pass: Pase, stamps: Awaited<ReturnType<typeof getStampCardStatus>>, revision: number) {
+function objetoGoogle(pass: Pase, stamps: Awaited<ReturnType<typeof getStampCardStatusParaElPase>>, revision: number) {
   return buildLoyaltyObject({
     issuerId: issuerId(),
     venueId: pass.venueId,
@@ -129,7 +128,7 @@ async function notifyGooglePass(pass: Pase): Promise<{ ok: boolean; huella?: str
           data: { revision: { increment: 1 } },
           select: { revision: true },
         })
-        const stamps = await getStampCardStatus(pass.venueId, pass.customerId)
+        const stamps = await getStampCardStatusParaElPase(pass.venueId, pass.customerId)
         const huella = JSON.stringify(objetoGoogle(pass, stamps, 0)) // incluye heroImage, sin su revisión variable
         const client = await walletClient(pass.venueId)
         await client.loyaltyobject.patch(
@@ -179,7 +178,6 @@ export async function notifyCustomerPassUpdated(venueId: string, customerId: str
       const filas = await reclamarAvisos(venueId, customerId, token)
       if (filas === null) return { notified, ocupado: true }
       if (filas.length === 0) return { notified }
-      const limite = Date.now() + LIMITE_DE_ENVIO_MS
       const passes = await prisma.walletPass.findMany({
         where: { venueId, customerId, active: true },
         select: {
@@ -201,25 +199,32 @@ export async function notifyCustomerPassUpdated(venueId: string, customerId: str
           INSERT INTO "WalletPassOutbox" (id, "venueId", "customerId", motivo, "createdAt", intentos, "siguienteIntentoAt")
           VALUES (${idReparacion}, ${venueId}, ${customerId}, 'REPARACION', (clock_timestamp() AT TIME ZONE 'UTC'), ${intentos},
             (clock_timestamp() AT TIME ZONE 'UTC') + greatest(interval '2 minutes', least(2 ^ ${Math.min(intentos, 6)}, 60) * interval '1 minute'))`
-        const enviados: { pass: Pase; huella: string }[] = []
-        for (const pass of passes) {
-          if (Date.now() > limite) throw new Error('Se agotó el presupuesto del aviso de Wallet')
-          if (pass.platform === WalletPlatform.APPLE) {
-            const r = await notifyPassUpdated(pass.id)
-            notified += r.notified
-            if (r.failed) throw new Error('Falló un aviso de Apple Wallet')
-          } else if (pass.platform === WalletPlatform.GOOGLE) {
+        // hz:797e1cc9:D1 · Astra y Codex código r5-r6: todos los pases A LA VEZ, cada uno con su propio plazo (Google: 25 s). Uno tras
+        // otro con un presupuesto común, un pase lento le quitaba el turno a otro (al iPhone, o a un Google que sí contestaba), en el
+        // orden que fuera. Un pase que falla no detiene a los demás: conserva la obligación (se lanza al final y la cola reintenta) y
+        // repetirle el aviso a los que sí salieron no cambia nada. Un Google a medio crear (sin objeto) se salta: al ligarse,
+        // `issueGooglePass` encola su propia relectura. Los dos enviadores nunca lanzan.
+        const resultados = await Promise.all(
+          passes.map(async (pass): Promise<{ notified: number; fallo?: string; enviado?: { pass: Pase; huella: string } }> => {
+            if (pass.platform === WalletPlatform.APPLE) {
+              const r = await notifyPassUpdated(pass.id)
+              return { notified: r.notified, fallo: r.failed ? 'Falló un aviso de Apple Wallet' : undefined }
+            }
+            if (pass.platform !== WalletPlatform.GOOGLE || !pass.googleObjectId) return { notified: 0 }
             const r = await notifyGooglePass(pass)
-            if (!r.ok || !r.huella) throw new Error('Falló un aviso de Google Wallet')
-            notified++
-            enviados.push({ pass, huella: r.huella })
-          }
-        }
+            if (!r.ok || !r.huella) return { notified: 0, fallo: 'Falló un aviso de Google Wallet' }
+            return { notified: 1, enviado: { pass, huella: r.huella } }
+          }),
+        )
+        notified += resultados.reduce((suma, r) => suma + r.notified, 0)
+        const enviados = resultados.flatMap(r => (r.enviado ? [r.enviado] : []))
+        const fallo = resultados.find(r => r.fallo)?.fallo
         for (const { pass, huella } of enviados) {
-          const vigente = await getStampCardStatus(venueId, customerId)
+          const vigente = await getStampCardStatusParaElPase(venueId, customerId)
           if (JSON.stringify(objetoGoogle(pass, vigente, 0)) !== huella)
             await encolarAvisoDeTarjetaEnTx(prisma, { venueId, customerId, motivo: 'RELECTURA' })
         }
+        if (fallo) throw new Error(fallo)
       }
       // Sólo SUS filas y SU rastro: lo nuevo y lo reclamado por otro token sobreviven.
       await prisma.$executeRaw`DELETE FROM "WalletPassOutbox" WHERE "venueId" = ${venueId} AND "customerId" = ${customerId}

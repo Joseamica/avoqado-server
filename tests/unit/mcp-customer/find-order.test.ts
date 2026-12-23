@@ -214,3 +214,66 @@ describe('find_order · la cortesía se lee igual en Mesas y en Mostrador (encar
     expect(mockOrderFind.mock.calls[0][0].select.items.select.isCortesia).toBe(true)
   })
 })
+
+// Redondeo de efectivo (27-nov): cada cobro de la orden trae su ajuste en PESOS con signo; la venta y el total siguen exactos.
+describe('find_order · redondeo de efectivo', () => {
+  it('los cobros traen cashRoundingAmount en pesos (pedido en el select)', async () => {
+    mockOrderMatches.mockResolvedValueOnce([{ id: 'ord-r' }])
+    mockOrderFind.mockResolvedValueOnce({
+      id: 'ord-r',
+      orderNumber: 'FAST-1',
+      status: 'COMPLETED',
+      total: '39.92',
+      venue: { name: 'Un negocio' },
+      items: [],
+      payments: [{ amount: '39.92', tipAmount: '0', method: 'CASH', status: 'COMPLETED', type: 'FAST', cashRoundingAmount: '0.08' }],
+    })
+    const out = parse(await call({ orderNumber: 'FAST-1' }))
+    expect(mockOrderFind.mock.calls[0][0].select.payments.select).toMatchObject({ cashRoundingAmount: true })
+    expect(Number(out.order.payments[0].cashRoundingAmount)).toBe(0.08)
+    expect(Number(out.order.total)).toBe(39.92)
+  })
+})
+
+describe('hz:fa9494ad:D14 · «Deshacer llegada» no es una devolución', () => {
+  // El anticipo aplicado al llegar y su reverso al deshacer la llegada: ningún dinero regresó a la clienta.
+  const anticipo = { amount: 50, tipAmount: 0, type: 'REGULAR', status: 'COMPLETED', tenderType: { systemKind: 'RESERVATION_PREPAYMENT' } }
+  const reverso = { amount: -50, tipAmount: 0, type: 'REFUND', status: 'COMPLETED', tenderType: { systemKind: 'RESERVATION_PREPAYMENT' } }
+
+  it('🔴 find_order no dice «se devolvió» y enseña los cobros como antes', async () => {
+    mockOrderMatches.mockResolvedValueOnce([{ id: 'ord-r' }])
+    mockOrderFind.mockResolvedValueOnce({
+      id: 'ord-r',
+      orderNumber: 'ORD-77',
+      status: 'CANCELLED',
+      venue: { name: 'Estudio' },
+      items: [],
+      payments: [anticipo, reverso],
+    })
+
+    const out = parse(await call({ orderNumber: 'ORD-77' }))
+
+    expect(out.order.refundState).toBe('NONE')
+    expect(out.order.refundedAmount).toBe(0)
+    expect(out.order.payments).toHaveLength(2)
+    expect(out.order.payments[1]).not.toHaveProperty('tenderType')
+  })
+
+  it('🔴 recent_orders tampoco', async () => {
+    mockOrderMatches.mockResolvedValueOnce([{ id: 'ord-r', payments: [anticipo, reverso] }])
+
+    const out = parse(await handlers.get('recent_orders')!({ limit: 15 }, {}))
+
+    expect(out.orders[0]).toMatchObject({ refundState: 'NONE', refundedAmount: 0 })
+  })
+
+  it('una devolución real del resto de la cuenta sigue contando', async () => {
+    const efectivo = { amount: 66, tipAmount: 0, type: 'REGULAR', status: 'COMPLETED', tenderType: null }
+    const devolucion = { amount: -66, tipAmount: 0, type: 'REFUND', status: 'COMPLETED', tenderType: null }
+    mockOrderMatches.mockResolvedValueOnce([{ id: 'ord-d', payments: [anticipo, efectivo, devolucion] }])
+
+    const out = parse(await handlers.get('recent_orders')!({ limit: 15 }, {}))
+
+    expect(out.orders[0]).toMatchObject({ refundState: 'PARTIAL', refundedAmount: 66 })
+  })
+})

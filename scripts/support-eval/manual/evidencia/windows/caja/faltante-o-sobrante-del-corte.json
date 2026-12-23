@@ -1,73 +1,73 @@
 {
   "pagina": "windows/caja/faltante-o-sobrante-del-corte",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72",
+  "version": "rama fix/caja-avisa-lo-cobrado-antes en 96063bea9, al día con develop (sale en 2.25.84)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 695,
-      "cita": "if (viewModel.canManageCashDrawer && visible(PreferenciasDelMenu.CAJA)) {"
+      "linea": 767,
+      "cita": "if (entradasDeCaja.caja && visible(PreferenciasDelMenu.CAJA)) {"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 699,
+      "linea": 771,
       "cita": "label = \"Caja\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
-      "linea": 32,
+      "linea": 78,
       "cita": "HISTORY(\"Historial\"),"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 1273,
-      "cita": "onClick = { onSessionTap(session) },"
+      "linea": 1393,
+      "cita": "onClick = { onSessionTap(cerrada.caja) },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 238,
+      "linea": 221,
       "cita": "showDailyReport = true"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 164,
+      "linea": 191,
       "cita": "text = if (isPartial) \"Corte parcial\" else \"Corte de caja\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 402,
+      "linea": 478,
       "cita": "label = \"Conteo real\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 373,
+      "linea": 445,
       "cita": "label = \"Ventas en efectivo\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 357,
-      "cita": "label = \"Egresos (pay-out)\","
+      "linea": 429,
+      "cita": "label = \"Retiros de efectivo\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 75,
-      "cita": "fun evaluar(actualCents: Int, retiros: List<RetiroDelDia>, efectivoCobradoCents: Int): SospechaDeConteo? {"
+      "linea": 81,
+      "cita": "fun evaluar("
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 465,
+      "linea": 584,
       "cita": "text = if (isPrinting) \"Imprimiendo…\" else \"Imprimir corte\","
     }
   ],
@@ -75,132 +75,167 @@
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3334
+      "linea": 3842
+    },
+    {
+      "permiso": "cash-drawer:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
     }
   ],
   "plan": [],
   "sinInternet": [
     {
-      "afirmacion": "Si aparece «Sin conexión: este corte sólo incluye lo registrado en este aparato…»: puede faltar lo del panel o la terminal",
+      "afirmacion": "Si aparece «Sin conexión: este corte sólo cuenta lo cobrado en este aparato…»: puede faltar lo del panel o la terminal",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
-      "linea": 36
+      "linea": 41
     },
     {
       "afirmacion": "Si aparece: el historial lo marca sin confirmar sin servidor",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 236
+      "linea": 820
+    },
+    {
+      "afirmacion": "Sin conexión, el desglose sólo enseña el efectivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
+      "linea": 335
     }
   ],
   "rutas": [
     {
-      "ruta": "Antes: el historial de la caja (payments:read)",
+      "ruta": "/venues/:venueId/cash-drawer/history",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3332
-    },
-    {
-      "ruta": "Antes: «Caja» sólo cajero, gerente, administrador y dueño",
-      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 125
+      "linea": 3840
     },
     {
       "ruta": "Antes: el esperado = inicial + ventas en efectivo + ingresos − todos los egresos (reembolsos incluidos)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 139
+      "linea": 166
     },
     {
       "ruta": "Antes: la diferencia = conteo − esperado",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 141
+      "linea": 168
     },
     {
       "ruta": "Antes: Sobrante / Faltante",
-      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 424
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 62
     },
     {
       "ruta": "Antes: Sobrante / Faltante",
-      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 425
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 63
     },
     {
       "ruta": "Antes: renglones del corte",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 340
+      "linea": 412
     },
     {
       "ruta": "Antes: renglones del corte",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 348
+      "linea": 420
     },
     {
       "ruta": "Antes: renglones del corte",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 363
+      "linea": 435
     },
     {
       "ruta": "Antes: renglones del corte",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 384
+      "linea": 460
     },
     {
       "ruta": "Antes: lo de tarjeta no entra al esperado (sólo eventos del cajón)",
-      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt",
-      "linea": 94
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 238
     },
     {
       "ruta": "Si aparece: la pregunta al cerrar (conteo igual a retiros o al efectivo cobrado)",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 48
+      "linea": 51
     },
     {
       "ruta": "Si aparece: la pregunta al cerrar — retiros",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 92
+      "linea": 106
     },
     {
       "ruta": "Si aparece: la pregunta al cerrar — efectivo cobrado",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 96
+      "linea": 110
     },
     {
       "ruta": "Si aparece: Volver a contar",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 49
+      "linea": 52
     },
     {
       "ruta": "Si aparece: la hoja de cierre evalúa el conteo antes de cerrar",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 159
+      "linea": 242
     },
     {
       "ruta": "Si aparece: la hoja de cierre pregunta con Volver a contar",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt",
-      "linea": 188
+      "linea": 281
     },
     {
       "ruta": "Si aparece: sólo pregunta si la suma de los retiros es mayor que cero",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 79
+      "linea": 90
     },
     {
       "ruta": "Si aparece: sólo pregunta si el efectivo cobrado es mayor que cero",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 83
+      "linea": 94
     },
     {
       "ruta": "Si aparece: el efectivo cobrado sale de los eventos de la sesión (el turno), no del día",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 67
+      "linea": 73
     },
     {
       "ruta": "Paso 3: la instrucción de la hoja de cierre",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ConteoSospechoso.kt",
-      "linea": 54
+      "linea": 57
     },
     {
       "ruta": "Problema: conteo ciego antes de cerrar",
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 931
+      "linea": 1015
+    },
+    {
+      "ruta": "Corte que cuadra con el banco: «Lo deposita Avoqado»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Corte que cuadra con el banco: «Otras formas de pago»",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 104
+    },
+    {
+      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 427
+    },
+    {
+      "ruta": "Problema: el papel dice «Incluye $… cobrados antes de abrir la caja», justo arriba de la diferencia",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt",
+      "linea": 290
     }
   ],
   "aparato": {

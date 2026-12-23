@@ -2,6 +2,7 @@ import { prismaMock } from '@tests/__helpers__/setup'
 import {
   getRevenueTrends,
   getOrganizationOverview,
+  getEnhancedOrganizationOverview,
   getVenueBenchmarks,
   getOrganizationVenues,
   getOrganizationTeam,
@@ -55,13 +56,14 @@ describe('Organization Service', () => {
       const result = await getRevenueTrends(ORG_ID, DATE_FILTER)
 
       // Current period
-      expect(result.currentPeriod.dataPoints).toHaveLength(2)
-      expect(result.currentPeriod.dataPoints[0]).toEqual({ date: '2025-01-15', revenue: 500, orders: 5 })
+      // 30 días (1 al 30 de enero en México): los dos con ventas y el resto en $0.
+      expect(result.currentPeriod.dataPoints).toHaveLength(30)
+      expect(result.currentPeriod.dataPoints.find(p => p.date === '2025-01-15')).toEqual({ date: '2025-01-15', revenue: 500, orders: 5 })
       expect(result.currentPeriod.totals.revenue).toBe(1200)
       expect(result.currentPeriod.totals.orders).toBe(13)
 
       // Previous period
-      expect(result.previousPeriod.dataPoints).toHaveLength(1)
+      expect(result.previousPeriod.dataPoints.filter(p => p.revenue > 0).map(p => p.date)).toEqual(['2024-12-15'])
       expect(result.previousPeriod.totals.revenue).toBe(400)
 
       // Comparison
@@ -90,6 +92,95 @@ describe('Organization Service', () => {
       await expect(getRevenueTrends('nonexistent')).rejects.toThrow(NotFoundError)
     })
 
+    // hz:0fa69c17:D11 — un día sin ventas es un punto en $0, no un hueco que la gráfica salta.
+    describe('días sin ventas', () => {
+      const conVentas = (cobros: Array<{ date: string; revenue: number }>) => {
+        prismaMock.organization.findUnique.mockResolvedValue({ id: ORG_ID })
+        prismaMock.venue.findMany.mockResolvedValue([{ id: 'v-a', timezone: 'America/Mexico_City' }])
+        prismaMock.$queryRaw.mockResolvedValueOnce(cobros).mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      }
+      const serie = async (timeRange: '7d' | 'all') => (await getRevenueTrends(ORG_ID, { timeRange })).currentPeriod
+      afterEach(() => jest.useRealTimers())
+
+      it('rellena en $0 los días del periodo sin ventas, sin mover los totales', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-08T18:00:00Z')) // mediodía del 8 en México
+        conVentas([
+          { date: '2026-03-03', revenue: 100 },
+          { date: '2026-03-06', revenue: 50 },
+        ])
+
+        const periodo = await serie('7d')
+
+        expect(periodo.dataPoints.map(p => [p.date, p.revenue])).toEqual([
+          ['2026-03-02', 0],
+          ['2026-03-03', 100],
+          ['2026-03-04', 0],
+          ['2026-03-05', 0],
+          ['2026-03-06', 50],
+          ['2026-03-07', 0],
+          ['2026-03-08', 0],
+        ])
+        expect(periodo.totals).toEqual({ revenue: 150, orders: 0 })
+      })
+
+      it('no pinta en $0 el día en que el periodo empieza a media tarde: lo vendido antes no entra y no fue cero', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-08T22:00:00Z'))
+        conVentas([{ date: '2026-03-04', revenue: 100 }])
+
+        expect((await serie('7d')).dataPoints[0].date).toBe('2026-03-02')
+      })
+
+      it('si ese primer día a medias sí tiene ventas dentro del periodo, sale', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-08T22:00:00Z'))
+        conVentas([{ date: '2026-03-01', revenue: 30 }])
+
+        expect((await serie('7d')).dataPoints[0]).toEqual({ date: '2026-03-01', revenue: 30, orders: 0 })
+      })
+
+      it('de noche en México no pinta «mañana» en $0', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-09T02:00:00Z')) // 8 p. m. del 8 en México
+        conVentas([{ date: '2026-03-07', revenue: 100 }])
+
+        const fechas = (await serie('7d')).dataPoints.map(p => p.date)
+
+        expect(fechas.slice(-2)).toEqual(['2026-03-07', '2026-03-08'])
+      })
+
+      it('una venta de esa noche (ya «mañana» en UTC) sigue saliendo', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-09T02:00:00Z'))
+        conVentas([{ date: '2026-03-09', revenue: 20 }])
+
+        const puntos = (await serie('7d')).dataPoints
+
+        expect(puntos[puntos.length - 1]).toEqual({ date: '2026-03-09', revenue: 20, orders: 0 })
+      })
+
+      it('«Todo» empieza en la primera venta, no en 2020', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-08T18:00:00Z'))
+        conVentas([{ date: '2026-03-05', revenue: 100 }])
+
+        const fechas = (await serie('all')).dataPoints.map(p => p.date)
+
+        expect(fechas).toEqual(['2026-03-05', '2026-03-06', '2026-03-07', '2026-03-08'])
+      })
+
+      it('una sucursal con la zona horaria mal escrita no tumba la gráfica de toda la organización', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-03-08T18:00:00Z'))
+        conVentas([{ date: '2026-03-07', revenue: 100 }])
+        prismaMock.venue.findMany.mockResolvedValue([{ id: 'v-a', timezone: 'America/Mexico City' }])
+
+        const fechas = (await serie('7d')).dataPoints.map(p => p.date)
+
+        expect(fechas.slice(-2)).toEqual(['2026-03-07', '2026-03-08'])
+      })
+
+      it('sin ninguna venta la serie sigue vacía (la gráfica dice que no hay datos)', async () => {
+        conVentas([])
+
+        expect((await serie('7d')).dataPoints).toEqual([])
+      })
+    })
+
     it('should handle BigInt count values from $queryRaw without error', async () => {
       prismaMock.organization.findUnique.mockResolvedValue({ id: ORG_ID })
       prismaMock.venue.findMany.mockResolvedValue([VENUE_A])
@@ -102,8 +193,9 @@ describe('Organization Service', () => {
 
       const result = await getRevenueTrends(ORG_ID, DATE_FILTER)
 
-      expect(result.currentPeriod.dataPoints[0].orders).toBe(42)
-      expect(typeof result.currentPeriod.dataPoints[0].orders).toBe('number')
+      const dia = result.currentPeriod.dataPoints.find(p => p.date === '2025-01-10')
+      expect(dia?.orders).toBe(42)
+      expect(typeof dia?.orders).toBe('number')
     })
   })
 
@@ -243,6 +335,26 @@ describe('Organization Service', () => {
       expect(v2.metrics.growth).toBe(0)
     })
 
+    it('CEDIS (Codex r3 #5, hz:ddfcd1d0:D5): la lista conserva el almacén para navegar y trae su rol para que «Visión Global» no lo cuente', async () => {
+      prismaMock.venue.findMany.mockResolvedValue([
+        { ...venueRow('v-1', 'Cafe Norte'), operationalRole: 'STORE', salesEnabled: true },
+        { ...venueRow('v-2', 'Almacen'), operationalRole: 'CEDIS', salesEnabled: false },
+      ])
+      prismaMock.payment.groupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([])
+      prismaMock.order.groupBy.mockResolvedValue([])
+      prismaMock.staffVenue.groupBy.mockResolvedValue([])
+
+      const result = await getOrganizationVenues(ORG_ID, DATE_FILTER)
+
+      expect(prismaMock.venue.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ select: expect.objectContaining({ operationalRole: true, salesEnabled: true }) }),
+      )
+      expect(result.map(v => [v.id, v.operationalRole, v.salesEnabled])).toEqual([
+        ['v-1', 'STORE', true],
+        ['v-2', 'CEDIS', false],
+      ])
+    })
+
     it('should calculate 50% growth for 100→150 revenue', async () => {
       prismaMock.venue.findMany.mockResolvedValue([venueRow('v-1', 'Test')])
 
@@ -332,7 +444,7 @@ describe('Organization Service', () => {
       phone: '555-1111',
       employeeCode: 'PT-001',
       createdAt: new Date('2025-01-01'),
-      venues: [{ venueId: 'v-a', role: 'CASHIER', venue: { name: 'Venue A', slug: 'venue-a' } }],
+      venues: [{ id: 'sv-a', venueId: 'v-a', role: 'CASHIER', active: false, venue: { name: 'Venue A', slug: 'venue-a' } }],
     }
 
     it('only queries CURRENT members (StaffOrganization.isActive = true)', async () => {
@@ -345,6 +457,20 @@ describe('Organization Service', () => {
       expect(prismaMock.staff.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { organizations: { some: { organizationId: ORG_ID, isActive: true } } },
+        }),
+      )
+    })
+
+    it('🔴 sólo trae las sucursales de ESTA organización (no las de otra donde la persona también trabaja)', async () => {
+      prismaMock.staff.findMany.mockResolvedValue([MEMBER])
+
+      await getOrganizationTeam(ORG_ID)
+
+      expect(prismaMock.staff.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            venues: expect.objectContaining({ where: { venue: { organizationId: ORG_ID } } }),
+          }),
         }),
       )
     })
@@ -362,6 +488,23 @@ describe('Organization Service', () => {
         employeeCode: 'PT-001',
         venues: [{ venueId: 'v-a', venueName: 'Venue A', venueSlug: 'venue-a', role: 'CASHIER' }],
       })
+    })
+
+    // hz:279511ec:D1 — la ficha de «Equipo» de la organización necesita el id de la asignación y si está activa para
+    // enseñar el puesto editable y «Desactivar/Activar»; antes sólo los daba el reporte de white-label (403 sin módulo).
+    it('incluye por sucursal el id de la asignación (staffVenueId) y si está activa', async () => {
+      prismaMock.staff.findMany.mockResolvedValue([MEMBER])
+
+      const result = await getOrganizationTeam(ORG_ID)
+
+      expect(prismaMock.staff.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            venues: expect.objectContaining({ select: expect.objectContaining({ id: true, active: true }) }),
+          }),
+        }),
+      )
+      expect(result[0].venues[0]).toMatchObject({ venueId: 'v-a', staffVenueId: 'sv-a', active: false })
     })
   })
 })
@@ -410,5 +553,35 @@ describe('updateOrganization — sólo escalares de la lista blanca, y asiento c
     await updateOrganization(ORG_ID, { name: 'Avoqado Corp', phone: '555-0000' }, 'staff-dueno')
 
     expect(logAction).not.toHaveBeenCalled()
+  })
+})
+
+// hz:ddfcd1d0:D5 · CEDIS fase 0 (S2-S4): el almacén no compite en lo comercial. Se salta por su marca de almacén
+// (`operationalRole = CEDIS`), no por «ventas apagadas» (Codex r1 #1).
+describe('CEDIS fase 0: los reportes que comparan ventas no cuentan el almacén', () => {
+  const ALTO = new Error('alto: sólo se revisa la consulta de sucursales')
+
+  it.each([
+    ['getOrganizationOverview', () => getOrganizationOverview(ORG_ID, DATE_FILTER)],
+    ['getEnhancedOrganizationOverview', () => getEnhancedOrganizationOverview(ORG_ID, DATE_FILTER)],
+    ['getVenueBenchmarks', () => getVenueBenchmarks(ORG_ID, DATE_FILTER)],
+  ])('🔴 %s pide las sucursales sin los almacenes', async (_nombre, llamar) => {
+    prismaMock.organization.findUnique.mockResolvedValue(MOCK_ORG)
+    prismaMock.venue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(llamar()).rejects.toBe(ALTO)
+
+    expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).toEqual({
+      organizationId: ORG_ID,
+      operationalRole: { not: 'CEDIS' },
+    })
+  })
+
+  it('«Sucursales» (getOrganizationVenues) sigue trayendo el almacén: ahí el DUEÑO navega a él', async () => {
+    prismaMock.venue.findMany.mockRejectedValueOnce(ALTO)
+
+    await expect(getOrganizationVenues(ORG_ID, DATE_FILTER)).rejects.toBe(ALTO)
+
+    expect(prismaMock.venue.findMany.mock.calls[0][0]!.where).not.toHaveProperty('operationalRole')
   })
 })

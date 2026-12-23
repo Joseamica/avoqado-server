@@ -1,4 +1,11 @@
 import { rechazarSiCuentaAnuladaEnTx, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import {
+  CUENTA_CON_ABONO_SIN_CARGOS,
+  CUENTA_DEVUELTA_SIN_CARGOS,
+  cabeceraConPago,
+  rechazarSiTieneAbonoEnTx,
+  tieneAbonoEnTx,
+} from '../shared/cuentaConAbono'
 /**
  * Cobros por servicio ("Cobros por servicio" en el panel del cheque).
  *
@@ -24,6 +31,10 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
+import { seRetiraSolo } from '../shared/cargoPorRenglones'
+import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
+import { DomainRejected, executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
+import { reglasDeSusSeparacionesEnTx } from './separarCuenta/unirPartes'
 
 /** Resuelve StaffVenue.id: appliedById NO acepta un Staff.id (P2003). */
 async function resolveStaffVenueId(tx: Prisma.TransactionClient, venueId: string, staffId?: string): Promise<string | undefined> {
@@ -77,10 +88,23 @@ async function requireOpenOrder(tx: Prisma.TransactionClient, venueId: string, o
     select: { id: true, subtotal: true, discountAmount: true, paymentStatus: true, paidAmount: true, covers: true, originSystem: true },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
-    throw new BadRequestError('No se puede modificar una orden ya pagada')
-  }
+  await rechazarCargoSiYaHayDinero(tx, venueId, order)
   return order
+}
+
+/** Con dinero cobrado no se tocan los cargos. Una sola regla para el POS, la TPV, la cola y la vista previa del MCP. */
+export async function rechazarCargoSiYaHayDinero(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  order: { id: string; paymentStatus: string | null; paidAmount: Prisma.Decimal | null },
+): Promise<void> {
+  // Una venta cerrada no se reabre al devolver (`esVentaCerrada`): ahí no se pide devolver nada.
+  if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede modificar una orden ya pagada')
+  // Con cobros registrados, «primero devuelve el pago», aunque la cabecera todavía no los refleje (D3, Codex r1 #2: vales V7,
+  // cuentas viejas en PENDING). Va antes que la cabecera para no decir «ya pagada» con saldo por cobrar (hz:518a5782:D11).
+  await rechazarSiTieneAbonoEnTx(db, venueId, order, CUENTA_CON_ABONO_SIN_CARGOS, CUENTA_DEVUELTA_SIN_CARGOS)
+  // La cuenta vieja con el pago sólo en el resumen. D3 (Codex r3 #4): la misma regla de la cabecera que la cortesía.
+  if (cabeceraConPago(order)) throw new BadRequestError('No se puede modificar una orden ya pagada')
 }
 
 /** Monto de un cargo sobre la base (subtotal − descuentos) de la cuenta. */
@@ -140,6 +164,7 @@ export async function applyServiceCharge(venueId: string, orderId: string, servi
       if ((err as { code?: string }).code === 'P2002') throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
       throw err
     })
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_SERVICE_CHARGE_APPLIED',
@@ -151,6 +176,89 @@ export async function applyServiceCharge(venueId: string, orderId: string, servi
   })
 
   return totals
+}
+
+/**
+ * 🔴 hz:6d7988af:D4 · un registro por toque (founder, 6-dic: «Que dice la regla del mercado»; como Stripe y la API de Square). El POST
+ * del cargo con `httpOperation` y el reenvío de la cola de ESE toque usan la MISMA llave (`http:v1:<id del intent>`, con el aparato de
+ * la llave): el primero aparta el recibo, aplica y guarda su desenlace en la MISMA transacción; el otro espera ese recibo y recibe el
+ * mismo desenlace. Lo que pasó después (la CAJERA quitó el cargo, la cuenta se reabrió) no se deshace ni se vuelve a decidir.
+ *
+ * `cola` (sólo el reenvío; el POST decide como siempre):
+ * - con el candado de la cuenta, si una PERSONA ya puso ese cargo (app vieja sin llave: su POST entró y se perdió la respuesta), lo que
+ *   pedía el toque ya es cierto: «aplicado», sin escribir. Va después de «¿anulada?» y antes de «¿cobrada?» y de la mesa, como hasta hoy;
+ * - `soloSusMesas`: la regla de propiedad de mesa aplica a quien encoló; la mesa se lee con el candado tomado (Codex r6 #2), y el
+ *   rechazo queda en el recibo como cualquier otro.
+ */
+export async function aplicarCargoConRecibo(p: {
+  venueId: string
+  orderId: string
+  serviceChargeId: string
+  staffId: string
+  operation: HttpOperation
+  cola?: { soloSusMesas: boolean }
+}): Promise<OperationReply> {
+  const { venueId, orderId, serviceChargeId, staffId, cola } = p
+  const manifest = { action: 'applyServiceCharge' as const, refs: { orderId, serviceChargeId }, payload: {} }
+  // Codex r13 #1: el reenvío de la cola es el mismo toque aunque suba con la sesión de otra persona (cambio de usuario).
+  const input = { venueId, actorId: staffId, operation: p.operation, manifest, ...(cola ? { deLaCola: true as const } : {}) }
+  const reply = await executeHttpOperation(input, async tx => {
+    if (cola) {
+      if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
+      await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
+      const puesta = await tx.orderServiceCharge.findFirst({
+        where: { orderId, serviceChargeId, isAutomatic: false },
+        select: { id: true },
+      })
+      if (puesta) {
+        const o = await tx.order.findFirstOrThrow({
+          where: { id: orderId, venueId },
+          select: { subtotal: true, discountAmount: true, serviceChargeAmount: true, total: true, version: true },
+        })
+        const data = {
+          subtotal: Number(o.subtotal),
+          discountAmount: Number(o.discountAmount),
+          serviceChargeAmount: Number(o.serviceChargeAmount),
+          total: Number(o.total),
+          version: o.version,
+        }
+        return { response: { status: 200, body: { success: true, data } }, affectedRefs: [{ kind: 'Order', id: orderId }] }
+      }
+      if (cola.soloSusMesas) await rechazarSiLaMesaEsDeOtro(tx, venueId, orderId, staffId)
+    }
+    const r = await applyServiceChargeInTransaction(tx, venueId, orderId, serviceChargeId, staffId)
+    return {
+      audit: { serviceChargeId, name: r.charge.name, amount: r.amount },
+      response: { status: 200, body: { success: true, data: r.totals } },
+      affectedRefs: [
+        { kind: 'Order', id: orderId },
+        { kind: 'OrderServiceCharge', id: r.row.id },
+      ],
+    }
+  })
+  if (reply.kind === 'TERMINAL' && reply.envelope.outcome === 'APPLIED' && reply.appliedNow && reply.audit) {
+    avisarQueCambioLaCuenta(venueId, orderId) // D2: sólo si este toque puso el cargo (el ya puesto de la cola no escribe ni avisa)
+    void (await import('../dashboard/activity-log.service')).logAction({
+      action: 'ORDER_SERVICE_CHARGE_APPLIED',
+      entity: 'Order',
+      entityId: orderId,
+      staffId,
+      venueId,
+      data: reply.audit as { serviceChargeId: string; name: string; amount: number },
+    })
+  }
+  return reply
+}
+
+/** La misma regla que `checkTableOwnership`, leída con la transacción que ya tiene la cuenta apartada. */
+export async function rechazarSiLaMesaEsDeOtro(tx: Prisma.TransactionClient, venueId: string, orderId: string, staffId: string) {
+  const o = await tx.order.findFirst({
+    where: { id: orderId, venueId },
+    select: { tableId: true, servedById: true, servedBy: { select: { firstName: true, lastName: true } } },
+  })
+  if (!o?.tableId || !o.servedById || o.servedById === staffId) return // mostrador, sin mesero o suya
+  const nombre = o.servedBy ? `${o.servedBy.firstName} ${o.servedBy.lastName}`.trim() : 'otro mesero'
+  throw new DomainRejected({ status: 403, code: 'TABLE_OWNED_BY_OTHER', message: `Solo ${nombre} puede modificar esta mesa` })
 }
 
 /** Quita el cobro usando la transacción del caller. */
@@ -173,7 +281,9 @@ export async function removeServiceChargeInTransaction(
   await tx.orderServiceCharge.delete({ where: { id: row.id } })
 
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
-  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  // D3 «D» (Codex r2 #2): la terminal cobra el importe que se le mandó; quitar el cargo mientras cobra dejaría la cuenta debajo. Lo
+  // decide la puerta común (sólo si de verdad baja el total).
+  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, 0, { venueId })
 
   return { row, totals }
 }
@@ -184,6 +294,7 @@ export async function removeServiceCharge(venueId: string, orderId: string, orde
     tx => removeServiceChargeInTransaction(tx, venueId, orderId, orderServiceChargeId),
     ORDER_LOCK_WAIT_BUDGET,
   )
+  avisarQueCambioLaCuenta(venueId, orderId)
 
   void (await import('../dashboard/activity-log.service')).logAction({
     action: 'ORDER_SERVICE_CHARGE_REMOVED',
@@ -208,10 +319,13 @@ export async function syncAutomaticServiceCharges(venueId: string, orderId: stri
   // A supplied tx already owns the Order lock (covers/merge). Standalone
   // controller calls are a separate atomic operation from prior addItems.
   if (tx) return syncAutomaticServiceChargesInTransaction(tx, venueId, orderId)
-  return prisma.$transaction(async db => {
+  const totals = await prisma.$transaction(async db => {
     if (!(await bloquearCuentaParaEditar(db, { venueId, orderId }))) return null
     return syncAutomaticServiceChargesInTransaction(db, venueId, orderId)
   }, ORDER_LOCK_WAIT_BUDGET)
+  // D2 (Codex r4 #2): la ronda o la mesa ya avisaron ANTES de este guardado; si puso o quitó el cargo, se avisa otra vez.
+  if (totals) avisarQueCambioLaCuenta(venueId, orderId)
+  return totals
 }
 
 export type AutomaticServiceChargeCapture = { createdIds: string[]; deletedIds: string[]; recalculatedIds: string[] }
@@ -221,6 +335,8 @@ export async function syncAutomaticServiceChargesInTransaction(
   venueId: string,
   orderId: string,
   capture?: AutomaticServiceChargeCapture,
+  /** «Fusionar» la pasa en false: revisa UNA vez el total final contra el de antes de juntar (Codex r7 #1). */
+  conPuerta = true,
 ) {
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
   async function capturedAmounts() {
@@ -245,6 +361,10 @@ export async function syncAutomaticServiceChargesInTransaction(
   })
   if (!order) return null
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') return null
+  // D3 (Codex r2 #2, r3 #2): tampoco con un cobro registrado que la cabecera aún no refleja (cripto, vales): quitar el cargo automático
+  // al bajar «Comensales» la dejaría debajo de lo cobrado. Con la terminal cobrando decide la puerta del recálculo de abajo («D», Codex
+  // r6 #6): poner un cargo pasa; quitarlo (baja el total) espera con 409 y no se guarda nada.
+  if (await tieneAbonoEnTx(tx, venueId, order)) return null
   // R11 (Codex r5): lo automático no truena sobre una importada de SoftRestaurant, pero tampoco la rearma (su cabecera manda y sus
   // renglones traen el IVA dentro): como cuando la regla no aplica.
   // Rappi 2b (T10): tampoco rearma un pedido de plataforma (su total lo manda la plataforma).
@@ -259,6 +379,7 @@ export async function syncAutomaticServiceChargesInTransaction(
   const base = baseDeCargos(order.subtotal, order.discountAmount)
 
   let changed = false
+  let yaDecididas: Set<string> | undefined
 
   for (const rule of rules) {
     const min = rule.autoApplyMinCovers as number
@@ -266,6 +387,10 @@ export async function syncAutomaticServiceChargesInTransaction(
     const qualifies = covers >= min
 
     if (qualifies && !existing) {
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+      // La cuenta se separó con este cargo y ya no lo trae: alguien lo quitó, y ni en esa cuenta ni en las que salgan de ella vuelve solo.
+      yaDecididas ??= await reglasDeSusSeparacionesEnTx(tx, venueId, orderId)
+      if (yaDecididas.has(rule.id)) continue
       const created = await tx.orderServiceCharge.createMany({
         skipDuplicates: true,
         data: {
@@ -288,8 +413,8 @@ export async function syncAutomaticServiceChargesInTransaction(
       }
       // ON CONFLICT preserves manual rows and never aborts the caller's tx.
       changed = created.count > 0 || changed
-    } else if (!qualifies && existing?.isAutomatic) {
-      // Bajaron los comensales: el cargo automático deja de corresponder.
+    } else if (!qualifies && existing && seRetiraSolo(existing)) {
+      // Bajaron los comensales: el cargo automático deja de corresponder (el de una cuenta ya separada se queda, `seRetiraSolo`).
       await tx.orderServiceCharge.delete({ where: { id: existing.id } })
       if (capture) capture.deletedIds.push(existing.id)
       changed = true
@@ -301,7 +426,7 @@ export async function syncAutomaticServiceChargesInTransaction(
   // Complete cursor pages under the caller's Order lock; no capture reads without a sink.
   const before = capture ? await capturedAmounts() : new Map<string, Prisma.Decimal>()
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
-  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
+  const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx, 0, conPuerta ? { venueId } : undefined)
   if (capture) {
     const after = await capturedAmounts()
     for (const [id, amount] of after) {

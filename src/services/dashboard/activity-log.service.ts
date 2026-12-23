@@ -13,7 +13,9 @@ import prisma from '../../utils/prismaClient'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { fromZonedTime } from 'date-fns-tz'
+import { personSearchWhere } from '../../mcp/personSearch'
 import { normalizeLegacyActivityActor, preserveUnknownStaffId } from '../../lib/activityAuditActor'
+import { personasDeLaBitacora } from './activityLog.personas'
 
 export interface LogActionParams {
   staffId?: string | null
@@ -49,23 +51,27 @@ export async function logAction(params: LogActionParams): Promise<void> {
   // (e.g. RESERVATION_NO_SHOW) records what happened; the absence of staffId
   // already signals "no human did this".
   //
-  // Fuera del try a propósito: el catch lo necesita para el reintento sin actor.
+  // Fuera del try a propósito: el catch lo necesita para los reintentos.
   const { staffId, data } = normalizeLegacyActivityActor(params.staffId, params.data)
-
-  try {
-    await prisma.activityLog.create({
+  // 🔴 La organización viaja en TODOS los intentos: el asiento que más falta hace —un token de alguien ya borrado— es justo
+  // el que no puede quedarse sin a quién atribuirlo.
+  const escribir = (actor: string | null, datos: Prisma.InputJsonValue | undefined) =>
+    prisma.activityLog.create({
       data: {
-        staffId,
+        staffId: actor,
         venueId: params.venueId ?? null,
         organizationId: params.organizationId ?? null,
         action: params.action,
         entity: params.entity ?? null,
         entityId: params.entityId ?? null,
-        data,
+        data: datos,
         ipAddress: params.ipAddress ?? null,
         userAgent: params.userAgent ?? null,
       },
     })
+
+  try {
+    await escribir(staffId, data)
   } catch (error) {
     // 🔴 Un actor que ya no existe NO puede costarnos la entrada de auditoría.
     //
@@ -82,24 +88,38 @@ export async function logAction(params: LogActionParams): Promise<void> {
     const isMissingActorFk = staffId !== null && fkMessage.includes('ActivityLog_staffId_fkey')
 
     if (isMissingActorFk) {
+      // 🔴 D33: varios escritores mandan el id de la ficha persona-sucursal (`StaffVenue.id`) porque su propia tabla
+      // (`LoyaltyTransaction`, `Discount`, `CreditTransaction`…) apunta ahí. Antes de rendirse se firma con la persona de esa
+      // ficha: así «Ajustar puntos» y los demás dicen quién fue, sin tocar a cada llamador. Sólo cuesta en el camino que ya
+      // falló. Si la consulta falla o la ficha ya no existe, se sigue al reintento sin actor de siempre.
+      let personaDeLaFicha: string | null = null
       try {
-        await prisma.activityLog.create({
-          data: {
-            staffId: null,
-            venueId: params.venueId ?? null,
-            // 🔴 La organización se conserva TAMBIÉN aquí: el asiento que más falta hace —un token
-            // de alguien ya borrado— es justo el que no puede quedarse sin a quién atribuirlo.
-            organizationId: params.organizationId ?? null,
-            action: params.action,
-            entity: params.entity ?? null,
-            entityId: params.entityId ?? null,
-            // El actor desconocido se conserva en `data`: es lo único que queda
-            // para rastrear de quién era ese token.
-            data: preserveUnknownStaffId(params.data, staffId),
-            ipAddress: params.ipAddress ?? null,
-            userAgent: params.userAgent ?? null,
-          },
-        })
+        personaDeLaFicha = (await prisma.staffVenue.findUnique({ where: { id: staffId }, select: { staffId: true } }))?.staffId ?? null
+      } catch {
+        // `logAction` nunca lanza: sin la consulta, se sigue al reintento sin actor
+      }
+      if (personaDeLaFicha) {
+        try {
+          await escribir(personaDeLaFicha, data)
+          return
+        } catch (errorConPersona) {
+          // Sólo un rechazo de la MISMA llave prueba que no se escribió. Con cualquier otro error (p. ej. se perdió la
+          // respuesta) el asiento firmado pudo quedar: escribir otro sin actor lo duplicaría (Codex r2 #1).
+          const otraVezLaLlave = errorConPersona instanceof Error && errorConPersona.message.includes('ActivityLog_staffId_fkey')
+          if (!otraVezLaLlave) {
+            logger.error('[ActivityLog] Failed to write audit log', {
+              action: params.action,
+              entity: params.entity,
+              error: errorConPersona instanceof Error ? errorConPersona.message : 'Unknown error',
+            })
+            return
+          }
+        }
+      }
+
+      try {
+        // El actor desconocido se conserva en `data`: es lo único que queda para rastrear de quién era ese token.
+        await escribir(null, preserveUnknownStaffId(params.data, staffId))
         logger.warn('[ActivityLog] Actor desconocido — auditado sin staffId', {
           action: params.action,
           unknownStaffId: staffId,
@@ -125,10 +145,17 @@ export interface QueryActivityLogsParams {
   action?: string
   entity?: string
   search?: string
+  /** Claves de acción, separadas por coma, cuyo nombre EN PANTALLA contiene `search`: los nombres viven en el panel (hz:a9657299:D5). */
+  searchActions?: string
   startDate?: string
   endDate?: string
   page?: number
   pageSize?: number
+  /**
+   * Sólo acciones que empiezan así. La bitácora del catálogo maestro pasa `CATALOG_` para no enseñar la de TODA la
+   * organización (cobros, accesos, caja) a quien sólo puede leer el catálogo (hz:b18b3ed3:D3).
+   */
+  actionPrefix?: string
 }
 
 export interface ActivityLogEntry {
@@ -145,6 +172,8 @@ export interface ActivityLogEntry {
 
 export interface PaginatedActivityLogs {
   logs: ActivityLogEntry[]
+  /** Permisos 4e-3 (hz:1c2e2347:D7): membresía de cada persona que viene en `data` → «Nombre Apellido». `data` conserva el id. */
+  personas: Record<string, string>
   pagination: {
     page: number
     pageSize: number
@@ -162,6 +191,19 @@ export function buildOrganizationActivityLogTenantScope(organizationId: string, 
   }
 }
 
+/** Lo que busca la caja «Buscar por acción, persona o dato…»: la clave, la entidad o su id, quién lo hizo y las acciones que el panel reconoció por su nombre. */
+function busquedaEnLaBitacora(search: string, searchActions?: string): Prisma.ActivityLogWhereInput[] {
+  // La ruta del exporte no valida su query: un parámetro repetido llega como arreglo y se ignora.
+  const acciones = typeof searchActions === 'string' ? searchActions.split(',').filter(Boolean) : []
+  return [
+    { action: { contains: search, mode: 'insensitive' } },
+    { entity: { contains: search, mode: 'insensitive' } },
+    { entityId: { contains: search, mode: 'insensitive' } },
+    { staff: personSearchWhere(search) },
+    ...(acciones.length > 0 ? [{ action: { in: acciones } }] : []),
+  ]
+}
+
 /** Build organization scope and user filters without allowing either OR to replace the other. */
 export function buildOrganizationActivityLogWhere(params: QueryActivityLogsParams, venueIds: string[]): Prisma.ActivityLogWhereInput {
   const and: Prisma.ActivityLogWhereInput[] = [buildOrganizationActivityLogTenantScope(params.organizationId, venueIds)]
@@ -172,17 +214,12 @@ export function buildOrganizationActivityLogWhere(params: QueryActivityLogsParam
     // this remains defense-in-depth even for newly classified rows.
     and.push({ venueId: { in: venueIds } })
   }
+  if (params.actionPrefix) and.push({ action: { startsWith: params.actionPrefix } })
   if (params.staffId) and.push({ staffId: params.staffId })
   if (params.action) and.push({ action: params.action })
   if (params.entity) and.push({ entity: params.entity })
   if (params.search) {
-    and.push({
-      OR: [
-        { action: { contains: params.search, mode: 'insensitive' } },
-        { entity: { contains: params.search, mode: 'insensitive' } },
-        { entityId: { contains: params.search, mode: 'insensitive' } },
-      ],
-    })
+    and.push({ OR: busquedaEnLaBitacora(params.search, params.searchActions) })
   }
   if (params.startDate || params.endDate) {
     const createdAt: Prisma.DateTimeFilter = {}
@@ -245,6 +282,7 @@ export async function queryActivityLogs(params: QueryActivityLogsParams): Promis
 
   return {
     logs: enrichedLogs,
+    personas: await personasDeLaBitacora(logs, { venueId: { in: venueIds } }),
     pagination: {
       page,
       pageSize,
@@ -258,7 +296,7 @@ export async function queryActivityLogs(params: QueryActivityLogsParams): Promis
  * Get distinct action types for an organization's venues.
  * Used for filter dropdowns.
  */
-export async function getDistinctActions(organizationId: string): Promise<string[]> {
+export async function getDistinctActions(organizationId: string, actionPrefix?: string): Promise<string[]> {
   const orgVenues = await prisma.venue.findMany({
     where: { organizationId },
     select: { id: true },
@@ -269,7 +307,9 @@ export async function getDistinctActions(organizationId: string): Promise<string
   const results = await prisma.activityLog.findMany({
     // Reusing the exact tenant predicate keeps dropdown values from disclosing
     // actions that the corresponding organization list can never display.
-    where: buildOrganizationActivityLogTenantScope(organizationId, venueIds),
+    where: actionPrefix
+      ? { AND: [buildOrganizationActivityLogTenantScope(organizationId, venueIds), { action: { startsWith: actionPrefix } }] }
+      : buildOrganizationActivityLogTenantScope(organizationId, venueIds),
     select: { action: true },
     distinct: ['action'],
     orderBy: { action: 'asc' },
@@ -288,6 +328,8 @@ export interface QueryVenueActivityLogsParams {
   action?: string
   entity?: string
   search?: string
+  /** Claves de acción, separadas por coma, cuyo nombre EN PANTALLA contiene `search`: los nombres viven en el panel (hz:a9657299:D5). */
+  searchActions?: string
   startDate?: string
   endDate?: string
   page?: number
@@ -305,11 +347,7 @@ export function buildVenueActivityLogWhere(params: QueryVenueActivityLogsParams,
   if (params.action) where.action = params.action
   if (params.entity) where.entity = params.entity
   if (params.search) {
-    where.OR = [
-      { action: { contains: params.search, mode: 'insensitive' } },
-      { entity: { contains: params.search, mode: 'insensitive' } },
-      { entityId: { contains: params.search, mode: 'insensitive' } },
-    ]
+    where.OR = busquedaEnLaBitacora(params.search, params.searchActions)
   }
   if (params.startDate || params.endDate) {
     // Parse the bare YYYY-MM-DD in the VENUE timezone (pass a STRING, not new Date()) so a
@@ -329,7 +367,7 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
 
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { id: true, name: true, timezone: true } })
   if (!venue) {
-    return { logs: [], pagination: { page, pageSize, total: 0, totalPages: 0 } }
+    return { logs: [], personas: {}, pagination: { page, pageSize, total: 0, totalPages: 0 } }
   }
 
   const where = buildVenueActivityLogWhere(params, venue.timezone)
@@ -358,7 +396,11 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
     venueName: venue.name,
   }))
 
-  return { logs: enrichedLogs, pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } }
+  return {
+    logs: enrichedLogs,
+    personas: await personasDeLaBitacora(logs, { venueId }),
+    pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+  }
 }
 
 /**
@@ -370,9 +412,11 @@ export async function queryVenueActivityLogs(params: QueryVenueActivityLogsParam
  * otherwise come back in arbitrary order, and a file whose row order changes between
  * downloads is indefensible in front of an auditor.
  */
-export async function fetchVenueActivityLogsForExport(params: QueryVenueActivityLogsParams & { cap: number }): Promise<ActivityLogEntry[]> {
+export async function fetchVenueActivityLogsForExport(
+  params: QueryVenueActivityLogsParams & { cap: number },
+): Promise<Pick<PaginatedActivityLogs, 'logs' | 'personas'>> {
   const venue = await prisma.venue.findUnique({ where: { id: params.venueId }, select: { name: true, timezone: true } })
-  if (!venue) return []
+  if (!venue) return { logs: [], personas: {} }
 
   const logs = await prisma.activityLog.findMany({
     where: buildVenueActivityLogWhere(params, venue.timezone),
@@ -381,7 +425,7 @@ export async function fetchVenueActivityLogsForExport(params: QueryVenueActivity
     take: params.cap,
   })
 
-  return logs.map(log => ({
+  const entries = logs.map(log => ({
     id: log.id,
     action: log.action,
     entity: log.entity,
@@ -392,6 +436,7 @@ export async function fetchVenueActivityLogsForExport(params: QueryVenueActivity
     staff: log.staff,
     venueName: venue.name,
   }))
+  return { logs: entries, personas: await personasDeLaBitacora(logs, { venueId: params.venueId }) }
 }
 
 /** Row count for the same filters, so the caller can refuse before building a huge file. */

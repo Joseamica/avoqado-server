@@ -459,7 +459,11 @@ describe('ConversationOrchestratorService', () => {
       userRole: UserRole.ADMIN,
     })
 
-    expect(salesSpy).toHaveBeenCalledWith('venue-1', aprilMayRange)
+    // El rango lleva los días pedidos: la lectura los pone en la zona del negocio (hz:117e7d39:D6).
+    expect(salesSpy).toHaveBeenCalledWith('venue-1', {
+      ...aprilMayRange,
+      dias: { desde: `${currentYear}-04-01`, hasta: `${currentYear}-05-18` },
+    })
     expect(productSalesSpy).not.toHaveBeenCalled()
     expect(response?.response).toContain(`En el período del 1 de abril al 18 de mayo de ${currentYear} vendiste $12,345.50`)
     expect(response?.metadata.steps).toEqual([expect.objectContaining({ kind: 'query', tool: 'sales', status: 'executed' })])
@@ -732,6 +736,182 @@ describe('ConversationOrchestratorService', () => {
     expect(response?.response).not.toContain('balance')
     expect(response?.response).not.toContain('@')
     expect(response?.metadata.steps).toEqual([expect.objectContaining({ kind: 'query', tool: 'creditPacks.balance', status: 'executed' })])
+  })
+
+  // D679 (N7): un Ilimitado activo dice cuánto usó; uno reembolsado, sólo «reembolsado». Nunca 99,999.
+  it('asistente: Ilimitado activo dice «usó 3», reembolsado dice «reembolsado» y nunca 99999', async () => {
+    jest.spyOn(SharedQueryService, 'getCreditPackBalance').mockResolvedValue({
+      customerName: 'Ana Perez',
+      totalPurchases: 2,
+      activePurchases: 1,
+      totalRemainingCredits: 0,
+      balances: [
+        {
+          packName: 'Ilimitado',
+          productName: 'Lagree',
+          productType: 'CLASS',
+          initialQuantity: 99999,
+          remainingQuantity: 99996,
+          unlimited: true,
+          expiresAt: new Date('2026-06-01T12:00:00.000Z'),
+          status: 'ACTIVE',
+        },
+        {
+          packName: 'Ilimitado viejo',
+          productName: 'Lagree',
+          productType: 'CLASS',
+          initialQuantity: 99999,
+          remainingQuantity: 0,
+          unlimited: true,
+          expiresAt: null,
+          status: 'REFUNDED',
+        },
+      ],
+    } as any)
+
+    const response = await orchestrator.process({
+      message: 'cuantos creditos le quedan al cliente cust_123',
+      venueId: 'venue-1',
+      userId: 'user-1',
+      userRole: UserRole.ADMIN,
+    })
+
+    expect(response?.response).toContain('- Lagree (Ilimitado): Ilimitado, usó 3, vence')
+    expect(response?.response).toContain('- Lagree (Ilimitado viejo): Ilimitado, reembolsado.')
+    expect(response?.response).not.toMatch(/9999[89]/)
+    expect(response?.response).not.toContain('usó 99999')
+    expect(response?.response).toContain('Ana Perez tiene un Ilimitado activo en 1 compras activas')
+  })
+
+  it('lista de paquetes: un renglón Ilimitado dice «Ilimitado de X», nunca «null X»', async () => {
+    jest.spyOn(SharedQueryService, 'getCreditPacks').mockResolvedValue({
+      total: 1,
+      limit: 10,
+      packs: [
+        {
+          name: 'Ilimitado',
+          active: true,
+          price: 2500,
+          currency: 'MXN',
+          validityDays: 30,
+          maxPerCustomer: null,
+          purchaseCount: 1,
+          items: [
+            { productName: 'Lagree', productType: 'CLASS', quantity: null, unlimited: true },
+            { productName: 'Shake', productType: 'FOOD_AND_BEV', quantity: 2 },
+          ],
+        },
+      ],
+    })
+    const list = await orchestrator.process({
+      message: 'que paquetes de credito tengo',
+      venueId: 'venue-1',
+      userId: 'user-1',
+      userRole: UserRole.ADMIN,
+    })
+    expect(list?.response).toContain('incluye Ilimitado de Lagree, 2 Shake')
+    expect(list?.response).not.toContain('null')
+  })
+
+  // hz:79185340:D6: el asistente dice lo mismo que el panel; una compra sin estrenar no es «sin vencimiento».
+  it('asistente: un paquete «desde la primera clase» y una compra sin estrenar lo dicen', async () => {
+    jest.spyOn(SharedQueryService, 'getCreditPacks').mockResolvedValue({
+      total: 3,
+      limit: 10,
+      packs: [
+        {
+          name: 'Mensual',
+          active: true,
+          price: 900,
+          currency: 'MXN',
+          validityDays: 30,
+          validityStartsOnFirstClass: true,
+          maxPerCustomer: null,
+          purchaseCount: 1,
+          items: [{ productName: 'Yoga', productType: 'CLASS', quantity: 10 }],
+        },
+        {
+          name: 'De un día',
+          active: true,
+          price: 900,
+          currency: 'MXN',
+          validityDays: 1,
+          validityStartsOnFirstClass: true,
+          maxPerCustomer: null,
+          purchaseCount: 1,
+          items: [],
+        },
+        {
+          name: 'Normal',
+          active: true,
+          price: 900,
+          currency: 'MXN',
+          validityDays: 30,
+          maxPerCustomer: null,
+          purchaseCount: 1,
+          items: [],
+        },
+      ],
+    })
+    const list = await orchestrator.process({
+      message: 'que paquetes de credito tengo',
+      venueId: 'venue-1',
+      userId: 'user-1',
+      userRole: UserRole.ADMIN,
+    })
+    expect(list?.response).toContain('vigencia 30 días desde la primera clase; incluye 10 Yoga.')
+    expect(list?.response).toContain('- De un día: activo, ')
+    expect(list?.response).toContain('vigencia 1 día desde la primera clase.')
+    expect(list?.response).toContain('- Normal: activo, ')
+    expect(list?.response).toMatch(/vigencia 30 días\./)
+
+    jest.spyOn(SharedQueryService, 'getCreditPackBalance').mockResolvedValue({
+      customerName: 'Ana Perez',
+      totalPurchases: 3,
+      activePurchases: 3,
+      totalRemainingCredits: 10,
+      balances: [
+        {
+          packName: 'Clases 10',
+          productName: 'Yoga',
+          productType: 'CLASS',
+          initialQuantity: 10,
+          remainingQuantity: 10,
+          expiresAt: null,
+          daysFromFirstClass: 30,
+          status: 'ACTIVE',
+        },
+        {
+          packName: 'Mensual',
+          productName: 'Lagree',
+          productType: 'CLASS',
+          initialQuantity: 99999,
+          remainingQuantity: 99999,
+          unlimited: true,
+          expiresAt: null,
+          daysFromFirstClass: 1,
+          status: 'ACTIVE',
+        },
+        {
+          packName: 'Viejo',
+          productName: 'Yoga',
+          productType: 'CLASS',
+          initialQuantity: 5,
+          remainingQuantity: 5,
+          expiresAt: null,
+          status: 'ACTIVE',
+        },
+      ],
+    } as any)
+    const balance = await orchestrator.process({
+      message: 'cuantos creditos le quedan al cliente cust_123',
+      venueId: 'venue-1',
+      userId: 'user-1',
+      userRole: UserRole.ADMIN,
+    })
+    expect(balance?.response).toContain('- Yoga (Clases 10): 10/10 créditos, ACTIVE, empieza en su primera clase · 30 días.')
+    expect(balance?.response).toContain('- Lagree (Mensual): Ilimitado, usó 0, empieza en su primera clase · 1 día.')
+    expect(balance?.response).toContain('- Yoga (Viejo): 5/5 créditos, ACTIVE.')
   })
 
   it('answers credit-pack list and summary questions with registered shared query tools', async () => {

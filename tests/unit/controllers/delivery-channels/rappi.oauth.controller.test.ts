@@ -12,6 +12,8 @@ jest.mock('../../../../src/services/delivery-channels/providers/rappi/rappi.clie
   redirectUriRappi: jest.fn(() => 'https://api.test/api/v1/delivery/rappi/oauth/callback'),
   preflightSelfOnboardingRappi: jest.fn(() => 'https://api.test'),
 }))
+// hz:ddfcd1d0:D5: el candado de ventas (almacén) tiene su propia prueba en cedisSinVentas.guardias.
+jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
 jest.mock('../../../../src/services/delivery-channels/providers/rappi/rappi.connect', () => ({
   ...jest.requireActual('../../../../src/services/delivery-channels/providers/rappi/rappi.connect'),
   revalidarRappi: jest.fn(async () => null),

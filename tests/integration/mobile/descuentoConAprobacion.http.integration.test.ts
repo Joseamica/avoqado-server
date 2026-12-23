@@ -182,6 +182,16 @@ async function vender(actor: Actor, cuerpo: Record<string, unknown>, headers: Re
   return { response, externalId }
 }
 
+/** hz:b0c28cec:D17: el id de la etiqueta se pone después de responder (Codex r7 #1); espera a que aparezca (o el tope de 5 s). */
+async function filasConId(orderId: string) {
+  for (let i = 0; i < 50; i++) {
+    const filas = await prisma.orderDiscount.findMany({ where: { orderId } })
+    if (filas.every(f => f.discountId != null)) return filas
+    await new Promise(r => setTimeout(r, 100))
+  }
+  return prisma.orderDiscount.findMany({ where: { orderId } })
+}
+
 async function cuentaAbierta(): Promise<string> {
   const { response } = await vender('gerente', {})
   expect(response.status).toBe(201)
@@ -245,8 +255,30 @@ describe('D4 · Mostrador: la venta nueva', () => {
     const { response } = await vender('cajera', etiqueta(), { 'x-permission-override': await token('tpv-orders:discount') })
     expect(response.status).toBe(201)
     expect(response.body.order).toMatchObject({ discountAmount: 10, total: 90 })
-    const fila = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: response.body.order.id } })
-    expect([fila.name, Number(fila.amount), fila.authorizedById]).toEqual(['Descuento de la cuenta', 10, gerenteVenueId])
+    const [fila] = await filasConId(response.body.order.id)
+    // hz:b0c28cec:D17: la fila lleva el nombre y el id del catálogo (antes «Descuento de la cuenta» manual).
+    expect([fila.name, fila.discountId, fila.isManual, Number(fila.amount), fila.authorizedById]).toEqual([
+      '10% gerencial',
+      gerencialId,
+      false,
+      10,
+      gerenteVenueId,
+    ])
+  })
+
+  it('hz:b0c28cec:D17: «Otro importe» con un descuento del catálogo guarda su nombre e id y cuenta UN uso; uno inexistente queda manual', async () => {
+    const antes = (await prisma.discount.findUniqueOrThrow({ where: { id: libreId } })).currentUses
+    const { response } = await vender('cajera', { discount: 1000, descuentoDeCatalogoId: libreId })
+    expect(response.status).toBe(201)
+    const filas = await filasConId(response.body.order.id)
+    expect(filas.map(f => [f.name, f.discountId, f.isManual, Number(f.amount)])).toEqual([['10% frecuente', libreId, false, 10]])
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: libreId } })).currentUses).toBe(antes + 1)
+
+    const ajeno = await vender('cajera', { discount: 1000, descuentoDeCatalogoId: cuid() })
+    expect(ajeno.response.status).toBe(201)
+    const manual = await prisma.orderDiscount.findMany({ where: { orderId: ajeno.response.body.order.id } })
+    expect(manual.map(f => [f.name, f.discountId, f.isManual, Number(f.amount)])).toEqual([['Descuento de la cuenta', null, true, 10]])
+    expect((await prisma.discount.findUniqueOrThrow({ where: { id: libreId } })).currentUses).toBe(antes + 1)
   })
 
   it('descuento por renglón que pide aprobación: igual (403 sin PIN; con PIN el renglón guarda al gerente)', async () => {
@@ -297,12 +329,7 @@ describe('D4 · Mostrador: la venta nueva', () => {
     const { response } = await vender('cajera', { ...etiqueta(), isOfflineReplay: true, createdAtLocal: Date.now() })
     expect(response.status).toBe(201)
     const fila = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId: response.body.order.id } })
-    expect([fila.name, Number(fila.amount), fila.appliedById, fila.authorizedById]).toEqual([
-      'Descuento de la cuenta',
-      10,
-      cajeraVenueId,
-      null,
-    ])
+    expect([fila.name, Number(fila.amount), fila.appliedById, fila.authorizedById]).toEqual(['10% gerencial', 10, cajeraVenueId, null])
   })
 
   it('venta de la cola de una sesión con el permiso: entra y el aprobador es esa sesión', async () => {

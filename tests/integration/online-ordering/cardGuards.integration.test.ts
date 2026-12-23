@@ -96,32 +96,30 @@ describe('Pedidos en línea con tarjeta — guardas de caja, terminal y panel (i
     // Limpieza acotada: sin venueId NO se borra nada.
     if (!venueId) return
     const v = { venueId }
-    try {
-      const ids = (await prisma.order.findMany({ where: v, select: { id: true }, take: 500 })).map(o => o.id)
-      await prisma.activityLog.deleteMany({ where: v })
-      await prisma.paymentEffect.deleteMany({ where: v })
-      await prisma.inventoryPosting.deleteMany({ where: v })
-      await prisma.venueTransaction.deleteMany({ where: v })
-      await prisma.payment.deleteMany({ where: v })
-      await prisma.onlineOrderCharge.deleteMany({ where: v })
-      await prisma.onlineOrder.deleteMany({ where: v })
-      await prisma.orderDiscount.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.kdsOrder.deleteMany({ where: v })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.orderCustomer.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: v })
-      await prisma.customer.deleteMany({ where: v })
-      await prisma.ecommerceMerchant.deleteMany({ where: v })
-      await prisma.discount.deleteMany({ where: v })
-      await prisma.product.deleteMany({ where: v })
-      await prisma.menuCategory.deleteMany({ where: v })
-      await prisma.staffVenue.deleteMany({ where: v })
-      if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch (e) {
-      console.error(`cardGuards ${RUN}: la limpieza falló (quedaron filas propias)`, e)
-    }
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+    // tragaba y las filas propias se quedaban en la base de pruebas sin que nadie lo viera (hz:52819893:D13).
+    const ids = (await prisma.order.findMany({ where: v, select: { id: true }, take: 500 })).map(o => o.id)
+    await prisma.activityLog.deleteMany({ where: v })
+    await prisma.paymentEffect.deleteMany({ where: v })
+    await prisma.inventoryPosting.deleteMany({ where: v })
+    await prisma.venueTransaction.deleteMany({ where: v })
+    await prisma.payment.deleteMany({ where: v })
+    await prisma.onlineOrderCharge.deleteMany({ where: v })
+    await prisma.onlineOrder.deleteMany({ where: v })
+    await prisma.orderDiscount.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.kdsOrder.deleteMany({ where: v })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.orderCustomer.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: v })
+    await prisma.customer.deleteMany({ where: v })
+    await prisma.ecommerceMerchant.deleteMany({ where: v })
+    await prisma.discount.deleteMany({ where: v })
+    await prisma.product.deleteMany({ where: v })
+    await prisma.menuCategory.deleteMany({ where: v })
+    await prisma.staffVenue.deleteMany({ where: v })
+    if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   /** Una cuenta de $250 con un renglón; con pedido en línea (tarjeta con su cargo, o al recoger) o sin él. */

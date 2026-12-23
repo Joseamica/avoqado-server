@@ -23,6 +23,7 @@ const VENUE = 'venue-1'
 function reserva() {
   return {
     id: 'reservation-1',
+    status: 'CHECKED_IN',
     productId: 'product-1',
     productIds: [],
     partySize: 1,
@@ -44,6 +45,8 @@ describe('createOrderFromReservation — la orden del check-in cae en el turno d
   beforeEach(() => {
     jest.resetAllMocks()
     prismaMock.order.findFirst.mockResolvedValue(null)
+    // D20 0a: sin canjes de créditos en la reserva, la cuenta nace igual que siempre.
+    prismaMock.creditTransaction.findMany.mockResolvedValue([])
     prismaMock.reservation.findFirst.mockResolvedValue(reserva() as any)
     prismaMock.product.findMany.mockResolvedValue([
       {
@@ -69,6 +72,7 @@ describe('createOrderFromReservation — la orden del check-in cae en el turno d
     expect(prismaMock.shift.findFirst).toHaveBeenCalledTimes(1)
     expect((prismaMock.shift.findFirst as jest.Mock).mock.calls[0][0].where).toEqual({
       venueId: VENUE,
+      cashRegisterId: null,
       status: 'OPEN',
       endTime: null,
     })
@@ -95,6 +99,6 @@ describe('createOrderFromReservation — la orden del check-in cae en el turno d
       require('path').join(__dirname, '../../../../src/services/reservation/createOrderFromReservation.ts'),
       'utf8',
     )
-    expect(fuente).toMatch(/turnoAbiertoDelNegocio\(tx,\s*venueId\)/)
+    expect(fuente).toMatch(/turnoAbiertoDeLaCaja\(tx,\s*venueId,/)
   })
 })

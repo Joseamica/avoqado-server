@@ -2,6 +2,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as paymentDashboardService from '../../services/dashboard/payment.dashboard.service'
+import { cobroConAfiliacionPublica } from '../../utils/afiliacionPublica'
 import * as receiptDashboardService from '../../services/dashboard/receipt.dashboard.service'
 import { encodeExport, sendExport, parseColumnsParam, parseFormatParam, getRowCapForFormat } from '../../services/dashboard/export.helpers'
 
@@ -15,7 +16,7 @@ import {
   parseCsv,
 } from '../../services/dashboard/listSummary.shared'
 
-import { COBROS_COLUMNAS, type FilaCobro } from '../../services/exports/exportadores/cobros.exportador'
+import { COBROS_COLUMNAS, COBROS_POR_DEFECTO, type FilaCobro } from '../../services/exports/exportadores/cobros.exportador'
 import { decidirCarril, MENSAJE_GET_VIEJO_GRANDE } from '../../services/exports/exportPolicy'
 import prisma from '../../utils/prismaClient'
 import { loadExchangeLinksForOrders } from '../../services/exchanges/exchangeDetail'
@@ -34,6 +35,7 @@ function paymentFiltersFromQuery(q: Record<string, unknown>): paymentDashboardSe
     methods: list(q.methods) as any,
     sources: list(q.sources),
     staffIds: list(q.staffIds),
+    deviceIds: list(q.deviceIds),
     // Backward-compat single-value filters
     merchantAccountId: str(q.merchantAccountId),
     method: str(q.method) as any,
@@ -58,6 +60,7 @@ export async function getPaymentsData(req: Request<{ venueId: string }>, res: Re
 
     res.status(200).json({
       ...paymentsData,
+      data: paymentsData.data.map(cobroConAfiliacionPublica), // afiliación sin secretos y CLABE ****1234 (hz:9ec1f8a5:D5)
       meta: { ...paymentsData.meta, ...(boundedResponse ? { maxPageSize: LIST_PAGE_SIZE_MAX, responseMode: 'paginated-v1' } : {}) },
     })
   } catch (error) {
@@ -101,7 +104,7 @@ export async function getPayment(req: Request<{ venueId: string; paymentId: stri
     const exchange = payment.orderId
       ? (await loadExchangeLinksForOrders(prisma, venueId, [payment.orderId])).get(payment.orderId)
       : undefined
-    res.status(200).json({ ...payment, ...(exchange && { exchange }) })
+    res.status(200).json({ ...cobroConAfiliacionPublica(payment), ...(exchange && { exchange }) })
   } catch (error) {
     next(error)
   }
@@ -230,7 +233,7 @@ export async function updatePayment(
 
     const updatedPayment = await paymentDashboardService.updatePayment(venueId, paymentId, updateData)
 
-    res.status(200).json(updatedPayment)
+    res.status(200).json(cobroConAfiliacionPublica(updatedPayment))
   } catch (error) {
     logger.error('Error updating payment', {
       paymentId: req.params.paymentId,
@@ -296,6 +299,7 @@ export async function exportPaymentsData(
       methods?: string
       sources?: string
       staffIds?: string
+      deviceIds?: string
       search?: string
       startDate?: string
       endDate?: string
@@ -324,6 +328,7 @@ export async function exportPaymentsData(
       methods: parseList(req.query.methods) as any,
       sources: parseList(req.query.sources),
       staffIds: parseList(req.query.staffIds),
+      deviceIds: list(req.query.deviceIds), // también como parámetro repetido, igual que la lista y el resumen
       search: req.query.search,
       startDate: req.query.startDate,
       endDate: req.query.endDate,
@@ -334,7 +339,7 @@ export async function exportPaymentsData(
     // Codex r1 #1: lo grande ya no se arma en esta petición (alertas del 3-nov: 4,224 filas, 1.24-1.59 s de hilo). El PDF no cambia.
     if (format !== 'pdf') {
       const columnas =
-        requestedColumnIds.length > 0 ? COBROS_COLUMNAS.filter(c => requestedColumnIds.includes(c.id)).length : COBROS_COLUMNAS.length
+        requestedColumnIds.length > 0 ? COBROS_COLUMNAS.filter(c => requestedColumnIds.includes(c.id)).length : COBROS_POR_DEFECTO.length
       if (decidirCarril({ filas: total, columnas: Math.max(columnas, 1), formato: format }).carril !== 'directo') {
         res.status(413).json({ success: false, message: MENSAJE_GET_VIEJO_GRANDE })
         return
@@ -355,7 +360,7 @@ export async function exportPaymentsData(
 
     const encoded = await encodeExport<FilaCobro>(format, {
       allColumns: COBROS_COLUMNAS,
-      requestedColumnIds: requestedColumnIds.length > 0 ? requestedColumnIds : COBROS_COLUMNAS.map(c => c.id),
+      requestedColumnIds: requestedColumnIds.length > 0 ? requestedColumnIds : COBROS_POR_DEFECTO.map(c => c.id),
       rows,
       title: 'Pagos',
     })

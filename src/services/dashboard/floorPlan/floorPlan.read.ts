@@ -30,8 +30,9 @@ export async function loadFloorPlanState(db: Db, venueId: string): Promise<Floor
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
     take: FLOOR_PLAN_LIMITS.areas + 1,
   })
+  // Las fichas de barra (cuentas con nombre, sin lugar en el plano) no son del editor: ni se listan ni cuentan en la huella.
   const tables = await db.table.findMany({
-    where: { venueId, active: true },
+    where: { venueId, active: true, isTabSlot: false },
     select: {
       id: true,
       number: true,

@@ -194,7 +194,9 @@ export function simCustodyIdempotency(opts: IdempotencyOptions = { required: tru
         guardado = prisma.idempotencyRequest
           .update({
             where: { id: created.id },
-            data: { responseStatus: status, responseBody: body as any },
+            // Lo que viajó, no el objeto: un Decimal sale como "300" y Prisma lo guardaba como 300, y la repetición ya no
+            // era igual a la primera respuesta (hz:ea4f509b:D6).
+            data: { responseStatus: status, responseBody: JSON.parse(JSON.stringify(body ?? null)) },
           })
           .catch(err => logger.error('sim-custody idempotency snapshot save failed', { err, endpoint, key }))
       } else {
