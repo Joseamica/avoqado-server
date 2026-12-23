@@ -1178,7 +1178,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "92da8307efc4aaf27d0df1a7dd5a0fa14073e0d234c881156acaf900c2e00f70",
+      "sha256": "611fccf90f9a93a0cc2e0dce521a197337895681e9a6936b6ad0e1d816813392",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
