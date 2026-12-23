@@ -322,10 +322,12 @@ export async function cotizarPlan(
   })
   const avisos: string[] = []
   // E2 (fallo del revisor): su cortesía sigue corriendo y el plan nuevo se cobra hoy, sin descuento: se le dice hasta cuándo, sea de un
-  // plan mayor (sigue mandando) o menor (R3-3; la del mismo plan no llega aquí). La fecha es la de la cortesía, no la de la cobertura (que
-  // puede seguir con un prepago después). B4 P6: también la cortesía o la prueba de hoy, sólo de un plan mayor, con la fecha de su fila.
+  // plan mayor (sigue mandando) o menor (R3-3). La del mismo plan no llega aquí mientras sigue (antes se le dice que guarde su tarjeta);
+  // ya terminada, en sus 3 días, no se dice nada: no «sigue» (R4-1). La fecha es la de la cortesía, no la de la cobertura (que puede
+  // seguir con un prepago después). B4 P6: también la cortesía o la prueba de hoy, sólo de un plan mayor, con la fecha de su fila.
   const deHoy = manda.fuente === 'CLASICO'
-  if (plan && (deHoy ? manda.rango > plan.rango : manda.tipo === 'CORTESIA')) {
+  const cortesiaViva = manda.tipo === 'CORTESIA' && !(manda.finDelContrato && manda.finDelContrato <= ahora)
+  if (plan && (deHoy ? manda.rango > plan.rango : cortesiaViva)) {
     const [hasta, venue] = await Promise.all([
       deHoy
         ? prisma.venueFeature

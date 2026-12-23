@@ -388,6 +388,7 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       planId: 'PREMIUM',
       planName: 'Premium',
       rango: 3,
+      finDelContrato: new Date(Date.now() + 24 * 60 * 60 * 1000),
       // La cobertura sigue después con un prepago: la fecha del aviso es la de la cortesía.
       finDeCobertura: new Date('2027-01-21T05:59:00.000Z'),
     })
@@ -397,6 +398,29 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
     const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
     expect(quote.quote).toMatchObject({ replaces: [], dueNow: '1158.84' })
     expect(quote.aviso).toBe('Tu cortesía de Premium sigue hasta el 4-ene; Pro se cobra hoy')
+  })
+
+  // R4-1: ya terminada (en sus 3 días) no «sigue»: decir su fecha haría creer que sigue cubierta.
+  it.each([
+    ['el mismo plan', 'PRO', 'Pro', 2],
+    ['uno mayor', 'BASICO_2', 'Básico', 1],
+    ['uno menor', 'PREMIUM', 'Premium', 3],
+  ])('con su cortesía terminada ayer, comprar %s: sin aviso de que sigue', async (_caso, planId, planName, rango) => {
+    const ayer = new Date(Date.now() - 24 * 60 * 60 * 1000)
+    mockManda.mockResolvedValue({
+      ...NINGUNO,
+      fuente: 'LOCAL',
+      tipo: 'CORTESIA',
+      contratoId: 'cl_contrato',
+      planId,
+      planName,
+      rango,
+      finDelContrato: ayer,
+    })
+    prismaMock.contratoLocal.findUnique.mockImplementation((async ({ where }: any) =>
+      where.id === 'cl_contrato' ? { endsAt: ayer } : null) as never)
+    vivos([])
+    expect(await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).not.toHaveProperty('aviso')
   })
 
   // R3-3: su regalo menor sigue corriendo debajo y no le descuenta nada: se le dice antes de pagar.
