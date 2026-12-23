@@ -40,6 +40,7 @@ const clase = (extra: Record<string, unknown> = {}) => ({
 const venta = (extra: Record<string, unknown> = {}) => ({
   orderId: 'o1',
   devuelta: false,
+  conCambio: false,
   ultimaDevolucion: null,
   pagadaEn: null,
   ...extra,
@@ -156,6 +157,7 @@ describe('esperasDeSalida', () => {
       hoy: undefined,
       avisos: [],
       devuelta: false,
+      conCambio: false,
       cancelada: false,
       pagoAntes: false,
       ultimaDevolucion: null,
@@ -351,6 +353,22 @@ describe('notaDeSalida', () => {
       `${EN_PARTE} · ${NOTA}`,
       NOTA,
     ])
+  })
+
+  it.each<[string, Record<string, unknown>, Date, string]>([
+    ['el mismo día', de('19:00', '20:00'), a('19:45'), 'Para la salida de las 20:00'],
+    ['sube a la mañana siguiente', de('19:00', '20:00'), a('07:00', 23), 'Para la salida del martes 22 a las 20:00'],
+    // 17:55 aquí ya son las 23:55 en UTC, y su salida de las 18:10 cae en el día siguiente de allá.
+    ['otro día en UTC, el mismo en el negocio', de('17:00', '18:10'), a('17:55'), 'Para la salida de las 18:10'],
+  ])('si sale otro día, el papel dice de qué día es · %s', async (_caso, c, solto, texto) => {
+    expect(notaDeSalida(await espera(c), solto, null)).toBe(texto)
+  })
+
+  it('con la barra cerrada a su salida, sale al abrir al otro día y dice de cuál es', async () => {
+    const e = await espera(de('22:00', '23:00'))
+    expect(notaDeSalida(e, e.sale, null)).toBe(
+      'Su clase termina con la barra cerrada: confirma antes de preparar · Para la salida del martes 22 a las 23:00',
+    )
   })
 
   it('su reserva ya no existe, o no es de salida: la nota tal cual', async () => {

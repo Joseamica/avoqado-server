@@ -246,6 +246,7 @@ const LECTORES: Record<string, Decision> = {
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
+  'services/online-ordering/salida/tocaPreparar.ts': 'NO-SUMA: ¿la venta de un folio en línea trae el crédito de un Cambio?',
   'services/online-ordering/salida/ventaDevuelta.ts':
     'IGUAL: ¿la cuenta de un folio en línea se devolvió, toda o en parte? por su neto y sus reembolsos; una llegada nunca es folio',
   'services/online-ordering/transitions.service.ts': 'IGUAL: neto de la cuenta de un pedido en línea para decidir si vence',

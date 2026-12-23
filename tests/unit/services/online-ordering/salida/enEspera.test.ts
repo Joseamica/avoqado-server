@@ -12,6 +12,7 @@ const espera = (extra: Partial<EsperaDeSalida> = {}): EsperaDeSalida => ({
   hora: '09:00',
   avisos: [],
   devuelta: false,
+  conCambio: false,
   cancelada: false,
   pagoAntes: false,
   ultimaDevolucion: null,
@@ -249,6 +250,16 @@ describe('paraElla: lo que lee la clienta', () => {
       expect(paraElla(f, espera(extra), a('09:10'))).toEqual({ estado: status, refundedAt: null, ...ve })
     }
   })
+
+  // La venta original de un «Cambio» queda en cero sin que le hayan regresado dinero: se llevó otra bebida.
+  it.each<OnlineOrderStatus>(['ACCEPTED', 'READY', 'COMPLETED'])(
+    'ya soltado (%s) y con un «Cambio»: como siempre, no «Devuelto»',
+    status => {
+      const f = { ...pedido(status, { arrivedAt: a('08:45') }), refundedAt: null }
+      const e = espera({ devuelta: true, conCambio: true, ultimaDevolucion: SE_DEVOLVIO })
+      expect(paraElla(f, e, a('09:10'))).toEqual({ estado: status, refundedAt: null, salida: SU_CLASE })
+    },
+  )
 
   it('lo ya cerrado conserva la hora en que se cerró', () => {
     const f = { ...pedido('COMPLETED'), refundedAt: CERRADO }

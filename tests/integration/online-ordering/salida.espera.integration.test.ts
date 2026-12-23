@@ -563,15 +563,17 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
       const seCancela = async (cancela: (typeof CANCELAN)[number][1]) => {
         const sesion = await clase(a('08:00'))
         const orderId = await folio({ sesion })
+        // Una hora de cobro creíble: después de que existió la venta y antes de que se cancelara.
+        const antesDeCancelar = new Date()
         await cancela(sesion, (await pedidoDe(orderId)).salidaDeReservaId!)
-        return { sesion, orderId }
+        return { sesion, orderId, antesDeCancelar }
       }
 
       it.each(CANCELAN)(
         '🔴 la caja sin internet le cobró antes de que se cancelara %s: sale a su hora, con el aviso',
         async (_que, cancela) => {
-          const { orderId } = await seCancela(cancela)
-          await colaSinRed(orderId, CIEN, hace(10))
+          const { orderId, antesDeCancelar } = await seCancela(cancela)
+          await colaSinRed(orderId, CIEN, antesDeCancelar)
           await asentar()
           expect(await pasada(orderId, '08:20')).toBe(1)
           expect(await pedidoDe(orderId)).toMatchObject({ status: 'AWAITING_ARRIVAL', acceptedAt: null, arrivedAt: null })
@@ -579,6 +581,18 @@ describe('Shake al salir: «aceptar» espera o suelta (integración, base real)'
 
           expect(await aceptar(orderId, '08:45')).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
           expect([await enLaCocina(orderId), avisos(orderId)]).toEqual([[`${CANCELADA} · Para la salida de las 09:00`], ['ACCEPTED']])
+        },
+      )
+
+      it.each(CANCELAN)(
+        'cancelado %s, y la hora del aparato es anterior al pedido: no es creíble, sale en cuanto sube',
+        async (_que, cancela) => {
+          const { orderId } = await seCancela(cancela)
+          await colaSinRed(orderId, CIEN, hace(10))
+          await asentar()
+          expect((await cuentaDe(orderId)).loyaltySaleAt!.getTime()).toBeLessThan((await cuentaDe(orderId)).createdAt.getTime())
+          expect(await pasada(orderId, '08:20')).toBe(1)
+          expect(await pedidoDe(orderId)).toMatchObject({ status: 'ACCEPTED', arrivedAt: a('08:20') })
         },
       )
 

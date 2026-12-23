@@ -439,6 +439,23 @@ describe('Shake al salir: lo que ve la clienta (integración, base real)', () =>
       },
     )
 
+    it.each<[string, () => ReturnType<typeof pagado>]>([
+      ['ya en la barra', soltado],
+      ['después de «Listo»', () => soltado(markOnlineOrderReady)],
+      ['después de «Entregado»', () => soltado(markOnlineOrderDelivered)],
+    ])('🔴 «Cambio» de todo el pedido %s: no le regresaron dinero, se lee como siempre y no «Devuelto»', async (_caso, hasta) => {
+      const { g, orderId } = await hasta()
+      const todo = async () => ({ folio: await seguir(g), renglon: (await miCuenta()).pedidos.items[0] })
+      const antes = await todo()
+      await devolver(orderId)
+      // Como lo escribe el «Cambio» en la venta original.
+      await prisma.payment.updateMany({
+        where: { orderId, type: 'REFUND' },
+        data: { processorData: { exchange: { exchangeId: 'itest', role: 'CREDIT' } } },
+      })
+      expect(await todo()).toEqual(antes)
+    })
+
     it('🔴 la cuenta ligada a otra persona: en «Mi cuenta» y en el seguimiento dice que todavía no se prepara, sin la clase de ella', async () => {
       const beto = await m.conTelefono()
       const { g, orderId } = await esperando()
