@@ -111,7 +111,7 @@ import {
 import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderProvisioning.service'
 import { avisarDineroDeRappi, type AvisoDeRappiEfectivo } from '../shared/avisoDeRappiEfectivo'
 import { copiaQueCuadra, copiaSinProductos } from '../shared/lineasDelTicket'
-import { NOMBRE_DEL_DESCUENTO_SELECT, nombreParaElCliente } from '../shared/ticketTotals'
+import { cargosDeAppVigentes, NOMBRE_DEL_DESCUENTO_SELECT, nombreParaElCliente } from '../shared/ticketTotals'
 import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
@@ -840,6 +840,8 @@ export interface OrderDetailResponse {
   discounts: Array<{ id: string; discountId: string | null; name: string; amount: number; congeladoPorVales: boolean }>
   /** Cobros por servicio aplicados — SUMAN al total (ingreso gravable). */
   serviceChargeAmount: number
+  /** hz:c17d3715:D7, aditivo: los cargos vigentes de un pedido de app (bolsa, envío), que ya van dentro de `total`. 0 = no lleva. */
+  deliveryFee: number
   serviceCharges: Array<{ id: string; serviceChargeId: string | null; name: string; amount: number; isAutomatic: boolean }>
   /** Optimistic concurrency del add-round: el POS refresca su sesión con esto. */
   version: number
@@ -4195,6 +4197,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       congeladoPorVales: esFilaDeValeV7(d.reparto),
     })),
     serviceChargeAmount: Number(flattenedOrder.serviceChargeAmount ?? 0),
+    deliveryFee: cargosDeAppVigentes(flattenedOrder),
     serviceCharges: (flattenedOrder.serviceCharges || []).map((sc: any) => ({
       id: sc.id,
       serviceChargeId: sc.serviceChargeId ?? null,
