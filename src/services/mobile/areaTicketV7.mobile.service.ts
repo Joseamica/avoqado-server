@@ -16,7 +16,7 @@
 
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { esRechazoPorTopeEnVales } from '../shared/descuentoConTopeEnVales'
-import { abrirCasos, CATEGORIA_APROBADO_TARDIO } from '../moneyCases/abrirCasos'
+import { abrirCasos, CATEGORIA_APROBADO_TARDIO, llaveDeCobroTrasLiberar } from '../moneyCases/abrirCasos'
 import {
   AreaSettlementRoute,
   AreaTicketCheckoutStatus,
@@ -3429,8 +3429,15 @@ export async function lockAreaTicketCheckoutForPayment(
      * nunca recibe 409 de la sesión. Sin decirlo, falla CERRADO como un cobro NUEVO (el efectivo del POS, `cobroNuevo`).
      */
     dineroCapturado?: boolean
-    /** Todo lo que entró, en pesos (venta + propina + ajuste de efectivo): el importe del caso de dinero. Sin decirlo, `amount`. */
-    cobrado?: Prisma.Decimal
+    /** Lo que dirá el caso de dinero si la venta ya estaba cancelada. Sin decirlo, `amount` y `method`. */
+    paraElCaso?: {
+      /** Todo lo que entró, en pesos: venta + propina + ajuste de efectivo. */
+      cobrado: Prisma.Decimal
+      /** Con qué se pagó de verdad (la forma del catálogo del negocio), si no es `method`. */
+      metodoDePago?: PaymentMethod
+      /** `TerminalPaymentRequest.id` si este cobro es el de una solicitud POS → TPV: el vigilante abre el suyo con esa misma llave. */
+      solicitud?: string
+    }
   },
 ): Promise<LockedAreaTicketPayment | null> {
   // Los candados son reentrantes dentro de la misma transacción: si el registrador ya los tomó, aquí no cuestan.
@@ -3483,7 +3490,7 @@ export async function lockAreaTicketCheckoutForPayment(
     // hz:310453f8:D2 («Dinero: siempre hay un control», founder 9-dic): los vales que quedaron libres pudieron cobrarse otra vez en otra
     // venta, y eso sólo lo coteja una persona. Un caso por venta y cobro (repetir la petición no abre otro), con el MISMO `tx`: si el
     // cobro se revierte, no queda caso. Una sesión con cobros (venta devuelta y luego cancelada) no soltó sus vales.
-    const cobrado = input.cobrado ?? input.amount
+    const { cobrado, metodoDePago = input.method, solicitud } = input.paraElCaso ?? { cobrado: input.amount }
     const valesLibres = checkoutStatusIn(session.status, [
       AreaTicketCheckoutStatus.OPEN,
       AreaTicketCheckoutStatus.MATERIALIZED,
@@ -3495,15 +3502,20 @@ export async function lockAreaTicketCheckoutForPayment(
         {
           category: CATEGORIA_APROBADO_TARDIO,
           // Los dos registradores exigen llave en una venta de vales; si un día faltara, cada cobro abre el suyo (nunca se esconde uno).
-          key: `vales-soltados:${input.orderId}:${input.idempotencyKey ?? randomUUID()}`,
+          key: solicitud ? llaveDeCobroTrasLiberar(solicitud) : `vales-soltados:${input.orderId}:${input.idempotencyKey ?? randomUUID()}`,
           venueId: input.venueId,
           amount: cobrado,
           expectedState: {
             motivo: valesLibres
-              ? 'Entró dinero de una venta de vales que ya se había cancelado y sus vales quedaron libres: revisa si se cobraron otra vez en otra venta y, si es así, corrige una de las dos.'
+              ? 'Entró dinero de una venta de vales que ya se había cancelado y sus vales quedaron libres: revisa si se cobraron otra vez en otra venta. Si el cliente pagó dos veces, devuélvele una; si fue un solo pago, corrige una de las dos ventas.'
               : 'Entró dinero de una venta de vales que ya se había cancelado: revisa si se cobró de más y, si es así, devuélvelo.',
           },
-          observedState: { orderId: input.orderId, orderNumber: orden?.orderNumber ?? null, metodoDePago: input.method },
+          observedState: {
+            orderId: input.orderId,
+            orderNumber: orden?.orderNumber ?? null,
+            metodoDePago,
+            ...(solicitud ? { solicitud } : {}),
+          },
         },
       ])
     return null

@@ -5,7 +5,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { abrirCasos, CATEGORIA_APROBADO_TARDIO } from './abrirCasos'
+import { abrirCasos, CATEGORIA_APROBADO_TARDIO, llaveDeCobroTrasLiberar } from './abrirCasos'
 import { BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
 import {
   ACCION_TARJETA_CONFIRMADA_TARDE,
@@ -464,7 +464,6 @@ async function abrirCasosDeTarjetasTardiasEn(db: Prisma.TransactionClient): Prom
  * la transacción del cobro (Codex r2 #1 de la bandeja): nacen aquí, desde la bitácora guardada.
  */
 export const ACCION_APROBADO_TARDIO = 'TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW'
-export const llaveDeCobroTrasLiberar = (solicitud: string) => `cobro-tras-liberar:${solicitud}`
 
 /** Las señales de cobro sobre una venta ya liberada que NO crean el cobro (re-retención y evidencia sin identidad). */
 export const ACCIONES_DE_SENAL_SIN_REGISTRAR = [

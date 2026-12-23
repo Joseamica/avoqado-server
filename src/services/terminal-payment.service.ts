@@ -1541,6 +1541,7 @@ function detallesDelCliente(idDelCliente: string | null): { requestId: string } 
 
 /** S0 (Codex, 13-sep-2026): el veredicto del ARBITRAJE de un registro que dice pertenecer a una solicitud POS→terminal. */
 export type FilaArbitrada = {
+  id: string
   requestId: string
   status: TerminalPaymentRequestStatus
   orderId: string | null
@@ -3509,7 +3510,16 @@ class TerminalPaymentService {
     await tx.$queryRaw`SELECT "id" FROM "TerminalPaymentRequest" /* arbitraje */ WHERE "requestId" = ${input.requestId} AND "venueId" = ${input.venueId} FOR UPDATE`
     const row = await tx.terminalPaymentRequest.findFirst({
       where: { requestId: input.requestId, venueId: input.venueId },
-      select: { requestId: true, status: true, orderId: true, terminalId: true, paymentId: true, amountCents: true, tipCents: true },
+      select: {
+        id: true,
+        requestId: true,
+        status: true,
+        orderId: true,
+        terminalId: true,
+        paymentId: true,
+        amountCents: true,
+        tipCents: true,
+      },
     })
     if (!row) return { kind: 'NO_REQUEST' }
     const rechazo = (reason: Extract<ArbitrajeDeRegistro, { kind: 'INVALID_ASSOCIATION' }>['reason']): ArbitrajeDeRegistro => {
@@ -3536,6 +3546,7 @@ class TerminalPaymentService {
       if (link && link.requestId !== row.requestId) return rechazo('ATTEMPT_LINKED_ELSEWHERE')
     }
     const fila: FilaArbitrada = {
+      id: row.id,
       requestId: row.requestId,
       status: row.status,
       orderId: row.orderId,

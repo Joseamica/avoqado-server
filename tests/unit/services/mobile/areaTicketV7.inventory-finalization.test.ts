@@ -1432,7 +1432,7 @@ describe('🔴 R12: dinero capturado sobre una sesión cancelada y reservas viej
       orderId,
       idempotencyKey: 'llave-r12',
       amount: new Prisma.Decimal('100.00'),
-      cobrado: new Prisma.Decimal('105.00'),
+      paraElCaso: { cobrado: new Prisma.Decimal('105.00') },
       method: 'CASH' as any,
       ...(dineroCapturado === undefined ? {} : { dineroCapturado }),
     })

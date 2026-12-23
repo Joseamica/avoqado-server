@@ -66,11 +66,15 @@ import * as productInventoryModule from '@/services/dashboard/productInventoryIn
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { addCustomerToOrder, voidItems } from '@/services/tpv/order.tpv.service'
 import { restockOrderItems } from '@/services/dashboard/inventoryRestock.service'
+import { ensureSystemTenderTypes } from '@/services/dashboard/tenderType.dashboard.service'
+import { abrirCasosDeAprobadosTardios } from '@/services/moneyCases/casosDelVigilante'
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import { PaidOrderReconcilerJob } from '@/jobs/paid-order-reconciler.job'
 import { findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
 import prisma from '@/utils/prismaClient'
+import { terminalIdentityKey } from '@/utils/terminalSerial'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 import { ordenDescuentaInventarioSql } from '@/services/inventory/inventoryPosting.service'
 
@@ -223,6 +227,7 @@ afterAll(async () => {
   await prisma.areaTicket.deleteMany({ where: { venueId } })
   await prisma.areaTicketCheckoutSession.deleteMany({ where: { venueId } })
   await prisma.moneyAnomaly.deleteMany({ where: { venueId } })
+  await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.customer.deleteMany({ where: { venueId } })
   await prisma.loyaltyConfig.deleteMany({ where: { venueId } })
@@ -1132,14 +1137,16 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
     ).map(c => ({
       categoria: c.category,
       importe: c.amount?.toFixed(2),
+      metodo: (c.observedState as { metodoDePago?: string }).metodoDePago,
       motivo: (c.expectedState as { motivo?: string }).motivo,
       abiertoConPlazo: c.resolvedAt === null && c.owner === 'Avoqado' && c.dueAt !== null,
     }))
-  const CASO = (importe: string) => ({
+  const CASO = (importe: string, metodo = 'CASH') => ({
     categoria: 'CARD_APPROVED_LATE', // «Cobro tardío sobre una venta ya liberada» en el SUPERADMIN
     importe,
+    metodo,
     motivo:
-      'Entró dinero de una venta de vales que ya se había cancelado y sus vales quedaron libres: revisa si se cobraron otra vez en otra venta y, si es así, corrige una de las dos.',
+      'Entró dinero de una venta de vales que ya se había cancelado y sus vales quedaron libres: revisa si se cobraron otra vez en otra venta. Si el cliente pagó dos veces, devuélvele una; si fue un solo pago, corrige una de las dos ventas.',
     abiertoConPlazo: true,
   })
 
@@ -1176,6 +1183,103 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
 
     expect(await prisma.payment.count({ where: { orderId: venta.orderId, status: 'COMPLETED' } })).toBe(2)
     expect(await casosDeDinero(venta.orderId)).toEqual([CASO('65.00'), CASO('40.00')])
+  })
+
+  it('🔴 D2 A: «Transferencia» del catálogo del negocio, con propina ⇒ el caso dice el método real y todo lo que entró', async () => {
+    const venta = await ventaCancelada()
+    await ensureSystemTenderTypes(venueId!)
+    const forma = await prisma.venueTenderType.findFirstOrThrow({
+      where: { venueId, baseMethod: 'BANK_TRANSFER', isSystem: true },
+      select: { id: true, revision: true },
+    })
+
+    // La caja manda la forma del catálogo SIN `method`: el SERVIDOR supone efectivo hasta que lee el catálogo.
+    await payCashOrder(venueId!, venta.orderId, {
+      amount: 10000,
+      tip: 500,
+      staffId,
+      idempotencyKey: `d2a-catalogo-${sello}`,
+      tenderTypeId: forma.id,
+      tenderRevision: forma.revision,
+    })
+
+    expect(await casosDeDinero(venta.orderId)).toEqual([CASO('105.00', 'BANK_TRANSFER')])
+  })
+
+  /**
+   * POS → TPV (Opus r2 #1): la terminal no contestó, la venta se soltó como «no cobrada», la caja la canceló y el banco aprobó después.
+   * El vigilante TAMBIÉN abre su caso por ese aprobado tardío: es el mismo cobro, así que queda UNO, nazca primero el que nazca.
+   */
+  it.each([
+    ['entra el cobro y luego corre el vigilante', false],
+    ['el vigilante ya había abierto el suyo por la señal del banco', true],
+  ])('🔴 D2 A: tarjeta aprobada tarde sobre la venta cancelada, %s ⇒ un solo caso', async (_caso, vigilantePrimero) => {
+    await reiniciarInventario(10)
+    const venta = await ventaDeVales()
+    const serial = `AVQD-N86${randomUUID().replace(/-/g, '').slice(0, 8)}`.toUpperCase()
+    await prisma.terminal.create({ data: { venueId: venueId!, name: serial, serialNumber: serial, type: TerminalType.TPV_ANDROID } })
+    const solicitud = await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: randomUUID(),
+        venueId: venueId!,
+        terminalId: terminalIdentityKey(serial),
+        orderId: venta.orderId,
+        amountCents: 10000,
+        status: 'FAILED',
+        failureCode: 'NO_EVIDENCE_AFTER_WINDOW',
+        resultJson: { releasedAfterWindow: { releasedAt: new Date().toISOString() } },
+        expiresAt: new Date(),
+      },
+    })
+    await cancelarSesion(venta.sessionId)
+    if (vigilantePrimero) {
+      await prisma.activityLog.create({
+        data: {
+          action: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
+          entity: 'TerminalPaymentRequest',
+          entityId: solicitud.id,
+          venueId,
+          data: { orderId: venta.orderId },
+        },
+      })
+      await abrirCasosDeAprobadosTardios()
+      expect(await casosDeDinero(venta.orderId)).toHaveLength(1)
+    }
+
+    const intento = randomUUID()
+    const cobro: any = await recordOrderPayment(
+      venueId!,
+      venta.orderId,
+      {
+        venueId: venueId!,
+        amount: 10000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CREDIT_CARD',
+        source: 'TPV',
+        splitType: 'FULLPAYMENT',
+        staffId,
+        paidProductsId: [],
+        idempotencyKey: intento,
+        authorizationNumber: intento.slice(0, 6),
+        referenceNumber: intento.slice(0, 12),
+        currency: 'MXN',
+        isInternational: false,
+        deviceSerialNumber: serial,
+        authenticatedTerminalSerial: serial,
+        terminalPaymentRequestId: solicitud.requestId,
+      } as never,
+      staffId,
+    )
+    expect(await prisma.terminalPaymentRequest.findUniqueOrThrow({ where: { id: solicitud.id } })).toMatchObject({
+      status: 'COMPLETED',
+      paymentId: cobro.id,
+    })
+    await abrirCasosDeAprobadosTardios()
+
+    const casos = await casosDeDinero(venta.orderId)
+    expect(casos).toHaveLength(1)
+    if (!vigilantePrimero) expect(casos).toEqual([CASO('100.00', 'CREDIT_CARD')])
   })
 
   it('D2 A: un cobro normal de una venta de vales viva (terminal y transferencia del POS) ⇒ ningún caso', async () => {
@@ -1376,15 +1480,15 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
       expect(await reaperturas(venta.orderId)).toBe(1)
       expect(await valesLiberados(venta)).toEqual(LIBERADOS)
       expect(await stockDe()).toEqual({ vale: 10, suelto: 9 })
-      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00')])
+      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00', 'BANK_TRANSFER')])
 
       // D2 A: la caja repite la MISMA petición ⇒ la respuesta de la primera, sin otro caso.
       expect((await transferencia(llave)).paymentId).toBe(cobro.paymentId)
-      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00')])
+      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00', 'BANK_TRANSFER')])
       // Y otra transferencia sobre la venta ya pagada se rechaza DESPUÉS de los candados de los vales: se revierte todo, también su caso.
       await expect(transferencia(`${llave}-otra`)).rejects.toMatchObject({ statusCode: 400 })
       expect(await prisma.payment.count({ where: { orderId: venta.orderId } })).toBe(1)
-      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00')])
+      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00', 'BANK_TRANSFER')])
     })
 
     it('🔴 R13-2 (dividida antes de R14-1): el renglón del vale ($60) pasó de A a B y se cobra B ⇒ el queso baja 10 → 9 y su reserva queda RELEASED (antes: 10 y ACTIVE)', async () => {

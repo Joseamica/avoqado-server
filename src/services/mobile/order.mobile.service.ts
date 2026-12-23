@@ -7308,7 +7308,10 @@ export async function registrarAbonoEnTx(
     // saldo es un cobro NUEVO»); hoy es el único que llega con el tender ya resuelto (`resuelto`). Inalcanzable hoy —el cobro con
     // saldo rechaza las ventas con vales—, pero falla CERRADO como antes del núcleo compartido.
     dineroCapturado: !cobroNuevo && !cobroConSaldo,
-    cobrado: new Prisma.Decimal(efectivoFisicoCents(amount, tip, redondeoPedido)).dividedBy(100),
+    paraElCaso: {
+      cobrado: new Prisma.Decimal(efectivoFisicoCents(amount, tip, redondeoPedido)).dividedBy(100),
+      metodoDePago: effectiveMethod,
+    },
   })
   // Order ya está bloqueada (arriba, antes del punto de la llave): lo siguiente conserva Order → Payment (si aplica) → Shift.
   // 🔴 Founder 1-dic «Sí, como Toast» (hz:52819893:D10; antes «B», hz:3642d917:D6): NINGÚN rechazo en vivo se recuerda por llave, ni
