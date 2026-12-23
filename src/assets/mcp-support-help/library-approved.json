@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "65ca06065abc315d6cd5481025cb465cae1e78e8dd14008417a22810c27cef89",
+      "sha256": "d2625ce390197412b44328fec9b6665760e8a89fcc5b817b2e9af1d1f6712a88",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1391,7 +1391,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
-      "sha256": "eb522b90db0c011718a671526117cf03385b1cafb8c3659f44e6b3526430a3b1",
+      "sha256": "80208c49577b1e9299aafc1c06282a1f9b4b0aa51e9187d3ecc49ccefded4e2b",
       "requiredPermissions": [
         "venues:manage"
       ]
@@ -1898,6 +1898,12 @@
         "discounts:apply"
       ]
     },
+    "windows/cobro/caja-cerrada-al-cobrar": {
+      "sha256": "ab9bc6f60063872c0f88aee58fa59ce4f5eaedf09c5f74a5d435daeb7374dbf3",
+      "requiredPermissions": [
+        "payments:create"
+      ]
+    },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
       "sha256": "575ccbeedd22e107383118b5357abe6503abb45c0b173faf9600bdbf4336cb3c",
       "requiredPermissions": [
@@ -2173,7 +2179,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "a797117d2f20ff3a546aa82955592220591116a6b2a280eea461c2af440c4fcb",
+      "sha256": "ce4c97cfbe84e0e8e7bd04d41b1991f186e027ee7065946edc3ad2930bee21cd",
       "requiredPermissions": [
         "orders:read",
         "orders:update"

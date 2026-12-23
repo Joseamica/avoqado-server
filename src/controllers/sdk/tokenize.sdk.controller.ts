@@ -19,7 +19,7 @@
 import { Request, Response } from 'express'
 import logger from '@/config/logger'
 import AppError, { BadRequestError, ConflictError, NotFoundError, PaymentOutcomeUnknownError } from '@/errors/AppError'
-import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import prisma from '@/utils/prismaClient'
 import { getBlumonEcommerceService } from '@/services/sdk/blumon-ecommerce.service'
 import { blumonAuthService } from '@/services/blumon/blumonAuth.service'
@@ -304,12 +304,12 @@ export async function tokenizeCard(req: Request, res: Response) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * hz:ddfcd1d0:D5: con las ventas apagadas contesta el 403 y devuelve `true`. Directo, no `throw`: el catch de `chargeWithToken` lo
- * pasaría por parseBlumonError y la página diría otra cosa.
+ * hz:ddfcd1d0:D5: con las ventas apagadas (403) o la sucursal suspendida (400, hz:77a30fe8:D1) contesta y devuelve `true`. Directo,
+ * no `throw`: el catch de `chargeWithToken` lo pasaría por parseBlumonError y la página diría otra cosa.
  */
 async function respondioVentasApagadas(res: Response, venueId: string): Promise<boolean> {
   try {
-    await assertVenueSalesEnabled(venueId)
+    await assertVenueTakesOnlinePayments(venueId)
     return false
   } catch (error) {
     if (!(error instanceof AppError)) throw error
