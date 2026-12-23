@@ -93,7 +93,7 @@
     {
       "permiso": "creditPacks:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2127
+      "linea": 2132
     },
     {
       "permiso": "creditPacks:read",
@@ -103,7 +103,7 @@
     {
       "permiso": "creditPacks:redeem",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2146
+      "linea": 2151
     },
     {
       "permiso": "creditPacks:redeem",
@@ -251,7 +251,22 @@
       "linea": 877
     },
     {
-      "ruta": "Problema: la lista completa, en el panel › Editar",
+      "ruta": "Problema: la lista completa, en su cuenta de la página de reservas: «Sirve para …» (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-booking-widget/src/components/CustomerPortal.tsx",
+      "linea": 1188
+    },
+    {
+      "ruta": "Problema: son las que compró, menos las que hoy no aceptan paquetes",
+      "archivo": "avoqado-server/src/services/public/customerPortal.public.service.ts",
+      "linea": 320
+    },
+    {
+      "ruta": "Problema: «Editar» pide permiso para editar paquetes",
+      "archivo": "avoqado-web-dashboard/src/pages/CreditPacks/CreditPacks.tsx",
+      "linea": 321
+    },
+    {
+      "ruta": "Problema: la de hoy, en el panel › Editar",
       "archivo": "avoqado-web-dashboard/src/pages/CreditPacks/CreditPackForm.tsx",
       "linea": 635
     },

@@ -19,8 +19,10 @@ keywords:
   - ilimitado
   - clases ilimitadas
   - membresía mensual
-  - reservar para una amiga con mi ilimitado
+  - le da 48 en vez de 8
+  - sesiones en total
   - no puedo cambiar mi nombre
+  - reservar para una amiga con mi ilimitado
   - destacar paquete
   - más popular
   - etiqueta del paquete
@@ -62,7 +64,8 @@ keywords:
   - lo compró antes de que lo diera de alta
   - paquete de 8 clases para cualquiera
   - que sirva para todas mis clases
-  - le da 48 en vez de 8
+  - paquete para varios servicios
+  - mi paquete no sale al reservar
   - le dio 8 de cada clase
   - no me deja cambiar el paquete en la tablet
   - quita la clase del paquete ya no está disponible
@@ -87,12 +90,12 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 
 - Para vender «8 clases para cualquiera de tus tipos», márcalas todas en *Se puede usar en* del mismo renglón y escribe 8 en *Cantidad*: debajo sale «8 en total, en cualquiera de estas 6.» y, al final, «La clienta recibe: 8 en Ashtanga, Hatha y 4 más.». Si incluyes algo que no es clase, dice «de estos 6».
 - Si pones cada clase en su propio renglón, la clienta recibe esa cantidad de CADA una: 6 renglones de 8 son 48. Antes de guardar, lee «La clienta recibe: 8 de Ashtanga, 8 de Hatha, 8 de Yin… (48)»: el número entre paréntesis es el total.
-- Cada lugar que reserva gasta 1 del mismo total, sea de la clase que sea. Si cancela y tu política de cancelación se lo regresa, vuelve a ese mismo total.
-- En su cuenta, la clienta ve un solo saldo («Te quedan 5 clases») y abajo para cuáles sirve («Sirve para …»). En *Compras*, en la ficha de la clienta y en el POS sale un solo renglón con sus nombres («Hatha o Yin»); con cuatro o más dice, por ejemplo, «Ashtanga, Hatha y 4 más».
+- Cada lugar en una clase gasta 1 del mismo total, sea de la clase que sea; en una cita, cada servicio gasta 1 por persona (corte y barba son 2). Si cancela y tu política de cancelación se lo regresa, vuelve a ese mismo total. Para pasar una reserva de un tipo de clase a otro (de Hatha a Yin), sigue la guía de cambiar una reservación de clase.
+- En su cuenta, la clienta ve un solo saldo («Te quedan 5 clases», o «Te quedan 5 créditos» si incluye algo que no es clase) y abajo para cuáles sirve («Sirve para …»). En *Compras*, en la ficha de la clienta y en el POS sale un solo renglón con sus nombres («Hatha o Yin»); con cuatro o más dice, por ejemplo, «Ashtanga, Hatha y 4 más».
 - En *Transacciones*, lo que se movió por una reserva dice qué clase fue y su fecha; lo que se canjea a mano sale con los nombres juntos.
 - También puede ser *Ilimitado*: sin límite, en cualquiera de las que marques.
-- Puedes cambiar sus clases o su cantidad cuando quieras: sólo aplica a las compras nuevas; lo que ya vendiste conserva las suyas.
-- Un paquete así se arma en el panel, y sólo ahí se cambian sus clases o su cantidad. Desde el POS sí puedes cambiar lo demás, como el nombre o el precio.
+- Puedes cambiar sus clases o su cantidad cuando quieras: sólo aplica a las compras nuevas; lo que ya vendiste conserva las suyas. Si creas una clase nueva, agrégala al paquete; para que también le sirva a quien ya lo compró, sigue los pasos de «La clienta recibió 8 de cada clase…», abajo.
+- Un paquete así se arma en el panel, y sólo ahí se cambian sus clases o su cantidad. Desde el POS sí puedes cambiar lo demás, como el nombre o el precio. Ahí el renglón enseña sólo una de sus clases; las demás siguen en el paquete.
 
 ## Cómo funciona el destacado
 
@@ -124,8 +127,14 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 - En una compra no sale fecha de vencimiento, sino «Empieza en su primera clase · 30 días»: el paquete cuenta los días desde la primera clase y la clienta todavía no reserva. No es un paquete sin vencimiento; la fecha aparece con su primera reserva.
 - En la lista sale «No se vende» junto al paquete: en uno de sus renglones ya no queda ninguna clase, producto o servicio que acepte paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo. Si el renglón sirve para varias clases y alguna todavía los acepta, el paquete se sigue vendiendo y sólo deja de servir para reservar la que apagaste.
 - En la lista sale «Sólo en caja» junto al paquete: en uno de sus renglones, nada de lo que acepta paquetes está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuáles; para venderlo en línea, vuelve a marcar al menos una como *Disponible* en el menú.
-- «La clienta recibió 8 de cada clase en lugar de 8 en total»: el paquete tiene un renglón por clase. Edítalo: borra los demás renglones con el bote de basura y, en el que queda, marca todas en *Se puede usar en* y escribe la *Cantidad* total. Las compras nuevas ya salen bien; la que ya vendiste se queda como se vendió.
-- «Para guardar, quita “Yin” del paquete: ya no está disponible.»: esa clase se desactivó o se borró. Quítala en *Se puede usar en* y guarda; si sólo está desactivada, también puedes volver a marcarla como *Disponible* en el menú y guardar otra vez. Sale al crear el paquete o al cambiar sus clases o cantidades, no al cambiar sólo el nombre o el precio.
+- «La clienta recibió 8 de cada clase en lugar de 8 en total»: el paquete tiene un renglón por clase. Edítalo: borra los demás renglones con el bote de basura y, en el que queda, marca todas en *Se puede usar en* y escribe la *Cantidad* total. Las compras nuevas ya salen bien; la que ya vendiste no cambia sola. Para dejarla en 8:
+  - Primero, en *Compras*, abre la compra con la flecha y, en cada clase, toca *Ajustar Balance* y resta todo lo que le queda, hasta dejarla en 0. Para restar 8, escribe primero el 8 y luego pon el «-» delante: si empiezas por el «-», se borra y le sumarías 8. Antes de tocar *Ajustar*, revisa que el «-» siga ahí y escribe la razón. Si sale «¿Es otro?», toca *Sí, hacer otro ajuste*.
+  - Después, en *Clientes*, toca *Importar* y sube a esa clienta con su mismo nombre y teléfono, el paquete ya corregido, la fecha en que lo compró y las clases que de verdad le quedan (8 menos las que ya usó o reservó). Si su compra tenía fecha de vencimiento, escríbela en *Vence el*. No se cobra ni cuenta como otra venta. Los pasos completos están en la guía de importar clientes.
+  - No uses *Reembolsar*: si después cancela una clase que ya tenía reservada, no se le regresa.
+- A la clienta no le sale su paquete al reservar una de sus clases (por ejemplo, Yin): primero, que entre a su cuenta en tu página de reservas; sin entrar, no le sale. Luego, en la ficha de Yin, revisa que *Acepta paquetes de créditos* esté prendido y, en su cuenta, que «Sirve para …» la nombre. Si está prendido y no la nombra, su compra no la incluye: agrégala al paquete, si todavía no está, y sigue los pasos de «La clienta recibió 8 de cada clase…». Tampoco sale si la clase empieza después de que vence su paquete o si pide más lugares de los que le quedan.
+- Si al reservar una clase la clienta tiene más de un paquete que le sirve, la página le propone el que vence antes; ella puede elegir otro con *Cambiar*.
+- «El paquete cambió. Revísalo antes de pagar.»: editaste el paquete mientras ella tenía abierta tu página. No se le cobró nada: que lo revise y vuelva a tocar *Comprar*.
+- «Para guardar, quita “Yin” del paquete: ya no está disponible.»: esa clase se desactivó o se borró. Quítala en *Se puede usar en* y guarda; si sólo está desactivada, también puedes volver a marcarla como *Disponible* en el menú y guardar otra vez. Sale al crear el paquete o al cambiar sus clases o cantidades, no al cambiar sólo el nombre o el precio. Si ningún renglón sirve para varias clases, sale «Uno o mas productos no existen o no estan activos en esta sucursal», sin decir cuál: busca la que borraste o ya no está *Disponible* y cámbiala por otra o borra su renglón; si sólo está desactivada, también puedes volver a marcarla.
 - «Este paquete sirve para varias clases: cámbialo en el panel actualizado.»: se quiso cambiar sus clases o su cantidad desde el POS o desde una versión vieja del panel. No se guardó nada: recarga el panel y haz ahí el cambio.
 - Una clase sale en gris con «Ya está en otro renglón»: cada clase va en un solo renglón; quítala del otro para marcarla aquí.
 - «Un paquete para varias clases puede incluir hasta 100 en total.»: son las clases, productos y servicios de todos sus renglones juntos; quita algunas.

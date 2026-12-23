@@ -912,6 +912,11 @@
       "linea": 2869
     },
     {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): en una cita, cada servicio gasta uno por persona",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 1471
+    },
+    {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): el saldo paga cualquiera de sus clases",
       "archivo": "avoqado-server/src/services/reservation/creditRedemption.service.ts",
       "linea": 361
@@ -935,6 +940,11 @@
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): el texto «Te quedan 5 clases»",
       "archivo": "avoqado-booking-widget/src/i18n/es.json",
       "linea": 672
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): «créditos» en vez de «clases» si incluye algo que no es clase",
+      "archivo": "avoqado-booking-widget/src/lib/palabras.ts",
+      "linea": 18
     },
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): y abajo «Sirve para …»",
@@ -992,6 +1002,11 @@
       "linea": 102
     },
     {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): en el POS, el renglón enseña sólo una de sus clases",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/articles/presentation/creditpacks/CreditPackFormSheet.kt",
+      "linea": 424
+    },
+    {
       "ruta": "Problema: «Este paquete sirve para varias clases: cámbialo en el panel actualizado.» (hz:cf6cbc51:D5)",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
       "linea": 103
@@ -1010,6 +1025,11 @@
       "ruta": "Problema: al cambiar sólo el nombre o el precio, el panel no manda los renglones",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
       "linea": 256
+    },
+    {
+      "ruta": "Problema: sin ningún renglón para varias clases, «Uno o mas productos no existen…», sin decir cuál (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 76
     },
     {
       "ruta": "Problema: borrar una clase también la deja sin «Disponible»",
@@ -1035,6 +1055,101 @@
       "ruta": "Problema: el bote de basura borra un renglón",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
       "linea": 692
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): «Ajustar Balance» resta con una cantidad negativa",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 155
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): el campo borra un «-» tecleado antes del número y lo deja en positivo (visto en el navegador con el mismo campo, 22-dic)",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 626
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): «Ajustar» sale apagado sin la razón",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 636
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): resta hasta 0, nunca menos",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 958
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): al importarla no se cobra",
+      "archivo": "avoqado-server/src/services/customers/importar/importarClientas.ts",
+      "linea": 110
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): ni suma a lo que ha gastado",
+      "archivo": "avoqado-server/src/services/customers/importar/importarClientas.ts",
+      "linea": 113
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): le quedan de 0 al total del paquete",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 305
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): «Vence el» manda sobre los días del paquete",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 310
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): lo de una compra reembolsada ya no regresa al cancelar",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 1270
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): si quedó en 0 sí regresa, y la compra vuelve a servir",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 1308
+    },
+    {
+      "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): sólo se ofrece con la cuenta abierta",
+      "archivo": "avoqado-booking-widget/src/components/BookingFlow.tsx",
+      "linea": 2492
+    },
+    {
+      "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): su cuenta nombra las que compró que hoy aceptan paquetes",
+      "archivo": "avoqado-server/src/services/public/customerPortal.public.service.ts",
+      "linea": 320
+    },
+    {
+      "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): la clase empieza después de que vence",
+      "archivo": "avoqado-booking-widget/src/lib/credits.ts",
+      "linea": 56
+    },
+    {
+      "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): pide más lugares de los que le quedan",
+      "archivo": "avoqado-booking-widget/src/lib/credits.ts",
+      "linea": 57
+    },
+    {
+      "ruta": "Problema: con más de un paquete, propone el que vence antes (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-booking-widget/src/lib/eleccionDePaquete.ts",
+      "linea": 90
+    },
+    {
+      "ruta": "Problema: «Cambiar» sale si hay más de una forma de pagarla",
+      "archivo": "avoqado-booking-widget/src/components/ConfirmarReserva.tsx",
+      "linea": 211
+    },
+    {
+      "ruta": "Problema: «El paquete cambió. Revísalo antes de pagar.», antes de abrir el pago",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 404
+    },
+    {
+      "ruta": "Problema: y la página vuelve a leer los paquetes",
+      "archivo": "avoqado-booking-widget/src/components/CustomerPortal.tsx",
+      "linea": 519
+    },
+    {
+      "ruta": "Problema: el botón «Comprar»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 307
     },
     {
       "ruta": "Problema: hasta 100 entre todos los renglones (hz:cf6cbc51:D5)",

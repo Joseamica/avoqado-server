@@ -83,7 +83,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "4c578719db143337b1a4d9e268e6626c9768efb1834ebf9abb1241c1fdf7329e",
+      "sha256": "c60810295f10fa04c868fb8f02c11ec3e95926ab11e8b18599c2c3d9e176b513",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -730,7 +730,7 @@
       ]
     },
     "dashboard/clientes/importar-clientes": {
-      "sha256": "fe6c362f4b85372a202b6a2e786f2f8fd131a4502d621e494f9831de3277907f",
+      "sha256": "3c79433eae91bb7f66eeb512a6df4c137e610840ca3732d457fff7cf4788cee4",
       "requiredPermissions": [
         "customers:read",
         "customers:create"
@@ -1117,14 +1117,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "4befeec32b0028aaa9cefb6c90a1865171d6c5de22cb80c3c811c20dfc72b91d",
+      "sha256": "af1451d4ee75f85e113ceeecc110d7c04cae580b1627303b1a0ee9e877e58d5e",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "4d604496b81822f72e4b74a2b8f3141d6b3e9770a1433448fff76ed45eb0f459",
+      "sha256": "d9032bd151c4f9cc94470c942e746f094d3dd09c4d106fa9233cd78038a0dcd6",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1333,7 +1333,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
-      "sha256": "e7927c1eca3e67b4c9e10f636f6e6a17f5b3d67c4fb5bc3c80f82cf6e3578be7",
+      "sha256": "5ed78ab8f4e54f31ca934e739ab728e7d33fb6a7fb1799e92a5121a2f96cd2a7",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1853,7 +1853,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "5847983a25af8d452c98414a83cfbadc810644bacafc02ef7e6759e7a344e538",
+      "sha256": "f4a7c75434a390631fdf38fab17c6a67499d783b972f10920265c257449e4dff",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",

@@ -51,7 +51,7 @@ Primero crea en Avoqado los paquetes que vas a asignar, en *Paquetes de Crédito
 ## Problemas frecuentes
 
 - «No existe el paquete «…»»: escríbelo igual que en *Paquetes de Créditos*, o créalo primero y toca *Revisar otra vez*.
-- «Este paquete lleva cuentas separadas por clase»: el paquete tiene más de un renglón (por ejemplo, uno por clase) y por ahora esos no se importan, salvo que todos sean *Ilimitado*. Si en realidad es un total para varias clases (8 en cualquiera), en *Paquetes de Créditos* júntalas en un solo renglón con la cantidad total y toca *Revisar otra vez*. Si no, deja vacías las columnas del paquete para traer sólo a la persona.
+- «Este paquete lleva cuentas separadas por clase»: el paquete tiene más de un renglón (por ejemplo, uno por clase) y por ahora esos no se importan, salvo que todos sean *Ilimitado*. Si en realidad es un total para varias clases (8 en cualquiera), en *Paquetes de Créditos* edítalo: borra los demás renglones y, en el que queda, marca todas las clases y escribe la cantidad total; luego toca *Revisar otra vez*. Si no, deja vacías las columnas del paquete para traer sólo a la persona.
 - «No encontramos las columnas Nombre y Teléfono»: usa el formato que se descarga ahí, sin cambiar los títulos.
 - «Se cortó la conexión»: toca *Seguir donde se quedó*. Lo que ya había entrado no se repite.
 - «Ya hay otra «…», con el teléfono …. ¿Es otra persona?»: si de verdad es otra, pon la palomita. Si es la misma, no la pongas: el teléfono debe ser igual en los dos lados. Si el bueno es el de tu Excel, cámbialo en su ficha y toca *Revisar otra vez*; si el bueno es el de la ficha, corrígelo en tu Excel.

@@ -225,6 +225,11 @@
       "linea": 298
     },
     {
+      "ruta": "Problema: los demás renglones se borran con el bote de basura",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 711
+    },
+    {
       "ruta": "Problema: la compra traída conserva todas sus clases",
       "archivo": "avoqado-server/src/services/customers/importar/importarClientas.ts",
       "linea": 106

@@ -19,6 +19,7 @@ keywords:
   - mover a otra clase
   - reagendar clase
   - cambiar el horario de la clase
+  - cambiar a otro tipo de clase
   - la reserva cambió
   - revisa y vuelve a intentarlo
   - no supimos si el cambio quedó
@@ -53,4 +54,10 @@ _Reagendar_ sale mientras la reservación está pendiente o confirmada.
   a hacerlo. Nunca se cambia dos veces.
 - Si sale «Ese cambio ya se mandó con otros datos. Vuelve a elegir la clase y confirma.», se repitió un cambio con otra clase, hora o
   lugares y no se hizo nada nuevo: vuelve a elegir la clase y los lugares y toca _Cambiar de clase_.
+- Si quiere pasar a otro tipo de clase (por ejemplo, de Hatha a Yin), no sale en la lista aunque su paquete sirva para las dos:
+  _Reagendar_ sólo ofrece clases del mismo servicio. Cancela la reservación y pídele que reserve la otra en tu página, con su cuenta:
+  gasta del mismo total. Si la anotas tú desde el panel, su paquete no se descuenta y al llegar sale por cobrar. Al cancelar se aplican
+  tus reglas de _Reembolso de créditos al cancelar_ (en _Reservaciones_ › _Ajustes_ › _General_): si ya pasó el plazo (de fábrica, 12
+  horas antes de la clase), la clase no regresa a su paquete; si decides regresársela, súmale 1 con _Ajustar Balance_ en
+  _Paquetes de Créditos_ › _Compras_.
 - Si sale «No hay otras clases de … en los próximos 30 días. Créalas en el horario de clases.», primero crea la clase en el horario.
