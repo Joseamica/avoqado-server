@@ -226,12 +226,21 @@ async function reconcileInvoice(
   const devueltaEntera = ({ disputed, refunded, funded }: NonNullable<typeof leido>) =>
     !disputed && new Prisma.Decimal(refunded).gte(funded)
   // Antes de cerrar: si Stripe también le cobró una renovación, ese dinero sigue en Avoqado y al cerrar nadie lo miraría. Queda abierta, con
-  // un caso que nombra ESA factura; si una renovación sí se entregó, tampoco se cierra: su plan corre.
+  // un caso que nombra ESA factura. Con una ya entregada cuyo dinero sigue aquí tampoco se cierra: su plan corre, o lo perdió (una disputa,
+  // un crédito) y la entrega ya abrió su caso. Devuelta también, ya no cuenta, aunque su contrato conserve su `paidThrough`.
   // Una abierta se anula antes: cancelar la suscripción no la anula, y pagada con la compra ya cerrada nadie la entrega ni abre su caso.
   const quedaOtroCobro = async () => {
     const ultima = idOf(sub.latest_invoice)
     if (!ultima || ultima === invoiceId) return false
-    if (purchase.contracts.some(contract => contract.paidThrough)) return true
+    const entregadasConDinero = await prisma.hybridPaymentPeriod.count({
+      where: {
+        venueId,
+        stripeSubscriptionId: sub.id,
+        stripeInvoiceId: { not: invoiceId },
+        refundedAmount: { lt: prisma.hybridPaymentPeriod.fields.fundedAmount },
+      },
+    })
+    if (entregadasConDinero) return true
     const { cerrarFacturasSinPagar } = await import('./hybridProvision.service')
     const devueltas = new Set([invoiceId])
     for (;;) {

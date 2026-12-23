@@ -2655,6 +2655,74 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         expect(suyas.every(g => !g.revokedAt)).toBe(true)
         expect(await casos(venueId)).toEqual([])
       }, 60_000)
+
+      // Haberse entregado alguna vez no es tener su dinero: se quedaba abierta para siempre, y ella no podía volver a contratar.
+      it('la renovación se entregó y después se devolvieron las dos: termina, sin plan y sin caso, y la contrata otra vez', async () => {
+        const { venueId, vivas } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        const { factura, cargo } = renovar(compra)
+        const avisoDeLaRenovacion = () => reconcileHybridInvoice(venueId, compra.id, factura.id)
+        await expect(avisoDeLaRenovacion()).resolves.toMatchObject({ status: 'ACTIVE' })
+        devolver(compra)
+        cargo.amount_refunded = cargo.amount
+        cancelada(compra)
+        conFacturas(compra)
+        await expect(avisoDeLaRenovacion()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
+        expect(await estadoDe(compra.id)).toBe('CANCELLED')
+        expect(await cierres(compra.id)).toEqual(CERRADA)
+        const contrato = await contratoDe(compra.id)
+        expect(contrato.endedAt).toBeInstanceOf(Date)
+        const suyas = await concesiones(contrato.id)
+        expect(suyas.length).toBeGreaterThan(0)
+        expect(suyas.every(g => g.revokedAt)).toBe(true)
+        expect(await casos(venueId)).toEqual([])
+
+        const otra = await comprar(venueId, BASICO_P6)
+        await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        expect(vivas()).toEqual([otra.sub.id])
+      }, 60_000)
+
+      it('la renovación se entregó y está en disputa: sigue abierta, con el caso que abrió la entrega y ninguno más', async () => {
+        const { venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        const { factura, cargo } = renovar(compra)
+        const avisoDeLaRenovacion = () => reconcileHybridInvoice(venueId, compra.id, factura.id)
+        await expect(avisoDeLaRenovacion()).resolves.toMatchObject({ status: 'ACTIVE' })
+        cargo.disputed = true
+        stripe.disputes.list.mockResolvedValue({ data: [{ status: 'needs_response' }], has_more: false })
+        try {
+          await expect(avisoDeLaRenovacion()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+          const { updatedAt } = await pagoDe(factura)
+          const elDeLaEntrega = [casoDe(`factura-pagada-sin-entregar:${factura.id}:${updatedAt.toISOString()}`)]
+          expect(await casos(venueId)).toEqual(elDeLaEntrega)
+          devolver(compra)
+          cancelada(compra)
+          conFacturas(compra)
+          await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+          expect(await estadoDe(compra.id)).toBe('PAID')
+          expect(await casos(venueId)).toEqual(elDeLaEntrega)
+        } finally {
+          stripe.disputes.list.mockResolvedValue({ data: [], has_more: false })
+        }
+      }, 60_000)
+
+      // El banco preguntó por el primer cobro: la entrega guardó su periodo sin nada devuelto. Devolverlo cierra esa consulta.
+      it('el periodo guardado de la primera es de antes de su devolución: no cuenta, y termina en esa misma vuelta', async () => {
+        const { venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        const { cargo } = renovar(compra)
+        payments.get(compra.factura.id)![0].payment.charge.disputed = true
+        stripe.disputes.list.mockResolvedValueOnce({ data: [{ status: 'warning_needs_response' }], has_more: false })
+        await expect(compra.entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+        expect(Number((await pagoDe(compra.factura)).refundedAmount)).toBe(0)
+        devolver(compra)
+        cargo.amount_refunded = cargo.amount
+        cancelada(compra)
+        conFacturas(compra)
+        stripe.disputes.list.mockResolvedValueOnce({ data: [{ status: 'warning_closed' }], has_more: false })
+        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
+      }, 60_000)
     })
 
     // «El pago ya fue confirmado» protege el dinero que Avoqado tiene. La única excepción es la compra devuelta, y nunca una entregada.
