@@ -236,6 +236,44 @@ describe('checkPermission Middleware', () => {
     })
   })
 
+  // hz:14c40593:D7: lo que otra persona hizo sin red (abrir la caja) lo sube la terminal con la sesión de quien está adentro.
+  describe('loHizoQuienPuede (hz:14c40593:D7)', () => {
+    const tiene = (si: boolean) => (permissionsLib.hasPermission as jest.Mock).mockReturnValue(si)
+    const pedir = (loHizoQuienPuede: jest.Mock) =>
+      checkPermission('tpv-shifts:create', { loHizoQuienPuede })(mockReq as Request, mockRes as Response, mockNext)
+
+    it('la sesión tiene el permiso: pasa sin preguntar quién lo hizo', async () => {
+      tiene(true)
+      const quien = jest.fn()
+      await pedir(quien)
+      expect(mockNext).toHaveBeenCalledWith()
+      expect(quien).not.toHaveBeenCalled()
+    })
+
+    it('🔴 la sesión no lo tiene, pero quien lo hizo sí: pasa, sin nota de «permiso negado»', async () => {
+      tiene(false)
+      const quien = jest.fn().mockResolvedValue(true)
+      await pedir(quien)
+      expect(quien).toHaveBeenCalledWith(mockReq, 'venue_123')
+      expect(mockNext).toHaveBeenCalledWith()
+      expect(statusMock).not.toHaveBeenCalled()
+    })
+
+    it('🔴 quien lo hizo tampoco puede (o no hay firma): el 403 de siempre', async () => {
+      tiene(false)
+      await pedir(jest.fn().mockResolvedValue(false))
+      expect(statusMock).toHaveBeenCalledWith(403)
+      expect(mockNext).not.toHaveBeenCalled()
+    })
+
+    it('un error de la base al preguntarlo es 500 (la terminal reintenta), no un 403', async () => {
+      tiene(false)
+      await pedir(jest.fn().mockRejectedValue(new Error('db down')))
+      expect(statusMock).toHaveBeenCalledWith(500)
+      expect(mockNext).not.toHaveBeenCalled()
+    })
+  })
+
   // hz:1c2e2347:D5: la comanda de un pedido ya pagado: si falta «orders:update», basta «payments:create» cuando la ruta lo confirma.
   describe('otroPermiso (hz:1c2e2347:D5)', () => {
     const tiene = (...perms: string[]) =>
