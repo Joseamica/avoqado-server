@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.55
 sourceRepo: avoqado-android
-sourceRef: 72cfe5a484a89779b5cf9754bd75e46323a26499
+sourceRef: 67fe77a03279e229499295507baa8e05ed5e8093
 keywords:
   - segundo tiempo
   - no me deja marcar el segundo tiempo
