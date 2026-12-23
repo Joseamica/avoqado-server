@@ -11,18 +11,20 @@ requiredPermissions:
   - billing:payment-methods:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: d9a9e334a7322684eebf0f8fa9d66703584e0829
+sourceRef: 4bfc7697ec9264d6746840b03935f81bfbc023cb
 browserTested: 2026-12-22
 keywords:
   - cambiar tarjeta
+  - poner mi tarjeta
+  - no he puesto tarjeta
   - no pudimos cobrar tu plan
   - pago pendiente
-  - actualizar método de pago
   - tarjeta vencida
   - plan suspendido
   - pagué con otra tarjeta y sigue fallando
   - cuántos días tengo para pagar
   - no me deja cambiar la tarjeta
+  - actualizar método de pago
   - actualizar método de pago apagado
 ---
 
@@ -37,9 +39,10 @@ keywords:
 
 ## Problemas frecuentes
 
+- Si en tu prueba gratis sale *Poner mi tarjeta*, *Tu plan* dice cuánto se cobrará y qué día, y el botón te lleva a la página segura de Stripe. Antes de ese día no se cobra nada. Si no la pones, ese día pasas a Gratis: no se cobra ni se borra nada.
 - Si en *Tu plan* no sale *Actualizar método de pago* y sí *Guardar tarjeta*, *Cambiar tarjeta* o *Pagar ahora*, sigue la guía «Guardar, cambiar o quitar la tarjeta de tu plan y pagar lo pendiente en el panel».
 - Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: toca *Actualizar método de pago* y paga la factura pendiente. Poner otra tarjeta sin pagar la factura no reactiva el plan.
 - En un plan con *Actualizar método de pago*, cuando falla el cobro sigues con tu plan 7 días (4 si acababa de terminar tu prueba gratis). Si no se paga, el plan se suspende y, 7 días después, se cancela. Pagando antes, vuelve solo.
 - La tarjeta con la que pagas la factura pendiente se queda para los siguientes cobros del plan.
-- *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador ni junto a *Cancelar renovación*.
+- *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador, junto a *Cancelar renovación* ni mientras sale *Poner mi tarjeta*.
 - Agregar una tarjeta en la pestaña *Métodos de pago* no cambia la del plan hasta que la marcas *Predeterminado*. Marcarla no paga lo pendiente: para eso usa *Actualizar método de pago*.

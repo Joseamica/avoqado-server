@@ -225,6 +225,16 @@ describe('quoteCart', () => {
     expect(q.lines[0].note).toHaveLength(300)
   })
 
+  // hz:05efe1a4:D2: el carrito dice «desde tu primera clase» o «desde tu primera cita» según lo que trae el paquete.
+  it('packContents lleva los tipos de lo que trae sólo si el paquete cuenta desde la primera', async () => {
+    const q = await quoteCart('v1', [{ productId: 'p-agua', quantity: 1 }])
+    const snapshot = { name: 'Facial x8', validityDays: 30, items: [{ productId: 'facial', quantity: 8, unlimited: false }] }
+    const pack = { lineIndex: 0, creditPackId: 'cp1', name: 'Facial x8', unitPrice: D('800'), lineTotal: D('800'), snapshot }
+    const contenido = (extra: object) => toPublicQuote({ ...q, packs: [{ ...pack, ...extra }] } as never).packs![0].packContents
+    expect(contenido({})).not.toHaveProperty('productTypes')
+    expect(contenido({ productTypes: ['APPOINTMENTS_SERVICE'] })).toMatchObject({ productTypes: ['APPOINTMENTS_SERVICE'] })
+  })
+
   it('toPublicQuote entrega números en pesos con 2 decimales', async () => {
     const q = await quoteCart('v1', [{ productId: 'p-agua', quantity: 2 }])
     const pub = toPublicQuote(q)

@@ -59,6 +59,14 @@ it('un código de campaña basura se descarta sin tumbar el alta', async () => {
   expect(login.mock.calls[0][2]).toMatchObject({ launchCampaignCode: undefined })
 })
 
+it('🔴 la liga de un plan oculto viaja en el sobre; una mal escrita se descarta sin tumbar el alta', async () => {
+  await llamar({ code: 'c-1', signup: { ligaDelPlan: 'Zx_9-aQ4bT7kLm2NpR5sWd' } })
+  await llamar({ code: 'c-2', signup: { legalVersion: 'v1-2026-09-17', ligaDelPlan: 'con espacio' } })
+  expect(login.mock.calls[0][2].ligaDelPlan).toBe('Zx_9-aQ4bT7kLm2NpR5sWd')
+  expect(login.mock.calls[1][2]).toMatchObject({ legalVersion: 'v1-2026-09-17' })
+  expect(login.mock.calls[1][2].ligaDelPlan).toBeUndefined()
+})
+
 it('🔴 la IP del consentimiento es la del visitante, no la del borde de Cloudflare', async () => {
   await llamar({ code: 'c-1', signup: { legalVersion: 'v1-2026-09-17' } })
   expect(login.mock.calls[0][2]).toMatchObject({ ipAddress: '201.1.2.3' })

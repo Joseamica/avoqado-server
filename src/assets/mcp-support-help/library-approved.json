@@ -730,7 +730,7 @@
       ]
     },
     "dashboard/clientes/importar-clientes": {
-      "sha256": "3c79433eae91bb7f66eeb512a6df4c137e610840ca3732d457fff7cf4788cee4",
+      "sha256": "8ec035d8b1d32cba404b56fd13704516b508647aa042b8d72e32320b91bcd466",
       "requiredPermissions": [
         "customers:read",
         "customers:create"
@@ -1117,7 +1117,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "fcab615c6284746d6470931ab01dc49aa5c7d37f7c2ed754eb85a5509bc7fa1e",
+      "sha256": "6c1211e08b7ffacd77409be9987d0c7a40a9574b8319071c02680f5198cd1701",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1178,7 +1178,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "e066aeb2491b1fc8abc53c308d314d02fd1283e7e6451564e41021342672cec1",
+      "sha256": "bc669df910261037a7ea59baeb50d82baa098d4ce22a676ce147a8d6330db5ae",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1195,7 +1195,7 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "ba0a0acb1fc5c0fbfc3088256dffeff61e821c5f688681cf31e65bd25d50c808",
+      "sha256": "60996ad118f39910c68e9879341bfdcc94ad103747227abebfdbccc64fb29ab4",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1203,14 +1203,14 @@
       ]
     },
     "dashboard/plan/prueba-gratis-del-plan": {
-      "sha256": "01d4829e816020375e92b06381586821bc989a368f191210175803063dee1461",
+      "sha256": "65ba5ed828adca9923bc86453dd6c237f13186f59f8510c068ea8b2dc42eed58",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read"
       ]
     },
     "dashboard/plan/tarjeta-del-plan": {
-      "sha256": "505dd1af20fbd10b6c2886cc00e2b3d415942761cf5f607e8be50e4e2b7f0467",
+      "sha256": "eeaa14e89f7db9180854558e49abec37bdcb3969b79db3f0def0c8140be63dd5",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1226,7 +1226,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda": {
-      "sha256": "ecce4f07bf096cfe2a632a31405d1f4fede66e61c86fd08eac710296f5ba7220",
+      "sha256": "8e6115d0d589d7b06e761f4d46c4be74edf730ec9e720102126ca4bf1d7ea8d4",
       "requiredPermissions": [
         "payments:refund",
         "creditPacks:delete",
@@ -1754,7 +1754,7 @@
       ]
     },
     "tpv/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "79f59f185e9e6746bcef31cf83fb575e122b7897ed6e033f5252d37345364b58",
+      "sha256": "3a9ee1a5ee8e559084cb44ad272d02b9d5458f8b631cf6c687e736d96e4fd1b4",
       "requiredPermissions": [
         "payments:read"
       ]

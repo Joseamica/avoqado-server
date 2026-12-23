@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/tarjeta-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669",
+  "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb",
   "version": "main",
   "pasos": [
     {
@@ -43,25 +43,25 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 280,
+      "linea": 283,
       "cita": "<h2 className=\"text-xl font-semibold\">{t('tuPlan.titulo', { plan: nombre })}</h2>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 903,
+      "linea": 904,
       "cita": "\"titulo\": \"Tu plan: {{plan}}\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 311,
+      "linea": 314,
       "cita": "{botones.map((boton, i) => {"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1011,
+      "linea": 1012,
       "cita": "\"GUARDAR_TARJETA\": \"Guardar tarjeta\","
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 951,
+      "linea": 952,
       "cita": "\"seCobra\": \"Se cobrará {{amount}} el {{date}} por {{plan}} {{cada}}.\","
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 953,
+      "linea": 954,
       "cita": "\"guardar\": \"Guardar tarjeta\","
     },
     {
@@ -97,13 +97,13 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1012,
+      "linea": 1013,
       "cita": "\"CAMBIAR_TARJETA\": \"Cambiar tarjeta\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 328,
+      "linea": 331,
       "cita": "<Link to=\"../payment-methods\" relative=\"path\" data-tour=\"tu-plan-cambiar-tarjeta\">"
     },
     {
@@ -121,7 +121,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 529,
+      "linea": 530,
       "cita": "\"addButton\": \"Agregar Método de Pago\","
     },
     {
@@ -133,19 +133,19 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 537,
+      "linea": 538,
       "cita": "\"setDefaultButton\": \"Establecer como Predeterminado\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1013,
+      "linea": 1014,
       "cita": "\"QUITAR_TARJETA\": \"Quitar tarjeta\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 966,
+      "linea": 967,
       "cita": "\"conFecha\": \"Ya no se cobrará {{plan}} el {{date}}. Sigues con {{plan}} hasta entonces.\","
     },
     {
@@ -157,7 +157,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 969,
+      "linea": 970,
       "cita": "\"confirmar\": \"Quitar tarjeta\""
     },
     {
@@ -169,7 +169,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1014,
+      "linea": 1015,
       "cita": "\"PAGA_12_MESES\": \"Paga 12 meses\","
     },
     {
@@ -181,7 +181,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 973,
+      "linea": 974,
       "cita": "\"conFecha\": \"Se cobrarán {{amount}} cada año desde el {{date}} por {{plan}}, con tu tarjeta guardada.\","
     }
   ],
@@ -253,12 +253,12 @@
     {
       "ruta": "Antes: un plan de los de antes trae Actualizar método de pago",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 122
+      "linea": 144
     },
     {
       "ruta": "Antes: texto Actualizar método de pago",
       "archivo": "src/locales/es/billing.json",
-      "linea": 415
+      "linea": 416
     },
     {
       "ruta": "Paso 2: guardar la tarjeta sale en una prueba, una cortesía o un plan que se paga una vez",
@@ -278,7 +278,7 @@
     {
       "ruta": "Paso 4: debiendo un cobro, la ventana de Quitar tarjeta no trae día",
       "archivo": "src/locales/es/billing.json",
-      "linea": 968
+      "linea": 969
     },
     {
       "ruta": "Problema: con el plan ya pagado, Cambiar tarjeta va a Métodos de pago",
@@ -293,7 +293,7 @@
     {
       "ruta": "Problema: texto Establecer como Predeterminado",
       "archivo": "src/locales/es/billing.json",
-      "linea": 537
+      "linea": 538
     },
     {
       "ruta": "Problema: la suscripción deja su tarjeta propia y cobra con la Predeterminada",
@@ -323,7 +323,7 @@
     {
       "ruta": "Problema: texto Pagar ahora",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1010
+      "linea": 1011
     },
     {
       "ruta": "Problema: la ventana pide otra vez Pagar ahora",
@@ -333,7 +333,7 @@
     {
       "ruta": "Problema: texto Pagar ahora, el de la ventana",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1005
+      "linea": 1006
     },
     {
       "ruta": "Problema: abre la página segura de Stripe",
@@ -343,7 +343,7 @@
     {
       "ruta": "Problema: texto Abrir la página de pago",
       "archivo": "src/locales/es/billing.json",
-      "linea": 995
+      "linea": 996
     },
     {
       "ruta": "Problema: al abrir la página se pide que la tarjeta con la que pague se quede",
@@ -358,7 +358,7 @@
     {
       "ruta": "Problema: texto Pagar con tarjeta",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1009
+      "linea": 1010
     },
     {
       "ruta": "Problema: 3 días más para pagar",
@@ -368,17 +368,17 @@
     {
       "ruta": "Problema: no se supo si quedó guardada",
       "archivo": "src/locales/es/billing.json",
-      "linea": 957
+      "linea": 958
     },
     {
       "ruta": "Problema: texto Volver a revisar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 958
+      "linea": 959
     },
     {
       "ruta": "Problema: el formulario de Stripe no cargó",
       "archivo": "src/locales/es/billing.json",
-      "linea": 956
+      "linea": 957
     },
     {
       "ruta": "Problema: sin el permiso de métodos de pago no sale Cambiar tarjeta",

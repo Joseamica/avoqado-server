@@ -1015,6 +1015,16 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     expect(e.cobroAlVencer).toMatchObject({ estado: 'FALLO', seCobraEl: FIN.toISOString() })
   })
 
+  it('un plazo que acaba a las 0:00 del 8 se escribe «hasta el 7»; el de la API sigue crudo', async () => {
+    const fin = new Date('2027-01-05T06:00:00.000Z')
+    jest.setSystemTime(new Date(fin.getTime() + 4 * MIN))
+    mockVence.mockResolvedValue({ fin, alFin: null })
+    conApunte(apunte({ estado: 'FALLO', updatedAt: new Date(fin.getTime() + 2 * MIN) }))
+    const e = await estado()
+    expect(e.mensajeDelCobro).toBe('No pudimos cobrar tu tarjeta el 5-ene. Tienes hasta el 7-ene')
+    expect(e.cobroFallido?.hasta).toBe('2027-01-08T06:00:00.000Z')
+  })
+
   it('B4 P6: Avoqado no hizo el cobro (REVISAR): las mismas fechas y botones, sin echarle la culpa a su tarjeta', async () => {
     jest.setSystemTime(TRAS_EL_FIN)
     conApunte(apunte({ estado: 'REVISAR', updatedAt: new Date(FIN.getTime() + 2 * MIN) }))
@@ -1255,6 +1265,12 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       expect(e).toMatchObject({ obligacion: null, mensajeDelCobro, pagaDoce: { via: 'GUARDAR', planId: 'PRO' } })
     })
 
+    it('pagado hasta las 0:00 del 5: «Pagado hasta el 4»', async () => {
+      const fin = new Date('2027-01-05T06:00:00.000Z')
+      mockVence.mockResolvedValue({ fin, alFin: ganador({ ...SUYO, finDeCobertura: fin }) })
+      expect((await estado()).mensajeDelCobro).toMatch(/^Pagado hasta el 4-ene ·/)
+    })
+
     it('sin nada suyo debajo (nunca tuvo, o se le acabó hace más de 3 días): los botones de hoy', async () => {
       mockVence.mockResolvedValue({ fin: null, alFin: null })
       const e = await estado()
@@ -1340,6 +1356,29 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
         subscriptionId: null,
         paymentIssue: null,
       })
+    })
+
+    // `lastIssue` guarda cualquier falla del conciliador (un corte de Stripe): sólo una devolución o disputa es un problema de pago.
+    it.each([
+      ['HYBRID_PAYMENT_REVERSED', 'HYBRID_PAYMENT_REVERSED'],
+      ['HYBRID_TRANSFER_REVERSED', 'HYBRID_TRANSFER_REVERSED'],
+      ['HYBRID_RECONCILIATION_PENDING', null],
+      ['HYBRID_PROVIDER_UNKNOWN', null],
+      ['ECONNRESET', null],
+      [null, null],
+    ])('paymentIssue con lastIssue %s → %s', async (lastIssue, paymentIssue) => {
+      prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where?: { id?: string } }) =>
+        a.where?.id === HC ? { ...v2Anual, purchase: { lastIssue } } : null) as never)
+      expect((await getPlanState(V, { degradar: true })).origin?.paymentIssue).toBe(paymentIssue)
+    })
+
+    it('tras una falla del conciliador, el bot dice su renovación normal y no una devolución', async () => {
+      prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where?: { id?: string } }) =>
+        a.where?.id === HC ? { ...v2Anual, purchase: { lastIssue: 'HYBRID_RECONCILIATION_PENDING' } } : null) as never)
+      const scope = { venueName: 'Negocio', timezone: 'America/Mexico_City', now: HOY } as DataScope
+      const { text } = renderPlan(scope, await getPlanState(V, { degradar: true }))
+      expect(text).toContain('Se renueva el 4-ene-2027.')
+      expect(text).not.toMatch(/reembolso|disputa/)
     })
 
     it('un plan LOCAL que manda no cambia su origen (contratoLocal/planLocal lo dicen)', async () => {

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/prueba-gratis-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669",
+  "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb",
   "version": "main",
   "pasos": [
     {
@@ -43,25 +43,43 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 282,
+      "linea": 285,
       "cita": "{acceso && <p className=\"text-sm\">{acceso}</p>}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 906,
+      "linea": 907,
       "cita": "\"PRUEBA\": \"Tu acceso actual: {{plan}} de prueba hasta el {{date}}\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 108,
+      "cita": "{statusText}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Settings/Billing/plan/describirPrueba.ts",
+      "linea": 18,
+      "cita": "return estado === 'SIN_TARJETA' && price ? t('plan.selection.trialCardSummary', { date, price }) : null"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 320,
+      "cita": "\"trialCardSummary\": \"Tu prueba termina el {{date}}. Con tu tarjeta, ese día se cobran {{price}} y nada antes.\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1011,
+      "linea": 1012,
       "cita": "\"GUARDAR_TARJETA\": \"Guardar tarjeta\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 951,
+      "linea": 952,
       "cita": "\"seCobra\": \"Se cobrará {{amount}} el {{date}} por {{plan}} {{cada}}.\","
     },
     {
@@ -69,6 +87,18 @@
       "archivo": "avoqado-server/src/services/planesLibres/compraDePlan.service.ts",
       "linea": 124,
       "cita": "'Tu plan sigue cubierto. Guarda tu tarjeta y se cobrará cuando termine; hoy no se te cobra nada.',"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 121,
+      "cita": "{t('plan.selection.addCard')}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/billing.json",
+      "linea": 326,
+      "cita": "\"addCard\": \"Poner mi tarjeta\","
     },
     {
       "paso": 3,
@@ -79,7 +109,7 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
-      "linea": 347,
+      "linea": 349,
       "cita": "lineas: ['Tu plan vence hoy.', `Tienes ${GRACIA_DIAS} días para pagarlo; después tu negocio pasa a ${gratis}.`],"
     }
   ],
@@ -103,6 +133,11 @@
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
       "linea": 5
+    },
+    {
+      "permiso": "billing:payment-methods:manage",
+      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
+      "linea": 98
     }
   ],
   "plan": [],
@@ -124,29 +159,74 @@
       "linea": 14
     },
     {
+      "ruta": "Antes: Poner mi tarjeta pide además Gestionar Métodos de Pago",
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 120
+    },
+    {
+      "ruta": "Antes: texto de los dos permisos",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 325
+    },
+    {
       "ruta": "Problema: 3 días más después de la prueba",
       "archivo": "avoqado-server/src/services/planesLibres/planQueManda.ts",
       "linea": 39
     },
     {
+      "ruta": "Problema: el botón Poner mi tarjeta abre la página segura de Stripe",
+      "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
+      "linea": 147
+    },
+    {
+      "ruta": "Problema: texto de la página segura de Stripe",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 324
+    },
+    {
+      "ruta": "Problema: al volver dice en qué tarjeta se cobrará",
+      "archivo": "src/pages/Settings/Billing/plan/describirPrueba.ts",
+      "linea": 16
+    },
+    {
+      "ruta": "Problema: texto en qué tarjeta se cobrará",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 323
+    },
+    {
+      "ruta": "Problema: si no la pones, ese día pasas a Gratis, dicho en Tu plan",
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 109
+    },
+    {
+      "ruta": "Problema: texto Si no pones tarjeta, ese día pasas a Gratis",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 321
+    },
+    {
+      "ruta": "Problema: al acabar esa prueba sin tarjeta, Stripe la cancela sin cobrar",
+      "archivo": "avoqado-server/src/services/stripe.service.ts",
+      "linea": 1154
+    },
+    {
       "ruta": "Problema: texto Pagar con tarjeta",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1009
+      "linea": 1010
     },
     {
       "ruta": "Problema: texto Quitar tarjeta",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1013
+      "linea": 1014
     },
     {
       "ruta": "Problema: texto Elegir",
       "archivo": "src/locales/es/billing.json",
-      "linea": 938
+      "linea": 939
     },
     {
       "ruta": "Problema: texto Planes",
       "archivo": "src/locales/es/billing.json",
-      "linea": 927
+      "linea": 928
     },
     {
       "ruta": "Problema: «Elegir» abre la compra sólo si el SERVIDOR la ofrece",
@@ -156,7 +236,7 @@
     {
       "ruta": "Problema: con una prueba con tarjeta de los planes de antes, Elegir abre WhatsApp",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 414
+      "linea": 417
     },
     {
       "ruta": "Problema: comprar otro plan en la prueba lo cobra hoy",
@@ -166,7 +246,7 @@
     {
       "ruta": "Problema: prueba con tarjeta, fecha del primer cobro",
       "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
-      "linea": 65
+      "linea": 77
     },
     {
       "ruta": "Problema: texto Tu primer cobro será el …",
@@ -176,7 +256,7 @@
     {
       "ruta": "Problema: texto Cancelar plan",
       "archivo": "src/locales/es/billing.json",
-      "linea": 413
+      "linea": 414
     },
     {
       "ruta": "Problema: una prueba con tarjeta es un plan de los de antes",
@@ -191,7 +271,7 @@
     {
       "ruta": "Problema: las personas que no caben se apagan, no se borran",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1039
+      "linea": 1040
     },
     {
       "ruta": "Problema: vuelven a mano en RH › Personas",
@@ -232,7 +312,7 @@
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/21-pagar-con-tarjeta.png"
     ],
     "filasCreadas": [],
-    "nota": "22-dic: «Tu acceso actual: … de prueba hasta el …» con *Guardar tarjeta* en una prueba sin tarjeta; la misma prueba ya con tarjeta y su ventana de *Quitar tarjeta*, sólo leída; y una prueba con tarjeta de los planes de antes, «Tu primer cobro será el …» con *Cancelar plan*. 20-dic, con Stripe en modo de prueba: *Guardar tarjeta* durante la prueba, con el importe y el día en la ventana, y nada cobrado ese día. 23-dic (ensayo, antes de los últimos arreglos, con Stripe en modo de prueba): los 3 días después de la prueba con *Pagar con tarjeta* y su cobro, y la ventana de otro plan durante la prueba («… empieza hoy y se cobra hoy», «Tu prueba de … termina»). SIN FOTO: que *Elegir* abra esa compra sin ayuda, y el paso a Gratis: su texto y sus fechas vienen del código."
+    "nota": "22-dic: «Tu acceso actual: … de prueba hasta el …» con *Guardar tarjeta* en una prueba sin tarjeta; la misma prueba ya con tarjeta y su ventana de *Quitar tarjeta*, sólo leída; y una prueba con tarjeta de los planes de antes, «Tu primer cobro será el …» con *Cancelar plan*. 20-dic, con Stripe en modo de prueba: *Guardar tarjeta* durante la prueba, con el importe y el día en la ventana, y nada cobrado ese día. 23-dic (ensayo, antes de los últimos arreglos, con Stripe en modo de prueba): los 3 días después de la prueba con *Pagar con tarjeta* y su cobro, y la ventana de otro plan durante la prueba («… empieza hoy y se cobra hoy», «Tu prueba de … termina»). SIN FOTO: que *Elegir* abra esa compra sin ayuda, y el paso a Gratis: su texto y sus fechas vienen del código. 23-dic: el botón *Poner mi tarjeta* de una prueba sin tarjeta, con sus textos en *Tu plan*, se leyó en el código; para esta guía no se tocó en un navegador."
   },
   "codex": {
     "lote": 3,

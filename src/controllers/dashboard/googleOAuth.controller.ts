@@ -3,7 +3,13 @@ import { NextFunction, Request, Response } from 'express'
 import * as googleOAuthService from '../../services/dashboard/googleOAuth.service'
 import { z } from 'zod'
 import { ForbiddenError, ValidationError } from '../../errors/AppError'
-import { optionalLaunchCampaignCode, optionalHybridOfferSlug, optionalReferrer, utmSchema } from '../../schemas/acquisition.schema'
+import {
+  optionalLaunchCampaignCode,
+  optionalHybridOfferSlug,
+  optionalLigaDelPlan,
+  optionalReferrer,
+  utmSchema,
+} from '../../schemas/acquisition.schema'
 import { ipDelCliente } from '../../utils/clientIp'
 
 /**
@@ -16,6 +22,7 @@ const signupIntentSchema = z
     legalVersion: z.string().trim().max(40).optional(),
     launchCampaignCode: optionalLaunchCampaignCode,
     hybridOfferSlug: optionalHybridOfferSlug,
+    ligaDelPlan: optionalLigaDelPlan,
     utm: utmSchema,
     referrer: optionalReferrer,
   })

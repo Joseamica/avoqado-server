@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 3d1a72149fc160fb372563581dcab3ddf339f669
+sourceRef: 4bfc7697ec9264d6746840b03935f81bfbc023cb
 browserTested: 2026-12-22
 keywords:
   - contratar un plan

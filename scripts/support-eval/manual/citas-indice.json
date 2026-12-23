@@ -10002,7 +10002,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -10064,7 +10064,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/TotalesDelCobro.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/receivers/AppUpdateReceiver.kt": [
@@ -10338,7 +10338,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/PaymentQueueRepositoryImpl.kt": [
@@ -10510,7 +10510,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -10628,7 +10628,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt": [
@@ -10642,7 +10642,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/TextosNoSeCobro.kt": [
@@ -10660,7 +10660,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -10674,7 +10674,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -10798,7 +10798,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -11252,7 +11252,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -11368,7 +11368,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/reportes/ver-reporte-del-dia",
@@ -11564,13 +11564,13 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/articles/presentation/creditpacks/CreditPackFormSheet.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/cashdrawer/data/CorteTicketBuilder.kt": [
@@ -11588,7 +11588,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
@@ -11630,31 +11630,31 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/BookingFlow.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ConfirmarReserva.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/CustomerPortal.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/i18n/es.json": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -11664,19 +11664,19 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/credits.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/eleccionDePaquete.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/palabras.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -11714,7 +11714,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -11772,7 +11772,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/public/reservation.public.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -11842,7 +11842,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -11942,7 +11942,7 @@
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -12018,7 +12018,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -12026,7 +12026,7 @@
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -12034,7 +12034,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -12096,13 +12096,13 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/compraDePlan.routes.ts": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -12244,7 +12244,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/tarjetaDelPlan.routes.ts": [
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/mobile.routes.ts": [
@@ -12256,7 +12256,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
@@ -12280,7 +12280,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/access/ventanaDeAcceso.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/entregaDelFolio.ts": [
@@ -12292,7 +12292,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/erroresDelPaquete.ts": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -12302,7 +12302,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/puertaDelPaquete.ts": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -12316,7 +12316,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/coberturaDelSaldo.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12326,19 +12326,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/llaveDelMovimiento.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12348,25 +12348,25 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/saldosDeLaCompra.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/customers/importar/importarClientas.ts": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/customers/importar/revisarRenglones.ts": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -12390,13 +12390,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12520,7 +12520,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/product.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12658,7 +12658,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -12735,10 +12735,16 @@
         "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/launchCampaigns/hybridProvision.service.ts": [
+      {
+        "pagina": "dashboard/plan/contratar-un-plan",
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/launchCampaigns/hybridPurchase.service.ts": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/loyalty/vencimientoDePuntos.ts": [
@@ -12762,7 +12768,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/creditPack.mobile.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/end-of-day.mobile.service.ts": [
@@ -12862,51 +12868,51 @@
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts": [
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/cobroAlVencer/pagarAhora.service.ts": [
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/cobroQueNoSeHizo.ts": [
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/compraDePlan.service.ts": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/planQueManda.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/planesLibres/tuPlan.service.ts": [
@@ -12916,21 +12922,21 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/public/customerPortal.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
@@ -12968,7 +12974,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/creditRedemption.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/reservationPrepaymentPredicates.ts": [
@@ -13066,17 +13072,21 @@
     "avoqado-web-dashboard:avoqado-server/src/services/stripe.service.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
+      },
+      {
+        "pagina": "dashboard/plan/prueba-gratis-del-plan",
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/stripe.webhook.service.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -13172,7 +13182,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13214,7 +13224,7 @@
     "avoqado-web-dashboard:src/components/AddPaymentMethodDialog.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/components/AvisoDeCarga.tsx": [
@@ -13384,7 +13394,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13400,7 +13410,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -13408,15 +13418,15 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -13424,7 +13434,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -13574,7 +13584,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13696,7 +13706,7 @@
     "avoqado-web-dashboard:src/locales/es/billing.json": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -13704,15 +13714,15 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/reportes/ver-cuando-cae-el-dinero",
@@ -13794,7 +13804,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13836,11 +13846,11 @@
     "avoqado-web-dashboard:src/locales/es/creditPacks.json": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13852,7 +13862,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
@@ -13870,7 +13880,7 @@
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -13988,7 +13998,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -14024,7 +14034,7 @@
     "avoqado-web-dashboard:src/locales/es/orders.json": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -14180,7 +14190,7 @@
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/settings.json": [
@@ -14202,7 +14212,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -14210,19 +14220,19 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -14370,7 +14380,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -14394,7 +14404,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -14402,15 +14412,15 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -14418,7 +14428,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -14516,7 +14526,7 @@
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/tenderTypes.json": [
@@ -14682,39 +14692,39 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CambiarVencimiento.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackTransactions.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -14730,19 +14740,25 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/PurchaseOrigin.tsx": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/contenidoDelPaquete.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/CreditPacks/palabrasDelPaquete.ts": [
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerDetail.tsx": [
@@ -14756,7 +14772,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -14772,7 +14788,7 @@
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -14796,7 +14812,7 @@
     "avoqado-web-dashboard:src/pages/Customers/components/ImportCustomersDialog.tsx": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/components/customerSchema.ts": [
@@ -15286,13 +15302,13 @@
     "avoqado-web-dashboard:src/pages/Order/components/PackRefundSheet.tsx": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/Order/components/sections/ItemsSection.tsx": [
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/pages/Payment/AutofacturaPanel.tsx": [
@@ -15322,7 +15338,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -15580,7 +15596,7 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/Subscriptions.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15588,21 +15604,21 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/pestanasDeFacturacion.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15610,33 +15626,33 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/CambioDeLaTarjeta.tsx": [
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/ComprarPlan.tsx": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15644,47 +15660,47 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/PagarAhora.tsx": [
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/PlanRow.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/TarjetaDelPlan.tsx": [
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/TuPlanLibre.tsx": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/botonesDeTuPlan.ts": [
@@ -15694,31 +15710,41 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Settings/Billing/plan/describirPrueba.ts": [
+      {
+        "pagina": "dashboard/plan/prueba-gratis-del-plan",
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/seguimientoDeCompra.tsx": [
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/usePlanOperations.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
         "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+      },
+      {
+        "pagina": "dashboard/plan/prueba-gratis-del-plan",
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/SettingsLayout.tsx": [
@@ -15736,7 +15762,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15744,15 +15770,15 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/TenderTypes.tsx": [
@@ -15764,7 +15790,7 @@
     "avoqado-web-dashboard:src/pages/Settings/components/PaymentMethodsSection.tsx": [
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/ShiftId.tsx": [
@@ -15990,7 +16016,7 @@
       },
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/clientes/ver-o-ajustar-puntos-de-un-cliente",
@@ -16090,7 +16116,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -16102,7 +16128,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -16110,15 +16136,15 @@
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/prueba-gratis-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/plan/tarjeta-del-plan",
-        "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669"
+        "sourceRef": "4bfc7697ec9264d6746840b03935f81bfbc023cb"
       },
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
@@ -16126,7 +16152,7 @@
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
-        "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       },
       {
         "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
@@ -16202,7 +16228,7 @@
     "avoqado-web-dashboard:src/services/customerImport.service.ts": [
       {
         "pagina": "dashboard/clientes/importar-clientes",
-        "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/services/dashboard.progressive.service.ts": [
@@ -16272,7 +16298,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+        "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
