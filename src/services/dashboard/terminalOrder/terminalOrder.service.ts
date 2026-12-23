@@ -30,7 +30,7 @@ import {
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
-import { faltanDocumentos, porQueNoSale } from './puedeSalir'
+import { cerrarCasoDelPedido, faltanDocumentos, porQueNoSale } from './puedeSalir'
 
 export function calculateTotals(items: CreateOrderItemInput[]): OrderTotals {
   if (items.length === 0) {
@@ -269,15 +269,22 @@ export async function markShipped(input: MarkShippedInput) {
   // Entre asignar las series y enviarla pudo devolverse el dinero o suspenderse el negocio.
   const freno = await porQueNoSale(order)
   if (freno) throw new Error(freno.motivo)
-  return prisma.terminalOrder
-    .update({
-      where: { id: input.orderId, paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },
-      data: {
-        fulfillmentStatus: 'SHIPPED',
-        trackingNumber: input.trackingNumber,
-        carrier: input.carrier,
-        shippedAt: new Date(),
-      },
+  return prisma
+    .$transaction(async tx => {
+      const enviado = await tx.terminalOrder.update({
+        where: { id: input.orderId, paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },
+        data: {
+          fulfillmentStatus: 'SHIPPED',
+          trackingNumber: input.trackingNumber,
+          carrier: input.carrier,
+          shippedAt: new Date(),
+        },
+      })
+      await cerrarCasoDelPedido(tx, order.id, {
+        resolutionKind: 'EXPLICADO',
+        resolution: `La terminal ya se envió (${input.carrier} ${input.trackingNumber})`,
+      })
+      return enviado
     })
     .catch(siElPedidoCambio)
 }
