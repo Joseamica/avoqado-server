@@ -6,7 +6,8 @@ import { fraseDelCandado } from '@/mcp/planGate'
 import type { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
-import type { RoutingConfig } from '../printing/printRouting.engine'
+import { resolveStationId, type RoutingConfig } from '../printing/printRouting.engine'
+import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredicates'
 import type { ScreenStation } from './kitchenTicketPlanning'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { ForbiddenError } from '../../errors/AppError'
@@ -14,6 +15,8 @@ import { esSinComanda } from '../printing/printConfig.service'
 import { anotarDuda, marcarPantallaViva, pantallaConocida, pantallasConectadas } from './pantallasVivas'
 
 type Db = Prisma.TransactionClient | typeof prisma
+
+type ProductoConEstacion = { printStationId: string | null; category: { printStationId: string | null } | null }
 
 type PreparationInput = {
   serviceCourse?: { preparationVersion?: number; kind?: string } | null
@@ -155,6 +158,34 @@ export async function estacionesDelNegocio(venueId: string, db: Db = prisma): Pr
     // Sin sello (no debería pasar tras el relleno de la migración): cuenta desde que se creó la estación.
     screens: conComanda.filter(f => f.hasKitchenDisplay).map(f => ({ id: f.id, since: f.kitchenDisplaySince ?? f.createdAt })),
     sinComanda: new Set(activas.filter(f => esSinComanda(f)).map(f => f.id)),
+  }
+}
+
+/**
+ * hz:nube0000:na59c6c6: ¿lo que se agrega a la cuenta de una cita se queda sin sello de cocina? Se decide UNA vez, al guardarlo, y queda en
+ * `sentToKitchenAt`: con sello va en papel ahora y el cobro se lo salta; sin sello, la pantalla lo recibe al cobrar («No lleva comanda»: en
+ * ninguna). [momento]: el sello, para que una pantalla prendida después no cuente (no enseña lo anterior). null = no es la cuenta de una cita.
+ */
+export async function esperaAlCobroEnLaCita(
+  venueId: string,
+  orderId: string,
+  momento: Date,
+): Promise<((p: ProductoConEstacion) => boolean) | null> {
+  const cuenta = await prisma.order.findFirst({
+    where: { id: orderId, venueId },
+    select: { reservationId: true, source: true, tableId: true },
+  })
+  if (!cuenta || !esCuentaDeUnaLlegada(cuenta)) return null
+  const { routing, screens, sinComanda } = await estacionesDelNegocio(venueId)
+  // Como `buildPrintConfig`: sin el plan nadie puede abrir la pantalla.
+  const conPlan = screens.length > 0 && (await venueHasFeatureAccess(venueId, 'KITCHEN_DISPLAY'))
+  const pantallas = new Set(conPlan ? screens.filter(s => s.since <= momento).map(s => s.id) : [])
+  return p => {
+    const estacion = resolveStationId(
+      { productStationId: p.printStationId, categoryStationId: p.category?.printStationId ?? null },
+      routing,
+    )
+    return estacion === null ? pantallas.size > 0 : pantallas.has(estacion) || sinComanda.has(estacion)
   }
 }
 

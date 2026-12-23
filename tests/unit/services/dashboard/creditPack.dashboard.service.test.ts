@@ -16,6 +16,7 @@ jest.mock('stripe', () => {
 // hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que el canje a mano la llama.
 jest.mock('../../../../src/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
 
+import { NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import {
   getCreditPacks,
   getCreditPackById,
@@ -181,7 +182,7 @@ describe('Credit Pack Dashboard Service', () => {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
         orderBy: { displayOrder: 'asc' },
       })
@@ -243,7 +244,7 @@ describe('Credit Pack Dashboard Service', () => {
               },
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
       })
     })
@@ -833,9 +834,25 @@ describe('Credit Pack Dashboard Service', () => {
 
       expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', status: CreditPurchaseStatus.EXHAUSTED },
+          where: { venueId: 'venue-123', OR: [{ status: CreditPurchaseStatus.EXHAUSTED }] },
         }),
       )
+    })
+
+    // hz:c417f868:D1: más clientes que el tope: se buscan los primeros 5,000 y se dice, no se recorta callado.
+    it.each([
+      [5000, undefined],
+      [5001, true],
+    ])('con %i clientes que coinciden, searchCapped es %s', async (cuantos, searchCapped) => {
+      prismaMock.$queryRaw.mockResolvedValue(Array.from({ length: cuantos }, (_, i) => ({ id: `c${i}` })) as any)
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([])
+      prismaMock.creditPackPurchase.count.mockResolvedValue(0)
+
+      const r = await getCustomerPurchases('venue-123', { search: 'ana' })
+
+      expect((r as { searchCapped?: boolean }).searchCapped).toBe(searchCapped)
+      const { where } = prismaMock.creditPackPurchase.findMany.mock.calls.at(-1)![0] as any
+      expect(where.AND.customerId.in).toHaveLength(5000)
     })
 
     // hz:c222f6db:D4: filtro y etiqueta salen del mismo instante: si vence mientras la base contesta, «Activo» no trae una que diga «Expirado».
@@ -958,13 +975,29 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditTransaction.findMany.mockResolvedValue([])
       prismaMock.creditTransaction.count.mockResolvedValue(0)
 
-      await getTransactionHistory('venue-123', { type: CreditTransactionType.REDEEM })
+      await getTransactionHistory('venue-123', { type: [CreditTransactionType.REDEEM, CreditTransactionType.ADJUST] })
 
       expect(prismaMock.creditTransaction.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', type: CreditTransactionType.REDEEM },
+          where: { venueId: 'venue-123', type: { in: [CreditTransactionType.REDEEM, CreditTransactionType.ADJUST] } },
         }),
       )
+    })
+
+    // hz:bc31488e:D1: como en Compras: más clientes que el tope se dice, no se recorta callado.
+    it.each([
+      [5000, undefined],
+      [5001, true],
+    ])('con %i clientes que coinciden, searchCapped es %s', async (cuantos, searchCapped) => {
+      prismaMock.$queryRaw.mockResolvedValue(Array.from({ length: cuantos }, (_, i) => ({ id: `c${i}` })) as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.creditTransaction.count.mockResolvedValue(0)
+
+      const r = await getTransactionHistory('venue-123', { search: 'ana' })
+
+      expect((r as { searchCapped?: boolean }).searchCapped).toBe(searchCapped)
+      const { where } = prismaMock.creditTransaction.findMany.mock.calls.at(-1)![0] as any
+      expect(where.AND.customerId.in).toHaveLength(5000)
     })
 
     it('should return correct pagination metadata', async () => {

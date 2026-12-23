@@ -72,6 +72,8 @@ const contratoBasico = (grants: unknown[] = [{ id: 'g1' }]) => ({
     definition: { kind: 'FEATURES', basicPlan: true, seatCap: 2, featureCodes: ['A'], terms: { price: 578.84 } },
   },
   grants,
+  paidThrough: FIN,
+  cancelAt: null,
 })
 
 beforeEach(() => {
@@ -108,7 +110,13 @@ describe('getPlanState — basicPlan (el contrato del Básico se ve como «Bási
     prismaMock.hybridContract.findFirst.mockImplementation(((args: { where: { publication?: unknown } }) =>
       Promise.resolve(args.where.publication ? contratoBasico() : null)) as never)
     const plan = await getPlanState('v1')
-    expect(plan.basicPlan).toEqual({ active: true, name: 'Básico', price: { base: 499, gross: 578.84, currency: 'MXN' } })
+    expect(plan.basicPlan).toEqual({
+      active: true,
+      name: 'Básico',
+      price: { base: 499, gross: 578.84, currency: 'MXN' },
+      currentPeriodEnd: FIN.toISOString(),
+      cancelAt: null,
+    })
     expect(plan.basicOffer).toBeNull()
     // La lectura del contrato del Básico filtra por la definición y por el negocio.
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(

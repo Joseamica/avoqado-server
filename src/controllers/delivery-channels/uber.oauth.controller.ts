@@ -85,11 +85,12 @@ const MOTIVOS: Record<string, string> = {
   CLIENT_ID_CHANGED: `La configuración de Uber en Avoqado cambió mientras conectabas. ${PIDE_OTRO}`,
   STAFF_NOT_AUTHORIZED:
     'Quien generó este enlace ya no tiene permiso para conectar canales en este negocio. Pide a un administrador que genere uno nuevo.',
-  PLAN_REQUIRED: 'El envío a domicilio requiere el plan PREMIUM. Actívalo en el dashboard (Configuración → Plan) y genera un enlace nuevo.',
   TOKEN_UNREADABLE: `No pudimos leer la autorización de Uber que guardamos. ${PIDE_OTRO}`,
 }
-const paginaFallo = (motivo: string) =>
-  page('No se pudo conectar', `<p class="bad">${esc(MOTIVOS[motivo] ?? `${motivo}. ${PIDE_OTRO}`)}</p>`)
+async function paginaFallo(motivo: string, venueId: string): Promise<string> {
+  const texto = motivo === 'PLAN_REQUIRED' ? await intents.mensajeDeliverySinPlan(venueId) : (MOTIVOS[motivo] ?? `${motivo}. ${PIDE_OTRO}`)
+  return page('No se pudo conectar', `<p class="bad">${esc(texto)}</p>`)
+}
 
 const TEXTO_RESULTADO: Record<string, string> = {
   ACTIVATED: '<span class="ok">conectada</span>',
@@ -171,13 +172,13 @@ function formularioReintentar(id: string): string {
 <button type="submit">Reintentar</button></form>`
 }
 
-async function responderActivacion(res: Response, id: string, r: intents.ResultadoActivacion): Promise<void> {
+async function responderActivacion(res: Response, id: string, venueId: string, r: intents.ResultadoActivacion): Promise<void> {
   if (r.estado === 'NO_DISPONIBLE') {
     res.status(400).send(YA_USADO)
     return
   }
   if (r.estado === 'FAILED') {
-    res.status(403).send(paginaFallo(r.motivo))
+    res.status(403).send(await paginaFallo(r.motivo, venueId))
     return
   }
   if (r.estado === 'EN_CURSO') {
@@ -339,7 +340,7 @@ export async function startUberOAuth(req: Request, res: Response): Promise<void>
     }
     const motivo = await intents.revalidar(intent)
     if (motivo) {
-      res.status(403).send(paginaFallo(motivo))
+      res.status(403).send(await paginaFallo(motivo, intent.venueId))
       return
     }
     res.redirect(
@@ -382,7 +383,7 @@ export async function uberOAuthCallback(req: Request, res: Response): Promise<vo
     }
     const motivo = await intents.revalidar(intent)
     if (motivo) {
-      res.status(403).send(paginaFallo(motivo))
+      res.status(403).send(await paginaFallo(motivo, intent.venueId))
       return
     }
     // CAS ANTES de canjear: si dos callbacks llegan juntos, sólo uno pasa de aquí.
@@ -476,7 +477,7 @@ export async function activarUberOAuth(req: Request, res: Response): Promise<voi
       res.status(409).send(OTRA_SELECCION)
       return
     }
-    return responderActivacion(res, id, await intents.activar(id, activarTiendaUber))
+    return responderActivacion(res, id, intent.venueId, await intents.activar(id, activarTiendaUber))
   } catch (err) {
     logger.error('Falló la activación de Uber', { error: (err as Error).message })
     res.status(500).send(paginaError(res, 'Falló la conexión'))

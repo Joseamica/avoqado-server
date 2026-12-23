@@ -152,6 +152,11 @@ export interface OrderCancelGuardOptions {
    * «Mover» puede ligarle una mesa entre una lectura previa y la cancelación (Codex código r1 #1, 30-oct).
    */
   rechazarCuentaDeMesa?: boolean
+  /**
+   * hz:nube0000:na59c6c6: quien llama ya comprobó, con la cuenta tomada, que todo lo que se le abonó se devolvió (el abono devuelto la
+   * deja PARTIAL debiéndolo todo, D19). Sólo «Deshacer llegada»; una PAID no se cancela ni así.
+   */
+  abonosYaDevueltos?: boolean
 }
 
 /** Se llama con la orden releída bajo su candado; sólo el aviso del proveedor puede cancelar un Rappi. */
@@ -180,7 +185,7 @@ export async function assertOrderCancellableUnderLock(
 
   // 🔴 Ninguna orden CON DINERO ENCIMA se cancela — ni PAID ni PARTIAL. Con pagos hechos el camino es reembolsar y
   // después cancelar, igual que en Square.
-  if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') {
+  if (order.paymentStatus === 'PAID' || (order.paymentStatus === 'PARTIAL' && !opciones.abonosYaDevueltos)) {
     throw new BadRequestError(
       opciones.mensajeConDinero ?? (order.paymentStatus === 'PAID' ? MENSAJE_CUENTA_PAGADA : MENSAJE_CUENTA_CON_PAGOS),
     )

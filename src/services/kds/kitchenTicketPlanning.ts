@@ -59,7 +59,7 @@ export const KITCHEN_STALENESS_MS = 12 * 60 * 60 * 1000
 export const FOLIO_VALIDO = /^(sale|round|order):\S{1,200}$/
 
 /** Normal: sync:<roundKey>:<índice>; componente de combo: la misma llave + :g:<grupo>. */
-const LLAVE_DE_RONDA = /^sync:([^:]+):\d+(?::(?:\d+|g:[^:]+))?$/
+export const LLAVE_DE_RONDA = /^sync:([^:]+):\d+(?::(?:\d+|g:[^:]+))?$/
 
 /** El origen de un renglón. Mesa: su ronda. Mostrador: la venta. */
 export function originKeyFor(line: KitchenLine, order: KitchenOrderRef, stampedAt: Date): string {
@@ -122,19 +122,7 @@ export function planKitchenTickets(input: {
     // Importe libre: no hay nada que cocinar (la caja tampoco lo manda a cocina).
     if (!line.productId) continue
 
-    const estacion = resolveStationId(
-      {
-        orderItemId: line.id,
-        productId: line.productId,
-        productStationId: line.productStationId,
-        categoryStationId: line.categoryStationId,
-        productName: line.productName,
-        quantity: line.quantity,
-        modifiers: line.modifiers,
-        notes: line.notes,
-      },
-      input.routing,
-    )
+    const estacion = resolveStationId(line, input.routing)
     if (estacion !== null && input.sinComanda?.has(estacion)) continue
     let destino: string | null
     if (estacion === null) destino = null
