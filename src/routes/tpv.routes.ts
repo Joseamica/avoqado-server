@@ -133,6 +133,7 @@ import emailService from '../services/email.service'
 import { moduleService } from '../services/modules/module.service'
 import { serializedInventoryService } from '../services/serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../services/serialized-inventory/simRegistration.service'
+import { abrioLaCajaQuienPuede } from '../services/tpv/firmaDeAutor.service'
 import * as orderTpvService from '../services/tpv/order.tpv.service'
 import prisma from '../utils/prismaClient'
 import {
@@ -1432,7 +1433,13 @@ router.get(
 // WAITER no podían abrirlo —y con turnos activos el POS deja Cobrar/Órdenes/Mesas
 // apagados—, así que un gerente tenía que venir físicamente. MANAGER+ no pierde nada:
 // `shifts:create` implica `tpv-shifts:create` (puente en PERMISSION_DEPENDENCIES).
-router.post('/venues/:venueId/shifts/open', authenticateTokenMiddleware, checkPermission('tpv-shifts:create'), shiftController.openShift)
+// hz:14c40593:D7: la caja abierta sin red la sube quien está adentro; si no puede abrir caja, vale el permiso de quien la abrió (su firma).
+router.post(
+  '/venues/:venueId/shifts/open',
+  authenticateTokenMiddleware,
+  checkPermission('tpv-shifts:create', { loHizoQuienPuede: abrioLaCajaQuienPuede }),
+  shiftController.openShift,
+)
 
 /**
  * @openapi

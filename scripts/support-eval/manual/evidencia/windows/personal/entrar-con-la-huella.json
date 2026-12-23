@@ -1,7 +1,7 @@
 {
   "pagina": "windows/personal/entrar-con-la-huella",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "2.25.79 + rama feat/permisos-fase-4-boton-con-pin (sin publicar)",
   "pasos": [
     {
@@ -25,19 +25,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 166,
+      "linea": 211,
       "cita": "TecladoConHuella("
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
-      "linea": 440,
+      "linea": 452,
       "cita": "title = \"Autorizar retiro\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
-      "linea": 181,
+      "linea": 183,
       "cita": "TecladoConHuella("
     },
     {
@@ -93,7 +93,7 @@
     {
       "afirmacion": "«Cambiar usuario» sigue necesitando internet",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/data/AuthRepository.kt",
-      "linea": 283
+      "linea": 351
     },
     {
       "afirmacion": "El «Reloj checador» sigue necesitando internet",
@@ -153,9 +153,9 @@
       "linea": 244
     },
     {
-      "ruta": "Problema: «Ese código no autoriza «…»» con la acción que se quería autorizar (antes «Ese código tampoco tiene este permiso»)",
+      "ruta": "Problema: «Ese PIN no autoriza «…»» con la acción que se quería autorizar (antes «Ese código tampoco tiene este permiso»)",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 83
+      "linea": 128
     },
     {
       "ruta": "Problema: «Tu PIN cambió: escríbelo una vez» tras un PIN viejo (pinCambio)",
@@ -163,7 +163,7 @@
       "linea": 76
     },
     {
-      "ruta": "Problema: «Ese código no autoriza «retirar efectivo de la caja»» es un ejemplo: el texto lleva la acción de cada permiso",
+      "ruta": "Problema: «Ese PIN no autoriza «retirar efectivo de la caja»» es un ejemplo: el texto lleva la acción de cada permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/PermissionLabels.kt",
       "linea": 26
     }

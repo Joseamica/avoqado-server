@@ -64,6 +64,8 @@ const serverOnlyOmit = {
   interVenueTransferAllocation: { valueDispatched: true },
   rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
   purchaseOrderItem: { valuedAtLineRate: true },
+  // Historial de cocina (hz:nube0000:na45839e): a qué hora se mandó en el aparato; sólo quien arma la comanda la pide con select.
+  orderItem: { sentAt: true },
   // Planes libres C2: la forma de aprobar un pedido SPEI no sale en ninguna respuesta de hoy; sólo la piden por nombre la subida y la
   // aprobación con depósito (`omit: { aprobacionSpei: false }`).
   terminalOrder: { aprobacionSpei: true },

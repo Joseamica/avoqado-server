@@ -32,6 +32,8 @@ type Fila = {
   preparation: PreparationCounts
   preparationRevision: number
   removedAt: Date | null
+  releasedTimes: Date[]
+  readyTimes: Date[]
 }
 
 /** Una cocina en memoria: lo que los servicios leen y escriben, con el CAS por revisión de verdad. */
@@ -135,6 +137,8 @@ const nueva = (over: Partial<Fila> = {}): Fila => ({
   preparation: p({ HELD: 2 }),
   preparationRevision: 0,
   removedAt: null,
+  releasedTimes: [],
+  readyTimes: [],
   ...over,
 })
 

@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reembolsos/hacer-cambio",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "440dfac2453b074f3500b39765d36147b608401a",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "2.25.41-escritorio",
   "pasos": [
     {
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsScreen.kt",
-      "linea": 486,
+      "linea": 503,
       "cita": "onClick = { viewModel.selectTransaction(transaction.id) },"
     },
     {
@@ -195,7 +195,7 @@
     {
       "permiso": "payments:refund",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 278
+      "linea": 305
     },
     {
       "permiso": "payments:refund",
@@ -273,7 +273,7 @@
       "linea": 140
     },
     {
-      "ruta": "Problema: texto del aviso del código",
+      "ruta": "Problema: texto del aviso del PIN",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/presentation/exchange/TextosCambio.kt",
       "linea": 12
     },
