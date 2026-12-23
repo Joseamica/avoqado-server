@@ -885,8 +885,8 @@ export interface OrderDetailResponse {
   }>
   /** hz:14c40593:D4 (aditivo): por qué esta cuenta no se puede separar, con el texto que contestaría separar; null = se puede. */
   noSePuedeSeparar?: string | null
-  /** hz:14c40593:D4 (aditivo): de qué cuenta se separó ésta, para ofrecer «Deshacer separación» en cualquier aparato; null = de ninguna. */
-  separadaDe?: { orderId: string; orderNumber: string } | null
+  /** hz:14c40593:D4 (aditivo): de qué cuenta se separó ésta y con qué llave, para ofrecer «Deshacer separación» en cualquier aparato; null = de ninguna. */
+  separadaDe?: { orderId: string; orderNumber: string; newLocalOrderId: string | null } | null
   /** hz:14c40593:D4 (aditivo): la cuenta donde hoy se cobra lo de ésta, si se juntó con otra; null = no se juntó. */
   juntadaCon?: { orderId: string; orderNumber: string } | null
   payments: Array<{

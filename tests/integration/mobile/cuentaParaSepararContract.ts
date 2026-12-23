@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import * as mesas from '@tests/__helpers__/mesaSeparada'
@@ -200,13 +201,39 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
 
         const nueva = await mesas.separarRefrescoYPozole(m)
         const original = await nombrada(m.orderId)
-        expect(await parientes(m, nueva)).toEqual({ separadaDe: original, juntadaCon: null })
+        expect(await parientes(m, nueva)).toEqual({ separadaDe: { ...original, newLocalOrderId: expect.any(String) }, juntadaCon: null })
         expect(await parientes(m, m.orderId)).toEqual(NINGUNA) // la original no salió de ninguna
 
         await cerrar(m, nueva)
         expect(await parientes(m, nueva)).toEqual({ separadaDe: null, juntadaCon: seJunto ? original : null })
       },
     )
+
+    // Separó con mal internet y se perdió la respuesta: por la llave, su app sabe que ésta es la que ya cobró sin red y no la cobra otra vez.
+    it('dice con qué llave nació: la del aparato que separó, ninguna si no la mandó, o la que le puso después la cola', async () => {
+      const separar = async (m: Mesa4, newLocalOrderId?: string) =>
+        (await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, { newLocalOrderId })).created.id
+      const suLlave = async (m: Mesa4, nueva: string) => (await parientes(m, nueva)).separadaDe.newLocalOrderId
+      const llave = randomUUID()
+      const m = await mesas.mesa4()
+      expect(await suLlave(m, await separar(m, llave))).toBe(llave)
+
+      const sinLlave = await mesas.mesa4()
+      const nueva = await separar(sinLlave)
+      expect(await suLlave(sinLlave, nueva)).toBeNull()
+      await prisma.venue.update({ where: { id: sinLlave.venueId }, data: { status: 'TRIAL' } }) // sin candados de plan
+      const deLaCola = randomUUID()
+      const itemRefs = [{ id: sinLlave.refresco }, { id: sinLlave.pozole }]
+      const [ack] = await processIntents({
+        venueId: sinLlave.venueId,
+        staffId: sinLlave.staffId,
+        deviceId: 'tableta-1',
+        intents: [{ id: randomUUID(), type: 'SPLIT_ORDER', payload: { orderId: sinLlave.orderId, itemRefs, newLocalOrderId: deLaCola } }],
+        authorizeIntent: () => true,
+      })
+      expect(ack).toMatchObject({ status: 'ACKED', result: { createdOrderId: nueva } })
+      expect(await suLlave(sinLlave, nueva)).toBe(deLaCola)
+    })
 
     // Sin esto las apps pintan «Esta cuenta está cancelada, abre una nueva.» y mandan a la cajera a cobrar dos veces.
     it('si la cuenta con la que se juntó se juntó después con otra, dice la última; una cancelada de verdad, ninguna', async () => {

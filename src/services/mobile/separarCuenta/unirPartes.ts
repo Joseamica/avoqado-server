@@ -59,20 +59,23 @@ export async function laParejaSeparadaEnTx(
   return separacion
 }
 
-/** Al leer una cuenta abierta: de cuál salió, si esa separación no se ha deshecho. Si se puede deshacer lo contesta deshacer (hz:14c40593:D4). */
+/**
+ * Al leer una cuenta abierta: de cuál salió, si esa separación no se ha deshecho. Si se puede deshacer lo contesta deshacer. La llave es para el
+ * aparato que la separó y no recibió la respuesta: sabe que es la suya y no la cobra otra vez (hz:14c40593:D4).
+ */
 export async function separadaDe(
   db: Pick<Prisma.TransactionClient, 'separacionDeCuenta'>,
   venueId: string,
   cuenta: Pick<Order, 'id' | 'status' | 'paymentStatus'>,
-): Promise<{ orderId: string; orderNumber: string } | null> {
+): Promise<{ orderId: string; orderNumber: string; newLocalOrderId: string | null } | null> {
   if (estadoDeLaCuenta(cuenta) !== 'ABIERTA') return null
   const suya = await db.separacionDeCuenta.findFirst({
     where: { newOrderId: cuenta.id, venueId, deshechaAt: null },
-    select: { respuesta: true },
+    select: { respuesta: true, newLocalOrderId: true },
   })
   if (!suya) return null
   const { id: orderId, orderNumber } = respuestaGuardada(suya).source
-  return { orderId, orderNumber }
+  return { orderId, orderNumber, newLocalOrderId: suya.newLocalOrderId }
 }
 
 type LoDeAntes = {
