@@ -170,6 +170,9 @@ const ERROR_MESSAGES: Record<string, FriendlyError> = {
   },
 }
 
+/** Códigos del banco con un texto más preciso que «rechazada». Los de perdida, robada o fraude (41, 43, 07, 59) nunca van aquí. */
+const CODIGOS_DEL_BANCO: Record<string, string> = { '51': 'INSUFFICIENT_FUNDS', '54': 'EXPIRED_CARD' }
+
 /**
  * Parse Blumon error into user-friendly message
  *
@@ -205,21 +208,19 @@ export function parseBlumonError(error: any): FriendlyError {
     const parsed: BlumonErrorResponse = JSON.parse(errorMessage)
 
     // Look up by error code
-    if (parsed.code && ERROR_MESSAGES[parsed.code]) {
-      return ERROR_MESSAGES[parsed.code]
-    }
+    const code = String(parsed.code ?? '')
+      .trim()
+      .toUpperCase()
+    const porCodigo = ERROR_MESSAGES[CODIGOS_DEL_BANCO[code] ?? code]
+    if (porCodigo) return porCodigo
 
-    // Fallback to description matching
-    if (parsed.description) {
-      return matchErrorByDescription(parsed.description)
-    }
+    // Fallback to description matching. Un rechazo con código que no conocemos es una tarjeta rechazada, no un error nuestro.
+    const porDescripcion = matchErrorByDescription(String(parsed.description ?? ''))
+    return code && porDescripcion === ERROR_MESSAGES.UNKNOWN_ERROR ? ERROR_MESSAGES.CARD_DECLINED : porDescripcion
   } catch {
     // Not JSON, try to match by plain text description
     return matchErrorByDescription(errorMessage)
   }
-
-  // Ultimate fallback
-  return ERROR_MESSAGES.UNKNOWN_ERROR
 }
 
 /**
@@ -235,7 +236,12 @@ function matchErrorByDescription(description: string): FriendlyError {
   const lowerDescription = description.toLowerCase()
 
   // Card declined variations
-  if (lowerDescription.includes('rechazada') || lowerDescription.includes('declined') || lowerDescription.includes('denegada')) {
+  if (
+    lowerDescription.includes('rechazada') ||
+    lowerDescription.includes('declinada') ||
+    lowerDescription.includes('declined') ||
+    lowerDescription.includes('denegada')
+  ) {
     return ERROR_MESSAGES.CARD_DECLINED
   }
 
@@ -249,7 +255,12 @@ function matchErrorByDescription(description: string): FriendlyError {
   }
 
   // Expired card
-  if (lowerDescription.includes('expirado') || lowerDescription.includes('vencida') || lowerDescription.includes('expired')) {
+  if (
+    lowerDescription.includes('expirado') ||
+    lowerDescription.includes('tarjeta expirada') ||
+    lowerDescription.includes('vencida') ||
+    lowerDescription.includes('expired')
+  ) {
     return ERROR_MESSAGES.EXPIRED_CARD
   }
 
