@@ -23,6 +23,7 @@ import {
   PREPARATION_VERSION,
   PREPARATION_STATES,
 } from './kitchenPreparation'
+import { textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
 
 export const preparationActionSchema = z.enum(
   ['RELEASE', 'START', 'READY', 'DELIVER', 'CANCEL', 'REOPEN', 'URGENT', 'ACK_URGENT', 'CLEAR_URGENT'],
@@ -237,7 +238,7 @@ export async function applyKitchenPreparation(
       }
     }
     await tomarCandadoDeComandas(tx, orderId)
-    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, status: true } })
+    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, status: true, mergedIntoOrderId: true } })
     if (!order) {
       if (intentId && command.items.every(item => !item.id && item.externalId && item.sourceKey)) {
         await esperarSuComanda(tx, venueId, command.items, CUENTA_POR_SINCRONIZAR)
@@ -245,7 +246,10 @@ export async function applyKitchenPreparation(
       throw new NotFoundError('No encontramos esta cuenta')
     }
     if (order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
+      throw new ConflictError(
+        textoDeCuentaAnulada(order.mergedIntoOrderId, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
     }
     const selectors = command.items.map(i =>
       i.id
@@ -497,9 +501,12 @@ export async function recallPreparationTicket(
         'KDS_RECALL_EXPIRED',
       )
     }
-    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true } })
+    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, mergedIntoOrderId: true } })
     if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue cancelada. Ya no hay nada que regresar a la cocina.', 'PREPARATION_ORDER_CANCELLED')
+      throw new ConflictError(
+        textoDeCuentaAnulada(order?.mergedIntoOrderId, 'La cuenta fue cancelada. Ya no hay nada que regresar a la cocina.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
     }
     const rows = await tx.kdsOrderItem.findMany({
       where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },
@@ -595,9 +602,12 @@ export async function finishPreparationTicket(
       select: { id: true, kitchenDoneAt: true, printStationId: true },
     })
     if (!ticket) throw new NotFoundError('No hay una comanda con tiempos con ese id')
-    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true } })
+    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, mergedIntoOrderId: true } })
     if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
+      throw new ConflictError(
+        textoDeCuentaAnulada(order?.mergedIntoOrderId, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
     }
     const rows = await tx.kdsOrderItem.findMany({
       where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },

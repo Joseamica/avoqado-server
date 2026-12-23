@@ -94,6 +94,7 @@ import {
   whereElegibleComoCobroDeSolicitud,
   type PagoConProcedencia,
 } from './shared/procedenciaDelPagoDeSolicitud'
+import { textoDeCuentaAnulada } from './shared/cuentaCancelada'
 
 export interface TerminalPaymentRequest {
   terminalId: string
@@ -1989,6 +1990,7 @@ class TerminalPaymentService {
             orderNumber: true,
             status: true,
             thirdPartyCashDue: true,
+            mergedIntoOrderId: true,
             // D7: lo que falta, con la misma cuenta que el saldo que ven las apps (`computeOrderBalance`).
             subtotal: true,
             discountAmount: true,
@@ -2013,9 +2015,13 @@ class TerminalPaymentService {
           return rechazar(
             'REJECTED_ORDER_CANCELLED',
             new BadRequestError(
-              `La cuenta ${order.orderNumber ?? request.orderId} está cancelada: no se puede cobrar. Actualiza la lista de órdenes.`,
+              textoDeCuentaAnulada(
+                order.mergedIntoOrderId,
+                `La cuenta ${order.orderNumber ?? request.orderId} está cancelada: no se puede cobrar. Actualiza la lista de órdenes.`,
+              ),
               'ORDER_CANCELLED_NO_NEW_CHARGE',
-              detalles,
+              // hz:14c40593:D4: con la marca, el POS enseña este texto en vez del suyo («abre una nueva»).
+              order.mergedIntoOrderId ? { ...detalles, juntada: true } : detalles,
             ),
           )
         }

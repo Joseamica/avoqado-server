@@ -334,6 +334,8 @@ export async function borrarLasMesas() {
   if (venues.length === 0) return
   const ordenes = (await prisma.order.findMany({ where: { venueId: { in: venues } }, select: { id: true }, take: 500 })).map(o => o.id)
   await prisma.separacionDeCuenta.deleteMany({ where: { venueId: { in: venues } } })
+  // Con la bitácora simulada quedan pendientes, y el barrido de cancelaciones (25 por vuelta) no alcanzaría los de otra prueba.
+  await prisma.posSyncIntent.deleteMany({ where: { venueId: { in: venues } } })
   await prisma.orderAction.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderDiscount.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderServiceCharge.deleteMany({ where: { orderId: { in: ordenes } } })

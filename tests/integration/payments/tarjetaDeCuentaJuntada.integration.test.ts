@@ -264,6 +264,7 @@ describe('Una tarjeta aprobada sobre una cuenta que se juntó queda donde están
     const porCobrar = { method: 'CASH', merchantAccountId: undefined, cobroNuevo: true }
     await expect(registrar(k, { attemptId: randomUUID(), sinMerchant: true }, porCobrar)).rejects.toMatchObject({
       code: 'ORDER_CANCELLED_NO_NEW_CHARGE',
+      message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
     })
     expect(await prisma.payment.count({ where: { orderId: o } })).toBe(0)
   })

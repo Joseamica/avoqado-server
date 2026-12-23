@@ -964,7 +964,7 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
         manifest.payload.reason ?? undefined,
         performedBy,
         undefined,
-        esperado ? { esperado } : undefined,
+        { esperado, rechazarJuntada: true },
       )
       return {
         response: { status: 200, body: { success: true, message: 'Orden cancelada exitosamente' } },

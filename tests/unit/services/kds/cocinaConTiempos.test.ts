@@ -300,6 +300,16 @@ describe('D17 · «Deshacer» de una comanda con tiempos', () => {
     prismaMock.order.findFirst.mockResolvedValue({ status: 'CANCELLED' })
     await expect(recallPreparationTicket('venue-a', 'ticket-a', null, hecho.toISOString())).rejects.toMatchObject({
       code: 'PREPARATION_ORDER_CANCELLED',
+      message: 'La cuenta fue cancelada. Ya no hay nada que regresar a la cocina.',
+    })
+    // La que se juntó sigue en la otra cuenta: ahí se busca.
+    prismaMock.kdsOrder.findFirst
+      .mockResolvedValueOnce({ orderId: 'order-a' })
+      .mockResolvedValueOnce({ id: 'ticket-a', status: 'READY', kitchenDoneAt: hecho, archivedAt: null })
+    prismaMock.order.findFirst.mockResolvedValue({ status: 'CANCELLED', mergedIntoOrderId: 'order-b' })
+    await expect(recallPreparationTicket('venue-a', 'ticket-a', null, hecho.toISOString())).rejects.toMatchObject({
+      code: 'PREPARATION_ORDER_CANCELLED',
+      message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
     })
     expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
   })

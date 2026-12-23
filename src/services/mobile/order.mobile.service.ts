@@ -6,7 +6,7 @@ import {
   RESERVATION_PREPAYMENT_NEEDS_CHECK_IN,
   reservaTraeAnticipoPorAplicar,
 } from '@/services/reservation/reservationPrepaymentPredicates'
-import { bloquearCuentaParaEditar, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { bloquearCuentaParaEditar, MENSAJE_CUENTA_JUNTADA, rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
 import { declararVersionPropia } from '../shared/versionDeLaCuenta'
 import { AlcanceDeHistorial, whereOrdenesVisibles } from '@/services/shared/alcanceDeHistorial'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
@@ -11029,6 +11029,8 @@ export async function cancelOrderInTransaction(
     comprobarBajoElCandado?: (tx: TxConReintento) => Promise<void>
     /** Ola 4: dónde vio la cuenta quien anula (el POS); ver `exigirLugarEsperado`. */
     esperado?: EsperadoDeAnular
+    /** «Cancelar cuenta» de una PERSONA: la que se juntó se rechaza. Lo que cancela el sistema (una cita, la limpieza) no lo pasa. */
+    rechazarJuntada?: boolean
   },
 ) {
   logger.info(`📱 [ORDER.MOBILE] Cancelling order ${orderId} | venue=${venueId} | reason=${reason || 'none'}`)
@@ -11054,11 +11056,14 @@ export async function cancelOrderInTransaction(
   // Ola 4: bajo el candado de la anulación y antes de escribir, la cuenta sigue viva donde el POS la vio (409 ORDER_MOVED).
   // hz:95925cb6:D16: la que ya está anulada no «cambió de lugar»: es la misma anulación repetida (D1), no una franja por revisar.
   // La que se UNIÓ a otra también queda CANCELLED, pero nadie anuló sus productos: sigue siendo ORDER_MOVED (Codex r1 #2).
-  if (
-    opcionesDeGuardia?.esperado &&
-    (!yaEstabaCancelada || (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0)
-  )
+  const seJunto =
+    yaEstabaCancelada &&
+    (opcionesDeGuardia?.esperado || opcionesDeGuardia?.rechazarJuntada) &&
+    (await tx.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0
+  if (opcionesDeGuardia?.esperado && (!yaEstabaCancelada || seJunto))
     await exigirLugarEsperado(tx, venueId, [{ orderId, tableId: opcionesDeGuardia.esperado.tableId }])
+  // hz:14c40593:D4: contestar «cancelada» era falso: sus productos se siguen cobrando en la otra.
+  if (seJunto) throw new BadRequestError(MENSAJE_CUENTA_JUNTADA, 'ORDER_CANCELLED_NO_EDIT')
   const kds = await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: performedBy, reason })
   await assertOrderCancellableUnderLock(tx, { venueId, orderId }, opcionesDeGuardia)
   // 🔴 D2: una venta de vales queda como por la ruta de vales: sus vales vuelven a poder cobrarse (sin esperar por ellos).
@@ -11244,7 +11249,8 @@ export async function cancelOrder(
       }
     : dentroDeLaTx
   const result = await withDeadlockRetry(
-    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, hook, esperado ? { esperado } : undefined),
+    // «Pedidos en línea» también entra por aquí, y un folio nunca se junta (`assertNotFolioInTx`).
+    tx => cancelOrderInTransaction(tx, venueId, orderId, reason, performedBy, hook, { esperado, rechazarJuntada: true }),
     { etiqueta: 'cancelOrder', ...ORDER_LOCK_WAIT_BUDGET },
   )
   await publishCancelledOrder(venueId, result, performedBy, reason, undefined, {

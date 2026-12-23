@@ -4288,9 +4288,12 @@ export async function recordOrderPayment(
         // antes de crear nada. La TPV todavía no lo manda (plan de registro de cobros, B1-B2): hasta entonces todo lo que registra
         // es dinero ya capturado y reabre en los cierres. La tarjeta nunca: la aprobó el banco.
         if (esCobroNuevo({ enVivo: paymentData.cobroNuevo === true, efectivoDeCajon: classicMethod === 'CASH' && !merchantAccountId })) {
-          const { status } = await tx.order.findUniqueOrThrow({ where: { id: activeOrder.id, venueId }, select: { status: true } })
+          const { status, mergedIntoOrderId } = await tx.order.findUniqueOrThrow({
+            where: { id: activeOrder.id, venueId },
+            select: { status: true, mergedIntoOrderId: true },
+          })
           // (Codex r13 #2 / R8: una llave que ya tiene su Payment salió arriba, en el punto de la llave, antes de llegar aquí.)
-          if (claseDeEstado(status) === 'CANCELADA') rechazarCobroNuevoSobreCancelada(status)
+          if (claseDeEstado(status) === 'CANCELADA') rechazarCobroNuevoSobreCancelada(status, mergedIntoOrderId)
         }
 
         // La PREPARACIÓN del intento de vales va después del arbitraje y sólo para quien sigue (ganador, cobro sin

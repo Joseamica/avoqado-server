@@ -31,8 +31,10 @@ import { ETIQUETA_LLEGADA_DESHECHA } from '@/services/reservation/reservationPre
 export const MENSAJE_CUENTA_CANCELADA = 'Esta cuenta está cancelada, abre una nueva.'
 
 /** hz:14c40593:D4: la que se juntó también queda cancelada, pero sus productos están en la otra: abrir una nueva cobraría la mesa dos veces. */
-export const textoDeCuentaAnulada = (mergedIntoOrderId?: string | null): string =>
-  mergedIntoOrderId ? 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.' : MENSAJE_CUENTA_CANCELADA
+export const MENSAJE_CUENTA_JUNTADA = 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.'
+/** `siSeCancelo`: el texto propio de quien llama para una cancelada de verdad. */
+export const textoDeCuentaAnulada = (mergedIntoOrderId?: string | null, siSeCancelo: string = MENSAJE_CUENTA_CANCELADA): string =>
+  mergedIntoOrderId ? MENSAJE_CUENTA_JUNTADA : siSeCancelo
 
 type CuentaParaEditar = { venueId: string; orderId: string; additionalOrderIds?: string[] }
 
