@@ -266,7 +266,9 @@ export async function sendTerminalPayment(req: Request, res: Response) {
         // hz:e9ce0be7:D53: la cuenta cambió mientras se cobraba (y su réplica, que sale de la rama `default` de la lápida).
         error.code === 'ORDER_BALANCE_CHANGED' ||
         error.code === 'RAPPI_CASH_ORDER_CASH_ONLY' ||
-        error.code === 'ONLINE_ORDER_PAID_BY_CARD')
+        error.code === 'ONLINE_ORDER_PAID_BY_CARD' ||
+        // hz:ddfcd1d0:D5 (Codex r11 #1): la sucursal apagó sus ventas; antes salía como 500 y el POS consultaba un cobro que no existe.
+        error.code === 'VENUE_SALES_DISABLED')
     ) {
       return res.status(error.statusCode).json({
         success: false,
@@ -315,7 +317,7 @@ export async function printReceiptOnTerminal(req: Request, res: Response) {
     if (terminal && terminal.venueId !== venueId) {
       return res.status(403).json({
         success: false,
-        message: 'La terminal no pertenece a este establecimiento',
+        message: 'La terminal no pertenece a esta sucursal',
       })
     }
 
@@ -479,7 +481,7 @@ async function liberarCobro(req: Request, res: Response, source: 'MOBILE' | 'TPV
       declaration,
     })
     if (r.status === null) {
-      return res.status(404).json({ success: false, message: 'No existe ese cobro en este establecimiento' })
+      return res.status(404).json({ success: false, message: 'No existe ese cobro en esta sucursal' })
     }
     return res.json({
       success: r.released,
@@ -541,7 +543,7 @@ const MENSAJE_DE_CANCELACION: Record<CancelPaymentOutcome['cancelIntent'], (emit
       ? 'Cancelación enviada a la terminal'
       : 'Cancelación guardada. La terminal no está conectada: confirma en el aparato antes de volver a cobrar.',
   ALREADY_FINAL: () => 'Ese cobro ya no se puede cancelar: consulta su resultado antes de volver a cobrar.',
-  NOT_FOUND: () => 'No existe una solicitud de cobro con ese identificador en este establecimiento',
+  NOT_FOUND: () => 'No existe una solicitud de cobro con ese identificador en esta sucursal',
   MISSING_REQUEST_ID: () => 'Falta el identificador del cobro: sin él no se puede cancelar una venta en curso',
 }
 
@@ -565,7 +567,7 @@ export async function cancelTerminalPayment(req: Request, res: Response) {
     if (terminal && terminal.venueId !== venueId) {
       return res.status(403).json({
         success: false,
-        message: 'La terminal no pertenece a este establecimiento',
+        message: 'La terminal no pertenece a esta sucursal',
       })
     }
 

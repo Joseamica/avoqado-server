@@ -77,6 +77,19 @@ describe('buildStoreCardPass', () => {
     expect(reverso).toContain('Avoqado')
   })
 
+  // Ronda 3 · R9 de Codex código r2 (hz:ca384958:D2): el frente dice el premio YA GANADO; el reverso explica el SIGUIENTE (el de la
+  // configuración vigente). Con el ganado en los dos, la clienta leía «Junta … sellos y obtén café» aunque el siguiente fuera postre.
+  it('🔴 premio ganado «Café gratis» y config «Postre gratis» ⇒ frente «Café gratis», reverso «… obtén postre gratis»', () => {
+    const pass = buildStoreCardPass({
+      ...base,
+      content: { ...content, rewardLabel: 'Café gratis', nextRewardLabel: 'Postre gratis' },
+    }) as any
+    expect(pass.storeCard.secondaryFields).toEqual([{ key: 'reward', label: 'PREMIO', value: 'Café gratis' }])
+    const reverso = JSON.stringify(pass.storeCard.backFields)
+    expect(reverso).toContain('obtén postre gratis')
+    expect(reverso).not.toContain('café gratis')
+  })
+
   it('convierte el color de marca a rgb, que es lo único que Apple entiende', () => {
     // Un #hex no revienta: Apple lo ignora y pinta la tarjeta gris. El fallo es
     // invisible hasta que alguien la abre en un iPhone.
@@ -104,6 +117,38 @@ describe('buildStoreCardPass', () => {
     expect(pass.passTypeIdentifier).toBe('pass.io.avoqado.loyalty')
     expect(pass.teamIdentifier).toBe('TEAM123')
     expect(pass.authenticationToken).toBe('tok-auth-largo')
+  })
+
+  // hz:797e1cc9:D1 · Una clienta llenó su tarjeta y el pase pasó a «0/7 · PREMIO: Café gratis», igual que el de quien no ha
+  // ganado nada: creyó que perdió sus sellos. Con un premio por usar, el frente lo dice, y el iPhone avisa sólo al GANARLO.
+  describe('premio por usar', () => {
+    it('🔴 sin premio pendiente, el campo del premio sale IGUAL que hoy y sin aviso', () => {
+      for (const pendientes of [undefined, 0]) {
+        const pass = buildStoreCardPass({ ...base, content: { ...content, pendingRewards: pendientes } }) as any
+        expect(pass.storeCard.secondaryFields).toEqual([{ key: 'reward', label: 'PREMIO', value: 'Un café gratis' }])
+      }
+    })
+
+    it('con 1 premio: «TIENES 1 PREMIO DISPONIBLE» y el valor cambia, para que el iPhone avise', () => {
+      const pass = buildStoreCardPass({ ...base, content: { ...content, stampsEarned: 0, pendingRewards: 1 } }) as any
+      const campo = pass.storeCard.secondaryFields[0]
+      expect(campo.key).toBe('reward') // la MISMA llave: una nueva podría avisar «Pase cambiado» genérico
+      expect(campo.label).toBe('TIENES 1 PREMIO DISPONIBLE')
+      expect(campo.value).toBe('🎁 Un café gratis')
+      // Cierto también al refrescar un pase viejo con premio o al devolver un canje (Codex plan r1 · 1): no dice «completaste».
+      expect(campo.changeMessage).toBe('Ya tienes un premio para usar: %@')
+    })
+
+    it('con 2 premios lo dice en plural', () => {
+      const pass = buildStoreCardPass({ ...base, content: { ...content, pendingRewards: 2 } }) as any
+      expect(pass.storeCard.secondaryFields[0].label).toBe('TIENES 2 PREMIOS DISPONIBLES')
+    })
+
+    it('🔴 de 1 a 2 premios sólo cambia la etiqueta: el valor (lo que dispara el aviso) es el mismo', () => {
+      const uno = buildStoreCardPass({ ...base, content: { ...content, pendingRewards: 1 } }) as any
+      const dos = buildStoreCardPass({ ...base, content: { ...content, pendingRewards: 2 } }) as any
+      expect(dos.storeCard.secondaryFields[0].value).toBe(uno.storeCard.secondaryFields[0].value)
+    })
   })
 
   describe('actualización automática', () => {

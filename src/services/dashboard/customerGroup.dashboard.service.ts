@@ -57,7 +57,7 @@ export async function getCustomerGroups(
       where: whereCondition,
       skip,
       take: pageSize,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
         name: true,
@@ -68,7 +68,7 @@ export async function getCustomerGroups(
         createdAt: true,
         _count: {
           select: {
-            customers: true,
+            customers: { where: { active: true } },
           },
         },
       },
@@ -106,6 +106,7 @@ export async function getCustomerGroupById(venueId: string, groupId: string) {
     },
     include: {
       customers: {
+        where: { active: true },
         select: {
           id: true,
           email: true,
@@ -331,6 +332,7 @@ export async function assignCustomersToGroup(venueId: string, groupId: string, c
     where: {
       id: { in: customerIds },
       venueId,
+      active: true,
     },
   })
 
@@ -410,6 +412,8 @@ export async function getCustomerGroupStats(venueId: string) {
     },
     include: {
       customers: {
+        // hz:575c6f3a:D1: las fichas eliminadas no cuentan en los números del grupo.
+        where: { active: true },
         select: {
           totalSpent: true,
           totalVisits: true,

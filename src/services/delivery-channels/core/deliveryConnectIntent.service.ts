@@ -24,6 +24,7 @@ import { DeliveryConnectIntent, OrderAcceptanceMode, Prisma } from '@prisma/clie
 import { env } from '@/config/env'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import prisma from '@/utils/prismaClient'
@@ -212,6 +213,24 @@ export async function revalidar(intent: DeliveryConnectIntent): Promise<string |
 
   if (motivo) await fallar(intent.id, motivo)
   return motivo
+}
+
+/**
+ * El `PLAN_REQUIRED` de las páginas de Uber y de Rappi: con planes libres, el plan que la compra le vendería al negocio del intento;
+ * apagado o con la v1, el de develop.
+ */
+export function mensajeDeliverySinPlan(venueId: string): Promise<string> {
+  return fraseDelCandado(
+    'DELIVERY_CHANNELS',
+    venueId,
+    {
+      conPlan: plan =>
+        `El envío a domicilio requiere el plan ${plan}. Actívalo en el dashboard (Configuración → Plan) y genera un enlace nuevo.`,
+      retirada: 'El envío a domicilio ya no se incluye en los planes.',
+      escribenos: 'El envío a domicilio no está en tu plan. Escríbenos para agregarlo.',
+    },
+    'PREMIUM',
+  )
 }
 
 // ─── Lease de activación ────────────────────────────────────────────────────────────────

@@ -66,7 +66,7 @@ export async function initiate(req: Request, res: Response) {
   // Handles multi-venue OWNER, multi-org and SUPERADMIN correctly, and blocks
   // users who genuinely lack access to this venue.
   if (!(await userHasVenueAccess(staffId, venueId))) {
-    return res.status(403).json({ success: false, error: 'No tienes acceso a este venue' })
+    return res.status(403).json({ success: false, error: 'No tienes acceso a esta sucursal' })
   }
   // Pertenecer no basta: conectar la cuenta de cobro exige `venues:manage` (ver permisoDeCobros).
   if (!(await puedeAdministrarCobros(staffId, venueId))) {
@@ -253,7 +253,7 @@ export async function disconnect(req: Request, res: Response) {
   }
   // Authorize against real venue access before mutating credentials.
   if (!(await userHasVenueAccess(staffId, venueId))) {
-    return res.status(403).json({ success: false, error: 'No tienes acceso a este venue' })
+    return res.status(403).json({ success: false, error: 'No tienes acceso a esta sucursal' })
   }
   // Pertenecer no basta: desconectar la cuenta de cobro exige `venues:manage` (ver permisoDeCobros).
   if (!(await puedeAdministrarCobros(staffId, venueId))) {

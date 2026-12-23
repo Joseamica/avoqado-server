@@ -7,7 +7,15 @@
 import { NextFunction, Request, Response } from 'express'
 
 import logger from '../../config/logger'
+
+/** hz:4e87da3e:D2 · la app que pide el relevo, tal como llega: el servicio decide con `relevoAlPrimerUso`. */
+const appDe = (req: Request) => ({ plataforma: req.headers['x-device-platform'], version: req.headers['x-app-version'] })
 import { switchUserByPin } from '../../services/mobile/switch-user.mobile.service'
+import { huellaDelCuerpo, marcarSiElPinAcerto } from '../../services/mobile/dactilar/pinDeLaHuella'
+import {
+  learnScreenLockPin as learnScreenLockPinService,
+  screenUnlock as screenUnlockService,
+} from '../../services/mobile/screenUnlock.mobile.service'
 
 /**
  * @route POST /api/v1/mobile/venues/:venueId/auth/switch-user
@@ -28,6 +36,9 @@ export const switchUser = async (req: Request, res: Response, next: NextFunction
       sesionActualId: ctx?.sid ?? null,
       staffSalienteId: ctx?.userId ?? null,
       deviceId: typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null,
+      // Huella en lugar del PIN (hz:45c542ef:D1): null = lo de siempre. El esquema ya validó la forma.
+      huella: huellaDelCuerpo(req.body),
+      app: appDe(req),
     })
 
     logger.info('Cambio de usuario por PIN', { venueId, entra: resultado.user.id, sale: ctx?.userId ?? null })
@@ -35,6 +46,47 @@ export const switchUser = async (req: Request, res: Response, next: NextFunction
     // Sin envolver en `{ data: ... }`: la respuesta ES la del login, para que el cliente reuse su
     // mismo camino de guardado. Ver el docstring del servicio.
     res.status(200).json(resultado)
+  } catch (error) {
+    // Un rechazo de huella con el PIN correcto no gasta intento: el limitador lo devuelve.
+    marcarSiElPinAcerto(res, error)
+    next(error)
+  }
+}
+
+/**
+ * Bloqueo de pantalla: destapar con red. `UNLOCKED` (la titular, sin tocar la sesión), `SWITCHED` (otra persona: la forma de
+ * `switch-user` + `result` + `pinVersion`) o 422 PIN_INCORRECTO.
+ * @route POST /api/v1/mobile/venues/:venueId/auth/screen-unlock
+ */
+export const screenUnlock = async (req: Request, res: Response, next: NextFunction) => {
+  const ctx = (req as any).authContext
+  const { pin, puedeRelevo } = req.body as { pin: string; puedeRelevo: boolean }
+  try {
+    const resultado = await screenUnlockService({
+      venueId: req.params.venueId,
+      pin,
+      puedeRelevo,
+      sesionActualId: ctx?.sid ?? null,
+      staffId: ctx?.userId,
+      deviceId: typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : null,
+      huella: huellaDelCuerpo(req.body),
+      app: appDe(req),
+    })
+    res.status(200).json(resultado)
+  } catch (error) {
+    marcarSiElPinAcerto(res, error)
+    next(error)
+  }
+}
+
+/**
+ * Bloqueo de pantalla: el POS aprende el PIN de quien tiene la sesión. 200 `{ pinVersion }` o 422.
+ * @route POST /api/v1/mobile/venues/:venueId/auth/screen-lock/learn
+ */
+export const learnScreenLockPin = async (req: Request, res: Response, next: NextFunction) => {
+  const ctx = (req as any).authContext
+  try {
+    res.status(200).json(await learnScreenLockPinService({ venueId: req.params.venueId, staffId: ctx?.userId, pin: req.body.pin }))
   } catch (error) {
     next(error)
   }

@@ -1,14 +1,8 @@
 /**
- * Seeds the cancellation-retention Stripe coupons used by the subscription
- * retention / win-back flow:
+ * Seeds the Stripe coupon of the cancellation-retention flow:
  *   - Coupon RETENTION_30_3M   (30% off, repeating, 3 months) — applied to the venue's
  *     base-plan subscription when the merchant accepts the "stay" retention offer in the
  *     cancellation flow. "Avoqado — 30% off 3 meses (retención)".
- *   - Coupon WINBACK_30_1M     (30% off, once) — referenced by the cancellation
- *     confirmation email's win-back CTA for merchants who DID cancel. The existing
- *     WINBACK_FIRST_MONTH_FREE (100% off once) is a stronger, suspension-only win-back; the
- *     cancellation-email win-back is a gentler 30%-off-once nudge with a redemption deadline,
- *     so we create a dedicated coupon rather than overload the first-month-free one.
  *
  * Discount model mirrors the rest of billing: coupons are percent-off, so they apply
  * cleanly on top of the IVA-inclusive price (no currency/amount coupling). Stripe Tax is
@@ -78,19 +72,9 @@ async function main() {
     name: 'Avoqado — 30% off 3 meses (retención)',
   })
 
-  // Cancellation-email win-back: 30% off once, surfaced as the CTA in the cancellation
-  // confirmation email (paired with a redemption deadline). Gentler than the
-  // suspension-only WINBACK_FIRST_MONTH_FREE (100% off once).
-  const winbackCoupon = await ensureCoupon('WINBACK_30_1M', {
-    percent_off: 30,
-    duration: 'once',
-    name: 'Avoqado — Win-back: 30% off (regresa)',
-  })
-
   logger.info(
-    `${DRY_RUN ? '[DRY-RUN] (nothing was changed) ' : '✅ Seeded '}retention coupons: ` +
-      `retentionCoupon=${retentionCoupon.id} (30% off, repeating 3mo) ` +
-      `winbackCoupon=${winbackCoupon.id} (30% off, once)`,
+    `${DRY_RUN ? '[DRY-RUN] (nothing was changed) ' : '✅ Seeded '}retention coupon: ` +
+      `retentionCoupon=${retentionCoupon.id} (30% off, repeating 3mo)`,
   )
   process.exit(0)
 }

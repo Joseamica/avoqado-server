@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@/errors/AppError'
+import { fraseDelCandado } from '@/mcp/planGate'
 import { venueHasFeatureAccess, organizationHasFeatureAccess } from '@/services/access/basePlan.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import {
@@ -40,8 +41,21 @@ function stale(revision: string): never {
   )
 }
 
-function requireEnabled(enabled: boolean) {
-  if (!enabled) throw new ForbiddenError('Los tiempos de servicio requieren Pro o acceso a Mesas.', 'FEATURE_ACCESS_REQUIRED')
+/**
+ * El candado de los tiempos, sin punto final (así lo dice el asistente): con planes libres, el plan que la compra le vendería a esa
+ * sucursal; la lista de una organización no tiene UNA y no nombra plan. Apagado o con la v1, el de develop.
+ */
+export function mensajeTiemposSinPlan(venueId?: string): Promise<string> {
+  return fraseDelCandado('TABLE_SERVICE', venueId, {
+    conPlan: plan => `Los tiempos de servicio requieren ${plan} o acceso a Mesas`,
+    retirada: 'Los tiempos de servicio ya no se incluyen en los planes; requieren acceso a Mesas',
+    escribenos: 'Los tiempos de servicio no vienen en tu plan. Escríbenos para agregarlos',
+    sinNombre: 'Los tiempos de servicio vienen en los planes de pago o con acceso a Mesas',
+  })
+}
+
+async function requireEnabled(enabled: boolean, venueId?: string): Promise<void> {
+  if (!enabled) throw new ForbiddenError(`${await mensajeTiemposSinPlan(venueId)}.`, 'FEATURE_ACCESS_REQUIRED')
 }
 
 export async function getVenueServiceCourses(venueId: string) {
@@ -68,7 +82,7 @@ export async function setKitchenRelease(venueId: string, enabled: unknown, actor
   if (typeof enabled !== 'boolean')
     throw new BadRequestError('Indica si la cocina puede liberar tiempos (sí o no)', 'KITCHEN_RELEASE_INVALID')
   const current = await getVenueServiceCourses(venueId)
-  requireEnabled(current.enabled)
+  await requireEnabled(current.enabled, venueId)
   // Codex r4 B3 / r5 #1: el valor de antes se lee CON la fila bloqueada y la bitácora va en la misma transacción. Dos cambios a la
   // vez no registran un cambio que no ocurrió, y una caída no deja un cambio sin su renglón. FOR UPDATE también espera a que termine
   // un RELEASE de cocina que ya midió el permiso (lo lee con FOR SHARE dentro de su operación).
@@ -106,7 +120,7 @@ export async function getOrganizationServiceCourses(organizationId: string) {
     where: { id: organizationId },
     select: { id: true, name: true, ...savedSelect },
   })
-  if (!organization) throw new NotFoundError('No encontramos esta organización')
+  if (!organization) throw new NotFoundError('No encontramos este negocio')
   const [enabled, totalVenues, inheritingVenues] = await Promise.all([
     organizationHasFeatureAccess(organizationId, 'TABLE_SERVICE'),
     prisma.venue.count({ where: { organizationId } }),
@@ -131,7 +145,7 @@ export async function getOrganizationServiceCourses(organizationId: string) {
 export async function putVenueServiceCourses(venueId: string, input: SaveServiceCoursesInput, actor: Actor) {
   const courses = validateSave(input, true)
   const current = await getVenueServiceCourses(venueId)
-  requireEnabled(current.enabled)
+  await requireEnabled(current.enabled, venueId)
   const result = await prisma.$transaction(async tx => {
     // Organization first. A shared-list edit cannot slip between copying it and saving
     // the override. The venue lock serializes the initially absent Settings row too.
@@ -173,7 +187,7 @@ export async function putVenueServiceCourses(venueId: string, input: SaveService
 export async function putOrganizationServiceCourses(organizationId: string, input: SaveServiceCoursesInput, actor: Actor) {
   const courses = validateSave(input, false)!
   const current = await getOrganizationServiceCourses(organizationId)
-  requireEnabled(current.enabled)
+  await requireEnabled(current.enabled)
   if (input.expectedRevision !== current.revision) stale(current.revision)
   const revision = Number(current.revision.slice(2))
   const updated = await prisma.organization.updateMany({
@@ -182,7 +196,7 @@ export async function putOrganizationServiceCourses(organizationId: string, inpu
   })
   if (updated.count !== 1) {
     const latest = await prisma.organization.findUnique({ where: { id: organizationId }, select: savedSelect })
-    if (!latest) throw new NotFoundError('No encontramos esta organización')
+    if (!latest) throw new NotFoundError('No encontramos este negocio')
     stale(`o:${latest.serviceCoursesRevision}`)
   }
   const result = { ...current, source: 'ORGANIZATION', courses, revision: `o:${revision + 1}` }

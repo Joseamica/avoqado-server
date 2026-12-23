@@ -136,6 +136,21 @@ describe('R8 · activación de sobres · Postgres real', () => {
     expect(aSoftRestaurant).toEqual([])
   })
 
+  it('redondeo de efectivo: una tarjeta de $100.20 cobrada en efectivo «hacia arriba» (r=+30) se activa por $100.20 exactos', async () => {
+    const r = await cuenta(`${SUF}-redondeo`, [100.2])
+    await payCashOrder(venueId, r.orderId, {
+      amount: 10020,
+      tip: 0,
+      staffId,
+      idempotencyKey: `${SUF}-cobro-redondeo`,
+      cashRoundingCents: 30,
+      cashRoundingMode: 'UP',
+    })
+    expect(await estadoDe([r.sobres[0].id])).toEqual({ sobres: [['ACTIVE', '100.20', true]], activaciones: 1 })
+    const pago = await prisma.payment.findFirstOrThrow({ where: { orderId: r.orderId } })
+    expect([pago.amount.toFixed(2), pago.cashRoundingAmount.toFixed(2)]).toEqual(['100.20', '0.30'])
+  })
+
   it('🔴 PAY_CASH reproducido de una app vieja (dinero real cobrado sin red): se acepta y activa', async () => {
     const r = await cuenta(`${SUF}-cola`, [700])
     await payCashOrder(venueId, r.orderId, { amount: 70000, tip: 0, staffId, idempotencyKey: `${SUF}-intent`, isOfflineReplay: true })

@@ -15,8 +15,17 @@ import AppError from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { stripe, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
-import { clasificarEstado, clasificarSuscripcion, type CatalogoDeCobro, type ObligacionViva, type Proyeccion } from './obligacionesDeCobro'
+import {
+  clasificarEstado,
+  clasificarSuscripcion,
+  type CatalogoDeCobro,
+  type ObligacionViva,
+  type Proyeccion,
+  type ProyeccionDeCompra,
+} from './obligacionesDeCobro'
 import { hybridScheduleReceipt } from '../launchCampaigns/hybridSchedule'
+import { codigosDelPlan, loQueDaElContrato, type Repartos } from './repartoDePlanes'
+import { versionDeLaMetadata } from './versionDeEntrada'
 
 /** Topes de lectura. Topar NO es «no hay más»: es «no se pudo verificar», y responde 503. */
 const TOPE_VINCULOS = 200
@@ -45,6 +54,8 @@ export interface InventarioDeObligaciones {
    * no se verifica aquí. La regla común bloquea mientras existan.
    */
   conCambiosProgramados: string[]
+  /** Los clientes de Stripe recorridos: el de hoy y los de sus suscripciones ligadas (un perfil anterior del mismo negocio). */
+  clientes: string[]
 }
 
 const incompleto = (motivo: string, cause?: unknown) =>
@@ -60,20 +71,43 @@ const incompleto = (motivo: string, cause?: unknown) =>
 
 const idDe = (x: string | { id: string } | null | undefined): string | null => (typeof x === 'string' ? x : (x?.id ?? null))
 
+/**
+ * El catálogo con que se clasifica lo que Stripe cobra: producto de Stripe → código de la función (incluye `PLAN_PRO`/`PLAN_PREMIUM`).
+ * Lo usan el inventario y la conciliación de prepagos (C6b). Más grande de lo que se lee: 503, como el resto del inventario.
+ */
+export async function catalogoDeCobro(): Promise<CatalogoDeCobro> {
+  const funciones = await prisma.feature.findMany({
+    where: { stripeProductId: { not: null } },
+    select: { code: true, stripeProductId: true },
+    orderBy: { id: 'asc' },
+    take: TOPE_CATALOGO + 1,
+  })
+  if (funciones.length > TOPE_CATALOGO) throw incompleto('catálogo más grande de lo que se lee')
+  return {
+    productoAFuncion: Object.fromEntries(funciones.map(f => [f.stripeProductId as string, f.code])),
+    productosAjenos: new Set(),
+  }
+}
+
 export async function inventarioDeObligaciones(
   venueId: string,
-  /** `limite` (ms desde epoch): pasado, no se hace ninguna llamada más a Stripe — la regla que lo llama tiene presupuesto. */
-  opciones: { limite?: number } = {},
+  /**
+   * `limite` (ms desde epoch): pasado, no se hace ninguna llamada más a Stripe — la regla que lo llama tiene presupuesto.
+   * `repartos` (Task 12, los caminos de compra): cada plan clásico de Stripe lleva en `featureCodes` lo que da con SU entrada (la fila
+   * `PLAN_*` ligada o, sin ella, la metadata de su plan; si no, la v1), nunca el tier reconstruido; un contrato híbrido de plan, su
+   * composición y la regla 6 (`loQueDaElContrato`, Task 12b). Sin ellos, la proyección de siempre.
+   */
+  opciones: { limite?: number; repartos?: Repartos } = {},
 ): Promise<InventarioDeObligaciones> {
   const sinTiempo = () => opciones.limite !== undefined && Date.now() > opciones.limite
   const aTiempo = () => {
     if (sinTiempo()) throw incompleto('se agotó el tiempo para revisar los cobros')
   }
-  const [venue, vinculos, pendientes, funciones, hybridPurchases] = await Promise.all([
+  const [venue, vinculos, pendientes, catalogo, hybridPurchases] = await Promise.all([
     prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } }),
     prisma.venueFeature.findMany({
       where: { venueId, stripeSubscriptionId: { not: null } },
-      select: { stripeSubscriptionId: true },
+      select: { stripeSubscriptionId: true, planOfferVersionNumber: true, feature: { select: { code: true } } },
       orderBy: { id: 'asc' },
       take: TOPE_VINCULOS + 1,
     }),
@@ -85,12 +119,7 @@ export async function inventarioDeObligaciones(
       orderBy: { createdAt: 'asc' },
       take: TOPE_VINCULOS + 1,
     }),
-    prisma.feature.findMany({
-      where: { stripeProductId: { not: null } },
-      select: { code: true, stripeProductId: true },
-      orderBy: { id: 'asc' },
-      take: TOPE_CATALOGO + 1,
-    }),
+    catalogoDeCobro(),
     prisma.hybridPurchase.findMany({
       where: { venueId, stripeSubscriptionId: { not: null } },
       orderBy: { id: 'asc' },
@@ -112,7 +141,9 @@ export async function inventarioDeObligaciones(
             stripeItemId: true,
             featureCodes: true,
             planTier: true,
+            planId: true,
             pendingEffectiveAt: true,
+            createdAt: true,
             publication: { select: { stripePriceId: true, stripeRenewalPriceId: true } },
           },
         },
@@ -131,13 +162,6 @@ export async function inventarioDeObligaciones(
       ...hybridPurchases.map(p => p.stripeSubscriptionId as string),
     ]),
   ]
-  if (funciones.length > TOPE_CATALOGO) throw incompleto('catálogo más grande de lo que se lee')
-
-  const catalogo: CatalogoDeCobro = {
-    productoAFuncion: Object.fromEntries(funciones.map(f => [f.stripeProductId as string, f.code])),
-    productosAjenos: new Set(),
-  }
-
   const vistas = new Map<string, Stripe.Subscription>()
   const clientes = new Set<string>()
   if (venue?.stripeCustomerId) clientes.add(venue.stripeCustomerId)
@@ -187,6 +211,19 @@ export async function inventarioDeObligaciones(
     if (topado) throw incompleto('demasiadas suscripciones')
   }
 
+  /** Un plan clásico con las versiones pedidas: lo que da con su entrada (`elPlanIncluye` de esa fila pagada). */
+  const conLoQueDaSuEntrada = (s: Stripe.Subscription, p: Proyeccion): Proyeccion => {
+    const repartos = opciones.repartos
+    if (!repartos || p.tipo !== 'PLAN' || p.featureCodes) return p
+    const fila = vinculos.find(v => v.stripeSubscriptionId === s.id && v.feature?.code === `PLAN_${p.tier}`)
+    const entrada = fila
+      ? (fila.planOfferVersionNumber ?? 1)
+      : s.metadata?.planFeaturesTier === p.tier
+        ? (versionDeLaMetadata(s.metadata) ?? 1)
+        : 1
+    return { ...p, featureCodes: codigosDelPlan({ legacy: [p.tier], campana: [], pagadas: [{ tier: p.tier, entrada }] }, repartos) }
+  }
+
   // 3. Lo no terminal se clasifica: qué vende cada ítem (lo desconocido se conserva como tal, y bloquea después).
   const vivas: ObligacionViva[] = []
   const detalle: InventarioDeObligaciones['detalle'] = {}
@@ -229,8 +266,8 @@ export async function inventarioDeObligaciones(
     }))
     const classification = clasificarSuscripcion(items, catalogo)
     const variosItems = classification.variosItems
-    const proyecciones: Proyeccion[] = hybrid
-      ? (s.items?.data ?? []).map(item => {
+    const proyecciones: ProyeccionDeCompra[] = hybrid
+      ? (s.items?.data ?? []).map((item): ProyeccionDeCompra => {
           const contract = hybrid.contracts.find(c => c.stripeItemId === item.id)
           if (
             !contract ||
@@ -239,11 +276,19 @@ export async function inventarioDeObligaciones(
             item.quantity !== 1
           )
             return { tipo: 'DESCONOCIDO', productId: idDe(item.price.product) }
-          return contract.planTier === 'PRO' || contract.planTier === 'PREMIUM'
-            ? { tipo: 'PLAN', tier: contract.planTier, featureCodes: contract.featureCodes }
-            : { tipo: 'PAQUETE', featureCodes: contract.featureCodes }
+          // Planes libres C1 (r7 #2): un plan v2 vivo es un plan por su id, con su composición congelada; antes que el tier, aunque
+          // lleve uno (como `loQueDaElContrato`, E2 menor #5).
+          if (contract.planId) return { tipo: 'PLAN', tier: null, planId: contract.planId, featureCodes: contract.featureCodes }
+          // Task 12b: con las versiones, un contrato de plan da también lo de la regla 6 (lo que pierde quien lo cambia).
+          if (contract.planTier === 'PRO' || contract.planTier === 'PREMIUM')
+            return {
+              tipo: 'PLAN',
+              tier: contract.planTier,
+              featureCodes: opciones.repartos ? loQueDaElContrato(contract, opciones.repartos) : contract.featureCodes,
+            }
+          return { tipo: 'PAQUETE', featureCodes: contract.featureCodes }
         })
-      : classification.proyecciones
+      : classification.proyecciones.map(p => conLoQueDaSuEntrada(s, p))
     if (hybrid && !proyecciones.length) proyecciones.push({ tipo: 'DESCONOCIDO', productId: null })
     vivas.push({ subscriptionId: s.id, proyecciones })
     detalle[s.id] = {
@@ -259,5 +304,5 @@ export async function inventarioDeObligaciones(
           : null,
     }
   }
-  return { vivas, detalle, conCambiosProgramados }
+  return { vivas, detalle, conCambiosProgramados, clientes: [...clientes] }
 }

@@ -41,12 +41,12 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
     total: r.precio,
   })
 
-  const pago = (venta: string, descuento: string, propina = '0.00'): NormalizedDeliveryPayment => {
-    const cobrado = new Prisma.Decimal(venta).minus(descuento).toFixed(2)
+  const pago = (venta: string, descuento: string, propina = '0.00', cargos = '0.00'): NormalizedDeliveryPayment => {
+    const cobrado = new Prisma.Decimal(venta).plus(cargos).minus(descuento).toFixed(2)
     return {
       currency: 'MXN',
       saleAmount: venta,
-      merchantFees: '0.00',
+      merchantFees: cargos,
       discountAmount: descuento,
       tipAmount: propina,
       externallyPaidSale: cobrado,
@@ -155,29 +155,27 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
   afterEach(() => jest.restoreAllMocks())
 
   afterAll(async () => {
-    try {
-      const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
-      const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
-      await prisma.deliveryLineAction.deleteMany({ where: { venueId } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.venueTransaction.deleteMany({ where: { venueId } })
-      await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch {
-      /* fixtures */
-    }
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !venueId) return
+    const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
+    const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
+    await prisma.deliveryLineAction.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.venueTransaction.deleteMany({ where: { venueId } })
+    await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   it('retiro de 50 con descuento que baja de 20 a 15 ⇒ REFUND de 45, no de 50, y la orden refleja al proveedor', async () => {
@@ -217,6 +215,28 @@ describe('reconcileDeliveryOrderFromProvider (Tarea 13)', () => {
     expect(accion).toMatchObject({ status: 'CONFIRMED', settlement: 'REFUNDED', refundPaymentId: refund.id, origin: 'PROVIDER' })
     expect((await prisma.orderItem.findUniqueOrThrow({ where: { id: item.b.id } })).removedAt).not.toBeNull()
     expect(await prisma.activityLog.count({ where: { venueId, entityId: order.id, action: 'DELIVERY_ORDER_REPRICED' } })).toBe(1)
+  })
+
+  it('hz:9509ef76:D1 (Codex r1 #2) · el reprecio NO mueve los cargos del cobro: la factura de ingreso timbra los del cobro original', async () => {
+    const { order, foto } = await sembrar(
+      [
+        { linea: 'a', nombre: 'Cochinita', precio: '150.00' },
+        { linea: 'b', nombre: 'Horchata', precio: '50.00' },
+      ],
+      pago('200.00', '0.00', '0.00', '5.00'),
+    )
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).deliveryFeeAmount.toString()).toBe('5')
+    proveedorDevuelve(foto(['a'], pago('150.00', '0.00', '0.00', '3.00'), { providerAccepted: true }))
+
+    const r = await reconcileDeliveryOrderFromProvider(order.id, { trigger: 'ROUTE' })
+
+    expect(r.outcome).toBe('REFUNDED')
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: order.id } })
+    // Los productos originales siguen en la cuenta (el retiro sólo los marca) y la factura de ingreso los timbra con ESTOS cargos:
+    // $150 + $50 + $5 = los $205 que se cobraron. Lo devuelto ($52) lleva su nota de crédito.
+    expect(o.deliveryFeeAmount.toString()).toBe('5')
+    expect(o.total.toString()).toBe('153')
+    expect(o.paidAmount.toString()).toBe('153')
   })
 
   it('la linea SIGUE presente ⇒ CONFIRMED/PENDING, cero dinero, sigue en el barrido', async () => {

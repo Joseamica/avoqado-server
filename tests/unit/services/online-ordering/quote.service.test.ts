@@ -232,3 +232,33 @@ describe('quoteCart', () => {
     expect(pub.lines[0]).toMatchObject({ productId: 'p-agua', quantity: 2, unitPrice: 30, lineTotal: 60 })
   })
 })
+
+describe('quoteCart en modo caja (F12, «Ya llegó»: la clienta ya está en el mostrador)', () => {
+  it('no exige el pedido mínimo y pide la visibilidad sin el horario del día', async () => {
+    ;(getSettings as jest.Mock).mockResolvedValue({ minOrderAmount: 100 })
+    const q = await quoteCart('v1', [{ productId: 'p-agua', quantity: 1 }], { modoCaja: true })
+    expect(q.ok).toBe(true)
+    expect(q.issues).toEqual([])
+    expect(q.total.toFixed(2)).toBe('30.00')
+    expect(loadCategoryVisibility).toHaveBeenCalledWith(
+      'v1',
+      expect.any(Date),
+      [{ id: 'c2', availableFrom: null, availableUntil: null, availableDays: [] }],
+      { modoCaja: true },
+    )
+  })
+
+  it('lo demás no se salta: un producto que ya no se vende, uno cuyo menú venció por fecha y un extra ajeno siguen sin cotizarse', async () => {
+    expect((await quoteCart('v1', [{ productId: 'otro-negocio', quantity: 1 }], { modoCaja: true })).issues[0]).toMatchObject({
+      code: 'PRODUCT_UNAVAILABLE',
+    })
+    ;(loadCategoryVisibility as jest.Mock).mockResolvedValue(() => false) // lo que la visibilidad de caja descarta (p. ej. un menú vencido)
+    expect((await quoteCart('v1', [{ productId: 'p-agua', quantity: 1 }], { modoCaja: true })).issues[0]).toMatchObject({
+      code: 'PRODUCT_UNAVAILABLE',
+    })
+    ;(loadCategoryVisibility as jest.Mock).mockResolvedValue(() => true)
+    const extra = await quoteCart('v1', [{ productId: 'p-flautas', quantity: 1, modifiers: [{ modifierId: 'ajeno' }] }], { modoCaja: true })
+    expect(extra.ok).toBe(false)
+    expect(extra.issues.map(i => i.code)).toContain('MODIFIER_INVALID')
+  })
+})

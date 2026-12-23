@@ -997,7 +997,8 @@ export function registerCatalogInBulkTools(server: McpServer, scope: McpScope) {
       let fallo: unknown = null
       for (let intento = 0; intento < 2; intento++) {
         try {
-          await confirmStockCount(conteo.id, venueId, scope.staffId, revision)
+          // D10: `set_stock_by_code` promete una cantidad FINAL: lo contado manda, sin sumar lo que se mueva en medio.
+          await confirmStockCount(conteo.id, venueId, scope.staffId, revision, {}, { loContadoManda: true })
           fallo = null
           break
         } catch (err) {

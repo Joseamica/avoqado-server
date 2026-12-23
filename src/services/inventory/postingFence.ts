@@ -33,8 +33,14 @@ export async function assertPostingFence(tx: Prisma.TransactionClient, fence: Po
   if (!fence) return
   if (antesDeLaCerca) await antesDeLaCerca(fence)
   // Leer (no comparar en SQL) el `timestamp` evita el bind de fecha con la zona de la sesión (critical-warnings).
-  const filas = await tx.$queryRaw<Array<{ updatedAt: Date }>>`
-    SELECT "updatedAt" FROM "InventoryPosting" WHERE id = ${fence.postingId} FOR UPDATE
+  // También el estado (hz:a66e7173:D1): una cancelación que deja el vale SKIPPED en el MISMO milisegundo del reclamo conserva
+  // el sello; sin mirar el estado, el aplicador descontaba lo que la cancelación ya no iba a regresar. Los dos reclamos (el
+  // barredor y la TPV) dejan el vale en APPLYING.
+  const filas = await tx.$queryRaw<Array<{ updatedAt: Date; status: string }>>`
+    SELECT "updatedAt", "status"::text AS "status" FROM "InventoryPosting" WHERE id = ${fence.postingId} FOR UPDATE
   `
-  if (filas[0]?.updatedAt?.getTime() !== fence.claimStamp.getTime()) throw new PostingFenceLostError(fence.postingId)
+  const fila = filas[0]
+  if (fila?.status !== 'APPLYING' || fila.updatedAt?.getTime() !== fence.claimStamp.getTime()) {
+    throw new PostingFenceLostError(fence.postingId)
+  }
 }

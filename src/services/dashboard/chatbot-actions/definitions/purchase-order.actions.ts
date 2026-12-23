@@ -184,7 +184,7 @@ export const purchaseOrderActions: ActionDefinition[] = [
       }
 
       if (resolvedItems.length === 0) {
-        throw new Error('La orden de compra necesita al menos un artículo.')
+        throw new Error('La orden de compra necesita al menos un producto o insumo.')
       }
 
       return purchaseOrderService.createPurchaseOrder(
@@ -193,11 +193,14 @@ export const purchaseOrderActions: ActionDefinition[] = [
           supplierId,
           orderDate: orderDate || new Date().toISOString(),
           expectedDeliveryDate: expectedDeliveryDate as string | undefined,
-          taxRate: taxRate ? Number(taxRate) : 0.16,
+          taxRate: Number(taxRate ?? 0.16), // «sin IVA» = 0, no 16 % (hz:b269897f:D3)
           notes: notes as string | undefined,
           items: resolvedItems,
         } as any,
         context.userId,
+        'internal',
+        // La unidad la dijo la persona: si no sirve para el insumo, 400 para que el asistente pregunte (hz:7b93121d:D2).
+        { rechazarUnidadIncompatible: true },
       )
     },
     previewTemplate: {

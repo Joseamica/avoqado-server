@@ -323,7 +323,7 @@ describe('REGRESIÓN — lo que no cambia', () => {
 
     await acceptOrder(req(), r as any, jest.fn())
 
-    expect(salida(r).cuerpo.error).toBe('Espera: se está retirando un artículo. Intenta en un momento.')
+    expect(salida(r).cuerpo.error).toBe('Espera: se está retirando un producto. Intenta en un momento.')
   })
 
   it.each(OPERACIONES)(

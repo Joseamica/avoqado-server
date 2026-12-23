@@ -8,6 +8,7 @@
  *
  * Reads, venue-scoped, gated by creditPacks:read (mirrors the dashboard route). Money in PESOS.
  */
+import { z } from 'zod'
 import { registerCreditPackTools } from '../../../src/mcp/tools/creditPacks'
 import type { McpScope } from '../../../src/mcp/scope'
 
@@ -21,6 +22,8 @@ const mockAudit = jest.fn()
 const mockVenueFindUnique = jest.fn()
 const mockPackFindMany = jest.fn()
 const mockSell = jest.fn()
+const mockPurchaseCount = jest.fn()
+const mockCanjeGuardado = jest.fn()
 
 jest.mock('@/services/dashboard/creditPack.dashboard.service', () => ({
   getCreditPacks: (...a: unknown[]) => mockGetPacks(...(a as [])),
@@ -44,22 +47,49 @@ jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     customer: { findMany: (...a: unknown[]) => mockCustomerFindMany(...(a as [])) },
-    creditItemBalance: { findMany: (...a: unknown[]) => mockBalanceFindMany(...(a as [])) },
+    creditItemBalance: { findMany: (...a: unknown[]) => mockBalanceFindMany(...(a as [])), findFirst: async () => null },
     staffVenue: { findFirst: (...a: unknown[]) => mockStaffVenueFindFirst(...(a as [])) },
-    venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...(a as [])) },
+    venue: {
+      findUnique: (...a: unknown[]) => mockVenueFindUnique(...(a as [])),
+      findUniqueOrThrow: async () => ({ timezone: 'America/Mexico_City' }),
+    },
     creditPack: { findMany: (...a: unknown[]) => mockPackFindMany(...(a as [])) },
+    creditPackPurchase: { count: (...a: unknown[]) => mockPurchaseCount(...(a as [])) },
+    creditTransaction: {
+      findMany: async () => [],
+      findUnique: (...a: unknown[]) => mockCanjeGuardado(...(a as [])),
+    },
   },
 }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
+/** Lo que valida el conector antes de llamar al manejador (Codex r1 #3: sin esto, `quantity` podía faltar en el esquema). */
+const esquemas = new Map<string, z.ZodObject<z.ZodRawShape>>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
 
 beforeAll(() => {
-  registerCreditPackTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
+  registerCreditPackTools(
+    {
+      tool: (...a: unknown[]) => {
+        handlers.set(a[0] as string, a[a.length - 1] as never)
+        esquemas.set(a[0] as string, z.object(a[2] as z.ZodRawShape))
+      },
+    } as never,
+    scope,
+  )
 })
 beforeEach(() => jest.clearAllMocks())
+
+/** Lo que la herramienta lee después de canjear: el movimiento guardado y cuántos quedan de verdad. */
+const canjeGuardado = (id: string, quantity: number, quedan: number, unlimited = false) => ({
+  id,
+  quantity: -quantity,
+  customer: { firstName: 'Juan', lastName: 'P' },
+  creditItemBalance: { remainingQuantity: quedan, unlimited, product: { name: 'Clase Yoga' } },
+  creditPackPurchase: { creditPack: { name: 'Paquete 10 clases' } },
+})
 
 describe('list_credit_packs (read, creditPacks:read)', () => {
   it('rejects out-of-scope / no-perm', async () => {
@@ -78,7 +108,7 @@ describe('list_credit_packs (read, creditPacks:read)', () => {
         currency: 'MXN',
         active: true,
         _count: { purchases: 7 },
-        items: [{ product: { name: 'Clase Yoga' }, quantity: 10 }],
+        items: [{ product: { name: 'Clase Yoga', allowCreditRedemption: true, deletedAt: null, active: true }, quantity: 10 }],
       },
       { id: 'cp2', name: 'Viejo', price: 100, currency: 'MXN', active: false, _count: { purchases: 0 }, items: [] },
     ])
@@ -88,9 +118,94 @@ describe('list_credit_packs (read, creditPacks:read)', () => {
       id: 'cp1',
       name: 'Paquete 10 clases',
       price: 1500,
+      notSellableBecause: [],
       sold: 7,
       includes: [{ product: 'Clase Yoga', credits: 10 }],
     })
+  })
+
+  // hz:3a184f5b:D5
+  it('dice qué clases impiden vender un paquete «a la venta» (no acepta paquetes o borrada; desactivada no)', async () => {
+    const clase = (name: string, extra = {}) => ({
+      product: { name, allowCreditRedemption: true, deletedAt: null, active: true, ...extra },
+      quantity: 1,
+    })
+    mockGetPacks.mockResolvedValueOnce([
+      {
+        id: 'cp1',
+        name: 'Mixto',
+        price: 1,
+        currency: 'MXN',
+        active: true,
+        _count: { purchases: 0 },
+        items: [
+          clase('Yoga', { allowCreditRedemption: false }),
+          clase('Spinning'),
+          clase('Pilates', { active: false }), // oculta del menú: se sigue canjeando en mostrador (Codex D5 r1 #5)
+          clase('Box', { deletedAt: new Date() }),
+        ],
+      },
+    ])
+    const out = parse(await call('list_credit_packs', { venueId: 'v1' }))
+    expect(out.creditPacks[0].notSellableBecause).toEqual(['Yoga', 'Box'])
+  })
+
+  it('reporta el destacado del paquete como badge, o null si no tiene', async () => {
+    mockGetPacks.mockResolvedValueOnce([
+      {
+        id: 'a',
+        name: 'A',
+        price: 1,
+        currency: 'MXN',
+        active: true,
+        _count: { purchases: 0 },
+        items: [],
+        badgeText: 'Más popular',
+        badgeIcon: 'star',
+      },
+      {
+        id: 'b',
+        name: 'B',
+        price: 1,
+        currency: 'MXN',
+        active: true,
+        _count: { purchases: 0 },
+        items: [],
+        badgeText: 'Oferta',
+        badgeIcon: null,
+      },
+      {
+        id: 'c',
+        name: 'C',
+        price: 1,
+        currency: 'MXN',
+        active: true,
+        _count: { purchases: 0 },
+        items: [],
+        badgeText: null,
+        badgeIcon: null,
+      },
+    ])
+    const out = parse(await call('list_credit_packs', { venueId: 'v1' }))
+    expect(out.creditPacks[0].badge).toEqual({ text: 'Más popular', icon: 'star' })
+    expect(out.creditPacks[1].badge).toEqual({ text: 'Oferta', icon: null })
+    expect(out.creditPacks[2].badge).toBeNull()
+  })
+
+  // hz:79185340:D6: la dueña (o su asistente) tiene que poder leer cuándo empieza a correr la vigencia de cada paquete.
+  it('D6: trae validityDays y validityStartsOnFirstClass (falso en un paquete normal, null sin días)', async () => {
+    const base = { currency: 'MXN', active: true, _count: { purchases: 0 }, items: [] }
+    mockGetPacks.mockResolvedValueOnce([
+      { id: 'a', name: 'Desde la primera', price: 1, validityDays: 30, validityStartsOnFirstClass: true, ...base },
+      { id: 'b', name: 'Normal', price: 1, validityDays: 15, validityStartsOnFirstClass: false, ...base },
+      { id: 'c', name: 'Sin vigencia', price: 1, validityDays: null, ...base },
+    ])
+    const out = parse(await call('list_credit_packs', { venueId: 'v1' }))
+    expect(out.creditPacks.map((p: any) => [p.validityDays, p.validityStartsOnFirstClass])).toEqual([
+      [30, true],
+      [15, false],
+      [null, false],
+    ])
   })
 
   it('includeInactive keeps inactive packs', async () => {
@@ -110,6 +225,7 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
         {
           creditPack: { name: 'Paquete 10 clases' },
           status: 'ACTIVE',
+          displayStatus: 'ACTIVE',
           purchasedAt: new Date('2026-06-01T10:00:00Z'),
           expiresAt: new Date('2026-12-01T10:00:00Z'),
           amountPaid: 1500,
@@ -127,11 +243,121 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
     expect(out.purchases[0].items[0]).toEqual({ product: 'Clase Yoga', remaining: 6, original: 10 })
   })
 
+  // hz:79185340:D6: una compra sin estrenar no tiene fecha; sus días corren desde su primera clase.
+  it('D6: una compra sin estrenar trae daysFromFirstClass y expiresAt null; la normal no trae el campo', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [
+        {
+          creditPack: { name: 'Paquete 10 clases' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 30,
+          amountPaid: 1500,
+          itemBalances: [{ product: { name: 'Clase Yoga' }, remainingQuantity: 10, originalQuantity: 10 }],
+        },
+        {
+          creditPack: { name: 'Paquete 5 clases' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: new Date('2027-03-01T10:00:00Z'),
+          daysFromFirstClass: null,
+          amountPaid: 800,
+          itemBalances: [{ product: { name: 'Clase Yoga' }, remainingQuantity: 5, originalQuantity: 5 }],
+        },
+      ],
+      total: 2,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+    expect(out.purchases[0]).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+    expect(out.purchases[1].expiresAt).toBe('2027-03-01T10:00:00.000Z')
+    expect(out.purchases[1]).not.toHaveProperty('daysFromFirstClass')
+  })
+
+  it('D6: un Ilimitado sin estrenar dice «empieza en su primera clase · 30 días», no «Ilimitado» a secas', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockVenueFindUnique.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    const ilimitado = { product: { name: 'Lagree' }, remainingQuantity: 99999, originalQuantity: 99999, unlimited: true }
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 30,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: new Date('2027-02-15T05:59:59.999Z'),
+          daysFromFirstClass: 30,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+        {
+          creditPack: { name: 'Mensual' },
+          status: 'ACTIVE',
+          purchasedAt: new Date('2027-01-01T10:00:00Z'),
+          expiresAt: null,
+          daysFromFirstClass: 1,
+          amountPaid: 2500,
+          itemBalances: [ilimitado],
+        },
+      ],
+      total: 3,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+    expect(out.purchases[0].items[0].display).toBe('Ilimitado · empieza en su primera clase · 30 días')
+    expect(out.purchases[1].items[0].display).toBe('Ilimitado · vence el 14 de febrero de 2027')
+    expect(out.purchases[2].items[0].display).toBe('Ilimitado · empieza en su primera clase · 1 día')
+  })
+
+  // hz:c417f868:D1: con más de 50 compras se cortaba sin decirlo.
+  it('dice el total sólo cuando hay más compras de las que vienen', async () => {
+    const compra = { creditPack: { name: '5 clases' }, displayStatus: 'ACTIVE', purchasedAt: new Date(), amountPaid: 1, itemBalances: [] }
+    for (const [total, esperado] of [
+      [60, 60],
+      [1, undefined],
+    ]) {
+      mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+      mockGetPurchases.mockResolvedValueOnce({ purchases: [compra], total })
+      const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+      expect(out).toMatchObject({ count: 1 })
+      expect(out.total).toBe(esperado)
+    }
+  })
+
   it('includeInactive asks for all statuses', async () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
     mockGetPurchases.mockResolvedValueOnce({ purchases: [], total: 0 })
     await call('customer_credit_balance', { venueId: 'v1', search: 'juan', includeInactive: true })
     expect(mockGetPurchases).toHaveBeenCalledWith('v1', { customerId: 'cust1', limit: 50 })
+  })
+
+  // hz:c222f6db:D4: en la base una compra vencida sigue ACTIVE; aquí se dice EXPIRED, como en el panel.
+  it('dice el estado que se enseña (`displayStatus`), no la columna', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [
+        {
+          creditPack: { name: 'P' },
+          status: 'ACTIVE',
+          displayStatus: 'EXPIRED',
+          purchasedAt: new Date('2020-01-01T10:00:00Z'),
+          expiresAt: new Date('2020-02-01T10:00:00Z'),
+          amountPaid: 100,
+          itemBalances: [],
+        },
+      ],
+      total: 1,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan', includeInactive: true }))
+    expect(out.purchases[0].status).toBe('EXPIRED')
   })
 
   it('returns ambiguous when several customers match (no balance leaked)', async () => {
@@ -210,17 +436,98 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     mockBalanceFindMany.mockResolvedValueOnce([balance()])
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' }) // CreditTransaction.createdById FKs to StaffVenue.id
     mockRedeem.mockResolvedValueOnce({ id: 'txn1' })
-    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', reason: 'asistió 7pm', confirm: true }))
-    expect(mockRedeem).toHaveBeenCalledWith('v1', 'bal1', 'sv-1', 'asistió 7pm') // StaffVenue.id, NOT scope.staffId
+    mockCanjeGuardado.mockResolvedValueOnce(canjeGuardado('txn1', 1, 5))
+    const out = parse(
+      await call('redeem_credit', { venueId: 'v1', search: 'juan', reason: 'asistió 7pm', confirm: true, resolvedBalanceId: 'bal1' }),
+    )
+    // StaffVenue.id, NOT scope.staffId. El `null`: la vista previa no enseñó ningún canje de hace rato (hz:16b4e757:D3).
+    expect(mockRedeem).toHaveBeenCalledWith('v1', 'bal1', 'sv-1', 'asistió 7pm', undefined, 1, null)
     expect(out).toMatchObject({ ok: true, redeemed: { customer: 'Juan P', product: 'Clase Yoga', remaining: 5, transactionId: 'txn1' } })
     expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'CREDIT_REDEEMED', entityId: 'bal1', venueId: 'v1' })
+  })
+
+  // hz:b32ef103:D1
+  it('quantity: previews and redeems that many in ONE call, and the audit says how many', async () => {
+    for (let i = 0; i < 2; i++) {
+      mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
+      mockBalanceFindMany.mockResolvedValueOnce([balance()])
+    }
+    mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
+    mockRedeem.mockResolvedValueOnce({ id: 'txn1' })
+    mockCanjeGuardado.mockResolvedValueOnce(canjeGuardado('txn1', 3, 3))
+    const previa = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3 }))
+    expect(previa.preview).toMatchObject({ remaining: 6, after: 3 })
+    expect(previa.message).toContain('CANJEARÁ 3 créditos de "Clase Yoga"')
+    expect(previa.message).toContain('6 → 3')
+    expect(mockRedeem).not.toHaveBeenCalled()
+    const hecho = parse(
+      await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3, confirm: true, resolvedBalanceId: 'bal1' }),
+    )
+    expect(mockRedeem.mock.calls).toEqual([['v1', 'bal1', 'sv-1', undefined, undefined, 3, null]])
+    expect(hecho).toMatchObject({ ok: true, redeemed: { remaining: 3 } })
+    expect(mockAudit.mock.calls[0][1]).toMatchObject({ action: 'CREDIT_REDEEMED', data: { quantity: 3 } })
+  })
+
+  // Al confirmar lo dice el servicio, que antes pregunta si no es el mismo canje: en redeem-credit.catalogo.test.ts.
+  it('quantity above what is left: says so, no preview, and never redeems', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
+    mockBalanceFindMany.mockResolvedValueOnce([balance({ remainingQuantity: 2 })])
+    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity: 3 }))
+    expect(out).toEqual({
+      ok: false,
+      error: 'Al paquete "Paquete 10 clases" de Juan P sólo le quedan 2 de "Clase Yoga": no alcanza para canjear 3.',
+    })
+    expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('quantity: el esquema la acepta entera de 1 a 99,999 y opcional; lo demás ni llega al manejador', () => {
+    const esquema = esquemas.get('redeem_credit')!
+    const base = { venueId: 'v1', search: 'juan' }
+    expect(esquema.parse({ ...base, quantity: 3 })).toMatchObject({ quantity: 3 })
+    expect(esquema.safeParse(base).success).toBe(true)
+    for (const quantity of [0, -2, 1.5, '3', 100_000]) expect(esquema.safeParse({ ...base, quantity }).success).toBe(false)
+  })
+
+  // Codex r1 #2: con un solo crédito cualquier paquete con saldo alcanzaba; con varios, el que vence primero puede no alcanzar.
+  describe('quantity con varios paquetes del mismo servicio', () => {
+    const paquete = (id: string, vence: string, over: Record<string, unknown> = {}) =>
+      balance({ id, creditPackPurchase: { expiresAt: new Date(vence), creditPack: { name: `Pack ${id}` } }, ...over })
+    const pide = async (saldos: unknown[], quantity: number) => {
+      mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
+      mockBalanceFindMany.mockResolvedValueOnce(saldos)
+      return parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', quantity }))
+    }
+    it('el que vence primero no alcanza ⇒ elige el que sí', async () => {
+      const saldos = [
+        paquete('A', '2026-07-15T00:00:00Z', { remainingQuantity: 1 }),
+        paquete('B', '2026-12-31T00:00:00Z', { remainingQuantity: 5 }),
+      ]
+      expect((await pide(saldos, 3)).preview).toMatchObject({ pack: 'Pack B', remaining: 5, after: 2 })
+      expect((await pide(saldos, 1)).preview).toMatchObject({ pack: 'Pack A', remaining: 1, after: 0 }) // con 1, como siempre
+    })
+    it('un Ilimitado que vence antes no estorba a 3 de un paquete normal', async () => {
+      const saldos = [
+        paquete('I', '2026-07-15T00:00:00Z', { remainingQuantity: 99_999, unlimited: true }),
+        paquete('B', '2026-12-31T00:00:00Z', { remainingQuantity: 5 }),
+      ]
+      expect((await pide(saldos, 3)).preview).toMatchObject({ pack: 'Pack B', after: 2 })
+    })
+    it('ninguno alcanza solo ⇒ lo dice con el que más tiene; no junta créditos de dos paquetes', async () => {
+      const saldos = [
+        paquete('A', '2026-07-15T00:00:00Z', { remainingQuantity: 1 }),
+        paquete('B', '2026-12-31T00:00:00Z', { remainingQuantity: 2 }),
+      ]
+      expect((await pide(saldos, 3)).error).toBe(
+        'Al paquete "Pack B" de Juan P sólo le quedan 2 de "Clase Yoga": no alcanza para canjear 3.',
+      )
+    })
   })
 
   it('errors (does not redeem) if the caller has no StaffVenue row for the venue', async () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
     mockBalanceFindMany.mockResolvedValueOnce([balance()])
     mockStaffVenueFindFirst.mockResolvedValueOnce(null)
-    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true }))
+    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true, resolvedBalanceId: 'bal1' }))
     expect(out.ok).toBe(false)
     expect(mockRedeem).not.toHaveBeenCalled()
   })
@@ -230,7 +537,7 @@ describe('redeem_credit (write, confirm-gated, creditPacks:redeem)', () => {
     mockBalanceFindMany.mockResolvedValueOnce([balance()])
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
     mockRedeem.mockRejectedValueOnce(new Error('Los creditos han expirado'))
-    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true }))
+    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'juan', confirm: true, resolvedBalanceId: 'bal1' }))
     expect(out.ok).toBe(false)
     expect(out.error).toMatch(/expirado/)
   })
@@ -305,7 +612,8 @@ describe('D679 · Ilimitado en las herramientas de créditos', () => {
     mockBalanceFindMany.mockResolvedValueOnce([ili()])
     mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
     mockRedeem.mockResolvedValueOnce({ id: 'txn-ili' })
-    out.push(parse(await call('redeem_credit', { venueId: 'v1', search: 'ana', confirm: true })))
+    mockCanjeGuardado.mockResolvedValueOnce(canjeGuardado('txn-ili', 1, 99995, true))
+    out.push(parse(await call('redeem_credit', { venueId: 'v1', search: 'ana', confirm: true, resolvedBalanceId: 'bal-ili' })))
 
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
     mockPackFindMany.mockResolvedValueOnce([
@@ -325,6 +633,59 @@ describe('D679 · Ilimitado en las herramientas de créditos', () => {
       'number',
       'number',
     ])
+  })
+
+  // hz:3a184f5b:D5: con la vista previa la cajera cobra por fuera; por eso rechaza ANTES de ella (Codex r1 #4). Al confirmar
+  // ya cobró: se entrega aunque la clase se apagara entre medias (Codex r2 #1).
+  const yogaApagado = () => [
+    {
+      id: 'cp1',
+      name: 'Yoga y Spinning',
+      price: 1500,
+      items: [
+        { quantity: 5, product: { name: 'Yoga', allowCreditRedemption: false, deletedAt: null } },
+        { quantity: 5, product: { name: 'Spinning', allowCreditRedemption: true, deletedAt: null } },
+      ],
+    },
+  ]
+
+  it('sell_credit_pack no ofrece la vista previa de un paquete con una clase que no acepta paquetes', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+    mockPackFindMany.mockResolvedValueOnce(yogaApagado())
+    const out = parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'yoga' }))
+    expect(out).toMatchObject({ ok: false, notSellable: true })
+    expect(out.error).toContain('«Yoga» no acepta paquetes')
+    expect(out).not.toHaveProperty('requiresConfirmation')
+    expect(mockSell).not.toHaveBeenCalled()
+  })
+
+  it('sell_credit_pack dice el tope por cliente ANTES de la vista previa (Codex D5 r3 #1)', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+    mockPackFindMany.mockResolvedValueOnce([
+      {
+        id: 'cp1',
+        name: 'Bienvenida',
+        price: 100,
+        maxPerCustomer: 1,
+        items: [{ quantity: 1, product: { name: 'Yoga', allowCreditRedemption: true, deletedAt: null } }],
+      },
+    ])
+    mockPurchaseCount.mockResolvedValueOnce(1)
+    const out = parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'bien' }))
+    expect(out).toMatchObject({ ok: false, notSellable: true })
+    expect(out.error).toContain('máximo de 1')
+    expect(out).not.toHaveProperty('requiresConfirmation')
+    expect(mockPurchaseCount.mock.calls[0][0].where).toMatchObject({ venueId: 'v1', customerId: 'c1', creditPackId: 'cp1' })
+  })
+
+  it('sell_credit_pack al confirmar entrega aunque la clase se haya apagado después de la vista previa', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+    mockPackFindMany.mockResolvedValueOnce(yogaApagado())
+    mockStaffVenueFindFirst.mockResolvedValueOnce({ id: 'sv-1' })
+    mockSell.mockResolvedValueOnce({ id: 'pur-1' })
+    const out = parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'yoga', confirm: true }))
+    expect(out).toMatchObject({ ok: true, sold: { purchaseId: 'pur-1' } })
+    expect(mockSell).toHaveBeenCalledTimes(1)
   })
 
   it('list_credit_packs y sell_credit_pack: el renglón Ilimitado agrega unlimited y display; el normal igual que hoy', async () => {
@@ -365,6 +726,13 @@ describe('D679 · Ilimitado en las herramientas de créditos', () => {
     expect(hecho).toMatchObject({ ok: true, redeemed: { remaining: 99995, unlimited: true, transactionId: 'txn-ili' } })
   })
 
+  it('hz:b32ef103:D1: de un Ilimitado no se canjean varios a la vez, y lo dice antes de confirmar', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+    mockBalanceFindMany.mockResolvedValueOnce([ili({ remainingQuantity: 99_996 })])
+    const out = parse(await call('redeem_credit', { venueId: 'v1', search: 'ana', quantity: 3 }))
+    expect(out).toEqual({ ok: false, error: 'Un paquete Ilimitado se canjea de uno en uno.' })
+  })
+
   it('paquete normal idéntico a hoy: sin unlimited ni display, y sin consultar la zona', async () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Juan', lastName: 'P' }])
     mockBalanceFindMany.mockResolvedValueOnce([ili({ unlimited: false, remainingQuantity: 6 })])
@@ -379,5 +747,84 @@ describe('D679 · Ilimitado en las herramientas de créditos', () => {
     })
     expect(out.message).toContain('CANJEARÁ 1 crédito')
     expect(mockVenueFindUnique).not.toHaveBeenCalled()
+  })
+})
+
+// hz:79185340:D6 (Codex código r1 H8 + revisión final M2): las vistas previas de vender y canjear dicen que los días del paquete
+// cuentan desde la primera clase. Sin el interruptor, o con la compra ya estrenada, el texto queda igual que hoy.
+describe('hz:79185340:D6 · vigencia desde la primera clase en las vistas previas', () => {
+  const ana = () => mockCustomerFindMany.mockResolvedValueOnce([{ id: 'c1', firstName: 'Ana', lastName: 'T' }])
+  const paquete = (over: Record<string, unknown> = {}) => ({
+    id: 'cp1',
+    name: 'Pack 10',
+    price: 1000,
+    maxPerCustomer: null,
+    validityDays: 30,
+    validityStartsOnFirstClass: false,
+    items: [{ quantity: 10, product: { name: 'Yoga', allowCreditRedemption: true, deletedAt: null } }],
+    ...over,
+  })
+  const vender = async (over: Record<string, unknown>) => {
+    ana()
+    mockPackFindMany.mockResolvedValueOnce([paquete(over)])
+    return parse(await call('sell_credit_pack', { venueId: 'v1', customerSearch: 'ana', packSearch: 'pack' }))
+  }
+  const saldo = (compra: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    id: 'bal1',
+    remainingQuantity: 10,
+    product: { name: 'Yoga' },
+    creditPackPurchase: { expiresAt: null, daysFromFirstClass: 30, creditPack: { name: 'Pack 10' }, ...compra },
+    ...over,
+  })
+  const canjear = async (b: ReturnType<typeof saldo>) => {
+    ana()
+    mockBalanceFindMany.mockResolvedValueOnce([b])
+    return parse(await call('redeem_credit', { venueId: 'v1', search: 'ana' }))
+  }
+
+  it('sell_credit_pack con el interruptor: el texto dice «30 días desde su primera clase» (y lee los dos campos del paquete)', async () => {
+    const out = await vender({ validityStartsOnFirstClass: true })
+    expect(out.requiresConfirmation).toBe(true)
+    expect(out.message).toBe(
+      'Esto VENDERÁ el paquete "Pack 10" a Ana T por $1000 y le otorgará los créditos (vigencia: 30 días desde su primera clase). Vuelve a llamar con confirm:true para aplicar.',
+    )
+    expect(mockPackFindMany.mock.calls[0][0].select).toMatchObject({ validityDays: true, validityStartsOnFirstClass: true })
+    expect(mockSell).not.toHaveBeenCalled()
+  })
+
+  it('sell_credit_pack con el interruptor y 1 día → «1 día desde su primera clase»', async () => {
+    expect((await vender({ validityStartsOnFirstClass: true, validityDays: 1 })).message).toContain(
+      '(vigencia: 1 día desde su primera clase)',
+    )
+  })
+
+  it('sell_credit_pack sin el interruptor → el texto de siempre', async () => {
+    expect((await vender({})).message).toBe(
+      'Esto VENDERÁ el paquete "Pack 10" a Ana T por $1000 y le otorgará los créditos. Vuelve a llamar con confirm:true para aplicar.',
+    )
+  })
+
+  it('redeem_credit de una compra sin estrenar → «Este uso empieza a contar sus 30 días.» (y lee los días de la compra)', async () => {
+    const out = await canjear(saldo({}))
+    expect(out.requiresConfirmation).toBe(true)
+    expect(out.message).toBe(
+      'Esto CANJEARÁ 1 crédito de "Yoga" (paquete "Pack 10") de Ana T: 10 → 9. Este uso empieza a contar sus 30 días. Vuelve a llamar con confirm:true para aplicar.',
+    )
+    expect(mockBalanceFindMany.mock.calls[0][0].select.creditPackPurchase.select).toMatchObject({ daysFromFirstClass: true })
+    expect(mockRedeem).not.toHaveBeenCalled()
+  })
+
+  it('redeem_credit de un Ilimitado sin estrenar → también lo dice', async () => {
+    const out = await canjear(saldo({}, { unlimited: true, remainingQuantity: 99999, product: { name: 'Lagree' } }))
+    expect(out.message).toBe(
+      'Esto REGISTRARÁ 1 uso de "Lagree" (Ilimitado) de Ana T. Este uso empieza a contar sus 30 días. Vuelve a llamar con confirm:true para aplicar.',
+    )
+  })
+
+  it('redeem_credit de una compra ya estrenada (con fecha) → el texto de siempre', async () => {
+    const out = await canjear(saldo({ expiresAt: new Date('2027-02-15T05:59:59.999Z') }))
+    expect(out.message).toBe(
+      'Esto CANJEARÁ 1 crédito de "Yoga" (paquete "Pack 10") de Ana T: 10 → 9. Vuelve a llamar con confirm:true para aplicar.',
+    )
   })
 })

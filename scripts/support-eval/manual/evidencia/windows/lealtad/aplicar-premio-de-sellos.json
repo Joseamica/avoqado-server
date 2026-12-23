@@ -1,0 +1,166 @@
+{
+  "pagina": "windows/lealtad/aplicar-premio-de-sellos",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "e5cbb364133d632f0b27b42e9230fcc988883080",
+  "version": "2.25.80-escritorio (rama feat/sellos-combo, sin publicar; hz:ca384958:D3)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1798,
+      "cita": "is ScannedBarcodeResult.CustomerCardFound -> if (tarjetaSigueVigente()) {"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1815,
+      "cita": "cartViewModel.setSelectedCustomer(c.id, nombre)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1952,
+      "cita": "val avance = \"${tarjeta.stampsEarned} de ${tarjeta.stampsRequired} sellos\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1977,
+      "cita": "Tiene un premio por cobrar: ${premio.rewardLabel}"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PremioPorAplicar.kt",
+      "linea": 160,
+      "cita": "return \"Aplicar ${premio.rewardLabel}"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 1178,
+      "cita": "text = \"Premio: $etiqueta\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 441,
+      "cita": "else -> \"Se calcula al cobrar\""
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1999,
+      "cita": "// servidor lo aplica al crearla — por eso el total que se cobra ya"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 1194,
+      "cita": "contentDescription = \"Quitar premio\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 1183,
+      "cita": "Text(text = faltante"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
+      "linea": 178,
+      "cita": "return \"Agrega $lista para usar el premio\""
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin red al cobrar con el beneficio aplicado: no se cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
+      "linea": 513
+    },
+    {
+      "afirmacion": "Sin red, escanear la tarjeta del cliente dice «Sin conexión» y manda a elegirlo desde el carrito; no ofrece crear producto",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 138
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "No aplica a esta venta",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 438
+    },
+    {
+      "ruta": "Revisa el premio",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2727
+    },
+    {
+      "ruta": "Tarjeta no encontrada",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 141
+    },
+    {
+      "ruta": "No se pudo leer la tarjeta",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/WalletScanRepository.kt",
+      "linea": 144
+    },
+    {
+      "ruta": "Si el renglón dice «Agrega … para usar el premio» (falta el producto del premio)",
+      "archivo": "app/src/main/java/com/avoqado/pos/loyalty/data/PartesDelPremio.kt",
+      "linea": 178
+    },
+    {
+      "ruta": "Si dice «Esta venta ya se está cobrando por partes: su premio no se puede cambiar.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1981
+    },
+    {
+      "ruta": "Combo: un solo pago",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/model/PrecioQueVioElCliente.kt",
+      "linea": 208
+    },
+    {
+      "ruta": "Combo con tarjeta rechazada: «Reintentar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 8287
+    },
+    {
+      "ruta": "Combo con tarjeta rechazada: «Cancelar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 8956
+    },
+    {
+      "ruta": "Combo: con «Salir» el premio queda en la venta sin confirmar y regresa solo si no se cobró",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 9090
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio del Alien (Windows 11, 1920×1080), manejado por el agente de la puerta",
+    "version": "1d2dcc21d (rama feat/sellos-combo), paquete avoqado-pos-windows-prueba.zip armado en el WSL del Alien, contra el SERVIDOR 307f808c0 con la base aislada av-db-25-comboqa, por Toxiproxy :3003",
+    "apkSha256": "ba668d0550cab50fd99a230e2587a20312c956aa19f59d1360a19a12f7499f79",
+    "fecha": "2026-12-15",
+    "fotos": [
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/windows/w-74-primer-caracter.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/windows/w-76.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/windows/w-77.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/windows/w-78.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/windows/w-79.png",
+      "docs/audit/2026-12-05-tarjeta-de-sellos-fase-2/full-testing/capturas-15dic/win-r7-4.png",
+      "docs/audit/2026-12-05-tarjeta-de-sellos-fase-2/full-testing/capturas-15dic/win-r7-7.png"
+    ],
+    "filasCreadas": [
+      "WalletPass emitido con el servicio para un cliente nuevo de la semilla (D)",
+      "StampReward REDEEMED en una orden de $17.00 (−$3.00) en efectivo"
+    ],
+    "nota": "4-dic (Q2, hz:ca384958:D2): WINDOWS en el ESCRITORIO del Alien con el paquete armado de cbb8e3620 (:pos:empaquetarWindows), contra el SERVIDOR de prueba de la rama: escaneo escrito en «Escanea con pistola o escribe el código», «Aplicar Café gratis», renglón «Premio: Café gratis −$35.00», «Cobrar $95.00», desglose 130 − 35 y cobro en efectivo con cambio y «Esta compra no suma sello» (fotos 147 a 152 de docs/audit/2026-12-02-tarjeta-de-sellos/full-testing-q2/). Ese paquete no quedó guardado, así que no hay su hash: por eso el bloque de arriba sigue siendo el de la prueba de D36. Los avisos «Agrega … para usar el premio», «Se calcula al cobrar» y el saldo de tarjeta de regalo se vieron en el POS de ANDROID (mismo código); en WINDOWS sólo compilan. Antes (25-nov, D36, con el código de entonces): 25-nov (D36): El lector se emuló con SendKeys (ráfaga de teclas + ENTER). En WINDOWS no se perdió el primer carácter (un carácter de más dio «Producto no encontrado»), así que esa línea de Problemas no se agregó aquí. Con el código exacto: «un cliente nuevo de la semilla (D)», «🎁 Tiene un premio por cobrar: 15% de descuento» y «0 de 2 sellos · esta compra le suma otro» → «Aplicar 15% de descuento» → «Premio: 15% de descuento» −$3.00 con su X → Cobrar $17.00 en efectivo. La X (Quitar premio) no se tocó aquí (sí en ANDROID). Mismo requisito del Programa de Lealtad activo. 26-nov (D53, hz:b37dd7ea:D53): los avisos «Tarjeta no encontrada», «Sin conexión» y «No se pudo leer la tarjeta» vienen del mismo código que ANDROID; se probaron en el D3 (ANDROID), NO en WINDOWS. · 15-dic: se volvió a ver escanear y aplicar un premio combo."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

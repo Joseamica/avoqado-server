@@ -33,7 +33,11 @@ import {
   ventaConComision,
 } from './_mundoComisiones'
 
-jest.mock('@/services/shared/cashDrawerPosting', () => ({ postCashRefundToDrawer: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('@/services/shared/cashDrawerPosting', () => ({
+  postCashRefundToDrawer: jest.fn().mockResolvedValue(undefined),
+  // hz:de3ca3e4:D1 (v12.1 B2): el reembolso guarda su caja al guardarse; sin gaveta abierta = la regla de hoy.
+  marcaDeLaCajaAlGuardar: jest.fn(async () => ({ cajaAlGuardar: 'NINGUNA' })),
+}))
 
 let m: MundoComisiones
 beforeAll(asegurarBaseDePrueba)

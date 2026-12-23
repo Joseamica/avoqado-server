@@ -37,7 +37,36 @@ describe('CARACTERIZACION issueRefund (dashboard) — la fila exacta de hoy', ()
 
   afterAll(async () => {
     await limpiarVenue(venueId)
-    await teardownTestData().catch(() => undefined)
+    await teardownTestData()
+  })
+
+  // D6 (hz:b315a89d:D6): antes entraba, devolvía $30 de una pieza de $60 y dejaba 1.5 por devolver.
+  it('media pieza se rechaza y no escribe nada; la pieza completa sigue saliendo después', async () => {
+    const producto = testData.products[0]
+    const { pago, items } = await sembrarCobro({
+      venueId,
+      staffId,
+      saleCents: 12000,
+      items: [{ productId: producto.id, productName: producto.name, quantity: 2, totalCents: 12000 }],
+    })
+    const devolver = (quantity: number) =>
+      issueRefund({ venueId, paymentId: pago.id, items: [{ orderItemId: items[0].id, quantity }], reason: 'RETURNED_GOODS', staffId })
+
+    await expect(devolver(0.5)).rejects.toMatchObject({ statusCode: 400 })
+    expect(await prisma.payment.count({ where: { orderId: pago.orderId, type: 'REFUND' } })).toBe(0)
+
+    const entera = await devolver(1)
+    expect(entera).toMatchObject({ amount: 60, remainingRefundable: 60 })
+
+    // Codex r1: una media guardada ANTES de esta regla se termina por artículo, como hoy (el panel manda lo que queda).
+    const { processorData } = await prisma.payment.findUniqueOrThrow({ where: { id: entera.refundId } })
+    const vieja = {
+      ...(processorData as object),
+      refundedItems: [{ orderItemId: items[0].id, quantity: 0.5, amountCents: 3000, amount: 30 }],
+    }
+    await prisma.payment.update({ where: { id: entera.refundId }, data: { amount: -30, processorData: vieja } })
+    await prisma.payment.update({ where: { id: pago.id }, data: { processorData: {} } })
+    expect(await devolver(1.5)).toMatchObject({ amount: 90, remainingRefundable: 0 })
   })
 
   // Sin turno vivo: el reembolso queda FUERA de turno y deja la conciliación pendiente.
@@ -84,7 +113,17 @@ describe('CARACTERIZACION issueRefund (dashboard) — la fila exacta de hoy', ()
       amountCents: 6000,
       amount: 60,
       refundedItems: [
-        { orderItemId: items[0].id, quantity: 1, amountCents: 6000, amount: 60, productName: producto.name, productId: producto.id },
+        {
+          orderItemId: items[0].id,
+          quantity: 1,
+          amountCents: 6000,
+          amount: 60,
+          productName: producto.name,
+          productId: producto.id,
+          // hz:4df666f1:D1: a cuánto estaba el renglón entero al devolver; lo lee la comisión por categoría.
+          lineChargedCents: 12000,
+          lineQuantity: 2,
+        },
       ],
       shiftBackfilled: false,
     })

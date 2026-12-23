@@ -27,6 +27,7 @@ const VENUE = 'venue-1'
 const reembolsoEnEfectivo = (over: Record<string, unknown> = {}) => ({
   venueId: VENUE,
   refundPaymentId: 'refund-1',
+  caja: { tipo: 'PRINCIPAL' as const },
   // Semántica del pago ORIGINAL: es la que dice si el dinero estaba en el cajón.
   method: 'CASH',
   amount: 150,
@@ -44,8 +45,12 @@ describe('postCashRefundToDrawer — el reembolso en efectivo RESTA del cajón',
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockResolvedValue({}),
       findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }),
+      findMany: jest.fn().mockResolvedValue([]),
     }
-    ;(prismaMock as any).cashDrawerEvent = { createMany: jest.fn().mockResolvedValue({ count: 1 }) }
+    ;(prismaMock as any).cashDrawerEvent = {
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findFirst: jest.fn().mockResolvedValue(null),
+    }
   })
 
   // ── LO NUEVO ────────────────────────────────────────────────────────────────

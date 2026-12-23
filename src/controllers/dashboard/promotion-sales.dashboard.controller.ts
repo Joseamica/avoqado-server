@@ -16,6 +16,7 @@ import {
   type PromotionSalesFilters,
 } from '@/services/dashboard/promotion-sales.dashboard.service'
 import prisma from '@/utils/prismaClient'
+import { pideDiaDeNegocio } from '@/utils/diaDeNegocio'
 
 /**
  * GET /api/v1/dashboard/reports/promotions
@@ -60,6 +61,8 @@ export async function promotionSalesReport(req: Request, res: Response, next: Ne
       endDate,
       reportType: (reportType as PromotionReportType) || 'summary',
       timezone: venue?.timezone || 'America/Mexico_City',
+      // Marca de versión (hz:117e7d39:D6): sólo el panel nuevo pide días de 4:00 a 4:00; un panel viejo sigue con calendario.
+      diaDeNegocio: pideDiaDeNegocio(req.query),
     }
 
     const report = await getPromotionSales(venueId, filters)

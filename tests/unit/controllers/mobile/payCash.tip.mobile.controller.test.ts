@@ -242,3 +242,28 @@ describe('payCash — la cola con H1 y la mesa ajena', () => {
     )
   })
 })
+
+/** hz:52819893:D3: lo que faltaba según la caja que armó el cobro. Un dato de protección mal formado nunca impide cobrar. */
+describe('payCash — expectedRemainingCents (D3, Mesas)', () => {
+  const next = jest.fn() as NextFunction
+  const enviado = () => (payCashOrderMock.mock.calls[0][2] as any).expectedRemainingCents
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    payCashOrderMock.mockResolvedValue({ paymentId: 'pay-1' } as Awaited<ReturnType<typeof orderMobileService.payCashOrder>>)
+  })
+
+  it.each([
+    ['un entero ≥ 0', 6000, 6000],
+    ['cero (la cuenta ya no debía)', 0, 0],
+    ['ausente (apps publicadas)', undefined, undefined],
+    ['negativo', -1, undefined],
+    ['con fracción', 60.5, undefined],
+    ['texto', '6000', undefined],
+  ])('%s ⇒ llega %s al servicio', async (_caso, valor, esperado) => {
+    const res = buildRes()
+    await payCash(buildReq({ amount: 6000, expectedRemainingCents: valor }), res, next)
+    expect(res.statusCode).toBe(200)
+    expect(enviado()).toBe(esperado)
+  })
+})

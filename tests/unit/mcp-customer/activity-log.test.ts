@@ -1,7 +1,9 @@
 import { registerActivityLogTools } from '../../../src/mcp/tools/activity-log'
 import type { McpScope } from '../../../src/mcp/scope'
+import { z } from 'zod'
 
 const mockFindMany = jest.fn()
+const mockMembresias = jest.fn()
 
 // Guard: requirePermission throws unless the venue is 'v1' (the only one the caller may audit).
 // This models BOTH out-of-scope and lacking-activity:read for an explicitly requested venue.
@@ -22,11 +24,15 @@ jest.mock('@/utils/prismaClient', () => ({
     activityLog: {
       findMany: (...a: unknown[]) => mockFindMany(...(a as [])),
     },
+    staffVenue: {
+      findMany: (...a: unknown[]) => mockMembresias(...(a as [])),
+    },
   },
 }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const descriptions = new Map<string, string>()
+const shapes = new Map<string, z.ZodRawShape>()
 // v1 has activity:read; v2 is in scope but LACKS it (canRead:false).
 const scope = {
   staffId: 's1',
@@ -45,6 +51,7 @@ beforeAll(() => {
     {
       tool: (...a: unknown[]) => {
         descriptions.set(a[0] as string, a[1] as string)
+        shapes.set(a[0] as string, a[2] as z.ZodRawShape)
         handlers.set(a[0] as string, a[a.length - 1] as never)
       },
     } as never,
@@ -102,6 +109,34 @@ describe('get_activity_log', () => {
     expect(whereArg).toEqual({ venueId: { in: ['v1'] } })
   })
 
+  // Permisos 4e-3 (hz:1c2e2347:D7)
+  it('get_activity_log trae personas, acotado a las sucursales que puede leer', async () => {
+    const GERENTE = `c${'g'.repeat(24)}`
+    mockFindMany.mockResolvedValueOnce([
+      {
+        id: 'log-1',
+        action: 'PERMISSION_OVERRIDE_USED',
+        entity: 'permission',
+        entityId: 'orders:comp',
+        data: { authorizedByStaffVenueId: GERENTE },
+        createdAt: new Date('2026-12-21T18:00:00Z'),
+        venueId: 'v1',
+        staff: { firstName: 'Cajera', lastName: 'Prueba' },
+      },
+    ])
+    mockMembresias.mockResolvedValueOnce([{ id: GERENTE, staff: { firstName: 'Gerente', lastName: 'Prueba' } }])
+
+    const out = parse(await call({ limit: 10 }))
+
+    // v2 está en su alcance, pero sin activity:read: tampoco se buscan nombres ahí.
+    expect(mockMembresias.mock.calls.map(([q]) => q.where)).toEqual([{ id: { in: [GERENTE] }, venueId: { in: ['v1'] } }])
+    expect(out.personas).toEqual({ [GERENTE]: 'Gerente Prueba' })
+    expect(out.logs[0].data).toEqual({ authorizedByStaffVenueId: GERENTE })
+    // La descripción dice la regla: `personas` y las terminaciones, como palabras sueltas (no dentro de `autorizadoPor`).
+    for (const palabra of ['personas', 'Por', 'StaffVenueId', 'overrideAuthorizedBy'])
+      expect(descriptions.get('get_activity_log')).toMatch(new RegExp(`\\b${palabra}\\b`))
+  })
+
   it('applies action filter when provided', async () => {
     mockFindMany.mockResolvedValueOnce([])
     await call({ action: 'SIM_CUSTODY_ASSIGNED_TO_PROMOTER', limit: 25 })
@@ -117,6 +152,17 @@ describe('get_activity_log', () => {
     expect(whereArg.createdAt.lte).toBeInstanceOf(Date)
     // America/Mexico_City is UTC-6 → 2026-06-01 local 00:00 = 06:00Z (NOT 00:00Z, which the old bare-date bug produced)
     expect(whereArg.createdAt.gte.toISOString()).toBe('2026-06-01T06:00:00.000Z')
+  })
+
+  // 26-nov: the same hole as landing_leads. A full ISO datetime got a second time glued on → Invalid Date → Prisma threw.
+  // The SDK validates with this schema before the handler runs, so a bad date now comes back as a fixable error.
+  it('rejects a datetime or an impossible day in the schema, before reaching the database', () => {
+    const args = z.object(shapes.get('get_activity_log')!)
+    for (const bad of ['2026-11-20T00:00:00Z', '2026-02-30', '2026/11/20']) {
+      expect(args.safeParse({ startDate: bad }).success).toBe(false)
+      expect(args.safeParse({ endDate: bad }).success).toBe(false)
+    }
+    expect(args.safeParse({ startDate: '2026-06-01', endDate: '2026-06-15' }).success).toBe(true)
   })
 
   it('throws for an explicit venueId the caller cannot audit (out-of-scope OR no activity:read)', async () => {

@@ -146,6 +146,8 @@ async function reembolsoDelPos(
   }
 
   const reglasBajoCandado = async (tx: Prisma.TransactionClient, cobro: CobroBloqueado): Promise<void> => {
+    // Las de quien llama van primero (hz:433063d4:D18, la puerta del paquete); antes se perdían en silencio.
+    await input.reglasBajoCandado?.(tx, cobro)
     if (aSaldo) {
       if (!storeCreditAvailable()) throw new AppError(SIN_LLAVES, 422, true, 'STORE_CREDIT_UNAVAILABLE')
       // S7: la terminal está devolviendo este cobro (o la raíz de su crédito) al banco → 409 sin escribir.

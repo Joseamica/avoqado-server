@@ -110,13 +110,12 @@ describe('deductStockForRecipe — receta todo-o-nada (una sola transacción)', 
   it('si el 2º insumo truena, NINGUNA deducción queda commiteada', async () => {
     armarReceta([makeRecipeLine('rm-1', 'Harina', 10), makeRecipeLine('rm-2', 'Queso', 5)])
 
-    // rm-1 sano; rm-2 sin lotes activos → AppError 400
-    rawMaterialFindFirst
-      .mockResolvedValueOnce(makeRawMaterial('rm-1', 'Harina', 100))
-      .mockResolvedValueOnce(makeRawMaterial('rm-2', 'Queso', 100))
-    lockQuery.mockResolvedValueOnce([makeBatch('b-1', 50)]).mockResolvedValueOnce([])
+    // rm-1 sano; rm-2 ya no está en el negocio → AppError 404. (Antes el disparador era «sin lotes activos», pero desde
+    // D14 la venta resta aunque falte insumo y deja el saldo en negativo: eso ya no truena.)
+    rawMaterialFindFirst.mockResolvedValueOnce(makeRawMaterial('rm-1', 'Harina', 100)).mockResolvedValueOnce(null)
+    lockQuery.mockResolvedValueOnce([makeBatch('b-1', 50)])
 
-    await expect(deductStockForRecipe(venueId, productId, 1, orderId)).rejects.toThrow(/No active batches/)
+    await expect(deductStockForRecipe(venueId, productId, 1, orderId)).rejects.toThrow(/Raw material not found/)
 
     // El corazón del fix: la deducción de rm-1 NO debe quedar commiteada.
     expect(committedTransactions).toBe(0)

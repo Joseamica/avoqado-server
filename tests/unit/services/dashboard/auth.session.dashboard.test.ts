@@ -67,6 +67,9 @@ import * as sessionService from '@/services/auth/session.service'
 import { loginStaff, switchVenueForStaff } from '../../../../src/services/dashboard/auth.service'
 import { loginWithGoogle } from '../../../../src/services/dashboard/googleOAuth.service'
 
+// Un servidor con Google configurado: sin GOOGLE_CLIENT_ID el panel rechaza todo token (hz:6bfcd3a1:D1).
+process.env.GOOGLE_CLIENT_ID = 'cliente-del-panel'
+
 const mockPrisma = prisma as any
 const mockJwt = jwtService as jest.Mocked<typeof jwtService>
 const createSessionMock = sessionService.createSession as jest.Mock
@@ -89,6 +92,7 @@ describe('Parte A — el dashboard web emite sesiones revocables', () => {
     mockJwt.generateRefreshToken = jest.fn().mockReturnValue('refresh')
     createSessionMock.mockResolvedValue({ id: SESSION_ID })
     mockPrisma.staff.update = jest.fn().mockResolvedValue({})
+    mockPrisma.staff.updateMany = jest.fn().mockResolvedValue({ count: 1 })
     mockPrisma.invitation = { findMany: jest.fn().mockResolvedValue([]) }
     mockPrisma.venueRoleConfig = { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) }
     mockPrisma.venueRolePermission = { findMany: jest.fn().mockResolvedValue([]) }
@@ -206,6 +210,28 @@ describe('Parte A — el dashboard web emite sesiones revocables', () => {
       expect(args[4]).toEqual(expect.objectContaining({ sid: SESSION_ID }))
     })
 
+    // hz:627e2d60:D8: al suspender su única sucursal, el dueño ya no podía volver a entrar con contraseña ni a reactivarla.
+    it('busca también las suspendidas, sólo donde es dueño o administrador, y nunca las cerradas', async () => {
+      await loginStaff({ email: 'duena@negocio.com', password: validPassword } as any)
+      const { where } = mockPrisma.staff.findUnique.mock.calls.map((c: any) => c[0].include?.venues).find((v: any) => v?.where?.OR)
+      expect(where.OR[1]).toEqual({
+        role: { in: [StaffRole.OWNER, StaffRole.ADMIN] },
+        venue: { status: { in: ['SUSPENDED', 'ADMIN_SUSPENDED'] } },
+      })
+      expect(where.OR[0].venue.status.in).not.toContain('SUSPENDED')
+    })
+
+    it('con una suspendida y una que opera entra a la que opera; con sólo la suspendida, a ésa', async () => {
+      const base = staffConVenue()
+      const suspendida = { ...base.venues[0], venueId: 'venue-s', venue: { ...base.venues[0].venue, id: 'venue-s', status: 'SUSPENDED' } }
+      mockPrisma.staff.findUnique = jest.fn().mockResolvedValue({ ...base, venues: [suspendida, base.venues[0]] })
+      await loginStaff({ email: 'duena@negocio.com', password: validPassword } as any)
+      expect(createSessionMock).toHaveBeenLastCalledWith(expect.objectContaining({ venueId: VENUE_ID }))
+      mockPrisma.staff.findUnique = jest.fn().mockResolvedValue({ ...base, venues: [suspendida] })
+      await loginStaff({ email: 'duena@negocio.com', password: validPassword } as any)
+      expect(createSessionMock).toHaveBeenLastCalledWith(expect.objectContaining({ venueId: 'venue-s' }))
+    })
+
     it('regresión: sigue devolviendo los dos tokens', async () => {
       const res: any = await loginStaff({ email: 'duena@negocio.com', password: validPassword } as any)
 
@@ -248,6 +274,21 @@ describe('Parte A — el dashboard web emite sesiones revocables', () => {
       const args = mockJwt.generateRefreshToken.mock.calls[0]
       expect(args[3]).toBe('venue-2')
       expect(args[4]).toEqual(expect.objectContaining({ sid: SESSION_ID }))
+    })
+
+    it.each([
+      ['SUSPENDED', StaffRole.OWNER, true],
+      ['SUSPENDED', StaffRole.ADMIN, true],
+      ['ADMIN_SUSPENDED', StaffRole.OWNER, true],
+      ['SUSPENDED', StaffRole.MANAGER, false],
+      ['CLOSED', StaffRole.OWNER, false],
+    ])('a una sucursal %s como %s: entra=%s (hz:627e2d60:D8)', async (status, role, entra) => {
+      mockPrisma.venue.findUnique.mockResolvedValue({ id: 'venue-2', organizationId: ORG_ID, name: 'Sucursal 2', status })
+      mockPrisma.staffVenue.findFirst.mockResolvedValue({ role })
+      const cambio = switchVenueForStaff('staff-1', ORG_ID, 'venue-2')
+      if (entra) await expect(cambio).resolves.toMatchObject({ accessToken: 'access' })
+      else await expect(cambio).rejects.toThrow('La sucursal no está operacional')
+      expect(createSessionMock).toHaveBeenCalledTimes(entra ? 1 : 0)
     })
 
     it('una sesión PIN/POS conserva su origen y no se convierte en un login personal', async () => {

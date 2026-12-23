@@ -592,3 +592,33 @@ describe('getPublicMenu', () => {
     expect(prismaMock.menuCategory.findMany).toHaveBeenCalledTimes(502) // el primero ya había salido
   })
 })
+
+describe('loadCategoryVisibility en modo caja (F12, «Ya llegó»): el horario del día no cuenta; la vigencia por fecha sí', () => {
+  const A_LAS_20 = new Date('2026-10-15T02:00:00.000Z') // miércoles 14-oct, 20:00 en la Ciudad de México
+  const MANANAS_DEL_LUNES = { availableFrom: '07:00', availableUntil: '12:00', availableDays: ['MON'] }
+
+  it('categoría fuera de su horario del día: la tienda no la ofrece y la caja sí la convierte', async () => {
+    const desayunos = { id: 'desayunos', ...MANANAS_DEL_LUNES }
+    expect((await loadCategoryVisibility('v1', A_LAS_20, [desayunos]))('desayunos')).toBe(false)
+    expect((await loadCategoryVisibility('v1', A_LAS_20, [desayunos], { modoCaja: true }))('desayunos')).toBe(true)
+  })
+
+  it('por separado: el menú fuera de su horario del día entra; el menú vencido por fecha y el que aún no empieza, no', async () => {
+    const bebidas = { id: 'bebidas', ...SIN_HORARIO }
+    const temporada = { id: 'temporada', ...SIN_HORARIO }
+    const estreno = { id: 'estreno', ...SIN_HORARIO }
+    asignaciones([
+      { categoryId: 'bebidas', menu: menuGuardado(MANANAS_DEL_LUNES) },
+      { categoryId: 'temporada', menu: menuGuardado({ endDate: new Date('2026-10-01T06:00:00.000Z') }) },
+      { categoryId: 'estreno', menu: menuGuardado({ startDate: new Date('2026-11-01T06:00:00.000Z') }) },
+    ])
+    const tienda = await loadCategoryVisibility('v1', A_LAS_20, [bebidas, temporada, estreno])
+    expect([tienda('bebidas'), tienda('temporada'), tienda('estreno')]).toEqual([false, false, false])
+    const caja = await loadCategoryVisibility('v1', A_LAS_20, [bebidas, temporada, estreno], { modoCaja: true })
+    expect([caja('bebidas'), caja('temporada'), caja('estreno')]).toEqual([true, false, false])
+  })
+
+  it('lo que no tiene que ver con la hora sigue igual: una categoría que no se dio no se ofrece', async () => {
+    expect((await loadCategoryVisibility('v1', A_LAS_20, [{ id: 'a', ...SIN_HORARIO }], { modoCaja: true }))('otra')).toBe(false)
+  })
+})

@@ -9,8 +9,14 @@ import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { personSearchWhere } from '../personSearch'
 import { text } from '../respond'
 import { auditMcpWrite } from '../audit'
-import { inviteTeamMember, updateTeamMember } from '@/services/dashboard/team.dashboard.service'
+import {
+  inviteTeamMember,
+  puedeInvitarComoDuenaDeLaOrg,
+  SOLO_EL_DUENO_DE_LA_ORG,
+  updateTeamMember,
+} from '@/services/dashboard/team.dashboard.service'
 import { ROLE_HIERARCHY } from '@/lib/permissions'
+import { motivoPinNuevoInvalido } from '@/schemas/common/pin.schema'
 import { StaffRole } from '@prisma/client'
 import { DateTime } from 'luxon'
 import { asignacionesVigentes } from '@/services/dashboard/rh/asignaciones.service'
@@ -276,7 +282,10 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         })
       }
 
-      const venue = startDate || endDate ? await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }) : null
+      const venue = await prisma.venue.findUnique({
+        where: { id: venueId },
+        select: { timezone: true, settings: { select: { salidaOlvidadaCorte: true } } },
+      })
       const timezone = venue?.timezone || 'America/Mexico_City'
       const from = startDate ? DateTime.fromISO(startDate, { zone: timezone }).startOf('day').toJSDate() : undefined
       const to = endDate ? DateTime.fromISO(endDate, { zone: timezone }).endOf('day').toJSDate() : undefined
@@ -305,6 +314,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
 
       return text({
         venueId,
+        // A qué hora se da por olvidada una salida en esta sucursal (la elige en Equipo → Asistencia; de fábrica, 04:00).
+        forgottenClockOutCutoff: venue?.settings?.salidaOlvidadaCorte ?? '04:00',
         count: rows.length,
         entries: rows.map(r => ({
           timeEntryId: r.id,
@@ -425,7 +436,7 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'invite_staff',
-    '🔴 CRITICAL (grants access). Invite a NEW team member to a venue you can access — sends them an invitation (email when an email is given). By DEFAULT this only PREVIEWS the invite; to actually send it you must call again with confirm:true. Pass first/last name, their role, and optionally an email + message. SUPERADMIN cannot be granted here. This WRITES — requires teams:invite.',
+    '🔴 CRITICAL (grants access). Invite a NEW team member to a venue you can access — sends them an invitation (email when an email is given). By DEFAULT this only PREVIEWS the invite; to actually send it you must call again with confirm:true. Pass first/last name, their role, and EITHER an email (+ optional message) to invite them to the panel OR a PIN (4-10 digits, never 8) so they enter today at the terminal and POS without email — never both. SUPERADMIN cannot be granted here. This WRITES — requires teams:invite.',
     {
       venueId: z.string().describe('Venue to invite into (must be in your scope)'),
       firstName: z.string().min(1).describe('First name'),
@@ -433,11 +444,15 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       role: z
         .enum(['owner', 'admin', 'manager', 'cashier', 'waiter', 'kitchen', 'host', 'viewer'])
         .describe('Role to grant (no superadmin)'),
-      email: z.string().optional().describe('Email to send the invitation to'),
+      email: z.string().optional().describe('Email to send the invitation to (not together with pin)'),
+      pin: z
+        .string()
+        .optional()
+        .describe('PIN to enter at the terminal and POS today, no email (4-10 digits, not 8; not together with email)'),
       message: z.string().optional().describe('Optional personal message in the invite'),
       confirm: z.boolean().optional().describe('Must be true to actually send the invite; without it you get a preview'),
     },
-    async ({ venueId, firstName, lastName, role, email, message, confirm }) => {
+    async ({ venueId, firstName, lastName, role, email, pin, message, confirm }) => {
       guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
       guard.requirePermission('teams:invite', venueId) // write gate (per-venue role)
       const mappedRole = INVITE_ROLE_MAP[role]
@@ -446,7 +461,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
       // role at this venue (least-privilege on the LLM surface). teams:invite alone
       // would otherwise let a MANAGER mint an OWNER/ADMIN. requirePermission already
       // proved an access entry exists for this venue, so callerRole is defined.
-      const callerLevel = ROLE_HIERARCHY[scope.perVenueAccess.get(venueId)?.role as StaffRole] ?? 0
+      const callerRoleEnLaSucursal = scope.perVenueAccess.get(venueId)?.role as StaffRole
+      const callerLevel = ROLE_HIERARCHY[callerRoleEnLaSucursal] ?? 0
       if ((ROLE_HIERARCHY[mappedRole] ?? 0) > callerLevel) {
         return text({
           ok: false,
@@ -454,12 +470,30 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
         })
       }
 
+      // hz:f65dda20:D3 · Propietario sólo lo da la dueña de la organización: se dice ya en la vista previa, no al confirmar.
+      if (mappedRole === StaffRole.OWNER && !(await puedeInvitarComoDuenaDeLaOrg(venueId, scope.staffId, callerRoleEnLaSucursal))) {
+        return text({ ok: false, error: SOLO_EL_DUENO_DE_LA_ORG })
+      }
+
+      // Mismo texto que el formulario del dashboard.
+      if (pin && email) {
+        return text({
+          ok: false,
+          error:
+            'Escribe sólo uno. Con PIN entra hoy a la terminal y al POS, sin correo. Con correo le llega una invitación para entrar al panel.',
+        })
+      }
+      const motivoPin = pin ? motivoPinNuevoInvalido(pin) : null
+      if (motivoPin) return text({ ok: false, error: motivoPin })
+
       if (!confirm) {
         return text({
           ok: false,
           requiresConfirmation: true,
-          preview: { name: `${firstName} ${lastName}`.trim(), role: mappedRole, email: email ?? null },
-          message: `Esto INVITARÁ a ${firstName} ${lastName} como ${mappedRole}${email ? ` y le enviará un correo a ${email}` : ''}. Vuelve a llamar con confirm:true para enviar.`,
+          preview: { name: `${firstName} ${lastName}`.trim(), role: mappedRole, email: email ?? null, withPin: !!pin },
+          message: pin
+            ? `Esto DARÁ DE ALTA a ${firstName} ${lastName} como ${mappedRole}: entra con su PIN a la terminal y al POS, sin correo. Vuelve a llamar con confirm:true para darlo de alta.`
+            : `Esto INVITARÁ a ${firstName} ${lastName} como ${mappedRole}${email ? ` y le enviará un correo a ${email}` : ''}. Vuelve a llamar con confirm:true para enviar.`,
         })
       }
 
@@ -469,7 +503,11 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
           lastName,
           role: mappedRole,
           ...(email ? { email } : {}),
+          ...(pin ? { type: 'tpv-only' as const, pin } : {}),
           ...(message ? { message } : {}),
+          // Mismos candados que el panel: rango (canAssignRole) y, para invitar como Propietario, ser dueña de la
+          // organización (hz:f65dda20:D3). Sin esto el servicio lo toma por llamada interna y no revisa nada.
+          callerRole: callerRoleEnLaSucursal,
         })
         await auditMcpWrite(scope, {
           action: 'STAFF_INVITED',
@@ -484,6 +522,8 @@ export function registerStaffTools(server: McpServer, scope: McpScope) {
             name: `${firstName} ${lastName}`.trim(),
             role: mappedRole,
             emailSent: result.emailSent,
+            isTPVOnly: result.isTPVOnly,
+            ...(result.pinConflicts ? { pinConflicts: result.pinConflicts } : {}),
             // Sólo si el correo falló (para compartirlo a mano): ver `enlaceParaQuienInvita`.
             inviteLink: enlaceParaQuienInvita(result),
           },

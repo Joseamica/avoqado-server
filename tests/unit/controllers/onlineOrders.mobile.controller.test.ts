@@ -1,6 +1,7 @@
 // H3: la resolución de permisos es la REAL de `checkPermission` (`resolveUserRoleForVenue` + `evaluateRolePermission`) sobre el
 // Prisma mockeado global: rol en `staffVenue`, permisos personalizados en `venueRolePermission`.
 import { prismaMock } from '@tests/__helpers__/setup'
+import { listaExacta } from '@tests/__helpers__/listaExacta'
 
 jest.mock('@/services/online-ordering/inbox.service', () => ({ __esModule: true, listInbox: jest.fn() }))
 jest.mock('@/services/online-ordering/presence.service', () => ({
@@ -11,7 +12,14 @@ jest.mock('@/services/online-ordering/presence.service', () => ({
   // Ronda 1: el armado del estado es el REAL (uno solo para panel, bandeja y MCP).
   storeView: jest.requireActual('@/services/online-ordering/presence.service').storeView,
 }))
-jest.mock('@/services/online-ordering/folios.service', () => ({ __esModule: true, listFolios: jest.fn() }))
+jest.mock('@/services/online-ordering/folios.service', () => ({
+  __esModule: true,
+  listFolios: jest.fn(),
+  // hz:1c2e2347:D5: el reclamo pasa antes el folio pagado a «Por entregar» (su prueba, en folios.service.test.ts) y reclama como siempre.
+  reclamarComanda: jest.fn((...a: unknown[]) =>
+    jest.requireMock('@/services/online-ordering/printClaim.service').claimOnlineOrderPrint(...a),
+  ),
+}))
 jest.mock('@/services/online-ordering/cardAlertPresence', () => ({
   __esModule: true,
   CARD_ALERT_HEADER: 'x-online-orders-card-alert',
@@ -32,9 +40,16 @@ jest.mock('@/services/online-ordering/printClaim.service', () => ({
   claimOnlineOrderPrint: jest.fn(),
   confirmOnlineOrderPrinted: jest.fn(),
 }))
+jest.mock('@/services/online-ordering/alLlegar/yaLlego.service', () => ({ __esModule: true, yaLlego: jest.fn() }))
+jest.mock('@/services/online-ordering/alLlegar/cancelar.service', () => ({ __esModule: true, cancelarGuardado: jest.fn() }))
+jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
+  __esModule: true,
+  anotarSenalDeCaja: jest.fn(),
+  terminalDeLaCaja: jest.fn(),
+}))
 
 import { listInbox } from '@/services/online-ordering/inbox.service'
-import { listFolios } from '@/services/online-ordering/folios.service'
+import { listFolios, reclamarComanda } from '@/services/online-ordering/folios.service'
 import { getAcceptingStatus, touchInboxPoll, touchToPayPoll } from '@/services/online-ordering/presence.service'
 import { pauseOnlineOrdering } from '@/services/online-ordering/settings.service'
 import {
@@ -45,7 +60,11 @@ import {
   rejectOnlineOrder,
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
+import { yaLlego as yaLlegoService } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import * as atada from '@/middlewares/conAutorizacionAtada.middleware'
+import { cancelarGuardado as cancelarGuardadoService } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
+import { anotarSenalDeCaja, terminalDeLaCaja } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import * as ctrl from '@/controllers/mobile/onlineOrders.mobile.controller'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
 
@@ -55,6 +74,17 @@ const FOLIOS = { serverTime: 'x', counts: { toPay: 0, toDeliver: 0 }, toPay: [],
 const TIENDA_ABIERTA = { status: 'OPEN', reason: null, pausedUntil: null, manualPause: false, autoPausedAt: null }
 /** La fila de `StaffVenue` que `resolveUserRoleForVenue` lee para el rol en este negocio. */
 const enElNegocio = (role: string) => ({ role, active: true, permissionSetId: null, permissionSet: null })
+/**
+ * Permisos 4e-1 (hz:1c2e2347:D7): las capas de permiso de una ruta POST real del POS, entre la validación y el controlador. Con el PIN
+ * atado es UNA capa (`conAutorizacionAtada`) que, sin `autorizacion`, corre la misma cadena de `checkPermission` de hoy.
+ */
+const capasDePermiso = (ruta: string, permisos: string[]) => {
+  const capa = (mobileRouter as any).stack.find((l: any) => l.route?.path === ruta && l.route.methods.post)
+  const capas = capa.route.stack.slice(2, -1).map((s: any) => s.handle)
+  expect(capas).toHaveLength(1)
+  expect(capas[0].requiredPermissions).toEqual(permisos)
+  return capas
+}
 
 function mock(over: { query?: object; body?: object; headers?: Record<string, string> } = {}) {
   const headers: Record<string, string> = { 'x-device-id': 'dev1', ...(over.headers ?? {}) }
@@ -83,6 +113,8 @@ beforeEach(() => {
   prismaMock.staff.findUnique.mockResolvedValue({ active: true } as any)
   prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('CASHIER') as any)
   prismaMock.venueRolePermission.findUnique.mockResolvedValue(null)
+  ;(anotarSenalDeCaja as jest.Mock).mockResolvedValue(undefined)
+  ;(terminalDeLaCaja as jest.Mock).mockResolvedValue(null)
 })
 
 describe('onlineOrders.mobile.controller', () => {
@@ -415,6 +447,8 @@ describe('onlineOrders.mobile.controller', () => {
     ;(claimOnlineOrderPrint as jest.Mock).mockResolvedValue({ claimed: true })
     const ok = mock()
     await ctrl.printClaim(ok.req, ok.res, ok.next)
+    // hz:1c2e2347:D5 (Codex r2 P2): el reclamo pasa por `reclamarComanda`, que pone al día el folio pagado antes de reclamar.
+    expect(reclamarComanda).toHaveBeenCalledWith('v1', 'ord1', 'dev1', expect.any(Date), false)
     expect(claimOnlineOrderPrint).toHaveBeenCalledWith('v1', 'ord1', 'dev1', expect.any(Date), false)
     expect(ok.res.json).toHaveBeenCalledWith({ success: true, data: { claimed: true } })
   })
@@ -463,6 +497,154 @@ describe('onlineOrders.mobile.controller', () => {
     await ctrl.pause(req, res, next)
     expect(pauseOnlineOrdering).toHaveBeenCalledWith('v1', 30, 'staff1')
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { pausedUntil: '2026-10-14T19:00:00.000Z', manualPause: false } })
+  })
+
+  it('F12 4b: «Ya llegó» pasa el guardado de la ruta, quién lo tocó y lo que la caja aceptó; todo desenlace responde 200 tal cual', async () => {
+    const desenlaces = [
+      { outcome: 'OK', orderId: 'o1', folio: 'W4K7', pagado: false, estadoFolio: 'POR_PAGAR' },
+      { outcome: 'YA_LLEGO', orderId: 'o1', folio: 'W4K7', estadoFolio: 'POR_ENTREGAR' },
+      { outcome: 'CAMBIO_DE_TOTAL', folio: 'W4K7', antes: '84.00' },
+      { outcome: 'VENCIDO', folio: 'W4K7' },
+    ]
+    for (const d of desenlaces) {
+      ;(yaLlegoService as jest.Mock).mockResolvedValueOnce(d)
+      const { req, res, next } = mock({ body: { totalAceptado: '90', quitarBeneficios: ['PUNTOS'] } })
+      req.params = { venueId: 'v1', guardadoId: 'g1' }
+      await ctrl.yaLlego(req, res, next)
+      expect(yaLlegoService).toHaveBeenLastCalledWith({
+        venueId: 'v1',
+        guardadoId: 'g1',
+        staffId: 'staff1',
+        totalAceptado: '90',
+        quitarBeneficios: ['PUNTOS'],
+      })
+      expect(res.status).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith({ success: true, data: d })
+      expect(next).not.toHaveBeenCalled()
+    }
+    // R1: el reloj lo lee el servicio adentro de sus candados, nunca el controlador.
+    expect((yaLlegoService as jest.Mock).mock.calls.every(([p]) => !('now' in p))).toBe(true)
+  })
+
+  it('4d-2 (Codex código r1 #1): con el PIN de un gerente, «Ya llegó» dice si ESTA sesión puede cobrar; sin PIN no agrega nada', async () => {
+    const d = { outcome: 'OK', orderId: 'o1', folio: 'W4K7', pagado: false, estadoFolio: 'POR_PAGAR' }
+    const spy = jest.spyOn(atada, 'autorizacionDelRequest')
+    try {
+      for (const [faltan, puedeCobrar] of [
+        [['payments:create', 'orders:update'], false],
+        [['orders:update'], true],
+      ] as const) {
+        spy.mockReturnValueOnce({
+          token: 't',
+          llave: 'k',
+          permisos: ['payments:create', 'orders:update'],
+          pidio: 'sv',
+          requerido: true,
+          faltan: [...faltan],
+        })
+        ;(yaLlegoService as jest.Mock).mockResolvedValueOnce(d)
+        const { req, res, next } = mock()
+        req.params = { venueId: 'v1', guardadoId: 'g1' }
+        await ctrl.yaLlego(req, res, next)
+        expect(res.json).toHaveBeenCalledWith({ success: true, data: { ...d, puedeCobrar } })
+        expect(next).not.toHaveBeenCalled()
+      }
+      ;(yaLlegoService as jest.Mock).mockResolvedValueOnce(d)
+      const sinPin = mock()
+      sinPin.req.params = { venueId: 'v1', guardadoId: 'g1' }
+      await ctrl.yaLlego(sinPin.req, sinPin.res, sinPin.next)
+      expect(sinPin.res.json).toHaveBeenCalledWith({ success: true, data: d })
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('F12 4b: «Ya llegó» sin cuerpo (la primera vez) no inventa total ni beneficios; un error del servicio (p. ej. el 404) va a next', async () => {
+    ;(yaLlegoService as jest.Mock).mockResolvedValueOnce({ outcome: 'CANCELADO', folio: 'W4K7' })
+    const primera = mock()
+    primera.req.params = { venueId: 'v1', guardadoId: 'g1' }
+    await ctrl.yaLlego(primera.req, primera.res, primera.next)
+    const [p] = (yaLlegoService as jest.Mock).mock.lastCall
+    expect(p).toMatchObject({ venueId: 'v1', guardadoId: 'g1', staffId: 'staff1' })
+    expect(p.totalAceptado).toBeUndefined()
+    expect(p.quitarBeneficios).toBeUndefined()
+
+    const falla = Object.assign(new Error('Pedido guardado no encontrado'), { statusCode: 404, code: 'GUARDADO_NOT_FOUND' })
+    ;(yaLlegoService as jest.Mock).mockRejectedValueOnce(falla)
+    const otra = mock()
+    otra.req.params = { venueId: 'v1', guardadoId: 'g1' }
+    await ctrl.yaLlego(otra.req, otra.res, otra.next)
+    expect(otra.next).toHaveBeenCalledWith(falla)
+    expect(otra.res.json).not.toHaveBeenCalled()
+  })
+
+  it('pedir sin caja prendida: cancelar un guardado dice la puerta (CAJA o PANEL) y quién; todo desenlace es 200; el 404 va a next', async () => {
+    for (const [handler, por] of [
+      [ctrl.cancelarGuardado, 'CAJA'],
+      [ctrl.cancelarGuardadoPanel, 'PANEL'],
+    ] as const) {
+      for (const outcome of ['CANCELADO', 'CANCELADO_POR_CLIENTA', 'YA_LLEGO', 'VENCIDO']) {
+        ;(cancelarGuardadoService as jest.Mock).mockResolvedValueOnce({ outcome })
+        const { req, res, next } = mock()
+        req.params = { venueId: 'v1', guardadoId: 'g1' }
+        await handler(req, res, next)
+        expect(cancelarGuardadoService).toHaveBeenLastCalledWith({ venueId: 'v1', guardadoId: 'g1', por, staffId: 'staff1' })
+        expect(res.status).not.toHaveBeenCalled()
+        expect(res.json).toHaveBeenCalledWith({ success: true, data: { outcome } })
+      }
+    }
+    const falla = Object.assign(new Error('Pedido guardado no encontrado'), { statusCode: 404, code: 'GUARDADO_NOT_FOUND' })
+    ;(cancelarGuardadoService as jest.Mock).mockRejectedValueOnce(falla)
+    const { req, res, next } = mock()
+    req.params = { venueId: 'v1', guardadoId: 'g1' }
+    await ctrl.cancelarGuardado(req, res, next)
+    expect(next).toHaveBeenCalledWith(falla)
+    expect(res.json).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * F12 4b: «Ya llegó» abre la cuenta del folio, así que pide lo mismo que cobrarlo: `payments:create` Y `orders:update`. La ruta
+ * REAL de la app, con el middleware y la resolución del rol reales.
+ */
+describe('POST /guardados/:guardadoId/ya-llego: los dos permisos de cobrar un folio', () => {
+  beforeEach(() => prismaMock.venueSettings.findUnique.mockResolvedValue(null))
+
+  /** Las capas de permiso de la ruta real, corridas en orden como Express: la segunda sólo si la primera dejó pasar. */
+  const pasar = async () => {
+    const permisos = capasDePermiso('/guardados/:guardadoId/ya-llego', ['payments:create', 'orders:update'])
+    const res: any = {}
+    res.status = jest.fn(() => res)
+    res.json = jest.fn(() => res)
+    const req: any = {
+      params: { venueId: 'v1', guardadoId: 'g1' },
+      body: {},
+      headers: {},
+      authContext: { userId: 'staff1' },
+      method: 'POST',
+      originalUrl: '/api/v1/mobile/venues/v1/online-orders/guardados/g1/ya-llego',
+      get: () => undefined,
+    }
+    for (const permiso of permisos) {
+      const next = jest.fn()
+      await permiso(req, res, next)
+      // `conAutorizacionAtada` encadena los dos `checkPermission` sin esperar al segundo: se deja terminar la cadena.
+      await new Promise(s => setImmediate(s))
+      if (next.mock.calls.length === 0) return { paso: false, res }
+    }
+    return { paso: true, res }
+  }
+
+  it('una cajera pasa las dos', async () => {
+    expect((await pasar()).paso).toBe(true)
+  })
+
+  it('cocina (mueve pedidos pero no cobra: orders:update sin payments:create) ⇒ 403 pidiendo payments:create', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const { paso, res } = await pasar()
+    expect(paso).toBe(false)
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'payments:create' }))
   })
 })
 
@@ -761,5 +943,330 @@ describe('toPay · el latido de la caja que avisa (D661)', () => {
     expect(panel.res.json).toHaveBeenCalledWith({ success: true, data: { ...LENTA, store: TIENDA_ABIERTA } })
     expect(apagarMarcaRapida).not.toHaveBeenCalled()
     expect(touchCardAlertPoll).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * Pedir sin caja prendida (§3.9, Task 6a): cada consulta de «Por pagar» de una app anota la señal de su caja. La caja nueva manda
+ * `x-online-orders-al-llegar: 1` (CAPAZ si cobra y abre pedidos; si no, SIN_PERMISO); la vieja sólo `x-online-orders-to-pay: 1` (VIEJA,
+ * sólo si cobra). La respuesta no cambia en 6a, y un fallo al anotar nunca le cuesta la lista a la caja.
+ */
+describe('toPay · la señal de la caja (al llegar, 6a)', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const VIEJA = { 'x-online-orders-to-pay': '1' }
+  const anotada = () => (anotarSenalDeCaja as jest.Mock).mock.calls.map(c => c[0])
+
+  it('caja nueva de una cajera (cobra y abre pedidos): CAPAZ, con la hora de entrada, el aparato y la versión de ANDROID', async () => {
+    ;(terminalDeLaCaja as jest.Mock).mockResolvedValue('t-pos')
+    const { req, res, next } = mock({ headers: { ...NUEVA, 'x-device-id': 'android-abc', 'x-app-version': '2.26.0' } })
+    await ctrl.toPay(req, res, next)
+    expect(terminalDeLaCaja).toHaveBeenCalledWith('v1', { serial: null, deviceId: 'android-abc' })
+    expect(anotada()).toEqual([
+      {
+        venueId: 'v1',
+        deviceKey: 'android-abc',
+        staffId: 'staff1',
+        tipo: 'CAPAZ',
+        at: expect.any(Date),
+        terminalId: 't-pos',
+        appVersion: '2.26.0',
+      },
+    ])
+  })
+
+  it('la cabecera nueva cuenta aunque no venga x-online-orders-to-pay (y entonces no late)', async () => {
+    const { req, res, next } = mock({ headers: { 'x-online-orders-al-llegar': '1' } })
+    await ctrl.toPay(req, res, next)
+    expect(anotada().map(a => a.tipo)).toEqual(['CAPAZ'])
+    expect(touchToPayPoll).not.toHaveBeenCalled()
+  })
+
+  it('caja nueva sin orders:update (cobra pero no abre pedidos): SIN_PERMISO', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(anotada().map(a => a.tipo)).toEqual(['SIN_PERMISO'])
+  })
+
+  it('caja nueva sin payments:create (cocina): SIN_PERMISO', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(anotada().map(a => a.tipo)).toEqual(['SIN_PERMISO'])
+  })
+
+  it('TPV vieja (PAX o Nexgo): VIEJA con su serial como aparato y su X-App-Version-Name', async () => {
+    ;(terminalDeLaCaja as jest.Mock).mockResolvedValue('t-pax')
+    const { req, res, next } = mock({
+      headers: {
+        ...VIEJA,
+        'x-device-id': '',
+        'x-terminal-serial': 'AVQD-2840744167',
+        'x-app-version-name': '2.21.3-nexgo-prod',
+        'x-app-version-code': '221',
+      },
+    })
+    await ctrl.toPay(req, res, next)
+    expect(terminalDeLaCaja).toHaveBeenCalledWith('v1', { serial: 'AVQD-2840744167', deviceId: null })
+    expect(anotada()).toEqual([
+      expect.objectContaining({ deviceKey: 'AVQD-2840744167', tipo: 'VIEJA', terminalId: 't-pax', appVersion: '2.21.3-nexgo-prod' }),
+    ])
+  })
+
+  it('sin serial ni x-device-id el aparato es la persona (staff:<id>)', async () => {
+    const { req, res, next } = mock({ headers: { ...VIEJA, 'x-device-id': '' } })
+    await ctrl.toPay(req, res, next)
+    expect(terminalDeLaCaja).toHaveBeenCalledWith('v1', { serial: null, deviceId: null })
+    expect(anotada()).toEqual([expect.objectContaining({ deviceKey: 'staff:staff1', tipo: 'VIEJA', appVersion: null })])
+  })
+
+  it('caja vieja sin payments:create no se anota (nunca sale en el aviso)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const { req, res, next } = mock({ headers: VIEJA })
+    await ctrl.toPay(req, res, next)
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+
+  it('sin cabeceras, el panel o una suplantación no anotan nada', async () => {
+    const sin = mock()
+    await ctrl.toPay(sin.req, sin.res, sin.next)
+    const panel = mock({ headers: NUEVA })
+    await ctrl.toPayPanel(panel.req, panel.res, panel.next)
+    const suplanta = mock({ headers: NUEVA })
+    suplanta.req.authContext.isImpersonating = true
+    await ctrl.toPay(suplanta.req, suplanta.res, suplanta.next)
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+
+  it('la caja vieja recibe la respuesta de hoy: la lista se pide sin la sección nueva (6b la pide sólo la cabecera nueva)', async () => {
+    const hoy = mock({ headers: VIEJA })
+    await ctrl.toPay(hoy.req, hoy.res, hoy.next)
+    expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1' })
+    expect(hoy.res.json).toHaveBeenCalledWith({ success: true, data: { ...FOLIOS, store: TIENDA_ABIERTA } })
+  })
+
+  it('si la base no deja leer los permisos, no anota nada (un tropiezo no marca «sin permiso» a la cajera) y responde igual', async () => {
+    prismaMock.staffVenue.findUnique.mockRejectedValue(new Error('db'))
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalled()
+  })
+
+  it('si falla anotar (o ubicar el aparato), la caja recibe su lista igual', async () => {
+    const sana = mock({ headers: VIEJA })
+    await ctrl.toPay(sana.req, sana.res, sana.next)
+    ;(anotarSenalDeCaja as jest.Mock).mockRejectedValue(new Error('db'))
+    const falla = mock({ headers: VIEJA })
+    await ctrl.toPay(falla.req, falla.res, falla.next)
+    ;(terminalDeLaCaja as jest.Mock).mockRejectedValue(new Error('db'))
+    const sinAparato = mock({ headers: NUEVA })
+    await ctrl.toPay(sinAparato.req, sinAparato.res, sinAparato.next)
+    expect(falla.next).not.toHaveBeenCalled()
+    expect(sinAparato.next).not.toHaveBeenCalled()
+    expect(falla.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
+    expect(sinAparato.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
+  })
+
+  it('R2-5: con la escritura de la señal colgada, la caja recibe su lista igual (nueva, vieja y con la función apagada)', async () => {
+    ;(anotarSenalDeCaja as jest.Mock).mockReturnValue(new Promise(() => {}))
+    const apagada = { status: 'OPEN', reason: null, config: { pausedUntil: null, manualPause: false, prepareOnArrival: false } }
+    for (const [headers, estado] of [
+      [NUEVA, null],
+      [VIEJA, null],
+      [NUEVA, apagada],
+    ] as const) {
+      if (estado) (getAcceptingStatus as jest.Mock).mockResolvedValue(estado)
+      const { req, res, next } = mock({ headers })
+      let reloj: NodeJS.Timeout | undefined
+      const contesto = await Promise.race([
+        ctrl.toPay(req, res, next).then(() => true),
+        new Promise(r => (reloj = setTimeout(() => r(false), 200))),
+      ])
+      clearTimeout(reloj)
+      expect(contesto).toBe(true)
+      expect(next).not.toHaveBeenCalled()
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+    }
+    expect(anotada().map(a => a.tipo)).toEqual(['CAPAZ', 'VIEJA', 'CAPAZ'])
+  })
+})
+
+/** Pedir sin caja prendida (6b, spec §3.6): quién recibe la sección «al llegar» y con qué búsqueda. */
+describe('toPay · la sección al llegar (6b)', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const VIEJA = { 'x-online-orders-to-pay': '1' }
+
+  it('caja nueva: pide la sección con la búsqueda, la sección y el cursor', async () => {
+    const { req, res, next } = mock({ query: { section: 'alLlegar', cursor: 'c', q: 'ana' }, headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1', section: 'alLlegar', cursor: 'c', alLlegar: { q: 'ana' } })
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  it('caja nueva sin búsqueda: la sección sin q', async () => {
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1', alLlegar: {} })
+  })
+
+  it('caja vieja (o sin cabeceras): ni la sección ni la búsqueda, aunque llegue un q', async () => {
+    for (const headers of [VIEJA, {}]) {
+      ;(listFolios as jest.Mock).mockClear()
+      const { req, res, next } = mock({ query: { q: 'ana' }, headers })
+      await ctrl.toPay(req, res, next)
+      expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1' })
+    }
+  })
+
+  it('el panel ve la misma sección que la caja, sin cabecera y sin anotar', async () => {
+    const { req, res, next } = mock({ query: { q: 'F-12' } })
+    await ctrl.toPayPanel(req, res, next)
+    expect(listFolios).toHaveBeenCalledWith({ venueId: 'v1', alLlegar: { q: 'F-12' } })
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * hz:1c2e2347:D4: abrir un pedido pagado con tarjeta en «Nadie» COBRA la tarjeta apartada, así que pide lo mismo que cobrar:
+ * `payments:create` además del `orders:update` de la ruta (como «Ya llegó»). Cocina de fábrica (orders:update sin payments:create)
+ * no abre ni cuenta como caja que avisa. Aceptar sin el campo (la aceptación de «Mi equipo») no cambia.
+ */
+describe('hz:1c2e2347:D4 · abrir y cobrar pide payments:create', () => {
+  beforeEach(() => {
+    prismaMock.venueSettings.findUnique.mockResolvedValue(null)
+    ;(acceptOnlineOrder as jest.Mock).mockResolvedValue({ outcome: 'OK', status: 'ACCEPTED', estimatedReadyAt: 'x' })
+  })
+  const abrir = () => {
+    const m = mock({ body: { abrirPagadoEnLinea: true } })
+    Object.assign(m.req, {
+      headers: {} as Record<string, string>,
+      method: 'POST',
+      originalUrl: '/api/v1/mobile/venues/v1/online-orders/ord1/accept',
+      get: () => undefined,
+    })
+    return m
+  }
+
+  it('una cajera (payments:create) abre: se cobra como siempre', async () => {
+    const a = abrir()
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.objectContaining({ orderId: 'ord1', abrirPagadoEnLinea: true }))
+    expect(a.res.json).toHaveBeenCalledWith({ success: true, data: { status: 'ACCEPTED', estimatedReadyAt: 'x' } })
+  })
+
+  it('cocina (orders:update sin payments:create) ⇒ 403 pidiendo payments:create y no se cobra nada', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = abrir()
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).not.toHaveBeenCalled()
+    expect(a.res.status).toHaveBeenCalledWith(403)
+    expect(a.res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'payments:create' }))
+    expect(a.next).not.toHaveBeenCalled()
+  })
+
+  it('cocina con el PIN del gerente para payments:create abre (el mismo PIN de siempre)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    prismaMock.venueSettings.findUnique.mockResolvedValue({ managerPinOverrideEnabled: true } as any)
+    prismaMock.permissionOverride.updateMany.mockResolvedValue({ count: 1 } as any)
+    prismaMock.permissionOverride.findUnique.mockResolvedValue({ authorizedById: 'sv_gerente' } as any)
+    const a = abrir()
+    a.req.headers['x-permission-override'] = 'tok_gerente'
+    await ctrl.accept(a.req, a.res, a.next)
+    expect((prismaMock.permissionOverride.updateMany.mock.calls[0][0] as any).where).toMatchObject({ permission: 'payments:create' })
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.objectContaining({ abrirPagadoEnLinea: true }))
+  })
+
+  it('regresión: cocina acepta sin el campo (aceptar de «Mi equipo» sigue pidiendo sólo orders:update)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = mock({ body: {} })
+    await ctrl.accept(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.not.objectContaining({ abrirPagadoEnLinea: true }))
+    expect(a.res.json).toHaveBeenCalledWith({ success: true, data: { status: 'ACCEPTED', estimatedReadyAt: 'x' } })
+  })
+
+  it('regresión: el panel nunca abre, aunque mande el campo (acceptPanel no pide payments:create ni cobra)', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const a = abrir()
+    await ctrl.acceptPanel(a.req, a.res, a.next)
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.not.objectContaining({ abrirPagadoEnLinea: true }))
+  })
+
+  /** Codex D4 r1 #4: la ruta REAL (`orders:update`) y luego el controlador (`payments:create`), en orden, como Express. */
+  const porLaRuta = async () => {
+    const deLaRuta = capasDePermiso('/:orderId/accept', ['orders:update'])
+    const a = abrir()
+    const next = jest.fn()
+    await deLaRuta[0](a.req, a.res, next)
+    if (next.mock.calls.length === 0) return a
+    await ctrl.accept(a.req, a.res, a.next)
+    return a
+  }
+
+  it('ruta real: anfitrión (ni orders:update ni payments:create) ⇒ 403 en la ruta y no se cobra', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('HOST') as any)
+    const a = await porLaRuta()
+    expect(a.res.status).toHaveBeenCalledWith(403)
+    expect(a.res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'orders:update' }))
+    expect(acceptOnlineOrder).not.toHaveBeenCalled()
+  })
+
+  it('ruta real: cajera a la que el dueño le quitó payments:create (lista exacta) ⇒ 403 y no se cobra', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('CASHIER') as any)
+    // La lista exacta de fábrica de la cajera SIN `payments:create` (lo que guarda el editor nuevo al desmarcarlo).
+    const fabrica = listaExacta('CASHIER', [])
+    const sinCobrar = { ...fabrica, exactPermissions: fabrica.exactPermissions.filter(p => p !== 'payments:create') }
+    expect(sinCobrar.exactPermissions).toContain('orders:update')
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(sinCobrar as any)
+    const a = await porLaRuta()
+    expect(a.res.status).toHaveBeenCalledWith(403)
+    expect(a.res.json).toHaveBeenCalledWith(expect.objectContaining({ required: 'payments:create' }))
+    expect(acceptOnlineOrder).not.toHaveBeenCalled()
+  })
+
+  it('ruta real: cocina a la que el dueño le dio payments:create (lista exacta) abre y cobra', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('KITCHEN', ['payments:create']) as any)
+    const a = await porLaRuta()
+    expect(acceptOnlineOrder).toHaveBeenCalledWith(expect.objectContaining({ abrirPagadoEnLinea: true }))
+    expect(a.res.json).toHaveBeenCalledWith({ success: true, data: { status: 'ACCEPTED', estimatedReadyAt: 'x' } })
+  })
+
+  it('cocina con la cabecera de la caja que avisa NO late la marca de tarjeta (no puede abrirlas)', async () => {
+    ;(listFolios as jest.Mock).mockResolvedValue({ ...FOLIOS, pollSeconds: 30 })
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const k = mock({ headers: { 'x-online-orders-to-pay': '1', 'x-online-orders-card-alert': '1' } })
+    await ctrl.toPay(k.req, k.res, k.next)
+    expect(touchCardAlertPoll).not.toHaveBeenCalled()
+    // Una cajera sí.
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('CASHIER') as any)
+    const c = mock({ headers: { 'x-online-orders-to-pay': '1', 'x-online-orders-card-alert': '1' } })
+    await ctrl.toPay(c.req, c.res, c.next)
+    expect(touchCardAlertPoll).toHaveBeenCalledWith('v1', true)
+  })
+
+  /** Codex D4 r2 #2: de esta lista salen el timbre, el aviso y el contador de las tres apps (también de las viejas). */
+  it('cocina no recibe los pagados en línea (no le suenan ni los cuenta); la cajera sí; un tropiezo al leer el permiso los deja', async () => {
+    const tarjetas = [{ orderId: 'ord1', orderNumber: 'W1', customerName: 'Ana', total: '25.00', createdAt: 'x', cobrando: false }]
+    ;(listFolios as jest.Mock).mockResolvedValue({ ...FOLIOS, pollSeconds: 30, tarjetasPorAbrir: tarjetas })
+    const lista = async (role: string) => {
+      prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio(role) as any)
+      const m = mock({ headers: { 'x-online-orders-to-pay': '1' } })
+      await ctrl.toPay(m.req, m.res, m.next)
+      return m.res.json.mock.calls[0][0].data.tarjetasPorAbrir
+    }
+    expect(await lista('KITCHEN')).toEqual([])
+    expect(await lista('CASHIER')).toEqual(tarjetas)
+    // Cocina a la que el dueño le dio cobrar (lista exacta): sí los ve.
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue(listaExacta('KITCHEN', ['payments:create']) as any)
+    expect(await lista('KITCHEN')).toEqual(tarjetas)
+    prismaMock.venueRolePermission.findUnique.mockReset()
+    // La base no deja leer el puesto: la lista se queda (abrir lo vuelve a frenar el servidor).
+    prismaMock.staffVenue.findUnique.mockRejectedValue(new Error('db'))
+    const m = mock({ headers: { 'x-online-orders-to-pay': '1' } })
+    await ctrl.toPay(m.req, m.res, m.next)
+    expect(m.res.json.mock.calls[0][0].data.tarjetasPorAbrir).toEqual(tarjetas)
   })
 })

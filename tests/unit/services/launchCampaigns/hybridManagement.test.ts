@@ -5,6 +5,10 @@ jest.mock('@/services/access/basePlan.service', () => ({
   FREE_TIER_CODES: [],
   elPlanConcede: () => false,
 }))
+// Task 12b: «ya está incluida» y lo que se pierde leen las versiones de la oferta; aquí, la v1 (sin listas).
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  repartosPublicados: jest.fn(async () => jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1),
+}))
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
     subscriptions: { retrieve: jest.fn(), update: jest.fn() },
@@ -23,11 +27,13 @@ jest.mock('@/services/launchCampaigns/hybridSchedule', () => ({
   hybridScheduleReceipt: () => 'receipt',
 }))
 import logger from '@/config/logger'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import {
   scheduleHybridSelection,
   listHybridContracts,
   cancellationForAttempt,
   cancelHybridContract,
+  getHybridContract,
 } from '@/services/launchCampaigns/hybridManagement.service'
 const contract = {
   id: 'contract',
@@ -112,6 +118,25 @@ it('reserves another contract’s already scheduled selection even when its rene
   await expect(
     scheduleHybridSelection('venue', 'contract', 'staff', { expectedRevision: 1, featureCodes: ['LOYALTY_PROGRAM'] }),
   ).rejects.toMatchObject({ code: 'HYBRID_OFFER_COMPOSITION' })
+})
+it('(Astra 4, «Programar selección» como B) prepago confirmado con Inventario desde el 8-abr; «Programar selección» con Inventario desde el 3-abr programa como B; cobrada la renovación, la conciliación abre PREPAGO_Y_STRIPE_COBRAN_LO_MISMO con la suscripción y «Quita este cobro en Stripe»', async () => {
+  // Lo de «Programar selección»: programa igual que B aunque un PREPAGO del negocio ya traiga Inventario (no mira los prepagos).
+  // Lo que se cobra al renovar lo revisa la conciliación (tests/unit/services/planesLibres/conciliarPrepagos.test.ts, mismo título).
+  const conInventario = {
+    ...contract,
+    publication: {
+      definition: { ...contract.publication.definition, eligibleFeatureCodes: ['CFDI', 'INVENTORY_TRACKING'] },
+    },
+  }
+  prismaMock.hybridContract.findUnique.mockResolvedValue(conInventario)
+  prismaMock.contratoLocal.findMany.mockResolvedValue([
+    { id: 'cp1', tipo: 'PREPAGO', featureCodes: ['INVENTORY_TRACKING'], startsAt: new Date(Date.now() - 86400000) },
+  ])
+  const result = await scheduleHybridSelection('venue', 'contract', 'staff', { expectedRevision: 1, featureCodes: ['INVENTORY_TRACKING'] })
+  expect(result).toMatchObject({ pendingFeatureCodes: ['INVENTORY_TRACKING'], effectiveAt: contract.paidThrough.toISOString() })
+  expect(prismaMock.contratoLocal.findMany).not.toHaveBeenCalled()
+  expect(prismaMock.contratoLocal.findFirst).not.toHaveBeenCalled()
+  expect(prismaMock.capabilityGrant.updateMany).not.toHaveBeenCalled()
 })
 it('schedules exactly N from the frozen offer for the next paid period without changing current grants', async () => {
   const result = await scheduleHybridSelection('venue', 'contract', 'staff', { expectedRevision: 1, featureCodes: ['LOYALTY_PROGRAM'] })
@@ -254,4 +279,30 @@ describe('cancelHybridContract: the owner reason reaches Stripe only when the wh
   ])('%s answers 400 with a message the owner can act on', (_label, input, message) =>
     expect(cancelHybridContract('venue', 'contract', 'staff', input)).rejects.toMatchObject({ statusCode: 400, message }),
   )
+})
+
+describe('Task 12c: leer un contrato no falla por su campo opcional de pérdidas', () => {
+  const vistaSinPerdidas = async () => {
+    const view = await getHybridContract('venue', 'contract')
+    expect(view).toMatchObject({ id: 'contract', revision: 1 })
+    expect(view).not.toHaveProperty('featureCodesLostOnCancel')
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ venueId: 'venue', contractId: 'contract' }))
+  }
+  beforeEach(() => (logger.warn as jest.Mock).mockClear())
+
+  it('con la vigente dañada (503): responde como antes, sin el campo, y lo avisa', async () => {
+    ;(repartosPublicados as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('vigente dañada'), { statusCode: 503 }))
+    await vistaSinPerdidas()
+  })
+
+  it('con más accesos de los que se revisan (HYBRID_ACCESS_UNVERIFIED): responde como antes, sin el campo, y lo avisa', async () => {
+    prismaMock.venueFeature.findMany.mockResolvedValue(Array.from({ length: 201 }, (_, i) => ({ id: `vf${i}` })))
+    await vistaSinPerdidas()
+  })
+
+  it('cuando sí se puede calcular, el campo sigue llegando', async () => {
+    const view = await getHybridContract('venue', 'contract')
+    expect(view).toMatchObject({ featureCodesLostOnCancel: ['CFDI'] })
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
 })

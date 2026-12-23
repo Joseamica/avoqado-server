@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import { StaffRole } from '../security'
 import prisma from '@/utils/prismaClient'
 import { esSuperadminReal } from '@/services/access/rolVigente'
+import { esDuenoDeLaOrgEnSuSesion } from '@/services/access/duenoDeEstaOrganizacion'
 
 /**
  * Middleware to check if the user has OWNER access to the requested organization.
@@ -60,7 +61,8 @@ export const checkOwnerAccess = async (req: Request, res: Response, next: NextFu
       },
     })
 
-    if (ownerVenueInOrg) {
+    // El dueño de la organización sin ficha en sus sucursales también (hz:34572469:D1).
+    if (ownerVenueInOrg || (await esDuenoDeLaOrgEnSuSesion(req.authContext, requestedOrgId))) {
       return next()
     }
 
@@ -131,7 +133,8 @@ export const checkOrganizationAccess = (allowAdmin: boolean = false) => {
         },
       })
 
-      if (staffVenueInOrg) {
+      // El dueño de la organización sin ficha en sus sucursales también (hz:34572469:D1).
+      if (staffVenueInOrg || (await esDuenoDeLaOrgEnSuSesion(req.authContext, requestedOrgId))) {
         return next()
       }
 

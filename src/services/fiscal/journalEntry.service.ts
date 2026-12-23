@@ -69,7 +69,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 async function requireScope(venueId: string): Promise<CatalogScope> {
   const scope = await resolveScopeOrNull(venueId)
   if (!scope) {
-    throw new BadRequestError('Este local aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
+    throw new BadRequestError('Esta sucursal aún no tiene un RFC/emisor fiscal configurado. Configura la facturación (CFDI) primero.')
   }
   return scope
 }
@@ -153,8 +153,13 @@ export async function postJournalEntry(
   venueId: string,
   input: PostEntryInput,
   actor: { staffId?: string | null },
+  /** El contribuyente con el que quien llama calculó la póliza: si el RFC de la sucursal ya es otro, no se escribe. */
+  contribuyenteEsperado?: { organizationId: string; rfc: string },
 ): Promise<JournalEntryDTO> {
   const scope = await requireScope(venueId)
+  if (contribuyenteEsperado && (contribuyenteEsperado.organizationId !== scope.organizationId || contribuyenteEsperado.rfc !== scope.rfc)) {
+    throw new BadRequestError('El RFC de la sucursal cambió mientras se calculaba la póliza. Vuelve a generarla.')
+  }
 
   if (!DATE_RE.test(input.date)) throw new BadRequestError('La fecha debe tener formato AAAA-MM-DD.')
   const date = new Date(`${input.date}T12:00:00.000Z`) // mediodía UTC: el día no se corre por zona horaria

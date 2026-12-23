@@ -363,7 +363,10 @@ describe('POST /tpv/campo/entrar y /renovar', () => {
       expect(elige.status).toBe(409)
       expect(elige.body).toMatchObject({ code: 'ELIGE_SUCURSAL' })
       expect(elige.body.sucursales.map((s: any) => s.venueId).sort()).toEqual([venueId, venue2Id].sort())
-      expect(JSON.stringify(elige.body)).not.toContain(PIN)
+      // hz:7dc9092c:D11 — el cuerpo trae lo que esta prueba genera al azar (el sufijo de los nombres y los ids de las
+      // sucursales). Cuando alguno traía «4321» salía un rojo sin defecto (visto en el CI). Se quitan antes de buscar el PIN.
+      const sinLoAzaroso = [venueId, venue2Id, sufijo].reduce((texto, azar) => texto.split(azar).join(''), JSON.stringify(elige.body))
+      expect(sinLoAzaroso).not.toContain(PIN)
 
       const ajena = await entrar(c.credencial, { pin: PIN, venueId: 'cmvenueajeno000000000000' })
       expect(ajena.status).toBe(403)

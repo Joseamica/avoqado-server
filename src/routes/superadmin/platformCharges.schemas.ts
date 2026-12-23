@@ -19,12 +19,12 @@ const optionalId = z.string({ invalid_type_error: 'El identificador no es válid
 
 const CUSTOMER_TYPE_MESSAGE = 'El tipo de cliente debe ser ORGANIZATION, VENUE o STANDALONE'
 const customerType = z.enum(['ORGANIZATION', 'VENUE', 'STANDALONE'], { errorMap: () => ({ message: CUSTOMER_TYPE_MESSAGE }) })
-const FREQUENCY_MESSAGE = 'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY o ONE_TIME'
+const FREQUENCY_MESSAGE = 'La periodicidad debe ser WEEKLY, BIWEEKLY, MONTHLY, YEARLY o ONE_TIME'
 const INVOICE_MODE_MESSAGE = 'El modo de factura debe ser AUTOMATIC, MANUAL o NONE'
 const CONCEPTS_MESSAGE = 'Agrega al menos un concepto al cobro'
 const INVOICE_ID_MESSAGE = 'Elige la factura de la que sale el cobro'
 
-const frequency = z.enum(['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'ONE_TIME'], { errorMap: () => ({ message: FREQUENCY_MESSAGE }) })
+const frequency = z.enum(['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'YEARLY', 'ONE_TIME'], { errorMap: () => ({ message: FREQUENCY_MESSAGE }) })
 const invoiceMode = z.enum(['AUTOMATIC', 'MANUAL', 'NONE'], { errorMap: () => ({ message: INVOICE_MODE_MESSAGE }) })
 const ivaMode = z.enum(['WITHOUT_IVA', 'WITH_IVA'], {
   errorMap: () => ({ message: 'El IVA del concepto debe ser WITHOUT_IVA o WITH_IVA' }),

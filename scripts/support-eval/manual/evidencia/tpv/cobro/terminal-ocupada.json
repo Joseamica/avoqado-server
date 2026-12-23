@@ -1,49 +1,49 @@
 {
   "pagina": "tpv/cobro/terminal-ocupada",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "7810f438f2fdbe991f425903b941e67a7db20449",
+  "version": "2.24.1 + rama fix/d2-fase2-tpv (sin publicar)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1356,
+      "linea": 1464,
       "cita": "text = if (isRefund) \"Acerca o inserta la tarjeta para reembolso\" else \"Acerca o inserta la tarjeta\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1415,
+      "linea": 1523,
       "cita": "text = \"Ingrese su PIN\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentScreen.kt",
-      "linea": 711,
+      "linea": 808,
       "cita": "subtitle = \"No cierres esta pantalla\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 723,
+      "linea": 788,
       "cita": "onCancel = if (elapsedSeconds >= 30) {{ viewModel.cancelPayment() }} else null"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1380,
+      "linea": 1488,
       "cita": "Text(\"Cancelar\")"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/BlumonRecoveryContent.kt",
-      "linea": 56,
+      "linea": 89,
       "cita": "else -> \"Estamos confirmando el cobro\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentScreen.kt",
-      "linea": 958,
+      "linea": 1055,
       "cita": "text = \"Cobro sin confirmar\","
     },
     {
@@ -61,8 +61,14 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 985,
+      "linea": 1247,
       "cita": "val aviso = AvisoDeCobrosPendientes.texto(pendientes, ahora"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/remotepayment/BandejaServerRecovery.kt",
+      "linea": 83,
+      "cita": "\"🧾 [BandejaD] %s conciliada con el servidor (%s/%s): el aviso de «cobro sin confirmar» se apaga\","
     },
     {
       "paso": 4,
@@ -73,7 +79,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/navigation/AppNavigation.kt",
-      "linea": 383,
+      "linea": 552,
       "cita": "remotePaymentCoordinator.paymentRequests.collect { request ->"
     }
   ],
@@ -119,37 +125,37 @@
     {
       "ruta": "Si aparece «Hay otro cobro en curso en esta terminal»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/remotepayment/AvisoDeCobrosPendientes.kt",
-      "linea": 127
+      "linea": 149
     },
     {
       "ruta": "Si aparece «Hay otro cobro…»: la app pide cerrar y abrir la app si no se ve ningún cobro",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/remotepayment/AvisoDeCobrosPendientes.kt",
-      "linea": 128
+      "linea": 150
     },
     {
       "ruta": "Si aparece «Hay otro cobro…» en la PAX: el motivo de la barrera",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 3578
+      "linea": 4029
     },
     {
       "ruta": "Si aparece «Este cobro del POS NO se inició»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt",
-      "linea": 72
+      "linea": 105
     },
     {
       "ruta": "Si aparece «Este cobro del POS NO se inició»: esperar o cobrar con otra terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt",
-      "linea": 73
+      "linea": 106
     },
     {
       "ruta": "Si aparece «Este cobro del POS NO se inició» en la Nexgo",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 4394
+      "linea": 4962
     },
     {
       "ruta": "Si aparece *No se cobró* en el aviso",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/NoSeCobroDesdeElAviso.kt",
-      "linea": 210
+      "linea": 281
     }
   ],
   "aparato": {
@@ -157,7 +163,7 @@
     "fecha": "2026-11-18",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "No se provocó la terminal ocupada (dos cobros a la misma terminal). Sí se vio en la PAX (copia 2.13.2, no la 2.16.0 de la guía) el aviso de *Problemas frecuentes* «El POS canceló este cobro. No se cobró.» al cancelar desde el POS (foto en android/cobro/cancelar-cobro-en-la-terminal/3b-pax.png). Falta mandar un segundo cobro mientras la terminal tiene uno en curso."
+    "nota": "No se provocó la terminal ocupada (dos cobros a la misma terminal). Sí se vio en la PAX (copia 2.13.2, no la 2.16.0 de la guía) el aviso de *Problemas frecuentes* «El POS canceló este cobro. No se cobró.» al cancelar desde el POS (foto en android/cobro/cancelar-cobro-en-la-terminal/3b-pax.png). Falta mandar un segundo cobro mientras la terminal tiene uno en curso. 23-nov (recorrido de Cobro simple S1 en la PAX con la 2.16.0, docs/audit/2026-11-22-cobro-simple/full-testing-s1 del workspace): se vio «El POS canceló este cobro. No se cobró.» al cancelar desde el POS y al vencer el tope sin tocar la terminal; «Este cobro ya se cerró. Pídele al POS que lo vuelva a enviar.» al tocar Tarjeta en un cobro que el servidor ya había cerrado; y en el logcat, la conciliación que apaga el aviso. Sigue sin provocarse la terminal ocupada con dos cobros."
   },
   "codex": {
     "lote": 8,

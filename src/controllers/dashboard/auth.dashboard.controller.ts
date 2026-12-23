@@ -7,15 +7,19 @@ import prisma from '../../utils/prismaClient' // Corrected import path
 import { AuthenticationError, GoneError } from '../../errors/AppError'
 import { StaffRole, VenueStatus } from '@prisma/client'
 import { UpdateAccountDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
+import { motivoPinNuevoInvalido } from '../../schemas/common/pin.schema'
 import logger from '../../config/logger'
 import * as authService from '../../services/dashboard/auth.service'
 import bcrypt from 'bcrypt'
-import { DEFAULT_PERMISSIONS, getEffectiveRolePermissions } from '../../lib/permissions'
+import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
+import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
+import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
 import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
+import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
 import { verifyAccessToken } from '../../jwt.service'
 import { isJtiRevoked } from '../../utils/tokenRevocation'
@@ -27,11 +31,12 @@ import {
   cerrarSesionesNuevasPorCambioDeContrasena,
   olvidarCorteEnCache,
 } from '../../utils/passwordChangeGuard'
-import { revokeSession } from '@/services/auth/session.service'
+import { activarSiPendiente, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession, isSessionAliveCached } from '@/services/auth/sessionCache'
 import { faseDelRolloutLegacy } from '@/middlewares/authenticateToken.middleware'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
+import { SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { zonaValida } from '@/utils/datetime'
 import { resolveMasterCatalogAccess } from '@/services/master-catalog/masterCatalogAccess.service'
 
@@ -168,6 +173,28 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // cookie del alta (sucursal `pending`) recibe aquí su sesión con la sucursal real, como si hubiera tocado «Entrar».
     // Nunca tumba el estado de sesión.
     const sesion = buildAuthContextFromPayload(decoded)
+
+    // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
+    // dueño de un token SUPERADMIN, ya no es superadmin en la base: no se entrega el perfil (ni el de la persona suplantada) y
+    // se contesta «no autenticado», igual que el 401 de la API (si no, el panel iría del login al inicio, en ciclo).
+    // Si la base no contesta: 503 sin borrar la cookie (una falla no cierra la sesión; el panel conserva su estado anterior).
+    const superadmin = superadminPorConfirmar(decoded)
+    let sigueSiendoSuperadmin = true
+    if (superadmin) {
+      try {
+        sigueSiendoSuperadmin = await esSuperadminReal(superadmin)
+      } catch (error) {
+        logger.error('[AUTH] 📊 No se pudo confirmar al superadmin del token', { staffId: superadmin, error })
+        return res
+          .status(503)
+          .json({ error: 'ServiceUnavailable', message: 'No se pudo verificar tu sesión en este momento. Intenta de nuevo.' })
+      }
+    }
+    if (!sigueSiendoSuperadmin) {
+      res.clearCookie('accessToken')
+      return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
+    }
+
     if (!esSucursalReal(sesion.venueId) && !sesion.isImpersonating) {
       const sucursal = await sucursalDelAltaTerminada(sesion.userId, sesion.orgId).catch(error => {
         logger.warn('[AUTH] 📊 No se pudo revisar si el alta ya terminó', { error })
@@ -177,8 +204,10 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     }
 
     // Buscar staff con venues y organization (World-Class Pattern: Need org to detect OWNER during onboarding)
+    // hz:89b928ef:D1 (Codex r1 #2): sólo una persona ACTIVA. Dada de baja, su token de otro puesto ya no recibe el perfil (que,
+    // con una fila SUPERADMIN activa, traería la lista de todas las sucursales) mientras se guardan los cortes de su sesión.
     const staff = await prisma.staff.findUnique({
-      where: { id: decoded.sub },
+      where: { id: decoded.sub, active: true },
       select: {
         id: true,
         firstName: true,
@@ -199,6 +228,9 @@ export const getAuthStatus = async (req: Request, res: Response) => {
           select: {
             role: true,
             pin: true,
+            // El Conjunto de Permisos manda sobre el puesto, como en el login y en getUserAccess (hz:58b9ff48:D2).
+            permissionSetId: true,
+            permissionSet: true,
             venue: {
               select: {
                 id: true,
@@ -463,7 +495,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       organizationId: sv.venue.organizationId,
       organization: sv.venue.organization,
       settings: sv.venue.settings,
-      pin: sv.pin,
+      // hz:c2c36bfb:D3: en «Ver como» no sale el PIN de la persona suplantada (la identifica en la terminal); el campo se queda.
+      pin: sesion.isImpersonating ? null : sv.pin,
     }))
 
     // Create a map of venue IDs that user already has a direct relationship with
@@ -475,11 +508,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       where: {
         venueId: { in: venueIds },
       },
-      select: {
-        venueId: true,
-        role: true,
-        permissions: true,
-      },
+      select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
     })
 
     // If SUPERADMIN, fetch ALL venues in the system (including suspended/closed for management)
@@ -606,7 +635,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
         const orgVenues = await prisma.venue.findMany({
           where: {
             organizationId: { in: ownerOrgIds },
-            active: true,
+            // Suspender apaga `active`: sin esto, a su dueño se le desaparece y no puede reactivarla (hz:627e2d60:D8).
+            OR: [{ active: true }, { status: { in: SUSPENDED_VENUE_STATUSES } }],
           },
           select: {
             id: true,
@@ -737,7 +767,12 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     const enrichedVenues = directVenues.map(venue => {
       const customPerms = customRolePermissions.find(crp => crp.venueId === venue.id && crp.role === venue.role)
 
-      const permissions = getEffectiveRolePermissions(venue.role as StaffRole, customPerms?.permissions as string[] | undefined)
+      // Un Conjunto de Permisos es su lista exacta, la misma con la que autoriza el servidor (hz:58b9ff48:D2). Sin conjunto, por el
+      // lector único: una lista exacta se lee como es; una fila heredada, como siempre (hz:e255fb63:D3).
+      const asignacion = staff.venues.find(sv => sv.venue.id === venue.id)
+      const permissions = asignacion?.permissionSet
+        ? resolveStaffVenuePermissions(asignacion)
+        : efectivosDeFilaParaLaSesionDelPanel(venue.role as StaffRole, customPerms)
 
       return {
         ...venue,
@@ -956,17 +991,35 @@ export const dashboardLogoutController = async (req: Request, res: Response) => 
           // socket abierto vive aparte. Best-effort con su propio try: salir NO puede fallar
           // porque Postgres tropiece — lo peor que pasa entonces es que el token muera por
           // vencimiento, que es exactamente donde estábamos antes de este arreglo.
+          // hz:4e87da3e:D11: «en todos lados» sólo con una llave cuya sesión seguía VIVA al salir. Una llave ya revocada (robada
+          // y cerrada, aún sin vencer) no puede sacar a su dueño de todos sus aparatos. Sin `sid` (llave vieja), como siempre.
+          let sesionVivaAlSalir = !payload.sid
           if (payload.sid) {
             try {
-              await revokeSession(payload.sid, 'logout')
-              await invalidateSession(payload.sid)
+              // hz:4e87da3e:D2 (Codex código r1 #4): salir con la llave de un relevo que no se había usado es su primer uso:
+              // cierra antes a quien salía en esa tablet, como el «Cerrar sesión» del POS. En su propio try (Codex código r2 #5):
+              // si tropieza, esta sesión se revoca igual.
+              try {
+                await activarSiPendiente(payload.sid)
+              } catch (activarError) {
+                logger.error('[AUTH] 🚪 No se pudo activar el relevo de este token al cerrar sesión', activarError)
+              }
+              // hz:5e806e4b:D7: la lápida sólo si ESTA salida cerró la fila; si ya la había cerrado otro (un relevo),
+              // conserva su motivo.
+              if ((await revokeSession(payload.sid, 'logout')) === 1) {
+                sesionVivaAlSalir = true
+                await invalidateSession(payload.sid, 'logout')
+              }
               socketManager.disconnectBySession(payload.sid)
             } catch (revokeError) {
               logger.error('[AUTH] 🚪 No se pudo revocar la sesión de este token al cerrar sesión', revokeError)
             }
           }
 
-          if (wantsAllDevices) {
+          if (wantsAllDevices && !sesionVivaAlSalir) {
+            logger.warn('[AUTH] 🚪 «Cerrar sesión en todos lados» con una llave cuya sesión ya estaba cerrada: no se cierra nada más')
+          }
+          if (wantsAllDevices && sesionVivaAlSalir) {
             try {
               // 🔴 El ORDEN importa y lo destapó un test: el corte principal es este
               // `revokeAllSessions` (`Staff.sessionsRevokedAt`), que es lo que de verdad mata el
@@ -1080,7 +1133,7 @@ export async function switchVenueController(req: Request, res: Response, next: N
     // Establecer las nuevas cookies, sobrescribiendo las anteriores
     ponerCookiesDeSesion(res, accessToken, refreshToken)
 
-    res.status(200).json({ success: true, message: 'Contexto de venue actualizado correctamente.' })
+    res.status(200).json({ success: true, message: 'Contexto de sucursal actualizado correctamente.' })
   } catch (error) {
     next(error)
   }
@@ -1103,6 +1156,30 @@ export async function updateAccountController(req: Request, res: Response, next:
 
     if (!currentStaff) {
       throw new AuthenticationError('Usuario no encontrado.')
+    }
+
+    // PIN (vive en StaffVenue). La regla del PIN nuevo (nunca 8) sólo si CAMBIA: el DASHBOARD anterior reenvía el PIN guardado
+    // aunque sólo cambie el teléfono, y un PIN histórico de 8 debe seguir dejando guardar. Se revisa antes de guardar nada.
+    const venueId = req.authContext?.venueId
+    const pinValue = updateData.pin === '' || updateData.pin === null ? null : updateData.pin
+    let pinCambia = pinValue !== undefined
+    if (venueId && pinValue) {
+      const actual = await prisma.staffVenue.findFirst({ where: { staffId, venueId }, select: { pin: true } })
+      pinCambia = actual?.pin !== pinValue
+      let motivo = pinCambia ? motivoPinNuevoInvalido(pinValue) : null
+      if (motivo) {
+        // Una pestaña vieja abierta en OTRA sucursal reenvía el PIN que la persona tiene allá (la sucursal de la sesión pudo
+        // cambiar en otra pestaña). No es un cambio: se guarda lo demás y ese PIN no se escribe aquí.
+        const esSuyoEnOtra = await prisma.staffVenue.findFirst({ where: { staffId, pin: pinValue }, select: { id: true } })
+        if (esSuyoEnOtra) {
+          pinCambia = false
+          motivo = null
+        }
+      }
+      if (motivo) {
+        res.status(400).json({ success: false, message: motivo })
+        return
+      }
     }
 
     // Preparar datos de actualización
@@ -1199,11 +1276,8 @@ export async function updateAccountController(req: Request, res: Response, next:
       }
     }
 
-    // Handle PIN update (stored on StaffVenue, not Staff)
-    const venueId = req.authContext?.venueId
-    if (venueId && updateData.pin !== undefined) {
-      const pinValue = updateData.pin === '' || updateData.pin === null ? null : updateData.pin
-
+    // Handle PIN update (stored on StaffVenue, not Staff). Sin cambio no se toca.
+    if (venueId && pinValue !== undefined && pinCambia) {
       // Check PIN uniqueness in this venue (if setting a new PIN)
       if (pinValue) {
         const existingPinUser = await prisma.staffVenue.findFirst({

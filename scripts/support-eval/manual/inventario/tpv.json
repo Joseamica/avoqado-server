@@ -106,7 +106,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt:422",
       "quienLaVe": "Todos en el cobro, en «Metodo de Pago» (AngelPayPaymentScreen.kt:453, AngelPayPaymentScreen.kt:631)",
       "equipos": ["NEXGO"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/tarjeta-no-pasa-nexgo"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/tarjeta-no-pasa-nexgo", "tpv/cobro/sin-permiso-de-cobrar"]
     },
     {
       "id": "accion:nav:AngelPayPayment/reintentar",
@@ -197,7 +197,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt:207",
       "quienLaVe": "Todos en Cobrar, desde el detalle del carrito",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/clientes/agregar-cliente-a-la-venta"]
     },
     {
       "id": "accion:nav:Checkout/agregar-impuesto",
@@ -233,7 +233,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/referrals/presentation/ReferralCaptureSection.kt:116",
       "quienLaVe": "Con un cliente elegido (ReferralCaptureSection.kt:145); pide plan REFERRAL_PROGRAM (Pro) (CheckoutScreen.kt:210); necesita internet (ReferralCaptureSection.kt:128); «Forzar atribución» todavía no funciona (CheckoutScreen.kt:477)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/clientes/capturar-codigo-de-referido"]
     },
     {
       "id": "accion:nav:Checkout/configurar-favoritos",
@@ -260,7 +260,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt:224",
       "quienLaVe": "Todos en Cobrar; sin red dice «Necesita internet» (ShortcutsGridView.kt:282)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/cobro/aplicar-descuento-o-cupon"]
     },
     {
       "id": "accion:nav:Checkout/descuento",
@@ -269,7 +269,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt:216",
       "quienLaVe": "Permiso discounts:apply (CheckoutViewModel.kt:1446; «Sin permiso» ShortcutsGridView.kt:284); el descuento escrito a mano pide plan PROMOTIONS (Pro) (CheckoutScreen.kt:209)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/cobro/aplicar-descuento-o-cupon"]
     },
     {
       "id": "accion:nav:Checkout/eliminar-del-carrito",
@@ -448,7 +448,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt:850",
       "quienLaVe": "tpvSettings.showQuickPayment (WelcomeScreen.kt:840); se apaga sin caja abierta (si el negocio usa turnos de caja) o sin entrada registrada (si el negocio la exige) (WelcomeScreen.kt:671-679); no aparece en el modo simplificado de inventario serializado (WelcomeScreen.kt:685, WelcomeScreen.kt:831). Abre «Cantidad personalizada» (AmountInputBottomSheet.kt:153) y lleva al cobro",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/cobrar-en-efectivo"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/cobrar-con-tarjeta-nexgo", "tpv/cobro/cobrar-en-efectivo", "tpv/cobro/sin-permiso-de-cobrar"]
     },
     {
       "id": "accion:nav:Home/declarar-no-se-cobro",
@@ -662,7 +662,11 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/ordering/presentation/menu/GuestTab.kt:594",
       "quienLaVe": "Todos en la orden, pestaña de clientes",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": [],
+      "sinPagina": {
+        "razon": "legacy",
+        "detalle": "Pantalla de la orden de «Órdenes» (Ordenar), LEGACY: su tarjeta y pantallas se quitaron de la app (D34, PR #104, 20-nov-2026); en v2.22.3 ya no existe ActionsTab.kt ni GuestTab.kt de features/ordering/presentation/menu."
+      }
     },
     {
       "id": "accion:nav:Menu/cupones",
@@ -671,7 +675,11 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/ordering/presentation/menu/ActionsTab.kt:280",
       "quienLaVe": "Todos en la orden, pestaña de acciones",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": [],
+      "sinPagina": {
+        "razon": "legacy",
+        "detalle": "Pantalla de la orden de «Órdenes» (Ordenar), LEGACY: su tarjeta y pantallas se quitaron de la app (D34, PR #104, 20-nov-2026); en v2.22.3 ya no existe ActionsTab.kt ni GuestTab.kt de features/ordering/presentation/menu."
+      }
     },
     {
       "id": "accion:nav:Menu/descuentos",
@@ -680,7 +688,11 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/ordering/presentation/menu/ActionsTab.kt:269",
       "quienLaVe": "Permiso discounts:apply (MenuViewModel.kt:309); sin él «Sin permisos para descuentos» (ActionsTab.kt:273)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": [],
+      "sinPagina": {
+        "razon": "legacy",
+        "detalle": "Pantalla de la orden de «Órdenes» (Ordenar), LEGACY: su tarjeta y pantallas se quitaron de la app (D34, PR #104, 20-nov-2026); en v2.22.3 ya no existe ActionsTab.kt ni GuestTab.kt de features/ordering/presentation/menu."
+      }
     },
     {
       "id": "accion:nav:Menu/dividir-cuenta",
@@ -962,7 +974,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/MerchantSelectionContent.kt:422",
       "quienLaVe": "Todos en el cobro; luego «Acerca o inserta la tarjeta» (PaymentScreen.kt:1356)",
       "equipos": ["PAX"],
-      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/tarjeta-no-pasa-pax"]
+      "paginas": ["tpv/cobro/cobrar-con-tarjeta-pax", "tpv/cobro/tarjeta-no-pasa-pax", "tpv/cobro/sin-permiso-de-cobrar"]
     },
     {
       "id": "accion:nav:Payment/cobrar-en-efectivo",
@@ -1034,7 +1046,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt:2275",
       "quienLaVe": "Al aprobarse el cobro, con tpvSettings.showReceiptScreen («Opciones de Recibo», SettingsScreen.kt:304)",
       "equipos": ["PAX"],
-      "paginas": ["tpv/recibos/imprimir-y-reimprimir-recibo", "tpv/recibos/no-imprime-pax"]
+      "paginas": ["tpv/recibos/imprimir-y-reimprimir-recibo", "tpv/recibos/no-imprime-pax", "tpv/recibos/no-imprime-pax-anterior"]
     },
     {
       "id": "accion:nav:Payment/volver-al-recibo",
@@ -1043,7 +1055,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt:1011",
       "quienLaVe": "Todos, cuando sale «No se pudo imprimir» tras un cobro (PaymentScreen.kt:1004-1014)",
       "equipos": ["PAX"],
-      "paginas": ["tpv/recibos/no-imprime-pax"]
+      "paginas": ["tpv/recibos/no-imprime-pax", "tpv/recibos/no-imprime-pax-anterior"]
     },
     {
       "id": "accion:nav:Payment/verificar-venta",
@@ -1344,7 +1356,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/settings/presentation/SettingsScreen.kt:304",
       "quienLaVe": "Permiso tpv-terminal:settings: sin él, «Configuración» sale apagado en el engrane (WelcomeScreen.kt:641-649, WelcomeScreen.kt:1200-1205, SettingsBottomSheet.kt:149-150)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/recibos/no-imprime-pax"]
+      "paginas": ["tpv/recibos/no-imprime-pax", "tpv/recibos/no-imprime-pax-anterior"]
     },
     {
       "id": "accion:nav:Settings/pantalla-de-calificacion",
@@ -1672,7 +1684,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt:389",
       "quienLaVe": "Todos en el cobro de la mesa; la app no revisa permiso aquí, lo valida el servidor",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/mesas/descuento-en-la-cuenta-de-la-mesa"]
     },
     {
       "id": "accion:nav:TableCheckout/cobrar-con-tarjeta",
@@ -1717,7 +1729,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt:603",
       "quienLaVe": "Todos en el cobro de la mesa, junto a un descuento o un cargo por servicio ya aplicado; sólo con conexión (TableCheckoutScreen.kt:119-139); la app no revisa permiso aquí, lo valida el servidor",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/mesas/descuento-en-la-cuenta-de-la-mesa"]
     },
     {
       "id": "nav:TableMenu",
@@ -1836,7 +1848,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt:817",
       "quienLaVe": "Todos con la mesa abierta, en el menú de tres puntos, salvo «solo lectura» (TableOrderScreen.kt:453-482); con productos ya enviados (TableOrderScreen.kt:476)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": []
+      "paginas": ["tpv/mesas/separar-cuenta"]
     },
     {
       "id": "nav:Tables",
@@ -1846,7 +1858,7 @@
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TablesScreen.kt:181",
       "quienLaVe": "Botón «Mesas» con Modo Restaurante (TpvSettings.kt:179, WelcomeScreen.kt:869-886); plan TABLE_SERVICE (Pro): sin plan se ve apagado con «Plan Pro» (WelcomeScreen.kt:603, WelcomeScreen.kt:870-872); se apaga sin caja abierta (si el negocio usa turnos de caja) o sin entrada registrada (si el negocio la exige) (WelcomeScreen.kt:671-679)",
       "equipos": ["PAX", "NEXGO"],
-      "paginas": ["tpv/mesas/abrir-mesa-y-enviar-ronda"]
+      "paginas": ["tpv/mesas/abrir-mesa-y-enviar-ronda", "tpv/mesas/colores-de-mesa-por-tiempo"]
     },
     {
       "id": "accion:nav:Tables/abrir-mesa",
@@ -2004,6 +2016,20 @@
         "NEXGO"
       ],
       "paginas": ["tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea"]
+    },
+    {
+      "id": "extra:al-llegar-ya-llego",
+      "tipo": "accion",
+      "nombre": "Ya llegó (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:435",
+      "quienLaVe": "En «Pedidos por pagar» (recuadro del inicio «1 se prepara al llegar», core/presentation/screens/RecuadroPorPagar.kt:65), sección «Se prepara al llegar · N» al final (PorPagarScreen.kt:299), con `payments:create` y `orders:update` (features/onlineorders/presentation/PorPagarViewModel.kt:1234; avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:26-27); *Cancelar pedido* con `orders:cancel-unpaid` (:34). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 75bde08909dd0a16247e23dec3f2d3ba6ab399c9 (PR #178 de la TPV, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
+      "equipos": [
+        "PAX",
+        "NEXGO"
+      ],
+      "paginas": [
+        "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
     }
   ]
 }

@@ -2,10 +2,13 @@ import type { NextFunction, Request, Response } from 'express'
 
 import { NotFoundError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
+import { SCREEN_LOCK_TERMINAL_TYPES } from '@/services/device-capabilities.service'
 
 export interface BoundTpvSettingsTarget {
   id: string
   venueId: string
+  /** Bloqueo de pantalla: sólo en un POS de ANDROID o WINDOWS. Sale de esta misma búsqueda; lo devuelve el GET de ajustes. */
+  screenLock?: { screenLockEnabled: boolean; screenLockMinutes: number }
 }
 
 /**
@@ -24,14 +27,20 @@ export async function bindTpvSettingsTarget(req: Request, _res: Response, next: 
   try {
     const target = await prisma.terminal.findUnique({
       where: { id: req.params.tpvId },
-      select: { id: true, venueId: true },
+      select: { id: true, venueId: true, type: true, screenLockEnabled: true, screenLockMinutes: true },
     })
 
     if (!target) {
       throw new NotFoundError('Terminal no encontrada')
     }
 
-    req.tpvSettingsTarget = { id: target.id, venueId: target.venueId }
+    req.tpvSettingsTarget = {
+      id: target.id,
+      venueId: target.venueId,
+      ...(SCREEN_LOCK_TERMINAL_TYPES.includes(target.type)
+        ? { screenLock: { screenLockEnabled: target.screenLockEnabled, screenLockMinutes: target.screenLockMinutes } }
+        : {}),
+    }
     req.params.venueId = target.venueId
     next()
   } catch (error) {

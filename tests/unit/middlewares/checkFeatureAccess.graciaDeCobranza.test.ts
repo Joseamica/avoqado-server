@@ -13,6 +13,7 @@ const mockVenueFindUnique = jest.fn()
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    hybridContract: { groupBy: jest.fn().mockResolvedValue([]) }, // planDelNegocio: sin contratos de plan
     capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue([]) },
     venueFeature: {
       findFirst: (...a: unknown[]) => mockVfFindFirst(...a),
@@ -21,6 +22,12 @@ jest.mock('@/utils/prismaClient', () => ({
     venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...a) },
     staffVenue: { findFirst: jest.fn().mockResolvedValue(null) },
   },
+}))
+// Planes editables F2 (Task 10): los portones leen las versiones publicadas; esta suite prueba la regla con la v1.
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
 }))
 jest.mock('./../../../src/middlewares/checkPermission.middleware', () => ({
   resolveRequestVenueId: () => 'venue-1',

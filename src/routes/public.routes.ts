@@ -5,6 +5,7 @@ import {
   publicOffers as publicHybridOffers,
   publicOffer as publicHybridOffer,
   publicBasicPlan,
+  publicPlanOffer,
 } from '../controllers/hybridBilling.controller'
 import express, { ErrorRequestHandler, Router } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
@@ -77,6 +78,7 @@ import {
   publicVenueParamsSchema,
   publicReservationParamsSchema,
   publicCreateReservationBodySchema,
+  publicQuoteAppointmentBodySchema,
   publicCreateHoldBodySchema,
   publicHoldParamsSchema,
   getAvailabilityQuerySchema,
@@ -98,6 +100,7 @@ import {
   customerPhoneChangeRequestSchema,
   customerPhoneChangeVerifySchema,
   customerMyListSchema,
+  customerClassReservationsSchema,
   customerGiftCardClaimSchema,
 } from '../schemas/dashboard/creditPack.schema'
 import { giftCardClaimRateLimiters } from '../middlewares/gift-card-lookup-rate-limit.middleware'
@@ -129,8 +132,11 @@ import { getFeatureCatalog } from '../controllers/public/featureCatalog.public.c
 import { getPriceList, postPriceSelection } from '../controllers/public/priceList.public.controller'
 import onlineOrderingPublicRoutes from './public/onlineOrdering.public.routes'
 import { negocioPorLigaDePago, negocioPorReciboDigital, negocioPorSlug } from '../middlewares/negocioDeRutaPublica.middleware'
+import { fichaJuntadaEnRuta } from '../middlewares/fichaJuntada.middleware'
 
 const router = Router()
+// hz:95925cb6:D13: leer una ficha juntada lleva a la que quedó; cambiarla a mano responde «Ábrela de nuevo» (409).
+router.param('customerId', fichaJuntadaEnRuta)
 
 // El negocio de cada ruta pública entra al contexto en cuanto la URL lo identifica (logs y candado de negocios demo).
 router.param('venueSlug', negocioPorSlug)
@@ -232,6 +238,16 @@ router.get('/basic-plan', offerReadLimit, publicBasicPlan)
 // /presentacion/precios del DASHBOARD: precios de lista vivos del SUPERADMIN (spec 2026-10-26-presentacion-de-precios).
 router.get('/price-list', offerReadLimit, getPriceList)
 router.get('/hybrid-offers/:slug', offerReadLimit, publicHybridOffer)
+// Planes editables (B4): la lectura pública de los planes pagados (correos, DASHBOARD, presentación). 🔴 Su propia instancia de
+// `rateLimit`: cada instancia lleva su cuenta, así que 600 lecturas de aquí nunca le dan 429 a `/price-list` ni a las ofertas.
+const planOfferReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 600,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+router.get('/plan-offer', planOfferReadLimit, publicPlanOffer)
 
 // CFDI stamping costs money — tight per-IP cap to prevent abuse
 const cfdiLimit = rateLimit({ windowMs: 60_000, max: 5, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
@@ -307,6 +323,15 @@ router.post(
   requireReservationsPlan,
   validateRequest(z.object({ params: publicVenueParamsSchema, body: publicCreateReservationBodySchema })),
   reservationPublicController.createReservation,
+)
+
+// hz:cf6cbc51:D1: lo que la cita paga hoy y en la cita, calculado por el SERVIDOR (la página sólo lo enseña). Sólo lee.
+router.post(
+  '/venues/:venueSlug/reservations/quote',
+  readLimit,
+  requireReservationsPlan,
+  validateRequest(z.object({ params: publicVenueParamsSchema, body: publicQuoteAppointmentBodySchema })),
+  reservationPublicController.quoteAppointment,
 )
 
 // Slot hold (Square "Cita reservada durante 9:56" countdown). Minting belongs
@@ -417,6 +442,20 @@ router.post(
   creditPackPublicController.createCheckout,
 )
 
+// ---- Kiosco: la página del celular que confirma la compra de un paquete (30-nov) ----
+//
+// Stripe regresa a la alumna a `/<slug>/compra?s=<id de la sesión>`. Sin sesión de cliente: la llave es el id de la sesión de
+// Stripe, y sólo contesta compras del KIOSCO de esa sucursal durante 48 h (el servicio). Tope propio por IP: toda la clase llega
+// por el WiFi del estudio y la página pregunta cada 2 s durante un minuto (~30 por alumna).
+const packPurchaseReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 120,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+})
+router.get('/venues/:venueSlug/pack-purchase/:sessionId', packPurchaseReadLimit, creditPackPublicController.getKioskPurchase)
+
 // ---- Kiosco: consumir el reto de check-in desde el teléfono del cliente (Fase 5) ----
 //
 // 🔴 CORS ACOTADO, a diferencia del resto de /public (que es `origin: '*'` para poder
@@ -461,6 +500,18 @@ router.get(
   authenticateCustomer,
   activarReservasSiFalta,
   customerPortalController.getPortal,
+)
+
+// Sus clases reservadas en la ventana del horario (mismas dateFrom/dateTo): «Reservada» en el horario y «¿sí quedó?» tras un error
+// de red. El mismo cerco que el portal; sin el candado de plan: leer lo ya reservado nunca se bloquea.
+router.get(
+  '/venues/:venueSlug/customer/class-reservations',
+  portalReadLimit,
+  resolveVenueBySlug,
+  authenticateCustomer,
+  activarReservasSiFalta,
+  validateRequest(customerClassReservationsSchema),
+  customerPortalController.listMyClassReservations,
 )
 
 router.patch(
@@ -832,6 +883,9 @@ const priceSelectionSchema = z.object({
         .min(1, 'Elige al menos un módulo')
         .max(50, 'Son demasiados módulos'),
       pageUri: paginaSchema,
+      // Planes editables (B2, Task 10): la versión de la lista que vio la pestaña. `z.unknown()` a propósito (b2-r3 #8): sin versión
+      // del editor se ignora (con `null` o un texto también, como hoy, que el esquema la descartaba); su forma la revisa el servicio.
+      offerVersion: z.unknown().optional(),
     })
     .refine(body => !!body.nombre || !!body.telefono, { message: 'Escribe tu nombre o tu teléfono', path: ['nombre'] }),
 })

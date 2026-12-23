@@ -108,7 +108,6 @@ beforeEach(() => {
     cancelando = cancel
     return {} as never
   })
-  mockStripe.createWinbackPromotionCode.mockResolvedValue({ code: 'REGRESA-1' } as never)
   ;(logAction as jest.Mock).mockClear()
   ;(emailService.sendPlanCancellationEmail as jest.Mock).mockClear()
   conCandadosDePostgres()
@@ -117,7 +116,7 @@ beforeEach(() => {
 const cancelaciones = () => (logAction as jest.Mock).mock.calls.filter(([e]) => e.action === 'PLAN_CANCEL_SCHEDULED')
 
 describe('«Terminar mi Pro» / «Cancelar plan» son idempotentes', () => {
-  it('🔴 doble clic: dos `/plan/downgrade` a la vez → UN cambio en Stripe, UN ActivityLog, UN correo, UN código', async () => {
+  it('🔴 doble clic: dos `/plan/downgrade` a la vez → UN cambio en Stripe, UN ActivityLog, UN correo', async () => {
     const estados = await Promise.all([
       scheduleDowngradeToFree('v1', [], { purpose: 'BASIC_PLAN' }),
       scheduleDowngradeToFree('v1', [], { purpose: 'BASIC_PLAN' }),
@@ -125,7 +124,6 @@ describe('«Terminar mi Pro» / «Cancelar plan» son idempotentes', () => {
     expect(mockStripe.setSubscriptionCancelAtPeriodEnd).toHaveBeenCalledTimes(1)
     expect(cancelaciones()).toHaveLength(1)
     expect(emailService.sendPlanCancellationEmail).toHaveBeenCalledTimes(1)
-    expect(mockStripe.createWinbackPromotionCode).toHaveBeenCalledTimes(1)
     // Los dos contestan el estado actual: el plan termina al acabar el periodo.
     expect(estados.map(e => e.cancelAtPeriodEnd)).toEqual([true, true])
   })
@@ -144,7 +142,6 @@ describe('«Terminar mi Pro» / «Cancelar plan» son idempotentes', () => {
     expect(mockStripe.setSubscriptionCancelAtPeriodEnd).not.toHaveBeenCalled()
     expect(cancelaciones()).toHaveLength(0)
     expect(emailService.sendPlanCancellationEmail).not.toHaveBeenCalled()
-    expect(mockStripe.createWinbackPromotionCode).not.toHaveBeenCalled()
   })
 
   it('regresión: la primera cancelación sí cambia Stripe, deja su ActivityLog y manda su correo', async () => {
@@ -161,8 +158,11 @@ describe('«Terminar mi Pro» / «Cancelar plan» son idempotentes', () => {
     expect((logAction as jest.Mock).mock.calls.map(([e]) => e.action)).toEqual(['PLAN_CANCEL_SCHEDULED', 'PLAN_REACTIVATED'])
   })
 
-  it('regresión: si Stripe no contesta la lectura previa, la cancelación sigue (como antes)', async () => {
+  // Hasta el 21-dic-2026 seguía a ciegas: a quien debía le decía «ya no intentaremos cobrar» sin haber detenido el cobro (hz:nube0000:nafc2676).
+  it('si Stripe no contesta la lectura previa, no se cancela a medias; al repetirlo, sí', async () => {
     mockStripe.retrievePlanSubscription.mockRejectedValueOnce(new Error('stripe caído'))
+    await expect(cancelPlan('v1', {})).rejects.toThrow('stripe caído')
+    expect(mockStripe.setSubscriptionCancelAtPeriodEnd).not.toHaveBeenCalled()
     await cancelPlan('v1', {})
     expect(mockStripe.setSubscriptionCancelAtPeriodEnd).toHaveBeenCalledWith('sub_123', true)
   })

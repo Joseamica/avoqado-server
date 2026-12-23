@@ -46,7 +46,7 @@ const supportedDisplayCapabilities = {
   // obedece lo del momento del cobro; el catálogo completo es de las terminales de COBRO
   // (`device-capabilities.service.ts`). Viaja dentro de `capabilities`, así que la proyección de la
   // lista y la del detalle tienen que seguir coincidiendo — que es justo lo que fija esta prueba.
-  configurableSettings: ['showReviewScreen', 'showTipScreen', 'tipSuggestions'],
+  configurableSettings: ['showReviewScreen', 'showTipScreen', 'tipSuggestions', 'screenLockEnabled', 'screenLockMinutes'],
 }
 
 describe('venue device capability projections', () => {
@@ -203,7 +203,9 @@ describe('Aparatos claros: la ficha trae el área que emite y los extras (campos
     const detail = await getTpvById('venue-1', 'pos-1')
 
     expect(prismaMock.terminal.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ include: { fulfillmentArea: { select: { id: true, name: true, sendsComanda: true, active: true, fulfillmentMode: true } } } }),
+      expect.objectContaining({
+        include: { fulfillmentArea: { select: { id: true, name: true, sendsComanda: true, active: true, fulfillmentMode: true } } },
+      }),
     )
     expect(detail).toEqual(
       expect.objectContaining({

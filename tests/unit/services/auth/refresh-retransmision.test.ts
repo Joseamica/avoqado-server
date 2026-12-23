@@ -26,6 +26,7 @@ beforeEach(() => {
   // pasándole el MISMO `prisma` simulado — así los asserts contra `prisma.refreshGrant.updateMany`
   // siguen viendo la llamada, igual que en `refreshGrant.service.test.ts`.
   ;(prisma.$transaction as jest.Mock).mockImplementation((fn: any) => fn(prisma))
+  ;(sessionService.revokeSession as jest.Mock).mockResolvedValue(1)
 })
 
 describe('cifrado del sucesor', () => {
@@ -106,7 +107,7 @@ describe('reutilizacion real', () => {
       expect.objectContaining({ where: expect.objectContaining({ familyId: 'f1' }) }),
     )
     expect(sessionService.revokeSession).toHaveBeenCalledWith('s1', expect.stringContaining('reuse'), expect.anything())
-    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('s1')
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('s1', 'refresh_reuse_detected')
 
     // 🔴 [Auditoría, hallazgo importante] revocarFamilia + revokeSession comparten UNA sola
     // transacción — sin esto, si el proceso muere entre las dos, la familia queda revocada

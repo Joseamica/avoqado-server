@@ -87,12 +87,14 @@ describe('N1: el script de reasignación no carga Prisma antes de elegir la base
 })
 
 describe('número de vinculación (A10): los scripts del lanzamiento eligen la base antes de cargar Prisma', () => {
-  it.each(['scripts/importar-numeros-de-vinculacion.ts', 'scripts/negar-aprobar-a-supervisores.ts'])(
-    '🔴 ningún import ESTÁTICO de %s alcanza src/utils/prismaClient',
-    script => {
-      expect(caminoHasta(join(RAIZ, script), PRISMA)).toBeNull()
-    },
-  )
+  it.each([
+    'scripts/importar-numeros-de-vinculacion.ts',
+    'scripts/negar-aprobar-a-supervisores.ts',
+    // «Permisos como Square», fase 3: el que pasa los puestos a lista exacta (se corre contra producción)
+    'scripts/permisos-f3-migrar-a-lista-exacta.ts',
+  ])('🔴 ningún import ESTÁTICO de %s alcanza src/utils/prismaClient', script => {
+    expect(caminoHasta(join(RAIZ, script), PRISMA)).toBeNull()
+  })
 })
 
 describe('cierre r1: sin ciclo entre los servicios de turnos', () => {
@@ -100,5 +102,25 @@ describe('cierre r1: sin ciclo entre los servicios de turnos', () => {
     expect(
       caminoHasta(join(RAIZ, 'src/services/dashboard/shift.dashboard.service.ts'), join(RAIZ, 'src/services/tpv/shift.tpv.service.ts')),
     ).toBeNull()
+  })
+})
+
+describe('planes editables (B1, Task 8): el nombre en Stripe no conoce al publicador', () => {
+  const PUBLICADOR = join(RAIZ, 'src/services/billing/planOfferPublisher.ts')
+  const ESCRITOR = join(RAIZ, 'src/services/billing/nombreDelPlanEnStripe.ts')
+
+  it.each(['src/jobs/plan-offer-rename.job.ts', 'src/services/billing/nombreDelPlanEnStripe.ts'])(
+    '🔴 %s no alcanza planOfferPublisher (el publicador importa al job, nunca al revés)',
+    archivo => {
+      expect(caminoHasta(join(RAIZ, archivo), PUBLICADOR)).toBeNull()
+    },
+  )
+
+  it('🔴 stripe.service no carga al escritor del nombre con un import estático (el escritor importa stripe.service)', () => {
+    expect(caminoHasta(join(RAIZ, 'src/services/stripe.service.ts'), ESCRITOR)).toBeNull()
+  })
+
+  it('control: el publicador sí alcanza al escritor del nombre (por el job)', () => {
+    expect(caminoHasta(PUBLICADOR, ESCRITOR)).not.toBeNull()
   })
 })

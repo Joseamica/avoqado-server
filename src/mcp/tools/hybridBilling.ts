@@ -114,7 +114,7 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
   )
   server.tool(
     'cancel_hybrid_contract',
-    'Detiene la renovación de un plan, función o paquete completo al terminar su período pagado. Conserva los datos y los otros contratos. Acepta un motivo opcional (reason) y un comentario (comment) que quedan en la bitácora. Requiere confirmación y la revisión vigente.',
+    'Detiene la renovación de un plan, función o paquete completo al terminar su período pagado. Conserva los datos y los otros contratos. Acepta un motivo opcional (reason) y un comentario (comment) que quedan en la bitácora. Envía en dropFeatureCodes las funciones que se pierden (featureCodesLostOnCancel de la vista previa): si al confirmar se pierde algo más, se rechaza con HYBRID_LOSSES_CHANGED. Requiere confirmación y la revisión vigente.',
     { venueId, contractId: z.string(), ...hybridCancellationBody.shape, confirm },
     async ({ venueId: id, contractId, confirm: approved, ...input }) => {
       write(id)

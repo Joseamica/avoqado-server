@@ -73,31 +73,37 @@ describe('procesador de eventos de Uber: aviso → pedido → venta aceptada', (
   })
 
   afterAll(async () => {
-    try {
-      const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
-      const ids = orders.map(o => o.id)
-      await prisma.paymentAllocation.deleteMany({
-        where: { paymentId: { in: (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id) } },
-      })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      // KdsOrder tiene FK a Venue: si no se borra, el deleteMany de venue de abajo
-      // truena y el catch de este bloque se lo traga — venues de prueba acumulándose
-      // en silencio para siempre. (KdsOrderItem cae solo, va en cascade.)
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch {
-      /* fixtures */
-    }
+    // 🔴 jest-circus corre `afterAll` aunque `beforeAll` haya lanzado: sin ids propios no se borra nada (un filtro
+    // `undefined` borraría la tabla entera).
+    if (!orgId || !venueId) return
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+    // tragaba y la organización se quedaba en la base de pruebas sin que nadie lo viera (hz:52819893:D11).
+    const orders = await prisma.order.findMany({ where: { venueId }, select: { id: true } })
+    const ids = orders.map(o => o.id)
+    await prisma.paymentAllocation.deleteMany({
+      where: { paymentId: { in: (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id) } },
+    })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    // KdsOrder tiene FK a Venue: si no se borra, el deleteMany de venue de abajo truena. (KdsOrderItem cae solo, va en
+    // cascade.)
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    // `InventoryPosting.venueId` es un escalar sin llave foránea: si no se borra aquí, se queda huérfano y nada truena.
+    await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    // El producto de relleno que crea la ingesta deja un renglón de bitácora CLASIFICADO (con `organizationId`).
+    // `ActivityLog_organizationId_fkey` es RESTRICT: sin borrarlo, la organización no se puede borrar. `venueId` no tiene
+    // llave foránea: lo suyo también se borra aquí.
+    await prisma.activityLog.deleteMany({ where: { OR: [{ organizationId: orgId }, { venueId }] } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   it('🔴 el camino completo: trae el pedido, lo ACEPTA y lo vuelve venta', async () => {

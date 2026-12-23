@@ -20,10 +20,11 @@ import { SocketEventType } from '../../communication/sockets/types'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError, ForbiddenError, InternalServerError, NotFoundError } from '../../errors/AppError'
 import { getUserAccess, hasPermission } from '../access/access.service'
+import { operaConTodosLosPermisos } from '../access/marcaBlanca'
 import { logAction } from '../dashboard/activity-log.service'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { applySalePosting, createSalePostingInTx } from '../inventory/inventoryPosting.service'
 import { computeOrderBalance, estadoDeCobroAlRecibirDinero } from '../shared/orderBalance'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
@@ -37,7 +38,8 @@ import {
 } from '../shared/paymentShiftClaim'
 import { countPriorCompletedPayments } from '../shared/priorCompletedPayments'
 import { notarDineroEnFolioCerradoEnTx } from '../shared/cuentaCancelada'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
 import { generateDigitalReceipt, generateReceiptUrl } from '../tpv/digitalReceipt.tpv.service'
 import { enqueuePaymentCommissionInTx } from '../tpv/paymentEffects.service'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
@@ -396,7 +398,9 @@ export async function initiateCryptoPayment(
       //
       // `null` es un desenlace legítimo: un negocio sin turno abierto sigue vendiendo, y el cobro se
       // registra sin turno — nunca en uno ajeno ni en uno cerrado.
-      const turnoDelNegocio = await turnoAbiertoDelNegocio(tx, venueId)
+      // Varias cajas: la caja del cobro se resuelve UNA vez y queda en el pago pendiente (`prepararCajaDelCobro` la pone en su create);
+      // al confirmar, el claim busca el turno en ESA caja (`cajaDelPago`), no en la del aparato que haya en el aviso.
+      const turnoDelNegocio = await turnoAbiertoDeLaCaja(tx, venueId, await prepararCajaDelCobro(tx, venueId, { clientCreatedAt: null }))
 
       if (!orderIdToUse) {
         // Generate order number
@@ -1119,6 +1123,9 @@ async function completeAndAttributeB4BitPaymentInTx(
     amount: Prisma.Decimal | number
     tipAmount: Prisma.Decimal | number
     processedById: string | null
+    /** Varias cajas: la caja que el pago pendiente guardó al iniciarse (el turno se busca en ella). */
+    cashRegisterId?: string | null
+    sinCaja?: boolean | null
   },
   processorPatch: Prisma.InputJsonObject,
   reconciliationEnabled: boolean,
@@ -1131,6 +1138,7 @@ async function completeAndAttributeB4BitPaymentInTx(
   const paymentAmount = payment.amount
   const paymentTipAmount = payment.tipAmount
   const paymentProcessedById = payment.processedById
+  const cajaDelPago = { cashRegisterId: payment.cashRegisterId ?? null, sinCaja: payment.sinCaja ?? null }
 
   let vales: ValesBloqueados = null
   if (paymentOrderId) {
@@ -1213,6 +1221,7 @@ async function completeAndAttributeB4BitPaymentInTx(
   const tipPesos = new Prisma.Decimal(paymentTipAmount)
   const shiftClaim = await claimShiftForCapturedPayment(tx, {
     venueId: paymentVenueId,
+    cajaDelPago,
     amountPesos,
     tipPesos,
     incrementTotalOrders: Boolean(paymentOrderId) && priorCompletedPaymentCount === 0,
@@ -1314,6 +1323,8 @@ async function settleOrderForConfirmedCryptoPayment(
     processorData: Prisma.JsonValue
     /** Quién cobró: queda como autor del vale de inventario y de su aplicación. */
     processedById: string | null
+    cashRegisterId?: string | null
+    sinCaja?: boolean | null
   },
   processorPatch: Prisma.InputJsonObject,
   reconciliationEnabled: boolean,
@@ -1533,7 +1544,7 @@ async function settleOrderForConfirmedCryptoPayment(
               })
             }
             // R8: una cuenta de tarjetas pagada con cripto activa sus sobres en la MISMA transacción.
-            await activarSobresDeCuentaPagadaEnTx(tx, {
+            await alQuedarPagadaEnTx(tx, {
               venueId: payment.venueId,
               orderId: payment.orderId,
               staffId: payment.processedById ?? null,
@@ -2021,7 +2032,9 @@ async function requireCryptoOperationAccess(staffId: string | undefined, venueId
     }
     throw error
   })
-  if (!hasPermission(access, permission)) throw new ForbiddenError('La persona no tiene permiso para esta operación')
+  if (!operaConTodosLosPermisos(access) && !hasPermission(access, permission)) {
+    throw new ForbiddenError('La persona no tiene permiso para esta operación')
+  }
 }
 
 export async function cancelCryptoPayment(input: {

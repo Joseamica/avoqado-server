@@ -9,7 +9,8 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { compItems, createOrderWithItems as crearEnTerminal, removeOrderItem } from '@/services/tpv/order.tpv.service'
 import { applyDiscountToOrder, applyManualDiscount, removeDiscountFromOrder } from '@/services/dashboard/discountEngine.service'
-import { payCashOrder, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { applyOrderDiscount, payCashOrder, removeOrderDiscount } from '@/services/mobile/order.mobile.service'
+import { cargarTotalesDelTicket } from '@/services/shared/ticketTotals'
 import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
@@ -31,7 +32,12 @@ let staffId: string, staffVenueId: string, categoriaId: string
 const productos: Record<string, string> = {}
 
 const PESOS = (v: Prisma.Decimal | number | string) => new Prisma.Decimal(v).toFixed(2)
-const filas = (orderId: string) => prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+// hz:a029cb6b:D28: un descuento a mano se llama «Descuento» y lo que escribió el personal va en `reason`; aquí se busca por ese texto.
+const filas = async (orderId: string) =>
+  (await prisma.orderDiscount.findMany({ where: { orderId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })).map(f => ({
+    ...f,
+    name: f.name === 'Descuento' && f.reason ? f.reason : f.name,
+  }))
 const montos = async (orderId: string) => (await filas(orderId)).map(f => [f.name, PESOS(f.amount)])
 const cabecera = async (orderId: string) => {
   const o = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
@@ -79,6 +85,7 @@ afterAll(async () => {
   await prisma.orderAction.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.order.deleteMany({ where: { id: { in: ordenes } } })
+  await prisma.idempotencyRequest.deleteMany({ where: { organizationId: venueId } })
   await prisma.activityLog.deleteMany({ where: { venueId } })
   await prisma.serviceCharge.deleteMany({ where: { venueId } })
   await prisma.discount.deleteMany({ where: { venueId } })
@@ -109,20 +116,22 @@ const manual = (orderId: string, tipo: 'FIXED_AMOUNT' | 'PERCENTAGE', valor: num
 
 describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mismas filas, misma cabecera)', () => {
   it.each(CAMINOS)(
-    'Codex r2 #1: $100 con fijo $50 + 10 %% (nace $5 sobre lo que queda) + fijo $45; quitar el $45 ⇒ el %% vuelve a $10 y se cobran $40 (%s)',
+    'Codex r2 #1: $100 con fijo $50 + 10 %% guardado como lo guardaba la ruta vieja ($5 sobre lo que queda; hz:f0b1dac7:D3 r1) + fijo $45; quitar el $45 ⇒ el %% vuelve a $10 y se cobran $40 (%s)',
     async camino => {
       const orderId = await cuenta([['Combo', 100]])
-      for (const [tipo, valor, nombre] of [
-        ['FIXED_AMOUNT', 50, 'Cincuenta'],
-        ['PERCENTAGE', 10, 'Diez'],
-        ['FIXED_AMOUNT', 45, 'Cuarenta y cinco'],
-      ] as const)
-        expect(await manual(orderId, tipo, valor, nombre)).toMatchObject({ success: true })
+      expect(await manual(orderId, 'FIXED_AMOUNT', 50, 'Cincuenta')).toMatchObject({ success: true })
+      expect(await manual(orderId, 'PERCENTAGE', 10, 'Diez')).toMatchObject({ success: true })
+      // Antes del arreglo, la ruta vieja guardaba el % sobre lo que quedaba: $5. Una cuenta abierta así sigue existiendo.
+      await prisma.orderDiscount.update({ where: { id: (await fila(orderId, 'Diez')).id }, data: { amount: 5 } })
+      await prisma.order.update({ where: { id: orderId }, data: { discountAmount: 55, total: 45, remainingBalance: 45 } })
+      // El fijo no toca las demás filas (como siempre): cabe en los $45 que quedan.
+      expect(await manual(orderId, 'FIXED_AMOUNT', 45, 'Cuarenta y cinco')).toMatchObject({ success: true })
       expect(await montos(orderId)).toEqual([
         ['Cincuenta', '50.00'],
         ['Diez', '5.00'],
         ['Cuarenta y cinco', '45.00'],
       ])
+      expect(await cabecera(orderId)).toEqual({ subtotal: '100.00', descuento: '100.00', total: '0.00', saldo: '0.00' })
 
       await quitar[camino](orderId, (await fila(orderId, 'Cuarenta y cinco')).id)
 
@@ -194,8 +203,10 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
       cobro: (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { paymentStatus: true } })).paymentStatus,
     })
 
-    it('quitar el $1 re-derivaría los dos 40 % a $40 y la cuenta quedaría en $20 (< $30 cobrados) ⇒ se rechaza con la causa y nada se mueve', async () => {
+    it('filas de antes de la cascada: quitar el $1 re-derivaría los dos 40 % a $40 y la cuenta quedaría en $20 (< $30 cobrados) ⇒ se rechaza con la causa y nada se mueve', async () => {
       const orderId = await conAbono()
+      // Guardadas por un SERVIDOR anterior a la cascada (hz:feb65e93:D1): sin la marca, cada % se re-deriva sobre la cuenta llena.
+      await prisma.$executeRaw`UPDATE "OrderDiscount" SET reparto = reparto - 'sobreLoRebajado' WHERE "orderId" = ${orderId} AND type = 'PERCENTAGE'`
       const antes = await foto(orderId)
       expect(antes).toEqual({
         filas: [
@@ -207,12 +218,26 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
         cobro: 'PARTIAL',
       })
 
+      // D3 «D» (hz:bfdfe409:D3): la puerta común de todo lo que baja el total, con su código y su texto.
       await expect(quitar.tpv(orderId, (await fila(orderId, 'Uno')).id)).rejects.toMatchObject({
         statusCode: 400,
-        code: 'QUITAR_DESCUENTO_BAJO_LO_COBRADO',
-        message: expect.stringContaining('Primero reembolsa lo cobrado'),
+        code: 'CUENTA_CON_ABONO',
+        message: expect.stringContaining('primero devuelve el pago'),
       })
       expect(await foto(orderId)).toEqual(antes)
+    })
+
+    it('en cascada (hz:feb65e93:D1): quitar el $1 deja el 40 % de B sobre lo que deja A ($24), la cuenta en $36 ≥ $30 cobrados, y pasa', async () => {
+      const orderId = await conAbono()
+      await quitar.tpv(orderId, (await fila(orderId, 'Uno')).id)
+      expect(await foto(orderId)).toEqual({
+        filas: [
+          ['Cuarenta A', '40.00'],
+          ['Cuarenta B', '24.00'],
+        ],
+        cabecera: { subtotal: '100.00', descuento: '64.00', total: '36.00', saldo: '6.00' },
+        cobro: 'PARTIAL',
+      })
     })
 
     it('control — con el abono, quitar un descuento que deja la cuenta arriba de lo cobrado sigue pasando en la TPV', async () => {
@@ -267,7 +292,10 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
     },
   )
 
-  it('🔴 Codex r7 #1: A $15, B $0.50 y C $0.99 regalada, 1 % de categoría ($0.16 desde D2); la cuenta NO está llena: quitar A retira el %, como develop ($0.50)', async () => {
+  // D5 (founder 8-dic «A»): aplicar ya deja el reparto que dejaría una ronda (pesos = precio de cada renglón): de los 16 centavos, 15 en A y
+  // 1 en B. Al quitar A el recorte es el de siempre (no está llena): le quita su parte y queda B con 1 % de $0.50 = $0.01 (mitad hacia
+  // arriba, D2). Antes el motor dejaba los 16 en A y quitar A lo retiraba; con una ronda antes de quitar A, develop ya daba $0.49.
+  it('🔴 Codex r7 #1 + D5: A $15, B $0.50 y C $0.99 regalada, 1 % de categoría ($0.16); la cuenta NO está llena: quitar A deja el 1 % de B ($0.01)', async () => {
     const orderId = await cuenta([
       ['Quince', 15],
       ['Medio', 0.5],
@@ -280,8 +308,8 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
 
     await removeOrderItem(venueId, orderId, (await renglonDe(orderId, productos.Quince)).id, await version(orderId))
 
-    expect((await montos(orderId)).map(([nombre]) => nombre)).not.toContain(uno.name)
-    expect(await cabecera(orderId)).toMatchObject({ total: '0.50', saldo: '0.50' })
+    expect(await montos(orderId)).toContainEqual([uno.name, '0.01'])
+    expect(await cabecera(orderId)).toMatchObject({ total: '0.49', saldo: '0.49' })
   })
 
   it('Codex r4 #2: $100.11, fijo $96, 5 % y servicio del 5 %; quitar el $96 da las mismas filas y la misma cabecera en la TPV y en el móvil', async () => {
@@ -306,5 +334,28 @@ describe('W7 A1 · B: quitar un descuento en la TPV = quitarlo en el móvil (mis
     expect(await montos(enMovil)).toEqual(await montos(enTpv))
     expect((await cabecera(enTpv)).descuento).toBe('5.01')
     expect((await cabecera(enMovil)).descuento).toBe('5.01')
+  })
+})
+
+// hz:a029cb6b:D28: lo que el personal escribió en «Razón» antes de D28 vive en `name`; el ticket de esas ventas se vuelve a pedir después.
+it('🔴 el comprobante tapa la «Razón» vieja de la terminal y conserva el «Nombre (opcional)» que puso el POS', async () => {
+  const orderId = await cuenta([['Combo', 100]])
+  await applyOrderDiscount(venueId, orderId, { type: 'FIXED_AMOUNT', value: 10, name: 'Vecinos', llave: randomUUID() }, staffId)
+  expect(await manual(orderId, 'FIXED_AMOUNT', 20, 'amigo del jefe')).toMatchObject({ success: true })
+  // Como la dejaba el SERVIDOR antes de D28.
+  await prisma.orderDiscount.updateMany({
+    where: { orderId, name: 'Descuento' },
+    data: { name: 'amigo del jefe', reason: null, nameMayBeInternal: true },
+  })
+  await payCashOrder(venueId, orderId, { amount: 7000, tip: 0, staffId, idempotencyKey: `d28-${orderId}` } as any)
+  const pago = await prisma.payment.findFirstOrThrow({ where: { orderId } })
+
+  expect(await cargarTotalesDelTicket(prisma, pago.id)).toMatchObject({
+    discount: 30,
+    total: 70,
+    discounts: [
+      { name: 'Vecinos', amount: 10 },
+      { name: 'Descuento', amount: 20 },
+    ],
   })
 })

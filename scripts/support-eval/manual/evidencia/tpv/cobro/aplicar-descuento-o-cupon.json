@@ -1,0 +1,193 @@
+{
+  "pagina": "tpv/cobro/aplicar-descuento-o-cupon",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "9d6886c2202ab256dcbd7473279d064aa762e865",
+  "version": "rama feat/permisos-4d-tpv en 9d6886c2 (la versión de la terminal que traiga el PIN del gerente en Cobrar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/InputTab.kt",
+      "linea": 16,
+      "cita": "SHORTCUTS(\"Atajos\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
+      "linea": 218,
+      "cita": "label = \"Descuento\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
+      "linea": 150,
+      "cita": "ModeChip(label = \"Porcentaje\", selected = mode == DiscountMode.PERCENT, modifier = Modifier.weight(1f)) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
+      "linea": 154,
+      "cita": "ModeChip(label = \"Monto fijo\", selected = mode == DiscountMode.AMOUNT, modifier = Modifier.weight(1f)) {"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
+      "linea": 188,
+      "cita": "label = { Text(\"Motivo (opcional)\") },"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
+      "linea": 198,
+      "cita": "text = \"Descuento: −$${String.format(java.util.Locale.US, \"%.2f\", computedCents / 100.0)}\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
+      "linea": 216,
+      "cita": "Text(if (cartState.manualDiscountCents > 0) \"Reemplazar descuento\" else \"Aplicar\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
+      "linea": 227,
+      "cita": "Text(\"Quitar descuento\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
+      "linea": 226,
+      "cita": "label = \"Cupón\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
+      "linea": 132,
+      "cita": "label = { Text(\"Código\") },"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
+      "linea": 165,
+      "cita": "Text(if (isValidating) \"Validando…\" else \"Aplicar cupón\")"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
+      "linea": 98,
+      "cita": "text = \"Aplicado: ${discount.name}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
+      "linea": 116,
+      "cita": "}) { Text(\"Quitar\") }"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/cart/CartDetailsSheet.kt",
+      "linea": 418,
+      "cita": "text = \"Total\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
+      "linea": 73,
+      "cita": "text = \"Al cobrar, un gerente lo autoriza con su PIN\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/CouponSubView.kt",
+      "linea": 65,
+      "cita": "text = \"Al cobrar, un gerente lo autoriza con su PIN\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 1673,
+      "cita": "motivo = if (d.etiqueta == \"cupon\") \"Cupón de $importe\" else \"Descuento de $importe\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "discounts:apply",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 744
+    },
+    {
+      "permiso": "coupons:redeem",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 745
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "PROMOTIONS",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutScreen.kt",
+      "linea": 212
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Cupón sin red: Necesita internet",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
+      "linea": 284
+    },
+    {
+      "afirmacion": "Descuento sin permiso y sin red: Necesita internet",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/ShortcutsGridView.kt",
+      "linea": 286
+    },
+    {
+      "afirmacion": "Cobrar sin red con el descuento sin autorizar: Necesitas conexión para pedir autorización",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 1951
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Un descuento nuevo reemplaza al actual",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/components/shortcuts/ManualDiscountSubView.kt",
+      "linea": 142
+    },
+    {
+      "ruta": "El gerente cancela el PIN: «Descuento sin autorizar» o «Cupón sin autorizar», sin crear la venta",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/checkout/presentation/CheckoutViewModel.kt",
+      "linea": 1602
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "PAX A910S y Nexgo N86 del laboratorio del Alien",
+    "version": "2.24.1, copia de QA com.jaac.avoqado_tpv.sandbox.permisos4d: la PAX en 1e3f5872 y la N86 en 9d6886c2 (con el arreglo de «Reemplazar descuento»), contra el SERVIDOR de 4d en una base propia",
+    "apkSha256": "c4f9d40deaea16effe12f06583d8a970a56daa399c235e653fd4f22af8431652",
+    "fecha": "2026-12-16",
+    "fotos": [
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p04-atajos.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p06-descuento-puesto.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p07-cobrar-pide-pin.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p09-pin-cancelado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p12-cobrado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p14-cupon-aplicado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p15-cupon-pide-pin.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p16-cupon-pin-cajera.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p17-cupon-cobrado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/n04-sin-red-atajos.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/p18-sin-red-cobrar.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/n10-con-porcentaje.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/n11-deslizado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/n13-pide-pin-34.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing/capturas/n14-cobrado-306.png"
+    ],
+    "filasCreadas": [
+      "Order cmxpt10m2000fgty5cjwgn2fd (descuento a mano, PIN del gerente)",
+      "Order cmxpt7rzv001agty530hgijxe (cupón, PIN del gerente)",
+      "Order cmxpvly3x0002gtpjc5th2j01 (descuento reemplazado, PIN del gerente, N86)"
+    ],
+    "nota": "Cajera sin «Aplicar descuentos» ni «Canjear cupones»; el PIN del gerente se pide al tocar Cobrar con el importe exacto. Sin red: «Necesita internet». Reporte: docs/audit/2026-12-15-permisos-4d-tpv/full-testing/report.md del workspace."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

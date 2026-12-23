@@ -1,0 +1,249 @@
+{
+  "type": "object",
+  "properties": {
+    "offer": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "terms": {
+              "type": "object",
+              "properties": {
+                "currency": {
+                  "type": "string",
+                  "const": "MXN"
+                },
+                "interval": {
+                  "type": "string",
+                  "enum": ["MONTHLY", "YEARLY"]
+                },
+                "price": {
+                  "type": "number",
+                  "minimum": 10,
+                  "maximum": 100000
+                },
+                "taxIncluded": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "promotionCycles": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 24
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "renewal": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "SAME_PRICE"
+                        }
+                      },
+                      "required": ["kind"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "REPRICE"
+                        },
+                        "price": {
+                          "$ref": "#/properties/offer/anyOf/0/properties/terms/properties/price"
+                        }
+                      },
+                      "required": ["kind", "price"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "END"
+                        }
+                      },
+                      "required": ["kind"],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": ["currency", "interval", "price", "taxIncluded", "promotionCycles", "renewal"],
+              "additionalProperties": false
+            },
+            "kind": {
+              "type": "string",
+              "const": "PLAN"
+            },
+            "planTier": {
+              "type": "string",
+              "enum": ["PRO", "PREMIUM"]
+            },
+            "planId": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{1,23}$"
+            },
+            "usuarios": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["schemaVersion", "terms", "kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "$ref": "#/properties/offer/anyOf/0/properties/schemaVersion"
+            },
+            "terms": {
+              "$ref": "#/properties/offer/anyOf/0/properties/terms"
+            },
+            "kind": {
+              "type": "string",
+              "const": "FEATURES"
+            },
+            "featureCodes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "minItems": 1,
+              "maxItems": 100
+            },
+            "basicPlan": {
+              "type": "boolean",
+              "const": true
+            },
+            "seatCap": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 500
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["schemaVersion", "terms", "kind", "featureCodes"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "$ref": "#/properties/offer/anyOf/0/properties/schemaVersion"
+            },
+            "terms": {
+              "$ref": "#/properties/offer/anyOf/0/properties/terms"
+            },
+            "kind": {
+              "type": "string",
+              "const": "CHOICE_BUNDLE"
+            },
+            "eligibleFeatureCodes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/properties/offer/anyOf/1/properties/featureCodes/items"
+              },
+              "minItems": 1,
+              "maxItems": 100
+            },
+            "choiceCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": ["schemaVersion", "terms", "kind", "eligibleFeatureCodes", "choiceCount"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "selectedFeatureCodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/properties/offer/anyOf/1/properties/featureCodes/items"
+      },
+      "maxItems": 100,
+      "default": []
+    },
+    "scenario": {
+      "type": "object",
+      "properties": {
+        "planTier": {
+          "type": "string",
+          "enum": ["FREE", "PRO", "PREMIUM"],
+          "default": "FREE"
+        },
+        "grantedFeatureCodes": {
+          "$ref": "#/properties/selectedFeatureCodes",
+          "default": []
+        }
+      },
+      "additionalProperties": false,
+      "default": {}
+    },
+    "catalog": {
+      "type": "object",
+      "properties": {
+        "q": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["sell", "customers", "inventory", "money", "team", "ai", "custom"]
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "default": 1
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        }
+      },
+      "additionalProperties": false,
+      "default": {}
+    },
+    "expectedDefinitionHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": ["offer"],
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

@@ -41,8 +41,9 @@ export async function renovarSesionConLaSucursal(sesion: SesionDelAlta | undefin
     const { accessToken, refreshToken, sessionId } = await authService.switchVenueForStaff(sesion.userId, sesion.orgId as string, venueId)
     const emitido = typeof sesion.emitidoMs === 'number' ? new Date(sesion.emitidoMs) : undefined
     if (await motivoDeConcesionInvalidada(sesion.userId, emitido)) {
-      await revokeSession(sessionId, 'sessions_revoked_during_onboarding')
-      await invalidateSession(sessionId)
+      const motivo = 'sessions_revoked_during_onboarding'
+      // hz:5e806e4b:D7: la lápida sólo si ESTA llamada la cerró; si el corte ya la cerró, conserva su motivo.
+      if ((await revokeSession(sessionId, motivo)) === 1) await invalidateSession(sessionId, motivo)
       return
     }
     ponerCookiesDeSesion(res, accessToken, refreshToken)

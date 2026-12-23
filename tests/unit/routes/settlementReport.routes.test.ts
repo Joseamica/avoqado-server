@@ -13,6 +13,7 @@ import request from 'supertest'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    hybridContract: { groupBy: jest.fn().mockResolvedValue([]) }, // planDelNegocio: sin contratos de plan
     staff: { findUnique: jest.fn() },
     staffVenue: { findFirst: jest.fn(), findUnique: jest.fn() },
     venue: { findUnique: jest.fn() },
@@ -22,6 +23,12 @@ jest.mock('@/utils/prismaClient', () => ({
     capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue([]) },
     venueFeature: { findFirst: jest.fn(), findMany: jest.fn() },
   },
+}))
+// Planes editables F2 (Task 10): los portones leen las versiones publicadas; esta suite prueba la regla con la v1.
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
 }))
 jest.mock('@/config/logger', () => ({
   __esModule: true,

@@ -101,7 +101,7 @@ describe('resolveShiftCashDrawer · selector inequívoco', () => {
 
     const result = await esperadoDeLaGavetaDelTurno(VENUE, { id: SHIFT, startTime: START, endTime: END }, true)
 
-    expect(result).toEqual({ esperado: 1300, sessionId: 'ligada-durante-scans', fuente: 'CAJON' })
+    expect(result).toEqual({ esperado: 1300, sessionId: 'ligada-durante-scans', fuente: 'CAJON', firmada: true })
     expect(findMany).toHaveBeenCalledTimes(2)
     const exactQueries = findFirst.mock.calls.filter(([args]: any[]) => args?.where?.shiftId === SHIFT)
     expect(exactQueries).toHaveLength(2)
@@ -109,7 +109,8 @@ describe('resolveShiftCashDrawer · selector inequívoco', () => {
   })
 
   it('una liga exacta aparecida durante los scans gana sobre la única legacy identificada', async () => {
-    const linked = drawer('exacta-concurrente', { shiftId: SHIFT, startingAmount: '700.00' })
+    // Firmada con su conteo: el esperado del corte es el firmado (actualAmount − overShort), hz:de3ca3e4:D1 plan v11 C.
+    const linked = drawer('exacta-concurrente', { shiftId: SHIFT, startingAmount: '700.00', actualAmount: '1500.00' })
     const legacy = drawer('legacy-identificada')
     const { findFirst, findMany } = world({ exactReads: [null, linked], anchor: [legacy] })
 
@@ -142,7 +143,8 @@ describe('resolveShiftCashDrawer · selector inequívoco', () => {
     expect(hydration).toEqual(
       expect.objectContaining({
         where: { id: 'ancla-unica', venueId: VENUE, shiftId: null },
-        include: { events: { orderBy: { createdAt: 'asc' } } },
+        // Lector único del corte (plan v11 C): sólo los movimientos de antes de firmar.
+        include: { events: { orderBy: { createdAt: 'asc' }, where: { posteriorAlCierre: false } } },
       }),
     )
   })

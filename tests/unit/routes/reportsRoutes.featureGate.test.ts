@@ -20,6 +20,7 @@ import request from 'supertest'
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    hybridContract: { groupBy: jest.fn().mockResolvedValue([]) }, // planDelNegocio: sin contratos de plan
     capabilityGrant: { findFirst: jest.fn().mockResolvedValue(null), groupBy: jest.fn().mockResolvedValue([]) },
     // staffVenue powers the SUPERADMIN bypass in checkFeatureAccess (requestIsSuperAdmin).
     // Without it, prisma.staffVenue is undefined → the gate throws → catch returns 500.
@@ -27,6 +28,12 @@ jest.mock('@/utils/prismaClient', () => ({
     venue: { findUnique: jest.fn() },
     venueFeature: { findFirst: jest.fn(), findMany: jest.fn() },
   },
+}))
+// Planes editables F2 (Task 10): los portones leen las versiones publicadas; esta suite prueba la regla con la v1.
+jest.mock('@/services/access/repartosDeLaOferta', () => ({
+  __esModule: true,
+  repartosPublicados: async () => jest.requireActual('@/services/access/repartoDePlanes').REPARTOS_V1,
+  olvidarRepartos: () => undefined,
 }))
 
 jest.mock('@/config/logger', () => ({

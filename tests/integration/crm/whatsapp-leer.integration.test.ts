@@ -37,6 +37,8 @@ let server: Server
 let founderToken: string
 let sellerToken: string
 let sellerEmail: string
+let yonaToken: string
+let yonaEmail: string
 const staffIds: string[] = []
 const accountIds: string[] = []
 let orgId: string
@@ -79,7 +81,7 @@ beforeAll(async () => {
   sellerEmail = `seller-${suffix}@test.mx`
   const seller = await prisma.staff.create({ data: { email: sellerEmail, firstName: 'Seller', lastName: 'WA', emailVerified: true } })
   await prisma.staffVenue.create({ data: { staffId: seller.id, venueId, role: StaffRole.VIEWER, active: true } })
-  // Every key, unclaimed (`staffId: null`): a 403 must not claim it (Codex r1 #8).
+  // Every key but «WhatsApp».
   await prisma.platformAccess.create({
     data: {
       email: sellerEmail,
@@ -101,11 +103,17 @@ beforeAll(async () => {
       createdById: founder.id,
     },
   })
-  staffIds.push(founder.id, seller.id)
+  // Yona: «Ver negocios» en todos y «WhatsApp» (1-dic), nada más.
+  yonaEmail = `yona-${suffix}@test.mx`
+  const yona = await prisma.staff.create({ data: { email: yonaEmail, firstName: 'Yona', lastName: 'WA', emailVerified: true } })
+  await prisma.staffVenue.create({ data: { staffId: yona.id, venueId, role: StaffRole.VIEWER, active: true } })
+  await prisma.platformAccess.create({ data: { email: yonaEmail, verScope: 'todos', whatsappScope: 'todos', createdById: founder.id } })
+  staffIds.push(founder.id, seller.id, yona.id)
   const sign = (sub: string, role: StaffRole) =>
     jwt.sign({ sub, orgId, venueId, role }, process.env.ACCESS_TOKEN_SECRET as string, { expiresIn: '15m' })
   founderToken = sign(founder.id, StaffRole.SUPERADMIN)
   sellerToken = sign(seller.id, StaffRole.VIEWER)
+  yonaToken = sign(yona.id, StaffRole.VIEWER)
 
   const stageId = (await getInitialStage()).id
   const account = async (name: string, phones: string[], archivedAt: Date | null = null) => {
@@ -155,7 +163,7 @@ afterAll(async () => {
     // Every delete is keyed by what this file created: a `where` with an undefined value would wipe the table.
     await prisma.crmWhatsappMessage.deleteMany({ where: { contactPhone: { in: PHONES } } })
     if (accountIds.length) await prisma.crmAccount.deleteMany({ where: { id: { in: accountIds } } })
-    await prisma.platformAccess.deleteMany({ where: { email: sellerEmail } })
+    await prisma.platformAccess.deleteMany({ where: { email: { in: [sellerEmail, yonaEmail] } } })
     if (staffIds.length) {
       await prisma.staffVenue.deleteMany({ where: { staffId: { in: staffIds } } })
       await prisma.staff.deleteMany({ where: { id: { in: staffIds } } })
@@ -168,22 +176,74 @@ afterAll(async () => {
 })
 
 describe('quién lee', () => {
-  it('caso 1: un vendedor con TODAS las llaves recibe 403 en las dos rutas, y su fila de llaves queda sin reclamar', async () => {
-    const before = await prisma.platformAccess.findUnique({ where: { email: sellerEmail }, select: { staffId: true, llavesVersion: true } })
-
+  it('caso 1: un vendedor con todas las llaves MENOS «WhatsApp» recibe 403 en las dos rutas, sin datos', async () => {
     const lista = await get(`/api/v1/crm/whatsapp/chats`, sellerToken)
     const hilo = await get(`/api/v1/crm/whatsapp/messages?phone=${encodeURIComponent(A)}`, sellerToken)
 
     expect([lista.status, hilo.status]).toEqual([403, 403])
-    expect(lista.body.code).toBe('CRM_FORBIDDEN')
+    expect(lista.body.message).toContain('«WhatsApp»')
     expect(JSON.stringify([lista.body, hilo.body])).not.toContain(P7)
-    const after = await prisma.platformAccess.findUnique({ where: { email: sellerEmail }, select: { staffId: true, llavesVersion: true } })
-    expect(after).toEqual(before)
-    expect(after?.staffId).toBeNull()
+  })
+
+  it('con la llave «WhatsApp» (1-dic) ve lo mismo que el superadmin; al quitársela, o al bajarle «Ver», 403 en la siguiente', async () => {
+    const yona = (path: string) => get(path, yonaToken)
+    const lista = await yona(`/api/v1/crm/whatsapp/chats?q=${P7}`)
+    expect([lista.status, lista.body.meta.total]).toEqual([200, 8])
+    const hilo = await yona(`/api/v1/crm/whatsapp/messages?phone=${encodeURIComponent(B)}`)
+    expect(hilo.body.data.map((m: { body: string }) => m.body)).toContain('Te paso precios')
+
+    const poner = (data: { verScope?: string; whatsappScope?: string | null }) =>
+      prisma.platformAccess.update({ where: { email: yonaEmail }, data: { ...data, llavesVersion: { increment: 1 } } })
+    try {
+      await poner({ whatsappScope: null })
+      expect((await yona(`/api/v1/crm/whatsapp/chats`)).status).toBe(403)
+      expect((await yona(`/api/v1/crm/whatsapp/messages?phone=${encodeURIComponent(B)}`)).status).toBe(403)
+      // Un valor que no es «todos» no abre nada.
+      await poner({ whatsappScope: 'propios', verScope: 'todos' })
+      expect((await yona(`/api/v1/crm/whatsapp/chats`)).status).toBe(403)
+    } finally {
+      await poner({ whatsappScope: 'todos', verScope: 'todos' })
+    }
   })
 
   it('el superadmin sí entra', async () => {
     expect((await chats({})).status).toBe(200)
+  })
+})
+
+describe('la base cuida la columna (Codex 1a r3 #1): una versión anterior del SERVIDOR no la deja prendida', () => {
+  const leer = async () => (await prisma.platformAccess.findUniqueOrThrow({ where: { email: yonaEmail } })).whatsappScope
+  // Lo que escribe el SERVIDOR anterior: no conoce `whatsappScope`, así que no lo manda.
+  const viejo = (data: { verScope?: string | null; active?: boolean }) =>
+    prisma.platformAccess.update({ where: { email: yonaEmail }, data: { ...data, llavesVersion: { increment: 1 } } })
+  const darla = () =>
+    prisma.platformAccess.update({
+      where: { email: yonaEmail },
+      data: { verScope: 'todos', whatsappScope: 'todos', active: true, llavesVersion: { increment: 1 } },
+    })
+
+  afterEach(darla)
+
+  it('bajarle «Ver» y devolvérselo no le devuelve «WhatsApp»', async () => {
+    await viejo({ verScope: 'propios' })
+    expect(await leer()).toBeNull()
+    await viejo({ verScope: 'todos' })
+    expect(await leer()).toBeNull()
+    expect((await get(`/api/v1/crm/whatsapp/chats`, yonaToken)).status).toBe(403)
+  })
+
+  it('darla de baja y volver a agregarla, tampoco', async () => {
+    await viejo({ active: false })
+    expect(await leer()).toBeNull()
+    await viejo({ active: true })
+    expect(await leer()).toBeNull()
+  })
+
+  it('con «Ver» en todos y activa, se queda; y no se puede guardar prendida sin «Ver» en todos', async () => {
+    await viejo({ verScope: 'todos' })
+    expect(await leer()).toBe('todos')
+    await prisma.platformAccess.update({ where: { email: yonaEmail }, data: { verScope: 'propios', whatsappScope: 'todos' } })
+    expect(await leer()).toBeNull()
   })
 })
 

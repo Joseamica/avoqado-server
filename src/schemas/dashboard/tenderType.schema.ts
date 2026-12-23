@@ -10,12 +10,12 @@
 import { z } from 'zod'
 
 export const tenderTypeVenueParamsSchema = z.object({
-  venueId: z.string().min(1, 'El venue es requerido'),
+  venueId: z.string().min(1, 'La sucursal es requerida'),
 })
 
 export const tenderTypeParamsSchema = z.object({
-  venueId: z.string().min(1, 'El venue es requerido'),
-  tenderTypeId: z.string().min(1, 'El tipo de pago es requerido'),
+  venueId: z.string().min(1, 'La sucursal es requerida'),
+  tenderTypeId: z.string().min(1, 'La forma de pago es requerida'),
 })
 
 const posSectionSchema = z.enum(['PRIMARY', 'MORE'], { errorMap: () => ({ message: 'La sección debe ser PRIMARY o MORE' }) })

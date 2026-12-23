@@ -165,7 +165,7 @@ export interface InitiateCryptoPaymentParams {
   staffId: string
   /**
    * @deprecated IGNORADO desde el 3-sep-2026 (aislamiento de tenant): el turno lo resuelve el
-   * SERVIDOR por `venueId` con `turnoAbiertoDelNegocio`. Se conserva —y el esquema Zod lo sigue
+   * SERVIDOR por `venueId` con `turnoAbiertoDeLaCaja`. Se conserva —y el esquema Zod lo sigue
    * aceptando— para que una app que todavía lo mande reciba 200 y no un 400.
    */
   shiftId?: string

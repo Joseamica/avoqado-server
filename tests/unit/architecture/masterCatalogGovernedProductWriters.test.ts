@@ -15,7 +15,8 @@ type ProductMutation =
   | 'sqlDelete'
 
 const EXPECTED_WRITES: Record<string, Partial<Record<ProductMutation, number>>> = {
-  'src/controllers/mobile/product.mobile.controller.ts': { create: 1, update: 1 },
+  // hz:fadcb147:D29: el 2.º update sólo vacía `cost` (pieza ↔ peso sin costo nuevo) en la MISMA transacción, tras el cerco; nunca `active`.
+  'src/controllers/mobile/product.mobile.controller.ts': { create: 1, update: 2 },
   'src/routes/tpv.routes.ts': { create: 1 },
   'src/services/cleanup/liveDemoCleanup.service.ts': { deleteMany: 1 },
   // Conector Shopify (plan v2 B1): alta y restauración con el candado en su transacción; edición sin `active`.
@@ -27,7 +28,8 @@ const EXPECTED_WRITES: Record<string, Partial<Record<ProductMutation, number>>> 
   'src/services/dashboard/printStation.dashboard.service.ts': { updateMany: 1 },
   // WHY (plan 5): deleteProduct archiva por archivarProductos (updateMany con active:false), ya no por un update propio.
   // create: 1 desde el 29-sep: se borró `createQuickAddProduct` (sin llamadores; el alta rápida real vive en tpv.routes.ts).
-  'src/services/dashboard/product.dashboard.service.ts': { create: 1, update: 1, updateMany: 2 },
+  // hz:fadcb147:D29: el 2.º update sólo vacía `cost` (pieza ↔ peso sin costo nuevo) en la MISMA transacción, tras el cerco; nunca `active`.
+  'src/services/dashboard/product.dashboard.service.ts': { create: 1, update: 2, updateMany: 2 },
   'src/services/dashboard/productInventory.service.ts': { update: 1 },
   'src/services/dashboard/productInventoryIntegration.service.ts': { update: 1 },
   // na1d52b5 (17-nov): el 6.º update es el alta por piezas en UNA transacción (`altaPorPiezasEnUnSoloPaso`): marca «por piezas» el
@@ -35,7 +37,9 @@ const EXPECTED_WRITES: Record<string, Partial<Record<ProductMutation, number>>> 
   'src/services/dashboard/productWizard.service.ts': { create: 1, update: 6, delete: 1 },
   'src/services/dashboard/venue.dashboard.service.ts': { deleteMany: 1 },
   // Rappi 2b (23-oct): el 2.º create es el producto «Envío» del venue (inactivo, sin inventario), tras el MISMO cerco del catálogo.
-  'src/services/delivery-channels/core/deliveryOrderIngestion.service.ts': { create: 2 },
+  // hz:a0119304:D1: el updateMany sólo pasa la clave SAT del «Envío» propio de 78102203 (correo) a 90101800; nunca `active`, y nunca en
+  // un producto agrupado ni ligado al catálogo maestro (dueño de esa clave): ambos van en su `where`.
+  'src/services/delivery-channels/core/deliveryOrderIngestion.service.ts': { create: 2, updateMany: 1 },
   // WHY: flag-only write on rows already FOR NO KEY UPDATE-locked; never `active` nor a catalog-governed field.
   'src/services/delivery-channels/core/deliveryReconciliation.service.ts': { sqlUpdate: 1 },
   // Negocios demo de ventas: el producto nace por createProduct; esto sólo prende el conteo de piezas (inventoryMethod, unit).

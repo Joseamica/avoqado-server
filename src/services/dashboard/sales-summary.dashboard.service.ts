@@ -1,4 +1,9 @@
 import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
+import {
+  SQL_LATERAL_DEL_ANTICIPO,
+  WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT,
+  sqlPaymentIsNotReservationPrepayment,
+} from '../reservation/reservationPrepaymentMarks'
 /**
  * Sales Summary Dashboard Service
  *
@@ -31,6 +36,8 @@ import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
 import { Prisma, TransactionCardType } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import { localInstantRaw, localWallClockRaw, utcTs, utcTsParam } from '@/utils/sqlDates'
+import { HORA_DE_CORTE, horasDesdeElCorte } from '@/utils/diaDeNegocio'
+import { truncarAlNegocioSqlRaw } from '@/utils/diaDeNegocioSql'
 
 import logger from '@/config/logger'
 import { BadRequestError } from '@/errors/AppError'
@@ -119,6 +126,18 @@ export interface SalesSummaryMetrics {
   tenderCommissions?: number
   /** D10.1 — aditivo. Cuántas devoluciones hay en `refunds` (ya no cuentan en `transactionCount`). */
   refundCount?: number
+  /**
+   * Redondeo de efectivo — aditivo (pesos con signo): lo que las cajas cobraron de más o de menos en efectivo para no dar centavos
+   * (`Payment.cashRoundingAmount`). NO es venta: las ventas, el total cobrado y la ganancia siguen con la venta exacta. Misma hora
+   * real y mismos filtros que los cobros del resumen.
+   */
+  cashRounding?: number
+  /**
+   * Carril F (hz:fefa11b6:D16.2) — aditivo, SÓLO en la vista de movimientos (filtro de método o de comercio): los cobros de esa
+   * vista sin las devoluciones, con propina (como «Cobraste» del estado del periodo). Cierra la cuenta de la pantalla al centavo:
+   * chargedAmount − refunds − platformFees − tenderCommissions = totalCollected. En la vista de ventas no se manda.
+   */
+  chargedAmount?: number
   // Tarjetas de regalo (1a, spec §7) — aditivos; sólo en la vista sin filtro de método.
   /** Tarjetas cargadas en el rango, menos sus cancelaciones. NO es venta: no está en grossSales. */
   giftCardLoads?: number
@@ -142,6 +161,11 @@ export interface SalesSummaryMetrics {
   reservationDepositsRefunded?: number
   /** Paquetes en línea cobrados en otra moneda (no se suman a los pesos de arriba). */
   packagesSoldOnlineOtherCurrencies?: Array<{ currency: string; amount: number; count: number }>
+  /**
+   * hz:fa9494ad:D14 — aditivo, sólo en la vista de ventas: «Pagado en línea» (anticipos de reserva aplicados a cuentas que ya son
+   * venta). YA está en las ventas y YA está restado de `totalCollected`: se pagó al reservar, no es dinero nuevo del rango.
+   */
+  reservationPrepaymentsApplied?: number
 }
 
 export interface PaymentMethodBreakdown {
@@ -285,7 +309,7 @@ export interface MoneyDestination {
  * en efectivo sigue entero en el cajón). Cada importe va redondeado al centavo.
  */
 export interface StatementDestinations {
-  drawer: MoneyDestination
+  drawer: DrawerDestination
   terminal: MoneyDestination
   online: MoneyDestination
   other: MoneyDestination
@@ -319,6 +343,15 @@ export interface OtherTypeBreakdown extends MoneyDestination {
 }
 
 export type StatementDestinationKey = 'drawer' | 'terminal' | 'online' | 'other'
+
+/**
+ * El cajón del estado del periodo. `cashRounding` (aditivo, pesos con signo; Codex código r2 #2): el redondeo de efectivo de los
+ * MISMOS cobros que `drawer`, también los de una cuenta que sigue abierta (el Resumen los excluye). NO va sumado a `netToReceive`
+ * (sigue con la venta exacta): «Ya en tu mano» y «Te queda» lo suman aparte.
+ */
+export interface DrawerDestination extends MoneyDestination {
+  cashRounding?: number
+}
 
 /**
  * El destino de un grupo de cobros (carril C). Orden: cajón → (sólo se registra → otros) → comercio de terminal → en línea → otros. Sin
@@ -495,7 +528,18 @@ export interface SalesSummaryFilters {
   includeChannelBreakdown?: boolean
   /** Carril G · D5: paquetes vendidos en línea y depósitos de reservas en `summary` (renglones que no son venta). */
   includePrepaid?: boolean
+  /** Carril F2 (comparar): la lectura del periodo comparado no toca el puente del QR anterior. Los demás lectores no lo pasan. */
+  skipLegacyQr?: boolean
+  /**
+   * Día de negocio (hz:117e7d39:D6): las barras por día, semana, mes y día de la semana cortan a las 4:00 a. m. (`HORA_DE_CORTE`), también
+   * las del QR anterior. Lo pasan el panel y el POS con la marca `diaDeNegocio=1` (el POS desde D12), el MCP y el correo. El rango no cambia: quien
+   * lo pide manda los instantes del día de negocio. Sin él, las barras de siempre (a medianoche).
+   */
+  diaDeNegocio?: boolean
 }
+
+/** Carril F2: contra qué se compara el Resumen de ventas (`salesSummaryComparar.ts`). */
+export type CompararCon = 'previous_period' | 'previous_year'
 
 /** Round money to cents — keeps API/MCP payloads free of float-accumulation noise. */
 const round2 = (n: number): number => Math.round(n * 100) / 100
@@ -580,7 +624,8 @@ function withPercentages(buckets: PaymentMethodBreakdown[]): PaymentMethodBreakd
  * Las COMISIONES DEL PERSONAL no usan esta exclusión (`incluirMediosDeSistema`): una venta pagada con saldo de regalo sí le genera
  * comisión a quien vendió, y ese gasto no desaparece por cómo pagó la clienta (Codex r1 del carril C2, #1).
  */
-const MEDIOS_DE_SISTEMA = ['GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT'] as const
+// hz:fa9494ad:D14: «Pagado en línea» tampoco: el cliente lo pagó al reservar.
+const MEDIOS_DE_SISTEMA = ['GIFT_CARD', 'STORE_CREDIT', 'EXCHANGE_CREDIT', 'RESERVATION_PREPAYMENT'] as const
 const WHERE_ES_DINERO: Prisma.PaymentWhereInput = {
   AND: [
     {
@@ -1222,6 +1267,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       totalCollected: amount + tips,
       netProfit: amount,
       transactionCount: legacyCount,
+      // D16.2 (Codex r5 #3): también aquí «Cobrado» (cobros aceptados del QR anterior, con propina): sin devoluciones ni comisiones.
+      chargedAmount: round2(amount + tips),
     }
 
     // For a non-summary reportType, build the time-series from legacy alone so
@@ -1235,12 +1282,14 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         parsedStartDate.toISOString(),
         parsedEndDate.toISOString(),
         reportType as LegacyPeriodReportType,
-        timezone, // no methodFilter — all legacy
+        timezone,
+        undefined, // no methodFilter — all legacy
+        filters.diaDeNegocio,
       )
       legacyUnavailable ||= legacyPeriod.unavailable
       const legacyRowsByPeriod = legacyPeriod.rows
       const legacyMap = new Map(legacyRowsByPeriod.map(r => [r.periodKey, r]))
-      const allPeriods = generateAllPeriods(reportType)
+      const allPeriods = generateAllPeriods(reportType, filters.diaDeNegocio)
       if (allPeriods.length > 0) {
         // Sum types (hourlySum/dailySum): iterate the fixed 0-23 / 0-6 buckets,
         // filling zeros for periods with no legacy rows.
@@ -1329,14 +1378,23 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // the core-metric awaits below. We need this number only when deriving
   // totalCollected/netProfit under a filter; awaiting at the derived-metrics
   // block lets the other 8 queries run concurrently with this one.
-  const paymentVolumeForFilteredPromise: Promise<number> = vistaDeMovimientos
+  // D16.2 (carril F, Codex r5 #5): el volumen y lo cobrado de la vista salen de UNA lectura (agrupada por tipo): «Cobrado» y el
+  // volumen con que se arma «Neto cobrado» no pueden ver momentos distintos de la base. `type` puede ser NULL en cobros viejos.
+  const movimientosDeLaVistaPromise: Promise<{ volumen: number; cobrado: number } | null> = vistaDeMovimientos
     ? prisma.payment
-        .aggregate({
+        .groupBy({
+          by: ['type'],
           where: enElRango({ venueId, status: 'COMPLETED' as const, ...paymentLevelFilter }),
-          _sum: { amount: true },
+          _sum: { amount: true, tipAmount: true },
         })
-        .then(r => Number(r._sum.amount || 0))
-    : Promise.resolve(0)
+        .then(grupos => ({
+          volumen: grupos.reduce((s, g) => s + Number(g._sum.amount || 0), 0),
+          // Los cobros de la vista sin devoluciones, con propina.
+          cobrado: round2(
+            grupos.filter(g => g.type !== 'REFUND').reduce((s, g) => s + Number(g._sum.amount || 0) + Number(g._sum.tipAmount || 0), 0),
+          ),
+        }))
+    : Promise.resolve(null)
 
   // ============================================================
   // Calculate Core Metrics
@@ -1381,6 +1439,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
             deferred: Prisma.Decimal | null
             unpaid: Prisma.Decimal | null
             cuentas: number | null
+            prepayment_applied: Prisma.Decimal | null
           }>
         >(
           `
@@ -1392,7 +1451,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
              SUM(comp."given_away") FILTER (WHERE cuenta.es_venta) AS comp_given_away,
              SUM("remainingBalance") FILTER (WHERE cuenta.abierta) AS deferred,
              SUM(cuenta.falta) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta) AS unpaid,
-             (COUNT(*) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta AND cuenta.falta > 0.005))::int AS cuentas
+             (COUNT(*) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta AND cuenta.falta > 0.005))::int AS cuentas,
+             SUM(anticipo.aplicado) FILTER (WHERE cuenta.es_venta) AS prepayment_applied
       FROM "Order"
       ${sqlLateralDeLaCuenta('"Order"')}
       LEFT JOIN LATERAL (
@@ -1401,6 +1461,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       LEFT JOIN LATERAL (
         SELECT SUM("discountAmount") AS given_away FROM "OrderItem" WHERE "orderId" = "Order".id AND "isCortesia" = TRUE AND total = 0
       ) comp ON TRUE
+      ${SQL_LATERAL_DEL_ANTICIPO}
       WHERE "venueId" = $1
         AND ${sqlRangoHoraReal('"Order"', utcTsParam(2), utcTsParam(3))}
         -- B3 (hz:fefa11b6:D19): sólo el prefiltro barato; quién es cuenta (también la mesa abierta de la TPV, PENDING, que antes se
@@ -1422,6 +1483,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           deferred: Number(rows[0]?.deferred ?? 0),
           unpaid: Number(rows[0]?.unpaid ?? 0),
           cuentas: Number(rows[0]?.cuentas ?? 0),
+          prepaymentApplied: Number(rows[0]?.prepayment_applied ?? 0),
         }))
     : null
 
@@ -1441,7 +1503,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     where: enElRango({
       venueId,
       type: 'REFUND' as const,
-      ...paymentLevelFilter,
+      // hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero; si la cuenta se reabre, no es devolución.
+      AND: [...filtrosDePago, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
       // Tarjetas de regalo: la cancelación de una venta de tarjetas no es devolución de mercancía (resta de «tarjetas cargadas»).
       // El REFUND de un cobro con saldo SÍ se queda: devuelve mercancía.
       // Codex r3 #1 (pedidos en línea): la devolución de una cuenta que NO cuenta como venta (cancelada o borrada) tampoco se
@@ -1450,8 +1513,10 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       // (ventas netas nulas, cobrado = suma con signo) y la devolución que sí salió se ve.
       // Codex r2 #7: en la vista de movimientos (método o comercio) TODA devolución que salió, también la cancelación de una venta de
       // tarjetas de regalo: «Total cobrado» ahí ya la resta (suma con signo) y sin esto «Devoluciones» no la explicaba.
+      // D16.2 (carril F, Codex r5 #1): en la vista de movimientos sólo lo que de verdad salió (`COMPLETED`), como el neto, que sale
+      // de los pagos `COMPLETED`: un reembolso anulado (FAILED) no es dinero devuelto. La vista de ventas no cambia aquí.
       ...(vistaDeMovimientos
-        ? {}
+        ? { status: 'COMPLETED' as const }
         : {
             order: {
               ...WHERE_ORDEN_SIN_TARJETAS,
@@ -1480,10 +1545,12 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // de un solo enunciado en SQL (el predicado no cabe en Prisma); en la vista de movimientos, como siempre.
   const cobrosDeVentas = !vistaDeMovimientos
     ? await prisma
-        .$queryRawUnsafe<Array<{ tips: Prisma.Decimal | null; cobros: number | null }>>(
+        .$queryRawUnsafe<Array<{ tips: Prisma.Decimal | null; cash_rounding: Prisma.Decimal | null; cobros: number | null }>>(
           `
     SELECT SUM(p."tipAmount") AS tips,
-           (COUNT(*) FILTER (WHERE p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}))::int AS cobros
+           SUM(p."cashRoundingAmount") AS cash_rounding,
+           (COUNT(*) FILTER (WHERE p.type IS DISTINCT FROM 'REFUND' AND ${sqlOrdenSinTarjetasTexto('p."orderId"')}
+             AND ${sqlPaymentIsNotReservationPrepayment('p').sql}))::int AS cobros
     FROM "Payment" p
     WHERE p."venueId" = $1
       AND ${sqlRangoHoraReal('p', utcTsParam(2), utcTsParam(3))}
@@ -1494,7 +1561,11 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           parsedStartDate,
           parsedEndDate,
         )
-        .then(rows => ({ tips: Number(rows[0]?.tips ?? 0), cobros: Number(rows[0]?.cobros ?? 0) }))
+        .then(rows => ({
+          tips: Number(rows[0]?.tips ?? 0),
+          cashRounding: Number(rows[0]?.cash_rounding ?? 0),
+          cobros: Number(rows[0]?.cobros ?? 0),
+        }))
     : null
   const tipsResult = vistaDeMovimientos
     ? await prisma.payment.aggregate({
@@ -1505,6 +1576,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         }),
         _sum: {
           tipAmount: true,
+          // Redondeo de efectivo: los mismos cobros que las propinas de la vista.
+          cashRoundingAmount: true,
         },
       })
     : null
@@ -1645,6 +1718,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           venueId,
           type: 'REFUND' as const,
           reopenedAmount: { gt: 0 },
+          // hz:fa9494ad:D14 (Codex c4 #1): el reverso de «Deshacer llegada» reabre el anticipo y no está en `refundsResult`: no se resta.
+          AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
           order: {
             ...WHERE_ORDEN_SIN_TARJETAS,
             status: { notIn: ['CANCELLED', 'DELETED'] as Array<'CANCELLED' | 'DELETED'> },
@@ -1653,6 +1728,9 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       })
   const refundCount = Math.max(0, Number(refundsResult._count || 0) - Number(devolucionesDeAbono || 0))
   const tips = cobrosDeVentas ? cobrosDeVentas.tips : Number(tipsResult?._sum.tipAmount || 0)
+  // Redondeo de efectivo: de los MISMOS cobros que las propinas (hora real, filtros y, en la vista de ventas, sin abonos de una cuenta
+  // abierta), así las barras por periodo suman la cabecera. Aparte de las ventas: no las mueve.
+  const cashRounding = round2(cobrosDeVentas ? cobrosDeVentas.cashRounding : Number(tipsResult?._sum.cashRoundingAmount || 0))
   const platformFees = Number(platformFeesRows[0]?.sum_fee || 0)
   const tenderCommissions = round2(Number(tenderCommissionsRows[0]?.total ?? 0))
   const staffCommissions = Number(staffCommissionsResult?._sum.netCommission || 0)
@@ -1664,15 +1742,19 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // volume directly (Payment.amount sum) rather than from netSales. The
   // promise was kicked off near the top of the function so it runs in
   // parallel with the other core-metric queries.
-  const paymentVolumeForFiltered = await paymentVolumeForFilteredPromise
+  const movimientosDeLaVista = await movimientosDeLaVistaPromise
+  const paymentVolumeForFiltered = movimientosDeLaVista?.volumen ?? 0
+  const cobradoEnLaVista = movimientosDeLaVista?.cobrado ?? null
 
   // Total Collected = Net Sales + Tips - Platform Fees - Third-party fees (D1)
   // Mexico model: taxes are already included in prices, NOT added on top
   // This represents the actual cash flow (money in account after platform fees)
+  // hz:fa9494ad:D14: «Pagado en línea» es venta pero no dinero del rango; la vista de movimientos ya no lo trae (WHERE_ES_DINERO).
+  const reservationPrepaymentsApplied = round2(grossSalesResult?.prepaymentApplied ?? 0)
   const totalCollected = vistaDeMovimientos
     ? paymentVolumeForFiltered + tips - platformFees - tenderCommissions
     : netSales !== null
-      ? netSales + tips - platformFees - tenderCommissions
+      ? netSales + tips - platformFees - tenderCommissions - reservationPrepaymentsApplied
       : 0
 
   // Net Profit = Net Sales - Platform Fees - Third-party fees - Staff Commissions
@@ -1704,6 +1786,9 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     unpaidOrders,
     tenderCommissions,
     refundCount,
+    cashRounding,
+    ...(cobradoEnLaVista !== null ? { chargedAmount: cobradoEnLaVista } : {}),
+    ...(grossSalesResult ? { reservationPrepaymentsApplied } : {}),
   }
 
   // ⚠️ MindForm legacy QR bridge. Mirrors the gate in
@@ -1717,7 +1802,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
   // be part of that total, so its outage cannot make the total incomplete either. Asking anyway copied the bridge failure
   // into a total it does not feed — a false "may be incomplete" (Codex r2 #2). Same gate as the period query below.
   // D9.1 (21-nov): with a merchant chosen nothing of the legacy QR belongs to it (it has no merchant account): not summed, not asked.
-  if (sumsLegacyQrPayments(venueId) && legacyAdmission(paymentMethod, cardType).include && !merchantAccountId) {
+  if (sumsLegacyQrPayments(venueId) && legacyAdmission(paymentMethod, cardType).include && !merchantAccountId && !filters.skipLegacyQr) {
     legacyAggregate = { amount: 0, tips: 0, count: 0 }
     const paginas = await forEachLegacyPaymentPage(
       { startDate: parsedStartDate.toISOString(), endDate: parsedEndDate.toISOString() },
@@ -1739,6 +1824,9 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       summary.transactionCount += legacyAggregate.count
       summary.totalCollected += legacyAggregate.amount + legacyAggregate.tips
       summary.netProfit += legacyAggregate.amount
+      // D16.2: lo cobrado de la vista también trae el QR anterior (cobros aceptados, con propina), para que la cuenta siga cerrando.
+      if (summary.chargedAmount !== undefined)
+        summary.chargedAmount = round2(summary.chargedAmount + legacyAggregate.amount + legacyAggregate.tips)
 
       // Order-derived totals only when NOT filtered (legacy sold real food,
       // so grossSales/netSales should include it on the unfiltered view).
@@ -1964,6 +2052,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
             refundAmount: string
             tenderCommissions: string
             cancelledOrderRefunds: string
+            cashRounding: string
           }
         >
       >`
@@ -1987,7 +2076,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
                (COUNT(*) FILTER (WHERE p."amount" = 0 AND p."tipAmount" = 0))::int AS "cortesias",
                COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND'), 0)::text AS "refundAmount",
                COALESCE(SUM(COALESCE(p."tenderCommissionAmount", 0)), 0)::text AS "tenderCommissions",
-               COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND' AND o."status" IN ('CANCELLED', 'DELETED')), 0)::text AS "cancelledOrderRefunds"
+               COALESCE(-SUM(p."amount" + p."tipAmount") FILTER (WHERE p."type" = 'REFUND' AND o."status" IN ('CANCELLED', 'DELETED')), 0)::text AS "cancelledOrderRefunds",
+               COALESCE(SUM(p."cashRoundingAmount"), 0)::text AS "cashRounding"
         FROM "Payment" p
         LEFT JOIN "TransactionCost" tc ON tc."paymentId" = p.id
         LEFT JOIN "Order" o ON o.id = p."orderId"
@@ -2001,6 +2091,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           AND ${sqlCobroNoEsSaldoDeRegalo('p')}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
           AND ${sqlNoEsDelMedioSaldoAFavor('p')}
+          AND ${sqlPaymentIsNotReservationPrepayment('p')}
         GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
       `,
       wantsBuckets
@@ -2018,6 +2109,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
           AND ${sqlCobroNoEsSaldoDeRegalo('p')}
           AND ${sqlPaymentIsNotExchangeCredit('p')}
           AND ${sqlNoEsDelMedioSaldoAFavor('p')}
+          AND ${sqlPaymentIsNotReservationPrepayment('p')}
         GROUP BY 1, 2, 3
       `
         : Promise.resolve([] as Array<GroupRow & { refunds: string }>),
@@ -2042,6 +2134,8 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
     const porTipo = new Map<string, OtherTypeBreakdown>()
     const enOtraMoneda = new Map<string, ForeignCurrencyMovement>()
     let tenderCommissionsTotal = 0
+    // Redondeo de efectivo de los cobros del destino «cajón» (Codex código r2 #2): los mismos que `drawer`, no los del Resumen.
+    let redondeoDelCajon = 0
     for (const row of completedGroups) {
       const { bucket, sub } = bucketOf(row.method, row.cardBrand, row.isIntl)
       const amt = Number(row.amount)
@@ -2101,6 +2195,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       })
       const d = destinos[destino]
       d.collected += amt + tip
+      if (destino === 'drawer') redondeoDelCajon += Number(row.cashRounding ?? 0)
       d.platformFee += feeCents
       d.refunds += refunded
       // Un cobro de $0 (una cuenta cubierta por cortesía o descuento, en la TPV o en el POS) no es dinero: no cuenta como transacción.
@@ -2267,7 +2362,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
         return { ...d, collected, platformFee, refunds: round2(d.refunds), netToReceive: round2(collected - platformFee) }
       }
       statementDestinations = {
-        drawer: redondeado(destinos.drawer),
+        drawer: { ...redondeado(destinos.drawer), cashRounding: round2(redondeoDelCajon) },
         terminal: redondeado(destinos.terminal),
         online: redondeado(destinos.online),
         other: redondeado(destinos.other),
@@ -2313,6 +2408,7 @@ export async function getSalesSummary(venueId: string, filters: SalesSummaryFilt
       merchantAccountId,
       paymentMethod,
       cardType,
+      filters.diaDeNegocio,
     )
     byPeriod = periodos.periods
     legacyUnavailable ||= periodos.legacyUnavailable
@@ -2413,7 +2509,12 @@ export interface SalesSummaryExportFilters {
   shiftId?: string
 }
 
-const round2x = (n: number | null | undefined): number | null => (n == null ? null : Math.round(n * 100) / 100)
+// Al centavo EXACTAMENTE como la pantalla, con el mismo Intl: la mitad se aleja del cero también en negativos y sobre el decimal más
+// corto del número (1.005 ⇒ 1.01, aunque 1.005 × 100 = 100.49999…). `Math.round(n * 100)` daba −4.42 y −1.00 donde la pantalla dice
+// −$4.43 y −$1.01 (full-testing W2, Codex r8 #2 del carril F).
+const formatoAlCentavo = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, useGrouping: false })
+export const alCentavoComoLaPantalla = (n: number): number => Number(formatoAlCentavo.format(n)) || 0
+const round2x = (n: number | null | undefined): number | null => (n == null ? null : alCentavoComoLaPantalla(n))
 
 const DIAS_DE_LA_SEMANA: Record<string, string> = {
   sunday: 'Domingo',
@@ -2493,6 +2594,10 @@ export function flattenSalesSummaryForExport(
     // D13.4: like the screen (staff commissions, then total collected, then net profit).
     rows.push(t('Comisiones a empleados', -s.staffCommissions))
     rows.push(t('Total cobrado', s.totalCollected))
+    // Redondeo de efectivo: aparte, sólo si hubo (no es venta ni entra a «Total cobrado»). Sale aunque el neto sea 0 si algún periodo
+    // lo movió (+$0.08 un día y −$0.08 otro): si no, el renglón desaparecía junto con los dos movimientos.
+    if (hay(s.cashRounding) || report.byPeriod?.some(p => hay(p.metrics.cashRounding)))
+      rows.push(t('Redondeo de efectivo (en el cajón, no es venta)', s.cashRounding ?? 0))
     rows.push(t('Ganancia neta', s.netProfit))
     // Tarjetas de regalo (spec §7): fuera de las ventas, cada una con su leyenda.
     if (s.giftCardLoads !== undefined) {
@@ -2599,7 +2704,11 @@ export function flattenSalesSummaryForExport(
       amount: round2x(amount),
       percentage: null,
     })
-    const teQueda = suma(d => d.netToReceive) - destinos.tenderCommissions
+    // Redondeo de efectivo: está en el cajón (no es venta), así que «Ya en tu mano» y «Te queda» lo suman, como el esperado del corte.
+    // Sale de los MISMOS cobros que el cajón (`drawer.cashRounding`), nunca de `summary.cashRounding`: el Resumen excluye los abonos
+    // de una cuenta abierta y el cajón no (Codex código r2 #2). `netToReceive` sigue exacto.
+    const redondeo = destinos.drawer.cashRounding ?? 0
+    const teQueda = suma(d => d.netToReceive) - destinos.tenderCommissions + redondeo
     rows.push(
       fila(
         'Cobraste',
@@ -2616,8 +2725,9 @@ export function flattenSalesSummaryForExport(
     )
     rows.push(fila('Comisiones de Avoqado', -suma(d => d.platformFee)))
     rows.push(fila('Comisión de plataformas y tipos de pago', -destinos.tenderCommissions))
+    if (round2x(redondeo) !== 0) rows.push(fila('Redondeo de efectivo (en el cajón, no es venta)', redondeo))
     rows.push(fila('Te queda', teQueda))
-    rows.push(fila('Ya en tu mano (efectivo)', destinos.drawer.netToReceive))
+    rows.push(fila('Ya en tu mano (efectivo)', destinos.drawer.netToReceive + redondeo))
     rows.push(fila('Llega a tu banco', destinos.terminal.netToReceive + destinos.online.netToReceive))
     rows.push(fila('Otros métodos', destinos.other.netToReceive))
     // Carril C2 (D12.3): «Otros métodos» por tipo de pago, con su nombre; suman el renglón de arriba.
@@ -2646,13 +2756,25 @@ export function flattenSalesSummaryForExport(
   if (want.has('byPeriod') && report.byPeriod) {
     const vistas = new Set<string>()
     for (const p of report.byPeriod) {
+      const label = timezone ? etiquetaDelPeriodoEnElArchivo(p.period, report.reportType, timezone, vistas) : p.periodLabel || p.period
       rows.push({
         section: 'byPeriod',
-        label: timezone ? etiquetaDelPeriodoEnElArchivo(p.period, report.reportType, timezone, vistas) : p.periodLabel || p.period,
+        label,
         count: p.metrics.transactionCount,
         amount: round2x(p.metrics.totalCollected),
         percentage: null,
       })
+      // Redondeo de efectivo del periodo, en su propio renglón y sólo si hubo (como en la tabla de la pantalla).
+      const redondeo = round2x(p.metrics.cashRounding)
+      if (redondeo) {
+        rows.push({
+          section: 'byPeriod',
+          label: `${label} · Redondeo de efectivo (en el cajón, no es venta)`,
+          count: null,
+          amount: redondeo,
+          percentage: null,
+        })
+      }
     }
   }
   return { rows }
@@ -2710,6 +2832,8 @@ export const SALES_SUMMARY_DETAIL_SELECT = {
   processorData: true,
   amount: true,
   tipAmount: true,
+  // Redondeo de efectivo: la columna «Redondeo de efectivo» de «Ventas detalladas».
+  cashRoundingAmount: true,
   status: true,
   source: true,
   orderId: true,
@@ -2780,6 +2904,7 @@ async function calculateTimePeriodMetrics(
   merchantAccountId?: string,
   paymentMethod?: PaymentMethodFilter,
   cardType?: CardTypeFilter,
+  diaDeNegocio = false,
 ): Promise<{ periods: TimePeriodMetrics[]; legacyUnavailable: boolean }> {
   // When a payment-method filter is active, order-derived metrics (gross/items/
   // discounts/taxes/deferred) become null and the corresponding raw queries are
@@ -2797,23 +2922,25 @@ async function calculateTimePeriodMetrics(
   // venue clock): formatPeriod/formatPeriodLabel and the dashboard format them in the venue zone.
   // Venue wall clock of the UTC column. A single `AT TIME ZONE tz` read the stored UTC value
   // as if it were local time: a 20:00 sale was bucketed on the next day, at hour 02.
+  // Día de negocio (hz:117e7d39:D6): con `diaDeNegocio`, el día, la semana, el mes y el día de la semana se cuentan sobre la hora local
+  // menos el corte (la venta de la 1:30 del sábado es del viernes) y cada barra empieza a las 4:00. Las horas no cambian.
   const agruparPor = (columna: string): string | null => {
     const wall = localWallClockRaw(safeTz, columna)
     switch (reportType) {
       case 'hours':
         return localInstantRaw(safeTz, `DATE_TRUNC('hour', ${wall})`)
       case 'days':
-        return localInstantRaw(safeTz, `DATE_TRUNC('day', ${wall})`)
       case 'weeks':
-        return localInstantRaw(safeTz, `DATE_TRUNC('week', ${wall})`)
-      case 'months':
-        return localInstantRaw(safeTz, `DATE_TRUNC('month', ${wall})`)
+      case 'months': {
+        const unidad = ({ days: 'day', weeks: 'week', months: 'month' } as const)[reportType]
+        return diaDeNegocio ? truncarAlNegocioSqlRaw(safeTz, columna, unidad) : localInstantRaw(safeTz, `DATE_TRUNC('${unidad}', ${wall})`)
+      }
       case 'hourlySum':
         // Group by hour of day (0-23)
         return `EXTRACT(HOUR FROM ${wall})`
       case 'dailySum':
         // Group by day of week (0=Sunday, 6=Saturday)
-        return `EXTRACT(DOW FROM ${wall})`
+        return `EXTRACT(DOW FROM ${wall}${diaDeNegocio ? ` - INTERVAL '${HORA_DE_CORTE} hours'` : ''})`
       default:
         return null
     }
@@ -2858,7 +2985,8 @@ async function calculateTimePeriodMetrics(
       COALESCE(SUM("remainingBalance") FILTER (WHERE cuenta.abierta), 0) as deferred_sales,
       COALESCE(SUM(cuenta.falta) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta), 0) as unpaid_sales,
       COUNT(*) FILTER (WHERE cuenta.abierta AND NOT cuenta.es_venta AND cuenta.falta > 0.005) as unpaid_orders,
-      COUNT(*) FILTER (WHERE cuenta.es_venta) as order_count
+      COUNT(*) FILTER (WHERE cuenta.es_venta) as order_count,
+      COALESCE(SUM(anticipo.aplicado) FILTER (WHERE cuenta.es_venta), 0) as prepayment_applied
     FROM "Order"
     ${sqlLateralDeLaCuenta('"Order"')}
     LEFT JOIN LATERAL (
@@ -2869,6 +2997,7 @@ async function calculateTimePeriodMetrics(
       SELECT SUM("discountAmount") AS given_away
       FROM "OrderItem" WHERE "orderId" = "Order".id AND "isCortesia" = TRUE AND total = 0
     ) comp ON TRUE
+    ${SQL_LATERAL_DEL_ANTICIPO}
     WHERE "venueId" = $1
       AND ${rangoHoraReal}
       -- Must mirror the summary filter so the period bars sum to the headline total (D6: the sales are the collected ones, see
@@ -2889,13 +3018,15 @@ async function calculateTimePeriodMetrics(
   // D10.1: como la cabecera, una devolución no es una transacción (NULL-safe: el `type` NULL de un cobro viejo sí cuenta).
   // D6 (Codex r4 #1): en la vista de ventas, sin los cobros de una cuenta abierta que todavía no es venta (WHERE de abajo).
   const cobrosQueCuentan = ` FILTER (WHERE "Payment".type IS DISTINCT FROM 'REFUND'${
-    isFiltered ? '' : ` AND ${sqlOrdenSinTarjetasTexto('"Payment"."orderId"')}`
+    isFiltered ? '' : ` AND ${sqlOrdenSinTarjetasTexto('"Payment"."orderId"')} AND ${sqlPaymentIsNotReservationPrepayment('"Payment"').sql}`
   })`
   const paymentMetricsQuery = `
     SELECT
       ${groupByExpression} as period,
       COALESCE(SUM(amount), 0) as payment_amount,
       COALESCE(SUM("tipAmount"), 0) as tips,
+      -- Redondeo de efectivo: same population as the headline's (the tips' payments), so the bars sum to it.
+      COALESCE(SUM("cashRoundingAmount"), 0) as cash_rounding,
       -- D1: the third-party commission frozen on each charge, with the headline's population.
       COALESCE(SUM(${sqlComisionDeTerceros('', isFiltered)}), 0) as tender_commissions,
       COUNT(*)${cobrosQueCuentan} as transaction_count
@@ -2926,9 +3057,12 @@ async function calculateTimePeriodMetrics(
     WHERE "venueId" = $1
       AND ${rangoHoraReal}
       AND type = 'REFUND'
+      -- hz:fa9494ad:D14 (Codex c2 #5): el reverso de «Deshacer llegada» no devuelve dinero, como en la cabecera.
+      AND ${sqlPaymentIsNotReservationPrepayment('"Payment"').sql}
       ${
         isFiltered
-          ? ''
+          ? // D16.2 (carril F, Codex r6): en la vista de movimientos sólo lo que de verdad salió, como la cabecera.
+            `AND status = 'COMPLETED'`
           : `AND ${sqlOrdenSinTarjetasTexto('"Payment"."orderId"')}
       -- Codex r3 #1: igual que el resumen, la devolución de una cuenta cancelada o borrada no se resta (r4 H5: sin filtro).
       AND NOT EXISTS (SELECT 1 FROM "Order" o WHERE o.id = "Payment"."orderId" AND o.status IN ('CANCELLED', 'DELETED'))`
@@ -3020,11 +3154,19 @@ async function calculateTimePeriodMetrics(
     unpaid_sales: number
     unpaid_orders: bigint
     order_count: bigint
+    prepayment_applied: number
   }
   const [orderMetrics, paymentMetrics, refundsMetrics, platformFeesMetrics, staffCommissionsMetrics] = await Promise.all([
     isFiltered ? Promise.resolve([] as FilaDeOrdenes[]) : prisma.$queryRawUnsafe<FilaDeOrdenes[]>(orderMetricsQuery, ...queryParams),
     prisma.$queryRawUnsafe<
-      Array<{ period: Date | number; payment_amount: number; tips: number; tender_commissions: number; transaction_count: bigint }>
+      Array<{
+        period: Date | number
+        payment_amount: number
+        tips: number
+        cash_rounding: number
+        tender_commissions: number
+        transaction_count: bigint
+      }>
     >(paymentMetricsQuery, ...queryParams),
     prisma.$queryRawUnsafe<Array<{ period: Date | number; refunds: number }>>(refundsQuery, ...queryParams),
     prisma.$queryRawUnsafe<Array<{ period: Date | number; platform_fees: number }>>(platformFeesQuery, ...queryParams),
@@ -3065,6 +3207,7 @@ async function calculateTimePeriodMetrics(
         reportType as LegacyPeriodReportType,
         timezone,
         admission.method,
+        diaDeNegocio, // la misma regla que las barras nativas: nunca dos barras el mismo día
       )
       legacyPeriodMap = new Map(legacyPeriod.rows.map(r => [r.periodKey, r]))
       legacyUnavailable = legacyPeriod.unavailable
@@ -3072,7 +3215,7 @@ async function calculateTimePeriodMetrics(
   }
 
   // Generate all periods for summary report types (fill zeros for missing periods)
-  const allPeriods = generateAllPeriods(reportType)
+  const allPeriods = generateAllPeriods(reportType, diaDeNegocio)
 
   // Combine metrics by period — use allPeriods for summary types (0-23 / 0-6
   // already cover any legacy buckets); otherwise drive from whichever native
@@ -3164,7 +3307,7 @@ async function calculateTimePeriodMetrics(
     const totalCollected = isFiltered
       ? paymentAmount + tips - platformFees - tenderCommissions + legacyAmount
       : netSales !== null
-        ? netSales + tips - platformFees - tenderCommissions
+        ? netSales + tips - platformFees - tenderCommissions - Number(order?.prepayment_applied || 0)
         : 0
     // Net Profit = Net Sales - Platform Fees - Third-party fees - Staff Commissions (true profit).
     // netSales already includes legacyAmount when unfiltered; under filter add it.
@@ -3197,6 +3340,7 @@ async function calculateTimePeriodMetrics(
         unpaidSales,
         unpaidOrders,
         tenderCommissions,
+        cashRounding: round2(Number(payment?.cash_rounding || 0)),
       },
     }
   })
@@ -3207,11 +3351,11 @@ async function calculateTimePeriodMetrics(
 /**
  * Generate all periods for summary report types (to show $0 for missing periods)
  */
-function generateAllPeriods(reportType: ReportType): number[] {
+function generateAllPeriods(reportType: ReportType, diaDeNegocio = false): number[] {
   switch (reportType) {
     case 'hourlySum':
-      // All 24 hours: 0-23
-      return Array.from({ length: 24 }, (_, i) => i)
+      // All 24 hours: 0-23; con el día de negocio (hz:117e7d39:D6), desde el corte: 4…23, 0…3
+      return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)
     case 'dailySum':
       // All 7 days: 0=Sunday to 6=Saturday
       return Array.from({ length: 7 }, (_, i) => i)

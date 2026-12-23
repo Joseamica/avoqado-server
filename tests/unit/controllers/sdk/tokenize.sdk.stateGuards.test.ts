@@ -14,7 +14,7 @@ jest.mock('@/services/sdk/blumon-ecommerce.service', () => ({
   }),
 }))
 jest.mock('@/services/blumon/blumonAuth.service', () => ({
-  blumonAuthService: { isTokenExpired: () => false, refreshToken: jest.fn(), authenticate: jest.fn() },
+  blumonAuthService: { isTokenExpired: jest.fn(() => false), refreshToken: jest.fn(), authenticate: jest.fn() },
 }))
 
 import { prismaMock } from '@tests/__helpers__/setup'
@@ -45,6 +45,7 @@ function session(over: Record<string, unknown> = {}) {
     metadata: { cardToken: 'tok_1' },
     ecommerceMerchant: {
       id: 'm-1',
+      venueId: 'v-1',
       sandboxMode: true,
       providerCredentials: { accessToken: 'at', expiresAt: FUTURE.toISOString() },
       provider: { code: 'BLUMON' },
@@ -99,6 +100,8 @@ beforeEach(() => {
   prismaMock.checkoutSession.update.mockReset().mockResolvedValue({} as any)
   prismaMock.checkoutSession.updateMany.mockReset().mockResolvedValue({ count: 1 } as any)
   prismaMock.ecommerceMerchant.update.mockReset().mockResolvedValue({} as any)
+  prismaMock.venue.findUnique.mockReset().mockResolvedValue({ id: 'v-1', name: 'Centro', salesEnabled: true } as any)
+  jest.requireMock('@/services/blumon/blumonAuth.service').blumonAuthService.isTokenExpired.mockReset().mockReturnValue(false)
 })
 
 describe('chargeWithToken', () => {
@@ -215,6 +218,41 @@ describe('chargeWithToken', () => {
     expect(mockAuthorizePayment).not.toHaveBeenCalled()
     expect(prismaMock.checkoutSession.updateMany).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(400)
+  })
+
+  it('hz:ddfcd1d0:D5: la sucursal apagó sus ventas con la sesión abierta → «Pagar» no habla con el banco (403, sin FAILED)', async () => {
+    prismaMock.checkoutSession.findUnique.mockResolvedValue(session())
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'v-1', name: 'Centro', salesEnabled: false } as any)
+
+    const res = await charge()
+
+    expect(mockAuthorizePayment).not.toHaveBeenCalled()
+    expect(prismaMock.checkoutSession.updateMany).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'VENUE_SALES_DISABLED' }))
+    expect(wroteFailed()).toBe(false)
+  })
+
+  it('hz:ddfcd1d0:D5 (Codex r10 #3): con el acceso a Blumon vencido y sin cómo renovarlo, el apagado sigue diciendo 403 (no «tarjeta vencida»)', async () => {
+    prismaMock.checkoutSession.findUnique.mockResolvedValue(
+      session({
+        ecommerceMerchant: {
+          id: 'm-1',
+          venueId: 'v-1',
+          sandboxMode: true,
+          providerCredentials: { accessToken: 'at', expiresAt: new Date(Date.now() - 1000).toISOString() },
+          provider: { code: 'BLUMON' },
+        },
+      }),
+    )
+    prismaMock.venue.findUnique.mockResolvedValue({ id: 'v-1', name: 'Centro', salesEnabled: false } as any)
+    const { blumonAuthService } = jest.requireMock('@/services/blumon/blumonAuth.service')
+    blumonAuthService.isTokenExpired.mockReturnValueOnce(true) // sin refreshToken ni credenciales: la renovación fallaría
+
+    const res = await charge()
+
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(mockAuthorizePayment).not.toHaveBeenCalled()
   })
 
   it('🔴 una sesión vencida se marca EXPIRED y no se cobra', async () => {

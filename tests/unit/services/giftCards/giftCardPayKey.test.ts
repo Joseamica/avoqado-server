@@ -3,11 +3,19 @@
  * LO PRIMERO de la transacción) y un rechazo definitivo que no cambia en 10 min (el sello). Lo que se reintenta con la MISMA
  * llave es la tabla «Rechazos que se reintentan con la misma llave (Q94)» del contrato del índice: lo demás se sella.
  */
-import AppError, { BadRequestError, ConflictError, ServiceUnavailableError } from '@/errors/AppError'
+import AppError, {
+  BadRequestError,
+  ConflictError,
+  DescuentoDeCuentaSinPermisoError,
+  ForbiddenError,
+  GerenteQueAutorizoNoActivoError,
+  ServiceUnavailableError,
+} from '@/errors/AppError'
 import { GiftCardError } from '@/services/giftCards/giftCardErrors'
 import {
   CODIGOS_REINTENTABLES,
   SELLO_DE_RECHAZO_MS,
+  cerrarLlaveDeCobro,
   rechazoSellado,
   reiniciarSellosParaPruebas,
   sellarSiEsDefinitivo,
@@ -119,6 +127,19 @@ describe('Q94: qué se sella y qué se reintenta con la misma llave', () => {
   })
 })
 
+describe('D6 · B (hz:1d10e3f9:D6): el «falta permiso» del descuento de cuenta del escritor no se sella', () => {
+  it('🔴 Codex B r1 #1: el 403 sin permiso y el del PIN ya gastado se reintentan con la MISMA llave (el PIN del gerente los resuelve)', () => {
+    sellarSiEsDefinitivo(V, K, new DescuentoDeCuentaSinPermisoError(), T0)
+    sellarSiEsDefinitivo(V, K, new ForbiddenError('ya se usó', 'DESCUENTO_DE_CUENTA_SIN_AUTORIZACION'), T0)
+    // Codex código r2 #5: el gerente del PIN de D4 ya no está activo: se repite con el de otro gerente y la MISMA llave.
+    sellarSiEsDefinitivo(V, K, new GerenteQueAutorizoNoActivoError(), T0)
+    expect(rechazoSellado(V, K, T0 + 1)).toBeNull()
+    // Control: otro 403 definitivo sí se sella.
+    sellarSiEsDefinitivo(V, K, new ForbiddenError('otro', 'OTRO_403'), T0)
+    expect(rechazoSellado(V, K, T0 + 1)).not.toBeNull()
+  })
+})
+
 describe('tomarLlaveDeCobro (Q91)', () => {
   const RELOJ_DE_LA_BASE = 1_760_000_123_456
   function txFalso(pago: { id: string } | null) {
@@ -133,6 +154,13 @@ describe('tomarLlaveDeCobro (Q91)', () => {
           orden.push('payment')
           return pago
         }),
+      },
+      posSyncIntent: {
+        findFirst: jest.fn(async (): Promise<{ id: string } | null> => {
+          orden.push('cierre')
+          return null
+        }),
+        create: jest.fn(async () => ({})),
       },
       $queryRaw: jest.fn(async () => {
         orden.push('reloj')
@@ -172,9 +200,36 @@ describe('tomarLlaveDeCobro (Q91)', () => {
     const { tx, orden } = txFalso(null)
     const r = await tomarLlaveDeCobro(tx as any, V, K)
     expect(r).toEqual({ cobroPrevioId: null, ahora: new Date(RELOJ_DE_LA_BASE) })
-    expect(orden).toEqual(['candado', 'payment', 'reloj'])
+    expect(orden).toEqual(['candado', 'payment', 'cierre', 'reloj'])
     const sql = (tx.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray])[0].join('?')
     expect(sql).toContain('clock_timestamp()')
     expect(sql).not.toMatch(/now\(\)/i)
+  })
+
+  it('🔴 hz:a029cb6b:D26: con la llave cerrada en la base ⇒ 409 GIFT_CARD_PAYMENT_CLOSED, aunque la memoria esté vacía', async () => {
+    const { tx } = txFalso(null)
+    tx.posSyncIntent.findFirst.mockResolvedValue({ id: 'cierre-1' })
+    await expect(tomarLlaveDeCobro(tx as any, V, K)).rejects.toMatchObject({ statusCode: 409, code: 'GIFT_CARD_PAYMENT_CLOSED' })
+  })
+
+  it('cerrarLlaveDeCobro: candado → sin cobro ⇒ guarda el cierre una vez; con cobro ⇒ no cierra nada', async () => {
+    const { tx, orden } = txFalso(null)
+    expect(await cerrarLlaveDeCobro(tx as any, V, K, 'staff-1')).toBe(true)
+    expect(orden).toEqual(['candado', 'payment', 'cierre'])
+    expect(tx.posSyncIntent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ venueId: V, type: 'GIFT_PAY_CLOSED', staffId: 'staff-1' }),
+    })
+    // Codex r3 #3: nunca la llave tal cual (es la de la cola sin red: un efectivo con esa llave saldría «ya registrado»), y cabe en 64.
+    const guardada = (tx.posSyncIntent.create.mock.calls[0] as any)[0].data.idempotencyKey as string
+    expect(guardada).not.toBe(K)
+    expect(guardada.length).toBeLessThanOrEqual(64)
+    expect(tx.posSyncIntent.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { venueId: V, idempotencyKey: guardada } }))
+    tx.posSyncIntent.findFirst.mockResolvedValue({ id: 'cierre-1' })
+    expect(await cerrarLlaveDeCobro(tx as any, V, K, 'staff-1')).toBe(true)
+    expect(tx.posSyncIntent.create).toHaveBeenCalledTimes(1)
+
+    const pagado = txFalso({ id: 'payment-9' })
+    expect(await cerrarLlaveDeCobro(pagado.tx as any, V, K, 'staff-1')).toBe(false)
+    expect(pagado.tx.posSyncIntent.create).not.toHaveBeenCalled()
   })
 })

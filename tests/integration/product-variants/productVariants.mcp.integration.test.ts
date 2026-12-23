@@ -18,10 +18,10 @@ import { agregarProductoShopify, crearEscenarioShopify, EscenarioShopify, limpia
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
 jest.mock('@/mcp/planGate', () => ({ planGateMessage: jest.fn().mockResolvedValue(null) }))
 
-// 11-mar-2025 en Ciudad de México = 06:00Z del 11 a 05:59:59.999Z del 12.
+// El día de NEGOCIO 11-mar-2025 en Ciudad de México (hz:117e7d39:D6, de 4:00 a. m. a 3:59:59.999 a. m.) = 10:00Z del 11 a 09:59:59.999Z del 12.
 const DAY = new Date('2025-03-11T18:00:00.000Z')
-const LAST_LOCAL_SECOND = new Date('2025-03-12T05:59:59.000Z') // 23:59:59 del 11 en el negocio: cuenta
-const NEXT_LOCAL_DAY = new Date('2025-03-12T06:00:00.000Z') // 00:00 del 12 en el negocio: no cuenta
+const LAST_LOCAL_SECOND = new Date('2025-03-12T09:59:59.000Z') // 03:59:59 del 12 en el negocio, todavía el día de negocio del 11: cuenta
+const NEXT_LOCAL_DAY = new Date('2025-03-12T10:00:00.000Z') // 04:00 del 12 en el negocio, ya el día de negocio del 12: no cuenta
 const cents = (n: number): number => Math.round(n * 100)
 
 type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<{ content: Array<{ text: string }> }>
@@ -115,7 +115,7 @@ describe('product_variants: ventas por variante y total de la familia', () => {
     const r = await call('product_variants', { venueId: n.venueId, name: 'Playera', fromDate: '2025-03-11', toDate: '2025-03-11' })
     expect(r.found).toBe(true)
     expect(r.product.breakdown.map((v: { name: string }) => v.name)).toEqual(['Playera · S', 'Playera · M'])
-    expect(r.sales.window).toEqual({ start: '2025-03-11T06:00:00.000Z', end: '2025-03-12T05:59:59.999Z' })
+    expect(r.sales.window).toEqual({ start: '2025-03-11T10:00:00.000Z', end: '2025-03-12T09:59:59.999Z' })
     expect(r.sales.byVariant).toEqual([
       { name: 'Playera · S', sku: expect.any(String), unitsSold: 3, revenue: 884.96, timesOrdered: 1 },
       { name: 'Playera · M', sku: expect.any(String), unitsSold: 4, revenue: 1312.25, timesOrdered: 2 },

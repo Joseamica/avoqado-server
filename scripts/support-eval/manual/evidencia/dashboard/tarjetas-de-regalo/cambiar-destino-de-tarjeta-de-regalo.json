@@ -1,0 +1,110 @@
+{
+  "pagina": "dashboard/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6",
+  "version": "main",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 21,
+      "cita": "\"giftCards\": \"Tarjetas de regalo\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/GiftCards/components/GiftCardDelivery.tsx",
+      "linea": 295,
+      "cita": "<h3 className=\"text-sm font-semibold\">{t('detail.facts.delivery')}</h3>"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/GiftCards/components/GiftCardDelivery.tsx",
+      "linea": 197,
+      "cita": "title={t('deliveryActions.changeDestination')}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/giftCards.json",
+      "linea": 90,
+      "cita": "\"changeDestination\": \"Cambiar destino\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/giftCards.json",
+      "linea": 96,
+      "cita": "\"changeChannel\": \"¿Cómo la mandamos?\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/giftCards.json",
+      "linea": 97,
+      "cita": "\"changePhone\": \"Teléfono de quien la recibe\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/giftCards.json",
+      "linea": 98,
+      "cita": "\"changeEmail\": \"Correo de quien la recibe\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/giftCards.json",
+      "linea": 99,
+      "cita": "\"changeConfirm\": \"Reponer y enviar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/giftCards.json",
+      "linea": 100,
+      "cita": "\"changeDone\": \"Se repuso el código y la tarjeta va en camino al destino nuevo.\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "giftCards:manage",
+      "archivo": "src/pages/GiftCards/components/GiftCardDelivery.tsx",
+      "linea": 314
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Sólo tarjeta activa, no guardada en la tarjeta de un cliente",
+      "archivo": "src/pages/GiftCards/components/GiftCardDelivery.tsx",
+      "linea": 287
+    },
+    {
+      "ruta": "Apagado si ya se usó o está guardada",
+      "archivo": "src/locales/es/giftCards.json",
+      "linea": 91
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "DASHBOARD develop 1a878e36 (vite en :5903) + SERVIDOR aislado (develop 6409b3562 con #633, base av-db-25-d36) en :3004",
+    "fecha": "2026-11-25",
+    "fotos": [
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/dashboard/d-02-tarjeta.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/dashboard/d-03-cambiar-destino.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/dashboard/d-04-telefono-invalido.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/dashboard/d-05-correo-listo.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/dashboard/d-06-repuesta.png"
+    ],
+    "filasCreadas": [
+      "GiftCard •••• BTJ1 (ORD-0000000000014) repuesta como •••• 2BZJ con destino correo (@example.com; Resend apagado)"
+    ],
+    "nota": "25-nov (D36): Clientes › Tarjetas de regalo → •••• BTJ1 → Entrega › Cambiar destino → pantalla «Cambiar destino» con el aviso de reposición y «¿Cómo la mandamos?». WhatsApp con «123» → Reponer y enviar → «Escribe los 10 dígitos del teléfono.». Correo → «Correo de quien la recibe» → Reponer y enviar → «Se repuso el código y la tarjeta va en camino al destino nuevo.» y la tarjeta cambia a •••• 2BZJ. No se probaron: la tarjeta guardada en la de un cliente, «No supimos si se guardó»."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

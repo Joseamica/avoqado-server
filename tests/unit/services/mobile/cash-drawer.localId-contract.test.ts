@@ -242,7 +242,8 @@ describe('contrato `localId` del cajón — el servidor manda la llave que ya ti
     const evento = (session!.events as any[]).find(e => e.id === 'srv-ev-payin')
 
     expect(Object.keys(evento).sort()).toEqual(
-      ['amount', 'createdAt', 'id', 'localId', 'note', 'orderId', 'sessionId', 'staffId', 'staffName', 'type'].sort(),
+      // `cashRoundingAmount`: aditivo (redondeo de efectivo, 27-nov).
+      ['amount', 'cashRoundingAmount', 'createdAt', 'id', 'localId', 'note', 'orderId', 'sessionId', 'staffId', 'staffName', 'type'].sort(),
     )
     expect(evento).toMatchObject({
       id: 'srv-ev-payin',

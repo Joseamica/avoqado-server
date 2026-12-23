@@ -486,8 +486,9 @@ describe('Marketing Service', () => {
         expect(logger.warn).toHaveBeenCalled()
         const [message, meta] = (logger.warn as jest.Mock).mock.calls[0]
         expect(message).toMatch(/bounce/i)
+        // hz:d46b99a0 · Codex r4 #7: sólo el dominio, nunca la dirección completa ni el asunto.
         expect(meta).toMatchObject({
-          recipient: 'luis.castro@avoqado-full.avoqado.io',
+          recipientDomain: 'avoqado-full.avoqado.io',
           bounceType: 'Permanent',
           bounceSubType: 'Suppressed',
         })
@@ -500,7 +501,9 @@ describe('Marketing Service', () => {
         await marketingService.handleResendWebhook(bouncedPayload('admin@admin.com'))
 
         const [, meta] = (logger.warn as jest.Mock).mock.calls[0]
-        expect(meta).toMatchObject({ recipient: 'admin@admin.com', recipientClass: 'SEED_ACCOUNT' })
+        expect(meta).toMatchObject({ recipientDomain: 'admin.com', recipientClass: 'SEED_ACCOUNT' })
+        expect(meta).not.toHaveProperty('recipient')
+        expect(meta).not.toHaveProperty('subject')
       })
 
       it('reports a real address as deliverable-looking, so it reads as a genuine bounce', async () => {

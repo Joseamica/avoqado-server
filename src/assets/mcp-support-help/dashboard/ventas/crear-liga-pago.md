@@ -12,7 +12,7 @@ roles:
   - OWNER
   - ADMIN
   - MANAGER
-lastVerified: 2026-05-20
+lastVerified: 2026-12-16
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -25,6 +25,8 @@ keywords:
   - la liga no se crea
   - el cliente pagó y no aparece
   - el enlace se ve genérico
+  - el monto excede el máximo permitido
+  - liga de pago de más de 100 mil
 ---
 
 ## Antes de empezar
@@ -64,6 +66,8 @@ Confirma que el monto incluya impuestos, descuentos o cargos adicionales que cor
 ## Problemas frecuentes
 
 Si la liga no se crea, revisa permisos y que el local pueda aceptar pagos. Si el cliente dice que pagó pero no aparece la transacción, busca por fecha, monto y método en **Transacciones**. Si el enlace se ve genérico, revisa configuración de marca. Si una liga se compartió con monto incorrecto, crea una nueva liga con datos correctos y evita reutilizar la anterior.
+
+Cada liga de monto fijo puede cobrar hasta **$100,000.00 MXN**. Si capturas más, al guardar sale «El máximo por liga de pago es $100,000.00. Divide el cobro en dos ligas.»: crea dos ligas (por ejemplo, anticipo y resto).
 
 ## Seguimiento después de enviarla
 

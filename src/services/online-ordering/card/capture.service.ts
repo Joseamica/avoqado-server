@@ -20,19 +20,22 @@ import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { activarSobresDeCuentaPagadaEnTx } from '@/services/giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '@/services/creditPacks/entregaDelFolio'
 import { applySalePosting, createSalePostingInTx } from '@/services/inventory/inventoryPosting.service'
 import { debeMarcarCocina } from '@/services/kds/kitchenDisplayStations'
 import { getProvider } from '@/services/payments/provider-registry'
 import type { AuthorizationState, ProviderRequestLimits } from '@/services/payments/providers/provider.interface'
 import { fromStripeAmount, toStripeAmount } from '@/services/payments/providers/money'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
+import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
+import { assertVenueSalesEnabledInTx } from '@/utils/ventasApagadas'
 import {
   acceptWithoutCapture,
   announceAccepted,
   avanzarCorteTrasCommit,
   casTransitionInTx,
   expireOnlineOrder,
+  pinYBitacoraEnTx,
   prepMinutes,
   rejectOnlineOrder,
   type AcceptInput,
@@ -51,7 +54,9 @@ type Plan =
   | { do: 'CAPTURE'; charge: OnlineOrderCharge }
 
 const rejectedForPayment = async (i: AcceptInput): Promise<TransitionResult> => {
-  const r = await rejectOnlineOrder({ ...i, reason: OnlineOrderRejectReason.PAYMENT_FAILED })
+  // Permisos 4e-1 (hz:1c2e2347:D7): este rechazo lo decide el cobro, no la persona: el PIN de «aceptar» no se gasta aquí (queda libre).
+  const { autorizacion: _pin, ...sinPin } = i
+  const r = await rejectOnlineOrder({ ...sinPin, reason: OnlineOrderRejectReason.PAYMENT_FAILED })
   return r.outcome === 'OK' ? { outcome: 'STALE', status: OnlineOrderStatus.REJECTED } : r
 }
 
@@ -66,10 +71,11 @@ export async function acceptCardOnlineOrder(i: AcceptInput): Promise<TransitionR
     const row = await tx.onlineOrder.findFirst({
       where: { orderId: i.orderId, venueId: i.venueId },
       select: {
+        id: true,
         status: true,
         acceptDeadlineAt: true,
         charge: true,
-        order: { select: { status: true, total: true, paymentStatus: true, paidAmount: true } },
+        order: { select: { status: true, total: true, paymentStatus: true, paidAmount: true, orderNumber: true } },
       },
     })
     if (!row) return { do: 'ANSWER', result: { outcome: 'NOT_FOUND' } }
@@ -117,6 +123,8 @@ export async function acceptCardOnlineOrder(i: AcceptInput): Promise<TransitionR
       return { do: 'REJECT_PAYMENT_FAILED' }
     }
 
+    // hz:ddfcd1d0:D5: una sucursal con las ventas apagadas no cobra la tarjeta apartada (403); el pedido vence solo y la suelta.
+    await assertVenueSalesEnabledInTx(tx, i.venueId)
     const won = await tx.onlineOrderCharge.updateMany({
       where: { id: charge.id, status: OnlineOrderChargeStatus.AUTHORIZED },
       data: { status: OnlineOrderChargeStatus.CAPTURING, attempts: { increment: 1 } },
@@ -131,6 +139,15 @@ export async function acceptCardOnlineOrder(i: AcceptInput): Promise<TransitionR
         data: { staffAnsweredAt: now },
       })
     }
+    // Permisos 4e-1 (hz:1c2e2347:D7): con el PIN de un gerente, se gasta AQUÍ, en la transacción que pasa el cargo a cobrando (si no sirve,
+    // lanza y el cargo vuelve a quedar apartado). La aceptación se sigue anunciando al terminar la captura, como hoy.
+    await pinYBitacoraEnTx(
+      tx,
+      i,
+      'ONLINE_ORDER_CAPTURE_AUTHORIZED',
+      { onlineOrderId: row.id, orderNumber: row.order.orderNumber },
+      { estimatedMinutes: minutes },
+    )
     return { do: 'CAPTURE', charge }
   }, ORDER_LOCK_WAIT_BUDGET)
 
@@ -287,7 +304,13 @@ export async function finishCapture(
   const paymentData = cardPaymentData(charge, state, orderId, capturedAmount)
   const feeAmount = new Prisma.Decimal(paymentData.feeAmount as Prisma.Decimal)
 
-  let done: { r: Extract<CasResult, { r: 'OK' }>; paymentId: string; postingId: string | null; cobroDoble: boolean } | null
+  let done: {
+    r: Extract<CasResult, { r: 'OK' }>
+    paymentId: string
+    postingId: string | null
+    cobroDoble: boolean
+    sinVentas: boolean
+  } | null
   try {
     done = await withDeadlockRetry(
       async tx => {
@@ -316,6 +339,8 @@ export async function finishCapture(
         // el negocio devuelva uno.
         const yaCobrado = new Prisma.Decimal(order.paidAmount)
         const cobroDoble = yaCobrado.gt(0)
+        // hz:ddfcd1d0:D5 (B del cobro): Stripe ya cobró; la base no niega este cobro aunque la sucursal haya apagado sus ventas.
+        const sinVentas = await declararSinVentaNuevaEnTx(tx, venueId, orderId, 'dinero-capturado')
         const payment = await tx.payment.create({
           data: paymentData,
           select: { id: true },
@@ -333,7 +358,7 @@ export async function finishCapture(
         })
         const posting = await createSalePostingInTx(tx, { venueId, orderId, items: order.items as any, staffId: meta.staffId })
         // R8: como cada vale de una venta saldada (la tienda en línea hoy no vende tarjetas de regalo: no encuentra sobres).
-        await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId: meta.staffId, items: order.items })
+        await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId: meta.staffId, items: order.items })
 
         // La cuenta ya está pagada, así que la aceptación no mira la hora límite: el cobro empezó a tiempo.
         const r = await casTransitionInTx(tx, {
@@ -347,7 +372,7 @@ export async function finishCapture(
         })
         // Nunca un Payment sobre un pedido no aceptado: se revierte todo.
         if (r.r !== 'OK') throw new CaptureNotAccepted(`ACCEPT_${r.r}`)
-        return { r, paymentId: payment.id, postingId: posting?.id ?? null, cobroDoble }
+        return { r, paymentId: payment.id, postingId: posting?.id ?? null, cobroDoble, sinVentas }
       },
       { etiqueta: 'finishCapture', ...ORDER_LOCK_WAIT_BUDGET },
     )
@@ -390,6 +415,12 @@ export async function finishCapture(
       data: { paymentId: done.paymentId, chargeId, source: 'ONLINE_CAPTURE' },
     })
   }
+  // hz:ddfcd1d0:D5 (Codex r9 #4): Stripe cobró con la sucursal ya apagada: se registró igual y queda el aviso.
+  void avisarDineroEnSucursalSinVentas(
+    venueId,
+    { via: 'online-ordering-card', chargeId, orderId, paymentId: done.paymentId },
+    done.sinVentas,
+  )
   const result = announceAccepted({ venueId, orderId, staffId: meta.staffId, minutes, marcarCocina }, done.r)
   void logAction({
     staffId: meta.staffId,

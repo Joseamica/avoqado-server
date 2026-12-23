@@ -5,8 +5,10 @@ import { lockExistingOrderForPayment } from '../shared/paymentShiftClaim'
 import { claseDeEstado, computeOrderBalance } from '../shared/orderBalance'
 import { assertRefundableLines, assertPromotionLineFullQuantity, bloquearCobroParaReembolso } from '../dashboard/refund.dashboard.service'
 import { createSalePostingInTx } from '../inventory/inventoryPosting.service'
-import { activarSobresDeCuentaPagadaEnTx } from '../giftCards/giftCardLedger'
+import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
+import { pasaDelTopeDelPaqueteEnTx } from '../creditPacks/paqueteEnElFolio'
 import { exchangeChargeEvidence } from './exchangeCharge'
+import { declararSinVentaNuevaEnTx } from '../shared/dineroYaRecibido'
 import { exchangeAccountingAt } from './exchangeAccountingAt'
 import { loadSaleForExchange, MAX_EXCHANGE_SALE_PAYMENTS } from './exchangeSale'
 import { allocateAcrossPayments, effectiveExchangeCapacity, lineBlockReason, saleBlockReason } from './exchangeRules'
@@ -22,7 +24,11 @@ export interface ExchangeSettleTxInput {
   exchangeId: string
   actorStaffId: string | null
 }
-export type ExchangeReviewReason = 'ORIGINAL_CHANGED_WHILE_PENDING' | 'CHARGE_AMOUNT_MISMATCH' | 'LATE_CHARGE_AFTER_RELEASE'
+export type ExchangeReviewReason =
+  | 'ORIGINAL_CHANGED_WHILE_PENDING'
+  | 'CHARGE_AMOUNT_MISMATCH'
+  | 'LATE_CHARGE_AFTER_RELEASE'
+  | 'PACK_MONEY_RESERVED'
 
 export class ExchangeGenerationChanged extends Error {}
 
@@ -35,7 +41,7 @@ export async function exchangeSalePostingInTx(tx: TxConReintento, venueId: strin
   })
   if (items.length > TOPES_POR_ORDEN.renglones) throw new Error('EXCHANGE_SALE_TOO_LARGE')
   const posting = await createSalePostingInTx(tx, { venueId, orderId, items, staffId })
-  await activarSobresDeCuentaPagadaEnTx(tx, { venueId, orderId, staffId, items })
+  await alQuedarPagadaEnTx(tx, { venueId, orderId, staffId, items })
   return posting
 }
 
@@ -77,6 +83,9 @@ export async function prepareCardSettlementInTx(
   const blocking = await terminalPaymentService.findChargeBlockingOrderCancel(venueId, exchange.newOrderId, tx)
   if (pending || blocking)
     return { unsettled: stored, evidence: { kind: 'UNRESOLVED', requestId: blocking?.requestId ?? null, positiveRequestId: null } }
+  // hz:ddfcd1d0:D5 (B del cobro): el banco ya cobró la diferencia. Si la sucursal apagó sus ventas después de empezar el cambio, el
+  // traslado del saldo a la cuenta nueva no es venta nueva: se declara esa cuenta para que la base no lo niegue.
+  await declararSinVentaNuevaEnTx(tx, venueId, exchange.newOrderId, 'dinero-capturado')
   const accountingAt = await exchangeAccountingAt(tx, venueId, [exchange.newOrderId, exchange.originalOrderId])
   const charge = await tx.payment.findFirstOrThrow({ where: { venueId, orderId: exchange.newOrderId, id: evidence.paymentIds[0] } })
   const expectedCents = exchange.differenceAmount.mul(100).toNumber()
@@ -240,6 +249,10 @@ export async function prepareCardSettlementInTx(
     frozen.returned.reduce((sum, l) => sum + l.valueCents, 0) === returnedCents &&
     frozen.taken.reduce((sum, l) => sum + l.priceCents, 0) === takenCents
   if (!allocation.ok || !valid || allocation.slices.length + 1 > MAX_EXCHANGE_SALE_PAYMENTS) return review('ORIGINAL_CHANGED_WHILE_PENDING')
+  // hz:433063d4:D18: la terminal ya cobró la diferencia, así que pasar del tope del paquete (una devolución por importe llegó mientras)
+  // no puede ser un rechazo del escritor: desharía este cierre y el barrido lo repetiría. Lo resuelve una persona: «Requiere revisión».
+  if (await pasaDelTopeDelPaqueteEnTx(tx, { venueId, orderId: exchange.originalOrderId, ventaCents: returnedCents }))
+    return review('PACK_MONEY_RESERVED')
   const slices = allocation.slices
   if (returnedCents === 0) {
     if (!sale.payments.some(p => p.id === exchange.originalPaymentId)) return review('ORIGINAL_CHANGED_WHILE_PENDING')

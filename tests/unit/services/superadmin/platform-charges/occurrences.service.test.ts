@@ -2034,19 +2034,20 @@ describe('platform-charges/occurrences — 🔴 filtros: UN armador de where par
         })
       }
 
-      it('periodicidad: cuatro aggregates con el where del filtro Y la periodicidad; sólo salen los grupos con cobros, en orden fijo', async () => {
+      it('periodicidad: un aggregate por periodicidad (cinco, con la anual) con el where del filtro Y la periodicidad; sólo salen los grupos con cobros, en orden fijo', async () => {
         const filtros = { from: '2026-11-01' }
-        responder({ MONTHLY: [3, 900], ONE_TIME: [1, 100], WEEKLY: [0, 0] }, donde => donde.AND[1].charge.frequency)
+        responder({ MONTHLY: [3, 900], YEARLY: [2, 5000], ONE_TIME: [1, 100], WEEKLY: [0, 0] }, donde => donde.AND[1].charge.frequency)
 
         const { groups, truncated } = await groupOccurrences(filtros, 'frequency')
 
-        expect(aggregate()).toHaveBeenCalledTimes(4)
+        expect(aggregate()).toHaveBeenCalledTimes(5)
         for (const [{ where }] of aggregate().mock.calls) {
           expect(where.AND[0]).toEqual(occurrenceWhere(filtros))
           expect(Object.keys(where.AND[1])).toEqual(['charge'])
         }
         expect(groups).toEqual([
           { key: 'MONTHLY', label: 'Mensual', count: 3, totalCents: 900 },
+          { key: 'YEARLY', label: 'Anual', count: 2, totalCents: 5000 },
           { key: 'ONE_TIME', label: 'Una sola vez', count: 1, totalCents: 100 },
         ])
         expect(truncated).toBe(false)

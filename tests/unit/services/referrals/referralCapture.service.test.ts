@@ -14,6 +14,7 @@
 
 import {
   validateReferralCode,
+  validarCodigoEnTx,
   captureReferral,
   forceOverrideReferral,
   manualVoidReferral,
@@ -21,6 +22,16 @@ import {
 import prisma from '@/utils/prismaClient'
 import { WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 
+// hz:95925cb6:D13: la ficha que quedó se resuelve aparte (aquí ninguna ficha está juntada); no gasta las respuestas de findFirst.
+jest.mock('@/services/customer/fichaVigente', () => ({
+  idVigente: async (_venueId: string, id: string) => id,
+  candadoDeFichaEnTx: async (_tx: unknown, _venueId: string, id: string) => ({ id, estado: 'VIGENTE' }),
+}))
+// La captura corre en una transacción con el candado de la clienta (Codex r7 #2): aquí la transacción es el mismo cliente simulado.
+jest.mock('@/utils/serializableRetry', () => ({
+  ...jest.requireActual('@/utils/serializableRetry'),
+  withDeadlockRetry: (fn: (tx: unknown) => unknown) => fn(jest.requireMock('@/utils/prismaClient').default),
+}))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -176,6 +187,23 @@ describe('referralCapture.service', () => {
       mockedPrisma.customer.findFirst.mockResolvedValue({ id: 'cust_new', firstName: 'X', lastName: 'Y' })
       expect((await validateReferralCode(ctx)).message).toEqual(expect.any(String))
     })
+  })
+
+  it('hz:95925cb6:D13 · Codex r8 #2: dentro de la captura todas sus lecturas van por la misma transacción (ninguna pide otra conexión)', async () => {
+    const tx = {
+      referralProgramConfig: { findUnique: jest.fn().mockResolvedValue({ active: true, newCustomerDiscountPercent: 10 }) },
+      customer: { findFirst: jest.fn().mockResolvedValue({ id: 'cust_ref', firstName: 'Jose', lastName: 'P' }) },
+      order: { findFirst: jest.fn().mockResolvedValue({ id: 'order_1' }), count: jest.fn().mockResolvedValue(0) },
+      orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
+    }
+    const r = await validarCodigoEnTx(
+      { venueId: 'venue_1', referralCode: 'TESTMF-JOSE2K7', newCustomerId: 'cust_new', intendedOrderId: 'order_1' },
+      tx as never,
+    )
+    expect(r.valid).toBe(true)
+    expect(tx.order.findFirst).toHaveBeenCalled()
+    for (const m of [mockedPrisma.referralProgramConfig.findUnique, mockedPrisma.customer.findFirst, mockedPrisma.order.findFirst])
+      expect(m).not.toHaveBeenCalled()
   })
 
   describe('captureReferral', () => {

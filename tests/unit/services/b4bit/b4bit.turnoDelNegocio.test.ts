@@ -131,7 +131,7 @@ describe('initiateCryptoPayment — atribución PROVISIONAL al turno del NEGOCIO
     expect(datosDelPago().shiftId).toBe(datosDeLaOrden().shiftId)
     // Dos resoluciones serían dos fuentes de verdad para el mismo dato: es de donde salió el defecto.
     expect(mockPrisma.shift.findFirst).toHaveBeenCalledTimes(1)
-    expect(mockPrisma.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE_A, status: 'OPEN', endTime: null })
+    expect(mockPrisma.shift.findFirst.mock.calls[0][0].where).toEqual({ venueId: VENUE_A, cashRegisterId: null, status: 'OPEN', endTime: null })
   })
 
   it('🔴 nunca consulta un turno por id suelto (un `findUnique` sin `venueId` es la regla rota)', async () => {

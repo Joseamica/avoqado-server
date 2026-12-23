@@ -25,6 +25,9 @@
  *
  * Salida: 0 = todo al día (o simulación) · 1 = contratos que no se pudieron poner al día (ver su motivo) · 2 = no se
  * escribió nada (faltó confirmar) o falta volver a correrlo (ofertas por republicar o compras de plan en curso).
+ *
+ * 🔴 Task 12c: en cuanto la oferta de los planes publica una versión CON funciones, este script se niega sin escribir nada (la puesta
+ * al día de los contratos ya no aplica: lo agregado a un plan les llega por la versión vigente).
  */
 import type { PlanSeedOutcome } from '../src/services/launchCampaigns/hybridListPrice.service'
 
@@ -106,7 +109,18 @@ export async function sembrarFuncionTarjetasDeRegalo(
   const { listPriceBoard, planSeedOutcome, retryListPrice, saveListPrice } = await import(
     '../src/services/launchCampaigns/hybridListPrice.service'
   )
-  const { addPlanFeatureToLivePlanContracts, staleCampaigns } = await import('../src/services/launchCampaigns/hybridPlanCatchUp')
+  const { addPlanFeatureToLivePlanContracts, exigirPuestaAlDiaPermitida, staleCampaigns } = await import(
+    '../src/services/launchCampaigns/hybridPlanCatchUp'
+  )
+
+  // Task 12c: con una versión de la oferta CON funciones la puesta al día se niega (ya les llega por la versión vigente). Se revisa
+  // antes de cualquier escritura (fila, precio de lista o contratos), para que la negativa siga siendo «no se escribió nada».
+  try {
+    await exigirPuestaAlDiaPermitida()
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'PLAN_OFFER_OWNS_PLAN_FEATURES') throw error
+    throw new NegativaDeSiembra(`🔴 No se escribió NADA. ${(error as Error).message}`)
+  }
 
   let staffId = opciones.staffId
   if (opciones.apply) {

@@ -24,14 +24,22 @@ import { WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks
  *   offline replays must always resolve their reference).
  */
 
-import { OrderSource, PaymentFundsFlow, PaymentMethod, Prisma, TenderSection } from '@prisma/client'
+import { DeliveryProvider, OrderSource, PaymentFundsFlow, PaymentMethod, Prisma, TenderSection } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { logAction } from './activity-log.service'
 import { esMedioDeSaldoAFavor } from '../fiscal/fiscalScope'
+import { claveSatDelTipo } from '../fiscal/formaDePagoGanadora'
 import { parseDbDateRange } from '../../utils/datetime'
+import { HORA_DE_CORTE } from '../../utils/diaDeNegocio'
 import { GiftCardError } from '../giftCards/giftCardErrors'
 import { isExchangeCreditTenderKind } from '../exchanges/exchangePredicates'
+import { deliveryTenderLabel } from '../delivery-channels/core/deliveryTenderLabels'
+import {
+  RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
+  isReservationPrepaymentTenderKind,
+} from '../reservation/reservationPrepaymentPredicates'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 
 /** SAT c_FormaPago codes accepted for a tender type. '99 Por definir' is excluded on purpose. */
 const VALID_SAT_FORMA_PAGO = new Set([
@@ -135,6 +143,14 @@ function validateSatFormaPago(code: string | null | undefined): void {
   }
 }
 
+/** hz:e1c9f36f:D4: con la 31 el cliente le pagó a un intermediario; lo que entra al cajón lo cobró el negocio y se factura con otra forma. */
+function validateIntermediario(countsAsPhysicalCash: boolean | undefined, satFormaPago: string | null | undefined): void {
+  if (countsAsPhysicalCash && satFormaPago === '31')
+    throw new BadRequestError(
+      '«31 — Intermediario de pagos» es para lo que tu cliente le paga a la app. Si ese dinero entra a tu cajón, elige «01 — Efectivo» u otra forma del SAT.',
+    )
+}
+
 function validateCommission(percent: number | null | undefined): void {
   if (percent == null) return
   if (typeof percent !== 'number' || Number.isNaN(percent) || percent < 0 || percent > 100) {
@@ -205,17 +221,19 @@ export async function ensureSystemTenderTypes(venueId: string): Promise<void> {
 /** Venue catalog, lazily seeded. Stable order: section → displayOrder → createdAt → id. */
 export async function listTenderTypes(venueId: string) {
   await ensureSystemTenderTypes(venueId)
-  return prisma.venueTenderType.findMany({
+  const tipos = await prisma.venueTenderType.findMany({
     where: { venueId },
     orderBy: [{ posSection: 'asc' }, { displayOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
   })
+  return tipos.map(t => ({ ...t, satFormaPago: claveSatDelTipo(t) }))
 }
 
 export async function createTenderType(venueId: string, input: CreateTenderTypeInput, performedBy?: string) {
   const name = input.name?.trim().replace(/\s+/g, ' ')
-  if (!name) throw new BadRequestError('El nombre del tipo de pago es requerido.')
-  if (name.length > 80) throw new BadRequestError('El nombre del tipo de pago no puede exceder 80 caracteres.')
+  if (!name) throw new BadRequestError('El nombre de la forma de pago es requerido.')
+  if (name.length > 80) throw new BadRequestError('El nombre de la forma de pago no puede exceder 80 caracteres.')
   validateSatFormaPago(input.satFormaPago)
+  validateIntermediario(input.countsAsPhysicalCash, input.satFormaPago)
   validateCommission(input.commissionPercent)
 
   const normalizedName = normalizeTenderName(name)
@@ -260,7 +278,7 @@ export async function createTenderType(venueId: string, input: CreateTenderTypeI
     })
   } catch (error) {
     if (isUniqueViolation(error)) {
-      throw new ConflictError(`Ya existe un tipo de pago llamado "${name}" en este negocio.`)
+      throw new ConflictError(`Ya existe una forma de pago llamada "${name}" en este negocio.`)
     }
     throw error
   }
@@ -294,19 +312,26 @@ export async function updateTenderType(
   performedBy?: string,
 ) {
   const existing = await prisma.venueTenderType.findFirst({ where: { id: tenderTypeId, venueId } })
-  if (!existing) throw new NotFoundError('Tipo de pago no encontrado.')
+  if (!existing) throw new NotFoundError('Forma de pago no encontrada.')
   // Cambio de producto (spec 2026-10-20 §6.2): el «Crédito de cambio» tampoco; su rama va antes para dejar intacta la de regalo.
   if (isExchangeCreditTenderKind(existing.systemKind)) {
     throw new BadRequestError(
-      'El tipo de pago «Crédito de cambio» lo administra Avoqado: no se puede editar ni apagar.',
+      'La forma de pago «Crédito de cambio» la administra Avoqado: no se puede editar ni apagar.',
       'EXCHANGE_CREDIT_TENDER_NOT_ALLOWED',
     )
   }
   // Saldo a favor (spec 2026-10-30 §5.3; S8b): el destino de las devoluciones a saldo, con su propio texto (no el de tarjetas).
   if (esMedioDeSaldoAFavor(existing.systemKind)) {
     throw new BadRequestError(
-      'El tipo de pago «Saldo a favor» lo administra Avoqado: no se puede editar ni apagar. Sólo lo usan las devoluciones que se abonan al saldo de un cliente.',
+      'La forma de pago «Saldo a favor» la administra Avoqado: no se puede editar ni apagar. Sólo lo usan los reembolsos que se abonan al saldo de un cliente.',
       'STORE_CREDIT_TENDER_NOT_ALLOWED',
+    )
+  }
+  // hz:fa9494ad:D14: «Pagado en línea» (el anticipo de una reserva aplicado a su cuenta), con su propio texto.
+  if (isReservationPrepaymentTenderKind(existing.systemKind)) {
+    throw new BadRequestError(
+      'El tipo de pago «Pagado en línea» lo administra Avoqado: no se puede editar ni apagar. Sólo lo usa la cuenta de una reservación que ya se pagó en línea.',
+      RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
     )
   }
   // R4: un tender que administra Avoqado (systemKind) no se edita, no se apaga y no se muestra en el POS por decisión
@@ -314,7 +339,7 @@ export async function updateTenderType(
   if (existing.systemKind != null) {
     throw new GiftCardError(
       'GIFT_CARD_TENDER_NOT_ALLOWED',
-      'El tipo de pago «Tarjeta de regalo» lo administra Avoqado: no se puede editar ni apagar. Para dejar de vender tarjetas, apaga la función en Ajustes › Tarjetas de regalo.',
+      'La forma de pago «Tarjeta de regalo» la administra Avoqado: no se puede editar ni apagar. Para dejar de vender tarjetas, apaga la función en Ajustes › Tarjetas de regalo.',
       400,
     )
   }
@@ -322,16 +347,34 @@ export async function updateTenderType(
   const touchesMoney = MONEY_SEMANTIC_FIELDS.some(field => input[field] !== undefined)
   if (existing.isSystem && touchesMoney) {
     throw new BadRequestError(
-      'Los tipos de pago del sistema (Efectivo, Tarjetas, Transferencia) no se pueden renombrar ni cambiar su semántica de dinero. Crea un tipo personalizado si necesitas otro comportamiento.',
+      'Las formas de pago del sistema (Efectivo, Tarjetas, Transferencia) no se pueden renombrar ni cambiar su semántica de dinero. Crea una forma de pago personalizada si necesitas otro comportamiento.',
     )
+  }
+  // hz:9509ef76:D3: la ingesta de un canal de delivery y el efectivo de Rappi en el POS encuentran su forma de pago
+  // por el NOMBRE. Renombrarla haría que el siguiente pedido cree otra «Rappi» sin comisión ni clave del SAT. Cuenta
+  // también una conexión pendiente o desconectada: al confirmarse o al reconectar se vuelve a buscar por el nombre, y una
+  // desconectada sigue recibiendo los pedidos ya aceptados.
+  if (input.name !== undefined && normalizeTenderName(input.name) !== existing.normalizedName) {
+    const canal = Object.values(DeliveryProvider).find(p => normalizeTenderName(deliveryTenderLabel(p)) === existing.normalizedName)
+    if (canal && (await prisma.deliveryChannelLink.findFirst({ where: { venueId, provider: canal }, select: { id: true } }))) {
+      throw new BadRequestError(
+        `«${existing.name}» es la forma de pago de tu conexión con ${deliveryTenderLabel(canal)}: con ella se registran sus pedidos, aunque la conexión esté pendiente o desconectada. Su nombre no se puede cambiar; su comisión y su clave del SAT sí.`,
+        'DELIVERY_TENDER_RENAME_NOT_ALLOWED',
+      )
+    }
   }
 
   if (input.name !== undefined) {
     const name = input.name?.trim()
-    if (!name) throw new BadRequestError('El nombre del tipo de pago es requerido.')
-    if (name.length > 80) throw new BadRequestError('El nombre del tipo de pago no puede exceder 80 caracteres.')
+    if (!name) throw new BadRequestError('El nombre de la forma de pago es requerido.')
+    if (name.length > 80) throw new BadRequestError('El nombre de la forma de pago no puede exceder 80 caracteres.')
   }
   validateSatFormaPago(input.satFormaPago)
+  if (input.countsAsPhysicalCash !== undefined || input.satFormaPago !== undefined)
+    validateIntermediario(
+      input.countsAsPhysicalCash ?? existing.countsAsPhysicalCash,
+      input.satFormaPago === undefined ? existing.satFormaPago : input.satFormaPago,
+    )
   validateCommission(input.commissionPercent)
 
   const data: Prisma.VenueTenderTypeUpdateManyMutationInput = {}
@@ -358,7 +401,7 @@ export async function updateTenderType(
       data,
     })
     if (result.count === 0) {
-      throw new ConflictError('El tipo de pago cambió mientras lo editabas. Recarga la lista e intenta de nuevo.')
+      throw new ConflictError('La forma de pago cambió mientras la editabas. Recarga la lista e intenta de nuevo.')
     }
     const fresh = await tx.venueTenderType.findFirst({ where: { id: tenderTypeId, venueId } })
     if (touchesMoney && fresh) {
@@ -441,9 +484,9 @@ export async function resolveTenderForCharge(
   // el aislamiento en la FRONTERA del efecto, no sólo en el esquema.
   const tender = await tx.venueTenderType.findFirst({
     where: { id: tenderTypeId, venueId },
-    select: { id: true, baseMethod: true, active: true, revision: true, name: true, systemKind: true },
+    select: { id: true, baseMethod: true, active: true, showOnPos: true, revision: true, name: true, systemKind: true },
   })
-  if (!tender) throw new NotFoundError('Tipo de pago no encontrado en este negocio.')
+  if (!tender) throw new NotFoundError('Forma de pago no encontrada en este negocio.')
   // Cambio de producto (spec 2026-10-20 §6.2): el crédito de cambio nunca es un medio de cobro; la operación de Cambio lo resuelve
   // aparte (`resolveExchangeCreditTenderInTx`). Ningún cobro manual —en vivo o reproducido de la cola— lo puede usar.
   if (isExchangeCreditTenderKind(tender.systemKind)) {
@@ -452,8 +495,15 @@ export async function resolveTenderForCharge(
   // Saldo a favor (S8b): el medio STORE_CREDIT sólo es el destino de una devolución; la clienta gasta su saldo con «Pagar con saldo».
   if (esMedioDeSaldoAFavor(tender.systemKind)) {
     throw new BadRequestError(
-      'El saldo a favor no es un tipo de pago: el cliente lo gasta con «Pagar con saldo» y el código que le llega a su teléfono.',
+      'El saldo a favor no es una forma de pago: el cliente lo gasta con «Pagar con saldo» y el código que le llega a su teléfono.',
       'STORE_CREDIT_TENDER_NOT_ALLOWED',
+    )
+  }
+  // hz:fa9494ad:D14: «Pagado en línea» sólo lo aplica el sistema al abrir la cuenta de la llegada de una reserva ya pagada.
+  if (isReservationPrepaymentTenderKind(tender.systemKind)) {
+    throw new BadRequestError(
+      '«Pagado en línea» no es un tipo de pago que se escoja: el sistema lo pone solo cuando la clienta ya pagó al reservar.',
+      RESERVATION_PREPAYMENT_TENDER_NOT_ALLOWED,
     )
   }
   // R4 / Review Focus 2: el saldo de una tarjeta de regalo sólo se cobra por «Pagar con saldo» (prueba de posesión,
@@ -470,7 +520,15 @@ export async function resolveTenderForCharge(
   // cobrando con un tipo apagado indefinidamente. Apagar un tipo tiene que surtir
   // efecto en el siguiente cobro, no cuando al POS se le ocurra refrescar.
   if (mode === 'online' && !tender.active) {
-    throw new BadRequestError(`El tipo de pago "${tender.name}" está desactivado. Refresca los tipos de pago en el punto de venta.`)
+    throw new BadRequestError(`La forma de pago "${tender.name}" está desactivada. Refresca las formas de pago en el punto de venta.`)
+  }
+  // hz:8ad87344:D2 (founder: «a»): esconderlo del punto de venta no sube la revisión, así que un POS con la lista vieja lo seguía
+  // registrando. Todo cobro en vivo que llega aquí lo manda el POS (Cobrar, el Cambio; la terminal no acepta tipos y el panel no
+  // pasa por aquí); la venta sin red ya ocurrió y se honra, como con `active`.
+  if (mode === 'online' && tender.showOnPos === false) {
+    throw new BadRequestError(
+      `La forma de pago "${tender.name}" ya no está disponible en el punto de venta. Refresca las formas de pago y elige otra.`,
+    )
   }
 
   // 🔴 Y aceptaba CUALQUIER revisión existente: un POS rancio (o alterado) podía cobrar
@@ -480,7 +538,7 @@ export async function resolveTenderForCharge(
   // exista, el reducer no acepta tenders — ver sync.mobile.service.)
   if (mode === 'online' && tender.revision !== expectedRevision) {
     throw new BadRequestError(
-      `El tipo de pago "${tender.name}" cambió (versión ${expectedRevision} → ${tender.revision}). Refresca los tipos de pago en el punto de venta e intenta de nuevo.`,
+      `La forma de pago "${tender.name}" cambió (versión ${expectedRevision} → ${tender.revision}). Refresca las formas de pago en el punto de venta e intenta de nuevo.`,
     )
   }
 
@@ -491,7 +549,7 @@ export async function resolveTenderForCharge(
     // Referencia fabricada o de otro venue: NO se adivina con la revisión vigente,
     // porque eso aplicaría una comisión que el cajero nunca vio.
     throw new BadRequestError(
-      `El tipo de pago cambió o no existe la versión ${expectedRevision}. Refresca los tipos de pago en el punto de venta e intenta de nuevo.`,
+      `La forma de pago cambió o no existe la versión ${expectedRevision}. Refresca las formas de pago en el punto de venta e intenta de nuevo.`,
     )
   }
 
@@ -564,47 +622,59 @@ export interface TenderCommissionsReport {
  */
 export async function getTenderCommissionsReport(
   venueId: string,
-  filters: { from?: string; to?: string },
+  // `diaDeNegocio` (hz:117e7d39:D6): cada día va de las 4:00 a las 3:59:59.999; el panel lo pide con `diaDeNegocio=1`, el MCP siempre.
+  filters: { from?: string; to?: string; diaDeNegocio?: boolean },
 ): Promise<TenderCommissionsReport> {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   // El rango es del día LOCAL del negocio: con el host en UTC (prod), parsear "2026-08-01" a
   // secas daría jul-31 18:00 en México y el reporte arrancaría un día antes.
-  const { from, to } = parseDbDateRange(filters.from, filters.to, venue?.timezone, 30)
+  const { from, to } = parseDbDateRange(filters.from, filters.to, venue?.timezone, 30, filters.diaDeNegocio ? HORA_DE_CORTE : undefined)
 
   const base = {
     venueId,
     tenderTypeId: { not: null },
     status: 'COMPLETED' as const,
     createdAt: { gte: from, lte: to },
-    AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT],
+    // hz:fa9494ad:D14: «Pagado en línea» y su reverso tampoco son un tipo de pago del día: lo pagó la clienta al reservar.
+    AND: [WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
   }
   // 🔴 `{ not: 'REFUND' }`, NO `'REGULAR'`: la venta rápida del mostrador se guarda como
   // `FAST`, y es justo donde más se usan los tipos propios. Filtrar por REGULAR mostraba
   // CERO en el caso más común (encontrado validando contra datos reales, no con mocks).
   const cobros = { type: { not: 'REFUND' as const } }
+  // Un renglón por TIPO, con su nombre de HOY, como el Resumen de ventas (D12.3): lo pagado dentro de Rappi/Uber guarda el cobro sin
+  // `tenderLabel` y el efectivo de Rappi sí lo guarda, así que agrupar por ese texto daba «Sin nombre» y partía el tipo (hz:9509ef76:D5).
   const conteos = await prisma.payment.groupBy({
-    by: ['tenderTypeId', 'tenderLabel'],
+    by: ['tenderTypeId'],
     where: { ...base, ...cobros },
     _count: { _all: true },
   })
   const grouped = await prisma.payment.groupBy({
-    by: ['tenderTypeId', 'tenderLabel'],
+    by: ['tenderTypeId'],
     where: {
       ...base,
       OR: [cobros, { type: 'REFUND', processorData: { path: ['provenance'], equals: 'PROVIDER_ADJUSTMENT' } }],
     },
     _sum: { tenderCommissionAmount: true, amount: true, tipAmount: true },
   })
-  const llave = (g: { tenderTypeId: string | null; tenderLabel: string | null }) => `${g.tenderTypeId}|${g.tenderLabel}`
-  const cobrosPorTipo = new Map(conteos.map(c => [llave(c), c._count._all]))
+  const ids = grouped.map(g => g.tenderTypeId as string)
+  const tipos = ids.length
+    ? await prisma.venueTenderType.findMany({
+        where: { venueId, id: { in: ids } },
+        select: { id: true, name: true },
+        take: ids.length,
+      })
+    : []
+  const nombrePorTipo = new Map(tipos.map(t => [t.id, t.name]))
+  const cobrosPorTipo = new Map(conteos.map(c => [c.tenderTypeId, c._count._all]))
 
   const rows: TenderCommissionRow[] = grouped.map(g => {
     const commission = Number(g._sum.tenderCommissionAmount ?? 0)
     const gross = Number(g._sum.amount ?? 0)
     return {
       tenderTypeId: g.tenderTypeId as string,
-      tenderLabel: g.tenderLabel ?? 'Sin nombre',
-      count: cobrosPorTipo.get(llave(g)) ?? 0,
+      tenderLabel: nombrePorTipo.get(g.tenderTypeId as string) ?? 'Sin nombre',
+      count: cobrosPorTipo.get(g.tenderTypeId) ?? 0,
       gross,
       commission,
       net: Number((gross - commission).toFixed(2)),

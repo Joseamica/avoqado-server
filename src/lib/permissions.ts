@@ -1,5 +1,4 @@
 import { StaffRole } from '@prisma/client'
-import prisma from '@/utils/prismaClient'
 
 /**
  * Default permissions matrix by role
@@ -75,6 +74,10 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
     'products:read', // Need to see what products are in the order
     'payments:read', // Need to see payment status/method (basic info)
   ],
+  // Historial de ventas de todo el equipo. Sólo decide el ALCANCE de las listas del POS y la TPV (sin él: pendientes de
+  // todos y, del historial, sólo lo propio); no abre ninguna ruta, así que no implica `orders:read` (si lo hiciera, le
+  // devolvería la lectura a un rol al que el dueño se la quitó). Y NADA lo implica a él: si no, no se podría apagar.
+  'orders:read-all': ['orders:read-all'],
   'orders:create': [
     'orders:read', // Inherit read capabilities
     'orders:create',
@@ -213,6 +216,8 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
   'cash-drawer:view-expected': ['cash-drawer:view-expected'],
   // Retirar efectivo de la caja (pay-out) con permiso propio; Toast «3.22 Pay Out» (founder, 10-nov D1)
   'cash-drawer:pay-out': ['cash-drawer:pay-out'],
+  // «Administrar cajas» (varias cajas, D-M12): permiso propio y sin dependencias; abrir y cerrar la caja siguen con los de hoy.
+  'cash-registers:manage': ['cash-registers:manage'],
   // Máquina de efectivo (QuickPay Mini, fase 1a, R5#10 y R4-4): habilitar la PC que le habla a la máquina, y resolver un cobro de
   // la máquina en duda. Configurar no da cobrar (la PC cobra con el `payments:create` de su sesión); resolver mira los cobros.
   'cash-machine:configure': ['cash-machine:configure'],
@@ -398,6 +403,8 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
   // ===========================
   'venues:read': ['venues:read'],
   'venues:update': ['venues:read', 'venues:update'],
+  // Sin `venues:read` (Codex r3 #1): lee SU sucursal por `verLaSucursal`; `venues:read` además abre la lista de toda la organización.
+  'venues:edit-info': ['venues:edit-info'],
 
   // ===========================
   // FEATURES - Venue Features
@@ -647,12 +654,10 @@ export const PERMISSION_DEPENDENCIES: Record<string, string[]> = {
   'tpv-kiosk:enable': ['tpv-kiosk:enable', 'tpv:read', 'tpv-terminal:settings'],
 
   // Orders - TPV-specific actions
-  // 'tpv-orders:comp' implies 'orders:comp' so users granted the TPV-level
-  // permission (via dashboard role editor) automatically pass route gates that
-  // still check the data-level 'orders:comp' (e.g. POST /orders/:id/comp).
-  // Without this, venues whose ADMIN custom perms list individual orders perms
-  // instead of the 'orders:*' wildcard get 403 on cortesía/anulación. Same for void.
-  'tpv-orders:comp': ['tpv-orders:comp', 'orders:comp', 'orders:read', 'orders:update'],
+  // 4d (hz:a3cf9914:D28): `tpv-orders:comp` ya NO concede `orders:comp`. La cortesía es `orders:comp` (la casilla «Cortesía»); el
+  // nombre viejo sólo SALE hacia las terminales instaladas cuando la lista trae el nuevo (`conNombresViejosDeLaTerminal`). Guardado
+  // en una lista (p. ej. un conjunto que lo conserva oculto) no concede nada: apagar «Cortesía» la apaga (Codex código r1 #2).
+  // Medido en producción el 15-dic: 0 conjuntos; las 66 listas de puesto con el viejo ya traen el nuevo. Same for void (below).
   'tpv-orders:void': ['tpv-orders:void', 'orders:void', 'orders:read', 'orders:update'],
   'tpv-orders:discount': ['tpv-orders:discount', 'orders:read', 'orders:update', 'discounts:read', 'discounts:apply'],
 
@@ -807,6 +812,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'analytics:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'payments:read',
     'shifts:read',
     'reviews:read',
@@ -828,6 +834,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'tables:read',
     'tables:update',
     'reservations:read',
@@ -863,6 +870,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
   [StaffRole.KITCHEN]: [
     'home:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:update',
     'menu:read',
     'area-tickets:issue',
@@ -888,6 +896,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read', // Read-only access to menus, categories, products, modifiers
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:create',
     'orders:update',
     // Deshacer la venta recién arrancada, sin poder anular un cheque ya cobrado
@@ -958,11 +967,14 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'home:read',
     'menu:read',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:update',
     'delivery-channels:snooze', // "me saturé": freno temporal de reparto desde el POS
     'payments:read',
     'payments:create',
     'payments:refund',
+    'payments:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Ventas» (pestaña de transacciones) en el POS (hoy entra por puesto)
+    'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS (hoy entra por puesto)
     // 🔴 El cajero SÍ declara «revisé la terminal y no se cobró» — decisión del founder (18-sep) tras 26 minutos
     // parados en Testarudo: en un mostrador a las 10 de la mañana puede no haber gerente, y esperar a uno es
     // volver a estar parado. NO es `payments:resolve-no-instrument` (gerencia, y afirma otra cosa) ni concede
@@ -1040,6 +1052,10 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'inventory:log-waste', // registrar merma desde el POS (además tiene inventory:adjust)
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
+    'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS
+    'inventory:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Inventario» en el POS
+    'payments:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Ventas» (pestaña de transacciones) en el POS
+    'cash-registers:manage', // «Administrar cajas»: crear, renombrar, fondo sugerido, archivar y elegir la caja de un aparato (D-M12)
     'cash-machine:configure', // habilita la PC de la máquina de efectivo (R5#10)
     'cash-machine:resolve', // resuelve un cobro de la máquina «Esperando» (R4-4)
     'class-sessions:read-assigned', // Fase 8 — su propia clase, sólo lectura
@@ -1065,6 +1081,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'menu:update',
     'menu:delete',
     'orders:read',
+    'orders:read-all', // Ver el historial de ventas de todo el equipo (POS y terminal); de fábrica, como Square
     'orders:create',
     'orders:update',
     'orders:cancel',
@@ -1172,7 +1189,7 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'features:write',
     'role-config:read', // Can view custom role display names
     // TPV-specific permissions
-    'tpv-orders:comp', // Can comp items
+    'orders:comp', // Cortesía (4d): el nombre de su ruta. El viejo (`tpv-orders:comp`) ya no se guarda: lo genera la lista de la terminal.
     'tpv-orders:void', // Can void items
     'tpv-orders:discount', // Can apply custom discounts
     'tpv-tables:assign',
@@ -1230,6 +1247,8 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
   [StaffRole.ADMIN]: [
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
+    'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS (ADMIN/OWNER cubren inventario y pagos con su comodín)
+    'cash-registers:manage', // «Administrar cajas»: crear, renombrar, fondo sugerido, archivar y elegir la caja de un aparato (D-M12)
     'cash-machine:configure', // habilita la PC de la máquina de efectivo (R5#10)
     'cash-machine:resolve', // resuelve un cobro de la máquina «Esperando» (R4-4)
     'class-sessions:read-assigned', // Fase 8 — su propia clase, sólo lectura
@@ -1327,7 +1346,6 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-terminal:settings', // Can modify terminal configuration
     'tpv-devices:manage', // Can link external devices (iPad, tablets) for BLE payments
     'tpv-kiosk:enable', // Can enable/disable kiosk mode
-    'tpv-orders:comp',
     'tpv-orders:void',
     'tpv-orders:discount',
     // Turno de la terminal — abrir/cerrar el turno de la caja desde el POS.
@@ -1386,6 +1404,8 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
   [StaffRole.OWNER]: [
     'cash-drawer:view-expected', // ve el esperado del cajón físico (conteo ciego para el resto)
     'cash-drawer:pay-out', // retira efectivo de la caja (el cajero lo hace con autorización de un gerente)
+    'cash-drawer:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Caja» y «Cierre del día» en el POS (ADMIN/OWNER cubren inventario y pagos con su comodín)
+    'cash-registers:manage', // «Administrar cajas»: crear, renombrar, fondo sugerido, archivar y elegir la caja de un aparato (D-M12)
     'cash-machine:configure', // habilita la PC de la máquina de efectivo (R5#10)
     'cash-machine:resolve', // resuelve un cobro de la máquina «Esperando» (R4-4)
     'class-sessions:read-assigned', // Fase 8 — su propia clase, sólo lectura
@@ -1467,7 +1487,6 @@ export const DEFAULT_PERMISSIONS: Record<StaffRole, string[]> = {
     'tpv-terminal:settings',
     'tpv-devices:manage', // Can link external devices (iPad, tablets) for BLE payments
     'tpv-kiosk:enable', // Can enable/disable kiosk mode
-    'tpv-orders:comp',
     'tpv-orders:void',
     'tpv-orders:discount',
     // Turno de la terminal — abrir/cerrar el turno de la caja desde el POS.
@@ -1800,13 +1819,46 @@ export function hasPermission(
 }
 
 /**
- * Evaluates an already-effective permission list without merging role defaults.
+ * ¿Un Conjunto de Permisos concede `requiredPermission`? El conjunto REEMPLAZA al puesto y es LISTA EXACTA: concede lo que nombra
+ * (con la regla de comodines de `permissionListGrants`), sin sumarle dependencias ni la fábrica del puesto.
  *
- * Use this for PermissionSet permissions, which replace role-based permissions
- * instead of extending them.
+ * 🔴 hz:58b9ff48:D2: antes le sumaba las dependencias del mapa viejo (`resolvePermissions`) y la persona recibía permisos que el
+ * dueño no veía marcados («Aplicar descuentos» daba «Editar cuentas»). Lo que se ve es lo que se guarda, como en los puestos.
  */
 export function evaluatePermissionList(effectivePermissions: string[], requiredPermission: string): boolean {
-  return permissionListGrants(resolvePermissions(effectivePermissions), requiredPermission)
+  return permissionListGrants(effectivePermissions, requiredPermission)
+}
+
+/**
+ * El cálculo VIEJO: la lista más las dependencias de `PERMISSION_DEPENDENCIES`. Sólo para lo que todavía se lee así: una fila
+ * HEREDADA de un puesto y la fábrica de un rol (el techo de lo que alguien puede otorgar). Nunca para un conjunto ni para una
+ * lista exacta. Se borra con la fase 6 de «Permisos como Square».
+ */
+export function concedeConDependencias(lista: string[], requiredPermission: string): boolean {
+  return permissionListGrants(resolvePermissions(lista), requiredPermission)
+}
+
+/**
+ * «Ver el historial de ventas de todo el equipo» (`orders:read-all`) en CONJUNTOS de permisos: sólo se quita A PROPÓSITO.
+ *
+ * Un conjunto REEMPLAZA al rol y el permiso nació de fábrica. Quien escribe un conjunto sin conocerlo (un panel de una versión
+ * anterior, o una pestaña abierta desde antes de publicar que guarda encima de uno ya migrado) lo dejaría sin él, y esa
+ * cajera o gerente pasaría a ver sólo su historial en «Pedidos» (POS) y en «Historial de Pagos» (TPV) sin que nadie lo
+ * decidiera. Por eso, si la lista abre alguna de las dos listas que el permiso recorta (`orders:read` o `payments:read`, por
+ * sí, por dependencia o por comodín: la misma regla de la migración 20261130200000) y no lo trae, se le agrega; salvo que
+ * quien guarda diga que lo quitó (`quitadoAProposito`, la casilla apagada en un panel que sí lo conoce).
+ *
+ * Al EDITAR manda lo que el conjunto ya tenía guardado (`guardadas`): si ya estaba restringido (abría cuentas o cobros sin el
+ * permiso), se queda restringido aunque lo guarde un panel que no lo conoce o sólo se le cambie el nombre; si lo tenía y la
+ * lista nueva no lo trae, se conserva. Así quien guarda sin decir nada nunca cambia el historial del equipo, en ningún sentido.
+ * Devuelve la MISMA lista cuando no hay nada que agregar.
+ */
+export function conHistorialDelEquipo(permissions: string[], quitadoAProposito: boolean, guardadas?: string[]): string[] {
+  const abre = (lista: string[]) => evaluatePermissionList(lista, 'orders:read') || evaluatePermissionList(lista, 'payments:read')
+  const loTrae = (lista: string[]) => evaluatePermissionList(lista, 'orders:read-all')
+  if (quitadoAProposito || loTrae(permissions) || !abre(permissions)) return permissions
+  if (guardadas && abre(guardadas) && !loTrae(guardadas)) return permissions // ya estaba restringido: se queda así
+  return [...permissions, 'orders:read-all']
 }
 
 /**
@@ -1865,7 +1917,7 @@ function callerCanGrant(callerPerms: string[], perm: string): boolean {
     const action = perm.slice(2)
     return callerPerms.includes('*:*') || callerPerms.includes(`*:${action}`)
   }
-  return evaluatePermissionList(callerPerms, perm)
+  return concedeConDependencias(callerPerms, perm) // la fábrica completa del rol de quien otorga
 }
 
 /**
@@ -2014,6 +2066,7 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   menu: ['menu:read', 'menu:create', 'menu:update', 'menu:delete', 'menu:import'],
   orders: [
     'orders:read',
+    'orders:read-all',
     'orders:create',
     'orders:update',
     'orders:attach-customer',
@@ -2047,6 +2100,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
     // Cobro remoto: el CAJERO declara que MIRÓ la pantalla de la terminal y no hubo cobro; libera la venta y la
     // ranura de golpe. Distinto del de arriba —aquél afirma que nadie presentó tarjeta— y por eso es permiso propio.
     'payments:reconcile-uncharged',
+    // hz:a3cf9914:D28 (4c): entrar a «Ventas» (pestaña de transacciones) en el POS. Sólo navegación: cada dato lo sigue cuidando su propio permiso.
+    'payments:pos-section',
   ],
   // Tipos de pago personalizados (VenueTenderType) — catálogo de tenders del venue.
   // NO confundir con billing:payment-methods (tarjetas Stripe de facturación).
@@ -2058,7 +2113,9 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   payment: ['payment:create-manual'],
   shifts: ['shifts:read', 'shifts:create', 'shifts:update', 'shifts:delete', 'shifts:close'],
   // Cajón físico (Android/iOS): ver el esperado durante el día = conteo NO ciego (Toast: Full vs Blind).
-  'cash-drawer': ['cash-drawer:view-expected', 'cash-drawer:pay-out'],
+  // hz:a3cf9914:D28 (4c): `pos-section` = entrar a «Caja» y «Cierre del día» en el POS (sólo navegación).
+  'cash-drawer': ['cash-drawer:view-expected', 'cash-drawer:pay-out', 'cash-drawer:pos-section'],
+  'cash-registers': ['cash-registers:manage'],
   // Máquina de efectivo (QuickPay Mini): habilitar la PC que le habla y resolver un cobro en duda. MANAGER+ de fábrica.
   'cash-machine': ['cash-machine:configure', 'cash-machine:resolve'],
   tpv: [
@@ -2074,8 +2131,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
     'tpv:command:config',
     'tpv:command:wipe',
     'tpv:command:bulk',
-    'tpv:command:schedule',
-    'tpv:command:geofence',
+    // «Programar comandos» y «Gestionar geovallas» sin casilla hasta que exista la función (hz:30cef9bc:D1, 18-dic-2026):
+    // nada ejecuta sus reglas. Sus nombres siguen en `PERMISOS_FUERA_DEL_CATALOGO` (regla 5: un nombre conocido no se quita).
   ],
   inventory: [
     'inventory:read',
@@ -2085,6 +2142,7 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
     'inventory:adjust',
     'inventory:log-waste',
     'inventory:org-manage',
+    'inventory:pos-section', // hz:a3cf9914:D28 (4c): entrar a «Inventario» en el POS (sólo navegación)
   ],
   'inventory-transfers': [
     'inventory-transfers:read',
@@ -2105,7 +2163,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   'class-sessions': ['class-sessions:read-assigned'],
   'self-service': ['self-service:check-in'],
   settings: ['settings:read', 'settings:manage'],
-  venues: ['venues:read', 'venues:update'],
+  // «Editar datos de la sucursal» (hz:a3cf9914:D31): nombre, dirección, contacto, logo, portada y colores; lo demás sigue con venues:manage.
+  venues: ['venues:read', 'venues:update', 'venues:edit-info'],
   customers: [
     'customers:read',
     'customers:create',
@@ -2171,7 +2230,8 @@ export const INDIVIDUAL_PERMISSIONS_BY_RESOURCE: Record<string, string[]> = {
   'tpv-terminal': ['tpv-terminal:settings'],
   'tpv-devices': ['tpv-devices:manage'], // External devices (iPad, tablets) for BLE payments
   'tpv-kiosk': ['tpv-kiosk:enable'], // Kiosk/self-service mode
-  'tpv-orders': ['tpv-orders:comp', 'tpv-orders:void', 'tpv-orders:discount'],
+  // `tpv-orders:comp` ya no es casilla: la cortesía es `orders:comp`, el nombre de su ruta (4d, `PERMISOS_FUERA_DEL_CATALOGO`).
+  'tpv-orders': ['tpv-orders:void', 'tpv-orders:discount'],
   'tpv-payments': ['tpv-payments:send-receipt', 'tpv-payments:pay-later'],
   'tpv-shifts': ['tpv-shifts:create', 'tpv-shifts:close'],
   'tpv-tables': ['tpv-tables:assign', 'tpv-tables:write', 'tpv-tables:delete'],
@@ -2284,28 +2344,6 @@ export function expandWildcards(permissions: string[]): string[] {
 }
 
 /**
- * Resolve custom permissions for a specific role in a venue.
- *
- * Looks up VenueRolePermission overrides. Returns the custom permissions array
- * if one exists, or null if the venue uses the defaults for this role.
- */
-export async function resolveCustomPermissionsForRole(venueId: string, role: StaffRole): Promise<string[] | null> {
-  const customPermissionRecord = await prisma.venueRolePermission.findUnique({
-    where: {
-      venueId_role: {
-        venueId,
-        role,
-      },
-    },
-    select: {
-      permissions: true,
-    },
-  })
-
-  return (customPermissionRecord?.permissions as string[]) || null
-}
-
-/**
  * CRM platform keys (spec 2026-10-30 §5.1). They are NOT venue role permissions: each person's keys live in
  * `PlatformAccess` (by email), `requireCrm` re-reads them from the database on every request, and they never enter
  * `DEFAULT_PERMISSIONS` or the role editor's catalog — a venue admin must never be able to hand out access to Avoqado's
@@ -2313,6 +2351,7 @@ export async function resolveCustomPermissionsForRole(venueId: string, role: Sta
  *
  * `crm:ver` and `crm:editar` carry a scope (`propios` = mine + unowned, or `todos`). `crm:editar`, `crm:contactar`,
  * `crm:exportar` and `crm:ventas` only work on top of `crm:ver`; `crm:cerrar` on top of `crm:editar`, in its scope.
+ * `crm:whatsapp` (1-dic) reads the sales WhatsApp, all or nothing, and only works on top of `crm:ver` in `todos`.
  * Las de correo masivo (`crm:plantillas`, `crm:preparar`, `crm:mandar`, `crm:ver-campanas`) y las de administración
  * (`crm:equipo`, `crm:configurar`, `crm:bajas`) van solas; `crm:preparar` y `crm:mandar` incluyen `crm:ver-campanas`.
  *
@@ -2335,6 +2374,7 @@ export const CRM_KEYS = [
   'crm:configurar',
   'crm:bajas',
   'crm:cerrar',
+  'crm:whatsapp',
 ] as const
 
 export type CrmKey = (typeof CRM_KEYS)[number]
@@ -2356,4 +2396,5 @@ export const CRM_KEY_LABELS: Record<CrmKey, string> = {
   'crm:configurar': 'Configurar el CRM',
   'crm:bajas': 'Bajas de correo',
   'crm:cerrar': 'Cerrar negocios',
+  'crm:whatsapp': 'WhatsApp',
 }

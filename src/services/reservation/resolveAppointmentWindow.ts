@@ -8,7 +8,7 @@ import {
   type ResolvedModifierRow,
 } from '@/services/reservation/resolveModifierSelections'
 
-const MAX_BOOKED_PRODUCTS = 20
+export const MAX_BOOKED_PRODUCTS = 20
 const MAX_FINAL_DURATION_MIN = 1_440
 const BASE_WINDOW_TOLERANCE_MS = 60_000
 /** Tope del buffer post-servicio. Cuatro horas ya es un turno completo. */
@@ -189,7 +189,7 @@ export async function resolveCanonicalAppointmentDuration(
   })
 
   if (products.length !== productIds.length) {
-    throw new BadRequestError('Uno o más servicios de cita no existen en este establecimiento')
+    throw new BadRequestError('Uno o más servicios de cita no existen en esta sucursal')
   }
 
   const byId = new Map(products.map(product => [product.id, product]))
@@ -198,7 +198,7 @@ export async function resolveCanonicalAppointmentDuration(
   for (const productId of productIds) {
     const product = byId.get(productId)
     if (!product) {
-      throw new BadRequestError('Uno o más servicios de cita no existen en este establecimiento')
+      throw new BadRequestError('Uno o más servicios de cita no existen en esta sucursal')
     }
     const duration = product.duration ?? product.durationMinutes ?? args.settings.scheduling.defaultDurationMin
     if (!Number.isInteger(duration) || duration <= 0) {

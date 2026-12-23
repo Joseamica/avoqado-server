@@ -9,6 +9,7 @@ import { updateVenueSettings } from '@/services/dashboard/venueSettings.dashboar
 import { exchangeReviewNoteSchema } from '@/schemas/dashboard/exchange.dashboard.schema'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { parseDbDateRange } from '@/utils/datetime'
+import { HORA_DE_CORTE } from '@/utils/diaDeNegocio'
 import prisma from '@/utils/prismaClient'
 import { createGuard } from '../guard'
 import { text } from '../respond'
@@ -56,7 +57,8 @@ export function registerExchangeTools(server: McpServer, scope: McpScope): void 
       guard.requirePermission('payments:read', venueId)
       const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { name: true, timezone: true } })
       if (!venue) throw new NotFoundError('No se encontró la sucursal')
-      const range = porRevisar && !fromDate && !toDate ? null : parseDbDateRange(fromDate, toDate, venue.timezone, 7)
+      // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+      const range = porRevisar && !fromDate && !toDate ? null : parseDbDateRange(fromDate, toDate, venue.timezone, 7, HORA_DE_CORTE)
       if (range && range.from > range.to) throw new BadRequestError('La fecha inicial debe ser anterior o igual a la final')
       const skip = offset ?? 0
       const where = {
@@ -187,7 +189,7 @@ export function registerExchangeTools(server: McpServer, scope: McpScope): void 
   )
   server.tool(
     'get_exchange',
-    'Consulta un cambio de talla o producto: ventas y folios, piezas solicitadas para regresar y llevarse, valores, diferencia, liquidación (medio STORE_CREDIT = abonada como saldo a favor del cliente, nunca en efectivo ni a la tarjeta; liquidacion.saldoAFavor trae cliente, lo abonado y el saldo nuevo en pesos, los últimos 4 del teléfono con que se gasta y si no coincide con el de la ficha; null si no hubo saldo a favor) y revisión. aplicado sólo es true cuando el cambio se completó; restock expresa lo solicitado y no demuestra una devolución al inventario. Incluye el total esperado y cobrado de TODOS los cargos y sus identificadores; null si no consta. Todos los importes en pesos. Requiere permiso para consultar pagos. Sólo lectura.',
+    'Consulta un cambio de talla o producto: ventas y folios, piezas solicitadas para regresar y llevarse, valores, diferencia, liquidación (medio TENDER = la diferencia se cobró con un tipo de pago del negocio y liquidacion.tipoDePago trae su nombre, null si no consta; medio STORE_CREDIT = abonada como saldo a favor del cliente, nunca en efectivo ni a la tarjeta; liquidacion.saldoAFavor trae cliente, lo abonado y el saldo nuevo en pesos, los últimos 4 del teléfono con que se gasta y si no coincide con el de la ficha; null si no hubo saldo a favor) y revisión. aplicado sólo es true cuando el cambio se completó; restock expresa lo solicitado y no demuestra una devolución al inventario. Incluye el total esperado y cobrado de TODOS los cargos y sus identificadores; null si no consta. Todos los importes en pesos. Requiere permiso para consultar pagos. Sólo lectura.',
     {
       venueId: venueInput,
       exchangeId: z
@@ -238,6 +240,7 @@ export function registerExchangeTools(server: McpServer, scope: McpScope): void 
         liquidacion: {
           tipo: row.settlement.kind,
           medio: row.settlement.method,
+          tipoDePago: row.settlement.tenderLabel ?? null,
           importe: row.settlement.amountCents / 100,
           saldoAFavor: row.settlement.storeCredit
             ? {

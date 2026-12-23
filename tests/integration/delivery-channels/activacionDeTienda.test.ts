@@ -130,22 +130,20 @@ describe('Activación por tienda: reclamar antes del HTTP, finalizar por CAS (Ta
   })
 
   afterAll(async () => {
-    try {
-      await prisma.deliveryOrderEvent.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
-      await prisma.deliveryOrderEvent.deleteMany({ where: { externalEventId: { contains: `-${sufijo}` } } })
-      await prisma.deliveryConnectIntent.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
-      await prisma.activityLog.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
-      await prisma.venueFeature.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
-      await prisma.staffVenue.deleteMany({ where: { staffId } })
-      await prisma.venue.deleteMany({ where: { id: { in: [venueA, venueB] } } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-      await prisma.staff.deleteMany({ where: { id: staffId } })
-      await prisma.$executeRaw`DELETE FROM "DeliveryStoreRevocation" WHERE "externalLocationId" LIKE ${`t18-%-${sufijo}`}`
-    } catch {
-      /* fixtures */
-    }
     Object.assign(env, envOriginal)
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !staffId) return
+    await prisma.deliveryOrderEvent.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
+    await prisma.deliveryOrderEvent.deleteMany({ where: { externalEventId: { contains: `-${sufijo}` } } })
+    await prisma.deliveryConnectIntent.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
+    await prisma.activityLog.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
+    await prisma.venueFeature.deleteMany({ where: { venueId: { in: [venueA, venueB] } } })
+    await prisma.staffVenue.deleteMany({ where: { staffId } })
+    await prisma.venue.deleteMany({ where: { id: { in: [venueA, venueB] } } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
+    await prisma.$executeRaw`DELETE FROM "DeliveryStoreRevocation" WHERE "externalLocationId" LIKE ${`t18-%-${sufijo}`}`
   })
 
   it('dos intents de venues distintos por la misma tienda ⇒ uno sin HTTP', async () => {

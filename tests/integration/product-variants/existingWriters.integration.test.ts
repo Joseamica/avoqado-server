@@ -352,10 +352,14 @@ describe('🔴 las apps publicadas guardan el precio de una variante (formulario
     ).data
     return data.find((p: any) => p.id === productId)
   }
-  async function guardar(productId: string, body: Record<string, unknown>) {
+  async function guardar(productId: string, body: Record<string, unknown>, headers: Record<string, string> = {}) {
     const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
     const next = jest.fn()
-    await updateMobile({ params: { venueId: n.venueId, productId }, body, authContext: { userId: n.staffId } } as any, res as any, next)
+    await updateMobile(
+      { params: { venueId: n.venueId, productId }, body, headers, authContext: { userId: n.staffId } } as any,
+      res as any,
+      next,
+    )
     return { res, next }
   }
   const precio = async (id: string) => Number((await prisma.product.findUniqueOrThrow({ where: { id } })).price)
@@ -381,6 +385,65 @@ describe('🔴 las apps publicadas guardan el precio de una variante (formulario
     const { next } = await guardar(comida, cuerpoAndroid(p, { name: 'Pastel · Grande', price: antes + 1 }))
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409 }))
     expect(await precio(comida)).toBe(antes)
+  })
+
+  // hz:nube0000:na75cfd0: una CLASE sin familia que se edita desde ANDROID (que no conoce CLASS y manda REGULAR) seguía
+  // volviéndose «Regular» y dejaba de salir en el horario. El eco se ignora también sin familia.
+  it.each(['CLASS', 'EVENT', 'RETAIL'])('Android cambia el precio de un %s sin familia → el tipo no cambia', async tipo => {
+    const p0 = await prisma.product.create({
+      data: {
+        venueId: n.venueId,
+        sku: `ECO-${tipo}-${t()}`,
+        name: `Producto ${tipo}`,
+        type: tipo as any,
+        categoryId: n.categoryId,
+        price: 200,
+      } as any,
+      select: { id: true },
+    })
+    const p = await comoLoLeeLaApp(p0.id)
+    const { res, next } = await guardar(p0.id, cuerpoAndroid(p, { price: 250 }))
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+    const guardado = await prisma.product.findUniqueOrThrow({ where: { id: p0.id } })
+    expect(guardado.type).toBe(tipo)
+    expect(Number(guardado.price)).toBe(250)
+  })
+
+  // Revisión de apps viejas (27-nov): iOS sí conoce CLASS; su «Producto» (REGULAR) es un cambio a propósito.
+  it('iOS (x-device-platform: IOS) sí cambia una clase a REGULAR', async () => {
+    const p0 = await prisma.product.create({
+      data: {
+        venueId: n.venueId,
+        sku: `ECO-IOS-${t()}`,
+        name: 'Clase que deja de serlo',
+        type: 'CLASS',
+        categoryId: n.categoryId,
+        price: 200,
+      } as any,
+      select: { id: true },
+    })
+    const p = await comoLoLeeLaApp(p0.id)
+    const { next } = await guardar(p0.id, cuerpoIos(p, { type: 'REGULAR' }), { 'x-device-platform': 'IOS' })
+    expect(next).not.toHaveBeenCalled()
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p0.id } })).type).toBe('REGULAR')
+  })
+
+  it('un producto que ANDROID sí conoce sigue pudiendo cambiar de tipo (REGULAR → FOOD_AND_BEV)', async () => {
+    const p0 = await prisma.product.create({
+      data: {
+        venueId: n.venueId,
+        sku: `ECO-REG-${t()}`,
+        name: 'Producto regular',
+        type: 'REGULAR',
+        categoryId: n.categoryId,
+        price: 50,
+      } as any,
+      select: { id: true },
+    })
+    const p = await comoLoLeeLaApp(p0.id)
+    await guardar(p0.id, cuerpoAndroid(p, { type: 'FOOD_AND_BEV' }))
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: p0.id } })).type).toBe('FOOD_AND_BEV')
   })
 
   it('un cambio REAL de tipo en la variante sigue dando 409 (FOOD → FOOD_AND_BEV)', async () => {

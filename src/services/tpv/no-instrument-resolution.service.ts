@@ -24,7 +24,8 @@ import { Prisma, TerminalPaymentRequestStatus } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { normalizeTerminalId } from '../../communication/sockets/terminal-registry'
-import { evaluatePermissionList, hasPermission } from '../../lib/permissions'
+import { evaluatePermissionList } from '../../lib/permissions'
+import { SELECT_FILA_DE_ROL, filaConcede } from '../../lib/permisosDelRol'
 import { PIN_REGEX } from '../../schemas/common/pin.schema'
 import { candadoDeIntento, llaveDeIntento, OPCIONES_DE_TRANSACCION_DEL_INTENTO } from './candadoDeIntento'
 import { puertaDelDinero } from './avisosNoGuardados'
@@ -156,9 +157,9 @@ async function miembroDelVenue(
   } else {
     const custom = await tx.venueRolePermission.findUnique({
       where: { venueId_role: { venueId, role: sv.role } },
-      select: { permissions: true, deniedPermissions: true },
+      select: SELECT_FILA_DE_ROL,
     })
-    permitido = hasPermission(sv.role, custom?.permissions ?? null, permiso, custom?.deniedPermissions ?? null)
+    permitido = filaConcede(sv.role, custom, permiso)
   }
   return { id: sv.id, staffId: sv.staffId, permitido }
 }

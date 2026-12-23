@@ -16,12 +16,17 @@ const esConsultaDelOutbox = (a: any) =>
   ) &&
   a?.select?.orderId === true
 // tests/__helpers__/setup.ts
+import { vaciarLlavesDeEnvio } from './sinLlavesDeEnvio'
 
 // This file is executed once per test file after the test framework is setup
 // but before the tests are run.
 
 // Set test timeout to 30 seconds to prevent timeout issues
 jest.setTimeout(30000)
+
+// Nunca mandar correo ni WhatsApp de verdad desde una prueba unitaria (hz:a5e98202:D1): el .env de la Mac trae las llaves reales y
+// @prisma/client lo relee al cargarse. Una prueba que necesite el envío pone su propia llave falsa dentro de la prueba.
+vaciarLlavesDeEnvio()
 
 // Set required environment variables for tests
 process.env.NODE_ENV = 'test'
@@ -198,6 +203,8 @@ const prismaMock: any = {
   // servicio, con un `Cannot read properties of undefined`.
   cashDrawerSession: createMockModel(),
   cashDrawerEvent: createMockModel(),
+  // Varias cajas (hz:de3ca3e4:D1): las cajas extra de la sucursal.
+  cashRegister: createMockModel(),
   // Máquina de efectivo (fase 1a): el cierre por folio y sus incidencias durables.
   cashMachineClose: createMockModel(),
   cashMachineIncident: createMockModel(),
@@ -233,6 +240,11 @@ const prismaMock: any = {
   // `fields`: el aviso de la prueba regalada compara columna contra columna (`freeTrialNoticeFor` ≠ `endDate`).
   venueFeature: Object.assign(createMockModel(), { fields: { endDate: { name: 'endDate' } } }),
   capabilityGrant: createMockModel(),
+  contratoLocal: createMockModel(),
+  toqueDeFuncionCerrada: createMockModel(),
+  avisoDelPlan: createMockModel(),
+  cobroAlVencer: createMockModel(),
+  intentoDePago: createMockModel(),
   hybridCampaign: createMockModel(),
   hybridPurchase: createMockModel(),
   hybridContract: createMockModel(),
@@ -253,6 +265,11 @@ const prismaMock: any = {
   platformCharge: createMockModel(),
   platformChargeOccurrence: createMockModel(),
   platformChargeDigest: createMockModel(),
+  // Planes editables B3: el aviso de cada mañana con las altas a medias (un renglón por día y destinatario).
+  avisoAltasAMedias: createMockModel(),
+  // Planes editables B1 (Task 9): los destinatarios de los avisos internos (`avisosDelAltaCorreos`) los lee `estadoDeLaOferta`.
+  // Sin renglón (`findUnique` → undefined) la lista es [].
+  platformSettings: createMockModel(),
   posAppVersionPolicy: createMockModel(),
   // Actualizador del POS (r7): la política crea y archiva sus avisos de actualizar como anuncios de plataforma. Las entregas
   // están para que una prueba pueda afirmar que NUNCA se crean (las pruebas de anuncios usan su propio `jest.mock`).
@@ -285,6 +302,7 @@ const prismaMock: any = {
   stampCard: createMockModel(),
   stampEvent: createMockModel(),
   stampReward: createMockModel(),
+  posSyncIntent: createMockModel(),
   // Discount & Coupon models
   discount: createMockModel(),
   couponCode: createMockModel(),
@@ -295,6 +313,8 @@ const prismaMock: any = {
   // entry, `prisma.orderServiceCharge` is undefined and mergeOrders/split/
   // recalculateOrderTotals (which all read/write it) throw.
   orderServiceCharge: createMockModel(),
+  // T-S (hz:cf2c4372:D4): separar una cuenta guarda aquí su desenlace.
+  separacionDeCuenta: createMockModel(),
   // Upsell "¿Algo más?" — este registro es MANUAL: sin la entrada aquí,
   // `prisma.upsellRule` es undefined y cualquier test que lo toque truena.
   upsellRule: createMockModel(),
@@ -347,12 +367,23 @@ const prismaMock: any = {
   recipe: createMockModel(),
   recipeLine: createMockModel(),
   stockBatch: createMockModel(),
+  valuationSwitch: createMockModel(), // Interruptor y marca de la carga de «lotes con importe» (hz:77bc0e80:D41)
   rawMaterialMovement: createMockModel(),
   lowStockAlert: createMockModel(),
   rawMaterialPresentation: createMockModel(), // Presentaciones de compra/salida (caja, cono, kilo)
   // Compras (un modelo sin registrar aquí revienta con "Cannot read properties of undefined")
   supplier: createMockModel(),
   purchaseOrder: createMockModel(),
+  purchaseOrderDispatch: createMockModel(),
+  // Cada correo de una orden es una fila (hz:99a60f18:D1): sin ella no sale. Por default, ninguno todavía y se guarda lo que llegue.
+  purchaseOrderEmail: {
+    ...createMockModel(),
+    findFirst: jest.fn().mockResolvedValue(null),
+    aggregate: jest.fn().mockResolvedValue({ _max: { revision: null } }),
+    create: jest.fn(async ({ data }: any) => ({ id: 'correo-1', attempts: 1, status: 'SENDING', ...data })),
+    findUniqueOrThrow: jest.fn(async ({ where }: any) => ({ id: where.id, attempts: 1, status: 'SENDING' })),
+    update: jest.fn(async ({ where, data }: any) => ({ id: where.id, attempts: 1, ...data })),
+  },
   // Limpieza de negocios demo (deleteVenueDataTx) borra también cotizaciones y traspasos.
   estimate: createMockModel(),
   deviceToken: createMockModel(), // dueños de los teléfonos (candado de avisos push de los negocios demo)
@@ -427,6 +458,7 @@ const prismaMock: any = {
   reservationNoShowCorrection: createMockModel(),
   kioskCheckInChallenge: createMockModel(),
   kioskCheckInAttempt: createMockModel(),
+  kioskCoachAction: createMockModel(),
   kioskQrKey: createMockModel(),
   kioskCheckInOp: createMockModel(),
   kioskOutreachOutbox: createMockModel(),
@@ -462,6 +494,10 @@ const prismaMock: any = {
   creditPack: createMockModel(),
   creditPackItem: createMockModel(),
   creditPackPurchase: createMockModel(),
+  creditPackLineTitular: createMockModel(),
+  folioPackAbsorption: createMockModel(),
+  folioPackNotice: createMockModel(),
+  externalRefundCapture: createMockModel(),
   creditItemBalance: createMockModel(),
   creditTransaction: createMockModel(),
   // Catálogo central. 🔴 Faltaban, y el mock tiene LISTA FIJA: en cuanto la limpieza de demos
@@ -516,6 +552,8 @@ const prismaMock: any = {
   reservationSettings: createMockModel(),
   // Slot holds (booking + reschedule countdown)
   slotHold: createMockModel(),
+  // hz:ea4f509b:D7: la cita por pagar (anticipo en línea) mientras la clienta paga.
+  reservationCheckout: createMockModel(),
   // Venue chat (WhatsApp relay) — venue-chat v1
   venueWhatsappActivation: createMockModel(),
   whatsappContactWindow: createMockModel(),
@@ -537,6 +575,7 @@ const prismaMock: any = {
   activityLog: createMockModel(),
   // MCP tool-call audit (12h bad-experience audit cron)
   mcpToolCall: createMockModel(),
+  mcpFeedback: createMockModel(),
   // Sale verification (PlayTelecom SIM-sale documentation / back-office review)
   saleVerification: createMockModel(),
   // Live demo sessions (demo.dashboard.avoqado.io)
@@ -546,6 +585,9 @@ const prismaMock: any = {
   // que sí cascadea desde el venue — el borrado del venue truena si quedan filas.
   consentEvent: createMockModel(),
   privacyNoticeVersion: createMockModel(),
+  // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla de cada persona y la versión de la lista de la sucursal.
+  plantillaDactilar: createMockModel(),
+  dactilarDeLaSucursal: createMockModel(),
   // Lanzamiento con campañas ligeras (spec 2026-09-17). El progreso del alta lo escriben el
   // reclamo de campaña y `activate-plan`; sin estas tres entradas cualquier test que los toque
   // revienta con «Cannot read properties of undefined» en vez de fallar por su aserción.
@@ -556,6 +598,9 @@ const prismaMock: any = {
     fields: { redemptionCap: { name: 'redemptionCap' }, redemptionCount: { name: 'redemptionCount' } },
   }),
   launchCampaignRedemption: createMockModel(),
+  planOfferVersion: createMockModel(),
+  planOfferPointer: createMockModel(),
+  planAcceptance: createMockModel(),
   onboardingProgress: createMockModel(),
   customerCaptureToken: createMockModel(),
   // Lo demás que BLOQUEA el borrado de un venue desechable (ver liveDemoCleanup.service).
@@ -569,6 +614,9 @@ const prismaMock: any = {
   interruptorDePlataforma: createMockModel(),
   onlineOrderingSettings: createMockModel(),
   onlineOrder: createMockModel(),
+  // Pedir sin caja prendida: el pedido guardado y la señal de la caja (lista FIJA, igual que arriba).
+  onlineOrderGuardado: createMockModel(),
+  onlineOrderingCajaSignal: createMockModel(),
   // Fase 2 (tarjeta en línea): el cargo del pedido. Por omisión no hay cargo (pagar al recoger), así la máquina de estados se
   // comporta igual que en 1a.
   onlineOrderCharge: { ...createMockModel(), findUnique: jest.fn().mockResolvedValue(null) },
@@ -617,11 +665,20 @@ const prismaMock: any = {
 // Add $transaction after the object is created to avoid circular reference
 prismaMock.$transaction = jest.fn((callback: any) => callback(prismaMock))
 
-// Add $queryRaw for raw SQL queries
-prismaMock.$queryRaw = jest.fn()
+// Add $queryRaw for raw SQL queries. Planes editables F2: `repartosPublicados` lee las versiones publicadas y el puntero en UNA
+// sentencia (`$queryRaw`); por default no hay ninguna (= la v1 de siempre). Sólo reconoce ESA consulta: cualquier otra sigue
+// sin default, como antes.
+// Se llama como plantilla etiquetada (b23 #10): el primer argumento son las cadenas.
+const esLecturaDeVersiones = (sql: any) => Array.isArray(sql) && sql.join('?').includes('FROM "PlanOfferVersion" v')
+// Sellos (hz:eb3cbbf7:D1, dirección C): el sello sube y baja por la cadena de Cambios con una consulta recursiva. Por default, ninguno.
+const esCadenaDelCambio = (sql: any) => Array.isArray(sql) && sql.join('?').includes('cadena-del-cambio')
+prismaMock.$queryRaw = jest.fn((sql: any) => (esLecturaDeVersiones(sql) || esCadenaDelCambio(sql) ? Promise.resolve([]) : undefined))
 
 // Set safe default return values for mocks that are frequently queried
 prismaMock.productModifierGroup.findMany.mockResolvedValue([])
+// Área de reportes (hz:5fad4f26:D1): «Ventas por categoría» lee las categorías con área del negocio. Casi ninguno tiene: ninguna,
+// y el reporte sale igual que siempre. La prueba que afirma áreas declara las suyas.
+prismaMock.menuCategory.findMany.mockResolvedValue([])
 // Variantes (tarea 11): `archivarProductos` (todo borrado de producto y «Reemplazar menú») busca los padres que se quedaron sin
 // variantes vivas, y «Reemplazar» las familias vivas cuya categoría vuelve al menú. Casi ningún negocio tiene familias: ninguna.
 prismaMock.productGroup.findMany.mockResolvedValue([])
@@ -646,6 +703,9 @@ prismaMock.shopifyLocationLink.findUnique.mockResolvedValue(null)
 prismaMock.shopifyVariantLink.findMany.mockResolvedValue([])
 prismaMock.shopifyVariantLink.findUnique.mockResolvedValue(null)
 prismaMock.orderItem.findMany.mockResolvedValue([])
+// hz:433063d4:D18: como Prisma, «no hay renglón» es `null` (no `undefined`). Sin esto, `estadoDelPaqueteEnTx` (el escritor común de
+// devoluciones lo lee en cada reembolso) vería un renglón de paquete en toda cuenta de las unitarias que no lo mockean.
+prismaMock.orderItem.findFirst.mockResolvedValue(null)
 // Tarjetas de regalo: la activación, la cancelación de una cuenta sin cobrar y la revisión de la libreta consultan
 // sobres en caminos que muchas pruebas recorren sin saberlo. Sin sobres por default, igual que antes de la función.
 prismaMock.giftCard.findMany.mockResolvedValue([])
@@ -653,6 +713,8 @@ prismaMock.giftCardActivity.findMany.mockResolvedValue([])
 // IVA por producto B2: los escritores de descuentos sincronizan los repartos leyendo las filas de la orden
 // (`sincronizarRepartos`). Mismo patrón que `orderItem`: una orden sin filas, salvo que la prueba diga otra cosa.
 prismaMock.orderDiscount.findMany.mockResolvedValue([])
+// hz:cf2c4372:D4: separar una cuenta lee las separaciones que ya tuvo. Por default ninguna.
+prismaMock.separacionDeCuenta.findMany.mockResolvedValue([])
 prismaMock.inventoryPosting.create.mockResolvedValue({ id: 'posting-default', status: 'PENDING' })
 // Sellos tardíos R11-2: la decisión «A» de las ligas de cliente (`ventaYaCobradaBajoCandado`) suma los cobros capturados de
 // una venta abierta. Por default ninguno (la venta abierta sigue abierta), para que las pruebas de ligas que no ejercitan esa
@@ -679,10 +741,27 @@ prismaMock.product.findFirstOrThrow.mockResolvedValue({ ivaTratamiento: 'IVA_16'
 prismaMock.venueFeature.findMany.mockResolvedValue([])
 prismaMock.capabilityGrant.groupBy.mockResolvedValue([])
 prismaMock.capabilityGrant.findFirst.mockResolvedValue(null)
+// El tope por lote busca Pro/Premium por contrato (hz:6aeee04e:D1): por default, ninguno.
+prismaMock.capabilityGrant.findMany.mockResolvedValue([])
 // Tope de usuarios (Task 3 del Plan Básico): getVenueSeatCap / assertCanAddSeatsBulk preguntan por un Básico vigente con
 // hybridContract.findMany. Por default ninguno (= tope de Gratis), igual que venueFeature.findMany arriba.
 prismaMock.hybridContract.findMany.mockResolvedValue([])
+// Planes libres (B4): el tope, `/plan-tier`, «Tu plan» y la regla común preguntan si manda un contrato nuevo
+// (`contratosNuevosQueMandan` → venue.findMany) o si hay una obligación local (`hayObligacionLocal` → contratoLocal.findMany).
+// Por default ninguno: un negocio de hoy, que contesta igual que antes.
+prismaMock.venue.findMany.mockResolvedValue([])
+prismaMock.contratoLocal.findMany.mockResolvedValue([])
+// El estado común (B4) pregunta además, en lote, por la tarjeta guardada y por el aviso de cobro fallido: por default, ninguno.
+prismaMock.cobroAlVencer.findMany.mockResolvedValue([])
+prismaMock.avisoDelPlan.findMany.mockResolvedValue([])
+// Planes editables F2 (Task 10): `planDelNegocio` lee en cada portón los contratos de plan con concesión vigente
+// (`hybridContract.groupBy`). Por default ninguno, igual que venueFeature.findMany arriba.
+prismaMock.hybridContract.groupBy.mockResolvedValue([])
 prismaMock.hybridPurchase.findFirst.mockResolvedValue(null)
+// Pedir sin caja prendida (Task 6a): la vista de ajustes (panel y MCP) lee las señales de caja (¿hay caja capaz? y el aviso de cajas
+// viejas). Por default ninguna caja anotó nada, como un negocio de hoy.
+prismaMock.onlineOrderingCajaSignal.findMany.mockResolvedValue([])
+prismaMock.onlineOrderingCajaSignal.groupBy.mockResolvedValue([])
 prismaMock.hybridPurchase.findMany.mockResolvedValue([])
 // Mobile venue-settings promotions block (getVenueTpvSettings, src/controllers/mobile/
 // tpvSettings.mobile.controller.ts) calls prisma.venueSettings.findUnique(...).catch(...).
@@ -707,6 +786,8 @@ prismaMock.refreshGrant.create.mockResolvedValue({ id: 'refresh-grant-mock-defau
 // transacción del reembolso — que se traga el error y deja el PAY_OUT al cajón sin publicar.
 // `[]` es el estado real de un cobro sin efectos previos; `createMany` cuenta lo encolado.
 prismaMock.paymentEffect.findMany.mockResolvedValue([])
+// Y qué productos pagó cada cobro (`comisionPorRenglon.ts`): sin asignaciones, la comisión va en proporción, como siempre.
+prismaMock.paymentAllocation.findMany.mockResolvedValue([])
 // El outbox comprueba que el Payment fuente pertenece a la MISMA orden antes de encolar y, si
 // no cuadra, LANZA y tumba la transacción del cobro (`paymentEffects.service.ts:22-27`). Este
 // default REFLEJA esa consulta concreta —id + status COMPLETED + select de orderId— en vez de
@@ -750,6 +831,15 @@ jest.mock('@/utils/prismaClient', () => ({
   default: prismaMock,
 }))
 
+// Lotes con importe (hz:77bc0e80:D41, F1b): el modo se lee en la base con un `$queryRaw` más, que correría la fila de respuestas de cada
+// prueba. Aquí manda la memoria: la prueba que lo necesite prendido llama a `fijarInterruptorDeLotes`. El de verdad se prueba en
+// `cargaDelEncendido.test.ts` y en todas las integraciones de lotes.
+jest.mock('@/services/inventory/modoDeLotes', () => ({
+  __esModule: true,
+  ...jest.requireActual('@/services/inventory/modoDeLotes'),
+  modoDeLotesEnTx: jest.fn(async () => jest.requireActual('@/services/inventory/importeDelLote').interruptorDeLotes()),
+}))
+
 // Mock logger to prevent console noise during tests
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -765,6 +855,13 @@ jest.mock('@/config/logger', () => ({
 // Mock activity log service globally (fire-and-forget, no need to assert in most tests)
 jest.mock('@/services/dashboard/activity-log.service', () => ({
   logAction: jest.fn(),
+}))
+
+// hz:de3ca3e4:D1 (salida A): el número de las cajas es SQL crudo (`INSERT … ON CONFLICT … RETURNING`). En las unitarias se imita, y la
+// prueba de cada escritor puede afirmar que lo subió; el de verdad lo prueba la integración (`variasCajas.version.test.ts`).
+jest.mock('@/services/shared/versionDeCajas', () => ({
+  subirVersionDeCajas: jest.fn().mockResolvedValue(BigInt(1)),
+  leerVersionDeCajas: jest.fn().mockResolvedValue(BigInt(0)),
 }))
 
 console.log('Jest global setup file loaded.')

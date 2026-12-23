@@ -129,7 +129,7 @@ describe('exchange validation RF3/RF4', () => {
     await expect(createExchange(s.input(b))).rejects.toMatchObject({
       statusCode: 422,
       code: 'EXCHANGE_ITEM_NOT_RETURNABLE',
-      message: 'De este artículo sólo quedan 1 por devolver.',
+      message: 'De este producto sólo quedan 1 por devolver.',
       details: { orderItemId: s.order.items[0].id, reason: 'ALREADY_RETURNED' },
     })
   })
@@ -139,7 +139,7 @@ describe('exchange validation RF3/RF4', () => {
     const { exchange } = await createExchange(s.input())
     const refund = await prisma.payment.findUniqueOrThrow({ where: { id: exchange.refundPaymentIds[0] } })
     expect(refund.processorData).toMatchObject({ originalPaymentId: s.payments[0].id })
-    await blocked(s, 'ALREADY_RETURNED', 'Ya se devolvió todo lo de este artículo.')
+    await blocked(s, 'ALREADY_RETURNED', 'Ya se devolvió todo lo de este producto.')
   })
   it('RF4: returns the complete new calculation and writes no business rows when a price changed', async () => {
     const s = await seed()
@@ -271,9 +271,9 @@ describe('exchange validation RF3/RF4', () => {
     ['DIGITAL', 'NOT_MERCHANDISE', 'Las citas, clases, eventos y productos digitales no se cambian.'],
     ['WEIGHT', 'SOLD_BY_WEIGHT', 'Los productos por peso no se cambian.'],
     ['UBER', 'DELIVERY_PLATFORM', 'Los pedidos de plataformas se cambian en la plataforma.'],
-    ['PROMOTION', 'PROMOTION_PARTIAL', 'Una promoción se cambia completa: incluye todos sus artículos.'],
-    ['UNATTRIBUTABLE', 'NOT_ATTRIBUTABLE', 'No se puede saber cuánto se cobró por este artículo; haz una devolución por importe.'],
-    ['SERIALIZED', 'SERIALIZED_ITEM', 'Los artículos con número de serie no se cambian.'],
+    ['PROMOTION', 'PROMOTION_PARTIAL', 'Una promoción se cambia completa: incluye todos sus productos.'],
+    ['UNATTRIBUTABLE', 'NOT_ATTRIBUTABLE', 'No se puede saber cuánto se cobró por este producto; haz un reembolso por importe.'],
+    ['SERIALIZED', 'SERIALIZED_ITEM', 'Los productos con número de serie no se cambian.'],
     ['GIFT', 'GIFT_CARD_SALE', 'Las tarjetas de regalo no se cambian; se cancelan desde su propia opción.'],
     ['UNPAID', 'NOT_PAID', 'Esta venta no está cobrada.'],
   ])('%s is rejected with its specific Spanish explanation', async (kind, reason, message) => {
@@ -342,7 +342,7 @@ describe('exchange validation RF3/RF4', () => {
         orderPromotionId: op.id,
       },
     })
-    await blocked(s, 'PROMOTION_PARTIAL', 'Una promoción se cambia completa: incluye todos sus artículos.', null)
+    await blocked(s, 'PROMOTION_PARTIAL', 'Una promoción se cambia completa: incluye todos sus productos.', null)
     const b = s.body({
       returned: [s.body().returned[0], { orderItemId: second.id, quantity: 1, restock: true, reason: 'SIZE' }],
       taken: [{ productId: s.products[1].id, quantity: 2 }],
@@ -351,7 +351,7 @@ describe('exchange validation RF3/RF4', () => {
   })
   it('rejects sales exceeding the bounded payment loader with null orderItemId', async () => {
     const s = await seed({ paid: 1, list: 1, quantity: 51, payments: Array<number>(51).fill(1) })
-    await blocked(s, 'NOT_ATTRIBUTABLE', 'No se puede saber cuánto se cobró por este artículo; haz una devolución por importe.', null)
+    await blocked(s, 'NOT_ATTRIBUTABLE', 'No se puede saber cuánto se cobró por este producto; haz un reembolso por importe.', null)
   })
   it('restaurant defaults off and explicit true enables the exchange', async () => {
     const s = await seed()

@@ -2,7 +2,14 @@ import { findPaymentsByAmount, type PaymentByAmountRow } from '@/services/dashbo
 import { sumsLegacyQrPayments } from '@/services/legacy/qrPayments.legacy.service'
 import type { DataCapability } from '../catalog'
 import { template } from '../check'
-import { paymentFormLabel, paymentParams, paymentStatusLabel, paymentWindowsText, type PaymentParams } from '../paymentText'
+import {
+  paymentFormLabel,
+  paymentHourText,
+  paymentParams,
+  paymentStatusLabel,
+  paymentWindowsText,
+  type PaymentParams,
+} from '../paymentText'
 
 /**
  * C2 · «Buscar un cobro por su monto»: si entró un cobro de cierto monto hoy o ayer, opcionalmente cerca de una hora. Los cobros que
@@ -47,7 +54,7 @@ export const findPayment: DataCapability<PaymentParams, Found> = {
     // Los huecos se anotan en el orden en que salen en el texto (el cotejo los busca así): la propina, en su lugar del renglón.
     for (const row of found.rows) {
       lines.push(
-        `${t.time(row.createdAt)} · ${t.money(row.amount)}${row.tipAmount.gt(0) ? ` + propina ${t.money(row.tipAmount)}` : ''} · ${paymentFormLabel(t, row)} · ${paymentStatusLabel(row.status)}`,
+        `${paymentHourText(t, params, row.createdAt)} · ${t.money(row.amount)}${row.tipAmount.gt(0) ? ` + propina ${t.money(row.tipAmount)}` : ''} · ${paymentFormLabel(t, row)} · ${paymentStatusLabel(row.status)}`,
       )
     }
     const more = found.total - found.rows.length

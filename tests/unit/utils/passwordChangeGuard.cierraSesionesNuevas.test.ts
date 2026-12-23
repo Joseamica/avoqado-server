@@ -49,8 +49,8 @@ describe('cerrarSesionesNuevasPorCambioDeContrasena', () => {
 
     await cerrarSesionesNuevasPorCambioDeContrasena('staff_1')
 
-    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_1')
-    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_2')
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_1', 'password_changed')
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_2', 'password_changed')
     expect(sessionCache.invalidateSession).toHaveBeenCalledTimes(2)
   })
 
@@ -117,7 +117,7 @@ describe('cerrarSesionesDeStaff ante un tropiezo de la base', () => {
     await cerrarSesionesNuevasPorCambioDeContrasena('staff_1')
 
     expect(sessionService.revokeAllSessionsForStaff).toHaveBeenCalledTimes(2)
-    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_1')
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_1', 'password_changed')
   })
 
   it('🔴 si la base ya cerró y lo que tropieza es la lectura, la vuelta siguiente igual limpia esas sesiones', async () => {
@@ -128,8 +128,8 @@ describe('cerrarSesionesDeStaff ante un tropiezo de la base', () => {
 
     await cerrarSesionesNuevasPorCambioDeContrasena('staff_1')
 
-    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_1')
-    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_2')
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_1', 'password_changed')
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_2', 'password_changed')
   })
 
   it('🔴 una sesión que nació a media operación (el UPDATE la cerró sin que nadie la leyera antes) también se limpia', async () => {
@@ -138,7 +138,7 @@ describe('cerrarSesionesDeStaff ante un tropiezo de la base', () => {
 
     await cerrarSesionesNuevasPorCambioDeContrasena('staff_1')
 
-    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_B')
+    expect(sessionCache.invalidateSession).toHaveBeenCalledWith('sess_B', 'password_changed')
     expect(prismaMock.session.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(
       (sessionService.revokeAllSessionsForStaff as jest.Mock).mock.invocationCallOrder[0],
     )

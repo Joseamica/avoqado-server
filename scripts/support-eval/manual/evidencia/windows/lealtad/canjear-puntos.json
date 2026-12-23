@@ -1,0 +1,430 @@
+{
+  "pagina": "windows/lealtad/canjear-puntos",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337",
+  "version": "2.25.60",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2490,
+      "cita": "internal enum class PanelTab(val label: String) { CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\"), CLIENTE(\"Cliente\") }"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3100,
+      "cita": "label = if (customerName.isNullOrBlank()) \"Asignar cliente\" else \"Cambiar cliente\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
+      "linea": 38,
+      "cita": "val showTables = posMode == PosMode.RESTAURANT"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/domain/PosMode.kt",
+      "linea": 14,
+      "cita": "RESTAURANT(\"restaurant\", \"Mesas\", \"Servicio en mesa — cuentas por mesa y comandas\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 172,
+      "cita": "if (!viewModel.planManager.hasFeature(\"TABLE_SERVICE\")) {"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 779,
+      "cita": "text = \"Ver cheque\","
+    },
+    {
+      "paso": 1,
+      "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
+      "linea": 80,
+      "cita": "val windowSizeClass = WindowSizeClass.calculateFromSize(DpSize(maxWidth, maxHeight))"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2830,
+      "cita": "label = \"Recompensas\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
+      "linea": 51,
+      "cita": "description = loyalty?.let { \"${it.customerName ?: \"Cliente\"} · ${it.balance} puntos disponibles, valen ${money(it.balanceValue)}\" }"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
+      "linea": 78,
+      "cita": "Icon(Icons.Default.Remove, contentDescription = \"Menos puntos\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
+      "linea": 83,
+      "cita": "text = \"− ${money(loyalty.valorDelCanje(points))} en la cuenta\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
+      "linea": 89,
+      "cita": "Icon(Icons.Default.Add, contentDescription = \"Más puntos\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
+      "linea": 56,
+      "cita": "text = \"Canjear\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 2605,
+      "cita": "\"Recompensa aplicada — ${aplicado.pointsRedeemed} puntos por \" +"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 2822,
+      "cita": "label = \"Descuentos\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3415,
+      "cita": "Text(\"Aplicados\", fontWeight = FontWeight.SemiBold)"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3444,
+      "cita": "TextButton(onClick = { onRemove(d.id) }, enabled = libre) {"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/RewardsDialog.kt",
+      "linea": 41,
+      "cita": "\"Mínimo ${it.minPointsRedeem} puntos. Si quitas la recompensa de la cuenta, los puntos regresan.\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tables:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2903
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3613
+    },
+    {
+      "permiso": "loyalty:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3567
+    },
+    {
+      "permiso": "customers:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 1630
+    },
+    {
+      "permiso": "orders:create",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 737
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "LOYALTY_PROGRAM",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 567
+    },
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
+      "linea": 172
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "Sin conexión, «Recompensas» sale en gris con «Sin conexión: canjear puntos necesita internet. Se puede en cuanto vuelva la red.» y no se canjea nada",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 632
+    },
+    {
+      "afirmacion": "El canje pide red antes de mandar nada",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 2597
+    },
+    {
+      "afirmacion": "Quitar la recompensa (un descuento aplicado) también pide internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 2335
+    },
+    {
+      "afirmacion": "En Pedidos, una cuenta de «Pagar después» con un canje de esta caja no se cobra sin internet: «Esta cuenta tiene puntos canjeados: se cobra con conexión. Espera a que vuelva la red.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 693
+    },
+    {
+      "afirmacion": "Sin red, «Recompensas» de Pedidos sale en gris con el texto sin conexión de Mesas",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 573
+    },
+    {
+      "afirmacion": "Cobrada en efectivo sin conexión: «Se cobró en efectivo sin conexión la cuenta de …: revisa en Pedidos que quedó pagada.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 159
+    },
+    {
+      "afirmacion": "Cobro en efectivo sin conexión (o a media cobro) y cerrar: «La cuenta de … quedó en Pedidos: revisa ahí si el cobro quedó registrado.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 164
+    },
+    {
+      "afirmacion": "Sin red, la cuenta abierta encima de Cobrar se porta como en Pedidos y se vuelve a leer al volver la red",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CuentaDelAtajo.kt",
+      "linea": 69
+    },
+    {
+      "afirmacion": "Sin conexión, la ventana de «Usar puntos» dice «Sin conexión: canjear puntos necesita internet…» y no sale Continuar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 66
+    },
+    {
+      "afirmacion": "Al volver la red, la ventana vuelve a leer los puntos",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/UsarPuntosModal.kt",
+      "linea": 55
+    },
+    {
+      "afirmacion": "Si la red o el servidor fallan al mandar: «La cuenta de … quedó guardada en el aparato y se sube sola. Cuando suba, canjea los puntos en Más › Pedidos.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 33
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Sin el plan: «Esta función es parte del plan PRO. Actívala desde tu dashboard web (Configuración → Plan).»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/PlanGate.kt",
+      "linea": 75
+    },
+    {
+      "ruta": "Mesa de … — solo lectura (cuenta de otro mesero: no se entra a Cliente ni a Acciones)",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 446
+    },
+    {
+      "ruta": "Esta cuenta no tiene puntos para canjear. Agrega el cliente en la pestaña «Cliente».",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 664
+    },
+    {
+      "ruta": "El programa de lealtad está apagado en esta sucursal. Se prende desde el panel web.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 668
+    },
+    {
+      "ruta": "No llega al mínimo de puntos",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 670
+    },
+    {
+      "ruta": "En esta cuenta ya no se pueden canjear puntos: tiene un pago registrado o no queda nada que descontar.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 686
+    },
+    {
+      "ruta": "La cuenta cambió: revisa los puntos.",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 2613
+    },
+    {
+      "ruta": "Quitar la recompensa con un abono sí se deja: los puntos regresan y la cuenta sube (hz:26a49023:D6)",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 4427
+    },
+    {
+      "ruta": "En Cobrar (mostrador) el menú del carrito ya no trae «Canjear recompensa»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 1224
+    },
+    {
+      "ruta": "«La cuenta cambió»: el saldo del cliente bajó por un canje en otra cuenta",
+      "archivo": "avoqado-server/src/services/mobile/loyalty.mobile.service.ts",
+      "linea": 93
+    },
+    {
+      "ruta": "«Canjear» en gris con menos del mínimo o 0 puntos elegidos",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/data/TableModels.kt",
+      "linea": 595
+    },
+    {
+      "ruta": "Cuentas › cuenta de «Pagar después»: botón «Recompensas» debajo de Cobrar",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 1237
+    },
+    {
+      "ruta": "La cuenta en $0.00 se cierra con «Cerrar cuenta ($0.00)»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 746
+    },
+    {
+      "ruta": "Canje sin respuesta: «No se sabe si el canje entró…» y el botón «Reintentar el canje»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 689
+    },
+    {
+      "ruta": "Cobrar bloqueado con un canje sin terminar: «Hay un canje de puntos sin terminar en esta cuenta…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 697
+    },
+    {
+      "ruta": "Sin permiso: «No tienes permiso para canjear puntos. Pídeselo a tu gerente.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 700
+    },
+    {
+      "ruta": "Canje con un cobro con tarjeta en curso en la terminal",
+      "archivo": "avoqado-server/src/services/mobile/loyalty.mobile.service.ts",
+      "linea": 109
+    },
+    {
+      "ruta": "Cobro con terminal con el importe de antes del canje: «tiene puntos canjeados: falta $…»",
+      "archivo": "avoqado-server/src/services/terminal-payment.service.ts",
+      "linea": 2142
+    },
+    {
+      "ruta": "Cobro de una cuenta con canje que se queda sin respuesta: «No se sabe si el pago entró. Toca «Reintentar» con conexión…»; «Reintentar» no cobra dos veces",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 223
+    },
+    {
+      "ruta": "Cobrar: «Usar puntos» en el menú ⋯ del carrito, en gris con el carrito vacío",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 1237
+    },
+    {
+      "ruta": "Ventana de «Usar puntos»: «Se guardará una cuenta por cobrar a nombre de … y se abrirá en Cuentas para canjear…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 38
+    },
+    {
+      "ruta": "«Usar puntos» con productos y cliente: Continuar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/UsarPuntosModal.kt",
+      "linea": 67
+    },
+    {
+      "ruta": "Un descuento sin motivo pide su motivo antes de mandar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2679
+    },
+    {
+      "ruta": "Sin cliente: «Agrega el cliente para usar sus puntos.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 24
+    },
+    {
+      "ruta": "Sin la lealtad en el plan o sin permiso (403 del SERVIDOR): «No se pueden leer los puntos: el plan del negocio o tus permisos no incluyen la lealtad.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 76
+    },
+    {
+      "ruta": "Sin permiso de dejar cuentas por cobrar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 27
+    },
+    {
+      "ruta": "Con cupón, premio de sellos o descuento que pide aprobación: usar «Pagar después»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 29
+    },
+    {
+      "ruta": "Venta ya mandada una vez a «Pagar después»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 26
+    },
+    {
+      "ruta": "«El cliente cambió: vuelve a tocar «Usar puntos».»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 31
+    },
+    {
+      "ruta": "Sólo importes tecleados: «No hay productos válidos para crear la orden»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 4475
+    },
+    {
+      "ruta": "Creada: la cuenta se abre encima de Cobrar (sin salir de la venta)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2663
+    },
+    {
+      "ruta": "Al terminar el cobro, la cuenta se cierra sola y Cobrar queda para la siguiente venta",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CuentaDelAtajo.kt",
+      "linea": 87
+    },
+    {
+      "ruta": "Cerrada sin cobrar: «La cuenta de … quedó por cobrar: está en Cuentas y en Cuentas por cobrar del panel web.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 149
+    },
+    {
+      "ruta": "Cobrada sin confirmar el saldo: «Se cobró la cuenta de … pero no se pudo confirmar que quedó en $0.00: revísala en Cuentas.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 156
+    },
+    {
+      "ruta": "Con la cuenta abierta, el lector y las teclas de Cobrar no tocan la venta de abajo",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1671
+    },
+    {
+      "ruta": "Salir de Cobrar (otra pestaña, girar) cierra la cuenta; queda en Cuentas",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 2660
+    },
+    {
+      "ruta": "«Recompensas» se abre solo al quedar lista la cuenta (con la pantalla activa)",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
+      "linea": 1221
+    },
+    {
+      "ruta": "Si no se puede canjear, el aviso trae el folio: «La cuenta #… quedó en Cuentas: …»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 176
+    },
+    {
+      "ruta": "Cuenta ya pagada o cancelada: «La cuenta #… ya no está abierta (pagada o cancelada): ya no admite puntos.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/AtajoDePuntos.kt",
+      "linea": 168
+    },
+    {
+      "ruta": "Cancelar la cuenta desde el panel web (Cuentas por cobrar › Cancelar orden): permiso para cancelar cuentas sin cobrar",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 3609
+    },
+    {
+      "ruta": "Al cancelar, los puntos canjeados regresan",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 8741
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "El POS de WINDOWS compila las mismas fuentes; la prueba de Compose MenuDelCarritoEnLaEscenaTest (desktop/) monta el carrito compartido. Falta recorrerlo en el POS de WINDOWS."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

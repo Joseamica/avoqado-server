@@ -602,7 +602,7 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
       cfdi: null,
       reasons: [motivoDevolucionSinNotaEnLaGlobal({ n: 1, cents: 5000, porImporte: true })],
     })
-    expect(r.reasons![0]).toMatch(/por importe \(sin artículos\).*con tu contador\.$/)
+    expect(r.reasons![0]).toMatch(/por importe \(sin productos\).*con tu contador\.$/)
     expect((await emitRefundCreditNote({ venueId, refundPaymentId: d.id, sandbox: true })).status).toBe('STAMPED')
     expect(await facturar(t.id)).toMatchObject({
       status: 'VALIDATION_FAILED',

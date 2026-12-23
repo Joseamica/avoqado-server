@@ -172,7 +172,8 @@ export const inventoryActions: ActionDefinition[] = [
     dangerLevel: 'medium',
     service: 'rawMaterialService',
     method: 'updateRawMaterial',
-    description: 'Actualiza los datos de un insumo existente (nombre, costo, stock mínimo, etc.)',
+    description:
+      'Actualiza los datos de un insumo existente (nombre, costo, stock mínimo, etc.). La unidad no se cambia: se elige al crear el insumo; si quedó mal, se crea otro.',
     examples: [
       'Actualiza el costo del tomate a $22 por kilo',
       'Cambia el stock mínimo de la harina a 30kg',

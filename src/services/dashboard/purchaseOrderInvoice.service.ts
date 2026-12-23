@@ -1,6 +1,7 @@
 import { Prisma, Unit } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 import { areUnitsCompatible } from '../../utils/unitConversion'
+import { fitsInventory } from '../../utils/productPresentations'
 import { invoicePurchaseUnit } from './invoicePurchaseUnit'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import logger from '../../config/logger'
@@ -81,6 +82,7 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
     select: {
       id: true,
       total: true,
+      updatedAt: true,
       supplierId: true,
       supplier: { select: { id: true, name: true, taxId: true } },
       items: { select: { id: true, total: true, quantityOrdered: true, rawMaterialId: true, productId: true } },
@@ -106,7 +108,10 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
   const supplierTaxId = order.supplier?.taxId?.toUpperCase().trim()
   const supplierMatches = supplierTaxId ? supplierTaxId === expense.proveedorRfc.toUpperCase().trim() : null
 
-  const orderLines: OrderLineForMatch[] = order.items.map(item => ({
+  // Un renglón con lo pedido en 0 (se cerró con «Cerrar lo que falta» sin que llegara nada) ni casa ni cuenta como «sin facturar»
+  // (hz:5e629f81:D1, Codex r1 #8).
+  const vigentes = order.items.filter(item => new Decimal(item.quantityOrdered).greaterThan(0))
+  const orderLines: OrderLineForMatch[] = vigentes.map(item => ({
     id: item.id,
     totalCents: Math.round(Number(item.total) * 100),
     quantity: Number(item.quantityOrdered),
@@ -123,7 +128,7 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
   const knownCodes: Record<string, string> = {}
   const claimed = new Set<string>()
   for (const [code, target] of knownMaterials) {
-    const item = order.items.find(
+    const item = vigentes.find(
       i =>
         !claimed.has(i.id) &&
         ((target.rawMaterialId && i.rawMaterialId === target.rawMaterialId) || (target.productId && i.productId === target.productId)),
@@ -152,54 +157,67 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
     unmatchedOrderItemIds: match.unmatchedOrderItemIds,
   })
 
-  const invoice = await prisma.purchaseOrderInvoice
-    .create({
-      data: {
-        purchaseOrderId,
-        venueId,
-        // Se guarda el proveedor de la ORDEN aunque el emisor no coincida: el desajuste vive
-        // en `matchStatus`, y perder la referencia haría más difícil verlo.
-        supplierId: order.supplierId,
-        uuid: expense.uuid ?? '',
-        serie: expense.serie ?? null,
-        folio: expense.folio ?? null,
-        emisorRfc: expense.proveedorRfc,
-        emisorNombre: expense.proveedorNombre,
-        fechaEmision: new Date(`${expense.fechaEmision}T00:00:00.000Z`),
-        subtotalCents: expense.subtotalCents,
-        descuentoCents: expense.descuentoCents ?? 0,
-        ivaCents: expense.ivaCents ?? 0,
-        totalCents: expense.totalCents,
-        currency,
-        cfdiType,
-        iepsCents: expense.iepsCents ?? 0,
-        xmlUrl: xmlUrl ?? null,
-        matchStatus: verdict.status,
-        matchNotes: verdict.notes as unknown as object,
-        uploadedById: uploadedById ?? null,
-        lines: {
-          create: match.lines.map(line => {
-            const item = line.purchaseOrderItemId ? order.items.find(i => i.id === line.purchaseOrderItemId) : null
-            const known = line.concepto.supplierItemCode ? knownMaterials.get(line.concepto.supplierItemCode) : null
-            return {
-              purchaseOrderItemId: line.purchaseOrderItemId,
-              // Qué ES el renglón: del renglón casado, o del código ya aprendido. Nunca por texto.
-              rawMaterialId: item?.rawMaterialId ?? known?.rawMaterialId ?? null,
-              productId: item?.rawMaterialId ? null : (item?.productId ?? (known?.rawMaterialId ? null : (known?.productId ?? null))),
-              supplierItemCode: line.concepto.supplierItemCode,
-              descripcion: line.concepto.descripcion,
-              claveProdServ: line.concepto.claveProdServ,
-              claveUnidad: line.concepto.claveUnidad,
-              cantidad: line.concepto.cantidad,
-              valorUnitarioCents: line.concepto.valorUnitarioCents,
-              importeCents: line.concepto.importeCents,
-              descuentoCents: line.concepto.descuentoCents,
-              iepsCents: line.concepto.iepsCents ?? 0,
-            }
-          }),
+  const invoice = await prisma
+    .$transaction(async tx => {
+      // D51 (Codex r1 #3): con la orden bloqueada (orden → renglones, como toda escritura de la orden) y subiendo su versión. Así
+      // una edición que se abrió antes y guarda después recibe «La orden cambió mientras la editabas» en vez de recrear los
+      // renglones encima de la factura recién conciliada, que perdía su liga sin que nadie lo viera. Y si la orden cambió
+      // mientras se leía la factura, la conciliación de arriba ya no vale: se pide subirla otra vez.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} AND "venueId" = ${venueId} FOR UPDATE`)
+      const vigente = await tx.purchaseOrder.findFirst({ where: { id: purchaseOrderId, venueId }, select: { updatedAt: true } })
+      if (!vigente || vigente.updatedAt.getTime() !== order.updatedAt.getTime()) {
+        throw new ConflictError('La orden cambió mientras se revisaba la factura; vuelve a subirla.', 'PURCHASE_ORDER_CHANGED')
+      }
+      const creada = await tx.purchaseOrderInvoice.create({
+        data: {
+          purchaseOrderId,
+          venueId,
+          // Se guarda el proveedor de la ORDEN aunque el emisor no coincida: el desajuste vive
+          // en `matchStatus`, y perder la referencia haría más difícil verlo.
+          supplierId: order.supplierId,
+          uuid: expense.uuid ?? '',
+          serie: expense.serie ?? null,
+          folio: expense.folio ?? null,
+          emisorRfc: expense.proveedorRfc,
+          emisorNombre: expense.proveedorNombre,
+          fechaEmision: new Date(`${expense.fechaEmision}T00:00:00.000Z`),
+          subtotalCents: expense.subtotalCents,
+          descuentoCents: expense.descuentoCents ?? 0,
+          ivaCents: expense.ivaCents ?? 0,
+          totalCents: expense.totalCents,
+          currency,
+          cfdiType,
+          iepsCents: expense.iepsCents ?? 0,
+          xmlUrl: xmlUrl ?? null,
+          matchStatus: verdict.status,
+          matchNotes: verdict.notes as unknown as object,
+          uploadedById: uploadedById ?? null,
+          lines: {
+            create: match.lines.map(line => {
+              const item = line.purchaseOrderItemId ? order.items.find(i => i.id === line.purchaseOrderItemId) : null
+              const known = line.concepto.supplierItemCode ? knownMaterials.get(line.concepto.supplierItemCode) : null
+              return {
+                purchaseOrderItemId: line.purchaseOrderItemId,
+                // Qué ES el renglón: del renglón casado, o del código ya aprendido. Nunca por texto.
+                rawMaterialId: item?.rawMaterialId ?? known?.rawMaterialId ?? null,
+                productId: item?.rawMaterialId ? null : (item?.productId ?? (known?.rawMaterialId ? null : (known?.productId ?? null))),
+                supplierItemCode: line.concepto.supplierItemCode,
+                descripcion: line.concepto.descripcion,
+                claveProdServ: line.concepto.claveProdServ,
+                claveUnidad: line.concepto.claveUnidad,
+                cantidad: line.concepto.cantidad,
+                valorUnitarioCents: line.concepto.valorUnitarioCents,
+                importeCents: line.concepto.importeCents,
+                descuentoCents: line.concepto.descuentoCents,
+                iepsCents: line.concepto.iepsCents ?? 0,
+              }
+            }),
+          },
         },
-      },
-      include: { lines: true },
+        include: { lines: true },
+      })
+      await tx.purchaseOrder.update({ where: { id: purchaseOrderId }, data: { updatedAt: new Date() } })
+      return creada
     })
     .catch(invoiceCreationError)
 
@@ -253,6 +271,58 @@ export async function attachInvoiceToPurchaseOrder(params: AttachInvoiceParams) 
   })
 
   return invoice
+}
+
+/**
+ * Tras «Cerrar lo que falta» (hz:5e629f81:D1), el veredicto de cada factura de la orden se vuelve a decidir con el total nuevo, con las
+ * MISMAS ligas que ya tenía cada línea: no se vuelve a casar por importe (Codex r2 #6: una leche de $100 casaba con la harina que
+ * bajó a $100) ni se toca qué artículo es cada línea. Lo cubierto se cuenta con todas las facturas de la orden hasta ésa (r2 #7: con
+ * dos facturas, la segunda marcaba «sin facturar» lo que cubrió la primera), y un renglón con lo pedido en 0 no cuenta. Se llama con
+ * la orden bloqueada; aquí se bloquean sus facturas (orden → facturas, como al subir una).
+ */
+export async function reconciliarFacturasDeLaOrdenEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  purchaseOrderId: string,
+): Promise<void> {
+  const bloqueadas = await tx.$queryRaw<{ id: string }[]>(
+    Prisma.sql`SELECT id FROM "PurchaseOrderInvoice" WHERE "purchaseOrderId" = ${purchaseOrderId} AND "venueId" = ${venueId} ORDER BY id FOR UPDATE`,
+  )
+  if (bloqueadas.length === 0) return
+
+  const orden = await tx.purchaseOrder.findFirstOrThrow({
+    where: { id: purchaseOrderId, venueId },
+    select: { total: true, supplier: { select: { taxId: true } }, items: { select: { id: true, quantityOrdered: true } } },
+  })
+  const facturas = await tx.purchaseOrderInvoice.findMany({
+    where: { purchaseOrderId, venueId },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    include: { lines: { select: { purchaseOrderItemId: true } } },
+    take: bloqueadas.length,
+  })
+  const supplierTaxId = orden.supplier?.taxId?.toUpperCase().trim()
+  const vigentes = orden.items.filter(item => new Decimal(item.quantityOrdered).greaterThan(0)).map(item => item.id)
+  const vigente = new Set(vigentes)
+
+  let yaFacturado = 0
+  const cubiertos = new Set<string>()
+  for (const factura of facturas) {
+    for (const linea of factura.lines) if (linea.purchaseOrderItemId) cubiertos.add(linea.purchaseOrderItemId)
+    const verdict = decideMatchVerdict({
+      supplierMatches: supplierTaxId ? supplierTaxId === factura.emisorRfc.toUpperCase().trim() : null,
+      invoiceTotalCents: factura.totalCents,
+      orderTotalCents: Math.round(Number(orden.total) * 100),
+      previousInvoicesTotalCents: yaFacturado,
+      // Una línea ligada a un renglón que se cerró en 0 cobra algo que no llegó: cuenta como por revisar (Codex r3 #1).
+      unmatchedConceptos: factura.lines.filter(linea => !linea.purchaseOrderItemId || !vigente.has(linea.purchaseOrderItemId)).length,
+      unmatchedOrderItemIds: vigentes.filter(id => !cubiertos.has(id)),
+    })
+    await tx.purchaseOrderInvoice.update({
+      where: { id: factura.id },
+      data: { matchStatus: verdict.status, matchNotes: verdict.notes as unknown as object },
+    })
+    yaFacturado += factura.totalCents
+  }
 }
 
 /**
@@ -335,9 +405,25 @@ export async function registerSupplierInvoice(params: RegisterSupplierInvoicePar
       )
     : new Map<string, KnownSupplierCode>()
 
+  // Lo aprendido guarda el nombre de la presentación: si la renombraron o la borraron, o con esta cantidad no cabe en el inventario, el
+  // renglón queda por identificar desde ahora y no falla hasta «Revisar» (hz:2f62da98:D1 y D2).
+  const conPresentacion = [...knownMaterials.values()].filter(k => k.rawMaterialId && k.presentationName)
+  const presentaciones = conPresentacion.length
+    ? await prisma.rawMaterialPresentation.findMany({
+        where: { venueId, OR: conPresentacion.map(k => ({ rawMaterialId: k.rawMaterialId!, name: k.presentationName! })) },
+        take: conPresentacion.length,
+      })
+    : []
+  const sirve = (known: KnownSupplierCode, cantidad: number) => {
+    const p = presentaciones.find(x => x.rawMaterialId === known.rawMaterialId && x.name === known.presentationName)
+    return !!p && fitsInventory(cantidad, p.factorToBase)
+  }
+
   let unidentifiedLines = 0
   const lines = conceptos.map(concepto => {
-    const known = concepto.supplierItemCode ? knownMaterials.get(concepto.supplierItemCode) : null
+    const aprendido = concepto.supplierItemCode ? knownMaterials.get(concepto.supplierItemCode) : null
+    const usaPresentacion = !!aprendido?.presentationName && aprendido.claveUnidad === concepto.claveUnidad
+    const known = aprendido && usaPresentacion && !sirve(aprendido, concepto.cantidad) ? null : aprendido
     if (!known) unidentifiedLines += 1
     return {
       purchaseOrderItemId: null,
@@ -437,6 +523,7 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
         supplierItemCode: true,
         descripcion: true,
         claveUnidad: true,
+        cantidad: true,
         purchaseUnit: true,
         presentationName: true,
         invoice: { select: { id: true, supplierId: true, inventoryPreparedAt: true, inventoryReceivedAt: true } },
@@ -456,6 +543,10 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
       const presentation = await tx.rawMaterialPresentation.findFirst({ where: { venueId, rawMaterialId, name: presentationName } })
       if (!presentation || new Decimal(presentation.factorToBase).lte(0))
         throw new BadRequestError('La presentación no existe o tiene un factor inválido. Configúrala en el insumo.')
+      if (!fitsInventory(line.cantidad, presentation.factorToBase))
+        throw new BadRequestError(
+          `Con la presentación "${presentationName}", la cantidad de esta factura da más de 3 decimales. Elige otra o ajusta su equivalencia en el insumo.`,
+        )
       purchaseUnit = target.unit
     } else if (purchaseUnit && invoicePurchaseUnit(line.claveUnidad) && purchaseUnit !== invoicePurchaseUnit(line.claveUnidad)) {
       throw new BadRequestError('La unidad de compra no coincide con el XML. Usa una presentación explícita para otra equivalencia.')
@@ -463,7 +554,7 @@ export async function identifyInvoiceLine(params: IdentifyInvoiceLineParams) {
       purchaseUnit &&
       (!target.unit || !areUnitsCompatible(purchaseUnit, target.unit) || (productId && purchaseUnit !== target.unit))
     ) {
-      throw new BadRequestError('La unidad de compra no coincide con la unidad del artículo. Elige una presentación o la unidad correcta.')
+      throw new BadRequestError('La unidad de compra no coincide con la unidad del producto o insumo. Elige una presentación o la unidad correcta.')
     }
     const purchaseFields = { purchaseUnit, presentationName, claveUnidad: line.claveUnidad ?? null }
     const hasPurchaseFields =

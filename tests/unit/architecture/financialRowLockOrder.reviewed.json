@@ -130,6 +130,11 @@
       "loops": 0,
       "reason": "Varias Orders en UNA sentencia, createdAt DESC/id DESC; fiscal no toma sesiones después de Orders."
     },
+    "src/services/shared/tableOrderLock.ts#lockOrdersOfReservation": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: las Orders de UNA reserva ya tomada, en UNA sentencia, createdAt DESC/id DESC."
+    },
     "src/services/terminal-payment.service.ts#TerminalPaymentService.sendPaymentToTerminal": {
       "count": 1,
       "loops": 0,
@@ -149,6 +154,11 @@
       "count": 1,
       "loops": 0,
       "reason": "Unión completa de Payments o GiftCards por id ASC antes del primer candado; los reingresos no amplían el conjunto (R6)."
+    },
+    "src/services/tpv/blumon-webhook.service.ts#attemptPaymentMatch": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Una sola sentencia fuera de transacción que aparta UN Payment (FOR NO KEY UPDATE, el mismo nivel que su propio UPDATE) para leer y parchar su processorData; no retiene ni espera otra fila, así que no hay cruce posible (hz:485ef8e6:D1)."
     },
     "src/services/tpv/digitalReceipt.tpv.service.ts#generateDigitalReceipt": {
       "count": 1,
@@ -241,6 +251,26 @@
       "count": 1,
       "loops": 0,
       "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas."
+    },
+    "src/services/moneyCases/casosDelVigilante.ts#revisarCasosVencidosDelPaquete#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:433063d4:D18: una cuenta por transacción (el vigilante abre una por caso vencido, leído antes sin bloquear), antes de la fila de su caso «Paquete sin respaldo», en el mismo orden que la devolución de la TPV; no toma cobros ni sobres."
+    },
+    "src/jobs/giftCardReconciliation.job.ts#recalcularCasoDelPaqueteEnDb#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:433063d4:D18: una cuenta por transacción (la revisión nocturna abre una por caso), antes de la fila de su caso «Paquete sin respaldo», en el mismo orden que la devolución de la TPV; no toma cobros ni sobres."
+    },
+    "src/services/creditPacks/devolucionPorFuera.ts#registrarDevolucionPorFuera#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Paquete en el folio (hz:433063d4:D18): «Ya se devolvió por fuera» toma UNA cuenta y UN cobro con tarjeta, lo primero de su transacción; después los saldos de clases por id, sus compras por id y el turno. Sin GiftCards ni cajas. Sus uno o dos asientos (writeRefundInTx) vuelven a tomar ese MISMO cobro: reentrada pura. Cruces en PostgreSQL: paqueteEnElFolio.porFuera."
+    },
+    "src/services/creditPacks/entregaDelFolio.ts#entregarPaquetesSiProcedeEnTx#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:433063d4:D18: la entrega del folio reentra el candado de la MISMA cuenta que ya tomó el cobro que la saldó o la puerta del folio (`decidirEnElFolio`: «Retirar el paquete» y «El negocio absorbe»), o lo toma primero el barrido nocturno, antes de leer dinero o compras; sólo con un renglón de paquete en un folio, nunca en bucle."
     },
     "src/jobs/playtelecomEventSimReassignment.job.ts#reassignEventSimSales#reassignEventSimSalesForRule": {
       "count": 1,
@@ -392,6 +422,16 @@
       "loops": 0,
       "reason": "Cada invocación abre/termina su propia transacción; el bucle externo no conserva filas de invocaciones anteriores."
     },
+    "src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Paquete en el folio (hz:433063d4:D18): «Retirar el paquete» y «El negocio absorbe» toman UNA cuenta, lo primero de su transacción, y después sólo los saldos de clases por id, la compra que se retira, lo de la entrega (los renglones de paquete de esa cuenta, sus casos retenidos y su CreditPack) y la fila del caso. No toman Payments, GiftCards, cajas ni turnos. Cruces en PostgreSQL: paqueteEnElFolio.caso."
+    },
+    "src/services/creditPacks/puertaDelPaquete.ts#alDevolverElPaqueteEnTx#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Paquete en el folio (hz:433063d4:D18): relee lo que le queda al MISMO cobro que issueRefund ya apartó en esta transacción (Order → Payment), dentro de su gancho `bajoCandado`. Reentrada pura: ni Orders ni Payments nuevos, así que no espera a nadie aunque ya se tengan sobres, caja y saldos de clases."
+    },
     "src/services/dashboard/refund.dashboard.service.ts#bloquearCobroParaReembolso#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
@@ -516,6 +556,11 @@
       "count": 1,
       "loops": 0,
       "reason": "Una Order fiscal por transacción; admisión antes de la Order y sus Products después."
+    },
+    "src/services/fiscal/formaDePagoComprobada.service.ts#confirmarFormaDePago#bloquearOrdenParaFacturar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:9509ef76:D2: una Order fiscal por transacción (el mismo candado que la emisión, para no cambiar la forma a media factura); después sólo los Payments de esa Order con updateMany. No pide sesiones ni vales."
     },
     "src/services/fiscal/cfdiExtraccion.service.ts#emitirExtraccion#bloquearOrdenParaFacturar": {
       "count": 1,
@@ -707,6 +752,26 @@
       "loops": 0,
       "reason": "Unión completa de sobres por id ASC; si reentra después del turno son sobres ya poseídos (R6)."
     },
+    "src/services/dashboard/reservation.dashboard.service.ts#updateReservation#lockOrdersOfReservation": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: reserva → cuentas, y sólo si ninguna sigue viva; después no toma Payments, sobres ni sesiones. El cobro que revive una toma la reserva al guardar (FK): ese cruce se repite (reintentarInterbloqueo) y está probado en deshacer-llegada-cuenta.integration.test.ts."
+    },
+    "src/services/reservation/checkIn.service.ts#tomarCuentaDeLaLlegadaEnTx#lockOrdersForUpdate": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: una sola Order (la de la llegada) tras sus comandas y con la reserva ya tomada, antes de leer sus cobros; lo que la cancela después la reentra (lockTableOrderScope). Cruces con el cobro en deshacer-llegada-cuenta.integration.test.ts."
+    },
+    "src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx#lockTableOrderScope": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:fa9494ad:D14: una captura completa de topología (comandas → Order → mesas) de la cuenta de la llegada, después del CAS de la reserva y antes de cobros y escrituras (molde returnGiftBalanceAndCancelOrder)."
+    },
+    "src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx#bloquearCobroParaReembolso": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:fa9494ad:D14: un solo cobro (el anticipo) con su Order ya poseída por lockTableOrderScope; no introduce Orders nuevas."
+    },
     "src/services/mobile/order.mobile.service.ts#cancelOrderInTransaction#lockTableOrderScope": {
       "count": 1,
       "loops": 0,
@@ -861,6 +926,21 @@
       "count": 1,
       "loops": 0,
       "reason": "Un Payment exacto por solicitud; reentrada del registrado en esa misma transacción, o transacción propia por fila."
+    },
+    "src/services/tpv/angelpay-webhook.service.ts#reconciliarEventoPendiente#attemptPaymentMatch": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Homónimo: es el attemptPaymentMatch de AngelPay (mismo nombre que el de Blumon), que no aparta filas; se llama fuera de transacción."
+    },
+    "src/services/tpv/blumon-webhook.service.ts#processBlumonPaymentWebhook#attemptPaymentMatch": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Fuera de transacción: el llamador no retiene ninguna fila al llamar; attemptPaymentMatch aparta un solo Payment en una sentencia propia (hz:485ef8e6:D1)."
+    },
+    "src/services/tpv/blumon-webhook.service.ts#reconcileBlumonEvent#attemptPaymentMatch": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Fuera de transacción: el llamador no retiene ninguna fila al llamar; attemptPaymentMatch aparta un solo Payment en una sentencia propia (hz:485ef8e6:D1)."
     },
     "src/services/tpv/angelpay-webhook.service.ts#recuperarEventosDebilesPorVinculo#reabrirEventosDebiles": {
       "count": 2,
@@ -1057,11 +1137,6 @@
       "loops": 0,
       "reason": "Una captura completa de topología (incluye hermanas/punteros); todas las Orders en una sentencia canónica antes de mesas y escrituras."
     },
-    "src/services/tpv/uncharged-reconciliation.service.ts#reconcileBankDeclined#reconcileUncharged": {
-      "count": 1,
-      "loops": 0,
-      "reason": "Una Order por operación; el llamador abre una transacción por venta o reentra una Order ya poseída."
-    },
     "src/services/exchanges/exchangeSettle.ts#prepareCardSettlementInTx#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
@@ -1172,6 +1247,11 @@
       "loops": 0,
       "reason": "Saldo a favor (S8a, panel): su propia transacción, que sólo aparta UN sobre (GiftCard) por id, sin Order ni Payment antes ni después: no forma ciclo con los cobros (Order → sobre)."
     },
+    "src/services/mobile/order.mobile.service.ts#respuestaGuardadaDelCombo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "S5: el reintento de una venta con combo aparta su venta (y ascendencia) en su propia transacción y sólo lee; no toca Payment ni GiftCard."
+    },
     "src/services/mobile/order.mobile.service.ts#saldoDeLaCuentaNuevaEnTx#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
@@ -1216,6 +1296,16 @@
       "count": 1,
       "loops": 0,
       "reason": "D26: el mismo patrón que soltarRanuraTrasCierre — cada invocación abre/termina su propia transacción; el bucle del vigía no conserva filas de invocaciones anteriores."
+    },
+    "src/services/terminal-payment.service.ts#TerminalPaymentService.cerrarSinRespuesta#findReconcilablePayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Cobro simple S1: el mismo patrón que releaseUnknownRequest — se llama con el cliente global, fuera de toda transacción (temporizador, vigía o GET), y cada invocación abre/termina las suyas; el barrido del vigía llama una vez por fila sin conservar filas de la anterior."
+    },
+    "src/services/terminal-payment.service.ts#TerminalPaymentService.cerrarSinRespuesta#closeRowFromPaymentTx": {
+      "count": 1,
+      "loops": 0,
+      "reason": "Cobro simple S1: un Payment exacto por solicitud (el que devolvió findReconcilablePayment), en una transacción propia por fila; la transacción del cierre «no cobrado» es otra y sólo toma solicitud → intentos en orden, sin Orders/Payments/GiftCards."
     },
     "src/services/shared/puntosAlReembolsar.ts#quitarPuntosPorReembolso#reversaEnTx": {
       "count": 1,
@@ -1357,10 +1447,10 @@
       "loops": 0,
       "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
     },
-    "src/services/wallet/redeemStampReward.service.ts#canjearPremioEnTx#bloquearCuentaParaEditar": {
+    "src/services/wallet/redeemStampReward.service.ts#leerElCanjeEnTx#bloquearCuentaParaEditar": {
       "count": 1,
       "loops": 0,
-      "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. Tarjetas 1b S2b: la función se extrajo sin cambiarla (el mismo sitio, otro dueño). S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
+      "reason": "Una venta y su ascendencia; primera reclamación o reentrada del MISMO conjunto, nunca bucle de Orders nuevas. Tarjetas 1b S2b: la función se extrajo sin cambiarla (el mismo sitio, otro dueño). Rumbo A del combo (hz:ca384958:D3): el mismo sitio pasó a leerElCanjeEnTx, que llaman el canje, su simulacro y la valoración del combo, una vez por cuenta (la cuenta nueva de la cotización o la que se canjea). S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
     },
     "src/services/dashboard/order.dashboard.service.ts#updateOrder#bloquearCuentaParaEditar": {
       "count": 1,
@@ -1386,6 +1476,16 @@
       "count": 1,
       "loops": 1,
       "reason": "D662 v4: hasta 3 confirmaciones de una pausa reciente; cada vuelta abre y cierra su propia transacción de lectura (FOR SHARE NOWAIT) y no retiene candados entre vueltas."
+    },
+    "src/services/mobile/service-charge.mobile.service.ts#aplicarCargoConRecibo#bloquearCuentaParaEditar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:6d7988af:D4 (un registro por toque): sólo el reenvío de la cola, dentro de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyServiceChargeInTransaction por requireOpenOrder. Una venta, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros); no amplía el conjunto después de topología."
+    },
+    "src/services/mobile/descuentoConRecibo.mobile.service.ts#aplicarDescuentoConRecibo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:a3cf9914:D23 (un registro por toque): sólo el reenvío de la cola de quien nada más toca sus mesas, al inicio de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyOrderDiscountInTransaction por bloquearCuentaParaEditar (mismo helper), antes de Discount y de los renglones. Una venta, nunca bucle ni Orders nuevas. PostgreSQL real: mobileWriters.atomic «una cortesía por toque» (POST y cola a la vez)."
     }
   }
 }

@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt'
 import { v4 as uuidv4 } from 'uuid'
 import { InvitationStatus, OrgRole, Prisma, StaffRole } from '@prisma/client'
 import prisma from '../utils/prismaClient'
+import { withDeadlockRetry } from '../utils/serializableRetry'
 import AppError from '../errors/AppError'
 import { generateAccessToken, generateRefreshToken } from '../jwt.service'
 import logger from '../config/logger'
@@ -127,16 +128,52 @@ export async function getInvitationByToken(token: string) {
   }
 }
 
+// P2002 del único (venueId, pin): `meta.target` trae las columnas o el nombre del índice (ver turnoDeCaja.ts).
+function esChoqueDePin(error: unknown): boolean {
+  const e = error as { code?: string; meta?: { target?: unknown } } | null
+  const target = e?.code === 'P2002' ? e.meta?.target : undefined
+  return Array.isArray(target) ? target.includes('pin') : typeof target === 'string' && target.includes('_pin_')
+}
+
+/**
+ * hz:4f44541a:D1 (Codex r3 #2): una invitación SUPERADMIN pendiente de antes del arreglo del alta no da acceso de plataforma,
+ * salvo que quien la mandó siga siendo superadmin de verdad (fila SUPERADMIN activa y persona activa). La usan TODOS los caminos
+ * que aceptan una invitación: el formulario (`acceptInvitation`) y la primera entrada con Google (`loginWithGoogle`).
+ */
+export async function exigirQueQuienInvitaSigaSiendoSuperadmin(
+  tx: Prisma.TransactionClient,
+  invitation: { role: StaffRole; invitedById: string },
+): Promise<void> {
+  if (invitation.role !== StaffRole.SUPERADMIN) return
+  const invitaEsSuperadmin = await tx.staffVenue.findFirst({
+    where: { staffId: invitation.invitedById, role: StaffRole.SUPERADMIN, active: true, staff: { active: true } },
+    select: { id: true },
+  })
+  if (!invitaEsSuperadmin) {
+    throw new AppError('Esta invitación ya no es válida. Pide una nueva a quien te invitó.', 403)
+  }
+}
+
+/**
+ * Las sucursales a las que da acceso una invitación: la suya o, con «a todas», las de su organización; sólo las que HOY son de ella.
+ * Quedan retenidas hasta el commit (hz:f5c19a81:D1): sin eso, a media aceptación trasladaban una a otra organización y la persona
+ * entraba ahí sin ser miembro, o la borraban y la aceptación tronaba. KEY SHARE es el candado que de todos modos toma la llave foránea
+ * de la ficha: hace esperar al traslado y al borrado, y a nadie más. La usan las dos puertas, el formulario y la primera entrada con Google.
+ */
+export function retenerSucursales(
+  tx: Prisma.TransactionClient,
+  { organizationId, venueId, aTodas }: { organizationId: string; venueId: string; aTodas: boolean },
+): Promise<{ id: string }[]> {
+  return tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Venue" WHERE "organizationId" = ${organizationId} AND (${aTodas} OR "id" = ${venueId})
+    ORDER BY "id" FOR KEY SHARE`
+}
+
 export async function acceptInvitation(
   token: string,
   userData: AcceptInvitationData,
   opciones: { sesionStaffId?: string } = {},
 ): Promise<AcceptInvitationResult> {
-  // Capture venueId, staffId, and role for activity log (outside transaction)
-  let acceptedVenueId: string | null = null
-  let acceptedStaffId: string | null = null
-  let acceptedRole: string | null = null
-
   // Hash the password OUTSIDE the transaction (bcrypt is ~250ms of CPU and needs no DB state) —
   // never hold a pooled connection open while hashing. Only existing users without a password and
   // brand-new users consume it. null when no password was provided (existing user verifying via PIN).
@@ -153,8 +190,11 @@ export async function acceptInvitation(
   // 5s default, so Prisma aborted the transaction and the next staffVenue read threw P2028
   // ("Transaction not found ... old closed transaction"), leaving the invite stuck PENDING
   // (prod incident 2026-06-30).
-  const result = await prisma.$transaction(
-    async (tx: Prisma.TransactionClient) => {
+  //
+  // Un bloqueo mutuo (40P01) la repite completa en vez de darle un error a quien acepta (hz:be88a847:D1): el cuerpo sólo toca
+  // la base, y lo que se usa después del commit sale de su RETORNO.
+  const { aceptada, ...result } = await withDeadlockRetry(
+    async tx => {
       // Lock this invitation FIRST — the same order the Free seat-cap enforcement uses (pending invitations before
       // StaffVenue). Writing StaffVenue first and the invitation last could deadlock against it (Codex, 28-sep).
       await tx.$queryRaw`SELECT "id" FROM "Invitation" WHERE "token" = ${token} AND "status" = 'PENDING' FOR UPDATE`
@@ -180,11 +220,31 @@ export async function acceptInvitation(
         throw new AppError('La invitación ha expirado', 410)
       }
 
+      // Toda invitación nace con sucursal: sin ella, borraron el negocio (la llave foránea la deja en null). Antes se aceptaba
+      // igual y la persona veía «listo» sin acceso a nada (hz:be88a847:D1, Codex r1 #1).
+      if (!invitation.venueId) {
+        throw new AppError('El negocio de esta invitación ya no existe. Pide una nueva a quien te invitó.', 410)
+      }
+
+      // Y en la organización que invitó. El traslado se lleva sus invitaciones; ésta es la defensa para las que ya estaban con la
+      // organización equivocada: daban acceso al negocio con membresía en la otra (hz:f5c19a81:D1).
+      const aTodas = (invitation.permissions as { inviteToAllVenues?: boolean } | null)?.inviteToAllVenues === true
+      const venuesToAssign = await retenerSucursales(tx, {
+        organizationId: invitation.organizationId,
+        venueId: invitation.venueId,
+        aTodas,
+      })
+      if (!venuesToAssign.some(v => v.id === invitation.venueId)) {
+        throw new AppError('Esta invitación ya no es válida. Pide una nueva a quien te invitó.', 410)
+      }
+
       // hz:f26b3afc:D4: la contraseña de los usuarios demo es pública (PDF para prospectos). Una invitación a uno de esos
       // correos dejaría a cualquiera entrar a este negocio con ella. Aceptar es el único camino de toda invitación.
       if (esCorreoDemo(invitation.email)) {
         throw new AppError('Los usuarios de demostración no pueden unirse a un negocio.', 403)
       }
+
+      await exigirQueQuienInvitaSigaSiendoSuperadmin(tx, invitation)
 
       // Enforce PIN requirement if set by inviter
       if (invitation.requirePin && !userData.pin) {
@@ -221,13 +281,15 @@ export async function acceptInvitation(
       // ⚠️ PIN is NOT hashed - auth.tpv.service.ts does plain text comparison
       let validatedPin: string | null = null
       if (userData.pin) {
-        // Check if PIN is already used in this venue (plain text comparison)
+        // Check if PIN is already used in this venue (plain text comparison).
+        // Cuenta filas activas E inactivas de OTRAS personas (el único @@unique([venueId, pin]) las bloquea
+        // a todas) y excluye la fila de la propia persona, para que pueda reescribir su mismo PIN.
         if (invitation.venueId) {
           const existingPinUser = await tx.staffVenue.findFirst({
             where: {
               venueId: invitation.venueId,
               pin: userData.pin, // Plain text comparison
-              active: true,
+              ...(existingStaff ? { staffId: { not: existingStaff.id } } : {}),
             },
           })
 
@@ -389,22 +451,11 @@ export async function acceptInvitation(
 
       // Create the staff-venue relationship if venue is specified
       if (invitation.venueId) {
-        // Check if invitation has inviteToAllVenues flag (for OWNER invitations)
-        const permissions = invitation.permissions as { inviteToAllVenues?: boolean } | null
-        const shouldInviteToAllVenues = permissions?.inviteToAllVenues === true
-
-        // Get all venues for the organization if inviteToAllVenues is true
-        let venuesToAssign = [{ id: invitation.venueId }]
-        if (shouldInviteToAllVenues) {
-          const orgVenues = await tx.venue.findMany({
-            where: { organizationId: invitation.organizationId },
-            select: { id: true },
-          })
-          venuesToAssign = orgVenues
+        if (aTodas) {
           logger.info('Assigning staff to all organization venues', {
             staffId: staff.id,
             organizationId: invitation.organizationId,
-            venueCount: orgVenues.length,
+            venueCount: venuesToAssign.length,
           })
         }
 
@@ -415,11 +466,14 @@ export async function acceptInvitation(
         // the loop below decides create-vs-update in memory.
         const existingAssignments = await tx.staffVenue.findMany({
           where: { staffId: staff.id, venueId: { in: venueIds } },
+          omit: { pin: false }, // va en el `where` de abajo
         })
         const existingByVenue = new Map(existingAssignments.map(a => [a.venueId, a]))
 
-        // Free-tier seat cap: enforce ONLY for venues that would get a BRAND-NEW seat (re-activating
-        // an existing assignment is intentionally not blocked). Exempt/paid venues are unlimited
+        // Free-tier seat cap: enforce for every venue where this accept takes a seat — a BRAND-NEW row, or an inactive row
+        // that comes back ON in ANOTHER venue (an «a todas las sucursales» invitation turned on an old row there without
+        // counting it, hz:6aeee04e:D1). On the invitation's own venue an existing row coming back takes the seat the
+        // invitation already reserved, so it is not counted again. Exempt/paid venues are unlimited
         // (no-op). One BULK check (≤4 queries for the whole set) replaces ~4 queries per venue.
         //
         // Defense in depth on top of the send-time check. Cap usage = active seats + pending
@@ -428,11 +482,35 @@ export async function acceptInvitation(
         // twice (a pending seat AND the active seat it's about to become) and wrongly block the
         // legitimate accept (off-by-one). For an inviteToAllVenues fan-out only the invitation's
         // own venue carries that pending row, so the exclusion applies there only.
-        const newVenueIds = venueIds.filter(id => !existingByVenue.has(id))
-        if (newVenueIds.length > 0) {
-          // The seat-cap lock shared with restoring seats and creating invitations (final review #8), before counting.
-          await lockSeatCap(tx, newVenueIds)
-          await assertCanAddSeatsBulk(newVenueIds, { primaryVenueId: invitation.venueId, excludeInvitationId: invitation.id })
+        const newVenueIds = venueIds.filter(id => {
+          const fila = existingByVenue.get(id)
+          return !fila || (!fila.active && id !== invitation.venueId)
+        })
+        // The seat-cap lock shared with restoring seats, creating invitations and turning someone on by hand (final review
+        // #8), before counting. On EVERY venue it touches, also where an existing row comes back on: that turns this
+        // invitation's reserved seat into an active one, and a count at that same moment could see neither (hz:4f44541a:D15,
+        // hz:6aeee04e:D1 Codex r1 #2). Under the lock the invitation must still be in force: one that expired meanwhile
+        // stopped reserving its seat, and someone else may have taken it (Codex r1 #3).
+        await lockSeatCap(tx, venueIds)
+        // `>=`: en el milisegundo exacto del vencimiento el conteo ya no la cuenta (`expiresAt > now`; Codex r2 #4).
+        if (new Date() >= invitation.expiresAt) {
+          throw new AppError('La invitación ha expirado', 410)
+        }
+        // Planes libres (B4, r5 #2): en la sucursal de la invitación (las demás ya van arriba), volver activa una asignación inactiva
+        // también ocupa un lugar donde el tope sale de un contrato nuevo; en lo clásico no se cuenta (la invitación ya apartó su
+        // lugar), como develop. Sólo si el negocio tiene contratos nuevos (la marca viene con la invitación): sin ellos, ni una
+        // lectura más antes de contar (Codex b1b r29 #1). `assertCanAddSeatsBulk` decide si ahí manda uno.
+        const reactivaciones =
+          invitation.venue?.conContratosNuevos === true && existingByVenue.get(invitation.venueId)?.active === false
+            ? [invitation.venueId]
+            : []
+        if (newVenueIds.length > 0 || reactivaciones.length > 0) {
+          await assertCanAddSeatsBulk(newVenueIds, {
+            primaryVenueId: invitation.venueId,
+            excludeInvitationId: invitation.id,
+            ...(reactivaciones.length > 0 ? { reactivaciones } : {}),
+            db: tx,
+          })
         }
 
         // Create / update StaffVenue for each venue (writes only — all reads/cap checks done above).
@@ -448,19 +526,41 @@ export async function acceptInvitation(
                 ? existingAssignment.role
                 : invitation.role
 
-            // Update existing assignment
-            await tx.staffVenue.update({
-              where: { id: existingAssignment.id },
+            // PIN: uno nuevo y validado gana en la principal. Si no, sólo la fila ACTIVA se queda con el suyo, SIN
+            // reescribirlo (reescribir el que se leyó deshacía un cambio de PIN del dueño hecho mientras tanto). Una fila
+            // inactiva, por baja o suspendida por tope de plazas, vuelve sin PIN: lo elige al aceptar o se lo pone el dueño
+            // (decisión A del founder, 30-nov). La restauración automática de cupos sí conserva el PIN; aceptar, no.
+            const conservaPin = existingAssignment.active
+            const pinNuevo = v.id === invitation.venueId && validatedPin ? validatedPin : conservaPin ? undefined : null
+
+            // Sólo si la fila sigue como se leyó: lo de arriba se decidió con ese estado. Si el dueño la apagó, la prendió o
+            // le cambió el PIN, el rol o el conjunto de permisos (al reactivar se borra) mientras tanto, no se pisa su cambio:
+            // 409 y se vuelve a intentar con el estado nuevo.
+            const escrita = await tx.staffVenue.updateMany({
+              where: {
+                id: existingAssignment.id,
+                active: existingAssignment.active,
+                deactivatedBySeatCap: existingAssignment.deactivatedBySeatCap,
+                pin: existingAssignment.pin,
+                role: existingAssignment.role,
+                permissionSetId: existingAssignment.permissionSetId,
+              },
               data: {
                 role: effectiveRole,
-                pin: v.id === invitation.venueId ? validatedPin : null, // PIN only for primary venue
+                ...(pinNuevo !== undefined ? { pin: pinNuevo } : {}),
                 active: true,
+                // Ya no está suspendida por cupo: con la marca vieja, una baja manual posterior pasaba por
+                // suspensión y la siguiente aceptación le revivía el PIN.
+                deactivatedBySeatCap: false,
                 startDate: new Date(),
                 // 🔴 S6 (Codex ronda 3): el juego de permisos SUSTITUYE los del rol. Una asignación dada de
                 // baja no conserva el suyo: reinvitar como mesero a un ex-admin no le devuelve `venues:manage`.
                 ...(existingAssignment.active ? {} : { permissionSetId: null }),
               },
             })
+            if (escrita.count === 0) {
+              throw new AppError('Tu acceso a esta sucursal cambió mientras aceptabas la invitación. Vuelve a intentarlo.', 409)
+            }
           } else {
             // Create new assignment
             await tx.staffVenue.create({
@@ -515,7 +615,7 @@ export async function acceptInvitation(
       }
 
       // Derive orgId from venue (preferred) or primary organization (fallback)
-      const orgId = venueId ? await getOrganizationIdFromVenue(venueId) : await getPrimaryOrganizationId(staff.id)
+      const orgId = venueId ? await getOrganizationIdFromVenue(venueId, tx) : await getPrimaryOrganizationId(staff.id, tx)
 
       const tokens = {
         accessToken: venueId ? generateAccessToken(staff.id, orgId, venueId, role) : null,
@@ -530,11 +630,6 @@ export async function acceptInvitation(
         role: invitation.role,
       })
 
-      // Capture for post-transaction activity log
-      acceptedVenueId = invitation.venueId
-      acceptedStaffId = staff.id
-      acceptedRole = invitation.role
-
       return {
         user: {
           id: staff.id,
@@ -544,21 +639,28 @@ export async function acceptInvitation(
           organizationId: invitation.organizationId,
         },
         tokens,
+        aceptada: { staffId: staff.id, venueId: invitation.venueId, role: invitation.role },
       }
     },
     {
+      etiqueta: 'acceptInvitation',
       maxWait: 10000, // wait up to 10s to acquire a pooled connection before giving up
       timeout: 30000, // allow the multi-venue (inviteToAllVenues) fan-out to finish; default was 5s
     },
-  )
+  ).catch((error: unknown) => {
+    // Dos personas eligen el mismo PIN casi al mismo tiempo: las dos pasan la consulta de arriba y la base frena a
+    // la segunda (@@unique([venueId, pin])). Se le contesta lo mismo que a la consulta, no un 500.
+    if (esChoqueDePin(error)) throw new AppError('PIN no disponible. Por favor, elige otro diferente.', 409)
+    throw error
+  })
 
-  if (acceptedVenueId) {
+  if (aceptada.venueId) {
     logAction({
-      staffId: acceptedStaffId,
-      venueId: acceptedVenueId,
+      staffId: aceptada.staffId,
+      venueId: aceptada.venueId,
       action: 'INVITATION_ACCEPTED',
       entity: 'Invitation',
-      data: { role: acceptedRole },
+      data: { role: aceptada.role },
     })
   }
 

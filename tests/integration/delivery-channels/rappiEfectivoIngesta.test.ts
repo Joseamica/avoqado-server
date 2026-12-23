@@ -8,6 +8,8 @@
  */
 import { DeliveryProvider, OrderSource, type DeliveryChannelLink } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { loadOrderForCfdiFromDb } from '@/services/fiscal/cfdi.service'
+import { ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import { ingestDeliveryOrder } from '@/services/delivery-channels/core/deliveryOrderIngestion.service'
 import { normalizeRappiOrder } from '@/services/delivery-channels/providers/rappi/rappi.mapper'
 import pedido881655210 from '../../unit/services/delivery-channels/fixtures/rappi/sandbox/new-order-marketplace-efectivo.json'
@@ -49,42 +51,43 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
 
   afterAll(async () => {
     if (!venueId || !orgId) return
-    try {
-      for (const v of venuesExtra) {
-        const extra = (await prisma.order.findMany({ where: { venueId: v }, select: { id: true } })).map(o => o.id)
-        await prisma.kdsOrder.deleteMany({ where: { venueId: v } })
-        await prisma.orderItem.deleteMany({ where: { orderId: { in: extra } } })
-        await prisma.order.deleteMany({ where: { venueId: v } })
-        await prisma.deliveryChannelLink.deleteMany({ where: { venueId: v } })
-        await prisma.activityLog.deleteMany({ where: { venueId: v } })
-        await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId: v } })
-        await prisma.venueTenderType.deleteMany({ where: { venueId: v } })
-        await prisma.product.deleteMany({ where: { venueId: v } })
-        await prisma.menuCategory.deleteMany({ where: { venueId: v } })
-        await prisma.venue.deleteMany({ where: { id: v } })
-      }
-      const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
-      const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
-      await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.venueTransaction.deleteMany({ where: { venueId } })
-      await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch (e) {
-      console.error(`efectivo-it ${sufijo}: la limpieza falló (quedaron filas propias)`, e)
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+    // tragaba y las filas propias se quedaban en la base de pruebas sin que nadie lo viera (hz:52819893:D13).
+    for (const v of venuesExtra) {
+      const extra = (await prisma.order.findMany({ where: { venueId: v }, select: { id: true } })).map(o => o.id)
+      await prisma.kdsOrder.deleteMany({ where: { venueId: v } })
+      await prisma.orderItem.deleteMany({ where: { orderId: { in: extra } } })
+      await prisma.order.deleteMany({ where: { venueId: v } })
+      await prisma.deliveryChannelLink.deleteMany({ where: { venueId: v } })
+      await prisma.activityLog.deleteMany({ where: { venueId: v } })
+      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId: v } })
+      await prisma.venueTenderType.deleteMany({ where: { venueId: v } })
+      await prisma.product.deleteMany({ where: { venueId: v } })
+      await prisma.menuCategory.deleteMany({ where: { venueId: v } })
+      await prisma.venue.deleteMany({ where: { id: v } })
     }
+    const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
+    const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
+    await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.venueTransaction.deleteMany({ where: { venueId } })
+    await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    // `InventoryPosting.venueId` es un escalar sin llave foránea: si no se borra aquí, se queda huérfano y nada truena (hz:52819893:D13).
+    await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.fiscalEmisor.deleteMany({ where: { venueId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   /** El pedido real, con un folio propio de esta corrida (el `order_id` es la llave de idempotencia). */
@@ -118,11 +121,26 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
     const envio = o.items.find(i => i.productName === 'Envío')!
     expect(envio.externalId).toMatch(/-envio$/)
     const producto = await prisma.product.findUniqueOrThrow({ where: { id: envio.productId! } })
-    expect(producto.satProductKey).toBe('78102203')
+    expect(producto.satProductKey).toBe('90101800')
     expect(producto.active).toBe(false)
 
     const cocina = await prisma.kdsOrder.findMany({ where: { orderId: order.id }, include: { items: true } })
     expect(cocina.flatMap(k => k.items.map(i => i.productName))).toEqual(['Grilled Chicken Burger'])
+  })
+
+  it('hz:a0119304:D1 (Codex r1 #2) · un «Envío» que quedó con la clave de correo (78102203) se corrige al volver a usarse', async () => {
+    // El SERVIDOR anterior pudo crearlo con la clave vieja mientras se publicaba el nuevo (después de la migración).
+    const envio = await prisma.product.findFirstOrThrow({ where: { venueId: venueId!, externalId: 'AVOQADO:ENVIO_DE_REPARTO' } })
+    await prisma.product.update({ where: { id: envio.id }, data: { satProductKey: '78102203' } })
+
+    await ingestDeliveryOrder(normalizeRappiOrder(conFolio(pedido881655210, 'clave-vieja')), link)
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: envio.id } })).satProductKey).toBe('90101800')
+    expect(
+      await prisma.activityLog.count({
+        where: { venueId: venueId!, entityId: envio.id, action: 'DELIVERY_SHIPPING_PRODUCT_SAT_KEY_FIXED' },
+      }),
+    ).toBe(1)
   })
 
   it('la reingesta del mismo pedido no crea renglones, pagos ni comandas nuevas', async () => {
@@ -181,5 +199,52 @@ describe('Rappi 2b: ingesta de un pedido con repartidor propio en efectivo', () 
     const producto = await prisma.product.findUniqueOrThrow({ where: { id: envio.productId! } })
     expect(producto.trackInventory).toBe(false)
     expect((await prisma.product.findUniqueOrThrow({ where: { id: ajeno.id } })).name).toBe('Caja de envío (producto del negocio)')
+  })
+
+  // hz:e1c9f36f:D1 · el extra se guarda ya por las 2 piezas ($30) y la factura se detenía («no cuadra»).
+  it('2 platillos con queso extra, ya cobrados: la factura sale por lo cobrado y la global también la lleva', async () => {
+    const raw = conFolio(pedido881655210, 'f')
+    Object.assign(raw.order_detail.items[0], { quantity: 2, subitems: [{ id: 'q', sku: 'queso', name: 'Queso', price: 15, quantity: 1 }] })
+    Object.assign(raw.order_detail.totals, { total_order: 375, total_to_pay: 375, total_products: 310 })
+    Object.assign(raw.order_detail.totals, { total_products_with_discount: 310, total_products_without_discount: 310 })
+    const { order } = await ingestDeliveryOrder(normalizeRappiOrder(raw), link)
+    const burger = await prisma.orderItem.findFirstOrThrow({
+      where: { orderId: order.id, productName: 'Grilled Chicken Burger' },
+      include: { modifiers: true },
+    })
+    expect([burger.total.toFixed(2), ...burger.modifiers.map(x => x.price.toFixed(2))]).toEqual(['310.00', '30.00'])
+
+    await prisma.payment.create({
+      data: {
+        venueId: venueId!,
+        orderId: order.id,
+        amount: 345,
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: 345,
+        method: 'CASH',
+        status: 'COMPLETED',
+      },
+    })
+    await prisma.fiscalEmisor.create({
+      data: { venueId: venueId!, rfc: 'AAA010101AAA', legalName: sufijo, regimenFiscal: '601', lugarExpedicion: '01000' },
+    })
+    const factura = (await loadOrderForCfdiFromDb(order.id, { permitirEfectivo: true }))!
+    expect(factura.unsupportedReasons ?? []).toEqual([])
+    expect(factura.totalCents).toBe(34500)
+    expect(factura.order.items.map(i => [i.productName, i.quantity, Number(i.unitPrice)]).sort()).toEqual([
+      ['Envío', 1, 35],
+      ['Grilled Chicken Burger', 2, 140],
+      ['Queso (Grilled Chicken Burger)', 2, 15],
+    ])
+    expect(ticketParaGlobal(await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: ORDER_SELECT }))).toMatchObject({
+      ok: true,
+      motivoReales: null,
+      orden: {
+        conceptosReales: expect.arrayContaining([
+          expect.objectContaining({ descripcion: 'Queso (Grilled Chicken Burger)', cantidad: 2, precio: '15.000000' }),
+        ]),
+      },
+    })
   })
 })

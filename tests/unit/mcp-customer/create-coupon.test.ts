@@ -70,6 +70,16 @@ describe('create_coupon (write)', () => {
     expect(mockCreateCoupon).not.toHaveBeenCalled()
   })
 
+  it('los premios de referidos no son candidatos: comparten nombre y no llevan cupón (hz:d8f737a3:D4)', async () => {
+    mockDiscountFind.mockResolvedValueOnce([])
+    await call({ venueId: 'v1', discountName: 'Premio de referidos', code: 'AB' })
+    expect(mockDiscountFind).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ AND: [{ OR: [{ source: null }, { source: { not: 'REFERRAL_TIER' } }] }] }),
+      }),
+    )
+  })
+
   it('🔴 D14 v2 r1 #2: 0 usos → error en español de la regla única, no se crea', async () => {
     const out = parse(await call({ venueId: 'v1', discountName: 'Verano', code: 'verano20', maxUses: 0, confirm: true }))
     expect(out).toEqual({ ok: false, error: 'Los límites de uso van de 1 en adelante; déjalo vacío para que sea ilimitado' })

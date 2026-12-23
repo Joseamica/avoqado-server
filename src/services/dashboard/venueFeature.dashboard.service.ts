@@ -10,17 +10,19 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import {
-  elPlanConcede,
-  getVenueBaseTier,
+  planDelNegocio,
+  tierMasAlto,
   sueltasAbsorbidasPorElPlan,
   type BaseTier,
   PAID_PLAN_TIER_CODES,
-  FREE_TIER_CODES,
   PREMIUM_ONLY_SIN_CATALOGO,
   CODIGOS_DE_PILOTO,
 } from '@/services/access/basePlan.service'
+import { elPlanIncluye } from '@/services/access/repartoDePlanes'
+import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { grantedCapabilityCodes } from '@/services/access/capabilityGrants.service'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { cancelSubscription, createTrialSubscriptions, estadoDeLaSuscripcion, stripeAfirmaQueNoExiste } from '../stripe.service'
 import { logAction } from './activity-log.service'
 
@@ -61,6 +63,8 @@ export interface SueltaAbsorbida {
  */
 export async function sueltasQueAbsorbeElPlan(venueId: string, tier: BaseTier): Promise<SueltaAbsorbida[]> {
   const ahora = new Date()
+  // El plan al que se sube es el que se vende HOY (Task 12): la vigente, estricta y sin caché (dañada → 503, antes de Stripe).
+  const repartos = await repartosPublicados({ sinCache: true, estricto: true })
   const vivas = await prisma.venueFeature.findMany({
     // 🔴 Son CANDIDATAS, no veredictos. Entra toda fila que pueda estar COBRANDO —ligada a una
     // suscripción de Stripe, aunque en local esté suspendida o vencida— más las que dan acceso hoy.
@@ -87,6 +91,7 @@ export async function sueltasQueAbsorbeElPlan(venueId: string, tier: BaseTier): 
     sueltasAbsorbidasPorElPlan(
       tier,
       vivas.map(v => v.feature.code),
+      repartos,
     ),
   )
 
@@ -108,12 +113,14 @@ export async function sueltasQueAbsorbeElPlan(venueId: string, tier: BaseTier): 
  * tocar Stripe. Lo usan la compra suelta y el cambio suelta→suelta (Codex, ronda 5, P1-3).
  */
 export async function assertNoIncluidaEnElPlan(venueId: string, featureCodes: string[]): Promise<void> {
-  const tier = await getVenueBaseTier(venueId, { legacyOnly: true })
+  // Es comprar: la vigente estricta y sin caché (Task 12). Lo que el negocio ya tiene, con la entrada de lo que paga.
+  const { plan, repartos } = await planDelNegocio(venueId, { paraComprar: true })
   const commercialCodes = new Set(await grantedCapabilityCodes(venueId))
-  const yaIncluidas = featureCodes.filter(
-    code => commercialCodes.has(code) || (tier ? elPlanConcede(tier, code) : (FREE_TIER_CODES as readonly string[]).includes(code)),
-  )
+  const yaIncluidas = featureCodes.filter(code => commercialCodes.has(code) || elPlanIncluye(plan, code, repartos))
   if (yaIncluidas.length > 0) {
+    // `plan` no ve un plan nuevo: con la marca, el nivel lo dice el estado común (Planes libres B4). Sólo se lee al negar.
+    const marca = await prisma.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } })
+    const tier = marca?.conContratosNuevos ? (await estadoDelPlan(venueId, new Date())).manda.baseTier : tierMasAlto(plan.legacy)
     throw new ConflictError(`Tu plan ya incluye ${yaIncluidas.join(', ')}: no hace falta contratarlo aparte.`, 'FEATURE_INCLUDED_IN_PLAN', {
       featureCodes: yaIncluidas,
       tier: tier ?? 'FREE',
@@ -526,7 +533,7 @@ export async function getVenueFeatureStatus(venueId: string) {
   // This is a pure UNION: features the venue already owns (real VenueFeature rows in `venue.features`)
   // keep their richer state untouched; we only promote the ones that would otherwise be in
   // `availableFeatures`. The plan-tier codes themselves are never blanket-granted.
-  const baseTier = await getVenueBaseTier(venueId, { legacyOnly: true })
+  const { plan, repartos } = await planDelNegocio(venueId)
   // Grandfathered venues (own flag OR the organization's) are exempt from feature paywalls —
   // EVERY available non-tier feature must surface as granted (mirror of venueHasFeatureAccess +
   // the checkFeatureAccess middleware short-circuit), so the dashboard shows no upsell cards.
@@ -534,15 +541,14 @@ export async function getVenueFeatureStatus(venueId: string) {
   const isPlanTierCode = (code: string): boolean => (PAID_PLAN_TIER_CODES as readonly string[]).includes(code)
   const contractCodes = new Set(await grantedCapabilityCodes(venueId))
   // Tier-aware grant predicate — same rule as the checkFeatureAccess middleware:
-  // grantedByPlan = grandfathered || FREE_TIER_CODES || tier === 'PREMIUM' || (tier === 'PRO' && !PREMIUM_ONLY_CODES.includes(code))
+  // grantedByPlan = !tierCode && !pilot && (grandfathered || elPlanIncluye(plan, code, repartos))
   const tierGrants = (code: string): boolean => {
     if (isPlanTierCode(code)) return false // tier codes never self-grant via the blanket
     // 🔴 D5 · R5-3: un código de piloto sólo existe con la concesión real del superadmin (ANDROID lee la lista exacta). Fingirlo
     // concedido por la exención lo enseñaba prendido en el diálogo y no dejaba activarlo.
     if ((CODIGOS_DE_PILOTO as readonly string[]).includes(code)) return false
     if (isGrandfathered) return true // grandfathered → every non-tier feature granted, no paywall
-    if ((FREE_TIER_CODES as readonly string[]).includes(code)) return true // Free-tier promises: everyone
-    return baseTier != null && elPlanConcede(baseTier, code)
+    return elPlanIncluye(plan, code, repartos) // Free-tier promises + the plan (one rule for every gate)
   }
   const basePlanGrantedFeatures = availableFeatures.filter(f => tierGrants(f.code) || contractCodes.has(f.code))
   const basePlanGrantedIds = new Set(basePlanGrantedFeatures.map(f => f.id))

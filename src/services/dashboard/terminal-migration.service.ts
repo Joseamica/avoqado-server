@@ -15,6 +15,9 @@ import type { TerminalWriteScope } from '@/services/shared/terminalScopedWrites'
 import { lockTerminalRow } from '@/services/shared/terminalScopedWrites'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { borrarDisenoAlCambiarDeNegocio, invalidateCustomerDisplayCache } from '@/services/customer-display/customerDisplayVenueChange'
+import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
+import { subirVersionDeCajas } from '@/services/shared/versionDeCajas'
+import { olvidarCajasAbiertas } from '@/services/shared/cajasAbiertasEnMemoria'
 
 /**
  * Snapshot del pago del venue ORIGEN, usado sólo por el flujo "migrar el merchant
@@ -295,7 +298,7 @@ export async function migratePreflight(
     blockers.push({ code: 'TERMINAL_RETIRED', message: 'La terminal está retirada y no puede migrarse.' })
   }
   if (terminal.venueId === toVenueId) {
-    blockers.push({ code: 'SAME_VENUE', message: 'La terminal ya pertenece a ese venue.' })
+    blockers.push({ code: 'SAME_VENUE', message: 'La terminal ya pertenece a esa sucursal.' })
   }
 
   const targetVenue = await prisma.venue.findUnique({ where: { id: toVenueId } })
@@ -348,7 +351,7 @@ export async function migratePreflight(
   if (!paymentConfig && !migrateMerchant) {
     blockers.push({
       code: 'NO_PAYMENT_CONFIG',
-      message: 'El venue destino no tiene configuración de pagos (merchant). La TPV no podría cobrar.',
+      message: 'La sucursal destino no tiene configuración de pagos (merchant). La TPV no podría cobrar.',
     })
   }
   // Finding 2 (final whole-branch review, defense-in-depth): the wizard already hides the
@@ -363,7 +366,7 @@ export async function migratePreflight(
   if (migrateMerchant && paymentConfig) {
     blockers.push({
       code: 'DESTINATION_ALREADY_CONFIGURED_MERCHANT',
-      message: 'El venue destino ya tiene su propio comercio configurado. No se puede forzar el comercio del origen.',
+      message: 'La sucursal destino ya tiene su propio comercio configurado. No se puede forzar el comercio del origen.',
     })
   }
   // I3: el guard vive en el backend, no en la visibilidad del checkbox.
@@ -371,7 +374,7 @@ export async function migratePreflight(
     blockers.push({
       code: 'CROSS_ORG_MERCHANT',
       message:
-        'No se puede migrar el comercio a otra organización: las ventas del venue destino se depositarían en la cuenta bancaria de la organización de origen.',
+        'No se puede migrar el comercio a otra organización: las ventas de la sucursal destino se depositarían en la cuenta bancaria de la organización de origen.',
     })
   }
   // I4: nunca dejar "migró pero no cobra".
@@ -432,7 +435,7 @@ export async function migratePreflight(
   if (!staffPin) {
     blockers.push({
       code: 'NO_STAFF_PIN',
-      message: 'El venue destino no tiene staff con PIN. Nadie podría iniciar sesión en la TPV.',
+      message: 'La sucursal destino no tiene staff con PIN. Nadie podría iniciar sesión en la TPV.',
     })
   }
 
@@ -555,6 +558,12 @@ export async function migrateExecute(
   return { commandId: moved.migrationCommandId, fromVenueId: pre.fromVenueId, toVenueId, startedAt: new Date() }
 }
 
+/** La caja que le toca a la terminal al regresar a `venueId` (su tipo se lee bajo el candado que ya tomó el gancho). */
+async function cajaAlRegresar(tx: Prisma.TransactionClient, terminalId: string, venueId: string) {
+  const fila = await tx.terminal.findUnique({ where: { id: terminalId }, select: { type: true } })
+  return cajaPorDefectoDelNegocio(tx, venueId, fila?.type ?? 'TPV_ANDROID')
+}
+
 /**
  * Cancel an in-flight terminal migration — undo the move while the device has
  * NOT wiped yet.
@@ -574,6 +583,7 @@ export interface MigrateCancelResult {
 }
 
 export async function migrateCancel(terminalId: string, actor: TerminalActor, scopedOrgId?: string): Promise<MigrateCancelResult> {
+  let sucursalesQueCambiaron: string[] = []
   const { command, migration, restoredVenueId } = await prisma.$transaction(async tx => {
     const command = await tx.tpvCommandQueue.findFirst({
       where: {
@@ -598,7 +608,7 @@ export async function migrateCancel(terminalId: string, actor: TerminalActor, sc
     )?.migration
     if (scopedOrgId && migration?.fromVenueId) {
       const origin = await tx.venue.findFirst({ where: { id: migration.fromVenueId, organizationId: scopedOrgId }, select: { id: true } })
-      if (!origin) throw new ForbiddenError('No puedes cancelar una migración cuyo origen pertenece a otra organización.')
+      if (!origin) throw new ForbiddenError('No puedes cancelar una migración cuyo origen pertenece a otro negocio.')
     }
     // The compare-and-set in cancelCommand locks the queue row before restoring the venue.
     // Delivery either wins first (and cancellation fails) or sees CANCELLED after commit.
@@ -624,23 +634,31 @@ export async function migrateCancel(terminalId: string, actor: TerminalActor, sc
         )
       asegurarQueLaReversionSigueVigente(fila.venueId, { fromVenueId: migration.fromVenueId, toVenueId: migration.toVenueId })
       // Pantalla del cliente (§4.3): la terminal regresa a su origen; su diseño y su acuse se borran en esta transacción.
-      await borrarDisenoAlCambiarDeNegocio(tx, {
+      const { cambio } = await borrarDisenoAlCambiarDeNegocio(tx, {
         terminalId,
         toVenueId: migration.fromVenueId,
         reason: 'migration_reverted',
         staffId: actor.staffId ?? null,
       })
+      // Varias cajas (D-M18): si de verdad regresa de sucursal, toma la caja que le toca en el origen. Una migración diferida
+      // que nunca la mudó (protocolo 2) la deja donde está, con su caja.
+      const caja = cambio ? await cajaAlRegresar(tx, terminalId, migration.fromVenueId) : null
       // Bypass updateTerminal: restoring must not enqueue another wipe.
       await tx.terminal.update({
         where: { id: terminalId },
         data: {
           venueId: migration.fromVenueId,
           assignedMerchantIds: migration.previousMerchantIds ?? [],
+          ...(caja && { cashRegisterId: caja.cashRegisterId, sinCaja: caja.sinCaja }),
         },
       })
       if (migration.createdVenuePaymentConfigId) {
         await tx.venuePaymentConfig.deleteMany({ where: { id: migration.createdVenuePaymentConfigId } })
       }
+      // hz:de3ca3e4:D1 (salida A, S1): la terminal regresó de sucursal y de caja en ESTA transacción; el número de las cajas de las
+      // DOS sucursales sube como última escritura, en orden fijo (igual que la mudanza).
+      sucursalesQueCambiaron = [...new Set([fila.venueId, migration.fromVenueId])].sort()
+      for (const sucursal of sucursalesQueCambiaron) await subirVersionDeCajas(tx, sucursal)
       return { command, migration, restoredVenueId: migration.fromVenueId }
     }
     const terminal = await tx.terminal.findUnique({ where: { id: terminalId }, select: { venueId: true } })
@@ -649,6 +667,8 @@ export async function migrateCancel(terminalId: string, actor: TerminalActor, sc
   })
   // Después del commit: antes, un cálculo concurrente de la ficha podría leer el diseño todavía sin borrar.
   invalidateCustomerDisplayCache(terminalId)
+  // Codex plan r3 #1: la foto de las cajas guardada todavía trae a la terminal en su sucursal y su caja de antes.
+  for (const v of sucursalesQueCambiaron) olvidarCajasAbiertas(v)
   if (migration?.createdVenuePaymentConfigId) {
     await logAction({
       staffId: actor.staffId ?? null,
@@ -736,6 +756,7 @@ export async function migrateDiscard(terminalId: string, actor: TerminalActor, s
     .map(migrationPayloadOf)
     .find(Boolean)
 
+  let sucursalesQueCambiaron: string[] = []
   const { discardedIds, now } = await prisma.$transaction(async tx => {
     // Serialize against authenticated app-boot registration. A plain re-read still leaves a race
     // between the read and the writes; this row lock keeps the proof stable until commit.
@@ -759,7 +780,7 @@ export async function migrateDiscard(terminalId: string, actor: TerminalActor, s
         select: { id: true },
       })
       if (!origin) {
-        throw new ForbiddenError('No puedes descartar una migración cuyo origen pertenece a otra organización.')
+        throw new ForbiddenError('No puedes descartar una migración cuyo origen pertenece a otro negocio.')
       }
     }
     // G4 (a): la terminal sigue donde la dejó la migración que se va a deshacer (el negocio leído bajo el candado).
@@ -797,27 +818,37 @@ export async function migrateDiscard(terminalId: string, actor: TerminalActor, s
     if (revert?.fromVenueId) {
       // Pantalla del cliente (§4.3): la terminal regresa a su origen; su diseño y su acuse se borran en esta transacción,
       // antes de escribir `venueId` (después, el gancho leería el origen y no borraría nada).
-      await borrarDisenoAlCambiarDeNegocio(tx, {
+      const { cambio } = await borrarDisenoAlCambiarDeNegocio(tx, {
         terminalId,
         toVenueId: revert.fromVenueId,
         reason: 'migration_reverted',
         staffId: actor.staffId ?? null,
       })
+      // Varias cajas (D-M18): si de verdad regresa de sucursal, toma la caja que le toca en el origen.
+      const caja = cambio ? await cajaAlRegresar(tx, terminalId, revert.fromVenueId) : null
       // Direct write, NOT updateTerminal: the "blindar" auto-wipe would queue a fresh
       // FACTORY_RESET on the revert and re-create the very blocker we are clearing.
       await tx.terminal.update({
         where: { id: terminalId },
-        data: { venueId: revert.fromVenueId, assignedMerchantIds: revert.previousMerchantIds ?? [] },
+        data: {
+          venueId: revert.fromVenueId,
+          assignedMerchantIds: revert.previousMerchantIds ?? [],
+          ...(caja && { cashRegisterId: caja.cashRegisterId, sinCaja: caja.sinCaja }),
+        },
       })
       if (revert.createdVenuePaymentConfigId) {
         await tx.venuePaymentConfig.deleteMany({ where: { id: revert.createdVenuePaymentConfigId } })
       }
+      // hz:de3ca3e4:D1 (salida A, S1): igual que al cancelar la migración, las DOS sucursales.
+      sucursalesQueCambiaron = [...new Set([terminal.venueId, revert.fromVenueId])].sort()
+      for (const sucursal of sucursalesQueCambiaron) await subirVersionDeCajas(tx, sucursal)
     }
 
     return { discardedIds, now }
   })
   // Después del commit: antes, un cálculo concurrente de la ficha podría leer el diseño todavía sin borrar.
   invalidateCustomerDisplayCache(terminalId)
+  for (const v of sucursalesQueCambiaron) olvidarCajasAbiertas(v) // Codex plan r3 #1
 
   const restoredVenueId = revert?.fromVenueId ?? terminal.venueId
 

@@ -4,8 +4,8 @@
  *
  * 🔴 Sin limpieza de tarjetas: la libreta es de sólo inserción (trigger de A1), así que sus renglones —y los sobres y cobros a los que
  * apuntan— se quedan en la base DESECHABLE `avoqado_tarjetas_test_20261014`. Cada archivo usa su PROPIO negocio con nombre único
- * (`crearNegocioDePrueba`). 🔴 Nunca `setupTestData()`: su `teardownTestData()` borra por NOMBRE («Test Restaurant») en TODA la base,
- * y un sobre que se queda (FK `GiftCard_venueId_fkey`) le revienta la limpieza a cualquier otra suite que la use (medido en B1).
+ * (`crearNegocioDePrueba`). 🔴 Nunca `setupTestData()`: un sobre que se queda (FK `GiftCard_venueId_fkey`) le revienta la limpieza a
+ * `teardownTestData()` (medido en B1, cuando todavía borraba por nombre en toda la base).
  */
 import { Prisma, type GiftCardDeliveryChannel, type Payment } from '@prisma/client'
 import prisma from '@/utils/prismaClient'

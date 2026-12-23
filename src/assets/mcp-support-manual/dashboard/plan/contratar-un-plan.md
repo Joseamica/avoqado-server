@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9
 browserTested: 2026-11-12
 keywords:
   - contratar pro
@@ -21,7 +21,7 @@ keywords:
 
 ## Antes de empezar
 
-*Plan y facturación* sale en *Configuración* para un administrador o el dueño con permiso de facturación; contratar pide además permiso para gestionar suscripciones. Esta página es para un negocio en *Gratis* (ahí *Gratis* dice *Tu plan actual*) que no paga funciones sueltas.
+*Plan y facturación* sale en *Configuración* para el dueño, el administrador o un puesto al que el dueño le dio permiso de ver la facturación; contratar pide además permiso para gestionar suscripciones. Esta página es para un negocio en *Gratis* (ahí *Gratis* dice *Tu plan actual*) que no paga funciones sueltas.
 
 ## Pasos
 

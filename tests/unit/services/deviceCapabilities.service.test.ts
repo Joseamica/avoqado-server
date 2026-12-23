@@ -108,7 +108,7 @@ describe('resolveEffectiveDeviceCapabilities', () => {
         stale: false,
       },
       supportedRemoteCommands: [],
-      configurableSettings: ['showReviewScreen', 'showTipScreen', 'tipSuggestions'],
+      configurableSettings: ['showReviewScreen', 'showTipScreen', 'tipSuggestions', 'screenLockEnabled', 'screenLockMinutes'],
     })
     expect(presentOnly.customerDisplay).toEqual({
       presence: 'SUPPORTED',
@@ -200,7 +200,16 @@ describe('resolveEffectiveDeviceCapabilities', () => {
     })
   })
 
-  it.each([TerminalType.POS_DESKTOP, TerminalType.KDS, TerminalType.PRINTER_RECEIPT, TerminalType.PRINTER_KITCHEN])(
+  // Bloqueo de pantalla (30-nov): la ficha POS_DESKTOP (POS de WINDOWS) sólo admite el candado; lo demás sigue sin soporte.
+  it('POS_DESKTOP is explicitly unsupported except for the screen lock', () => {
+    expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP), { now: NOW }).configurableSettings).toEqual([
+      'screenLockEnabled',
+      'screenLockMinutes',
+    ])
+    expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP), { now: NOW }).supportedRemoteCommands).toEqual([])
+  })
+
+  it.each([TerminalType.KDS, TerminalType.PRINTER_RECEIPT, TerminalType.PRINTER_KITCHEN])(
     '%s is explicitly unsupported rather than unknown',
     type => {
       expect(resolveEffectiveDeviceCapabilities(device(type), { now: NOW })).toEqual({
@@ -346,18 +355,34 @@ describe('configurableSettings — qué ajustes admite cada tipo de aparato', ()
     }
   })
 
-  it('a un POS (tablet/iPad) sólo le deja lo que su app realmente obedece', () => {
-    for (const type of [TerminalType.POS_ANDROID, TerminalType.POS_IOS]) {
-      expect(resolveEffectiveDeviceCapabilities(device(type)).configurableSettings).toEqual([
-        'showReviewScreen',
-        'showTipScreen',
-        'tipSuggestions',
-      ])
+  it('a un POS (tablet/iPad) sólo le deja lo que su app realmente obedece; el bloqueo de pantalla, sólo ANDROID y WINDOWS', () => {
+    expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_ANDROID)).configurableSettings).toEqual([
+      'showReviewScreen',
+      'showTipScreen',
+      'tipSuggestions',
+      'screenLockEnabled',
+      'screenLockMinutes',
+    ])
+    // iOS va después: sin candado.
+    expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_IOS)).configurableSettings).toEqual([
+      'showReviewScreen',
+      'showTipScreen',
+      'tipSuggestions',
+    ])
+    expect(resolveEffectiveDeviceCapabilities(device(TerminalType.POS_DESKTOP)).configurableSettings).toEqual([
+      'screenLockEnabled',
+      'screenLockMinutes',
+    ])
+  })
+
+  it('🔴 la terminal de cobro (TPV) no recibe el bloqueo de pantalla', () => {
+    for (const type of [TerminalType.TPV_ANDROID, TerminalType.TPV_IOS]) {
+      expect(resolveEffectiveDeviceCapabilities(device(type)).configurableSettings).not.toContain('screenLockEnabled')
     }
   })
 
   it('no le deja nada a un aparato que no es un POS ni una terminal de cobro', () => {
-    for (const type of [TerminalType.PRINTER_RECEIPT, TerminalType.PRINTER_KITCHEN, TerminalType.KDS, TerminalType.POS_DESKTOP]) {
+    for (const type of [TerminalType.PRINTER_RECEIPT, TerminalType.PRINTER_KITCHEN, TerminalType.KDS]) {
       expect(resolveEffectiveDeviceCapabilities(device(type)).configurableSettings).toEqual([])
     }
   })

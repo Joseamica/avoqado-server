@@ -83,7 +83,8 @@ describe('Grupo de extras que deja repetir la misma opción', () => {
 
   // Regresión: lo que ya existía sigue igual.
   it('un grupo normal se sigue creando con sus reglas de siempre', async () => {
-    await createModifierGroup(params.venueId, { name: 'Término', required: true, minSelections: 1 } as any)
+    // hz:5fad4f26:D8: un grupo obligatorio sin ninguna opción ya no se crea; el caso normal trae su opción.
+    await createModifierGroup(params.venueId, { name: 'Término', required: true, minSelections: 1, modifiers: [{ name: 'Medio', price: 0 }] } as any)
     const data = (prismaMock.modifierGroup.create.mock.calls[0][0] as any).data
     expect(data).toEqual(expect.objectContaining({ required: true, allowMultiple: false, allowRepeat: false, minSelections: 1 }))
   })

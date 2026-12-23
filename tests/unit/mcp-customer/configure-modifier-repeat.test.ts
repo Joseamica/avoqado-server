@@ -11,12 +11,14 @@ import { registerMenuTools } from '@/mcp/tools/menu'
 
 const mockUpdateModifier = jest.fn()
 const mockUpdateModifierGroup = jest.fn()
+const mockAjustarRepeticion = jest.fn()
 const groupFindMany = jest.fn()
 jest.mock('@/services/dashboard/menu.dashboard.service', () => ({
   createMenuCategory: jest.fn(),
   createModifierGroup: jest.fn(),
   updateModifier: (...a: unknown[]) => mockUpdateModifier(...a),
   updateModifierGroup: (...a: unknown[]) => mockUpdateModifierGroup(...a),
+  ajustarRepeticionDelGrupo: (...a: unknown[]) => mockAjustarRepeticion(...a),
 }))
 jest.mock('@/services/dashboard/product.dashboard.service', () => ({
   updateProduct: jest.fn(),
@@ -82,6 +84,7 @@ beforeEach(async () => {
   groupFindMany.mockResolvedValue([flautas])
   mockUpdateModifier.mockResolvedValue({})
   mockUpdateModifierGroup.mockResolvedValue({})
+  mockAjustarRepeticion.mockResolvedValue(undefined)
   await conectar()
 })
 afterEach(async () => {
@@ -93,7 +96,7 @@ it('sin cambios sólo lee: el grupo, si deja repetir y el tope de cada opción',
   const r = await call({ venueId, groupName: 'Flautas' })
   expect(r).toMatchObject({ ok: true, group: 'Flautas (hasta 3)', allowRepeat: false, max: 3 })
   expect(r.options).toEqual(expect.arrayContaining([{ name: 'Flautas Papa', maxTimes: null }]))
-  expect(mockUpdateModifierGroup).not.toHaveBeenCalled()
+  expect(mockAjustarRepeticion).not.toHaveBeenCalled()
 })
 
 it('prender «repetir» pide vista previa y con la confirmación firmada SÍ escribe', async () => {
@@ -101,11 +104,12 @@ it('prender «repetir» pide vista previa y con la confirmación firmada SÍ esc
   expect(preview).toMatchObject({ requiresConfirmation: true, confirmationToken: expect.any(String) })
   expect(preview.changes).toEqual([{ item: 'Flautas (hasta 3)', label: 'Repetir la misma opción', from: 'no', to: 'sí' }])
   expect(preview.confirmationArguments).toMatchObject({ resolvedGroupId: 'g-flautas' })
-  expect(mockUpdateModifierGroup).not.toHaveBeenCalled()
+  expect(mockAjustarRepeticion).not.toHaveBeenCalled()
 
   const r = await call({ ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
   expect(r).toMatchObject({ ok: true, allowRepeat: true })
-  expect(mockUpdateModifierGroup).toHaveBeenCalledWith(venueId, 'g-flautas', { allowRepeat: true })
+  // hz:5fad4f26:D8: «repetir» y los topes van juntos, en una sola transacción del servicio.
+  expect(mockAjustarRepeticion).toHaveBeenCalledWith(venueId, 'g-flautas', { allowRepeat: true, topes: [] })
 })
 
 it('el tope por opción usa el nombre exacto antes que el parecido («Flautas Papa» no es ambiguo con «Papa con Queso»)', async () => {
@@ -120,7 +124,7 @@ it('el tope por opción usa el nombre exacto antes que el parecido («Flautas Pa
   ])
   const r = await call({ ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
   expect(r.ok).toBe(true)
-  expect(mockUpdateModifier).toHaveBeenCalledWith(venueId, 'g-flautas', 'm-papa', { maxQuantity: 2 })
+  expect(mockAjustarRepeticion).toHaveBeenCalledWith(venueId, 'g-flautas', { topes: [{ id: 'm-papa', maxQuantity: 2 }] })
 })
 
 it('una opción ambigua devuelve las candidatas y no escribe', async () => {
@@ -147,7 +151,7 @@ it('si el grupo cambió entre la vista previa y la confirmación, no escribe', a
   groupFindMany.mockResolvedValue([{ ...flautas, allowRepeat: true }])
   const r = await call({ ...preview.confirmationArguments, confirm: true, confirmationToken: preview.confirmationToken })
   expect(r).toMatchObject({ needsInput: true })
-  expect(mockUpdateModifierGroup).not.toHaveBeenCalled()
+  expect(mockAjustarRepeticion).not.toHaveBeenCalled()
 })
 
 it('sin menu:update no puede cambiar, aunque sí leer', async () => {
@@ -157,5 +161,5 @@ it('sin menu:update no puede cambiar, aunque sí leer', async () => {
   expect((await call({ venueId, groupName: 'Flautas' })).ok).toBe(true)
   const r = await client.callTool({ name: 'configure_modifier_repeat', arguments: { venueId, groupName: 'Flautas', allowRepeat: true } })
   expect(r.isError || JSON.parse((r.content as Array<{ text: string }>)[0].text).ok === false).toBe(true)
-  expect(mockUpdateModifierGroup).not.toHaveBeenCalled()
+  expect(mockAjustarRepeticion).not.toHaveBeenCalled()
 })

@@ -10,6 +10,11 @@ import { compileHybridPublication, previewHybridOffer } from './hybridOffer.serv
 import { hybridOfferDefinition, type HybridOfferDefinition } from './hybridOffer.schema'
 import { activePromotionOverlaps, assertPromotionBelowList } from './hybridPriceRule'
 import { BASIC_PLAN_KEY, lockProducts, priceTransaction, productKeyOf } from './hybridProduct'
+import { tomarCandadoDeLaOferta, versionQueCobra } from '@/services/billing/planOffer'
+import { codigosDelPlan, repartoVigente, type Repartos } from '@/services/access/repartoDePlanes'
+import { repartoDeLaVigente, repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { utcTs } from '@/utils/sqlDates'
+import { planesQueNoSeVenden } from './hybridBestOffer'
 
 const errorMap: z.ZodErrorMap = () => ({ message: 'Valor requerido o formato no válido' })
 export const hybridCampaignBody = z
@@ -81,7 +86,7 @@ function parse<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
 function draftData(input: z.infer<typeof hybridCampaignBody>) {
   if (Date.parse(input.startsAt) >= Date.parse(input.endsAt)) throw new BadRequestError('La vigencia debe terminar después de empezar.')
   if (input.audience === 'ORGANIZATIONS' && input.eligibleOrganizationIds.length === 0)
-    throw new BadRequestError('Selecciona al menos una organización para esta oferta.')
+    throw new BadRequestError('Selecciona al menos un negocio para esta oferta.')
   // Creating/editing is not publishing, but malformed pricing and unsupported compositions never persist.
   compileHybridPublication(input.definition)
   const { definition, ...data } = input
@@ -99,7 +104,8 @@ function draftData(input: z.infer<typeof hybridCampaignBody>) {
  * screen warns of the overlap; it never blocks it).
  */
 export async function reviewHybridCampaignOffer(body: unknown, query: unknown) {
-  const preview = previewHybridOffer(body)
+  // Task 14: «Revisar oferta» enseña la composición con la que se va a publicar (la vigente), no la de la v1.
+  const preview = previewHybridOffer(body, await repartoDeLaVigente())
   const { campaignId, startsAt, endsAt } = parse(reviewWindowQuery, query ?? {})
   const key = startsAt && endsAt ? productKeyOf(hybridOfferDefinition.parse((body as { offer: unknown }).offer)) : null
   const overlaps = key ? ((await activePromotionOverlaps([key], new Date(startsAt!), new Date(endsAt!), campaignId)).get(key) ?? []) : []
@@ -129,6 +135,52 @@ async function lockAndCheckListRule(tx: Prisma.TransactionClient, definition: Hy
   if (!key) return
   await lockProducts(tx, [key])
   await assertPromotionBelowList(tx, definition)
+}
+
+const PLAN_NAMES = { PRO: 'Pro', PREMIUM: 'Premium' } as const
+
+/**
+ * 🔴 Task 12b (Codex r3 #9, r6 #4): una campaña de plan vuelve a la venta sólo si su composición congelada no trae nada que el plan
+ * vigente ya no trae. Va primero, dentro de la transacción: el candado con el que se publica la oferta (después, los de producto; el
+ * orden del publicador) y la vigente leída con esta conexión. Una publicación no se cuela entre revisar y activar: la que llega
+ * después espera y ve la campaña activa (`exigirSinCampanas` la frena); la que llegó antes ya movió el puntero y aquí se lee.
+ */
+export async function exigirComposicionVigente(
+  tx: Prisma.TransactionClient,
+  publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>,
+) {
+  await tomarCandadoDeLaOferta(tx)
+  const planes = planesDe(publications)
+  if (planes.length) exigirComposicion(planes, await repartosPublicados({ estricto: true, db: tx }))
+}
+
+/**
+ * Codex b23 #7: la misma revisión SIN candado, antes de preparar precios en Stripe: una campaña que se va a rechazar no crea un precio.
+ * La que manda sigue siendo {@link exigirComposicionVigente}, bajo el candado, dentro de la transacción.
+ */
+export async function revisarComposicionAntesDeStripe(publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>) {
+  const planes = planesDe(publications)
+  if (planes.length) exigirComposicion(planes, await repartosPublicados({ sinCache: true, estricto: true }))
+}
+
+function planesDe(publications: Array<{ definition: unknown; includedFeatureCodes: string[] }>) {
+  return publications.flatMap(publication => {
+    const definition = hybridOfferDefinition.parse(publication.definition)
+    // Un plan por su id (Planes libres) congela las listas de SU versión: no se mide contra el reparto vigente.
+    return definition.kind === 'PLAN' && definition.planTier ? [{ tier: definition.planTier, codes: publication.includedFeatureCodes }] : []
+  })
+}
+
+function exigirComposicion(planes: ReturnType<typeof planesDe>, repartos: Repartos) {
+  for (const { tier, codes } of planes) {
+    const trae = new Set(codigosDelPlan({ legacy: [tier], campana: [], pagadas: [] }, repartos))
+    const sobran = codes.filter(code => !trae.has(code))
+    if (sobran.length)
+      throw new ConflictError(
+        `Esta campaña trae ${sobran.map(code => FEATURE_CATALOG.find(e => e.featureCode === code)?.name ?? code).join(', ')}, que el plan ${PLAN_NAMES[tier]} vigente ya no trae. Vuelve a publicarla antes de activarla.`,
+        'HYBRID_PLAN_COMPOSITION_STALE',
+      )
+  }
 }
 
 export async function notifyCampaign(id: string) {
@@ -172,7 +224,11 @@ export async function updateHybridCampaign(id: string, input: unknown, staffId: 
     // and its list may have dropped while it was out of its window (the list rule skips promotions no longer in force).
     if (current.status === 'ACTIVE' && data.endsAt > new Date()) {
       const onSale = await loadCurrentPublication(tx, current)
-      if (onSale) await lockAndCheckListRule(tx, hybridOfferDefinition.parse(onSale.definition))
+      // Reopening a window puts a plan composition on sale again: same revision as reactivating (Task 12b), offer lock first.
+      if (onSale) {
+        await exigirComposicionVigente(tx, [onSale])
+        await lockAndCheckListRule(tx, hybridOfferDefinition.parse(onSale.definition))
+      }
     }
     const result = await tx.hybridCampaign.updateMany({
       where: { id, revision: expectedRevision, reservedCount: current.reservedCount, redeemedCount: current.redeemedCount },
@@ -205,7 +261,11 @@ export async function publishWithin(
   // PROMOTION: CHECK guarantees non-null
   if (campaign.status === 'ENDED' || campaign.endsAt! <= new Date())
     throw new ConflictError('La oferta terminó; duplica la ficha para publicar otra.')
-  const publication = compileHybridPublication(campaign.draftDefinition)
+  // Task 12c: una promoción de plan NUEVA congela lo que la vigente le da a su plan, no la regla fija. Una sola sentencia con esta
+  // conexión; una vigente dañada es 503 (vender). Activarla vuelve a revisar con el candado de la oferta (`exigirComposicionVigente`).
+  const esDePlan = (campaign.draftDefinition as { kind?: unknown } | null)?.kind === 'PLAN'
+  const reparto = esDePlan ? repartoVigente(await repartosPublicados({ estricto: true, db: tx })) : undefined
+  const publication = compileHybridPublication(campaign.draftDefinition, reparto)
   await lockAndCheckListRule(tx, publication.definition)
   // Claim the revision first: a concurrent publish of the same revision then fails as stale, not on the version index.
   const claimed = await tx.hybridCampaign.updateMany({
@@ -304,7 +364,27 @@ export async function loadCurrentPublication(
   return campaign.currentPublicationId ? tx.hybridOfferPublication.findUnique({ where: { id: campaign.currentPublicationId } }) : null
 }
 
-export async function getPublicHybridOffer(slug: string) {
+/**
+ * Planes editables (B2, Task 10, §11.2): con una versión del editor el Básico ya no se vende, aunque su lista `PLAN:BASICO` siga
+ * ACTIVE (se cierra en el código, no pausándola: `codex-r5.md` #10). Leer la oferta nunca tumba una lectura pública (b2-r8 #10): si
+ * falla (p. ej. una v1 dañada), lo de hoy (`false`) con un aviso.
+ */
+async function basicoRetiradoPorElEditor(): Promise<boolean> {
+  try {
+    return (await versionQueCobra()) !== null
+  } catch (error) {
+    logger.warn('Ofertas públicas: no se pudo leer la oferta de los planes; el Básico sale como hoy', {
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return false
+  }
+}
+
+/**
+ * `conocido.basicoRetirado`: quien ya leyó la oferta (la lista de «Ver ofertas») lo pasa y no se vuelve a leer. Con una versión del
+ * editor, el Básico sale con `purchaseAvailable: false` (b2-r8 #8); la forma de la respuesta no cambia.
+ */
+export async function getPublicHybridOffer(slug: string, conocido: { basicoRetirado?: boolean } = {}) {
   const campaign = await prisma.hybridCampaign.findUnique({ where: { slug } })
   // A LIST never has a public page, except the Plan Básico: no window and no seat cap (capacity null = unlimited).
   const basic = campaign?.purpose === 'LIST' && campaign.listProductKey === BASIC_PLAN_KEY
@@ -323,6 +403,8 @@ export async function getPublicHybridOffer(slug: string) {
   if (!publication) throw new NotFoundError('Esta oferta no está disponible.')
   const parentKey = parentKeyOf(campaign, publication)
   const parentOnSale = !campaign.promotionGroupId || (parentKey !== null && (await parentListsOnSale([parentKey])).has(parentKey))
+  const retirado = basic && (conocido.basicoRetirado ?? (await basicoRetiradoPorElEditor()))
+  const planSinVenta = await esPlanQueNoSeVende(publication.definition)
   return {
     schemaVersion: 1,
     id: publication.id,
@@ -339,8 +421,52 @@ export async function getPublicHybridOffer(slug: string) {
     audience: campaign.audience,
     // PROMOTION: CHECK guarantees non-null
     placesRemaining: basic ? null : campaign.capacity! - campaign.reservedCount - campaign.redeemedCount,
-    purchaseAvailable: process.env.HYBRID_BILLING_ENABLED === 'true' && parentOnSale,
+    purchaseAvailable: process.env.HYBRID_BILLING_ENABLED === 'true' && parentOnSale && !retirado && !planSinVenta,
   }
+}
+
+/**
+ * Codex código r2 #2: con una v2 vigente, la ficha de una promoción de plan lee el mismo estado de venta que el catálogo de la compra
+ * (`planesQueNoSeVenden`): la de un plan que la v2 no vende, o la de un plan por su id (la compra híbrida no los vende en el bloque A),
+ * sale con `purchaseAvailable: false`. Una oferta que no es de plan no lee la oferta de los planes; con la v1, `false` (lo de hoy).
+ */
+async function esPlanQueNoSeVende(definition: unknown): Promise<boolean> {
+  const plan = definition as { kind?: unknown; planTier?: unknown; planId?: unknown } | null
+  if (plan?.kind !== 'PLAN') return false
+  const noSeVenden = await planesQueNoSeVenden()
+  if (!noSeVenden) return false
+  return typeof plan.planId === 'string' || (typeof plan.planTier === 'string' && noSeVenden.has(plan.planTier))
+}
+
+/** Codex código r3 #2: cuántos ids a excluir lee cada página de «Ver ofertas», como máximo. */
+const TOPE_DE_PROMOCIONES_FUERA = 500
+
+/**
+ * Codex código r2 #2: con una v2 vigente, las promociones de «Ver ofertas» que no se anuncian (la misma regla que la ficha), para
+ * quitarlas en la base antes de paginar (el total sigue exacto). Con la v1, o si la oferta no se puede leer, ninguna y sin consulta.
+ * Las promociones de plan vigentes y listadas son pocas (una por producto de plan a la vez); aun así la consulta lleva tope (r3 #2),
+ * las más nuevas primero, como el listado, y avisa si lo alcanza.
+ *
+ * ponytail: el cruce con una reactivación (el founder reactiva una promoción de un plan que ya no se vende entre esta lectura y el
+ * listado) se acepta: es extremadamente raro, esa promoción sale anunciada en esa página y la cotización la rechaza con
+ * `PLAN_FUERA_DE_VENTA`, así que no se cobra. Cerrarlo exigiría leer las dos cosas en una misma transacción.
+ */
+async function promocionesDePlanQueNoSeAnuncian(now: Date): Promise<string[]> {
+  const noSeVenden = await planesQueNoSeVenden()
+  if (!noSeVenden) return []
+  const filas = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT c.id FROM "HybridCampaign" c
+    JOIN "HybridOfferPublication" p ON p.id = c."currentPublicationId"
+    WHERE c.purpose = 'PROMOTION' AND c.status = 'ACTIVE' AND c.listed AND c."endsAt" > ${utcTs(now)}
+      AND p.definition->>'kind' = 'PLAN'
+      AND (p.definition->>'planId' IS NOT NULL OR p.definition->>'planTier' = ANY(${[...noSeVenden]}::text[]))
+    ORDER BY c."createdAt" DESC, c.id DESC
+    LIMIT ${TOPE_DE_PROMOCIONES_FUERA}`
+  if (filas.length >= TOPE_DE_PROMOCIONES_FUERA)
+    logger.warn('Ver ofertas: las promociones de plan que no se anuncian llegaron al tope; las más viejas pueden salir anunciadas', {
+      tope: TOPE_DE_PROMOCIONES_FUERA,
+    })
+  return filas.map(fila => fila.id)
 }
 
 import { assertHybridSalesOpen } from './hybridPurchase.service'
@@ -416,7 +542,7 @@ export async function setHybridCampaignStatus(id: string, input: unknown, staffI
   assertNotGrouped(current)
   if (current.revision !== body.expectedRevision) changed()
   if (current.status === 'ENDED') throw new ConflictError('Esta campaña terminó. Duplica la ficha para crear otra.')
-  let goingOnSale: HybridOfferDefinition | null = null
+  let goingOnSale: { definition: HybridOfferDefinition; publication: { definition: unknown; includedFeatureCodes: string[] } } | null = null
   if (body.status === 'ACTIVE') {
     assertHybridSalesOpen()
     const publication = await loadCurrentPublication(prisma, current)
@@ -429,12 +555,17 @@ export async function setHybridCampaignStatus(id: string, input: unknown, staffI
     // PROMOTION: CHECK guarantees non-null
     if (current.endsAt! <= new Date() || current.reservedCount + current.redeemedCount >= current.capacity!)
       throw new ConflictError('La campaña terminó o no tiene lugares disponibles.', 'HYBRID_OFFER_UNAVAILABLE')
+    await revisarComposicionAntesDeStripe([publication])
     await ensureHybridPublicationPrices(publication.id)
-    goingOnSale = hybridOfferDefinition.parse(publication.definition)
+    goingOnSale = { definition: hybridOfferDefinition.parse(publication.definition), publication }
   }
   return priceTransaction(async tx => {
-    // (Re)activating puts the price on sale again: its list may have dropped since it was published.
-    if (goingOnSale) await lockAndCheckListRule(tx, goingOnSale)
+    // (Re)activating puts the price on sale again: its list may have dropped since it was published, and its plan's vigente may no
+    // longer bring all its frozen composition (Task 12b). The offer lock first, then the product lock.
+    if (goingOnSale) {
+      await exigirComposicionVigente(tx, [goingOnSale.publication])
+      await lockAndCheckListRule(tx, goingOnSale.definition)
+    }
     return setCampaignStatusWithin(tx, current, body.status, staffId, body.publicationId ?? null)
   }).then(async row => {
     await notifyCampaign(id)
@@ -448,14 +579,17 @@ const publicOffersQuery = hybridCampaignListQuery
   .extend({ includeBasic: z.enum(['true', 'false'], { errorMap }).optional() })
   .strict('Filtro no admitido')
 
-/** The Básico on sale as a public offer (pinned first), or null; a search that does not name it leaves it out. */
+/**
+ * The Básico on sale as a public offer (pinned first), or null; a search that does not name it leaves it out. Only called once the
+ * editor's offer is known not to retire it (`listPublicHybridOffers`).
+ */
 async function basicOfferFor(q: string | undefined) {
   const row = await prisma.hybridCampaign.findFirst({
     where: { purpose: 'LIST', listProductKey: BASIC_PLAN_KEY, status: 'ACTIVE' },
     select: { slug: true },
   })
   if (!row) return null
-  const offer = await getPublicHybridOffer(row.slug).catch(error => {
+  const offer = await getPublicHybridOffer(row.slug, { basicoRetirado: false }).catch(error => {
     if (error instanceof NotFoundError) return null
     throw error
   })
@@ -466,10 +600,13 @@ async function basicOfferFor(q: string | undefined) {
 export async function listPublicHybridOffers(input: unknown) {
   const { page, pageSize, q, includeBasic } = parse(publicOffersQuery, input)
   const now = new Date()
-  const basic = includeBasic === 'true' ? await basicOfferFor(q) : null
+  // Planes editables (B2, Task 10, b2-r7 #5): con una versión del editor, «Ver ofertas» ya no enseña el Básico aunque su lista siga
+  // ACTIVE. Sin ella, o si leer la oferta falla (b2-r8 #10), la lista de hoy. Sin `includeBasic` no se lee nada nuevo.
+  const basic = includeBasic === 'true' && !(await basicoRetiradoPorElEditor()) ? await basicOfferFor(q) : null
   // The Básico is item 0 of the whole list: page 1 gives up one slot, later pages shift back by one, the total counts it.
   const pinned = basic ? 1 : 0
   const offset = (page - 1) * pageSize
+  const fuera = await promocionesDePlanQueNoSeAnuncian(now)
   const where: Prisma.HybridCampaignWhereInput = {
     purpose: 'PROMOTION',
     status: 'ACTIVE',
@@ -478,6 +615,7 @@ export async function listPublicHybridOffers(input: unknown) {
     endsAt: { gt: now },
     audience: { in: ['ALL', 'NEW_ORGANIZATIONS'] },
     ...(q ? { name: { contains: q, mode: 'insensitive' } } : {}),
+    ...(fuera.length ? { id: { notIn: fuera } } : {}),
   }
   const [rows, total] = await Promise.all([
     prisma.hybridCampaign.findMany({

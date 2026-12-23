@@ -1,5 +1,27 @@
 import prisma from '@/utils/prismaClient'
 import { splitOrderItems } from '@/services/mobile/order.mobile.service'
+// D3 (hz:bfdfe409:D3): separar, dividir y fusionar leen los cobros registrados y pasan el origen por la puerta de lo que baja el
+// total; aquí no hay cobros ni terminal (lo prueban las de integración, `quitarConAbono`).
+jest.mock('@/services/shared/cuentaConAbono', () => ({
+  ...jest.requireActual('@/services/shared/cuentaConAbono'),
+  abonoDeLaCuentaEnTx: jest.fn(),
+  alBajarElTotalEnTx: jest.fn(),
+}))
+
+// hz:cf2c4372:D4 (T-S): separar lee lo que cobraba cada renglón, exige que cuadre y guarda su desenlace con la huella de cada cuenta;
+// eso lo prueban las de integración (`separarCuenta.int.test.ts`). Aquí sólo se prueba qué se mueve.
+jest.mock('@/services/fiscal/cobradoDeLaOrden', () => ({
+  ...jest.requireActual('@/services/fiscal/cobradoDeLaOrden'),
+  leerCobradoDeLaOrden: jest.fn(async () => ({ atribuible: false, motivo: null, renglones: [], cobradoCents: new Map() })),
+}))
+jest.mock('@/services/mobile/separarCuenta/separacionCuadra', () => ({
+  ...jest.requireActual('@/services/mobile/separarCuenta/separacionCuadra'),
+  exigirQueLaSeparacionCuadre: jest.fn(),
+}))
+jest.mock('@/services/mobile/separarCuenta/huellaDeLaCuenta', () => ({
+  ...jest.requireActual('@/services/mobile/separarCuenta/huellaDeLaCuenta'),
+  huellaDeLaCuentaEnTx: jest.fn(async () => 'huella'),
+}))
 
 const prismaMock = prisma as any
 
@@ -44,6 +66,7 @@ beforeEach(() => {
   prismaMock.orderDiscount.findMany.mockResolvedValue([])
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
   prismaMock.order.update.mockResolvedValue({ total: 0, version: 2 })
+  prismaMock.separacionDeCuenta.create.mockResolvedValue({ id: 'separacion-1' })
 })
 
 describe('splitOrderItems — una promoción se mueve completa o no se mueve', () => {
@@ -54,7 +77,7 @@ describe('splitOrderItems — una promoción se mueve completa o no se mueve', (
       fuente([{ id: 'i1', orderPromotionId: 'op-1' }, { id: 'i2', orderPromotionId: 'op-1' }, { id: 'n1' }]),
     )
 
-    await expect(splitOrderItems('venue-1', 'order-1', ['i1'])).rejects.toThrow(/completa/i)
+    await expect(splitOrderItems('venue-1', 'order-1', ['i1'])).rejects.toThrow(/promoción se mueve completa/i)
     expect(prismaMock.order.create).not.toHaveBeenCalled()
   })
 
@@ -82,13 +105,13 @@ describe('splitOrderItems — una promoción se mueve completa o no se mueve', (
   })
 })
 
-// The public wrapper deliberately keeps legacy filtering when no HTTP token is used.
-it('legacy mixed IDs still move only its valid selection', async () => {
+it('un producto que no es de la cuenta: no se separa ninguno', async () => {
   prismaMock.order.findFirst.mockResolvedValue(fuente([{ id: 'i1' }, { id: 'i2' }, { id: 'i3' }]))
-  const result = await splitOrderItems('venue-1', 'order-1', ['i1', 'foreign'])
-  expect(prismaMock.orderItem.updateMany).toHaveBeenCalledWith({
-    where: { id: { in: ['i1'] }, orderId: 'order-1' },
-    data: { orderId: 'order-2' },
+  await expect(splitOrderItems('venue-1', 'order-1', ['i1', 'ajeno'])).rejects.toMatchObject({
+    statusCode: 400,
+    code: 'SPLIT_ITEM_NOT_IN_SOURCE',
   })
-  expect(Object.keys(result).sort()).toEqual(['created', 'source'])
+  expect(prismaMock.order.create).not.toHaveBeenCalled()
+  expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+  expect(prismaMock.separacionDeCuenta.create).not.toHaveBeenCalled()
 })

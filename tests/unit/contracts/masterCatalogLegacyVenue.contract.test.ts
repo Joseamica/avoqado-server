@@ -58,7 +58,12 @@ describe('H1A legacy Venue contracts', () => {
 
     const listResponse = makeResponse()
     await venueDashboardController.listVenues(
-      { authContext: { orgId: organizationId }, query: { page: 1, limit: 20 } } as unknown as Request<{}, any, any, ListVenuesQueryDto>,
+      { authContext: { orgId: organizationId, venueId }, query: { page: 1, limit: 20 } } as unknown as Request<
+        {},
+        any,
+        any,
+        ListVenuesQueryDto
+      >,
       listResponse,
       next,
     )

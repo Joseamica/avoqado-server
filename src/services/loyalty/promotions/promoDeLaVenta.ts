@@ -129,8 +129,10 @@ const candidata = (p: LoyaltyPromotion, nombres: Map<string, string>): PromoCand
  * Cada renglón con su NETO = `lineRevenueSql`, la definición única de «lo que ganó un renglón» de los reportes: precio × unidades
  * (kilos si es por peso) + modificadores − su descuento − su parte de los descuentos repartidos (dirigidos y de cuenta); 0 si la
  * plataforma lo quitó. `categoryIdActual` = la categoría de hoy del producto; `categoryName` = la que guardó el renglón al venderse.
+ * hz:433063d4:D18: sin los renglones de paquete, porque el `amount` de la venta tampoco los trae (`premioDeLaVenta`): con ellos, el shake de
+ * $100 junto a un paquete de $1,000 calificaría por $9.09.
  */
-async function lineasDeLaVenta(tx: TxConReintento, venueId: string, orderId: string): Promise<Linea[]> {
+export async function lineasDeLaVenta(tx: Prisma.TransactionClient, venueId: string, orderId: string): Promise<Linea[]> {
   const filas = await tx.$queryRaw<
     { productId: string | null; categoryIdActual: string | null; categoryName: string | null; neto: unknown }[]
   >`
@@ -138,12 +140,16 @@ async function lineasDeLaVenta(tx: TxConReintento, venueId: string, orderId: str
     FROM "OrderItem" oi
     JOIN "Order" o ON o."id" = oi."orderId"
     LEFT JOIN "Product" p ON p."id" = oi."productId"
-    WHERE oi."orderId" = ${orderId} AND o."venueId" = ${venueId}
+    WHERE oi."orderId" = ${orderId} AND o."venueId" = ${venueId} AND oi."creditPackId" IS NULL
     ORDER BY oi."id"
     LIMIT ${RENGLONES_POR_VENTA + 1}`
   if (filas.length > RENGLONES_POR_VENTA) {
-    // Sin todos los renglones la proporción mentiría: las promos de producto o categoría no aplican; las de toda la venta, sí.
-    logger.warn('Promo de lealtad: la venta rebasa el tope de renglones, sin promos de producto o categoría', { venueId, orderId })
+    // Sin todos los renglones la proporción mentiría: las promos de producto o categoría no aplican; las de toda la venta, sí. Y con
+    // una regla de «qué da sello», la venta no sella (no se puede saber si trae algo de la lista).
+    logger.warn('Lealtad: la venta rebasa el tope de renglones; sin promos ni regla de sello por producto o categoría', {
+      venueId,
+      orderId,
+    })
     return []
   }
   return filas.map(f => ({ ...f, neto: new Prisma.Decimal(String(f.neto)) }))

@@ -10,6 +10,7 @@ import { Router, Request, Response, NextFunction } from 'express'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
 import { getUserAccess, createAccessCache } from '@/services/access/access.service'
 import logger from '@/config/logger'
+import { ForbiddenError, NotFoundError } from '@/errors/AppError'
 import { exigirSucursalDelToken } from '@/utils/sucursalDelToken'
 import supportWhatsappRoutes from './supportWhatsapp.routes'
 
@@ -68,9 +69,23 @@ router.get('/access', authenticateTokenMiddleware, async (req: Request, res: Res
 
     res.json(access)
   } catch (error) {
-    next(error)
+    next(errorDeAccesoParaElPanel(error))
   }
 })
+
+/**
+ * `getUserAccess` avisa «sin acceso» y «no existe» con un Error simple (→ 500). En ESTA ruta, que el panel llama con la sucursal
+ * que recuerda (también la de otra cuenta), se contesta 403 / 404 en español y sin ids (hz:e2ddd08c:D2). No se cambia en
+ * `getUserAccess`: ~30 llamadores (cola sin red, turno de la TPV, merma, MCP) deciden sus reintentos por ese Error simple.
+ */
+function errorDeAccesoParaElPanel(error: unknown): unknown {
+  if (Object.getPrototypeOf(error) !== Error.prototype) return error
+  const { message } = error as Error
+  if (/^User .+ has no access to venue .+$/s.test(message))
+    return new ForbiddenError('No tienes acceso a esta sucursal.', 'VENUE_ACCESS_DENIED')
+  if (/^Venue .+ not found$/s.test(message)) return new NotFoundError('Esta sucursal no existe.', 'VENUE_NOT_FOUND')
+  return error
+}
 
 /**
  * GET /api/v1/me/venues

@@ -1,5 +1,6 @@
 import { OrderStatus, PaymentStatus, type OrderType, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { etiquetaDeCuenta } from '@/utils/etiquetaDeCuenta'
 
 /**
  * «Cuenta abierta»: la que todavía debe (`paymentStatus` PENDING o PARTIAL) y no se canceló ni se borró. Es la definición del tool
@@ -17,7 +18,7 @@ export function openOrdersWhere(venueIds: string[], since?: Date): Prisma.OrderW
 }
 
 /** Una cuenta abierta, sin montos: cuándo se abrió, su tipo y su número de mesa (null sin mesa). */
-export type OpenOrderBrief = { createdAt: Date; type: OrderType; tableNumber: string | null }
+export type OpenOrderBrief = { createdAt: Date; type: OrderType; tableNumber: string | null; etiqueta?: string | null }
 export type OpenOrdersBrief = { total: number; orders: OpenOrderBrief[] }
 
 /** El servidor pone el tope: la B pide `SupportDataConfig.rows` (a lo más 5). */
@@ -33,10 +34,10 @@ export async function listOpenOrdersBrief(venueId: string, since: Date, take: nu
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
-      select: { createdAt: true, type: true, table: { select: { number: true } } },
+      select: { createdAt: true, type: true, customerName: true, table: { select: { number: true, isTabSlot: true } } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: Math.min(Math.max(1, Math.trunc(take) || 1), MAX_TAKE),
     }),
   ])
-  return { total, orders: rows.map(o => ({ createdAt: o.createdAt, type: o.type, tableNumber: o.table?.number ?? null })) }
+  return { total, orders: rows.map(o => ({ createdAt: o.createdAt, type: o.type, tableNumber: o.table?.number ?? null, etiqueta: etiquetaDeCuenta(o) })) }
 }

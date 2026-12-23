@@ -135,10 +135,17 @@ describe('getOrders · conFactura', () => {
     expect(args.skip).toBe(20)
     expect(args.take).toBe(20)
     expect(args.where.venueId).toBe(VENUE)
-    // D19: con lo que reembolsos de abonos volvieron a deber.
+    // D19: con lo que reembolsos de abonos volvieron a deber. hz:fa9494ad:D14 (c3 #5): y el medio, para no contar el reverso del anticipo.
     expect(args.include.payments).toEqual({
       where: { status: 'COMPLETED' },
-      select: { amount: true, tipAmount: true, type: true, reopenedAmount: true, reopenedTipAmount: true },
+      select: {
+        amount: true,
+        tipAmount: true,
+        type: true,
+        reopenedAmount: true,
+        reopenedTipAmount: true,
+        tenderType: { select: { systemKind: true } },
+      },
     })
   })
 })

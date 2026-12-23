@@ -14,6 +14,7 @@ import { isDeadlockError } from '../../utils/serializableRetry'
 import { ETIQUETA_DE_IVA, TRATAMIENTOS_OFRECIDOS_V1, tuplaDesdeTratamiento } from '../fiscal/ivaTratamiento'
 import { ensureQuantityInventoryRow } from '../dashboard/quantityInventoryRow'
 import { SKU_REGEX, skuFormatMessageFor } from '../../schemas/dashboard/menu.schema'
+import { exigirGrupoVendible } from '../menus/minimoDelGrupo'
 import {
   MAX_OPTIONS,
   MAX_VALUES_PER_OPTION,
@@ -365,6 +366,8 @@ export async function createProductWithVariants(
       })
       await assertNotDemoCategory(tx, input.categoryId)
       await assertModifierGroupsInVenue(tx, venueId, modifierGroupIds)
+      // hz:5fad4f26:D10 (Codex r1 #2): un grupo que la caja ya no puede cumplir no se liga a las variantes nuevas.
+      for (const id of [...modifierGroupIds].sort()) await exigirGrupoVendible(tx, id)
       const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
       const iva = normalizarIvaDeProducto({ ivaTratamiento: input.ivaTratamiento }, null, encendido)
       await assertNoMasterCatalog(tx, venueId)
@@ -486,7 +489,13 @@ export async function updateProductGroup(
           cambioDeIva = { ivaAntes: actual.ivaTratamiento, ivaDespues: iva.ivaTratamiento }
         }
       }
-      if (modifierGroupIds) await assertModifierGroupsInVenue(tx, venueId, modifierGroupIds)
+      if (modifierGroupIds) {
+        await assertModifierGroupsInVenue(tx, venueId, modifierGroupIds)
+        // hz:5fad4f26:D10 (Codex r1 #2): sólo los grupos NUEVOS en la familia tienen que poderse vender; los que ya tenía se conservan.
+        const ya = await tx.productGroupModifierGroup.findMany({ where: { groupId }, select: { modifierGroupId: true }, take: 500 })
+        const tenia = new Set(ya.map(v => v.modifierGroupId))
+        for (const id of modifierGroupIds.filter(id => !tenia.has(id)).sort()) await exigirGrupoVendible(tx, id)
+      }
       await markProductGroupWriter(tx)
 
       const comunes = {
@@ -963,6 +972,7 @@ export async function getProductGroup(venueId: string, groupId: string): Promise
         active: true,
         variantImageUrl: true,
         trackInventory: true,
+        inventoryMethod: true,
         inventory: { select: { currentStock: true } },
         variantValues: { select: { option: { select: { position: true } }, optionValue: { select: { value: true } } } },
       },
@@ -999,8 +1009,8 @@ export async function getProductGroup(venueId: string, groupId: string): Promise
       active: p.active,
       variantImageUrl: p.variantImageUrl,
       values: [...p.variantValues].sort((a, b) => a.option.position - b.option.position).map(x => x.optionValue.value),
-      // Una fila de Inventory sobrevive a apagar el inventario: sin seguimiento no hay existencia que mostrar.
-      stock: p.trackInventory && p.inventory ? Number(p.inventory.currentStock) : null,
+      // Una fila de Inventory sobrevive a apagar el inventario y a pasar a receta (hz:7dc9092c:D13): ahí no es su existencia.
+      stock: p.trackInventory && p.inventoryMethod !== 'RECIPE' && p.inventory ? Number(p.inventory.currentStock) : null,
     })),
     archivedCount,
     archived: g.deletedAt !== null,

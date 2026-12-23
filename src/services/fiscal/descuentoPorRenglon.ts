@@ -20,7 +20,7 @@ export const DESCUENTOS_PARA_CONCEPTOS = {
 }
 
 export const MOTIVO_REPARTO_FUERA_DE_LA_CUENTA =
-  'Un descuento de esta venta está guardado sobre un artículo que ya no se cobra (se quitó o se dio de cortesía); no se puede saber a qué artículo le toca. Repórtala a soporte.'
+  'Un descuento de esta venta está guardado sobre un producto que ya no se cobra (se quitó o se dio de cortesía); no se puede saber a qué producto le toca. Repórtala a soporte.'
 export const MOTIVO_DESCUENTOS_NO_CUADRAN =
   'Los descuentos guardados de esta venta suman más que su descuento total; no se timbró. Revisa la cuenta o repórtala a soporte.'
 

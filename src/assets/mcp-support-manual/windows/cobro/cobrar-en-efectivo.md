@@ -32,6 +32,7 @@ keywords:
 
 - En *Monto recibido*, *Confirmar* se prende hasta que el monto llega al total.
 - Si esta computadora tiene prendido *El cliente elige propina y calificación* y la pantalla del cliente está en un segundo monitor, el cliente califica o elige la propina en su pantalla; para seguir sin eso, a los 8 segundos sale *Continuar sin calificación* o *Continuar sin propina*.
+- Si debajo de *Efectivo* sale una línea gris «Redondeo …» y el monto a pedir no es el total, el negocio prendió el redondeo de efectivo: ve «Por qué el efectivo sale redondeado en el POS Windows».
 
 ## Sin internet
 

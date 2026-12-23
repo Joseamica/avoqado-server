@@ -35,12 +35,13 @@ describe('Fase 5 · deshacer el check-in', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'res-1' }]),
       reservation: {
         findFirst: jest.fn().mockResolvedValue({ ...base }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ ...base, status: 'CONFIRMED' }),
       },
-      order: { findMany: jest.fn().mockResolvedValue([]) },
+      order: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
       venue: { findUniqueOrThrow: jest.fn().mockResolvedValue({ organizationId: 'org-1' }) },
       activityLog: { create: jest.fn().mockResolvedValue({}) },
       reservationNoShowCorrection: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -67,7 +68,8 @@ describe('Fase 5 · deshacer el check-in', () => {
   })
 
   it('🔴 NO deshace si la orden del check-in ya se cobró', async () => {
-    tx.order.findMany.mockResolvedValue([{ id: 'ord-1', payments: [{ id: 'pay-1', status: 'COMPLETED' }] }])
+    const suya = { id: 'ord-1', items: [], payments: [{ id: 'pay-1', status: 'COMPLETED' }] }
+    tx.order.findMany.mockImplementation(async ({ where }: any) => (where.items ? [] : [suya]))
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
     await expect(undoCheckIn(tx, cmd())).rejects.toThrow(/cobr/i)
@@ -86,6 +88,14 @@ describe('Fase 5 · deshacer el check-in', () => {
     )
     const log = tx.reservation.updateMany.mock.calls[0][0].data.statusLog
     expect(log[log.length - 1]).toEqual(expect.objectContaining({ reason: 'se tocó el nombre equivocado' }))
+  })
+
+  it('sin motivo, el historial de la reserva dice que se deshizo la llegada (no sólo «Confirmada» otra vez)', async () => {
+    const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
+
+    await undoCheckIn(tx, cmd())
+
+    expect(tx.reservation.updateMany.mock.calls[0][0].data.statusLog.at(-1)).toMatchObject({ reason: 'Se deshizo la llegada' })
   })
 
   it('🔴 repetirlo no truena: ya estaba deshecho', async () => {
@@ -111,6 +121,14 @@ describe('Fase 5 · deshacer el check-in', () => {
     })
   })
 
+  it('🔴 sellos (hz:ca384958:D4): el MISMO CAS borra la marca del sello de la llegada, así el barrido ya no la sella', async () => {
+    const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
+
+    await undoCheckIn(tx, cmd())
+
+    expect(tx.reservation.updateMany.mock.calls[0][0].data).toMatchObject({ checkedInAt: null, stampEligibleAt: null })
+  })
+
   it('🔴 D4 · una llegada que corrigió un «No asistió» no se deshace (la clase se devolvería dos veces)', async () => {
     tx.reservationNoShowCorrection.findUnique.mockResolvedValue({ id: 'corr-1', resolvedAt: new Date() })
     const { undoCheckIn, CHECK_IN_UNDO_NOT_APPLICABLE } = await import('@/services/reservation/checkIn.service')
@@ -119,7 +137,7 @@ describe('Fase 5 · deshacer el check-in', () => {
 
     expect(err).toBeInstanceOf(ConflictError)
     expect(err.code).toBe(CHECK_IN_UNDO_NOT_APPLICABLE)
-    expect(err.message).toBe('Esta llegada corrigió un “No asistió”; no se puede deshacer el check-in.')
+    expect(err.message).toBe('Esta llegada corrigió un “No asistió”: no se puede deshacer.')
     expect(tx.reservationNoShowCorrection.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { reservationId: 'res-1' } }))
     expect(tx.reservation.updateMany).not.toHaveBeenCalled()
     expect(tx.activityLog.create).not.toHaveBeenCalled()

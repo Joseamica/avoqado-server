@@ -401,14 +401,14 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
       {
         id: 'CASH_RECONCILIATION',
         featureCode: 'CASH_RECONCILIATION',
-        name: 'Arqueo de caja por turno',
+        name: 'Conteo de efectivo en cada corte',
         description: 'Compara lo contado con lo esperado al cerrar caja.',
         category: 'money',
         minimumTier: 'PRO',
         offering: 'CONFIGURABLE',
         requirement: null,
         names: {
-          es: 'Arqueo de caja por turno',
+          es: 'Conteo de efectivo en cada corte',
           en: 'Cash drawer count per shift',
           fr: 'Comptage de caisse par service',
         },
@@ -579,7 +579,7 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
         id: 'ENTERPRISE_API',
         featureCode: null,
         name: 'API e integraciones',
-        description: 'Integraciones acordadas para las necesidades de tu organización.',
+        description: 'Integraciones acordadas para las necesidades de tu negocio.',
         category: 'custom',
         minimumTier: 'ENTERPRISE',
         offering: 'CONTACT',
@@ -594,7 +594,7 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
         id: 'ENTERPRISE_SUPPORT',
         featureCode: null,
         name: 'SLA y soporte dedicado',
-        description: 'Condiciones de servicio y acompañamiento acordados con tu organización.',
+        description: 'Condiciones de servicio y acompañamiento acordados con tu negocio.',
         category: 'custom',
         minimumTier: 'ENTERPRISE',
         offering: 'CONTACT',
@@ -639,7 +639,7 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
         id: 'MASTER_CATALOG',
         featureCode: 'MASTER_CATALOG',
         name: 'Catálogo maestro',
-        description: 'Catálogo central para tu organización. Requiere habilitación de Avoqado; no tiene precio individual definido.',
+        description: 'Catálogo central para tu negocio. Requiere habilitación de Avoqado; no tiene precio individual definido.',
         category: 'custom',
         minimumTier: null,
         offering: 'CONTACT',
@@ -710,5 +710,10 @@ export const FEATURE_CATALOG: readonly FeatureCatalogEntry[] = Object.freeze(
  * los planes y los contratos, y quien ya las tiene conserva el acceso por la liga directa.
  * - `BANKING_HUB` «Centro bancario» (banca en vivo, transferencias y SPEI): legacy (founder, 11-nov-2026); escondido para
  *   todos (D35 en el DASHBOARD y D37 aquí, 15-nov).
+ *
+ * 🔴 Agregar aquí un código que ya está en una lista publicada de la oferta (planes editables) no es sólo esconderlo: el
+ * SUPERADMIN ya no puede publicar ninguna versión (le sale un aviso, `planOffer.ts`) hasta que se saque de las listas, y el
+ * acceso pasa a la regla fija (`elPlanConcede`): quien lo tenía por la versión de su plan puede perderlo, y el detector de
+ * cobro doble deja de verlo. Hazlo con una migración pensada para esos negocios.
  */
 export const RETIRADAS_DE_LA_VENTA: readonly string[] = Object.freeze(['BANKING_HUB'])

@@ -136,13 +136,35 @@ it('🔴 cuerpo del poll EN CALIENTE (sin sesión ni membresía): DOS sentencias
   expect(tablas()).toEqual(['Terminal', 'firmas (cruda)'])
 }, 60_000)
 
-it('🔴 cuerpo del poll de un aparato SIN versión: UNA sentencia, como hoy (decisión 1)', async () => {
+// Bloqueo de pantalla (30-nov): la huella de AJUSTES ya no exige versión de la pantalla del cliente —una PC de WINDOWS de un solo
+// monitor no la reporta y tiene que enterarse de que le prendieron el candado—. Antes: UNA sentencia y ninguna huella.
+it('🔴 cuerpo del poll de un aparato SIN versión: la terminal y la de firmas (sólo la huella de ajustes); ni ficha ni promociones', async () => {
+  await readVenuePlanSnapshot(venueId) // el plan en caché, como en caliente
+  await esperarQuietud()
   sentencias.length = 0
   const r = await poll(`dev-${suffix}-vieja`)
   expect(r.status).toBe(200)
-  expect(r.body.data.fingerprints).toEqual({})
+  expect(r.body.data.fingerprints).toEqual({ settings: expect.stringMatching(/^[0-9a-f]{32}$/) })
   await esperarQuietud()
-  expect(sentencias).toHaveLength(1)
+  expect(tablas()).toEqual(['Terminal', 'firmas (cruda)']) // con el candado apagado no se lee el PIN de nadie
+})
+
+it('🔴 con el bloqueo de pantalla prendido: +1 sentencia, la versión del PIN de la sesión (StaffVenue)', async () => {
+  const vieja = { venueId, deviceUid: `dev-${suffix}-vieja` }
+  await prisma.terminal.updateMany({ where: vieja, data: { screenLockEnabled: true } })
+  try {
+    await poll(vieja.deviceUid) // calienta, como la prueba EN CALIENTE: la primera consulta de un modelo es lenta
+    await esperarQuietud()
+    sentencias.length = 0
+    const r = await poll(vieja.deviceUid)
+    expect(r.status).toBe(200)
+    expect(r.body.data.fingerprints).toEqual({ settings: expect.stringMatching(/^[0-9a-f]{32}$/) })
+    await esperarQuietud()
+    expect(tablas().sort()).toEqual(['StaffVenue', 'Terminal', 'firmas (cruda)'])
+  } finally {
+    await prisma.terminal.updateMany({ where: vieja, data: { screenLockEnabled: false } })
+  }
+  await esperarQuietud()
 })
 
 // 🔴 Ésta es la que protege el invariante del tope (I2): con los 8 lugares ocupados, ninguna lectura del poll corre fuera.

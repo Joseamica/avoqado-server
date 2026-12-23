@@ -25,6 +25,7 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/shared/cashDrawerPosting', () => ({
   postCashRefundToDrawer: jest.fn().mockResolvedValue('POSTED'),
+  marcaDeLaCajaAlGuardar: jest.fn().mockResolvedValue({ cajaAlGuardar: 'NINGUNA' }),
 }))
 jest.mock('@/services/dashboard/inventoryRestock.service', () => ({ restockOrderItems: jest.fn().mockResolvedValue({}) }))
 jest.mock('@/services/payments/transactionCost.service', () => ({ createRefundTransactionCost: jest.fn().mockResolvedValue(null) }))
@@ -164,7 +165,11 @@ const cuerpo = (centavos: number) => ({
 /** Lo que se persistió sobre el cobro ORIGINAL. */
 const escrito = () => (prismaMock as any).payment.update.mock.calls[0][0].data.processorData as Record<string, any>
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  // hz:8c55a053:D1: el rechazo por saldo de una tarjeta que la terminal ya devolvió abre su caso de dinero antes del 400.
+  ;(prismaMock as any).moneyAnomaly.createMany.mockResolvedValue({ count: 1 })
+})
 
 describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»', () => {
   it('acumulado largo sin filas: conserva el split explícito y fuerza conciliación sin reclamar OPEN', async () => {
@@ -246,8 +251,13 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     // trae los centavos se leía como 0 y la terminal volvía a ofrecer el cobro entero.
     armar({ refundedAmountCents: 12000 })
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/exceeds remaining refundable/i)
+    // D1: el cajero lee en español cuánto pidió, cuánto queda y qué pasó. hz:8c55a053:D1: la terminal YA devolvió a la tarjeta,
+    // así que además abre su caso de dinero.
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(
+      'No se pudo anotar el reembolso de $10.00: de este cobro sólo quedan $0.00 por reembolsar, porque otro reembolso se registró antes. Avoqado ya abrió un caso para revisarlo con tu gerente',
+    )
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
+    expect((prismaMock as any).moneyAnomaly.createMany).toHaveBeenCalledTimes(1)
     // 🔴 Y lo rechaza el PRE-VUELO, antes de abrir la transacción. Sin esta línea la prueba
     // pasaría también con el pre-vuelo roto (lo atraparía el candado) y no guardaría nada de
     // él — comprobado rompiéndolo a propósito.
@@ -305,7 +315,7 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     // se saltaba `refundedAmountCents`.
     armarDosFotos({}, { refundedAmountCents: 12000 })
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/exceeds remaining refundable/i)
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
   })
 
@@ -314,7 +324,7 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     // previo); bajo el candado ya están los 12000 correctos. Gana el candado.
     armarDosFotos({ refundedAmount: 110, refundedAmountCents: 11000 }, { refundedAmount: 120, refundedAmountCents: 12000 })
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(500) as never, 'staff-1')).rejects.toThrow(/exceeds remaining refundable/i)
+    await expect(refundService.recordRefund(VENUE, cuerpo(500) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
   })
 
@@ -327,7 +337,7 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     // cobro vivo tiene dos reembolsos»), no el código.
     armar({ refundedAmount: 110, refundedAmountCents: 11000 }, [filaDeReembolso(-50, -10), filaDeReembolso(-50, -10)])
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/exceeds remaining refundable/i)
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
     // Y lo rechaza el CANDADO, no el pre-vuelo: el pre-vuelo sólo ve el acumulado (110) y
     // cree que quedan $10. Sin esta línea la prueba no distinguiría los dos caminos.
@@ -344,8 +354,13 @@ describe('Task 5r — la terminal usa la misma definición de «lo ya devuelto»
     expect(args.where.processorData).toEqual({ path: ['originalPaymentId'], equals: 'pay-orig' })
     // El `select` es lo que hace imposible recortar `tipAmount` sin que TypeScript lo vea.
     // `processorData`: la marca del Cambio (`exchange.role`), y `tenderType`: el medio STORE_CREDIT; los dos para el tope del banco
-    // tras un cambio o un saldo a favor (exchangeTerminalRefund.ts).
+    // tras un cambio o un saldo a favor (exchangeTerminalRefund.ts). `id`, `createdAt`, `authorizationNumber` y `referenceNumber`: el
+    // detalle del caso de una devolución que no cupo (hz:8c55a053:D1).
     expect(args.select).toEqual({
+      id: true,
+      createdAt: true,
+      authorizationNumber: true,
+      referenceNumber: true,
       amount: true,
       tipAmount: true,
       status: true,
@@ -601,7 +616,7 @@ describe('Task 5r — lo que el dashboard escribe es lo que la terminal lee', ()
     jest.clearAllMocks()
     armar(persistido)
 
-    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/exceeds remaining refundable/i)
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/sólo quedan \$[\d.]+ por (devolver|reembolsar)/)
     expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
   })
 })
@@ -635,5 +650,108 @@ describe('[repetirNoDuplica:recordRefund] S5b — recordRefund: la red por traba
     expect(avisos.map((c: any[]) => c[1].requestedTipCents)).toEqual([5000, 5000])
     // Lo de después del commit (cajón) sale una sola vez.
     expect(postCashRefundToDrawer).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('hz:8c55a053:D1 · la devolución de la terminal que no se pudo anotar abre su caso', () => {
+  const casoEscrito = () => (prismaMock as any).moneyAnomaly.createMany.mock.calls[0][0]
+
+  it('el caso lleva lo que devolvió la terminal y su llave es la huella del envío: el mismo envío da la misma llave', async () => {
+    armar({ refundedAmountCents: 12000 })
+    const envio = { ...cuerpo(1000), idempotencyKey: 'llave-de-la-terminal', authorizationNumber: 'AUT1', referenceNumber: 'REF1' }
+
+    await expect(refundService.recordRefund(VENUE, envio as never, 'staff-1')).rejects.toThrow(/Avoqado ya abrió un caso/)
+    const primero = casoEscrito()
+    expect(primero.skipDuplicates).toBe(true)
+    expect(primero.data).toEqual([
+      expect.objectContaining({
+        category: 'TPV_REFUND_NOT_RECORDED',
+        stripeEventId: expect.stringMatching(/^tpv-devolucion-sin-registrar:[0-9a-f]{40}$/),
+        venueId: VENUE,
+        amount: '10.00',
+        observedState: expect.objectContaining({
+          originalPaymentId: 'pay-orig',
+          terminalRefundCents: 1000,
+          quedabanCents: 0,
+          totalDelCobroCents: 12000,
+          llaveDeLaTerminal: 'llave-de-la-terminal',
+          authorizationNumber: 'AUT1',
+          referenceNumber: 'REF1',
+          staffId: 'staff-1',
+        }),
+      }),
+    ])
+
+    jest.clearAllMocks()
+    armar({ refundedAmountCents: 12000 })
+    await expect(refundService.recordRefund(VENUE, envio as never, 'staff-1')).rejects.toThrow(/Avoqado ya abrió un caso/)
+    expect(casoEscrito().data[0].stripeEventId).toBe(primero.data[0].stripeEventId)
+
+    // Otra devolución (otra autorización) es otro caso.
+    jest.clearAllMocks()
+    armar({ refundedAmountCents: 12000 })
+    await expect(refundService.recordRefund(VENUE, { ...envio, authorizationNumber: 'AUT2' } as never, 'staff-1')).rejects.toThrow(
+      /Avoqado ya abrió un caso/,
+    )
+    expect(casoEscrito().data[0].stripeEventId).not.toBe(primero.data[0].stripeEventId)
+  })
+
+  it('🔴 si el caso no se puede guardar, contesta 500 (la terminal reintenta), nunca el 400 que la marca como fallida', async () => {
+    armar({ refundedAmountCents: 12000 })
+    ;(prismaMock as any).moneyAnomaly.createMany.mockRejectedValueOnce(new Error('se cayó la base'))
+
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toMatchObject({
+      statusCode: 500,
+      message: expect.stringMatching(/La terminal lo volverá a intentar sola: NO lo repitas/),
+    })
+    expect((prismaMock as any).payment.create).not.toHaveBeenCalled()
+  })
+
+  it('bajo el candado (otra devolución entró mientras ésta esperaba) también abre su caso', async () => {
+    armarDosFotos({}, { refundedAmountCents: 12000 })
+
+    await expect(refundService.recordRefund(VENUE, cuerpo(1000) as never, 'staff-1')).rejects.toThrow(/Avoqado ya abrió un caso/)
+    expect((prismaMock as any).$transaction).toHaveBeenCalled()
+    expect(casoEscrito().data[0]).toMatchObject({ amount: '10.00', observedState: expect.objectContaining({ quedabanCents: 0 }) })
+  })
+
+  it('una autorización «OFFLINE» es del chip, sin banco: el 400 de siempre y sin caso (Codex r2 #3)', async () => {
+    armar({ refundedAmountCents: 12000 })
+
+    await expect(
+      refundService.recordRefund(
+        VENUE,
+        { ...cuerpo(1000), authorizationNumber: 'OFFLINE', referenceNumber: 'OFFLINE-1797195237000' } as never,
+        'staff-1',
+      ),
+    ).rejects.toThrow('No se puede devolver $10.00: de este cobro sólo quedan $0.00 por devolver.')
+    expect((prismaMock as any).moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
+  it('🔴 la PAX manda la autorización VACÍA con la referencia del banco: sí abre el caso (Codex r3 #1)', async () => {
+    armar({ refundedAmountCents: 12000 })
+
+    await expect(
+      refundService.recordRefund(VENUE, { ...cuerpo(1000), authorizationNumber: '', referenceNumber: '000000188231' } as never, 'staff-1'),
+    ).rejects.toThrow(/Avoqado ya abrió un caso/)
+    expect(casoEscrito().data[0].observedState).toMatchObject({ authorizationNumber: '', referenceNumber: '000000188231' })
+  })
+
+  it('sin autorización ni referencia nada dice que el banco devolvió: el 400 de siempre y sin caso (Codex r4 #1)', async () => {
+    armar({ refundedAmountCents: 12000 })
+
+    await expect(
+      refundService.recordRefund(VENUE, { ...cuerpo(1000), authorizationNumber: '', referenceNumber: '  ' } as never, 'staff-1'),
+    ).rejects.toThrow('No se puede devolver $10.00: de este cobro sólo quedan $0.00 por devolver.')
+    expect((prismaMock as any).moneyAnomaly.createMany).not.toHaveBeenCalled()
+  })
+
+  it('más que el cobro entero no lo aprueba el banco: el 400 de siempre y sin caso', async () => {
+    armar({ refundedAmountCents: 0 })
+
+    await expect(refundService.recordRefund(VENUE, cuerpo(12001) as never, 'staff-1')).rejects.toThrow(
+      'No se puede devolver $120.01: de este cobro sólo quedan $120.00 por devolver.',
+    )
+    expect((prismaMock as any).moneyAnomaly.createMany).not.toHaveBeenCalled()
   })
 })

@@ -521,6 +521,7 @@ describe('CustomerGroup Dashboard Service', () => {
         where: {
           id: { in: ['c1'] },
           venueId: 'venue-123',
+          active: true,
         },
       })
     })
@@ -688,6 +689,7 @@ describe('CustomerGroup Dashboard Service', () => {
               totalVisits: true,
               loyaltyPoints: true,
             },
+            where: { active: true },
           },
         },
       })

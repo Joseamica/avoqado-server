@@ -7,7 +7,7 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { resolveExchangeCreditTenderInTx, ensureExchangeCreditTender } from '@/services/exchanges/exchangeCreditTender'
 import { barreraDeFila } from '../commission/_mundoComisiones'
-import { seedClothingSale } from './seedExchange'
+import { medirTablasDeVentas, seedClothingSale } from './seedExchange'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
@@ -255,6 +255,7 @@ describe('R7: conjuntos de candados y venta resultante dentro de sus topes', () 
       },
       { timeout: 30000 },
     )
+    await medirTablasDeVentas()
     await prisma.product.update({ where: { id: s.products[3].id }, data: { price: total + 1 } })
     return s.input(
       s.body({

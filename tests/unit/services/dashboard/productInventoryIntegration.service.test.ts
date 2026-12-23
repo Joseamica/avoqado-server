@@ -515,4 +515,52 @@ describe('ProductInventoryIntegration Service', () => {
       expect(where.venueId).toBeUndefined()
     })
   })
+
+  // ── El costo de lo vendido por pieza (hz:7dc9092c:D1) ──
+  // La venta por pieza escribía su movimiento SALE sin `unitCost`, y el costo de ventas (|cantidad| × unitCost) sumaba $0.
+  // El movimiento guarda el costo vigente del producto en ese momento; la prueba contra Postgres vive en
+  // tests/integration/inventory/costoDeLoVendidoPorPieza.integration.test.ts.
+  describe('deductInventoryForProduct — el movimiento de venta guarda el costo del producto (hz:7dc9092c:D1)', () => {
+    const vender = async (cost: Decimal | null) => {
+      const product = createMockProduct({ cost })
+      const movementCreate = jest.fn().mockResolvedValue({})
+      prismaMock.product.findUnique.mockResolvedValue(product as any)
+      prismaMock.$transaction.mockImplementation(async (callback: any) =>
+        callback({
+          product: { findUnique: jest.fn().mockResolvedValue(product) },
+          $queryRaw: jest.fn().mockResolvedValue([{ id: 'inv-1', currentStock: new Decimal(97), previousStock: new Decimal(100) }]),
+          inventoryMovement: { create: movementCreate },
+        }),
+      )
+      await productInventoryIntegrationService.deductInventoryForProduct('venue-123', 'product-123', 3, 'order-1', 'staff-1')
+      return movementCreate.mock.calls[0][0].data
+    }
+
+    beforeEach(() => jest.clearAllMocks())
+
+    it('con costo capturado, el movimiento SALE lleva ese costo por pieza', async () => {
+      const data = await vender(new Decimal('40.00'))
+
+      expect(data.type).toBe(MovementType.SALE)
+      expect(data.unitCost?.toString()).toBe('40')
+    })
+
+    it('sin costo capturado, el movimiento queda sin costo (null) y no truena', async () => {
+      const data = await vender(null)
+
+      expect(data.unitCost).toBeNull()
+    })
+
+    // Regresión: el resto del movimiento no cambia.
+    it('cantidad, saldos, motivo y referencia siguen como antes', async () => {
+      const data = await vender(new Decimal('40.00'))
+
+      expect(Number(data.quantity)).toBe(-3)
+      expect(Number(data.previousStock)).toBe(100)
+      expect(Number(data.newStock)).toBe(97)
+      expect(data.reason).toBe('Sold 3x Test Product')
+      expect(data.reference).toBe('order-1')
+      expect(data.postingLineId).toBeNull()
+    })
+  })
 })

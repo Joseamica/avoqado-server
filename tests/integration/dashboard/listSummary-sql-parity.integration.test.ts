@@ -24,7 +24,17 @@
  */
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { buildPaymentsWhereClause, PaymentFilters } from '@/services/dashboard/payment.dashboard.service'
+import {
+  buildPaymentsWhereClause,
+  conAparatosResueltos,
+  fetchPaymentsForExport,
+  getPaymentsData,
+  PaymentFilters,
+  SIN_APARATO,
+} from '@/services/dashboard/payment.dashboard.service'
+import { cobros, COBROS_COLUMNAS } from '@/services/exports/exportadores/cobros.exportador'
+import { registerPaymentTools } from '@/mcp/tools/payments'
+import type { McpScope } from '@/mcp/scope'
 import { findPaymentsByAmount } from '@/services/dashboard/paymentByAmount.dashboard.service'
 import { buildOrdersWhereClause, getOrders, OrderFilters } from '@/services/dashboard/order.dashboard.service'
 import {
@@ -60,9 +70,18 @@ let merchantA: string
 let merchantB: string
 let mesa: string
 let providerId: string
+// Filtro «Aparato» (30-nov): una TPV, un POS (por su uid) y una TPV ya trasladada al OTRO venue.
+let tpv1: string
+let pos1: string
+let trasladada: string
+const UID_POS = `uid-pos-${suffix}`
+const UID_HUERFANO = `uid-borrado-${suffix}` // un POS que ya no tiene su Terminal en este venue
 
 const paymentIds: string[] = []
+const pagoDe: Record<string, string> = {}
 const orderIds: string[] = []
+const ordenDe: Record<string, string> = {}
+let unida: string
 
 beforeAll(async () => {
   const org = await prisma.organization.create({
@@ -108,6 +127,17 @@ beforeAll(async () => {
       select: { id: true },
     })
   ).id
+  tpv1 = (await prisma.terminal.create({ data: { venueId, name: 'TPV 1', type: 'TPV_ANDROID' }, select: { id: true } })).id
+  pos1 = (
+    await prisma.terminal.create({ data: { venueId, name: 'Caja POS', type: 'POS_ANDROID', deviceUid: UID_POS }, select: { id: true } })
+  ).id
+  // Trasladada al otro venue, que además tiene un aparato con el MISMO uid que el POS de aquí (no debe mezclarse).
+  trasladada = (
+    await prisma.terminal.create({
+      data: { venueId: otherVenueId, name: 'Terminal de allá', type: 'TPV_ANDROID', deviceUid: UID_POS },
+      select: { id: true },
+    })
+  ).id
   mesa = (await prisma.table.create({ data: { venueId, number: '7', capacity: 4, qrCode: `qr7-${suffix}` }, select: { id: true } })).id
 
   const cliente = await prisma.customer.create({
@@ -143,6 +173,8 @@ beforeAll(async () => {
       maskedPan?: string
       ref?: string
       auth?: string
+      terminal?: () => string
+      uid?: string
     }
     venue?: string
   }
@@ -201,6 +233,7 @@ beforeAll(async () => {
         maskedPan: `411111******4242`,
         ref: 'REF-777',
         auth: 'AUTH-1',
+        terminal: () => tpv1,
       },
     },
     {
@@ -218,6 +251,7 @@ beforeAll(async () => {
         brand: 'MASTERCARD',
         processorData: { isInternational: 'true' },
         maskedPan: `555555******5555`,
+        terminal: () => trasladada,
       },
     },
     {
@@ -235,6 +269,9 @@ beforeAll(async () => {
         staff: ana,
         brand: null,
         processorData: { cardBrand: 'american_express', isInternational: false },
+        // trae las DOS marcas: manda la TPV (no debe caer también en el POS)
+        terminal: () => tpv1,
+        uid: UID_POS,
       },
     },
     // efectivo sin marca, sin processorData
@@ -242,14 +279,14 @@ beforeAll(async () => {
       key: 'cash',
       at: INSIDE,
       order: { status: 'COMPLETED', type: 'DINE_IN', total: 100.5, tip: 10.25, number: `ORD-100-${suffix}`, table: true, servedBy: ana },
-      payment: { status: 'COMPLETED', method: 'CASH', source: 'POS', amount: 100.5, tip: 10.25, staff: ana },
+      payment: { status: 'COMPLETED', method: 'CASH', source: 'POS', amount: 100.5, tip: 10.25, staff: ana, uid: UID_POS },
     },
     // reembolso moderno: COMPLETED + type REFUND, monto negativo
     {
       key: 'refund-modern',
       at: INSIDE,
       order: { status: 'COMPLETED', total: 50, tip: 0, number: `ORD-R1-${suffix}` },
-      payment: { status: 'COMPLETED', type: 'REFUND', method: 'CASH', source: 'POS', amount: -50, tip: 0, staff: bruno },
+      payment: { status: 'COMPLETED', type: 'REFUND', method: 'CASH', source: 'POS', amount: -50, tip: 0, staff: bruno, uid: UID_HUERFANO },
     },
     // reembolso legacy: status REFUNDED
     {
@@ -325,6 +362,7 @@ beforeAll(async () => {
       select: { id: true },
     })
     orderIds.push(order.id)
+    ordenDe[s.key] = order.id
     if (s.payment) {
       const p = s.payment
       const pay = await prisma.payment.create({
@@ -348,12 +386,37 @@ beforeAll(async () => {
           maskedPan: p.maskedPan,
           referenceNumber: p.ref,
           authorizationNumber: p.auth,
+          terminalId: p.terminal?.(),
+          createdByDeviceUid: p.uid ?? null,
         },
         select: { id: true },
       })
       paymentIds.push(pay.id)
+      pagoDe[s.key] = pay.id
     }
   }
+
+  // hz:e9a77248:D5: una cuenta UNIDA a la READY (cancelada en $0, con su marca de unión, como la deja `mergeOrdersInTransaction`).
+  // No es una cancelación: junto a la cancelada de verdad (ORD-C), «Cancelados» debe contar 1.
+  unida = (
+    await prisma.order.create({
+      data: {
+        venueId,
+        orderNumber: `ORD-U-${suffix}`,
+        type: 'DINE_IN',
+        status: 'CANCELLED',
+        createdAt: INSIDE,
+        subtotal: 0,
+        taxAmount: 0,
+        tipAmount: 0,
+        total: 0,
+        specialRequests: `Fusionada en ORD-RD-${suffix}`,
+        mergedIntoOrderId: ordenDe.ready,
+      },
+      select: { id: true },
+    })
+  ).id
+  orderIds.push(unida)
 })
 
 afterAll(async () => {
@@ -364,6 +427,7 @@ afterAll(async () => {
   await prisma.table.deleteMany({ where: { venueId: { in: [venueId, otherVenueId] } } })
   await prisma.merchantAccount.deleteMany({ where: { id: { in: [merchantA, merchantB] } } })
   await prisma.paymentProvider.deleteMany({ where: { id: providerId } })
+  await prisma.terminal.deleteMany({ where: { id: { in: [tpv1, pos1, trasladada] } } })
   await prisma.staff.deleteMany({ where: { id: { in: [ana, bruno] } } })
   await prisma.venue.deleteMany({ where: { id: { in: [venueId, otherVenueId] } } })
   await prisma.organization.deleteMany({ where: { id: orgId } })
@@ -488,6 +552,42 @@ describe('paridad órdenes: summary.total === prisma.order.count({ where: buildO
   })
 })
 
+// ─── hz:e9a77248:D5: una cuenta unida a otra no es una cancelación ────────────
+describe('una cuenta unida a otra no es una cancelación (hz:e9a77248:D5)', () => {
+  const CANCELADOS: OrderFilters = { ...RANGE, statuses: ['CANCELLED'] }
+
+  it('«Cancelados»: el listado, su conteo, el resumen y el SQL cuentan sólo la cancelada de verdad', async () => {
+    expect(await prisma.order.count({ where: buildOrdersWhereClause(venueId, CANCELADOS) })).toBe(1)
+    const lista = await getOrders(venueId, 1, 10, CANCELADOS)
+    expect(lista.meta.total).toBe(1)
+    expect(lista.data.map((o: any) => o.orderNumber)).toEqual([`ORD-C-${suffix}`])
+    const resumen = await getOrdersSummary(venueId, CANCELADOS)
+    expect(resumen.total).toBe(1)
+    expect(resumen.groups).toEqual([{ status: 'CANCELLED', count: 1, total: 60, tipAmount: 0 }])
+    const idsSql = await prisma.$queryRaw<Array<{ id: string }>>`SELECT o."id" FROM "Order" o WHERE ${ordersSqlScope(venueId, CANCELADOS)}`
+    expect(idsSql.map(r => r.id)).toEqual([ordenDe.cancelled])
+  })
+
+  it('la unida sigue en la base con su marca y su texto (las apps la siguen viendo)', async () => {
+    const fila = await prisma.order.findUnique({
+      where: { id: unida },
+      select: { status: true, mergedIntoOrderId: true, specialRequests: true },
+    })
+    expect(fila).toEqual({ status: 'CANCELLED', mergedIntoOrderId: ordenDe.ready, specialRequests: `Fusionada en ORD-RD-${suffix}` })
+  })
+
+  it('si la unida revive con dinero (deja de estar cancelada), vuelve a verse: nunca se esconde una venta', async () => {
+    await prisma.order.update({ where: { id: unida }, data: { status: 'COMPLETED' } })
+    try {
+      const filtros: OrderFilters = { ...RANGE, search: `ORD-U-${suffix}` }
+      expect(await prisma.order.count({ where: buildOrdersWhereClause(venueId, filtros) })).toBe(1)
+      expect((await getOrdersSummary(venueId, filtros)).total).toBe(1)
+    } finally {
+      await prisma.order.update({ where: { id: unida }, data: { status: 'CANCELLED' } })
+    }
+  })
+})
+
 // ─── C2 de la B (soporte por WhatsApp): «¿entró un cobro de $X?» lee el MISMO alcance que el listado ───
 describe('findPaymentsByAmount: el alcance de buildPaymentsWhereClause, con el monto o el monto + propina exactos', () => {
   /** La réplica en Node: las filas del listado en ese rango (más recientes primero) cuyo importe, o importe + propina, es `amount`. */
@@ -546,6 +646,38 @@ describe('búsqueda por nombre completo del cliente (D2)', () => {
     for (const search of ['Carla Ortiz', 'ortiz carla']) {
       expect(await prisma.order.count({ where: buildOrdersWhereClause(venueId, { ...RANGE, search }) })).toBe(porNombre)
       expect((await getOrdersSummary(venueId, { ...RANGE, search })).total).toBe(porNombre)
+    }
+  })
+})
+
+// hz:77a5490e:D1: la mesa del POS guarda a su clienta en `Order.customerId`, sin fila en `OrderCustomer`.
+describe('búsqueda por la clienta de la cabecera (mesa del POS)', () => {
+  it('se encuentra por nombre, nombre completo y teléfono, igual en el listado y en su resumen, y la fila dice quién es', async () => {
+    const telefono = `tel-${suffix.slice(-6)}` // sin empezar en número: «99-…» también casa por monto
+    const dora = await prisma.customer.create({
+      data: { venueId, firstName: 'Dorotea', lastName: 'Quiroz', phone: telefono },
+      select: { id: true },
+    })
+    await prisma.order.update({ where: { id: ordenDe.cash }, data: { customerId: dora.id } })
+    try {
+      for (const search of ['dorotea', 'QUIROZ', 'Dorotea Quiroz', 'quiroz dorotea', telefono]) {
+        const filtros: OrderFilters = { ...RANGE, search }
+        const lista = await getOrders(venueId, 1, 10, filtros)
+        expect({ search, ids: lista.data.map((o: any) => o.id), total: lista.meta.total }).toEqual({
+          search,
+          ids: [ordenDe.cash],
+          total: 1,
+        })
+        expect((await getOrdersSummary(venueId, filtros)).total).toBe(1)
+        expect((lista.data[0] as any).customer).toEqual({ id: dora.id, firstName: 'Dorotea', lastName: 'Quiroz' })
+      }
+      // Cada palabra en la MISMA persona: el nombre de una y el apellido de otra no encuentran nada.
+      const cruzada: OrderFilters = { ...RANGE, search: 'Dorotea Ortiz' }
+      expect((await getOrders(venueId, 1, 10, cruzada)).meta.total).toBe(0)
+      expect((await getOrdersSummary(venueId, cruzada)).total).toBe(0)
+    } finally {
+      await prisma.order.update({ where: { id: ordenDe.cash }, data: { customerId: null } })
+      await prisma.customer.delete({ where: { id: dora.id } })
     }
   })
 })
@@ -735,5 +867,277 @@ describe('filter-options: valores distintos del venue, mismo alcance base que el
   it('un venue sin órdenes: todo vacío y sin FAST', async () => {
     const o = await getOrderFilterOptions(otherVenueId)
     expect(o).toEqual({ statuses: ['COMPLETED'], types: ['DINE_IN'], hasFastSales: false, tables: [], waiters: [] })
+  })
+})
+
+// ─── Filtro «Aparato» (30-nov-2026) ────────────────────────────────────────────
+describe('filtro «Aparato»: a qué aparato cae cada cobro, y la lista, el resumen y el SQL dicen lo mismo', () => {
+  // Llaves de la siembra dentro de RANGE (las ±1 ms quedan fuera; PENDING y el otro venue nunca entran).
+  const SIN = ['from', 'to', 'refund-modern', 'refund-legacy', 'processing', 'failed']
+  // Cuatro datos en TODAS las filas: con tres, Jest toma el cuarto parámetro como `done` y espera para siempre.
+  const casos: Array<[string, () => string[], string[], Partial<PaymentFilters>]> = [
+    ['la TPV 1 (también el cobro que trae TPV y uid de POS)', () => [tpv1], ['visa-intl-bool', 'amex-fallback-brand'], {}],
+    ['el POS por su uid (sin el que trae TPV)', () => [pos1], ['cash'], {}],
+    ['una TPV ya trasladada: sus cobros de AQUÍ siguen siendo suyos', () => [trasladada], ['mc-intl-string'], {}],
+    ['«Sin aparato»: sin terminal y sin uid, o con el uid de un POS que ya no está', () => [SIN_APARATO], SIN, {}],
+    ['el POS + «Sin aparato»', () => [pos1, SIN_APARATO], ['cash', ...SIN], {}],
+    ['un id que no existe: nada (no «todo»)', () => ['c000000000000000000nadie01'], [], {}],
+    [
+      'la TPV 1 + búsqueda (el OR de la búsqueda no se come al del aparato)',
+      () => [tpv1],
+      ['visa-intl-bool', 'amex-fallback-brand'],
+      {
+        search: 'ana',
+      },
+    ],
+    ['la TPV 1 + método', () => [tpv1], ['amex-fallback-brand', 'visa-intl-bool'], { methods: ['CREDIT_CARD'] as any }],
+  ]
+
+  it.each(casos)('%s', async (_n, ids, llaves, extra) => {
+    const crudo: PaymentFilters = { ...RANGE, ...extra, deviceIds: ids() }
+    const filtros = await conAparatosResueltos(venueId, crudo)
+    const esperados = llaves.map(k => pagoDe[k]).sort()
+
+    const idsPrisma = (
+      await prisma.payment.findMany({ where: buildPaymentsWhereClause(venueId, filtros), select: { id: true }, take: 1000 })
+    )
+      .map(r => r.id)
+      .sort()
+    const idsSql = (
+      await prisma.$queryRaw<Array<{ id: string }>>`SELECT p."id" FROM "Payment" p WHERE ${paymentsSqlScope(venueId, filtros)}`
+    )
+      .map(r => r.id)
+      .sort()
+    expect(idsPrisma).toEqual(esperados)
+    expect(idsSql).toEqual(esperados)
+    // El resumen recibe el filtro CRUDO y lo resuelve solo; la lista igual.
+    expect((await getPaymentsSummary(venueId, crudo)).total).toBe(esperados.length)
+    const lista = await getPaymentsData(venueId, 1, 100, crudo)
+    expect(lista.meta.total).toBe(esperados.length)
+    expect((lista.data as unknown as Array<{ id: string }>).map(r => r.id).sort()).toEqual(esperados)
+  })
+
+  it('armar el where con deviceIds SIN resolver truena (no ignora el filtro en silencio)', () => {
+    expect(() => buildPaymentsWhereClause(venueId, { deviceIds: [tpv1] })).toThrow(/sin resolver/)
+    expect(() => paymentsSqlScope(venueId, { deviceIds: [tpv1] })).toThrow(/sin resolver/)
+  })
+
+  it('la columna: cada fila dice su aparato; la trasladada sale sin el nombre que tiene allá', async () => {
+    const lista = await getPaymentsData(venueId, 1, 100, RANGE)
+    const de = (k: string) => (lista.data as unknown as Array<{ id: string; device: unknown }>).find(r => r.id === pagoDe[k])?.device
+    expect(de('visa-intl-bool')).toEqual({ id: tpv1, name: 'TPV 1' })
+    expect(de('amex-fallback-brand')).toEqual({ id: tpv1, name: 'TPV 1' })
+    expect(de('cash')).toEqual({ id: pos1, name: 'Caja POS' })
+    expect(de('mc-intl-string')).toEqual({ id: trasladada, name: null })
+    expect(de('refund-modern')).toBeNull()
+    expect(de('from')).toBeNull()
+    expect((lista.data as unknown as Array<Record<string, unknown>>).every(r => !('terminal' in r))).toBe(true)
+  })
+
+  it('las opciones: los aparatos que aparecen en los cobros (el POS por su uid de AQUÍ), la trasladada sin nombre', async () => {
+    const o = await getPaymentFilterOptions(venueId)
+    expect([...o.devices].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+      [
+        { id: tpv1, name: 'TPV 1' },
+        { id: pos1, name: 'Caja POS' },
+        { id: trasladada, name: null },
+      ].sort((a, b) => a.id.localeCompare(b.id)),
+    )
+  })
+
+  it('dos aparatos con el MISMO nombre se distinguen por la cola de su id (columna, opciones y archivo)', async () => {
+    const gemela = (await prisma.terminal.create({ data: { venueId, name: 'TPV 1', type: 'TPV_ANDROID' }, select: { id: true } })).id
+    try {
+      const lista = await getPaymentsData(venueId, 1, 100, RANGE)
+      const visa = (lista.data as unknown as Array<{ id: string; device: unknown }>).find(r => r.id === pagoDe['visa-intl-bool'])
+      expect(visa?.device).toEqual({ id: tpv1, name: `TPV 1 · ${tpv1.slice(-4)}` })
+      const o = await getPaymentFilterOptions(venueId)
+      expect(o.devices.find(d => d.id === tpv1)?.name).toBe(`TPV 1 · ${tpv1.slice(-4)}`)
+      const filas = await cobros.pagina(venueId, cobros.parsearFiltros({ ...RANGE, deviceIds: [tpv1] }), new Date(), null, 100)
+      expect(COBROS_COLUMNAS.find(c => c.id === 'device')!.value(filas[0] as never)).toBe(`TPV 1 · ${tpv1.slice(-4)}`)
+    } finally {
+      await prisma.terminal.delete({ where: { id: gemela } })
+    }
+  })
+
+  it('si la etiqueta corta choca con el nombre de otro aparato, va el id completo (nunca se repite)', async () => {
+    const gemela = (await prisma.terminal.create({ data: { venueId, name: 'TPV 1', type: 'TPV_ANDROID' }, select: { id: true } })).id
+    const tramposa = (
+      await prisma.terminal.create({ data: { venueId, name: `TPV 1 · ${tpv1.slice(-4)}`, type: 'TPV_ANDROID' }, select: { id: true } })
+    ).id
+    try {
+      const o = await getPaymentFilterOptions(venueId)
+      expect(o.devices.find(d => d.id === tpv1)?.name).toBe(`TPV 1 · ${tpv1}`)
+    } finally {
+      await prisma.terminal.deleteMany({ where: { id: { in: [gemela, tramposa] } } })
+    }
+  })
+
+  it('payments_by_device (MCP): lo cobrado y lo devuelto por aparato, con la misma regla', async () => {
+    const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
+    const scope: McpScope = {
+      staffId: ana,
+      activeOrg: orgId,
+      scopes: ['mcp:read'],
+      allowedVenueIds: [venueId],
+      perVenueAccess: new Map([[venueId, { corePermissions: ['payments:read'] } as never]]),
+    }
+    registerPaymentTools({ tool: (...args: any[]) => handlers.set(args[0], args[args.length - 1]) } as never, scope)
+    const r = JSON.parse(
+      (await handlers.get('payments_by_device')!({ venueId, fromDate: '2025-05-10', toDate: '2025-05-11' }, {})).content[0].text,
+    )
+    const de = (id: string) => r.devices.find((d: { deviceId: string }) => d.deviceId === id)
+    // TPV 1: visa 150+15 y amex 99.99
+    expect(de(tpv1).byTab.all).toEqual({ count: 2, totalCollected: 264.99, netSales: 249.99 })
+    expect(de(tpv1).byTab.completed).toEqual({ count: 2, totalCollected: 264.99, netSales: 249.99 })
+    expect(de(pos1).byTab.all).toEqual({ count: 1, totalCollected: 110.75, netSales: 100.5 })
+    expect(de(trasladada)).toMatchObject({ name: null, movedToAnotherVenue: true, byTab: { all: { count: 1, totalCollected: 330 } } })
+    // El MCP lee días de NEGOCIO (hz:117e7d39:D6): el «10 al 11 de mayo» va de las 4:00 del 10 (FROM + 4 h) a las 3:59:59.999 del 12
+    // (TO + 4 h). Por eso el borde `from` (a medianoche) queda fuera y `to+1` (6:00 del 12) queda dentro.
+    // Sin aparato, como las tarjetas del DASHBOARD en cada pestaña: «Todos» = 2 + 8 − 50 + 70 + 20 + 30
+    expect(r.noDevice.all).toEqual({ count: 6, totalCollected: 80, netSales: 80 })
+    expect(r.noDevice.completed).toEqual({ count: 2, totalCollected: 10, netSales: 10 })
+    expect(r.noDevice.pending).toEqual({ count: 1, totalCollected: 20, netSales: 20 })
+    expect(r.noDevice.refunded).toEqual({ count: 2, totalCollected: 20, netSales: 20 })
+    // …y cuadra con el resumen de la página filtrada por «Sin aparato» (pestaña «Todos»).
+    const CUATRO_HORAS = 4 * 3_600_000
+    const s = await getPaymentsSummary(venueId, {
+      startDate: new Date(FROM.getTime() + CUATRO_HORAS).toISOString(),
+      endDate: new Date(TO.getTime() + CUATRO_HORAS).toISOString(),
+      deviceIds: [SIN_APARATO],
+    })
+    expect(s.filteredTotal).toBe(r.noDevice.all.count)
+    expect(round2(s.filteredGroups.reduce((a, g) => a + g.amount + g.tipAmount, 0))).toBe(r.noDevice.all.totalCollected)
+  })
+
+  it('los dos exportes aplican la MISMA selección que la lista (y la columna dice el aparato)', async () => {
+    const crudo = { ...RANGE, deviceIds: [pos1, SIN_APARATO] }
+    const esperados = ['cash', ...['from', 'to', 'refund-modern', 'refund-legacy', 'processing', 'failed']].map(k => pagoDe[k]).sort()
+    const filtros = cobros.parsearFiltros(crudo)
+    expect(await cobros.contar(venueId, filtros, new Date())).toBe(esperados.length)
+    const filas = await cobros.pagina(venueId, filtros, new Date(), null, 100)
+    expect(filas.map(f => f.id).sort()).toEqual(esperados)
+    const viejo = await fetchPaymentsForExport(venueId, crudo, 100)
+    expect(viejo.map(f => f.id).sort()).toEqual(esperados)
+    const col = COBROS_COLUMNAS.find(c => c.id === 'device')!
+    expect(col.value(filas.find(f => f.id === pagoDe.cash)! as never)).toBe('Caja POS')
+    expect(col.value(filas.find(f => f.id === pagoDe.from)! as never)).toBe('')
+  })
+})
+
+// ─── «Con productos anulados» (`withVoids`, hz:e9a77248:A): el espejo SQL y el where de Prisma dicen lo mismo ───
+// Venue DESECHABLE propio (no el de arriba): sus conteos y sumas dependen de las ventas que ya siembra el archivo.
+describe('withVoids: cuentas con al menos un producto anulado (paridad Prisma ↔ SQL)', () => {
+  let vvVenueId: string | undefined
+  const vvOrders: Record<string, string> = {}
+
+  beforeAll(async () => {
+    vvVenueId = (
+      await prisma.venue.create({
+        data: { organizationId: orgId, name: `ls-voids-${suffix}`, slug: `ls-voids-${suffix}`, timezone: 'America/Mexico_City' },
+        select: { id: true },
+      })
+    ).id
+    // [clave, estado, acciones sembradas]: la que tiene dos VOID prueba que el EXISTS no duplica la cuenta (un JOIN la contaría dos veces).
+    const siembra: Array<[string, string, string[]]> = [
+      ['completada-con-void', 'COMPLETED', ['VOID', 'VOID', 'COMP']],
+      ['completada-con-cortesia', 'COMPLETED', ['COMP']],
+      ['completada-sin-acciones', 'COMPLETED', []],
+      ['abierta-con-void', 'PENDING', ['VOID']],
+      ['cancelada-con-void', 'CANCELLED', ['VOID']],
+    ]
+    for (const [key, status, acciones] of siembra) {
+      const order = await prisma.order.create({
+        data: {
+          venueId: vvVenueId,
+          orderNumber: `VV-${key}-${suffix}`,
+          type: 'DINE_IN',
+          status: status as any,
+          createdAt: INSIDE,
+          subtotal: 10,
+          taxAmount: 0,
+          tipAmount: 0,
+          total: 10,
+        },
+        select: { id: true },
+      })
+      vvOrders[key] = order.id
+      for (const actionType of acciones) {
+        await prisma.orderAction.create({ data: { orderId: order.id, actionType: actionType as any, performedById: ana } })
+      }
+    }
+  })
+
+  afterAll(async () => {
+    if (!vvVenueId) return
+    const ids = Object.values(vvOrders)
+    await prisma.orderAction.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.order.deleteMany({ where: { id: { in: ids } } })
+    await prisma.venue.deleteMany({ where: { id: vvVenueId } })
+  })
+
+  const ids = (...keys: string[]) => keys.map(k => vvOrders[k]).sort()
+
+  /** Las cuatro lecturas del MISMO filtro: el where de Prisma, el espejo SQL, el listado y el resumen. */
+  async function lecturas(filters: OrderFilters) {
+    const prismaIds = (await prisma.order.findMany({ where: buildOrdersWhereClause(vvVenueId!, filters), select: { id: true } }))
+      .map(r => r.id)
+      .sort()
+    const sqlIds = (
+      await prisma.$queryRaw<Array<{ id: string }>>`SELECT o."id" FROM "Order" o WHERE ${ordersSqlScope(vvVenueId!, filters)}`
+    )
+      .map(r => r.id)
+      .sort()
+    const listado = await getOrders(vvVenueId!, 1, 50, filters)
+    const resumen = await getOrdersSummary(vvVenueId!, filters)
+    return { prismaIds, sqlIds, listadoIds: listado.data.map((o: any) => o.id).sort(), listadoTotal: listado.meta.total, resumen }
+  }
+
+  it('withVoids: la completada con VOID y la ABIERTA con VOID (2 cuentas); la cortesía, la limpia y la cancelada no', async () => {
+    const r = await lecturas({ withVoids: true })
+    const esperadas = ids('completada-con-void', 'abierta-con-void')
+    expect(r.prismaIds).toEqual(esperadas)
+    expect(r.sqlIds).toEqual(esperadas)
+    expect(r.listadoIds).toEqual(esperadas)
+    expect(r.listadoTotal).toBe(2)
+    expect(r.resumen.total).toBe(2) // la de dos VOID cuenta UNA vez
+    // el orden de los grupos es el del enum de Postgres (no el alfabético): se compara sin depender de él
+    expect(r.resumen.groups.map(g => [g.status, g.count]).sort()).toEqual([
+      ['COMPLETED', 1],
+      ['PENDING', 1],
+    ])
+    expect(r.resumen.withVoids).toBe(true)
+  })
+
+  it('withVoids + statuses CANCELLED: manda lo elegido (1 cuenta, la cancelada con VOID)', async () => {
+    const r = await lecturas({ statuses: ['CANCELLED'], withVoids: true })
+    const esperadas = ids('cancelada-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
+    expect(r.resumen.withVoids).toBe(true)
+  })
+
+  it('withVoids + statuses COMPLETED: sólo la completada con VOID', async () => {
+    const r = await lecturas({ statuses: ['COMPLETED'], withVoids: true })
+    const esperadas = ids('completada-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
+  })
+
+  it('sin el filtro: como siempre (3 completadas; sin PENDING ni CANCELLED) y el resumen no trae `withVoids`', async () => {
+    for (const filters of [{}, { withVoids: false }] as OrderFilters[]) {
+      const r = await lecturas(filters)
+      const esperadas = ids('completada-con-void', 'completada-con-cortesia', 'completada-sin-acciones')
+      expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+      expect(r.resumen.total).toBe(3)
+      expect('withVoids' in r.resumen).toBe(false)
+    }
+  })
+
+  it('withVoids + búsqueda por folio: el filtro se compone con el resto (no lo pisa el OR de la búsqueda)', async () => {
+    const r = await lecturas({ withVoids: true, search: 'VV-abierta' })
+    const esperadas = ids('abierta-con-void')
+    expect([r.prismaIds, r.sqlIds, r.listadoIds]).toEqual([esperadas, esperadas, esperadas])
+    expect(r.resumen.total).toBe(1)
   })
 })

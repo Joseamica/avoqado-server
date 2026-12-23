@@ -21,6 +21,7 @@ import { Request, Response } from 'express'
 import * as loyaltyService from '@/services/dashboard/loyalty.dashboard.service'
 import * as cardDesignService from '@/services/wallet/cardDesign.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { tieneVariasPartes } from '@/services/wallet/partesDelPremio'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { adjustStamps, contarVersionDeCartilla, getStampCardStatus } from '@/services/wallet/stampLedger.service'
 import { fetchDecodedPng, readPngSize } from '@/services/wallet/remotePng'
@@ -34,16 +35,18 @@ import prisma from '@/utils/prismaClient'
  * Resolve the caller's StaffVenue.id from their Staff.id (authContext.userId) + venue.
  * LoyaltyTransaction.createdById FKs to StaffVenue.id (not Staff.id) — `authContext` has no
  * `staffVenueId` field (see security.ts's AuthContext), so reading it directly always yields
- * `undefined`. Mirrors creditPack.dashboard.controller.ts's getStaffVenueId.
+ * `undefined`.
+ *
+ * hz:0817eb11:D1: un dueño de la organización pasa `checkPermission` sin ficha en esta sucursal. Antes esto lanzaba (500); ahora
+ * el movimiento queda sin ficha de autor y la bitácora se firma con su persona, igual que `adjustStampsHandler` (abajo).
  */
-async function getStaffVenueId(venueId: string, userId: string): Promise<string> {
+async function getStaffVenueId(venueId: string, userId: string): Promise<string | undefined> {
   const prisma = (await import('../../utils/prismaClient')).default
   const sv = await prisma.staffVenue.findUnique({
     where: { staffId_venueId: { staffId: userId, venueId } },
     select: { id: true },
   })
-  if (!sv) throw new Error('Staff no encontrado en este venue')
-  return sv.id
+  return sv?.id
 }
 
 /**
@@ -66,7 +69,9 @@ export async function updateLoyaltyConfig(req: Request, res: Response) {
   const { venueId } = req.params
   const data = req.body
 
-  const result = await loyaltyService.updateLoyaltyConfig(venueId, data)
+  const staffId = (req as any).authContext?.userId // quién cambió qué da sello o qué se regala: lo audita el dueño
+
+  const result = await loyaltyService.updateLoyaltyConfig(venueId, data, staffId)
 
   return res.status(200).json(result)
 }
@@ -143,7 +148,7 @@ export async function adjustPoints(req: Request, res: Response) {
 
   const staffId = await getStaffVenueId(venueId, authContext.userId)
 
-  const result = await loyaltyService.adjustPoints(venueId, customerId, points, reason, staffId)
+  const result = await loyaltyService.adjustPoints(venueId, customerId, points, reason, staffId, authContext.userId)
 
   return res.status(200).json(result)
 }
@@ -291,7 +296,9 @@ export async function uploadCardImageHandler(req: Request, res: Response) {
     }
     // Más grande no se abre al dibujar la tarjeta: mejor decirlo aquí que dejar la figura de respaldo sin explicación.
     if (size.width * size.height > MAX_PIXELES) {
-      throw new BadRequestError(`El sello es demasiado grande (${size.width}×${size.height}). Súbelo de 5000×5000 como máximo; lo ideal es 256×256.`)
+      throw new BadRequestError(
+        `El sello es demasiado grande (${size.width}×${size.height}). Súbelo de 5000×5000 como máximo; lo ideal es 256×256.`,
+      )
     }
     const desviacion = Math.abs(size.width - size.height) / Math.max(size.width, size.height)
     if (desviacion > 0.25) {
@@ -391,7 +398,7 @@ export async function redeemStampRewardHandler(req: Request, res: Response) {
   const { orderId } = req.body
   const { userId } = (req as any).authContext
 
-  const result = await redeemStampReward(venueId, orderId, rewardId, { staffId: userId })
+  const result = await redeemStampReward(venueId, orderId, rewardId, { staffId: userId, origen: { tipo: 'PANEL' } })
 
   return res.status(200).json(result)
 }
@@ -412,7 +419,7 @@ export async function getStampCardHandler(req: Request, res: Response) {
     getStampCardStatus(venueId, customerId),
     prisma.stampReward.findMany({
       where: { venueId, customerId, status: 'PENDING' },
-      select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, expiresAt: true, createdAt: true },
+      select: { id: true, rewardLabel: true, rewardType: true, rewardValue: true, expiresAt: true, createdAt: true, parts: true },
       orderBy: { createdAt: 'asc' },
     }),
     prisma.loyaltyConfig.findUnique({ where: { venueId } }),
@@ -420,9 +427,14 @@ export async function getStampCardHandler(req: Request, res: Response) {
 
   // `version` es la mitad del CAS del ajuste manual; `stampsEnabled` deja a la pantalla apagar el botón con su razón.
   const version = await contarVersionDeCartilla(estado.stampCardId)
-  const stampsEnabled = config?.active === true && config?.stampsEnabled === true
+  // hz:be99f328:D42: sólo la tarjeta de sellos; el interruptor de PUNTOS (`active`) no la apaga.
+  const stampsEnabled = config?.stampsEnabled === true
 
-  return res.status(200).json({ ...estado, version, stampsEnabled, rewardsToClaim: pendientes })
+  // hz:ca384958:D3: un combo sólo se canjea en la caja al cobrar. El panel lo dice en vez de ofrecer un «Aplicar»
+  // que `redeemStampReward` va a rechazar (`STAMP_REWARD_ONLY_AT_CHECKOUT`). Campo nuevo y opcional.
+  const rewardsToClaim = pendientes.map(({ parts, ...premio }) => ({ ...premio, onlyAtCheckout: tieneVariasPartes(parts) }))
+
+  return res.status(200).json({ ...estado, version, stampsEnabled, rewardsToClaim })
 }
 
 /**
@@ -430,8 +442,8 @@ export async function getStampCardHandler(req: Request, res: Response) {
  * (y /api/v1/mobile/venues/:venueId/customers/:customerId/stamps/adjust)
  *
  * Ajuste manual de sellos: deja la cartilla abierta en `stampsEarned`. A diferencia de `adjustPoints` NO usa
- * `getStaffVenueId`: un dueño de la organización puede no tener fila en StaffVenue y ese helper lanzaría; aquí se
- * ajusta igual, con el autor en la bitácora por `actorStaffId`.
+ * `getStaffVenueId` (lo lee aparte): un dueño de la organización puede no tener fila en StaffVenue; aquí se ajusta igual, con
+ * el autor en la bitácora por `actorStaffId`.
  */
 export async function adjustStampsHandler(req: Request, res: Response) {
   const { venueId, customerId } = req.params

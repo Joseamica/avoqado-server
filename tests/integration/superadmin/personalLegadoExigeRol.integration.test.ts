@@ -12,6 +12,7 @@ import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import type { Express } from 'express'
 import { TerminalType } from '@prisma/client'
+import { listaExacta } from '../../__helpers__/listaExacta'
 
 jest.mock('connect-pg-simple', () => (session: typeof import('express-session')) => session.MemoryStore)
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: () => null } }))
@@ -55,7 +56,9 @@ beforeAll(async () => {
   duenoId = await persona('ow', 'Dueña')
   meseraId = await persona('wa', 'Mesera')
   // La dueña tiene `system:manage` DE VERDAD: el guardia de permiso del montaje legado la deja pasar, y sólo el de rol la frena.
-  await prisma.venueRolePermission.create({ data: { venueId, role: 'OWNER', permissions: ['system:manage'], modifiedBy: superadminId } })
+  await prisma.venueRolePermission.create({
+    data: { venueId, role: 'OWNER', ...listaExacta('OWNER', ['system:manage']), modifiedBy: superadminId },
+  })
   const firmar = async (staffId: string, role: 'SUPERADMIN' | 'OWNER') => {
     await prisma.staffVenue.create({ data: { venueId: venueId!, staffId, role } })
     const sesion = await prisma.session.create({ data: { venueId: venueId!, staffId, authMethod: 'PASSWORD' } })
@@ -154,13 +157,13 @@ describe('montaje legado /dashboard/superadmin completo', () => {
       expect(respuesta.body).not.toEqual(ROL)
     } finally {
       await prisma.venueRolePermission.create({
-        data: { venueId: venueId!, role: 'OWNER', permissions: ['system:manage'], modifiedBy: superadminId! },
+        data: { venueId: venueId!, role: 'OWNER', ...listaExacta('OWNER', ['system:manage']), modifiedBy: superadminId! },
       })
     }
   })
 
   it('un OWNER con el comodín *:* guardado (caso medido en producción) recibe 403 aquí y sigue entrando a lo de su negocio', async () => {
-    await prisma.venueRolePermission.updateMany({ where: { venueId, role: 'OWNER' }, data: { permissions: ['*:*'] } })
+    await prisma.venueRolePermission.updateMany({ where: { venueId, role: 'OWNER' }, data: listaExacta('OWNER', ['*:*']) })
     try {
       const legado = await request(app).get(`${LEGADO}/terminals/${terminalId}`).set(como(tokenDueno))
       expect(legado.status).toBe(403)
@@ -168,7 +171,7 @@ describe('montaje legado /dashboard/superadmin completo', () => {
       const suNegocio = await request(app).get(`/api/v1/dashboard/venues/${venueId}`).set(como(tokenDueno))
       expect(suNegocio.status).toBe(200)
     } finally {
-      await prisma.venueRolePermission.updateMany({ where: { venueId, role: 'OWNER' }, data: { permissions: ['system:manage'] } })
+      await prisma.venueRolePermission.updateMany({ where: { venueId, role: 'OWNER' }, data: listaExacta('OWNER', ['system:manage']) })
     }
   })
 

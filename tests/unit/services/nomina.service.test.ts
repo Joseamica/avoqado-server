@@ -30,7 +30,7 @@ import { resolveScopeOrNull } from '../../../src/services/fiscal/chartOfAccounts
 
 describe('computePayrollLine', () => {
   it('$20,000/mes (sin subsidio): ISR retenido = tarifa art-96, IMSS 2.375%, neto', () => {
-    const r = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, periodicidad: 'MENSUAL' })
+    const r = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, periodicidad: 'MENSUAL', anio: 2025 })
     expect(r.totalPercepcionesCents).toBe(20_000_00)
     expect(r.subsidioCents).toBe(0) // > $11,492.66 → sin subsidio
     expect(r.isrRetenidoCents).toBe(2_604_00) // applyTariff($20k) verificado
@@ -40,7 +40,7 @@ describe('computePayrollLine', () => {
   })
 
   it('$5,000/mes (subsidio > ISR): isrRetenido 0 + subsidio ENTREGADO sube el neto', () => {
-    const r = computePayrollLine({ salarioMensualBrutoCents: 5_000_00, periodicidad: 'MENSUAL' })
+    const r = computePayrollLine({ salarioMensualBrutoCents: 5_000_00, periodicidad: 'MENSUAL', anio: 2025 })
     expect(r.subsidioCents).toBe(535_65)
     expect(r.isrRetenidoCents).toBe(0) // ISR ($286.57) < subsidio ($535.65)
     expect(r.subsidioEntregadoCents).toBe(535_65 - 286_57) // 249.08
@@ -51,7 +51,7 @@ describe('computePayrollLine', () => {
 
   it('el asiento cuadra: percepciones + subsidioEntregado == isrRet + imss + neto', () => {
     for (const salario of [3_000_00, 8_000_00, 12_000_00, 20_000_00, 50_000_00]) {
-      const r = computePayrollLine({ salarioMensualBrutoCents: salario, periodicidad: 'MENSUAL' })
+      const r = computePayrollLine({ salarioMensualBrutoCents: salario, periodicidad: 'MENSUAL', anio: 2025 })
       const debe = r.totalPercepcionesCents + r.subsidioEntregadoCents
       const haber = r.isrRetenidoCents + r.imssObreroCents + r.netoCents
       expect(debe).toBe(haber)
@@ -59,13 +59,20 @@ describe('computePayrollLine', () => {
   })
 
   it('usa el SBC para IMSS si se provee (distinto del bruto)', () => {
-    const r = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, sbcMensualCents: 21_000_00, periodicidad: 'MENSUAL' })
+    const r = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, sbcMensualCents: 21_000_00, periodicidad: 'MENSUAL', anio: 2025 })
     expect(r.imssObreroCents).toBe(498_75) // 21,000 × 2.375%
   })
 
+  it('D31 · en 2026 la retención usa la tarifa del Anexo 8 de 2026: $20,000/mes retiene $2,383.65', () => {
+    const r = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, periodicidad: 'MENSUAL', anio: 2026 })
+    // 2026: renglón $17,533.65 · $1,856.84 · 21.36 % ⇒ 185,684 + (2,000,000 − 1,753,365) × 0.2136 = 238,365 ¢
+    expect(r.isrRetenidoCents).toBe(2_383_65)
+    expect(r.netoCents).toBe(17_141_35) // 20,000 − 2,383.65 − 475
+  })
+
   it('quincenal = mitad de la percepción mensual', () => {
-    const mensual = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, periodicidad: 'MENSUAL' })
-    const quincenal = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, periodicidad: 'QUINCENAL' })
+    const mensual = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, periodicidad: 'MENSUAL', anio: 2025 })
+    const quincenal = computePayrollLine({ salarioMensualBrutoCents: 20_000_00, periodicidad: 'QUINCENAL', anio: 2025 })
     expect(quincenal.totalPercepcionesCents).toBe(mensual.totalPercepcionesCents / 2)
   })
 })
@@ -147,6 +154,16 @@ describe('runPayroll — atomicidad y recuperación', () => {
     p.payrollLine.createMany.mockResolvedValue({})
     p.$transaction.mockImplementation(async (cb: any) => cb(p)) // tx interactiva → ejecuta con el mismo mock
     mPost.mockResolvedValue({ id: 'je-pay' })
+  })
+
+  // hz:fadcb147:D31 (Codex r1, hallazgo 2): la retención usa la tarifa vigente al PAGAR el sueldo (art. 96), no la del mes trabajado.
+  it.each([
+    ['2025-12', '2026-01-05', 2_383_65], // diciembre de 2025 pagado en enero de 2026 ⇒ tarifa de 2026
+    ['2026-01', '2025-12-31', 2_604_00], // enero de 2026 pagado el 31 de diciembre de 2025 ⇒ tarifa de 2025
+  ])('D31 · periodo %s pagado el %s retiene con la tarifa del año del pago', async (period, fechaPago, isr) => {
+    p.payrollRun.findUnique.mockResolvedValue(null)
+    await runPayroll('v1', period, 'MENSUAL', fechaPago, { staffId: 's' })
+    expect(p.payrollRun.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ totalIsrCents: isr }) }))
   })
 
   it('corrida previa SIN postear (DRAFT) → re-postea la póliza y la marca POSTED (no la deja atascada)', async () => {

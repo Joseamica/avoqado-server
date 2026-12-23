@@ -1,3 +1,5 @@
+import { UNICO_CUENTA_DE_LA_RESERVA } from '@/services/reservation/createOrderFromReservation'
+import { esChoqueDelUnico } from '@/services/shared/turnoDeCaja'
 import { isDeadlockError, isModelLockTimeoutError, isRetryableDbError } from '@/utils/serializableRetry'
 
 /**
@@ -9,6 +11,8 @@ export const CODIGOS_TRANSITORIOS: ReadonlySet<string> = new Set([
   'VERSION_CONFLICT',
   // D25: otra caja movía las mismas comandas de cocina a la vez (`ponerComandasConSuCuenta`); anular o unir sin red se reintenta.
   'KDS_ORDER_OWNER_CHANGED',
+  // hz:cf2c4372:D4: otra operación de la cola con la misma llave todavía está separando (la llamada directa contesta su 409).
+  'SEPARAR_EN_CURSO',
   // Prisma / PostgreSQL transitorios: nunca deben convertirse en cuarentena.
   'P1001', // database unreachable
   'P1002', // connection timeout
@@ -27,10 +31,18 @@ export const CODIGOS_TRANSITORIOS: ReadonlySet<string> = new Set([
  * SQLSTATE que Prisma deja ADENTRO es de choque —40P01, 40001 o 55P03 en el `meta.code` de un `P2010` (consulta cruda) o en el
  * mensaje de un error de modelo sin código—: así sale un interbloqueo que agotó `withDeadlockRetry` (hz:381780f0:D1, Codex r4
  * #2 de D25). Un `P2010` con otro SQLSTATE (un SQL roto) sigue siendo definitivo.
+ * También el choque de «una cuenta por reserva» (hz:e1c9f36f:D3, Codex r3 #2): sólo sale cuando la otra cuenta de la cita nació en ese
+ * mismo instante; el reintento ya la ve y registra el dinero.
  */
 export function esErrorTransitorio(error: unknown): boolean {
   const e = error as { errorCode?: unknown; code?: unknown } | null
   const codigo = e?.errorCode ?? e?.code
   if (typeof codigo === 'string' && CODIGOS_TRANSITORIOS.has(codigo)) return true
-  return e?.errorCode == null && (isDeadlockError(error) || isRetryableDbError(error) || isModelLockTimeoutError(error))
+  return (
+    e?.errorCode == null &&
+    (isDeadlockError(error) ||
+      isRetryableDbError(error) ||
+      isModelLockTimeoutError(error) ||
+      esChoqueDelUnico(error, UNICO_CUENTA_DE_LA_RESERVA))
+  )
 }

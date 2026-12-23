@@ -1,0 +1,139 @@
+{
+  "pagina": "android/caja/reimprimir-un-retiro",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a",
+  "version": "rama feat/permisos-4c-secciones en 88ce27e9 (sale en 2.25.81 o después)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 752,
+      "cita": "label = \"Caja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 76,
+      "cita": "CURRENT(\"Caja actual\"),"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 1161,
+      "cita": "text = \"Movimientos\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 1259,
+      "cita": "CashDrawerEventType.PAY_OUT.name -> Triple(\"Retiro de efectivo\", Error, \"-\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 1297,
+      "cita": "Icon(imageVector = Icons.Filled.Print, contentDescription = \"Reimprimir retiro\")"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 1203,
+      "cita": "onReimprimir = if (event.type == CashDrawerEventType.PAY_OUT.name) { { onReimprimirRetiro(event) } } else null,"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/RetiroTicketBuilder.kt",
+      "linea": 42,
+      "cita": "if (reimpresion) p.printLine(\"REIMPRESIÓN\")"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt",
+      "linea": 467,
+      "cita": "AvoqadoSuccessToast(message = \"¡Retiro reimpreso!\", onDismiss = { viewModel.descartarRetiroReimpreso() })"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 3295
+    },
+    {
+      "permiso": "cash-drawer:pos-section",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 410
+    },
+    {
+      "permiso": "payments:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 410
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 410
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "La reimpresión busca el papel guardado en el aparato, sin red",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 752
+    },
+    {
+      "afirmacion": "Sin papel guardado, se arma con el movimiento de la caja del aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt",
+      "linea": 753
+    },
+    {
+      "afirmacion": "El papel impreso se guarda 45 días en el aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/ComprobantesDeRetiroPorImprimir.kt",
+      "linea": 83
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: «Caja» sale en Más con canManageCashDrawer",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 748
+    },
+    {
+      "ruta": "«Caja» y «Cierre del día» en Más: puedeOperarCajon = casilla cash-drawer:pos-section con ver y procesar pagos (sin lista guardada con secciones, por puesto: cajero, gerente, administrador, dueño)",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 410
+    },
+    {
+      "ruta": "Sin «Autorizado por» cuando el aparato no tiene el papel guardado",
+      "archivo": "app/src/main/java/com/avoqado/pos/cashdrawer/data/RetiroTicketBuilder.kt",
+      "linea": 55
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Sunmi D3 del laboratorio del Alien (serial D40625BRJ0469)",
+    "version": "2.25.61-dev (72), copia de QA com.avoqado.pos.reimp compilada en adc29e59 (rama feat/reimprimir-retiro), contra el SERVIDOR local del 3000",
+    "apkSha256": "7c7c6227c76314a8234d852ffef7ac1925def3e6004895001f77ce9ec2117735",
+    "fecha": "2026-11-27",
+    "fotos": [
+      "docs/audit/2026-11-27-reimprimir-retiro/full-testing/fotos/1-movimientos-con-reimprimir.png",
+      "docs/audit/2026-11-27-reimprimir-retiro/full-testing/fotos/2-retiro-reimpreso.png"
+    ],
+    "filasCreadas": [
+      "Caja de prueba cmwzttqw600pkwatnrpe1do64 (fondo $1,000, retiros $300 «Bajada», $150 «SinRed», $100 «Colgado», cerrada en $450, diferencia $0)"
+    ],
+    "nota": "*Más* → *Caja* → *Movimientos*: cada retiro trae el botón de impresora; al tocarlo sale el papel con REIMPRESIÓN por la impresora integrada y «¡Retiro reimpreso!». También sin red, con el servidor colgado y tras una respuesta perdida. Reporte: docs/audit/2026-11-27-reimprimir-retiro/full-testing/report.md"
+  },
+  "codex": {
+    "lote": 2,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

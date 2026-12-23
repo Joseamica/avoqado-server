@@ -2,6 +2,10 @@ import { PrismaClient } from '@prisma/client'
 import { extensionResultadoGigante } from './queryResultGuard'
 import { extensionCancellableReads, extensionCancellableTransactions } from './requestCancellation'
 import { buildDatasourceUrl } from './datasourceUrl'
+import { extensionAparatoDelPos } from './aparatoDelPos'
+import { extensionBaseReiniciada, limpiarCon } from './baseReiniciada'
+import { extensionVentasApagadas } from './ventasApagadas'
+import { SIN_DOCUMENTOS_KYC } from './documentosKyc'
 
 /**
  * Prisma Client Singleton
@@ -31,9 +35,38 @@ const datasourceUrl = buildDatasourceUrl()
 // These H1 server-only scalars are opt-in provenance/fence inputs, not legacy
 // response fields. Global omit also protects Product rows nested by endpoints
 // we did not enumerate; internal H1 readers can override with select/omit=false.
+// Terminal: the Windows POS drawing report (hz:a5fa2439:D1) stays out of every
+// existing Terminal response; only its own readers ask for it.
+// «Lotes con importe» (hz:77bc0e80:D41): hasta la fase F3 ninguna consulta de hoy debe devolver las seis columnas nuevas del importe
+// (interruptor apagado = respuestas idénticas a hoy, también las de los modelos anidados que no enumeramos). Sólo los escritores
+// prendidos y la carga las piden, con `omit: { …: false }`, `select` o SQL.
 const serverOnlyOmit = {
   product: { createdById: true },
-  venue: { catalogGovernanceEnforcedAt: true },
+  // Llaves de Google Business Profile (hz:b82ca1b7:D1): nunca salen en una respuesta; sólo googleBusinessProfile.service las pide con select.
+  // Ligas del KYC y posConfig (hz:9ec1f8a5:D2): tampoco salen; el KYC las pide con omit: CON_DOCUMENTOS_KYC (utils/documentosKyc).
+  venue: {
+    catalogGovernanceEnforcedAt: true,
+    googleAccessToken: true,
+    googleRefreshToken: true,
+    posConfig: true,
+    // Planes libres C6b (r20 #4): los perfiles de Stripe retirados; sólo la conciliación de prepagos los pide con select.
+    stripeCustomerIdsAnteriores: true,
+    // Planes libres E (Codex b1e r2 #6): la revisión de la tarjeta guardada; sólo la tarjeta guardada la pide con select.
+    revisionDeTarjeta: true,
+    ...SIN_DOCUMENTOS_KYC,
+  },
+  terminal: { deviceDiagnostics: true },
+  // El PIN del personal (hz:d4e88578:D2): sólo sale para quien lo pide por su nombre (`select: { pin: true }` u `omit: { pin: false }`).
+  staffVenue: { pin: true },
+  // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
+  plantillaDactilar: { plantillasCifradas: true },
+  stockBatch: { remainingValue: true },
+  interVenueTransferAllocation: { valueDispatched: true },
+  rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
+  purchaseOrderItem: { valuedAtLineRate: true },
+  // Planes libres C2: la forma de aprobar un pedido SPEI no sale en ninguna respuesta de hoy; sólo la piden por nombre la subida y la
+  // aprobación con depósito (`omit: { aprobacionSpei: false }`).
+  terminalOrder: { aprobacionSpei: true },
 } as const
 
 // Prisma encodes global omit in the client's generic type, which otherwise
@@ -66,7 +99,15 @@ const prismaBase = datasourceUrl
 const prisma = prismaBase
   .$extends(extensionResultadoGigante)
   .$extends(extensionCancellableReads)
+  // hz:6ee38407:D1: antes de la de transacciones, para que el `tx` de una transacción interactiva también anote el aparato.
+  .$extends(extensionAparatoDelPos)
+  // hz:ddfcd1d0:D5: traduce el rechazo del disparador de ventas apagadas al 403 de siempre; también dentro de un `tx`.
+  .$extends(extensionVentasApagadas)
+  // hz:17c2d399:D1: al ver una conexión muerta (P1017) limpia el juego por fuera; no cambia ni repite la operación.
+  .$extends(extensionBaseReiniciada)
   .$extends(extensionCancellableTransactions) as unknown as PrismaClient
+
+limpiarCon(prismaBase, datasourceUrl)
 
 // Graceful shutdown to close database connections
 process.on('beforeExit', async () => {

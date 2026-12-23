@@ -9,8 +9,9 @@ import { derivePlanState, PAID_PLAN_TIER_CODES, type PlanStateValue } from '../a
 import { elegirFilaDelPlan } from '../access/filaDelPlan'
 import { resolveGrandfathered } from '../access/grandfather'
 import { daAcceso } from '../access/ventanaDeAcceso'
+import type { CondicionDelPlan } from '../planesLibres/fotoDelPlan'
 import { staffNames } from './accounts.service'
-import { MOTIVOS_DEL_ALTA, type Condicion, type MotivoDelAlta, type Nivel } from './clientCodes'
+import { CONDICION_ORDEN, MOTIVOS_DEL_ALTA, NIVELES_DE_MAYOR_A_MENOR, type Condicion, type MotivoDelAlta, type Nivel } from './clientCodes'
 import { altaSql, aparatosSql, canjesSql, comentariosSql, contratosSql, LARGO_DEL_COMENTARIO, sucursalesSql } from './clientPageSql'
 
 /** The ✋ of a CRM account the caller may see (`scopeWhere(access, 'ver')`). */
@@ -66,8 +67,11 @@ export function usaDeLaFila(row: UsaDeLaFila, visible: UsaEscritoVisible | undef
 
 /** «Ingreso» of a row as `ingresoColumnas` selects it (C1b). */
 export interface IngresoDeLaFila {
+  /** `INGRESOS`, o `POR_CONFIRMAR` (`ingresoSql`). */
   ingreso: string
   mensualidad: string | null
+  /** El plan nuevo de mayor nivel que se le cobra; null si no hay. */
+  mensualidadNueva?: { nivel: string; nombre: string | null } | null
   pistaIngreso: string | null
   transacciones30d: { toString(): string } | number | null
   /** Card money through Avoqado in another currency (never converted nor added). Null when the money is not shown. */
@@ -81,9 +85,14 @@ export interface IngresoDeLaFila {
  */
 export function ingresoDeLaFila(row: IngresoDeLaFila, conVentas: boolean) {
   const conTransacciones = conVentas && (row.ingreso === 'TRANSACCIONES' || row.ingreso === 'AMBOS')
+  const porConfirmar = row.ingreso === 'POR_CONFIRMAR'
   return {
-    codigo: row.ingreso,
+    // Un SUPERADMIN anterior no conoce «por confirmar»: el código sigue siendo NINGUNO y el aviso va aparte, sólo cuando pasa.
+    codigo: porConfirmar ? 'NINGUNO' : row.ingreso,
+    porConfirmar: porConfirmar || undefined,
     mensualidad: row.mensualidad,
+    // Sólo un plan nuevo tiene nombre propio, y sólo bautiza la mensualidad si es de ese nivel (uno clásico puede ser mayor).
+    mensualidadNombre: (row.mensualidadNueva?.nivel === row.mensualidad && row.mensualidadNueva?.nombre) || undefined,
     transacciones30d: conTransacciones && row.transacciones30d != null ? Number(row.transacciones30d.toString()) : null,
     otraMoneda: conTransacciones && row.otraMoneda != null ? row.otraMoneda : null,
     pista: row.pistaIngreso,
@@ -119,9 +128,13 @@ export interface PlanDeLaSucursal {
   estado: PlanStateValue
   origen: Origen
   condicion: Condicion | null
+  /** El nombre de su plan nuevo; un plan clásico no lo trae. */
+  nombre?: string
   /** The publication's name of the contract, only when the condition is `CAMPANA`. */
   campana: string | null
   pagoVencido: boolean
+  /** Con contratos nuevos en su organización: ¿debe ALGUNA de sus sucursales, leída o no? Sin ellos, null. */
+  pagoVencidoDeTodas: boolean | null
 }
 
 /** What a stalled or paying signup accepted from a launch campaign, and when (a note: never «vigente» nor an end). */
@@ -137,6 +150,8 @@ export interface CampanaAceptada {
 export interface PlanDeLaFila {
   nivel: Nivel
   condicion: Condicion | null
+  /** El nombre del plan nuevo que habla por ella; un plan clásico no lo trae. */
+  nombre?: string
   campana: string | null
   campanaAceptada: CampanaAceptada | null
   pagoVencido: boolean
@@ -153,19 +168,13 @@ type SucursalLeida = {
   total: number
   concesionPro: boolean
   concesionPremium: boolean
+  /** Lo que dice su foto; null si manda su plan clásico. */
+  nivelNuevo: Exclude<Nivel, 'FREE'> | null
+  nombreNuevo: string | null
+  condicionNueva: CondicionDelPlan | null
+  pagoVencidoDeTodas: boolean | null
 }
 
-const NIVEL_ORDEN: Record<Nivel, number> = { FREE: 0, PRO: 1, PREMIUM: 2 }
-/** Which venue speaks for the organization among those of its highest level (an order of the conditions, never of plan rows). */
-const CONDICION_ORDEN: Record<Condicion, number> = {
-  PAGADO: 5,
-  CAMPANA: 5,
-  PRUEBA_CON_TARJETA: 4,
-  PRUEBA_SIN_TARJETA: 3,
-  CORTESIA: 2,
-  DE_ANTES: 1,
-  GRATIS: 0,
-}
 const ordenDe = (condicion: Condicion | null) => (condicion ? CONDICION_ORDEN[condicion] : -1)
 
 /** An organization without a real venue (only a won CRM link): Free, with nothing else to say. */
@@ -200,6 +209,7 @@ function agrupar<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
  *   `getPlanState` with Stripe down);
  * - origen: CLASSIC (active row with Stripe), else CONTRACT (the `planContractOrigin` contract), else COMP (the row gives
  *   access), else NONE.
+ * - con un plan nuevo (Planes libres B4), su nivel, condición y nombre son los de su foto, leída con el mismo SQL del filtro.
  *
  * Three queries for the whole page. `derivePlanState` reads the real clock, as it does inside `getPlanState`.
  * ponytail: 20 sucursales por organización, como la ficha; pagina las sucursales si un cliente con más necesita la
@@ -242,7 +252,15 @@ export async function planesPorSucursal(organizationIds: string[], now: Date): P
     const { state } = derivePlanState(fila, null)
     const contrato = contratoDe.get(sucursal.id)
     const origen: Origen =
-      fila?.active && fila.stripeSubscriptionId ? 'CLASSIC' : contrato ? 'CONTRACT' : fila && daAcceso(fila, now) ? 'COMP' : 'NONE'
+      fila?.active && fila.stripeSubscriptionId
+        ? 'CLASSIC'
+        : contrato
+          ? 'CONTRACT'
+          : fila && daAcceso(fila, now)
+            ? 'COMP'
+            : fila?.suspendedAt && fila.stripeSubscriptionId
+              ? 'CLASSIC' // suspendido que todavía debe, como «Tu plan» (planState.service.ts)
+              : 'NONE'
 
     // T5-1: «PAGADO»/«PRUEBA_CON_TARJETA» only while the classic row gives access; a Stripe row that no longer does falls
     // to the next canonical rule (the contract, else nothing), so the list never says «pagado» of a plan without access.
@@ -277,19 +295,31 @@ export async function planesPorSucursal(organizationIds: string[], now: Date): P
       condicion,
       campana: condicion === 'CAMPANA' ? contrato!.name : null,
       pagoVencido: state === 'past_due' && nivel !== 'FREE',
+      pagoVencidoDeTodas: sucursal.pagoVencidoDeTodas,
+      ...(sucursal.nivelNuevo && {
+        nivel: sucursal.nivelNuevo,
+        condicion: sucursal.condicionNueva,
+        nombre: sucursal.nombreNuevo ?? undefined,
+        campana: null,
+      }),
     }
   })
 }
 
 /**
  * The plan cell of each organization of the page: among its venues of the highest level, the best condition; `pagoVencido`
- * if any venue is past due; `variaPorSucursal` if its venues say more than one (level, condition). Plus the newest CHARGED
- * launch-campaign redemption as a note. No Stripe, no `getPlanState`: four queries for the whole page.
+ * if any venue is past due; `variaPorSucursal` if its venues say more than one (level, condition, plan). Plus the newest CHARGED
+ * launch-campaign redemption as a note. No Stripe, no `getPlanState`: four queries for the whole page (three fewer when the
+ * caller already read the venues).
  */
-export async function planDeLaPagina(organizationIds: string[], now: Date): Promise<Map<string, PlanDeLaFila>> {
+export async function planDeLaPagina(
+  organizationIds: string[],
+  now: Date,
+  leidas: PlanDeLaSucursal[] | Promise<PlanDeLaSucursal[]> = planesPorSucursal(organizationIds, now),
+): Promise<Map<string, PlanDeLaFila>> {
   if (!organizationIds.length) return new Map()
   const [sucursales, canjes] = await Promise.all([
-    planesPorSucursal(organizationIds, now),
+    leidas,
     prisma.$queryRaw<
       Array<{ organizationId: string; name: string; advertisedPriceCents: number; discountMonths: number; reservedAt: Date }>
     >(canjesSql(organizationIds)),
@@ -297,18 +327,20 @@ export async function planDeLaPagina(organizationIds: string[], now: Date): Prom
   const canjeDe = new Map(canjes.map(canje => [canje.organizationId, canje]))
   const out = new Map<string, PlanDeLaFila>()
   for (const [organizationId, suyas] of agrupar(sucursales, sucursal => sucursal.organizationId)) {
-    const nivel = suyas.reduce<Nivel>((alto, s) => (NIVEL_ORDEN[s.nivel] > NIVEL_ORDEN[alto] ? s.nivel : alto), 'FREE')
+    const nivel = NIVELES_DE_MAYOR_A_MENOR.find(alto => suyas.some(s => s.nivel === alto))!
     const mejor = suyas.filter(s => s.nivel === nivel).reduce((a, b) => (ordenDe(b.condicion) > ordenDe(a.condicion) ? b : a))
     const canje = canjeDe.get(organizationId)
     out.set(organizationId, {
       nivel,
       condicion: mejor.condicion,
+      nombre: mejor.nombre,
       campana: mejor.campana,
       campanaAceptada: canje
         ? { nombre: canje.name, precioMensual: canje.advertisedPriceCents / 100, meses: canje.discountMonths, aceptadaEl: canje.reservedAt }
         : null,
-      pagoVencido: suyas.some(s => s.pagoVencido),
-      variaPorSucursal: new Set(suyas.map(s => `${s.nivel}|${s.condicion}`)).size > 1,
+      pagoVencido: suyas[0].pagoVencidoDeTodas ?? suyas.some(s => s.pagoVencido),
+      // Dos planes nuevos del mismo nivel son dos planes; un Pro clásico y uno nuevo que se llama igual, no.
+      variaPorSucursal: new Set(suyas.map(s => `${s.nivel}|${s.condicion}|${(s.nombre ?? s.nivel).toUpperCase()}`)).size > 1,
       sucursalesLeidas: suyas.length,
       sucursalesTotales: suyas[0].sucursalesTotales,
     })
@@ -330,7 +362,7 @@ export function planDeLaFila(organizationId: string, nivelSql: Nivel, pagina: Pl
       nivelSql,
       nivelPagina: plan.nivel,
     })
-  return { ...plan, nivel: nivelSql, condicion: null, campana: null }
+  return { ...plan, nivel: nivelSql, condicion: null, nombre: undefined, campana: null }
 }
 
 // ── Aparatos, datos del alta y último comentario ──────────────────────────────────────────────────────────────────

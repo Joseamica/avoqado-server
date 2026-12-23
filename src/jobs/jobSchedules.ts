@@ -30,6 +30,9 @@ export const DATABASE_JOB_SCHEDULES = {
   // Lealtad post-cobro durable. Cada 5 min en :41, lejos del reconciliador de
   // caja (:02), inventario (:44) y calendarios (:26/:56). Máximo 25 órdenes.
   loyaltyReconciliation: '41 */5 * * * *',
+  // D27: vencimiento de puntos por inactividad. Cada hora en el minuto 19, segundo :03 (libre en todo el archivo; lejos del :00 de la
+  // estampida y de los */5 y */10). Cada negocio se procesa una vez por día local; las demás vueltas sólo leen la lista de configs.
+  loyaltyPointsExpiry: '3 19 * * * *',
   paymentEffects: '16,46 * * * * *',
   cancelOrderEffects: '24,54 * * * * *',
   // S4 (checkpoint 1 del webhook): worker propio de eventos PENDING de AngelPay. Segundos :13/:43, huecos libres
@@ -38,6 +41,14 @@ export const DATABASE_JOB_SCHEDULES = {
   // Reconciliador del acceso al plan: «pagó y se quedó sin plan». Cada 10 min en el segundo :05,
   // hueco libre entre el watchdog de pagos (:08) y el de expiración (:04).
   planAccessReconciliation: '5 */10 * * * *',
+  // D8 (planes libres): el vigilante que recorta al equipo que no cabe en su tope. Cada 5 min en
+  // los minutos 4, 9, 14… y el segundo :39, libre en esos minutos (sólo lo usa el job de */15, que cae en 0, 15, 30 y 45).
+  planesLibresVigilante: '39 4-59/5 * * * *',
+  // Planes libres D3: los avisos del plan del día (correos de «tu plan vence», «pasaste a Gratis»…). Cada hora en el minuto 20, de las 9 a las
+  // 20 (CDMX); el servicio decide el día de cada negocio con su zona y repetir la pasada no manda nada de más. Los 60 segundos ya los usa
+  // algún horario de este archivo, así que se eligió el :34, que ninguno toca en el minuto 20 (altasAMedioPago lo usa en los minutos 3, 13,
+  // 23…); fuera de este archivo, ninguno corre en el segundo :34.
+  planesLibresAvisos: '34 20 9-20 * * *',
   // Fase 3 de la unificación de caja: repone ventas en efectivo sin evento en el cajón.
   // Segundo :02, cada 5 min — hueco libre antes del watchdog de pagos (:08).
   cashDrawerReconciler: '2 */5 * * * *',
@@ -120,6 +131,12 @@ export const DATABASE_JOB_SCHEDULES = {
   // sin la bandera la vuelta no hace nada. Segundo :39, libre en todo este archivo (en `origin/develop` y en los demás worktrees
   // también): los vecinos más cercanos son :38 (watchdog de pagos) y :40 (vencimiento de pedidos en línea), los dos cada 30 s.
   platformChargeDigest: '39 */15 * * * *',
+  // Planes editables B3: el aviso interno de cada mañana con las altas a medias de ayer. Cada 15 min todo el día (CDMX): el servicio
+  // sólo aparta y manda de 8:00 a 11:59 y a cualquier hora retoma lo que quedó a medias; fuera del servicio de producción, sin
+  // ALTAS_A_MEDIAS_SANDBOX, la vuelta no hace nada. Ningún segundo está libre en todos los minutos, así que va en el segundo :09 de
+  // los minutos 4, 19, 34 y 49: ese segundo sólo lo usa kdsArchiveClosedDay (minutos 7, 22, 37 y 52), y esos minutos quedan lejos
+  // del :00 de la estampida y de los */5 y */10.
+  altasAMedias: '9 4,19,34,49 * * * *',
   // Exportes en segundo plano: el cocinero mira la fila cada 30 s (además lo despierta cada pedido nuevo). Segundos :28/:58,
   // libres en todo el archivo el 3-nov (:39 ya era de platformChargeDigest).
   exportRunner: '28,58 * * * * *',
@@ -131,4 +148,22 @@ export const DATABASE_JOB_SCHEDULES = {
   // D17 (Flautas): archiva las comandas de un día del negocio terminado con la cuenta cerrada. Cada 15 min en los minutos 7, 22,
   // 37 y 52 (lejos del :00 y de los */5 y */10) y en el segundo :09, libre en todo el archivo el 20-nov. Tope de 500 por pasada.
   kdsArchiveClosedDay: '9 7,22,37,52 * * * *',
+  // Planes editables (B1, Task 8): el nombre del producto de Stripe de cada plan converge con la oferta vigente. Cada minuto en
+  // el segundo :12, el único libre en todo el archivo el 26-nov (el :03 lo tomó loyaltyPointsExpiry en develop). Sin versiones o
+  // con sólo la v1 es una lectura del puntero por su llave y nada más.
+  planOfferRename: '12 * * * * *',
+  // Planes editables F2 (Task 23b): la red diaria de «paga aparte lo que su plan ya da». Diario a las 05:41:09 (CDMX), antes de abrir:
+  // el segundo :09 sólo lo usan altasAMedias (minutos 4, 19, 34, 49) y kdsArchiveClosedDay (7, 22, 37, 52), y el minuto 41 no es
+  // ninguno de ellos. Tope de 500 negocios por corrida.
+  pagadaAparte: '9 41 5 * * *',
+  // Planes libres C6b: la conciliación de los prepagos con lo que Stripe ya cobró, cada hora en el minuto 27, segundo :39 (el :39 sólo
+  // lo usan planesLibresVigilante, minutos 4, 9, 14…, y platformChargeDigest, */15; el 27 no es de ninguno).
+  conciliarPrepagos: '39 27 * * * *',
+  // Lotes con importe, F1b: cada minuto mira si ya es hora de cargar el importe de los lotes (una lectura por llave) y se detiene sola
+  // en cuanto está prendido. Segundo :33: sólo lo usa crmDailyDigest (cada 15 min, de 8 a 11, entre semana).
+  encendidoDeLotes: '33 * * * * *',
+  // Meta Conversions API (hz:456f47b2:D2): los hitos de las altas que llegaron por Meta. Cada 15 min en los minutos 13, 28, 43 y 58,
+  // segundo :09 (lo usan altasAMedias en 4, 19, 34, 49, kdsArchiveClosedDay en 7, 22, 37, 52 y pagadaAparte a las 05:41; ninguno
+  // en estos minutos). Sin token no lee nada.
+  metaConversiones: '9 13,28,43,58 * * * *',
 } as const

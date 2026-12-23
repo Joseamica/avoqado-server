@@ -89,9 +89,20 @@ function movimiento(previo: number, nuevo: number) {
   return { previousStock: new Decimal(previo), newStock: new Decimal(nuevo) }
 }
 
+/** hz:78d02b29:D1: cuándo se archivó el producto, según la lectura con candado de la recepción (null = vivo). */
+let productoArchivadoEn: Date | null = null
+
 function wireTransaction() {
   mockedPrisma.$transaction.mockImplementation(async (cb: (tx: any) => Promise<any>) => {
     const tx = {
+      // Los candados de la recepción (orden, lotes del renglón, insumo) son `SELECT … FOR UPDATE`: aquí no devuelven nada, salvo la
+      // lectura del producto con su candado, que dice si se archivó.
+      $queryRaw: jest
+        .fn()
+        .mockImplementation(async (partes: TemplateStringsArray | { strings: string[] }) =>
+          ('strings' in partes ? partes.strings : partes).join('?').includes('FROM "Product"') ? [{ deletedAt: productoArchivadoEn }] : [],
+        ),
+      $executeRaw: jest.fn().mockResolvedValue(0),
       purchaseOrderItem: mockedPrisma.purchaseOrderItem,
       purchaseOrder: mockedPrisma.purchaseOrder,
       inventory: mockedPrisma.inventory,
@@ -109,6 +120,7 @@ function deltaAplicado(): Decimal {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  productoArchivadoEn = null
   wireTransaction()
   mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({ id: PO_ID, status: 'CONFIRMED', items: [] })
   mockedPrisma.purchaseOrderItem.update.mockResolvedValue({})
@@ -202,7 +214,17 @@ describe('recepción de mercancía de reventa', () => {
       } as any)
 
       expect(mockedPrisma.inventory.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { productId: PRODUCT_ID, venueId: VENUE_ID } }),
+        // hz:7dc9092c:D13: la fila que conserva un producto que pasó a receta no recibe mercancía. hz:db2bd45c:D1 (Codex r4 #6): sin
+        // método guardado y con receta también se prepara (el criterio del alta, `metodoDeInventarioEfectivo`).
+        expect.objectContaining({
+          where: {
+            productId: PRODUCT_ID,
+            venueId: VENUE_ID,
+            product: {
+              OR: [{ inventoryMethod: { not: 'RECIPE' } }, { inventoryMethod: null, OR: [{ trackInventory: false }, { recipe: null }] }],
+            },
+          },
+        }),
       )
     })
 
@@ -254,6 +276,72 @@ describe('recepción de mercancía de reventa', () => {
 
       expect(deltaAplicado().toNumber()).toBe(-2)
       expect(mockedPrisma.inventoryMovement.create.mock.calls[0][0].data.type).toBe(MovementType.ADJUSTMENT)
+    })
+
+    it('🔴 una reversión rechazada (ya se vendió) no deja «recibido» en la bitácora (Codex D14 r7 #1)', async () => {
+      // Llegaron 5, se vendieron 3: marcarlo DAÑADO querría sacar 5 de 2 y el servidor lo rechaza con 409. El asiento
+      // salía antes de esa revisión y el DUEÑO veía en «Registro de actividad» un cambio que nunca se hizo.
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeProductItem({ quantityReceived: new Decimal(5) }))
+      mockedPrisma.inventoryMovement.findMany.mockResolvedValue([movimiento(0, 5)])
+      mockedPrisma.inventory.findFirst.mockResolvedValue({ id: INVENTORY_ID, currentStock: new Decimal(2) })
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED } as any),
+      ).rejects.toThrow(/ya se vendió/)
+
+      expect(mockedPrisma.inventory.update).not.toHaveBeenCalled()
+      expect(logAction).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('🔴 producto archivado después de pedirlo (hz:78d02b29:D1)', () => {
+    it('recibir mercancía de un producto ya archivado da 409 y no toca existencia, movimiento, renglón ni bitácora', async () => {
+      productoArchivadoEn = new Date('2026-12-10T18:00:00Z')
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeProductItem())
+
+      await expect(
+        updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+          receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+          quantityReceived: 5,
+        } as any),
+      ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('Refresco 600ml') })
+
+      expect(mockedPrisma.inventory.update).not.toHaveBeenCalled()
+      expect(mockedPrisma.inventoryMovement.create).not.toHaveBeenCalled()
+      expect(mockedPrisma.purchaseOrderItem.update).not.toHaveBeenCalled()
+      expect(logAction).not.toHaveBeenCalled()
+    })
+
+    it('«No se tramitará» de un producto archivado sí pasa (es la salida que ofrece el aviso)', async () => {
+      productoArchivadoEn = new Date('2026-12-10T18:00:00Z')
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeProductItem())
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED } as any)
+
+      expect(mockedPrisma.purchaseOrderItem.update).toHaveBeenCalled()
+      expect(mockedPrisma.inventory.update).not.toHaveBeenCalled()
+    })
+
+    it('devolver lo ya recibido de un producto archivado también pasa (no suma nada escondido)', async () => {
+      productoArchivadoEn = new Date('2026-12-10T18:00:00Z')
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeProductItem({ quantityReceived: new Decimal(5) }))
+      mockedPrisma.inventoryMovement.findMany.mockResolvedValue([movimiento(0, 5)])
+      mockedPrisma.inventory.findFirst.mockResolvedValue({ id: INVENTORY_ID, currentStock: new Decimal(5) })
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED } as any)
+
+      expect(deltaAplicado().toString()).toBe('-5')
+    })
+
+    it('REGRESIÓN: un producto vivo se recibe como siempre', async () => {
+      mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(makeProductItem())
+
+      await updatePurchaseOrderItemStatus(VENUE_ID, PO_ID, ITEM_ID, {
+        receiveStatus: PurchaseOrderItemStatus.RECEIVED,
+        quantityReceived: 5,
+      } as any)
+
+      expect(deltaAplicado().toString()).toBe('5')
     })
   })
 

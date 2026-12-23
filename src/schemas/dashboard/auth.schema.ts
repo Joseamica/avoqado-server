@@ -9,8 +9,8 @@ export const loginSchema = z.object({
       .string({ required_error: 'La contraseña es requerida.' })
       .min(4, { message: 'La contraseña debe tener al menos 4 caracteres.' }),
     venueId: z
-      .string({ required_error: 'El ID del establecimiento (venue) es requerido.' })
-      .cuid({ message: 'El ID del venue debe ser un CUID válido.' })
+      .string({ required_error: 'El ID de la sucursal es requerido.' })
+      .cuid({ message: 'El ID de la sucursal debe ser un CUID válido.' })
       .optional(),
     // fcmToken es opcional, lo manejaremos en el servicio si es necesario
     fcmToken: z.string().optional(),
@@ -22,7 +22,7 @@ export const loginSchema = z.object({
 
 export const switchVenueSchema = z.object({
   body: z.object({
-    venueId: z.string().cuid({ message: 'El ID del venue es requerido y debe ser un CUID válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal es requerido y debe ser un CUID válido.' }),
   }),
 })
 
@@ -38,6 +38,8 @@ export const updateAccountSchema = z.object({
       lastName: z.string().min(1, { message: 'El apellido es requerido.' }).optional(),
       email: z.string().email({ message: 'Email inválido.' }).optional(),
       phone: z.string().optional(), // Phone is completely optional
+      // Sólo la forma (como los lectores): la regla del PIN nuevo (nunca 8) la aplica el controlador si el PIN CAMBIA, porque el
+      // DASHBOARD anterior reenvía el PIN guardado al cambiar sólo el teléfono y hay PINs de 8 ya guardados.
       pin: optionalClearablePinSchema, // PIN for TPV access (on StaffVenue)
       old_password: z.string().optional(),
       password: strongPasswordSchema.optional(),

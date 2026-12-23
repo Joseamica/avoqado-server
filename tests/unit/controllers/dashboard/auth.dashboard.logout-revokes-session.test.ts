@@ -29,7 +29,7 @@ jest.mock('@/utils/passwordChangeGuard', () => ({
 }))
 
 import { generateAccessToken } from '@/jwt.service'
-import { revokeSession } from '@/services/auth/session.service'
+import { activarSiPendiente, revokeSession } from '@/services/auth/session.service'
 import { invalidateSession } from '@/services/auth/sessionCache'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { cerrarSesionesDeStaff } from '@/utils/passwordChangeGuard'
@@ -69,8 +69,21 @@ it('🔴 invalida la caché y cierra el socket — revocar sin esto la deja viva
 
   await dashboardLogoutController(pedir(token), fakeResponse() as never)
 
-  expect(invalidateSession).toHaveBeenCalledWith('sess_web')
+  expect(invalidateSession).toHaveBeenCalledWith('sess_web', 'logout')
   expect(socketManager.disconnectBySession).toHaveBeenCalledWith('sess_web')
+})
+
+it('🔴 hz:5e806e4b:D7 · si la sesión ya estaba cerrada (un relevo), salir no le cambia el motivo en la caché', async () => {
+  // El UPDATE no alcanzó la fila (otro la cerró antes, p. ej. el relevo por PIN con `switch_user`). Quien no cerró
+  // nada no publica lápida: si lo hiciera, la caché diría «logout» y el SERVIDOR dejaría de decir «fue un relevo».
+  ;(revokeSession as jest.Mock).mockResolvedValue(0)
+  const token = generateAccessToken('staff-1', 'org-1', 'venue-1', StaffRole.ADMIN, undefined, { sid: 'sess_web' })
+  const res = fakeResponse()
+
+  await dashboardLogoutController(pedir(token), res as never)
+
+  expect(invalidateSession).not.toHaveBeenCalled()
+  expect(res.status).toHaveBeenCalledWith(200)
 })
 
 it('«en todos mis dispositivos» cierra también las filas Session, no sólo la marca del Staff', async () => {
@@ -103,5 +116,30 @@ it('🔴 si la revocación truena, la persona SALE igual — el botón de salir 
 
   await dashboardLogoutController(pedir(token), res as never)
 
+  expect(res.status).toHaveBeenCalledWith(200)
+})
+
+it('🔴 hz:4e87da3e:D2 Codex código r1 #4 · salir con la llave de un relevo pendiente la activa ANTES de cerrarla (cierra a quien salía)', async () => {
+  // Como el «Cerrar sesión» del POS: si BETO sale con la llave que el PIN le dio y que nunca había usado, la sesión de ANA en esa
+  // tablet se cierra también; si no, ANA quedaba viva sin que nadie la tuviera.
+  const token = generateAccessToken('staff-1', 'org-1', 'venue-1', StaffRole.CASHIER, undefined, { sid: 'sess_beto' })
+
+  await dashboardLogoutController(pedir(token), fakeResponse() as never)
+
+  expect(activarSiPendiente).toHaveBeenCalledWith('sess_beto')
+  expect((activarSiPendiente as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+    (revokeSession as jest.Mock).mock.invocationCallOrder[0],
+  )
+})
+
+it('🔴 hz:4e87da3e:D2 Codex código r2 #5 · si activar el relevo truena, igual se cierra la sesión de este token', async () => {
+  // Una sesión normal del panel: la lectura nueva tropieza. Antes saltaba la revocación y contestaba «Logout exitoso» con la llave viva.
+  ;(activarSiPendiente as jest.Mock).mockRejectedValueOnce(new Error('Postgres tropezó'))
+  const token = generateAccessToken('staff-1', 'org-1', 'venue-1', StaffRole.ADMIN, undefined, { sid: 'sess_web' })
+  const res = fakeResponse()
+
+  await dashboardLogoutController(pedir(token), res as never)
+
+  expect(revokeSession).toHaveBeenCalledWith('sess_web', 'logout')
   expect(res.status).toHaveBeenCalledWith(200)
 })

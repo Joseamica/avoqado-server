@@ -1,91 +1,91 @@
 {
   "pagina": "windows/cobro/dividir-la-cuenta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
+  "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42",
   "version": "2.25.41-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 300,
+      "linea": 324,
       "cita": "contentDescription = \"Opciones de sección\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 312,
-      "cita": "text = { Text(\"Dividir cuenta\") },"
+      "linea": 339,
+      "cita": "Text(\"Dividir cuenta\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 148,
+      "linea": 629,
       "cita": "text = \"Dividir importe\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 138,
+      "linea": 141,
       "cita": "title = \"Por producto\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 146,
+      "linea": 149,
       "cita": "title = \"Partes iguales\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 152,
+      "linea": 155,
       "cita": "title = \"Monto personalizado\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 329,
+      "linea": 334,
       "cita": "text = \"Confirmar selección\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 381,
-      "cita": "text = \"Número de personas\","
+      "linea": 389,
+      "cita": "text = if (personasQueFaltan == null) \"Número de personas\" else \"Faltan por pagar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 461,
-      "cita": "text = \"Dividir en $parts partes\","
+      "linea": 469,
+      "cita": "text = if (parts == 1) \"Cobrar lo que falta\" else \"Dividir en $parts partes\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 518,
+      "linea": 526,
       "cita": "label = { Text(\"Monto a cobrar\") },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 562,
+      "linea": 570,
       "cita": "text = \"Cobrar ${formatMoney(amountCents / 100.0)}\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1951,
+      "linea": 2496,
       "cita": "val cobro = cartViewModel.aplicarCobroConfirmado("
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 1990,
+      "linea": 3199,
       "cita": "addCustomAmount(name = \"Saldo pendiente\", amountCents = remainingBalanceCents)"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 1977,
+      "linea": 3178,
       "cita": "paidItemIds.forEach { removeItem(it) }"
     }
   ],
@@ -106,34 +106,34 @@
     {
       "afirmacion": "Fuera de Mesas, el «⋯ Dividir cuenta» sin conexión se detiene con DIVIDIR_SIN_CONEXION",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 916
+      "linea": 1090
     },
     {
       "afirmacion": "«Dividir importe» también se detiene sin conexión",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2093
+      "linea": 2643
     },
     {
       "afirmacion": "Texto «Dividir necesita conexión con Avoqado…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 373
+      "linea": 809
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: «Por producto» sólo con más de un renglón",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2162
+      "linea": 2719
     },
     {
       "ruta": "Problema: con membresía no se divide",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 914
+      "linea": 1088
     },
     {
       "ruta": "Problema: texto de la membresía",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2335
+      "linea": 2950
     }
   ],
   "aparato": {

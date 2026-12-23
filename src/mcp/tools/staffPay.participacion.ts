@@ -4,7 +4,7 @@
 import { createHash } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { assertPermisoEnTodasLasSedes } from '@/services/dashboard/staffPay/acceso'
-import { COMO_SE_CONSIGUE_EL_PLAN } from '@/services/dashboard/staffPay/textos'
+import { comoSeConsigueElPlan } from '@/services/dashboard/staffPay/textos'
 import {
   activarPagoAlPersonal,
   cambiarPropinas,
@@ -96,15 +96,17 @@ const QUE_HACER_SEDE: Record<string, string> = {
   YA_ACTIVA: 'La sede ya está activa: para cambiar su fecha, desactívala primero indicando su último día.',
   NO_ACTIVA: 'La sede no está activa: no hay nada que desactivar.',
   NO_ACTIVADO: 'Activa primero el pago al personal de la organización (accion "activar").',
-  SEDE_SIN_PLAN: `La sede necesita Pago al personal en su plan para activarla: ${COMO_SE_CONSIGUE_EL_PLAN}.`,
   VENTANA_SE_CRUZA:
     'Esas fechas se cruzan con días en que la sede ya estuvo activa (quizá cuando era de otra organización): elige otra fecha o pide ayuda a Avoqado.',
   CIERRE_EN_CURSO: 'Hay un cierre de periodo en curso: intenta de nuevo en un momento.',
   OPERACION_EN_CURSO: 'Otra operación está cambiando la sede o la organización: intenta de nuevo en un momento.',
   SEDE_EN_OTRA_ORGANIZACION: 'La sede ya es de otra organización: aquí no se activa ni se desactiva; revisa la lista de sedes.',
 }
-const conQueHacer = (h: Herramientas, e: unknown) => {
+const conQueHacer = async (h: Herramientas, e: unknown) => {
   const code = (e as { code?: string })?.code
+  // Ola r6 (seguimiento): la sede sin el plan puede ser cualquiera de la organización: el plan sin nombrar una (H).
+  if (code === 'SEDE_SIN_PLAN')
+    return h.fallo(e, `. La sede necesita Pago al personal en su plan para activarla: ${await comoSeConsigueElPlan()}.`)
   const rango = (e as { details?: { desde?: string; hasta?: string } })?.details
   const extra =
     code === 'FECHA_FUERA_DE_RANGO' && rango?.desde

@@ -1,8 +1,48 @@
 import { NextFunction, Request, Response } from 'express'
 import * as rolePermissionService from '../../services/dashboard/rolePermission.service'
 import { StaffRole } from '@prisma/client'
+import { z } from 'zod'
 import { AuthenticationError } from '../../errors/AppError'
 import logger from '@/config/logger'
+import { getUserAccess, hasPermission as accesoConcede } from '../../services/access/access.service'
+
+/** Lo que manda el editor nuevo de «Roles y permisos» (hz:e255fb63:D3): SÓLO las casillas que el dueño tocó, y la versión que vio. */
+const listaDeNombres = z.array(z.string({ invalid_type_error: 'Cada permiso debe ser texto' }), {
+  invalid_type_error: 'Debe ser una lista de permisos',
+  required_error: 'Falta la lista de permisos',
+})
+const cuerpoConCambios = z.object({
+  cambios: z.object(
+    {
+      marcar: listaDeNombres.max(1000, 'Demasiados permisos en un guardado'),
+      desmarcar: listaDeNombres.max(1000, 'Demasiados permisos en un guardado').refine(l => l.every(p => !p.includes('*')), {
+        message: 'Sólo se pueden quitar permisos uno por uno; para apagar «Todos los permisos» usa el interruptor.',
+      }),
+      accesoTotal: z.boolean({ invalid_type_error: '«Todos los permisos» debe ser sí o no' }).optional(),
+    },
+    { invalid_type_error: 'Los cambios no tienen la forma esperada', required_error: 'Faltan los cambios' },
+  ),
+  version: z
+    .string({ required_error: 'Falta la versión que se leyó; recarga la página', invalid_type_error: 'La versión debe ser texto' })
+    .min(1, 'Falta la versión que se leyó; recarga la página'),
+  // D12, rumbo C: la Apariencia del puesto en el MISMO guardado (sólo lo que el dueño tocó) y la versión que leyó del GET.
+  apariencia: z
+    .object(
+      {
+        displayName: z
+          .string({ invalid_type_error: 'El nombre del puesto debe ser texto' })
+          .max(100, 'El nombre del puesto es muy largo')
+          .optional(),
+        description: z.string({ invalid_type_error: 'La descripción debe ser texto' }).max(400, 'La descripción es muy larga').optional(),
+        color: z.string({ invalid_type_error: 'El color debe ser texto' }).max(7, 'El color no es válido').nullable().optional(),
+        showAsSeller: z.boolean({ invalid_type_error: '«Aparece como vendedor» debe ser sí o no' }).optional(),
+      },
+      { invalid_type_error: 'La apariencia no tiene la forma esperada' },
+    )
+    .strict('La apariencia trae campos que no se pueden guardar aquí')
+    .optional(),
+  versionApariencia: z.string({ invalid_type_error: 'La versión de la apariencia debe ser texto' }).min(1).optional(),
+})
 
 /**
  * El rol de quien modifica EN ESTE venue, tal como lo resolvió `checkPermission('settings:manage')`.
@@ -25,7 +65,10 @@ export async function getAllRolePermissions(req: Request, res: Response, next: N
       return
     }
 
-    const rolePermissions = await rolePermissionService.getAllRolePermissions(venueId)
+    // La Apariencia de los puestos sólo para quien puede leerla (`role-config:read`, lo que pide `/role-config`; Codex r18 #4).
+    const userId = (req as unknown as { authContext?: { userId?: string } }).authContext?.userId
+    const verApariencia = userId ? accesoConcede(await getUserAccess(userId, venueId), 'role-config:read') : false
+    const rolePermissions = await rolePermissionService.getAllRolePermissions(venueId, { verApariencia })
 
     res.status(200).json({
       success: true,
@@ -54,7 +97,7 @@ export async function getRolePermissions(req: Request, res: Response, next: Next
       return
     }
 
-    const rolePermission = await rolePermissionService.getRolePermissions(venueId, role as StaffRole)
+    const rolePermission = await rolePermissionService.getRolePermissionsParaElEditor(venueId, role as StaffRole)
 
     res.status(200).json({
       success: true,
@@ -86,6 +129,47 @@ export async function updateRolePermissions(req: Request, res: Response, next: N
 
     if (!venueId || !role) {
       res.status(400).json({ error: 'venueId and role are required' })
+      return
+    }
+
+    // «Permisos como Square» (hz:e255fb63:D3), fase 3: el editor nuevo manda `cambios` (sólo lo que el dueño tocó) y `version`;
+    // se guarda como lista exacta. Sin la marca de la migración, el servicio contesta 409 EDITOR_DESACTUALIZADO.
+    if (req.body?.cambios !== undefined) {
+      if (!Object.values(StaffRole).includes(role as StaffRole)) {
+        res.status(400).json({ error: 'Puesto inválido', code: 'CAMBIOS_INVALIDOS' })
+        return
+      }
+      const cuerpo = cuerpoConCambios.safeParse(req.body)
+      if (!cuerpo.success) {
+        res
+          .status(400)
+          .json({ error: cuerpo.error.issues[0]?.message ?? 'Los cambios no tienen la forma esperada', code: 'CAMBIOS_INVALIDOS' })
+        return
+      }
+      const result = await rolePermissionService.guardarCambiosDelPuesto({
+        venueId,
+        role: role as StaffRole,
+        cambios: cuerpo.data.cambios,
+        version: cuerpo.data.version,
+        modifiedById,
+        modifierRole,
+        ...(cuerpo.data.apariencia !== undefined ? { apariencia: cuerpo.data.apariencia } : {}),
+        ...(cuerpo.data.versionApariencia !== undefined ? { versionApariencia: cuerpo.data.versionApariencia } : {}),
+      })
+      // Como el GET: la Apariencia guardada sólo vuelve a quien puede leerla (Codex r19 #2); la versión sí, para el siguiente guardado.
+      // Lo guardado ya está confirmado: si esa lectura falla, se contesta 200 sin la Apariencia, nunca un error (Codex r20 #7).
+      const puedeLeerApariencia =
+        'apariencia' in result &&
+        (await getUserAccess(modifiedById, venueId).then(
+          acceso => accesoConcede(acceso, 'role-config:read'),
+          () => false,
+        ))
+      if ('apariencia' in result && !puedeLeerApariencia) {
+        const { apariencia: _oculta, ...sinApariencia } = result
+        res.status(200).json({ success: true, message: 'Permisos guardados', data: sinApariencia })
+        return
+      }
+      res.status(200).json({ success: true, message: 'Permisos guardados', data: result })
       return
     }
 
@@ -160,11 +244,27 @@ export async function deleteRolePermissions(req: Request, res: Response, next: N
       return
     }
 
+    // «Restablecer» del editor nuevo manda la versión que vio (la del GET); el panel viejo no manda nada.
+    const version = req.query?.version
+    if (version !== undefined && (typeof version !== 'string' || version === '')) {
+      res.status(400).json({ error: 'La versión de los permisos no es válida. Recarga la página.', code: 'CAMBIOS_INVALIDOS' })
+      return
+    }
+
+    // D12, rumbo C (Codex r18 #1): también la versión de la Apariencia que vio, si la manda (campo nuevo y opcional).
+    const versionApariencia = req.query?.versionApariencia
+    if (versionApariencia !== undefined && (typeof versionApariencia !== 'string' || versionApariencia === '')) {
+      res.status(400).json({ error: 'La versión de la apariencia no es válida. Recarga la página.', code: 'CAMBIOS_INVALIDOS' })
+      return
+    }
+
     const result = await rolePermissionService.deleteRolePermissions(
       venueId,
       role as StaffRole,
       modifierRole as StaffRole,
       (req as any).authContext?.userId,
+      version,
+      versionApariencia,
     )
 
     logger.info(`Role permissions deleted (reverted to defaults)`, {

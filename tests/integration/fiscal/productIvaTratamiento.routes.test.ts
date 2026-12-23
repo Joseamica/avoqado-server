@@ -57,19 +57,17 @@ describe('PUT /mobile/venues/:venueId/products/:productId — IVA por producto (
   })
 
   afterAll(async () => {
-    try {
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.venueIvaPorProducto.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { staffId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-      await prisma.staff.deleteMany({ where: { id: staffId } })
-    } catch {
-      /* fixtures */
-    }
     await new Promise<void>(listo => server.close(() => listo()))
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !staffId || !venueId) return
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.venueIvaPorProducto.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { staffId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
   })
 
   it('taxRate:0 sobre IVA_16 con la bandera apagada ⇒ 409 IVA_POR_PRODUCTO_APAGADO (nunca 500)', async () => {

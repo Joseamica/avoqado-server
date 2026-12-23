@@ -1098,7 +1098,31 @@ describe('Stripe Service - Comprehensive Tests', () => {
           pausedUntil: null,
           // D5: un cupón sin su detalle (sólo id) no se adivina: se muestra el precio de lista.
           descuento: null,
+          // Planes editables (B2, Task 7): una suscripción de hoy no es una prueba sin tarjeta y no lee nada más de Stripe (sin
+          // `conTarjeta`, la tarjeta ni se pide: `faltaTarjeta` y `tarjetaQueCobrara` no vienen).
+          sinTarjeta: false,
+          trialEnd: null,
+          // `cancel_at_period_end`: al terminar no se cobrará.
+          noHabraCobro: true,
         })
+      })
+
+      it('B4: trialDays sale de trial_end − trial_start de ESA suscripción (14 días), y no viene sin prueba', async () => {
+        const start = 1735689600
+        mockStripeInstance.subscriptions.retrieve.mockResolvedValueOnce({
+          id: 'sub_plan_pro',
+          status: 'trialing',
+          trial_start: start,
+          trial_end: start + 14 * 86400,
+          items: { data: [{ price: { recurring: { interval: 'month' }, unit_amount: 115884 } }] },
+        })
+        expect((await stripeService.retrievePlanSubscription('sub_plan_pro')).trialDays).toBe(14)
+        mockStripeInstance.subscriptions.retrieve.mockResolvedValueOnce({
+          id: 'sub_plan_pro',
+          status: 'active',
+          items: { data: [{ price: { recurring: { interval: 'month' }, unit_amount: 115884 } }] },
+        })
+        expect(await stripeService.retrievePlanSubscription('sub_plan_pro')).not.toHaveProperty('trialDays')
       })
 
       it('C5 (la B): con tiempo máximo, UNA llamada con ese tiempo y sin reintentos (ni los de retry ni los del SDK)', async () => {
@@ -1267,6 +1291,9 @@ describe('Stripe Service - Comprehensive Tests', () => {
           grossAmountCents: null,
           pausedUntil: null,
           descuento: null,
+          sinTarjeta: false,
+          trialEnd: null,
+          noHabraCobro: false,
         })
       })
 

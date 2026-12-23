@@ -40,6 +40,12 @@ jest.mock('@/services/stripe.service', () => ({
   entregarSuscripcionDePlan: jest.fn().mockResolvedValue(null),
   suscripcionVigente: jest.fn(),
 }))
+// Planes libres B3: the seat cap is now read INSIDE executeSeatReconciliation's transaction, which this minimal prisma mock
+// lacks. The reconciliation's own behavior is covered by seatReconciliation.service.test.ts (as in the sibling webhook tests).
+jest.mock('@/services/dashboard/seatReconciliation.service', () => ({
+  __esModule: true,
+  executeSeatReconciliation: jest.fn().mockResolvedValue(0),
+}))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
@@ -289,9 +295,20 @@ describe('qué estado de Stripe autoriza qué', () => {
   it('🔴 un registro CANCELADO (active:false, sin suspensión) SÍ se consulta antes de reactivar', async () => {
     ;(prisma.venueFeature.findFirst as jest.Mock).mockResolvedValue({ ...planSuspendido, active: false, suspendedAt: null })
     const { suscripcionVigente } = await import('@/services/stripe.service')
-    ;(suscripcionVigente as jest.Mock).mockResolvedValue({ status: 'canceled', trialEnd: null, items: [], itemsCompletos: true })
+    // hz:e0fc2249:D1: la factura «antigua» se pagó ANTES de que terminara (si se pagara después, abre caso: ver facturaTrasCancelar).
+    const terminadaEn = new Date('2026-09-10T00:00:00Z')
+    ;(suscripcionVigente as jest.Mock).mockResolvedValue({
+      status: 'canceled',
+      trialEnd: null,
+      terminadaEn,
+      items: [],
+      itemsCompletos: true,
+    })
 
-    await handleInvoicePaymentSucceeded({ ...facturaPagada } as never)
+    await handleInvoicePaymentSucceeded({
+      ...facturaPagada,
+      status_transitions: { paid_at: terminadaEn.getTime() / 1000 - 86_400 },
+    } as never)
 
     expect(suscripcionVigente).toHaveBeenCalled()
     expect(prisma.venueFeature.updateMany).not.toHaveBeenCalled()

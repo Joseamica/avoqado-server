@@ -13,6 +13,9 @@ import { cancelDeliveryOrder } from '@/services/delivery-channels/core/cancelDel
 import { normalizeRappiOrder } from '@/services/delivery-channels/providers/rappi/rappi.mapper'
 import { getOrder, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { notificarConciliacionDeReparto } from '@/services/shared/avisoDeRappiEfectivo'
+import { generateAndStoreReceipt } from '@/services/dashboard/receipt.dashboard.service'
+import { generateDigitalReceipt } from '@/services/tpv/digitalReceipt.tpv.service'
+import pedidoPagadoEnLaApp from '../../unit/services/delivery-channels/fixtures/rappi/sandbox/new-order-full-delivery-nuestro-menu.json'
 import pedido881655210 from '../../unit/services/delivery-channels/fixtures/rappi/sandbox/new-order-marketplace-efectivo.json'
 
 jest.setTimeout(60_000)
@@ -58,34 +61,35 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
 
   afterAll(async () => {
     if (!venueId || !orgId) return
-    try {
-      const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
-      const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
-      await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
-      await prisma.notification.deleteMany({ where: { venueId } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.venueTransaction.deleteMany({ where: { venueId } })
-      await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.digitalReceipt.deleteMany({ where: { paymentId: { in: pagos } } })
-      await prisma.payment.deleteMany({ where: { venueId } })
-      await prisma.inventoryPosting.deleteMany({ where: { venueId } })
-      await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
-      await prisma.kdsOrder.deleteMany({ where: { venueId } })
-      await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
-      await prisma.order.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
-      await prisma.venueTenderType.deleteMany({ where: { venueId } })
-      await prisma.product.deleteMany({ where: { venueId } })
-      await prisma.menuCategory.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { venueId } })
-      if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
-      await prisma.venue.deleteMany({ where: { id: venueId } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-    } catch (e) {
-      console.error(`cobro-it ${sufijo}: la limpieza falló (quedaron filas propias)`, e)
-    }
+    // Sin `try/catch` a propósito: si la limpieza falla, `afterAll` lanza y jest pone el archivo en rojo. Antes el error se
+    // tragaba y las filas propias se quedaban en la base de pruebas sin que nadie lo viera (hz:52819893:D13).
+    const ids = (await prisma.order.findMany({ where: { venueId }, select: { id: true } })).map(o => o.id)
+    const pagos = (await prisma.payment.findMany({ where: { venueId }, select: { id: true } })).map(p => p.id)
+    await prisma.deliveryOrderEvent.deleteMany({ where: { venueId } })
+    await prisma.notification.deleteMany({ where: { venueId } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.venueTransaction.deleteMany({ where: { venueId } })
+    await prisma.paymentEffect.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.digitalReceipt.deleteMany({ where: { paymentId: { in: pagos } } })
+    await prisma.payment.deleteMany({ where: { venueId } })
+    await prisma.inventoryPosting.deleteMany({ where: { venueId } })
+    await prisma.orderItemModifier.deleteMany({ where: { orderItem: { orderId: { in: ids } } } })
+    await prisma.kdsOrder.deleteMany({ where: { venueId } })
+    await prisma.orderItem.deleteMany({ where: { orderId: { in: ids } } })
+    await prisma.cfdiGlobalOrden.deleteMany({ where: { cfdi: { venueId } } })
+    await prisma.cfdi.deleteMany({ where: { venueId } })
+    await prisma.fiscalEmisor.deleteMany({ where: { venueId } })
+    await prisma.order.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueTenderTypeRevision.deleteMany({ where: { venueId } })
+    await prisma.venueTenderType.deleteMany({ where: { venueId } })
+    await prisma.product.deleteMany({ where: { venueId } })
+    await prisma.menuCategory.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { venueId } })
+    if (staffId) await prisma.staff.deleteMany({ where: { id: staffId } })
+    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
   })
 
   /** El pedido real, con folio propio (y cambios opcionales al payload crudo). */
@@ -312,6 +316,134 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
         where: { venueId: venueId!, recipientId: staffId!, metadata: { path: ['orderId'], equals: orderId } },
       }),
     ).toBe(1)
+  })
+
+  // La entrada guarda ese cobro sin nombre, sólo con el código de la app: el recibo decía «Otro método».
+  it.each([
+    ['del panel', generateAndStoreReceipt],
+    ['de la terminal', generateDigitalReceipt],
+  ])('🔴 hz:9509ef76:D4: lo pagado en la app dice «Rappi» en el recibo %s y en la cuenta del POS', async (_n, crearRecibo) => {
+    const raw = JSON.parse(JSON.stringify(pedidoPagadoEnLaApp))
+    raw.order_detail.order_id = `${raw.order_detail.order_id}-${sufijo}-${++n}`
+    const { order } = await ingestDeliveryOrder(normalizeRappiOrder(raw, { calibradas: new Set(['delivery']) } as any), link)
+    const [cobro] = await pagosDe(order.id)
+    expect(cobro).toMatchObject({ method: 'OTHER', tenderLabel: null, externalSource: 'RAPPI' })
+
+    const recibo = await crearRecibo(cobro.id)
+    expect((recibo.dataSnapshot as any).payment).toMatchObject({ method: 'OTHER', tenderLabel: 'Rappi' })
+    expect((await getOrder(venueId!, order.id)).payments).toMatchObject([{ method: 'OTHER', tenderLabel: 'Rappi' }])
+  })
+
+  // hz:e1c9f36f:D4, Codex r4 #2: lo pagado en la app se puede facturar antes de entregarlo. Si se cancela, alguien tiene que cancelar la factura.
+  it.each([
+    ['vigente', { status: 'STAMPED' }, 1],
+    // Codex r6 #2: se está timbrando. El aviso no puede decir que ya está vigente: puede que nunca se timbre.
+    ['a medio timbrar', { status: 'STAMPING' }, 1],
+    ['ya cancelada ante el SAT', { status: 'CANCELLED', cancelStatus: 'ACCEPTED' }, 0],
+  ] as const)(
+    '🔴 la app cancela un pedido con su factura %s ⇒ el aviso sale una vez, aunque se repita, sólo si sigue vigente',
+    async (_n, estado, avisos) => {
+      const orderId = await pedido()
+      const emisor = await prisma.fiscalEmisor.create({
+        data: {
+          venueId: venueId!,
+          rfc: `AAA${String(++n).padStart(6, '0')}AA0`,
+          legalName: 'Emisor',
+          regimenFiscal: '601',
+          lugarExpedicion: '01000',
+        },
+      })
+      await prisma.cfdi.create({
+        data: {
+          venueId: venueId!,
+          orderId,
+          fiscalEmisorId: emisor.id,
+          flow: 'STAFF_B',
+          protocoloIva: 1, // `Cfdi_heredada_solo_terminada`
+          receptorRfc: 'XAXX010101000',
+          receptorNombre: 'Cliente',
+          receptorRegimen: '616',
+          receptorCp: '01000',
+          usoCfdi: 'S01',
+          formaPago: '31',
+          metodoPago: 'PUE',
+          subtotalCents: 15086,
+          taxCents: 2414,
+          totalCents: 17500,
+          serie: 'A',
+          folio: '7',
+          ...estado,
+        },
+      })
+      const folio = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).externalId!.split(':')[1]
+      await cancelDeliveryOrder(folio, DeliveryProvider.RAPPI, 'qa')
+      await cancelDeliveryOrder(folio, DeliveryProvider.RAPPI, 'qa')
+      await new Promise(r => setTimeout(r, 300))
+      const recibidos = await prisma.notification.findMany({
+        where: { venueId: venueId!, recipientId: staffId!, metadata: { path: ['orderId'], equals: orderId } },
+        select: { title: true, message: true },
+      })
+      expect(recibidos).toHaveLength(avisos)
+      if (avisos) {
+        expect(recibidos[0].message).toContain(`Pedido ${folio}, factura A-7.`)
+        expect(recibidos[0].message).toContain('si su factura ya está timbrada y la venta no se hizo')
+        expect(recibidos[0].message).toContain('03 - No se llevó a cabo la operación')
+        expect(recibidos[0].title).toBe('Se canceló un pedido con factura')
+      }
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('CANCELLED')
+    },
+  )
+
+  // Codex r5 #1 y #3: la venta que ya entró a la global tampoco avisaba, y el dueño de la organización (sin puesto en la sucursal) no lo recibía.
+  it('🔴 la app cancela un pedido que ya está en una factura global ⇒ el aviso la nombra y también le llega al dueño de la organización', async () => {
+    const orderId = await pedido()
+    const duena = await prisma.staff.create({ data: { email: `duena-${sufijo}@t.mx`, firstName: 'Dueña', lastName: 'Org' } })
+    await prisma.staffOrganization.create({ data: { staffId: duena.id, organizationId: orgId!, role: 'OWNER' } })
+    const emisor = await prisma.fiscalEmisor.create({
+      data: {
+        venueId: venueId!,
+        rfc: `AAA${String(++n).padStart(6, '0')}AA0`,
+        legalName: 'E',
+        regimenFiscal: '601',
+        lugarExpedicion: '01000',
+      },
+    })
+    await prisma.cfdi.create({
+      data: {
+        venueId: venueId!,
+        isGlobal: true,
+        manifiestoGlobal: { create: { orderId, huella: 'h' } },
+        fiscalEmisorId: emisor.id,
+        flow: 'STAFF_B',
+        protocoloIva: 1,
+        status: 'STAMPED',
+        serie: 'G',
+        folio: '3',
+        receptorRfc: 'XAXX010101000',
+        receptorNombre: 'PÚBLICO EN GENERAL',
+        receptorRegimen: '616',
+        receptorCp: '01000',
+        usoCfdi: 'S01',
+        formaPago: '31',
+        metodoPago: 'PUE',
+        subtotalCents: 15086,
+        taxCents: 2414,
+        totalCents: 17500,
+      },
+    })
+    const folio = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).externalId!.split(':')[1]
+    await cancelDeliveryOrder(folio, DeliveryProvider.RAPPI, 'qa')
+    await new Promise(r => setTimeout(r, 300))
+    const recibidos = await prisma.notification.findMany({
+      where: { venueId: venueId!, entityId: orderId },
+      select: { recipientId: true, message: true },
+    })
+    expect(recibidos.map(r => r.recipientId).sort()).toEqual([staffId, duena.id].sort())
+    expect(recibidos[0].message).toContain(`Pedido ${folio}, factura G-3.`)
+    expect(recibidos[0].message).toContain('la factura global de su periodo')
+    await prisma.staffOrganization.deleteMany({ where: { staffId: duena.id } })
+    await prisma.notification.deleteMany({ where: { recipientId: duena.id } })
+    await prisma.staff.delete({ where: { id: duena.id } })
   })
 
   it('código r2: dos avisos A LA VEZ del mismo pedido y motivo dejan UNA sola notificación por persona', async () => {

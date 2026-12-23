@@ -9,6 +9,15 @@ import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import { exigirQueSePuedaConceder } from '@/services/access/concederPlan'
 import { utcTs } from '@/utils/sqlDates'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
+import {
+  cobroEnCursoSiVencio,
+  exigirSinObligacionLocal,
+  TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
+  tomarCandadosDelPlan,
+} from '@/services/planesLibres/planQueManda'
+import { recalcularTrasElClasico } from '@/services/superadmin/subscription.service'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
 
 // ===== PRODUCTION VENUE FILTER =====
 // Excludes demo/trial venues (LIVE_DEMO, TRIAL) from analytics to prevent skewed metrics
@@ -272,6 +281,7 @@ export async function getAllVenuesForSuperadmin(includeDemos = false): Promise<S
     // mantenemos ambos en la query y priorizamos OWNER al elegir).
     const venues = await prisma.venue.findMany({
       where: includeDemos ? undefined : PRODUCTION_VENUE_FILTER,
+      omit: { idDocumentUrl: false, taxDocumentUrl: false }, // sólo para hasKycDocs (hz:9ec1f8a5:D2)
       include: {
         organization: {
           select: { id: true, name: true, email: true, phone: true },
@@ -527,6 +537,7 @@ export async function suspendVenueByAdmin(venueId: string, reason: string, suspe
     })
     if (escrito === 'ya-estaba') return
 
+    void conciliarSinFrenar(venueId) // hz:627e2d60:D8: detiene la renovación del plan
     logger.info(`Venue ${venue.name} (${venueId}) suspended by admin ${suspendedBy}. Reason: ${reason}`)
 
     logAction({
@@ -574,6 +585,7 @@ export async function reactivateVenueByAdmin(venueId: string, reactivatedBy: str
     })
     if (escrito === 'ya-estaba') return
 
+    void conciliarSinFrenar(venueId) // hz:627e2d60:D8: regresa la renovación del plan
     logger.info(`Venue ${venue.name} (${venueId}) reactivated by ${reactivatedBy}`)
 
     logAction({
@@ -643,6 +655,7 @@ export async function changeVenueStatus(
     })
     if (escrito === 'ya-estaba') return
 
+    void conciliarSinFrenar(venueId) // hz:627e2d60:D8: la renovación del plan sigue al estado
     logger.info(`Venue ${venue.name} (${venueId}) status changed from ${venue.status} to ${newStatus} by ${changedBy}`, {
       reason,
     })
@@ -767,6 +780,20 @@ export async function enableFeatureForVenue(venueId: string, featureCode: string
 }
 
 /**
+ * 🔴 Codex C2: el MISMO candado del negocio que la entrega de Stripe y la regla común. Ola 6b: con contratos nuevos, después los candados
+ * del plan (invitaciones → tope), antes de cualquier fila: el orden de todos sus escritores. La marca sólo la escriben ellos, bajo el
+ * candado de obligaciones: leída aquí ya no cambia hasta el commit. Devuelve la marca (quien quita el clásico recalcula con ella).
+ */
+async function candadosDelPlanClasico(tx: Prisma.TransactionClient, venueId: string): Promise<boolean> {
+  await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
+  const [marca] = await tx.$queryRaw<Array<{ conContratosNuevos: boolean }>>`
+    SELECT "conContratosNuevos" FROM "Venue" WHERE id = ${venueId}`
+  if (marca?.conContratosNuevos) await tomarCandadosDelPlan(tx, venueId, { esperar: true })
+  return marca?.conContratosNuevos === true
+}
+
+/**
  * Disable a feature for a venue
  */
 export async function disableFeatureForVenue(venueId: string, featureCode: string, actorId?: string): Promise<void> {
@@ -791,16 +818,34 @@ export async function disableFeatureForVenue(venueId: string, featureCode: strin
     })
     if (!fila) throw new NotFoundError('La función no está activa en este negocio')
     await exigirSinObligacionViva(fila.stripeSubscriptionId, 'desactivar esta función')
-    const { count } = await prisma.venueFeature.updateMany({
-      where: { id: fila.id, stripeSubscriptionId: fila.stripeSubscriptionId },
-      data: {
-        active: false,
-        endDate: new Date(),
-      },
-    })
-    if (count === 0) {
-      throw new ConflictError('La función cambió mientras se desactivaba. Vuelve a intentarlo.', 'SUBSCRIPTION_LINK_CHANGED')
+    const apagar = async (db: Pick<typeof prisma, 'venueFeature'>) => {
+      const { count } = await db.venueFeature.updateMany({
+        where: { id: fila.id, stripeSubscriptionId: fila.stripeSubscriptionId },
+        data: {
+          active: false,
+          endDate: new Date(),
+        },
+      })
+      if (count === 0) {
+        throw new ConflictError('La función cambió mientras se desactivaba. Vuelve a intentarlo.', 'SUBSCRIPTION_LINK_CHANGED')
+      }
     }
+    if (!(PAID_PLAN_TIER_CODES as readonly string[]).includes(feature.code)) await apagar(prisma)
+    else
+      // Ola 7 (Codex b1d r7 #1): apagar PLAN_PRO o PLAN_PREMIUM aquí es «Desactivar plan»: los mismos candados y, con contratos nuevos,
+      // el tier y el aviso del día en la misma transacción. Un negocio sólo clásico termina igual que antes.
+      await prisma
+        .$transaction(
+          async tx => {
+            const conContratosNuevos = await candadosDelPlanClasico(tx, venueId)
+            await apagar(tx)
+            if (conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
+          },
+          { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+        )
+        .catch(e => {
+          throw cobroEnCursoSiVencio(e)
+        })
 
     logAction({
       staffId: actorId ?? null,
@@ -865,9 +910,11 @@ export async function grantTrialForVenue(
     // escribir. Una función que NO es plan no puede chocar con nada y sigue por el camino de siempre, sin candado.
     const esPlan = (PAID_PLAN_TIER_CODES as readonly string[]).includes(featureCode)
     const conceder = async (tx: Prisma.TransactionClient) => {
+      let conContratosNuevos = false
       if (esPlan) {
-        await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
+        conContratosNuevos = await candadosDelPlanClasico(tx, venueId)
+        // B4 (E10): una prueba de plan clásica no se da encima de una obligación local. Con el interruptor prendido se pregunta siempre.
+        if (PLANES_LIBRES_LISTOS || conContratosNuevos) await exigirSinObligacionLocal(tx, venueId)
         const filasDePlan = await tx.venueFeature.findMany({
           where: { venueId, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
           select: { featureId: true, active: true, stripeSubscriptionId: true },
@@ -914,8 +961,13 @@ export async function grantTrialForVenue(
             throw error
           })
       }
+      // Ola 8 (Codex b1d r8 #1): con contratos nuevos, dar el clásico cambia el plan que manda: tier y aviso del día, aquí.
+      if (conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
     }
-    if (esPlan) await prisma.$transaction(conceder)
+    if (esPlan)
+      await prisma.$transaction(conceder, { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS }).catch(e => {
+        throw cobroEnCursoSiVencio(e)
+      })
     else await conceder(prisma as unknown as Prisma.TransactionClient)
 
     logger.info(`Granted ${trialDays}-day DB-only trial for ${featureCode} to venue ${venueId}`, {
@@ -977,7 +1029,7 @@ export async function setVenueGrandfathered(venueId: string, value: boolean) {
   })
 
   logger.info(`Venue ${venueId} grandfathered set to ${value}`)
-  return getPlanState(venueId)
+  return getPlanState(venueId, { degradar: true })
 }
 
 /**
@@ -1079,57 +1131,71 @@ export async function assignCompPlan(venueId: string, tier: PlanAdminTier, actor
   const cambio = () =>
     new ConflictError('El plan cambió mientras se asignaba la cortesía. Vuelve a intentarlo.', 'SUBSCRIPTION_LINK_CHANGED')
   const apagadas: { id: string; featureId: string }[] = []
-  await prisma.$transaction(async tx => {
-    // R0 ronda 4 (Codex): dos cortesías simultáneas a tiers distintos leían «no hay filas», creaban cada
-    // una su destino y ninguna apagaba la otra. El candado de la fila del negocio las serializa, y bajo él
-    // se relee: si el plan ya no es el que se validó (una fila nueva, otro vínculo, otro `active`), 409.
-    // 🔴 Codex C2: primero el MISMO candado del negocio que la entrega de Stripe y la regla común (la fila del Venue sola
-    // no serializa con ellas: una entrega podía crear el otro tier mientras la cortesía creaba el suyo).
-    await tx.$executeRaw`SET LOCAL lock_timeout = '15s'`
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`stripe-obligaciones:${venueId}`}))::text`
-    await tx.$queryRaw`SELECT id FROM "Venue" WHERE id = ${venueId} FOR UPDATE`
-    const vigentes = await leerFilas(tx)
-    const huella = (xs: typeof filas) => JSON.stringify(xs.map(x => [x.id, x.featureId, x.active, x.stripeSubscriptionId]))
-    if (huella(vigentes) !== huella(filas)) throw cambio()
+  await prisma
+    .$transaction(
+      async tx => {
+        // R0 ronda 4 (Codex): dos cortesías simultáneas a tiers distintos leían «no hay filas», creaban cada
+        // una su destino y ninguna apagaba la otra. El candado de la fila del negocio las serializa, y bajo él
+        // se relee: si el plan ya no es el que se validó (una fila nueva, otro vínculo, otro `active`), 409.
+        // 🔴 Codex C2: primero el MISMO candado del negocio que la entrega de Stripe y la regla común (la fila del Venue sola
+        // no serializa con ellas: una entrega podía crear el otro tier mientras la cortesía creaba el suyo).
+        const conContratosNuevos = await candadosDelPlanClasico(tx, venueId)
+        const [negocio] = await tx.$queryRaw<Array<{ conContratosNuevos: boolean }>>`
+          SELECT "conContratosNuevos" FROM "Venue" WHERE id = ${venueId} FOR UPDATE`
+        // B4 (E10): una cortesía clásica (Pro o Premium) no se da encima de una obligación local; pasar a Gratis la quita y sí pasa.
+        if (destino && negocio?.conContratosNuevos) await exigirSinObligacionLocal(tx, venueId)
+        const vigentes = await leerFilas(tx)
+        const huella = (xs: typeof filas) => JSON.stringify(xs.map(x => [x.id, x.featureId, x.active, x.stripeSubscriptionId]))
+        if (huella(vigentes) !== huella(filas)) throw cambio()
 
-    for (const f of filas) {
-      if (f.featureId === destino?.id || !f.active) continue
-      const { count } = await tx.venueFeature.updateMany({
-        where: { id: f.id, stripeSubscriptionId: f.stripeSubscriptionId, active: true },
-        data: { active: false, endDate: new Date() },
-      })
-      if (count === 0) throw cambio()
-      apagadas.push(f)
-    }
-    if (!destino) return
-    // El vínculo del destino ya se comprobó que no cobra: se limpia junto con la cobranza, o la fila
-    // seguiría apuntando a una suscripción muerta (y un webhook tardío de ella la tocaría).
-    const cortesia = {
-      active: true,
-      endDate: null,
-      monthlyPrice: destino.monthlyPrice,
-      stripeSubscriptionId: null,
-      stripeSubscriptionItemId: null,
-      suspendedAt: null,
-      gracePeriodEndsAt: null,
-      paymentFailureCount: 0,
-    }
-    const fila = filas.find(f => f.featureId === destino.id)
-    if (fila) {
-      const { count } = await tx.venueFeature.updateMany({
-        where: { id: fila.id, stripeSubscriptionId: fila.stripeSubscriptionId },
-        data: cortesia,
-      })
-      if (count === 0) throw cambio()
-      return
-    }
-    try {
-      await tx.venueFeature.create({ data: { venueId, featureId: destino.id, startDate: new Date(), ...cortesia } })
-    } catch (error: any) {
-      if (error?.code === 'P2002') throw cambio()
-      throw error
-    }
-  })
+        for (const f of filas) {
+          if (f.featureId === destino?.id || !f.active) continue
+          const { count } = await tx.venueFeature.updateMany({
+            where: { id: f.id, stripeSubscriptionId: f.stripeSubscriptionId, active: true },
+            data: { active: false, endDate: new Date() },
+          })
+          if (count === 0) throw cambio()
+          apagadas.push(f)
+        }
+        // Ola 6b y 8: con contratos nuevos, pasar a Gratis o dar Pro/Premium cambia el plan que manda: tier y aviso del día, al final.
+        if (!destino) {
+          if (conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
+          return
+        }
+        // El vínculo del destino ya se comprobó que no cobra: se limpia junto con la cobranza, o la fila
+        // seguiría apuntando a una suscripción muerta (y un webhook tardío de ella la tocaría).
+        const cortesia = {
+          active: true,
+          endDate: null,
+          monthlyPrice: destino.monthlyPrice,
+          stripeSubscriptionId: null,
+          stripeSubscriptionItemId: null,
+          suspendedAt: null,
+          gracePeriodEndsAt: null,
+          paymentFailureCount: 0,
+        }
+        const fila = filas.find(f => f.featureId === destino.id)
+        if (fila) {
+          const { count } = await tx.venueFeature.updateMany({
+            where: { id: fila.id, stripeSubscriptionId: fila.stripeSubscriptionId },
+            data: cortesia,
+          })
+          if (count === 0) throw cambio()
+        } else {
+          try {
+            await tx.venueFeature.create({ data: { venueId, featureId: destino.id, startDate: new Date(), ...cortesia } })
+          } catch (error: any) {
+            if (error?.code === 'P2002') throw cambio()
+            throw error
+          }
+        }
+        if (conContratosNuevos) await recalcularTrasElClasico(tx, venueId)
+      },
+      { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+    )
+    .catch(e => {
+      throw cobroEnCursoSiVencio(e)
+    })
 
   // Auditoría DESPUÉS de confirmar: una transacción revertida no deja rastro de un cambio que no ocurrió.
   for (const f of apagadas) {
@@ -1154,7 +1220,7 @@ export async function assignCompPlan(venueId: string, tier: PlanAdminTier, actor
   logger.info(`Comp plan ${tier} assigned to venue ${venueId} (no Stripe, no expiry)`)
   // D1: con el plan ya regalado, quien se quedó en la pantalla de la tarjeta sale del alta (nunca deshace el regalo).
   if (destino) await terminarAltaPorPlanRegalado(venueId, actorId)
-  return getPlanState(venueId)
+  return getPlanState(venueId, { degradar: true })
 }
 
 /**
@@ -1186,7 +1252,7 @@ export async function extendPlanTrial(venueId: string, tier: PlanAdminTrialTier,
   })
 
   logger.info(`Plan trial extended for venue ${venueId}: ${tier} +${days}d`)
-  return getPlanState(venueId)
+  return getPlanState(venueId, { degradar: true })
 }
 
 /**

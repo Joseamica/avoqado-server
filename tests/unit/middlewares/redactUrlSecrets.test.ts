@@ -35,6 +35,14 @@ describe('redactUrlSecrets', () => {
     expect(r).toContain('intent=%5Bredactado%5D')
   })
 
+  it('🔴 Planes libres (Codex código r1 #4): redacta la `liga` de un plan oculto; el resto de la consulta queda legible', () => {
+    const r = redactUrlSecrets('/api/v1/onboarding/organizations/org_1/progress?liga=ligaDePlanOculto_12345&step=plan')
+    expect(r).not.toContain('ligaDePlanOculto_12345')
+    expect(r).toContain('liga=%5Bredactado%5D')
+    expect(r).toContain('step=plan')
+    expect(redactUrlSecrets('/api/v1/public/plan-offer?LIGA=otraLiga_000000000001')).not.toContain('otraLiga_000000000001')
+  })
+
   it('🔴 redacta el `hmac` del callback de Shopify; el resto de la consulta queda legible', () => {
     const hmac = '700e2dadb827fcc8609e9d5ce208b2e9cdaab9df07390d2cbca10d7c328fc4bf'
     const r = redactUrlSecrets(`/api/v1/shopify/oauth/callback?code=c1&hmac=${hmac}&shop=t.myshopify.com&state=s&timestamp=1`)
@@ -120,5 +128,11 @@ describe('redactUrlSecrets', () => {
     const ruta = '/api/v1/mobile/venues/v1/gift-cards/cm2k9x0ab0001c912abcdefgh/resend'
     expect(redactUrlSecrets(ruta)).toBe(ruta)
     expect(redactUrlSecrets('/api/v1/public/gift-cards')).toBe('/api/v1/public/gift-cards')
+  })
+
+  it('🔴 el código de la invitación al pedir la liga de Google no llega al log (hz:77148fd2:D2)', () => {
+    expect(redactUrlSecrets('/api/v1/dashboard/auth/google/url?invitationToken=ckinvitaciona0000000000000')).toBe(
+      '/api/v1/dashboard/auth/google/url?invitationToken=%5Bredactado%5D',
+    )
   })
 })

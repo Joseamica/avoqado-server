@@ -1,3 +1,5 @@
+import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import type Stripe from 'stripe'
 import { PlanRenewalReminderJob, TOPE_PRUEBAS, diasParaAvisar, tocaAvisoDePruebaSinCobro } from '@/jobs/plan-renewal-reminder.job'
 import { montoDelSiguienteCobro, noHabraCobro } from '@/services/billing/siguienteCobro'
@@ -7,6 +9,7 @@ import prisma from '@/utils/prismaClient'
 import emailService from '@/services/email.service'
 import * as planNotification from '@/services/access/planNotification.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
+import { getDestinatariosDelAlta } from '@/services/superadmin/platformSettings.service'
 
 // Make retry transparent: just invoke the wrapped fn (deterministic, no backoff).
 jest.mock('@/utils/retry', () => ({
@@ -38,6 +41,11 @@ const mockCreatePreview = stripeMock.__createPreview
 jest.mock('@/services/access/planNotification.service', () => ({
   __esModule: true,
   resolvePlanNotificationTarget: jest.fn(),
+}))
+
+jest.mock('@/services/superadmin/platformSettings.service', () => ({
+  __esModule: true,
+  getDestinatariosDelAlta: jest.fn(),
 }))
 
 jest.mock('@/services/dashboard/planState.service', () => ({
@@ -251,6 +259,24 @@ describe('PlanRenewalReminderJob.runNow', () => {
       where: { id: 'vf1' },
       data: { renewalReminderSentAt: expect.any(Date) },
     })
+  })
+
+  it('B4: con la v2 «Plus» el recordatorio de renovación dice Plus (y Premium sigue Premium); sin versión, Pro', async () => {
+    const pointer = (mockPrisma as any).planOfferPointer.findUnique as jest.Mock
+    pointer.mockResolvedValue(punteroA('ver_v2', 2, definicionDePrueba({ ids: idsDeLaVersion('v2'), nombres: { PRO: 'Plus' } })))
+    mockPrisma.venueFeature.findMany.mockResolvedValue([row()])
+    mockRetrieve.mockResolvedValue(stripeSub(8))
+    await new PlanRenewalReminderJob().runNow()
+    expect(sendSpy.mock.calls[0][1]).toMatchObject({ planName: 'Plus' })
+    sendSpy.mockClear()
+    mockPrisma.venueFeature.findMany.mockResolvedValue([row({ feature: { code: 'PLAN_PREMIUM' } })])
+    await new PlanRenewalReminderJob().runNow()
+    expect(sendSpy.mock.calls[0][1]).toMatchObject({ planName: 'Premium' })
+    sendSpy.mockClear()
+    pointer.mockResolvedValue(null)
+    mockPrisma.venueFeature.findMany.mockResolvedValue([row()])
+    await new PlanRenewalReminderJob().runNow()
+    expect(sendSpy.mock.calls[0][1]).toMatchObject({ planName: 'Pro' })
   })
 
   it('trialing PLAN_PREMIUM 8 days out → isTrialEnd, planName Premium, preview amount (not the $0 trial invoice)', async () => {
@@ -646,6 +672,19 @@ describe('PlanRenewalReminderJob.runNow — pruebas regaladas sin tarjeta', () =
     renewalSpy.mockRestore()
   })
 
+  it('M6: con la v2 «Plus» el aviso de la prueba regalada dice Plus (y Premium, Premium)', async () => {
+    const pointer = (mockPrisma as any).planOfferPointer.findUnique as jest.Mock
+    pointer.mockResolvedValue(punteroA('ver_v2', 2, definicionDePrueba({ ids: idsDeLaVersion('v2'), nombres: { PRO: 'Plus' } })))
+    conPruebas([prueba()])
+    await new PlanRenewalReminderJob().runNow()
+    expect(freeSpy.mock.calls[0][1]).toMatchObject({ planName: 'Plus' })
+    freeSpy.mockClear()
+    conPruebas([prueba({ feature: { code: 'PLAN_PREMIUM' } })])
+    await new PlanRenewalReminderJob().runNow()
+    expect(freeSpy.mock.calls[0][1]).toMatchObject({ planName: 'Premium' })
+    pointer.mockResolvedValue(null)
+  })
+
   it('lee sólo planes activos sin Stripe de negocios activos, que vencen en <9 días y faltan por avisar para SU fecha, con tope', async () => {
     conPruebas([])
     await new PlanRenewalReminderJob().runNow()
@@ -690,6 +729,7 @@ describe('PlanRenewalReminderJob.runNow — pruebas regaladas sin tarjeta', () =
       venueName: 'Taqueria El Patio',
       endDate: FIN,
       planName: 'Pro',
+      freeName: 'Gratis',
       timeZone: 'America/Mexico_City',
       idempotencyKey: `prueba-regalada:vf9:${FIN.toISOString()}`,
       // D3: con ≥ 72 h todavía puede quedarse con su plan desde Facturación.
@@ -851,6 +891,73 @@ describe('PlanRenewalReminderJob.runNow — pruebas regaladas sin tarjeta', () =
     expect(freeSpy).not.toHaveBeenCalled()
   })
 
+  // Ola 13 (Codex b1d r13 #2): `getPlanState` ve el contrato nuevo, pero su `origin` sigue siendo el clásico. En un negocio con contratos
+  // nuevos, «pasas a Gratis» sólo si al terminar la prueba no manda otro plan, según el lector (estricto). Sin la marca, como siempre.
+  describe('ola 13 · negocio con contratos nuevos', () => {
+    const p = prisma as unknown as { contratoLocal: { findMany: jest.Mock }; planOfferVersion: { findMany: jest.Mock } }
+    const marcada = () =>
+      prueba({ venue: { slug: 'taqueria-el-patio', timezone: 'America/Mexico_City', status: 'ACTIVE', conContratosNuevos: true } })
+    // Una cortesía Premium que el SUPERADMIN dio ayer, hasta 20 días después de la prueba.
+    const premium = (o: Record<string, unknown> = {}) => ({
+      id: 'clocal00000000000cortesia1',
+      venueId: 'v9',
+      tipo: 'CORTESIA',
+      planId: 'PREMIUM',
+      ofertaNumero: 1,
+      featureCodes: [...REPARTO_V1.PREMIUM],
+      seatCap: null,
+      startsAt: new Date(NOW - DAY),
+      endsAt: new Date(FIN.getTime() + 20 * DAY),
+      endedAt: null,
+      ...o,
+    })
+    const conVersionUno = () => p.planOfferVersion.findMany.mockResolvedValueOnce([{ id: 'cv1', number: 1, definition: versionUno() }])
+
+    it('una cortesía Premium hasta después de la prueba Pro → no se le dice que pasa a Gratis, ni se sella', async () => {
+      conPruebas([marcada()])
+      p.contratoLocal.findMany.mockResolvedValueOnce([premium()])
+      conVersionUno()
+      await new PlanRenewalReminderJob().runNow()
+      expect(p.contratoLocal.findMany.mock.calls[0][0]).toMatchObject({ where: { venueId: { in: ['v9'] } } })
+      expect(freeSpy).not.toHaveBeenCalled()
+      expect(mockPrisma.venueFeature.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('la prueba sola → el mismo correo de siempre, y se sella', async () => {
+      conPruebas([marcada()])
+      await new PlanRenewalReminderJob().runNow()
+      expect(freeSpy).toHaveBeenCalledTimes(1)
+      expect(freeSpy.mock.calls[0][1]).toMatchObject({ endDate: FIN, planName: 'Pro', freeName: 'Gratis' })
+      expect(mockPrisma.venueFeature.updateMany).toHaveBeenCalledWith({
+        where: { id: 'vf9', stripeSubscriptionId: null, endDate: FIN },
+        data: { freeTrialNoticeFor: FIN },
+      })
+    })
+
+    it('la lectura no sale completa (la versión del contrato no se lee) → sin correo ni sello; la siguiente corrida lo repite', async () => {
+      conPruebas([marcada()])
+      p.contratoLocal.findMany.mockResolvedValueOnce([premium({ ofertaNumero: 77 })])
+      p.planOfferVersion.findMany.mockResolvedValueOnce([])
+      await new PlanRenewalReminderJob().runNow()
+      expect(freeSpy).not.toHaveBeenCalled()
+      expect(mockPrisma.venueFeature.updateMany).not.toHaveBeenCalled()
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('free-trial reminder failed'),
+        expect.objectContaining({ venueFeatureId: 'vf9' }),
+      )
+    })
+
+    it('sin la marca, el lector ni se consulta: el mismo correo de siempre', async () => {
+      conPruebas([prueba()])
+      await new PlanRenewalReminderJob().runNow()
+      const delLector = p.contratoLocal.findMany.mock.calls.filter(
+        c => (c[0] as { where?: { venueId?: { in?: unknown } } })?.where?.venueId?.in,
+      )
+      expect(delLector).toEqual([])
+      expect(freeSpy).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('D3: con menos de 3 días el botón ya no lleva a Facturación (ahí ya no se ofrece), sino a escribirnos', async () => {
     const pronto = new Date(NOW + 2 * DAY)
     conPruebas([prueba({ endDate: pronto })])
@@ -1009,6 +1116,120 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
       expect(trialFreeSpy).not.toHaveBeenCalled()
       expect(renewalSpy).toHaveBeenCalledTimes(1)
       expect(renewalSpy.mock.calls[0][1]).toMatchObject({ isTrialEnd: true, amountCents: 115884 })
+    })
+
+    // Sólo se finge la fecha: las promesas y los mocks siguen reales.
+    const FAKE_SOLO_DATE = [
+      'nextTick',
+      'setImmediate',
+      'setTimeout',
+      'setInterval',
+      'clearTimeout',
+      'clearInterval',
+      'clearImmediate',
+      'queueMicrotask',
+      'performance',
+      'hrtime',
+    ] as never
+    describe('anuncio con oferta (pro-599)', () => {
+      const venueFindUnique = (prisma as unknown as { venue: { findUnique: jest.Mock } }).venue.findUnique
+      let sendSpy: jest.SpyInstance
+      const delAnuncio = (campana: string | null) =>
+        venueFindUnique.mockResolvedValue({
+          phone: '5512345678',
+          organization: { phone: null, onboardingProgress: { acquisitionUtm: campana ? { utm_campaign: campana } : null } },
+        })
+      beforeEach(() => {
+        sendSpy = jest.spyOn(emailService, 'sendEmail').mockResolvedValue(true)
+        ;(getDestinatariosDelAlta as jest.Mock).mockResolvedValue(['equipo@x.com'])
+        venueFindUnique.mockReset().mockResolvedValue(null)
+      })
+      afterEach(() => sendSpy.mockRestore())
+      const correr = async () => {
+        porConsulta({ cobros: [row()] })
+        mockRetrieve.mockResolvedValue(pruebaSinCobro(8))
+        await new PlanRenewalReminderJob().runNow()
+      }
+
+      it('con la marca: el cliente recibe el bloque con la liga de WhatsApp y el equipo un correo, una vez', async () => {
+        delAnuncio('pro-599')
+        await correr()
+        const o = trialFreeSpy.mock.calls[0][1].ofertaAnuncio
+        expect(o.pregunta).toContain('Pro a $599 + IVA al mes, para siempre')
+        expect(o.botonLabel).toBe('Escribir por WhatsApp')
+        const u = new URL(o.url)
+        expect(u.origin + u.pathname).toBe('https://avoqado.io/wa')
+        expect(u.searchParams.get('src')).toBe('correo_fin_prueba_pro599')
+        expect(u.searchParams.get('text')).toBe('Hola, quiero Pro a $599 + IVA al mes para siempre (anuncio pro-599)')
+        expect(sendSpy).toHaveBeenCalledTimes(1)
+        const m = sendSpy.mock.calls[0][0]
+        expect(m.to).toBe('equipo@x.com')
+        expect(m.subject).toBe('A Bar casi se le vence la prueba: contáctalo')
+        expect(m.text).toContain('5512345678')
+        expect(m.text).toContain('owner@x.com')
+        expect(m.text).toContain('Vino del anuncio Pro $599')
+        expect(m.idempotencyKey).toMatch(/^aviso-anuncio:v1:\d{4}-\d{2}-\d{2}/)
+      })
+
+      it('sin la marca (o de otra campaña): el correo al cliente queda idéntico y no hay correo interno', async () => {
+        delAnuncio('otra')
+        await correr()
+        expect(trialFreeSpy.mock.calls[0][1]).not.toHaveProperty('ofertaAnuncio')
+        expect(sendSpy).not.toHaveBeenCalled()
+      })
+
+      it('lista de destinatarios vacía: no se manda y se registra; el aviso al cliente sale', async () => {
+        delAnuncio('pro-599')
+        ;(getDestinatariosDelAlta as jest.Mock).mockResolvedValue([])
+        await correr()
+        expect(sendSpy).not.toHaveBeenCalled()
+        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('sin destinatarios'), expect.anything())
+        expect(trialFreeSpy).toHaveBeenCalledTimes(1)
+      })
+
+      it('si falla el correo interno, el aviso al cliente sale una vez y queda sellado', async () => {
+        delAnuncio('pro-599')
+        sendSpy.mockRejectedValue(new Error('boom'))
+        await correr()
+        expect(trialFreeSpy).toHaveBeenCalledTimes(1)
+        expect(mockPrisma.venueFeature.updateMany).toHaveBeenCalledTimes(1)
+      })
+
+      it('🔴 si el sello falla, NO sale el interno (el sello es el candado)', async () => {
+        delAnuncio('pro-599')
+        mockPrisma.venueFeature.updateMany.mockRejectedValue(new Error('db'))
+        await correr()
+        expect(sendSpy).not.toHaveBeenCalled()
+      })
+
+      it('la fecha del interno va en la zona del negocio', async () => {
+        delAnuncio('pro-599')
+        porConsulta({ cobros: [row()] })
+        // Termina a las 22:30 del 20-dic en Monterrey (04:30Z del 21): en CDMX/Monterrey sigue siendo el 20.
+        const finS = Math.floor(new Date('2026-12-21T04:30:00Z').getTime() / 1000)
+        mockRetrieve.mockResolvedValue({ ...pruebaSinCobro(8), current_period_end: finS, current_period_start: finS - 30 * 86400 })
+        jest.useFakeTimers({ now: new Date('2026-12-13T15:00:00Z'), doNotFake: FAKE_SOLO_DATE })
+        await new PlanRenewalReminderJob().runNow()
+        jest.useRealTimers()
+        expect(sendSpy.mock.calls[0][0].text).toContain('20 de diciembre de 2026')
+      })
+
+      it('el dueño apagó sus avisos: el interno sale igual en el primer aviso', async () => {
+        delAnuncio('pro-599')
+        porTipo({ SUBSCRIPTION_CANCELLED: { enabled: false, channels: ['IN_APP', 'EMAIL'] } })
+        await correr()
+        expect(trialFreeSpy).not.toHaveBeenCalled()
+        expect(sendSpy).toHaveBeenCalledTimes(1)
+      })
+
+      it('el segundo aviso (día anterior) no repite el correo interno', async () => {
+        delAnuncio('pro-599')
+        porConsulta({ cobros: [row({ freeTrialNoticeFor: new Date(Date.now() - 7 * DAY) })] })
+        mockRetrieve.mockResolvedValue(pruebaSinCobro(0.5))
+        await new PlanRenewalReminderJob().runNow()
+        expect(trialFreeSpy).toHaveBeenCalledTimes(1)
+        expect(sendSpy).not.toHaveBeenCalled()
+      })
     })
 
     it('Premium que termina sin cobrar → ni aviso de cobro ni «Tu prueba termina» (el Básico es para Pro)', async () => {

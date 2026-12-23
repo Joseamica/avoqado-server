@@ -189,6 +189,37 @@ function recuperador(orderId: string) {
 const sinContacto = { contactos: [], tipo: 'SESION' as const }
 
 describe('«Mi cuenta» se relee después de pagar en caja', () => {
+  // Codex r1 #4 (hz:ca384958:D3): la tienda no ofrece combos (S4); «Mi cuenta» no lo anuncia ni deja que tape a uno de una parte.
+  it('un combo pendiente más viejo no sale como «Premio disponible»: sale el de una parte', async () => {
+    const eva = await clienta('Eva Combo')
+    const [c1, c2] = await Promise.all(
+      [1, 2].map(cycle =>
+        prisma.stampCard.create({
+          data: { customerId: eva.id, venueId, cycle, stampsRequired: 3, stampsEarned: 3, completedAt: new Date() },
+        }),
+      ),
+    )
+    await prisma.stampReward.create({
+      data: {
+        stampCardId: c1.id,
+        customerId: eva.id,
+        venueId,
+        rewardType: 'FREE_PRODUCT',
+        rewardLabel: 'Pan y café',
+        parts: [
+          { tipo: 'PRODUCTO', productId: cuid(), nombre: 'Pan' },
+          { tipo: 'PRODUCTO', productId: cuid(), nombre: 'Café' },
+        ],
+        createdAt: new Date(Date.now() - 60_000),
+      },
+    })
+    const simple = await prisma.stampReward.create({
+      data: { stampCardId: c2.id, customerId: eva.id, venueId, rewardType: 'FIXED_AMOUNT', rewardValue: 30, rewardLabel: 'Café gratis' },
+    })
+    const r: any = await getCustomerPortal(venueId, eva.id, sinContacto)
+    expect(r.premioDisponible).toEqual({ id: simple.id, etiqueta: 'Café gratis' })
+  })
+
   it('paga en caja y al releer «Mi cuenta» ve su sello nuevo y el premio gastado', async () => {
     const ana = await clienta('Ana Caja')
     const cartilla = await prisma.stampCard.create({
@@ -210,7 +241,7 @@ describe('«Mi cuenta» se relee después de pagar en caja', () => {
     expect(antes.puntos).toEqual({ saldo: 0, valor: 0 })
 
     const orden = await folio(ana.id, { online: false })
-    await redeemStampReward(venueId, orden.id, premio.id, { staffId })
+    await redeemStampReward(venueId, orden.id, premio.id, { origen: { tipo: 'PANEL' }, staffId })
     const porCobrar = (await prisma.order.findUniqueOrThrow({ where: { id: orden.id } })).remainingBalance
     expect(porCobrar.toFixed(2)).toBe('70.00')
     await payCashOrder(venueId, orden.id, { amount: 7000, tip: 0, staffId, idempotencyKey: cuid() })
@@ -288,6 +319,53 @@ describe('R3 · descuentos con la vigencia de la asignación Y del catálogo', (
       cursor = p.nextCursor ?? undefined
     } while (cursor)
     expect(vistos.sort()).toEqual(r.items.map(i => i.nombre).sort())
+  })
+})
+
+describe('hz:b0c28cec:D17 v2 · una cuenta anulada o borrada no gasta el tope por clienta ni cuenta en «Usos»', () => {
+  it('«Mi cuenta», el motor de la TPV y «Usos» del panel cuentan sólo sus ventas vivas', async () => {
+    const { getEligibleDiscounts } = await import('@/services/dashboard/discountEngine.service')
+    const { getDiscountById } = await import('@/services/dashboard/discount.dashboard.service')
+    const ana = await clienta('Ana Anulada')
+    const promo = await prisma.discount.create({
+      data: { venueId, name: `uno-por-clienta-${run}`, type: 'PERCENTAGE', value: 10, maxUsesPerCustomer: 1 },
+    })
+    await prisma.customerDiscount.create({ data: { customerId: ana.id, discountId: promo.id } })
+    const usar = async (status: 'CANCELLED' | 'DELETED' | null) => {
+      const o = await folio(ana.id, { online: false })
+      if (status) await prisma.order.update({ where: { id: o.id }, data: { status } })
+      await prisma.orderDiscount.create({
+        data: { orderId: o.id, discountId: promo.id, name: 'usado', type: 'PERCENTAGE', value: 10, amount: 10 },
+      })
+    }
+    const lePareceDisponible = async () => ({
+      portal: (await listarMisDescuentos(venueId, ana.id, {})).items.some(i => i.nombre === promo.name),
+      motor: (await getEligibleDiscounts(venueId, ana.id)).some(d => d.id === promo.id),
+    })
+
+    await usar('CANCELLED')
+    await usar('DELETED')
+    expect(await lePareceDisponible()).toEqual({ portal: true, motor: true })
+    expect(((await getDiscountById(venueId, promo.id)) as any).usage.total).toBe(0)
+
+    await usar(null)
+    expect(await lePareceDisponible()).toEqual({ portal: false, motor: false })
+    expect(((await getDiscountById(venueId, promo.id)) as any).usage.total).toBe(1)
+  })
+
+  it('Codex r5 #3: dos filas del mismo descuento en UNA cuenta (etiqueta + cupón) gastan un solo uso del tope por clienta', async () => {
+    const { getEligibleDiscounts } = await import('@/services/dashboard/discountEngine.service')
+    const bety = await clienta('Bety Dos Filas')
+    const promo = await prisma.discount.create({
+      data: { venueId, name: `dos-por-clienta-${run}`, type: 'PERCENTAGE', value: 10, maxUsesPerCustomer: 2 },
+    })
+    await prisma.customerDiscount.create({ data: { customerId: bety.id, discountId: promo.id } })
+    const o = await folio(bety.id, { online: false })
+    for (const name of ['etiqueta', 'cupon']) {
+      await prisma.orderDiscount.create({ data: { orderId: o.id, discountId: promo.id, name, type: 'PERCENTAGE', value: 10, amount: 10 } })
+    }
+    expect((await listarMisDescuentos(venueId, bety.id, {})).items.some(i => i.nombre === promo.name)).toBe(true)
+    expect((await getEligibleDiscounts(venueId, bety.id)).some(d => d.id === promo.id)).toBe(true)
   })
 })
 

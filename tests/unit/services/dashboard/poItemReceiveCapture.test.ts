@@ -11,7 +11,7 @@
  * so this single insertion covers both flows.
  */
 
-import { logAction } from '@/services/dashboard/activity-log.service'
+import { logAction, type LogActionParams } from '@/services/dashboard/activity-log.service'
 
 // Must mock prisma before importing the service so the module picks up the mock
 jest.mock('@/utils/prismaClient', () => ({
@@ -20,9 +20,11 @@ jest.mock('@/utils/prismaClient', () => ({
     purchaseOrderItem: { findFirst: jest.fn(), update: jest.fn() },
     purchaseOrder: { findUnique: jest.fn(), update: jest.fn() },
     rawMaterial: { update: jest.fn() },
-    stockBatch: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+    stockBatch: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
     rawMaterialMovement: { create: jest.fn() },
     $transaction: jest.fn(),
+    // El saldo bajo candado al recibir (D14, `leerSaldoConCandado`): sin deuda.
+    $queryRaw: jest.fn().mockResolvedValue([{ currentStock: 0 }]),
   },
 }))
 
@@ -44,9 +46,10 @@ const mockedPrisma = prisma as unknown as {
   purchaseOrderItem: { findFirst: jest.Mock; update: jest.Mock }
   purchaseOrder: { findUnique: jest.Mock; update: jest.Mock }
   rawMaterial: { update: jest.Mock }
-  stockBatch: { findFirst: jest.Mock; create: jest.Mock; update: jest.Mock }
+  stockBatch: { findFirst: jest.Mock; findMany: jest.Mock; create: jest.Mock; update: jest.Mock }
   rawMaterialMovement: { create: jest.Mock }
   $transaction: jest.Mock
+  $queryRaw: jest.Mock
 }
 
 const mockLogAction = logAction as jest.Mock
@@ -75,6 +78,7 @@ function makeItem(overrides: Partial<any> = {}) {
     notes: null,
     rawMaterial: {
       id: RM_ID,
+      venueId: VENUE_ID,
       name: 'Tomate',
       unit: 'KILOGRAM',
       currentStock: new Decimal(0),
@@ -98,6 +102,7 @@ function makeTxProxy() {
     rawMaterial: mockedPrisma.rawMaterial,
     stockBatch: mockedPrisma.stockBatch,
     rawMaterialMovement: mockedPrisma.rawMaterialMovement,
+    $queryRaw: mockedPrisma.$queryRaw,
   }
 }
 
@@ -138,6 +143,7 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       quantityReceived: new Decimal(5),
       rawMaterial: {
         id: RM_ID,
+        venueId: VENUE_ID,
         name: 'Tomate',
         unit: 'KILOGRAM',
         currentStock: new Decimal(5),
@@ -151,18 +157,34 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
           initialQuantity: new Decimal(5),
           remainingQuantity: new Decimal(5),
           receivedDate: new Date('2026-01-01'),
+          unit: 'KILOGRAM',
           depletedAt: null,
         },
       ],
     })
 
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
+    // D14 r4: la reversa relee los lotes ya bloqueados (insumo primero, lotes sin esperar).
+    mockedPrisma.stockBatch.findMany.mockResolvedValue([
+      { id: 'batch-existing', status: 'ACTIVE', initialQuantity: new Decimal(5), remainingQuantity: new Decimal(5) },
+    ])
 
     const tx = makeTxProxy()
-    await applyItemReceiveStatusInTx(tx as any, VENUE_ID, PO_ID, ITEM_ID, { receiveStatus: PurchaseOrderItemStatus.DAMAGED }, STAFF_ID)
+    const asientos: LogActionParams[] = []
+    await applyItemReceiveStatusInTx(
+      tx as any,
+      VENUE_ID,
+      PO_ID,
+      ITEM_ID,
+      { receiveStatus: PurchaseOrderItemStatus.DAMAGED },
+      STAFF_ID,
+      asientos,
+      undefined,
+      false,
+    )
 
-    expect(mockLogAction).toHaveBeenCalledTimes(1)
-    expect(mockLogAction).toHaveBeenCalledWith(
+    expect(asientos).toHaveLength(1)
+    expect(asientos).toContainEqual(
       expect.objectContaining({
         action: 'PURCHASE_ORDER_ITEM_RECEIVED',
         entity: 'PurchaseOrder',
@@ -183,6 +205,7 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
 
     const tx = makeTxProxy()
+    const asientos: LogActionParams[] = []
     await applyItemReceiveStatusInTx(
       tx as any,
       VENUE_ID,
@@ -190,9 +213,12 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       ITEM_ID,
       { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 8 },
       STAFF_ID,
+      asientos,
+      undefined,
+      false,
     )
 
-    expect(mockLogAction).toHaveBeenCalledWith(
+    expect(asientos).toContainEqual(
       expect.objectContaining({
         action: 'PURCHASE_ORDER_ITEM_RECEIVED',
         venueId: VENUE_ID,
@@ -214,6 +240,7 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
 
     const tx = makeTxProxy()
+    const asientos: LogActionParams[] = []
     await applyItemReceiveStatusInTx(
       tx as any,
       VENUE_ID,
@@ -221,9 +248,12 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       ITEM_ID,
       { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED },
       STAFF_ID,
+      asientos,
+      undefined,
+      false,
     )
 
-    expect(mockLogAction).toHaveBeenCalledWith(
+    expect(asientos).toContainEqual(
       expect.objectContaining({
         action: 'PURCHASE_ORDER_ITEM_RECEIVED',
         data: expect.objectContaining({
@@ -238,16 +268,20 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
 
     const tx = makeTxProxy()
+    const asientos: LogActionParams[] = []
     await applyItemReceiveStatusInTx(
       tx as any,
       VENUE_ID,
       PO_ID,
       ITEM_ID,
       { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
-      // no staffId
+      undefined, // sin actor
+      asientos,
+      undefined,
+      false,
     )
 
-    expect(mockLogAction).toHaveBeenCalledWith(
+    expect(asientos).toContainEqual(
       expect.objectContaining({
         staffId: null,
       }),
@@ -260,6 +294,7 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(null)
 
     const tx = makeTxProxy()
+    const asientos: LogActionParams[] = []
     await expect(
       applyItemReceiveStatusInTx(
         tx as any,
@@ -268,26 +303,26 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
         'nonexistent-item',
         { receiveStatus: PurchaseOrderItemStatus.RECEIVED, quantityReceived: 5 },
         STAFF_ID,
+        asientos,
+        undefined,
+        false,
       ),
     ).rejects.toThrow()
 
-    expect(mockLogAction).not.toHaveBeenCalled()
+    expect(asientos).toHaveLength(0)
   })
 
-  it('still writes purchaseOrderItem.update before firing logAction', async () => {
+  it('still writes purchaseOrderItem.update before queuing the audit entry', async () => {
     const item = makeItem()
     mockedPrisma.purchaseOrderItem.findFirst.mockResolvedValue(item)
 
+    const tx = makeTxProxy()
+    const asientos: LogActionParams[] = []
     const callOrder: string[] = []
     mockedPrisma.purchaseOrderItem.update.mockImplementation(async () => {
-      callOrder.push('update')
+      callOrder.push(`update con ${asientos.length} asientos`)
       return {}
     })
-    mockLogAction.mockImplementation(async () => {
-      callOrder.push('logAction')
-    })
-
-    const tx = makeTxProxy()
     await applyItemReceiveStatusInTx(
       tx as any,
       VENUE_ID,
@@ -295,8 +330,14 @@ describe('applyItemReceiveStatusInTx — PURCHASE_ORDER_ITEM_RECEIVED audit capt
       ITEM_ID,
       { receiveStatus: PurchaseOrderItemStatus.NOT_PROCESSED },
       STAFF_ID,
+      asientos,
+      undefined,
+      false,
     )
 
-    expect(callOrder).toEqual(['update', 'logAction'])
+    expect(callOrder).toEqual(['update con 0 asientos'])
+    expect(asientos).toHaveLength(1)
+    // Nada se escribe en la bitácora dentro de la transacción: lo hace quien la confirma.
+    expect(mockLogAction).not.toHaveBeenCalled()
   })
 })

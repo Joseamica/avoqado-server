@@ -26,9 +26,16 @@ jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
 import { Decimal } from '@prisma/client/runtime/library'
 import { createOrderWithItems, splitOrderItems, splitOrderBySeat } from '@/services/mobile/order.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+// D3 (hz:bfdfe409:D3): separar, dividir y fusionar leen los cobros registrados y pasan el origen por la puerta de lo que baja el
+// total; aquí no hay cobros ni terminal (lo prueban las de integración, `quitarConAbono`).
+jest.mock('@/services/shared/cuentaConAbono', () => ({
+  ...jest.requireActual('@/services/shared/cuentaConAbono'),
+  abonoDeLaCuentaEnTx: jest.fn(),
+  alBajarElTotalEnTx: jest.fn(),
+}))
 
 const VENUE = 'venue-1'
-const TURNO = { venueId: VENUE, status: 'OPEN', endTime: null }
+const TURNO = { venueId: VENUE, cashRegisterId: null, status: 'OPEN', endTime: null }
 
 const PRODUCTO = {
   id: 'prod-1',
@@ -157,6 +164,10 @@ describe('createOrderWithItems (POS móvil) — cae en el turno del NEGOCIO', ()
 describe('separar cheque — el turno se HEREDA del origen, no se resuelve', () => {
   // Candado canónico del ORIGEN (Plan3b): la cuenta existe en este venue.
   beforeEach(() => {
+    // T-S (hz:cf2c4372:D4): lo que separar lee para partir, exigir que cuadre y sacar la huella; aquí sin cargos, sin canjes y en ceros.
+    prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+    prismaMock.couponRedemption.findMany.mockResolvedValue([])
+    prismaMock.order.findUnique.mockResolvedValue({ id: 'order-origen' } as any)
     prismaMock.order.findMany.mockResolvedValue([
       { id: 'order-origen', tableId: 'mesa-1', status: 'PENDING', paymentStatus: 'PENDING', createdAt: new Date(0) },
     ] as any)
@@ -169,7 +180,9 @@ describe('separar cheque — el turno se HEREDA del origen, no se resuelve', () 
       if (sql.includes('FROM "Order"') && sql.includes('FOR UPDATE')) return values[1].map((id: string) => ({ id }))
       if (sql.includes('FROM "Table"') && sql.includes('FOR NO KEY UPDATE')) return [{ id: 'mesa-1' }]
       if (sql.includes('pg_advisory_xact_lock')) return [] // D25: dividir toma el candado de comandas de la cuenta
+      if (sql.includes('FROM "OrderDiscount"')) return [] // T-S: lo que cobró cada renglón; aquí sin descuentos
       if (sql.includes('order_number_next()')) return [{ folio: 'ORD-0000000000077' }] // D30: el tronco lo da la base
+      if (sql.includes('FROM "ProductModifierGroup"')) return [] // D13: los grupos de extras de los productos de la venta
       throw new Error(`Unexpected raw statement: ${sql}`)
     })
   })

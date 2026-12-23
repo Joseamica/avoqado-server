@@ -1,0 +1,168 @@
+{
+  "type": "object",
+  "properties": {
+    "entrada": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "FREE": {
+              "type": "object",
+              "properties": {
+                "displayName": {
+                  "type": "string",
+                  "description": "Nombre del plan gratis"
+                },
+                "features": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Códigos de las funciones que trae el plan (get_plan_offer dice cuáles se pueden mover). Si falta, el plan conserva las de la vigente."
+                }
+              },
+              "required": ["displayName"],
+              "additionalProperties": false
+            },
+            "PRO": {
+              "type": "object",
+              "properties": {
+                "displayName": {
+                  "type": "string",
+                  "description": "Nombre del plan que verá el cliente"
+                },
+                "onSale": {
+                  "type": "boolean",
+                  "description": "Si el plan se vende"
+                },
+                "requiresCard": {
+                  "type": "boolean",
+                  "description": "Si la prueba pide tarjeta"
+                },
+                "trialDays": {
+                  "type": "integer",
+                  "description": "Días de prueba"
+                },
+                "monthlyNetCents": {
+                  "type": "integer",
+                  "description": "Precio mensual en centavos SIN IVA (p. ej. 79900 = $799.00)"
+                },
+                "annualNetCents": {
+                  "type": "integer",
+                  "description": "Precio anual en centavos SIN IVA (p. ej. 79900 = $799.00)"
+                },
+                "features": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Códigos de las funciones que trae el plan (get_plan_offer dice cuáles se pueden mover). Si falta, el plan conserva las de la vigente."
+                }
+              },
+              "required": ["displayName", "onSale", "requiresCard", "trialDays", "monthlyNetCents", "annualNetCents"],
+              "additionalProperties": false
+            },
+            "PREMIUM": {
+              "$ref": "#/properties/entrada/anyOf/0/properties/PRO"
+            }
+          },
+          "required": ["FREE", "PRO", "PREMIUM"],
+          "additionalProperties": false,
+          "description": "La oferta completa que se quiere publicar. Todo precio va en centavos SIN IVA (p. ej. 79900 = $799.00): no pesos, no con IVA."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "type": "number",
+              "const": 2
+            },
+            "planes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Id del plan: FREE, PRO y PREMIUM, o uno nuevo en MAYÚSCULAS (un id nunca se reusa)"
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "description": "Nombre del plan que verá el cliente"
+                  },
+                  "rango": {
+                    "type": "integer",
+                    "description": "Orden del plan: 0 es Gratis; más alto, más arriba"
+                  },
+                  "estado": {
+                    "type": "string",
+                    "enum": ["EN_VENTA", "OCULTO", "RETIRADO"],
+                    "description": "EN_VENTA se vende; OCULTO sólo con su liga (la genera el servidor); RETIRADO ya no se vende y quien lo tiene lo conserva"
+                  },
+                  "features": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Códigos de las funciones que trae el plan"
+                  },
+                  "usuarios": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Tope de usuarios del plan; null = sin tope"
+                  },
+                  "monthlyNetCents": {
+                    "type": "integer",
+                    "description": "Precio mensual en centavos SIN IVA (p. ej. 79900 = $799.00); Gratis no lleva"
+                  },
+                  "annualNetCents": {
+                    "type": "integer",
+                    "description": "Precio anual en centavos SIN IVA (p. ej. 79900 = $799.00); Gratis no lleva"
+                  },
+                  "requiresCard": {
+                    "type": "boolean",
+                    "description": "Si la prueba pide tarjeta; Gratis no lleva"
+                  },
+                  "trialDays": {
+                    "type": "integer",
+                    "description": "Días de prueba; Gratis no lleva"
+                  }
+                },
+                "required": ["id", "displayName", "rango", "estado", "features", "usuarios"],
+                "additionalProperties": false
+              },
+              "description": "Todos los planes, también los retirados"
+            }
+          },
+          "required": ["schemaVersion", "planes"],
+          "additionalProperties": false,
+          "description": "La oferta de planes libres completa (la entradaV2 de get_plan_offer). Todo precio va en centavos SIN IVA (p. ej. 79900 = $799.00)."
+        }
+      ],
+      "description": "La oferta completa que se quiere publicar: la clásica (FREE, PRO y PREMIUM, la «entrada» de get_plan_offer) o la de planes libres (schemaVersion 2, la «entradaV2»). Todo precio va en centavos SIN IVA (p. ej. 79900 = $799.00)."
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "La revisión vigente según get_plan_offer"
+    },
+    "confirm": {
+      "type": "boolean",
+      "description": "true sólo después de revisar y aceptar la vista previa"
+    },
+    "confirmationToken": {
+      "type": "string",
+      "maxLength": 2048,
+      "description": "Token de la vista previa de ESTA operación. Confirma sólo después de la autorización humana."
+    }
+  },
+  "required": ["entrada", "expectedRevision"],
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

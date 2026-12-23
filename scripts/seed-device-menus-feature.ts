@@ -29,6 +29,9 @@
  *
  * Salida: 0 = todo al día (o simulación) · 1 = contratos que no se pudieron poner al día (ver su motivo) · 2 = no se
  * escribió nada (faltó confirmar) o falta volver a correrlo (ofertas por republicar o compras de plan en curso).
+ *
+ * 🔴 Task 12c: en cuanto la oferta de los planes publica una versión CON funciones, este script se niega sin escribir nada: lo que se
+ * agrega a un plan les llega a los contratos por la versión vigente, y la puesta al día podría regalar algo que ya se quitó.
  */
 export const CODIGO = 'DEVICE_MENUS'
 /**
@@ -89,6 +92,16 @@ const MENSAJE_FEATURE: Record<ResultadoDeFeature, (apply: boolean) => string> = 
     apply ? 'reactivada (su precio y su nombre no se tocaron)' : 'existe apagada; --apply --reactivar la enciende sin tocar su precio',
 }
 
+/** La negativa de la puesta al día (`PLAN_OFFER_OWNS_PLAN_FEATURES`) como «no se escribió nada»; cualquier otro error sube tal cual. */
+async function negarSiLaOfertaYaPublicaFunciones(exigir: () => Promise<void>): Promise<void> {
+  try {
+    await exigir()
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== 'PLAN_OFFER_OWNS_PLAN_FEATURES') throw error
+    throw new NegativaDeSiembra(`🔴 No se escribió NADA. ${(error as Error).message}`)
+  }
+}
+
 /** Cuántos contratos saltados se imprimen con su motivo (el reporte los trae todos). */
 const MOTIVOS_A_IMPRIMIR = 20
 
@@ -107,7 +120,7 @@ export async function sembrarFuncionMenuDelAparato(
   const { default: prisma } = await import('../src/utils/prismaClient')
   const { FEATURE_CATALOG } = await import('../src/config/featureCatalog')
   const { elPlanConcede } = await import('../src/services/access/basePlan.service')
-  const { PLAN_CATCH_UP_CODES, addPlanFeatureToLivePlanContracts, staleCampaigns } = await import(
+  const { PLAN_CATCH_UP_CODES, addPlanFeatureToLivePlanContracts, exigirPuestaAlDiaPermitida, staleCampaigns } = await import(
     '../src/services/launchCampaigns/hybridPlanCatchUp'
   )
 
@@ -121,6 +134,10 @@ export async function sembrarFuncionMenuDelAparato(
         `${codigo} no es una función de plan en este árbol (lista de puesta al día y planes Pro y Premium): corre esto desde el árbol que ya la trae.`,
       )
   }
+
+  // Task 12c: con una versión de la oferta CON funciones la puesta al día se niega (ya les llega por la versión vigente). Se revisa
+  // aquí, antes de crear la fila, para que la negativa siga siendo «no se escribió nada».
+  await negarSiLaOfertaYaPublicaFunciones(exigirPuestaAlDiaPermitida)
 
   // 1. La fila Feature. Una que ya existe nunca se modifica, salvo `active` y sólo con --reactivar.
   const existente = await prisma.feature.findUnique({ where: { code: CODIGO }, select: { active: true } })

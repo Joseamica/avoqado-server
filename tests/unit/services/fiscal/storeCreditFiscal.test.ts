@@ -18,6 +18,8 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     payment: { findMany: jest.fn() },
     fiscalEmisor: { findFirst: jest.fn() },
     journalEntry: { findMany: jest.fn() },
+    // D15: pólizas de pedidos cancelados por anular (ninguna en estas pruebas).
+    $queryRaw: jest.fn(async () => []),
     organization: { findUnique: jest.fn() },
   },
 }))
@@ -264,8 +266,12 @@ describe('la nota de crédito', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       payment: { create, update: jest.fn(), findFirst: jest.fn() },
+      // hz:de3ca3e4:D1: la devolución anota la caja abierta al guardarse; en esta prueba no hay ninguna.
+      cashDrawerSession: { findFirst: jest.fn().mockResolvedValue(null) },
       // D19: el reembolso pregunta si la cuenta todavía debía; este doble no la tiene ⇒ no reabre nada.
       order: { findFirst: jest.fn().mockResolvedValue(null) },
+      // hz:433063d4:D18: el escritor pregunta si la cuenta trae un paquete; ésta no ⇒ devuelve como siempre.
+      orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
       // develop (pedidos fase 2): la devolución sólo lleva su movimiento si el cobro original tiene el suyo.
       venueTransaction: { findUnique: jest.fn().mockResolvedValue({ id: 'cmviy09ma0009mywab26u6rlw' }), create: jest.fn() },
     }

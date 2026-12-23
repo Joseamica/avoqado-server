@@ -1,9 +1,11 @@
 // La reserva global congela el periodo completo; sólo su entrada llega al PAC.
 import { textoDeTimbreEnDuda, timbreEnDuda } from './timbreEnDuda'
 import { WHERE_PAYMENT_IS_EXCHANGE_CREDIT, WHERE_PAYMENT_IS_NOT_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
+import { isReservationPrepaymentTenderKind } from '../reservation/reservationPrepaymentPredicates'
 import { CsdStatus, Prisma } from '@prisma/client'
 import type { GlobalPeriodicity } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
+import { zonaValida } from '../../utils/datetime'
 import logger from '../../config/logger'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { uploadFileToStorage } from '../storage.service'
@@ -46,9 +48,10 @@ import {
   PERIODOS_A_REVISAR,
   anioPermitido,
   MOTIVO_ANIO_FUERA,
+  MX_TZ,
 } from './globalPeriod'
 import { validateBeforeStamp } from './cfdiValidation'
-import { formaGanadoraDeCobros } from './formaDePagoGanadora'
+import { type CobroConForma, formaGanadoraDeCobros, SELECT_CLAVE_SAT } from './formaDePagoGanadora'
 import { WHERE_COBRO_ES_SALDO_DE_REGALO } from '../giftCards/giftCardMarks'
 import type { CfdiItemInput, GlobalInvoiceParams } from './providers/fiscal-provider.interface'
 import { bloquearOrdenesParaFacturar } from './admisionIva'
@@ -72,7 +75,7 @@ import {
   MOTIVOS_DE_IVA,
   TEXTO_EXCLUSION_GLOBAL,
   TEXTO_FORMA_DE_PAGO_SIN_CATALOGO,
-  TRATAMIENTOS_GLOBAL,
+  esTratamientoGlobal,
   type ConceptoReal,
   type ExcluidasPorMotivo,
   type FormaDelMezclado,
@@ -82,6 +85,7 @@ import {
   type PorTratamientoGlobal,
   type TratamientoGlobal,
 } from './globalPorTratamiento'
+import { clavesDelPaquete } from './assembleSaleInput'
 import { clasificarOrden, hayBloqueados, resolverTratamiento } from './ivaDeRenglon'
 import { leerReparto, MOTIVO_SIN_REPARTO_IVA_MEZCLADO } from '../shared/repartoDescuento'
 import type { IvaTratamiento } from './ivaTratamiento'
@@ -129,6 +133,8 @@ export interface GlobalEmisor {
   invoiceCashSales: boolean
   /** Ajuste del founder (7-oct): ¿la global de este RFC toma las ventas cobradas sólo fuera de la terminal? (apagado de fábrica) */
   includeOffTerminalSalesInGlobal: boolean
+  /** D10 (hz:117e7d39:D10): la zona del negocio (`Venue.timezone`) con la que se cortan sus periodos; sin una válida, CDMX. */
+  zona?: string | null
 }
 export interface IssueGlobalDeps {
   loadEmisor: (id: string) => Promise<GlobalEmisor | null>
@@ -232,7 +238,7 @@ export interface EntradaGlobalV2 {
   fiscalEmisorId: string
   globalPeriod: { periodicidad: string; meses: string; anio: number }
   /** El periodo exacto (ISO), para que la identidad del periodo se demuestre y no se infiera (Codex C1-14). */
-  periodo: { desde: string; hasta: string }
+  periodo: { desde: string; hasta: string; zona?: string }
   montos: { subtotalCents: number; taxCents: number; totalCents: number }
   excluidas: ExcluidasPorMotivo
   excluidasPorIvaMixto: number
@@ -311,7 +317,6 @@ export function leerGlobal(cfdi: any, modo: ModoDeLectura = 'PARA_ENVIAR'): Entr
 const REVISION_DE_SOPORTE = 'La entrada fiscal de esta factura requiere revisión de soporte.'
 const esCentavos = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0
 const esObjeto = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v)
-const esTratamientoGlobal = (t: unknown): t is TratamientoGlobal => TRATAMIENTOS_GLOBAL.includes(t as TratamientoGlobal)
 /** Lo cobrado de cada tratamiento de la global: la suma de lo de sus tickets (Codex C1-35: cada tasa se cuadra contra lo suyo). */
 function cobradoPorTasaDe(ordenes: Array<Pick<OrdenGlobalV2, 'porTratamiento'>>): PorTratamientoGlobal {
   const m: PorTratamientoGlobal = {}
@@ -363,7 +368,9 @@ export function realValido(r: unknown): boolean {
     r.cantidad > 0 &&
     esCentavos(r.descuentoCents) &&
     typeof r.ivaIncluido === 'boolean' &&
-    esTratamientoGlobal(r.tratamiento)
+    esTratamientoGlobal(r.tratamiento) &&
+    (r.satProductKey === undefined || typeof r.satProductKey === 'string') &&
+    (r.satUnitKey === undefined || typeof r.satUnitKey === 'string')
   )
 }
 
@@ -426,9 +433,8 @@ function entradaV2Valida(cfdi: any, e: unknown, modo: ModoDeLectura): boolean {
   if (!esObjeto(gp) || huellaDeEntrada(gp) !== huellaDeEntrada(cfdi.globalPeriod)) return false
   const periodicidad = periodicidadDeCodigo(gp.periodicidad)
   if (!periodicidad || !esObjeto(e.periodo) || typeof e.periodo.desde !== 'string' || typeof e.periodo.hasta !== 'string') return false
-  const q = closedPeriodFor(periodicidad, new Date(e.periodo.hasta))
-  if (q.periodStart.toISOString() !== e.periodo.desde || q.periodEnd.toISOString() !== e.periodo.hasta) return false
-  if (q.meses !== gp.meses || q.anio !== gp.anio) return false
+  const q = periodoGuardado(periodicidad, e.periodo, gp)
+  if (!q) return false
   // Receptor, uso y periodo del documento (lo de v1), sin identidad (la pone cada envío).
   const p = e.params
   if (!esObjeto(p) || !Array.isArray(p.items) || p.externalId !== undefined || p.idempotencyKey !== undefined) return false
@@ -575,13 +581,20 @@ function leerGlobalV1(cfdi: any): EntradaGlobalV1 {
   return e
 }
 
-const DIA_MX = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' })
+const diaEn = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+const DIA_MX = diaEn(MX_TZ)
+/** D10: un formateador por zona (zonas IANA válidas: un conjunto acotado). */
+const DIA_POR_ZONA = new Map<string, Intl.DateTimeFormat>([[MX_TZ, DIA_MX]])
 /**
- * Ronda 1 (M5): `AAAAMMDD` en hora de México, armado con las PARTES de la fecha (año, mes y día por tipo), no con el texto que formatee ICU:
- * es parte de una llave de idempotencia, y si el formato cambiara entre despliegues nacería una segunda fila para el mismo periodo.
+ * Ronda 1 (M5): `AAAAMMDD` en la zona del periodo (D10: la del negocio; CDMX sin una válida), armado con las PARTES de la fecha (año, mes y
+ * día por tipo), no con el texto que formatee ICU: es parte de una llave de idempotencia, y si el formato cambiara entre despliegues nacería
+ * una segunda fila para el mismo periodo.
  */
-function aaaammddEnMexico(d: Date): string {
-  const parte = (tipo: Intl.DateTimeFormatPartTypes) => DIA_MX.formatToParts(d).find(x => x.type === tipo)?.value ?? ''
+function aaaammddEn(d: Date, zona: string): string {
+  let formato = DIA_POR_ZONA.get(zona)
+  if (!formato) DIA_POR_ZONA.set(zona, (formato = diaEn(zona)))
+  const partes = formato.formatToParts(d)
+  const parte = (tipo: Intl.DateTimeFormatPartTypes) => partes.find(x => x.type === tipo)?.value ?? ''
   const [anio, mes, dia] = [parte('year'), parte('month'), parte('day')]
   if (!/^\d{4}$/.test(anio) || !/^\d{2}$/.test(mes) || !/^\d{2}$/.test(dia))
     throw new Error(`Fecha sin año/mes/día de dos cifras: ${d.toISOString()}`)
@@ -595,7 +608,9 @@ function aaaammddEnMexico(d: Date): string {
  */
 export function llaveDeLaGlobal(emisorId: string, period: ClosedPeriod): string {
   const base = `cfdi-global-${emisorId}-${period.anio}-${period.meses}-${period.satPeriodicidad}`
-  return ['01', '02', '03'].includes(period.satPeriodicidad) ? `${base}-${aaaammddEnMexico(period.periodStart)}` : base
+  // D10: el día de inicio en la zona del periodo (en CDMX, el mismo de siempre).
+  const zona = zonaValida(period.zona)
+  return ['01', '02', '03'].includes(period.satPeriodicidad) ? `${base}-${aaaammddEn(period.periodStart, zona)}` : base
 }
 
 /**
@@ -662,9 +677,9 @@ export async function issueGlobalForEmisor(
   const deps = { ...defaultDeps, ...overrides }
   const emisor = await deps.loadEmisor(params.emisorId)
   if (!emisor) throw new Error(`FiscalEmisor ${params.emisorId} not found`)
-  let period = closedPeriodFor(emisor.globalPeriodicity, params.now)
+  let period = closedPeriodFor(emisor.globalPeriodicity, params.now, emisor.zona)
   if (params.desde !== undefined) {
-    const elegido = periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(params.desde), params.now)
+    const elegido = periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(params.desde), params.now, emisor.zona)
     if (!elegido) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
     period = elegido
   }
@@ -920,10 +935,12 @@ export async function vistaPreviaPrincipal(
   const deps = { ...defaultDeps, ...overrides }
   const emisor = await deps.loadEmisor(p.emisorId)
   if (!emisor || emisor.venueId !== p.venueId) throw new Error(`FiscalEmisor ${p.emisorId} not found`)
-  const period = periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(p.desde), p.now)
-  if (!period) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
-  const encontrada = await deps.findGlobalDelPeriodo(emisor.id, period)
+  const calculado = periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(p.desde), p.now, emisor.zona)
+  if (!calculado) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
+  const encontrada = await deps.findGlobalDelPeriodo(emisor.id, calculado)
   const fila = encontrada && encontrada.fiscalEmisorId === emisor.id ? encontrada : null
+  // D10 (Codex r1 #1): lo mismo que hará el motor con esa fila.
+  const period = periodoDeLaPrincipal(fila, calculado)
   const unSoloEmisor = (await deps.contarEmisores(emisor.venueId)) === 1
   // N1 de la T11: con la principal reservada y nunca enviada, su recaptura toma también SUS ventas (`self`, como el motor).
   const self = fila && fila.enviadoAt === null ? fila.id : undefined
@@ -955,7 +972,7 @@ async function motivoAntesDeEmitir(
   now: Date,
   vaACapturar: boolean,
 ): Promise<string | null> {
-  if (!anioPermitido(period.anio, now)) return MOTIVO_ANIO_FUERA
+  if (!anioPermitido(period.anio, now, period.zona)) return MOTIVO_ANIO_FUERA
   const cubridora = vaACapturar ? await deps.globalApartadaQueCubre(emisor.id, period) : null
   // Ola final (T1): el mismo texto que daría el motor.
   return cubridora ? motivoDePeriodoCubierto(emisor, cubridora) : null
@@ -1026,20 +1043,39 @@ export function periodoDeLaFila(fila: { entrada: any; globalPeriod: any; idempot
   const p = esObjeto(gp) ? periodicidadDeCodigo(gp.periodicidad) : null
   if (!p) return null
   const e = fila.entrada
-  if (esObjeto(e) && e.version === 2) {
-    const periodo = e.periodo
-    if (!esObjeto(periodo) || typeof periodo.desde !== 'string' || typeof periodo.hasta !== 'string') return null
-    const hasta = new Date(periodo.hasta)
-    if (!Number.isFinite(hasta.getTime())) return null
-    const q = closedPeriodFor(p, hasta)
-    const exacto =
-      q.periodStart.toISOString() === periodo.desde &&
-      q.periodEnd.toISOString() === periodo.hasta &&
-      q.meses === gp.meses &&
-      q.anio === gp.anio
-    return exacto ? q : null
-  }
+  if (esObjeto(e) && e.version === 2) return esObjeto(e.periodo) ? periodoGuardado(p, e.periodo, gp) : null
   return periodoDeGlobalPeriod(gp)
+}
+
+/**
+ * D10 (Codex r1 #1): el periodo con que se trabaja la global encontrada por su llave: el GUARDADO en ella si se puede demostrar y es otro que
+ * el calculado. Una global de antes de usar la zona del negocio (o de antes de que el negocio la cambiara) nació con su corte; la llave del
+ * mismo día con la zona nueva da con ella, y entonces manda la fila: el botón, el job, la vista previa, el listado y el panel no la
+ * recapturan ni la cuentan con otro rango.
+ */
+export function periodoDeLaPrincipal(fila: any | null, calculado: ClosedPeriod): ClosedPeriod {
+  const guardado = fila && typeof fila.idempotencyKey === 'string' ? periodoDeLaFila(fila) : null
+  return guardado && !mismoPeriodo(guardado, calculado) ? guardado : calculado
+}
+
+/**
+ * C1 (C1-14) y D10: el periodo GUARDADO en una entrada v2, sólo si es exactamente un periodo cerrado de su periodicidad con el mes y año de su
+ * `globalPeriod`, recalculado en SU zona (la del negocio al capturarla; sin zona —las de antes de D10— en CDMX, como nacieron). La misma regla
+ * para el lector (`entradaV2Valida`) y para `periodoDeLaFila`.
+ */
+function periodoGuardado(p: GlobalPeriodicity, periodo: Record<string, any>, gp: Record<string, any>): ClosedPeriod | null {
+  const { desde, hasta, zona = MX_TZ } = periodo
+  if (typeof desde !== 'string' || typeof hasta !== 'string' || typeof zona !== 'string') return null
+  const fin = new Date(hasta)
+  if (!Number.isFinite(fin.getTime())) return null
+  const q = closedPeriodFor(p, fin, zona)
+  const exacto =
+    q.zona === zona &&
+    q.periodStart.toISOString() === desde &&
+    q.periodEnd.toISOString() === hasta &&
+    q.meses === gp.meses &&
+    q.anio === gp.anio
+  return exacto ? q : null
 }
 
 /**
@@ -1131,14 +1167,17 @@ async function anularFilaViejaConMotivo(fila: any, now: Date): Promise<{ resulta
       const ordenes = await ordenesDelManifiesto(tx, fila.id)
       // Codex código r1 #1 (Ruling CX-1): la admisión del emisor entra en la MISMA pasada ascendente que las de las órdenes, antes de la
       // primera fila (antes se pedía después de bloquear órdenes y productos).
-      const { organizationId } = await tx.venue.findUniqueOrThrow({ where: { id: fila.venueId }, select: { organizationId: true } })
+      const { organizationId, timezone } = await tx.venue.findUniqueOrThrow({
+        where: { id: fila.venueId },
+        select: { organizationId: true, timezone: true },
+      })
       await bloquearOrdenesParaFacturar(tx, ordenes, undefined, { organizacionesExtra: [organizationId] })
       const periodicidad =
         (await tx.fiscalEmisor.findUnique({ where: { id: fila.fiscalEmisorId }, select: { globalPeriodicity: true } }))
           ?.globalPeriodicity ??
         periodicidadDeCodigo(fila.globalPeriod?.periodicidad) ??
         'DIARIO'
-      const ventana = periodosCerradosRecientes(periodicidad, now)
+      const ventana = periodosCerradosRecientes(periodicidad, now, undefined, timezone)
       const rango = await rangoDeUltimosCobros(tx, fila.venueId, ordenes, ventana[ventana.length - 1].periodStart)
       const motivo =
         rango.fueraDeVentana && rango.fueraDesde && rango.fueraHasta
@@ -1411,7 +1450,7 @@ export async function emitirGlobalesPendientes(
       )
   }
   const n = PERIODOS_A_REVISAR[emisor.globalPeriodicity as GlobalPeriodicity]
-  const vigilados = periodosCerradosRecientes(emisor.globalPeriodicity, params.now, n + PERIODOS_QUE_SALEN_A_VIGILAR)
+  const vigilados = periodosCerradosRecientes(emisor.globalPeriodicity, params.now, n + PERIODOS_QUE_SALEN_A_VIGILAR, emisor.zona)
   for (const period of vigilados.slice(0, n).reverse()) {
     if (resultados.some(r => r.period && mismoPeriodo(r.period, period))) continue
     await aislado(
@@ -1611,12 +1650,14 @@ export async function periodosDeLaGlobal(
   if (!emisor || emisor.venueId !== p.venueId) throw new Error(`FiscalEmisor ${p.emisorId} not found`)
   const periodos: PeriodoDeLaGlobal[] = []
   let unSoloEmisor: boolean | undefined
-  for (const q of periodosCerradosRecientes(emisor.globalPeriodicity, p.now)) {
+  for (const q of periodosCerradosRecientes(emisor.globalPeriodicity, p.now, undefined, emisor.zona)) {
     const encontrada = await deps.findGlobalDelPeriodo(emisor.id, q)
     const fila = encontrada && encontrada.fiscalEmisorId === emisor.id ? encontrada : null
     const estado = estadoDeLaPrincipal(fila)
     // T11: las complementarias de una principal timbrada o cancelada (también con su cancelación en trámite: ya las tiene) y «cuántas ventas
     // entrarían» en la siguiente —sólo donde se puede emitir (principal STAMPED o CANCELLED, como exige `emitirGlobalComplementaria`)—.
+    // D10 (Codex r1 #1): lo que se cuenta y se avisa de la principal, con SU periodo (el de su complementaria); el botón sigue con `q`.
+    const qf = periodoDeLaPrincipal(fila, q)
     const existentes = fila && (estado === 'TIMBRADA' || estado === 'CANCELADA') ? await deps.complementariasDe(fila) : []
     const complementarias = existentes.map(c => {
       const e = estadoDeLaComplementaria(c)
@@ -1636,7 +1677,7 @@ export async function periodosDeLaGlobal(
       // Ronda 1 (I4): con la abierta sin enviar como `self`, para que una reserva que tronó antes del envío se vea y se retome desde aquí.
       corregidasPendientes = await deps.contarCorregidasPendientes(
         emisor,
-        q,
+        qf,
         unSoloEmisor,
         abiertaSinEnviar(fila.idempotencyKey, existentes),
       )
@@ -1645,7 +1686,7 @@ export async function periodosDeLaGlobal(
     // T10, ronda 1 (I2): en uno SIN_TIMBRAR, el aviso DETENIDO sólo manda si es más nuevo que la última escritura de la fila (`motivoDeLaFila`).
     const aviso =
       estado === 'SIN_GLOBAL' || estado === 'SIN_TIMBRAR'
-        ? await deps.ultimoAvisoDelPeriodo(emisor, q, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])
+        ? await deps.ultimoAvisoDelPeriodo(emisor, qf, [AVISO_PERIODO_DETENIDO, AVISO_PERIODO_REANUDADO])
         : null
     const detenido = aviso?.action === AVISO_PERIODO_DETENIDO ? (aviso.motivo ?? null) : null
     periodos.push({
@@ -1892,12 +1933,13 @@ export async function listarExcluidasDeLaGlobal(
     if (!encontrado || encontrado.venueId !== p.venueId) throw new Error('Emisor fiscal not found')
     emisor = encontrado
     const q = p.desde
-      ? periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(p.desde), p.now)
-      : closedPeriodFor(emisor.globalPeriodicity, p.now)
+      ? periodoRecienteQueEmpiezaEn(emisor.globalPeriodicity, new Date(p.desde), p.now, emisor.zona)
+      : closedPeriodFor(emisor.globalPeriodicity, p.now, emisor.zona)
     if (!q) throw new BadRequestError(MOTIVO_PERIODO_VIEJO)
-    period = q
-    const fila = await deps.findGlobalDelPeriodo(emisor.id, period)
+    const fila = await deps.findGlobalDelPeriodo(emisor.id, q)
     principal = fila && fila.fiscalEmisorId === emisor.id ? fila : null
+    // D10 (Codex r1 #1): el de la principal, si nació con otro corte.
+    period = periodoDeLaPrincipal(principal, q)
   }
   // La regla de la heredada (T11, ronda 1, I1): timbrada, documenta ventas que su fila no nombra; el listado no puede decir cuáles.
   if (principal && principal.protocoloIva !== 1 && (principal.status === 'STAMPED' || principal.status === 'CANCEL_REQUESTED'))
@@ -2028,10 +2070,12 @@ async function emitirGlobalDelPeriodo(
   params: { sandbox: boolean; period: ClosedPeriod; key: string; now: Date; complementariaDe?: string },
 ): Promise<IssueGlobalResult> {
   if (emisor.csdStatus !== 'ACTIVE') return { status: 'SKIPPED', reason: 'CSD inactivo' }
-  const { period, key, complementariaDe } = params
+  const { key, complementariaDe } = params
   const shared = { ...deps, findExistingCfdi: deps.findExistingGlobal }
   let cfdi = await deps.findExistingGlobal(key)
   if (cfdi && (cfdi.venueId !== emisor.venueId || cfdi.fiscalEmisorId !== emisor.id)) throw new Error('Emisor fiscal not found')
+  // D10 (Codex r1 #1): la fila de esta llave conserva el periodo con que nació.
+  const period = periodoDeLaPrincipal(cfdi, params.period)
   // Ronda 1 de la T11 (m4): ya estaba timbrada: no se emitió nada ahora (quien llama no audita ni dice «emitida»).
   if (cfdi?.status === 'STAMPED') return { status: 'STAMPED', yaTimbrada: true, cfdi, period, ...cuentasSinLeer(cfdi) }
   if (cfdi && cfdi.protocoloIva === null) return emitirGlobalLegacy(cfdi, emisor, period, deps, params.sandbox)
@@ -2138,7 +2182,7 @@ async function emitirGlobalDelPeriodo(
     // 🔴 T11 (Codex C1-33, C1-37): el año del periodo tiene que ser el de la emisión o el anterior (Guía del CFDI global). Fuera de esa ventana no
     // se captura ni se envía nada nuevo —ni la persona, ni la complementaria, ni el job que retoma pendientes—; lo ya enviado se recuperó arriba.
     // Una fila que nunca se envió conserva su estado y gana el motivo (CAS con `enviadoAt: null`; no se reescribe si ya lo dice).
-    if (!anioPermitido(period.anio, params.now)) {
+    if (!anioPermitido(period.anio, params.now, period.zona)) {
       let fila = cfdi
       if (cfdi && cfdi.enviadoAt === null && cfdi.lastError !== MOTIVO_ANIO_FUERA)
         fila =
@@ -2389,7 +2433,7 @@ export function dondePertenece(
   const compatible = deConfig(configQueEntraALaGlobal(emisor.id))
   const ajeno = deConfig({ fiscalEmisorId: { not: emisor.id } })
   const incompatible: Prisma.PaymentWhereInput = { AND: [conComercio, { NOT: compatible }] }
-  const efectivo = porOrigen({ method: 'CASH' })
+  const efectivo = porOrigen({ OR: [{ method: 'CASH' }, { tenderCountsAsCash: true }] })
   const conEfectivo = emisor.invoiceCashSales ? NUNCA : algun(efectivo)
   const sinEfectivo = emisor.invoiceCashSales ? {} : ninguno(efectivo)
   // Ajuste del founder (7-oct): lo cobrado SÓLO fuera de la terminal (ningún cobro con comercio), con un solo RFC, se revisa como efectivo o
@@ -2491,15 +2535,34 @@ export const ORDER_SELECT = {
   total: true,
   discountAmount: true,
   serviceChargeAmount: true,
+  // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto, como la individual (`reconstruirConceptos`).
+  deliveryFeeAmount: true,
   // C1: el contrato decide si un ticket con IVA mezclado entra (IVA incluido) o sale con su motivo.
   contratoDePrecio: true,
+  // hz:e1c9f36f:D1: cómo se guardó el precio de los extras (`reconstruirConceptos`), como la individual.
+  reservationId: true,
+  originSystem: true,
   // B3a: las filas de descuento con su reparto, como la individual (una página y una de más; ver filasDeDescuentoCompletas).
   orderDiscounts: DESCUENTOS_PARA_CONCEPTOS,
   payments: {
     where: { status: 'COMPLETED' as const, ...COBRO_ELEGIBLE },
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
     // C1: `id`/`createdAt` (plan T6). Ronda 1: `tenderTypeId` dice si la forma SAT de un cobro se puede corregir en Tipos de pago (I2).
-    select: { id: true, createdAt: true, method: true, tenderSatFormaPago: true, tenderTypeId: true, amount: true, type: true },
+    // hz:fa9494ad:D14: `systemKind` dice si un cobro es «Pagado en línea» (`ticketParaGlobal` lo deja fuera). hz:e1c9f36f:D4: con
+    // `SELECT_CLAVE_SAT` se lee la forma de hoy del tipo de pago, para el cobro que nació sin ella (`formaDeclarada`).
+    select: {
+      id: true,
+      createdAt: true,
+      method: true,
+      processor: true,
+      tenderSatFormaPago: true,
+      tenderTypeId: true,
+      amount: true,
+      type: true,
+      tenderCountsAsCash: true,
+      tenderType: { select: { systemKind: true, ...SELECT_CLAVE_SAT } },
+      formaPagoComprobada: true, // hz:9509ef76:D2: la forma que el dueño comprobó (`formaDeclarada`)
+    },
   },
   items: {
     orderBy: { id: 'asc' as const },
@@ -2518,6 +2581,8 @@ export const ORDER_SELECT = {
       isCortesia: true,
       // Tarjetas de regalo (1a): una cuenta de VENTA de tarjetas sale entera con su motivo (`ticketParaGlobal`).
       giftCardId: true,
+      // Paquete en el folio: sus claves SAT van en el detalle del ticket (`conceptosReales`); el XML sigue con las genéricas.
+      creditPackSnapshot: true,
       modifiers: { select: { name: true, price: true, quantity: true } },
       // Ronda 1 (I1): `name`, como la individual: un renglón sin `productName` toma el nombre del producto (`examinarRenglon`), no «Producto».
       product: {
@@ -2639,7 +2704,12 @@ async function capturarGlobal(
     tipo: 'GLOBAL',
     fiscalEmisorId: emisor.id,
     globalPeriod: { periodicidad: period.satPeriodicidad, meses: period.meses, anio: period.anio },
-    periodo: { desde: period.periodStart.toISOString(), hasta: period.periodEnd.toISOString() },
+    // D10: la zona con que se cortó, si no es CDMX (sin ella, el lector la recalcula en CDMX, como las de antes).
+    periodo: {
+      desde: period.periodStart.toISOString(),
+      hasta: period.periodEnd.toISOString(),
+      ...(period.zona !== MX_TZ ? { zona: period.zona } : {}),
+    },
     montos,
     excluidas,
     excluidasPorIvaMixto: MOTIVOS_DE_IVA.reduce((s, m) => s + (excluidas[m] ?? 0), 0),
@@ -2804,7 +2874,11 @@ export async function loadGlobalCandidates(
   }
 }
 const defaultDeps: IssueGlobalDeps = {
-  loadEmisor: id => prisma.fiscalEmisor.findUnique({ where: { id } }),
+  // D10: con la zona del negocio, con la que se cortan sus periodos.
+  loadEmisor: async id => {
+    const e = await prisma.fiscalEmisor.findUnique({ where: { id }, include: { venue: { select: { timezone: true } } } })
+    return e && { ...e, zona: e.venue.timezone }
+  },
   findExistingGlobal: idempotencyKey => prisma.cfdi.findUnique({ where: { idempotencyKey } }),
   loadGlobalCandidates: (emisor, period, unSoloEmisor, self) => loadGlobalCandidates(emisor, period, unSoloEmisor, self),
   complementariasDe: principal => complementariasDe(principal),
@@ -2899,7 +2973,7 @@ export function filtrosDeExclusion(): Prisma.OrderWhereInput[] {
 }
 
 /** Fila de orden tal como la carga `loadGlobalCandidates` (PURA para poder probarla sin Prisma). */
-export interface GlobalCandidateOrder {
+export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservationId' | 'originSystem'> {
   id: string
   orderNumber: string | null
   subtotal: any
@@ -2907,6 +2981,8 @@ export interface GlobalCandidateOrder {
   total: any
   discountAmount?: any
   serviceChargeAmount?: any
+  /** hz:9509ef76:D1: cargos del comercio de un pedido de una app de reparto (`reconstruirConceptos`). */
+  deliveryFeeAmount?: any
   /** C1: el contrato con que se cobró (IVA incluido / aparte / sin constancia). Opcional sólo para las pruebas de antes de C1. */
   contratoDePrecio?: string | null
   /** B3a: filas `OrderDiscount` con su reparto (B2). Ausente = ninguna. */
@@ -2916,10 +2992,14 @@ export interface GlobalCandidateOrder {
     id?: string
     createdAt?: Date | string | null
     method: any
+    processor?: string | null
     tenderSatFormaPago: string | null
     tenderTypeId?: string | null
     amount?: any
     type?: string | null
+    tenderCountsAsCash?: boolean | null
+    /** hz:fa9494ad:D14: el medio de sistema del cobro. Ausente = ninguno. Lo demás dice la forma del SAT de hoy (`claveSatDelTipo`). */
+    tenderType?: ({ systemKind: string | null } & NonNullable<CobroConForma['tenderType']>) | null
   }>
   items: Array<{
     id?: string
@@ -2937,6 +3017,8 @@ export interface GlobalCandidateOrder {
     isCortesia?: boolean | null
     /** Tarjetas de regalo (1a): el sobre que vende este renglón. Ausente = renglón de mercancía. */
     giftCardId?: string | null
+    /** Paquete en el folio (hz:433063d4:D18): la foto de lo vendido. Ausente o nula = no es un paquete. */
+    creditPackSnapshot?: unknown
     modifiers?: Array<{ name?: string | null; price: any; quantity?: number }> | null
     product: { name?: string | null; taxRate: any; objetoImp: string | null; ivaTratamiento?: IvaTratamiento | null } | null
   }>
@@ -3095,6 +3177,7 @@ function conceptosRealesDelTicket(
     descuentoCents: aCentavos(c.discountAmount),
     ivaIncluido,
     tratamiento: renglon(c).tratamiento,
+    ...clavesDelPaquete(c),
   }))
   // C1-30/C1-35: barrera y lo cobrado de cada tasa. C1-39/C1-43 (v7): con las filas D16 del ticket, por tasa.
   const cuadre = cuadrarPorTasa(reales.map(conceptoDeReal), paidCents, {
@@ -3137,6 +3220,13 @@ export function ticketParaGlobal(o: GlobalCandidateOrder): TicketGlobal {
   // B3 r1 (fix 3): `some` (falla cerrada): una cuenta mezclada (A5 no la deja nacer) sale entera, sin un concepto objeto 01 de tarjeta.
   if (o.items.some(it => !!it.giftCardId)) return fuera('TARJETA_DE_REGALO')
   const pagos = o.payments.filter(p => esCobroElegible(p))
+  // hz:fa9494ad:D14 (#11): el anticipo en línea todavía no tiene tratamiento fiscal; la cuenta sale entera (si no, una mixta entraría
+  // con todo lo cobrado, anticipo incluido).
+  if (pagos.some(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind)))
+    return fuera(
+      'OTRO',
+      'Se pagó, toda o en parte, con el anticipo de una reservación en línea («Pagado en línea»), y todavía no entra a la factura global.',
+    )
   if (!pagos.length) return fuera('SIN_PAGAR')
   const paidCents = pagos.reduce((s, p) => s + aCentavos(p.amount), 0)
   if (paidCents <= 0) return fuera('SIN_IMPORTE')

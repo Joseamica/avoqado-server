@@ -21,6 +21,7 @@ const POR_QUE_NO_LA_HEREDA: Record<string, string> = {
   ActivityLog: 'bitácora: la del negocio queda con el id viejo y no se ve en el nuevo; la de organización ' + DE_ORGANIZACION,
   IdempotencyRequest: 'llaves de idempotencia del sistema: no se muestran ni cambian nada',
   McpToolCall: 'bitácora del MCP: un demo sólo consulta (soloNegociosDemo)',
+  McpFeedback: 'reportes de fallas del MCP: es escritura y un demo sólo consulta (soloNegociosDemo); no se muestran en el panel',
   CommissionConfig: 'comisiones: ' + CERRADO,
   OrganizationPayoutConfig: 'comisiones: ' + CERRADO,
   OrganizationSalesGoalConfig: 'comisiones: ' + CERRADO,
@@ -62,6 +63,8 @@ const POR_QUE_NO_LA_HEREDA: Record<string, string> = {
   CashOutScheduleDay: 'Cash Out de promotores (PlayTelecom): ' + CERRADO,
   PromoterBankAccount: 'Cash Out de promotores (PlayTelecom): ' + CERRADO,
   CrmAccount: 'CRM del equipo de ventas de Avoqado: lo escriben las rutas /crm con llaves de plataforma; el usuario demo no tiene llaves',
+  MetaConversion:
+    'lo escribe sólo el job meta-conversiones, que deja fuera toda organización con un negocio LIVE_DEMO; se borra con su organización',
   CrmHiddenClient:
     'CRM: «ocultar de Clientes» lo escribe sólo la llave crm:admin (ruling 39); el usuario demo no tiene llaves, y se borra con su organización',
 }

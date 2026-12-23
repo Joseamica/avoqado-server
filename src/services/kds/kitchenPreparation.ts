@@ -44,6 +44,10 @@ const transitions: Partial<Record<PreparationAction, [PreparationState, Preparat
   DELIVER: ['READY', 'DELIVERED'],
 }
 
+/** La urgencia se apaga sola cuando ya no queda nada que hacer. */
+const finishPriority = (counts: PreparationCounts): PreparationCounts =>
+  counts.urgency && counts.HELD + counts.PENDING + counts.PREPARING === 0 ? { ...counts, urgency: null } : counts
+
 export function transitionPreparation(
   before: PreparationCounts,
   action: PreparationAction,
@@ -68,8 +72,6 @@ export function transitionPreparation(
       throw new BadRequestError('Falta identificar la solicitud urgente.', 'PREPARATION_PRIORITY_INVALID')
     return { ...before, HELD: 0, PENDING: before.PENDING + before.HELD, urgency: { requestId: urgencyRequestId, acknowledged: false } }
   }
-  const finishPriority = (counts: PreparationCounts): PreparationCounts =>
-    counts.urgency && counts.HELD + counts.PENDING + counts.PREPARING === 0 ? { ...counts, urgency: null } : counts
   let pair = transitions[action]
   if (action === 'CANCEL' || action === 'REOPEN') {
     if (!reason?.trim() || reason.trim().length > 500)
@@ -173,6 +175,36 @@ export function trabajoDeCocina(c: PreparationCounts): number {
 /** «Deshacer» desde Recientes (D17): lo Listo vuelve a Preparando. Lo entregado y lo cancelado no se mueven. */
 export function regresarListoAPreparando(before: PreparationCounts): PreparationCounts {
   return { ...before, PREPARING: before.PREPARING + before.READY, READY: 0 }
+}
+
+export type PasoDeTerminar = {
+  action: 'RELEASE' | 'START' | 'READY'
+  quantity: number
+  before: PreparationCounts
+  after: PreparationCounts
+}
+
+/**
+ * hz:6ee38407:D2 «Terminar comanda» (dirección del 28-nov): la cocina aprieta, en orden, los botones de siempre con la cantidad completa
+ * de cada estado: Liberar lo retenido, Preparar lo pendiente y Listo lo que se prepara. Cada paso es una transición normal (la misma
+ * que usa un avance por producto), así que para cualquier otra tablet es lo mismo que si otra cocina hubiera marcado producto por
+ * producto. Lo entregado y lo cancelado no se mueven. `keepHeld`: un producto de varias estaciones conserva su retenido (liberarlo es
+ * de la caja, en todas sus estaciones a la vez).
+ */
+export function pasosParaTerminar(before: PreparationCounts, opts: { keepHeld: boolean }): PasoDeTerminar[] {
+  const pasos: PasoDeTerminar[] = []
+  let c = before
+  for (const [action, origen] of [
+    ['RELEASE', 'HELD'],
+    ['START', 'PENDING'],
+    ['READY', 'PREPARING'],
+  ] as const) {
+    if ((action === 'RELEASE' && opts.keepHeld) || c[origen] === 0) continue
+    const after = transitionPreparation(c, action, c[origen])
+    pasos.push({ action, quantity: c[origen], before: c, after })
+    c = after
+  }
+  return pasos
 }
 
 /** Reuses the canonical permission catalog: KITCHEN has update, floor also has create, manager has cancel. */

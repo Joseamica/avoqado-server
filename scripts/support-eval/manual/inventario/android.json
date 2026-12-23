@@ -309,7 +309,7 @@
       "nombre": "Cupones",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt:282",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); «Validar cupón» (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt:905) y «Aplicar cupón» (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt:1004).",
-      "paginas": []
+      "paginas": ["android/cobro/aplicar-cupon-o-promocion"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/anular-articulos",
@@ -373,7 +373,7 @@
       "nombre": "Promociones",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:122",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); plan con featureCode PROMOTIONS (PlanManager.hasFeature, app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanelViewModel.kt:66-67) y permiso `discounts:apply` (lista vacía = se permite; :79-81; app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt:128).",
-      "paginas": []
+      "paginas": ["android/cobro/aplicar-cupon-o-promocion"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/quitar-combo",
@@ -389,7 +389,7 @@
       "nombre": "Aplicar {premio}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:1569",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), con un cliente que tiene premio de sellos.",
-      "paginas": []
+      "paginas": ["android/lealtad/aplicar-premio-de-sellos", "android/lealtad/premio-dice-agrega-producto", "android/lealtad/premio-de-sellos-sin-escanear"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/quitar-premio",
@@ -421,7 +421,7 @@
       "nombre": "¿Te recomendó alguien?",
       "origen": "app/src/main/java/com/avoqado/pos/referrals/presentation/ReferralCaptureSection.kt:114",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), con un cliente elegido; plan con featureCode REFERRAL_PROGRAM (planAllowsReferrals, app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:418; app/src/main/java/com/avoqado/pos/core/domain/PlanManager.kt:112).",
-      "paginas": []
+      "paginas": ["android/clientes/capturar-codigo-de-referido"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/elegir-vendedor",
@@ -468,8 +468,8 @@
       "tipo": "accion",
       "nombre": "Prender tarjetas de regalo",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/HojaDeTarjetaDeRegalo.kt:71",
-      "quienLaVe": "Rol ADMIN, OWNER o SUPERADMIN, o quien tenga `giftCards:*` (RoleManager.canEnableGiftCards, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:282: el aparato pregunta por «giftCards:enable», nombre que el servidor no define, así que sólo lo cumple un comodín), con red y si el negocio las tiene apagadas (app/src/main/java/com/avoqado/pos/giftcards/domain/EntradaDeTarjetas.kt:49-53).",
-      "paginas": []
+      "quienLaVe": "Rol ADMIN, OWNER o SUPERADMIN, o quien tenga `giftCards:*` (RoleManager.canEnableGiftCards, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:282: el aparato pregunta por «giftCards:enable», que el SERVIDOR sí define (src/lib/permissions.ts) y que por omisión sólo traen ADMIN y OWNER por giftCards:*), con red y si el negocio las tiene apagadas (app/src/main/java/com/avoqado/pos/giftcards/domain/EntradaDeTarjetas.kt:49-53).",
+      "paginas": ["android/tarjetas-de-regalo/prender-tarjetas-de-regalo"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/emitir-vale",
@@ -485,7 +485,7 @@
       "nombre": "Cobrar {total}",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt:457",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); con artículos en el carrito (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:675).",
-      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-con-terminal"]
+      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-con-terminal", "android/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-en-efectivo",
@@ -493,7 +493,7 @@
       "nombre": "Efectivo",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:232",
       "quienLaVe": "quien entra a Cobrar (canAccessPOS: WAITER, CASHIER, MANAGER, ADMIN, OWNER, SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56); «Confirmar» con el monto recibido (app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt:747).",
-      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-sin-internet"]
+      "paginas": ["android/cobro/cobrar-en-efectivo", "android/cobro/cobrar-sin-internet", "android/cobro/redondeo-de-efectivo"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/cobrar-con-terminal",
@@ -589,7 +589,7 @@
       "nombre": "Canjear",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt:119",
       "quienLaVe": "Quien ve Cobrar (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56) con un cliente elegido que tiene «Membresías» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt:81); los créditos se leen sólo con el permiso creditPacks:read (RoleManager.canReadCreditPacks, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:397; app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt:103).",
-      "paginas": []
+      "paginas": ["android/clientes/canjear-credito"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/aceptar-sugerencia",
@@ -766,7 +766,7 @@
       "nombre": "Pagar",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:1711",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); con todo enviado; lleva a Cobrar (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:577-580).",
-      "paginas": []
+      "paginas": ["android/mesas/pagar-mesa-con-varias-formas"]
     },
     {
       "id": "accion:nav:\"table-order\"/guardar-y-salir",
@@ -854,7 +854,7 @@
       "nombre": "Separar en otra cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2437",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); «Separar (N)» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:3536).",
-      "paginas": []
+      "paginas": ["android/mesas/separar-en-otra-cuenta"]
     },
     {
       "id": "accion:nav:\"table-order\"/fusionar-cuentas",
@@ -910,7 +910,7 @@
       "nombre": "Conteo de clientes",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2509",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144).",
-      "paginas": []
+      "paginas": ["android/mesas/cliente-y-comensales-de-la-mesa"]
     },
     {
       "id": "accion:nav:\"table-order\"/cambiar-cumplimiento",
@@ -926,7 +926,7 @@
       "nombre": "Descuentos",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2523",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); el servidor decide el permiso.",
-      "paginas": []
+      "paginas": ["android/cobro/dar-descuento-o-cortesia"]
     },
     {
       "id": "accion:nav:\"table-order\"/canjear-recompensa",
@@ -934,7 +934,7 @@
       "nombre": "Recompensas",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2531",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); con un cliente con puntos (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2532); «Canjear» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:3347).",
-      "paginas": []
+      "paginas": ["android/lealtad/canjear-puntos"]
     },
     {
       "id": "accion:nav:\"table-order\"/aplicar-cobro-por-servicio",
@@ -982,7 +982,7 @@
       "nombre": "Asignar cliente",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2798",
       "quienLaVe": "Quien ve Mesas: rol WAITER, CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), aparato en modo Restaurante (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:38) y plan TABLE_SERVICE (Pro) (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143). Quien abre la mesa, en la pestaña «Cliente» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2245); dice «Cambiar cliente» si ya hay uno y se quita con «Quitar» (:2794).",
-      "paginas": []
+      "paginas": ["android/mesas/cliente-y-comensales-de-la-mesa"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/registrar-merma",
@@ -1094,7 +1094,7 @@
       "nombre": "Crear orden de compra",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrdersView.kt:138",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125); sección «Órdenes de compra» (app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:71); hoja «Nueva orden de compra» (app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/CreatePurchaseOrderSheet.kt:150).",
-      "paginas": []
+      "paginas": ["android/inventario/crear-orden-de-compra"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/enviar-orden-de-compra",
@@ -1102,7 +1102,7 @@
       "nombre": "Enviar orden",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt:215",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125).",
-      "paginas": []
+      "paginas": ["android/inventario/enviar-orden-de-compra"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/recibir-mercancia",
@@ -1110,7 +1110,7 @@
       "nombre": "Recibir mercancía",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/PurchaseOrderDetailView.kt:227",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125); hoja «Recibir mercancia» (app/src/main/java/com/avoqado/pos/inventory/presentation/purchaseorders/ReceiveStockSheet.kt:94).",
-      "paginas": []
+      "paginas": ["android/inventario/recibir-mercancia"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/crear-transferencia",
@@ -1118,7 +1118,9 @@
       "nombre": "Crear transferencia",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransfersView.kt:140",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125); sección «Transferencias» (app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:72); hoja «Nueva transferencia» (app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/CreateTransferSheet.kt:108).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/enviar-transferencia",
@@ -1126,7 +1128,9 @@
       "nombre": "Enviar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:219",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/completar-transferencia",
@@ -1134,7 +1138,9 @@
       "nombre": "Completar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:231",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/transferencias"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/solicitar-traslado-entre-sucursales",
@@ -1142,7 +1148,9 @@
       "nombre": "Nueva solicitud",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:123",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125); sección «Traslados» (app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:75); «Enviar solicitud» (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:543); sin filtro propio en el aparato: el servidor pide `inventory-transfers:request`.",
-      "paginas": []
+      "paginas": [
+        "android/inventario/pedir-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/aprobar-traslado",
@@ -1150,7 +1158,9 @@
       "nombre": "Aprobar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:359",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (respaldo MANAGER+, RoleManager.canDecideInventoryTransfers, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:416-417; app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/rechazar-traslado",
@@ -1158,7 +1168,7 @@
       "nombre": "Rechazar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:354",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": ["android/inventario/recibir-traslado"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/despachar-traslado",
@@ -1166,7 +1176,9 @@
       "nombre": "Despachar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:362",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/recibir-traslado",
@@ -1174,7 +1186,7 @@
       "nombre": "Recibir…",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:365",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve`; «Confirmar recepción» (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:706).",
-      "paginas": []
+      "paginas": ["android/inventario/recibir-traslado"]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/cancelar-traslado",
@@ -1182,7 +1194,9 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:349",
       "quienLaVe": "quien entra a Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessInventory, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:86-87) con plan con featureCode INVENTORY_TRACKING (sin él la sección sale con candado Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:554-562, 582-585; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125) y permiso `inventory-transfers:approve` (app/src/main/java/com/avoqado/pos/inventory/presentation/traslados/InterVenueTransfersView.kt:273); confirma con «Cancelar traslado» (:374).",
-      "paginas": []
+      "paginas": [
+        "android/inventario/despachar-traslado"
+      ]
     },
     {
       "id": "accion:nav:MainTab.INVENTORY.route/cancelar-transferencia",
@@ -1190,7 +1204,9 @@
       "nombre": "Cancelar",
       "origen": "app/src/main/java/com/avoqado/pos/inventory/presentation/transfers/TransferDetailView.kt:210",
       "quienLaVe": "Quien ve Inventario (rol MANAGER, ADMIN, OWNER o SUPERADMIN, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:87) con plan INVENTORY_TRACKING (Premium; app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryViewModel.kt:125, candado de sección en app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt:583), en «Detalle de transferencia».",
-      "paginas": []
+      "paginas": [
+        "android/inventario/transferencias"
+      ]
     },
     {
       "id": "nav:EXCHANGE_ROUTE",
@@ -1295,7 +1311,7 @@
       "nombre": "Agregar cliente",
       "origen": "app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionDetailSheet.kt:1128",
       "quienLaVe": "quien entra a Ventas (rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN, RoleManager.canAccessTransactions, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:124-125) y rol MANAGER, ADMIN, OWNER o SUPERADMIN con `orders:attach-customer` (RoleManager.canAttachCustomer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:15-16) y `customers:read`, si la venta no tiene cliente (app/src/main/java/com/avoqado/pos/transactions/presentation/TransactionsViewModel.kt:217-221); crear uno nuevo pide `customers:create` (:223-224).",
-      "paginas": []
+      "paginas": ["android/clientes/agregar-cliente-a-una-venta-cobrada"]
     },
     {
       "id": "accion:nav:MainTab.TRANSACTIONS.route/confirmar-estado-de-reembolso",
@@ -1383,7 +1399,7 @@
       "nombre": "Marcar resuelta",
       "origen": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt:394",
       "quienLaVe": "el aviso «Operaciones por revisar» sale en cualquier pestaña (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:526-537) y desde «Otras operaciones y revisiones anteriores» en Ventas (app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesContent.kt:109); resolver pide rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canResolveQuarantine, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:315-316; app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt:206, 248, 273).",
-      "paginas": []
+      "paginas": ["android/mesas/cobrar-mesa-con-un-cambio-rechazado"]
     },
     {
       "id": "accion:nav:MainTab.TRANSACTIONS.route/conservar-cobro-para-revision",
@@ -1526,8 +1542,8 @@
       "tipo": "accion",
       "nombre": "Modo",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:523",
-      "quienLaVe": "todos los que entran a Más (enabled = true, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:527); hoja «Modo de punto de venta» (app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt:67).",
-      "paginas": []
+      "quienLaVe": "todos los que entran a Más (enabled = true, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:527); hoja «Modo de punto de venta» (app/src/main/java/com/avoqado/pos/settings/presentation/ChangeModeSheet.kt:67). Cambiarlo pide tpv-terminal:settings y, sin él, el código de un encargado si el PIN de gerente está prendido (app/src/main/java/com/avoqado/pos/settings/domain/CambioDeModo.kt:13).",
+      "paginas": ["android/ayuda/cambiar-modo-del-aparato"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/cambiar-papel-del-aparato-en-vales",
@@ -1554,6 +1570,16 @@
       "paginas": ["android/personal/cambiar-de-usuario"]
     },
     {
+      "id": "accion:nav:MainTab.MORE.route/bloqueo-de-pantalla",
+      "tipo": "accion",
+      "nombre": "Bloqueo de pantalla",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:2060",
+      "quienLaVe": "Todos los que entran a Más › Ajustes, en «Este aparato», si el SERVIDOR ya lo manda (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:2057); sólo ADMIN para arriba lo cambia (app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:296), los demás lo ven en gris. Tapada, cualquiera entra con su PIN (app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt:95). Rama feat/bloqueo-con-pin (1b72812d).",
+      "paginas": [
+        "android/personal/bloqueo-de-pantalla"
+      ]
+    },
+    {
       "id": "accion:nav:MainTab.MORE.route/reimprimir-comanda",
       "tipo": "accion",
       "nombre": "Reimprimir comanda",
@@ -1567,7 +1593,7 @@
       "nombre": "Cancelar venta",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:63",
       "quienLaVe": "En «Pedidos», al abrir una venta de tarjetas de regalo ya pagada (app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt:307-308); pide `giftCards:read` y `giftCards:manage` (respaldo MANAGER+, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:272, 275; app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasViewModel.kt:60) y red (app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt:81).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/liberar-tarjetas-de-regalo",
@@ -1575,7 +1601,7 @@
       "nombre": "Liberar",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:73",
       "quienLaVe": "Igual que «Cancelar venta» (app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasViewModel.kt:61); «Devolver completo · {medio} · {importe}» pide además `payments:refund` (RoleManager.canIssueRefund; app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:66-70).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/aceptar-pedido-en-linea",
@@ -1759,7 +1785,7 @@
       "nombre": "Nuevo descuento",
       "origen": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt:117",
       "quienLaVe": "«Artículos» en Más sólo con rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canCreateProducts, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:136-137; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:624) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); descuentos y cupones con candado sin el featureCode PROMOTIONS (app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt:54-55).",
-      "paginas": []
+      "paginas": ["android/promociones/crear-editar-o-eliminar-cupones-y-descuentos"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/editar-descuento",
@@ -1767,7 +1793,7 @@
       "nombre": "Editar descuento",
       "origen": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountFormSheet.kt:102",
       "quienLaVe": "«Artículos» en Más sólo con rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canCreateProducts, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:136-137; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:624) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); descuentos y cupones con candado sin el featureCode PROMOTIONS (app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt:54-55).",
-      "paginas": []
+      "paginas": ["android/promociones/crear-editar-o-eliminar-cupones-y-descuentos"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/eliminar-descuento",
@@ -1775,7 +1801,7 @@
       "nombre": "Eliminar descuento",
       "origen": "app/src/main/java/com/avoqado/pos/articles/presentation/discounts/DiscountListView.kt:183",
       "quienLaVe": "«Artículos» en Más sólo con rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canCreateProducts, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:136-137; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:624) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); descuentos y cupones con candado sin el featureCode PROMOTIONS (app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt:54-55).",
-      "paginas": []
+      "paginas": ["android/promociones/crear-editar-o-eliminar-cupones-y-descuentos"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/crear-cupon",
@@ -1783,7 +1809,7 @@
       "nombre": "Nuevo cupon",
       "origen": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt:120",
       "quienLaVe": "«Artículos» en Más sólo con rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canCreateProducts, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:136-137; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:624) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); descuentos y cupones con candado sin el featureCode PROMOTIONS (app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt:54-55).",
-      "paginas": []
+      "paginas": ["android/promociones/crear-editar-o-eliminar-cupones-y-descuentos"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/editar-cupon",
@@ -1791,7 +1817,7 @@
       "nombre": "Editar cupon",
       "origen": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponFormSheet.kt:88",
       "quienLaVe": "«Artículos» en Más sólo con rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canCreateProducts, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:136-137; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:624) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); descuentos y cupones con candado sin el featureCode PROMOTIONS (app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt:54-55).",
-      "paginas": []
+      "paginas": ["android/promociones/crear-editar-o-eliminar-cupones-y-descuentos"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/eliminar-cupon",
@@ -1799,7 +1825,7 @@
       "nombre": "Eliminar cupon",
       "origen": "app/src/main/java/com/avoqado/pos/articles/presentation/coupons/CouponListView.kt:186",
       "quienLaVe": "«Artículos» en Más sólo con rol MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canCreateProducts, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:136-137; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:624) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); descuentos y cupones con candado sin el featureCode PROMOTIONS (app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt:54-55).",
-      "paginas": []
+      "paginas": ["android/promociones/crear-editar-o-eliminar-cupones-y-descuentos"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/crear-paquete-de-credito",
@@ -1863,7 +1889,7 @@
       "nombre": "Canjear",
       "origen": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt:179",
       "quienLaVe": "Todos los que entran a Más: «Clientes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:633-639). «Clientes» en Más si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272) (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:633); en «Membresías» de la ficha; «Canjear crédito» (app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt:137).",
-      "paginas": []
+      "paginas": ["android/clientes/canjear-credito"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ajustar-sellos",
@@ -1887,7 +1913,7 @@
       "nombre": "Abrir caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:858",
       "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); monto inicial (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/OpenDrawerSheet.kt:56-106); funciona sin red («Caja abierta sin conexión», app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1577).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/cobro/caja-cerrada-al-cobrar"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/registrar-ingreso-de-efectivo",
@@ -1919,7 +1945,7 @@
       "nombre": "Cerrar caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1083",
       "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) si no se ocultó en «Personalizar menú» de este aparato (PreferenciasDelMenu, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:272); conteo real y nota (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:94-173); el efectivo esperado sólo lo ve `cash-drawer:view-expected` (respaldo MANAGER+, app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerViewModel.kt:78, 754-755), los demás cuentan a ciegas (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:934).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte", "android/caja/llego-despues-del-corte", "android/caja/ventas-por-categoria-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/reintentar-movimiento-de-caja",
@@ -2207,7 +2233,7 @@
       "nombre": "Pantalla del cliente",
       "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:1970",
       "quienLaVe": "«Ajustes» → «Pantalla del cliente»: «El cliente elige propina y calificación», «Kiosco de check-in», «Invertir pantallas» (app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt:118, 148, 184); útil en aparatos con segunda pantalla («Detectada», app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:1971).",
-      "paginas": []
+      "paginas": ["android/clientes/pantalla-del-cliente"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/personalizar-menu",
@@ -2239,7 +2265,7 @@
       "nombre": "Cancelar cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:223",
       "quienLaVe": "En «Pedidos», en una cuenta de tarjetas de regalo: pide el permiso orders:cancel-unpaid (app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:52), un motivo y red; si ya hay saldo, «Regresar el saldo y cancelar la cuenta» (:344).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/imprimir-corte",
@@ -2247,7 +2273,7 @@
       "nombre": "Imprimir corte",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt:465",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), en el reporte del turno (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:133).",
-      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte"]
+      "paginas": ["android/caja/abrir-y-cerrar-caja", "android/caja/faltante-o-sobrante-del-corte", "android/caja/llego-despues-del-corte", "android/caja/ventas-por-categoria-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-corte-de-un-turno-cerrado",
@@ -2640,7 +2666,7 @@
       "nombre": "Iniciar sesión",
       "origen": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:186",
       "quienLaVe": "Quien abre la app sin sesión iniciada: la portada (app/src/main/java/com/avoqado/pos/auth/presentation/LandingScreen.kt:51, «Empezó en tu barrio.», :139) sale en lugar de las pestañas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:195-198) y su botón «Iniciar sesión» (app/src/main/java/com/avoqado/pos/auth/presentation/LandingScreen.kt:167) abre el correo y la contraseña (app/src/main/java/com/avoqado/pos/auth/presentation/LandingScreen.kt:63-64). El extractor no la ve porque no está en el NavHost.",
-      "paginas": []
+      "paginas": ["android/personal/iniciar-sesion"]
     },
     {
       "id": "accion:extra:inicio-de-sesion/iniciar-sesion-con-correo",
@@ -2648,7 +2674,7 @@
       "nombre": "Iniciar sesión",
       "origen": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:346",
       "quienLaVe": "Quien no tiene sesión: «Correo electrónico» y «Siguiente» (app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:196, 237), luego «Contraseña» (app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:290).",
-      "paginas": []
+      "paginas": ["android/personal/iniciar-sesion"]
     },
     {
       "id": "accion:extra:inicio-de-sesion/iniciar-sesion-con-biometria",
@@ -2656,7 +2682,7 @@
       "nombre": "Iniciar con biometría",
       "origen": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:212",
       "quienLaVe": "Quien ya entró antes en este aparato y dejó guardado el acceso con huella o rostro (biometricRefreshToken, app/src/main/java/com/avoqado/pos/auth/presentation/SignInViewModel.kt:55; canUseBiometric, app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:208).",
-      "paginas": []
+      "paginas": ["android/personal/iniciar-sesion"]
     },
     {
       "id": "accion:extra:inicio-de-sesion/recuperar-contrasena",
@@ -2664,7 +2690,7 @@
       "nombre": "¿Olvidaste tu contraseña?",
       "origen": "app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:327",
       "quienLaVe": "Quien está en el paso de la contraseña; pide la liga para restablecerla (app/src/main/java/com/avoqado/pos/auth/presentation/SignInViewModel.kt:99) y avisa con «Restablecer contraseña» (app/src/main/java/com/avoqado/pos/auth/presentation/SignInFlowScreen.kt:155).",
-      "paginas": []
+      "paginas": ["android/personal/iniciar-sesion"]
     },
     {
       "id": "accion:extra:inicio-de-sesion/crear-cuenta",
@@ -2715,12 +2741,28 @@
       "paginas": []
     },
     {
+      "id": "accion:extra:kiosco-segunda-pantalla/coach",
+      "tipo": "accion",
+      "nombre": "Coach",
+      "origen": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt:617",
+      "quienLaVe": "Cualquier persona del equipo de la sucursal con su PIN (la coach checa SU entrada o SU salida), en la segunda pantalla con «Kiosco de check-in» prendido: arriba a la derecha en «Bienvenida» y en la lista de la clase sin un panel abierto (app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt:187-188). En el aparato no hay candado de rol: el SERVIDOR identifica por el PIN del equipo activo de la sucursal (avoqado-server/src/services/mobile/kioskCoachClock.service.ts:134). Código de 174446aa.",
+      "paginas": ["android/personal/checar-en-el-kiosco"]
+    },
+    {
+      "id": "accion:extra:kiosco-segunda-pantalla/coach-registrar",
+      "tipo": "accion",
+      "nombre": "Registrar",
+      "origen": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt:615",
+      "quienLaVe": "Quien abrió «Coach» y escribió un PIN de 4 a 10 dígitos («Escribe tu PIN para registrar tu entrada o tu salida», app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskSelfServiceScreens.kt:598; canRegister, app/src/main/java/com/avoqado/pos/kiosk/domain/KioskContent.kt:209). El SERVIDOR decide si es entrada o salida. Código de 174446aa.",
+      "paginas": ["android/personal/checar-en-el-kiosco"]
+    },
+    {
       "id": "extra:pantalla-del-cliente",
       "tipo": "pantalla",
       "nombre": "Tu compra",
       "origen": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt:530",
       "quienLaVe": "Lo ve el cliente del negocio frente a la segunda pantalla, con el kiosco apagado (app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayPresentation.kt:76-84; app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayActivity.kt:97): el carrito y el total mientras se cobra, «Bienvenido» en reposo (app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt:286) y «¡Gracias por tu compra!» al final (:1104).",
-      "paginas": []
+      "paginas": ["android/clientes/pantalla-del-cliente"]
     },
     {
       "id": "accion:extra:pantalla-del-cliente/calificar-experiencia",
@@ -2728,7 +2770,7 @@
       "nombre": "¿Cómo estuvo tu experiencia?",
       "origen": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt:900",
       "quienLaVe": "el cliente del negocio frente a la segunda pantalla, con el kiosco apagado (app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayPresentation.kt:76-84; app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayActivity.kt:97) y con «El cliente elige propina y calificación» prendido en este aparato (app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt:118-123); mientras, la caja espera («El cliente está calificando», app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt:264-273).",
-      "paginas": []
+      "paginas": ["android/clientes/pantalla-del-cliente"]
     },
     {
       "id": "accion:extra:pantalla-del-cliente/dejar-propina",
@@ -2736,7 +2778,7 @@
       "nombre": "¿Deseas dejar propina?",
       "origen": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt:936",
       "quienLaVe": "el cliente del negocio frente a la segunda pantalla, con el kiosco apagado (app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayPresentation.kt:76-84; app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayActivity.kt:97) y con «El cliente elige propina y calificación» prendido en este aparato (app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt:118-123); mientras, la caja espera («El cliente está calificando», app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt:264-273); «Sin propina» (app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt:994).",
-      "paginas": []
+      "paginas": ["android/clientes/pantalla-del-cliente"]
     },
     {
       "id": "accion:extra:pantalla-del-cliente/agregar-sugerencia",
@@ -2744,7 +2786,7 @@
       "nombre": "Agregar",
       "origen": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt:781",
       "quienLaVe": "el cliente del negocio frente a la segunda pantalla, con el kiosco apagado (app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayPresentation.kt:76-84; app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayActivity.kt:97), cuando la caja ofrece «¿Algo más?» (app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt:746); «No, gracias» (:797).",
-      "paginas": []
+      "paginas": ["android/clientes/pantalla-del-cliente"]
     },
     {
       "id": "extra:que-hara-este-aparato",
@@ -2808,7 +2850,7 @@
       "nombre": "Tarjetas de regalo",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt:47",
       "quienLaVe": "Se abre sola al terminar una venta de tarjetas de regalo hecha en Cobrar (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:394-401) y desde «Pedidos» al abrir una venta de tarjetas pagada (app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt:307-308; app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:18-19). Sus botones piden red (app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt:55, 68). Aquí también salen «Cancelar venta» y «Liberar» (ver esas acciones en Más; app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:23, 61-73).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo"]
     },
     {
       "id": "accion:extra:tarjetas-de-regalo-de-la-venta/imprimir-tarjeta-de-regalo",
@@ -2816,7 +2858,7 @@
       "nombre": "Imprimir",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/TarjetaDeLaCuentaRow.kt:33",
       "quienLaVe": "Se abre sola al terminar una venta de tarjetas de regalo hecha en Cobrar (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:394-401) y desde «Pedidos» al abrir una venta de tarjetas pagada (app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt:307-308; app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:18-19). Sus botones piden red (app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt:55, 68); tarjetas que se entregan impresas o que se pueden revelar.",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo"]
     },
     {
       "id": "accion:extra:tarjetas-de-regalo-de-la-venta/mostrar-qr-de-tarjeta",
@@ -2824,7 +2866,7 @@
       "nombre": "Mostrar QR",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/TarjetaDeLaCuentaRow.kt:34",
       "quienLaVe": "Se abre sola al terminar una venta de tarjetas de regalo hecha en Cobrar (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:394-401) y desde «Pedidos» al abrir una venta de tarjetas pagada (app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt:307-308; app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:18-19). Sus botones piden red (app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt:55, 68); «Compartir liga» (app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt:82; app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt:58).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo"]
     },
     {
       "id": "accion:extra:tarjetas-de-regalo-de-la-venta/reenviar-tarjeta-de-regalo",
@@ -2832,7 +2874,7 @@
       "nombre": "Reenviar",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/TarjetaDeLaCuentaRow.kt:36",
       "quienLaVe": "Se abre sola al terminar una venta de tarjetas de regalo hecha en Cobrar (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:394-401) y desde «Pedidos» al abrir una venta de tarjetas pagada (app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt:307-308; app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:18-19). Sus botones piden red (app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt:55, 68); tarjetas enviadas por WhatsApp o correo.",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/entregar-reenviar-o-imprimir-tarjeta-de-regalo"]
     },
     {
       "id": "accion:extra:tarjetas-de-regalo-de-la-venta/cambiar-destino-de-tarjeta",
@@ -2840,7 +2882,7 @@
       "nombre": "Cambiar destino",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/TarjetaDeLaCuentaRow.kt:37",
       "quienLaVe": "Se abre sola al terminar una venta de tarjetas de regalo hecha en Cobrar (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:394-401) y desde «Pedidos» al abrir una venta de tarjetas pagada (app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt:307-308; app/src/main/java/com/avoqado/pos/giftcards/presentation/CuentaDeTarjetasScreen.kt:18-19). Sus botones piden red (app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt:55, 68); elige «WhatsApp» o «Correo» (app/src/main/java/com/avoqado/pos/giftcards/presentation/ResultadoDeVentaScreen.kt:88-92).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo"]
     },
     {
       "id": "extra:cuenta-con-saldo-por-cobrar",
@@ -2864,7 +2906,7 @@
       "nombre": "Cancelar cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:217",
       "quienLaVe": "Una cuenta con saldo por cobrar (venta de tarjetas o cuenta pagada en parte con saldo): se abre desde «Cobrar saldo» en Cobrar (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:3111, 1230), al vender tarjetas (app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt:147) o al arrancar con «Continuar» del aviso «Cobro con saldo recuperado» (app/src/main/java/com/avoqado/pos/giftcards/presentation/AvisoDeCobroRecuperado.kt:43-55; app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:495-504); permiso `orders:cancel-unpaid` (app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:52), si no avisa (:218); pide motivo y red (:221-223).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo"]
     },
     {
       "id": "accion:extra:cuenta-con-saldo-por-cobrar/regresar-saldo-y-cancelar",
@@ -2872,7 +2914,7 @@
       "nombre": "Regresar el saldo y cancelar la cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:322",
       "quienLaVe": "Una cuenta con saldo por cobrar (venta de tarjetas o cuenta pagada en parte con saldo): se abre desde «Cobrar saldo» en Cobrar (app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt:3111, 1230), al vender tarjetas (app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt:147) o al arrancar con «Continuar» del aviso «Cobro con saldo recuperado» (app/src/main/java/com/avoqado/pos/giftcards/presentation/AvisoDeCobroRecuperado.kt:43-55; app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:495-504), en una cuenta que no es venta de tarjetas y se pagó en parte con saldo (app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt:196); el saldo regresa a la misma tarjeta, sin efectivo (app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt:75-76).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/dar-cortesia-al-agregar-producto",
@@ -2960,7 +3002,7 @@
       "nombre": "Agregar otra tarjeta",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt:135",
       "quienLaVe": "en «Vender tarjeta» (Atajos › Tarjeta de regalo), con `giftCards:sell` (src/routes/mobile.routes.ts:1705); de fábrica CASHIER, MANAGER, ADMIN, OWNER (src/lib/permissions.ts:1001, 1146, 1256, 1415); hasta 20 tarjetas en la misma venta.",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/quitar-tarjeta-de-regalo-de-la-venta",
@@ -2968,7 +3010,7 @@
       "nombre": "Quitar tarjeta",
       "origen": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt:131",
       "quienLaVe": "en «Vender tarjeta» (Atajos › Tarjeta de regalo), con `giftCards:sell` (src/routes/mobile.routes.ts:1705); de fábrica CASHIER, MANAGER, ADMIN, OWNER (src/lib/permissions.ts:1001, 1146, 1256, 1415); sólo con más de una tarjeta en la venta (`form.sobres.size > 1`).",
-      "paginas": []
+      "paginas": ["android/tarjetas-de-regalo/vender-varias-tarjetas-de-regalo"]
     },
     {
       "id": "extra:franja-de-pantallas-de-cocina",
@@ -2977,6 +3019,106 @@
       "origen": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt:186",
       "quienLaVe": "Quien tiene sesión en la caja, arriba de cualquier pantalla: es la franja de «Sin conexión» (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:526-533 y 833-840), no una pantalla del NavHost, por eso el extractor no la ve. Sólo con internet (app/src/main/java/com/avoqado/pos/designsystem/components/ConnectivityBanner.kt:96-97), con `orders:read` (avoqado-server/src/routes/mobile.routes.ts:4157) y cuando el SERVIDOR dice que una estación activa con pantalla de cocina y plan KITCHEN_DISPLAY lleva 90 s sin pedir su tablero (app/src/main/java/com/avoqado/pos/kds/data/EstadoDePantallasDeCocina.kt:116; avoqado-server/src/services/kds/kitchenDisplayStations.ts:90-113). En la misma franja sale «La pantalla de {estación} no se alcanza por el WiFi» (app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt:172). Las líneas son del commit 6e37a5418eda101109e73fd319bdb3eb5932cbe6 (D6 de Flautas, 20-nov-2026), posterior a la ref de este inventario: la franja de internet no existe en las versiones vivas de la cabecera y su página lleva versionMin.",
       "paginas": ["android/impresoras/pantalla-de-cocina-sin-internet"]
+    },
+    {
+      "id": "accion:nav:MainTab.TABLES.route/abrir-cuenta-sin-mesa",
+      "tipo": "accion",
+      "nombre": "+ Abrir cuenta",
+      "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/ColumnaSinMesa.kt:46",
+      "quienLaVe": "Quien entra a Mesas con el permiso de abrir mesa (tables:update, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:184) y el plan con TABLE_SERVICE (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:150).",
+      "paginas": [
+        "android/mesas/abrir-cuenta-sin-mesa"
+      ]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/reimprimir-un-retiro",
+      "tipo": "accion",
+      "nombre": "Reimprimir retiro",
+      "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1267",
+      "quienLaVe": "«Caja» en Más sólo con rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328-329; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:700), con un turno abierto; el botón sale en cada retiro de *Movimientos*.",
+      "paginas": ["android/caja/reimprimir-un-retiro"]
+    },
+    {
+      "id": "accion:nav:MainTab.TABLES.route/colores-por-tiempo",
+      "tipo": "accion",
+      "nombre": "Colores de mesa por tiempo (naranja y rojo)",
+      "origen": "app/src/main/java/com/avoqado/pos/tables/domain/ColoresPorTiempo.kt:19",
+      "quienLaVe": "Quien abre Mesas con servicio de mesas (TABLE_SERVICE, app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:167); lo ajusta en el panel quien tiene `tables:configure`.",
+      "paginas": ["android/mesas/colores-de-mesa-por-tiempo"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/ver-cierre-del-dia",
+      "tipo": "accion",
+      "nombre": "Cierre del día",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:706",
+      "quienLaVe": "Cajero, gerente, administrador y dueño (canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Caja (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695).",
+      "paginas": ["android/reportes/dia-de-negocio"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/ver-informes",
+      "tipo": "accion",
+      "nombre": "Informes",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:715",
+      "quienLaVe": "Quien tiene reports:read (canAccessReports, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt), si el menú del aparato muestra Informes (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:711).",
+      "paginas": ["android/reportes/dia-de-negocio"]
+    },
+    {
+      "id": "extra:al-llegar-ya-llego",
+      "tipo": "accion",
+      "nombre": "Ya llegó (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt:111",
+      "quienLaVe": "En *Más › Pedidos en línea*, sección «Se prepara al llegar · N» al final de la lista (app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt:401), con `orders:update` y `payments:create` (OnlineOrdersViewModel.kt:399; avoqado-server src/routes/mobile/onlineOrders.mobile.routes.ts:50-56); *Cancelar pedido* con `orders:cancel-unpaid` (:402). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 131bd63d8bd5506f0592378e32a631650aafe17d (PR #448 de ANDROID, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
+      "paginas": [
+        "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
+    },
+    {
+      "id": "extra:sucursal-sin-ventas",
+      "tipo": "pantalla",
+      "nombre": "Esta sucursal es un almacén: aquí no se vende.",
+      "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:1522",
+      "quienLaVe": "Quien abre Cobrar o Mesas en una sucursal marcada como almacén (CEDIS) o con las ventas apagadas en el panel, también sin red (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:646-655; texto en app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt:1487-1490). Las líneas son del commit 59e6db2837736e3c42dc536a79c62489b6653771 de ANDROID (hz:ddfcd1d0:D5), posterior a la ref de este inventario. El extractor no la ve: es un aviso dentro de una pestaña.",
+      "paginas": ["android/cobro/sucursal-que-no-vende"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/aspecto",
+      "tipo": "accion",
+      "nombre": "Aspecto",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:280",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Este aparato». Sólo cambia este aparato. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/ajustes-de-este-aparato"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/lado-del-carrito",
+      "tipo": "accion",
+      "nombre": "Lado del carrito",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:290",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Este aparato», sólo en tablet (app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:296). Sólo cambia este aparato. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/ajustes-de-este-aparato"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/sonar-si-no-se-cobra",
+      "tipo": "accion",
+      "nombre": "Sonidos",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:300",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Hardware y aparatos». Sólo cambia este aparato. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/ajustes-de-este-aparato"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/escaner-con-la-camara",
+      "tipo": "accion",
+      "nombre": "Escáner con la cámara",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:310",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Hardware y aparatos»; no sale en WINDOWS (app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:316). Sólo cambia este aparato. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/ajustes-de-este-aparato"]
+    },
+    {
+      "id": "accion:nav:MainTab.MORE.route/actualizar-la-app",
+      "tipo": "accion",
+      "nombre": "Actualizar la app",
+      "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:320",
+      "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Este aparato»; en una Sunmi dice que se actualiza desde su tienda. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
+      "paginas": ["android/ayuda/actualizar-la-app"]
     }
   ]
 }

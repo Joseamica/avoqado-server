@@ -1,3 +1,4 @@
+import AdmZip from 'adm-zip'
 import { prismaMock } from '@tests/__helpers__/setup'
 import logger from '@/config/logger'
 import { ConflictError } from '@/errors/AppError'
@@ -16,6 +17,11 @@ import {
   cancelPlatformCfdi,
   discardFailedPlatformCfdi,
   fetchPlatformCfdiArtifact,
+  fetchPlatformCfdiZip,
+  fetchPlatformCfdiMonthZip,
+  monthRangeUtc,
+  MONTH_ZIP_MAX,
+  listPlatformCfdis,
   registerPlatformPayment,
   sendPlatformCfdiEmail,
 } from '@/services/superadmin/platform-billing/platformCfdi.service'
@@ -1229,5 +1235,141 @@ describe('issueInvoiceSchema — el formulario genérico no puede producir líne
 
     expect(parsed.body.lines[0]).not.toHaveProperty('taxIncluded')
     expect(parsed.body.lines[0]).toMatchObject({ description: 'Licencia', unitPriceCents: 49900 })
+  })
+})
+
+describe('fetchPlatformCfdiZip — el PDF y el XML en un solo .zip', () => {
+  it('trae los dos archivos con el nombre de la factura y se llama igual que ella', async () => {
+    prismaMock.platformCfdi.findUnique.mockResolvedValue({
+      id: 'c1',
+      facturapiId: 'fa1',
+      platformEmisorId: 'em1',
+      serie: 'A',
+      folio: '118',
+    })
+    prismaMock.platformEmisor.findUnique.mockResolvedValue(ACTIVE_EMISOR)
+    mockResolve.mockReturnValue({
+      downloadPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1')),
+      downloadXml: jest.fn().mockResolvedValue(Buffer.from('<cfdi/>')),
+    })
+
+    const res = await fetchPlatformCfdiZip('c1')
+
+    expect(res.filename).toBe('A118.zip')
+    expect(res.contentType).toBe('application/zip')
+    const dentro = new AdmZip(res.buffer).getEntries().map(e => [e.entryName, e.getData().toString()])
+    expect(dentro).toEqual([
+      ['A118.pdf', '%PDF-1'],
+      ['A118.xml', '<cfdi/>'],
+    ])
+  })
+
+  it('sin timbrar no arma nada', async () => {
+    prismaMock.platformCfdi.findUnique.mockResolvedValue({ id: 'c1', facturapiId: null, platformEmisorId: 'em1' })
+    await expect(fetchPlatformCfdiZip('c1')).rejects.toBeInstanceOf(PlatformBillingError)
+  })
+})
+
+describe('listPlatformCfdis — filtro por receptor (las sugerencias de «Nueva factura»)', () => {
+  it('billingTaxProfileId llega al where', async () => {
+    prismaMock.platformCfdi.findMany.mockResolvedValue([])
+    prismaMock.platformCfdi.count.mockResolvedValue(0)
+
+    await listPlatformCfdis({ billingTaxProfileId: 'p1', type: 'INGRESO', pageSize: 20 })
+
+    expect(prismaMock.platformCfdi.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { type: 'INGRESO', billingTaxProfileId: 'p1' }, take: 20 }),
+    )
+  })
+})
+
+describe('«ZIP del mes» — las facturas timbradas de un mes, para el contador', () => {
+  const fila = (folio: string, status = 'STAMPED', extra: Record<string, unknown> = {}) => ({
+    id: `c${folio}`,
+    status,
+    facturapiId: `fa${folio}`,
+    uuid: `U${folio}`,
+    platformEmisorId: 'em1',
+    serie: 'A',
+    folio,
+    receptorNombre: 'CLIENTE DEMO',
+    ...extra,
+  })
+  const proveedor = (falla?: string) => ({
+    downloadPdf: jest.fn((id: string) => (id === falla ? Promise.reject(new Error('timeout')) : Promise.resolve(Buffer.from(`pdf-${id}`)))),
+    downloadXml: jest.fn((id: string) => Promise.resolve(Buffer.from(`xml-${id}`))),
+  })
+  const contenido = (buffer: Buffer) =>
+    Object.fromEntries(
+      new AdmZip(buffer)
+        .getEntries()
+        .map(e => [e.entryName, e.getData().toString()])
+        .sort(),
+    )
+
+  beforeEach(() => {
+    mockResolve.mockReset()
+    prismaMock.platformEmisor.findUnique.mockResolvedValue(ACTIVE_EMISOR)
+  })
+
+  it('el mes es el de México: noviembre 2026 = 1-nov 06:00 UTC a 1-dic 06:00 UTC; diciembre cruza el año', () => {
+    expect(monthRangeUtc('2026-11')).toEqual({ from: new Date('2026-11-01T06:00:00Z'), to: new Date('2026-12-01T06:00:00Z') })
+    expect(monthRangeUtc('2026-12').to).toEqual(new Date('2027-01-01T06:00:00Z'))
+  })
+
+  it('pide sólo las timbradas de ese mes y las acomoda en vigentes/ y canceladas/', async () => {
+    prismaMock.platformCfdi.findMany.mockResolvedValue([fila('1'), fila('2', 'CANCELLED'), fila('3', 'CANCEL_REQUESTED')])
+    mockResolve.mockReturnValue(proveedor())
+
+    const res = await fetchPlatformCfdiMonthZip('2026-11')
+
+    expect(prismaMock.platformCfdi.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          stampedAt: { gte: new Date('2026-11-01T06:00:00Z'), lt: new Date('2026-12-01T06:00:00Z') },
+          uuid: { not: null },
+          facturapiId: { not: null },
+        },
+        take: MONTH_ZIP_MAX + 1,
+      }),
+    )
+    expect(res).toMatchObject({ filename: 'facturas-2026-11.zip', contentType: 'application/zip', faltantes: 0 })
+    expect(contenido(res.buffer)).toEqual({
+      'canceladas/A2.pdf': 'pdf-fa2',
+      'canceladas/A2.xml': 'xml-fa2',
+      'vigentes/A1.pdf': 'pdf-fa1',
+      'vigentes/A1.xml': 'xml-fa1',
+      'vigentes/A3.pdf': 'pdf-fa3',
+      'vigentes/A3.xml': 'xml-fa3',
+    })
+    // un solo emisor: se arma un solo proveedor, no uno por factura
+    expect(prismaMock.platformEmisor.findUnique).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔴 una que Facturapi no entrega NO se omite en silencio: va listada y se cuenta', async () => {
+    prismaMock.platformCfdi.findMany.mockResolvedValue([fila('1'), fila('2')])
+    mockResolve.mockReturnValue(proveedor('fa2'))
+
+    const res = await fetchPlatformCfdiMonthZip('2026-11')
+
+    expect(res.faltantes).toBe(1)
+    const dentro = contenido(res.buffer)
+    expect(Object.keys(dentro)).toEqual(['NO-SE-PUDIERON-BAJAR.txt', 'vigentes/A1.pdf', 'vigentes/A1.xml'])
+    expect(dentro['NO-SE-PUDIERON-BAJAR.txt']).toContain('A2 · CLIENTE DEMO · timeout')
+  })
+
+  it('si no llega ninguna es un error del proveedor, no un .zip vacío', async () => {
+    prismaMock.platformCfdi.findMany.mockResolvedValue([fila('1')])
+    mockResolve.mockReturnValue(proveedor('fa1'))
+    await expect(fetchPlatformCfdiMonthZip('2026-11')).rejects.toMatchObject({ code: 'PROVIDER' })
+  })
+
+  it('mes sin facturas o con más del tope: lo dice, sin hablar con Facturapi', async () => {
+    prismaMock.platformCfdi.findMany.mockResolvedValue([])
+    await expect(fetchPlatformCfdiMonthZip('2026-11')).rejects.toMatchObject({ code: 'VALIDATION' })
+
+    prismaMock.platformCfdi.findMany.mockResolvedValue(Array.from({ length: MONTH_ZIP_MAX + 1 }, (_, i) => fila(String(i))))
+    await expect(fetchPlatformCfdiMonthZip('2026-11')).rejects.toThrow(/más de 200/)
+    expect(mockResolve).not.toHaveBeenCalled()
   })
 })

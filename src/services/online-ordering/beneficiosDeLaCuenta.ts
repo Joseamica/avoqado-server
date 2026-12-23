@@ -8,6 +8,7 @@
 import { LoyaltyTransactionType, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
+import { NOMBRE_DEL_DESCUENTO_SELECT } from '@/services/shared/ticketTotals'
 import { MOTIVO_BENEFICIO_REGRESADO } from './cortesiaDeFolio'
 
 /** R1: las filas de descuento que se publican por cuenta; las demás se cuentan en `beneficiosTotal` («y N más»), nunca se esconden. */
@@ -53,7 +54,7 @@ export const BENEFICIOS_SELECT = {
   orderDiscounts: {
     take: MAX_BENEFICIOS,
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
-    select: { name: true, amount: true, isComp: true, compReason: true },
+    select: { ...NOMBRE_DEL_DESCUENTO_SELECT, amount: true, compReason: true },
   },
   _count: { select: { orderDiscounts: true } },
 } satisfies Prisma.OrderSelect
@@ -106,11 +107,18 @@ export function horaDelPago(
   return (creible ? t : llegada).toISOString()
 }
 
-/** En pesos. `?? []`: una lectura sin la relación (un doble viejo) no tumba la lista; en Prisma siempre llega. */
-export function beneficiosDeLaCuenta(o: Partial<Filas>): BeneficiosDeLaCuenta {
+/**
+ * En pesos. `?? []`: una lectura sin la relación (un doble viejo) no tumba la lista; en Prisma siempre llega. [nombreDe]: el personal ve
+ * el nombre guardado; lo que lee la clienta pasa `nombreParaElCliente`, que tapa la razón interna de las filas de antes de D28
+ * (hz:eee2741e:D4).
+ */
+export function beneficiosDeLaCuenta(
+  o: Partial<Filas>,
+  nombreDe: (f: Filas['orderDiscounts'][number]) => string = f => f.name,
+): BeneficiosDeLaCuenta {
   const filas = o.orderDiscounts ?? []
   return {
-    beneficios: filas.map(f => ({ nombre: f.name, monto: Number(new Prisma.Decimal(f.amount).toFixed(2)) })),
+    beneficios: filas.map(f => ({ nombre: nombreDe(f), monto: Number(new Prisma.Decimal(f.amount).toFixed(2)) })),
     beneficiosTotal: Math.max(o._count?.orderDiscounts ?? 0, filas.length),
   }
 }
@@ -164,7 +172,8 @@ export interface LealtadDeLaCuenta {
  * si su EARN es de ella y una devolución no lo quitó, con el avance de HOY de la cartilla donde cayó («llevas 7 de 10»). Si esa
  * cartilla ya se llenó, dice «10 de 10»: es la verdad de esa cartilla y su premio nació ahí; el avance de la cartilla nueva no se mezcla
  * con esta venta. Si una devolución reabrió la cartilla, dice lo que quedó. Los puntos, de su EARN. Sólo con clienta y con el programa
- * prendido (`active`; el sello además con `stampsEnabled`). `null` si no hay nada que decir: nunca «no sumaste».
+ * prendido: el sello con `stampsEnabled` y los puntos con `active` (D42: uno no depende del otro). `null` si no hay nada que decir:
+ * nunca «no sumaste».
  * ponytail: los puntos son los del EARN; una devolución parcial posterior no se descuenta aquí (sí en «Mi cuenta»).
  */
 export async function lealtadDeLaCuenta(p: {
@@ -175,13 +184,15 @@ export async function lealtadDeLaCuenta(p: {
   const customerId = p.customerId
   if (!customerId) return null
   const config = await prisma.loyaltyConfig.findUnique({ where: { venueId: p.venueId }, select: { active: true, stampsEnabled: true } })
-  if (!config?.active) return null
+  if (!config || (!config.active && !config.stampsEnabled)) return null
   const [sellos, puntos] = await Promise.all([
     config.stampsEnabled ? prisma.$queryRaw<SelloDeLaVenta[]>(sqlSelloDeLaVenta(p.venueId, p.orderId)) : Promise.resolve([]),
-    prisma.loyaltyTransaction.findFirst({
-      where: { orderId: p.orderId, customerId, type: LoyaltyTransactionType.EARN },
-      select: { points: true },
-    }),
+    config.active
+      ? prisma.loyaltyTransaction.findFirst({
+          where: { orderId: p.orderId, customerId, type: LoyaltyTransactionType.EARN },
+          select: { points: true },
+        })
+      : Promise.resolve(null),
   ])
   const lealtad: LealtadDeLaCuenta = {}
   const [sello] = sellos ?? []

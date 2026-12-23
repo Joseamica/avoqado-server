@@ -1,7 +1,7 @@
 import { BadRequestError } from '@/errors/AppError'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import type { ExportColumnDef } from '@/services/dashboard/export.helpers'
-import { RESPUESTA_RANGO_FUERA_DEL_PLAN, rangoBloqueadoPorPlan } from '@/services/dashboard/salesSummaryPlanRange'
+import { rangoBloqueadoPorPlan, respuestaRangoFueraDelPlan } from '@/services/dashboard/salesSummaryPlanRange'
 import {
   countSalesSummaryDetailRowsHasta,
   fetchSalesSummaryDetailPage,
@@ -9,6 +9,7 @@ import {
   type PaymentMethodFilter,
   type SalesSummaryExportFilters,
 } from '@/services/dashboard/sales-summary.dashboard.service'
+import { MENSAJE_COMERCIO_UNO_SOLO, exigirComercioDelNegocio } from '@/services/venuePaymentConfig.service'
 import { relojDelNegocio } from '@/utils/datetime'
 import { construirWhereKeyset, fecha, lista, sinFuncion, str } from './comun'
 import type { Exportador } from './types'
@@ -53,6 +54,8 @@ export const VENTAS_DETALLADAS_COLUMNAS: ExportColumnDef<FilaVentaDetallada>[] =
   { id: 'amount', label: 'Subtotal', value: r => Number(r.amount) || 0 },
   { id: 'tipAmount', label: 'Propina', value: r => Number(r.tipAmount) || 0 },
   { id: 'totalAmount', label: 'Total', value: r => (Number(r.amount) || 0) + (Number(r.tipAmount) || 0) },
+  // Redondeo de efectivo (pesos con signo): lo que entró de más o de menos al cajón por el cobro. Aparte del «Total» (la venta).
+  { id: 'cashRounding', label: 'Redondeo de efectivo', value: r => Number(r.cashRoundingAmount) || 0 },
   { id: 'status', label: 'Estatus', value: r => r.status ?? '' },
   { id: 'source', label: 'Origen', value: r => r.source ?? '' },
 ]
@@ -80,6 +83,8 @@ export const ventasDetalladas: Exportador<SalesSummaryExportFilters, FilaVentaDe
     if (paymentMethod === 'QR_LEGACY') throw new BadRequestError(MENSAJE_QR_ANTERIOR_SIN_DETALLE)
     const cardType = str(r.cardType) as CardTypeFilter | undefined
     if (cardType && !TARJETAS.includes(cardType)) throw new BadRequestError(`Invalid cardType. Must be one of: ${TARJETAS.join(', ')}`)
+    // Un comercio repetido llega como lista: 400, nunca «sin filtro» (Codex r14 #1). Que sea del negocio lo mira `autorizar`.
+    if (r.merchantAccountId != null && typeof r.merchantAccountId !== 'string') throw new BadRequestError(MENSAJE_COMERCIO_UNO_SOLO)
     return {
       startDate,
       endDate,
@@ -93,9 +98,10 @@ export const ventasDetalladas: Exportador<SalesSummaryExportFilters, FilaVentaDe
   // Mismo orden que el GET viejo: primero el recorte del plan Gratis (middleware de la ruta), luego la función PREMIUM.
   async autorizar(ctx, f) {
     if (await rangoBloqueadoPorPlan(ctx.venueId, f.startDate, f.endDate))
-      return { status: 403, body: { ...RESPUESTA_RANGO_FUERA_DEL_PLAN } }
-    if (ctx.esSuperadmin || (await venueHasFeatureAccess(ctx.venueId, 'TRANSACTION_EXPORT'))) return null
-    return sinFuncion('TRANSACTION_EXPORT')
+      return { status: 403, body: await respuestaRangoFueraDelPlan(ctx.venueId) }
+    if (!ctx.esSuperadmin && !(await venueHasFeatureAccess(ctx.venueId, 'TRANSACTION_EXPORT'))) return sinFuncion('TRANSACTION_EXPORT')
+    await exigirComercioDelNegocio(ctx.venueId, f.merchantAccountId) // el mismo 400 que el GET y el exporte directo
+    return null
   },
   columnas: VENTAS_DETALLADAS_COLUMNAS,
   contar: (venueId, f, corte) => countSalesSummaryDetailRowsHasta(venueId, f, corte),

@@ -3,7 +3,7 @@ import { BadRequestError, ForbiddenError } from '../../../errors/AppError'
 import { getUserAccess, hasPermission } from '../../access/access.service'
 import { venueHasFeatureAccess, venuesWithFeatureAccess } from '../../access/basePlan.service'
 import { auditarAccesoNegado } from '../accesoNegado'
-import { COMO_SE_CONSIGUE_EL_PLAN } from './textos'
+import { comoSeConsigueElPlan } from './textos'
 
 /**
  * El PLAN: la función SERVICE_PAY (plan Pro, suelta por sucursal, sede exenta o demo), con el resolver de funciones del
@@ -66,7 +66,7 @@ export async function sedesConServicePay(organizationId: string): Promise<string
     for (const id of ids) if (conPlan.has(id)) activas.push(id)
     if (activas.length > TOPE_SEDES_CON_MODULO) {
       throw new BadRequestError(
-        `Esta organización tiene más de ${TOPE_SEDES_CON_MODULO} sedes con Pago por servicio en su plan: el cierre no puede continuar; contacta a Avoqado.`,
+        `Este negocio tiene más de ${TOPE_SEDES_CON_MODULO} sedes con Pago por servicio en su plan: el cierre no puede continuar; contacta a Avoqado.`,
         'DEMASIADAS_SEDES',
       )
     }
@@ -127,7 +127,7 @@ export async function negativaDeOrganizacion(
     throw e
   }
   if (sedes.length === 0) {
-    const sinPlan = `Pago por servicio no está activo en ninguna sede de esta organización: ${COMO_SE_CONSIGUE_EL_PLAN}.`
+    const sinPlan = `Pago por servicio no está activo en ninguna sede de este negocio: ${await comoSeConsigueElPlan()}.`
     return { error: new ForbiddenError(sinPlan), faltanEn: [] }
   }
   const faltan: Array<{ venueId: string; entra: boolean }> = []
@@ -144,7 +144,7 @@ export async function negativaDeOrganizacion(
   // Lo que no se nombra (sin acceso, o una sede que ya no se encontró) va en número: nunca se pierde de la cuenta.
   const lista = listaDeSedes(nombres, faltan.length - nombres.length)
   const nombre = NOMBRE_DEL_PERMISO[permiso] ?? permiso
-  const texto = `Para esto necesitas el permiso «${nombre}» en todas las sedes de la organización (te falta en: ${lista}). Pídeselo al dueño del negocio.`
+  const texto = `Para esto necesitas el permiso «${nombre}» en todas las sedes del negocio (te falta en: ${lista}). Pídeselo al dueño del negocio.`
   return { error: new ForbiddenError(texto, 'FALTA_PERMISO_EN_SEDES'), faltanEn: faltan.map(f => f.venueId) }
 }
 

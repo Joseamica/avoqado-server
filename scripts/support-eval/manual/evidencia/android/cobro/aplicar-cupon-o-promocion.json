@@ -1,0 +1,139 @@
+{
+  "pagina": "android/cobro/aplicar-cupon-o-promocion",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 124,
+      "cita": "SHORTCUTS(\"Atajos\"),"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 285,
+      "cita": "name = \"Cupones\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1018,
+      "cita": "label = { Text(\"Código de cupón\") },"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1028,
+      "cita": "text = if (isValidating) \"Validando...\" else \"Validar cupón\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1120,
+      "cita": "text = \"Ahorro estimado: ${formatMoney(savings)}\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1127,
+      "cita": "text = \"Aplicar cupón\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 131,
+      "cita": "PROMOS(\"Promociones\"),"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
+      "linea": 359,
+      "cita": "text = \"Elige una opción de cada grupo para agregar la promoción.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionSheet.kt",
+      "linea": 343,
+      "cita": "text = if (estimado != null) \"Agregar al carrito · ${pesos(estimado + extrasDelCombo)}\" else \"Agregar al carrito\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "discounts:apply",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
+      "linea": 488
+    },
+    {
+      "permiso": "coupons:redeem",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 283
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "PROMOTIONS",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
+      "linea": 445
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "El cupón necesita internet para validarse",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/data/DiscountsRepository.kt",
+      "linea": 143
+    },
+    {
+      "afirmacion": "Sin red no cargan las promociones",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
+      "linea": 103
+    },
+    {
+      "afirmacion": "Sin red al cobrar con el beneficio aplicado: no se cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
+      "linea": 432
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Sin promociones",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/promotions/PromotionsPanel.kt",
+      "linea": 100
+    },
+    {
+      "ruta": "La pestaña Promociones sólo en modo TAB",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 121
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "SAMSUNG del laboratorio del Alien (serial R8YL200592L)",
+    "version": "2.25.58-dev (develop 6afdcc28), copia de QA com.avoqado.pos.d36 compilada en la nube (avq-verify), contra el SERVIDOR aislado (develop 6409b3562 con #633, base av-db-25-d36) en :3004",
+    "apkSha256": "f4d8048d40f9014f141dc037c60f83afbcc5690bbdc02ec7ee949f12302adca5",
+    "fecha": "2026-11-25",
+    "fotos": [
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-70-cupones.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-71-cupon-invalido.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-72-cupon-valido.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-73-cupon-aplicado.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-74-cupon-cobrado.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-75-promociones.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-76-promo-detalle.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-77-promo-elegida.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-78-promo-en-carrito.png",
+      "docs/audit/2026-11-25-defectos-lealtad-referidos/d36/android/and-79-promo-cobrada.png"
+    ],
+    "filasCreadas": [
+      "CouponRedemption de WPHC55P7 (10 %), orden de $27.00 en efectivo",
+      "Orden de $150.00 en efectivo con OrderPromotion «Paquete QA dividir»"
+    ],
+    "nota": "25-nov (D36): Atajos › Cupones → «Ingresa el código del cupón». NOVALE1 → «No encontramos ese código de cupón.». WPHC55P7 → nombre y «10%», sin «Ahorro estimado» (sólo sale si el servidor lo calcula: ShortcutsGridView.kt:1026; se corrigió el paso 3) → Aplicar cupón → −$3.00 → cobro en efectivo. Promociones → «Paquete QA dividir» → «Falta elegir «Tamaño»…» → Chico → «Agregar al carrito · $150.00» → entra con sus partes → cobro en efectivo. No se probó sin red."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

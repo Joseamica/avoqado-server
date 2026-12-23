@@ -60,11 +60,19 @@ describe('Extras: inventario y duración al crear y editar (CFG-01)', () => {
   it('el alta rechaza una materia prima de OTRO negocio y no crea nada', async () => {
     prismaMock.rawMaterial.findFirst.mockResolvedValue(null)
     await expect(createModifier(params.venueId, params.modifierGroupId, parseAlta(altaDelDashboard))).rejects.toThrow(
-      `Raw material with ID ${RAW_MATERIAL_ID} not found in venue ${params.venueId}.`,
+      'No se encontró este insumo: pudo borrarse o archivarse. Actualiza la pantalla.',
     )
     expect(prismaMock.rawMaterial.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: RAW_MATERIAL_ID, venueId: params.venueId } }),
     )
+    expect(prismaMock.modifier.create).not.toHaveBeenCalled()
+  })
+
+  // hz:090f52b0:D2: Modifier.cost es Decimal(10,4). 200,000 × $10 = $2,000,000 cabe como cantidad pero no como costo: era un 500.
+  it('un costo que no cabe (cantidad × costo del insumo) da un aviso claro y no crea nada', async () => {
+    await expect(
+      createModifier(params.venueId, params.modifierGroupId, parseAlta({ ...altaDelDashboard, quantityPerUnit: 200000 })),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'MODIFIER_COST_TOO_LARGE' })
     expect(prismaMock.modifier.create).not.toHaveBeenCalled()
   })
 

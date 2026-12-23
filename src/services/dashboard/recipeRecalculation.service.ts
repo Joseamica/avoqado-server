@@ -234,7 +234,9 @@ export async function getRecipeCostVariances(
     sort?: 'highest' | 'lowest' | 'alphabetical'
   },
 ) {
-  const minVariance = options?.minVariancePercentage || 10
+  // El 0 es un dato (hz:b269897f:D10): «desde 0 %» enseña todas las recetas; sólo sin número (o con uno ilegible) aplica el 10.
+  const pedido = options?.minVariancePercentage
+  const minVariance = pedido != null && Number.isFinite(pedido) ? pedido : 10
 
   const recipes = await prisma.recipe.findMany({
     where: {

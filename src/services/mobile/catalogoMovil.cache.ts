@@ -17,6 +17,7 @@
  * Tope: 2 bytes por carácter (el peor caso de V8) más un costo fijo por negocio, para que también los catálogos vacíos
  * tengan límite (Codex r1 P2). Vida: la versión es la que manda; al guardar se sueltan los vencidos de todos los negocios.
  */
+import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 
 /**
@@ -93,7 +94,45 @@ export function vaciarCacheDelCatalogoMovil(): void {
  */
 export async function versionDelCatalogoMovil(venueId: string): Promise<string | null> {
   try {
-    const filas = await prisma.$queryRaw<Array<{ version: string }>>`
+    return await huellaDelCatalogo(venueId, prisma)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * D2 (30-nov, Codex catalogo-r2 #3): la huella y lo que se guarda con ella salen de UNA sola foto de la base. Si la huella se
+ * lee antes y los productos después, un extra ligado entre las dos lecturas y desligado ya armada la copia deja guardado lo
+ * desligado bajo una huella que vuelve a coincidir (las filas regresan a las de antes), y se sirve hasta el siguiente cambio.
+ *
+ * La transacción sólo envuelve las dos consultas, una tras otra, como antes: nada cede el hilo dentro ni se convierte a JSON
+ * dentro, así que ocupa la misma conexión el mismo rato (lo que tumbó a #682 fue ceder el hilo con la conexión tomada).
+ * Si la huella falla, la transacción ya no sirve: se lee fuera, como antes, con `version: null` (no se guarda nada).
+ */
+export async function leerConSuVersion<T>(
+  venueId: string,
+  leer: (db: Prisma.TransactionClient) => Promise<T>,
+): Promise<{ version: string | null; valor: T }> {
+  let sinHuella = false
+  try {
+    return await prisma.$transaction(
+      async tx => {
+        const version = await huellaDelCatalogo(venueId, tx).catch(error => {
+          sinHuella = true
+          throw error
+        })
+        return { version, valor: await leer(tx) }
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, maxWait: 10_000, timeout: 60_000 },
+    )
+  } catch (error) {
+    if (!sinHuella) throw error
+    return { version: null, valor: await leer(prisma) }
+  }
+}
+
+async function huellaDelCatalogo(venueId: string, db: Prisma.TransactionClient): Promise<string | null> {
+  const filas = await db.$queryRaw<Array<{ version: string }>>`
       WITH p AS (SELECT id, "categoryId", "productGroupId", xmin::text AS x FROM "Product" WHERE "venueId" = ${venueId}),
       vv AS (SELECT "productId" || '/' || "optionId" AS id, "optionId", "optionValueId", xmin::text AS x FROM "ProductVariantValue" WHERE "productId" IN (SELECT id FROM p)),
       pmg AS (SELECT id, "groupId", xmin::text AS x FROM "ProductModifierGroup" WHERE "productId" IN (SELECT id FROM p)),
@@ -116,9 +155,6 @@ export async function versionDelCatalogoMovil(venueId: string): Promise<string |
         UNION ALL SELECT 'pp', id, xmin::text FROM "PricingPolicy" WHERE "productId" IN (SELECT id FROM p)
       )
       SELECT md5(coalesce(string_agg(t || ':' || id || ':' || x, ',' ORDER BY t, id), '')) AS version FROM filas`
-    const version = Array.isArray(filas) ? filas[0]?.version : undefined
-    return typeof version === 'string' && version.length > 0 ? version : null
-  } catch {
-    return null
-  }
+  const version = Array.isArray(filas) ? filas[0]?.version : undefined
+  return typeof version === 'string' && version.length > 0 ? version : null
 }

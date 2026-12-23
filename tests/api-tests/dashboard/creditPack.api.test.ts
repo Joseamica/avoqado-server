@@ -61,6 +61,7 @@ beforeAll(async () => {
     redeemItem: (_req: any, res: any) => res.status(200).json({ type: 'REDEEM' }),
     adjustBalance: (_req: any, res: any) => res.status(200).json({ type: 'ADJUST' }),
     refundPurchase: (_req: any, res: any) => res.status(200).json({ refunded: true }),
+    changeExpiration: (_req: any, res: any) => res.status(200).json({ reservationsAfter: 0 }),
   }))
 
   const mod = await import('@/app')
@@ -313,7 +314,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       const res = await api().post(BASE).set('Authorization', `Bearer ${token}`).send({ name: 'Pack', price: 100, items: [] })
       expect(res.status).toBe(400)
       expect(res.body).toHaveProperty('message')
-      expect(res.body.message).toMatch(/item/i)
+      expect(res.body.message).toMatch(/producto/i)
     })
 
     it('should return 400 when price is negative', async () => {
@@ -552,7 +553,7 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
       const res = await api().patch(`${BASE}/${PACK_ID}`).set('Authorization', `Bearer ${token}`).send({ items: [] })
       expect(res.status).toBe(400)
       expect(res.body).toHaveProperty('message')
-      expect(res.body.message).toMatch(/item/i)
+      expect(res.body.message).toMatch(/producto/i)
     })
 
     it('should return 400 when items have quantity 0 on update', async () => {
@@ -1222,6 +1223,34 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
     })
   })
 
+  describe('PUT /credit-packs/purchases/:purchaseId/expiration', () => {
+    const cuerpo = { expiresOn: '2027-01-08', reason: 'Lo compró antes', lastSeenUpdatedAt: '2026-12-22T15:00:00.000Z' }
+    const cambiar = (role: string, body: object = cuerpo) =>
+      api()
+        .put(`${BASE}/purchases/${PURCHASE_ID}/expiration`)
+        .set('Authorization', `Bearer ${makeToken(role)}`)
+        .send(body)
+
+    it('sin sesión: 401', async () => {
+      expect((await api().put(`${BASE}/purchases/${PURCHASE_ID}/expiration`).send(cuerpo)).status).toBe(401)
+    })
+
+    it.each(['KITCHEN', 'WAITER', 'VIEWER', 'CASHIER'])('%s, sin creditPacks:update: 403', async role => {
+      clearCustomPermissions()
+      expect((await cambiar(role)).status).toBe(403)
+    })
+
+    it('con creditPacks:update: 200', async () => {
+      mockCustomPermissions(['creditPacks:update'])
+      expect((await cambiar('MANAGER')).status).toBe(200)
+    })
+
+    it.each([{ expiresOn: '08/01/2027' }, { reason: '   ' }, { lastSeenUpdatedAt: undefined }])('un dato mal (%j): 400', async mal => {
+      mockCustomPermissions(['creditPacks:update'])
+      expect((await cambiar('MANAGER', { ...cuerpo, ...mal })).status).toBe(400)
+    })
+  })
+
   // ---- Route mounting and token edge cases ----
 
   describe('Route mounting and malformed tokens', () => {
@@ -1273,16 +1302,18 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
   describe('SUPERADMIN role bypass', () => {
     it('should grant access to GET /credit-packs for SUPERADMIN via DB lookup', async () => {
       // SUPERADMIN is detected via prisma.staffVenue.findFirst returning a record
-      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
+      // hz:89b928ef:D1: clearCustomPermissions() deja staffVenue.findFirst en null; va ANTES, o la base dice «ya no es SUPERADMIN» (401).
       clearCustomPermissions()
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
       const token = makeToken('SUPERADMIN')
       const res = await api().get(BASE).set('Authorization', `Bearer ${token}`)
       expect(res.status).toBe(200)
     })
 
     it('should grant access to POST /credit-packs for SUPERADMIN via DB lookup', async () => {
-      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
+      // hz:89b928ef:D1: clearCustomPermissions() deja staffVenue.findFirst en null; va ANTES, o la base dice «ya no es SUPERADMIN» (401).
       clearCustomPermissions()
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
       const token = makeToken('SUPERADMIN')
       const res = await api()
         .post(BASE)
@@ -1296,8 +1327,9 @@ describe('Credit Pack API - Authentication, Authorization & Validation', () => {
     })
 
     it('should grant access to DELETE /credit-packs/:packId for SUPERADMIN via DB lookup', async () => {
-      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
+      // hz:89b928ef:D1: clearCustomPermissions() deja staffVenue.findFirst en null; va ANTES, o la base dice «ya no es SUPERADMIN» (401).
       clearCustomPermissions()
+      prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-superadmin' })
       const token = makeToken('SUPERADMIN')
       const res = await api().delete(`${BASE}/${PACK_ID}`).set('Authorization', `Bearer ${token}`)
       expect(res.status).toBe(204)

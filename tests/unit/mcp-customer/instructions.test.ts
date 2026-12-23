@@ -16,6 +16,13 @@ describe('buildMcpInstructions', () => {
     }
   })
 
+  // B4 P5: las descripciones nombran planes a mano; con planes libres, el que trae la función lo dice la respuesta.
+  it('every connection takes the plan of a feature from the tool RESPONSE, never from its description', () => {
+    for (const text of [customer, admin]) {
+      expect(text).toMatch(/plan that includes a feature is the one the tool's RESPONSE names, never the one its description/)
+    }
+  })
+
   it('a customer connection carries the BOUNDARY: no architecture / infra / code, redirect to support', () => {
     expect(customer).toMatch(/BOUNDARY/)
     expect(customer).toMatch(/architecture/i)
@@ -67,5 +74,17 @@ describe('instrucciones del catálogo de directorio', () => {
   it('no afirma que una plataforma lo certificó', () => {
     expect(text).toMatch(/Do not claim this catalog is certified or verified/)
     expect(text).not.toMatch(/avoqado_internal_docs/)
+  })
+})
+
+describe('reportes de fallas (hz:ef2024dc:D1)', () => {
+  it('el modo libre le pide a la IA ofrecer el reporte y enseñarlo antes de mandarlo', () => {
+    const libre = buildMcpInstructions({ isSuperAdmin: false })
+    expect(libre).toMatch(/send_avoqado_feedback/)
+    expect(libre).toMatch(/show/i)
+  })
+
+  it('el catálogo certificado no lo menciona: ahí no existe la herramienta', () => {
+    expect(buildMcpInstructions({ isSuperAdmin: false, directory: true, directoryTier: 1 })).not.toMatch(/send_avoqado_feedback/)
   })
 })

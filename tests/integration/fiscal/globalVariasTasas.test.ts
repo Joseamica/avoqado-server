@@ -102,7 +102,8 @@ const valid = () => ({
   stampedAt: new Date(),
   status: 'valid' as const,
 })
-type Cobro = [string, string | null, Date]
+/** El cuarto: si el dinero entró al cajón (un tipo de pago propio llega con método OTHER). */
+type Cobro = [string, string | null, Date, boolean?]
 type Config = { fiscalEmisorId: string; facturacionEnabled: boolean; includeInGlobal: boolean }
 
 describe('C1 · ventana fiscal estable y pertenencia única', () => {
@@ -259,7 +260,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
           })),
         },
         payments: {
-          create: cobros.map(([method, merchantAccountId, createdAt], i) => ({
+          create: cobros.map(([method, merchantAccountId, createdAt, tenderCountsAsCash], i) => ({
             venueId,
             merchantAccountId,
             amount: i === cobros.length - 1 ? total - porCobro * (cobros.length - 1) : porCobro,
@@ -269,6 +270,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
             method: method as any,
             status: 'COMPLETED' as const,
             createdAt,
+            tenderCountsAsCash,
           })),
         },
       },
@@ -294,6 +296,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
       where: { orderId, status: 'COMPLETED' },
       select: {
         method: true,
+        tenderCountsAsCash: true,
         merchantAccountId: true,
         ecommerceMerchantId: true,
         merchantAccount: { select: { fiscalConfig: cfg } },
@@ -304,6 +307,7 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     return pertenenciaAlEmisor(
       pagos.map(p => ({
         method: p.method,
+        alCajon: p.tenderCountsAsCash,
         conComercio: p.merchantAccountId !== null || p.ecommerceMerchantId !== null,
         config: p.merchantAccount?.fiscalConfig ?? p.ecommerceMerchant?.fiscalConfig ?? null,
       })),
@@ -563,6 +567,17 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
             true,
             true,
           ],
+          // hz:e1c9f36f:D4: «Rappi efectivo» (tipo propio, método OTHER) entró al cajón: sigue el mismo interruptor que el efectivo.
+          [
+            'tipo propio que entró al cajón, fuera de terminal sí pero sin «facturar efectivo»',
+            'EFECTIVO',
+            [['OTHER', null, MAYO, true]],
+            false,
+            true,
+            true,
+          ],
+          ['tipo propio que entró al cajón, con los dos interruptores', 'CANDIDATA', [['OTHER', null, MAYO, true]], true, true, true],
+          ['tipo propio que NO entró al cajón, sin «facturar efectivo»', 'CANDIDATA', [['OTHER', null, MAYO, false]], false, true, true],
           ['efectivo puro con varios RFC', 'SIN_EMISOR', [['CASH', null, MAYO]], true, false],
           ['efectivo puro con varios RFC y el interruptor', 'SIN_EMISOR', [['CASH', null, MAYO]], true, false, true],
           ['transferencia sin comercio, un RFC, con el interruptor', 'CANDIDATA', [['BANK_TRANSFER', null, MAYO]], false, true, true],
@@ -691,6 +706,37 @@ describe('C1 · ventana fiscal estable y pertenencia única', () => {
     expect(await prisma.cfdiGlobalOrden.findMany({ where: { cfdiId: r.cfdi.id }, select: { orderId: true }, take: 10 })).toEqual([
       { orderId: nuncaTimbrada.id },
     ])
+  })
+
+  it('🔴 D10 (hz:117e7d39:D10): un negocio en Tijuana — el cobro del 31-may a las 23:30 de Tijuana entra en la global de MAYO, cortada con su reloj, y se timbra una sola vez', async () => {
+    await prisma.venue.update({ where: { id: venueId }, data: { timezone: 'America/Tijuana' } })
+    try {
+      // 31-may 23:30 en Tijuana (PDT, UTC-7) = 1-jun 00:30 en CDMX: con el reloj de CDMX caía en la global de junio.
+      const ultimaNoche = await venta([['CREDIT_CARD', m1, new Date('2026-06-01T06:30:00Z')]])
+      // 1-jun 00:30 en Tijuana: ya es junio, no entra en mayo.
+      await venta([['CREDIT_CARD', m1, new Date('2026-06-01T07:30:00Z')]])
+      const r = await global()
+      expect(r).toMatchObject({ status: 'STAMPED', candidateCount: 1 })
+      expect([r.period?.periodStart.toISOString(), r.period?.periodEnd.toISOString()]).toEqual([
+        '2026-05-01T07:00:00.000Z',
+        '2026-06-01T07:00:00.000Z',
+      ])
+      expect(await prisma.cfdiGlobalOrden.findMany({ where: { cfdiId: r.cfdi.id }, select: { orderId: true }, take: 10 })).toEqual([
+        { orderId: ultimaNoche.id },
+      ])
+      // La entrada guarda su zona: el lector (envío, notas de crédito, extracción) recalcula el periodo con ella.
+      const fila = await prisma.cfdi.findUniqueOrThrow({ where: { id: r.cfdi.id }, select: { entrada: true, idempotencyKey: true } })
+      expect((fila.entrada as any).periodo).toEqual({
+        desde: '2026-05-01T07:00:00.000Z',
+        hasta: '2026-06-01T07:00:00.000Z',
+        zona: 'America/Tijuana',
+      })
+      expect(fila.idempotencyKey).toBe(`cfdi-global-${fiscalEmisorId}-2026-05-04`)
+      // El reintento (el botón otra vez o el job) encuentra la misma global: no nace otra.
+      expect(await global()).toMatchObject({ status: 'STAMPED', yaTimbrada: true })
+    } finally {
+      await prisma.venue.update({ where: { id: venueId }, data: { timezone: 'America/Mexico_City' } })
+    }
   })
 
   // ── C1 · Tarea 7: la global se captura en v2 (cuadra con la 6b y congela el ajuste); el lector, la recuperación y la llave lo reproducen ──

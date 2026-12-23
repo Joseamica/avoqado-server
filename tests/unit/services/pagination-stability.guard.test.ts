@@ -81,6 +81,14 @@ function topLevelKeys(body: string): Map<string, number> {
       if (m && (i === 0 || !/[\w$.]/.test(body[i - 1]))) {
         if (!keys.has(m[1])) keys.set(m[1], i)
         i += m[0].length - 1
+        continue
+      }
+      // Shorthand property (`{ where, skip, take }`): an identifier right after `{` or `,` and
+      // followed by `,` or the closing `}`. Without this, `skip,` hid a paged list (hz:db9d6bcf:D3).
+      const s = /^([A-Za-z_$][\w$]*)\s*(?=[,}])/.exec(body.slice(i))
+      if (s && /[{,]\s*$/.test(body.slice(0, i))) {
+        if (!keys.has(s[1])) keys.set(s[1], i)
+        i += s[0].length - 1
       }
     }
   }
@@ -104,6 +112,9 @@ function analyzeFindMany(body: string): Analysis {
 
   const at = keys.get('orderBy')
   if (at === undefined) return { paginated: true, mode, orderBy: null, stable: true }
+  // ponytail: a shorthand `orderBy` (a variable) can't be read statically — treated as unknown,
+  // same as before shorthand keys were seen. Write it as `[orderBy, { id: … }]` to have it checked.
+  if (!/^orderBy\s*:/.test(body.slice(at))) return { paginated: true, mode, orderBy: null, stable: true }
 
   const m = /orderBy:\s*/.exec(body.slice(at))
   const vStart = at + (m ? m[0].length : 0)
@@ -208,6 +219,12 @@ describe('Paginated findMany must sort on a total key (Asana 1217127206664238)',
     expect(verdict(`p.n.findMany({ orderBy: [{ a: 'desc' }, { b: 'asc' }], skip: 0, take: 20 })`)).toBe('unstable')
     // plain top-N: one query, nothing to straddle → must not be flagged
     expect(verdict(`p.payment.findMany({ where, orderBy: { createdAt: 'desc' }, take: 1 })`)).toBe('not-paginated')
+    // shorthand `skip,` is pagination too (hz:db9d6bcf:D3: the mobile sales list hid here)
+    expect(verdict(`p.payment.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take })`)).toBe('unstable')
+    expect(verdict(`p.payment.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take })`)).toBe('stable')
+    expect(verdict(`p.t.findMany({ where, orderBy: [orderBy, { id: sortOrder }], skip, take })`)).toBe('stable')
+    // a value that merely LOOKS like a key (`take: skip`) does not make a top-N paginated
+    expect(verdict(`p.payment.findMany({ where, orderBy: { createdAt: 'desc' }, take: skip })`)).toBe('not-paginated')
     // cursor pagination counts as paginated
     expect(verdict(`p.c.findMany({ orderBy: { updatedAt: 'desc' }, take: 20, cursor: { id }, skip: 1 })`)).toBe('unstable')
 

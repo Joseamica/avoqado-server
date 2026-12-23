@@ -57,6 +57,7 @@ beforeEach(() => {
 describe('attach — el código aprendido casa aunque el importe sea otro (traducción por material)', () => {
   it('código → insumo → renglón de ESTA orden, y gana sobre el importe', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValue({
+      updatedAt: new Date(0),
       id: 'po-1',
       total: 1160,
       supplierId: 'sup-1',
@@ -78,6 +79,7 @@ describe('attach — el código aprendido casa aunque el importe sea otro (tradu
 
   it('al casar, APRENDE: upsert de SupplierItemCode con el insumo del renglón', async () => {
     prismaMock.purchaseOrder.findFirst.mockResolvedValue({
+      updatedAt: new Date(0),
       id: 'po-1',
       total: 1160,
       supplierId: 'sup-1',
@@ -99,6 +101,7 @@ describe('attach — el código aprendido casa aunque el importe sea otro (tradu
     // En una parcial, el importe del renglón (media orden) NUNCA casa por importe contra el
     // renglón completo: ahí es donde el código aprendido salva — casa por código, no por importe.
     prismaMock.purchaseOrder.findFirst.mockResolvedValue({
+      updatedAt: new Date(0),
       id: 'po-1',
       total: 2320, // la orden completa
       supplierId: 'sup-1',
@@ -143,6 +146,35 @@ describe('registerSupplierInvoice — la factura sin orden', () => {
     expect((data.matchNotes as any).unidentifiedLines).toBe(1)
   })
 
+  // hz:2f62da98:D1 y D2: lo aprendido guarda el NOMBRE de la presentación. Si ya no existe, o con esta cantidad no cabe en el inventario,
+  // el renglón queda por identificar desde que se sube, en vez de fallar hasta «Revisar».
+  it.each([
+    ['ya no existe (la renombraron o la borraron)', [], null],
+    ['da más de 3 decimales con esta cantidad', [{ rawMaterialId: 'rm-cafe', name: 'Caja', factorToBase: 21.90441 }], null],
+    ['sigue ahí y cabe', [{ rawMaterialId: 'rm-cafe', name: 'Caja', factorToBase: 21.9044 }], 'Caja'],
+  ])('la presentación aprendida %s', async (_caso, presentaciones, heredada) => {
+    prismaMock.supplier.findFirst.mockResolvedValue({ id: 'sup-1' } as any)
+    prismaMock.supplierItemCode.findMany.mockResolvedValue([
+      {
+        code: 'CAF-001',
+        rawMaterialId: 'rm-cafe',
+        productId: null,
+        claveUnidad: 'KGM',
+        purchaseUnit: 'KILOGRAM',
+        presentationName: 'Caja',
+      },
+    ] as any)
+    prismaMock.rawMaterialPresentation.findMany.mockResolvedValue(
+      presentaciones.map(p => ({ ...p, factorToBase: new Prisma.Decimal(p.factorToBase) })) as any,
+    )
+
+    await registerSupplierInvoice({ venueId: VENUE_ID, xml: cfdi() })
+
+    const data = prismaMock.purchaseOrderInvoice.create.mock.calls[0][0].data
+    expect(data.lines.create[0]).toMatchObject({ rawMaterialId: heredada ? 'rm-cafe' : null, presentationName: heredada })
+    expect((data.matchNotes as any).unidentifiedLines).toBe(heredada ? 0 : 1)
+  })
+
   it('el mismo UUID no se registra dos veces', async () => {
     prismaMock.purchaseOrderInvoice.findFirst.mockResolvedValue({ id: 'inv-existente' } as any)
     await expect(registerSupplierInvoice({ venueId: VENUE_ID, xml: cfdi() })).rejects.toThrow(/ya está registrada/)
@@ -170,6 +202,7 @@ describe('registerSupplierInvoice — la factura sin orden', () => {
       }),
     )
     prismaMock.purchaseOrder.findFirst.mockResolvedValue({
+      updatedAt: new Date(0),
       id: 'po',
       total: 1160,
       supplierId: 'sup-1',
@@ -244,6 +277,7 @@ describe('identifyInvoiceLine — una persona confirma, el sistema aprende', () 
       supplierItemCode: 'CAF-001',
       descripcion: 'Café',
       claveUnidad: 'XBX',
+      cantidad: 3,
       invoice: { id: 'inv-1', supplierId: 'sup-1', inventoryPreparedAt: null },
     } as any)
     await identifyInvoiceLine({
@@ -259,6 +293,24 @@ describe('identifyInvoiceLine — una persona confirma, el sistema aprende', () 
         update: expect.objectContaining({ presentationName: 'caja', purchaseUnit: 'GRAM', claveUnidad: 'XBX' }),
       }),
     )
+  })
+
+  it('no guarda ni aprende una presentación que con la cantidad del renglón no cabe en 3 decimales (hz:2f62da98:D1)', async () => {
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: 'rm-cafe', unit: 'KILOGRAM' } as any)
+    prismaMock.rawMaterialPresentation.findFirst.mockResolvedValue({ factorToBase: 21.9044 } as any)
+    prismaMock.purchaseOrderInvoiceLine.findFirst.mockResolvedValue({
+      id: 'line-1',
+      supplierItemCode: 'CAF-001',
+      descripcion: 'Café',
+      claveUnidad: 'XBX',
+      cantidad: 3,
+      invoice: { id: 'inv-1', supplierId: 'sup-1', inventoryPreparedAt: null },
+    } as any)
+    await expect(
+      identifyInvoiceLine({ venueId: VENUE_ID, invoiceId: 'inv-1', lineId: 'line-1', rawMaterialId: 'rm-cafe', presentationName: 'Caja' }),
+    ).rejects.toThrow(/más de 3 decimales/)
+    expect(prismaMock.purchaseOrderInvoiceLine.update).not.toHaveBeenCalled()
+    expect(prismaMock.supplierItemCode.upsert).not.toHaveBeenCalled()
   })
 
   it('no cambia la identificación de una factura que ya preparó una orden', async () => {

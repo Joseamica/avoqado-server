@@ -82,6 +82,30 @@ describe('tenderType.dashboard.service', () => {
       expect(prismaMock.venueTenderType.create).not.toHaveBeenCalled()
     })
 
+    // hz:e1c9f36f:D4 (Codex r2 #2): la 31 dice que le pagaron a un intermediario; si el dinero entra al cajón, lo cobró el negocio.
+    it('🔴 la 31 no va con «Entra al cajón de efectivo»: ni al crear ni al editar una de las dos cosas', async () => {
+      const aviso = /Intermediario de pagos.*cajón/
+      await expect(createTenderType(VENUE, { name: 'Rappi', countsAsPhysicalCash: true, satFormaPago: '31' })).rejects.toThrow(aviso)
+      await expect(
+        createTenderType(VENUE, { name: 'Rappi efectivo', countsAsPhysicalCash: true, satFormaPago: '01' }),
+      ).resolves.toBeDefined()
+      const rappi = {
+        id: 'tt-1',
+        venueId: VENUE,
+        isSystem: false,
+        revision: 1,
+        name: 'Rappi',
+        countsAsPhysicalCash: false,
+        satFormaPago: '31',
+      }
+      prismaMock.venueTenderType.findFirst.mockResolvedValue(rappi as any)
+      await expect(updateTenderType(VENUE, 'tt-1', 1, { countsAsPhysicalCash: true })).rejects.toThrow(aviso)
+      await expect(updateTenderType(VENUE, 'tt-1', 1, { countsAsPhysicalCash: true, satFormaPago: '01' })).resolves.toBeDefined()
+      await expect(updateTenderType(VENUE, 'tt-1', 1, { commissionPercent: 28 })).resolves.toBeDefined()
+      prismaMock.venueTenderType.findFirst.mockResolvedValue({ ...rappi, countsAsPhysicalCash: true, satFormaPago: null } as any)
+      await expect(updateTenderType(VENUE, 'tt-1', 1, { satFormaPago: '31' })).rejects.toThrow(aviso)
+    })
+
     it('rejects commissionPercent outside 0..100', async () => {
       await expect(createTenderType(VENUE, { name: 'X', commissionPercent: 101 })).rejects.toThrow(BadRequestError)
       await expect(createTenderType(VENUE, { name: 'X', commissionPercent: -1 })).rejects.toThrow(BadRequestError)
@@ -166,6 +190,48 @@ describe('tenderType.dashboard.service', () => {
       await updateTenderType(VENUE, 'tt-1', 3, { posSection: 'MORE' as any, displayOrder: 2 })
       expect(prismaMock.venueTenderType.updateMany).toHaveBeenCalledTimes(1)
     })
+
+    // hz:9509ef76:D3: la ingesta y el efectivo de Rappi en el POS encuentran la forma del canal por su NOMBRE.
+    describe('la forma de pago de un canal conectado no se renombra', () => {
+      const rappi = { ...existingCustom, name: 'Rappi', normalizedName: 'rappi', systemKind: null }
+
+      it('con Rappi conectado (o pendiente o desconectado: cualquier estado), cambiarle el nombre a «Rappi» se rechaza sin tocar nada', async () => {
+        prismaMock.venueTenderType.findFirst.mockResolvedValue(rappi as any)
+        prismaMock.deliveryChannelLink.findFirst.mockResolvedValue({ id: 'link-1' } as any)
+
+        await expect(updateTenderType(VENUE, 'tt-1', 3, { name: 'Rappi 25%' })).rejects.toThrow(
+          '«Rappi» es la forma de pago de tu conexión con Rappi: con ella se registran sus pedidos, aunque la conexión esté pendiente o desconectada',
+        )
+        expect(prismaMock.deliveryChannelLink.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { venueId: VENUE, provider: 'RAPPI' } }),
+        )
+        expect(prismaMock.venueTenderType.updateMany).not.toHaveBeenCalled()
+      })
+
+      it('su comisión y su clave del SAT sí se cambian, aunque el panel mande el mismo nombre (o en otras mayúsculas)', async () => {
+        prismaMock.venueTenderType.findFirst.mockResolvedValue(rappi as any)
+        prismaMock.deliveryChannelLink.findFirst.mockResolvedValue({ id: 'link-1' } as any)
+
+        await updateTenderType(VENUE, 'tt-1', 3, { name: ' RAPPI ', commissionPercent: 25, satFormaPago: '31' }, STAFF)
+        expect(prismaMock.venueTenderType.updateMany).toHaveBeenCalledTimes(1)
+      })
+
+      it('sin la conexión de ese canal, una «Rappi» hecha a mano sí se renombra', async () => {
+        prismaMock.venueTenderType.findFirst.mockResolvedValue(rappi as any)
+        prismaMock.deliveryChannelLink.findFirst.mockResolvedValue(null)
+
+        await updateTenderType(VENUE, 'tt-1', 3, { name: 'Rappi propio' }, STAFF)
+        expect(prismaMock.venueTenderType.updateMany).toHaveBeenCalledTimes(1)
+      })
+
+      it('una forma que no se llama como ningún canal se renombra sin preguntar por conexiones', async () => {
+        prismaMock.venueTenderType.findFirst.mockResolvedValue({ ...existingCustom, normalizedName: 'vale' } as any)
+
+        await updateTenderType(VENUE, 'tt-1', 3, { name: 'Vale de despensa' }, STAFF)
+        expect(prismaMock.deliveryChannelLink.findFirst).not.toHaveBeenCalled()
+        expect(prismaMock.venueTenderType.updateMany).toHaveBeenCalledTimes(1)
+      })
+    })
   })
 
   describe('ensureSystemTenderTypes', () => {
@@ -215,7 +281,24 @@ describe('tenderType.dashboard.service', () => {
       expect(q.where).toEqual({ venueId: VENUE })
       // Stable orderBy (paginación-inestable guard): id as final tiebreak.
       expect(q.orderBy[q.orderBy.length - 1]).toEqual({ id: 'asc' })
-      expect(out).toEqual([{ id: 'tt-1' }])
+      expect(out).toMatchObject([{ id: 'tt-1' }])
+    })
+
+    // hz:e1c9f36f:D4: el panel enseña la misma clave con la que sale la factura, aunque nadie la haya guardado.
+    it('🔴 «Rappi» sin clave se enseña con 31; lo que eligió el dueño, lo que entra al cajón y los demás nombres, tal cual', async () => {
+      prismaMock.venueTenderType.count.mockResolvedValue(SYSTEM_TENDER_SEEDS.length)
+      const fila = (normalizedName: string, satFormaPago: string | null, countsAsPhysicalCash = false) => ({
+        normalizedName,
+        satFormaPago,
+        countsAsPhysicalCash,
+      })
+      prismaMock.venueTenderType.findMany.mockResolvedValue([
+        fila('rappi', null),
+        fila('uber eats', '04'),
+        fila('didi food', null, true),
+        fila('deliverect', null),
+      ] as any)
+      expect((await listTenderTypes(VENUE)).map(t => t.satFormaPago)).toEqual(['31', '04', null, null])
     })
   })
 
@@ -344,6 +427,24 @@ describe('tenderType.dashboard.service', () => {
       await expect(resolveTenderForCharge(VENUE, 'tt-1', 2)).rejects.toThrow(/cambió/)
       expect(prismaMock.venueTenderTypeRevision.findFirst).not.toHaveBeenCalled()
     })
+
+    // hz:8ad87344:D2 (founder: «a»): esconderlo del punto de venta no sube la revisión, así que un POS con la lista vieja
+    // lo seguía registrando. Online se rechaza igual que uno apagado; el panel no pasa por aquí.
+    it('tender ESCONDIDO del punto de venta se rechaza online, aunque su revisión sea la vigente', async () => {
+      prismaMock.venueTenderType.findFirst.mockResolvedValue({
+        id: 'tt-1',
+        baseMethod: 'OTHER',
+        active: true,
+        showOnPos: false,
+        revision: 2,
+        name: 'Transferencia',
+      } as any)
+
+      await expect(resolveTenderForCharge(VENUE, 'tt-1', 2)).rejects.toThrow(
+        'La forma de pago "Transferencia" ya no está disponible en el punto de venta. Refresca las formas de pago y elige otra.',
+      )
+      expect(prismaMock.venueTenderTypeRevision.findFirst).not.toHaveBeenCalled()
+    })
   })
 
   describe('resolveTenderForCharge — modo REPLAY (la venta sin red YA ocurrió)', () => {
@@ -379,6 +480,20 @@ describe('tenderType.dashboard.service', () => {
         id: 'tt-1',
         baseMethod: 'OTHER',
         active: false,
+        revision: 1,
+        name: 'TEST',
+      } as any)
+      prismaMock.venueTenderTypeRevision.findFirst.mockResolvedValue(revVieja as any)
+
+      await expect(resolveTenderForCharge(VENUE, 'tt-1', 1, undefined, 'replay')).resolves.toMatchObject({ tenderLabel: 'TEST' })
+    })
+
+    it('honra la venta aunque el tipo se haya ESCONDIDO del punto de venta después de cobrar', async () => {
+      prismaMock.venueTenderType.findFirst.mockResolvedValue({
+        id: 'tt-1',
+        baseMethod: 'OTHER',
+        active: true,
+        showOnPos: false,
         revision: 1,
         name: 'TEST',
       } as any)
@@ -477,7 +592,14 @@ describe('tenderType.dashboard.service — tender de sistema «Tarjeta de regalo
   })
 
   it('resolveTenderForCharge pide systemKind al leer el tender (regresión: un tender normal sigue resolviendo)', async () => {
-    prismaMock.venueTenderType.findFirst.mockResolvedValue({ id: 'tt-1', baseMethod: 'OTHER', active: true, revision: 2, name: 'Uber Eats', systemKind: null })
+    prismaMock.venueTenderType.findFirst.mockResolvedValue({
+      id: 'tt-1',
+      baseMethod: 'OTHER',
+      active: true,
+      revision: 2,
+      name: 'Uber Eats',
+      systemKind: null,
+    })
     prismaMock.venueTenderTypeRevision.findFirst.mockResolvedValue({
       revision: 2,
       name: 'Uber Eats',
@@ -490,7 +612,7 @@ describe('tenderType.dashboard.service — tender de sistema «Tarjeta de regalo
     await expect(resolveTenderForCharge(VENUE, 'tt-1', 2)).resolves.toMatchObject({ tenderTypeId: 'tt-1', method: 'OTHER' })
     expect(prismaMock.venueTenderType.findFirst).toHaveBeenCalledWith({
       where: { id: 'tt-1', venueId: VENUE },
-      select: { id: true, baseMethod: true, active: true, revision: true, name: true, systemKind: true },
+      select: { id: true, baseMethod: true, active: true, showOnPos: true, revision: true, name: true, systemKind: true },
     })
   })
 })

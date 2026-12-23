@@ -35,7 +35,11 @@ import {
   getBalanzaXmlController,
   getPolizasXmlController,
 } from '@/controllers/dashboard/contabilidadElectronica.controller'
-import { getIsrProvisionalController } from '@/controllers/dashboard/isr.controller'
+import {
+  getIsrProvisionalController,
+  getProfitCoefficientController,
+  setProfitCoefficientController,
+} from '@/controllers/dashboard/isr.controller'
 import { getSalesRetentionController, setSalesRetentionController } from '@/controllers/dashboard/salesRetention.controller'
 import {
   disposeFixedAssetController,
@@ -63,14 +67,14 @@ import { validateRequest } from '@/middlewares/validation'
 const router = express.Router({ mergeParams: true })
 
 const venueParamSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
 })
 
 const LEDGER_TYPES = ['ACTIVO', 'PASIVO', 'CAPITAL', 'INGRESO', 'COSTO', 'GASTO', 'ORDEN'] as const
 const LEDGER_NATURES = ['DEUDORA', 'ACREEDORA'] as const
 
 const createAccountSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     code: z.string().min(1, { message: 'El código de la cuenta es requerido.' }).max(40),
     name: z.string().min(1, { message: 'El nombre de la cuenta es requerido.' }).max(200),
@@ -83,7 +87,7 @@ const createAccountSchema = z.object({
 
 const updateAccountSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del local no es válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }),
     accountId: z.string().cuid({ message: 'El ID de la cuenta no es válido.' }),
   }),
   body: z.object({
@@ -110,7 +114,7 @@ const isRealCalendarDate = (s: string): boolean => {
 
 const periodSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del local no es válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }),
   }),
   query: z.object({
     from: z
@@ -212,7 +216,7 @@ router.patch(
 
 const setMappingSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del local no es válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }),
     movementType: z.string().min(1, { message: 'El tipo de movimiento es requerido.' }),
   }),
   body: z.object({
@@ -252,7 +256,7 @@ router.patch(
 // ───────────────────────────────────────────────────────────────────────────
 
 const createEntrySchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha debe tener formato AAAA-MM-DD.' }),
     concept: z.string().min(1, { message: 'El concepto de la póliza es requerido.' }).max(300),
@@ -293,7 +297,7 @@ router.post(
 // ───────────────────────────────────────────────────────────────────────────
 
 const periodLockSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'El periodo debe tener formato AAAA-MM (mes 01-12).' }),
     reason: z.string().max(500, { message: 'El motivo es demasiado largo (máx. 500).' }).optional(),
@@ -332,7 +336,7 @@ router.post(
 // ───────────────────────────────────────────────────────────────────────────
 
 const trialBalanceSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     period: z
       .string()
@@ -366,7 +370,7 @@ router.get(
 )
 
 const accountLedgerSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     accountCode: z.string().min(1, { message: 'El código de la cuenta es requerido.' }).max(40),
     period: z
@@ -425,7 +429,7 @@ const cents = (label: string) =>
 const dateStr = (label: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: `La ${label} debe tener formato AAAA-MM-DD.` })
 
 const createExpenseSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     proveedorRfc: z.string().min(1, { message: 'El RFC del proveedor es requerido.' }).max(20),
     proveedorNombre: z.string().min(1, { message: 'El nombre del proveedor es requerido.' }).max(300),
@@ -461,7 +465,7 @@ const createExpenseSchema = z.object({
 })
 
 const listExpensesSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     period: z
       .string()
@@ -511,7 +515,7 @@ router.post(
 )
 
 const importXmlSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({ xml: z.string().min(1, { message: 'El XML del CFDI es requerido.' }).max(2_000_000) }),
 })
 
@@ -526,7 +530,7 @@ router.post(
 
 const markPaidSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del local no es válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }),
     expenseId: z.string().cuid({ message: 'El ID del gasto no es válido.' }),
   }),
   body: z.object({
@@ -548,7 +552,7 @@ router.post(
 router.get('/diot', checkFeatureAccess('CFDI'), checkPermission('accounting:read'), validateRequest(trialBalanceSchema), getDiotController)
 
 const accountsPayableSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     asOf: z
       .string()
@@ -571,7 +575,7 @@ router.get(
 // ───────────────────────────────────────────────────────────────────────────
 
 const balanzaXmlSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     period: z
       .string()
@@ -600,7 +604,7 @@ router.get(
 )
 
 const polizasXmlSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     period: z
       .string()
@@ -626,7 +630,7 @@ router.get(
 // ───────────────────────────────────────────────────────────────────────────
 
 const isrSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     period: z
       .string()
@@ -639,9 +643,39 @@ const isrSchema = z.object({
 /** GET /accounting/isr?period=YYYY-MM&regime=RESICO|GENERAL — estimación del pago provisional de ISR. */
 router.get('/isr', checkFeatureAccess('CFDI'), checkPermission('accounting:read'), validateRequest(isrSchema), getIsrProvisionalController)
 
+// Coeficiente de utilidad de una sociedad (D18b) — el contador lo captura «desde» un mes; el ISR general de la sociedad lo usa.
+const periodo = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'El periodo debe tener formato AAAA-MM.' })
+const profitCoefficientGetSchema = z.object({
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
+  query: z.object({ period: periodo.optional() }),
+})
+const profitCoefficientSetSchema = z.object({
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
+  body: z.object({
+    period: periodo,
+    coeficiente: z.number().min(0).lt(10_000),
+    ptuPagadaCents: cents('PTU pagada').optional(),
+  }),
+})
+/** GET/PUT /accounting/isr-coefficient — coeficiente de utilidad y PTU pagada de la sociedad, «desde» un mes. */
+router.get(
+  '/isr-coefficient',
+  checkFeatureAccess('CFDI'),
+  checkPermission('accounting:read'),
+  validateRequest(profitCoefficientGetSchema),
+  getProfitCoefficientController,
+)
+router.put(
+  '/isr-coefficient',
+  checkFeatureAccess('CFDI'),
+  checkPermission('accounting:manage'),
+  validateRequest(profitCoefficientSetSchema),
+  setProfitCoefficientController,
+)
+
 // Retención en ventas (Capa B) — captura manual por periodo de lo que los clientes morales retuvieron.
 const salesRetentionGetSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     period: z
       .string()
@@ -650,7 +684,7 @@ const salesRetentionGetSchema = z.object({
   }),
 })
 const salesRetentionSetSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     period: z.string().regex(/^\d{4}-\d{2}$/, { message: 'El periodo debe tener formato AAAA-MM.' }),
     isrRetenidoCents: cents('ISR retenido').optional(),
@@ -675,9 +709,9 @@ router.put(
 )
 
 // Activos fijos (Capa B) — registro opt-in de inversiones + corrida de depreciación (deducción de inversiones).
-const fixedAssetListSchema = z.object({ params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }) })
+const fixedAssetListSchema = z.object({ params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }) })
 const fixedAssetRegisterSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     description: z.string().min(1, { message: 'La descripción es requerida.' }).max(200),
     assetType: z.string().min(1, { message: 'El tipo de activo es requerido.' }),
@@ -694,7 +728,7 @@ const fixedAssetRegisterSchema = z.object({
   }),
 })
 const fixedAssetDepreciateSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     period: z
       .string()
@@ -729,7 +763,7 @@ router.post(
 )
 const fixedAssetUpdateSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del local no es válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }),
     assetId: z.string().cuid({ message: 'El ID del activo no es válido.' }),
   }),
   body: z.object({
@@ -751,7 +785,7 @@ const fixedAssetUpdateSchema = z.object({
 })
 const fixedAssetDisposeSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del local no es válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }),
     assetId: z.string().cuid({ message: 'El ID del activo no es válido.' }),
   }),
   body: z.object({
@@ -776,9 +810,9 @@ router.post(
 )
 
 // Pérdidas fiscales de ejercicios anteriores (Capa B) — saldo pendiente de amortizar; el ISR general lo resta.
-const fiscalLossGetSchema = z.object({ params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }) })
+const fiscalLossGetSchema = z.object({ params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }) })
 const fiscalLossSetSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     pendingCents: cents('saldo de pérdidas').optional(),
     note: z.string().max(300).nullable().optional(),
@@ -807,7 +841,7 @@ router.put(
 const PERIODICIDAD = ['SEMANAL', 'QUINCENAL', 'MENSUAL'] as const
 
 const createEmployeeSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     nombre: z.string().min(1, { message: 'El nombre del empleado es requerido.' }).max(200),
     rfcEmpleado: z.string().min(1, { message: 'El RFC del empleado es requerido.' }).max(20),
@@ -830,24 +864,28 @@ const createEmployeeSchema = z.object({
 
 const stampPayrollSchema = z.object({
   params: z.object({
-    venueId: z.string().cuid({ message: 'El ID del local no es válido.' }),
+    venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }),
     payrollRunId: z.string().cuid({ message: 'El ID de la corrida no es válido.' }),
   }),
 })
 
 const payrollPreviewSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   query: z.object({
     period: z
       .string()
       .regex(/^\d{4}-\d{2}$/, { message: 'El periodo debe tener formato AAAA-MM.' })
       .optional(),
     periodicidad: z.enum(PERIODICIDAD).optional(),
+    fechaPago: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha de pago debe tener formato AAAA-MM-DD.' })
+      .optional(),
   }),
 })
 
 const runPayrollSchema = z.object({
-  params: z.object({ venueId: z.string().cuid({ message: 'El ID del local no es válido.' }) }),
+  params: z.object({ venueId: z.string().cuid({ message: 'El ID de la sucursal no es válido.' }) }),
   body: z.object({
     period: z
       .string()

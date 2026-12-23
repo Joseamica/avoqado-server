@@ -1,0 +1,279 @@
+{
+  "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+  "sourceRepo": "avoqado-tpv",
+  "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa",
+  "version": "posterior a 2.25.0 (sin publicar: rama feat/permisos-4d2-tpv de la TPV)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
+      "linea": 65,
+      "cita": "TextosPorPagar.alLlegar(estado.counts.alLlegar).takeIf { estado.counts.alLlegar > 0 },"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 263,
+      "cita": "fun alLlegar(n: Int) = if (n == 1) \"1 se prepara al llegar\" else \"$n se preparan al llegar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 299,
+      "cita": "Encabezado(TextosPorPagar.seccionAlLlegar(n))"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 255,
+      "cita": "fun seccionAlLlegar(n: Int) = \"Se prepara al llegar · $n\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 435,
+      "cita": "onClick = { onYaLlego(g) },"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 257,
+      "cita": "const val YA_LLEGO = \"Ya llegó\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 212,
+      "cita": "const val ABRIENDO = \"Abriendo…\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 682,
+      "cita": "* «Ya llegó» (nunca se encola: sin red el botón está en gris). Va SIEMPRE sin cuerpo. Si la cuenta ya existe, se cobra como «Cobrar»"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 256,
+      "cita": "const val NOTA_AL_LLEGAR = \"Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 264,
+      "cita": "const val CANCELAR_PEDIDO = \"Cancelar pedido\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 267,
+      "cita": "nombre?.trim()?.takeIf { it.isNotEmpty() }?.let { \"¿Cancelar el pedido $folio de $it? No se le cobra nada.\" }"
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 265,
+      "cita": "const val NO_CANCELAR = \"No cancelar\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
+      "linea": 26
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
+      "linea": 27
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1565
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1563
+    },
+    {
+      "permiso": "orders:cancel-unpaid",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1564
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1568
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "«Ya llegó» va en gris con «Necesita conexión»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1646
+    },
+    {
+      "afirmacion": "«Cancelar pedido» va en gris con «Necesita conexión»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 446
+    },
+    {
+      "afirmacion": "«Cobrar $…» del cambio de total va en gris con «Necesita conexión»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 250
+    },
+    {
+      "afirmacion": "«Ya llegó» nunca se guarda para después",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 682
+    },
+    {
+      "afirmacion": "Abierta ya sin internet, la sección dice «Sin conexión: no se puede ver» con Reintentar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 289
+    },
+    {
+      "afirmacion": "El PIN del gerente necesita conexión: «Necesitas conexión para pedir autorización»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 294
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Inicio › Pedidos por pagar («1 se prepara al llegar»)",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/RecuadroPorPagar.kt",
+      "linea": 65
+    },
+    {
+      "ruta": "Pedidos por pagar › Se prepara al llegar · N",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt",
+      "linea": 299
+    },
+    {
+      "ruta": "Venció: «Este pedido venció: cóbralo como venta nueva»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 273
+    },
+    {
+      "ruta": "Ya no hay: «Ya no hay …: cóbralo como venta nueva»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 274
+    },
+    {
+      "ruta": "Cambio de total: «Cambió desde la noche…» con Cobrar $X y No cobrar",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 278
+    },
+    {
+      "ruta": "«No se pudo confirmar si ya llegó…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 290
+    },
+    {
+      "ruta": "«Tu puesto ya no puede recibir pedidos en línea: toca «Ya llegó» otra vez y un gerente pone su PIN»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 291
+    },
+    {
+      "ruta": "«Tu puesto ya no puede cancelar pedidos: toca «Cancelar pedido» otra vez y un gerente pone su PIN»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 292
+    },
+    {
+      "ruta": "Panel: «Recibir pedidos aunque no haya nadie en caja»",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 171
+    },
+    {
+      "ruta": "PIN de «Ya llegó»: «Ya llegó el pedido … · hasta $…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 307
+    },
+    {
+      "ruta": "PIN de «Cancelar pedido»: «Cancelar el pedido …»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 304
+    },
+    {
+      "ruta": "Sin cobrar tras el PIN: «Ya está en Por pagar: lo cobra quien tenga permiso de cobrar»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 299
+    },
+    {
+      "ruta": "«La autorización ya no sirve. Pide el PIN otra vez.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 297
+    },
+    {
+      "ruta": "«El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.»",
+      "archivo": "avoqado-server/src/services/mobile/permission-override.mobile.service.ts",
+      "linea": 519
+    },
+    {
+      "ruta": "Cancelar con PIN y ya llegó: «Este pedido ya llegó a caja como folio …: búscalo en la lista»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 305
+    },
+    {
+      "ruta": "Cancelar sin PIN y ya llegó: «Este pedido ya llegó a caja como folio …. Pide a un gerente que lo revise.»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 311
+    },
+    {
+      "ruta": "Cancelar sin respuesta: «No se pudo confirmar si se canceló»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 316
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Nexgo N86 y PAX A910S del laboratorio del Alien",
+    "version": "2.24.1-nexgo (N86) y 2.24.1-sandbox (PAX), copias de QA com.jaac.avoqado_tpv.permisos4d. La prueba completa fue en cad85665 y se repitió «Ya llegó» con PIN en la N86 con el sourceRef (46c884f2), que sólo cambia cuándo abre el cobro tras el PIN; contra el SERVIDOR de feat/permisos-4d2-pedidos (bf5105633) en un banco desechable, con un relevo de red para red lenta (3 s), respuesta perdida y SERVIDOR colgado. El APK de la N86 en 46c884f2 es el de apkSha256; el de la PAX (cad85665) tiene sha256 b5b51f4395fe4c3a3ef69f4ce233bf2356c230a23c5fc6229d1e1c2f3c659b8f.",
+    "apkSha256": "2e7fc314bdce66e025906742db729cb57549d1a7c88c279e9d67fbad42de0069",
+    "fecha": "2026-12-16",
+    "fotos": [
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/02-feliz-pin-ya-llego.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/03-feliz-tras-pin.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/04-feliz-forma-de-pago.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/05-feliz-cobrado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/11-cancelarg-confirma.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/12-cancelarg-pin.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/13-cancelarg-resultado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/18-sincobrar-aviso.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/32-lento2-c.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/33-lento2-forma-de-pago.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/35-lento2-cobrado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/41-colgado-aviso.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/42-colgado-retoque.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/44-sin-red-lista.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/52-total-cambio.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/55-total-tras-pin.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/57-cobrar70-perdida.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/58-wu9ht-folio-70.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/63-cancelar-perdida.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/64-cancelar-lista-despues.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/72-dos-pax-dialogo.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/74-dos-pax-resultado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/901-feliz-pin.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/903-feliz-forma-de-pago.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/904-feliz-cobrado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/906-lenta-abriendo.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/907-lenta-resultado.png",
+      "docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/capturas/909-lenta-cobrado.png"
+    ],
+    "filasCreadas": [
+      "Todo en un Postgres desechable (borrado al terminar): W74TS (PIN «Ya llegó» y cobro en efectivo), WGNSH (cancelado con PIN), WUAKY (PIN sin cobrar: «Ya está en Por pagar»), WRC6Y (red lenta 3 s, un solo pago), WVH48 (red lenta, sin permiso de cobrar: «Tarjeta» apagada), W3KKU (SERVIDOR colgado: «No se pudo confirmar si ya llegó…» y el segundo toque sin otro PIN), W5C85 (sin red), WU9HT (total de $50 a $70 con dos PIN y respuesta perdida), WHP58 (cancelar con respuesta perdida), WYRF5 (N86 y PAX a la vez: un solo «Ya llegó», un PIN gastado).",
+      "Repetición en 46c884f2 (N86): WNBNW (PIN «Ya llegó» y cobro en efectivo) y W959S (permiso de cobrar recién dado con la descarga de permisos lenta: «Ya está en Por pagar: lo cobra quien tenga permiso de cobrar»; luego cobrado desde «Por pagar»)."
+    ],
+    "nota": "Reporte completo: docs/audit/2026-12-15-permisos-4d-tpv/full-testing-4d2/report.md (incluye «Repetición con 46c884f2»)."
+  },
+  "codex": {
+    "lote": 15,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

@@ -3,6 +3,9 @@ import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { debeMarcarCocina, assertPreparationAuthoringAccess } from '@/services/kds/kitchenDisplayStations'
 
 jest.mock('@/services/access/basePlan.service', () => ({ venueHasFeatureAccess: jest.fn() }))
+// Planes libres B2-S2 (Codex b3 r2 #3): el texto del candado nombra el plan que trae la función (por defecto, «Pro» como hoy).
+const mockFrase = jest.fn(async (_code: string, _venueId: string | undefined, f: { conPlan: (p: string) => string }) => f.conPlan('Pro'))
+jest.mock('@/mcp/planGate', () => ({ fraseDelCandado: (...a: unknown[]) => (mockFrase as any)(...a) }))
 
 describe('preparation authoring without a kitchen screen', () => {
   beforeEach(() => {
@@ -51,5 +54,23 @@ describe('preparation authoring without a kitchen screen', () => {
     expect(venueHasFeatureAccess).not.toHaveBeenCalled()
     await assertPreparationAuthoringAccess('venue-a', [{ serviceCourse: { preparationVersion: 1 } }])
     expect(venueHasFeatureAccess).toHaveBeenCalledWith('venue-a', 'KITCHEN_DISPLAY')
+  })
+
+  it('Codex b3 r2 #3: el 403 nombra el plan que trae la pantalla de cocina, y sin plan que la traiga lo dice', async () => {
+    ;(venueHasFeatureAccess as jest.Mock).mockResolvedValue(false)
+    const pide = [{ serviceCourse: { preparationVersion: 1 } }] as any
+    await expect(assertPreparationAuthoringAccess('venue-a', pide)).rejects.toMatchObject({
+      message: 'La preparación por producto requiere Pro.',
+    })
+    mockFrase.mockImplementationOnce(async (_c, _v, f) => f.conPlan('Básico'))
+    await expect(assertPreparationAuthoringAccess('venue-a', pide)).rejects.toMatchObject({
+      statusCode: 403,
+      message: 'La preparación por producto requiere Básico.',
+    })
+    expect(mockFrase).toHaveBeenLastCalledWith('KITCHEN_DISPLAY', 'venue-a', expect.any(Object))
+    mockFrase.mockImplementationOnce(async (_c, _v, f: any) => f.retirada)
+    await expect(assertPreparationAuthoringAccess('venue-a', pide)).rejects.toMatchObject({
+      message: 'La preparación por producto ya no se incluye en los planes.',
+    })
   })
 })

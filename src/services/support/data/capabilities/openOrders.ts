@@ -38,8 +38,10 @@ export const openOrders: DataCapability<Record<string, never>, OpenOrdersBrief> 
     const lines = [`Cuentas abiertas ${days}: ${t.count(total)}.${more > 0 ? ' Las más antiguas:' : ''}`]
     // Los huecos se anotan en el orden en que salen en el texto (el cotejo los busca así): la mesa, el día y la hora.
     for (const order of brief.orders) {
-      const table = order.tableNumber ? t.text(order.tableNumber) : ''
-      const name = table ? `Mesa ${table}` : (BY_TYPE[order.type] ?? 'Cuenta')
+      // Una ficha de barra se nombra por su cuenta («Juan»); una mesa normal sigue como «Mesa N».
+      const porNombre = order.etiqueta && order.etiqueta !== `Mesa ${order.tableNumber}` ? order.etiqueta : null
+      const table = porNombre ? '' : order.tableNumber ? t.text(order.tableNumber) : ''
+      const name = porNombre ? t.text(porNombre) : table ? `Mesa ${table}` : (BY_TYPE[order.type] ?? 'Cuenta')
       const since =
         venueDayKey(order.createdAt, scope.timezone) === scope.day
           ? `hoy ${t.time(order.createdAt)}`

@@ -138,17 +138,28 @@ describe('lectores con un renglón retirado por el proveedor', () => {
   })
 
   afterAll(async () => {
-    await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-    await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
-    await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } }).catch(() => undefined)
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!organizationId || !rfc || !venueId) return
+    await prisma.journalEntry.deleteMany({ where: { organizationId, rfc } })
+    await prisma.accountMapping.deleteMany({ where: { organizationId, rfc } })
+    await prisma.ledgerAccount.deleteMany({ where: { organizationId, rfc } })
     await limpiarVenue(venueId)
-    await prisma.promotion.deleteMany({ where: { venueId } }).catch(() => undefined)
-    await teardownTestData().catch(() => undefined)
+    await prisma.promotion.deleteMany({ where: { venueId } })
+    await teardownTestData()
   })
 
   it('el reporte de tender suma la compensacion del proveedor con signo; el conteo es de cobros', async () => {
     const r = await getTenderCommissionsReport(venueId, { from: ayer, to: manana })
     expect(r.rows.find(x => x.tenderTypeId === tenderRetiro)).toMatchObject({ count: 1, gross: 150, commission: 45, net: 105 })
+  })
+
+  it('🔴 lo pagado dentro de la app no guarda nombre: sigue siendo UN renglón y dice «Uber Eats», no «Sin nombre» (hz:9509ef76:D5)', async () => {
+    // El cobro sin nombre y su compensación con nombre: agrupar por el texto guardado los partía en dos renglones.
+    await prisma.payment.updateMany({ where: { orderId: ordenRetiro, type: { not: 'REFUND' } }, data: { tenderLabel: null } })
+    const r = await getTenderCommissionsReport(venueId, { from: ayer, to: manana })
+    const suyas = r.rows.filter(x => x.tenderTypeId === tenderRetiro)
+    expect(suyas).toHaveLength(1)
+    expect(suyas[0]).toMatchObject({ tenderLabel: 'Uber Eats', count: 1, gross: 150, commission: 45, net: 105 })
   })
 
   it('un reembolso MANUAL del dashboard sigue EXCLUIDO del reporte', async () => {

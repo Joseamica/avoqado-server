@@ -373,7 +373,7 @@ export async function denyDeliveryOrder(
     if (!s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }
     // Y del lado de Avoqado: sale de la cocina, deja de contar como venta, y el inventario
     // regresa. Es la misma rutina que una cancelación del proveedor.
-    await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `el negocio no pudo prepararlo: ${motivo}`)
+    await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `el negocio no pudo prepararlo: ${motivo}`, staffId)
     logger.info('🚫 [Delivery] pedido ya aceptado, CANCELADO por el negocio', { orderId, motivo, staffId })
     return { outcome: 'CANCELLED' }
   }
@@ -384,7 +384,7 @@ export async function denyDeliveryOrder(
   if (s.tipo === 'TARDIA') return { outcome: 'FAILED', error: 'RESULTADO_TARDIO' }
   if (!s.r.ok) return { outcome: 'FAILED', error: `HTTP ${s.r.status}` }
 
-  await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `rechazado por el negocio: ${motivo}`)
+  await cancelDeliveryOrder(ctx.externalOrderId, ctx.provider, `rechazado por el negocio: ${motivo}`, staffId)
   logger.info('🚫 [Delivery] pedido RECHAZADO antes de aceptar', { orderId, motivo, staffId })
   return { outcome: 'DENIED' }
 }

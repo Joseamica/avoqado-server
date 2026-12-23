@@ -1,4 +1,5 @@
 import { EXCHANGE_REFUND_ROLE, WHERE_PAYMENT_IS_EXCHANGE_CREDIT } from '../exchanges/exchangeMarks'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '../reservation/reservationPrepaymentMarks'
 /**
  * Refunds Report Dashboard Service
  *
@@ -116,6 +117,9 @@ export async function getRefundsReport(venueId: string, filters: RefundsReportFi
       type: PaymentType.REFUND,
       status: { not: TransactionStatus.PENDING },
       createdAt: { gte: parsedStartDate, lte: parsedEndDate },
+      // hz:fa9494ad:D14: el reverso del anticipo «Pagado en línea» («Deshacer llegada») no le devuelve nada al cliente: el dinero se
+      // queda en la reserva y su cancelación lo devuelve aparte.
+      AND: [WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT],
     },
     orderBy: { createdAt: 'desc' },
     select: {

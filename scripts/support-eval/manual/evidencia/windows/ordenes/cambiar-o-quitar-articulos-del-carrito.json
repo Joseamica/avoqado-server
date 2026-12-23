@@ -1,85 +1,85 @@
 {
   "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "212f9cf4f150b7770cf6e753e5e2dbd78451948f",
-  "version": "2.25.52",
+  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
+  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 345,
+      "linea": 351,
       "cita": "onClick = { if (!item.locked && !item.isPromotionLine) onItemTap(item) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3315,
+      "linea": 3590,
       "cita": "text = \"Ver carrito\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2993,
+      "linea": 3268,
       "cita": "text = \"Cantidad\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3010,
+      "linea": 3285,
       "cita": "onUpdateQuantity(item.quantity - 1)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3026,
+      "linea": 3301,
       "cita": "onUpdateQuantity(item.quantity + 1)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3058,
-      "cita": "text = \"Nota del artículo\","
+      "linea": 3333,
+      "cita": "text = \"Nota del producto\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 868,
+      "linea": 985,
       "cita": "text = \"Guardar nota\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3134,
-      "cita": "text = \"Eliminar artículo\","
+      "linea": 3409,
+      "cita": "text = \"Quitar producto\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 706,
+      "linea": 725,
       "cita": "if (value == SwipeToDismissBoxValue.EndToStart) {"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 636,
+      "linea": 655,
       "cita": "contentDescription = \"Mas opciones\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 1167,
+      "linea": 1216,
       "cita": "title = \"Vaciar carrito\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2553,
+      "linea": 2808,
       "cita": "title = \"¿Vaciar carrito?\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2559,
+      "linea": 2814,
       "cita": "PrimaryButton(text = \"Vaciar\", onClick = {"
     }
   ],
@@ -90,22 +90,22 @@
     {
       "ruta": "WINDOWS: la ventana abre maximizada",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/Main.kt",
-      "linea": 98
+      "linea": 127
     },
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
       "archivo": "desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/AppEscritorio.kt",
-      "linea": 49
+      "linea": 80
     },
     {
       "ruta": "Diseño de tableta desde el ancho Medium (600 dp); más angosta, el de teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 160
+      "linea": 167
     },
     {
       "ruta": "WINDOWS: el renglón del carrito se arrastra (SwipeToDismissBox → anchoredDraggable, que en Compose 1.7.3 acepta también el mouse)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 718
+      "linea": 737
     },
     {
       "ruta": "WINDOWS: la versión de Compose del escritorio",
@@ -115,27 +115,27 @@
     {
       "ruta": "Problema: una línea de promoción no se abre; se quita deslizando, con el aviso del combo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1251
+      "linea": 1323
     },
     {
       "ruta": "Problema: el aviso quita el combo completo",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1256
+      "linea": 1328
     },
     {
       "ruta": "Problema: sin «Cantidad» en líneas por peso o de promoción",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2985
+      "linea": 3260
     },
     {
       "ruta": "Si aparece «No se puede vaciar»: venta de vales con abono",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2541
+      "linea": 2796
     },
     {
       "ruta": "Si aparece «No se puede vaciar»: su texto (VALES_CON_ABONO)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 158
+      "linea": 226
     },
     {
       "ruta": "Problema D11 (área): «El descuento «…» tiene tope de usos y no se puede poner en un vale…» (400 AREA_TICKET_DISCOUNT_HAS_LIMIT del SERVIDOR)",
@@ -146,6 +146,51 @@
       "ruta": "Problema D11 (caja): «…no se puede usar en una venta con vales: quítalo de ese producto para cobrar.»",
       "archivo": "avoqado-server/src/services/shared/descuentoConTopeEnVales.ts",
       "linea": 27
+    },
+    {
+      "ruta": "Problema: el renglón de un vale tiene candado y no abre el panel de detalle",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 351
+    },
+    {
+      "ruta": "Problema: deslizar un renglón de un vale de 2+ productos abre el aviso en vez de quitarlo",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 339
+    },
+    {
+      "ruta": "Problema: título del aviso «Quitar el vale completo»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1344
+    },
+    {
+      "ruta": "Problema: botón «Quitar vale»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
+      "linea": 1349
+    },
+    {
+      "ruta": "Problema: texto del aviso (código del vale)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 582
+    },
+    {
+      "ruta": "Problema: texto del aviso (N productos; agrégalo a mano)",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 583
+    },
+    {
+      "ruta": "Problema: un vale de un solo producto se quita sin preguntar",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 589
+    },
+    {
+      "ruta": "Problema: Atajos › Anular artículos con parte de un vale marcada avisa antes",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 1228
+    },
+    {
+      "ruta": "Problema: el atajo se llama «Anular artículos»",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
+      "linea": 292
     }
   ],
   "aparato": {

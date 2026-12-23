@@ -43,6 +43,13 @@ import { Decimal } from '@prisma/client/runtime/library'
 import type { Prisma } from '@prisma/client'
 import { mergeOrders } from '@/services/mobile/order.mobile.service'
 import { prismaMock } from '../../../__helpers__/setup'
+// D3 (hz:bfdfe409:D3): separar, dividir y fusionar leen los cobros registrados y pasan el origen por la puerta de lo que baja el
+// total; aquí no hay cobros ni terminal (lo prueban las de integración, `quitarConAbono`).
+jest.mock('@/services/shared/cuentaConAbono', () => ({
+  ...jest.requireActual('@/services/shared/cuentaConAbono'),
+  abonoDeLaCuentaEnTx: jest.fn(),
+  alBajarElTotalEnTx: jest.fn(),
+}))
 
 const VENUE_ID = 'venue-1'
 const TARGET_ID = 'target-order-1'
@@ -174,6 +181,26 @@ describe('mergeOrders frees the source table even when the source order came fro
     expect(result.tableFreed).toBe(true)
   })
 
+  // hz:e9a77248:D5: el origen se cancela con la marca de a qué cuenta se unió (el DASHBOARD y el MCP ya no la cuentan como
+  // cancelación). El «Fusionada en …» se queda: las apps viejas lo enseñan.
+  it('cancels the source with mergedIntoOrderId = target, in the same update, keeping «Fusionada en …»', async () => {
+    await mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1')
+
+    const cancelaElOrigen = prismaMock.order.update.mock.calls
+      .map(([args]: any[]) => args)
+      .filter((args: any) => args.where?.id === SPLIT_CHILD_SOURCE_ID && args.data?.status === 'CANCELLED')
+    expect(cancelaElOrigen).toHaveLength(1)
+    expect(cancelaElOrigen[0].data).toMatchObject({
+      status: 'CANCELLED',
+      mergedIntoOrderId: TARGET_ID,
+      specialRequests: 'Fusionada en ORD-TARGET',
+      total: 0,
+    })
+    // El destino nunca se marca a sí mismo.
+    for (const [args] of prismaMock.order.update.mock.calls as any[])
+      if (args.where?.id === TARGET_ID) expect(args.data).not.toHaveProperty('mergedIntoOrderId')
+  })
+
   it('regression: when the table pointer DOES point at the source, repoints/frees through the pointer path as before', async () => {
     prismaMock.table.findMany.mockResolvedValue([
       { id: SOURCE_TABLE_ID, number: '7', status: 'OCCUPIED', currentOrderId: SPLIT_CHILD_SOURCE_ID },
@@ -188,5 +215,95 @@ describe('mergeOrders frees the source table even when the source order came fro
       select: { id: true, number: true, status: true, currentOrderId: true },
     })
     expect(result.tableFreed).toBe(true)
+  })
+
+  // r5 #1: un POS viejo une TODAS las cuentas de la mesa que selecciona; en una ficha con dos cuentas vivas (dos clientes) eso las
+  // mezcla. El POS nuevo manda `porCuenta: true`; sin la marca, la ruta del POS y la cola rechazan con 409.
+  describe('ficha de barra con dos cuentas vivas', () => {
+    const enFicha = (vivas: number) => {
+      const base = prismaMock.order.findFirst.getMockImplementation() as any
+      prismaMock.order.findFirst.mockImplementation(async (args: any) => {
+        const row = await base(args)
+        return row && args?.where?.id === SPLIT_CHILD_SOURCE_ID ? { ...row, table: { isTabSlot: true } } : row
+      })
+      prismaMock.order.count.mockImplementation(async (args: any) => (args?.where?.tableId === SOURCE_TABLE_ID ? vivas : 0))
+    }
+
+    it('sin porCuenta ⇒ 409 TAB_SLOT_MERGE_NEEDS_UPDATE y no mueve nada', async () => {
+      enFicha(2)
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: false })).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'TAB_SLOT_MERGE_NEEDS_UPDATE',
+        message: 'Actualiza la app para unir cuentas de barra separadas',
+      })
+      expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('con porCuenta: true ⇒ une como siempre', async () => {
+      enFicha(2)
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true })).resolves.toBeDefined()
+      expect(prismaMock.orderItem.updateMany).toHaveBeenCalled()
+    })
+
+    it('una ficha con UNA cuenta viva, sin porCuenta ⇒ une como siempre', async () => {
+      enFicha(1)
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: false })).resolves.toBeDefined()
+    })
+
+    it('quien no pasa la opción (TPV, MCP) ⇒ une como siempre', async () => {
+      enFicha(2)
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1')).resolves.toBeDefined()
+    })
+  })
+
+  // Ola 4: el POS manda dónde vio el destino y el origen; si el origen ya no está ahí ⇒ 409 ORDER_MOVED y no se une nada.
+  describe('esperado (Ola 4)', () => {
+    it('destino y origen en su lugar ⇒ une', async () => {
+      const esperado = { destino: { tableId: null }, origenes: [{ orderId: SPLIT_CHILD_SOURCE_ID, tableId: SOURCE_TABLE_ID }] }
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true, esperado })).resolves.toBeDefined()
+      expect(prismaMock.orderItem.updateMany).toHaveBeenCalled()
+    })
+
+    it('el origen se movió a otra mesa ⇒ 409 ORDER_MOVED y nada se une', async () => {
+      const esperado = { destino: { tableId: null }, origenes: [{ orderId: SPLIT_CHILD_SOURCE_ID, tableId: 'otra-mesa' }] }
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true, esperado })).rejects.toMatchObject(
+        { statusCode: 409, code: 'ORDER_MOVED', details: { orderIds: [SPLIT_CHILD_SOURCE_ID] } },
+      )
+      expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.order.update).not.toHaveBeenCalled()
+    })
+
+    it('el destino se movió ⇒ 409 ORDER_MOVED con su id', async () => {
+      const esperado = { destino: { tableId: 'mesa-9' }, origenes: [{ orderId: SPLIT_CHILD_SOURCE_ID, tableId: SOURCE_TABLE_ID }] }
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true, esperado })).rejects.toMatchObject(
+        { code: 'ORDER_MOVED', details: { orderIds: [TARGET_ID] } },
+      )
+      expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+    })
+  })
+
+  // Ola 5 (r9 #4): el origen desapareció antes del candado. Con `esperado` ⇒ 409 ORDER_MOVED con su id; sin él, el 404 de hoy.
+  describe('cuenta desaparecida antes del candado (Ola 5)', () => {
+    beforeEach(() => {
+      prismaMock.order.findMany.mockImplementation(async (args: any) =>
+        args.where.id
+          ? [{ id: TARGET_ID, tableId: null, status: 'CONFIRMED', paymentStatus: 'PENDING', createdAt: new Date(0) }].filter(row =>
+              args.where.id.in.includes(row.id),
+            )
+          : [],
+      )
+    })
+    const esperado = { destino: { tableId: null }, origenes: [{ orderId: SPLIT_CHILD_SOURCE_ID, tableId: SOURCE_TABLE_ID }] }
+
+    it('con esperado ⇒ 409 ORDER_MOVED con el id del origen', async () => {
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1', { porCuenta: true, esperado })).rejects.toMatchObject(
+        { statusCode: 409, code: 'ORDER_MOVED', details: { orderIds: [SPLIT_CHILD_SOURCE_ID] } },
+      )
+      expect(prismaMock.orderItem.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('sin esperado ⇒ el 404 de hoy', async () => {
+      await expect(mergeOrders(VENUE_ID, TARGET_ID, SPLIT_CHILD_SOURCE_ID, 'staff-1')).rejects.toMatchObject({ statusCode: 404 })
+    })
   })
 })

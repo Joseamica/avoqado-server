@@ -318,6 +318,8 @@ describe('calculateCategoryFilteredAmount', () => {
       where: { orderId: 'order-1' },
       orderBy: { id: 'asc' },
       select: {
+        // D1 (hz:ab1ad31d): el reparto guardado nombra cada renglón por su id.
+        id: true,
         quantity: true,
         unitPrice: true,
         weightQuantity: true,
@@ -327,6 +329,8 @@ describe('calculateCategoryFilteredAmount', () => {
         discountAmount: true,
         // na741eab: la cortesía comisiona lo que cobró (`total − discountAmount`).
         isCortesia: true,
+        // D4 (hz:b315a89d): una pieza de combo guarda su `total` neto.
+        orderPromotionId: true,
         ivaTratamiento: true,
         modifiers: { select: { price: true, quantity: true } },
         product: { select: { categoryId: true, taxRate: true, ivaTratamiento: true } },

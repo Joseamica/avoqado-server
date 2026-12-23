@@ -122,6 +122,8 @@ function baseEnMemoria() {
     }
     // D652: el candado de la llave de la venta (`candadoDeLaLlave`, un `Prisma.Sql`); en memoria no hay concurrencia que serializar.
     if (!Array.isArray(strings) && String((strings as any)?.sql).includes('pg_advisory_xact_lock')) return [{ pg_advisory_xact_lock: '' }]
+    // hz:575c6f3a:D1: canjear el premio revisa bajo candado que la clienta siga viva (`exigirClienteVivo`).
+    if (sqlD19.includes('FROM "Customer"') && sqlD19.includes('FOR SHARE')) return [{ active: true }]
     if (!strings.join('?').includes('FOR UPDATE')) throw new Error('doble en memoria: $queryRaw no soportado')
     const [orderId, venueId] = valores
     const o = ordenes.get(orderId)
@@ -130,6 +132,8 @@ function baseEnMemoria() {
 
   prismaMock.orderItem.findMany.mockImplementation(async ({ where }: any) => renglones.filter(r => coincide(r, where)))
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+  // D1 (hz:bfdfe409:D1): el descuento pregunta por el abono leyendo los cobros (`payment.groupBy`); aquí la cuenta no tiene ninguno.
+  prismaMock.payment.groupBy.mockResolvedValue([] as never)
 
   prismaMock.orderDiscount.findMany.mockImplementation(async ({ where }: any) => descuentos.filter(d => coincide(d, where)))
   prismaMock.orderDiscount.findFirst.mockImplementation(async ({ where }: any) => descuentos.find(d => coincide(d, where)) ?? null)
@@ -181,7 +185,11 @@ function baseEnMemoria() {
     orderDiscountId: null,
   })
 
-  return { orden: (id: string) => ordenes.get(id)!, descuentosDe: (orderId: string) => descuentos.filter(d => d.orderId === orderId) }
+  return {
+    orden: (id: string) => ordenes.get(id)!,
+    descuentos,
+    descuentosDe: (orderId: string) => descuentos.filter(d => d.orderId === orderId),
+  }
 }
 
 /** Una venta de $100 en una sola línea «Otro importe», con propina de $5. */
@@ -190,6 +198,8 @@ const venta = (extra: Fila = {}) =>
     staffId: 'staff-1',
     items: [{ name: 'Otro importe', quantity: 1, unitPrice: 10000 }],
     tip: 500,
+    // D6 · B: la sesión tiene `discounts:apply` (el escritor juzga el descuento de cuenta).
+    descuentoConPermisoPropio: true,
     ...extra,
   }) as any
 
@@ -284,7 +294,14 @@ describe('el descuento de cuenta es su propia fila, con su reparto', () => {
     const creada = await createOrderWithItems(VENUE, venta({ discount: 2000 }))
     const [fila] = db.descuentosDe(creada.id)
     expect(fila).toMatchObject({ type: 'FIXED_AMOUNT', name: 'Descuento de la cuenta', amount: 20, isManual: true, appliedById: 'sv-1' })
-    expect(fila.reparto).toEqual({ v: 1, alcance: 'CUENTA', conPromociones: true, espejo: false, renglones: { 'renglon-2': 2000 } })
+    expect(fila.reparto).toEqual({
+      v: 1,
+      alcance: 'CUENTA',
+      conPromociones: true,
+      espejo: false,
+      renglones: { 'renglon-2': 2000 },
+      sobreLoRebajado: true,
+    })
     expect(db.orden(creada.id).discountAmount).toBe(20) // cabecera de hoy
   })
   it('un % aplicado después toma la regla del recálculo; la fila de cuenta conserva la suya, sin pasar la capacidad', async () => {
@@ -322,12 +339,30 @@ describe('el tope del catálogo vale para cualquier tipo de descuento de cuenta 
     expect(db.orden(creada.id).discountAmount).toBe(10)
   })
 
-  it('🔴 tope de 0 → no descuenta nada', async () => {
+  it('🔴 tope de 0 → no descuenta nada (hz:a3cf9914:D18: y ya no se «aplica» por $0: aviso claro, sin fila)', async () => {
     const db = conDescuento({ id: 'fijo-tope-0', name: '$30 tope 0', type: 'FIXED_AMOUNT', value: 30, maxDiscountAmount: 0 })
     const creada = await createOrderWithItems(VENUE, venta())
-    const aplicado = await applyOrderDiscount(VENUE, creada.id, 'fijo-tope-0', 'staff-1')
-    expect(aplicado.amount).toBe(0)
-    expect(db.orden(creada.id).discountAmount).toBe(0)
+    // Como Postgres: el rechazo de D18 ocurre dentro de la transacción, después del recálculo, y se lleva la fila y lo que el
+    // recálculo escribió en la cuenta (totales y `version`; Codex r4 #3).
+    prismaMock.$transaction.mockImplementation(async (cb: any) => {
+      const antes = db.descuentos.map(f => ({ ...f }))
+      const orden = { ...db.orden(creada.id) }
+      try {
+        return await cb(prismaMock)
+      } catch (e) {
+        db.descuentos.splice(0, db.descuentos.length, ...antes)
+        const viva = db.orden(creada.id)
+        for (const k of Object.keys(viva)) delete viva[k]
+        Object.assign(viva, orden)
+        throw e
+      }
+    })
+    const cuentaAntes = { ...db.orden(creada.id) }
+    await expect(applyOrderDiscount(VENUE, creada.id, 'fijo-tope-0', 'staff-1')).rejects.toThrow(
+      'El descuento "$30 tope 0" no rebaja nada en esta cuenta, así que no se aplicó',
+    )
+    expect(db.descuentosDe(creada.id)).toEqual([])
+    expect(db.orden(creada.id)).toEqual(cuentaAntes)
   })
 
   it('fijo sin tope descuenta su valor (regresión)', async () => {

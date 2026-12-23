@@ -870,6 +870,31 @@ describe('listActiveRulesForPos — el descuento ligado', () => {
 
   // ── Lo que NO se sirve, y por qué ────────────────────────────────────────
 
+  it('hz:3f9045b4:D2: uno con cupón activo no se sirve: se da sólo tecleando su código', async () => {
+    reglaCon({ ...descuentoSano, _count: { couponCodes: 1 } })
+
+    const dtos = await listActiveRulesForPos('v1')
+
+    expect(dtos[0].linkedDiscount).toBeNull()
+  })
+
+  it('hz:3f9045b4:D2: sin cupones activos se sirve igual', async () => {
+    reglaCon({ ...descuentoSano, _count: { couponCodes: 0 } })
+
+    const dtos = await listActiveRulesForPos('v1')
+
+    expect(dtos[0].linkedDiscount).toMatchObject({ id: 'd1' })
+  })
+
+  it('hz:3f9045b4:D2: la lectura pide sólo los cupones ACTIVOS', async () => {
+    reglaCon(descuentoSano)
+
+    await listActiveRulesForPos('v1')
+
+    const args = (prisma.upsellRule.findMany as jest.Mock).mock.calls.at(-1)[0]
+    expect(args.select.linkedDiscount.select._count).toEqual({ select: { couponCodes: { where: { active: true } } } })
+  })
+
   it('🔴 un descuento de alcance ORDER no se sirve: tumbaría la venta con 400', async () => {
     // `validateDiscountScopeForItem` revienta con alcance de orden aplicado a un
     // artículo. Servirlo convertiría cada venta con esa tarjeta en un error.

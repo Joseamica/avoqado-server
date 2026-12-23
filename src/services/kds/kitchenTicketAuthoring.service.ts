@@ -18,6 +18,7 @@ import { origenDeLaDiferencia, planKitchenTickets, type KitchenLine } from './ki
 import { initialPreparation, parsePreparation, PREPARATION_VERSION, recalculoDeComanda } from './kitchenPreparation'
 import { ConflictError } from '../../errors/AppError'
 import { parseServiceCourseSnapshot } from '../service-courses/serviceCourseContract'
+import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredicates'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { cobradoATiempoEnTx } from '../shared/cuentaCancelada'
 
@@ -69,6 +70,7 @@ export async function authorKitchenTickets(params: {
       status: true,
       originSystem: true,
       deliveryChannelLinkId: true,
+      reservationId: true,
     },
   })
   if (!order) return { ticketIds: [] }
@@ -174,6 +176,7 @@ export async function authorKitchenTickets(params: {
           areaTicketLineId: true,
           releasedAreaTicketLineId: true,
           giftCardId: true,
+          creditPackId: true,
           weightQuantity: true,
           weightUnit: true,
           product: { select: { name: true, categoryId: true, printStationId: true, category: { select: { printStationId: true } } } },
@@ -191,7 +194,10 @@ export async function authorKitchenTickets(params: {
       // limpia la marca igual que antes, o el barrido dispara un 🚨 falso a los 15 min.
       // Tarjetas de regalo (spec § 4.4): una línea de tarjeta no se cocina. Si no queda nada, la marca se limpia igual.
       // D1: el renglón de un vale que se volvió a cobrar en otra cuenta tampoco se cocina aquí (`esRenglonDeVale`).
-      const normales = renglones.filter(r => !esRenglonDeVale(r) && !r.giftCardId)
+      // hz:433063d4:D18: cualquier renglón de un paquete de clases (`creditPackId`: el del folio de la tienda y también el que vende el
+      // POS) no se cocina, igual que una tarjeta de regalo; si es lo único de la cuenta, la marca se limpia igual. Un renglón sin
+      // producto ya quedaba fuera del plan de comandas: este filtro lo dice explícito, y la prueba de cocina fija el comportamiento.
+      const normales = renglones.filter(r => !esRenglonDeVale(r) && !r.giftCardId && !r.creditPackId)
       if (normales.length === 0) continue
 
       // Cuántas unidades de cada renglón ya están en comandas (hz:dcc49fe5:D1): la caja puede subir la cantidad de un renglón ya
@@ -234,7 +240,9 @@ export async function authorKitchenTickets(params: {
         orderPromotionId: r.orderPromotionId,
       }))
 
-      const soloSinEnviar = trigger === 'PAID' || trigger === 'LEGACY_POST'
+      // hz:nube0000:na59c6c6: en la cuenta de una cita el sello dice «va en papel» (`esperaAlCobroEnLaCita`): ni el barrido lo repite.
+      const deCita = esCuentaDeUnaLlegada(order)
+      const soloSinEnviar = deCita || trigger === 'PAID' || trigger === 'LEGACY_POST'
       const entrada = {
         order: { id: order.id, externalId: order.externalId, tableId: order.tableId },
         lines,
@@ -249,6 +257,7 @@ export async function authorKitchenTickets(params: {
       // El pago no arma rondas ya enviadas, pero si una se quedó sin comanda (su gancho falló) la marca se queda:
       // sin ella el barrido ya no la ve nunca (Codex 3.6).
       rondaSinComanda ||=
+        !deCita &&
         soloSinEnviar &&
         planKitchenTickets({ ...entrada, soloSinEnviar: false }).some(p => p.lines.some(l => l.sentToKitchenAt && !sentUnits.has(l.id)))
 
@@ -558,7 +567,7 @@ export async function retirarComandasDeVentaAnulada(
           action: 'KITCHEN_ORDER_CANCEL',
           entity: 'KdsOrderItem',
           entityId: row.id,
-          data: { orderId, reason: actor.reason ?? 'Cuenta anulada', before, after, revision: row.preparationRevision + 1 },
+          data: { orderId, reason: actor.reason ?? 'Cuenta cancelada', before, after, revision: row.preparationRevision + 1 },
         },
       })
       kdsOrderItemIds.push(row.id)
@@ -654,7 +663,7 @@ export async function marcarRenglonesAnuladosEnComandas(
       .sort()
     if (faltan.length === 0) break
     if (vueltas >= 10)
-      throw new ConflictError('La comanda de cocina cambió mientras se anulaba. Vuelve a intentar.', 'KDS_ORDER_OWNER_CHANGED')
+      throw new ConflictError('La comanda de cocina cambió mientras se cancelaba. Vuelve a intentar.', 'KDS_ORDER_OWNER_CHANGED')
     for (const id of faltan) {
       await tomarCandadoDeComandas(tx, id)
       conCandado.add(id)
@@ -698,7 +707,7 @@ export async function marcarRenglonesAnuladosEnComandas(
             entityId: f.id,
             data: {
               orderId: f.kdsOrder.orderId,
-              reason: actor.reason ?? 'Producto anulado',
+              reason: actor.reason ?? 'Producto cancelado',
               before,
               after,
               revision: f.preparationRevision + 1,

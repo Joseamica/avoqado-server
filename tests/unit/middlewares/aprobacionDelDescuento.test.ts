@@ -4,10 +4,11 @@
  * ESTE request; el servicio vuelve a mirar bajo su candado.
  */
 import type { NextFunction, Request, Response } from 'express'
-import { aprobacionDelDescuento, checkAprobacionDelDescuento } from '@/middlewares/cortesiaPidePermiso.middleware'
+import { aprobacionDelDescuento, checkAprobacionDelDescuento, recordarPinDeEditarOrden } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import prisma from '@/utils/prismaClient'
+import { gerenteDelPinPuede } from '@/services/mobile/permission-override.mobile.service'
 
 let mockPermissionResult: 'granted' | 'denied' = 'granted'
 let mockPinConsumido: string | undefined
@@ -20,6 +21,10 @@ jest.mock('@/middlewares/checkPermission.middleware', () => ({
   }),
 }))
 jest.mock('@/middlewares/permissionFlag.middleware', () => ({ tienePermisoEnVenue: jest.fn() }))
+jest.mock('@/services/mobile/permission-override.mobile.service', () => ({
+  ...jest.requireActual('@/services/mobile/permission-override.mobile.service'),
+  gerenteDelPinPuede: jest.fn(),
+}))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: { discount: { findFirst: jest.fn() }, order: { findUnique: jest.fn() }, product: { findMany: jest.fn() } },
@@ -338,5 +343,37 @@ describe('el descuento del cliente que ahora pide aprobación (encargo 1afe04, C
     const { next } = await run(request({ discount: 1000, descuentoDelCliente: { discountId: 'disc-cliente', montoCents: 1000 } }))
     expect(checkPermission).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledWith()
+  })
+})
+
+describe('apps viejas en Mesas (Codex un-pin r1 #3): el PIN que ya pagó «Editar órdenes» en esta petición', () => {
+  // MESERO sin «Editar órdenes» ni «Aprobar descuentos» toca un descuento con «Requiere aprobación»: la app vieja pide UN PIN (el de
+  // orders:update) y reintenta UNA vez. Si ese gerente también puede aprobar, su PIN cubre la aprobación.
+  const enMesasConPinPrevio = () => {
+    const req = request({ discountId: 'disc-gerente' }, { orderId: 'o-1' })
+    ;(req as any).authContext.overrideAuthorizedBy = 'sv-gerente'
+    recordarPinDeEditarOrden(req, {} as Response, jest.fn())
+    return req
+  }
+
+  it('si ESE gerente tiene tpv-orders:discount: pasa sin otro PIN y queda como aprobador', async () => {
+    findDiscount.mockResolvedValue({ id: 'disc-gerente' })
+    mockPermissionResult = 'denied'
+    ;(gerenteDelPinPuede as jest.Mock).mockResolvedValue(true)
+    const req = enMesasConPinPrevio()
+    const { res, next } = await run(req)
+    expect(gerenteDelPinPuede).toHaveBeenCalledWith('venue-1', 'sv-gerente', 'tpv-orders:discount')
+    expect(res.status).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith()
+    expect(aprobacionDelDescuento(req)).toEqual({ porPin: 'sv-gerente' })
+  })
+
+  it('si ese gerente no puede aprobar: 403 como siempre', async () => {
+    findDiscount.mockResolvedValue({ id: 'disc-gerente' })
+    mockPermissionResult = 'denied'
+    ;(gerenteDelPinPuede as jest.Mock).mockResolvedValue(false)
+    const { res, next } = await run(enMesasConPinPrevio())
+    expect(res.status).toHaveBeenCalledWith(403)
+    expect(next).not.toHaveBeenCalled()
   })
 })

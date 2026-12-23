@@ -180,7 +180,7 @@ describe('MCP list_devices capability projection', () => {
           // Qué ajustes puede cambiar este aparato desde su propia pantalla de Configuración.
           // Un POS Android sólo obedece las pantallas del cobro; el catálogo completo es de las
           // terminales de COBRO (`device-capabilities.service.ts`).
-          configurableSettings: ['showReviewScreen', 'showTipScreen', 'tipSuggestions'],
+          configurableSettings: ['showReviewScreen', 'showTipScreen', 'tipSuggestions', 'screenLockEnabled', 'screenLockMinutes'],
         },
       }),
     )

@@ -1,7 +1,7 @@
 /**
  * authenticateTokenMiddleware + sesiones revocables (Parte A, Task 5)
  *
- * NEW FEATURE: un token que trae `sid` se valida contra `isSessionAliveCached`. Si la
+ * NEW FEATURE: un token que trae `sid` se valida contra `estadoDeSesionCached`. Si la
  * sesión ya no vive (revocada / cerrada), la petición se rechaza — NUNCA arma
  * `req.authContext` ni llama a `next()` sin argumentos. Un token LEGACY (sin `sid`,
  * emitido antes de este rollout) pasa exactamente como hoy, SIN consultar la caché:
@@ -36,7 +36,7 @@ jest.mock('@/utils/tokenRevocation', () => ({
 }))
 
 jest.mock('@/services/auth/sessionCache', () => ({
-  isSessionAliveCached: jest.fn(),
+  estadoDeSesionCached: jest.fn(),
 }))
 
 jest.mock('@/services/liveDemo.service', () => ({
@@ -71,11 +71,11 @@ describe('authenticateTokenMiddleware + sesiones revocables', () => {
   describe('token con sid', () => {
     it('rechaza un token cuya sesion fue revocada', async () => {
       ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'st1', venueId: 'v1', role: 'CASHIER', sid: 's1', v: 1 })
-      ;(sessionCache.isSessionAliveCached as jest.Mock).mockResolvedValue(false)
+      ;(sessionCache.estadoDeSesionCached as jest.Mock).mockResolvedValue({ viva: false, motivo: 'logout' })
 
       await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
 
-      expect(sessionCache.isSessionAliveCached).toHaveBeenCalledWith('s1')
+      expect(sessionCache.estadoDeSesionCached).toHaveBeenCalledWith('s1')
       // no deja pasar: next() sin argumentos jamás se invoca (next(error) sí está permitido)
       expect(mockNext).not.toHaveBeenCalledWith()
       // sí se enteró el downstream: se propaga un error 401 vía next(error)
@@ -83,13 +83,38 @@ describe('authenticateTokenMiddleware + sesiones revocables', () => {
       expect((mockReq as any).authContext).toBeUndefined()
     })
 
-    it('deja pasar un token cuya sesion sigue viva', async () => {
+    it('hz:5e806e4b:D7 · cerrada por un relevo: mismo 401 y mismo mensaje, más `code: SESSION_SWITCHED_USER`', async () => {
       ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'st1', venueId: 'v1', role: 'CASHIER', sid: 's1', v: 1 })
-      ;(sessionCache.isSessionAliveCached as jest.Mock).mockResolvedValue(true)
+      ;(sessionCache.estadoDeSesionCached as jest.Mock).mockResolvedValue({ viva: false, motivo: 'switch_user' })
 
       await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
 
-      expect(sessionCache.isSessionAliveCached).toHaveBeenCalledWith('s1')
+      const err = (mockNext as jest.Mock).mock.calls[0][0]
+      expect(err).toMatchObject({ statusCode: 401, message: 'Sesión cerrada. Inicia sesión de nuevo.', code: 'SESSION_SWITCHED_USER' })
+      expect((mockReq as any).authContext).toBeUndefined()
+    })
+
+    it('hz:5e806e4b:D7 · cerrada por cualquier otro motivo: el 401 de hoy, SIN `code`', async () => {
+      ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'st1', venueId: 'v1', role: 'CASHIER', sid: 's1', v: 1 })
+      for (const motivo of ['device_removed_from_dashboard', 'logout', 'refresh_reuse_detected', 'password_changed', null]) {
+        ;(mockNext as jest.Mock).mockClear()
+        ;(sessionCache.estadoDeSesionCached as jest.Mock).mockResolvedValue({ viva: false, motivo })
+
+        await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
+
+        const err = (mockNext as jest.Mock).mock.calls[0][0]
+        // hz:4e87da3e:D5: con su marca `SESSION_CLOSED` (nunca la de relevo).
+        expect(err).toMatchObject({ statusCode: 401, message: 'Sesión cerrada. Inicia sesión de nuevo.', code: 'SESSION_CLOSED' })
+      }
+    })
+
+    it('deja pasar un token cuya sesion sigue viva', async () => {
+      ;(jwt.verify as jest.Mock).mockReturnValue({ sub: 'st1', venueId: 'v1', role: 'CASHIER', sid: 's1', v: 1 })
+      ;(sessionCache.estadoDeSesionCached as jest.Mock).mockResolvedValue({ viva: true, motivo: null })
+
+      await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
+
+      expect(sessionCache.estadoDeSesionCached).toHaveBeenCalledWith('s1')
       expect(mockNext).toHaveBeenCalledWith()
       expect((mockReq as any).authContext).toMatchObject({ userId: 'st1' })
     })
@@ -104,7 +129,7 @@ describe('authenticateTokenMiddleware + sesiones revocables', () => {
 
       await authenticateTokenMiddleware(mockReq as Request, mockRes as Response, mockNext)
 
-      expect(sessionCache.isSessionAliveCached).not.toHaveBeenCalled()
+      expect(sessionCache.estadoDeSesionCached).not.toHaveBeenCalled()
       expect(mockNext).toHaveBeenCalledWith()
       expect((mockReq as any).authContext).toMatchObject({ userId: 'st1' })
     })

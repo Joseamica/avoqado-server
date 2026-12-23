@@ -1,31 +1,31 @@
 {
   "pagina": "dashboard/facturas/facturar-una-venta",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1314,
+      "linea": 1275,
       "cita": "title: t('sidebar:facturacionMenu.title', { defaultValue: 'Facturación' }),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 39,
+      "linea": 40,
       "cita": "\"title\": \"Facturación\","
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 961,
+      "linea": 991,
       "cita": "title: t('sidebar:facturacionMenu.invoices'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 40,
+      "linea": 41,
       "cita": "\"invoices\": \"Facturas\","
     },
     {
@@ -157,7 +157,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 298,
+      "linea": 301,
       "cita": "{t('issueDialog.submit')}"
     },
     {
@@ -169,7 +169,7 @@
     {
       "paso": 4,
       "archivo": "src/hooks/use-cfdi.ts",
-      "linea": 310,
+      "linea": 312,
       "cita": "title: t('issueDialog.toast.success'),"
     },
     {
@@ -183,12 +183,12 @@
     {
       "permiso": "cfdi:view",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 724
+      "linea": 743
     },
     {
       "permiso": "cfdi:view",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 963
+      "linea": 993
     },
     {
       "permiso": "cfdi:issue",
@@ -233,7 +233,7 @@
     {
       "ruta": "Antes: si falta configuración, lo dice al elegir la venta",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 73
+      "linea": 76
     },
     {
       "ruta": "Antes: o al tocar Nueva factura",
@@ -253,7 +253,7 @@
     {
       "ruta": "Paso 3: el panel manda los datos del receptor",
       "archivo": "src/services/cfdi.service.ts",
-      "linea": 974
+      "linea": 981
     },
     {
       "ruta": "Problema: Ya facturada no se puede elegir",
@@ -278,7 +278,7 @@
     {
       "ruta": "Problema: lista de motivos",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 313
+      "linea": 316
     },
     {
       "ruta": "Problema: texto No se pudo facturar",
@@ -288,27 +288,27 @@
     {
       "ruta": "Problema: no se puede facturar todavía",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 399
+      "linea": 402
     },
     {
       "ruta": "Problema: texto no se puede todavía",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 204
+      "linea": 205
     },
     {
       "ruta": "Problema: la razón",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 401
+      "linea": 404
     },
     {
       "ruta": "Problema: Ir a Configuración con permiso",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 403
+      "linea": 406
     },
     {
       "ruta": "Problema: texto Ir a Configuración",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 205
+      "linea": 206
     },
     {
       "ruta": "Problema: el correo se manda sin esperar y su falla no deshace la factura",
@@ -328,52 +328,52 @@
     {
       "ruta": "Problema: venta de antes del IVA por producto",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 323
+      "linea": 326
     },
     {
       "ruta": "Problema: texto de la venta vieja",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 186
+      "linea": 187
     },
     {
       "ruta": "Problema: confirmar pide configurar la facturación",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 88
+      "linea": 91
     },
     {
       "ruta": "Problema: botón Confirmar que el precio ya incluía IVA",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 337
+      "linea": 340
     },
     {
       "ruta": "Problema: texto del botón",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 187
+      "linea": 188
     },
     {
       "ruta": "Problema: botón Sí, el precio incluía IVA",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 374
+      "linea": 377
     },
     {
       "ruta": "Problema: texto Sí",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 194
+      "linea": 195
     },
     {
       "ruta": "Problema: al confirmar se vuelve a intentar",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 193
+      "linea": 194
     },
     {
       "ruta": "Problema: sin permiso, pedírselo al dueño",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 382
+      "linea": 385
     },
     {
       "ruta": "Problema: texto pídeselo",
       "archivo": "src/locales/es/cfdi.json",
-      "linea": 197
+      "linea": 198
     },
     {
       "ruta": "Problema: el servidor pide cfdi:configure",
@@ -383,7 +383,7 @@
     {
       "ruta": "Problema: PAC sin respuesta clara",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 184
+      "linea": 187
     },
     {
       "ruta": "Problema: texto PAC sin respuesta",
@@ -403,12 +403,77 @@
     {
       "ruta": "Problema: permiso o plan",
       "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
-      "linea": 206
+      "linea": 209
     },
     {
       "ruta": "Problema: texto No puedes facturar",
       "archivo": "src/locales/es/cfdi.json",
       "linea": 171
+    },
+    {
+      "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): texto exacto de por qué no se factura",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2216
+    },
+    {
+      "ruta": "Problema (D14): se veta antes de elegir el comercio, aunque sea sólo una parte",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2344
+    },
+    {
+      "ruta": "Problema (D14): tampoco entra a la factura global",
+      "archivo": "avoqado-server/src/services/fiscal/cfdiGlobal.service.ts",
+      "linea": 3208
+    },
+    {
+      "ruta": "Problema (D14): el panel enseña ese texto debajo de «Esta venta todavía no se puede facturar»",
+      "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
+      "linea": 404
+    },
+    {
+      "ruta": "Problema (hz:e1c9f36f:D4, 16-dic): texto exacto de la forma de pago sin clave del SAT",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2233
+    },
+    {
+      "ruta": "Problema (D4): *Ir a Formas de pago* con permiso; sin él, «Pídele al dueño del negocio que lo revise.»",
+      "archivo": "src/pages/Cfdi/components/IssueCfdiDialog.tsx",
+      "linea": 43
+    },
+    {
+      "ruta": "Problema (D4): Configuración › Formas de pago",
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 132
+    },
+    {
+      "ruta": "Problema (D4): el lápiz abre la forma",
+      "archivo": "src/pages/Settings/TenderTypes.tsx",
+      "linea": 270
+    },
+    {
+      "ruta": "Problema (D4): Forma de pago SAT (facturación)",
+      "archivo": "src/locales/es/tenderTypes.json",
+      "linea": 44
+    },
+    {
+      "ruta": "Problema (D4): 31 — Intermediario de pagos",
+      "archivo": "src/locales/es/tenderTypes.json",
+      "linea": 57
+    },
+    {
+      "ruta": "Problema (D4): Rappi, Uber Eats y DiDi Food ya traen la 31, menos si entran al cajón",
+      "archivo": "avoqado-server/src/services/fiscal/formaDePagoGanadora.ts",
+      "linea": 28
+    },
+    {
+      "ruta": "Problema (D4): la parte que paga Rappi no baja la venta",
+      "archivo": "avoqado-server/src/services/delivery-channels/providers/rappi/rappi.mapper.ts",
+      "linea": 359
+    },
+    {
+      "ruta": "Problema (D1): los cargos de Uber van en «Cargos del pedido a domicilio»",
+      "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
+      "linea": 2089
     }
   ],
   "aparato": {

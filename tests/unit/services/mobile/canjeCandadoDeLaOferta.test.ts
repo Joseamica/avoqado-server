@@ -13,9 +13,14 @@ jest.mock('@/services/online-ordering/card/guards', () => ({ assertCardOrderMone
 jest.mock('@/services/giftCards/cuentaDeTarjetas', () => ({ rechazarSiEsCuentaDeTarjetas: jest.fn() }))
 jest.mock('@/services/shared/repartoDescuentoTx', () => ({ conservarDescuentoHistorico: jest.fn() }))
 jest.mock('@/services/mobile/comp-item.mobile.service', () => ({ recalculateOrderTotals: jest.fn().mockResolvedValue({}) }))
+jest.mock('@/services/shared/orderCancelGuard', () => ({ assertNoLiveTerminalCharge: jest.fn() }))
 
 import { BadRequestError } from '@/errors/AppError'
 import { bloquearCuentaParaEditar } from '@/services/shared/cuentaCancelada'
+import { assertNoLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
+import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
+import { ConflictError } from '@/errors/AppError'
+import { cobrosDeLaCuenta } from '../../../__helpers__/cobrosDeLaCuenta'
 import {
   minimoParaCanjear,
   puntosQueCaben,
@@ -38,7 +43,12 @@ const cuenta = (subtotal: number, discountAmount = 0) => ({
 
 function txFalso(orden: object, puntos = 500) {
   return {
+    // hz:95925cb6:D13: el canje resuelve la ficha que quedó (fichaVigenteEnTx); aquí no se juntó con ninguna.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     order: { findFirst: jest.fn().mockResolvedValue({ id: 'o1', paidAmount: 0, originSystem: null, ...orden }) },
+    payment: { groupBy: jest.fn().mockResolvedValue(cobrosDeLaCuenta(orden as any)) },
+    // hz:433063d4:D18: la cuenta no trae renglón de paquete (la base del canje es la de siempre).
+    orderItem: { findFirst: jest.fn().mockResolvedValue(null) },
     orderCustomer: { findUnique: jest.fn().mockResolvedValue(null) },
     customer: {
       findFirst: jest.fn().mockResolvedValue({ id: 'c1', loyaltyPoints: puntos }),
@@ -177,7 +187,7 @@ describe('Candado de la oferta · la tablet sólo canjea exactamente lo que most
       ['otra caja gastó puntos', () => txFalso(cuenta(500), 400), config, 'Puntos insuficientes: el cliente tiene 400'],
       ['apagaron el programa', () => txFalso(cuenta(500)), { ...config, active: false }, 'El programa de lealtad no está activo'],
       ['la clienta ya no está en la cuenta', () => txFalso({ ...cuenta(500), customerId: 'beto' }), config, 'no está en esta cuenta'],
-      ['registraron un abono', () => txFalso({ ...cuenta(500), paymentStatus: 'PARTIAL' }), config, 'ya pagada'],
+      ['registraron un abono', () => txFalso({ ...cuenta(500), paymentStatus: 'PARTIAL' }), config, 'ya tiene un pago'],
       ['ya no queda nada que descontar', () => txFalso(cuenta(100, 100)), config, 'no genera descuento'],
       ['subieron el mínimo', () => txFalso(cuenta(500)), { ...config, minPointsRedeem: 1000 }, 'al menos'],
     ]
@@ -264,5 +274,75 @@ describe('Candado de la oferta · la tablet sólo canjea exactamente lo que most
     await expect(
       redeemPointsToOrderInTransaction(mcp, 'v1', 'o1', 'c1', 1000, undefined, conf as any, { monto: 0.14, puntos: 28 }),
     ).resolves.toMatchObject({ pointsToBurn: 28, discountAmount: 0.14 })
+  })
+})
+
+describe('D39 · la versión de la cuenta y el cobro en la terminal', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('con la versión que enseñó la caja y la cuenta igual: canjea', async () => {
+    const tx = txFalso({ ...cuenta(500), version: 7 })
+    await expect(
+      redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 500, undefined, config as any, { monto: 50, puntos: 500, version: 7 }),
+    ).resolves.toMatchObject({ pointsToBurn: 500, discountAmount: 50 })
+  })
+
+  it('otra versión (la cuenta cambió aunque la oferta dé lo mismo, o ya entró este canje y se perdió la respuesta): 409 y nada se quema', async () => {
+    // Codex D39 r1 #2: $120 → $110 no cambia lo que valen 100 puntos; #3: el canje que ya entró subió la versión.
+    const tx = txFalso({ ...cuenta(500), version: 8 })
+    const rechazo = redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 500, undefined, config as any, {
+      monto: 50,
+      puntos: 500,
+      version: 7,
+    })
+    await expect(rechazo).rejects.toMatchObject({ statusCode: 409, code: 'LOYALTY_OFFER_CHANGED' })
+    nadaSeQuemo(tx)
+  })
+
+  it('sin versión (Mesas, apps viejas): como siempre', async () => {
+    const tx = txFalso({ ...cuenta(500), version: 8 })
+    await expect(
+      redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 500, undefined, config as any, { monto: 50, puntos: 500 }),
+    ).resolves.toMatchObject({ pointsToBurn: 500 })
+  })
+
+  it('con un cobro de la terminal sin desenlace en la cuenta: 409 con su texto y nada se quema (Codex D39 r1 #4)', async () => {
+    ;(assertNoLiveTerminalCharge as jest.Mock).mockRejectedValueOnce(
+      new ConflictError('Hay un cobro con tarjeta en curso', 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE', { requestId: 'r1' }),
+    )
+    const tx = txFalso(cuenta(500))
+    await expect(
+      redeemPointsToOrderInTransaction(tx, 'v1', 'o1', 'c1', 500, undefined, config as any, { monto: 50, puntos: 500 }),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' })
+    nadaSeQuemo(tx)
+    expect(assertNoLiveTerminalCharge).toHaveBeenCalledWith(
+      tx,
+      { venueId: 'v1', orderId: 'o1' },
+      expect.objectContaining({ mensaje: expect.any(String) }),
+    )
+  })
+})
+
+describe('D39 r10 (de raíz, founder 25-nov): el canje ya no tiene freno de $0.00', () => {
+  beforeEach(() => jest.clearAllMocks())
+
+  it('un fiado sin mesa, una cuenta de mesa o de la tienda queda en $0.00 si los puntos la cubren: Pedidos la cierra con «Cerrar cuenta ($0.00)», como Mesas', async () => {
+    for (const payLater of [true, false, null])
+      for (const tableId of [null, 'mesa-1'])
+        for (const source of ['AVOQADO_ANDROID', 'TPV', 'POS', 'APP', 'WEB', null]) {
+          ;(recalculateOrderTotals as jest.Mock).mockResolvedValueOnce({ total: 0 })
+          await expect(
+            redeemPointsToOrderInTransaction(
+              txFalso({ ...cuenta(50), payLater, tableId, source }),
+              'v1',
+              'o1',
+              'c1',
+              500,
+              undefined,
+              config as any,
+              { monto: 50, puntos: 500 },
+            ),
+          ).resolves.toMatchObject({ pointsToBurn: 500 })
+        }
   })
 })

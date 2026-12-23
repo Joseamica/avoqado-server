@@ -154,6 +154,7 @@ const ADMIN: CrmAccess = {
   verCampanas: true,
   equipo: true,
   configurar: true,
+  whatsapp: 'todos',
 }
 
 /** A plausible call of every tool. */
@@ -368,6 +369,38 @@ describe('CRM MCP — crm_list_clients', () => {
       transaccionesEnOtraMoneda: true,
       oportunidad: 'Cobra con tarjeta en otra terminal',
     })
+  })
+
+  it('planes nuevos: dice el nombre real del plan y de la mensualidad; sin nombre, «Otro plan», nunca undefined', async () => {
+    const [fila] = PAGE.rows
+    const con = (plan: object, ingreso: object) => ({ ...fila, plan: { ...fila.plan, ...plan }, ingreso: { ...fila.ingreso, ...ingreso } })
+    const mensualidad = { codigo: 'MENSUALIDAD', mensualidad: 'OTRO' }
+    ;(listClients as jest.Mock).mockResolvedValue({
+      ...PAGE,
+      rows: [
+        con({ nivel: 'OTRO', nombre: 'Básico', condicion: 'PAGADO' }, { ...mensualidad, mensualidadNombre: 'Básico' }),
+        con({ nivel: 'OTRO', condicion: 'POR_RENOVAR', pagoVencido: true }, mensualidad),
+        con({ nivel: 'PRO', nombre: 'Pro Plus', condicion: 'PRORROGA' }, { mensualidad: 'PRO', mensualidadNombre: 'Pro Plus' }),
+        con({ nivel: 'POR_CONFIRMAR', condicion: null }, { codigo: 'NINGUNO', mensualidad: null, porConfirmar: true }),
+        // Una tienda en cortesía Pro y otra por confirmar: lo dice el ingreso, no el nivel.
+        con({ nivel: 'PRO', condicion: 'CORTESIA' }, { codigo: 'NINGUNO', mensualidad: null, porConfirmar: true }),
+        con({ nivel: 'FREE', condicion: 'GRATIS' }, { codigo: 'NINGUNO', mensualidad: null }),
+        con({ nivel: 'PREMIUM', condicion: 'PAGADO' }, { ...mensualidad, mensualidad: 'PREMIUM' }),
+      ],
+    })
+    const { call } = setup()
+    const answer = await call('crm_list_clients', { nivel: 'OTRO' })
+    expect(listClients).toHaveBeenCalledWith(ADMIN, expect.objectContaining({ nivel: 'OTRO' }))
+    expect(answer.clientes.map((c: { plan: string; ingreso: string }) => [c.plan, c.ingreso])).toEqual([
+      ['Básico · pagado', 'Mensualidad (Básico)'],
+      ['Otro plan · en sus 3 días para renovar · pago vencido', 'Mensualidad (Otro plan)'],
+      ['Pro Plus · prórroga', 'Mensualidad (Pro Plus) y transacciones con tarjeta por Avoqado'],
+      ['Plan por confirmar', 'Ingreso por confirmar'],
+      ['Pro · cortesía', 'Ingreso por confirmar'],
+      ['Gratis · gratis', 'Sin ingreso (ni plan pagado ni tarjeta por Avoqado en 30 días)'],
+      ['Premium · pagado', 'Mensualidad (Premium)'],
+    ])
+    expect(JSON.stringify(answer)).not.toContain('undefined')
   })
 
   it('C1b: sin ingreso en la fila (servidor sin C1b en el arreglo de prueba) no inventa nada', async () => {
@@ -1655,13 +1688,13 @@ describe('crm_update_account y crm_set_contact (C2, Tarea 6)', () => {
   })
 })
 
-describe('CRM MCP — WhatsApp de ventas (sólo lectura, sólo el superadmin)', () => {
+describe('CRM MCP — WhatsApp de ventas (sólo lectura, con la llave «WhatsApp»)', () => {
   const real = jest.requireActual('@/services/crm/whatsapp.service') as typeof import('@/services/crm/whatsapp.service')
 
   beforeEach(() => {
-    // The real «sólo el superadmin» runs first, as in the service.
+    // The real key check runs first, as in the service.
     ;(listChats as jest.Mock).mockImplementation(async (access: CrmAccess) => {
-      real.soloElFounder(access)
+      real.conLlaveWhatsapp(access)
       return {
         total: 1,
         nextCursor: 'sig',
@@ -1678,7 +1711,7 @@ describe('CRM MCP — WhatsApp de ventas (sólo lectura, sólo el superadmin)', 
       }
     })
     ;(getThread as jest.Mock).mockImplementation(async (access: CrmAccess) => {
-      real.soloElFounder(access)
+      real.conLlaveWhatsapp(access)
       return {
         total: 2,
         nextCursor: null,
@@ -1733,16 +1766,17 @@ describe('CRM MCP — WhatsApp de ventas (sólo lectura, sólo el superadmin)', 
     expect(answer.hayMasViejos).toBe(false)
   })
 
-  it('alguien con todas las llaves del CRM que no es el superadmin real: ok:false, sin chats', async () => {
-    ;(getCrmAccess as jest.Mock).mockResolvedValue({ ...ADMIN, isSuperadmin: false })
+  it('alguien con todas las llaves del CRM menos «WhatsApp»: ok:false, sin chats', async () => {
+    ;(getCrmAccess as jest.Mock).mockResolvedValue({ ...ADMIN, isSuperadmin: false, whatsapp: null })
     const { call } = setup()
 
     for (const name of ['crm_whatsapp_chats', 'crm_whatsapp_thread']) {
       const answer = await call(name)
-      expect({ name, ok: answer.ok, code: answer.code, chats: answer.chats, mensajes: answer.mensajes }).toEqual({
+      // La llave se revisa antes de llegar al servicio (`conLlave`).
+      expect({ name, ok: answer.ok, error: answer.error, chats: answer.chats, mensajes: answer.mensajes }).toEqual({
         name,
         ok: false,
-        code: 'CRM_FORBIDDEN',
+        error: 'Te falta la llave «crm:whatsapp» del CRM.',
         chats: undefined,
         mensajes: undefined,
       })

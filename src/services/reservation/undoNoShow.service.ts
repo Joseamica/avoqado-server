@@ -12,6 +12,7 @@
  * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan).
  * `VALID_TRANSITIONS` no cambia: NO_SHOW → CHECKED_IN sólo existe aquí.
  */
+import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { Prisma, PrismaClient, ReservationCheckInMethod } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
@@ -20,12 +21,16 @@ import { NO_SHOW_REFUND_REASON_PREFIX, RESERVATION_INCLUDE } from '@/services/da
 import {
   activityActorFields,
   actorLabel,
+  bloquearClaseYReserva,
   checkInMethodFor,
+  ClaseCanceladaError,
   venueOrganizationId,
   type CheckInActor,
   type CheckInSource,
 } from './checkIn.service'
-import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
+import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
 
 export const NO_SHOW_UNDO_NOT_APPLICABLE = 'NO_SHOW_UNDO_NOT_APPLICABLE'
 export const NO_SHOW_UNDO_PASS_BOOKING = 'NO_SHOW_UNDO_PASS_BOOKING'
@@ -139,8 +144,8 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
   })
   const ids = [...owedByBalance(creditTxs).keys()].sort()
   if (ids.length === 0) return { creditTxs, rows: [], balances: [] }
-  // En orden de id: siempre el mismo orden de candados, después del de la reserva (como la devolución de `markNoShow`).
-  if (lock) await client.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`
+  // Después del candado de la reserva, los saldos y sus compras por id: los mismos del canje, la cancelación y la devolución.
+  if (lock) await bloquearSaldosYComprasPorId(client, ids)
   const rows = await client.creditItemBalance.findMany({
     where: { id: { in: ids }, creditPackPurchase: { venueId } },
     select: {
@@ -163,11 +168,17 @@ async function readCredits(client: Client, venueId: string, reservationId: strin
 }
 
 /**
- * ¿Se cobró la clase en caja? Una venta VIVA ligada a la reserva (el criterio del índice `Order_reservationId_alive_key`:
- * hay a lo más una) pagada o con abono. Sólo se pregunta para una clase: lo demás no puede quedar «clase no pagada».
+ * ¿Se cobró la clase en caja? Una venta VIVA ligada a la reserva (el criterio del índice `Order_reservationId_alive_or_merged_key`:
+ * hay a lo más una) pagada o con abono. Si se juntó con otra, cuenta la que la recibió (hz:e1c9f36f:D3): ahí va su servicio. Sólo se
+ * pregunta para una clase: lo demás no puede quedar «clase no pagada».
  */
 async function hasPaidOrder(client: Client, venueId: string, reservationId: string, classSessionId: string | null) {
   if (!classSessionId) return false
+  const unida = await cuentaUnidaDeLaLlegada(client, { reservationId, venueId })
+  if (unida) {
+    const d = unida.destino
+    return d != null && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(d.status) && (d.paymentStatus === 'PAID' || d.paymentStatus === 'PARTIAL')
+  }
   const order = await client.order.findFirst({
     where: { venueId, reservationId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES }, paymentStatus: { in: ['PAID', 'PARTIAL'] } },
     select: { id: true },
@@ -176,7 +187,10 @@ async function hasPaidOrder(client: Client, venueId: string, reservationId: stri
 }
 
 function notApplicable(status: string) {
-  return new ConflictError(`La reservacion esta en estado ${status}: «Sí llegó» solo corrige un «No asistió»`, NO_SHOW_UNDO_NOT_APPLICABLE)
+  return new ConflictError(
+    `«Sí llegó» sólo corrige una cita marcada como «No se presentó»: ${laCitaEsta(status)}.`,
+    NO_SHOW_UNDO_NOT_APPLICABLE,
+  )
 }
 async function assertNotPassBooking(client: Client, reservationId: string) {
   if (await client.aggregatorBooking.findUnique({ where: { reservationId }, select: { id: true } })) {
@@ -203,6 +217,11 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
   })
   if (!r) throw new NotFoundError('Reservacion no encontrada')
   if (r.status !== 'NO_SHOW') throw notApplicable(r.status)
+  // hz:a029cb6b:D17 — la ventana no promete un re-descuento que el POST va a rechazar.
+  if (r.classSessionId) {
+    const clase = await client.classSession.findFirst({ where: { id: r.classSessionId, venueId }, select: { status: true } })
+    if (clase?.status === 'CANCELLED') throw new ClaseCanceladaError()
+  }
   await assertNotPassBooking(client, reservationId)
   const { creditTxs, balances } = await readCredits(client, venueId, reservationId, false)
   const paidOrder = await hasPaidOrder(client, venueId, reservationId, r.classSessionId)
@@ -230,6 +249,8 @@ export interface UndoNoShowResult {
   reservation: unknown
   plan: UndoNoShowPlan
   correction: { id: string; pending: string[]; resolvedAt: Date | null }
+  /** Lugares que tenía y ya ocupa otra reserva de la clase: la corrección no se los regresa (el panel lo dice; Codex r2 #5). */
+  lugaresQuitados?: string[]
 }
 
 /**
@@ -243,6 +264,7 @@ export interface UndoNoShowResult {
  *   CHECKED_IN con corrección     → la misma, sin escribir (ALREADY_UNDONE)
  *   CHECKED_IN sin corrección y el resto → 409 NO_SHOW_UNDO_NOT_APPLICABLE
  *   reserva de un pase            → 409 NO_SHOW_UNDO_PASS_BOOKING
+ *   NO_SHOW de una clase cancelada → 409 RESERVATION_NOT_CHECKINABLE (`ClaseCanceladaError`), desde cualquier camino
  */
 export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCommand): Promise<UndoNoShowResult> {
   const { reservationId, venueId, actor, source, now } = cmd
@@ -250,9 +272,9 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   // 🔴 El candado de la reserva va PRIMERO: la retención del depósito, la multa y la devolución de la clase de
   // `markNoShow` sólo escriben si la fila sigue en NO_SHOW bajo este mismo candado; o ya escribieron y aquí se ven, o
   // esperan y ya no escriben. Después, los saldos (en orden de id): el mismo orden que la devolución.
-  const locked = await tx.$queryRaw<{ id: string; status: string }[]>`
-    SELECT id, status FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-  if (locked.length === 0) throw new NotFoundError('Reservacion no encontrada')
+  // Antes la clase (como la cancelación) y nunca en una clase cancelada, venga de donde venga: hz:d46b99a0:D1 lo hizo en el
+  // kiosco, y hz:a029cb6b:D17 en el panel, el POS y el MCP, que re-descontaban la clase del paquete de una clase cancelada.
+  await bloquearClaseYReserva(tx, venueId, reservationId, { escribirClase: true })
 
   const current = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },
@@ -278,6 +300,30 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   const paidOrder = await hasPaidOrder(tx, venueId, reservationId, current.classSessionId)
   const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
 
+  // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de
+  // la página, del panel o de un cambio de clase). La corrección no se lo vuelve a quitar: conserva sólo los lugares que nadie más tiene ahí (la clase va bloqueada).
+  let lugaresLibres: string[] | null = null
+  const previos = current.spotIds ?? []
+  if (current.classSessionId && previos.length > 0) {
+    // La clase va tomada en exclusiva desde arriba (`escribirClase`): otro «Sí llegó», un alta o un cambio de clase en ella esperan o
+    // se repiten, así que lo que se lee aquí ya no cambia antes de guardar (Codex r2 #4, r3 #2).
+    const ocupados = await tx.reservation.findMany({
+      where: {
+        venueId,
+        classSessionId: current.classSessionId,
+        id: { not: reservationId },
+        status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] },
+        spotIds: { hasSome: previos },
+      },
+      select: { spotIds: true },
+      take: previos.length, // cada lugar lo tiene a lo más una reserva
+    })
+    if (ocupados.length > 0) {
+      const tomados = new Set(ocupados.flatMap(r => r.spotIds))
+      lugaresLibres = previos.filter(id => !tomados.has(id))
+    }
+  }
+
   const metodo = checkInMethodFor(cmd)
   const entries = Array.isArray(current.statusLog) ? (current.statusLog as Prisma.JsonArray) : []
   const statusLog = [
@@ -300,11 +346,17 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
       status: 'CHECKED_IN',
       noShowAt: null,
       checkedInAt: cmd.arrivedAt ?? now,
+      // Tarjeta de sellos (hz:ca384958:D4): la marca del sello (la hora del SERVIDOR la ordena en la fila) y su generación, que es su
+      // identidad (código r3 #2).
+      stampEligibleAt: current.customerId ? new Date() : null,
+      stampProcessedAt: null,
+      stampGeneration: { increment: 1 },
       checkInMethod: metodo.checkInMethod,
       checkedInByStaffId: metodo.checkedInByStaffId,
       statusLog,
       ...(plan.clearFee ? { noShowFeeAmount: null } : {}),
       ...(plan.restoreDeposit ? { depositStatus: 'PAID' as const } : {}),
+      ...(lugaresLibres ? { spotIds: lugaresLibres } : {}),
     },
   })
   if (cas.count === 0) throw new ConflictError('La reservacion cambio mientras se corregia', NO_SHOW_UNDO_NOT_APPLICABLE)
@@ -338,6 +390,8 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
         await tx.creditPackPurchase.updateMany({ where: { id: row.creditPackPurchaseId, status: 'ACTIVE' }, data: { status: 'EXHAUSTED' } })
       }
     }
+    // hz:79185340:D6: la clase vuelve a contar como uso, y con ella la fecha de una vigencia desde la primera clase.
+    await recalcularVigencia(tx, [...new Set(takes.map(t => rows.find(r => r.id === t.id)!.creditPackPurchaseId))])
   }
 
   const correction = await tx.reservationNoShowCorrection.create({
@@ -368,6 +422,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
         reason: cmd.reason ?? null,
         correctionId: correction.id,
         ...plan,
+        ...(lugaresLibres ? { lugaresQuitados: previos.filter(id => !lugaresLibres!.includes(id)) } : {}),
       },
     },
   })
@@ -383,6 +438,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
     reservation,
     plan,
     correction: { id: correction.id, pending: correction.pending, resolvedAt: correction.resolvedAt },
+    ...(lugaresLibres ? { lugaresQuitados: previos.filter(id => !lugaresLibres!.includes(id)) } : {}),
   }
 }
 

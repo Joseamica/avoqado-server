@@ -50,7 +50,7 @@ beforeEach(() => jest.clearAllMocks())
 
 describe('rutas del plano de mesas', () => {
   it('pide tables:read para leer y tables:configure + TABLE_SERVICE para publicar', () => {
-    expect(mockPerms).toEqual(['tables:read', 'tables:configure'])
+    expect(mockPerms).toEqual(['tables:read', 'tables:configure', 'tables:read', 'tables:configure'])
     expect(mockFeatures).toEqual(['TABLE_SERVICE'])
   })
 

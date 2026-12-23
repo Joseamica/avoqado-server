@@ -37,6 +37,12 @@ export function sendHttpOperationReply(res: Response, operation: HttpOperation, 
   const e = reply.envelope,
     httpOperation = { ...operation, outcome: e.outcome }
   if (e.outcome === 'REJECTED')
-    return res.status(e.rejection.status).json({ success: false, code: e.rejection.code, message: e.rejection.message, httpOperation })
+    return res.status(e.rejection.status).json({
+      success: false,
+      code: e.rejection.code,
+      message: e.rejection.message,
+      ...(e.rejection.details ? { details: e.rejection.details } : {}),
+      httpOperation,
+    })
   return res.status(e.originalResponse.status).json({ ...e.originalResponse.body, httpOperation })
 }

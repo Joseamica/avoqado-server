@@ -33,7 +33,7 @@ jest.mock('@/services/mobile/permission-override.mobile.service', () => ({
 }))
 jest.mock('@/services/shared/turnoDeCaja', () => ({
   ...jest.requireActual('@/services/shared/turnoDeCaja'),
-  turnoDelNegocioAhora: (...a: unknown[]) => mockTurnoDelNegocio(...a),
+  turnoDeLaCajaDelAparatoAhora: (...a: unknown[]) => mockTurnoDelNegocio(...a),
 }))
 jest.mock('@/services/cashMachine/emparejamiento', () => ({
   ...jest.requireActual('@/services/cashMachine/emparejamiento'),
@@ -246,6 +246,7 @@ describe('Codex r1 #13: GET shifts/business-current (el turno del negocio para l
     mockTurnoDelNegocio.mockResolvedValue({ shiftId: 'shift-A', startTime: inicio })
     const out = await correr(TURNO, 'get', StaffRole.CASHIER)
     expect(out).toMatchObject({ status: 200, json: { shiftId: 'shift-A', startTime: inicio } })
+    // La caja del aparato la resuelve el servicio, no el controlador.
     expect(mockTurnoDelNegocio).toHaveBeenCalledWith(VENUE)
   })
 

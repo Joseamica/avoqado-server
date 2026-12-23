@@ -117,20 +117,18 @@ describe('Intención de conexión de Uber (Tarea 17)', () => {
   })
 
   afterAll(async () => {
-    try {
-      await prisma.deliveryConnectIntent.deleteMany({ where: { venueId: { in: [venueId, venueSinPlanId] } } })
-      await prisma.activityLog.deleteMany({ where: { venueId } })
-      await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
-      await prisma.venueFeature.deleteMany({ where: { venueId } })
-      await prisma.staffVenue.deleteMany({ where: { staffId } })
-      await prisma.venue.deleteMany({ where: { id: { in: [venueId, venueSinPlanId] } } })
-      await prisma.organization.deleteMany({ where: { id: orgId } })
-      await prisma.staff.deleteMany({ where: { id: staffId } })
-    } catch {
-      /* fixtures */
-    }
     Object.assign(env, envOriginal)
     await new Promise<void>(listo => server.close(() => listo()))
+    // Si beforeAll no llegó a crear sus ids, no se borra nada: Prisma ignora un filtro undefined y vaciaría la tabla.
+    if (!orgId || !staffId || !venueId) return
+    await prisma.deliveryConnectIntent.deleteMany({ where: { venueId: { in: [venueId, venueSinPlanId] } } })
+    await prisma.activityLog.deleteMany({ where: { venueId } })
+    await prisma.deliveryChannelLink.deleteMany({ where: { venueId } })
+    await prisma.venueFeature.deleteMany({ where: { venueId } })
+    await prisma.staffVenue.deleteMany({ where: { staffId } })
+    await prisma.venue.deleteMany({ where: { id: { in: [venueId, venueSinPlanId] } } })
+    await prisma.organization.deleteMany({ where: { id: orgId } })
+    await prisma.staff.deleteMany({ where: { id: staffId } })
   })
 
   it('/oauth/start RECHAZA un venueId crudo', async () => {

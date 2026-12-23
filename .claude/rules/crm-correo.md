@@ -1,11 +1,11 @@
 ---
 paths:
-  - 'src/services/crm/email/**/*.ts'
-  - 'src/jobs/crm-*.ts'
-  - 'src/mcp/tools/crm.ts'
-  - 'src/controllers/webhooks/resend.webhook.controller.ts'
-  - 'src/controllers/crm/crmEmail.controller.ts'
-  - 'src/routes/crm.routes.ts'
+  - '**/src/services/crm/email/**/*.ts'
+  - '**/src/jobs/crm-*.ts'
+  - '**/src/mcp/tools/crm.ts'
+  - '**/src/controllers/webhooks/resend.webhook.controller.ts'
+  - '**/src/controllers/crm/crmEmail.controller.ts'
+  - '**/src/routes/crm.routes.ts'
 ---
 
 # CRM propio · correo (fase 2: plantillas, campañas masivas y Gmail del vendedor)
@@ -79,6 +79,10 @@ resueltos, después de bajas, en el orden del recorrido: correo `COLLATE "C"`). 
 deliveries; si cambiaron las PERSONAS (aunque el total sea igual) es 409 `CRM_CAMPANA_PUBLICO_CAMBIO` («El público cambió: revisa otra
 vez»), y si sólo creció sigue siendo `CRM_CAMPANA_PUBLICO_CRECIO`. Un token firmado antes del despliegue (sin `conjuntoHash`) se valida como
 siempre.
+
+🔴 **503 `PLANES_SIN_REVISAR`:** con «Gratis» entre los planes del público, la vista previa y «Mandar» de un borrador corren antes la pasada
+del conciliador; si truena o deja una foto del plan sin guardar, `ponerAlDiaLasFotos` (`planesLibres/conciliadorDelTier.service.ts`)
+contesta ese 503 y no se cuenta ni se manda nada.
 
 ## 🔴 La liga de baja de «Envíame una prueba» es REAL
 

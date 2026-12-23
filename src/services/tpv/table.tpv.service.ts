@@ -3,15 +3,21 @@ import type { HttpEnvelope } from '../mobile/http-operation.mobile.service'
 import { lockTableOrderScope, tableSelect, type LockedTableScope, type TableRow } from '../shared/tableOrderLock'
 import { TableStatus, TableShape, Order, PaymentStatus, Prisma } from '@prisma/client'
 import logger from '../../config/logger'
-import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
 import socketManager from '../../communication/sockets'
 import { SocketEventType } from '../../communication/sockets/types'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
 import { logAction } from '../dashboard/activity-log.service'
-import { turnoAbiertoDelNegocio } from '../shared/turnoDeCaja'
+import { turnoAbiertoDeLaCaja } from '../shared/turnoDeCaja'
+import { cajaDeLaPeticion } from '../shared/cajaDelAparato'
+import { cajaDelCobroDeLaPeticion } from '../shared/cajaDelCobro'
 import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment, turnoDeLaOrdenQueNace, ventaDeLaColaEnTx } from '../shared/paymentShiftClaim'
-import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
+import { ESTADOS_FUERA_DE_LA_MESA, esCuentaVivaSinPagar } from '../shared/cuentaEnLaMesa'
+import { PAGO_PARA_SALDO_SELECT } from '../shared/orderBalance'
+import { ESTADOS_DE_PAGO_DEL_RESTANTE } from './restanteDeLaMesa'
+import { tarjetaDeLaCuenta } from './tarjetaDeLaCuenta'
+import { asegurarFichasLibres, cederNumeroDeFicha, rechazarSiEsFicha } from './fichas.service'
 import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 
 /**
@@ -41,6 +47,8 @@ interface TableStatusResponse {
   height?: number | null
   /** Cuentas fuera del plano (23-oct): mesa ARCHIVADA que sigue aquí porque tiene una cuenta viva. Va sin posición. Opcional. */
   archived?: boolean
+  /** Ficha de barra (cuenta con nombre): sin posición ni área; las apps no la dibujan en el plano. */
+  isTabSlot: boolean
   currentOrder: {
     id: string
     orderNumber: string
@@ -80,7 +88,20 @@ interface TableStatusResponse {
     waiterId: string | null
     waiterName: string | null
     createdAt: Date
+    /**
+     * hz:d9cc7052:D2 (aditivo): lo que debe la cuenta, en pesos, con los MISMOS números que «Ver cuenta» (`tarjetaDeLaCuenta`). `total`
+     * (la columna) no sirve para restar: a veces trae la propina y a veces no. `null` = de otro sistema o de reparto en efectivo.
+     */
+    saldo: { total: number; pagado: number; restante: number } | null
+    /** hz:d9cc7052:D2 (aditivo): la cuenta de la que nació por una ronda tardía. El efectivo sin red de ésa puede caer aquí. */
+    cuentaAparteDe: string | null
   }>
+}
+
+/** Sin descuentos ni cargos: sólo arman los renglones de la tarjeta, que el plano no usa; los totales salen de la cabecera y los pagos. */
+function saldoParaElPlano(orden: Parameters<typeof tarjetaDeLaCuenta>[0] & { payments: Parameters<typeof tarjetaDeLaCuenta>[3] }) {
+  const tarjeta = tarjetaDeLaCuenta(orden, [], [], orden.payments)
+  return tarjeta && { total: tarjeta.total, pagado: tarjeta.pagado, restante: tarjeta.restante }
 }
 
 /**
@@ -111,6 +132,24 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
       _count: { select: { items: true } },
       servedById: true,
       servedBy: { select: { firstName: true, lastName: true } },
+      // Lo que pide `tarjetaDeLaCuenta` (olvidar uno no compila). Los pagos salen en UNA consulta más, sólo de las cuentas abiertas.
+      originSystem: true,
+      source: true,
+      externalId: true,
+      status: true,
+      paymentStatus: true,
+      contratoDePrecio: true,
+      subtotal: true,
+      discountAmount: true,
+      serviceChargeAmount: true,
+      taxAmount: true,
+      thirdPartyCashDue: true,
+      cashTipDue: true,
+      rondaTardiaDeId: true,
+      payments: {
+        where: { status: { in: ESTADOS_DE_PAGO_DEL_RESTANTE } },
+        select: { ...PAGO_PARA_SALDO_SELECT, status: true, thirdPartyCashAmount: true },
+      },
     },
     orderBy: { createdAt: 'asc' },
   })
@@ -157,6 +196,7 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
     positionX: table.active ? table.positionX : null,
     positionY: table.active ? table.positionY : null,
     ...(table.active ? {} : { archived: true }),
+    isTabSlot: table.isTabSlot,
     shape: table.shape,
     rotation: table.rotation,
     status: table.status,
@@ -215,6 +255,8 @@ export async function getTablesWithStatus(venueId: string): Promise<TableStatusR
       waiterId: o.servedById ?? null,
       waiterName: o.servedBy ? `${o.servedBy.firstName} ${o.servedBy.lastName}`.trim() : null,
       createdAt: o.createdAt,
+      saldo: saldoParaElPlano(o),
+      cuentaAparteDe: o.rondaTardiaDeId ?? null,
     })),
   }))
 
@@ -268,9 +310,12 @@ export async function assignTable(
    * D8 (hz:033d44ca:D8, 16-nov-2026): sólo el reducer `OPEN_TABLE`, con `abiertaSinRedEn`. El aparato soltó sin red esta mesa tras cobrar
    * su cuenta y abrió OTRA visita, POR SU COLA (nunca intentó abrirla en línea: no hay una apertura perdida que unir). No se adopta
    * NINGUNA cuenta viva de la mesa (la anterior que quedó debiendo, una separada de ella, la de otra caja): la nueva nace junto a ellas,
-   * sin soltarlas ni moverles el puntero, con la nota de D51. Sin él, como D51/D71.
+   * sin soltarlas ni moverles el puntero, con la nota de D51. Sin él, como D51/D71. En una ficha de barra (`isTabSlot`) la hora basta:
+   * abrir en una ficha por la cola nunca adopta otra cuenta, aunque no venga este flag.
    */
   visitaNueva?: boolean,
+  /** «Nombre de la cuenta» (`Order.customerName`), ya validado (`nombreDeCuentaDe`): sólo lo lleva la cuenta que NACE. */
+  customerName?: string,
 ): Promise<{ order: Order; isNewOrder: boolean }> {
   logger.info(`🪑 [TABLE SERVICE] Assigning table ${tableId} with ${covers} covers (staff: ${staffId}, terminal: ${terminalId || 'none'})`)
 
@@ -328,8 +373,10 @@ export async function assignTable(
     // D71: con la propiedad de mesa, además, sólo lo de ESTE mesero. Una cuenta sin mesero tampoco (Codex r2 #1): su apertura en línea
     // perdida nació a su nombre (`servedById: staffId`, abajo), así que una sin mesero no es suya y absorbería su venta.
     const delMesero = (o: { servedById: string | null }) => !soloCuentasDe || o.servedById === soloCuentasDe
-    // D8: una visita nueva declarada (sólo con la hora sin red) no adopta nada.
-    const sinAdoptar = !!visitaNueva && !!adoptarHasta
+    // D8: una visita nueva declarada (sólo con la hora sin red) no adopta nada. Fichas de barra: lo que llega por la cola con la hora
+    // (sólo el reducer `OPEN_TABLE` la pasa) nunca adopta: la cuenta con nombre nace junto a la que otra caja abrió ahí. La ruta /open
+    // (sin la hora) adopta como hoy: es el camino de los POS viejos y de la TPV.
+    const sinAdoptar = !!adoptarHasta && (!!visitaNueva || !!table.isTabSlot)
     const adoptable = (o: { createdAt: Date; servedById: string | null }) =>
       !sinAdoptar && delMesero(o) && (!adoptarHasta || (mesaQuieta && o.createdAt.getTime() <= adoptarHasta.getTime()))
 
@@ -339,6 +386,17 @@ export async function assignTable(
       table.status === 'OCCUPIED' &&
       !['COMPLETED', 'CANCELLED', 'DELETED'].includes(table.currentOrder.status) &&
       table.currentOrder.paymentStatus !== 'PAID'
+    // Codex apps viejas #2 (29-nov): la ruta /open (sin la hora: POS viejos y TPV) en una ficha con una cuenta viva no adopta: es la
+    // cuenta de OTRO cliente (la app vieja vio la ficha libre sin refrescar). 409 para que refresque y elija otra. Su «Ver cuenta» de
+    // una mesa ocupada no pasa por aquí, y el POS nuevo abre fichas por la cola (con la hora), que ya nunca adopta.
+    // 403 y no 409 a propósito (Codex r15 #1): ANDROID 2.25.45–2.25.63 y WINDOWS sólo leen el texto del SERVIDOR en un 403 (como
+    // TABLE_OWNED_BY_OTHER); sin `required` no piden PIN de gerente. Con 409 el mesero veía «HTTP 409». Costo aceptado (r15 #2): la
+    // pantalla legacy «Órdenes» de TPV 2.9.1–2.20.0 ya no reentra a una cuenta de barra tocando la ficha; «Mesas» sí la cobra.
+    const cuentaViva = (o: { tableId: string | null; status: string; paymentStatus: string }) =>
+      o.tableId === table.id && !['COMPLETED', 'CANCELLED', 'DELETED'].includes(o.status) && o.paymentStatus !== 'PAID'
+    if (!adoptarHasta && table.isTabSlot && (punteroVivo || scope.orders.some(cuentaViva))) {
+      throw new ForbiddenError('Ese lugar de barra ya lo ocupa otra cuenta. Actualiza y elige otro.', 'TAB_SLOT_TAKEN')
+    }
     if (table.currentOrder && punteroVivo && adoptable(table.currentOrder)) {
       logger.info(`✅ [TABLE SERVICE] Table ${table.number} already has order ${table.currentOrder.orderNumber}`)
       await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId: table.currentOrder.id })
@@ -433,10 +491,14 @@ export async function assignTable(
     // (`../shared/turnoDeCaja.ts`). Desde la fase 1, `getActiveShifts` cuenta las órdenes del
     // turno agrupando por `Order.shiftId`: sin esto, un restaurante entero salía con «0 órdenes».
     // Opcional a propósito — un negocio que no abrió caja sigue atendiendo mesas.
-    const turnoVivo = await turnoAbiertoDelNegocio(tx, venueId)
-    const currentShift = ventaDeLaCola
-      ? await turnoDeLaOrdenQueNace(tx, venueId, await ventaDeLaColaEnTx(tx, venueId, ventaDeLaCola), turnoVivo)
-      : turnoVivo
+    // Varias cajas: una mesa de la cola nace en el turno de la caja en que se VENDIÓ (la caja capturada o su turno), igual que su cobro
+    // en el claim; no en la caja que tiene el aparato al subirla.
+    const venta = ventaDeLaCola ? await ventaDeLaColaEnTx(tx, venueId, ventaDeLaCola) : null
+    const caja = venta
+      ? await cajaDelCobroDeLaPeticion(tx, venueId, { sesionCapturadaId: venta.cajaId ?? null, turnoCapturadoId: venta.expectedShiftId })
+      : await cajaDeLaPeticion(tx, venueId)
+    const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, caja)
+    const currentShift = venta ? await turnoDeLaOrdenQueNace(tx, venueId, venta, turnoVivo) : turnoVivo
 
     const newOrder = await tx.order.create({
       data: {
@@ -444,6 +506,7 @@ export async function assignTable(
         shiftId: currentShift?.id ?? null,
         tableId: table.id,
         covers,
+        ...(customerName ? { customerName } : {}),
         servedById: staffId,
         terminalId: terminalId || null, // Track which terminal created this order
         status: 'PENDING',
@@ -497,6 +560,11 @@ export async function assignTable(
     venueId,
     data: { orderId: newOrder.id, covers },
   })
+
+  // Ficha de barra ocupada: reponer el surtido de libres fuera de la transacción, sin esperar ni propagar su error.
+  if (table.isTabSlot) {
+    void asegurarFichasLibres(venueId).catch(error => logger.warn(`[TABLE SERVICE] Reabasto de fichas falló (no fatal): ${error?.message}`))
+  }
 
   // Emit Socket.IO event for real-time table status update
   const broadcastingService = socketManager.getBroadcastingService()
@@ -570,6 +638,35 @@ export async function cadenaDeRondaTardia(
   return cadena
 }
 
+/**
+ * hz:80ad6cb1:D2 (Codex c-plan-b #1, c-r4 #5): las cuentas de las que nació `cuenta` por rondas tardías del aparato que la abrió
+ * (`aparato`), de la más cercana a la más lejana. El cobro sin red de ESE aparato a una de ellas cae en la última cuenta aparte de su
+ * cadena (`cuentaAparteDelCobroTardio`, que sigue sólo los eslabones de ese aparato): la TPV no cobra con tarjeta la cuenta aparte
+ * mientras tenga efectivo propio de alguna sin subir. El recorrido para en el primer eslabón que abrió otro aparato (el efectivo de ése
+ * no llega aquí) o en una cuenta que no es de la sucursal. Sólo si la cuenta nació así; mismo tope que la cadena, en UNA consulta
+ * (Codex c-r5 #7: con una lectura por eslabón, una cadena larga podía vencer el GET de una TPV vieja).
+ */
+export async function origenesDeRondaTardia(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  cuenta: { rondaTardiaDeId?: string | null; rondaTardiaAparato?: string | null },
+): Promise<{ origenes: string[]; aparato: string | null }> {
+  const aparato = cuenta.rondaTardiaAparato ?? null
+  const inicio = cuenta.rondaTardiaDeId ?? null
+  if (!aparato || !inicio) return { origenes: [], aparato }
+  const filas = await db.$queryRaw<Array<{ id: string }>>`
+    WITH RECURSIVE cadena(id, padre, aparato, n, vistos) AS (
+      SELECT o.id, o."rondaTardiaDeId", o."rondaTardiaAparato", 1, ARRAY[o.id]
+      FROM "Order" o WHERE o.id = ${inicio} AND o."venueId" = ${venueId}
+      UNION ALL
+      SELECT o.id, o."rondaTardiaDeId", o."rondaTardiaAparato", c.n + 1, c.vistos || o.id
+      FROM cadena c JOIN "Order" o ON o.id = c.padre AND o."venueId" = ${venueId}
+      WHERE c.aparato = ${aparato} AND c.n < ${ESLABONES_MAX} AND NOT (o.id = ANY(c.vistos))
+    )
+    SELECT id FROM cadena ORDER BY n`
+  return { origenes: filas.map(f => f.id), aparato }
+}
+
 /** La cuenta todavía debe: viva (no cerrada ni anulada) y sin pagar. */
 export function cuentaQueDebe(c: { status: string; paymentStatus: string }): boolean {
   return !(ESTADOS_FUERA_DE_LA_MESA as readonly string[]).includes(c.status) && c.paymentStatus !== 'PAID'
@@ -612,12 +709,20 @@ export async function cuentaAparteParaRondaTardia(p: {
       )
     }
 
-    const table = await tx.table.findFirst({ where: { id: tableId, venueId }, select: { id: true, number: true, status: true } })
+    const table = await tx.table.findFirst({
+      where: { id: tableId, venueId },
+      select: { id: true, number: true, status: true, isTabSlot: true },
+    })
     if (!table) throw new NotFoundError('Table not found or does not belong to this venue')
     await assertVenueSalesEnabled(venueId, tx)
+    // Ficha de barra: la cuenta aparte lleva el nombre de la cuenta de la que nace (la ronda es de la misma persona).
+    const origen = ultima?.id ?? p.cuentaPedida
+    const customerName = table.isTabSlot
+      ? (await tx.order.findFirst({ where: { id: origen, venueId }, select: { customerName: true } }))?.customerName
+      : null
 
     const otrasCuentas = scope.orders.filter(o => o.tableId === table.id && cuentaQueDebe(o)).map(o => o.id)
-    const turnoVivo = await turnoAbiertoDelNegocio(tx, venueId)
+    const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
     const nueva = await tx.order.create({
       data: {
         venueId,
@@ -626,6 +731,7 @@ export async function cuentaAparteParaRondaTardia(p: {
         shiftId: turnoVivo?.id ?? null,
         tableId: table.id,
         covers: p.covers,
+        ...(customerName ? { customerName } : {}),
         // D30: la cuenta aparte recibe su propio folio de la base (sin `orderNumber`).
         servedById: staffId,
         terminalId: null,
@@ -638,7 +744,7 @@ export async function cuentaAparteParaRondaTardia(p: {
         total: 0,
         contratoDePrecio: 'IVA_INCLUIDO', // nace vacía; la ronda que entra después trae IVA incluido (plan 2)
         version: 1,
-        rondaTardiaDeId: ultima?.id ?? p.cuentaPedida,
+        rondaTardiaDeId: origen,
         rondaTardiaAparato: p.aparato,
       },
       select: { id: true, orderNumber: true, version: true },
@@ -854,6 +960,8 @@ export async function releaseTableIfSettled(venueId: string, tableId: string): P
  */
 export async function moveOrderToTableInTransaction(tx: Prisma.TransactionClient, venueId: string, orderId: string, targetTableId: string) {
   logger.info(`🔀 [TABLE SERVICE] Moving order ${orderId} to table ${targetTableId}`)
+  // Una ficha de barra no es destino (para eso está Unir).
+  await rechazarSiEsFicha(tx, venueId, targetTableId, 'Una cuenta no se mueve a un lugar de barra: usa Unir')
   let scope: LockedTableScope
   try {
     scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], tableIds: [targetTableId] })
@@ -986,9 +1094,9 @@ export async function reconcileTableAfterOrderRemovedInTransaction(
   const relevant = scope.tables.filter(t => t.id === removed?.tableId || t.currentOrderId === removedOrderId)
   const tables: TableRow[] = []
   for (const table of relevant) {
-    const vivas = scope.orders.filter(
-      o => o.id !== removedOrderId && o.tableId === table.id && !['COMPLETED', 'CANCELLED', 'DELETED'].includes(o.status),
-    )
+    // Ola 9 (r13 daño 1): una hermana ya PAGADA (liquidada desde el DASHBOARD, aunque siga CONFIRMED) no retiene la mesa, como en
+    // `clearTable` (`CUENTA_VIVA_SIN_PAGAR`).
+    const vivas = scope.orders.filter(o => o.id !== removedOrderId && o.tableId === table.id && esCuentaVivaSinPagar(o))
     // D71 (Codex r3 #1): si la cuenta que se va NO era la principal y la principal sigue viva en la mesa, se queda. Antes se
     // re-apuntaba siempre a la más antigua: mover o cancelar la cuenta aparte de una mesa sin red le quitaba el lugar a la del otro.
     const sibling =
@@ -1128,11 +1236,12 @@ export async function createTable(
     throw new NotFoundError(`Venue not found: ${venueId}`)
   }
 
-  // Validate number is unique
+  // Validate number is unique (una ficha de barra con ese número cede abajo, al crear)
   const existingTable = await prisma.table.findFirst({
     where: {
       venueId,
       number: data.number,
+      isTabSlot: false,
     },
   })
 
@@ -1170,24 +1279,27 @@ export async function createTable(
   }
 
   // Create table
-  const newTable = await prisma.table.create({
-    data: {
-      venueId,
-      number: data.number,
-      capacity: data.capacity,
-      shape: data.shape as TableShape,
-      rotation: data.rotation ?? 0,
-      positionX: data.positionX ?? 0.5, // Default to center
-      positionY: data.positionY ?? 0.5,
-      areaId: data.areaId ?? undefined, // Convert null to undefined for Prisma
-      qrCode: `table-${venueId}-${data.number}-${Date.now()}`, // Generate unique QR code
-      status: 'AVAILABLE',
-    },
-    include: {
-      area: {
-        select: { id: true, name: true },
+  const newTable = await prisma.$transaction(async tx => {
+    await cederNumeroDeFicha(tx, venueId, data.number)
+    return tx.table.create({
+      data: {
+        venueId,
+        number: data.number,
+        capacity: data.capacity,
+        shape: data.shape as TableShape,
+        rotation: data.rotation ?? 0,
+        positionX: data.positionX ?? 0.5, // Default to center
+        positionY: data.positionY ?? 0.5,
+        areaId: data.areaId ?? undefined, // Convert null to undefined for Prisma
+        qrCode: `table-${venueId}-${data.number}-${Date.now()}`, // Generate unique QR code
+        status: 'AVAILABLE',
       },
-    },
+      include: {
+        area: {
+          select: { id: true, name: true },
+        },
+      },
+    })
   })
 
   logger.info(`✅ [TABLE SERVICE] Table ${newTable.number} created successfully`)
@@ -1204,9 +1316,13 @@ export async function createTable(
     status: newTable.status,
     areaId: newTable.areaId,
     areaName: newTable.area?.name || null,
+    isTabSlot: newTable.isTabSlot,
     currentOrder: null, // New tables don't have orders
   }
 }
+
+/** Las fichas de barra (cuentas con nombre) no tienen lugar en el plano y nunca se borran: las mantiene el servidor. */
+const FICHA_NO_SE_EDITA = 'Los lugares de barra no se acomodan, editan ni borran: los mantiene Avoqado'
 
 /**
  * Update table position on floor plan
@@ -1228,6 +1344,7 @@ export async function updateTablePosition(
   if (!table) {
     throw new NotFoundError(`Table not found in venue ${venueId}`)
   }
+  if (table.isTabSlot) throw new BadRequestError(FICHA_NO_SE_EDITA, 'TAB_SLOT_NOT_ALLOWED')
 
   // Validate coordinates are in valid range (0-1)
   if (positionX < 0 || positionX > 1 || positionY < 0 || positionY > 1) {
@@ -1284,6 +1401,7 @@ export async function updateTable(
   if (!table) {
     throw new NotFoundError(`Table not found in venue ${venueId}`)
   }
+  if (table.isTabSlot) throw new BadRequestError(FICHA_NO_SE_EDITA, 'TAB_SLOT_NOT_ALLOWED')
 
   // Validate area exists if provided
   if (data.areaId) {
@@ -1296,13 +1414,14 @@ export async function updateTable(
     }
   }
 
-  // Validate number is unique if being changed
+  // Validate number is unique if being changed (una ficha de barra con ese número cede abajo, al escribir)
   if (data.number && data.number !== table.number) {
     const existingTable = await prisma.table.findFirst({
       where: {
         venueId,
         number: data.number,
         id: { not: tableId },
+        isTabSlot: false,
       },
     })
 
@@ -1322,34 +1441,37 @@ export async function updateTable(
   }
 
   // Update table
-  const updatedTable = await prisma.table.update({
-    where: { id: tableId },
-    data: {
-      ...(data.number !== undefined && { number: data.number }),
-      ...(data.capacity !== undefined && { capacity: data.capacity }),
-      ...(data.shape !== undefined && { shape: data.shape as TableShape }),
-      ...(data.rotation !== undefined && { rotation: data.rotation }),
-      ...(data.areaId !== undefined && { areaId: data.areaId ?? undefined }),
-    },
-    include: {
-      area: {
-        select: { id: true, name: true },
+  const updatedTable = await prisma.$transaction(async tx => {
+    if (data.number && data.number !== table.number) await cederNumeroDeFicha(tx, venueId, data.number)
+    return tx.table.update({
+      where: { id: tableId },
+      data: {
+        ...(data.number !== undefined && { number: data.number }),
+        ...(data.capacity !== undefined && { capacity: data.capacity }),
+        ...(data.shape !== undefined && { shape: data.shape as TableShape }),
+        ...(data.rotation !== undefined && { rotation: data.rotation }),
+        ...(data.areaId !== undefined && { areaId: data.areaId ?? undefined }),
       },
-      currentOrder: {
-        include: {
-          items: {
-            include: {
-              product: {
-                select: { id: true, name: true },
+      include: {
+        area: {
+          select: { id: true, name: true },
+        },
+        currentOrder: {
+          include: {
+            items: {
+              include: {
+                product: {
+                  select: { id: true, name: true },
+                },
               },
             },
-          },
-          servedBy: {
-            select: { id: true, firstName: true, lastName: true },
+            servedBy: {
+              select: { id: true, firstName: true, lastName: true },
+            },
           },
         },
       },
-    },
+    })
   })
 
   logger.info(`✅ [TABLE SERVICE] Table ${updatedTable.number} updated successfully`)
@@ -1366,6 +1488,7 @@ export async function updateTable(
     status: updatedTable.status,
     areaId: updatedTable.areaId,
     areaName: updatedTable.area?.name || null,
+    isTabSlot: updatedTable.isTabSlot,
     currentOrder: updatedTable.currentOrder
       ? {
           id: updatedTable.currentOrder.id,
@@ -1420,6 +1543,7 @@ export async function deleteTable(venueId: string, tableId: string): Promise<voi
     if (!table) {
       throw new NotFoundError(`Table not found in venue ${venueId}`)
     }
+    if (table.isTabSlot) throw new BadRequestError(FICHA_NO_SE_EDITA, 'TAB_SLOT_NOT_ALLOWED')
 
     // Check if table has active order
     if (table.currentOrderId) {
@@ -1448,6 +1572,8 @@ export async function deleteTable(venueId: string, tableId: string): Promise<voi
 }
 
 export async function setTableStatusInTransaction(tx: Prisma.TransactionClient, venueId: string, tableId: string, status: TableStatus) {
+  // El estado de una ficha de barra lo deciden sus cuentas: no se reserva ni se cambia a mano.
+  await rechazarSiEsFicha(tx, venueId, tableId, 'Un lugar de barra no cambia de estado a mano: lo deciden sus cuentas')
   const scope = await lockTableOrderScope(tx, { venueId, orderIds: [], tableIds: [tableId] })
   const table = scope.tables[0]
   if (

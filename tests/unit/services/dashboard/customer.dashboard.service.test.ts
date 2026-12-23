@@ -4,6 +4,8 @@ jest.mock('@/services/tpv/paymentEffects.service', () => ({
   ...jest.requireActual('@/services/tpv/paymentEffects.service'),
   enqueuePaymentCommissionInTx: jest.fn().mockResolvedValue(undefined),
 }))
+const eliminarClienteMock = jest.fn()
+jest.mock('@/services/customers/eliminarCliente', () => ({ eliminarCliente: (...a: unknown[]) => eliminarClienteMock(...a) }))
 import {
   settleCustomerBalance,
   getCustomers,
@@ -76,7 +78,13 @@ describe('Customer Dashboard Service', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     // Sin colas «Once» sobrantes de `$queryRaw` entre pruebas (ids de la búsqueda, el agregado de saldos de H6, métricas).
-    prismaMock.$queryRaw.mockReset()
+    // Por default nadie más tiene ese teléfono en otro formato (hz:95925cb6:D9).
+    prismaMock.$queryRaw.mockReset().mockResolvedValue([])
+    // La relectura de updateCustomer bajo la fila (hz:575c6f3a:D1): por default la ficha sigue viva.
+    prismaMock.$queryRaw.mockImplementation(((sql: readonly string[] | { strings?: readonly string[] }) => {
+      const texto = Array.isArray(sql) ? sql.join('') : ((sql as { strings?: readonly string[] })?.strings ?? []).join('')
+      return Promise.resolve(texto.includes('FOR NO KEY UPDATE') ? [{ active: true }] : [])
+    }) as any)
     // S5b: las escrituras sueltas ahora van por `withDeadlockRetry` (una `$transaction` de un solo paso). Un `mockResolvedValue([...])` de una
     // prueba anterior (la lista de clientes usa la forma en arreglo) no debe contaminar a las siguientes.
     prismaMock.$transaction.mockReset()
@@ -440,6 +448,28 @@ describe('Customer Dashboard Service', () => {
       expect(createCallData).not.toHaveProperty('marketingConsent')
     })
 
+    // hz:a3cf9914:D28 — con «PIN al tocar» el alta la hace una persona y la autoriza otra: la bitácora del PIN guarda a las dos,
+    // y la del alta tiene que decir quién la hizo (antes salía sin `staffId`).
+    it('la bitácora CUSTOMER_CREATED lleva a quien lo dio de alta (staffId)', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(null)
+      prismaMock.customer.create.mockResolvedValue({ ...createMockCustomer(), customerGroup: null } as any)
+      logActionMock.mockClear()
+
+      await createCustomer('venue-123', { phone: '+5215500000000', firstName: 'Ana' }, 'staff-1')
+
+      expect(logActionMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'CUSTOMER_CREATED', staffId: 'staff-1' }))
+    })
+
+    it('con `sinBitacora` no escribe CUSTOMER_CREATED: el renglón lo deja quien llama (el MCP, uno solo)', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(null)
+      prismaMock.customer.create.mockResolvedValue({ ...createMockCustomer(), customerGroup: null } as any)
+      logActionMock.mockClear()
+
+      await createCustomer('venue-123', { phone: '+5215500000000' }, 'staff-1', { sinBitacora: true })
+
+      expect(logActionMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'CUSTOMER_CREATED' }))
+    })
+
     it('should create customer with phone only (no email)', async () => {
       prismaMock.customer.findFirst.mockResolvedValue(null)
       prismaMock.customer.create.mockResolvedValue(createMockCustomer({ email: null, phone: '+9876543210' }) as any)
@@ -451,6 +481,64 @@ describe('Customer Dashboard Service', () => {
 
       expect(result.phone).toBe('+9876543210')
       expect(prismaMock.customer.create).toHaveBeenCalled()
+    })
+
+    // D28 / Codex r5 #2: el reparto de códigos (al reactivar referidos) pudo darle código a esta clienta mientras se daba
+    // de alta, y ese código quizá ya se compartió. El alta escribe el suyo sólo si sigue sin código; nunca lo reemplaza.
+    it('referidos activos: el alta sólo escribe el código si la clienta sigue sin uno', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(null)
+      prismaMock.customer.create.mockResolvedValue({ ...createMockCustomer({ referralCode: null }), customerGroup: null } as any)
+      prismaMock.referralProgramConfig.findUnique.mockResolvedValueOnce({
+        active: true,
+        codePrefix: 'MINEG',
+        newCustomerDiscountPercent: 10,
+      } as any)
+      prismaMock.venue.findUnique.mockResolvedValueOnce({ slug: 'mi-negocio', name: 'Mi Negocio' } as any)
+      prismaMock.customer.updateMany.mockResolvedValueOnce({ count: 0 } as any)
+
+      await createCustomer('venue-123', { phone: '+5215500000000', firstName: 'Ana' })
+
+      expect(prismaMock.customer.updateMany).toHaveBeenCalledWith({
+        where: { id: 'customer-123', referralCode: null, active: true },
+        data: { referralCode: expect.any(String) },
+      })
+      expect(prismaMock.customer.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { referralCode: expect.any(String) } }))
+    })
+
+    // Codex r6: el correo de bienvenida lleva el código que de verdad quedó guardado (el del reparto), y si la ficha ya no
+    // existe (no hay código guardado) no se manda ninguno.
+    describe('correo de bienvenida con el código guardado', () => {
+      async function altaConReparto(codigoGuardado: string | null) {
+        const email = await import('@/services/email.service')
+        const tarjeta = await import('@/services/referrals/referralCard.service')
+        const send = jest.spyOn(email, 'sendReferralWelcomeEmail').mockResolvedValue(undefined as any)
+        jest.spyOn(tarjeta, 'generateWelcomeCard').mockResolvedValue(Buffer.from('png') as any)
+        prismaMock.customer.findFirst.mockResolvedValue(null)
+        prismaMock.customer.create.mockResolvedValue({
+          ...createMockCustomer({ referralCode: null, email: 'ana@example.com', marketingConsent: true }),
+          customerGroup: null,
+        } as any)
+        prismaMock.referralProgramConfig.findUnique.mockResolvedValueOnce({
+          active: true,
+          codePrefix: 'MINEG',
+          newCustomerDiscountPercent: 10,
+        } as any)
+        prismaMock.venue.findUnique.mockResolvedValueOnce({ slug: 'mi-negocio', name: 'Mi Negocio' } as any)
+        prismaMock.customer.updateMany.mockResolvedValueOnce({ count: 0 } as any)
+        prismaMock.customer.findUnique.mockResolvedValueOnce((codigoGuardado ? { referralCode: codigoGuardado } : null) as any)
+        await createCustomer('venue-123', { phone: '+5215500000001', email: 'ana@example.com', firstName: 'Ana' })
+        return send
+      }
+
+      it('si el reparto le dio código, el correo lleva ESE', async () => {
+        const send = await altaConReparto('DEL-REPARTO-9')
+        expect(send).toHaveBeenCalledWith(expect.objectContaining({ referralCode: 'DEL-REPARTO-9' }))
+      })
+
+      it('si no quedó ningún código guardado, no se manda correo', async () => {
+        const send = await altaConReparto(null)
+        expect(send).not.toHaveBeenCalled()
+      })
     })
 
     it('should throw BadRequestError if neither email nor phone provided', async () => {
@@ -486,6 +574,17 @@ describe('Customer Dashboard Service', () => {
           phone: '+1234567890',
         }),
       ).rejects.toThrow('Ya existe un cliente con el teléfono +1234567890 en este negocio')
+    })
+
+    it('🔴 D9 · el mismo número guardado con otro formato también es «ya existe», con su código', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(null)
+      prismaMock.$queryRaw.mockResolvedValue([{ id: 'c-vieja', phone: '5512345678' }] as any)
+
+      await expect(createCustomer('venue-123', { phone: '+525512345678' })).rejects.toMatchObject({
+        code: 'CUSTOMER_PHONE_TAKEN',
+        message: 'Ya existe un cliente con el teléfono +525512345678 en este negocio',
+      })
+      expect(prismaMock.customer.create).not.toHaveBeenCalled()
     })
 
     it('should throw NotFoundError if customerGroupId does not exist in venue', async () => {
@@ -682,6 +781,26 @@ describe('Customer Dashboard Service', () => {
   })
 
   describe('updateCustomer', () => {
+    it('🔴 una ficha eliminada no se edita (ni se revive)', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(createMockCustomer({ active: false }) as any)
+      await expect(updateCustomer('venue-123', 'customer-123', { firstName: 'X', active: true } as any)).rejects.toThrow(
+        'Este cliente fue eliminado.',
+      )
+      expect(prismaMock.customer.update).not.toHaveBeenCalled()
+    })
+
+    it('🔴 la baja que entró después de la lectura gana: la edición no la pisa', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(createMockCustomer() as any)
+      prismaMock.$queryRaw.mockImplementation((() => Promise.resolve([{ active: false }])) as any)
+      await expect(updateCustomer('venue-123', 'customer-123', { firstName: 'X' })).rejects.toThrow('Este cliente fue eliminado.')
+      expect(prismaMock.customer.update).not.toHaveBeenCalled()
+    })
+
+    it('active:false ya no elimina por la puerta de editar', async () => {
+      prismaMock.customer.findFirst.mockResolvedValue(createMockCustomer() as any)
+      await expect(updateCustomer('venue-123', 'customer-123', { active: false } as any)).rejects.toThrow('Eliminar cliente')
+    })
+
     it('should update customer successfully', async () => {
       const existingCustomer = createMockCustomer()
       const updatedCustomer = createMockCustomer({ firstName: 'UpdatedJohn' })
@@ -798,27 +917,6 @@ describe('Customer Dashboard Service', () => {
       expect(prismaMock.customer.update).toHaveBeenCalled()
     })
 
-    it('should update active status (soft delete/restore)', async () => {
-      const existingCustomer = createMockCustomer({ active: true })
-      const deactivatedCustomer = createMockCustomer({ active: false })
-
-      prismaMock.customer.findFirst.mockResolvedValue(existingCustomer as any)
-      prismaMock.customer.update.mockResolvedValue(deactivatedCustomer as any)
-
-      const result = await updateCustomer('venue-123', 'customer-123', {
-        active: false,
-      })
-
-      expect(result.active).toBe(false)
-      expect(prismaMock.customer.update).toHaveBeenCalledWith({
-        where: { id: 'customer-123' },
-        data: expect.objectContaining({
-          active: false,
-        }),
-        include: { customerGroup: true },
-      })
-    })
-
     it('el update ya NO escribe marketingConsent en el prisma.customer.update', async () => {
       const existingCustomer = createMockCustomer({ marketingConsent: false })
       prismaMock.customer.findFirst.mockResolvedValue(existingCustomer as any)
@@ -920,37 +1018,17 @@ describe('Customer Dashboard Service', () => {
   })
 
   describe('deleteCustomer', () => {
-    it('should soft-delete customer (set active=false)', async () => {
-      const existingCustomer = createMockCustomer({ active: true })
-
-      prismaMock.customer.findFirst.mockResolvedValue(existingCustomer as any)
-      prismaMock.customer.update.mockResolvedValue({ ...existingCustomer, active: false } as any)
-
-      const result = await deleteCustomer('venue-123', 'customer-123')
-
-      expect(result.success).toBe(true)
-      expect(result.message).toBe('Customer deactivated successfully')
-      expect(prismaMock.customer.update).toHaveBeenCalledWith({
-        where: { id: 'customer-123' },
-        data: { active: false },
-      })
+    // La baja de verdad (frenos, candados, bitácora) se prueba contra Postgres: tests/integration/customers/eliminarCliente.
+    it('pasa por eliminarCliente con quién lo hizo y conserva el mensaje de siempre', async () => {
+      eliminarClienteMock.mockResolvedValue({ success: true, yaEstaba: false })
+      const result = await deleteCustomer('venue-123', 'customer-123', 'staff-1')
+      expect(eliminarClienteMock).toHaveBeenCalledWith('venue-123', 'customer-123', 'staff-1')
+      expect(result).toEqual({ success: true, yaEstaba: false, message: 'Customer deactivated successfully' })
     })
 
-    it('should throw NotFoundError if customer does not exist', async () => {
-      prismaMock.customer.findFirst.mockResolvedValue(null)
-
-      await expect(deleteCustomer('venue-123', 'nonexistent')).rejects.toThrow(NotFoundError)
+    it('el freno o el «no existe» suben tal cual', async () => {
+      eliminarClienteMock.mockRejectedValue(new NotFoundError('El cliente no existe'))
       await expect(deleteCustomer('venue-123', 'nonexistent')).rejects.toThrow('El cliente no existe')
-    })
-
-    it('should enforce multi-tenant isolation (venueId filter)', async () => {
-      prismaMock.customer.findFirst.mockResolvedValue(null)
-
-      await expect(deleteCustomer('venue-123', 'customer-456')).rejects.toThrow(NotFoundError)
-
-      expect(prismaMock.customer.findFirst).toHaveBeenCalledWith({
-        where: { id: 'customer-456', venueId: 'venue-123' },
-      })
     })
   })
 

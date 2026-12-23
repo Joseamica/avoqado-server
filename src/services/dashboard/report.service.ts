@@ -6,6 +6,7 @@ import { lineRevenueSql, lineUnitsSql } from './lineRevenue'
 import { utcTs } from '../../utils/sqlDates'
 import { getWasteBreakdown, getWasteTotals, wasteLedgerSql } from '../shared/inventoryWasteRead.service'
 import { sqlOrdenSinTarjetas } from '../giftCards/giftCardMarks'
+import { salidaCancelada } from '../inventory/costoDelRegreso'
 
 /**
  * 🔴 These queries were WRITTEN IN snake_case (`o.venue_id`, `rmm.raw_material_id`,
@@ -470,7 +471,12 @@ export async function getCostVarianceReport(venueId: string, startDate: Date, en
       AND ${sqlOrdenSinTarjetas('o.id')}
   `
 
-  // Calculate actual costs from ingredient movements
+  // Calculate actual costs from ingredient movements.
+  // Lo que salió por una venta que después se CANCELÓ no es consumo (`reverseSalePosting` lo devolvió al almacén), y el
+  // «esperado» de arriba sólo cuenta órdenes COMPLETED: sin el NOT EXISTS, cada pedido cancelado salía como costo de más
+  // (hz:a66e7173:D3). La valuación sigue a costo de HOY a propósito: el «esperado» usa `Recipe.totalCost`, que también se
+  // recalcula con el costo de hoy; valuar sólo este lado al costo de su lote mezclaría la variación de precio en un reporte
+  // que compara cantidades.
   const actualCostData = await prisma.$queryRaw<
     Array<{
       actual_cost: Decimal
@@ -484,6 +490,16 @@ export async function getCostVarianceReport(venueId: string, startDate: Date, en
       AND rmm."createdAt" >= ${utcTs(startDate)}
       AND rmm."createdAt" <= ${utcTs(endDate)}
       AND rmm.type = 'USAGE'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM "InventoryPostingLine" l
+        JOIN "InventoryPosting" s ON s.id = l."postingId" AND s."effectKind" = 'SALE'
+        JOIN "InventoryPosting" c
+          ON c."venueId" = s."venueId" AND c."sourceKind" = s."sourceKind" AND c."sourceId" = s."sourceId" AND c."effectKind" = 'CANCELLATION' AND c.status = 'APPLIED'
+        WHERE l.id = rmm."postingLineId"
+          -- sólo lo que la cancelación devolvió: lo que salió después de cancelar no regresó y sigue siendo consumo
+          AND rmm."createdAt" <= c."createdAt"
+      )
   `
 
   // La merma ya no se valora a `cantidad × costo actual`: su costo REAL (por lote) sale del libro de
@@ -563,8 +579,11 @@ export async function getInventoryValuation(
   })
 
   const materialValues = rawMaterials.map(rm => {
-    const currentValue = rm.currentStock.mul(rm.costPerUnit)
-    const avgValue = rm.currentStock.mul(rm.avgCostPerUnit)
+    // D14: un insumo en negativo (una venta por receta restó sin existencia) no tiene nada en los lotes: vale $0, no le resta
+    // valor a los demás. La existencia se sigue reportando tal cual.
+    const enExistencia = Decimal.max(rm.currentStock, 0)
+    const currentValue = enExistencia.mul(rm.costPerUnit)
+    const avgValue = enExistencia.mul(rm.avgCostPerUnit)
 
     return {
       rawMaterialId: rm.id,
@@ -637,6 +656,9 @@ export async function getInventoryValuation(
  * - Consumption counts USAGE **and** SPOILAGE. Spoilage is not "good" consumption, but it
  *   DOES empty the warehouse: ignoring it yields optimistic coverage precisely on the goods
  *   that spoil the most, which are the ones that tolerate a stockout the worst.
+ * - A sale that was later CANCELLED (its ingredients came back with `reverseSalePosting`) is not
+ *   consumption: its USAGE rows are left out, on the day they went out, with the same `salidaCancelada`
+ *   the cost of sales uses (hz:7dc9092c:D6).
  * - Zero consumption returns `null`, not infinity nor a giant number. "It hasn't moved" and
  *   "it lasts forever" are different things, and an ∞ sorted in a table sends to the bottom
  *   exactly what needs to be reviewed.
@@ -680,6 +702,8 @@ export async function getStockCoverageReport(
       ON rmm."rawMaterialId" = rm.id
       AND rmm."venueId" = ${venueId}
       AND rmm."createdAt" >= ${utcTs(since)}
+      -- Una venta cancelada (su insumo ya regresó) no es consumo: no acorta la cobertura (hz:7dc9092c:D6).
+      AND NOT ${salidaCancelada('rmm')}
     WHERE rm."venueId" = ${venueId}
       AND rm.active = true
     GROUP BY rm.id, rm.name, rm.category, rm.unit, rm."currentStock", rm."reorderPoint"

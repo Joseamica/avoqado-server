@@ -11,10 +11,11 @@
  * user is looking at.
  */
 import { NextFunction, Request, Response } from 'express'
-import { PurchaseOrderStatus } from '@prisma/client'
+import { Prisma, PurchaseOrderStatus } from '@prisma/client'
 import * as rawMaterialService from '../../../services/dashboard/rawMaterial.service'
 import * as purchaseOrderService from '../../../services/dashboard/purchaseOrder.service'
 import * as supplierService from '../../../services/dashboard/supplier.service'
+import { etiquetaDelEstadoDeLaOrden } from '../../../services/shared/etiquetasDeCompra'
 import {
   encodeExport,
   sendExport,
@@ -40,20 +41,6 @@ const MOVEMENT_TYPE_LABEL: Record<string, string> = {
   RETURN: 'Devolución',
 }
 
-/** Purchase-order status in the reader's language. Same reason as the movement types. */
-const PURCHASE_ORDER_STATUS_LABEL: Record<string, string> = {
-  DRAFT: 'Borrador',
-  PENDING_APPROVAL: 'Pendiente de aprobación',
-  REJECTED: 'Rechazada',
-  APPROVED: 'Aprobada',
-  SENT: 'Enviada',
-  CONFIRMED: 'Confirmada',
-  SHIPPED: 'En tránsito',
-  PARTIAL: 'Recibida parcial',
-  RECEIVED: 'Recibida',
-  CANCELLED: 'Cancelada',
-}
-
 /** Per-line receive status. A line can lag its order, which is the point of the column. */
 const PURCHASE_ORDER_ITEM_STATUS_LABEL: Record<string, string> = {
   PENDING: 'Pendiente',
@@ -75,6 +62,7 @@ type PurchaseOrderExportLine = {
   product: { name: string | null; sku: string | null } | null
   quantityOrdered: unknown
   quantityReceived: unknown
+  quantityOrderedOriginal?: unknown
   unit: string | null
   unitPrice: unknown
   total: unknown
@@ -298,14 +286,24 @@ export async function exportPurchaseOrders(req: Request, res: Response, next: Ne
       { id: 'supplierName', label: 'Proveedor', value: r => r.supplierName ?? '' },
       // Fall back to the raw enum instead of a blank cell: an untranslated status still tells
       // the reader where the order stands, an empty one loses it.
-      { id: 'status', label: 'Estado', value: r => PURCHASE_ORDER_STATUS_LABEL[r.status] ?? r.status ?? '' },
+      { id: 'status', label: 'Estado', value: r => etiquetaDelEstadoDeLaOrden(r.status) },
       // XOR: a line is either a raw material or a resale product, never both and never neither
       // (there is a CHECK constraint on the table). Reading only `rawMaterial` is how resale
       // lines ended up anonymous everywhere else in this codebase.
-      { id: 'article', label: 'Artículo', value: r => r.rawMaterial?.name ?? r.product?.name ?? '' },
+      { id: 'article', label: 'Producto o insumo', value: r => r.rawMaterial?.name ?? r.product?.name ?? '' },
       { id: 'sku', label: 'Clave', value: r => r.rawMaterial?.sku ?? r.product?.sku ?? '' },
       { id: 'quantityOrdered', label: 'Cantidad pedida', value: r => Number(r.quantityOrdered) || 0 },
       { id: 'quantityReceived', label: 'Cantidad recibida', value: r => Number(r.quantityReceived) || 0 },
+      // Lo que se cerró con «Cerrar lo que falta» (hz:5e629f81:D1): lo pedido al principio menos lo pedido que quedó.
+      {
+        id: 'quantityClosed',
+        label: 'Cantidad cerrada',
+        // Con Decimal y a 3 decimales, como la columna: 0.300 − 0.100 en flotante daba 0.19999999999999998 (Codex r3 #8).
+        value: r =>
+          r.quantityOrderedOriginal == null
+            ? 0
+            : Number(new Prisma.Decimal(String(r.quantityOrderedOriginal)).sub(String(r.quantityOrdered)).toFixed(3)),
+      },
       { id: 'unit', label: 'Unidad', value: r => r.unit ?? '' },
       { id: 'unitPrice', label: 'Precio unitario', value: r => Number(r.unitPrice) || 0 },
       { id: 'lineTotal', label: 'Importe del renglón', value: r => Number(r.total) || 0 },

@@ -357,7 +357,7 @@ CÓMO RESPONDER (campos del JSON)
 - No dejes fuera lo que la guía pone como condición o requisito de lo que la persona quiere hacer (que el plan lo incluya, un permiso, que su usuario esté asignado a la sucursal, que algo esté activo) ni lo que dice revisar por si no le aparece, aunque no lo diga: va como un paso, con su cita. Si pregunta qué opciones hay (por ejemplo, con qué formas se puede cobrar), da la lista completa que trae la guía. Escribe la ruta con el menú y la pantalla como la da la guía, no sólo la pantalla.
 - Cada línea (la intro y cada paso) lleva guideId (la guía de la que sale) y quote: un fragmento de esa guía copiado LITERAL, letra por letra, de al menos 12 caracteres, que respalde todo lo que dice la línea. No lo resumas ni lo cambies: es un solo tramo seguido de la guía (nunca dos partes unidas), sin cortarlo donde cambie su sentido (por ejemplo, antes de un «no» o de un «sólo»).
 - Cada línea sólo puede decir lo que dice su quote: no agregues fechas, plazos, importes, condiciones, negaciones, nombres de botones, menús ni opciones que no estén en esa cita.
-- Si das un precio de Avoqado, cópialo como viene en la guía y agrégale «+ IVA» (por ejemplo, «$999 al mes + IVA»). Nunca sumes el IVA ni des un total.
+- Si das un precio de Avoqado, cópialo como viene en la guía y agrégale «+ IVA» (por ejemplo, «$200 + IVA»). Nunca sumes el IVA ni des un total.
 - No empieces con sí o no salvo que la guía lo diga explícitamente: contesta con lo que dice la guía, no con un sí o un no que tú deduces.
 - Pon entre *asteriscos* (uno a cada lado, nunca dos) sólo el nombre de un botón, menú o pantalla que aparece tal cual en la guía. No uses asteriscos para nada más.
 - No escribas enlaces, correos, teléfonos ni números largos: el enlace de la guía lo agrega el sistema.
@@ -497,7 +497,7 @@ const escapeRegExp = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** El término, ya normalizado, aparece en el cuerpo como palabras completas («pro» no está en «productos»). */
 const hasTerm = (body: string, term: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, 'u').test(body)
 
-// Un precio ($999) sólo sale con «+ IVA» junto (regla del founder: nunca el total). Y ningún emoji.
+// Un precio ($200) sólo sale con «+ IVA» junto (regla del founder: nunca el total). Y ningún emoji.
 const PRICE = /\$\s?\d|\b\d[\d.,]*\s?(?:pesos|mxn)\b|\bmxn\s?\$?\s?\d/i
 const PLUS_IVA = /\+\s?IVA\b/i
 const EMOJI = /\p{Extended_Pictographic}/u
@@ -870,8 +870,37 @@ export function savedGuidesNeed(
  * Máquina de efectivo 1a (22-nov): las 4 guías de WINDOWS de la máquina llevan la app más grande a 128 (154 con el 20 %), así
  * que sube a 160 (133 entre 1.2). Ninguna app pasa de 150, así que la petición de hoy es la misma con los dos topes; cada guía
  * de más agrega ~70 tokens (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
+ * Guías de clientes G1 (25-nov): tarjetas de regalo, referidos, campañas, clientes, lealtad y promociones llevan la app más
+ * grande (WINDOWS) a 151 (182 con el 20 %), así que sube a 190 (158 entre 1.2). Ninguna app pasa de 160, así que la petición de
+ * hoy es la misma con los dos topes; las ~23 guías de más agregan ~1,600 tokens (~US$0.0002 por mensaje sin caché), lejos del
+ * tope de la barra 7.
+ * D36 (25-nov): las 18 guías de dinero ya probadas entran a la biblioteca y llevan WINDOWS a 160 (192 con el 20 %), así que sube
+ * a 200 (166 entre 1.2). Ninguna app pasa de 160, así que con 190 y con 200 la petición de hoy es la misma; las 6 guías de
+ * WINDOWS que entran agregan ~420 tokens (~US$0.00005 por mensaje sin caché), lejos del tope de la barra 7.
+ * Kiosco con Coach (30-nov): «Checar en el kiosco» más «Pagar una mesa con varias formas» llevan la app más grande a 167
+ * (201 con el 20 %), así que sube a 210 (175 entre 1.2). Ninguna app pasa de 200, así que con 200 y con 210 la petición de
+ * hoy es la misma; la guía de más agrega ~70 tokens (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
+ * Registrar producción (8-dic, hz:ddfcd1d0:D4): su guía lleva la app más grande a 176 (212 con el 20 %), así que sube a 220
+ * (183 entre 1.2). Ninguna app pasa de 210, así que con 210 y con 220 la petición de hoy es la misma; la guía de más agrega
+ * ~70 tokens (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
+ * CEDIS (hz:ddfcd1d0:D5, 7-dic): «Sucursal que no vende» va en ANDROID y WINDOWS, otras apps: con las dos, 220 sigue bastando.
+ * Caja que no falla (9-dic, hz:de3ca3e4:D1): dos guías de caja de ANDROID y dos del panel entran probadas y llevan la app más
+ * grande (ANDROID) a 184 (221 con el 20 %), así que sube a 230 (191 entre 1.2). Ninguna app pasa de 220, así que con 220 y con
+ * 230 la petición de hoy es la misma; las 4 guías de más agregan ~280 tokens (~US$0.00003 por mensaje sin caché), lejos del tope
+ * de la barra 7.
+ * Huella en lugar del PIN (hz:45c542ef:D1, 8-dic): «Registrar huellas» y «Entrar con la huella» llevan WINDOWS a 178 (214 con
+ * el 20 %), así que sube a 220 (183 entre 1.2). Las 2 guías de más agregan ~140 tokens (~US$0.000016 por mensaje sin caché),
+ * lejos del tope de la barra 7.
+ *   (Con «Caja que no falla», la huella cabe en 230; si una app pasa de 230 tras unir, la prueba lo dice.) * Huella + guías de traslados y de reintentar tarjeta (10-dic, hz:45c542ef:D1): la app más grande llega a 193 (231 con el 20 %),
+ * así que sube a 240 (200 entre 1.2); ~70 tokens más por cada 10 guías, lejos del tope de la barra 7.
+ * Orden de compra en la tablet (15-dic, hz:99a60f18:D1): «Crear» y «Enviar orden de compra» llevan la app más grande a 201 (242 con
+ * el 20 %), así que sube a 250 (208 entre 1.2). Las 2 guías de más agregan ~140 tokens (~US$0.000016 por mensaje sin caché), lejos
+ * del tope de la barra 7.
+ * PIN del gerente en «Cancelar cuenta» (21-dic, hz:1c2e2347:D7): «Cancelar una cuenta de tarjetas de regalo o regresar su saldo»
+ * lleva la app más grande a 209 (251 con el 20 %), así que sube a 260 (216 entre 1.2). La guía de más agrega ~70 tokens
+ * (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 160
+export const UNDERSTAND_INDEX_CAP = 260
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

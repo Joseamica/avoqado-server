@@ -19,8 +19,14 @@ jest.mock('@/communication/sockets', () => ({
   __esModule: true,
   default: { getBroadcastingService: jest.fn().mockReturnValue(null) },
 }))
+// El reabasto de fichas corre aparte (su propia transacción); aquí sólo importa que se pida tras abrir en una ficha.
+jest.mock('@/services/tpv/fichas.service', () => ({
+  ...jest.requireActual('@/services/tpv/fichas.service'),
+  asegurarFichasLibres: jest.fn().mockResolvedValue({ creadas: 0, libres: 10 }),
+}))
 
-import { assignTable } from '@/services/tpv/table.tpv.service'
+import { assignTable, cuentaAparteParaRondaTardia } from '@/services/tpv/table.tpv.service'
+import { asegurarFichasLibres } from '@/services/tpv/fichas.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
 const VENUE = 'venue-1'
@@ -162,5 +168,148 @@ describe('assignTable — puntero a una cuenta cerrada (R2-TABLE-01)', () => {
     prismaMock.table.update.mockRejectedValueOnce(new Error('fault at pointer'))
     await expect(assignTable(VENUE, TABLE, 'staff-1', 2)).rejects.toThrow('fault at pointer')
     expect(logAction).not.toHaveBeenCalled()
+  })
+})
+
+describe('assignTable — cuenta con nombre en una ficha de barra', () => {
+  const VIVA = {
+    id: 'viva',
+    orderNumber: 'ORD-VIVA',
+    status: 'PENDING',
+    paymentStatus: 'PENDING',
+    servedById: 'staff-2',
+    createdAt: new Date(0),
+    items: [],
+  }
+  function fichaOcupada(isTabSlot = true) {
+    capturedOrders = [{ ...VIVA, tableId: TABLE }]
+    capturedTable = {
+      id: TABLE,
+      number: 'Barra 1',
+      status: 'OCCUPIED',
+      isTabSlot,
+      currentOrderId: VIVA.id,
+      currentOrder: VIVA,
+      updatedAt: new Date(0),
+    }
+    prismaMock.table.findFirst.mockResolvedValue(capturedTable as any)
+  }
+  function fichaLibre(isTabSlot = true) {
+    capturedTable = {
+      id: TABLE,
+      number: 'Barra 1',
+      status: 'AVAILABLE',
+      isTabSlot,
+      currentOrderId: null,
+      currentOrder: null,
+      updatedAt: new Date(0),
+    }
+    prismaMock.table.findFirst.mockResolvedValue(capturedTable as any)
+  }
+
+  it('ficha libre con nombre → la cuenta nace con ese nombre, ocupa la ficha y pide el reabasto', async () => {
+    fichaLibre()
+    const result = await assignTable(VENUE, TABLE, 'staff-1', 1, null, undefined, undefined, undefined, undefined, undefined, 'Juan')
+    expect(result.isNewOrder).toBe(true)
+    expect(prismaMock.order.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ customerName: 'Juan' }) }),
+    )
+    expect(prismaMock.table.update).toHaveBeenCalledWith({
+      where: { id: TABLE },
+      data: { status: 'OCCUPIED', currentOrderId: 'cuenta-nueva' },
+    })
+    expect(asegurarFichasLibres).toHaveBeenCalledWith(VENUE)
+  })
+
+  it('un reabasto que falla no tumba la apertura', async () => {
+    fichaLibre()
+    ;(asegurarFichasLibres as jest.Mock).mockRejectedValueOnce(new Error('reabasto caído'))
+    await expect(assignTable(VENUE, TABLE, 'staff-1', 1)).resolves.toMatchObject({ isNewOrder: true })
+  })
+
+  it('mesa del plano libre → sin reabasto y sin nombre (como hoy)', async () => {
+    fichaLibre(false)
+    await assignTable(VENUE, TABLE, 'staff-1', 1)
+    expect(asegurarFichasLibres).not.toHaveBeenCalled()
+    expect(prismaMock.order.create.mock.calls[0][0].data).not.toHaveProperty('customerName')
+  })
+
+  it('replay con la hora del aparato en una ficha ocupada → NUNCA adopta: nace junto a la otra (nota de D51)', async () => {
+    fichaOcupada()
+    const dentro = jest.fn()
+    const result = await assignTable(VENUE, TABLE, 'staff-1', 1, undefined, dentro, undefined, new Date(), undefined, undefined, 'Ana')
+    expect(result).toMatchObject({ isNewOrder: true, order: { id: 'cuenta-nueva' } })
+    expect(prismaMock.order.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ customerName: 'Ana' }) }),
+    )
+    expect(dentro).toHaveBeenCalledWith(expect.anything(), { orderId: 'cuenta-nueva', isNewOrder: true, otrasCuentas: ['viva'] })
+    // La otra cuenta sigue en la ficha y la ficha sigue apuntando a ella.
+    expect(prismaMock.order.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.table.update).not.toHaveBeenCalled()
+  })
+
+  // Codex apps viejas #2 (29-nov): un POS viejo o la TPV que ve la ficha libre (sin refrescar) adoptaba la cuenta de OTRO cliente.
+  // Su «Ver cuenta» de una mesa ocupada no pasa por aquí (usa primaryCheck), así que cobrar la cuenta de Ana sigue igual.
+  it('ruta /open (POS viejo, TPV) en una ficha ocupada → 403 TAB_SLOT_TAKEN (las apps viejas leen el texto): no adopta la cuenta ajena ni crea otra', async () => {
+    fichaOcupada()
+    await expect(assignTable(VENUE, TABLE, 'staff-1', 1, null)).rejects.toMatchObject({ statusCode: 403, code: 'TAB_SLOT_TAKEN', message: 'Ese lugar de barra ya lo ocupa otra cuenta. Actualiza y elige otro.' })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+    expect(prismaMock.table.update).not.toHaveBeenCalled()
+  })
+
+  it('ruta /open en una ficha cuya única cuenta ya se pagó → abre una nueva (no es «ocupada»)', async () => {
+    fichaOcupada()
+    capturedOrders = [{ ...VIVA, tableId: TABLE, paymentStatus: 'PAID' }]
+    capturedTable.currentOrder = { ...VIVA, paymentStatus: 'PAID' }
+    const result = await assignTable(VENUE, TABLE, 'staff-1', 1, null)
+    expect(result).toMatchObject({ isNewOrder: true })
+  })
+
+  it('ruta /open en una mesa del plano ocupada → adopta como hoy', async () => {
+    fichaOcupada(false)
+    const result = await assignTable(VENUE, TABLE, 'staff-1', 1, null)
+    expect(result).toEqual({ order: VIVA, isNewOrder: false })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+
+  it('mesa del plano ocupada, replay con la hora y la mesa quieta → adopta como hoy', async () => {
+    fichaOcupada(false)
+    const result = await assignTable(VENUE, TABLE, 'staff-1', 1, undefined, jest.fn(), undefined, new Date())
+    expect(result).toEqual({ order: VIVA, isNewOrder: false })
+    expect(prismaMock.order.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('cuentaAparteParaRondaTardia — el nombre de la ficha viaja a la cuenta aparte', () => {
+  function rondaTardiaEn(isTabSlot: boolean) {
+    prismaMock.table.findFirst.mockResolvedValue({ id: TABLE, number: 'Barra 1', status: 'AVAILABLE', isTabSlot } as any)
+    prismaMock.order.findFirst.mockImplementation((async (args: any) =>
+      args.where.rondaTardiaDeId ? null : args.where.id === 'pagada' ? { customerName: 'Juan' } : null) as any)
+    prismaMock.order.create.mockResolvedValue({ id: 'aparte', orderNumber: 'ORD-APARTE', version: 1 } as any)
+    prismaMock.staff.findUnique.mockResolvedValue({ firstName: 'A', lastName: 'B' } as any)
+  }
+  const pedir = () =>
+    cuentaAparteParaRondaTardia({
+      venueId: VENUE,
+      tableId: TABLE,
+      staffId: 'staff-1',
+      covers: 1,
+      cuentaPedida: 'pagada',
+      aparato: 'aparato-1',
+      dentroDeLaTx: jest.fn(),
+    })
+
+  it('en una ficha, la cuenta aparte lleva el nombre de la cuenta de origen', async () => {
+    rondaTardiaEn(true)
+    await expect(pedir()).resolves.toMatchObject({ orderId: 'aparte', isNewOrder: true })
+    expect(prismaMock.order.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ customerName: 'Juan' }) }),
+    )
+  })
+
+  it('en una mesa del plano, como hoy: sin nombre', async () => {
+    rondaTardiaEn(false)
+    await pedir()
+    expect(prismaMock.order.create.mock.calls[0][0].data).not.toHaveProperty('customerName')
   })
 })

@@ -4,6 +4,8 @@ import { CfdiItemInput, ReceptorValidationResult } from './providers/fiscal-prov
 
 export interface PreStampInput {
   csdStatus: CsdStatus
+  /** hz:b0c28cec:D3 (Codex r3 #1): nadie pasa el CSD a `EXPIRED` al vencer; con la fecha pasada no se manda al PAC. */
+  csdExpiresAt?: Date | null
   formaPago: string
   receptor: { rfc: string; razonSocial: string; regimenFiscal: string; codigoPostal: string; usoCfdi: string }
   items: CfdiItemInput[]
@@ -29,6 +31,8 @@ export function validateBeforeStamp(input: PreStampInput): ReceptorValidationRes
 
   // Emisor CSD must be live
   if (input.csdStatus !== 'ACTIVE') reasons.push('El sello digital (CSD) del emisor no está activo. No se puede facturar.')
+  else if (input.csdExpiresAt && input.csdExpiresAt.getTime() <= Date.now())
+    reasons.push('El sello digital (CSD) del emisor ya venció. Sube el CSD vigente para facturar.')
 
   // Receptor
   if (!RFC_RE.test(input.receptor.rfc)) reasons.push('El RFC del receptor no tiene un formato válido.')
@@ -56,6 +60,13 @@ export function validateBeforeStamp(input: PreStampInput): ReceptorValidationRes
       reasons.push(`Concepto ${n}: ObjetoImp 02 (sí objeto de impuesto) pero sin impuesto trasladado.`)
     if (it.objetoImp === '01' && it.taxes.length > 0)
       reasons.push(`Concepto ${n}: ObjetoImp 01 (no objeto de impuesto) no debe llevar impuestos.`)
+    // hz:0f68e878:D2: con IVA 8 % (frontera) el SAT exige una clave con la marca «Estímulo Franja Fronteriza» y rechaza 01010101
+    // (CFDI40999) salvo con Público en General, o sea en la global o en su nota.
+    const ochoPorCiento = it.taxes.some(t => !t.withholding && t.type === 'IVA' && t.factor === 'Tasa' && Math.abs(t.rate - 0.08) < 1e-9)
+    if (ochoPorCiento && it.satProductKey?.trim() === '01010101' && !input.isGlobal && !input.relacionadaConGlobal)
+      reasons.push(
+        `Concepto ${n} ("${it.description}") lleva IVA 8 % (frontera) con la clave genérica del SAT (01010101), que el SAT sólo acepta en la factura global. Ponle su clave de producto SAT en el menú y vuelve a facturar.`,
+      )
   })
 
   // Money cuadra al centavo (integer cents): subtotal + tax = total

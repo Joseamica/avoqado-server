@@ -34,6 +34,11 @@ export interface CrmAccess {
   equipo: boolean
   configurar: boolean
   /**
+   * «WhatsApp» (1-dic): leer los chats del número de ventas. Todo o nada: `todos` o sin la llave (null o ausente). Sólo con
+   * «Ver negocios» en todos. «Sólo sus prospectos» llega con contestar (1b), con chats asignados a una persona.
+   */
+  whatsapp?: 'todos' | null
+  /**
    * Espejo de L11 para la pantalla vieja: tiene las 4 de correo masivo. Sólo se lee para contestarle (`/me`, `/team`) y se
    * escribe en la columna vieja; ninguna ruta, servicio ni herramienta del MCP decide con él (lo vigilan
    * `tests/unit/architecture/crmEspejoDeLlaves.test.ts` y, para las rutas, `crm.team.routes.test.ts`).
@@ -43,7 +48,7 @@ export interface CrmAccess {
   readonly admin: boolean
 }
 
-/** A person's keys, without who holds them: las 13 que se dan, más el espejo `campanas`/`admin`. */
+/** A person's keys, without who holds them: las 14 que se dan, más el espejo `campanas`/`admin`. */
 export type CrmKeys = Omit<CrmAccess, 'staffId' | 'isSuperadmin'>
 
 /** The key columns of a `PlatformAccess` row. `campanas` y `admin` son el espejo para la versión vieja: no se leen aquí. */
@@ -63,9 +68,10 @@ export interface CrmKeyColumns {
   configurar: boolean
   bajas: boolean
   cerrar: boolean
+  whatsappScope: string | null
 }
 
-/** Las columnas de llaves que se leen de `PlatformAccess` (las 15, espejo incluido). */
+/** Las columnas de llaves que se leen de `PlatformAccess` (las 16, espejo incluido). */
 export const CRM_KEY_SELECT = {
   verScope: true,
   editarScope: true,
@@ -82,6 +88,7 @@ export const CRM_KEY_SELECT = {
   configurar: true,
   bajas: true,
   cerrar: true,
+  whatsappScope: true,
 } as const satisfies Record<keyof CrmKeyColumns, true>
 
 type LlavesSueltas = Pick<CrmKeys, 'plantillas' | 'preparar' | 'mandar' | 'verCampanas' | 'equipo' | 'configurar' | 'bajas'>
@@ -121,6 +128,9 @@ export function effectiveKeys(row: CrmKeyColumns): CrmKeys {
     ver,
     editar,
     cerrar: !!editar && row.cerrar,
+    // Sólo con «Ver» en todos: una fila que se quedó con la columna prendida y «Ver» más angosto (una reversión del SERVIDOR
+    // que bajó «Ver» sin conocer esta columna) no lee ningún chat (Codex 1a r1 #5).
+    whatsapp: ver === 'todos' && row.whatsappScope === 'todos' ? 'todos' : null,
     contactar: !!ver && row.contactar,
     exportar: !!ver && row.exportar,
     ventas: !!ver && row.ventas,
@@ -144,6 +154,7 @@ export async function getCrmAccess(staffId: string): Promise<CrmAccess | null> {
       ver: 'todos',
       editar: 'todos',
       cerrar: true,
+      whatsapp: 'todos',
       contactar: true,
       exportar: true,
       ventas: true,
@@ -238,6 +249,8 @@ export function hasCrmKey(access: CrmAccess, key: CrmKey): boolean {
       return access.bajas
     case 'crm:cerrar':
       return access.cerrar
+    case 'crm:whatsapp':
+      return access.whatsapp === 'todos'
   }
 }
 

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import {
   evaluarPromo,
+  lineaCoincide,
   sellosConPromo,
   puntosConPromo,
   PromoCandidata,
@@ -174,6 +175,45 @@ describe('evaluarPromo', () => {
     const nueva = promo({ id: 'nueva', createdAt: new Date('2026-11-05T00:00:00Z') })
     expect(evaluarPromo([vieja, nueva], venta())?.promotionId).toBe('nueva')
     expect(evaluarPromo([nueva, vieja], venta())?.promotionId).toBe('nueva')
+  })
+})
+
+describe('lineaCoincide (la comparación que comparten las promos y la regla de «qué da sello»)', () => {
+  /** La comparación tal como vivía dentro de `evaluar` antes de exportarse (evaluarPromo.ts:59-66). */
+  const antes = (p: PromoCandidata, l: VentaParaPromo['lineas'][number]) =>
+    l.neto.gt(0) &&
+    ((l.productId !== null && p.productIds.includes(l.productId)) ||
+      (l.categoryIdActual !== null && p.categoryIds.includes(l.categoryIdActual)) ||
+      (l.productId !== null && p.categoryProductIds.includes(l.productId)) ||
+      (l.categoryName !== null && p.categoryNames.includes(l.categoryName)))
+
+  it('lineaCoincide da lo mismo que antes para las promociones', () => {
+    const promos = [
+      promo(),
+      promo({ productIds: ['A'] }),
+      promo({ categoryIds: ['c1'] }),
+      promo({ categoryIds: ['cB'], categoryNames: ['Bebidas'], categoryProductIds: ['cafe'] }),
+      promo({ productIds: ['B'], categoryIds: ['c2'], categoryNames: ['Postres'], categoryProductIds: ['A'] }),
+    ]
+    const lineas: VentaParaPromo['lineas'] = [
+      { productId: 'A', categoryIdActual: 'c1', categoryName: 'Cat 1', neto: D(100) },
+      { productId: 'A', categoryIdActual: 'c1', categoryName: 'Cat 1', neto: D(0) },
+      { productId: 'B', categoryIdActual: null, categoryName: null, neto: D(10) },
+      { productId: 'cafe', categoryIdActual: 'cPostres', categoryName: 'Postres', neto: D(5) },
+      { productId: 'pan', categoryIdActual: 'cOtra', categoryName: 'Bebidas', neto: D(5) },
+      { productId: null, categoryIdActual: 'c2', categoryName: null, neto: D(5) },
+      { productId: null, categoryIdActual: null, categoryName: null, neto: D(5) },
+    ]
+    let casos = 0
+    for (const p of promos)
+      for (const l of lineas) {
+        expect(lineaCoincide(p, l)).toBe(antes(p, l))
+        casos++
+      }
+    expect(casos).toBe(35)
+    // Y el monto de una promo de categoría sigue saliendo de los renglones que coinciden.
+    const v = venta({ amount: 120, lineas })
+    expect(evaluarPromo([promos[3]], v)!.montoQueCalifica.toFixed(2)).toBe('9.23')
   })
 })
 

@@ -9,15 +9,7 @@
     "efectosRevisados: archivo#función#llamada → motivo (UNA función y UNA llamada; una entrada que no coincide con nada es un hallazgo). Una llamada cuyo nombre parece un efecto (emit…, mandar…, setTimeout) pero que sólo toca la base o es un plazo; se revisa en el código antes de listarla. Techo de la prueba: los parámetros-callback que recibe un cuerpo y que ella no puede seguir (`afterCas` y `dentroDeLaTx` de `transitions.service.ts`/`capture.service.ts`) se revisan a mano; sus llamadores pasan funciones que sólo escriben con el `tx` que reciben (paso 7). `denyTx` de `bookingIngestion` queda SIN envolver: no escribe ninguna tabla protegida."
   ],
   "corridaSobreSrc": true,
-  "padresConAccionReferencial": [
-    "Consumer",
-    "CustomerGroup",
-    "LoyaltyPromotion",
-    "Order",
-    "Staff",
-    "StaffVenue",
-    "Venue"
-  ],
+  "padresConAccionReferencial": ["Consumer", "CustomerGroup", "LoyaltyPromotion", "Order", "Staff", "StaffVenue", "Venue"],
   "openersGenericos": {
     "src/services/mobile/http-operation.mobile.service.ts#executeHttpOperation": {
       "cuerpo": 1,
@@ -30,6 +22,10 @@
     "src/services/cashMachine/ventaDeLaMaquina.ts#conElFolio": {
       "cuerpo": 2,
       "motivo": "Máquina de efectivo (rediseño r3): abre withDeadlockRetry con el candado del folio, lee lo que el folio tiene y recibe el cuerpo por parámetro; cada entrada del folio (venta, duda, GET, resolución, revisión, repetición, carrera) decide ahí con decidirSobreElFolio. Sólo base: folio congelado, observaciones, incidencias, cierres de la máquina y su duda."
+    },
+    "src/services/reservation/checkIn.service.ts#enTxDelKiosco": {
+      "cuerpo": 1,
+      "motivo": "hz:d46b99a0: la transacción del kiosco abre withDeadlockRetry y recibe el cuerpo por parámetro; el código del kiosco bloquea la ficha Customer (bloquearParaElCodigo). Los envíos de WhatsApp y correo salen después, del retorno."
     }
   },
   "castsPermitidos": {
@@ -67,6 +63,7 @@
     "src/services/dashboard/commission/commission-calculation.service.ts#createCommissionForPayment": "Sólo abre `$transaction` si NO le dan `options.db` (:267). Todos los llamadores dentro de una transacción de la red (`freezePaymentCommissionInTx`, :1675) pasan `{ db: tx }`, así que la rama que abre no corre. (c) y (7) revisados; la exime ENTERA.",
     "src/services/dashboard/commission/commission-calculation.service.ts#createRefundCommission": "Igual: abre `$transaction` (:519) sólo sin `options.db`; su único llamador (`paymentEffects.service.ts:495`, dentro de la transacción del reembolso) pasa `{ db: tx }`.",
     "src/services/dashboard/commission/commission-calculation.service.ts#createSplitCommissionForPayment": "Igual: abre `$transaction` (:1438) sólo sin `options.db`; su llamador (`freezePaymentCommissionInTx`, :1674) pasa `{ db: tx, sink }`.",
+    "src/services/dashboard/creditPack.public.service.ts#refundCreditsForReservation": "Abre `$transaction` sólo sin su segundo parámetro `db` (`db ? aplicar(db) : prisma.$transaction(aplicar)`). Quien la llama dentro de una transacción de la red (el cambio de clase `rescheduleClassReservation`, hz:ea4f509b:D2; la cancelación de la reserva y la de la clase) le pasa su `tx`; sólo la devolución por «No asistió», fuera de toda transacción, la llama sin él.",
     "src/services/promotions/promotion.service.ts#applyPromotionToOrder": "Abre `$transaction` (:69) sólo cuando NO recibe `tx` (`if (tx) return applyPromotionInTransaction(tx, …)` va antes). Los llamadores que corren dentro de una transacción de la red (`crearVentaDeMostradorEnTx` y `createOrderWithItems` de la TPV, y la ronda de `addItemsToOrder`, también la de la cola sin red desde hz:5bda0b30:D3) le pasan su `tx`."
   },
   "escritores": {
@@ -142,11 +139,6 @@
       "clase": "SENTENCIA",
       "etiqueta": "deleteCouponCode"
     },
-    "src/services/dashboard/coupon.dashboard.service.ts#recordCouponRedemption": {
-      "clase": "EN_TX",
-      "etiqueta": "recordCouponRedemption",
-      "nota": "R13: conserva esta raíz/transacción/retry; Order ATRIBUCION FOR NO KEY UPDATE primero, guard/duplicado y después canje/CouponCode/Discount. No espera Order con lock fuerte ni reordena los otros escritores."
-    },
     "src/services/dashboard/coupon.dashboard.service.ts#updateCouponCode": {
       "clase": "SENTENCIA",
       "etiqueta": "updateCouponCode"
@@ -162,10 +154,6 @@
     "src/services/dashboard/customer.dashboard.service.ts#createCustomer": {
       "clase": "SENTENCIA",
       "etiqueta": "createCustomer"
-    },
-    "src/services/dashboard/customer.dashboard.service.ts#deleteCustomer": {
-      "clase": "SENTENCIA",
-      "etiqueta": "deleteCustomer"
     },
     "src/services/dashboard/customer.dashboard.service.ts#updateCustomer": {
       "clase": "SENTENCIA",
@@ -219,10 +207,6 @@
     "src/services/dashboard/loyalty.dashboard.service.ts#adjustPoints": {
       "clase": "EN_TX",
       "etiqueta": "adjustPoints"
-    },
-    "src/services/dashboard/loyalty.dashboard.service.ts#expireOldPoints": {
-      "clase": "EN_TX",
-      "etiqueta": "expireOldPoints"
     },
     "src/services/dashboard/paymentLink.service.ts#contarUsoDelDescuento": {
       "clase": "EN_TX",
@@ -332,6 +316,16 @@
       "clase": "EN_TX",
       "etiqueta": "crearVentaDeMostradorEnTx"
     },
+    "src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction": {
+      "clase": "EN_TX",
+      "etiqueta": "splitOrderItemsInTransaction",
+      "nota": "hz:cf2c4372:D4 (T-S): sólo le escribe aplicacionId al canje que la original ya tenía de su cupón (CouponRedemption), dentro de la transacción de separar (withDeadlockRetry), con la llave de la separación, la mesa y las filas Discount ya tomadas."
+    },
+    "src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "mergeOrders",
+      "nota": "hz:cf2c4372:D4 (T-S), «Deshacer separación»: sólo le quita al canje del cupón (CouponRedemption) la aplicación que ESTA separación le puso, dentro de la transacción de juntar (withDeadlockRetry), con las dos cuentas, la mesa y las filas Discount ya tomadas."
+    },
     "src/services/onboarding/demoCleanup.service.ts#cleanDemoData": {
       "clase": "EN_TX",
       "etiqueta": "cleanDemoData"
@@ -391,7 +385,7 @@
     "src/services/online-ordering/beneficios.service.ts#aplicarBeneficiosEnTx": {
       "clase": "EN_TX",
       "etiqueta": "aplicarBeneficiosEnTx",
-      "nota": "S10 (P2-4): corre en la transacción de quien crea la cuenta (simularLaCadena; el folio, writeOnlineOrderInTx en S11): no abre otra. Estricto: asesor del cupón (bloquearDescuentoDelCupon) → motor con la pasada única de Discount → cupón → premio → Customer (puntos), con el KEY SHARE de Customer de la cuenta antes (R6). Tolerante (simulación, R9): sin asesor ni pasada de Discount; sólo filas nuevas y de la propia clienta. Nunca WalletPass. S11 (R7): en estricto devuelve la bitácora de cada canje, que el folio escribe con su tx."
+      "nota": "S10 (P2-4): corre en la transacción de quien crea la cuenta (simularLaCadena; el folio, writeOnlineOrderInTx en S11): no abre otra. Estricto: asesor del cupón (bloquearDescuentoDelCupon) → motor con la pasada única de Discount → cupón → premio → Customer (puntos), con el KEY SHARE de Customer de la cuenta antes (R6). Tolerante (simulación, R9): sin asesor ni pasada de Discount; sólo filas nuevas y de la propia clienta. Nunca WalletPass. S11 (R7): en estricto devuelve la bitácora de cada canje, que el folio escribe con su tx. D7 (hz:6d7988af): al final quita la rebaja del motor que el premio dejó en $0 y, en estricto, le devuelve su uso (devolverUsoDelDescuentoEnTx sobre una fila Discount que la pasada única ya tomó: sin candado nuevo)."
     },
     "src/services/online-ordering/folios.service.ts#cerrarFolioEnCeroEnTx": {
       "clase": "EN_TX",
@@ -471,6 +465,10 @@
       "clase": "EN_TX",
       "etiqueta": "abrirCartilla"
     },
+    "src/services/wallet/stampLedger.service.ts#asentarSellosEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "asentarSellosEnTx"
+    },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {
       "clase": "EN_TX",
       "etiqueta": "adjustStamps"
@@ -479,13 +477,9 @@
       "clase": "EN_TX",
       "etiqueta": "completarCartilla"
     },
-    "src/services/wallet/stampLedger.service.ts#grantStamp": {
+    "src/services/wallet/stampLedger.service.ts#quitarSellosEnTx": {
       "clase": "EN_TX",
-      "etiqueta": "grantStamp"
-    },
-    "src/services/wallet/stampLedger.service.ts#reverseStampForOrder": {
-      "clase": "EN_TX",
-      "etiqueta": "reverseStampForOrder"
+      "etiqueta": "quitarSellosEnTx"
     },
     "src/services/public/sesionDeCliente.service.ts#crearFichaConConsumer": {
       "clase": "EN_TX",
@@ -514,9 +508,119 @@
     "src/services/giftCards/giftCardClaim.service.ts#guardarTarjetaEnMiCuenta": {
       "clase": "EN_TX",
       "etiqueta": "guardarTarjetaEnMiCuenta"
+    },
+    "src/services/loyalty/vencimientoDePuntos.ts#vencerPuntosDelCliente": {
+      "clase": "EN_TX",
+      "etiqueta": "vencerPuntosDelCliente"
+    },
+    "src/services/reservation/kioskCheckInCode.service.ts#bloquearParaElCodigo": {
+      "clase": "EN_TX",
+      "etiqueta": "bloquearParaElCodigo"
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#fichaSirve": {
+      "clase": "EN_TX",
+      "etiqueta": "fichaSirve"
+    },
+    "src/services/dashboard/juntarFichas.service.ts#aplicarEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "juntarFichas"
+    },
+    "src/services/dashboard/juntarFichas.service.ts#tomarCandadosEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "juntarFichas"
+    },
+    "src/services/wallet/stampLedger.service.ts#pasarSellosAOtraFichaEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "juntarFichas"
+    },
+    "src/services/customers/eliminarCliente.ts#soltarIdentidadDeFicha": {
+      "clase": "EN_TX",
+      "etiqueta": "eliminarCliente"
+    },
+    "src/services/customers/eliminarCliente.ts#eliminarClienteEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "eliminarCliente"
+    },
+    "src/services/customer/consent.service.ts#escribirConsentimientoEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "writeConsent"
+    },
+    "src/services/customer/fichaVigente.ts#fichaVigenteEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "fichaVigenteEnTx"
+    },
+    "src/services/customers/clienteVivo.ts#exigirClienteVivo": {
+      "clase": "EN_TX",
+      "etiqueta": "exigirClienteVivo"
+    },
+    "src/services/customers/importar/importarClientas.ts#crearFicha": {
+      "clase": "EN_TX",
+      "etiqueta": "importarClientas"
     }
   },
   "aperturas": {
+    "src/services/invitation.service.ts#acceptInvitation": {
+      "etiqueta": "acceptInvitation",
+      "cantidad": 1,
+      "nota": "hz:be88a847:D1: aceptar toma la invitación y luego el candado del tope; la conversión o el borrado de la demo pueden cruzarse. hz:f5c19a81:D1: entre los dos retiene sus sucursales (Venue KEY SHARE, por id). repetirNoDuplica: quién, dónde y con qué puesto aceptó (la bitácora de después del commit) sale del retorno."
+    },
+    "src/services/dashboard/googleOAuth.service.ts#loginWithGoogle": {
+      "etiqueta": "loginWithGoogle",
+      "cantidad": 1,
+      "nota": "hz:be88a847:D1: la primera entrada con Google acepta la invitación con los mismos candados que acceptInvitation (hz:f5c19a81:D1: con «a todas», también retiene las sucursales). El cuerpo sólo toca la base, lee la organización y las sucursales en cada intento y devuelve el id y cuántas fueron; la bitácora va después del commit."
+    },
+    "src/controllers/dashboard/venues.superadmin.controller.ts#transferVenue": {
+      "etiqueta": "transferVenue",
+      "cantidad": 1,
+      "nota": "hz:f5c19a81:D1: el traslado toma las invitaciones pendientes del negocio y luego el negocio, en el mismo orden que aceptar; una que nace y se acepta entre los dos pasos, o el borrado del negocio, pueden cruzarse. repetirNoDuplica: los cambios de posición y las invitaciones movidas y canceladas (la bitácora de después del commit) salen del retorno."
+    },
+    "src/services/dashboard/seatReconciliation.service.ts#reactivateSeatCapSuspended": {
+      "etiqueta": "reactivateSeatCapSuspended",
+      "cantidad": 1,
+      "nota": "hz:be88a847:D1: «Volver a activarlas» toma las invitaciones pendientes y el candado del tope. El cuerpo sólo toca la base (su bitácora se escribe en la misma transacción) y todo lo que junta nace dentro del intento."
+    },
+    "src/services/organization-dashboard/venueDuplication.service.ts#duplicateVenue": {
+      "etiqueta": "venue-duplication",
+      "cantidad": 1,
+      "nota": "hz:4f44541a:D9 (Codex r3 #3): «Duplicar tienda» aparta membresías y fichas de la gente que copia; borrar esa cuenta o «Eliminar mi cuenta» toman la ficha antes. La red repite el bloqueo mutuo; el cuerpo sólo toca la base (el aviso a los superadmins va después del commit)."
+    },
+    "src/routes/dashboard/organizationConfig.routes.ts#(module)": {
+      "etiqueta": "org-team",
+      "cantidad": 2,
+      "nota": "hz:4f44541a:D9 (Codex r2 #3): «Desactivar» de «Usuarios» de la organización toma membresía y luego fichas; «Eliminar mi cuenta» y la baja del equipo del CRM, al revés. La red repite el bloqueo mutuo; el cuerpo sólo lee y escribe en la base (la bitácora va después del commit). hz:6aeee04e:D1: la segunda es «Sucursales» de una persona (tope de usuarios + fichas); también sólo toca la base y la bitácora va después del commit."
+    },
+    "src/routes/dashboard/storesAnalysis.routes.ts#(module)": {
+      "etiqueta": "store-team-venues",
+      "cantidad": 1,
+      "nota": "hz:6aeee04e:D1: «Sucursales» de una persona desde el análisis de tiendas: candado del tope de usuarios y luego fichas; la red repite un cruce con otra edición. El cuerpo sólo toca la base; la bitácora va después del commit."
+    },
+    "src/services/dashboard/fifoBatch.service.ts#quarantineBatch": {
+      "etiqueta": "quarantineBatch",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. La bitácora va después del commit."
+    },
+    "src/services/dashboard/fifoBatch.service.ts#releaseBatchFromQuarantine": {
+      "etiqueta": "releaseBatchFromQuarantine",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. La bitácora va después del commit."
+    },
+    "src/services/dashboard/interVenueTransfer.service.ts#dispatchInterVenueTransfer": {
+      "etiqueta": "dispatchInterVenueTransfer",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. «replayed» sale del retorno."
+    },
+    "src/services/dashboard/interVenueTransfer.service.ts#receiveInterVenueTransfer": {
+      "etiqueta": "receiveInterVenueTransfer",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. «replayed» sale del retorno."
+    },
+    "src/services/inventory/reverseSalePosting.service.ts#reverseSalePosting": {
+      "etiqueta": "reverseSalePosting",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 (candados de inventario): lotes antes que insumo, como la venta; la red repite un cruce residual entre insumos. El vale SALE se bloquea primero (la cerca del descuento lo tiene). El log sale en quien llama."
+    },
     "src/controllers/dashboard/referrals/referrals.controller.ts#generateCustomerCodeHandler": {
       "etiqueta": "generateCustomerCodeHandler",
       "cantidad": 1,
@@ -582,10 +686,35 @@
       "etiqueta": "activarCuentaEnDb",
       "cantidad": 1
     },
+    "src/jobs/giftCardReconciliation.job.ts#entregarPaquetesDeFolioEnDb": {
+      "etiqueta": "entregarPaquetesDeFolioEnDb",
+      "cantidad": 1
+    },
+    "src/jobs/giftCardReconciliation.job.ts#recalcularCasoDelPaqueteEnDb": {
+      "etiqueta": "recalcularCasoDelPaqueteEnDb",
+      "cantidad": 1
+    },
+    "src/services/creditPacks/devolucionPorFuera.ts#registrarDevolucionPorFuera": {
+      "etiqueta": "registrarDevolucionPorFuera",
+      "cantidad": 1
+    },
+    "src/services/moneyCases/casosDelVigilante.ts#revisarCasosVencidosDelPaquete": {
+      "etiqueta": "revisarCasosVencidosDelPaquete",
+      "cantidad": 1
+    },
+    "src/services/creditPacks/puertaDelPaquete.ts#decidirEnElFolio": {
+      "etiqueta": "decidirEnElFolio",
+      "cantidad": 1
+    },
     "src/mcp/tools/customers.ts#registerCustomerTools": {
       "etiqueta": "registerCustomerTools",
       "cantidad": 2,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
+    },
+    "src/services/reservation/checkIn.service.ts#deshacerLlegada": {
+      "etiqueta": "undoCheckIn",
+      "cantidad": 1,
+      "nota": "hz:nube0000:na59c6c6 (antes hz:ca384958:D4, una en el panel y otra en el MCP): deshacer la llegada quita su sello y cancela su cuenta en la misma transacción; candado del cliente, fila de la reserva, cuenta y núcleo de reversa. El aviso a las cajas sale después del commit."
     },
     "src/services/aggregators/core/bookingIngestion.service.ts#ingestBookingRequested": {
       "etiqueta": "ingestBookingRequested",
@@ -666,11 +795,6 @@
       "etiqueta": "decideCustomerApprovalFromDashboard",
       "cantidad": 1
     },
-    "src/services/dashboard/customer.dashboard.service.ts#deleteCustomer": {
-      "etiqueta": "deleteCustomer",
-      "cantidad": 1,
-      "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
-    },
     "src/services/dashboard/customer.dashboard.service.ts#settleCustomerBalance": {
       "etiqueta": "settleCustomerBalance",
       "cantidad": 1,
@@ -739,15 +863,20 @@
       "etiqueta": "adjustPoints",
       "cantidad": 1
     },
-    "src/services/dashboard/loyalty.dashboard.service.ts#expireOldPoints": {
-      "etiqueta": "expireOldPoints",
-      "cantidad": 1,
-      "nota": "Hoy es $transaction([…]) en arreglo: pasa a callback con las dos escrituras sobre tx (r5 #3)."
-    },
     "src/services/dashboard/manualPayment.service.ts#createManualPayment": {
       "etiqueta": "createManualPayment",
       "cantidad": 1,
       "nota": "Lo de afuera al retorno (R65 b, repetirNoDuplica): sesionState, replayed, metricsState, loyaltyOrderId, loyaltyCustomerId, loyaltyOrderTotal, loyaltyShouldEarn, metricsCustomerIds, postingState."
+    },
+    "src/services/dashboard/menu.dashboard.service.ts#deleteModifier": {
+      "etiqueta": "deleteModifier",
+      "cantidad": 1,
+      "nota": "hz:5fad4f26:D10 (Codex r3 #2): no escribe tablas de beneficios; se repite si se cruza con la conversión de un demo (cleanDemoData), sin esperar la fila del negocio."
+    },
+    "src/services/dashboard/menu.dashboard.service.ts#updateModifier": {
+      "etiqueta": "updateModifier",
+      "cantidad": 1,
+      "nota": "hz:5fad4f26:D10 (Codex r3 #2): no escribe tablas de beneficios; se repite si se cruza con la conversión de un demo (cleanDemoData), sin esperar la fila del negocio. El platillo a ligar se relee ya con el grupo."
     },
     "src/services/dashboard/order.dashboard.service.ts#cancelarCuentaSinCobrar": {
       "etiqueta": "cancelarCuentaSinCobrar",
@@ -759,6 +888,10 @@
     },
     "src/jobs/ventas-cobrar-abandonadas.job.ts#anularVentaDeCobrarAbandonada": {
       "etiqueta": "anularVentaDeCobrarAbandonada",
+      "cantidad": 1
+    },
+    "src/jobs/abandoned-orders-cleanup.job.ts#liberarComboNoCobrado": {
+      "etiqueta": "liberarComboNoCobrado",
       "cantidad": 1
     },
     "src/services/dashboard/order.dashboard.service.ts#deleteOrder": {
@@ -802,6 +935,11 @@
     },
     "src/services/dashboard/reservation.dashboard.service.ts#createReservation": {
       "etiqueta": "createReservation",
+      "cantidad": 1,
+      "serializable": true
+    },
+    "src/services/dashboard/reservation.dashboard.service.ts#rescheduleClassReservation": {
+      "etiqueta": "rescheduleClassReservation",
       "cantidad": 1,
       "serializable": true
     },
@@ -915,10 +1053,6 @@
       "etiqueta": "revisarCortesiaPendiente",
       "cantidad": 1
     },
-    "src/services/mobile/creditPack.mobile.service.ts#fulfillCreditPackPurchaseFromPayment": {
-      "etiqueta": "fulfillCreditPackPurchaseFromPayment",
-      "cantidad": 1
-    },
     "src/services/mobile/creditPack.mobile.service.ts#sellPackInPerson": {
       "etiqueta": "sellPackInPerson",
       "cantidad": 1
@@ -943,6 +1077,11 @@
     "src/services/mobile/order.mobile.service.ts#createOrderWithItems": {
       "etiqueta": "createOrderWithItems",
       "cantidad": 1
+    },
+    "src/services/mobile/order.mobile.service.ts#deshacerSiempre": {
+      "etiqueta": "cotizarComboEnVentaNueva",
+      "cantidad": 1,
+      "nota": "Rumbo A del combo (hz:ca384958:D3): la cotización del combo en una venta nueva. Corre el alta real (crearVentaDeMostradorEnTx con folio COTIZACION-<cuid> y el cupón sin su candado) y el canje, y se deshace SIEMPRE lanzando el centinela SimulacroDelAlta (no es una traba: sale al primer intento; si regresara sin lanzar, 500). Como simularLaCadena: techosDeLaSimulacionEnTx (lock_timeout 200 ms, statement_timeout 500 ms) y SIMULACION.transaccion { maxWait: 300, timeout: 800 }; el lugar del semáforo SIMULACION lo toma cotizarComboEnVentaNueva ANTES de abrirla y lo suelta al salir. Un solo cuerpo (cotizarEnTx), con su tx de parámetro."
     },
     "src/services/mobile/order.mobile.service.ts#executeExchangeInTransaction": {
       "etiqueta": "executeExchangeInTransaction",
@@ -985,6 +1124,11 @@
       "etiqueta": "removeOrderDiscount",
       "cantidad": 1
     },
+    "src/services/mobile/order.mobile.service.ts#respuestaGuardadaDelCombo": {
+      "etiqueta": "respuestaGuardadaDelCombo",
+      "cantidad": 1,
+      "nota": "S5 (hz:ca384958:D3): el reintento de una venta con combo lee su petición guardada bajo el candado de la venta (Venue → Order, lockExistingOrderForPayment) y sólo LEE (orden, cobros, resultado del premio): no escribe ni canjea."
+    },
     "src/services/mobile/order.mobile.service.ts#returnGiftBalanceAndCancelOrder": {
       "etiqueta": "returnGiftBalanceAndCancelOrder",
       "cantidad": 1
@@ -997,10 +1141,20 @@
       "etiqueta": "splitOrderItems",
       "cantidad": 1
     },
+    "src/services/mobile/sync.mobile.service.ts#cerrarReservaDeSeparar": {
+      "etiqueta": "cerrarReservaDeSeparar",
+      "cantidad": 1,
+      "nota": "hz:cf2c4372:D4: cierra la reserva de una separación con llave que no pasó por su escritor (rechazada antes, o interrumpida). Sólo toma la llave de la separación (el primer candado de separar) y su reserva; dentro usa un mapa desechable y el acuse que se contesta se arma después del commit."
+    },
+    "src/services/mobile/sync.mobile.service.ts#cuentaDeLaLlave": {
+      "etiqueta": "cuentaDeLaLlave",
+      "cantidad": 1,
+      "nota": "hz:cf2c4372:D4: el efectivo tardío pregunta cómo terminó una separación. Sólo toma su llave (el primer candado de separar) y LEE; no escribe nada y la suelta antes de cobrar."
+    },
     "src/services/mobile/order.mobile.service.ts#terminarVentaDeMostrador": {
       "etiqueta": "terminarVentaDeMostrador",
-      "cantidad": 1,
-      "nota": "D19 (encargo 5b78aa): la suma del uso de los descuentos de la venta, después del commit; su transacción sólo toma filas Discount ascendentes."
+      "cantidad": 2,
+      "nota": "D19 (encargo 5b78aa): la suma del uso de los descuentos de la venta, después del commit; su transacción sólo toma filas Discount ascendentes. hz:b0c28cec:D17: la segunda, después de todas las sumas, sólo pone el id del descuento en la fila del importe libre (OrderDiscount con SKIP LOCKED; la referencia toma KEY SHARE de Discount), sin efectos fuera de la base."
     },
     "src/services/onboarding/demoCleanup.service.ts#cleanDemoData": {
       "etiqueta": "cleanDemoData",
@@ -1043,6 +1197,26 @@
       "etiqueta": "createOnlineOrder",
       "cantidad": 1
     },
+    "src/services/online-ordering/alLlegar/cancelar.service.ts#cancelarGuardado": {
+      "etiqueta": "cancelarGuardado",
+      "cantidad": 1,
+      "nota": "Pedir sin caja prendida (Task 5): cancelar un pedido guardado (caja, panel, MCP o la clienta) con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado), así un cancelar que cruza con «Ya llegó» espera la misma fila. El reloj se lee bajo el candado. Sólo el que gana escribe: status + cerradoAt y su ActivityLog con el mismo tx. Ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#convertir": {
+      "etiqueta": "yaLlego",
+      "cantidad": 1,
+      "nota": "F12 4b: «Ya llegó» convierte el pedido guardado en el folio normal (llave guardado:<id> → admisión → FOR UPDATE del guardado) y canjea por crearCuentaEnTx, con los candados de la creación de la tienda. Lo de afuera (cierre en $0, Wallet) sale de su retorno, después del commit. 4c2: después del canje revisa la ficha (fichaSirve, FOR SHARE de Customer: Discount → Customer, como el escritor de hoy); si no sirve y no quedan beneficios elegidos, la misma apertura se repite una vez sin ficha. Permisos 4d-2: con el PIN de un gerente, al final gasta su PermissionOverride y toma FOR SHARE la membresía del gerente (membresiasVivasEnTx), como el PIN del descuento de la venta de la TPV; `yaLlego` es el envoltorio sin transacción que reconoce el reenvío del mismo PIN."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#cerrarSinConvertir": {
+      "etiqueta": "cerrarSinConvertir",
+      "cantidad": 1,
+      "nota": "Rumbo A (reemplaza a releerBajoCandado): «cóbralo como venta nueva» con los candados de «Ya llegó» (tomarGuardado: llave guardado:<id> → admisión → FOR UPDATE del guardado). Si ya no espera, contesta lo que le pasó sin escribir; si sigue vivo, lo cierra (status CANCELADO, cerradoAt, desenlaceDeCierre) y escribe su ActivityLog con el mismo tx. Nada con el prisma global dentro. Ninguna tabla protegida."
+    },
+    "src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal": {
+      "etiqueta": "cambioDeTotal",
+      "cantidad": 1,
+      "nota": "F12 4c1: la prueba revertida de CAMBIO_DE_TOTAL. Cada vuelta (a lo más 4; con FICHA_INACTIVA, 5) es su propia transacción con los candados de «Ya llegó» (llave guardado:<id> → admisión → FOR UPDATE del guardado), corre crearCuentaEnTx sin R2 ni cierre en $0, revisa la ficha (FOR SHARE de Customer, después del canje) y se deshace siempre lanzando PruebaRevertida o FichaInactiva: nada queda escrito."
+    },
     "src/services/online-ordering/transitions.service.ts#casTransition": {
       "etiqueta": "casTransition",
       "cantidad": 1
@@ -1081,6 +1255,12 @@
       "etiqueta": "mintNormalAppointmentHold",
       "cantidad": 1,
       "serializable": true
+    },
+    "src/services/reservation/citaPorPagar.service.ts#guardarCitaPorPagar": {
+      "etiqueta": "abrirCitaPorPagar",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:ea4f509b:D7: el orden del alta de una cita: lockAppointmentVenue → SlotHold FOR UPDATE → actualiza el apartado e inserta la cita por pagar. No toca tablas protegidas; la etiqueta es la de la operación pública (abrirCitaPorPagar)."
     },
     "src/services/shared/cuponDeLaVenta.ts#finalizeCouponsForOrder": {
       "etiqueta": "finalizeCouponsForOrder",
@@ -1140,6 +1320,15 @@
       "etiqueta": "redeemStampReward",
       "cantidad": 1
     },
+    "src/services/wallet/redeemStampReward.service.ts#vistaPreviaDelCanje": {
+      "etiqueta": "vistaPreviaDelCanje",
+      "cantidad": 1,
+      "nota": "D1 (dirección A): el MISMO canje en una transacción que siempre se deshace (SimulacroDelCanje); no escribe nada fuera de la base."
+    },
+    "src/services/wallet/selloDeLlegada.service.ts#sellarLlegada": {
+      "etiqueta": "sellarLlegada",
+      "cantidad": 1
+    },
     "src/services/wallet/stampLedger.service.ts#adjustStamps": {
       "etiqueta": "adjustStamps",
       "cantidad": 1
@@ -1180,6 +1369,180 @@
     },
     "src/services/public/customerPortal.public.service.ts#listarMisTarjetas": {
       "etiqueta": "listarMisTarjetas",
+      "cantidad": 1
+    },
+    "src/services/dashboard/loyalty.dashboard.service.ts#updateLoyaltyConfig": {
+      "etiqueta": "updateLoyaltyConfig",
+      "cantidad": 1,
+      "nota": "D27: decide el reloj del vencimiento (pointsExpireSince) con la fila de LoyaltyConfig tomada; no escribe tablas protegidas."
+    },
+    "src/services/loyalty/vencimientoDePuntos.ts#vencerPuntosDelCliente": {
+      "etiqueta": "vencerPuntosDelCliente",
+      "cantidad": 1,
+      "nota": "D27: advisory del cliente → Customer FOR UPDATE → LoyaltyConfig FOR SHARE; EXPIRE, saldo y ActivityLog en la misma transacción."
+    },
+    "src/services/reservation/checkIn.service.ts#enTxDelKiosco": {
+      "etiqueta": "enTxDelKiosco",
+      "cantidad": 1
+    },
+    "src/services/reservation/checkIn.service.ts#abrirOrden": {
+      "etiqueta": "abrirOrden",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:fa9494ad:D14: la cuenta de la llegada nace con el anticipo pagado en línea ya aplicado; cerrar esa cuenta (settleStandalonePaymentInTx) pide una transacción que también repita el 40P01."
+    },
+    "src/services/dashboard/fifoBatch.service.ts#deductStockFIFO": {
+      "etiqueta": "deductStockFIFO",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta de un insumo suelto; sólo escribe en la base."
+    },
+    "src/services/dashboard/fifoBatch.service.ts#markExpiredBatches": {
+      "etiqueta": "markExpiredBatches",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Caducar un lote: lote → insumo como la venta, el saldo baja con decremento; la bitácora va después del commit."
+    },
+    "src/services/dashboard/productInventoryIntegration.service.ts#deductSimpleStock": {
+      "etiqueta": "deductSimpleStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta de un producto por pieza; la bitácora del negativo va después del commit."
+    },
+    "src/services/mobile/areaTicketV7.mobile.service.ts#issueAreaTicket": {
+      "etiqueta": "issueAreaTicket",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:090f52b0:D3: el vale que cobra otra caja baja el inventario al emitirse; toma insumo → lote y la venta normal lote → insumo. Sólo escribe en la base; la bitácora de la emisión va después del commit."
+    },
+    "src/services/mobile/inventory.mobile.service.ts#confirmStockCount": {
+      "etiqueta": "confirmStockCount",
+      "cantidad": 2,
+      "serializable": true,
+      "nota": "hz:7dc9092c:D16 (familia 1 «A» de hz:a66e7173:D1): confirmar un conteo repite sola cada línea víctima de un 40P01. Insumo: withSerializableRetry con reintentarInterbloqueo (insumo FOR UPDATE → lotes NOWAIT; el lote con crearLoteEnTx, sin bitácora). Producto: withDeadlockRetry (sucursal → tienda → pareja → Inventory, §10.3). Los cuerpos sólo escriben en la base; `base` sale en el retorno; bitácora, alerta de stock y aviso a Shopify van después del commit."
+    },
+    "src/services/dashboard/purchaseOrder.service.ts#recibirOrdenUnaVez": {
+      "etiqueta": "receivePurchaseOrder",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. El lote se crea sin bitácora (crearLoteEnTx); STOCK_BATCH_CREATED va después del commit."
+    },
+    "src/services/dashboard/purchaseOrder.service.ts#updatePurchaseOrderItemStatus": {
+      "etiqueta": "updatePurchaseOrderItemStatus",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La bitácora del renglón nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/purchaseOrder.service.ts#receiveAllItems": {
+      "etiqueta": "receiveAllItems",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La bitácora de los renglones nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/purchaseOrder.service.ts#receiveNoItems": {
+      "etiqueta": "receiveNoItems",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La bitácora de los renglones nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/rawMaterial.service.ts#ajustarUnaVez": {
+      "etiqueta": "adjustStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Entrada manual: el lote sin bitácora (crearLoteEnTx); STOCK_BATCH_CREATED va después del commit."
+    },
+    "src/services/dashboard/rawMaterial.service.ts#deductStockForRecipe": {
+      "etiqueta": "deductStockForRecipe",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta por receta; la traza nace en el intento y sale en su retorno."
+    },
+    "src/services/dashboard/supplierInvoiceInventory.service.ts#confirmSupplierInvoiceInventory": {
+      "etiqueta": "confirmSupplierInvoiceInventory",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La bitácora de los renglones nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/inventory/inventoryPosting.service.ts#applyCustomerReturnPosting": {
+      "etiqueta": "applyCustomerReturnPosting",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Una transacción por línea de la devolución; sólo escribe en la base."
+    },
+    "src/services/mobile/purchase-order.mobile.service.ts#recibirUnaVez": {
+      "etiqueta": "receiveStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Recepción desde el POS: la orden bloqueada y revisada; la bitácora nace en el intento y sale en su retorno (asientos)."
+    },
+    "src/services/dashboard/inventoryRestock.service.ts#restockItem": {
+      "etiqueta": "restockItem",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Devolver al inventario lo reembolsado (producto por pieza); sólo escribe en la base."
+    },
+    "src/services/dashboard/productInventory.service.ts#adjustInventoryStock": {
+      "etiqueta": "adjustInventoryStock",
+      "cantidad": 1,
+      "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. Entrada o ajuste de piezas del DASHBOARD (Codex r3 #1: se cruzaba con una devolución de cliente); la bitácora va después del commit."
+    },
+    "src/services/inventory/produccion.service.ts#registrarProduccion": {
+      "etiqueta": "registrarProduccion",
+      "cantidad": 1,
+      "nota": "hz:ddfcd1d0:D4 (Registrar producción): la corrida se crea primero (su llave única frena el repetido) y luego los insumos FOR UPDATE en orden de id, después sus lotes; un cruce con una venta lo repite entero. Sólo escribe en la base; la bitácora va después del commit."
+    },
+    "src/services/inventory/produccion.service.ts#deshacerProduccion": {
+      "etiqueta": "deshacerProduccion",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:ddfcd1d0:D4 (Deshacer producción): withSerializableRetry con reintentarInterbloqueo; la corrida FOR UPDATE → insumos FOR UPDATE en orden de id → sus lotes (deductStockFIFOInTx). Sólo escribe en la base; la bitácora va después del commit."
+    },
+    "src/services/mobile/order.mobile.service.ts#updateOrderDetails": {
+      "etiqueta": "updateOrderDetails",
+      "cantidad": 1,
+      "nota": "hz:1b1ff063:D1 (cambiar la clienta de una cuenta abierta): quitar lo que sólo era de la titular que sale devuelve usos de Discount, puntos (Customer, LoyaltyTransaction) y premios de sellos. La bitácora y el aviso a las cajas van después del commit, con lo que devuelve el intento ganador."
+    },
+    "src/services/mobile/order.mobile.service.ts#attachCustomerToOrder": {
+      "etiqueta": "attachCustomerToOrder",
+      "cantidad": 1,
+      "nota": "hz:1b1ff063:D1 (cambiar la clienta de una cuenta abierta): quitar lo que sólo era de la titular que sale devuelve usos de Discount, puntos (Customer, LoyaltyTransaction) y premios de sellos. La bitácora y el aviso a las cajas van después del commit, con lo que devuelve el intento ganador."
+    },
+    "src/services/dashboard/juntarFichas.service.ts#planearJunta": {
+      "etiqueta": "planearJunta",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13: «sólo ver» de juntar fichas: transacción de sólo lectura, sin candados ni escrituras."
+    },
+    "src/services/dashboard/juntarFichas.service.ts#juntarFichas": {
+      "etiqueta": "juntarFichas",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13: candado (negocio, cliente) de todas las fichas del grupo en orden de id y su fila FOR UPDATE, luego revisa y aplica. El cuerpo sólo toca la base; el aviso inmediato al pase va después del commit (el durable se encola dentro)."
+    },
+    "src/services/customers/eliminarCliente.ts#eliminarCliente": {
+      "etiqueta": "eliminarCliente",
+      "cantidad": 1,
+      "nota": "hz:575c6f3a:D1: la baja, su freno y su bitácora en una sola transacción."
+    },
+    "src/services/credits/cambiarVencimiento.ts#cambiarVencimiento": {
+      "etiqueta": "cambiarVencimiento",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:c222f6db:D2: ficha (FOR SHARE) → saldos → compra; el cuerpo sólo toca la base y su bitácora va en la misma transacción."
+    },
+    "src/services/dashboard/reservationWaitlist.service.ts#addToWaitlist": {
+      "etiqueta": "addToWaitlist",
+      "cantidad": 1
+    },
+    "src/services/dashboard/classSession.dashboard.service.ts#addAttendee": {
+      "etiqueta": "addAttendee",
+      "cantidad": 1,
+      "serializable": true
+    },
+    "src/services/referrals/referralCapture.service.ts#captureReferral": {
+      "etiqueta": "captureReferral",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r7 #2): toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta) y decide y guarda el referido en la misma transacción: una junta en curso termina antes. El cuerpo sólo lee y escribe la base (el programa, el código, el historial de la ficha que quedó y el referido); nada sale fuera."
+    },
+    "src/services/referrals/referralCapture.service.ts#validateReferralCode": {
+      "etiqueta": "validateReferralCode",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r9 #1, r10 #1): la validación del código (el descuento del POS) toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta) y lee con el tx: si la junta está a medias, la espera. Sólo lee la base; nada sale fuera."
+    },
+    "src/services/referrals/referralCapture.service.ts#forceOverrideReferral": {
+      "etiqueta": "forceOverrideReferral",
+      "cantidad": 1,
+      "nota": "hz:95925cb6:D13 (Codex r11): el referido que fuerza el gerente toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta), decide «es ella misma» con la ficha que quedó y guarda el referido y su bitácora con el tx. Sólo toca la base."
+    },
+    "src/services/customers/importar/importarClientas.ts#importarClientas": {
+      "etiqueta": "importarClientas",
       "cantidad": 1
     }
   },

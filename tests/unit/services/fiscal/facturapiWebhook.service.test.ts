@@ -12,11 +12,14 @@ import {
   urlDelWebhook,
   firmaValida,
   asegurarWebhooksFaltantes,
+  defaultAsegurarFaltantesDeps,
   urlPublicaDelEntorno,
   EVENTOS_DEL_WEBHOOK,
   type AsegurarWebhookDeps,
   type ProcesarAvisoDeps,
 } from '../../../../src/services/fiscal/facturapiWebhook.service'
+
+import { prismaMock } from '../../../__helpers__/setup'
 
 const BASE = 'https://api.avoqado.io'
 const URL_E1 = `${BASE}/api/v1/webhooks/facturapi/e1`
@@ -370,5 +373,17 @@ describe('asegurarWebhooksFaltantes', () => {
     const r = await asegurarWebhooksFaltantes({ baseUrl: () => undefined, findSinWebhook, asegurar: jest.fn() })
     expect(findSinWebhook).not.toHaveBeenCalled()
     expect(r).toEqual({ revisados: 0, creados: 0, errores: 0 })
+  })
+
+  // hz:b0c28cec:D2 — Facturapi no acepta la llave de la organización hasta que tiene CSD: un emisor recién conectado
+  // fallaba cada hora con «La API key proporcionada no es válida» y, con 10 así, los demás nunca llegaban a su turno.
+  it('sólo busca emisores que ya subieron su CSD', async () => {
+    prismaMock.fiscalEmisor.findMany.mockResolvedValueOnce([{ id: 'e1' }])
+    expect(await defaultAsegurarFaltantesDeps().findSinWebhook()).toEqual(['e1'])
+    expect(prismaMock.fiscalEmisor.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { provider: 'FACTURAPI', providerKeyEnc: { not: null }, webhookId: null, csdStatus: { not: 'NONE' } },
+      }),
+    )
   })
 })

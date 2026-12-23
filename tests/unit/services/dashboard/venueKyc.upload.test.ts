@@ -134,3 +134,30 @@ describe('🔴 full-testing 26-sep: negar el KYC de un negocio ajeno deja rastro
     )
   })
 })
+
+describe('🔴 el DUEÑO de la organización sin ficha en el local (hz:34572469:D1)', () => {
+  const orgMock = (prisma as unknown as { staffOrganization: { findFirst: jest.Mock } }).staffOrganization
+
+  it('sube sus documentos con membresía OWNER activa de ESA organización', async () => {
+    givenVenue({ staff: [], organizationId: 'org-1' })
+    orgMock.findFirst.mockResolvedValue({ id: 'so-1' })
+    await expect(upload()).resolves.toBeDefined()
+    expect(orgMock.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ staffId: 'user-1', organizationId: 'org-1', role: 'OWNER' }) }),
+    )
+  })
+
+  it('sin membresía de dueño sigue en 403', async () => {
+    givenVenue({ staff: [], organizationId: 'org-1' })
+    orgMock.findFirst.mockResolvedValue(null)
+    await expect(upload()).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('desde «Ver como» no pasa por ser dueña', async () => {
+    givenVenue({ staff: [], organizationId: 'org-1' })
+    orgMock.findFirst.mockResolvedValue({ id: 'so-1' })
+    await expect(
+      uploadSingleKycDocument('venue-1', 'user-1', 'comprobanteDomicilioUrl', file, 'OWNER', { isImpersonating: true }),
+    ).rejects.toMatchObject({ statusCode: 403 })
+  })
+})

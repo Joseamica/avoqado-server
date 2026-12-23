@@ -8,6 +8,7 @@ import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { UserRole } from '../../services/dashboard/table-access-control.service'
 import { getUserAccess, type ImpersonationAccessOverride } from '../../services/access/access.service'
+import { rolVigente } from '../../services/access/rolVigente'
 
 const CREATE_PRODUCT_ACTION_COMMAND_PREFIX = '__AIOPS_CREATE_PRODUCT__:'
 type SensitiveRiskLevel = 'none' | 'medium' | 'high' | 'critical'
@@ -175,7 +176,7 @@ const resolveAuthenticatedVenueContext = async (
       venueId: req.authContext.venueId,
       userId: req.authContext.userId,
     })
-    throw new ForbiddenError('No se encontró información del venue activo')
+    throw new ForbiddenError('No se encontró información de la sucursal activa')
   }
 
   if (options?.expectedVenueSlug && currentVenueRecord.slug !== options.expectedVenueSlug) {
@@ -191,7 +192,7 @@ const resolveAuthenticatedVenueContext = async (
         receivedSlug: options.expectedVenueSlug,
         userId: req.authContext.userId,
       })
-      throw new ForbiddenError('El venue seleccionado no existe o no está disponible.')
+      throw new ForbiddenError('La sucursal seleccionada no existe o no está disponible.')
     }
 
     try {
@@ -221,14 +222,24 @@ const resolveAuthenticatedVenueContext = async (
         userId: req.authContext.userId,
         error: error instanceof Error ? error.message : String(error),
       })
-      throw new ForbiddenError('No tienes acceso al venue seleccionado.')
+      throw new ForbiddenError('No tienes acceso a la sucursal seleccionada.')
     }
+  }
+
+  // hz:0817eb11:D6: el SUPERADMIN del token (24 h) abre lo sensible, no redacta datos personales y trae hasta 5,000 filas.
+  // Lo confirma la base: quien ya no es superadmin sigue con el rol que SÍ tiene hoy, y quien ya no tiene acceso se corta.
+  // Los demás roles no consultan nada extra (el token ya los acota igual que antes).
+  let role: string = req.authContext.role
+  if (role === 'SUPERADMIN') {
+    const vigente = await rolVigente(req.authContext)
+    if (!vigente) throw new ForbiddenError('Tu sesión ya no tiene acceso a este negocio.')
+    role = vigente
   }
 
   return {
     venueId: req.authContext.venueId,
     userId: req.authContext.userId,
-    role: req.authContext.role,
+    role,
     venueSlug: currentVenueRecord.slug,
   }
 }
@@ -310,10 +321,10 @@ export const processTextToSqlQuery = async (req: Request, res: Response, next: N
       res.json({
         success: true,
         data: {
-          response: 'No puedo acceder a información de otra sucursal. Solo puedo responder con datos del venue activo en tu sesión.',
+          response: 'No puedo acceder a información de otra sucursal. Solo puedo responder con datos de la sucursal activa en tu sesión.',
           suggestions: [
             'Muéstrame el inventario de esta sucursal',
-            '¿Cuántas recetas tengo en este venue?',
+            '¿Cuántas recetas tengo en esta sucursal?',
             'Dame las alertas de inventario de esta sucursal',
           ],
           metadata: {

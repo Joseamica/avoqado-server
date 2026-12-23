@@ -13,14 +13,17 @@ import { cancelDeliveryOrder } from '@/services/delivery-channels/core/cancelDel
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { reverseSalePosting } from '@/services/inventory/reverseSalePosting.service'
 import { findLiveTerminalCharge } from '@/services/shared/orderCancelGuard'
+import { notificarConciliacionDeReparto } from '@/services/shared/avisoDeRappiEfectivo'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 jest.mock('@/services/inventory/reverseSalePosting.service', () => ({ reverseSalePosting: jest.fn() }))
 jest.mock('@/services/shared/orderCancelGuard', () => ({ findLiveTerminalCharge: jest.fn() }))
+jest.mock('@/services/shared/avisoDeRappiEfectivo', () => ({ notificarConciliacionDeReparto: jest.fn() }))
 
 const mockLog = logAction as jest.Mock
 const mockReverse = reverseSalePosting as jest.Mock
 const mockCobroVivo = findLiveTerminalCharge as jest.Mock
+const mockAviso = notificarConciliacionDeReparto as jest.Mock
 
 /** La orden tal como la lee la cancelación ANTES del candado. */
 const ordenLeida = (status = 'CONFIRMED') => ({
@@ -47,6 +50,32 @@ describe('cancelDeliveryOrder', () => {
     ;(prisma.payment.aggregate as jest.Mock).mockResolvedValue({ _count: { _all: 0 }, _sum: {} })
     mockCobroVivo.mockResolvedValue(null)
     mockReverse.mockResolvedValue({ outcome: 'REVERSED', movements: 1 })
+    ;(prisma.cfdi.findFirst as jest.Mock).mockReset().mockResolvedValue(null)
+    mockAviso.mockReset().mockResolvedValue(undefined)
+  })
+
+  // hz:e1c9f36f:D4, Codex r6 #1: la búsqueda de la factura iba DENTRO de la cancelación; si fallaba, el pedido seguía vivo en la cocina.
+  it('🔴 si falla la búsqueda de la factura, el pedido igual se cancela y sale de la cocina', async () => {
+    ;(prisma.cfdi.findFirst as jest.Mock).mockRejectedValue(new Error('la base no contesta'))
+    await expect(cancelDeliveryOrder('392625', 'RAPPI' as never, 'qa')).resolves.toEqual({ outcome: 'CANCELLED', orderId: 'ord1' })
+    expect(prisma.kdsOrder.deleteMany).toHaveBeenCalled()
+    expect(mockReverse).toHaveBeenCalledTimes(1)
+  })
+
+  // Codex r6 #4: si el proceso moría tras cancelar y antes del aviso, el reintento del evento ya no avisaba. El aviso no se repite solo.
+  it.each([
+    ['ya CANCELLED antes del candado', () => (prisma.order.findFirst as jest.Mock).mockResolvedValue(ordenLeida('CANCELLED'))],
+    ['CANCELLED bajo el candado', () => (prisma.order.findUnique as jest.Mock).mockResolvedValue({ status: 'CANCELLED' })],
+  ])('🔴 la cancelación repetida (%s) vuelve a avisar de la factura', async (_n, preparar) => {
+    preparar()
+    ;(prisma.cfdi.findFirst as jest.Mock).mockResolvedValue({ serie: 'A', folio: '7' })
+    expect((await cancelDeliveryOrder('392625', 'RAPPI' as never, 'qa')).outcome).toBe('ALREADY_CANCELLED')
+    expect(mockAviso).toHaveBeenCalledWith({
+      motivo: 'DELIVERY_CANCELLED_AFTER_INVOICE',
+      venueId: 'v1',
+      orderId: 'ord1',
+      detalle: 'Pedido A1, factura A-7.',
+    })
   })
 
   it('🔴 dos cancelaciones a la vez: la segunda relee CANCELLED bajo el candado y NO escribe otra vez', async () => {
@@ -59,11 +88,13 @@ describe('cancelDeliveryOrder', () => {
     // Bajo el candado de fila de la orden (el mismo de la ingesta y del cobro), y releída con él en la mano.
     expect((prisma.$queryRaw as jest.Mock).mock.calls.some(esCandadoDeFila)).toBe(true)
     expect(prisma.order.findUnique).toHaveBeenCalledWith({ where: { id: 'ord1' }, select: { status: true } })
-    // Nada se escribe dos veces: ni el estado, ni la cocina, ni la bitácora, ni el stock.
+    // Nada se escribe dos veces: ni el estado, ni la cocina, ni la bitácora.
     expect(prisma.order.update).not.toHaveBeenCalled()
     expect(prisma.kdsOrder.deleteMany).not.toHaveBeenCalled()
     expect(mockLog).not.toHaveBeenCalled()
-    expect(mockReverse).not.toHaveBeenCalled()
+    // La devolución del stock SÍ se vuelve a pedir (hz:a66e7173:D1): es idempotente (su UNIQUE y el vale ya cancelado no
+    // devuelven dos veces) y es lo que cancela el vale de la venta si la primera murió entre la orden y la devolución.
+    expect(mockReverse).toHaveBeenCalledTimes(1)
   })
 
   it('la primera cancelación: candado → relectura → CANCELLED → cocina vacía, stock devuelto y UNA línea de bitácora', async () => {
@@ -98,6 +129,18 @@ describe('cancelDeliveryOrder', () => {
     expect(r).toEqual({ outcome: 'ALREADY_CANCELLED', orderId: 'ord1' })
     expect(prisma.$transaction).not.toHaveBeenCalled()
     expect(mockLog).not.toHaveBeenCalled()
+    // El aviso repetido reintenta la devolución (idempotente): cubre el proceso que murió antes de devolver.
+    expect(mockReverse).toHaveBeenCalledWith(expect.objectContaining({ venueId: 'v1', orderId: 'ord1' }))
+  })
+
+  it('🔴 si la devolución truena, la cancelación sigue firme y se grita (no se propaga)', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue(ordenLeida('CANCELLED'))
+    mockReverse.mockRejectedValue(new Error('se cayó la base'))
+
+    await expect(cancelDeliveryOrder('77645', 'UBER_EATS' as never, 'cancelado por Uber')).resolves.toEqual({
+      outcome: 'ALREADY_CANCELLED',
+      orderId: 'ord1',
+    })
   })
 
   it('sin la orden: ORDER_NOT_FOUND, sin escribir nada (la cancelación que se adelanta al pedido)', async () => {

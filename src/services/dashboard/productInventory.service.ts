@@ -1,8 +1,10 @@
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import AppError from '../../errors/AppError'
 import { Prisma, MovementType, RawMaterialMovementType } from '@prisma/client'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
+import { DECIMALES_DEL_COSTO_POR_UNIDAD } from '../inventory/decimalesDelCosto'
 
 /**
  * Product Inventory Service
@@ -71,7 +73,10 @@ export async function adjustInventoryStockInTx(
   // camino legítimo hacia negativo es la venta. El throw dentro de la tx
   // revierte el increment.
   if (newStock.lessThan(0) && previousStock.greaterThanOrEqualTo(0)) {
-    throw new AppError(`Insufficient stock. Current: ${previousStock}, Requested adjustment: ${data.quantity}`, 400)
+    throw new AppError(
+      `No alcanza el inventario: hay ${previousStock} y el ajuste quita ${previousStock.sub(newStock)}. Si alguien vendió o ajustó mientras tanto, actualiza la pantalla.`,
+      400,
+    )
   }
 
   await tx.inventoryMovement.create({
@@ -83,7 +88,8 @@ export async function adjustInventoryStockInTx(
       newStock,
       reason: data.reason,
       reference: data.reference,
-      unitCost: waste ? waste.unitCostSnapshot : data.unitCost ? new Prisma.Decimal(data.unitCost) : undefined,
+      // El 0 es un dato (hz:b269897f:D10): una entrada sin costo (muestra, regalo) guarda $0, no «sin costo».
+      unitCost: waste ? waste.unitCostSnapshot : data.unitCost != null ? new Prisma.Decimal(data.unitCost) : undefined,
       supplier: data.supplier,
       createdBy: staffId,
       // Sólo la merma agrega estas llaves: sin `waste` el objeto queda idéntico
@@ -92,7 +98,8 @@ export async function adjustInventoryStockInTx(
     },
   })
 
-  // Update Product.cost if this is a PURCHASE with unitCost
+  // Update Product.cost if this is a PURCHASE with unitCost. A propósito un costo de 0 NO pisa el costo del producto:
+  // una muestra gratis dejaría sus márgenes en 100 %.
   if (data.type === 'PURCHASE' && data.unitCost) {
     await tx.product.update({
       where: { id: productId },
@@ -149,22 +156,28 @@ export async function adjustInventoryStock(
   // D2 (Codex r2 #2): la cantidad se redondea a los 3 decimales de la columna ANTES de sumar, para que el saldo anterior que se
   // reconstruye (nuevo − cantidad) sea el de verdad y la guardia anti-negativos no se engañe con lo que Postgres redondea.
   const ajuste = { ...data, quantity: new Prisma.Decimal(data.quantity).toDecimalPlaces(3) }
-  const { previousStock, newStock } = await prisma.$transaction(async tx => {
-    // D2 (Codex r3 #6): si el asistente pasó el producto a receta y BORRÓ la fila entre la primera lectura y aquí, la escritura no
-    // encuentra la fila (P2025): es el mismo «ya no cuenta piezas» (400), no un error del servidor que el panel trataría como «en duda».
-    const resultado = await adjustInventoryStockInTx(tx, productId, inventory, ajuste, staffId).catch((error: unknown) => {
-      if ((error as { code?: unknown } | null)?.code === 'P2025') throw new AppError(`Product ${productId} does not use QUANTITY tracking`, 400)
-      throw error
-    })
-    const vigente = await tx.product.findFirst({
-      where: { id: productId, venueId },
-      select: { trackInventory: true, inventoryMethod: true, deletedAt: true },
-    })
-    if (!vigente?.trackInventory || vigente.inventoryMethod !== 'QUANTITY' || vigente.deletedAt) {
-      throw new AppError(`Product ${productId} does not use QUANTITY tracking`, 400)
-    }
-    return resultado
-  })
+  // Un cruce con una devolución o una venta del mismo producto (40P01) repite la transacción completa (hz:a66e7173:D1, Codex r3 #1):
+  // sólo escribe en la base; la bitácora va después.
+  const { previousStock, newStock } = await withDeadlockRetry(
+    async tx => {
+      // D2 (Codex r3 #6): si el asistente pasó el producto a receta y BORRÓ la fila entre la primera lectura y aquí, la escritura no
+      // encuentra la fila (P2025): es el mismo «ya no cuenta piezas» (400), no un error del servidor que el panel trataría como «en duda».
+      const resultado = await adjustInventoryStockInTx(tx, productId, inventory, ajuste, staffId).catch((error: unknown) => {
+        if ((error as { code?: unknown } | null)?.code === 'P2025')
+          throw new AppError(`Product ${productId} does not use QUANTITY tracking`, 400)
+        throw error
+      })
+      const vigente = await tx.product.findFirst({
+        where: { id: productId, venueId },
+        select: { trackInventory: true, inventoryMethod: true, deletedAt: true },
+      })
+      if (!vigente?.trackInventory || vigente.inventoryMethod !== 'QUANTITY' || vigente.deletedAt) {
+        throw new AppError(`Product ${productId} does not use QUANTITY tracking`, 400)
+      }
+      return resultado
+    },
+    { etiqueta: 'adjustInventoryStock' },
+  )
 
   logger.info(`✅ Inventory adjusted for product ${productId}: ${previousStock} → ${newStock}`, {
     venueId,
@@ -418,6 +431,18 @@ function renglonDeProducto(m: ProductMovementRow) {
   }
 }
 
+/**
+ * El costo unitario de un movimiento de insumo: el suyo (costImpact ÷ cantidad, a los decimales del costo guardado), porque el
+ * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre.
+ */
+function costoUnitarioDelMovimiento(m: RawMovementRow): number {
+  const impacto = m.costImpact?.toNumber()
+  const cantidad = m.quantity.toNumber()
+  if (impacto == null || cantidad === 0) return m.rawMaterial.costPerUnit.toNumber()
+  // En decimal, no en punto flotante: $600.40 ÷ 128,000 = 0.004690625 justo y en flotante bajaba a 0.00469062 (Codex D1 código r12 #4).
+  return new Prisma.Decimal(impacto).div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Prisma.Decimal.ROUND_HALF_UP).toNumber()
+}
+
 /** Un renglón del Historial a partir de un movimiento de INSUMO. */
 function renglonDeInsumo(m: RawMovementRow) {
   return {
@@ -429,7 +454,7 @@ function renglonDeInsumo(m: RawMovementRow) {
     type: m.type as string,
     quantity: m.quantity.toNumber(),
     unit: m.unit as string,
-    cost: m.rawMaterial.costPerUnit.toNumber(),
+    cost: costoUnitarioDelMovimiento(m),
     // `costImpact` ya viene firmado desde el movimiento; si falta, se deriva
     // de la cantidad (que también lleva signo). Una merma CON folio usa SÓLO
     // el costo del propio movimiento (su lote): el ajuste directo sin lotes no

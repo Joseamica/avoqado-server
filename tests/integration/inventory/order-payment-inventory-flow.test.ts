@@ -130,8 +130,8 @@ describe('Order → Payment → Inventory Flow Integration', () => {
     // revertía a PENDING — con el dinero físico ya cobrado, eso dejaba al
     // cajero con la cuenta abierta y al cliente ya pagado. Ahora: el cobro se
     // registra SIEMPRE, la orden queda COMPLETED, y el faltante de la receta
-    // viaja como aviso estructurado (el FIFO de insumos sigue sin deducir en
-    // corto — ese drift queda auditado, no escondido).
+    // viaja como aviso estructurado. Desde D14 (2-dic) la receta también se
+    // descuenta en corto: el insumo queda en negativo, que es la señal de descuadre.
     it('records the payment and keeps the order COMPLETED even when recipe stock is insufficient', async () => {
       // Setup: Product with limited stock
       const category = await prisma.menuCategory.create({
@@ -181,25 +181,30 @@ describe('Order → Payment → Inventory Flow Integration', () => {
       expect(settledOrder?.paymentStatus).toBe('PAID')
       expect(settledOrder?.completedAt).not.toBeNull()
 
-      // …y el faltante viaja como aviso estructurado, no como rechazo.
+      // …y el faltante viaja como aviso estructurado, no como rechazo. Desde D14 (founder, 2-dic: «Sí, que reste») la
+      // receta SÍ se descuenta aunque falte insumo: el aviso dice que el inventario se descontó y hay que revisarlo.
       expect(result.inventoryWarning).toBeDefined()
-      expect(result.inventoryWarning.inventoryDeducted).toBe(false)
+      expect(result.inventoryWarning.inventoryDeducted).toBe(true)
 
-      // Verify no inventory was deducted (still 5 KG)
+      // El lote de 5 KG se agotó y los otros 5 KG salieron sin lote: el insumo queda en −5.
       const finalBatch = await prisma.stockBatch.findFirst({
         where: { venueId: testData.venue.id },
         orderBy: { createdAt: 'desc' },
       })
-      expect(parseFloat(finalBatch!.remainingQuantity.toString())).toBe(5)
+      expect(parseFloat(finalBatch!.remainingQuantity.toString())).toBe(0)
+      const insumo = await prisma.rawMaterial.findUniqueOrThrow({ where: { id: scenario.rawMaterial.id } })
+      expect(parseFloat(insumo.currentStock.toString())).toBe(-5)
 
-      // Verify no movement records were created
       const movements = await prisma.rawMaterialMovement.findMany({
         where: {
           venueId: testData.venue.id,
           type: 'USAGE',
         },
       })
-      expect(movements.length).toBe(0)
+      expect(movements.map(m => [m.batchId === null ? 'sin lote' : 'lote', parseFloat(m.quantity.toString())]).sort()).toEqual([
+        ['lote', -5],
+        ['sin lote', -5],
+      ])
     })
   })
 

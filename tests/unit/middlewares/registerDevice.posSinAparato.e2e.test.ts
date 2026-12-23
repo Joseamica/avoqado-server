@@ -4,7 +4,7 @@
  * fabricado no pueden: que la marca `origen` sobrevive la verificación del JWT y que el negocio de la ruta se ve al terminar.
  */
 jest.mock('@/utils/tokenRevocation', () => ({ isJtiRevoked: jest.fn().mockResolvedValue(false) }))
-jest.mock('@/services/auth/sessionCache', () => ({ isSessionAliveCached: jest.fn().mockResolvedValue(true) }))
+jest.mock('@/services/auth/sessionCache', () => ({ estadoDeSesionCached: jest.fn().mockResolvedValue({ viva: true, motivo: null }) }))
 jest.mock('@/utils/passwordChangeGuard', () => ({
   motivoDeSesionInvalidada: jest.fn().mockResolvedValue(null),
   mensajeDeCorte: jest.fn(() => 'corte'),

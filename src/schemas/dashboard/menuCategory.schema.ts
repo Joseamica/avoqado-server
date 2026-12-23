@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { existingId } from '../common/existingId.schema'
+import { AREA_MAX } from '../../services/menus/areaDeReportes'
 
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/ // HH:mm format
 const DAYS_OF_WEEK = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const
@@ -74,6 +75,9 @@ export const CreateMenuCategorySchema = z.object({
 
     // Estación de impresión (ruteo de comandas)
     printStationId: z.string().min(1, 'La estación es requerida').nullable().optional(),
+
+    // Área para reportes (hz:5fad4f26:D1): opcional; vacía o null = sin área. El servicio reusa la equivalente que ya exista.
+    reportArea: z.string().trim().max(AREA_MAX, `El área no puede tener más de ${AREA_MAX} caracteres`).nullable().optional(),
   }),
   params: z.object({
     venueId: z.string().cuid('El ID del negocio no es válido'),

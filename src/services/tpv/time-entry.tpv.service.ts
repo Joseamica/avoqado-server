@@ -366,39 +366,52 @@ export async function clockOut(params: ClockOutParams) {
   })
 }
 
+/** De quién es la checada (para tomar SU candado); la lectura que decide se repite ya con el candado. */
+function personaDeLaChecada(timeEntryId: string, venueId: string, staffId?: string) {
+  return prisma.timeEntry.findFirst({
+    where: { id: timeEntryId, venueId, ...(staffId ? { staffId } : {}) },
+    select: { staffId: true },
+  })
+}
+
 /**
  * Start a break
  */
 export async function startBreak(params: BreakParams) {
   const { timeEntryId, staffId, venueId } = params
 
-  // Acotada al venue del token. `staffId` sólo si el cliente lo mandó: con `undefined`
-  // Prisma lo ignora, y eso es lo que hacía que antes el filtro fuera un no-op.
-  const timeEntry = await prisma.timeEntry.findFirst({
-    where: {
-      id: timeEntryId,
-      venueId,
-      ...(staffId ? { staffId } : {}),
-      status: TimeEntryStatus.CLOCKED_IN,
-    },
-    include: {
-      breaks: true,
-    },
-  })
+  const persona = await personaDeLaChecada(timeEntryId, venueId, staffId)
+  if (!persona) throw new BadRequestError('Registro no encontrado o no válido para descanso')
 
-  if (!timeEntry) {
-    throw new BadRequestError('Registro no encontrado o no válido para descanso')
-  }
+  // Codex r8 #36: bajo el candado de la persona, el MISMO del POS y del kiosco: quien escribe el descanso va en fila y esta
+  // lectura ya ve lo que el otro guardó (antes el POS podía terminar un descanso mientras la TPV abría otro en medio).
+  const updatedTimeEntry = await conCandadoDeEntrada(venueId, persona.staffId, async tx => {
+    // Acotada al venue del token. `staffId` sólo si el cliente lo mandó: con `undefined`
+    // Prisma lo ignora, y eso es lo que hacía que antes el filtro fuera un no-op.
+    const timeEntry = await tx.timeEntry.findFirst({
+      where: {
+        id: timeEntryId,
+        venueId,
+        ...(staffId ? { staffId } : {}),
+        status: TimeEntryStatus.CLOCKED_IN,
+      },
+      include: {
+        breaks: true,
+      },
+    })
 
-  // Check if there's already an active break
-  const activeBreak = timeEntry.breaks.find(brk => brk.endTime === null)
-  if (activeBreak) {
-    throw new BadRequestError('Ya hay un descanso en progreso')
-  }
+    if (!timeEntry) {
+      throw new BadRequestError('Registro no encontrado o no válido para descanso')
+    }
 
-  // Condicional: si el cierre automático («salida olvidada» o la hora fija) la cerró entre la lectura y aquí, el descanso no
-  // la deja ON_BREAK con salida puesta (Codex r1 #9: el checador la veía abierta y nadie la volvía a cerrar).
-  const updatedTimeEntry = await prisma.$transaction(async tx => {
+    // Check if there's already an active break
+    const activeBreak = timeEntry.breaks.find(brk => brk.endTime === null)
+    if (activeBreak) {
+      throw new BadRequestError('Ya hay un descanso en progreso')
+    }
+
+    // Condicional: si el cierre automático («salida olvidada» o la hora fija) la cerró entre la lectura y aquí, el descanso no
+    // la deja ON_BREAK con salida puesta (Codex r1 #9: el checador la veía abierta y nadie la volvía a cerrar).
     const { count } = await tx.timeEntry.updateMany({
       where: { id: timeEntryId, status: TimeEntryStatus.CLOCKED_IN, clockOutTime: null },
       data: { status: TimeEntryStatus.ON_BREAK },
@@ -429,35 +442,40 @@ export async function startBreak(params: BreakParams) {
 export async function endBreak(params: BreakParams) {
   const { timeEntryId, staffId, venueId } = params
 
-  // Acotada al venue del token. `staffId` sólo si el cliente lo mandó: con `undefined`
-  // Prisma lo ignora, y eso es lo que hacía que antes el filtro fuera un no-op.
-  const timeEntry = await prisma.timeEntry.findFirst({
-    where: {
-      id: timeEntryId,
-      venueId,
-      ...(staffId ? { staffId } : {}),
-      status: TimeEntryStatus.ON_BREAK,
-    },
-    include: {
-      breaks: true,
-    },
-  })
-
-  if (!timeEntry) {
-    throw new BadRequestError('Registro no encontrado o no en descanso')
-  }
-
-  // Find active break
-  const activeBreak = timeEntry.breaks.find(brk => brk.endTime === null)
-  if (!activeBreak) {
-    throw new BadRequestError('No hay descanso activo')
-  }
-
-  // Primero la checada y luego el descanso: el mismo orden que la salida automática y la de campo. Al revés, si caían a la
-  // vez, Postgres abortaba una por interbloqueo y esto devolvía 500 (hz:4c64c58b:D2). Y condicional: si otra salida la
-  // cerró entre la lectura y aquí, no se revive como CLOCKED_IN. La hora se toma ANTES: esperar un candado no es descanso.
+  // La hora se toma ANTES: esperar un candado no es descanso.
   const fin = new Date()
-  return prisma.$transaction(async tx => {
+  const persona = await personaDeLaChecada(timeEntryId, venueId, staffId)
+  if (!persona) throw new BadRequestError('Registro no encontrado o no en descanso')
+
+  // Codex r8 #36: bajo el candado de la persona, el MISMO del POS y del kiosco (ver startBreak).
+  return conCandadoDeEntrada(venueId, persona.staffId, async tx => {
+    // Acotada al venue del token. `staffId` sólo si el cliente lo mandó: con `undefined`
+    // Prisma lo ignora, y eso es lo que hacía que antes el filtro fuera un no-op.
+    const timeEntry = await tx.timeEntry.findFirst({
+      where: {
+        id: timeEntryId,
+        venueId,
+        ...(staffId ? { staffId } : {}),
+        status: TimeEntryStatus.ON_BREAK,
+      },
+      include: {
+        breaks: true,
+      },
+    })
+
+    if (!timeEntry) {
+      throw new BadRequestError('Registro no encontrado o no en descanso')
+    }
+
+    // Un descanso que otro aparato abrió mientras se esperaba el candado no es el que se quiso terminar (como el POS, r6 #36).
+    const activeBreak = timeEntry.breaks.find(brk => brk.endTime === null)
+    if (!activeBreak || activeBreak.startTime > fin) {
+      throw new BadRequestError('No hay descanso activo')
+    }
+
+    // Primero la checada y luego el descanso: el mismo orden que la salida automática y la de campo. Al revés, si caían a la
+    // vez, Postgres abortaba una por interbloqueo y esto devolvía 500 (hz:4c64c58b:D2). Y condicional: si otra salida la
+    // cerró entre la lectura y aquí, no se revive como CLOCKED_IN.
     const { count } = await tx.timeEntry.updateMany({
       where: { id: timeEntryId, status: TimeEntryStatus.ON_BREAK, clockOutTime: null },
       data: { status: TimeEntryStatus.CLOCKED_IN },

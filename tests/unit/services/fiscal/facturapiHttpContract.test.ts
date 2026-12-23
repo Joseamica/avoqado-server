@@ -123,3 +123,52 @@ describe('contrato HTTP de timbrado', () => {
     expect(cuerpo).toContain('"factor":"Exento","withholding":false,"base":50}')
   })
 })
+
+// hz:b0c28cec:D1 — el SDK de Facturapi tira un `Error(message)` sin status ni code, y el panel terminaba en «Error interno». La
+// subida del CSD va por `fetch` (igual que el timbrado) para conservar el `code` estable con el que se explica el rechazo.
+describe('contrato HTTP de la subida del CSD', () => {
+  let fetchMock: jest.SpyInstance
+  beforeEach(() => {
+    fetchMock = jest.spyOn(global, 'fetch')
+  })
+  afterEach(() => fetchMock.mockRestore())
+  const subir = () =>
+    new FacturapiProvider('sk_user_fake').uploadCsd({
+      providerOrgId: 'org 1',
+      cerBase64: Buffer.from('CER').toString('base64'),
+      keyBase64: Buffer.from('KEY').toString('base64'),
+      csdPassword: 'secreta',
+    })
+
+  it('PUT multipart a /organizations/{id}/certificate con cer, key y password, y devuelve el vencimiento', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: 'org1', certificate: { expires_at: '2030-01-01T00:00:00.000Z' } })))
+    expect(await subir()).toEqual({ csdExpiresAt: new Date('2030-01-01T00:00:00.000Z') })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://www.facturapi.io/v2/organizations/org%201/certificate')
+    expect(init.method).toBe('PUT')
+    expect(init.headers).toEqual({ Authorization: 'Bearer sk_user_fake' })
+    expect(init.signal).toBeDefined()
+    const form = init.body as FormData
+    expect(Buffer.from(await (form.get('cer') as Blob).arrayBuffer()).toString()).toBe('CER')
+    expect(Buffer.from(await (form.get('key') as Blob).arrayBuffer()).toString()).toBe('KEY')
+    expect(form.get('password')).toBe('secreta')
+  })
+
+  it('sin vencimiento en la respuesta ⇒ csdExpiresAt null', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ id: 'org1', certificate: {} })))
+    expect(await subir()).toEqual({ csdExpiresAt: null })
+  })
+
+  it.each([
+    [400, 'private_key_password_incorrect', 'The private key password is incorrect.'],
+    [400, 'csd_required', 'The certificate is not a CSD. Make sure you are not sending a FIEL.'],
+    [500, null, 'Facturapi HTTP 500'],
+  ])('HTTP %s ⇒ ProviderHttpError con status, code y mensaje del PAC', async (status, code, message) => {
+    fetchMock.mockResolvedValue(
+      new Response(code ? JSON.stringify({ ok: false, status, code, message }) : '<html>Bad gateway</html>', { status }),
+    )
+    const err = await subir().catch(e => e)
+    expect(err).toBeInstanceOf(ProviderHttpError)
+    expect(err).toMatchObject({ status, code, message })
+  })
+})

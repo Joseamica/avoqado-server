@@ -96,7 +96,10 @@ describe('menu.tpv.controller — getProducts (mismo sobre que dashboard + catal
 
     await (controller.getProducts as any)(req, mockRes(), jest.fn())
 
-    expect(getProductsMock).toHaveBeenCalledWith('venue-a', expect.any(Object))
+    // D2: el tercer argumento es la foto de la base (o nada); lo que se cuida aquí es el negocio de params.
+    expect(getProductsMock).toHaveBeenCalledTimes(1)
+    expect(getProductsMock.mock.calls[0][0]).toBe('venue-a')
+    expect(getProductsMock.mock.calls[0][1]).toEqual(expect.any(Object))
   })
 
   // REGRESSION: errores del servicio se propagan a next(), no se tragan como 200

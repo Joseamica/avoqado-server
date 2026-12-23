@@ -2,8 +2,9 @@
  * Nightly Sales Summary Email Job
  *
  * Daily cron job that sends sales summary emails to venue admins and owners.
- * Runs at 07:02 Mexico City time and reports YESTERDAY's full calendar day of each venue, in the venue's zone
- * (D17, founder 16-nov-2026: in the morning with yesterday complete, like Square and Toast).
+ * Runs at 07:02 Mexico City time and reports YESTERDAY's full BUSINESS day of each venue, in the venue's zone
+ * (D17, founder 16-nov-2026: in the morning with yesterday complete, like Square and Toast). The business day runs from 4:00 a. m.
+ * to 1 ms before 4:00 a. m. of the next day (hz:117e7d39:D6, `diaDeNegocio.ts`): a 1:30 a. m. sale belongs to the day before.
  *
  * What it does:
  * 1. Finds all active venues
@@ -22,20 +23,23 @@ import { sqlCuentaQueEsVenta } from '../services/dashboard/salesSummaryPoblacion
 import emailService from '../services/email.service'
 import { sqlRangoHoraRealSql } from '../services/shared/horaRealDelAparato'
 import { NotificationType, Prisma, StaffRole, VenueStatus } from '@prisma/client'
-import { lineModifiersSql, lineRevenueAsChargedSql } from '../services/dashboard/lineRevenue'
 import { sqlImpuestoQueSeCobraAparte } from '../services/shared/orderBalance'
+import { repartirPorCategoria } from '../services/shared/ventasPorCategoria'
 import { sqlOrdenSinTarjetas } from '../services/giftCards/giftCardMarks'
+import { sqlPaymentIsNotReservationPrepayment } from '../services/reservation/reservationPrepaymentMarks'
 import { FRONTEND_URL } from '../config/env'
 import { zonaValida } from '../utils/datetime'
-import { firstInstantOfDay, venueCivilDate } from '../utils/venueDateKeys'
+import { HORA_DE_CORTE, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../utils/diaDeNegocio'
+import { addCivilDays } from '../utils/venueDateKeys'
 import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
+import { SIN_ALMACENES } from '../services/venueSalesGuard'
 
 // ============================================================
 // Types
 // ============================================================
 
-/** Qué día de calendario del negocio reporta el correo: el de `now` o el anterior. */
+/** Qué día de negocio reporta el correo: el de `now` o el anterior. */
 export type NightlyReportDay = 'today' | 'yesterday'
 
 /**
@@ -195,6 +199,8 @@ export class NightlySalesSummaryJob {
               status: {
                 in: [VenueStatus.ACTIVE, VenueStatus.TRIAL],
               },
+              // hz:ddfcd1d0:D5: un almacén no vende; no se le escribe «hoy vendiste $0».
+              ...SIN_ALMACENES,
             },
             select: {
               id: true,
@@ -311,8 +317,10 @@ export class NightlySalesSummaryJob {
             venueTimezone: timezone,
             venueCurrency: venue.currency || 'MXN',
             reportDate,
-            businessHoursStart: '', // Not tracked per venue yet
-            businessHoursEnd: '',
+            // El horario del día de negocio que cubre (hallazgo #15): «4:00 a. m. - 3:59 a. m. del día siguiente» junto a la fecha, como la
+            // leyenda del panel (hz:117e7d39:D6).
+            businessHoursStart: horaDelReloj(HORA_DE_CORTE, '00'),
+            businessHoursEnd: `${horaDelReloj((HORA_DE_CORTE + 23) % 24, '59')} del día siguiente`,
             dashboardUrl: `${FRONTEND_URL}/venues/${venue.slug}`,
             // Nightly job never passes paymentMethod, so order-derived metrics
             // (grossSales/items/etc.) are guaranteed non-null at runtime —
@@ -432,18 +440,20 @@ export class NightlySalesSummaryJob {
 // Helper Functions
 // ============================================================
 
+/** «4:00 a. m.» de una hora 0-23 del reloj del negocio, como la escribe el correo. */
+const horaDelReloj = (hora: number, minutos: string) => `${hora % 12 || 12}:${minutos} ${hora < 12 ? 'a. m.' : 'p. m.'}`
+
 /**
- * D17: the windows of the nightly email, as calendar days in the venue's zone, whatever the zone of the process.
+ * D17 + D6: the windows of the nightly email, as BUSINESS days in the venue's zone (hz:117e7d39:D6), whatever the zone of the
+ * process: from `HORA_DE_CORTE` (4:00 a. m.) to 1 ms before 4:00 a. m. of the next day, the same cut as the dashboard and the AI.
  *
  * The old code formatted the venue's date and parsed «MM/DD/YYYY 00:00:00» back with `new Date`, which reads it in the
  * PROCESS zone: in production (UTC) a Mexico City «today» ran from 18:00 of the day before to 17:59. The day arithmetic
- * here is on the civil date (UTC calendar math, no hours), so a DST day lasts its real 23 or 25 hours and «last week»
- * lands on that day's own midnight.
+ * here is on the business date (UTC calendar math, no hours), so a DST night lasts its real 23 or 25 hours and «last week»
+ * lands on that day's own 4:00 a. m.
  *
- * A day starts at the first instant whose civil date in the zone is that day and ends 1 ms before the next one starts
- * (inclusive window; 00:00:00.000 to 23:59:59.999 wherever midnight exists). Consecutive days are contiguous and never
- * overlap in any IANA zone (Codex r1): where midnight does not exist (Santiago, Havana, Beirut) the day starts at the jump,
- * and a repeated hour before midnight belongs only to the day it shows.
+ * Consecutive days are contiguous and never overlap in any IANA zone (Codex r1): `inicioDelDiaDeNegocio` takes the first
+ * instant of the cut, and a day ends 1 ms before the next one starts.
  */
 export function nightlyReportWindows(
   now: Date,
@@ -451,12 +461,11 @@ export function nightlyReportWindows(
   day: NightlyReportDay,
 ): { reportDay: ReportWindow; previousDay: ReportWindow; sameDayLastWeek: ReportWindow; reportDate: Date } {
   const tz = zonaValida(timezone)
-  const hoy = venueCivilDate(now, tz)
-  const llave = (offset: number) => new Date(Date.UTC(hoy.year, hoy.month - 1, hoy.day + offset)).toISOString().slice(0, 10)
-  const dia = (offset: number): ReportWindow => ({
-    start: new Date(firstInstantOfDay(llave(offset), tz)),
-    end: new Date(firstInstantOfDay(llave(offset + 1), tz) - 1),
-  })
+  const hoy = hoyDeNegocio(tz, now)
+  const dia = (offset: number): ReportWindow => {
+    const fecha = addCivilDays(hoy, offset)
+    return { start: inicioDelDiaDeNegocio(fecha, tz), end: finDelDiaDeNegocio(fecha, tz) }
+  }
   const base = day === 'today' ? 0 : -1
   const reportDay = dia(base)
   return {
@@ -520,91 +529,35 @@ export function reconcileCategoryBreakdown(
   return rows
 }
 
-/** Items sold on a line: 0 once the delivery provider removed it. */
-const lineUnitsCountSql = `(CASE WHEN oi."removedAt" IS NULL THEN oi.quantity ELSE 0 END)`
-/** Price × units sold + modifiers, before any discount (removed or not): the fallback weight. */
-const lineListValueSql = `(oi."unitPrice" * COALESCE(oi."weightQuantity", oi.quantity) + ${lineModifiersSql()})`
-
 /**
  * Get sales breakdown by category — every category, net desc (`reconcileCategoryBreakdown` folds the tail). Bounded by
  * the venue's own categories (one row each).
  *
  * D21 (Codex r1 #1, #2): each ORDER's net — the same one the headline sums, subtotal − LEAST(discount, subtotal) + the IVA
- * charged on top — is shared out to its categories in proportion to what each line earned (`lineRevenueAsChargedSql`). The lines
- * alone do not add up to the order when the discount lives only on the order (a Rappi/Uber promotion the venue pays, an
- * account discount from before the per-line split) or when a weighed line was rounded when charged (2 × 0.333 kg at
- * $199.99 charged $133.20, the lines say $133.19). Square shares order discounts the same way. Cents are rounded so the
- * categories add up exactly to the orders' net (largest remainder).
- *
- * A line the delivery provider removed sold no ITEMS, but it keeps its weight: the order's subtotal still has it and its
- * refund takes it back out in «Devoluciones», like the headline. Without it, its value would land on the other lines.
- * A cortesía weighs 0. When the lines earned nothing between them but the order charged something, the order is shared by
- * list value instead; an order whose every line is a cortesía cannot be shared and is left out, like an order with no lines.
+ * charged on top — is shared out to its categories; how it is shared lives in `repartirPorCategoria` (the POS cash-drawer
+ * closeout shares the same way). An order that cannot be shared (no lines, or every line a cortesía) is left out.
  */
 export async function getCategoryBreakdown(
   venueId: string,
   startDate: Date,
   endDate: Date,
 ): Promise<Array<{ name: string; itemsSold: number; netSales: number }>> {
-  const result = await prisma.$queryRaw<Array<{ name: string; items_sold: unknown; net_sales: unknown }>>`
-    WITH lines AS (
+  const categories = await repartirPorCategoria(prisma, {
+    nombre: Prisma.sql`COALESCE(c.name, 'Sin categorizar')`,
+    cuentas: Prisma.sql`
       SELECT
-        oi."orderId" AS order_id,
-        COALESCE(c.name, 'Sin categorizar') AS name,
-        ${Prisma.raw(lineUnitsCountSql)} AS quantity,
-        -- A cortesía earned nothing (Codex r2 #1: a comped combo piece reads $101 in the line formula): weight 0.
-        CASE WHEN oi."isCortesia" THEN 0 ELSE ${Prisma.raw(lineRevenueAsChargedSql())} END AS revenue,
-        CASE WHEN oi."isCortesia" THEN 0 ELSE ${Prisma.raw(lineListValueSql)} END AS list_value,
-        o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS order_net
-      FROM "OrderItem" oi
-      JOIN "Order" o ON oi."orderId" = o.id
-      LEFT JOIN "Product" p ON oi."productId" = p.id
-      LEFT JOIN "MenuCategory" c ON p."categoryId" = c.id
+        o.id AS order_id,
+        o.subtotal - LEAST(o."discountAmount", o.subtotal) + ${Prisma.raw(sqlImpuestoQueSeCobraAparte('o'))} AS importe
+      FROM "Order" o
       WHERE o."venueId" = ${venueId}
         AND ${sqlRangoHoraRealSql('o', startDate, endDate)} -- D93: la hora real, la misma del resumen de arriba
         -- D21: the SAME orders as the headline net sales (getSalesSummary «1. Gross Sales»): it counted PENDING and DELETED
         -- orders and gift-card sales, which the headline does not (27 orders, $5,455.50 too many in av-db-25).
         -- D6 (21-nov-2026): and only the collected ones (base de caja): an open account is «Sin cobrar», not a sale.
         AND ${Prisma.raw(sqlCuentaQueEsVenta('o'))}
-    ),
-    shared AS (
-      SELECT
-        name, quantity, revenue, list_value, order_net,
-        SUM(revenue) OVER (PARTITION BY order_id) AS order_revenue,
-        SUM(list_value) OVER (PARTITION BY order_id) AS order_list_value
-      FROM lines
-    )
-    SELECT
-      name,
-      COALESCE(SUM(quantity), 0) AS items_sold,
-      COALESCE(SUM(CASE
-        WHEN order_revenue > 0 THEN order_net * revenue / order_revenue
-        -- Codex r2 #2: lines that earned ~0 between them (weighed lines rounded when charged, a discount of almost all)
-        -- still sold what the order charged: share it by list value.
-        WHEN order_list_value > 0 THEN order_net * list_value / order_list_value
-        ELSE 0
-      END), 0) AS net_sales
-    FROM shared
-    GROUP BY name
-    ORDER BY net_sales DESC
-  `
-
-  // Largest remainder: round each category down to the cent, then hand the missing cents to the biggest fractions, so
-  // Σ categories = the orders' net to the cent (rounding each one on its own could leave a cent over or short).
-  const exact = result.map(r => Number(r.net_sales) * 100)
-  const floors = exact.map(Math.floor)
-  let missing = Math.round(exact.reduce((s, v) => s + v, 0)) - floors.reduce((s, v) => s + v, 0)
-  for (const i of exact.map((_, i) => i).sort((a, b) => exact[b] - floors[b] - (exact[a] - floors[a]))) {
-    if (missing <= 0) break
-    floors[i] += 1
-    missing -= 1
-  }
-
-  return result.map((r, i) => ({
-    name: r.name,
-    itemsSold: Number(r.items_sold),
-    netSales: floors[i] / 100,
-  }))
+    `,
+  })
+  return categories.map(c => ({ name: c.nombre, itemsSold: c.unidades, netSales: c.total }))
 }
 
 /**
@@ -740,6 +693,8 @@ export async function getOrderSourcesBreakdown(
     JOIN "Order" o ON o.id = p."orderId"
     WHERE p."venueId" = ${venueId}
       AND p.type = 'REFUND'
+      -- hz:fa9494ad:D14 (Codex c2 #5): the reverse of «Deshacer llegada» returns no money, like the headline.
+      AND ${sqlPaymentIsNotReservationPrepayment('p')}
       AND ${sqlRangoHoraRealSql('p', startDate, endDate)}
       AND o.status NOT IN ('CANCELLED', 'DELETED')
       AND ${sqlOrdenSinTarjetas('o.id')}

@@ -289,7 +289,13 @@ describe('PaymentLink Service', () => {
       ).rejects.toThrow(/cliente/i)
       expect(prismaMock.paymentLink.create).not.toHaveBeenCalled()
       expect(prismaMock.customer.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'customer-A', venueId: VENUE_ID, active: true } }),
+        expect.objectContaining({
+          where: {
+            venueId: VENUE_ID,
+            active: true,
+            OR: [{ id: 'customer-A' }, { juntadas: { some: { id: 'customer-A', venueId: VENUE_ID } } }],
+          },
+        }),
       )
     })
 

@@ -161,3 +161,16 @@ describe('Al entrar, el aparato se da de alta ANTES de contestar', () => {
     expect(__tamanoDelCacheDeAparatos()).toBeLessThanOrEqual(10_000)
   })
 })
+
+// hz:ddfcd1d0:D5 · CEDIS fase 0 (S12): la respuesta de renovar suma `marcasDeSucursal` (nuevo, opcional) y conserva lo de siempre.
+describe('refresh · las marcas de venta de sus sucursales', () => {
+  it('🔴 responde marcasDeSucursal además de los tokens', async () => {
+    const marcasDeSucursal = [{ venueId: VENUE, operationalRole: 'CEDIS', salesEnabled: false }]
+    refreshAccessTokenMock.mockResolvedValue({ accessToken: 'a', refreshToken: 'r', staffId: STAFF, venueId: VENUE, marcasDeSucursal })
+    const r = res([])
+
+    await refresh(req({ refreshToken: 'r' }), r, next)
+
+    expect(r.json).toHaveBeenCalledWith({ success: true, accessToken: 'a', refreshToken: 'r', marcasDeSucursal })
+  })
+})

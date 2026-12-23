@@ -128,6 +128,27 @@ describe('sales_by_payment_method — gross vs net, venue-local window', () => {
   })
 })
 
+describe('sales_by_payment_method — día de negocio (hz:117e7d39:D6)', () => {
+  afterEach(() => jest.useRealTimers())
+
+  it('🔴 «el 5» va de las 4:00 a. m. del 5 a las 3:59:59.999 del 6: cuenta el cobro de la 1:30 a. m. del 6', async () => {
+    mockFetch.mockResolvedValue([])
+    const out = parse(await call('sales_by_payment_method', { venueId: 'v1', fromDate: '2026-12-05', toDate: '2026-12-05' }))
+    for (const [, filtros] of mockFetch.mock.calls) {
+      expect((filtros.fromDate as Date).toISOString()).toBe('2026-12-05T10:00:00.000Z')
+      expect((filtros.toDate as Date).toISOString()).toBe('2026-12-06T09:59:59.999Z')
+    }
+    expect(out.window).toEqual({ from: '2026-12-05T10:00:00.000Z', to: '2026-12-06T09:59:59.999Z', timezone: 'America/Mexico_City' })
+  })
+
+  it('sin fechas, a la 1:30 a. m. del 6: los 7 días de negocio anteriores y hoy de negocio (el 5)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-06T07:30:00.000Z'), doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] })
+    mockFetch.mockResolvedValue([])
+    const out = parse(await call('sales_by_payment_method', { venueId: 'v1' }))
+    expect(out.window).toEqual({ from: '2026-11-28T10:00:00.000Z', to: '2026-12-06T09:59:59.999Z', timezone: 'America/Mexico_City' })
+  })
+})
+
 describe('sales_by_payment_method · tarjetas de regalo', () => {
   // r1 (Fix 1): grossCollected es la vista de DINERO (lo que entró: la carga de una tarjeta se queda en su método real y lo pagado
   // con saldo NO es dinero nuevo); netSales es la vista de VENTAS (sin la carga; lo pagado con saldo como GIFT_CARD).
