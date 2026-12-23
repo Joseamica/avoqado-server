@@ -645,13 +645,20 @@ describe('a qué hora entró la comanda', () => {
       expect(await comandas(orderId)).toHaveLength(1)
     })
 
-    it('si se cancela con el abono ya devuelto, sale de la cocina', async () => {
+    it('si la venta se cancela, su comanda sale de la cocina', async () => {
       const orderId = await venta(hace(8), DE_LA_APP)
       await cobrar(orderId, { amount: MITAD })
       expect(await comandas(orderId)).toHaveLength(1)
       await retirar(orderId)
       expect(await comandas(orderId)).toEqual([])
       expect(await canceladas(orderId)).toHaveLength(1)
+    })
+
+    it('dos cajas cobran su mitad a la vez: una sola comanda', async () => {
+      const orderId = await venta(hace(8), DE_LA_APP)
+      await Promise.all([cobrar(orderId, { amount: MITAD }), tarjeta(orderId, { amount: MITAD })])
+      expect((await comandas(orderId)).map(k => k.items.map(i => i.quantity))).toEqual([[1]])
+      expect(await estado(orderId)).toEqual({ paymentStatus: 'PAID', kitchenPendingAt: null })
     })
 
     it.each([
@@ -768,6 +775,19 @@ describe('a qué hora entró la comanda', () => {
       await otroPago(orderId, { createdAt: hace(1) })
       await barrer(orderId)
       expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([suya])
+    })
+
+    it('un producto que se agregó después del primer pago no nace atrasado: la hora en que se cobró', async () => {
+      const orderId = await venta(hace(20), DE_LA_APP)
+      await cobrar(orderId, { amount: MITAD })
+      await prisma.payment.updateMany({ where: { orderId }, data: { createdAt: hace(16) } })
+      await prisma.orderItem.create({
+        data: { orderId, productId: normal.taco, productName: 'Taco', quantity: 1, unitPrice: 50, taxAmount: 0, total: 50 },
+      })
+      const antes = Date.now()
+      await cobrar(orderId, { amount: MITAD })
+      const [, agregada] = await comandas(orderId)
+      expect(agregada.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
     })
 
     it('la pieza que se suma a un producto ya mandado tampoco toma la del primer pago', async () => {

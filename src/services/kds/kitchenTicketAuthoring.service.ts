@@ -291,14 +291,15 @@ export async function authorKitchenTickets(params: {
         )
           ? PREPARATION_VERSION
           : 0
-        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro: el primero, si se pagó en partes. A
-        // lo sumado a un renglón que ya tenía comanda no le toca ninguna de las dos: las cantidades sólo se suben en línea.
+        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro: el primero, si se pagó en partes y
+        // nada había salido (lo que sale después de la primera comanda se agregó después). A lo sumado a un renglón que ya tenía comanda no le
+        // toca ninguna de las dos: las cantidades sólo se suben en línea.
         const [l] = plan.lines
         const alLlegar = vigente.kitchenPendingAt ?? startedAt
         const alCobrar = cobradoEn ?? alLlegar
         const sentAt = sentUnits.has(l.id)
           ? alLlegar
-          : (l.sentAt ?? l.sentToKitchenAt ?? (primerPago && primerPago < alCobrar ? primerPago : alCobrar))
+          : (l.sentAt ?? l.sentToKitchenAt ?? (primerPago && !sentUnits.size && primerPago < alCobrar ? primerPago : alCobrar))
         const cabecera = {
           venueId,
           stationId: plan.stationId,

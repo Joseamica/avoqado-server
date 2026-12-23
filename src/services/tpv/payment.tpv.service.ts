@@ -1490,7 +1490,7 @@ export async function settleStandalonePaymentInTx(
   /** `id` (Tarea 6a): la bitácora de la reapertura nombra el cobro; `newPayment` ya lo trae. */
   payment: { id?: string; amount: Prisma.Decimal; tipAmount: Prisma.Decimal },
   staffId?: string,
-  /** Etapa 3 del KDS: el negocio tiene pantalla ⇒ marca durable en la MISMA escritura que salda. */
+  /** Etapa 3 del KDS: el negocio tiene pantalla ⇒ marca durable en la MISMA escritura que salda (o que trae el primer pago de la app). */
   marcarCocina = false,
   /** Codex r10 #6: `false` ⇒ sólo los totales, sin los efectos de saldar (lealtad, marca de cocina, vale de inventario). */
   efectosDeCierre = true,
@@ -1682,7 +1682,7 @@ async function updateOrderTotalsForStandalonePayment(
     /** Set to `written: true` once this call (or its one rerun) wrote the totals; `reconcileOrderFromPayments` reports it. */
     outcome?: { written: boolean }
     /**
-     * Etapa 3 del KDS: arma tras el commit. La marca la pone quien salda: `settleStandalonePaymentInTx`, la
+     * Etapa 3 del KDS: arma tras el commit. La marca la pone quien salda o trae el primer pago: `settleStandalonePaymentInTx`, la
      * finalización del vale, o —cuenta con vale sin sesión— la escritura de esta misma función.
      */
     marcarCocina?: boolean

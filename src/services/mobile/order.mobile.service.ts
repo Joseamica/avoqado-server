@@ -7499,8 +7499,8 @@ export async function registrarAbonoEnTx(
   // ya retiró las comandas; cobrarla no es pedirla otra vez. Vale para toda cuenta cancelada, no sólo la web.
   const reabiertaDeCancelada = estado !== fresh.status
   const marcarCocinaAqui = marcarCocina && !reabiertaDeCancelada
-  // hz:fb02e3e1:D7: la app ya mandó la comanda con este abono. Con uno de tarjeta de regalo no: sale una vez, al liquidar.
-  const comandaConElAbono = marcarCocinaAqui && !cobroConSaldo && !esVentaCerrada(fresh.paymentStatus) && seCocinaConElPrimerPago(fresh)
+  // hz:fb02e3e1:D7: la app ya mandó la comanda con este abono.
+  const comandaConElAbono = marcarCocinaAqui && !esVentaCerrada(fresh.paymentStatus) && seCocinaConElPrimerPago(fresh)
   // La cuenta con el estado con el que RECIBE este dinero: los dos saldos se calculan con él (el cierre, con `estado`). La reapertura
   // no toca `version`, así que la CAS de abajo sigue amarrada a la versión leída.
   // 🔴 R4-2 (Codex r3; la misma raíz que la terminal): la cancelada CERRADA sigue cancelada (R2-2) pero se calcula como cuando se
@@ -9382,7 +9382,9 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
       })
     }
   }
-  if (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada) await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  if (abono.comandaConElAbono || (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada)) {
+    await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  }
   publicarFolioCambiado(venueId, orderId, abono.folioCambiado)
 
   const broadcastingService = socketManager.getBroadcastingService()
