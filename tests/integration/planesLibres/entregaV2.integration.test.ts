@@ -2725,6 +2725,22 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       ).toEqual([{ action: 'COBRO_AL_VENCER_VENCIDO', staffId: quien, data: { motivo: 'COMPRA_CANCELADA', purchaseId: compra.id } }])
     }, 60_000)
 
+    // La pasada que la cobra cotizó dos veces: la primera cotización no se pudo aceptar y quedó viva.
+    it('COBRANDO: cancelar una cotización vieja de esa tarjeta no termina el cobro de otra compra', async () => {
+      const { venueId } = await conCliente()
+      const vieja = await cotizarPlan(venueId, quien, { planId: BASICO_P6, intervalo: 'MONTHLY' })
+      ids.purchases.push(vieja.id)
+      const { id: purchaseId } = await comprar(venueId, BASICO_P6)
+      const { publicationId } = await prisma.hybridContract.findFirstOrThrow({ where: { purchaseId } })
+      const { id: apunteId } = await apunte(venueId, { estado: 'COBRANDO', planId: BASICO_P6, publicationId })
+      await prisma.cobroAlVencer.update({ where: { id: apunteId }, data: { purchaseId } })
+      await prisma.hybridPurchase.update({ where: { id: purchaseId }, data: { cobroAlVencerId: apunteId } })
+      await prisma.hybridPurchase.update({ where: { id: vieja.id, status: 'QUOTED' }, data: { cobroAlVencerId: apunteId } })
+      await expect(cancelHybridPurchase(venueId, vieja.id, quien)).resolves.toEqual({ status: 'CANCELLED' })
+      expect(await apunteDe(apunteId)).toEqual({ estado: 'COBRANDO', purchaseId })
+      expect(await prisma.activityLog.count({ where: { venueId, action: 'COBRO_AL_VENCER_VENCIDO' } })).toBe(0)
+    }, 60_000)
+
     it.each(['COBRANDO', 'FALLO', 'REVISAR'])(
       '%s: «Quitar tarjeta» contesta y deja contratar',
       async estado => {
