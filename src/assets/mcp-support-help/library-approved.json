@@ -925,6 +925,12 @@
       "featureCode": "CFDI",
       "gateKind": "FEATURE"
     },
+    "dashboard/impresoras/aviso-de-impresora-que-no-imprime": {
+      "sha256": "9fe3e1b9d237b4ef1086b93b550ae2c1ab2a4b4bf289908e8047b9d4e9794f86",
+      "requiredPermissions": [
+        "printers:read"
+      ]
+    },
     "dashboard/inicio/cambiar-contrasena": {
       "sha256": "59576660d447f08e0d01ea6aee160260b98c89817c634656b5f554a71e7498e4",
       "requiredPermissions": []

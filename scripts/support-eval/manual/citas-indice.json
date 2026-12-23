@@ -11633,6 +11633,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/impresoras/aviso-de-impresora-que-no-imprime",
+        "sourceRef": "ef000af211e2267aed6334728a7d12f207590b07"
+      },
+      {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
         "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337"
       },
@@ -12815,6 +12819,12 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
+    "avoqado-web-dashboard:src/components/AvisoDeImpresoraQueNoImprime.tsx": [
+      {
+        "pagina": "dashboard/impresoras/aviso-de-impresora-que-no-imprime",
+        "sourceRef": "ef000af211e2267aed6334728a7d12f207590b07"
+      }
+    ],
     "avoqado-web-dashboard:src/components/LeyendaDelCorte.tsx": [
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
@@ -13166,6 +13176,10 @@
       }
     ],
     "avoqado-web-dashboard:src/dashboard.tsx": [
+      {
+        "pagina": "dashboard/impresoras/aviso-de-impresora-que-no-imprime",
+        "sourceRef": "ef000af211e2267aed6334728a7d12f207590b07"
+      },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
         "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
@@ -13631,6 +13645,12 @@
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
         "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+      }
+    ],
+    "avoqado-web-dashboard:src/locales/es/printStations.json": [
+      {
+        "pagina": "dashboard/impresoras/aviso-de-impresora-que-no-imprime",
+        "sourceRef": "ef000af211e2267aed6334728a7d12f207590b07"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/promotions.json": [
