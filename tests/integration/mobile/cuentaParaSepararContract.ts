@@ -296,6 +296,7 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
       await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
       const { noSePuedeSeparar } = await leer({ ...m, orderId: nueva })
       expect(noSePuedeSeparar).toBe('Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.')
+      await expect(splitOrderItems(m.venueId, nueva, [m.pozole], m.staffId)).rejects.toMatchObject({ message: noSePuedeSeparar })
     })
 
     it('🔴 si ese cálculo truena por un dato raro, la cuenta abre igual; si no se puede leer de cuál salió, no', async () => {

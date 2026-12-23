@@ -5544,6 +5544,7 @@ export async function splitOrderItemsInTransaction(
       customerId: true,
       orderCustomers: { select: { customerId: true, isPrimary: true } },
       originSystem: true,
+      mergedIntoOrderId: true,
       // Ficha de barra: el nombre de la cuenta viaja a la parte separada.
       customerName: true,
       table: { select: { isTabSlot: true } },
