@@ -300,17 +300,23 @@ export async function authorKitchenTickets(params: {
         let kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: plan.sourceKey }, creadas)
         let lista: Date | null = null
         if (!creadas.has(kdsOrderId)) {
-          // La que no tiene platillos la dejó una marca que subió antes que esta venta (hz:nube0000:na45839e): la cocina la vuelve a ver
-          // igual, y el historial ya sabe a qué hora quedó lista o salió en papel. Con platillos no se sabe si cubría lo nuevo. En mostrador
-          // todo comparte folio: lo que se agrega después no hereda una hora anterior a la suya (`marcaCreible`).
+          // La que no tiene platillos la dejó una marca que subió antes que esta venta (hz:nube0000:na45839e): el historial ya sabe a qué hora
+          // quedó lista o salió en papel; se lee antes de quitarla. Con platillos no se sabe si cubría lo nuevo. En mostrador todo comparte
+          // folio: lo que se agrega después no hereda una hora anterior a la suya (`marcaCreible`).
           const marca = await tx.kdsOrder.findFirst({
             where: { id: kdsOrderId, venueId, items: { none: {} } },
             select: { completedAt: true, paperAt: true },
           })
           if (!preparationVersion) lista = marcaCreible(marca?.completedAt, sentAt)
           const paperAt = marcaCreible(marca?.paperAt, sentAt)
-          const folioNuevo = `${origenDeLaDiferencia(order, startedAt)}:${plan.stationId ?? 'none'}`
-          kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: folioNuevo, paperAt }, creadas)
+          // hz:74e85c6b:D2: salvo la cabecera VACÍA que dejó un «salió en papel» que llegó antes que su venta, si ésta se prepara por
+          // producto: ahí la marca ya no esconde nada (sólo toca `preparationVersion: 0`) y la pantalla ya tiene la comanda por el WiFi
+          // del local. Se quita y la comanda nace con SU folio; con otro, la cocina la veía dos veces y perdía lo que ya había marcado.
+          const { count: vacia } = preparationVersion
+            ? await tx.kdsOrder.deleteMany({ where: { id: kdsOrderId, venueId, status: 'NEW', items: { none: {} } } })
+            : { count: 0 }
+          const sourceKey = vacia ? plan.sourceKey : `${origenDeLaDiferencia(order, startedAt)}:${plan.stationId ?? 'none'}`
+          kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey, paperAt }, creadas)
           // Sólo si ese folio ya existía de otro armado en el mismo milisegundo: se revierte todo y el barrido reintenta con otro sello.
           if (!creadas.has(kdsOrderId)) throw new ConflictError('La comanda nueva ya existía.', 'KDS_FOLIO_CONFLICT')
         }
