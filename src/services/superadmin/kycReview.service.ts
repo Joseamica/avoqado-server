@@ -6,12 +6,13 @@
  * and creates MerchantAccount upon approval.
  */
 
-import { Prisma, NotificationType, NotificationPriority, NotificationChannel, VenueStatus } from '@prisma/client'
+import { Prisma, NotificationType, NotificationPriority, NotificationChannel, VenueStatus, type Venue } from '@prisma/client'
 import { exigirConfirmacionDePosiciones, tomarCandado, type ConfirmacionDePosiciones } from '@/services/shared/candadoDePosiciones'
 import prisma from '@/utils/prismaClient'
 import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import logger from '@/config/logger'
-import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import * as notificationService from '@/services/dashboard/notification.service'
 import { sendKycDocumentsToBlumon } from '@/services/resend.service'
 import { generateBlumonExcel } from '@/services/superadmin/blumonExcelGenerator.service'
@@ -264,6 +265,57 @@ async function sendKycToBlumonAfterApproval(venueId: string, approvedById: strin
 }
 
 /**
+ * Lo que escribe aprobar los documentos, igual con o sin procesador (hz:446f6f48:D1). Un negocio nuevo queda ACTIVE. Uno suspendido o
+ * cerrado NO se reactiva: sólo se aprueban sus documentos; reactivarlo es otra decisión, con su propio botón. Se escribe sólo si el
+ * estado y los documentos siguen como se leyeron: no pisa una suspensión que entró mientras tanto, y dos aprobaciones a la vez dejan una
+ * sola (un asiento, un aviso y un correo al procesador).
+ */
+async function guardarDocumentosAprobados(
+  db: Prisma.TransactionClient,
+  venue: Pick<Venue, 'id' | 'status' | 'kycStatus'>,
+  superadminId: string,
+): Promise<Venue> {
+  const ahora = new Date()
+  try {
+    return await db.venue.update({
+      where: { id: venue.id, status: venue.status, kycStatus: venue.kycStatus },
+      data: {
+        kycStatus: 'VERIFIED',
+        kycCompletedAt: ahora,
+        kycVerifiedBy: superadminId,
+        ...(!sigueSinOperar(venue.status) && {
+          status: VenueStatus.ACTIVE,
+          // «Desde cuándo está así» sólo se mueve si el estado cambia: con esa fecha se decide el cobro de una suspendida (hz:10fba840:D2)
+          ...(venue.status !== VenueStatus.ACTIVE && { statusChangedAt: ahora, statusChangedBy: superadminId }),
+          active: true, // Backwards compatibility
+        }),
+      },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      throw new ConflictError('El estado del negocio cambió mientras lo aprobabas. Recarga la página y vuelve a intentarlo.')
+    }
+    throw error
+  }
+}
+
+const sigueSinOperar = (status: VenueStatus) => NON_OPERATIONAL_VENUE_STATUSES.includes(status)
+
+/** Bitácora y aviso al dueño. A uno que sigue suspendido no se le avisa: el aviso dice que ya puede cobrar. */
+async function registrarYAvisarAprobacion(venue: { id: string; name: string; status: VenueStatus }, superadminId: string): Promise<void> {
+  const sinOperar = sigueSinOperar(venue.status)
+  logAction({
+    staffId: superadminId,
+    venueId: venue.id,
+    action: 'KYC_APPROVED',
+    entity: 'Venue',
+    entityId: venue.id,
+    data: { previousStatus: venue.status, newStatus: sinOperar ? venue.status : VenueStatus.ACTIVE },
+  })
+  if (!sinOperar) await notifyVenueOwnerKycApproved(venue.id, venue.name)
+}
+
+/**
  * Simple KYC approval without processor assignment
  *
  * This is a simplified approval that just marks the venue as VERIFIED
@@ -297,33 +349,11 @@ export async function approveKyc(venueId: string, superadminId: string) {
   // Note: Demo data cleanup is now done in convertDemoVenue (when user submits KYC docs)
   // We don't clean here because user might have added real data while waiting for approval
 
-  // Update venue status to VERIFIED and set operational status to ACTIVE
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      kycStatus: 'VERIFIED',
-      kycCompletedAt: new Date(),
-      kycVerifiedBy: superadminId,
-      // ✅ NEW: Set operational status to ACTIVE upon KYC approval
-      status: VenueStatus.ACTIVE,
-      statusChangedAt: new Date(),
-      statusChangedBy: superadminId,
-      active: true, // Backwards compatibility
-    },
-  })
+  const updatedVenue = await guardarDocumentosAprobados(prisma, venue, superadminId)
 
-  logAction({
-    staffId: superadminId,
-    venueId,
-    action: 'KYC_APPROVED',
-    entity: 'Venue',
-    entityId: venueId,
-  })
+  logger.info(`✅ KYC approved successfully for venue ${venueId} (${venue.status} → ${updatedVenue.status})`)
 
-  logger.info(`✅ KYC approved successfully for venue ${venueId}`)
-
-  // Send notification to venue owner
-  await notifyVenueOwnerKycApproved(venueId, venue.name)
+  await registrarYAvisarAprobacion(venue, superadminId)
 
   // Send KYC documents to Blumon (fire-and-forget, doesn't block approval)
   sendKycToBlumonAfterApproval(venueId, superadminId).catch(() => {
@@ -506,27 +536,15 @@ export async function assignProcessorAndApproveKyc(
 
     logger.info(`✅ Created VenuePaymentConfig for venue ${venueId}`)
 
-    // 5. Update venue KYC status to VERIFIED and activate venue
-    await tx.venue.update({
-      where: { id: venueId },
-      data: {
-        kycStatus: 'VERIFIED',
-        kycCompletedAt: new Date(),
-        kycVerifiedBy: superadminId,
-        status: VenueStatus.ACTIVE,
-        statusChangedAt: new Date(),
-        statusChangedBy: superadminId,
-        active: true,
-      },
-    })
+    // 5. Update venue KYC status to VERIFIED and activate venue (unless suspended or closed)
+    const aprobado = await guardarDocumentosAprobados(tx, venue, superadminId)
 
-    logger.info(`✅ Updated venue ${venueId}: kycStatus=VERIFIED, status=ACTIVE`)
+    logger.info(`✅ Updated venue ${venueId}: kycStatus=VERIFIED, status=${aprobado.status}`)
 
     return merchantAccount
   })
 
-  // Notify venue owner about KYC approval
-  await notifyVenueOwnerKycApproved(venueId, venue.name)
+  await registrarYAvisarAprobacion(venue, superadminId)
 
   // Send KYC documents to Blumon (fire-and-forget, doesn't block approval)
   sendKycToBlumonAfterApproval(venueId, superadminId).catch(() => {
@@ -565,7 +583,7 @@ export async function rejectKyc(venueId: string, superadminId: string, rejection
     rejectedDocuments: rejectedDocuments || 'all documents',
   })
 
-  // Update venue KYC status to REJECTED with audit trail
+  // Sólo cambia el estado de sus DOCUMENTOS, no el del negocio: `statusChangedAt` no se toca (hz:10fba840:D2)
   const updatedVenue = await prisma.venue.update({
     where: { id: venueId },
     data: {
@@ -573,9 +591,6 @@ export async function rejectKyc(venueId: string, superadminId: string, rejection
       kycRejectionReason: rejectionReason,
       kycRejectedDocuments: rejectedDocuments || [], // Empty array means all documents rejected
       kycVerifiedBy: superadminId,
-      // Audit trail for status changes
-      statusChangedAt: new Date(),
-      statusChangedBy: superadminId,
     },
   })
 
@@ -623,9 +638,6 @@ export async function markKycInReview(venueId: string, superadminId: string) {
     data: {
       kycStatus: 'IN_REVIEW',
       kycVerifiedBy: superadminId, // Tracks who started the review
-      // Audit trail for status changes
-      statusChangedAt: new Date(),
-      statusChangedBy: superadminId,
     },
   })
 
