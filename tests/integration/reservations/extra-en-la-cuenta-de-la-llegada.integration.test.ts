@@ -11,9 +11,12 @@ import '../../__helpers__/integration-setup'
 import { randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { runWithContext } from '@/observability/executionContext'
+import { leerHistorialDeCocina } from '@/services/dashboard/historialDeCocina.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
 import { cancelOrder, createOrderWithItems, getOrder, payCashOrder } from '@/services/mobile/order.mobile.service'
 import { authorKitchenTickets } from '@/services/kds/kitchenTicketAuthoring.service'
+import { marcarCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -342,6 +345,63 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
       expect(vaEnPapel).toBe(true)
       expect(await enPantallaAlCobrar(orderId)).toBe(0)
       expect(await releido(orderId, llave)).toBe(true)
+    })
+
+    describe('en el historial de cocina (hz:nube0000:na45839e), agregado a las 10:00 y cobrado a las 11:00', () => {
+      const LAS_11 = Date.now()
+      const [las10, unRatoAntes] = [60, 20].map(minutos => new Date(LAS_11 - minutos * 60_000))
+      /** Lo que llega a las 11:00, con la hora en que se tocó en el aparato. */
+      const llega = <T>(tocada: Date | undefined, fn: () => Promise<T>) =>
+        runWithContext({ correlationId: randomUUID(), source: 'http', entrypoint: 'prueba', llegadaAt: LAS_11 }, () => {
+          marcarCobroDeLaPeticion({ cajaDelCobro: null, deLaCola: !!tocada, createdAtLocal: tocada?.getTime() })
+          return fn()
+        })
+      /** Sus comandas en el historial, tras el cobro y un barrido: qué productos traen y a qué hora entraron. */
+      const historialTrasCobrar = async (cobrada?: Date) => {
+        const orderId = await cuentaDeUnaLlegada()
+        const { version } = await getOrder(venueId!, orderId)
+        await llega(las10, () => agregarShampoo(orderId, version))
+        await llega(cobrada, () => cobrar(orderId, 350))
+        await authorKitchenTickets({ venueId: venueId!, orderId, trigger: 'SWEEP' })
+        const { rows } = await leerHistorialDeCocina(venueId!)
+        return rows.filter(r => r.orderId === orderId).map(r => ({ entro: r.entro, productos: r.productos.map(p => p.nombre).sort() }))
+      }
+
+      it('a la pantalla: una sola comanda, a la hora del cobro', async () => {
+        const [comanda, ...mas] = await historialTrasCobrar()
+        expect(mas).toEqual([])
+        expect(comanda.productos).toEqual(['Corte', 'Shampoo'])
+        expect(comanda.entro.getTime()).toBeGreaterThanOrEqual(LAS_11)
+      })
+
+      it('a la pantalla y cobrado sin internet: a la hora en que se cobró en el aparato', async () => {
+        expect(await historialTrasCobrar(unRatoAntes)).toEqual([{ entro: unRatoAntes, productos: ['Corte', 'Shampoo'] }])
+      })
+
+      it('en papel: el historial no le inventa una comanda', async () => {
+        await prisma.product.update({ where: { id: shampooId }, data: { printStationId: cocinaId } })
+        expect(await historialTrasCobrar(unRatoAntes)).toEqual([{ entro: unRatoAntes, productos: ['Corte'] }])
+      })
+
+      it.each([
+        ['con llave', () => ({ externalId: `sync:${randomUUID()}:0` })],
+        ['sin llave', () => ({})],
+      ])('%s: lo que espera al cobro no guarda a qué hora se agregó; lo que va en papel, sí', async (_como, llave) => {
+        const orderId = await cuentaDeUnaLlegada()
+        for (const printStationId of [null, cocinaId]) {
+          await prisma.product.update({ where: { id: shampooId }, data: { printStationId } })
+          const { version } = await getOrder(venueId!, orderId)
+          const items = [{ productId: shampooId, quantity: 1, ...llave() }]
+          await llega(las10, () => addItemsToOrder(venueId!, orderId, items as any, version, true))
+        }
+        const agregados = await prisma.orderItem.findMany({
+          where: { orderId, productId: shampooId },
+          select: { sentAt: true },
+          orderBy: { createdAt: 'asc' },
+          take: 5,
+        })
+        expect(agregados).toEqual([{ sentAt: null }, { sentAt: las10 }])
+      })
     })
 
     it('🔴 su estación está apagada: le toca la predeterminada, que tiene pantalla (Codex r3 #1)', async () => {

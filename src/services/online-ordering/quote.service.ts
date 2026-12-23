@@ -15,7 +15,7 @@ import {
   type VisibleProduct,
 } from './menu.service'
 import { getSettings } from './settings.service'
-import { contenidoDelPaquete, paquetesVendiblesEnTienda, versionDelPaquete } from './paqueteDeLaTienda'
+import { contenidoDelPaquete, paquetesVendiblesEnTienda, paraQueSirve, versionDelPaquete } from './paqueteDeLaTienda'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import type { BeneficioAplicado, BeneficioElegido, OfertaDeBeneficios, QuoteConBeneficios } from './beneficios.service'
@@ -63,6 +63,8 @@ export interface PricedPackLine {
   unitPrice: Prisma.Decimal
   lineTotal: Prisma.Decimal
   snapshot: CreditPackSnapshot
+  /** `paraQueSirve`. Opcional: sólo en un paquete para varias clases; las cotizaciones guardadas antes no lo traen. */
+  goodFor?: string[]
 }
 export type QuoteIssueCode =
   | 'EMPTY_CART'
@@ -192,7 +194,16 @@ export async function quoteCart(
         if (!vendible) aviso('PACK_UNAVAILABLE', textoDePaquete('PACK_UNAVAILABLE'))
         else {
           const { pack, snapshotBase } = vendible
-          packs.push({ lineIndex, creditPackId, name: pack.name, unitPrice: pack.price, lineTotal: pack.price, snapshot: snapshotBase })
+          const goodFor = paraQueSirve(pack)
+          packs.push({
+            lineIndex,
+            creditPackId,
+            name: pack.name,
+            unitPrice: pack.price,
+            lineTotal: pack.price,
+            snapshot: snapshotBase,
+            ...(goodFor && { goodFor }),
+          })
         }
       }
       continue
@@ -333,7 +344,7 @@ export interface PublicQuote {
     lineTotal: number
     /** Opaco: la tienda lo regresa tal cual al pedir; si ya no es el vigente, 409 `PACK_CHANGED`. */
     packVersion?: string
-    packContents?: ReturnType<typeof contenidoDelPaquete>
+    packContents?: ReturnType<typeof contenidoDelPaquete> & { goodFor?: string[] }
   }>
   subtotal: number
   /** S10: con sesión y beneficios calculados, el total CON beneficios (el que la caja cobraría); si no, el de siempre. */
@@ -401,7 +412,7 @@ function toPublicQuoteBase(q: QuoteResult, total: Prisma.Decimal): PublicQuote {
             unitPrice: n(p.unitPrice),
             lineTotal: n(p.lineTotal),
             packVersion: versionDelPaquete(p.snapshot),
-            packContents: contenidoDelPaquete(p.snapshot),
+            packContents: { ...contenidoDelPaquete(p.snapshot), ...(p.goodFor && { goodFor: p.goodFor }) },
           })),
         }
       : {}),

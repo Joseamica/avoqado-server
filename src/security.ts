@@ -426,6 +426,50 @@ export function generateRefreshToken(payload: TokenPayload): string {
   })
 }
 
+const AUDIENCIA_DEL_AUTOR_TPV = 'avoqado-autor-tpv'
+/** Lo más que dura una sesión de terminal sin volver a poner el PIN son 37 días (30 de acceso + 7 de renovación); lo demás es la espera en la cola. */
+const VIGENCIA_DEL_AUTOR_TPV = '60d'
+
+/**
+ * hz:14c40593:D7 — la firma de autor de la TPV. La terminal la recibe al entrar alguien con su PIN y la guarda en cada operación de su cola
+ * sin red: así, aunque la suba otra persona, el SERVIDOR sabe quién la hizo sin creerle a la app (aquí el autor SÍ decide el permiso, y un id
+ * suelto lo podría mandar cualquiera). No abre sesión: lleva `type` (lo rechaza `esTokenDeLaApi`) y su propia audiencia (la rechaza
+ * `verifyToken`). Quien la usa (`autorDeLaOperacion`) lee de la base si la persona cortó sus sesiones después, si sigue activa y qué puede hacer.
+ */
+export function firmarAutorTpv(autor: { staffId: string; venueId: string; terminalSerialNumber: string }): string {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (!secret) throw new Error('ACCESS_TOKEN_SECRET environment variable is not set')
+  return jwt.sign(
+    { sub: autor.staffId, venueId: autor.venueId, terminalSerialNumber: autor.terminalSerialNumber, type: 'autor-tpv' },
+    secret,
+    { algorithm: 'HS256', issuer: 'avoqado-api', audience: AUDIENCIA_DEL_AUTOR_TPV, expiresIn: VIGENCIA_DEL_AUTOR_TPV },
+  )
+}
+
+/**
+ * Quién la recibió y cuándo (segundos), o `null` si no viene, no es válida, venció o no es de ESTA terminal y ESTE negocio. No mira si esa
+ * persona cortó sus sesiones después: para decidir algo se usa `autorDeLaOperacion`.
+ */
+export function leerFirmaDeAutorTpv(
+  firma: unknown,
+  sesion: { venueId: string; terminalSerialNumber?: string },
+): { staffId: string; emitida: number } | null {
+  const secret = process.env.ACCESS_TOKEN_SECRET
+  if (typeof firma !== 'string' || !sesion.terminalSerialNumber || !secret) return null
+  try {
+    const autor = jwt.verify(firma, secret, {
+      algorithms: ['HS256'],
+      issuer: 'avoqado-api',
+      audience: AUDIENCIA_DEL_AUTOR_TPV,
+    }) as jwt.JwtPayload
+    const vale =
+      autor.type === 'autor-tpv' && autor.venueId === sesion.venueId && autor.terminalSerialNumber === sesion.terminalSerialNumber
+    return vale && autor.sub && autor.iat ? { staffId: autor.sub, emitida: autor.iat } : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Verify and decode a JWT token
  * @param token JWT token string

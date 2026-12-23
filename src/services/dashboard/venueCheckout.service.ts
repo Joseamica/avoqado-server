@@ -21,8 +21,9 @@
 
 import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
-import { Prisma } from '@prisma/client'
+import { Prisma, VenueStatus } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import logger from '@/config/logger'
 import { nanoid } from 'nanoid'
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '@/services/payments/providers/money'
@@ -35,7 +36,7 @@ import {
   mapStripeCardBrandToEnum,
   finalizeMercadoPagoCheckout,
 } from '@/services/dashboard/paymentLink.service'
-import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { assertVenueTakesOnlinePayments } from '@/services/venueSalesGuard'
 import { avisarDineroEnSucursalSinVentas, declararSinVentaNuevaEnTx } from '@/services/shared/dineroYaRecibido'
 
 // Same Stripe charge bounds as the payment-link flow (MXN cents). Defaults:
@@ -66,12 +67,12 @@ type ResolvedMerchant = {
  * account gets the money.
  */
 async function resolveVenueAndMerchant(venueSlug: string): Promise<{
-  venue: { id: string; name: string; slug: string; logo: string | null }
+  venue: { id: string; name: string; slug: string; logo: string | null; status: VenueStatus }
   merchant: ResolvedMerchant | null
 }> {
   const venue = await prisma.venue.findUnique({
     where: { slug: venueSlug },
-    select: { id: true, name: true, slug: true, logo: true },
+    select: { id: true, name: true, slug: true, logo: true, status: true },
   })
   if (!venue) throw new NotFoundError('Venue no encontrado')
 
@@ -118,6 +119,10 @@ export async function getVenueCheckoutInfo(venueSlug: string) {
   const branding = await getPaymentLinkBranding(venue.id)
   const base = { venue: { name: venue.name, slug: venue.slug, logo: venue.logo }, branding, currency: DEFAULT_CURRENCY }
 
+  if (NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)) {
+    return { ...base, canTransact: false as const, reason: 'VENUE_NOT_OPERATIONAL' as const }
+  }
+
   if (!merchant) {
     return { ...base, canTransact: false as const, reason: 'NO_PROCESSOR' as const }
   }
@@ -149,7 +154,7 @@ function requireAmount(amount: number | undefined): number {
  */
 export async function createStripePaymentIntentForVenue(venueSlug: string, input: { amount?: number; customerEmail?: string }) {
   const { venue, merchant } = await resolveVenueAndMerchant(venueSlug)
-  await assertVenueSalesEnabled(venue.id)
+  await assertVenueTakesOnlinePayments(venue.id)
   if (!merchant || merchant.provider?.code !== 'STRIPE_CONNECT') {
     throw new BadRequestError('Esta sucursal no tiene Stripe Connect activo para cobrar en línea')
   }
@@ -257,7 +262,7 @@ export async function createMercadoPagoPaymentIntentForVenue(venueSlug: string, 
   const { loadCredentials } = await import('@/services/mercado-pago/connection.service')
 
   const { venue, merchant } = await resolveVenueAndMerchant(venueSlug)
-  await assertVenueSalesEnabled(venue.id)
+  await assertVenueTakesOnlinePayments(venue.id)
   if (!merchant || merchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sucursal no tiene Mercado Pago activo para cobrar en línea')
   }
@@ -348,7 +353,6 @@ export async function executeMercadoPagoPaymentForVenue(
 
   const venue = await prisma.venue.findUnique({ where: { slug: venueSlug }, select: { id: true } })
   if (!venue) throw new NotFoundError('Venue no encontrado')
-  await assertVenueSalesEnabled(venue.id)
 
   const session = await prisma.checkoutSession.findUnique({
     where: { sessionId },
@@ -359,6 +363,8 @@ export async function executeMercadoPagoPaymentForVenue(
   if (session.ecommerceMerchant.venueId !== venue.id) {
     throw new BadRequestError('La sesión no pertenece a esta sucursal')
   }
+  // hz:77a30fe8:D1: después de mirar la sesión: a quien ya pagó se le dice que ya pagó, no que el negocio no recibe pagos.
+  await assertVenueTakesOnlinePayments(venue.id)
   if (session.ecommerceMerchant.provider?.code !== 'MERCADO_PAGO') {
     throw new BadRequestError('Esta sesión no usa Mercado Pago')
   }

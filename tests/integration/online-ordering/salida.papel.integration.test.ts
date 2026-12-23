@@ -508,6 +508,9 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
       expect(await enLaPantalla(yaMismo)).toEqual([{ Shake: 'Sin hielo' }])
       expect(await enLasCajas(aSuHora, a('08:45'))).toEqual(['Para la salida de las 10:00 · Sin nuez', true])
       expect(await enLaPantalla(aSuHora)).toEqual([{ Shake: 'Para la salida de las 10:00 · Sin hielo' }])
+      // El historial de cocina mide desde que se soltó, no desde que se cobró (hz:nube0000:na45839e).
+      const { sentAt } = await prisma.kdsOrder.findFirstOrThrow({ where: { orderId: aSuHora } })
+      expect(sentAt).toEqual((await pedidoDe(aSuHora)).arrivedAt)
     })
 
     it('dos estaciones: el primer renglón de cada comanda; los demás, como los pidió', async () => {

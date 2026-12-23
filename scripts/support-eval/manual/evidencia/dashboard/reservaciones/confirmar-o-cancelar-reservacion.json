@@ -190,7 +190,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4821
+      "linea": 4822
     }
   ],
   "sinInternet": [
@@ -217,7 +217,7 @@
     {
       "afirmacion": "Volver a cancelarla no devuelve ni descuenta nada dos veces: el SERVIDOR contesta «ya estaba cancelada»",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1576
+      "linea": 1581
     },
     {
       "afirmacion": "Otro error: la ventana sigue abierta y sale su mensaje",
@@ -234,32 +234,37 @@
     {
       "ruta": "Problema: cancelar aplica la política de créditos",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1536
+      "linea": 1541
     },
     {
       "ruta": "Problema: y la del depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1556
+      "linea": 1561
     },
     {
       "ruta": "Problema: el depósito puede perderse según la regla",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1620
+      "linea": 1625
     },
     {
-      "ruta": "Problema: reglas de Cancelación del negocio",
+      "ruta": "Problema: reglas de Cancelación del negocio (el depósito)",
       "archivo": "src/locales/es/reservations.json",
       "linea": 574
     },
     {
+      "ruta": "Problema: y las de los créditos, en su propia sección: «Reembolso de créditos al cancelar» (hz:cf6cbc51:D5)",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 784
+    },
+    {
       "ruta": "Problema: o la devolución puede fallar",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1589
+      "linea": 1594
     },
     {
       "ruta": "Problema: el SERVIDOR cancela primero y después créditos y depósito",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1522
+      "linea": 1527
     },
     {
       "ruta": "Problema: sin respuesta, la ventana se cierra, la reservación se relee desde cero y sale el aviso de duda",
@@ -274,12 +279,12 @@
     {
       "ruta": "Problema (D7, rama fix/d7-cita-nace-pagada @87d374b78): la cita con pago obligatorio nace ya CONFIRMED y con el depósito PAID, no PENDING",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 721
+      "linea": 726
     },
     {
       "ruta": "Problema (D7): la liga de pago dura el mínimo de 35 min si el negocio no configuró otra ventana",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 167
+      "linea": 172
     },
     {
       "ruta": "Problema (D7): la liga vence con esa ventana, mientras no hay cita sólo existe la cita por pagar",

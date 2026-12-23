@@ -10,6 +10,7 @@ jest.mock('@/services/kds/kitchenDisplayStations', () => ({
     routing: { defaultStationId: 'cstation00000000000000001', activeStationIds: new Set(['cstation00000000000000001']) },
     screens: [{ id: 'cstation00000000000000001', since: new Date(0) }],
   })),
+  cocinaEnPantalla: jest.fn(async () => true),
 }))
 jest.mock('@/services/kds/kitchenTicketPlanning', () => ({ __esModule: true, planKitchenTickets: jest.fn(() => []) }))
 
@@ -240,6 +241,8 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
     await authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'SWEEP' })
     const relectura = prismaMock.order.findFirst.mock.calls.map((c: any[]) => c[0]).find((a: any) => a.select?.onlineOrder)
     expect(relectura.select).toEqual({
+      table: { select: { number: true } },
+      kitchenPendingAt: true,
       status: true,
       loyaltySaleAt: true,
       onlineOrder: {

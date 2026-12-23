@@ -133,6 +133,7 @@ export const COLUMNAS_QUE_NO_CUENTAN = {
     'externalId',
     'sequence',
     'sentToKitchenAt',
+    'sentAt',
     'preparedAt',
     'printStationId',
     'printedAt',

@@ -95,10 +95,12 @@ import {
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { entregarTarjetas } from '@/services/giftCards/giftCardDelivery.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getContext, runWithContext } from '@/observability/executionContext'
 
 const m = (f: unknown) => f as jest.Mock
 const app = express()
 app.use(express.json())
+app.use((_req, _res, next) => runWithContext({ correlationId: 'c1', source: 'http', entrypoint: 'prueba' }, next))
 app.use((req, _res, next) => {
   ;(req as any).authContext = { userId: 'staff-1', venueId: 'v1', role: 'CASHIER' }
   // El PIN de gerente: lo pone `checkPermission` al consumir el `x-permission-override` (aquí, el encabezado de la prueba).
@@ -614,6 +616,21 @@ describe('cobrar con saldo una venta nueva (pay-new-order)', () => {
   const ANA = 'cl9ana0000000000000000000'
   const VENTA = { items: [{ name: 'Blusa', quantity: 1, unitPrice: 80000 }], discount: 500, ...COBRO }
   const entrada = () => m(payGiftCardOnNewOrder).mock.calls[0][1]
+
+  it.each([
+    ['una cuenta', '/orders/o9/pay-gift-card', payGiftCardBalanceOnOrder, COBRO],
+    ['una venta nueva', '/gift-cards/pay-new-order', payGiftCardOnNewOrder, VENTA],
+  ])('varias cajas: el cobro de %s queda en la caja que dijo el aparato', async (_que, ruta, servicio, cuerpo) => {
+    let pedida
+    m(servicio).mockImplementationOnce(async () => {
+      pedida = getContext()?.cajaDelCobroPedida
+      return RESULTADO
+    })
+    const { status } = await request(app)
+      .post(B + ruta)
+      .send({ ...cuerpo, cajaDelCobro: 'NINGUNA' })
+    expect([status, pedida]).toEqual([200, 'NINGUNA'])
+  })
 
   it('la venta llega como en POST /orders (vendedor = la sesión, TAKEOUT); el cobro, aparte; `tip` es la propina DEL COBRO', async () => {
     m(payGiftCardOnNewOrder).mockResolvedValue(RESULTADO)

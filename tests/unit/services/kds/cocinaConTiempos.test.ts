@@ -210,6 +210,8 @@ describe('D17 · «Deshacer» de una comanda con tiempos', () => {
     quantity: Object.values(prep).reduce((n: number, v) => n + (typeof v === 'number' ? v : 0), 0),
     preparation: prep,
     preparationRevision: revision,
+    releasedTimes: [],
+    readyTimes: [],
   })
   beforeEach(() => {
     jest.clearAllMocks()
@@ -395,6 +397,8 @@ describe('D17 · liberar desde la cocina (permiso al reproducir)', () => {
       quantity: 1,
       preparation: c({ PREPARING: 1 }),
       preparationRevision: 2,
+      releasedTimes: [],
+      readyTimes: [],
       kdsOrder: { id: 'ticket-a', printStationId: null, preparationVersion: 1, kitchenDoneAt: null, archivedAt: null },
     }
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([line])
@@ -427,6 +431,8 @@ describe('D17 · una comanda archivada vuelve sólo si la cocina tiene trabajo n
     quantity: 2,
     preparation,
     preparationRevision: 4,
+    releasedTimes: [],
+    readyTimes: [],
     kdsOrder: ticket,
   })
   beforeEach(() => {
@@ -526,6 +532,8 @@ describe('hz:6ee38407:D2 · «Terminar comanda» sale del tablero, entra a «Rec
     preparation: prep,
     preparationRevision: revision,
     removedAt: null,
+    releasedTimes: [],
+    readyTimes: [],
   })
   beforeEach(() => {
     jest.clearAllMocks()

@@ -64,7 +64,7 @@ export async function applyPromotionToOrder(
   params: ApplyPromotionParams,
   tx?: Prisma.TransactionClient,
   /** Internal: a mixed table round recalculates totals once, on its own tx. */
-  options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; componentExternalIdPrefix?: string } = {},
+  options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; sentAt?: Date | null; componentExternalIdPrefix?: string } = {},
 ): Promise<{ orderPromotionId: string; netCents: number; created: boolean }> {
   if (options.deferTotalsToCaller && !tx) throw new BadRequestError('El recálculo diferido requiere la transacción de la ronda')
   if (tx) return applyPromotionInTransaction(tx, params, options)
@@ -107,7 +107,7 @@ export function rechazarSiLaCuentaNoAceptaCombos(order: { paymentStatus: string;
 async function applyPromotionInTransaction(
   tx: Prisma.TransactionClient,
   params: ApplyPromotionParams,
-  options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; componentExternalIdPrefix?: string },
+  options: { deferTotalsToCaller?: boolean; sentToKitchenAt?: Date; sentAt?: Date | null; componentExternalIdPrefix?: string },
 ): Promise<{ orderPromotionId: string; netCents: number; created: boolean }> {
   const { venueId, orderId, promotionId, instanceId, selections, soldAt } = params
 
@@ -324,7 +324,7 @@ async function applyPromotionInTransaction(
     total: line.totalCents / 100,
     course: selectedCourses[i].serviceCourse ? legacyCourseForSnapshot(selectedCourses[i].serviceCourse!) : null,
     ...(selectedCourses[i].serviceCourse ? { serviceCourse: selectedCourses[i].serviceCourse as Prisma.InputJsonValue } : {}),
-    ...(options.sentToKitchenAt ? { sentToKitchenAt: options.sentToKitchenAt } : {}),
+    ...(options.sentToKitchenAt ? { sentToKitchenAt: options.sentToKitchenAt, sentAt: options.sentAt } : {}),
     ...(options.componentExternalIdPrefix ? { externalId: `${options.componentExternalIdPrefix}:g:${selectedCourses[i].groupId}` } : {}),
   })
 

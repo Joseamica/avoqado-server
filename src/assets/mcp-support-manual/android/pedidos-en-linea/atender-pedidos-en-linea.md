@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.13
 sourceRepo: avoqado-android
-sourceRef: a0031b6f03b707081af8021371916ceee70ba4ee
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -70,7 +70,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si al aceptar, rechazar o abrir un pedido sale «No tienes permiso para hacer esto. Pídele a un administrador que te active «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cobrar»), a tu usuario le falta ese permiso o se lo quitaron con la pantalla abierta. El pedido no cambió: toca *Entendido* y pídele a un administrador que lo active en el panel (Roles y permisos). Desde la versión 2.25.82; en versiones anteriores el mismo aviso sale como «Forbidden» y significa lo mismo.
 - Pausar pide el permiso de pausar pedidos en línea (de fábrica: gerente, administrador y dueño). Sin él, si el negocio tiene prendido el PIN de gerente, un gerente lo autoriza con su PIN.
 - Si al tocar aceptar, rechazar, *Listo*, *Entregado* o *Cancelar pedido* sale «Se necesita autorización» (con «Aceptar el pedido …», «Rechazar el pedido …», «Marcar listo el pedido …», «Marcar entregado el pedido …» o «Cancelar el pedido …»), el negocio tiene prendido el PIN de gerente y tu usuario no tiene el permiso de esa acción: pídele a un gerente que ponga su código en ese teclado. El código vale sólo para ese pedido y esa acción; si cierras el teclado, no pasa nada y el pedido sigue igual.
-- Si el teclado dice «Ese código no autoriza «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cancelar una cuenta sin cobrar»), el código no es de alguien que pueda hacer esa acción: que lo ponga otro gerente o el dueño. También puede decir «Código incorrecto» (se tecleó mal) o «Demasiados intentos. Espera 15 minutos.».
+- Si el teclado dice «Ese PIN no autoriza «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cancelar una cuenta sin cobrar»; en versiones anteriores, «Ese código no autoriza…»), el PIN no es de alguien que pueda hacer esa acción: que lo ponga otro gerente o el dueño. También puede decir «PIN incorrecto» (se tecleó mal; en versiones anteriores, «Código incorrecto») o «Demasiados intentos. Espera 15 minutos.».
 - Si sale «Necesitas conexión para pedir autorización», no hay internet: sin él no se puede pedir el código y no se guarda nada para después. Toca el botón otra vez cuando vuelva la conexión.
 - Si después de poner el código se pierde la respuesta y vuelves a tocar el mismo botón, no se pide otro código mientras siga en el aparato la misma persona. Si entra otra persona, se pide de nuevo.
 - Si aparece en *Más*, junto a *Pedidos en línea*, «Incluido en el Plan …», el plan del negocio no incluye los pedidos en línea.

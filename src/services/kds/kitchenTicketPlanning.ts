@@ -23,6 +23,8 @@ export interface KitchenLine {
   notes: string | null
   externalId: string | null
   sentToKitchenAt: Date | null
+  /** A qué hora se mandó en el aparato: la de su comanda, no la agrupa. */
+  sentAt?: Date | null
   createdAt: Date
   serviceCourse?: unknown
   orderPromotionId?: string | null

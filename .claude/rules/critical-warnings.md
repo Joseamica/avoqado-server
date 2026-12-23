@@ -215,9 +215,10 @@ positivo, restante mayor que la entrada, existencias negativas, total de la cuen
 ## Schema Map — MANDATORY on EVERY `prisma/schema.prisma` edit
 
 **ANY edit to `prisma/schema.prisma` — fields, enums, indexes, not just new models — MUST end with `npm run schema:map`, and the regenerated
-`docs/SCHEMA_MAP.md` goes in the SAME commit as the schema change.** The map embeds `schema.prisma:LINE` anchors, so even a one-field edit
-shifts every anchor below it. CI (`.github/workflows/schema-map.yml`) regenerates on push as a safety net, but work here often sits in local
-unpushed commits for days — never leave it to CI to fix it "later".
+`docs/SCHEMA_MAP.md` goes in the SAME commit as the schema change.** The map lists each model under its domain, with no line numbers or
+counts on purpose (they made every pair of branches conflict), so a field, enum or index normally leaves it unchanged. To jump to a model:
+`grep -n "^model AccountMapping " prisma/schema.prisma`. CI (`.github/workflows/schema-map.yml`) regenerates on push as a safety net, but
+work here often sits in local unpushed commits for days — never leave it to CI to fix it "later".
 
 **Additionally, when you ADD or RENAME a `model Foo {}`:**
 

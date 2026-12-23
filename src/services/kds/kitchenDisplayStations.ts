@@ -54,6 +54,22 @@ export async function venueTienePantallaDeCocina(venueId: string, db: Db = prism
 }
 
 /**
+ * ¿Lo que entra ahora a cocina se ve en una pantalla? Prendida Y con el plan que la trae (hz:nube0000:na45839e). Sólo lo lee el historial y
+ * nunca lanza: si no se pudo saber, contesta que sí, y una comanda de más ahí es mejor que una que falta.
+ */
+export async function cocinaEnPantalla(venueId: string): Promise<boolean> {
+  try {
+    return (await venueTienePantallaDeCocina(venueId)) && (await venueHasFeatureAccess(venueId, 'KITCHEN_DISPLAY'))
+  } catch (error) {
+    logger.warn('[KDS] no se pudo saber si la cocina se ve en pantalla; la comanda cuenta en el historial', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return true
+  }
+}
+
+/**
  * D6 de Flautas (Codex r8 #1 y r9 #1): la pantalla de [stationId] acaba de leer su tablero. Una estación que ya tiene marca
  * sólo la renueva (sin consulta). La primera vez (o tras 10 min sin leer) sólo entra si es una estación ACTIVA con pantalla de
  * ESTE negocio: un id cualquiera no ocupa lugar ni desplaza a una pantalla real. No se espera ni lanza (r6 #6: no puede tumbar
