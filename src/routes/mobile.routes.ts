@@ -4161,6 +4161,7 @@ router.post(
 /**
  * POST /api/v1/mobile/venues/:venueId/orders/:orderId/items/:itemId/void
  * «Anular producto» (Flautas, 20-nov): el renglón sale de la cuenta, aunque ya esté en cocina. Body: { reason, expectedVersion? }.
+ * También lo agregado por error a la cuenta de una cita (hz:97e5caff:D4); ahí `expectedVersion` es obligatoria (sin ella, 409).
  * Los candados de la cortesía de renglón con `orders:void` (sin él, el PIN de gerente del 403 `overridable`). La forma antes que
  * el permiso: un cuerpo inválido no le pide el PIN al gerente para después decir 400. Sin recibos HTTP (las apps no los mandan).
  */

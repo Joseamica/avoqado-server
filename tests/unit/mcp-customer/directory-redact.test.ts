@@ -162,6 +162,17 @@ describe('filtro de respuestas del catálogo de directorio', () => {
       ok: true,
       name: 'Huevo',
     })
+    // hz:bda06625:D1: corregir el costo cambia lo que vale lo que hay; ese dato nace en el MCP libre.
+    const correccion = { before: 2500, after: 25, keptOwnPrice: false }
+    expect(
+      parsed(redactDirectoryResult(asText({ ok: true, costPerUnit: 2.5, stockCostCorrection: correccion }), 'update_raw_material')),
+    ).toEqual({
+      ok: true,
+      costPerUnit: 2.5,
+    })
+    expect(parsed(redactDirectoryResult(asText({ lotes: [{ lote: 'B1', costoUnitario: 250, valeHoy: 25 }] }), 'stock_batches'))).toEqual({
+      lotes: [{ lote: 'B1', costoUnitario: 250 }],
+    })
     // Otra herramienta con una llave del mismo nombre no pierde nada.
     expect(parsed(redactDirectoryResult(asText({ amount: 5 }), 'list_payments'))).toEqual({ amount: 5 })
   })
