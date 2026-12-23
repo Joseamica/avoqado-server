@@ -277,6 +277,16 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CategoriasDelCorte.kt": [
+      {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/CierreConFondo.kt": [
       {
         "pagina": "android/caja/abrir-y-cerrar-caja",
@@ -325,6 +335,10 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
         "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
@@ -335,6 +349,10 @@
       {
         "pagina": "windows/caja/llego-despues-del-corte",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/cashdrawer/data/LlegoDespues.kt": [
@@ -395,6 +413,10 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
         "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
@@ -405,6 +427,10 @@
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -437,6 +463,10 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
         "pagina": "windows/caja/abrir-y-cerrar-caja",
         "sourceRef": "96063bea93a74153d4e9ee9712bb5eb972450f72"
       },
@@ -451,6 +481,10 @@
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
       },
       {
         "pagina": "windows/maquina-de-efectivo/pagar-te-debemos-de-la-maquina",
@@ -499,6 +533,10 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
         "pagina": "android/cobro/redondeo-de-efectivo",
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       },
@@ -513,6 +551,10 @@
       {
         "pagina": "windows/caja/llego-despues-del-corte",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -979,6 +1021,10 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -1109,6 +1155,10 @@
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -6185,6 +6235,10 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
         "pagina": "android/clientes/canjear-credito",
         "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       },
@@ -6315,6 +6369,10 @@
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
       },
       {
         "pagina": "windows/clientes/canjear-credito",
@@ -7813,6 +7871,10 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       },
       {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
         "pagina": "android/clientes/agregar-cliente-a-la-venta",
         "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
       },
@@ -8011,6 +8073,10 @@
       {
         "pagina": "windows/caja/registrar-ingreso-de-efectivo",
         "sourceRef": "1a387141c74d7460ff32c7d9d376864be8260ace"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -8421,6 +8487,16 @@
       {
         "pagina": "windows/caja/llego-despues-del-corte",
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/mobile/categoriasDelCorte.service.ts": [
+      {
+        "pagina": "android/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
+      },
+      {
+        "pagina": "windows/caja/ventas-por-categoria-del-corte",
+        "sourceRef": "9d543ef837c50ef32e5be7b67ed55a82aa947d82"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/creditPack.mobile.service.ts": [

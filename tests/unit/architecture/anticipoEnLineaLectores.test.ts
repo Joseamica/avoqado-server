@@ -235,6 +235,8 @@ const LECTORES: Record<string, Decision> = {
   'services/inventory/reponerLoQueFalta.ts': 'IGUAL: ¿la venta quedó toda devuelta? para reponer inventario',
   'services/legacy/qrPayments.legacy.service.ts': 'IGUAL: legacy: base vieja de QR',
   'services/mobile/areaTicketV7.mobile.service.ts': 'IGUAL: saldo de UNA cuenta de vales por área',
+  'services/mobile/categoriasDelCorte.service.ts':
+    'IGUAL: ventas por categoría del corte: los mismos cobros que su desglose por método (la fila de abajo), para que sumen lo mismo',
   'services/mobile/cash-drawer.mobile.service.ts':
     'IGUAL: desglose por método del corte del POS: venta por método, como saldo de regalo y crédito de Cambio',
   'services/mobile/end-of-day.mobile.service.ts': 'IGUAL: cierre del día del POS: ventas por método; la venta cuenta el día de la llegada',
