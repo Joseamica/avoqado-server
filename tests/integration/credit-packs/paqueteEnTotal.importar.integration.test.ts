@@ -106,7 +106,7 @@ describe('D5 · importar con un paquete para varias clases (integración, base r
     expect(await vistaPrevia()).toMatchObject({
       estado: 'ERROR',
       error:
-        'Este paquete lleva cuentas separadas por clase y todavía no se puede importar: deja vacías las columnas del paquete para traer sólo a la persona',
+        'Este paquete lleva cuentas separadas por producto y todavía no se puede importar: deja vacías las columnas del paquete para traer sólo a la persona',
     })
   })
 })

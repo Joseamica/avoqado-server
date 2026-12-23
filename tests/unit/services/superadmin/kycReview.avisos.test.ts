@@ -60,6 +60,13 @@ describe('aprobados', () => {
     expect(porEnviar).toHaveBeenCalledWith('v1')
   })
 
+  it('a uno suspendido no se le escribe, pero el equipo sí se entera de la terminal que ya pagó', async () => {
+    db.venue.findUnique.mockResolvedValue(venue({ status: 'SUSPENDED' }))
+    await approveKyc('v1', 'sa')
+    expect(alDueno()).toEqual([])
+    expect(porEnviar).toHaveBeenCalledWith('v1')
+  })
+
   it('si ya la pagó: le dice que va en camino a enviarse y lo lleva a su pedido', async () => {
     db.terminalOrder.findFirst.mockResolvedValue({ id: 'ord_1' })
     await approveKyc('v1', 'sa')
