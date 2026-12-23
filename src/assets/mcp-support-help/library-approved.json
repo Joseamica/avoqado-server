@@ -2214,7 +2214,7 @@
       "requiredPermissions": []
     },
     "windows/personal/entrar-con-la-huella": {
-      "sha256": "60b6245b694336402c71e7f81f4a67d10c8ad191a088c8b812e9daa0fc4956ce",
+      "sha256": "2e7e243511d9b47087ca9874b725d2fb41534066cdeace4b7f5d2d64b8134853",
       "requiredPermissions": []
     },
     "windows/personal/iniciar-sesion": {
