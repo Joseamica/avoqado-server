@@ -13,6 +13,7 @@
  * @see /docs/DATETIME_SYNC.md - Date synchronization architecture
  */
 
+import { sqlOrdenSinTarjetas } from '@/services/giftCards/giftCardMarks'
 import { sqlHoraReal, sqlRangoHoraRealSql } from '@/services/shared/horaRealDelAparato'
 import prisma from '@/utils/prismaClient'
 import { localInstantRaw, localWallClockRaw } from '@/utils/sqlDates'
@@ -64,14 +65,14 @@ export interface PaginatedHistoricalData {
 /**
  * Get DATE_TRUNC expression based on grouping type
  */
-function getTruncateExpression(grouping: HistoricalGrouping, timezone: string): string {
+function getTruncateExpression(grouping: HistoricalGrouping, timezone: string, alias: 'o' | 'p'): string {
   // SECURITY: Sanitize timezone to prevent SQL injection
   const safeTz = sanitizeTimezone(timezone)
 
   // Venue wall clock of the UTC column. A single `AT TIME ZONE tz` read the stored UTC value
   // as if it were local time and put a 20:00 sale on the next day. The period is returned as
   // the INSTANT it starts (midnight on the venue clock): the TPV formats `periodStart` itself.
-  const wall = localWallClockRaw(safeTz, sqlHoraReal('o')) // D4: la hora real de la venta
+  const wall = localWallClockRaw(safeTz, sqlHoraReal(alias)) // D4: la hora real de la orden (`o`) o del cobro (`p`)
 
   switch (grouping) {
     case HistoricalGrouping.DAILY:
@@ -163,7 +164,7 @@ function getWeekNumber(date: Date): number {
  * Calculate percentage change between current and previous values
  */
 function calculatePercentageChange(current: number, previous: number): number | null {
-  if (previous === 0) return null
+  if (previous <= 0) return null // un periodo con sólo reembolsos queda en negativo: no hay contra qué comparar
   return ((current - previous) / previous) * 100
 }
 
@@ -192,6 +193,65 @@ function calculatePreviousStart(periodStart: Date, grouping: HistoricalGrouping)
   }
 
   return previousStart
+}
+
+interface PeriodRow {
+  period_start: Date
+  total_sales: Decimal
+  total_orders: bigint
+  // SUM over a subquery returns `numeric`, which Prisma hands back as a Decimal, not a bigint.
+  total_products: Decimal
+}
+
+/**
+ * Lo vendido por periodo, con la MISMA cuenta que el «Resumen» de la terminal (`getShiftsSummary`), para que no digan dos cifras del mismo día.
+ *
+ * - `total_sales`: lo COBRADO en el periodo, sin propina (founder, 27-sep: docs/proyectos/reporte-de-ventas-base-de-caja-sin-cobrar.md, fase 5).
+ *   Entran los abonos y lo que se abrió otro día, y los reembolsos restan solos. 🔴 Nunca `SUM(o.total)`: en unas órdenes trae la propina.
+ * - `total_orders` y `total_products`: las órdenes COMPLETED que se ABRIERON en el periodo.
+ *
+ * Se agregan por separado y se juntan por periodo: unidas fila a fila, una orden con varios cobros o renglones multiplicaría el dinero. El
+ * FULL JOIN conserva el día que sólo tuvo cobros y el que sólo tuvo órdenes.
+ */
+function queryPeriods(
+  venueId: string,
+  grouping: HistoricalGrouping,
+  timezone: string,
+  from: Date,
+  to: Date,
+  page: { before?: Date; take?: number } = {},
+): Promise<PeriodRow[]> {
+  return prisma.$queryRaw<PeriodRow[]>`
+    WITH cobros AS (
+      SELECT ${Prisma.raw(getTruncateExpression(grouping, timezone, 'p'))} AS period_start, SUM(p.amount) AS total_sales
+      FROM "Payment" p
+      WHERE p."venueId" = ${venueId}
+        AND ${sqlRangoHoraRealSql('p', from, to)}
+        AND p.status = 'COMPLETED'
+        AND ${sqlOrdenSinTarjetas('p."orderId"')}
+      GROUP BY 1
+    ), ordenes AS (
+      SELECT
+        ${Prisma.raw(getTruncateExpression(grouping, timezone, 'o'))} AS period_start,
+        COUNT(*) AS total_orders,
+        SUM((SELECT COALESCE(SUM(oi.quantity), 0) FROM "OrderItem" oi WHERE oi."orderId" = o.id)) AS total_products
+      FROM "Order" o
+      WHERE o."venueId" = ${venueId}
+        AND ${sqlRangoHoraRealSql('o', from, to)}
+        AND o.status = 'COMPLETED'
+        AND ${sqlOrdenSinTarjetas('o.id')}
+      GROUP BY 1
+    )
+    SELECT
+      period_start,
+      COALESCE(cobros.total_sales, 0) AS total_sales,
+      COALESCE(ordenes.total_orders, 0) AS total_orders,
+      COALESCE(ordenes.total_products, 0) AS total_products
+    FROM cobros FULL JOIN ordenes USING (period_start)
+    ${page.before ? Prisma.sql`WHERE period_start < ${page.before}` : Prisma.empty}
+    ORDER BY period_start DESC
+    ${page.take === undefined ? Prisma.empty : Prisma.sql`LIMIT ${page.take}`}
+  `
 }
 
 /**
@@ -228,21 +288,8 @@ async function calculatePreviousPeriodsBulk(
     return new Map()
   }
 
-  // Single query: aggregate all previous periods grouped by DATE_TRUNC
-  // D4: por la hora real; `latestPrevEnd` ya es el último milisegundo del periodo (getPeriodEnd), así que el rango es inclusivo.
-  const truncateExpr = getTruncateExpression(grouping, timezone)
-
-  const rows = await prisma.$queryRaw<Array<{ period_start: Date; total_sales: Decimal; total_orders: bigint }>>`
-    SELECT
-      ${Prisma.raw(truncateExpr)} as period_start,
-      COALESCE(SUM(o.total), 0) as total_sales,
-      COALESCE(COUNT(DISTINCT o.id), 0) as total_orders
-    FROM "Order" o
-    WHERE o."venueId" = ${venueId}
-      AND ${sqlRangoHoraRealSql('o', earliestPrevStart, latestPrevEnd)}
-      AND o.status = 'COMPLETED'
-    GROUP BY period_start
-  `
+  // D4: `latestPrevEnd` ya es el último milisegundo del periodo (getPeriodEnd), así que el rango es inclusivo.
+  const rows = await queryPeriods(venueId, grouping, timezone, earliestPrevStart, latestPrevEnd)
 
   // Build lookup map keyed by period_start date string (YYYY-MM-DD)
   const map = new Map<string, { total_sales: number; total_orders: number }>()
@@ -288,57 +335,14 @@ export async function getHistoricalSummaries(
 
   const timezone = venue.timezone || 'America/Mexico_City'
 
-  // 2. Build SQL query with DATE_TRUNC grouping
-  const truncateExpr = getTruncateExpression(grouping, timezone)
-
-  // Cursor condition (pagination) — validate cursor as ISO timestamp to prevent SQL injection
-  let cursorCondition = ''
-  if (cursor) {
-    const cursorDate = new Date(cursor)
-    if (isNaN(cursorDate.getTime())) {
-      throw new BadRequestError('Invalid cursor format. Must be a valid ISO 8601 timestamp.')
-    }
-    // Use validated ISO string to prevent injection. `::timestamptz` keeps the literal's Z:
-    // cast to a bare `::timestamp` it was re-read in the session zone, six hours later than
-    // the period it names, and the next page repeated the last period of the previous one.
-    cursorCondition = `AND ${truncateExpr} < '${cursorDate.toISOString()}'::timestamptz`
+  // 2. Cursor (pagination): the start of the last period already served
+  const before = cursor ? new Date(cursor) : undefined
+  if (before && isNaN(before.getTime())) {
+    throw new BadRequestError('Invalid cursor format. Must be a valid ISO 8601 timestamp.')
   }
 
   // 3. Query aggregated data by period
-  //
-  // `total_products` is the ONLY thing that needs the order's lines. It used to
-  // be fetched with `LEFT JOIN "OrderItem"`, which fans the result out to one
-  // row per line and therefore multiplied `SUM(o.total)` by each order's line
-  // count — a real $931 day was reported as $2,809. The correlated subquery
-  // keeps `total_products` identical while leaving `SUM(o.total)` per ORDER,
-  // which is also the basis `calculatePreviousPeriodsBulk` compares against
-  // (it never had the join, so `salesChange` was comparing inflated vs clean).
-  const periodsRaw = await prisma.$queryRaw<
-    Array<{
-      period_start: Date
-      total_sales: Decimal
-      total_orders: bigint
-      // SUM over a subquery returns `numeric`, which Prisma hands back as a
-      // Decimal — not the bigint that `SUM(oi.quantity)` used to produce.
-      // `Number(...)` handles both, but the annotation has to say what actually
-      // arrives or the next reader trusts it.
-      total_products: Decimal
-    }>
-  >`
-    SELECT
-      ${Prisma.raw(truncateExpr)} as period_start,
-      COALESCE(SUM(o.total), 0) as total_sales,
-      COALESCE(COUNT(DISTINCT o.id), 0) as total_orders,
-      COALESCE(SUM((SELECT COALESCE(SUM(oi.quantity), 0) FROM "OrderItem" oi WHERE oi."orderId" = o.id)), 0) as total_products
-    FROM "Order" o
-    WHERE o."venueId" = ${venueId}
-      AND ${sqlRangoHoraRealSql('o', startDate, endDate)}
-      AND o.status = 'COMPLETED'
-      ${Prisma.raw(cursorCondition)}
-    GROUP BY period_start
-    ORDER BY period_start DESC
-    LIMIT ${limit + 1}
-  `
+  const periodsRaw = await queryPeriods(venueId, grouping, timezone, startDate, endDate, { before, take: limit + 1 })
 
   // Determine if there are more results
   const hasMore = periodsRaw.length > limit

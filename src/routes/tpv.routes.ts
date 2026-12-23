@@ -1927,8 +1927,10 @@ router.get(
  *                             example: "Martes"
  *                           totalSales:
  *                             type: number
+ *                             description: Collected in the period, without tips and net of refunds. Same basis as `/shifts-summary`; negative if there were only refunds.
  *                           totalOrders:
  *                             type: integer
+ *                             description: Completed orders opened in the period
  *                           totalProducts:
  *                             type: integer
  *                           averageOrderValue:

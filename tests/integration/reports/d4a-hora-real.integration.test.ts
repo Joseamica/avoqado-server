@@ -405,7 +405,7 @@ describe('D4a · reportes del negocio a la hora real', () => {
     expect(s10.periods.map(p => [dia(p.periodStart), p.totalSales, p.salesChange])).toEqual([['2026-11-10', 4, 100]])
   })
 
-  it('corregir la fecha a mano manda: la venta sin red pasa al día nuevo (antes no salía en ninguno)', async () => {
+  it('corregir la fecha a mano manda: la orden sin red pasa al día nuevo (antes no salía en ninguno)', async () => {
     // Reenviarla recortada a minutos y SIN zona, como el formulario del DASHBOARD en cada guardado, no es corregirla: no toca la hora del
     // aparato. (Que se lea igual con el servidor en la zona de México no se puede probar aquí: Jest no cambia la zona de Node; Codex r4
     // lo comprobó en UTC, CDMX y Tokio.)
@@ -426,7 +426,11 @@ describe('D4a · reportes del negocio a la hora real', () => {
       undefined,
       10,
     )
-    expect(r.periods.map(p => [dia(p.periodStart), p.totalSales])).toEqual([['2026-11-15', 20]])
+    // La orden pasa al 15; lo cobrado se queda el 13, donde está su cobro, igual que en el Resumen de la terminal (hz:3f3a16d1:D1).
+    expect(r.periods.map(p => [dia(p.periodStart), p.totalOrders, p.totalSales])).toEqual([
+      ['2026-11-15', 1, 0],
+      ['2026-11-13', 0, 20],
+    ])
   })
 
   it('product_variants: la talla S se vendió el 11, no el 12', async () => {

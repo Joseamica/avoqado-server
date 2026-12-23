@@ -1,0 +1,161 @@
+/**
+ * «Historial» y «Resumen» de la terminal dicen la misma venta del mismo día (REAL PostgreSQL · hz:3f3a16d1:D1).
+ *
+ * Los dos cuentan lo COBRADO ese día, sin propina: también los abonos de una cuenta que sigue abierta y lo que se abrió otro día, y restan
+ * los reembolsos. Antes, Historial sumaba `Order.total` de las órdenes abiertas ese día, que a veces trae la propina adentro.
+ *
+ *   TEST_DATABASE_URL='postgresql://…/<base desechable>' npx jest --selectProjects integration --testPathPattern historialContraResumen
+ */
+import type { OrderStatus, PaymentStatus, TransactionStatus } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import { getHistoricalSummaries, HistoricalGrouping } from '@/services/tpv/historical-reports.service'
+import { getShiftsSummary } from '@/services/tpv/shift.tpv.service'
+import { crearNegocio, NegocioDePrueba } from '../product-variants/fixtures'
+
+const TZ = 'America/Mexico_City'
+/** Un día de noviembre de 2026 en CDMX (UTC-6, sin horario de verano). */
+const del = (dia: number) => ({ from: new Date(Date.UTC(2026, 10, dia, 6)), to: new Date(Date.UTC(2026, 10, dia + 1, 6) - 1) })
+const a = (dia: number, hora: number, minuto = 0) => new Date(Date.UTC(2026, 10, dia, hora + 6, minuto))
+const dia = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d)
+
+let n: NegocioDePrueba
+let shiftId: string
+let seq = 0
+
+async function cuenta(p: { abre: Date; total: number; status?: OrderStatus; paymentStatus?: PaymentStatus; piezas?: number }) {
+  const o = await prisma.order.create({
+    data: {
+      venueId: n.venueId,
+      orderNumber: `HCR-${++seq}-${n.venueId}`,
+      createdAt: p.abre,
+      subtotal: p.total,
+      taxAmount: 0,
+      total: p.total,
+      status: p.status ?? 'COMPLETED',
+      paymentStatus: p.paymentStatus ?? 'PAID',
+      items: {
+        create: Array.from({ length: p.piezas ?? 1 }, () => ({ productName: 'Pieza', quantity: 1, unitPrice: 1, taxAmount: 0, total: 1 })),
+      },
+    },
+    select: { id: true },
+  })
+  return o.id
+}
+
+async function cobro(
+  orderId: string,
+  cuando: Date,
+  amount: number,
+  extra: { tip?: number; type?: 'REGULAR' | 'REFUND'; status?: TransactionStatus; shiftId?: string } = {},
+) {
+  await prisma.payment.create({
+    data: {
+      venueId: n.venueId,
+      orderId,
+      amount,
+      tipAmount: extra.tip ?? 0,
+      method: 'CASH',
+      status: extra.status ?? 'COMPLETED',
+      type: extra.type ?? 'REGULAR',
+      shiftId: extra.shiftId,
+      feePercentage: 0,
+      feeAmount: 0,
+      netAmount: amount,
+      createdAt: cuando,
+    },
+  })
+}
+
+const historial = (g: HistoricalGrouping, desde: number, hasta: number, cursor?: string, limit = 20) =>
+  getHistoricalSummaries(n.venueId, g, del(desde).from, del(hasta).to, cursor, limit)
+const resumen = async (desde: number, hasta = desde) =>
+  (await getShiftsSummary(n.venueId, { startTime: del(desde).from.toISOString(), endTime: del(hasta).to.toISOString() })).summary
+
+beforeAll(async () => {
+  n = await crearNegocio('historial-resumen')
+  await prisma.venue.update({ where: { id: n.venueId }, data: { timezone: TZ } })
+  shiftId = (
+    await prisma.shift.create({
+      data: { venueId: n.venueId, staffId: n.staffId, startTime: a(10, 8), endTime: a(12, 2), status: 'CLOSED' },
+      select: { id: true },
+    })
+  ).id
+
+  // El 10: una venta de $100 y una cuenta de $80 que se abre a las 22:00 y se cobra pasada la medianoche.
+  await cobro(await cuenta({ abre: a(10, 12), total: 100 }), a(10, 12), 100)
+  const cruzaLaNoche = await cuenta({ abre: a(10, 22), total: 80 })
+  // La mesa que sigue abierta: abona $200 (y $20 de propina) el 11; su total no es venta hasta que se cobre, su abono sí es dinero cobrado.
+  const abierta = await cuenta({ abre: a(10, 21), total: 1000, status: 'CONFIRMED', paymentStatus: 'PARTIAL' })
+
+  // El 11, con turno y sin turno: la de anoche ($80), el abono ($200), una de $50 en dos renglones con $7.50 de propina DENTRO de su total.
+  await cobro(cruzaLaNoche, a(11, 0, 36), 80, { shiftId })
+  await cobro(abierta, a(11, 1), 200, { tip: 20 })
+  const conPropina = await cuenta({ abre: a(11, 14), total: 57.5, piezas: 2 })
+  await cobro(conPropina, a(11, 14, 30), 50, { tip: 7.5, shiftId })
+  // Lo que no es venta: un cobro que nunca se completó y una cuenta cancelada.
+  await cobro(conPropina, a(11, 14, 20), 50, { status: 'FAILED' })
+  await cuenta({ abre: a(11, 15), total: 999, status: 'CANCELLED', paymentStatus: 'PENDING' })
+
+  // El 12 sólo se reembolsan $30 de lo del 11: un día sin órdenes.
+  await cobro(conPropina, a(12, 10), -30, { type: 'REFUND' })
+  // El 13, una cuenta de cortesía que se cerró sin cobro: un día con orden y sin dinero. Y el 14, $40.
+  await cuenta({ abre: a(13, 10), total: 0 })
+  await cobro(await cuenta({ abre: a(14, 10), total: 40 }), a(14, 10), 40)
+})
+
+afterAll(async () => {
+  if (!n?.venueId) return
+  await prisma.payment.deleteMany({ where: { venueId: n.venueId } })
+  await prisma.orderItem.deleteMany({ where: { order: { venueId: n.venueId } } })
+  await prisma.order.deleteMany({ where: { venueId: n.venueId } })
+  await prisma.shift.deleteMany({ where: { venueId: n.venueId } })
+  await n.limpiar()
+})
+
+describe('Historial contra Resumen de la terminal', () => {
+  it('cada día dice lo cobrado ese día, sin propina, y las órdenes que se abrieron ese día', async () => {
+    const { periods } = await historial(HistoricalGrouping.DAILY, 10, 14)
+    expect(periods.map(p => [dia(p.periodStart), p.totalSales, p.totalOrders, p.totalProducts, p.averageOrderValue])).toEqual([
+      ['2026-11-14', 40, 1, 1, 40],
+      ['2026-11-13', 0, 1, 1, 0],
+      ['2026-11-12', -30, 0, 0, 0],
+      ['2026-11-11', 330, 1, 2, 330],
+      ['2026-11-10', 100, 2, 2, 50],
+    ])
+  })
+
+  it.each([10, 11, 12, 13, 14])('el %i de noviembre, los dos reportes dicen lo mismo', async d => {
+    const { periods } = await historial(HistoricalGrouping.DAILY, d, d)
+    const r = await resumen(d)
+    expect(periods.map(p => [p.totalSales, p.totalOrders])).toEqual([[r.totalSales, r.ordersCount]])
+  })
+
+  it.each([HistoricalGrouping.WEEKLY, HistoricalGrouping.MONTHLY, HistoricalGrouping.QUARTERLY, HistoricalGrouping.YEARLY])(
+    '%s: la suma de los periodos es la del Resumen del mismo rango',
+    async g => {
+      const { periods } = await historial(g, 10, 14)
+      const r = await resumen(10, 14)
+      expect(periods.map(p => [p.totalSales, p.totalOrders])).toEqual([[r.totalSales, r.ordersCount]])
+      expect(r.totalSales).toBe(440)
+    },
+  )
+
+  it('el comparativo usa la misma cuenta; contra un día en cero o en negativo no hay porcentaje', async () => {
+    const { periods } = await historial(HistoricalGrouping.DAILY, 11, 14)
+    const cambio = new Map(periods.map(p => [dia(p.periodStart), p.salesChange]))
+    expect(cambio.get('2026-11-11')).toBeCloseTo(230, 5) // $330 contra $100
+    expect(cambio.get('2026-11-13')).toBeNull() // contra -$30
+    expect(cambio.get('2026-11-14')).toBeNull() // contra $0
+  })
+
+  it('por páginas de uno, no se salta ni repite el día sin órdenes ni el día sin cobros', async () => {
+    const vistos: string[] = []
+    let cursor: string | undefined
+    do {
+      const r = await historial(HistoricalGrouping.DAILY, 10, 14, cursor, 1)
+      vistos.push(...r.periods.map(p => dia(p.periodStart)))
+      cursor = r.pagination.nextCursor ?? undefined
+    } while (cursor && vistos.length < 10)
+    expect(vistos).toEqual(['2026-11-14', '2026-11-13', '2026-11-12', '2026-11-11', '2026-11-10'])
+  })
+})
