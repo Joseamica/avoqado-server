@@ -5,6 +5,7 @@
 // «vence»; con un hueco de 4 días, sí. Codex b1d r5 #2: corregir el fin fuera de la pasada (p. ej. a las 21:00) para que termine hoy deja el
 // VENCE_HOY PENDIENTE al momento y el reintento de 5 min lo manda; a una fecha lejana, nada. Codex P5 r2 #1: a quien está comprando un plan
 // no le llega «Regresa a…». Sólo se simulan el envío a Resend, la destinataria y la oferta vigente.
+import type { VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import emailService from '@/services/email.service'
@@ -69,6 +70,7 @@ afterAll(async () => {
     await prisma.toqueDeFuncionCerrada.deleteMany({ where: deEstos })
     await prisma.activityLog.deleteMany({ where: deEstos })
     await prisma.capabilityGrant.deleteMany({ where: deEstos })
+    await prisma.cobroAlVencer.deleteMany({ where: deEstos })
     await prisma.contratoLocal.deleteMany({ where: deEstos })
     await prisma.venueFeature.deleteMany({ where: deEstos })
     // La compra es inmutable por trigger: se borra con los triggers apagados SÓLO aquí y SÓLO lo sembrado.
@@ -248,6 +250,78 @@ describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
 })
 
 // Codex P5 r2 #1: la dueña en Gratis volvió a contratar y dejó a medias el pago: ese día no se le pide que regrese.
+// B4 P6 (founder, 22-dic): una sucursal suspendida no cobra su plan ni enseña dónde pagarlo: ni se le promete el cobro ni se le pide.
+describe('«Tu tarjeta se cobrará…», «Tu plan vence…» y la sucursal suspendida', () => {
+  const conTarjeta = async () => {
+    const { venueId, endsAt } = await negocioConPlan(7)
+    await prisma.cobroAlVencer.create({
+      data: {
+        venueId,
+        planId: 'BASICO_2',
+        publicationId: 'pub_d4',
+        intervalo: 'MONTHLY',
+        importeCents: 57884,
+        stripePaymentMethodId: 'pm_d4',
+        tarjetaMarca: 'visa',
+        tarjetaUltimos4: '4242',
+        setupIntentId: `seti-${venueId}`,
+        revisionDeTarjeta: 1,
+      },
+    })
+    return { venueId, dia: diaLocal(endsAt, ZONA) }
+  }
+  const estado = (id: string, status: VenueStatus) => prisma.venue.update({ where: { id }, data: { status } })
+  const asuntos = () => envio.mock.calls.map(([c]) => String(c.subject))
+
+  it('operativa: sale', async () => {
+    const { venueId, dia } = await conTarjeta()
+    await expect(mandarAviso(venueId, 'VENCE_7D', dia)).resolves.toBe(true)
+    expect(asuntos()).toEqual([expect.stringMatching(/^Tu tarjeta se cobrará el /)])
+  })
+
+  it.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'] as const)(
+    '%s después de registrarse: no sale; reactivada ese mismo día, sí',
+    async status => {
+      const { venueId, dia } = await conTarjeta()
+      await estado(venueId, status)
+      await expect(mandarAviso(venueId, 'VENCE_7D', dia)).resolves.toBe(false)
+      expect(await filas(venueId)).toEqual([expect.objectContaining({ estado: 'DESCARTADO' })])
+      expect(asuntos()).toEqual([])
+
+      await estado(venueId, 'ACTIVE')
+      await registrarAvisoDelDia(venueId, new Date())
+      await expect(mandarAviso(venueId, 'VENCE_7D', dia)).resolves.toBe(true)
+      expect(asuntos()).toHaveLength(1)
+    },
+  )
+
+  it('suspendida: la pasada del día no lo registra', async () => {
+    const { venueId } = await conTarjeta()
+    await prisma.avisoDelPlan.deleteMany({ where: { venueId } })
+    await estado(venueId, 'SUSPENDED')
+    await registrarAvisoDelDia(venueId, new Date())
+    expect(await filas(venueId)).toEqual([])
+  })
+
+  it.each([
+    ['VENCE_7D', 7],
+    ['VENCE_1D', 1],
+    ['VENCE_HOY', 0],
+  ] as const)('suspendida y sin tarjeta guardada: «Tu plan vence…» no sale (%s); reactivada ese mismo día, sí', async (tipo, dias) => {
+    const { venueId, endsAt } = await negocioConPlan(dias)
+    const dia = diaLocal(endsAt, ZONA)
+    await estado(venueId, 'SUSPENDED')
+    await expect(mandarAviso(venueId, tipo, dia)).resolves.toBe(false)
+    expect(await filas(venueId)).toEqual([expect.objectContaining({ tipo, estado: 'DESCARTADO' })])
+    expect(asuntos()).toEqual([])
+
+    await estado(venueId, 'ACTIVE')
+    await registrarAvisoDelDia(venueId, new Date())
+    await expect(mandarAviso(venueId, tipo, dia)).resolves.toBe(true)
+    expect(asuntos()).toEqual([expect.stringMatching(/^Tu plan vence /)])
+  })
+})
+
 describe('🔴 GRATIS_7D: qué compra cuenta como «está comprando», con filas de verdad', () => {
   it.each([
     ['su compra ACCEPTED', 'DESCARTADO'],

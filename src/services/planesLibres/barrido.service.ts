@@ -32,16 +32,19 @@
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
-import { recordedStripeWrite } from '@/services/launchCampaigns/hybridProvider'
-import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
-import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
 import {
-  casoDeRenovacionSinEntregar,
-  CATEGORIA_FACTURA_SIN_ENTREGAR,
-  COBERTURA_DEL_PERIODO,
-  facturaCubierta,
-} from '@/services/moneyCases/facturaPagadaSinEntregar'
+  conCandadoDeLaEntrega,
+  quedaOtroCobro,
+  reconcileHybridInvoice,
+  vencerSuApunte,
+} from '@/services/launchCampaigns/hybridDelivery.service'
+import { recordedStripeWrite, suscripcionesDelIntento } from '@/services/launchCampaigns/hybridProvider'
+import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
+import { COMPRA_SIN_TERMINAR } from '@/services/launchCampaigns/launchCampaignEnums'
+import { abrirCasos } from '@/services/moneyCases/abrirCasos'
+import { casoDeFacturaSinEntregar, CATEGORIA_FACTURA_SIN_ENTREGAR, llaveDeLaFactura } from '@/services/moneyCases/facturaPagadaSinEntregar'
+import { fromStripeAmount } from '@/services/payments/providers/money'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -84,6 +87,8 @@ const APUNTES_POR_NEGOCIO = 20
  * su cobro ya debió terminar: no se espera más.
  */
 const MARGEN_DEL_PLAZO_MS = 3_600_000
+/** Los días que la base le da a un caso de dinero (`MoneyAnomaly.dueAt`): los que Avoqado espera para cancelar lo que nadie entregó. */
+const DIAS_DEL_CASO = 3
 /** Caso de dinero: el cobro de la compra de un apunte sigue sin desenlace pasado su plazo, y el negocio se cortó. */
 export const CATEGORIA_COBRO_SIN_DESENLACE = 'PLAN_COBRO_SIN_DESENLACE'
 
@@ -257,7 +262,7 @@ async function cerrarLoDeLaTarjeta(venueId: string, reloj: Date): Promise<LoDeLa
     })
     let espera: Espera | null = cobro && cobro.status !== 'OBSERVED' ? 'COBRANDO' : null
     if (!espera) {
-      const cierre = await cerrarCompraDeApunte(venueId, compra.id, null)
+      const cierre = await cerrarCompraDeApunte(venueId, compra.id, null, { venceSiDevuelta: true })
       if (cierre === 'ENTREGADA') return { entregado: true }
       if (cierre === 'EN_PROCESO') espera = 'COBRO_EN_PROCESO'
     }
@@ -349,7 +354,7 @@ async function abrirCasoDelCobroSinDesenlace(
       },
       observedState: {
         texto:
-          'El cobro del plan seguía sin desenlace pasado su plazo y el negocio pasó a Gratis. Revisa en Stripe si se cobró: si sí, devuélvelo o entrégale el plan',
+          'El cobro del plan seguía sin desenlace pasado su plazo y el negocio pasó a Gratis. Revisa en Stripe si se cobró: si sí y no recibió su plan, devuélvelo o dale una cortesía',
         espera,
         apunte: apunteId,
       },
@@ -358,14 +363,25 @@ async function abrirCasoDelCobroSinDesenlace(
 }
 
 /**
- * Una factura pagada que no se puede entregar: caso de dinero por lo pagado (una vez por factura). Con `espera` (ola r3 #2b: otra falla
- * que no es «no cuadra»), sólo si Stripe la sigue dando por pagada desde hace más que esa espera.
+ * Una factura pagada que nunca se entregó: caso de dinero por lo pagado (una vez por factura). Con `espera` (ola r3 #2b: otra falla que no
+ * es «no cuadra»), sólo si Stripe la sigue dando por pagada desde hace más que esa espera.
  */
-async function abrirCasoDeFacturaSinEntregar(venueId: string, h: SuscripcionDelContrato, invoiceId: string, espera = 0): Promise<void> {
+export async function abrirCasoDeFacturaSinEntregar(
+  venueId: string,
+  h: Omit<SuscripcionDelContrato, 'id'> & { id?: string },
+  invoiceId: string,
+  espera = 0,
+): Promise<void> {
+  if (await tuvoPeriodo(invoiceId)) return
   const factura = await stripe.invoices.retrieve(invoiceId, {}, STRIPE_DENTRO_DEL_CANDADO).catch(() => null)
   const pagadaEn = factura?.status_transitions?.paid_at
   if (espera && (factura?.status !== 'paid' || !pagadaEn || pagadaEn * 1000 + espera > Date.now())) return
-  await abrirCasos(prisma, [casoDeRenovacionSinEntregar(venueId, h, invoiceId, factura ? factura.amount_paid : null)])
+  await abrirCasos(prisma, [
+    casoDeFacturaSinEntregar(
+      { venueId, ...(h.id ? { contrato: h.id } : { compra: h.purchaseId }), suscripcion: h.stripeSubscriptionId, factura: invoiceId },
+      factura && fromStripeAmount(factura.amount_paid),
+    ),
+  ])
 }
 
 /**
@@ -378,7 +394,14 @@ async function abrirCasoDeFacturaSinEntregar(venueId: string, h: SuscripcionDelC
 export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purchaseId: string, problema: string): Promise<void> {
   const compra = await prisma.hybridPurchase.findUnique({
     where: { id: purchaseId, venueId },
-    select: { status: true, initialInvoiceId: true, stripeSubscriptionId: true, paymentExpiresAt: true, quote: true },
+    select: {
+      status: true,
+      initialInvoiceId: true,
+      stripeSubscriptionId: true,
+      stripeCustomerId: true,
+      paymentExpiresAt: true,
+      quote: true,
+    },
   })
   if (compra?.status === 'COMPLETED') {
     // Ola r9 (B, Codex r7 #2): lo decide su contrato v2 (sin uno, no lee Stripe), no el interruptor.
@@ -391,11 +414,13 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
   const lineas = (compra.quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []
   if (!lineas.some(linea => linea.planId)) return
   // Ola r3 #2a: si la entrega nunca guardó su factura, se lee de la suscripción que anotó el paso de Stripe.
-  const invoiceId = compra.initialInvoiceId ?? (await primeraFacturaSinGuardar(purchaseId, compra.stripeSubscriptionId))
+  const { initialInvoiceId, stripeSubscriptionId, stripeCustomerId } = compra
+  const { factura: invoiceId, suscripcion } = initialInvoiceId
+    ? { factura: initialInvoiceId, suscripcion: stripeSubscriptionId }
+    : await primeraFacturaSinGuardar(purchaseId, stripeSubscriptionId, stripeCustomerId)
   if (!invoiceId) return
-  // Ola r10 (A2): la misma regla que la entrega: una factura devuelta entera o en disputa no es un caso.
-  if (facturaCubierta(await periodoDe(invoiceId))) return
-  const key = `factura-pagada-sin-entregar:${invoiceId}`
+  if (await tuvoPeriodo(invoiceId)) return
+  const key = llaveDeLaFactura(invoiceId)
   if (
     await prisma.moneyAnomaly.findFirst({ where: { stripeEventId: key, category: CATEGORIA_FACTURA_SIN_ENTREGAR }, select: { id: true } })
   )
@@ -408,24 +433,56 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
     problema,
   })
   await abrirCasos(prisma, [
-    {
-      category: CATEGORIA_FACTURA_SIN_ENTREGAR,
-      key,
-      venueId,
-      amount: new Prisma.Decimal(factura.amount_paid).div(100).toFixed(2),
-      expectedState: {
-        texto: 'La compra pagada de un plan se entrega como su primer periodo',
-        compra: purchaseId,
-        suscripcion: compra.stripeSubscriptionId,
-      },
-      observedState: {
-        texto:
-          'Stripe cobró la compra del plan y, pasado su plazo, no se pudo entregar. Revisa la factura en Stripe: entrégale el plan o devuélvela',
-        factura: invoiceId,
-        problema,
-      },
-    },
+    casoDeFacturaSinEntregar(
+      { venueId, compra: purchaseId, suscripcion, factura: invoiceId, problema },
+      fromStripeAmount(factura.amount_paid),
+    ),
   ])
+}
+
+/**
+ * B4 P6: la salida de la compra de un plan nuevo que no se pudo entregar. Pasado su plazo de pago + 1 h (el mismo con que se abre su caso)
+ * termina si su suscripción ya terminó en Stripe; 3 días después, aunque siga viva: Avoqado la cancela, y así nunca se le cobra otro mes de
+ * algo que no recibió. No mira importes: el dinero de cada factura pagada lo cuida su caso, que cierra una persona. Sin esto se quedaba
+ * abierta para siempre y ella no podía volver a contratar. La llama el conciliador, después de intentar entregarla. Si no toca, no escribe
+ * nada.
+ */
+export async function terminarCompraSinEntregar(venueId: string, purchaseId: string): Promise<void> {
+  const { cerrarIntentoEnLaBase, llevaPlanNuevo } = await import('@/services/launchCampaigns/hybridLifecycle.service')
+  const plazo = Date.now() - MARGEN_DEL_PLAZO_MS
+  const laQueToca = async () => {
+    const compra = await prisma.hybridPurchase.findFirst({
+      where: { id: purchaseId, venueId, status: { in: COMPRA_SIN_TERMINAR }, paymentExpiresAt: { lte: new Date(plazo) } },
+      select: { quote: true, stripeSubscriptionId: true, stripeCustomerId: true, paymentExpiresAt: true, cobroAlVencerId: true },
+    })
+    return compra && llevaPlanNuevo(compra.quote) ? compra : null
+  }
+  if (!(await laQueToca())) return
+  await conCandadoDeLaEntrega(purchaseId, async assertLive => {
+    // Otra vez, ya con el candado: la entrega pudo terminarla mientras tanto.
+    const compra = await laQueToca()
+    if (!compra?.paymentExpiresAt) return
+    const { suscripcion, terminada } = await primeraFacturaSinGuardar(purchaseId, compra.stripeSubscriptionId, compra.stripeCustomerId)
+    if (!suscripcion || (!terminada && compra.paymentExpiresAt.getTime() > plazo - DIAS_DEL_CASO * DIA_MS)) return
+    // 🔴 Antes de cancelar: a una renovación que sí se entregó y todavía da plan no se le toca.
+    if (await quedaOtroCobro(venueId, purchaseId, suscripcion)) return
+    await assertLive()
+    if (!terminada) await cancelarAlCorte(purchaseId, suscripcion, 'CANCEL_UNDELIVERED')
+    // Ligada: un aviso que llegue después (una devolución que falla, una disputa que se gana) encuentra su compra y abre su caso.
+    await prisma.hybridPurchase.updateMany({
+      where: { id: purchaseId, venueId, stripeSubscriptionId: null },
+      data: { stripeSubscriptionId: suscripcion },
+    })
+    await executeSeatReconciliation(venueId)
+    await cerrarIntentoEnLaBase(
+      venueId,
+      purchaseId,
+      null,
+      false,
+      { providerClosed: true, sinNadaEnStripe: false, devuelta: false },
+      vencerSuApunte(venueId, purchaseId, compra.cobroAlVencerId, undefined, 'COMPRA_SIN_ENTREGAR'),
+    )
+  })
 }
 
 /**
@@ -445,9 +502,7 @@ async function abrirCasoDeRenovacionSinEntregar(venueId: string, purchaseId: str
   const leida = (await stripe.subscriptions.retrieve(suscripcion, {}, STRIPE_DENTRO_DEL_CANDADO)).latest_invoice
   const invoiceId = typeof leida === 'string' ? leida : leida?.id
   if (!invoiceId) return
-  // Ola r10 (A2): la misma regla que la entrega (`facturaCubierta`), no «existe su periodo».
-  if (facturaCubierta(await periodoDe(invoiceId))) return
-  const key = `factura-pagada-sin-entregar:${invoiceId}`
+  const key = llaveDeLaFactura(invoiceId)
   if (
     await prisma.moneyAnomaly.findFirst({ where: { stripeEventId: key, category: CATEGORIA_FACTURA_SIN_ENTREGAR }, select: { id: true } })
   )
@@ -460,34 +515,45 @@ async function abrirCasoDeRenovacionSinEntregar(venueId: string, purchaseId: str
   )
 }
 
-const periodoDe = (invoiceId: string) =>
-  prisma.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId }, select: COBERTURA_DEL_PERIODO })
+/** B4 P6: con periodo, la entrega ya vio esta factura y la juzgó (`llaveDelCaso`): aquí sólo se avisa de las que nunca vio. */
+const tuvoPeriodo = async (invoiceId: string) =>
+  !!(await prisma.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId }, select: { id: true } }))
 
-/** Ola r3 #2a: la factura de una compra cuya entrega no la guardó: la última de la suscripción ligada o la que anotó su paso de Stripe. */
-async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | null): Promise<string | null> {
-  const suscripcion =
-    ligada ??
-    (
-      await prisma.hybridBillingOperation.findUnique({
+/**
+ * Ola r3 #2a: la factura de una compra cuya entrega no la guardó: la última de la suscripción ligada o la que anotó su paso de Stripe. B4
+ * P6: si Stripe la creó y Avoqado no la reconoció, el paso quedó sin su id: se busca en Stripe la que trae el id de esta compra. Contesta
+ * también la suscripción (quien atienda el caso tiene que cancelarla) y si ya terminó en Stripe.
+ */
+async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | null, cliente: string | null) {
+  const paso = ligada
+    ? null
+    : await prisma.hybridBillingOperation.findUnique({
         where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } },
         select: { providerId: true },
       })
-    )?.providerId
-  if (!suscripcion) return null
+  const suscripcion = ligada ?? paso?.providerId ?? (paso && cliente ? (await suscripcionesDelIntento(cliente, purchaseId))[0] : null)
+  if (!suscripcion) return { factura: null, suscripcion: null, terminada: false }
   const leida = await stripe.subscriptions.retrieve(suscripcion, {}, STRIPE_DENTRO_DEL_CANDADO)
-  if (leida.metadata?.hybridPurchaseId && leida.metadata.hybridPurchaseId !== purchaseId) return null
+  if (leida.metadata?.hybridPurchaseId && leida.metadata.hybridPurchaseId !== purchaseId)
+    return { factura: null, suscripcion: null, terminada: false }
   const factura = leida.latest_invoice
-  return typeof factura === 'string' ? factura : (factura?.id ?? null)
+  const terminada = ['canceled', 'incomplete_expired'].includes(leida.status)
+  return { factura: typeof factura === 'string' ? factura : (factura?.id ?? null), suscripcion, terminada }
 }
 
 /**
  * Cancela la suscripción sin facturar ni prorratear, una sola vez: anotada en el diario de pasos, con la llave del paso. Ya cancelada
- * (el «Quitar tarjeta» de los 3 días, o la cobranza de Stripe), el corte la lee y no vuelve a llamar a Stripe.
+ * (el «Quitar tarjeta» de los 3 días, o la cobranza de Stripe), el corte la lee y no vuelve a llamar a Stripe. La de una compra que no se
+ * entregó lleva su propio paso: el del corte dice otra cosa a sus lectores.
  */
-async function cancelarAlCorte(purchaseId: string, subscriptionId: string): Promise<void> {
+export async function cancelarAlCorte(
+  purchaseId: string,
+  subscriptionId: string,
+  paso: 'CANCEL_AT_CUT' | 'CANCEL_UNDELIVERED' = 'CANCEL_AT_CUT',
+): Promise<void> {
   await recordedStripeWrite(
     purchaseId,
-    'CANCEL_AT_CUT',
+    paso,
     { subscriptionId },
     async (saved, idempotencyKey) => {
       const cancelada = await stripe.subscriptions.cancel(
@@ -502,6 +568,7 @@ async function cancelarAlCorte(purchaseId: string, subscriptionId: string): Prom
       const actual = await stripe.subscriptions.retrieve(subscriptionId, {}, STRIPE_DENTRO_DEL_CANDADO)
       return ['canceled', 'incomplete_expired'].includes(actual.status) ? actual : null
     },
+    true,
   )
 }
 
