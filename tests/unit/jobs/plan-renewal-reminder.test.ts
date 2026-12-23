@@ -1,4 +1,4 @@
-import { definicionDePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
+import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion, punteroA, versionUno } from '@tests/__helpers__/planOfferFixtures'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import type Stripe from 'stripe'
 import { PlanRenewalReminderJob, TOPE_PRUEBAS, diasParaAvisar, tocaAvisoDePruebaSinCobro } from '@/jobs/plan-renewal-reminder.job'
@@ -51,6 +51,14 @@ jest.mock('@/services/superadmin/platformSettings.service', () => ({
 jest.mock('@/services/dashboard/planState.service', () => ({
   __esModule: true,
   getPlanState: jest.fn(),
+}))
+
+let mockListos = false
+jest.mock('@/services/billing/planesLibresListos', () => ({
+  ...jest.requireActual('@/services/billing/planesLibresListos'),
+  get PLANES_LIBRES_LISTOS() {
+    return mockListos
+  },
 }))
 
 // Plan Básico (Task 6): el Básico publicado (por defecto, ninguno: los avisos de siempre no cambian).
@@ -965,6 +973,44 @@ describe('PlanRenewalReminderJob.runNow — pruebas regaladas sin tarjeta', () =
     await new PlanRenewalReminderJob().runNow()
     expect(freeSpy).toHaveBeenCalledTimes(1)
     expect(freeSpy.mock.calls[0][1].billingUrl).toBeUndefined()
+  })
+
+  // Con los planes nuevos abiertos, «Tu plan» ya no trae «Quedarme con mi plan» y «Elige tu plan» cobra ese día.
+  describe('B4 P6 · el botón «Quedarme con mi plan» cuando se abren los planes nuevos', () => {
+    const puntero = (mockPrisma as any).planOfferPointer.findUnique as jest.Mock
+    const v2 = punteroA('ver_v2', 2, definicionV2DePrueba())
+    const avisar = async () => {
+      conPruebas([prueba()])
+      await new PlanRenewalReminderJob().runNow()
+      expect(freeSpy).toHaveBeenCalledTimes(1)
+      return freeSpy.mock.calls[0][1]
+    }
+    afterEach(() => {
+      mockListos = false
+      puntero.mockResolvedValue(null)
+    })
+
+    it('abiertos: el correo sale sin él', async () => {
+      mockListos = true
+      puntero.mockResolvedValue(v2)
+      expect(await avisar()).not.toHaveProperty('billingUrl')
+    })
+
+    it.each([
+      ['la v1', punteroA('ver_v1', 1, versionUno())],
+      ['el respaldo', null],
+      ['una oferta que no se puede leer', punteroA('ver_rota', 2, { schemaVersion: 2 })],
+    ])('encendido pero con %s: el correo de hoy, con él', async (_caso, vigente) => {
+      mockListos = true
+      puntero.mockResolvedValue(vigente)
+      expect((await avisar()).billingUrl).toContain('/venues/taqueria-el-patio/')
+    })
+
+    it('apagado: el correo de hoy, con él, y la oferta se lee una sola vez (los nombres)', async () => {
+      puntero.mockResolvedValue(v2)
+      expect((await avisar()).billingUrl).toContain('/venues/taqueria-el-patio/')
+      expect(puntero).toHaveBeenCalledTimes(1)
+    })
   })
 })
 

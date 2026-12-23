@@ -17,6 +17,7 @@ import { stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/services/stripe.service'
 import { elPlanTraeAlComprar, elPlanTraeConEntrada } from './repartoDePlanes'
 import { repartosPublicados } from './repartosDeLaOferta'
 import { ofertaRota } from '@/services/billing/planOffer'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { avisarConflictoCreado, registrarConflictoDeObligacion } from './conflictosDeObligacion.service'
 import { inventarioDeObligaciones, type InventarioDeObligaciones } from './inventarioDeObligaciones'
 import { evaluarCompatibilidad, type CodigoDeIncompatibilidad, type Intencion } from './obligacionesDeCobro'
@@ -42,8 +43,12 @@ const VENTANA_DEL_ALTA_MS = 15 * 60_000
 
 const MENSAJES: Record<CodigoDeIncompatibilidad, string> = {
   OBLIGACION_DESCONOCIDA: 'Este negocio tiene un cobro en Stripe que no reconocemos. Lo revisamos y te avisamos.',
-  PLAN_YA_CONTRATADO:
-    'Este negocio ya tiene un plan que Stripe sigue cobrando (aunque esté suspendido). Para cambiarlo, usa el cambio de plan.',
+  // B4 P6: la pantalla de los planes nuevos no tiene «cambio de plan».
+  get PLAN_YA_CONTRATADO() {
+    return PLANES_LIBRES_LISTOS
+      ? 'Tu negocio ya paga un plan con su tarjeta. Escríbenos y hacemos el cambio contigo; no se cobró nada.'
+      : 'Este negocio ya tiene un plan que Stripe sigue cobrando (aunque esté suspendido). Para cambiarlo, usa el cambio de plan.'
+  },
   PLAN_ABSORBE_SUELTA: 'Ese plan incluye una función que ya pagas por separado. Escríbenos para hacer el cambio sin cobrarte dos veces.',
   FUNCION_YA_CONTRATADA: 'Esa función ya está contratada.',
   INCLUIDA_EN_EL_PLAN: 'Esa función ya viene incluida en tu plan.',

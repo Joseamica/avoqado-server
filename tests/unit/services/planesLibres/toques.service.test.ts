@@ -74,6 +74,8 @@ beforeEach(() => {
   yaTiene()
   ;(venueHasCommissionsAccess as jest.Mock).mockResolvedValue(false)
   toques({})
+  // Los contratos locales vivos que lee la regla de la compra: ninguno.
+  prismaMock.contratoLocal.findMany.mockResolvedValue([])
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(
     punteroA('cv2', 2, {
       ...definicionV2DePrueba(),
@@ -84,7 +86,6 @@ beforeEach(() => {
 
 describe('registrarToqueCerrado', () => {
   beforeEach(() => {
-    prismaMock.feature.findUnique.mockResolvedValue({ id: 'cfeature' } as never)
     prismaMock.toqueDeFuncionCerrada.findFirst.mockResolvedValue(null as never)
     prismaMock.toqueDeFuncionCerrada.create.mockResolvedValue({} as never)
   })
@@ -101,6 +102,14 @@ describe('registrarToqueCerrado', () => {
     expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       prismaMock.toqueDeFuncionCerrada.findFirst.mock.invocationCallOrder[0],
     )
+  })
+
+  it('una función del catálogo sin fila en `Feature` se anota: el panel cierra varias así (Reservas, Mesas, Promociones…)', async () => {
+    prismaMock.feature.findUnique.mockResolvedValue(null as never)
+    await registrarToqueCerrado(V, 'cstaff', 'RESERVATIONS', ahora)
+    expect(prismaMock.toqueDeFuncionCerrada.create).toHaveBeenCalledWith({
+      data: { venueId: V, staffId: 'cstaff', featureCode: 'RESERVATIONS', createdAt: ahora },
+    })
   })
 
   it('un toque de la misma persona y función hace 30 s: no guarda otro (doble clic)', async () => {
@@ -139,7 +148,7 @@ describe('registrarToqueCerrado', () => {
   it('con planes libres apagado no guarda nada ni lee nada (el 204 de la ruta, sin escribir; Codex b1d r1 #6)', async () => {
     mockListos = false
     await expect(registrarToqueCerrado(V, 'cstaff', 'INVENTORY_TRACKING', ahora)).resolves.toBeUndefined()
-    expect(prismaMock.feature.findUnique).not.toHaveBeenCalled()
+    expect(venueHasFeatureAccess).not.toHaveBeenCalled()
     expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
     expect(prismaMock.toqueDeFuncionCerrada.create).not.toHaveBeenCalled()
   })
@@ -172,7 +181,6 @@ describe('registrarToqueCerrado', () => {
   })
 
   it('una función que no existe: 400 FUNCION_DESCONOCIDA y no guarda nada', async () => {
-    prismaMock.feature.findUnique.mockResolvedValue(null as never)
     await expect(registrarToqueCerrado(V, 'cstaff', 'NO_EXISTE', ahora)).rejects.toMatchObject({
       statusCode: 400,
       code: 'FUNCION_DESCONOCIDA',
@@ -202,7 +210,7 @@ describe('sugerenciaDeSubida', () => {
     mockPagados.mockResolvedValue([{ planId: 'BASICO_2', stripeSubscriptionId: 'sub_1', hasta: new Date(ahora.getTime() + 9 * DIA) }])
     expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
     expect(mockPagados).toHaveBeenCalledWith(V, ahora, expect.anything())
-    expect(await sugerenciaDeSubida(V, ahora, ['sub_1'])).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+    expect(await sugerenciaDeSubida(V, ahora, 'sub_1')).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
     mockListos = false
     mockPagados.mockClear()
     try {
@@ -211,6 +219,16 @@ describe('sugerenciaDeSubida', () => {
     } finally {
       mockListos = true
     }
+  })
+
+  it.each([
+    ['PREPAGO', false],
+    ['PRUEBA', true],
+    ['CORTESIA', true],
+  ])('con un contrato %s de otro plan, vivo, contesta lo que la compra (sólo el prepago la rechaza): se ofrece %s', async (tipo, sale) => {
+    toques({ [SOLO_PREMIUM]: 3 })
+    prismaMock.contratoLocal.findMany.mockResolvedValue([{ tipo, planId: 'BASICO_2' }] as never)
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual(sale ? { planId: 'PREMIUM', planName: 'Premium' } : null)
   })
 
   it('2 toques no alcanzan', async () => {

@@ -120,7 +120,8 @@ async function guardarPersona(
       action: 'CREDIT_PACK_IMPORTED',
       entity: 'CreditPackPurchase',
       entityId: compra.id,
-      data: { origen: quien.origen, customerId, ...d.paquete!, avisosAceptados: d.avisos.map(a => a.codigo) },
+      // `productTypes` sólo sirve para elegir la palabra en pantalla (hz:05efe1a4:D2): la bitácora guarda lo de siempre.
+      data: { origen: quien.origen, customerId, ...d.paquete!, productTypes: undefined, avisosAceptados: d.avisos.map(a => a.codigo) },
     })
   }
   return { resultados, ...(existente ? {} : { nueva: customerId }) }

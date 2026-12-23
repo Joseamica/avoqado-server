@@ -44,7 +44,8 @@ const SITIOS_MEDIDOS = [
   'services/promotions/promotion.service.ts#removePromotionFromOrder',
   'services/mobile/order.mobile.service.ts#applyOrderDiscountInTransaction',
   'services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
-  'services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction',
+  // hz:14c40593:D4: la regla de separar, con sus dos guardias, salió a su función; que separar la llame lo exige R11 (`orderFiscalWriters`).
+  'services/mobile/separarCuenta/noSePuedeSeparar.ts#exigirQueSePuedaSeparar',
   'services/mobile/order.mobile.service.ts#splitOrderBySeatInTransaction',
   'services/mobile/order.mobile.service.ts#mergeOrdersInTransaction',
   'services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction',

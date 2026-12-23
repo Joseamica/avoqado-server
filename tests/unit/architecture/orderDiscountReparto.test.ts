@@ -615,7 +615,8 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction': {
     clase: 'SINCRONIZA',
-    marcas: [GUARDA, RECALC, 'QUITA_LOS_DESCUENTOS_PARA_SEPARAR', 'partirDescuento(', 'exigirQueLaSeparacionCuadre('],
+    // hz:14c40593:D4: GUARDA y QUITA_LOS_DESCUENTOS viven en la regla que llama (`exigirQueSePuedaSeparar`; su prueba, al final).
+    marcas: ['exigirQueSePuedaSeparar(', RECALC, 'partirDescuento(', 'exigirQueLaSeparacionCuadre('],
     nota: 'T-S: los descuentos de cuenta se parten por producto (lo demás se rechaza); las dos se recalculan y la invariante cuadra',
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeatInTransaction': {
@@ -763,5 +764,9 @@ describe('B2c: quien escribe renglones declara qué pasa con los descuentos repa
     if (m.clase === 'SINCRONIZA') expect((m.marcas ?? []).length).toBeGreaterThan(0)
     for (const marca of m.marcas ?? [])
       expect({ llave, marca, presente: (codigo.get(llave) ?? '').includes(marca) }).toEqual({ llave, marca, presente: true })
+  })
+  it('separar: la regla que llama rechaza las importadas y los descuentos que no se parten por producto', () => {
+    const regla = codigo.get('src/services/mobile/separarCuenta/noSePuedeSeparar.ts#exigirQueSePuedaSeparar') ?? ''
+    expect([GUARDA, 'QUITA_LOS_DESCUENTOS_PARA_SEPARAR'].filter(marca => !regla.includes(marca))).toEqual([])
   })
 })

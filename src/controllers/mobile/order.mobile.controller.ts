@@ -13,11 +13,13 @@ import {
   importesEnterosConAjuste,
   MENSAJE_IMPORTES_CON_FRACCION,
 } from '../../services/shared/redondeoDeEfectivo'
+import { calificacionDelCobro } from '../../services/shared/calificacionDelCobro'
 import { NextFunction, Request, Response } from 'express'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
 import logger from '../../config/logger'
 import * as orderMobileService from '../../services/mobile/order.mobile.service'
 import { leerLlaveDeSeparar } from '../../services/mobile/separarCuenta/desenlaceDeLaLlave'
+import { enteroQueVio } from '../../services/mobile/separarCuenta/juntarLoQueNoVio'
 import { leerDeshacerSeparacion } from '../../services/mobile/separarCuenta/unirPartes'
 import { esperadoDeAnular, esperadoDeUnir } from '../../services/shared/lugarEsperado'
 import { liberarLlaveDePagarDespues } from '../../services/mobile/pagarDespuesLlave'
@@ -46,6 +48,7 @@ import {
 } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { membresiaDeQuienLlama } from '@/services/tpv/discount.tpv.service'
 import { versionAlMenos } from '@/services/dashboard/receiptLayout/readiness.service'
+import { requestDeviceUid } from '@/utils/requestDeviceUid'
 import { cuerpoMesaAjena, MesaAjenaSoloRecuperacion } from '@/services/shared/cuentaCancelada'
 import { metodoNormalizado, payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
 import { revisarCortesiaPendiente } from '@/services/mobile/cortesia-pendiente.mobile.service'
@@ -880,6 +883,16 @@ export const payCash = async (req: Request, res: Response, next: NextFunction) =
       // D1 «fotocopia del ticket»: los renglones que imprimió este cobro, opcional. El servicio la guarda sólo si cuadra con lo cobrado.
       lineasDelTicket: req.body.lineasDelTicket,
       expectedRemainingCents: faltabaEnLaCaja,
+      reviewRating: calificacionDelCobro(req.body.reviewRating),
+      // S11: lo que tenía en pantalla el aparato que ya cobró (opcionales; las apps publicadas no los mandan) y cuál es.
+      loQueVio:
+        req.body.isOfflineReplay === true
+          ? {
+              saldoCents: enteroQueVio('payCash: expectedBalanceBeforeCents', req.body.expectedBalanceBeforeCents, { venueId, orderId }),
+              version: enteroQueVio('payCash: versionVista', req.body.versionVista, { venueId, orderId }),
+              aparato: requestDeviceUid(req) ?? null,
+            }
+          : undefined,
     })
 
     res.status(200).json({
@@ -953,7 +966,7 @@ export const cancelOrder = async (req: Request, res: Response, next: NextFunctio
         manifest.payload.reason ?? undefined,
         performedBy,
         undefined,
-        esperado ? { esperado } : undefined,
+        { esperado, rechazarJuntada: true },
       )
       return {
         response: { status: 200, body: { success: true, message: 'Orden cancelada exitosamente' } },

@@ -1,37 +1,37 @@
 {
   "pagina": "windows/personal/checar-en-el-kiosco",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "9a66879efd31c0cfd242019fe9e4d14488e702d7",
+  "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909",
   "version": "2.25.64-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 618,
+      "linea": 668,
       "cita": "text = \"Coach\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 188,
+      "linea": 195,
       "cita": "if (coach != null && (c is KioskContent.Welcome || (c is KioskContent.Roster && c.openPanelId == null))) {"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 189,
+      "linea": 196,
       "cita": "CoachCorner(onClick = coach, modifier = Modifier.align(Alignment.TopEnd))"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 235,
+      "linea": 250,
       "cita": "Big(\"Bienvenida\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
-      "linea": 168,
+      "linea": 158,
       "cita": "kiosk.onCoach = { touched(); openCoach() }"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskContent.kt",
-      "linea": 211,
+      "linea": 209,
       "cita": "get() = pin.length >= COACH_PIN_MIN && !sending"
     },
     {
@@ -91,43 +91,43 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
-      "linea": 780,
+      "linea": 745,
       "cita": "if (it.hour < 12) \"a. m.\" else \"p. m.\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
-      "linea": 713,
+      "linea": 678,
       "cita": "kiosk.show(KioskContent.Coach(aviso = CoachAviso.Hecho(r.result, r.firstName, horaDelCoach(r.at))))"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
-      "linea": 381,
+      "linea": 387,
       "cita": "const val COACH_DONE_MS = 6_000L"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
-      "linea": 178,
+      "linea": 184,
       "cita": "aviso is CoachAviso.Hecho -> COACH_DONE_MS"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
-      "linea": 380,
+      "linea": 386,
       "cita": "const val COACH_IDLE_MS = 30_000L"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
-      "linea": 181,
+      "linea": 187,
       "cita": "else -> COACH_IDLE_MS"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskState.kt",
-      "linea": 146,
+      "linea": 152,
       "cita": "backToList()"
     },
     {
@@ -151,19 +151,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/presentation/KioskScreen.kt",
-      "linea": 179,
+      "linea": 186,
       "cita": "onDone = { state.onCoachDone?.invoke() },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
-      "linea": 173,
+      "linea": 163,
       "cita": "kiosk.onCoachDone = { touched(); doneCoach() }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kiosk/domain/KioskDriver.kt",
-      "linea": 664,
+      "linea": 629,
       "cita": "kiosk.backToList()"
     }
   ],
