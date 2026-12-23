@@ -2,8 +2,8 @@
  * Permisos 4e-5 (hz:1c2e2347:D7) · DINERO, contra PostgreSQL real: «Cortesía en la cuenta» dada sin internet (`COMP_ORDER`) por quien tiene
  * el permiso. Sube horas después con los renglones que veía la tableta (`baseItemIds`, cada uno por su id o por la llave con que lo envió sin
  * red) y regala sólo ésos: lo que otra caja agregó mientras tanto se cobra. Si ya había entrado y sólo se perdió la respuesta, es un hecho
- * (ACKED) y no escribe nada; si no se puede probar, queda por revisar. Si separaron la cuenta y algo de la lista se debe en la otra, tampoco
- * escribe: no se regala sólo una parte, como la cortesía del catálogo. Una app sin la lista regala todo, como siempre.
+ * (ACKED) y no escribe nada; si no se puede probar, queda por revisar. Si separaron la cuenta y algo de la lista se debe o ya se pagó en la otra,
+ * tampoco escribe: no se regala sólo una parte, como la cortesía del catálogo. Una app sin la lista regala todo, como siempre.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
@@ -51,6 +51,7 @@ afterAll(async () => {
   await prisma.separacionDeCuenta.deleteMany(deAqui)
   await prisma.posSyncIntent.deleteMany(deAqui)
   await prisma.activityLog.deleteMany(deAqui)
+  await prisma.payment.deleteMany(deAqui)
   await prisma.order.deleteMany(deAqui)
   await prisma.table.deleteMany(deAqui)
   await prisma.discount.deleteMany(deAqui)
@@ -65,7 +66,11 @@ afterAll(async () => {
 })
 
 /** Una operación de la cola, con su aparato. */
-const subir = async (type: 'ADD_ITEMS' | 'COMP_ORDER' | 'APPLY_DISCOUNT', payload: Record<string, unknown>, id: string = randomUUID()) => {
+const subir = async (
+  type: 'ADD_ITEMS' | 'COMP_ORDER' | 'APPLY_DISCOUNT' | 'PAY_CASH',
+  payload: Record<string, unknown>,
+  id: string = randomUUID(),
+) => {
   const [ack] = await processIntents({
     venueId: venueId!,
     staffId,
@@ -180,6 +185,16 @@ describe('«Cortesía en la cuenta» sin internet · regala sólo lo que vio la 
     const otra = await separar(orderId, agua.id)
     await quedaPorRevisar(orderId, [tacos.id, agua.llave], CORTESIA_EN_OTRA_CUENTA, otra)
     expect([await cobra(orderId), await cobra(otra)]).toEqual([100, 50])
+  })
+
+  it('el agua ya se pagó en efectivo en la otra cuenta: REJECTED, tampoco se regala sólo una parte', async () => {
+    const { orderId, renglones } = await mesaCon('tacos', 'agua')
+    const [tacos, agua] = renglones
+    const otra = await separar(orderId, agua.id)
+    expect(await subir('PAY_CASH', { orderId: otra, amountCents: 5_000 })).toMatchObject({ status: 'ACKED' })
+    expect(await foto(otra)).toMatchObject({ paymentStatus: 'PAID' })
+    await quedaPorRevisar(orderId, [tacos.id, agua.llave], CORTESIA_EN_OTRA_CUENTA, otra)
+    expect([await regalados(orderId), await cobra(orderId)]).toEqual([[], 100])
   })
 
   it('la cortesía ya había entrado y después separaron un renglón ya regalado: ACKED, nada se escribe', async () => {
