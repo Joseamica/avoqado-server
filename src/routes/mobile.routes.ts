@@ -116,7 +116,7 @@ import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
-import { llaveDeCancelarCuenta, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { llaveDeCancelarCuenta, llaveDeCortesia, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
 import {
   centavosDeLaVenta,
   llaveDeCancelarVentaDeTarjetas,
@@ -4001,12 +4001,15 @@ router.delete(
 // ADD_ITEMS con isCortesia). Hasta el 25-oct pedía `orders:update` (WAITER y CASHIER):
 // decisión del founder «A» (21-oct), cerrarla. De fábrica regala MANAGER+; el dueño se lo
 // da a otro rol desde el panel (`tpv-orders:comp`), y sin él el 403 abre el PIN de gerente.
+// Permisos 4e-5 (hz:1c2e2347:D7): ese PIN va atado a ESTA cuenta, a la versión que vio el gerente y a los centavos que regala como máximo
+// (`autorizacion`, `version` y `hastaCentavos` en el cuerpo); sin `autorizacion`, la misma cadena de hoy.
 router.post(
   '/venues/:venueId/orders/:orderId/comp',
   authenticateTokenMiddleware,
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:comp'),
+  autorizacionUuid,
+  conAutorizacionAtada(['orders:comp'], req => llaveDeCortesia(req.params.orderId, req.body?.version, req.body?.hastaCentavos)),
   checkTableOwnership('order'),
   orderMobileController.compWholeOrder,
 )
