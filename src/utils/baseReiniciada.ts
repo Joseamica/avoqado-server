@@ -42,6 +42,8 @@ const esConexionMuerta = (error: unknown): boolean => {
 /**
  * Una sola limpieza a la vez y nunca lanza. Se detiene en cualquier otro error (la base sigue abajo, juego lleno) o en la segunda sana: el
  * juego presta la última que regresó, así que una sana recién abierta tapa a las muertas de abajo. Se sostiene ésa y se sigue con las demás.
+ * No promete sacarlas TODAS: el juego repone solo la que lleva 15 s sin revisarse y aquí se ve sana; dos de ésas encima dejan muertas abajo,
+ * que se comportan como antes (otra falla vuelve a limpiar). Sostener más ocuparía el juego: descartado (hz:10fba840:D3, auditoría r1).
  */
 async function sacarLasMuertas(): Promise<void> {
   if (limpiando || !cliente) return
