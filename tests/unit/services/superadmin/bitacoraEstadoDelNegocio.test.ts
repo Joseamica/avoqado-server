@@ -14,6 +14,9 @@ import { VenueStatus } from '@prisma/client'
 import { logAction } from '@/services/dashboard/activity-log.service' // mockeado globalmente en setup
 import { prismaMock } from '../../../__helpers__/setup'
 
+// La pausa del cobro (hz:627e2d60:D8) tiene su propia prueba; aquí leería la sucursal otra vez y se llevaría un valor simulado.
+jest.mock('@/services/billing/cobroDeSucursalSuspendida', () => ({ conciliarSinFrenar: jest.fn().mockResolvedValue(undefined) }))
+
 import { approveVenue, changeVenueStatus, reactivateVenueByAdmin, suspendVenueByAdmin } from '@/services/dashboard/superadmin.service'
 import { ConflictError } from '@/errors/AppError'
 import * as superadminController from '@/controllers/dashboard/superadmin.controller'
