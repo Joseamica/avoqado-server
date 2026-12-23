@@ -458,7 +458,7 @@ export async function resolveNoShowCorrection(
     })
     if (count === 0) {
       const existing = await tx.reservationNoShowCorrection.findFirst({ where: { venueId, reservationId }, select: { resolvedAt: true } })
-      if (!existing?.resolvedAt) throw new NotFoundError('Esta reservacion no tiene una correccion de «No asistió»')
+      if (!existing?.resolvedAt) throw new NotFoundError('Esta reservacion no tiene una correccion de «No se presentó»')
       return { resolvedAt: existing.resolvedAt }
     }
     const organizationId = await venueOrganizationId(tx, venueId)

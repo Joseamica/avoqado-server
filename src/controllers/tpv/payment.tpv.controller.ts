@@ -139,10 +139,18 @@ export async function recordPayment(req: Request, res: Response, next: NextFunct
       }
     }
 
+    // S7: la cuenta se juntó mientras el cobro viajaba. La respuesta nombra la que cobró la terminal y, aparte, donde quedó.
+    const seJunto =
+      result.orderId &&
+      result.orderId !== orderId &&
+      (await prisma.order.count({ where: { id: orderId, venueId, mergedIntoOrderId: { not: null } } })) > 0
+    const quedoEn =
+      seJunto && (await prisma.order.findUnique({ where: { id: result.orderId!, venueId }, select: { id: true, orderNumber: true } }))
+
     // Send success response
     res.status(201).json({
       success: true,
-      data: result,
+      data: quedoEn ? { ...result, orderId, cuentaAparte: { orderId: quedoEn.id, orderNumber: quedoEn.orderNumber } } : result,
       message: 'Payment recorded successfully',
     })
   } catch (error) {

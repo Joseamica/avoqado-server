@@ -1,37 +1,37 @@
 {
   "pagina": "windows/clientes/pantalla-del-cliente",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "40748df76511783f354a8ec6aa34ef9ff7ea5627",
+  "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909",
   "version": "rama feat/ajustes-en-dos-columnas en 40748df7 (árbol 2.25.65-escritorio, sin publicar; sale en 2.25.66 o después)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 818,
+      "linea": 868,
       "cita": "label = \"Ajustes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 820,
+      "linea": 870,
       "cita": "onClick = { abrirAjustes(null) },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 118,
+      "linea": 148,
       "cita": "seccion = SeccionDeAjustes.HARDWARE,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 119,
+      "linea": 160,
       "cita": "titulo = \"Pantalla del cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
-      "linea": 123,
+      "linea": 164,
       "cita": "valor = if (ctx.pantallaDelClienteDetectada) \"Detectada\" else \"No detectada\","
     },
     {
@@ -49,31 +49,31 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/AjustesScreen.kt",
-      "linea": 471,
+      "linea": 488,
       "cita": "placeholder = \"Buscar ajustes\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 576,
+      "linea": 616,
       "cita": "title = SeccionDeAjustes.HARDWARE.titulo,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 587,
+      "linea": 627,
       "cita": "label = \"Pantalla del cliente\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 588,
+      "linea": 628,
       "cita": "subtitle = if (customerDisplayDetected) \"Detectada\" else \"No detectada\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 589,
+      "linea": 629,
       "cita": "onClick = { abrirAjustes(IdsDeAjustes.PANTALLA_DEL_CLIENTE) },"
     },
     {
@@ -91,49 +91,49 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 956,
+      "linea": 964,
       "cita": "text = \"¿Cómo estuvo tu experiencia?\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 966,
+      "linea": 974,
       "cita": "EstrellasDeCalificacion("
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/EstrellasDeCalificacion.kt",
-      "linea": 81,
+      "linea": 83,
       "cita": "(1..5).forEach { n ->"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 994,
+      "linea": 1002,
       "cita": "text = \"¿Deseas dejar propina?\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 1052,
+      "linea": 1060,
       "cita": "text = \"Sin propina\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 787,
+      "linea": 795,
       "cita": "text = \"¿Algo más?\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 825,
+      "linea": 833,
       "cita": "text = if (hasSelection && !botonesEnFila) \"Agregar · ${money(c.selectedDeltaCents)}\" else \"Agregar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayScreen.kt",
-      "linea": 842,
+      "linea": 850,
       "cita": "Text(\"No, gracias\", fontSize = CdBody, fontWeight = FontWeight.Bold)"
     },
     {

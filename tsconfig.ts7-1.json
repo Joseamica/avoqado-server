@@ -1,0 +1,5 @@
+{
+  "//": "Parte 1 de 2 de `npm run typecheck`: todo lo de tsconfig.ts7.json MENOS tests/unit. Una carpeta nueva entra aquí sola. Va en dos porque de una pasada pide 12.7 GB, crece ~0.08 al día y el runner de GitHub tiene 16.",
+  "extends": "./tsconfig.ts7.json",
+  "exclude": ["node_modules", "dist", "tests/unit"]
+}

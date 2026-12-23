@@ -31,6 +31,7 @@ jest.mock('@/utils/prismaClient', () => ({
     table: { findFirst: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
+    separacionDeCuenta: { findUnique: jest.fn(async () => null) }, // ningún id de aquí es la llave de una separación
     kdsOrder: { findFirst: jest.fn() },
     permissionOverride: { findFirst: jest.fn() },
     staffVenue: { findFirst: jest.fn() },

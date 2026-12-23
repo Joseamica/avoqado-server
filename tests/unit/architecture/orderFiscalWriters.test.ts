@@ -879,7 +879,7 @@ const WRITERS: Record<string, Writer> = {
     reason:
       'only flips the bookkeeping flags usoContado / usoDevueltoAlAnular of the parts of one split discount application: amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
     residual:
-      'runs with the Discount row already taken (tomarFilas), from the cancel/delete sweep of devolverUsosMarcadosEnTx, from removing one row (mobile and engine) and from RETIRAR, all under the Order lock of their writer',
+      'runs with the Discount row already taken (tomarFilas), from the cancel/delete sweep of devolverUsosMarcadosEnTx and from removing one row (mobile and engine), all under the Order lock of their writer',
   },
   // hz:b0c28cec:D17: la fila del importe libre recibe el id de su descuento del catálogo después de contar su uso.
   'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
@@ -1901,7 +1901,8 @@ describe('every transaction that takes the canonical Order lock waits on ONE bud
 
 describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglones rechaza las importadas', () => {
   const { calls, code } = scan()
-  const MARCAS = ['rechazarSiEsImportada(', 'esOrdenImportada(']
+  // La última (hz:14c40593:D4): la regla de separar salió a su función, que rechaza la importada (comprobado abajo).
+  const MARCAS = ['rechazarSiEsImportada(', 'esOrdenImportada(', 'exigirQueSePuedaSeparar(']
   // Nacen en Avoqado en la misma transacción (nunca son importadas), o son el ayudante mismo, cuyos llamadores ya pasan la red.
   const EXENTOS = new Set([
     'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx',
@@ -1931,6 +1932,9 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
   it.each([...rearman].sort())('%s rechaza (o, si es automático, salta) las órdenes importadas', key => {
     const cuerpo = code.get(key) ?? ''
     expect({ key, guarda: MARCAS.some(m => cuerpo.includes(m)) }).toEqual({ key, guarda: true })
+  })
+  it('la regla de separar (`exigirQueSePuedaSeparar`) rechaza las importadas', () => {
+    expect(code.get('src/services/mobile/separarCuenta/noSePuedeSeparar.ts#exigirQueSePuedaSeparar')).toContain('rechazarSiEsImportada(')
   })
 })
 
