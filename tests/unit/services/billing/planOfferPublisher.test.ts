@@ -91,6 +91,7 @@ jest.mock('@/services/depositos/depositos.service', () => ({
   estrenarRegistroDeDepositos: (...a: unknown[]) => mockEstrenar(...a),
 }))
 
+import { FRONTEND_URL } from '@/config/env'
 import logger from '@/config/logger'
 import { ofertaVigente, repartoDeDefinicion, soloV1, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import {
@@ -366,7 +367,13 @@ describe('validar', () => {
     expect(base.llamadasA('planOfferVersion', 'create')).toHaveLength(0)
     // El GET (A6) sí responde: la definición v2, la entrada del editor nuevo (sin ligas) y el interruptor de las v2.
     const estado = await estadoDeLaOferta()
-    expect(estado.vigente).toMatchObject({ number: 2, versionId: 'cv2', definition: definicionV2DePrueba(), ligasDeOcultos: {} })
+    expect(estado.vigente).toMatchObject({
+      number: 2,
+      versionId: 'cv2',
+      definition: definicionV2DePrueba(),
+      ligasDeOcultos: {},
+      ligasDelAlta: {},
+    })
     expect(estado.vigente.entradaV2).toEqual(entradaV2Valida())
     expect(estado.planesLibresListos).toBe(true)
     // Los lectores de venta sí la leen.
@@ -1270,6 +1277,7 @@ describe('estadoDeLaOferta', () => {
     // (ni `undefined`, ni `{}`). Con una v2 vigente sí van (la prueba de A6, arriba).
     expect(estado.vigente).not.toHaveProperty('entradaV2')
     expect(estado.vigente).not.toHaveProperty('ligasDeOcultos')
+    expect(estado.vigente).not.toHaveProperty('ligasDelAlta')
   })
 
   it('funcionesEditablesListas copia la constante: false mientras no se prende, true cuando se prende', async () => {
@@ -1886,6 +1894,8 @@ describe('Planes libres A6: publicar una v2 (todo o nada) y la liga de un plan o
 
     const estado = await estadoDeLaOferta()
     expect(estado.vigente.ligasDeOcultos).toEqual({ BASICO_2: liga })
+    // La dirección completa que se comparte (el default de FRONTEND_URL en pruebas, o el del .env).
+    expect(estado.vigente.ligasDelAlta).toEqual({ BASICO_2: `${FRONTEND_URL}/signup?plan=${liga}` })
     expect(JSON.stringify(estado.vigente.entradaV2)).not.toContain('ligaToken')
     // Con una v2 vigente, `entradaV2` siempre viaja (con la v1 no: Codex código r1 #7).
     expect(estado.vigente.entradaV2!.planes.find(p => p.id === 'BASICO_2')).toMatchObject({ estado: 'OCULTO', usuarios: 5 })
