@@ -1320,7 +1320,7 @@ describe('Permisos 4d-2 (hz:a3cf9914:D28): «Ya llegó» con el PIN de un gerent
     const clase = { id: 'oo1', clase: 'Yoga', customerId: CLIENTA, empieza, salida, enPie: true, timezone: 'America/Mexico_City' }
     prismaMock.$queryRaw
       .mockResolvedValueOnce([{ ...clase, hours: null, prepMinutes: 15 }])
-      .mockResolvedValueOnce([{ orderId: ORDER, devuelta: false, conDevolucion: false }])
+      .mockResolvedValueOnce([{ orderId: ORDER, devuelta: false, ultimaDevolucion: null }])
     gastado.mockResolvedValue(true)
     await expect(llamar(conPin())).resolves.toEqual({
       outcome: 'OK',

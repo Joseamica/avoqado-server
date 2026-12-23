@@ -230,7 +230,8 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         ['devuelta completa mientras espera', [cobra, aLas('07:56'), devuelve], '07:57', ENTREGADO],
         ['devuelta completa cuando ya había salido', [cobra, aLas('08:45'), devuelve], '08:46', ENTREGADO],
         ['pagado, sin aceptar y ya le toca → como hoy', [cobra], '08:45', POR_ENTREGAR],
-        ['pagado, sin aceptar y con la clase cancelada → como hoy: ella está ahí', [cobra, cancela], '07:57', POR_ENTREGAR],
+        ['pagado, sin aceptar, y le cancelaron la clase después → conserva la hora que tenía', [cobra, cancela], '07:57', EN_ESPERA],
+        ['pagó con la clase ya cancelada, sin aceptar → como hoy: ella está ahí', [cancela, cobra], '07:57', POR_ENTREGAR],
         ['ya salió a la barra → como hoy', [cobra, aLas('08:45')], '08:46', POR_ENTREGAR],
         ['sin pagar → como hoy', [], '07:56', POR_PAGAR],
       ])('🔴 %s', async (_caso, pasos, hora, estado) => {
@@ -525,7 +526,8 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
 
     it('🔴 pagado y todavía sin aceptar, por su id: su estado de hoy, con la hora a la que sale; si ya le toca o se devolvió, sin ella', async () => {
       const sesion = await clase(a('08:00'))
-      const [orderId, enLaBarra] = [await pagado(sesion), await pagado(sesion)]
+      const [orderId, yaHabiaPagado] = [await pagado(sesion), await pagado(sesion)]
+      const enLaBarra = (await llega((await pedido(sesion)).id)).orderId!
       const ve = async (id: string, hora: string) => {
         const o = (await porId(id, a(hora)))!
         return [o.status, o.esDeSalida, o.salida, o.refundedAt]
@@ -534,8 +536,10 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect(await ve(orderId, '08:45')).toEqual(['PENDING_ACCEPTANCE', true, SU_CLASE, null])
       await devolver(orderId)
       expect(await ve(orderId, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, SU_CLASE, a('07:57').toISOString()])
-      // Cancelada y sin aceptar: ella está en la barra y sale ya.
+      // Se cancela: quien ya había pagado conserva su hora; quien paga después está en la barra y sale ya.
       await cancelClassSession(m.venueId, sesion.id)
+      await cobrar(enLaBarra)
+      expect(await ve(yaHabiaPagado, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, ESPERA, null])
       expect(await ve(enLaBarra, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, undefined, null])
     })
 
@@ -664,14 +668,16 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         const retenida = async (id: string) => (await getOrder(m.venueId, id)).retenidaHastaLlegada
         const sesion = await clase(a('08:00'))
         const [orderId, devuelta] = [await esperando(), await esperando()]
-        const [reciente, cancelada] = [await pagado(), await pagado(sesion)]
-        await cancelClassSession(m.venueId, sesion.id) // la que pagó y ya no va a entrar a nada: sale en cuanto se acepte
+        const [reciente, yaHabiaPagado] = [await pagado(), await pagado(sesion)]
+        const cancelada = (await llega((await pedido(sesion)).id)).orderId!
+        await cancelClassSession(m.venueId, sesion.id)
+        await cobrar(cancelada) // pagó cuando ya no iba a entrar a nada: sale en cuanto se acepte
         const porCobrar = (await llega((await pedido()).id)).orderId!
         const deHoy = await normalPagado()
         const conTarjeta = await normalPagado()
         await prisma.onlineOrder.update({ where: { orderId: conTarjeta }, data: { status: 'AWAITING_ARRIVAL' } }) // hz:be9ff982:D1
         await devolver(devuelta)
-        for (const id of [orderId, devuelta, reciente]) expect([id, await retenida(id)]).toEqual([id, true])
+        for (const id of [orderId, devuelta, reciente, yaHabiaPagado]) expect([id, await retenida(id)]).toEqual([id, true])
         await suelta()
         for (const id of [orderId, devuelta, cancelada, porCobrar, deHoy, conTarjeta]) {
           expect(await getOrder(m.venueId, id)).not.toHaveProperty('retenidaHastaLlegada')

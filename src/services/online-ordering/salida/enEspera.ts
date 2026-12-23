@@ -22,24 +22,30 @@ export function enEspera(
   return { salida: { ...salidaALaVista(e.hoy), sale: e.sale.toISOString() } }
 }
 
+/** Los estados del que ya salió a la barra. «Entregado» es también el que la pasada cerró devuelto. */
+const YA_SALIO: OnlineOrderStatus[] = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY, OnlineOrderStatus.COMPLETED]
+
 /**
- * Lo que lee la clienta de su pedido, en el seguimiento y en «Mi cuenta». Devuelto completo, sale ya como lo deja esa pasada: no lo están
- * preparando. `salida`: mientras espera, con su hora de salir y por qué conviene que hable con la barra (una devolución en parte no es un
- * motivo: la lee en su propio campo); si no espera, la de una clase que sigue en pie. `enEspera`: ya está pagado y todavía no se prepara.
- * No dice nada de la clase, así que viaja también donde `salida` se calla (la cuenta quedó a nombre de otra ficha) y en uno que espera sin
- * ser de salida (hz:be9ff982:D1).
+ * Lo que lee la clienta de su pedido, en el seguimiento y en «Mi cuenta». Devuelto completo, espere o ya haya salido a la barra, se ve como
+ * lo deja esa pasada, con la hora de su última devolución: no lo están preparando. `salida`: mientras espera, con su hora de salir y por qué
+ * conviene que hable con la barra (una devolución en parte no es un motivo: la lee en su propio campo); si no espera, la de una clase que
+ * sigue en pie. El que salió a su hora con un motivo sigue leyéndose en espera hasta que está listo: la barra lo confirma con ella antes de
+ * prepararlo. `enEspera`: ya está pagado y todavía no se prepara. No dice nada de la clase, así que viaja también donde `salida` se calla
+ * (la cuenta quedó a nombre de otra ficha) y en uno que espera sin ser de salida (hz:be9ff982:D1).
  */
 export function paraElla(
   f: Parameters<typeof enEspera>[0] & { refundedAt: Date | null },
   e: EsperaDeSalida | undefined,
   ahora: Date,
 ): { estado: OnlineOrderStatus; refundedAt: Date | null; salida?: SalidaALaVista; enEspera?: true } {
-  const { salida, devuelto } = enEspera(f, e, ahora)
-  const todaviaNo = f.paymentStatus === PaymentStatus.PAID && !devuelto && (!!salida || f.status === OnlineOrderStatus.AWAITING_ARRIVAL)
   const motivo = e?.avisos.find(aviso => aviso !== 'CON_DEVOLUCION')
+  const porConfirmar = f.status === OnlineOrderStatus.ACCEPTED && !!motivo && !!e?.sale && !!f.arrivedAt && f.arrivedAt >= e.sale
+  const comoEnEspera = porConfirmar || (!!e?.devuelta && YA_SALIO.includes(f.status))
+  const { salida, devuelto } = enEspera(comoEnEspera ? { ...f, status: OnlineOrderStatus.AWAITING_ARRIVAL, arrivedAt: null } : f, e, ahora)
+  const todaviaNo = f.paymentStatus === PaymentStatus.PAID && !devuelto && (!!salida || f.status === OnlineOrderStatus.AWAITING_ARRIVAL)
   return {
     estado: devuelto ? OnlineOrderStatus.COMPLETED : f.status,
-    refundedAt: devuelto ? ahora : f.refundedAt,
+    refundedAt: devuelto ? (e?.ultimaDevolucion ?? f.refundedAt ?? ahora) : f.refundedAt,
     ...(salida
       ? { salida: { ...salida, ...(motivo ? { motivo } : {}) } }
       : e?.hoy && !e.cancelada

@@ -369,6 +369,7 @@ export async function reclamarComanda(
  * aquí se arma `ROUND` después del commit (si falla, el barrido de comandas lo retoma por la marca).
  * R52 (Codex f1 r4): `acceptedAt` es el reloj leído BAJO el candado. Con la hora de la pasada, una pasada de las 03:59:50 que revive a
  * las 04:00:10 un folio saldado a las 04:00:05 lo fechaba «ayer», y el fin del día lo sacaba de «Por entregar» en la siguiente.
+ * Shake al salir (hz:a5bfc2b4:D1): el de salida que nadie ha soltado sólo regresa a la fila, y aquí mismo lo toma «aceptar».
  */
 export async function syncPaidClosedFolios(
   scope: { venueId?: string; orderId?: string },
@@ -414,17 +415,19 @@ export async function syncPaidClosedFolios(
         const acceptedAt = revivido.acceptedAt
         if (revivido.cocina) void armarComandasTrasCommit(row.venueId, row.orderId, 'ROUND')
         won += 1
-        // Shake al salir (hz:a5bfc2b4:D1): el que espera su hora sólo se reabrió; se publica cuando «aceptar» lo tome (`syncPaidFolios`).
-        const espera = revivido.estado === OnlineOrderStatus.PENDING_ACCEPTANCE
+        const porAceptar = revivido.estado === OnlineOrderStatus.PENDING_ACCEPTANCE
         void logAction({
           staffId: null,
           venueId: row.venueId,
-          action: espera ? 'ONLINE_ORDER_REOPENED' : 'ONLINE_ORDER_ACCEPTED',
+          action: porAceptar ? 'ONLINE_ORDER_REOPENED' : 'ONLINE_ORDER_ACCEPTED',
           entity: 'OnlineOrder',
           entityId: row.id,
           data: { orderNumber: row.order.orderNumber, automatic: true, from: row.status },
         })
-        if (espera) continue
+        if (porAceptar) {
+          await syncPaidFolios({ venueId: row.venueId, orderId: row.orderId }, reloj) // lo que se publica es de «aceptar»
+          continue
+        }
         // hz:433063d4:D18: un folio sólo de paquetes revive «Entregado» y no avisa «Aceptado» (nada que preparar); el demás, como hoy.
         emitOnlineOrderUpdated({
           venueId: row.venueId,

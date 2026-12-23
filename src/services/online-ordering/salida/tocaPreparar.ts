@@ -3,7 +3,7 @@ import { formatInTimeZone } from 'date-fns-tz'
 import logger from '@/config/logger'
 import { isValidOrderingHours, isWithinHours, proximaApertura } from '../hours'
 import { clasesDeSalida, plazoDe, type ClaseDeSalida, type PlazosDeSalida } from './proyeccion'
-import { algunaDevolucion, ventaDevuelta } from './ventaDevuelta'
+import { ultimaDevolucion, ventaDevuelta } from './ventaDevuelta'
 import { horaDePreparar, ventanaDeSalida } from './ventanaDeSalida'
 
 /** Lo que hay que revisar antes de prepararlo. Viaja como dato porque la barra y la clienta leen textos distintos. */
@@ -18,9 +18,6 @@ const PARA_LA_BARRA: Record<AvisoDeSalida, string> = {
 /** Lo que leen la caja, el papel y la pantalla de cocina; `null` si no hay nada que revisar. A la clienta no se le manda. */
 export const textoParaLaBarra = (avisos: AvisoDeSalida[]): string | null => avisos.map(a => PARA_LA_BARRA[a]).join(' · ') || null
 
-/** Le basta con leer: así la usan también las recuperaciones de dinero, que reciben sólo una parte de la transacción. */
-type SoloLee = Pick<Prisma.TransactionClient, '$queryRaw'>
-
 export interface EsperaDeSalida {
   /** A qué hora sale a la cocina; `null` sólo si la reserva o su clase ya no existen: toca ya. */
   sale: Date | null
@@ -32,8 +29,12 @@ export interface EsperaDeSalida {
   avisos: AvisoDeSalida[]
   /** La venta se devolvió completa: ya no se prepara. */
   devuelta: boolean
+  /** Cuándo se le devolvió dinero por última vez, aunque fuera en parte; `null` si nunca. */
+  ultimaDevolucion: Date | null
   /** Su clase, o su lugar en ella, se canceló. */
   cancelada: boolean
+  /** Y ella pagó antes de que se cancelara. Falso si no quedó una de las dos horas. */
+  pagoAntes: boolean
 }
 
 /**
@@ -53,12 +54,12 @@ export function notaDeSalida(e: EsperaDeSalida | undefined, arrivedAt: Date | nu
 export const tocaPreparar = (e: EsperaDeSalida, ahora: Date): boolean => !e.sale || e.sale <= ahora
 
 /**
- * ¿Toca al pagarlo? También si su clase ya terminó, aunque el horario diga que la barra está cerrada, o si se canceló: está en la barra
- * pagando y ya no va a entrar a nada. Cancelada y devuelta completa no: «aceptar» la cierra sin prepararla. Quien pagó antes de que se
- * cancelara conserva su hora (`tocaPreparar`).
+ * ¿Toca al pagarlo? También si su clase ya terminó, aunque el horario diga que la barra está cerrada, o si pagó cuando ya estaba cancelada:
+ * está en la barra y ya no va a entrar a nada. Quien pagó antes de que se cancelara conserva su hora, aunque su cobro suba después. Cancelada
+ * y devuelta completa no: «aceptar» la cierra sin prepararla.
  */
 export const tocaAlPagar = (e: EsperaDeSalida, ahora: Date): boolean =>
-  tocaPreparar(e, ahora) || (e.cancelada && !e.devuelta) || (!!e.hoy && e.hoy.salida <= ahora)
+  tocaPreparar(e, ahora) || (e.cancelada && !e.devuelta && !e.pagoAntes) || (!!e.hoy && e.hoy.salida <= ahora)
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): a qué hora sale a la cocina cada pedido ya pagado, y con qué avisos. La hora no depende de cuándo se
@@ -67,23 +68,24 @@ export const tocaAlPagar = (e: EsperaDeSalida, ahora: Date): boolean =>
  * (quien llama reintenta). Lo que no es de salida no está en el mapa.
  */
 export async function esperasDeSalida(
-  db: SoloLee,
+  db: Prisma.TransactionClient,
   filas: Array<{ id: string; venueId: string; orderId: string; salidaDeReservaId: string | null }>,
 ): Promise<Map<string, EsperaDeSalida>> {
   const deSalida = filas.filter(f => f.salidaDeReservaId)
   if (deSalida.length === 0) return new Map()
   const clases = new Map((await clasesDeSalida(db, deSalida)).map(c => [c.id, c]))
-  const ventas = new Map((await leerDevoluciones(db, deSalida)).map(v => [v.orderId, v]))
+  const ventas = new Map((await leerVentas(db, deSalida)).map(v => [v.orderId, v]))
   const registrados = new Set<string>()
   return new Map(
     deSalida.map(f => {
       const [clase, venta] = [clases.get(f.id), ventas.get(f.orderId)]
       const deSuClase = clase ? horaDeSalir(clase, f.venueId, registrados) : { sale: null, hoy: undefined, avisos: [] }
-      const devuelta = venta?.devuelta ?? false
-      const deLaVenta: AvisoDeSalida[] = venta?.conDevolucion ? ['CON_DEVOLUCION'] : []
+      const { devuelta, ultimaDevolucion } = venta ?? { devuelta: false, ultimaDevolucion: null }
+      const deLaVenta: AvisoDeSalida[] = ultimaDevolucion ? ['CON_DEVOLUCION'] : []
       // Devuelta completa ya no se prepara: no hay nada que revisar.
       const avisos = devuelta ? [] : [...deSuClase.avisos, ...deLaVenta]
-      return [f.id, { ...deSuClase, avisos, devuelta, cancelada: !!clase && !clase.enPie }]
+      const pagoAntes = !!venta?.pagadaEn && !!clase?.canceladaEn && venta.pagadaEn < clase.canceladaEn
+      return [f.id, { ...deSuClase, avisos, devuelta, ultimaDevolucion, cancelada: !!clase && !clase.enPie, pagoAntes }]
     }),
   )
 }
@@ -93,7 +95,7 @@ export async function esperasDeSalida(
  * no es de salida no lee nada.
  */
 export async function esperaSuHora(
-  db: SoloLee,
+  db: Prisma.TransactionClient,
   p: { id: string; venueId: string; orderId: string; salidaDeReservaId: string | null; arrivedAt: Date | null },
   ahora: Date,
 ): Promise<boolean> {
@@ -132,9 +134,10 @@ function horaDeSalir(
   }
 }
 
-/** De la venta de cada pedido: si se devolvió completa y si tiene alguna devolución. */
-const leerDevoluciones = (db: SoloLee, filas: Array<{ venueId: string; orderId: string }>) =>
-  db.$queryRaw<Array<{ orderId: string; devuelta: boolean; conDevolucion: boolean }>>(Prisma.sql`
-    SELECT o.id AS "orderId", (${ventaDevuelta}) AS devuelta, ${algunaDevolucion} AS "conDevolucion"
+/** De la venta de cada pedido: cuándo pagó ella (la hora del aparato si le cobró sin red), si se devolvió completa y su última devolución. */
+const leerVentas = (db: Prisma.TransactionClient, filas: Array<{ venueId: string; orderId: string }>) =>
+  db.$queryRaw<Array<{ orderId: string; pagadaEn: Date | null; devuelta: boolean; ultimaDevolucion: Date | null }>>(Prisma.sql`
+    SELECT o.id AS "orderId", COALESCE(o."loyaltySaleAt", o."loyaltyEligibleAt") AS "pagadaEn",
+      (${ventaDevuelta}) AS devuelta, ${ultimaDevolucion} AS "ultimaDevolucion"
     FROM unnest(${filas.map(f => f.orderId)}::text[], ${filas.map(f => f.venueId)}::text[]) AS f("orderId", "venueId")
     JOIN "Order" o ON o.id = f."orderId" AND o."venueId" = f."venueId"`)

@@ -10,8 +10,8 @@ export const ventaDevuelta = Prisma.sql`o."paymentStatus" IN ('PAID', 'REFUNDED'
     HAVING bool_or(p.type = 'REFUND' AND p.amount < 0) AND SUM(p.amount) <= 0
   )`
 
-/** ¿La venta `o` ("Order") tiene alguna devolución, aunque sea en parte? La de sólo propina no cuenta. */
-export const algunaDevolucion = Prisma.sql`EXISTS (
-    SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."venueId" = o."venueId" AND p.status = 'COMPLETED'
+/** Cuándo se le devolvió dinero a la venta `o` ("Order") por última vez, aunque fuera en parte. La de sólo propina no cuenta. */
+export const ultimaDevolucion = Prisma.sql`(
+    SELECT MAX(p."createdAt") FROM "Payment" p WHERE p."orderId" = o.id AND p."venueId" = o."venueId" AND p.status = 'COMPLETED'
       AND p.type = 'REFUND' AND p.amount < 0
   )`

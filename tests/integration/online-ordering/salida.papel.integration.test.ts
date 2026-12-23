@@ -611,7 +611,7 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
         })) {
           mockCrudas.length = mockOperaciones.length = 0
           await lee()
-          cuantas[quien] = [/WITH RECURSIVE cadena/, /"conDevolucion"/].map(q => mockCrudas.filter(s => q.test(s)).length)
+          cuantas[quien] = [/WITH RECURSIVE cadena/, /"ultimaDevolucion"/].map(q => mockCrudas.filter(s => q.test(s)).length)
           enTotal[quien] = mockOperaciones.length
         }
         return { cuantas, enTotal }

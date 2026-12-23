@@ -165,7 +165,7 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
         { ...fila('normal', null), orderId: 'normal' },
       ])
       expect($queryRaw).toHaveBeenCalledTimes(2)
-      const nada = { avisos: [], devuelta: false, cancelada: false }
+      const nada = { avisos: [], devuelta: false, cancelada: false, pagoAntes: false, ultimaDevolucion: null }
       const seCancelo = { avisos: ['CLASE_CANCELADA'], cancelada: true }
       const yaNoExiste = { ...nada, sale: null, hoy: undefined }
       expect(Object.fromEntries(esperas)).toEqual({
@@ -208,14 +208,29 @@ describe('Shake al salir: plazosDeSalida (integración, base real)', () => {
         ]),
         await pagado('cancelada y $40', cancelada.id, [100, -40]),
       ])
-      const deSuClase = { sale: a('08:45'), hoy: DE_9, hora: '09:00', avisos: [], devuelta: false, cancelada: false }
+      const nada = { devuelta: false, cancelada: false, pagoAntes: false, ultimaDevolucion: null }
+      const deSuClase = { sale: a('08:45'), hoy: DE_9, hora: '09:00', avisos: [], ...nada }
+      const ultimaDevolucion = expect.any(Date)
       expect(Object.fromEntries(esperas)).toEqual({
         entero: deSuClase,
-        '$40 de $100': { ...deSuClase, avisos: ['CON_DEVOLUCION'] },
-        'todo menos la propina': { ...deSuClase, devuelta: true },
+        '$40 de $100': { ...deSuClase, avisos: ['CON_DEVOLUCION'], ultimaDevolucion },
+        'todo menos la propina': { ...deSuClase, devuelta: true, ultimaDevolucion },
         'sólo la propina': deSuClase,
-        'cancelada y $40': { ...deSuClase, avisos: ['CLASE_CANCELADA', 'CON_DEVOLUCION'], cancelada: true },
+        'cancelada y $40': { ...deSuClase, avisos: ['CLASE_CANCELADA', 'CON_DEVOLUCION'], cancelada: true, ultimaDevolucion },
       })
+    })
+
+    it('🔴 cuándo se le devolvió: la última que devolvió algo de la venta; la de sólo la propina, aunque vaya después, no cuenta', async () => {
+      const r = await reserva(await clase(a('08:00')))
+      const orderId = await llegar(await apuntar(r.id), { cobro: 'PAID', pagos: [[100, 15], -60, -40, [0, -15]] })
+      for (const [amount, hora] of [
+        [-60, '08:20'],
+        [-40, '08:10'],
+        [0, '08:30'],
+      ] as const)
+        await prisma.payment.updateMany({ where: { orderId, amount }, data: { createdAt: a(hora) } })
+      const esperas = await esperasDeSalida(prisma, [folio('f', r.id, orderId)])
+      expect(esperas.get('f')).toMatchObject({ devuelta: true, ultimaDevolucion: a('08:20') })
     })
   })
 })

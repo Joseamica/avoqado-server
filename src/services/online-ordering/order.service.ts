@@ -59,7 +59,7 @@ import { plazosDeFolios, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type Sa
 import type { SalidaDeReserva } from './salida/salidaDeLaReserva'
 import { esperasDeSalida } from './salida/tocaPreparar'
 import { tomarReservaDeHoy } from '@/services/reservation/createOrderFromReservation'
-import { CUENTA_SALDADA, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
+import { CUENTA_SALDADA, FOLIO_CERRADO, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { generateOrderNumber } from './orderNumber'
 import { getAcceptingStatus } from './presence.service'
@@ -1474,15 +1474,16 @@ export interface PublicTracking {
   /** D661 (Task 4): ISO de cuando el cierre del día lo dio por «No lo recogió» (pagado con tarjeta en «Nadie», sin entregar); o `null`. */
   notPickedUpAt?: string | null
   /**
-   * D661 (Task 4): ISO de cuando se cerró como «Devuelto» (devuelto el 100 %); o `null`. Uno de salida que se devuelve mientras espera su hora
-   * ya sale así, con la hora de ahora, los segundos que tarda en cerrarse.
+   * D661 (Task 4): ISO de cuando se cerró como «Devuelto» (devuelto el 100 %); o `null`. Uno de salida (hz:a5bfc2b4:D1) sale así desde que se
+   * devuelve, espere su hora o ya haya salido a la barra, con la hora de su última devolución.
    */
   refundedAt?: string | null
   /** D661 (Task 4): la devolución del pago con tarjeta, leída de sus filas reales; sin devolución, no viene. */
   refund?: DevolucionPublica
   /**
    * Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase y la cuenta no se ligó a otra clienta; la hora y la clase de
-   * HOY. Con `sale`, ya está pagado y espera su hora: entonces viene aunque la clase se haya cancelado (`motivo`), con la hora que tenía.
+   * HOY. Con `sale`, ya está pagado y espera su hora, o salió y la barra lo confirma con ella: entonces viene aunque la clase se haya
+   * cancelado (`motivo`), con la hora que tenía.
    */
   salida?: SalidaALaVista
   /** Shake al salir (hz:a5bfc2b4:D1): ya está pagado y todavía no se prepara, venga o no `salida`. Si no espera, no viene. */
@@ -1713,7 +1714,7 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
   const paid = row.order.paymentStatus === PaymentStatus.PAID
   // S14: «Sumaste» sólo cuando ya se pagó (antes no hay nada que sumar, y el seguimiento se consulta seguido).
   const renglonesDePaquete = row.order.items.filter(i => i.creditPackId).map(i => i.id)
-  const esperando = row.status === OnlineOrderStatus.AWAITING_ARRIVAL
+  const cerrado = FOLIO_CERRADO.includes(row.status)
   const [regresado, lealtad, entregados, plazo, espera] = await Promise.all([
     beneficioRegresado(row.orderId, row.order),
     paid ? lealtadDeLaCuenta({ venueId: row.venueId, orderId: row.orderId, customerId: clientaIdDeLaCuenta(row.order) }) : null,
@@ -1729,13 +1730,13 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
     // Uno que no es de salida no lee nada.
     row.status === OnlineOrderStatus.PENDING_ACCEPTANCE
       ? plazosDeFolios(prisma, [row]).then(p => p.get(row.id))
-      : esperando
-        ? undefined
-        : plazosDeSalida(prisma, [row]).then(p => ({ hoy: p.get(row.id), pagarAntesDe: row.acceptDeadlineAt })),
-    // Y ya pagado, sin haber salido a la barra: a qué hora sale y si se devolvió.
-    esperando || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(row.order.paymentStatus))
-      ? esperasDeSalida(prisma, [row]).then(e => e.get(row.id))
-      : undefined,
+      : cerrado
+        ? plazosDeSalida(prisma, [row]).then(p => ({ hoy: p.get(row.id), pagarAntesDe: row.acceptDeadlineAt }))
+        : undefined,
+    // Y ya pagado, hasta después de entregado: a qué hora sale, qué hay que revisar y si se devolvió.
+    cerrado || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && !esVentaCerrada(row.order.paymentStatus))
+      ? undefined
+      : esperasDeSalida(prisma, [row]).then(e => e.get(row.id)),
   ])
   const tarjeta = row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
   const refund = devolucionPublica(row.charge?.cardRefunds ?? [])

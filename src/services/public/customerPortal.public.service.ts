@@ -36,6 +36,7 @@ import {
   type DevolucionPublica,
   type PublicCardStatus,
 } from '@/services/online-ordering/card/estadoPublico'
+import { FOLIO_CERRADO } from '@/services/shared/cuentaCancelada'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { ACTOR_DE_LA_CORTESIA } from '@/services/shared/llaveDelDescuentoDeMesa'
 import { generateCustomerSession, type ContactoProbado } from '@/jwt.service'
@@ -628,12 +629,12 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
     venueId,
     pagina.map(f => f.id),
   )
-  // Sin ninguno de salida por terminar, no se lee nada más.
+  // Sin ninguno de salida (los cerrados sin entregarse no cuentan), no se lee nada más.
   const esperas = await esperasDeSalida(
     prisma,
     pagina.flatMap(f => {
       const o = enLinea.get(f.id)
-      return o && OPEN_ONLINE_STATUSES.includes(f.status) ? [{ ...o, venueId }] : []
+      return o && !FOLIO_CERRADO.includes(f.status) ? [{ ...o, venueId }] : []
     }),
   )
   const ahora = new Date()
