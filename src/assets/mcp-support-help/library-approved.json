@@ -458,7 +458,7 @@
       "requiredPermissions": []
     },
     "android/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "20630412984955b29bcdfa050983576b8fe4c2cb85edf4742fa364b0657e9ae2",
+      "sha256": "8bdc0eda77d1a870060194baf87d759747e79eb67271f886eb29eb2d11e4a6b4",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -516,7 +516,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/lista-de-espera": {
-      "sha256": "b2971f50a31553f26087cc6947b14583a4a2ce5b027ff24c48714841f518d863",
+      "sha256": "3b05bdc53ef06481a5e1bfc0920c816b4d0877fda6c7501d95e627ea8b7a8320",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1136,7 +1136,7 @@
       ]
     },
     "dashboard/menu/crear-producto": {
-      "sha256": "ef6494cdd8f11709a619e524532a09d19076d24da12cb8c0a74b6c075f491694",
+      "sha256": "06e46df165ba679a4446f531a338831dfefa8f58bb9f64214931e04d0d25064b",
       "requiredPermissions": [
         "menu:read",
         "menu:create",
@@ -1339,7 +1339,7 @@
       ]
     },
     "dashboard/reservaciones/agregar-a-lista-de-espera": {
-      "sha256": "aa9f8a9d8331f5c963eb55215189ee38b892d54cf7251561b3e948a67a1669ba",
+      "sha256": "781c0d8b207dd9277fa5b66702c7f3c9424d71a64d45a013f263d117135d7d59",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2242,7 +2242,7 @@
       ]
     },
     "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos": {
-      "sha256": "3c7cb97ed25a28675f4255c976aa4f476e35bba389a9ae0aee187b79c2839c87",
+      "sha256": "85aabbbd547a8e6686fc7f37477daacf7fd277e045e839f2da4cff0e0ca194b5",
       "requiredPermissions": [],
       "featureCode": "PROMOTIONS",
       "gateKind": "FEATURE"
@@ -2298,7 +2298,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/lista-de-espera": {
-      "sha256": "892efd9e470d3ce0a8006f8bc01cf33f51f1cde16fac93ed1d6f66d5c5909c1e",
+      "sha256": "6bde00327e08d9b6cf818ba96e578d998466c628581222db4fde408c00e49f2a",
       "requiredPermissions": [
         "reservations:read"
       ],

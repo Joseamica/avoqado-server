@@ -31,7 +31,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Para agrega
 ## Problemas frecuentes
 
 - Si debajo de *Nombre* o de *Hora deseada* sale «Required», llena ese campo. Ese aviso sale antes de mandar el registro.
-- «La lista de espera no esta habilitada» quiere decir que la lista está apagada: se prende con *Habilitar lista de espera*, en *Reservaciones* › *Ajustes* › *General*, y eso lo hace un administrador o el dueño.
-- «La lista de espera esta llena» quiere decir que hay tantos registros esperando como el *Tamaño máximo* de *Reservaciones* › *Ajustes* › *General*; cada registro cuenta uno, sin importar cuántas *Personas* lleve.
+- «La lista de espera no está habilitada» quiere decir que la lista está apagada: se prende con *Habilitar lista de espera*, en *Reservaciones* › *Ajustes* › *General*, y eso lo hace un administrador o el dueño.
+- «La lista de espera está llena» quiere decir que hay tantos registros esperando como el *Tamaño máximo* de *Reservaciones* › *Ajustes* › *General*; cada registro cuenta uno, sin importar cuántas *Personas* lleve.
 - Si después de tocar *Agregar a Lista* sale cualquier error, incluidos los dos de arriba, no lo agregues otra vez: pudo quedar anotado en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
 - La X sale en los renglones que siguen *Esperando* o *Notificado*.
