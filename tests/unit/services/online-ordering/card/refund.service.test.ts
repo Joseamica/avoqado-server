@@ -1334,7 +1334,8 @@ describe('D661 (Task 5): devolver a la tarjeta un pedido de «Nadie»', () => {
     await expect(pedir({ efectoEsperado: { cierraComoDevuelto: true } })).rejects.toMatchObject({
       statusCode: 409,
       code: 'REFUND_EFFECT_CHANGED',
-      message: expect.stringContaining('vista previa nueva'),
+      message: expect.stringContaining('Revísalo otra vez'),
+      details: { efecto: 'ENTREGADO', cierraComoDevuelto: false },
     })
     // Y al revés: la vista previa no lo cerraba y ahora sí está por entregar.
     pedido = { ...PEDIDO }

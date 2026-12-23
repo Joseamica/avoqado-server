@@ -72,7 +72,18 @@ import { comandaAdmitida } from '../printClaim.service'
 import { emitOnlineOrderUpdated } from '../traySocket'
 import { marcaDelCorte } from './guards'
 import type { CardDraftRequest } from './draft.service'
-import { DEVOLUCION_ANOTADA, ENTREGABLE, YA_ENTREGADO, cerrarComoDevueltoEnTx } from './devuelto'
+import {
+  DEVOLUCION_ANOTADA,
+  EFECTO_SELECT,
+  ENTREGABLE,
+  EN_ESPERA,
+  EN_ESPERA_WHERE,
+  YA_ENTREGADO,
+  cerrarComoDevueltoEnTx,
+  cierraComoDevuelto,
+  efectoDeDevolucion,
+  type EfectoDeDevolucion,
+} from './devuelto'
 import { chargeMerchant, isForeignStripeEvent } from './merchant'
 
 /** Los motivos que el panel puede escoger (el de las apps de reparto no aplica aquí). */
@@ -221,10 +232,7 @@ async function terminarSinDevolver(
       {
         type: 'PAYMENT_FAILED',
         title: 'No se pudo reembolsar un pedido a la tarjeta',
-        // D661 (B3): un «No lo recogió» reservado por el papel sigue cerrado; sólo lo por entregar vuelve a «Por entregar».
-        message: YA_ENTREGADO.includes(out.retirada.status)
-          ? `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido sigue como «${marcaDelCorte(out.retirada)}»; si la clienta lo reclama, devuélvelo otra vez.`
-          : `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido vuelve a «Por entregar»; si la clienta no lo quiere, devuélvelo otra vez.`,
+        message: `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido ${comoQueda(out.retirada)}, devuélvelo otra vez.`,
         entityType: 'OnlineOrderCardRefund',
         entityId: row.id,
         priority: 'HIGH',
@@ -238,23 +246,32 @@ async function terminarSinDevolver(
   return true
 }
 
+type Retirada = { orderNumber: string; status: OnlineOrderStatus; arrivedAt: Date | null; efecto: EfectoDeDevolucion | null }
+
+/** Cómo queda el pedido si el banco no aceptó devolverlo. D661 (B3): un «No lo recogió» reservado por el papel sigue cerrado. */
+function comoQueda(r: Retirada): string {
+  if (r.efecto === 'EN_ESPERA') return 'sigue esperando a que llegue; si la clienta no lo quiere'
+  if (r.efecto === 'SIN_LLEGADA') return 'sigue como «Pagado · sin llegada registrada»; si la clienta lo reclama'
+  if (r.efecto === 'POR_ENTREGAR') return 'vuelve a «Por entregar»; si la clienta no lo quiere'
+  return `sigue como «${marcaDelCorte(r)}»; si la clienta lo reclama`
+}
+
 /**
  * En la transacción del desenlace: quita la reserva si es de ESTE intento (una sola devolución en curso por cargo: si otra del cargo
  * sigue viva o ya quedó anotada, la reserva no es suya). Vuelve a dejar escrita la marca de cocina (`kitchenPendingAt`): mientras la
  * reserva vivió no se armó comanda nueva y el barrido de cocina pudo rendirse (r6 #3); el armado sólo agrega lo que falte.
  * D661 (B3): la reserva de un «No lo recogió» (la puso el papel) también se quita: vuelve a pedir su comanda si sigue en su ventana.
- * Su cocina no se rearma: nadie lo va a recoger.
+ * Su cocina no se rearma: nadie lo va a recoger. hz:be9ff982:D1: ni la de quien todavía no llega, que vuelve a esperar.
  */
 async function retirarReservaEnTx(
   tx: Prisma.TransactionClient,
   i: { venueId: string; orderId: string; chargeId: string; cardRefundId: string; now: Date },
-): Promise<{ orderNumber: string; status: OnlineOrderStatus; arrivedAt: Date | null } | null> {
+): Promise<Retirada | null> {
   const pedido = await tx.onlineOrder.findFirst({
     where: { orderId: i.orderId, venueId: i.venueId },
     select: {
+      ...EFECTO_SELECT,
       id: true,
-      status: true,
-      requiresAcceptance: true,
       refundRequestedAt: true,
       arrivedAt: true,
       order: { select: { orderNumber: true } },
@@ -272,7 +289,7 @@ async function retirarReservaEnTx(
       orderId: i.orderId,
       venueId: i.venueId,
       requiresAcceptance: false,
-      status: { in: [...ENTREGABLE, ...YA_ENTREGADO] },
+      ...(EN_ESPERA.includes(pedido.status) ? EN_ESPERA_WHERE : { status: { in: [...ENTREGABLE, ...YA_ENTREGADO] } }),
       refundRequestedAt: { not: null },
       refundedAt: null,
     },
@@ -283,7 +300,12 @@ async function retirarReservaEnTx(
     await tx.order.updateMany({ where: { id: i.orderId, venueId: i.venueId }, data: { kitchenPendingAt: i.now } })
   }
   // `arrivedAt` sin excluir los de salida (ahí es otra hora): éstos se pagan en caja y nunca llegan a una devolución a la tarjeta.
-  return { orderNumber: pedido.order.orderNumber, status: pedido.status, arrivedAt: pedido.arrivedAt }
+  return {
+    orderNumber: pedido.order.orderNumber,
+    status: pedido.status,
+    arrivedAt: pedido.arrivedAt,
+    efecto: efectoDeDevolucion(pedido, i.now),
+  }
 }
 
 /**
@@ -795,8 +817,11 @@ export interface CardRefundRequest {
   expectedLatestRefundId: string | null
   /** D661: `CARD` por omisión. */
   destino?: CardRefundDestino
-  /** D661 (MCP): lo que dijo la vista previa (el pedido se cierra «Devuelto»); se revalida bajo el candado. */
-  efectoEsperado?: { cierraComoDevuelto: boolean }
+  /**
+   * Lo que vio quien confirma; se revalida bajo el candado. D661 (MCP): si el pedido se cierra «Devuelto». hz:be9ff982:D1: el efecto con
+   * su nombre, obligatorio en un pedido «al llegar».
+   */
+  efectoEsperado?: { cierraComoDevuelto?: boolean; efecto?: EfectoDeDevolucion }
 }
 export interface CardRefundResult {
   status: CardRefundOutcome
@@ -953,7 +978,7 @@ type Decision =
       replay: false
       charge: OnlineOrderCharge
       cobro: CobroBloqueado
-      /** El pedido que esta solicitud reservó (sólo «Nadie» por entregar). */
+      /** El pedido que esta solicitud reservó (sólo «Nadie» por entregar o en espera). */
       reservado: { orderNumber: string; status: OnlineOrderStatus; at: Date } | null
       /** La hora de la decisión (la de la reserva, la del renglón y la del cierre). */
       ahora: Date
@@ -966,9 +991,9 @@ type Decision =
  * llave del cliente en este cargo; otra solicitud con la misma llave → 409, sin avanzar nada); 2) otra devolución en curso del cargo →
  * 409; 3) cargo `CAPTURED` y el importe cabe en lo que queda por devolver del cobro de Stripe según el cálculo de siempre (cuenta todo
  * REFUND del libro, también un «Cambio» con saldo a favor) menos lo reservado por las filas sin renglón (ruling 2). En «Nadie»: 100 %
- * (`FULL_REFUND_ONLY`), el efecto que vio el MCP se revalida (`REFUND_EFFECT_CHANGED`) y, si el pedido está por entregar, se reserva
- * aquí mismo — con el papel de la comanda saliendo no (`PRINT_IN_FLIGHT`, Ruling 9; también fuera de la ventana, Ruling 44). Candados:
- * Order → Payment → OnlineOrder.
+ * (`FULL_REFUND_ONLY`), el efecto que vio quien confirma se revalida (`REFUND_EFFECT_CHANGED`) y, si el pedido está por entregar o
+ * espera a que lleguen por él, se reserva aquí mismo — con el papel de la comanda saliendo no (`PRINT_IN_FLIGHT`, Ruling 9; también
+ * fuera de la ventana, Ruling 44). Candados: Order → Payment → OnlineOrder.
  * D661 (Task 6): el saldo a favor sólo es de «Nadie» (`REFUND_DESTINATION_NOT_AVAILABLE` en «Mi equipo») y pide la clienta del pago.
  */
 async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud): Promise<Decision> {
@@ -978,10 +1003,9 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   const online = await tx.onlineOrder.findFirst({
     where: { orderId: s.orderId, venueId: s.venueId },
     select: {
+      ...EFECTO_SELECT,
       id: true,
       paymentMode: true,
-      requiresAcceptance: true,
-      status: true,
       printClaimedAt: true,
       printedAt: true,
       notPickedUpAt: true,
@@ -1003,6 +1027,10 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
       throw new ConflictError('La llave de idempotencia ya pertenece a otro reembolso', 'IDEMPOTENCY_KEY_REUSED')
     }
     return { replay: true, id: previa.id }
+  }
+  // hz:be9ff982:D1: un pedido «al llegar» cambia de efecto solo (llega, vence): quien no lo vio (un panel viejo) no puede confirmarlo.
+  if (online.pickupDeadlineAt && !s.efectoEsperado?.efecto) {
+    throw new BadRequestError('Actualiza la página para devolver este pedido', 'REFUND_EFFECT_REQUIRED')
   }
   // D661: en «Nadie» la tienda promete el saldo a favor; «Mi equipo» sigue sólo a la tarjeta (con parciales, sin reserva ni cierre).
   const nadie = online.requiresAcceptance === false
@@ -1068,15 +1096,18 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   if (nadie && s.amountCents < disponible) {
     throw new BadRequestError(`Este pedido se devuelve completo: $${pesos(disponible)}. No se aplicó nada.`, 'FULL_REFUND_ONLY')
   }
-  // Se reserva (y, anotada, se cierra «Devuelto» desde la reserva) el que todavía está por entregar.
-  const reserva = nadie && ENTREGABLE.includes(online.status)
-  if (s.efectoEsperado && s.efectoEsperado.cierraComoDevuelto !== reserva) {
+  // Se reserva (y, anotada, se cierra «Devuelto» desde la reserva) el que todavía está por entregar o espera a que lleguen por él.
+  const reservadaEn = new Date()
+  const efecto = efectoDeDevolucion(online, reservadaEn)
+  const reserva = cierraComoDevuelto(efecto)
+  const visto = s.efectoEsperado
+  if ((visto?.efecto ?? efecto) !== efecto || (visto?.cierraComoDevuelto ?? reserva) !== reserva) {
     throw new ConflictError(
-      'El pedido cambió desde la vista previa (se entregó, se cerró o ya no se puede entregar). Pide una vista previa nueva. No se aplicó nada.',
+      'El pedido cambió desde que lo revisaste (llegó, venció, se entregó o se cerró). Revísalo otra vez y confirma de nuevo; no se aplicó nada.',
       'REFUND_EFFECT_CHANGED',
+      { efecto, cierraComoDevuelto: reserva },
     )
   }
-  const reservadaEn = new Date()
   // Ruling 9: con un reclamo de papel en vuelo no se devuelve (la comanda puede estar saliendo ahora). D661 (D, Ruling 44): en «Nadie»,
   // a cualquier destino y aunque la regla del papel ya no admita reclamos NUEVOS: el fin de la ventana de 2 h de un «No lo recogió»
   // sólo frena los nuevos; el que ganó justo antes sigue imprimiendo hasta 90 s.
@@ -1093,7 +1124,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
         id: online.id,
         requiresAcceptance: false,
         paymentMode: OnlineOrderPaymentMode.CARD_ONLINE,
-        status: { in: reserva ? ENTREGABLE : YA_ENTREGADO },
+        ...(EN_ESPERA.includes(online.status) ? EN_ESPERA_WHERE : { status: { in: reserva ? ENTREGABLE : YA_ENTREGADO } }),
         refundRequestedAt: null,
         refundedAt: null,
         OR: [
@@ -1195,6 +1226,15 @@ export async function refundCardOnlineOrder(i: CardRefundRequest): Promise<CardR
     refundId: row.refundPaymentId,
     replay: decided.replay,
   }
+}
+
+/** hz:be9ff982:D1: qué le haría la devolución a este pedido ahora, para enseñarlo antes de confirmar. `null`: «Mi equipo», no lo cierra. */
+export async function efectoDeDevolverUnPedido(venueId: string, orderId: string): Promise<EfectoDeDevolucion | null> {
+  const online = await prisma.onlineOrder.findFirst({
+    where: { venueId, orderId, paymentMode: OnlineOrderPaymentMode.CARD_ONLINE },
+    select: EFECTO_SELECT,
+  })
+  return online && efectoDeDevolucion(online, new Date())
 }
 
 const NOTA_SALDO_A_FAVOR = 'Saldo a favor (pedido en línea)'

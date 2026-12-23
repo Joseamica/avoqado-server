@@ -199,6 +199,8 @@ export interface OpcionesDelMundo {
   planSimulado?: boolean
   /** Negocio exento del plan (`seatCapExempt`): con los lanzadores reales, el plan pasa. */
   exento?: boolean
+  /** El archivo abona saldo a favor: su libreta no se puede borrar (trigger), así que su negocio se queda en la base desechable. */
+  conLibreta?: boolean
 }
 
 export function mundoYaLlego(o: OpcionesDelMundo) {
@@ -536,6 +538,7 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
     // Limpieza acotada: sin venueId NO se borra nada.
     if (!m.venueId) return
     await postingsQuietos()
+    if (o.conLibreta) return
     const v = { venueId: m.venueId }
     await prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${m.venueId}` } })
     await prisma.moneyAnomaly.deleteMany({ where: { expectedState: { path: ['venueId'], equals: m.venueId } } })
