@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reportes/historial-de-cocina",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "c79a962bdfd4b1b43d3a17db7388e734e12caecd",
-  "version": "rama feat/historial-de-cocina, sin publicar",
+  "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a",
+  "version": "develop (rama feat/historial-de-cocina, sin publicar; hz:nube0000:na45839e)",
   "pasos": [
     {
       "paso": 1,
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/common.json",
-      "linea": 280,
+      "linea": 283,
       "cita": "\"leyendaDelCorte\": \"Días de 4:00 a. m. a 4:00 a. m. del día siguiente\""
     },
     {
@@ -49,14 +49,14 @@
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 138,
+      "linea": 141,
       "cita": "const mesa = /^(?:mesa\\s+([a-z]?\\d+)|([a-z]?\\d{1,3}))$/.exec(texto)"
     },
     {
       "paso": 2,
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 139,
-      "cita": "if (mesa) return Prisma.sql`${`mesa ${mesa[1] ?? mesa[2]}`} IN (${etiqueta}, ${alPedir})`"
+      "linea": 145,
+      "cita": "const acabaEn = `${mesa[1] ? '^mesa(.*[^0-9])?' : '(^|[^0-9])'}${cual}$`"
     },
     {
       "paso": 2,
@@ -183,7 +183,7 @@
     {
       "ruta": "Problema: Sin marcar es la que ya no es de hoy (o se archivó) y sigue debiendo",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 204
+      "linea": 212
     },
     {
       "ruta": "Problema: Sin marcar habla de la cocina, no de «Listo» en el pedido en línea",
@@ -223,7 +223,7 @@
     {
       "ruta": "Problema: En papel es la que salió en papel y sigue debiendo",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 204
+      "linea": 212
     },
     {
       "ruta": "Problema: En papel es que la pantalla no contestó y nadie la terminó de marcar",
@@ -233,32 +233,32 @@
     {
       "ruta": "Problema: la caja avisa que la imprimió porque la pantalla no contestó",
       "archivo": "avoqado-server/src/services/kds/kitchenTicketAuthoring.service.ts",
-      "linea": 420
+      "linea": 449
     },
     {
       "ruta": "Problema: Cancelada es la que ya no tiene ningún producto vivo",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 204
+      "linea": 212
     },
     {
       "ruta": "Problema: una cuenta cancelada entera cancela sus productos, salvo los que hoy viven en otra cuenta sin cancelar",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 197
+      "linea": 205
     },
     {
       "ruta": "Problema: lo que se borró de la pantalla al cancelar sale de su propia lista",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 180
+      "linea": 188
     },
     {
       "ruta": "Problema: lo cancelado conserva la hora de lo que la cocina ya había marcado",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 192
+      "linea": 200
     },
     {
       "ruta": "Problema: De golpe son 5 o más de la misma estación a ±30 s",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 214
+      "linea": 222
     },
     {
       "ruta": "Problema: «—» es dato desconocido",
@@ -268,12 +268,12 @@
     {
       "ruta": "Problema: si un producto esperó su tiempo, la comanda no se mide",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 213
+      "linea": 221
     },
     {
       "ruta": "Problema: Tiempo típico es la mediana sin las de golpe",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 233
+      "linea": 241
     },
     {
       "ruta": "Problema: con menos de 5 medidas no sale",
@@ -283,7 +283,7 @@
     {
       "ruta": "Problema: lo que entró con todas las pantallas apagadas no cuenta",
       "archivo": "avoqado-server/src/services/dashboard/historialDeCocina.service.ts",
-      "linea": 183
+      "linea": 191
     }
   ],
   "aparato": {
@@ -292,10 +292,20 @@
     "filasCreadas": []
   },
   "navegador": {
-    "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": [],
-    "nota": "La página se recorrió en el navegador contra el servidor local (docs/audit/2026-12-21-historial-de-cocina/recorrido-temprano.md, DASHBOARD f58ee5bad), antes de escribir esta guía; los pasos de la guía no se han seguido tal cual."
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR de la rama feat/historial-de-cocina (dba2af7df) en http://localhost:3026 sobre una base de prueba; panel de la rama (f873dad37) con Vite en el 5177",
+    "fecha": "2026-12-23",
+    "fotos": [
+      "docs/audit/2026-12-21-historial-de-cocina/full-testing/fotos-panel/02-buscador.png",
+      "docs/audit/2026-12-21-historial-de-cocina/full-testing/fotos-panel/30-segunda-es-mesa-7.png",
+      "docs/audit/2026-12-21-historial-de-cocina/full-testing/fotos-panel/05-estacion.png",
+      "docs/audit/2026-12-21-historial-de-cocina/full-testing/fotos-panel/03-detalle-barra-5.png"
+    ],
+    "filasCreadas": [
+      "Comandas de prueba mandadas, cobradas, impresas, movidas de mesa, separadas y canceladas desde una tableta y una caja, en la base de prueba"
+    ],
+    "nota": "Se siguieron los pasos tal cual: Reportes › Historial de cocina; «mesa 7» trae la M7 y «17» no; la cuenta que cambió de mesa sale con «Se pidió en …»; al elegir una estación quedan sólo las suyas; al tocar la cuenta salen sus productos con «Empezó». También con red lenta (3 s), errores, inglés, oscuro, tableta y celular."
   },
   "codex": {
     "lote": 3,

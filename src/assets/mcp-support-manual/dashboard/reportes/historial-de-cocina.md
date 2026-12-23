@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: KITCHEN_DISPLAY
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: c79a962bdfd4b1b43d3a17db7388e734e12caecd
+sourceRef: f873dad373a061d62ad29ec2e1bd514c20eec45a
 keywords:
   - a qué hora salió la comanda
   - a qué hora entró la comanda
