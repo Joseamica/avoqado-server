@@ -16,6 +16,7 @@ import { isTableOwnershipEnforced, staffCanManageAllTables } from '@/middlewares
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { planGateMessage } from '../planGate'
 import { updateOrderDetails, splitOrderItems, splitOrderBySeat, mergeOrders } from '@/services/mobile/order.mobile.service'
+import { permisoDeUnir } from '@/services/mobile/separarCuenta/unirPartes'
 // Módulo LIGERO (sólo Prisma): el `.service` arrastra sockets y candados que el MCP no necesita para leer.
 import { getFloorPlan } from '@/services/dashboard/floorPlan/floorPlan.read'
 import { getTableTimeColors, setTableTimeColors } from '@/services/dashboard/floorPlan/tableTimeColors.service'
@@ -748,7 +749,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'undo_table_check_split',
-    'TABLE_SERVICE: undo a split — the check that was split off goes back into the check it came from, on the SAME table, and that check returns to exactly what it was. Works only while NEITHER check has changed since the split; blocked if either already has a payment. Pass venueId + originalOrderId (the check that STAYS) + splitOrderId (the check the split created); both ids come from open_orders (id, orderNumber, table). If it answers code SEPARACION_CAMBIO (one of the checks changed) or SEPARACION_NO_ES_ESTA_PAREJA (they do not come from the same split: divided by seat, or split before undo existed): ask the operator whether to join them with the amounts they have now, and ONLY if they say yes call again with keepCurrentAmounts:true (that also joins any two open checks of the same table). This WRITES; requires orders:merge.',
+    'TABLE_SERVICE: undo a split — the check that was split off goes back into the check it came from, on the SAME table, and that check returns to exactly what it was. Works only while NEITHER check has changed since the split; blocked if either already has a payment. Pass venueId + originalOrderId (the check that STAYS) + splitOrderId (the check the split created); both ids come from open_orders (id, orderNumber, table). If it answers code SEPARACION_CAMBIO (one of the checks changed) or SEPARACION_NO_ES_ESTA_PAREJA (they do not come from the same split: divided by seat, or split before undo existed): ask the operator whether to join them with the amounts they have now, and ONLY if they say yes call again with keepCurrentAmounts:true (that also joins any two open checks of the same table). This WRITES; requires orders:update to undo (the same as splitting) and orders:merge with keepCurrentAmounts:true.',
     {
       venueId: z.string().describe('Venue that owns both checks (must be in your scope)'),
       originalOrderId: z
@@ -766,7 +767,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
     },
     async ({ venueId, originalOrderId, splitOrderId, keepCurrentAmounts }) => {
       const where = guard.venueFilter(venueId)
-      guard.requirePermission('orders:merge', venueId) // el mismo que unir, como las rutas HTTP
+      guard.requirePermission(permisoDeUnir(!keepCurrentAmounts), venueId) // la misma regla que las rutas HTTP y la cola
       // Por cuenta, `mergeOrders` junta cualquier pareja; esta tool, sólo las de una misma mesa. Si falta una de las dos, contesta él.
       const cuentas = await prisma.order.findMany({
         where: { ...where, id: { in: [originalOrderId, splitOrderId] } },

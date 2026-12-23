@@ -29,6 +29,12 @@ export function leerDeshacerSeparacion(valor: unknown): true | undefined {
   throw new BadRequestError('`deshacerSeparacion` mal formado', 'INVALID_PAYLOAD')
 }
 
+/**
+ * El permiso de las cuatro puertas (el POS, la terminal, la cola sin red y el MCP): «Deshacer separación» lo hace quien puede separar;
+ * juntar cuentas sigue pidiendo el suyo (founder, 22-dic-2026, «A»: hz:14c40593:D4). Sólo el `true` exacto lo baja.
+ */
+export const permisoDeUnir = (deshacerSeparacion: unknown) => (deshacerSeparacion === true ? 'orders:update' : 'orders:merge')
+
 /** Los rechazos de «Deshacer» deciden una vez: su recibo queda guardado y la cola no los reintenta. */
 export const RECHAZOS_DE_DESHACER: ReadonlySet<string> = new Set([
   'SEPARACION_NO_ES_ESTA_PAREJA',

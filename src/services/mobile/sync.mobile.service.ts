@@ -57,7 +57,7 @@ import {
 import * as tableService from '../tpv/table.tpv.service'
 import { nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
-import { leerDeshacerSeparacion } from './separarCuenta/unirPartes'
+import { leerDeshacerSeparacion, permisoDeUnir } from './separarCuenta/unirPartes'
 import { desenlaceDeLaLlave, leerLlaveDeSeparar } from './separarCuenta/desenlaceDeLaLlave'
 import {
   ackDeSeparar,
@@ -544,6 +544,7 @@ export function requiredPermissionsForIntent(intent: SyncIntentInput): string[] 
     const action = preparationActionSchema.safeParse(intent.payload?.action)
     return action.success ? preparationPermissions(action.data) : permissions
   }
+  if (intent.type === 'MERGE_ORDERS') return [permisoDeUnir(intent.payload?.deshacerSeparacion)]
 
   if (intent.type === 'ADD_ITEMS') {
     const items = Array.isArray(intent.payload?.items) ? (intent.payload.items as any[]) : []

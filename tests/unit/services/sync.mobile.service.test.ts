@@ -7,7 +7,12 @@
  * 5. Carrera de persistencia (P2002) → devuelve el ack del ganador.
  */
 
-import { processIntents, requiredPermissionForIntent, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
+import {
+  processIntents,
+  requiredPermissionForIntent,
+  requiredPermissionsForIntent,
+  uuidDeLaTpv,
+} from '@/services/mobile/sync.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import { cardOnlineOrderError } from '@/services/online-ordering/card/guards'
@@ -2315,6 +2320,17 @@ describe('sync.mobile.service processIntents', () => {
       ['MERGE_ORDERS', 'orders:merge'],
     ])('%s → %s', (type, permission) => {
       expect(requiredPermissionForIntent(type)).toBe(permission)
+    })
+
+    // «Deshacer separación» lo hace quien puede separar (founder, 22-dic-2026: hz:14c40593:D4), pero sólo con el `true` exacto.
+    it.each([
+      [true, 'orders:update'],
+      ['true', 'orders:merge'],
+      [1, 'orders:merge'],
+      [null, 'orders:merge'],
+      [undefined, 'orders:merge'],
+    ])('MERGE_ORDERS con deshacerSeparacion %p → %s', (deshacerSeparacion, permission) => {
+      expect(requiredPermissionsForIntent({ id: 'i-1', type: 'MERGE_ORDERS', payload: { deshacerSeparacion } })).toEqual([permission])
     })
 
     it('COMP_ORDER sin orders:comp → REJECTED PERMISSION_DENIED sin aplicar cortesía', async () => {
