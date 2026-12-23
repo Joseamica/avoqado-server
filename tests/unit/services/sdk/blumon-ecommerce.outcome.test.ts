@@ -2,6 +2,7 @@
  * 🔴 Auditoría 2026-09-30: todo HTTP < 500 de Blumon se tomaba como rechazo definitivo. Un 408, 409 o 429 no dice que
  * el cargo NO pasó, y Blumon no recibe ningún identificador del pedido: marcarlo FAILED abría un segundo cargo real.
  */
+import logger from '@/config/logger'
 import { getBlumonEcommerceService } from '@/services/sdk/blumon-ecommerce.service'
 import { BadRequestError, PaymentOutcomeUnknownError } from '@/errors/AppError'
 
@@ -99,4 +100,46 @@ it.each([
 it('regresión: una aprobada sigue aprobada', async () => {
   const data = { status: true, id: 'tx-1', dataResponse: { authorization: '123456' } }
   await expect(serviceAnswering(data).authorizePayment(REQUEST)).resolves.toMatchObject({ status: 'APPROVED', transactionId: 'tx-1' })
+})
+
+// hz:77a30fe8:D7: Blumon contesta un cargo aprobado con `id` y `dataResponse.authorization`. Un `status: true` sin alguno de los dos se
+// daba por cobrado: el cliente veía «Pago exitoso» y quedaba una venta pagada que quizá no se cobró.
+it.each([
+  ['sin autorización', { id: 'tx-1', dataResponse: { description: 'NO PERMITIDO' } }],
+  ['con la autorización nula', { id: 'tx-1', dataResponse: { authorization: null } }],
+  ['con la autorización vacía', { id: 'tx-1', dataResponse: { authorization: '' } }],
+  ['con la autorización en espacios', { id: 'tx-1', dataResponse: { authorization: '      ' } }],
+  ['sin dataResponse', { id: 'tx-1' }],
+  ['con dataResponse nulo', { id: 'tx-1', dataResponse: null }],
+  ['con autorización pero sin id', { dataResponse: { authorization: '123456' } }],
+  ['con autorización y el id nulo', { id: null, dataResponse: { authorization: '123456' } }],
+  ['con autorización y el id en espacios', { id: '  ', dataResponse: { authorization: '123456' } }],
+])('🔴 un status:true %s es DESCONOCIDO: ni aprobada ni rechazo', async (_label, data) => {
+  await expect(serviceAnswering({ status: true, ...data }).authorizePayment(REQUEST)).rejects.toBeInstanceOf(PaymentOutcomeUnknownError)
+})
+
+it('🔴 la aprobada sin autorización deja con qué conciliar, y nada de la tarjeta', async () => {
+  const error = jest.spyOn(logger, 'error')
+  error.mockClear()
+  const data = { status: true, id: 'tx-1', dataResponse: { authorization: '', lastFour: '4242' } }
+  await expect(serviceAnswering(data).authorizePayment({ ...REQUEST, cvv: '987' })).rejects.toBeInstanceOf(PaymentOutcomeUnknownError)
+
+  expect(error).toHaveBeenCalledTimes(1)
+  expect(error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ transactionId: 'tx-1', orderId: 'cs_1' }))
+  expect(JSON.stringify(error.mock.calls)).not.toMatch(/tok_1|987|4242/)
+})
+
+it.each([
+  ['con letras', 'V4GX82'],
+  ['como número', 815346],
+  // La terminal también la acepta, y Blumon no dice que signifique «no»: dudar de ella retendría cobros buenos.
+  ['de puros ceros', '000000'],
+])('regresión: una aprobada con la autorización %s sigue aprobada y la entrega tal cual', async (_label, authorization) => {
+  const data = { status: true, id: 84364, dataResponse: { authorization } }
+  await expect(serviceAnswering(data).authorizePayment(REQUEST)).resolves.toEqual({
+    status: 'APPROVED',
+    authorizationId: 84364,
+    transactionId: 84364,
+    authorizationCode: authorization,
+  })
 })

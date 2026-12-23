@@ -59,6 +59,11 @@ function esRechazoClaro(error: any): boolean {
   return codigo !== '' && !CODIGOS_SIN_RECHAZO.has(codigo) && ((http >= 200 && http < 300) || [400, 402, 404, 409, 422].includes(http))
 }
 
+/** Puros ceros cuentan como dato: la terminal también los acepta y Blumon no los documenta como un «no». */
+function traeAlgo(valor: unknown): boolean {
+  return String(valor ?? '').trim() !== ''
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // BLUMON ECOMMERCE SERVICE
 // ═══════════════════════════════════════════════════════════════════════════
@@ -273,6 +278,16 @@ export class BlumonEcommerceService implements IBlumonEcommerceService {
         throw new BadRequestError(errorMessage)
       }
 
+      // hz:77a30fe8:D7: una aprobada de Blumon trae `id` y `dataResponse.authorization`. Sin alguno de los dos no sabemos si se cobró.
+      if (!traeAlgo(data.id) || !traeAlgo(data.dataResponse?.authorization)) {
+        logger.error('🚨 Blumon contestó status:true sin autorización o sin id: resultado desconocido, hay que conciliar', {
+          transactionId: data.id,
+          orderId: request.orderId,
+          description: data.dataResponse?.description,
+        })
+        throw new PaymentOutcomeUnknownError()
+      }
+
       logger.info('✅ Payment charged successfully', {
         transactionId: data.id,
         authorizationCode: data.dataResponse?.authorization,
@@ -286,8 +301,8 @@ export class BlumonEcommerceService implements IBlumonEcommerceService {
         authorizationCode: data.dataResponse?.authorization,
       }
     } catch (error: any) {
-      // Lo que Blumon respondió con status:false ya viene clasificado arriba
-      // (rechazo definitivo o resultado desconocido): se propaga tal cual.
+      // Lo que Blumon respondió ya viene clasificado arriba (rechazo
+      // definitivo o resultado desconocido): se propaga tal cual.
       if (error instanceof BadRequestError || error instanceof PaymentOutcomeUnknownError) {
         throw error
       }
