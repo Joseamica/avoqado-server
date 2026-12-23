@@ -50,7 +50,9 @@ function tienda(total: number) {
     areaTicketCode: null,
   }
   const creados: any[] = []
-  prismaMock.$transaction.mockImplementation(async (cb: any) => cb(prismaMock))
+  // La transacción es OTRO objeto: escribir la reseña con el cliente de fuera se nota.
+  const tx = Object.create(prismaMock)
+  prismaMock.$transaction.mockImplementation(async (cb: any) => cb(tx))
   prismaMock.order.findUnique.mockImplementation(async () => ({ ...row }))
   prismaMock.order.updateMany.mockImplementation(async ({ data }: any) => {
     row.paymentStatus = data.paymentStatus ?? row.paymentStatus
@@ -70,7 +72,7 @@ function tienda(total: number) {
   prismaMock.staff.findUnique.mockResolvedValue({ id: 'staff-1', firstName: 'Ana', lastName: 'Cajera' })
   prismaMock.staffVenue.findFirst.mockResolvedValue({ id: 'sv-1', staffId: 'staff-1', venueId: 'venue-1', active: true })
   prismaMock.cashDrawerSession.findFirst.mockResolvedValue({ id: 'caja-abierta' })
-  return { row, creados }
+  return { row, creados, tx }
 }
 
 const pagar = (input: Record<string, unknown>) =>
@@ -82,10 +84,10 @@ describe('payCashOrder · calificación del cliente', () => {
   beforeEach(() => jest.clearAllMocks())
 
   it('deja la reseña del cobro con sus estrellas y quien cobró, en la transacción del dinero', async () => {
-    tienda(100)
+    const { tx } = tienda(100)
     await pagar({ amount: 10000, reviewRating: 4 })
-    const [[tx, efecto]] = resenas()
-    expect(tx).toBe(prismaMock)
+    const [[conQue, efecto]] = resenas()
+    expect(conQue === tx).toBe(true)
     expect(efecto).toEqual({
       venueId: 'venue-1',
       paymentId: 'payment-1',
@@ -99,6 +101,15 @@ describe('payCashOrder · calificación del cliente', () => {
   it('un abono que no salda la cuenta también la guarda', async () => {
     tienda(100)
     await pagar({ amount: 4000, reviewRating: 5 })
+    expect(resenas()).toHaveLength(1)
+  })
+
+  it('la misma petición repetida (respuesta perdida) devuelve el cobro sin otra reseña', async () => {
+    const { creados } = tienda(100)
+    await pagar({ amount: 10000, reviewRating: 4 })
+    prismaMock.payment.findUnique.mockResolvedValue({ ...creados[0], orderId: 'order-1', status: 'COMPLETED' })
+    await pagar({ amount: 10000, reviewRating: 4 })
+    expect(creados).toHaveLength(1)
     expect(resenas()).toHaveLength(1)
   })
 
