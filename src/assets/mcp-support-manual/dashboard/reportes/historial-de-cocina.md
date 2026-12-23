@@ -35,7 +35,7 @@ Necesitas permiso para ver reportes. Viene con la pantalla de cocina, en el plan
 ## Pasos
 
 1. En *Reportes* › *Historial de cocina*, elige las fechas (hasta 3 meses). Son días de 4:00 a. m. a 4:00 a. m.
-2. Escribe en *Buscar por mesa, nombre o folio*, por ejemplo *mesa 7*. Si cambiaron la cuenta de mesa, sale por las dos y dice en cuál se pidió.
+2. Escribe en *Buscar por mesa, nombre o folio*, por ejemplo *mesa 7*: salen la 7 y la M7, no la 17. Si cambiaron la cuenta de mesa, sale por las dos y dice en cuál se pidió.
 3. Con más de una estación, bajo cada cuenta sale la suya; para ver una sola, elígela arriba.
 4. *Entró* es cuando se mandó a la cocina, *Lista* cuando la marcaron en la pantalla y *Tardó*, lo que pasó entre las dos. Lo que se hizo sin internet sale con su hora, no con la que llegó.
 5. Toca la cuenta para ver cada producto con su hora. *Empezó* sale en el que arrancó después de que entró la comanda: porque liberaron su tiempo o porque la reabrieron.

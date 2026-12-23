@@ -1277,6 +1277,25 @@ describe('la cuenta que cambió de mesa', () => {
     for (const q of ['barra 3', 'mesa 7']) expect(await laUnica({ q })).toMatchObject({ cuenta: 'Mesa 7', sePidioEn: 'Barra 3' })
   })
 
+  it.each([
+    {
+      pedida: 'M7',
+      cuenta: 'Mesa M12',
+      trae: ['7', 'mesa 7', 'm7', 'mesa m7', '12', 'mesa 12', 'm12', 'mesa m12'],
+      no: ['2', 'mesa 2', '1', 'm1', '17', '70'],
+    },
+    // Cada nombre cuenta por separado: la «Barra 7» acaba en 7 y la «Mesa M12» empieza con «mesa», pero ninguna es la mesa 7.
+    { pedida: 'Barra 7', cuenta: 'Mesa M12', trae: ['7', '12', 'mesa 12'], no: ['mesa 7', 'm7', '2'] },
+  ])(
+    'con letra y número: pedida en la $pedida y movida a la M12, sale por el número de cualquiera de las dos',
+    async ({ pedida, trae, no, ...es }) => {
+      const c = await comanda(undefined, { mesa: pedida })
+      await moveOrderToTable(venueId, c.orderId, await lugar('M12'))
+      for (const q of trae) expect({ q, rows: (await leer({ q })).rows }).toMatchObject({ q, rows: [es] })
+      for (const q of no) expect({ q, rows: (await leer({ q })).rows }).toEqual({ q, rows: [] })
+    },
+  )
+
   it('si la cuenta ya no tiene mesa, es la de donde se pidió', async () => {
     const { orderId: id } = await comanda(undefined, { mesa: '7' })
     await prisma.order.update({ where: { id }, data: { tableId: null } }) // como al soltar de la mesa una cuenta olvidada
@@ -1286,7 +1305,8 @@ describe('la cuenta que cambió de mesa', () => {
 
 describe('búsqueda y orden', () => {
   it('busca por mesa, por nombre y por folio', async () => {
-    const dicenMesa = ['7', 'Mesa 7', '17', '70', 'M1', 'M11', 'M12', 'Mesa Terraza', 'Mesa 1001', '10011']
+    const acabanEn7 = ['7', 'Mesa 7', 'M7', 'Mesa M7', 'T7', 'T 7']
+    const dicenMesa = [...acabanEn7, '17', 'M17', '70', 'M70', '107', 'M1', 'M11', 'M12', 'Mesa Terraza', 'Mesa 1001', 'M1001', '10011']
     const mesas = [...dicenMesa, 'Barra 7', 'VIP2', 'ÁREA 5', '50% off_!']
     const quien = new Map<string, string>()
     for (const mesa of mesas) quien.set((await comanda(undefined, { mesa })).id, mesa)
@@ -1294,17 +1314,28 @@ describe('búsqueda y orden', () => {
     quien.set((await comanda(undefined, { mesa: 'Barra 3', ficha: true, cliente: 'Lucía', folio: 'W2345' })).id, 'Lucía')
 
     const casos: Array<[string, string[]]> = [
-      ['7', ['7', 'Mesa 7']],
-      ['mesa 7', ['7', 'Mesa 7']],
-      ['  MESA  7 ', ['7', 'Mesa 7']],
-      ['7\u0000', ['7', 'Mesa 7']],
+      // Sólo el número: la mesa cuyo nombre acaba en ese número completo. Con «mesa» delante, sólo las que se llaman mesa.
+      ['7', [...acabanEn7, 'Barra 7']],
+      ['mesa 7', acabanEn7],
+      ['  MESA  7 ', acabanEn7],
+      ['7\u0000', [...acabanEn7, 'Barra 7']],
+      ['17', ['17', 'M17']],
+      ['1', ['M1']],
+      ['2', ['VIP2']],
+      ['mesa 2', []],
+      ['3', ['Lucía']],
+      ['mesa 3', []],
+      // Con su letra, ésa y ninguna otra.
+      ['m7', ['M7', 'Mesa M7']],
+      ['mesa m7', ['M7', 'Mesa M7']],
+      ['t7', ['T7']],
       ['m1', ['M1']],
       ['Mesa M1', ['M1']],
       ['M 1', []],
       ['barra 3', ['Lucía']],
       ['vip2', ['VIP2']],
       ['Mesa Terraza', ['Mesa Terraza']],
-      ['Mesa 1001', ['Mesa 1001']],
+      ['Mesa 1001', ['Mesa 1001', 'M1001']],
       ['1001', ['José']],
       ['ord-1001', ['José']],
       ['w2345', ['Lucía']], // así son los folios de la tienda en línea

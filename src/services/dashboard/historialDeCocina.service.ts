@@ -126,7 +126,10 @@ const segundosEntre = (desde: Date, hasta: Date | null) =>
 const plegada = (columna: Prisma.Sql) =>
   Prisma.sql`translate(lower(coalesce(${columna}, '')), ${TABLA_DE_PLEGADO_SQL.de}, ${TABLA_DE_PLEGADO_SQL.a})`
 
-/** «7», «M1» y «mesa 7» son esa mesa; con 4 dígitos o más, un folio; lo demás, la mesa, el cliente o el folio que lo contenga. */
+/**
+ * «7» es toda mesa cuyo nombre acaba en ese número completo (7, M7, Barra 7; nunca 17 ni M17) y «mesa 7», sólo las que se llaman mesa; «M7» y
+ * «mesa M7», esa mesa; con 4 dígitos o más, un folio; lo demás, la mesa, el cliente o el folio que lo contenga.
+ */
 function buscar(q: string): Prisma.Sql {
   const texto = plegarTexto(q.split('\u0000').join('')).trim().slice(0, 100)
   if (!texto) return Prisma.sql`true`
@@ -136,7 +139,12 @@ function buscar(q: string): Prisma.Sql {
   // La mesa de hoy y la mesa en que se pidió.
   const [etiqueta, alPedir] = [etiquetaDe(plegada(Prisma.sql`t.number`)), etiquetaDe(plegada(Prisma.sql`m."mesaAlPedir"`))]
   const mesa = /^(?:mesa\s+([a-z]?\d+)|([a-z]?\d{1,3}))$/.exec(texto)
-  if (mesa) return Prisma.sql`${`mesa ${mesa[1] ?? mesa[2]}`} IN (${etiqueta}, ${alPedir})`
+  if (mesa) {
+    const cual = mesa[1] ?? mesa[2]
+    if (/^[a-z]/.test(cual)) return Prisma.sql`${`mesa ${cual}`} IN (${etiqueta}, ${alPedir})`
+    const acabaEn = `${mesa[1] ? '^mesa(.*[^0-9])?' : '(^|[^0-9])'}${cual}$` // aquí `cual` sólo trae dígitos
+    return Prisma.sql`(${etiqueta} ~ ${acabaEn} OR ${alPedir} ~ ${acabaEn})`
+  }
   const patron = `%${escaparLike(texto)}%`
   // Al separar una cuenta sus productos cambian de folio y la comanda no: se busca por los dos. El de la cuenta lo pone el sistema, sin
   // acentos: con `lower` basta, y la tabla cuesta 40 veces más por fila.
