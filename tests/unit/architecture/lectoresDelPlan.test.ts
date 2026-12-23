@@ -266,8 +266,9 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/launchCampaigns/hybridBestOffer.ts': { usa: { planTier: 2 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridCampaign.service.ts': { usa: { planTier: 6 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridCoverage.ts': { usa: { contratos: 2, planTier: 6, codigos: 3 }, porque: YA_COBRA },
-  // 19: antes de cerrar una compra devuelta mira si queda dinero de otra factura suya (`hybridPaymentPeriod`); no dice qué plan tiene.
-  'services/launchCampaigns/hybridDelivery.service.ts': { usa: { contratos: 19, planTier: 1 }, porque: ESCRITOR },
+  // 18: antes de cerrar una compra sin entregar mira si una renovación suya le sigue dando plan (`hybridPaymentPeriod`); no dice qué plan
+  // tiene.
+  'services/launchCampaigns/hybridDelivery.service.ts': { usa: { contratos: 18, planTier: 1 }, porque: ESCRITOR },
   'services/launchCampaigns/hybridFeatureGrid.service.ts': {
     usa: { clasico: 2, contratos: 3, planTier: 4 },
     porque: 'de dónde viene cada función: plan clásico, contrato de campaña o plan nuevo',

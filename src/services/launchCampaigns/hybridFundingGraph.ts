@@ -10,7 +10,7 @@ import type { HybridQuoteSnapshot } from './hybridPurchase.service'
 
 const idOf = (value: string | { id: string } | null) => (typeof value === 'string' ? value : value?.id)
 const unverified = () => new ConflictError('El origen del saldo necesita revisión antes de usarlo.', 'HYBRID_FUNDING_UNVERIFIED')
-type Funding = { funded: string; refunded: string; disputed: boolean; impaired: boolean; creditLoss: string }
+type Funding = ReturnType<typeof invoiceFunding> & { disputed: boolean; impaired: boolean; creditLoss: string }
 
 /** One bounded provider observation shared by the invoice, its transfers and any balance it consumed. */
 export function hybridFundingReader(venueId: string) {

@@ -32,9 +32,16 @@
 import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
-import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
+import { executeSeatReconciliation } from '@/services/dashboard/seatReconciliation.service'
+import {
+  conCandadoDeLaEntrega,
+  quedaOtroCobro,
+  reconcileHybridInvoice,
+  vencerSuApunte,
+} from '@/services/launchCampaigns/hybridDelivery.service'
 import { recordedStripeWrite, suscripcionesDelIntento } from '@/services/launchCampaigns/hybridProvider'
 import { cerrarCompraDeApunte, cerrarFacturasSinPagar } from '@/services/launchCampaigns/hybridProvision.service'
+import { COMPRA_SIN_TERMINAR } from '@/services/launchCampaigns/launchCampaignEnums'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoDeFacturaSinEntregar, CATEGORIA_FACTURA_SIN_ENTREGAR, llaveDeLaFactura } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import { fromStripeAmount } from '@/services/payments/providers/money'
@@ -80,6 +87,8 @@ const APUNTES_POR_NEGOCIO = 20
  * su cobro ya debió terminar: no se espera más.
  */
 const MARGEN_DEL_PLAZO_MS = 3_600_000
+/** Los días que la base le da a un caso de dinero (`MoneyAnomaly.dueAt`): los que Avoqado espera para cancelar lo que nadie entregó. */
+const DIAS_DEL_CASO = 3
 /** Caso de dinero: el cobro de la compra de un apunte sigue sin desenlace pasado su plazo, y el negocio se cortó. */
 export const CATEGORIA_COBRO_SIN_DESENLACE = 'PLAN_COBRO_SIN_DESENLACE'
 
@@ -357,14 +366,19 @@ async function abrirCasoDelCobroSinDesenlace(
  * Una factura pagada que nunca se entregó: caso de dinero por lo pagado (una vez por factura). Con `espera` (ola r3 #2b: otra falla que no
  * es «no cuadra»), sólo si Stripe la sigue dando por pagada desde hace más que esa espera.
  */
-async function abrirCasoDeFacturaSinEntregar(venueId: string, h: SuscripcionDelContrato, invoiceId: string, espera = 0): Promise<void> {
+export async function abrirCasoDeFacturaSinEntregar(
+  venueId: string,
+  h: Omit<SuscripcionDelContrato, 'id'> & { id?: string },
+  invoiceId: string,
+  espera = 0,
+): Promise<void> {
   if (await tuvoPeriodo(invoiceId)) return
   const factura = await stripe.invoices.retrieve(invoiceId, {}, STRIPE_DENTRO_DEL_CANDADO).catch(() => null)
   const pagadaEn = factura?.status_transitions?.paid_at
   if (espera && (factura?.status !== 'paid' || !pagadaEn || pagadaEn * 1000 + espera > Date.now())) return
   await abrirCasos(prisma, [
     casoDeFacturaSinEntregar(
-      { venueId, contrato: h.id, suscripcion: h.stripeSubscriptionId, factura: invoiceId },
+      { venueId, ...(h.id ? { contrato: h.id } : { compra: h.purchaseId }), suscripcion: h.stripeSubscriptionId, factura: invoiceId },
       factura && fromStripeAmount(factura.amount_paid),
     ),
   ])
@@ -427,6 +441,45 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
 }
 
 /**
+ * B4 P6: la salida de la compra de un plan nuevo que no se pudo entregar. Pasado su plazo de pago + 1 h (el mismo con que se abre su caso)
+ * termina si su suscripción ya terminó en Stripe; 3 días después, aunque siga viva: Avoqado la cancela, y así nunca se le cobra otro mes de
+ * algo que no recibió. No mira importes: el dinero de cada factura pagada lo cuida su caso, que cierra una persona. Sin esto se quedaba
+ * abierta para siempre y ella no podía volver a contratar. La llama el conciliador, después de intentar entregarla. Si no toca, no escribe
+ * nada.
+ */
+export async function terminarCompraSinEntregar(venueId: string, purchaseId: string): Promise<void> {
+  await conCandadoDeLaEntrega(purchaseId, async assertLive => {
+    const plazo = Date.now() - MARGEN_DEL_PLAZO_MS
+    const compra = await prisma.hybridPurchase.findFirst({
+      where: { id: purchaseId, venueId, status: { in: COMPRA_SIN_TERMINAR }, paymentExpiresAt: { lte: new Date(plazo) } },
+      select: { quote: true, stripeSubscriptionId: true, stripeCustomerId: true, paymentExpiresAt: true, cobroAlVencerId: true },
+    })
+    const { cerrarIntentoEnLaBase, llevaPlanNuevo } = await import('@/services/launchCampaigns/hybridLifecycle.service')
+    if (!compra?.paymentExpiresAt || !llevaPlanNuevo(compra.quote)) return
+    const { suscripcion, terminada } = await primeraFacturaSinGuardar(purchaseId, compra.stripeSubscriptionId, compra.stripeCustomerId)
+    if (!suscripcion || (!terminada && compra.paymentExpiresAt.getTime() > plazo - DIAS_DEL_CASO * DIA_MS)) return
+    // 🔴 Antes de cancelar: a una renovación que sí se entregó y todavía da plan no se le toca.
+    if (await quedaOtroCobro(venueId, purchaseId, suscripcion)) return
+    await assertLive()
+    if (!terminada) await cancelarAlCorte(purchaseId, suscripcion, 'CANCEL_UNDELIVERED')
+    // Ligada: un aviso que llegue después (una devolución que falla, una disputa que se gana) encuentra su compra y abre su caso.
+    await prisma.hybridPurchase.updateMany({
+      where: { id: purchaseId, venueId, stripeSubscriptionId: null },
+      data: { stripeSubscriptionId: suscripcion },
+    })
+    await executeSeatReconciliation(venueId)
+    await cerrarIntentoEnLaBase(
+      venueId,
+      purchaseId,
+      null,
+      false,
+      { providerClosed: true, sinNadaEnStripe: false, devuelta: false },
+      vencerSuApunte(venueId, purchaseId, compra.cobroAlVencerId),
+    )
+  })
+}
+
+/**
  * Ola r8 (A, Codex b1e r6 #1): la renovación que Stripe cobró de una compra YA entregada (COMPLETED) y que la entrega no puede entregar
  * (su contrato v2 ya terminó: p. ej. otro plan lo reemplazó en esa ventana, con el aviso de Stripe perdido) abre el mismo caso que el
  * corte (misma categoría y llave por factura), pasada 1 h desde que Stripe la cobró. Lo pide el conciliador de compras cuando su
@@ -463,7 +516,7 @@ const tuvoPeriodo = async (invoiceId: string) =>
 /**
  * Ola r3 #2a: la factura de una compra cuya entrega no la guardó: la última de la suscripción ligada o la que anotó su paso de Stripe. B4
  * P6: si Stripe la creó y Avoqado no la reconoció, el paso quedó sin su id: se busca en Stripe la que trae el id de esta compra. Contesta
- * también la suscripción: quien atienda el caso tiene que cancelarla.
+ * también la suscripción (quien atienda el caso tiene que cancelarla) y si ya terminó en Stripe.
  */
 async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | null, cliente: string | null) {
   const paso = ligada
@@ -473,21 +526,28 @@ async function primeraFacturaSinGuardar(purchaseId: string, ligada: string | nul
         select: { providerId: true },
       })
   const suscripcion = ligada ?? paso?.providerId ?? (paso && cliente ? (await suscripcionesDelIntento(cliente, purchaseId))[0] : null)
-  if (!suscripcion) return { factura: null, suscripcion: null }
+  if (!suscripcion) return { factura: null, suscripcion: null, terminada: false }
   const leida = await stripe.subscriptions.retrieve(suscripcion, {}, STRIPE_DENTRO_DEL_CANDADO)
-  if (leida.metadata?.hybridPurchaseId && leida.metadata.hybridPurchaseId !== purchaseId) return { factura: null, suscripcion: null }
+  if (leida.metadata?.hybridPurchaseId && leida.metadata.hybridPurchaseId !== purchaseId)
+    return { factura: null, suscripcion: null, terminada: false }
   const factura = leida.latest_invoice
-  return { factura: typeof factura === 'string' ? factura : (factura?.id ?? null), suscripcion }
+  const terminada = ['canceled', 'incomplete_expired'].includes(leida.status)
+  return { factura: typeof factura === 'string' ? factura : (factura?.id ?? null), suscripcion, terminada }
 }
 
 /**
  * Cancela la suscripción sin facturar ni prorratear, una sola vez: anotada en el diario de pasos, con la llave del paso. Ya cancelada
- * (el «Quitar tarjeta» de los 3 días, o la cobranza de Stripe), el corte la lee y no vuelve a llamar a Stripe.
+ * (el «Quitar tarjeta» de los 3 días, o la cobranza de Stripe), el corte la lee y no vuelve a llamar a Stripe. La de una compra que no se
+ * entregó lleva su propio paso: el del corte dice otra cosa a sus lectores.
  */
-async function cancelarAlCorte(purchaseId: string, subscriptionId: string): Promise<void> {
+export async function cancelarAlCorte(
+  purchaseId: string,
+  subscriptionId: string,
+  paso: 'CANCEL_AT_CUT' | 'CANCEL_UNDELIVERED' = 'CANCEL_AT_CUT',
+): Promise<void> {
   await recordedStripeWrite(
     purchaseId,
-    'CANCEL_AT_CUT',
+    paso,
     { subscriptionId },
     async (saved, idempotencyKey) => {
       const cancelada = await stripe.subscriptions.cancel(

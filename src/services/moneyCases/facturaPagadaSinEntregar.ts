@@ -56,7 +56,7 @@ export function casoDeFacturaSinEntregar(
     expectedState: { texto: 'Una factura pagada respalda un plan', ...de },
     observedState: {
       texto:
-        'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o entrégale el plan. Si lo devuelves, cancela también su suscripción, de inmediato. Si después cambió de plan, revisa antes si su crédito paga el de hoy: devolverlo se lo apagaría.',
+        'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Si sigue sin su plan, primero cancela su suscripción en Stripe, de inmediato, si no lo está. Luego revisa cuánto sigue con Avoqado: devuélvelo o dale una cortesía. Lo que pagó con crédito de su plan o función anterior sólo se le debe si eso ya no le da acceso; si todavía se lo da, no lo devuelvas y quita de Stripe el saldo a favor que le haya sobrado. El saldo a favor que ya tenía y usó aquí, regrésaselo. Si después cambió de plan, revisa antes si su crédito paga el de hoy: devolverlo se lo apagaría.',
       factura,
       problema,
     },
@@ -79,6 +79,26 @@ export function casoDeDevolucionFallida(
         'La devolución no se completó y el dinero volvió a Avoqado. Revisa en Stripe la disputa y las demás devoluciones antes de decidir cuánto falta devolver.',
       factura,
       devolucion: devolucion.id,
+    },
+  }
+}
+
+/** La disputa que Avoqado gana con la compra ya terminada: el dinero volvió y nadie más lo mira. Un caso por disputa. */
+export function casoDeDisputaGanada(
+  { venueId, compra, suscripcion, factura }: FacturaDelPlan,
+  disputa: { id: string; amount: number },
+): CasoNuevo {
+  return {
+    category: CATEGORIA_FACTURA_SIN_ENTREGAR,
+    key: `disputa-ganada:${disputa.id}`,
+    venueId,
+    amount: fromStripeAmount(disputa.amount).toFixed(2),
+    expectedState: { texto: 'Una factura pagada respalda un plan', compra, suscripcion },
+    observedState: {
+      texto:
+        'Avoqado ganó la disputa y ese dinero volvió, pero su compra ya había terminado: hoy no respalda un plan. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o dale una cortesía.',
+      factura,
+      disputa: disputa.id,
     },
   }
 }

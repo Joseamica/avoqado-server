@@ -3,7 +3,7 @@
  * periodo decía antes con lo que acaba de escribir la entrega: cada evidencia es su propio caso, y lo que no trae dinero nuevo no abre nada.
  */
 import { Prisma } from '@prisma/client'
-import { casoDeFacturaSinEntregar, llaveDelCaso } from '@/services/moneyCases/facturaPagadaSinEntregar'
+import { casoDeDisputaGanada, casoDeFacturaSinEntregar, llaveDelCaso } from '@/services/moneyCases/facturaPagadaSinEntregar'
 
 const SELLO = new Date('2026-12-01T10:00:00.000Z')
 const AHORA = new Date('2026-12-05T12:00:00.123Z')
@@ -57,7 +57,7 @@ describe('casoDeFacturaSinEntregar: el mismo caso lo abra quien lo abra', () => 
   const textos = {
     esperado: 'Una factura pagada respalda un plan',
     visto:
-      'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o entrégale el plan. Si lo devuelves, cancela también su suscripción, de inmediato. Si después cambió de plan, revisa antes si su crédito paga el de hoy: devolverlo se lo apagaría.',
+      'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Si sigue sin su plan, primero cancela su suscripción en Stripe, de inmediato, si no lo está. Luego revisa cuánto sigue con Avoqado: devuélvelo o dale una cortesía. Lo que pagó con crédito de su plan o función anterior sólo se le debe si eso ya no le da acceso; si todavía se lo da, no lo devuelvas y quita de Stripe el saldo a favor que le haya sobrado. El saldo a favor que ya tenía y usó aquí, regrésaselo. Si después cambió de plan, revisa antes si su crédito paga el de hoy: devolverlo se lo apagaría.',
   }
 
   it('el de la entrega: su contrato, su llave y lo que pagó la factura', () => {
@@ -87,6 +87,24 @@ describe('casoDeFacturaSinEntregar: el mismo caso lo abra quien lo abra', () => 
       amount: null,
       expectedState: { texto: textos.esperado, compra: 'compra', suscripcion: null },
       observedState: { texto: textos.visto, factura: 'in_1', problema: 'CODIGO' },
+    })
+  })
+
+  it('el de la disputa que se gana con su compra ya terminada: su propia llave y lo que volvió, en pesos', () => {
+    expect(
+      casoDeDisputaGanada({ venueId: 'venue', compra: 'compra', suscripcion: 'sub_1', factura: 'in_1' }, { id: 'dp_1', amount: 57884 }),
+    ).toEqual({
+      category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+      key: 'disputa-ganada:dp_1',
+      venueId: 'venue',
+      amount: '578.84',
+      expectedState: { texto: textos.esperado, compra: 'compra', suscripcion: 'sub_1' },
+      observedState: {
+        texto:
+          'Avoqado ganó la disputa y ese dinero volvió, pero su compra ya había terminado: hoy no respalda un plan. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o dale una cortesía.',
+        factura: 'in_1',
+        disputa: 'dp_1',
+      },
     })
   })
 })
