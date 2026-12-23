@@ -7,6 +7,7 @@
 import type Stripe from 'stripe'
 import logger from '@/config/logger'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
+import { tarjetasQueSiguenLigadas } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { estadoDelPlan, type ObligacionDeCobro } from '@/services/planesLibres/planQueManda'
 import { stripeAfirmaQueNoExiste, suscripcionConTopeCorto } from '@/services/stripe.service'
 import prisma from '@/utils/prismaClient'
@@ -54,13 +55,33 @@ async function deLaSuscripcion(id: string, ob?: ObligacionDeCobro): Promise<Cobr
 }
 
 /**
- * La tarjeta guardada para cuando termine su prueba o su cortesía. Si la borra, ese día no se cobra con otra: el cobro queda en FALLO y se
- * le avisa (`cobrar.service`, TARJETA_NO_LIGADA). En FALLO o REVISAR ya nadie la cobra sola: se paga con «Pagar ahora».
- * ponytail: con la MISMA tarjeta física ligada dos veces sí se cobraría con la otra; el webhook quita la repetida al agregarla.
+ * La guardada para cuando termine su prueba o su cortesía, con la regla con que se cobra ese día (`cobrar.service`): la de su misma huella
+ * que siga ligada, nunca la predeterminada. Si no queda ninguna, el cobro queda en FALLO y se le avisa (TARJETA_NO_LIGADA). En FALLO o
+ * REVISAR ya nadie la cobra sola: se paga con «Pagar ahora».
  */
 async function delApunte(venueId: string, ob: ObligacionDeCobro): Promise<Cobro | null> {
-  const apunte = await prisma.cobroAlVencer.findFirst({ where: { id: ob.id, venueId }, select: { stripePaymentMethodId: true } })
-  return apunte && [apunte.stripePaymentMethodId, { fecha: ob.seCobraEl!.toISOString(), siSeElimina: null, seCambiaEnTuPlan: true }]
+  const apunte = await prisma.cobroAlVencer.findFirst({
+    where: { id: ob.id, venueId },
+    select: { stripePaymentMethodId: true, venue: { select: { stripeCustomerId: true } } },
+  })
+  if (!apunte?.venue.stripeCustomerId) return null
+  const [tarjeta, otra] = await tarjetasQueSiguenLigadas(
+    apunte.venue.stripeCustomerId,
+    apunte.stripePaymentMethodId,
+    LECTURA_ACOTADA,
+  ).catch(error => {
+    if (stripeAfirmaQueNoExiste(error)) return []
+    throw error
+  })
+  if (!tarjeta) return null
+  return [
+    tarjeta.id,
+    {
+      fecha: ob.seCobraEl!.toISOString(),
+      siSeElimina: otra?.card ? { brand: otra.card.brand, last4: otra.card.last4 } : null,
+      seCambiaEnTuPlan: true,
+    },
+  ]
 }
 
 async function leer(venueId: string, conContratosNuevos: boolean): Promise<Map<string, CobroDelPlan> | undefined> {
@@ -88,7 +109,7 @@ async function leer(venueId: string, conContratosNuevos: boolean): Promise<Map<s
 
 /**
  * Las tarjetas con las que se cobra el plan, por id. `undefined` = no se sabe: falló Stripe o la base, o tardaron más que el tope de UNA
- * lectura (son hasta tres seguidas). Nunca lanza: la lista de tarjetas no espera más ni se cae por esto.
+ * lectura (son varias seguidas). Nunca lanza: la lista de tarjetas no espera más ni se cae por esto.
  */
 export async function tarjetasDelPlan(venueId: string, conContratosNuevos: boolean): Promise<Map<string, CobroDelPlan> | undefined> {
   let reloj: NodeJS.Timeout | undefined
