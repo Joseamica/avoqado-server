@@ -118,7 +118,8 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   if (local && hasta) {
     const plan = () => t.text(local.planName)
     const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
-    const cuando = fallo ? noSeHizo(fallo) : hasta(plan, () => t.date(local.hasta))
+    // `local.hasta` es el primer instante sin acceso: «hasta el X» es el último día con él.
+    const cuando = fallo ? noSeHizo(fallo) : hasta(plan, () => t.date(new Date(new Date(local.hasta).getTime() - 1)))
     return listo(line, cuando, paga())
   }
   // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.

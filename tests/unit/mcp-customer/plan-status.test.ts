@@ -233,13 +233,13 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       seCobraEl: '2027-01-04 23:59',
       importe: 1158.84,
     })
-    expect(r.pagadoHasta).toBe('2027-01-04 23:59')
+    expect(r.pagadoHasta).toBe('2027-01-04 23:58')
     expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'v1' } }))
   })
 
   it('sin tarjeta guardada viene null; sin contrato nuevo, ni la llave', async () => {
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, cobroAlVencer: null })
-    expect(parse(await call('v1'))).toMatchObject({ cobroAlVencer: null, pagadoHasta: '2027-01-04 23:59' })
+    expect(parse(await call('v1'))).toMatchObject({ cobroAlVencer: null, pagadoHasta: '2027-01-04 23:58' })
 
     getPlanState.mockResolvedValue(base)
     const r = parse(await call('v1'))
@@ -288,6 +288,35 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     expect(parse(await call('v1')).obligacion).toMatchObject({ sigueHasta: '2027-01-04 23:59' })
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: null })
     expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
+  })
+
+  // El fin guardado es el primer instante SIN acceso: Claude repite la fecha tal cual, así que sale el último momento CON acceso.
+  it.each([
+    ['America/Mexico_City', '2027-01-23T06:00:00.000Z', '2027-01-26T06:00:00.000Z', '2027-01-22 23:59', '2027-01-25 23:59'],
+    ['America/Mexico_City', '2027-01-22T21:00:00.000Z', '2027-01-25T21:00:00.000Z', '2027-01-22 14:59', '2027-01-25 14:59'],
+    ['America/Tijuana', '2027-01-23T08:00:00.000Z', '2027-01-26T08:00:00.000Z', '2027-01-22 23:59', '2027-01-25 23:59'],
+    ['America/Tijuana', '2027-01-22T23:00:00.000Z', '2027-01-25T23:00:00.000Z', '2027-01-22 14:59', '2027-01-25 14:59'],
+  ])('en %s, un fin %s sale en la hora del negocio y con un milisegundo menos', async (timezone, fin, gracia, hasta, finDeGracia) => {
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone })
+    const planLocal = { tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', hasta: fin, finDeGracia: gracia }
+    getPlanState.mockResolvedValue({ ...base, planLocal })
+    expect(parse(await call('v1')).contratoLocal).toEqual({ ...planLocal, hasta, finDeGracia })
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: fin })
+    expect(parse(await call('v1')).pagadoHasta).toBe(hasta)
+  })
+
+  it('con el interruptor apagado, contratoLocal sale como hoy (UTC, sin leer el negocio)', async () => {
+    mockListos = false
+    const planLocal = {
+      tipo: 'CORTESIA',
+      planId: 'PREMIUM',
+      planName: 'Premium',
+      hasta: '2027-01-23T06:00:00.000Z',
+      finDeGracia: '2027-01-26T06:00:00.000Z',
+    }
+    getPlanState.mockResolvedValue({ ...base, planLocal })
+    expect(parse(await call('v1')).contratoLocal).toEqual(planLocal)
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
   })
 
   it('Codex d3a r3 #2: pasaAGratisEl dice el día en que pasa a Gratis si nada lo renueva, en la hora del negocio', async () => {
@@ -429,6 +458,7 @@ describe('get_venue_plan_status · la descripción con el interruptor', () => {
     mockListos = true
     const desc = registrar()
     expect(desc).toContain('Con planes libres, pagadoHasta dice hasta cuándo está cubierto')
+    expect(desc).toContain('contratoLocal.hasta y contratoLocal.finDeGracia son el último momento con acceso')
     // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
     expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
     expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)

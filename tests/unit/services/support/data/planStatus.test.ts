@@ -508,6 +508,23 @@ describe('coherencia #4: el plan nuevo que manda', () => {
     expect(text(estado)).toBe(`Plan de Café de Prueba (corte 14:32): Plus. ${frase}`)
   })
 
+  // El fin guardado es el primer instante SIN acceso: «hasta el X» es el último día CON acceso.
+  it.each([
+    ['America/Mexico_City', 'a las 0:00 del 23', '2027-01-23T06:00:00.000Z'],
+    ['America/Mexico_City', 'a media tarde del 22', '2027-01-22T21:00:00.000Z'],
+    ['America/Tijuana', 'a las 0:00 del 23', '2027-01-23T08:00:00.000Z'],
+    ['America/Tijuana', 'a media tarde del 22', '2027-01-22T23:00:00.000Z'],
+  ])('en %s, un plan local que acaba %s dice «hasta el 22», en los cuatro tipos', (timezone, _, hasta) => {
+    for (const tipo of ['PRUEBA', 'CORTESIA', 'PREPAGO', 'PRORROGA']) {
+      const local = { tipo, planId: 'PLUS_2', planName: 'Plus', hasta }
+      const estado = {
+        ...base({ state: 'none', planId: 'PLUS_2', planName: 'Plus', planLocal: local }, { kind: 'NONE', tier: null }),
+        planesLibres: true as const,
+      }
+      expect(text(estado, { ...scope, timezone })).toMatch(/ el 22-ene-2027\.$/)
+    }
+  })
+
   it('con el interruptor apagado (sin la marca de planStatus) un plan local sigue como hoy, byte por byte', () => {
     const local = { tipo: 'PREPAGO', planId: 'PLUS_2', planName: 'Plus', hasta: D('2026-12-03') }
     expect(text(base({ state: 'none', planLocal: local }, { kind: 'NONE', tier: null }))).toBe(
