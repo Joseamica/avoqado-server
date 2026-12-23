@@ -321,7 +321,7 @@ async function marcadaAntes(tocada: Date, renglon: Record<string, unknown> = {})
   return { mandada, comanda: (await comandas(orderId)).find(k => k.items.length)! }
 }
 
-const RELLENO = path.resolve(process.cwd(), 'prisma/migrations/20261222230100_cocina_guarda_sus_horas_relleno/migration.sql')
+const RELLENO = path.resolve(process.cwd(), 'prisma/migrations/20261223050100_cocina_guarda_sus_horas_relleno/migration.sql')
 async function rellenar() {
   for (const sentencia of readFileSync(RELLENO, 'utf8').split(/;\s*\n/)) if (sentencia.trim()) await prisma.$executeRawUnsafe(sentencia)
 }
