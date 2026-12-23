@@ -34,6 +34,7 @@ import { prismaMock } from '../../../__helpers__/setup'
 import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 import { BadRequestError, NotFoundError } from '../../../../src/errors/AppError'
 import { recalcularVigencia } from '../../../../src/services/credits/vigenciaDesdePrimeraClase'
+import { OTRAS_CLASES } from '../../../../src/services/credits/coberturaDelSaldo'
 import { CreditPurchaseStatus, CreditTransactionType, Prisma } from '@prisma/client'
 import { Decimal } from '@prisma/client/runtime/library'
 
@@ -61,6 +62,7 @@ const createMockPack = (overrides: Record<string, any> = {}) => ({
   stripePriceId: 'price_test',
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),
+  items: [],
   ...overrides,
 })
 
@@ -180,6 +182,7 @@ describe('Credit Pack Dashboard Service', () => {
                   active: true,
                 },
               },
+              ...OTRAS_CLASES,
             },
           },
           _count: { select: { purchases: { where: NO_IMPORTADA } } },
@@ -242,10 +245,14 @@ describe('Credit Pack Dashboard Service', () => {
               product: {
                 select: { id: true, name: true, type: true, price: true, imageUrl: true },
               },
+              ...OTRAS_CLASES,
             },
           },
           _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
+      })
+      expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
       })
     })
 
@@ -304,8 +311,9 @@ describe('Credit Pack Dashboard Service', () => {
 
       // Verify product validation query
       expect(prismaMock.product.findMany).toHaveBeenCalledWith({
-        where: { id: { in: ['product-123', 'product-456'] }, venueId: 'venue-123', active: true },
-        select: { id: true },
+        where: { id: { in: ['product-123', 'product-456'] }, venueId: 'venue-123' },
+        select: { id: true, name: true, active: true },
+        take: 2,
       })
 
       // Verify pack creation call
@@ -337,8 +345,9 @@ describe('Credit Pack Dashboard Service', () => {
       await createCreditPack('venue-123', createData)
 
       expect(prismaMock.product.findMany).toHaveBeenCalledWith({
-        where: { id: { in: ['product-123', 'product-456'] }, venueId: 'venue-123', active: true },
-        select: { id: true },
+        where: { id: { in: ['product-123', 'product-456'] }, venueId: 'venue-123' },
+        select: { id: true, name: true, active: true },
+        take: 2,
       })
     })
 
@@ -361,17 +370,8 @@ describe('Credit Pack Dashboard Service', () => {
         ],
       }
 
-      // The productIds array is ['product-123', 'product-123'] (length 2).
-      // Prisma findMany with `in:` deduplicates, so only 1 product is returned.
-      // This means the products.length check (1 !== 2) fires BEFORE the duplicate check.
-      // So the error is about missing products, not about duplicates.
+      // La base contesta una sola fila por producto: la repetida se revisa antes de leerla, o el mensaje diría que falta uno.
       prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }])
-
-      await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(BadRequestError)
-
-      // However, if the DB somehow returns the right count (e.g., mock returns 2),
-      // the duplicate check catches it. Let's test that path:
-      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }, { id: 'product-123' }])
 
       await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(BadRequestError)
       await expect(createCreditPack('venue-123', dataWithDuplicates)).rejects.toThrow(
@@ -600,6 +600,7 @@ describe('Credit Pack Dashboard Service', () => {
       expect(prismaMock.creditPackItem.create).not.toHaveBeenCalled()
       expect(prismaMock.creditPackItem.update).not.toHaveBeenCalled()
       expect(prismaMock.creditItemBalance.updateMany).not.toHaveBeenCalled()
+      expect(prismaMock.creditPackItemProduct.deleteMany).not.toHaveBeenCalled()
     })
 
     it('cambiar sólo la cantidad actualiza el renglón en su lugar', async () => {
@@ -1046,6 +1047,7 @@ describe('Credit Pack Dashboard Service', () => {
             creditItemBalance: {
               include: {
                 product: { select: { id: true, name: true } },
+                alsoCovers: { select: { productId: true, product: { select: { name: true } } } },
               },
             },
             creditPackPurchase: {
@@ -1057,6 +1059,51 @@ describe('Credit Pack Dashboard Service', () => {
           },
         }),
       )
+    })
+
+    // hz:cf6cbc51:D5: qué clase o cita pagó un saldo para varias clases. Lo que dice, con la base real, en `paqueteEnTotal.movimientos`.
+    it('una página de 20 hace una sola consulta más: las reservas que pagaron', async () => {
+      // Cubre el masaje y no el facial: de la cita sólo nombra el masaje.
+      const creditItemBalance = {
+        productId: 'masaje',
+        product: { id: 'masaje', name: 'Masaje' },
+        alsoCovers: [{ productId: 'yin', product: { name: 'Yin' } }],
+      }
+      const ids = Array.from({ length: 20 }, (_, i) => `reserva-${i}`)
+      const startsAt = new Date('2027-01-14T13:00:00Z')
+      const enClase = { startsAt, productId: 'yin', productIds: [], classSession: { startsAt, product: { name: 'Yin' } } }
+      const enCita = { startsAt, productId: 'masaje', productIds: ['masaje', 'facial'], classSession: null }
+      prismaMock.creditTransaction.findMany.mockResolvedValue(
+        ids.map(reservationId => createMockTransaction({ reservationId, creditItemBalance })),
+      )
+      prismaMock.creditTransaction.count.mockResolvedValue(20)
+      prismaMock.reservation.findMany.mockResolvedValueOnce(ids.map((id, i) => ({ id, ...(i % 2 ? enClase : enCita) })))
+
+      const { transactions } = await getTransactionHistory('venue-123', {})
+
+      expect(transactions.map(t => t.usedFor?.name)).toEqual(ids.map((_, i) => (i % 2 ? 'Yin' : 'Masaje')))
+      expect(prismaMock.reservation.findMany).toHaveBeenCalledTimes(1)
+      expect(prismaMock.reservation.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: { in: ids }, venueId: 'venue-123' }, take: 20 }),
+      )
+      expect(prismaMock.product.findMany).not.toHaveBeenCalled() // los nombres ya vienen en el saldo
+    })
+
+    it('si ninguna fila lo necesita no consulta nada más, y el saldo de una sola clase sale igual que hoy', async () => {
+      const saldo = { ...createMockBalance(), product: { id: 'hatha', name: 'Hatha' } }
+      const deUna = createMockTransaction({ reservationId: 'reserva-1', creditItemBalance: saldo })
+      const alsoCovers = [{ productId: 'yin', product: { name: 'Yin' } }]
+      prismaMock.creditTransaction.findMany.mockResolvedValue([
+        { ...deUna, creditItemBalance: { ...saldo, alsoCovers: [] } },
+        createMockTransaction({ reservationId: null, creditItemBalance: { ...saldo, alsoCovers } }), // canje a mano
+      ])
+      prismaMock.creditTransaction.count.mockResolvedValue(2)
+
+      const { transactions } = await getTransactionHistory('venue-123', {})
+
+      expect(JSON.stringify(transactions[0])).toBe(JSON.stringify(deUna))
+      expect(prismaMock.reservation.findMany).not.toHaveBeenCalled()
+      expect(prismaMock.product.findMany).not.toHaveBeenCalled()
     })
   })
 

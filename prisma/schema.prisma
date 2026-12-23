@@ -2605,8 +2605,10 @@ model Product {
   productStaff  ProductStaff[]
 
   // Credit Packs
-  creditPackItems    CreditPackItem[]
-  creditItemBalances CreditItemBalance[]
+  creditPackItems          CreditPackItem[]
+  creditItemBalances       CreditItemBalance[]
+  alsoInCreditPackItems    CreditPackItemProduct[]
+  alsoInCreditItemBalances CreditItemBalanceProduct[]
 
   // Demo data flag (for cleanup on conversion)
   isDemo Boolean @default(false)
@@ -17570,10 +17572,23 @@ model CreditPackItem {
   unlimited Boolean @default(false)
 
   // Relations
-  balances CreditItemBalance[]
+  balances   CreditItemBalance[]
+  alsoCovers CreditPackItemProduct[]
 
   @@unique([creditPackId, productId])
   @@index([creditPackId])
+}
+
+// hz:cf6cbc51:D5 — sólo las clases ADICIONALES de un renglón; la primera sigue en `productId`.
+model CreditPackItemProduct {
+  creditPackItemId String
+  creditPackItem   CreditPackItem @relation(fields: [creditPackItemId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@id([creditPackItemId, productId])
+  @@index([productId])
 }
 
 /// Tienda en línea (hz:433063d4:D18): la titular (la compradora) de un renglón que vende un paquete. Una fila por renglón.
@@ -17733,9 +17748,22 @@ model CreditItemBalance {
 
   // Relations
   transactions CreditTransaction[]
+  alsoCovers   CreditItemBalanceProduct[]
 
   @@unique([creditPackPurchaseId, creditPackItemId])
   @@index([creditPackPurchaseId])
+  @@index([productId])
+}
+
+// hz:cf6cbc51:D5 — sólo las clases ADICIONALES; la primera sigue en `productId`. Es la copia de lo vendido y nadie la cambia.
+model CreditItemBalanceProduct {
+  creditItemBalanceId String
+  creditItemBalance   CreditItemBalance @relation(fields: [creditItemBalanceId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@id([creditItemBalanceId, productId])
   @@index([productId])
 }
 

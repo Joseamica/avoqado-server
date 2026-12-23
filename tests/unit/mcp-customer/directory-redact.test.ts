@@ -177,6 +177,20 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     expect(parsed(redactDirectoryResult(asText({ amount: 5 }), 'list_payments'))).toEqual({ amount: 5 })
   })
 
+  // hz:cf6cbc51:D5: para cuáles clases sirve un paquete con un solo total nació después de la revisión.
+  it('🔴 paquetes certificados: sin `goodFor`; el nombre junto y las cantidades, intactos', () => {
+    const deHoy = { product: 'Ashtanga, Hatha y 4 más', remaining: 5, original: 8 }
+    const nuevo = { ...deHoy, goodFor: ['Ashtanga', 'Hatha', 'Prenatal', 'Restaurativo', 'Vinyasa', 'Yin'] }
+    expect(parsed(redactDirectoryResult(asText({ purchases: [{ pack: '8 CLASES', items: [nuevo] }] }), 'customer_credit_balance'))).toEqual(
+      {
+        purchases: [{ pack: '8 CLASES', items: [deHoy] }],
+      },
+    )
+    expect(parsed(redactDirectoryResult(asText({ packs: [{ name: '8 CLASES', includes: [nuevo] }] }), 'list_credit_packs'))).toEqual({
+      packs: [{ name: '8 CLASES', includes: [deHoy] }],
+    })
+  })
+
   // hz:de3ca3e4:D1 (v12.3 B11): lo que agregó «Caja que no falla» a cada sesión vive sólo en el MCP libre; el certificado responde lo
   // revisado. El MCP libre no pasa por aquí: lo devuelve todo.
   it('🔴 B11: las gavetas certificadas no publican llegoDespues, sus totales, su cursor, desgloseAlFirmar ni eventoId', () => {

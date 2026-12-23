@@ -18,7 +18,7 @@ const paquete = (id: string, name: string, item: object = {}, extra: object = {}
   validityDays: 30,
   validityStartsOnFirstClass: false,
   maxPerCustomer: null,
-  items: [{ id: `${id}-i`, productId: 'yoga', quantity: 8, unlimited: false, product: clase(), ...item }],
+  items: [{ id: `${id}-i`, productId: 'yoga', quantity: 8, unlimited: false, product: clase(), alsoCovers: [], ...item }],
   ...extra,
 })
 const OCHO = paquete('p8', '8 CLASES')
@@ -253,6 +253,22 @@ describe('el paquete', () => {
     const d = uno(ocho({ nota: 'Es de 10, puse el más parecido' }))
     expect(d.avisos).toEqual([{ codigo: 'NOTA', texto: 'Es de 10, puse el más parecido' }])
     expect(codigos(uno(ocho({ fechaDeCompra: '1/10/2026', nota: 'le extendimos' })))).toEqual(['NOTA'])
+  })
+})
+
+describe('un paquete para varias clases (hz:cf6cbc51:D5)', () => {
+  /** La huella de Ana si su paquete sirve para Yoga y además para esas. */
+  const huella = (...otras: string[]) => {
+    const alsoCovers = otras.map(productId => ({ productId, product: clase() }))
+    return uno(ocho(), estado({ paquetes: [paquete('p8', '8 CLASES', { alsoCovers })] as never })).huella
+  }
+
+  it('un paquete normal conserva la huella que tenía antes: una vista previa abierta al publicar sigue guardando', () =>
+    expect(huella()).toBe('d23e95c9443ec9a45a510a5af31e1e9ad020dfaf30af26361fe8dfefc476733d'))
+
+  it('agregar o quitar una clase cambia la huella; el orden en que las devuelve la base, no', () => {
+    expect(huella('yin', 'vinyasa')).toBe(huella('vinyasa', 'yin'))
+    expect(new Set([huella(), huella('yin'), huella('yin', 'vinyasa')]).size).toBe(3)
   })
 })
 

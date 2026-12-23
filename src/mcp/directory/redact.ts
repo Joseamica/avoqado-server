@@ -107,6 +107,9 @@ const OMITTED_OUTPUT_DEEP: Record<string, ReadonlySet<string>> = {
   // hz:bda06625:D1: lo que cambió de valor lo que hay, y lo que vale hoy cada lote, nacen sólo en el MCP libre.
   update_raw_material: new Set(['storageLocation', 'stockCostCorrection']),
   stock_batches: new Set(['valeHoy']),
+  // hz:cf6cbc51:D5: la lista de clases de un paquete con un solo total; su nombre junto ya sale en `product`.
+  list_credit_packs: new Set(['goodFor']),
+  customer_credit_balance: new Set(['goodFor']),
 }
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g

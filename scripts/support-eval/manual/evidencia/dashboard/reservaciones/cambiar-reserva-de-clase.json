@@ -2,7 +2,7 @@
   "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
   "sourceRepo": "avoqado-web-dashboard",
   "sourceRef": "a724a82c13715068b5370f16a46dd11a1fdd2df9",
-  "version": "develop (rama fix/reagendar-clase, sin publicar; hz:ea4f509b:D2)",
+  "version": "develop (rama fix/reagendar-clase, sin publicar; hz:ea4f509b:D2) y hz:cf6cbc51:D5",
   "pasos": [
     {
       "paso": 1,
@@ -134,7 +134,7 @@
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 226
+      "linea": 257
     }
   ],
   "plan": [
@@ -146,7 +146,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4737
+      "linea": 4822
     }
   ],
   "sinInternet": [
@@ -183,12 +183,12 @@
     {
       "afirmacion": "Repetirlo después de que quedó nunca cambia dos veces: el SERVIDOR contesta «La reserva cambió…»",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1031
+      "linea": 1188
     },
     {
       "afirmacion": "El mismo envío repetido con otros datos: «Ese cambio ya se mandó con otros datos. Vuelve a elegir la clase y confirma.»",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 2993
+      "linea": 3270
     }
   ],
   "rutas": [
@@ -210,17 +210,17 @@
     {
       "ruta": "Problema: el aviso de cambio sólo sale a una reserva confirmada con correo o teléfono",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 3049
+      "linea": 3326
     },
     {
       "ruta": "Problema: la liga de antes abre la reserva vigente",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 975
+      "linea": 1133
     },
     {
       "ruta": "Problema: «La reserva cambió…» (409 RESERVATION_CHANGED) sin tocar nada",
       "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
-      "linea": 1031
+      "linea": 1189
     },
     {
       "ruta": "Problema: el panel abre la reservación vigente tras el 409",
@@ -231,6 +231,76 @@
       "ruta": "Problema: sin clases en 30 días",
       "archivo": "src/locales/es/reservations.json",
       "linea": 189
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): la lista sólo trae clases del mismo servicio",
+      "archivo": "src/pages/Reservations/components/CambiarDeClase.tsx",
+      "linea": 93
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): el SERVIDOR tampoco lo deja: «Para otro servicio, cancela y reserva de nuevo.»",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 2984
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): al cancelar, lo que regresa al paquete lo dice la política del negocio",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1550
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): el nombre de esa sección en Ajustes › General",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 775
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): de fábrica, completo hasta 12 horas antes",
+      "archivo": "avoqado-server/src/services/dashboard/reservationSettings.service.ts",
+      "linea": 625
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): de fábrica, nada después",
+      "archivo": "avoqado-server/src/services/dashboard/reservationSettings.service.ts",
+      "linea": 626
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): reservar en la página con su cuenta gasta de su paquete",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 2869
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): anotarla desde el panel no toca su paquete",
+      "archivo": "avoqado-server/src/services/dashboard/classSession.dashboard.service.ts",
+      "linea": 958
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): al llegar, lo que no pagó el paquete entra a su precio",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 386
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): «Ajustar Balance» en Paquetes de Créditos › Compras",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 111
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): en la página no sale la clase que ya no se puede reservar por la anticipación",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 812
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): ni la que es para una fecha todavía muy lejana",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 801
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): la que no tiene lugar dice «Llena»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 641
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): cada lugar gasta 1 del paquete",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 2869
     }
   ],
   "aparato": {
@@ -253,7 +323,7 @@
     "filasCreadas": [
       "Reservas de prueba de clase (clientas ficticias con teléfono 55000000xx y correo @example.com) cambiadas de clase desde el panel con la respuesta perdida y repetidas, en la base desechable"
     ],
-    "nota": "Con red lenta (3 s): RECEPCIÓN toca «Cambiar de clase» y la respuesta se pierde (el SERVIDOR sí la cambió): la ventana se cierra, la reservación se vuelve a cargar con «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.» y luego dice «Esta reserva se cambió a otra clase.» con «Ver la reserva nueva»; nunca «Listo». Con la ficha releída todavía atrasada, repetirlo lo frena el SERVIDOR («La reserva cambió: ahora es …») y abre la vigente: una sola reserva nueva."
+    "nota": "Con red lenta (3 s): RECEPCIÓN toca «Cambiar de clase» y la respuesta se pierde (el SERVIDOR sí la cambió): la ventana se cierra, la reservación se vuelve a cargar con «No supimos si el cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.» y luego dice «Esta reserva se cambió a otra clase.» con «Ver la reserva nueva»; nunca «Listo». Con la ficha releída todavía atrasada, repetirlo lo frena el SERVIDOR («La reserva cambió: ahora es …») y abre la vigente: una sola reserva nueva. El problema de pasar a otro tipo de clase (hz:cf6cbc51:D5) se comprobó en el código, no en el navegador."
   },
   "codex": {
     "lote": 15,

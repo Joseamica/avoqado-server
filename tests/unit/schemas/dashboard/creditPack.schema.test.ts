@@ -44,6 +44,26 @@ describe('renglón Ilimitado (D679)', () => {
   })
 })
 
+// hz:cf6cbc51:D5: un renglón para varias clases. Sin declarar la llave, Zod la borraba; y ausente (la tablet vieja) no es lo mismo que `[]`.
+describe('renglón para varias clases (alsoProductIds)', () => {
+  const deAlta = (items: unknown) => createCreditPackSchema.parse({ body: { name: 'Paquete', price: 100, items } }).body.items
+  const deCambio = (items: unknown) => updateCreditPackSchema.parse({ params: { packId: 'p1' }, body: { items } }).body.items
+
+  it.each([
+    ['crear', deAlta],
+    ['editar', deCambio],
+  ])('%s: la lista llega completa, la vacía se queda y la ausente no aparece', (_que, leer) => {
+    const items = [
+      { productId: 'hatha', quantity: 8, alsoProductIds: ['yin', 'vinyasa'] },
+      { productId: 'masaje', quantity: 1, alsoProductIds: [] },
+      { productId: 'facial', quantity: 1 },
+    ]
+    expect(leer(items)).toStrictEqual(items)
+    expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: [''] }])).toThrow('La clase es requerida')
+    expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: 'yin' }])).toThrow()
+  })
+})
+
 // hz:433063d4:D18: el alta de un paquete no tiene tope de servicios; lo que se vende se tiene que poder retirar y devolver.
 describe('las clases que vio la hoja (clasesVistas)', () => {
   const retirar = (n: number) =>
@@ -137,6 +157,9 @@ describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
         startsOnFirstClass: true,
       })
       expect(comprar({ priceCents: 100000, validityDays: null }).shown).toEqual({ priceCents: 100000, validityDays: null })
+      // hz:cf6cbc51:D5: la versión que venía en la lista llega completa al cotejo.
+      const conVersion = { priceCents: 100000, validityDays: 30, version: '6f72ae448a36eb36' }
+      expect(comprar(conVersion).shown).toEqual(conVersion)
       expect(comprar(undefined).shown).toBeUndefined()
     })
 
@@ -145,6 +168,8 @@ describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
       ['sin precio', { validityDays: 30 }],
       ['precio con decimales', { priceCents: 1000.5, validityDays: 30 }],
       ['no es un objeto', 'basura'],
+      ['version que no es texto', { priceCents: 100000, validityDays: 30, version: 7 }],
+      ['version larguísima', { priceCents: 100000, validityDays: 30, version: 'x'.repeat(65) }],
     ])('mal formado (%s) → se rechaza', (_que, shown) => {
       expect(() => comprar(shown)).toThrow()
     })
