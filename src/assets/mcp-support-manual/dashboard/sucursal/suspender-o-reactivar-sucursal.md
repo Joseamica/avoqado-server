@@ -17,12 +17,14 @@ keywords:
   - cierro por remodelación
   - cerrar un tiempo
   - me siguen cobrando si cierro
+  - mi liga de pago dice que el negocio no recibe pagos
+  - ligas de pago con la sucursal suspendida
   - no puedo entrar a mi sucursal suspendida
 ---
 
 ## Antes de empezar
 
-Suspender y reactivar lo hacen el dueño y el administrador. Mientras está suspendida, el personal no puede entrar. No se borra nada. El plan y las funciones que pagas aparte dejan de renovarse y conservas lo que ya pagaste. Si tienes ligas de pago activas, páusalas antes en *Ventas* › *Ligas de Pago*: suspender no las apaga y alguien podría pagarlas.
+Suspender y reactivar lo hacen el dueño y el administrador. Mientras está suspendida, el personal no puede entrar. No se borra nada. El plan y las funciones que pagas aparte dejan de renovarse y conservas lo que ya pagaste. Tus ligas de pago, el cobro desde tu página web y la venta de paquetes en línea dejan de cobrar solos: no tienes que pausarlos. Al reactivar vuelven a cobrar solos, también con las ligas que ya habías mandado.
 
 ## Pasos
 
@@ -38,6 +40,8 @@ Suspender y reactivar lo hacen el dueño y el administrador. Mientras está susp
 - Si ya habías cancelado el plan, sigue cancelado al reactivar.
 - Si debías un pago del plan antes de suspender, ese cobro se puede seguir intentando.
 - El recuadro no trae fecha si hoy no pagas un plan o si no pudimos confirmarla (por ejemplo, porque hay un pago pendiente): revisa tu plan en *Configuración* › *Plan y facturación* antes de suspender.
+- Si un cliente abre una liga de pago mientras la sucursal está suspendida, ve «Este negocio no está recibiendo pagos en línea por ahora. Comunícate con el negocio.» y no puede pagar. Si la liga ya estaba pagada, sigue viendo su pago.
+- Un pago en línea que el cliente ya había empezado antes de suspender todavía puede terminar: por ejemplo, si ya tenía abierto el formulario de la tarjeta o ya tenía su ficha de OXXO o de transferencia. Ese pago queda registrado en tus ventas.
 - Si tienes varias sucursales, el panel puede abrir la última que usaste. Si es la suspendida y no la quieres reactivar, toca *Seleccionar otra sucursal*. Para reactivarla después, cámbiate a ella en el selector de arriba a la izquierda.
 - Si sale «No se pudo reactivar la sucursal», revisa tu conexión y vuelve a tocar *Reactivar sucursal*.
 - Si dice «Sucursal suspendida por el administrador», no sale el botón para reactivar: pide que lo revise una persona del equipo de Avoqado.
