@@ -8,9 +8,11 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: f7684d6eb2bb7ca5ebb70054126c1642f2473b0e
+sourceRef: d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd
 keywords:
   - crear paquete de clases
+  - paquete para varias clases
+  - clases en total
   - paquete de créditos
   - vender paquete
   - editar paquete
@@ -58,22 +60,39 @@ keywords:
   - filtrar paquetes expirados
   - le puse mal la fecha al paquete
   - lo compró antes de que lo diera de alta
+  - paquete de 8 clases para cualquiera
+  - que sirva para todas mis clases
+  - le da 48 en vez de 8
+  - le dio 8 de cada clase
+  - no me deja cambiar el paquete en la tablet
+  - quita la clase del paquete ya no está disponible
 ---
 
 ## Antes de empezar
 
 *Paquetes de Créditos* sale en el menú de tu catálogo si tienes permiso para ver paquetes. Para crear uno necesitas permiso para crear paquetes, y para cambiarlo, permiso para editar paquetes.
 
-Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes de créditos* en su ficha: si uno no lo tiene, el paquete no se vende. Para venderse en tu página de reservas y en el kiosco, además deben estar disponibles.
+En cada renglón del paquete, al menos una de sus clases, productos o servicios debe tener prendido *Acepta paquetes de créditos* en su ficha: si un renglón se queda sin ninguna, el paquete no se vende. Para venderse en tu página de reservas y en el kiosco, en cada renglón al menos una de las que lo aceptan debe estar también *Disponible*.
 
 ## Pasos
 
 1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Paquetes de Créditos* y toca *Crear Paquete*.
 2. Escribe el *Nombre del Paquete* y el *Precio*; si quieres, también *Días de Validez* y *Máximo por Cliente*.
 3. Si quieres destacarlo, en *Destacar este paquete (opcional)* escribe la *Etiqueta (opcional)*, de hasta 40 caracteres (por ejemplo, «Más popular»), y elige un ícono; la *Vista previa* enseña cómo saldrá.
-4. En *Productos del paquete*, elige el *Producto* y escribe la *Cantidad*. Con *Agregar producto* sumas otro.
+4. En *Productos del paquete*, abre *Se puede usar en*, marca una o varias clases, productos o servicios y escribe la *Cantidad*. Con *Agregar otro renglón* sumas algo aparte, con su propia cantidad.
 5. Toca *Guardar Cambios*: sale «Paquete de créditos creado exitosamente».
 6. Para cambiar uno, en la lista toca ⋯ › *Editar*, haz el cambio y toca *Guardar Cambios*.
+
+## Cómo funciona un total para varias clases
+
+- Para vender «8 clases para cualquiera de tus tipos», márcalas todas en *Se puede usar en* del mismo renglón y escribe 8 en *Cantidad*: debajo sale «8 en total, en cualquiera de estas 6.» y, al final, «La clienta recibe: 8 en Ashtanga, Hatha y 4 más.». Si incluyes algo que no es clase, dice «de estos 6».
+- Si pones cada clase en su propio renglón, la clienta recibe esa cantidad de CADA una: 6 renglones de 8 son 48. Antes de guardar, lee «La clienta recibe: 8 de Ashtanga, 8 de Hatha, 8 de Yin… (48)»: el número entre paréntesis es el total.
+- Cada lugar que reserva gasta 1 del mismo total, sea de la clase que sea. Si cancela y tu política de cancelación se lo regresa, vuelve a ese mismo total.
+- En su cuenta, la clienta ve un solo saldo («Te quedan 5 clases») y abajo para cuáles sirve («Sirve para …»). En *Compras*, en la ficha de la clienta y en el POS sale un solo renglón con sus nombres («Hatha o Yin»); con cuatro o más dice, por ejemplo, «Ashtanga, Hatha y 4 más».
+- En *Transacciones*, lo que se movió por una reserva dice qué clase fue y su fecha; lo que se canjea a mano sale con los nombres juntos.
+- También puede ser *Ilimitado*: sin límite, en cualquiera de las que marques.
+- Puedes cambiar sus clases o su cantidad cuando quieras: sólo aplica a las compras nuevas; lo que ya vendiste conserva las suyas.
+- Un paquete así se arma en el panel, y sólo ahí se cambian sus clases o su cantidad. Desde el POS sí puedes cambiar lo demás, como el nombre o el precio.
 
 ## Cómo funciona el destacado
 
@@ -103,8 +122,13 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 ## Problemas frecuentes
 
 - En una compra no sale fecha de vencimiento, sino «Empieza en su primera clase · 30 días»: el paquete cuenta los días desde la primera clase y la clienta todavía no reserva. No es un paquete sin vencimiento; la fecha aparece con su primera reserva.
-- En la lista sale «No se vende» junto al paquete: uno de sus productos, servicios o clases no acepta paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo.
-- En la lista sale «Sólo en caja» junto al paquete: uno de sus servicios o clases no está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuál; para venderlo en línea, vuelve a marcarlo como *Disponible* en el menú.
+- En la lista sale «No se vende» junto al paquete: en uno de sus renglones ya no queda ninguna clase, producto o servicio que acepte paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo. Si el renglón sirve para varias clases y alguna todavía los acepta, el paquete se sigue vendiendo y sólo deja de servir para reservar la que apagaste.
+- En la lista sale «Sólo en caja» junto al paquete: en uno de sus renglones, nada de lo que acepta paquetes está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuáles; para venderlo en línea, vuelve a marcar al menos una como *Disponible* en el menú.
+- «La clienta recibió 8 de cada clase en lugar de 8 en total»: el paquete tiene un renglón por clase. Edítalo: borra los demás renglones con el bote de basura y, en el que queda, marca todas en *Se puede usar en* y escribe la *Cantidad* total. Las compras nuevas ya salen bien; la que ya vendiste se queda como se vendió.
+- «Para guardar, quita “Yin” del paquete: ya no está disponible.»: esa clase se desactivó o se borró. Quítala en *Se puede usar en* y guarda; si sólo está desactivada, también puedes volver a marcarla como *Disponible* en el menú y guardar otra vez. Sale al crear el paquete o al cambiar sus clases o cantidades, no al cambiar sólo el nombre o el precio.
+- «Este paquete sirve para varias clases: cámbialo en el panel actualizado.»: se quiso cambiar sus clases o su cantidad desde el POS o desde una versión vieja del panel. No se guardó nada: recarga el panel y haz ahí el cambio.
+- Una clase sale en gris con «Ya está en otro renglón»: cada clase va en un solo renglón; quítala del otro para marcarla aquí.
+- «Un paquete para varias clases puede incluir hasta 100 en total.»: son las clases, productos y servicios de todos sus renglones juntos; quita algunas.
 - Los íconos del destacado salen apagados y abajo dice «Escribe primero la etiqueta»: escribe la *Etiqueta (opcional)* y se prenden.
 - Debajo del campo sale lo que falta: «El nombre es requerido», «El precio es requerido» o «El producto es requerido».
 - «Un paquete Ilimitado necesita días de vigencia»: sale debajo de *Días de Validez*; escríbelos antes de guardar.
@@ -120,7 +144,7 @@ Cada producto, servicio o clase del paquete debe tener prendido *Acepta paquetes
 - «Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.»: sale al editar esa reserva en el panel; las notas sí se pueden cambiar.
 - Para descontar créditos a mano desde el panel (por ejemplo, 3 bebidas de una vez), abre la compra en la pestaña *Compras* con la flecha, toca *Redimir*, escribe la *Cantidad a redimir* y toca *Redimir*: se descuentan juntos. Si sale «Sólo quedan 2 créditos: no alcanzan para canjear 3», no se descontó ninguno; escribe una cantidad menor. Un *Ilimitado* no pide cantidad: registra un uso a la vez. Necesitas permiso para canjear paquetes.
 - Si canjeaste créditos por error, abre la compra en la pestaña *Compras* con la flecha, toca *Ajustar Balance*, escribe cuántos regresar (por ejemplo, 1) y la razón, y toca *Ajustar*. También se puede si era la última y la compra ya dice «Agotado»: vuelve a «Activo». Con el saldo en 0, el botón sólo sale mientras el paquete no haya vencido; en una compra reembolsada no sale. Necesitas permiso para editar paquetes.
-- Si al tocar *Redimir* o *Ajustar* sale «¿Es otro?» («Lupita ya descontó 1 de Yoga a las 9:55 a.m. Quedan 4.»), a esa clienta ya se le registró uno en las últimas 12 horas: en otra pestaña, en otra computadora o en la caja. No se movió nada. Si es el mismo, toca *No, ya quedó*. Si de verdad es otro (dos clases el mismo día, o mamá e hija con el mismo paquete), toca *Sí, redimir otro* o *Sí, hacer otro ajuste*. Si dice «Fue en otro de sus paquetes.», el anterior salió de otro paquete de esa clienta. Si dice «Antes ya se habían descontado 2 más.», antes de ése hubo otros 2 a mano. Si dice «Su reserva de Yoga de hoy a las 10:00 a.m. ya descontó 1.» (o «Sus 2 reservas de Yoga de hoy ya descontaron 2.»), el crédito se descontó solo al reservar: si viene a una clase que ya reservó, toca *No, ya quedó*. Por una reserva de otro día, o al sumar créditos, no pregunta: revísala en *Transacciones*.
+- Si al tocar *Redimir* o *Ajustar* sale «¿Es otro?» («Lupita ya descontó 1 de Yoga a las 9:55 a.m. Quedan 4.»), a esa clienta ya se le registró uno en las últimas 12 horas: en otra pestaña, en otra computadora o en la caja. No se movió nada. Si es el mismo, toca *No, ya quedó*. Si de verdad es otro (dos clases el mismo día, o mamá e hija con el mismo paquete), toca *Sí, redimir otro* o *Sí, hacer otro ajuste*. Si dice «Fue en otro de sus paquetes.», el anterior salió de otro paquete de esa clienta: por eso no dice cuántos quedan y, si se hizo a mano, nombra las clases de ese otro («ya descontó 1 de Hatha o Yin»). Si dice «Antes ya se habían descontado 2 más.», antes de ése hubo otros 2 a mano. Si dice «Su reserva de Yoga de hoy a las 10:00 a.m. ya descontó 1.» (o «Sus 2 reservas de Yoga de hoy ya descontaron 2.»), el crédito se descontó solo al reservar: si viene a una clase que ya reservó, toca *No, ya quedó*. Si el paquete sirve para varias clases, dice cuál reservó y, al final, cuántos quedan del paquete que estás usando: «Su reserva de Hatha de hoy a las 10:00 a.m. ya descontó 1. Quedan 7 de Ashtanga, Hatha y 4 más.». Por una reserva de otro día, o al sumar créditos, no pregunta: revísala en *Transacciones*.
 - Si sale «No supimos si quedó…», no llegó la respuesta, casi siempre por el internet. Toca *Redimir* o *Ajustar* otra vez en esa misma ventana: si ya se había aplicado, no se aplica otra vez. Si cerraste la ventana, hazlo de nuevo: si ya había quedado, sale «¿Es otro?». Si ese servicio ya no trae *Redimir*, casi siempre era su último crédito y ya se descontó: confírmalo en *Transacciones*, que dice quién y a qué hora.
 - Para ver a quién se le venció su paquete, en la pestaña *Compras* toca *Estado*, marca *Expirado* y aplica. Son los paquetes cuya fecha ya pasó y que todavía tienen créditos; si ya se usaron todos, salen en *Agotado*. *Activo* enseña sólo los que siguen sirviendo. Puedes marcar varios estados a la vez: salen las compras de cualquiera de ellos.
 - Para encontrar las compras de un cliente, en la pestaña *Compras* toca *Buscar* y escribe su nombre, correo o teléfono: busca en todas las compras, no sólo en las de la página que ves. Si escribes sólo números (4 o más), busca nada más en el teléfono. En la ficha del cliente, la pestaña *Créditos* enseña sus 20 compras más nuevas y, si tiene más, dice cuántas son; las demás están en *Compras*.

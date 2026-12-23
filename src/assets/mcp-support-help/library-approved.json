@@ -83,7 +83,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "743bcb5d1f46cb5c145d4273a12d04befcc1054d758725ca8aa29ba957e18ec5",
+      "sha256": "4c578719db143337b1a4d9e268e6626c9768efb1834ebf9abb1241c1fdf7329e",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -730,7 +730,7 @@
       ]
     },
     "dashboard/clientes/importar-clientes": {
-      "sha256": "1afcc087dd715bd120a785716e592cfd28bc41bcd0f54306ffbea1f2a37241d3",
+      "sha256": "fe6c362f4b85372a202b6a2e786f2f8fd131a4502d621e494f9831de3277907f",
       "requiredPermissions": [
         "customers:read",
         "customers:create"
@@ -1111,14 +1111,14 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "25c7f956ced3668f81f435e5491a3e9ee5e39bc241915f7d6a62df1a6b6de907",
+      "sha256": "4befeec32b0028aaa9cefb6c90a1865171d6c5de22cb80c3c811c20dfc72b91d",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "fb91d9810ae0f2203e8b772f5f36819ddd99e9062feca8c8540c9e344cb621e9",
+      "sha256": "4d604496b81822f72e4b74a2b8f3141d6b3e9770a1433448fff76ed45eb0f459",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1164,7 +1164,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
-      "sha256": "7391ffb1ba2fdbf4a21655f100550c14eb715ff974c4dd672daa7333b19fac51",
+      "sha256": "e1761b714743951e849ed4869834a5b5655310750de1e9fa917bc46a6176adc2",
       "requiredPermissions": [
         "creditPacks:update"
       ],
@@ -1847,7 +1847,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "a86023b1dcaf22bd4d2898972fbfd25db3845ed2dc940626e668fdb0af1d98f2",
+      "sha256": "5847983a25af8d452c98414a83cfbadc810644bacafc02ef7e6759e7a344e538",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",

@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "60803518a3a0d48109f2ad624bd000a47541a185",
-  "version": "main",
+  "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd",
+  "version": "develop (sin publicar; hz:cf6cbc51:D5)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1178,
+      "linea": 1183,
       "cita": "title: term('menu'),"
     },
     {
@@ -189,7 +189,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 211
+      "linea": 212
     },
     {
       "permiso": "menu:create",
@@ -204,17 +204,17 @@
     {
       "permiso": "menu:update",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 7858
+      "linea": 8155
     },
     {
       "permiso": "inventory:update",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 1389
+      "linea": 170
     },
     {
       "permiso": "menu:create",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 1317
+      "linea": 1372
     }
   ],
   "plan": [],
@@ -226,9 +226,14 @@
       "linea": 216
     },
     {
-      "ruta": "Antes: ese router pide INVENTORY_TRACKING (sólo al crear)",
+      "ruta": "Antes: crear un servicio no pide la función de inventario; el SERVIDOR sólo pide INVENTORY_TRACKING si el alta lleva receta",
       "archivo": "avoqado-server/src/routes/dashboard/inventory.routes.ts",
-      "linea": 118
+      "linea": 136
+    },
+    {
+      "ruta": "Antes: el alta de un servicio va siempre sin inventario",
+      "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
+      "linea": 214
     },
     {
       "ruta": "Antes: editar llama a PUT products (sin ese candado)",
@@ -288,17 +293,17 @@
     {
       "ruta": "T11-10: el panel reintenta sola una petición tras un error de red sólo si se puede repetir sin duplicar (D6); crear no se repite solo",
       "archivo": "src/api.ts",
-      "linea": 179
+      "linea": 189
     },
     {
       "ruta": "T11-10: el reintento",
       "archivo": "src/api.ts",
-      "linea": 181
+      "linea": 191
     },
     {
       "ruta": "T11-10: el error al crear o guardar",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 97
+      "linea": 278
     },
     {
       "ruta": "T11-12: crear un servicio es un POST sin llave; el servidor acepta dos iguales",
@@ -323,32 +328,72 @@
     {
       "ruta": "D5: nombra los paquetes activos que la incluyen",
       "archivo": "src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx",
-      "linea": 19
+      "linea": 21
     },
     {
       "ruta": "D5: texto del aviso, singular",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 195
+      "linea": 286
     },
     {
       "ruta": "D5: texto del aviso, plural",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 196
+      "linea": 287
     },
     {
       "ruta": "D5: el aviso sólo sale con permiso para ver paquetes",
       "archivo": "src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx",
-      "linea": 40
+      "linea": 69
     },
     {
       "ruta": "D5: dejan de salir en caja, reservas y kiosco",
       "archivo": "avoqado-server/src/services/credits/paqueteVendible.ts",
-      "linea": 10
+      "linea": 19
     },
     {
       "ruta": "D5: quien ya compró no puede usar ese saldo en el servicio (reservas filtra los saldos)",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 173
+      "linea": 251
+    },
+    {
+      "ruta": "hz:cf6cbc51:D5: el aviso mira si en su mismo renglón queda otra que acepta paquetes",
+      "archivo": "src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx",
+      "linea": 24
+    },
+    {
+      "ruta": "hz:cf6cbc51:D5: si queda, dice para cuál deja de servir",
+      "archivo": "src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx",
+      "linea": 34
+    },
+    {
+      "ruta": "hz:cf6cbc51:D5: texto «…ya no servirá para Yin mientras esto siga apagado.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 288
+    },
+    {
+      "ruta": "hz:cf6cbc51:D5: ese texto, con varios paquetes",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 289
+    },
+    {
+      "ruta": "hz:cf6cbc51:D5: ese paquete se sigue vendiendo: le basta una por renglón",
+      "archivo": "avoqado-server/src/services/credits/paqueteVendible.ts",
+      "linea": 19
+    },
+    {
+      "ruta": "hz:cf6cbc51:D5: al prenderlo otra vez, lo frena un renglón al que no le queda ninguna",
+      "archivo": "avoqado-server/src/services/credits/paqueteVendible.ts",
+      "linea": 48
+    },
+    {
+      "ruta": "hz:cf6cbc51:D5: nadie reserva esa clase con ese saldo mientras siga apagado",
+      "archivo": "avoqado-server/src/services/credits/coberturaDelSaldo.ts",
+      "linea": 53
+    },
+    {
+      "ruta": "hz:cf6cbc51:D5: lo ya reservado se respeta: guardar la ficha no toca reservaciones",
+      "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
+      "linea": 912
     }
   ],
   "aparato": {

@@ -2,7 +2,7 @@
   "pagina": "android/clientes/canjear-credito",
   "sourceRepo": "avoqado-android",
   "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3",
-  "version": "2.25.83 + rama fix/hz16b4e757-d3-creditos-una-vez (sin publicar)",
+  "version": "2.25.83 + rama fix/hz16b4e757-d3-creditos-una-vez y hz:cf6cbc51:D5 en el SERVIDOR (sin publicar)",
   "pasos": [
     {
       "paso": 1,
@@ -93,7 +93,7 @@
     {
       "permiso": "creditPacks:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2123
+      "linea": 2127
     },
     {
       "permiso": "creditPacks:read",
@@ -103,7 +103,7 @@
     {
       "permiso": "creditPacks:redeem",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2142
+      "linea": 2146
     },
     {
       "permiso": "creditPacks:redeem",
@@ -146,7 +146,7 @@
     {
       "afirmacion": "Si era el último crédito, el SERVIDOR ya no manda ese servicio: no sale en «Membresías»",
       "archivo": "avoqado-server/src/services/mobile/creditPack.mobile.service.ts",
-      "linea": 382
+      "linea": 370
     }
   ],
   "rutas": [
@@ -193,37 +193,72 @@
     {
       "ruta": "Problema: quién, cuántos y a qué hora lo escribe el SERVIDOR",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 179
+      "linea": 208
     },
     {
       "ruta": "Problema: «Fue en otro de sus paquetes.»",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 185
+      "linea": 214
     },
     {
       "ruta": "Problema: cuántos quedan",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 213
+      "linea": 249
     },
     {
       "ruta": "Problema: las últimas 12 horas",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 81
+      "linea": 83
     },
     {
       "ruta": "Problema: «Su reserva de … de hoy … ya descontó 1.»",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 184
+      "linea": 213
     },
     {
       "ruta": "Problema: «Antes ya se habían descontado … más.»",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 180
+      "linea": 209
     },
     {
       "ruta": "Problema: el panel también corrige el último crédito mientras no haya vencido",
       "archivo": "avoqado-web-dashboard/src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 255
+      "linea": 282
+    },
+    {
+      "ruta": "Problema: un paquete para varias clases sale en un solo renglón, en la ficha (hz:cf6cbc51:D5)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 130
+    },
+    {
+      "ruta": "Problema: lo mismo en el carrito",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt",
+      "linea": 122
+    },
+    {
+      "ruta": "Problema: el nombre con todas sus clases lo manda el SERVIDOR",
+      "archivo": "avoqado-server/src/services/mobile/creditPack.mobile.service.ts",
+      "linea": 387
+    },
+    {
+      "ruta": "Problema: «Hatha o Yin»; con cuatro o más, «Ashtanga, Hatha y 4 más»",
+      "archivo": "avoqado-server/src/services/credits/coberturaDelSaldo.ts",
+      "linea": 70
+    },
+    {
+      "ruta": "Problema: canjear gasta de ese total, sea para la clase que sea",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 877
+    },
+    {
+      "ruta": "Problema: la lista completa, en el panel › Editar",
+      "archivo": "avoqado-web-dashboard/src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 635
+    },
+    {
+      "ruta": "Problema: la compra conserva las clases con que se vendió",
+      "archivo": "avoqado-server/src/services/credits/saldosDeLaCompra.ts",
+      "linea": 55
     }
   ],
   "aparato": {
@@ -244,7 +279,7 @@
       "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/t18-pin.jpg"
     ],
     "filasCreadas": ["CreditTransaction REDEEM (uno por toque) sobre los saldos de prueba FTD3, en la base aislada"],
-    "nota": "19 casos: canje normal en ficha y carrito, respuesta perdida, «¿Es otro?» con «No, ya quedó» y «Sí, canjear otro», lo que ya hizo el panel, red lenta, servidor colgado, WiFi apagado, app cerrada en la duda, último crédito, Ilimitado y PIN. No se vio «Tu puesto no tiene permiso para ver las membresías.» (lo cubren las pruebas de la app)."
+    "nota": "19 casos: canje normal en ficha y carrito, respuesta perdida, «¿Es otro?» con «No, ya quedó» y «Sí, canjear otro», lo que ya hizo el panel, red lenta, servidor colgado, WiFi apagado, app cerrada en la duda, último crédito, Ilimitado y PIN. No se vio «Tu puesto no tiene permiso para ver las membresías.» (lo cubren las pruebas de la app). El renglón de un paquete para varias clases (hz:cf6cbc51:D5) se comprobó en el código, no en el aparato."
   },
   "codex": {
     "lote": 4,
