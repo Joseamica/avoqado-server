@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: c07a2bbebf453598963bf96f3208f66193dd5efb
+sourceRef: 0cfd06aacfbd56d5b4fd6152f49d274a4d7affe4
 keywords:
   - lista de espera
   - anotar cliente en espera
@@ -36,7 +36,7 @@ keywords:
 
 - Si *Agregar* no se prende, abajo dice qué falta: «Busca y elige un cliente para agregarlo», «Escribe el nombre del cliente para agregarlo» o, desde la versión 2.25.85, «Completa el teléfono o bórralo para agregarlo».
 - *Promover* y *Quitar* sólo salen para quien sigue esperando.
-- Con internet lento, desde la versión 2.25.86 mientras manda se apaga el botón *Agregar* y no se puede cambiar ni cerrar nada hasta tener respuesta (con el internet muy mal, unos 15 segundos). En una versión anterior, cada toque de más anotaba otra vez a la misma persona: deja un renglón y toca *Quitar* en los repetidos.
+- Con internet lento, desde la versión 2.25.86 mientras manda se apaga el botón *Agregar* y no se puede cambiar ni cerrar nada hasta tener respuesta (con el internet muy mal, hasta unos 20 segundos). En una versión anterior, cada toque de más anotaba otra vez a la misma persona: deja un renglón y toca *Quitar* en los repetidos.
 - Desde la versión 2.25.86, si algo falla lo dice y lo que escribiste se queda en la ventana:
   - «No se pudo agregar» trae el motivo. No quedó anotado: arréglalo y toca *Agregar* otra vez.
   - «No se pudo confirmar» quiere decir que no hubo respuesta y puede que sí haya quedado. Cuando vuelva la conexión, abre otra vez *Lista de espera* y revisa si ya está: agrégalo de nuevo sólo si no aparece.
