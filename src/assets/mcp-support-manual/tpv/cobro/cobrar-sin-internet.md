@@ -19,12 +19,14 @@ keywords:
   - pagos pendientes
   - pagos fallidos
   - la terminal no cobra con tarjeta porque Avoqado no contesta
+  - franja naranja sin internet
+  - sin conexión con avoqado
   - dice que no hay caja abierta y sí está abierta
 ---
 
 ## Antes de empezar
 
-Sin internet la terminal puede cobrar en efectivo. Arriba sale el aviso «Sin conexión a internet».
+Sin internet la terminal puede cobrar en efectivo. Arriba sale una franja: «Sin internet» si la terminal no tiene internet, o «Sin conexión con Avoqado» si tiene internet pero Avoqado no contesta. Las dos dicen «Lo cobrado se guarda y sube solo». En versiones anteriores dice «Sin conexión a internet».
 
 ## Pasos
 

@@ -1,6 +1,6 @@
 ---
 title: Agregar propina al cobrar en la terminal
-description: Agrega la propina del cliente en la pantalla Propina antes de cobrar, con un porcentaje o un monto personalizado.
+description: Agrega la propina del cliente en la pantalla Propina antes de cobrar, con un porcentaje u otra cantidad.
 product: tpv
 category: cobro
 task: agregar-propina
@@ -16,6 +16,8 @@ keywords:
   - dejar propina
   - porcentaje de propina
   - propina personalizada
+  - otra cantidad de propina
+  - monto personalizado
   - sin propina
 ---
 
@@ -26,6 +28,6 @@ La pantalla *Propina* sale al cobrar sólo si la terminal tiene encendida *Panta
 ## Pasos
 
 1. En *Propina*, toca uno de los porcentajes; debajo de cada uno se ve cuánto es en pesos.
-2. Para otra cantidad, toca *Monto personalizado*.
+2. Para dejar otra cosa, toca *Otra cantidad* (en versiones anteriores, *Monto personalizado*).
 3. En *Propina personalizada*, escribe la propina (con *$/%* cambias entre *Monto fijo* y *Porcentaje*) y toca la palomita.
 4. Toca *Continuar*, o *Sin propina* si el cliente no deja.

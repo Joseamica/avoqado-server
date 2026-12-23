@@ -32,7 +32,7 @@ keywords:
 
 ## Pasos
 
-1. En *Mesas*, toca la mesa y luego la pestaña *Acciones*. En el teléfono, toca antes *Ver cheque*.
+1. En *Mesas*, toca la mesa y luego la pestaña *Acciones*. En el teléfono, toca antes *Ver cuenta* (en versiones anteriores, *Ver cheque*).
 2. Toca *Separar en otra cuenta*.
 3. Marca los productos que se van a la cuenta nueva y toca *Separar (…)*. Sale «Cuenta separada — … a la cuenta nueva».
 4. Para ver la otra, toca «Cuenta 1 de 2» y elígela en *Cuentas de la mesa*. Cada una se cobra aparte con *Pagar*.

@@ -17,6 +17,7 @@ keywords:
   - abrí la mesa por error
   - liberar mesa
   - borrar la cuenta
+  - cancelar cuenta en gris
 ---
 
 ## Antes de empezar
@@ -28,6 +29,10 @@ No se puede deshacer: la cuenta se cancela con lo que ya se envió a cocina. La 
 1. En la cuenta de la mesa, toca *Más acciones* (los tres puntos de arriba) y luego *Cancelar cuenta*.
 2. Si quieres, escribe el *Motivo (opcional)*.
 3. Toca *Sí, cancelar cuenta*: sale «Cuenta cancelada» y regresas a *Mesas*. Para no cancelar, toca *Volver*.
+
+## Problemas frecuentes
+
+- *Cancelar cuenta* sale en gris y dice por qué: por ejemplo, la cuenta es de otro mesero, ya tiene un pago o la ronda se está enviando.
 
 ## Sin internet
 

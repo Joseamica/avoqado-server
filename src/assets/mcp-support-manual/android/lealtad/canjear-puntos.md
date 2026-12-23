@@ -56,7 +56,7 @@ Para canjear en *Mesas* hace falta:
 
 ## Pasos
 
-1. Abre la cuenta en *Mesas*. En el teléfono, toca antes *Ver cheque*. En *Cliente*, toca *Asignar cliente* o *Cambiar cliente* (el que salga) y elige al cliente; si ya está el correcto, sigue.
+1. Abre la cuenta en *Mesas*. En el teléfono, toca antes *Ver cuenta* (en versiones anteriores, *Ver cheque*). En *Cliente*, toca *Asignar cliente* o *Cambiar cliente* (el que salga) y elige al cliente; si ya está el correcto, sigue.
 2. En la pestaña *Acciones*, toca *Recompensas* (en la tableta, desliza un poco hacia arriba para verlo).
 3. Sale el nombre del cliente con sus puntos disponibles y cuánto valen. Elige cuántos con *−* y *+*: debajo dice cuánto baja la cuenta.
 4. Toca *Canjear*. La cuenta ya trae el descuento «Recompensas — … puntos» y el botón de pagar baja.

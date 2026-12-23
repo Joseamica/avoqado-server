@@ -44,25 +44,25 @@ keywords:
 
 ## Antes de empezar
 
-Es en el cobro de la cuenta de una mesa (después de tocar *Pagar*). Se eligen descuentos que ya existen en el negocio. Los que piden autorización de un gerente no se aplican desde la terminal.
+Es en el cobro de la cuenta de una mesa (después de tocar *Cobrar*; en versiones anteriores, *Pagar*). Se eligen descuentos que ya existen en el negocio. Los que piden autorización de un gerente no se aplican desde la terminal.
 
 ## Pasos
 
-1. En la cuenta de la mesa, toca *Pagar*.
-2. Toca *+ Agregar descuento*.
-3. En *Descuentos disponibles*, toca el descuento: se aplica y baja lo que queda por cobrar. Una cortesía sólo la da quien tiene permiso de cortesías: sin él, sale en gris (o avisa al tocarla); pídela a tu gerente.
+1. En la cuenta de la mesa, toca *Cobrar*.
+2. Toca *Descuento* (en versiones anteriores, *+ Agregar descuento*).
+3. En *Aplicar descuento* (en versiones anteriores, *Descuentos disponibles*), toca el descuento: se aplica y baja lo que queda por cobrar. Una cortesía sólo la da quien tiene permiso de cortesías: sin él, sale en gris (o avisa al tocarla); pídela a tu gerente.
 4. Para quitar un descuento o un cargo puesto a mano, toca *Quitar* junto a él. Sale «¿Quitar el descuento?» (o «¿Quitar el cargo?») con su nombre e importe: toca *Quitar*, o *Cancelar* para dejarlo.
 5. Cobra como siempre.
 
 ## Problemas frecuentes
 
 - Si dice «No hay descuentos disponibles para esta cuenta.», no hay descuentos activos que apliquen: se crean en el panel.
-- Si un descuento con *Compra mínima* no sale en *Descuentos disponibles*, la cuenta no llega al mínimo que el dueño le puso en el panel. El mínimo se mide con lo que queda por pagar: si la cuenta ya tiene otro descuento, cuenta lo que queda después de él, igual que en la tablet. Agrega productos o quita el otro descuento y vuelve a abrir la lista.
+- Si un descuento con *Compra mínima* no sale en la lista, la cuenta no llega al mínimo que el dueño le puso en el panel. El mínimo se mide con lo que queda por pagar: si la cuenta ya tiene otro descuento, cuenta lo que queda después de él, igual que en la tablet. Agrega productos o quita el otro descuento y vuelve a abrir la lista.
 - Un descuento que tiene un cupón activo no sale en la lista: se da sólo con su código, en *Cobrar › Cupón*. Si el cliente de la cuenta lo tiene asignado en su ficha y todavía le toca, sí sale y se toca como cualquiera.
 - Si al tocar un descuento sale «Este descuento es de un cupón: pide el código al cliente y ponlo en «Cupón».», ese descuento no se puso: es de un cupón y la lista estaba vieja (por ejemplo, le quitaron el cliente a la cuenta). En la cuenta de una mesa todavía no se teclea un cupón: cóbrala sin él.
 - Si un descuento dice «Requiere autorización de gerente», sale apagado: desde la terminal no se aplica, ni con un gerente.
 - Si al tocar un descuento sale «Este descuento no aplica a esta cuenta», la cuenta se queda como estaba: no hay productos a los que le toque (por ejemplo, un descuento de pizzas en una mesa sin pizza), no llega a la compra mínima, no es su día u horario, o ya se acabaron sus usos. Revisa sus condiciones en el panel.
-- Si sale «Este descuento ya no está disponible», lo apagaron o lo borraron en el panel: al volver a tocar *+ Agregar descuento* ya no aparece.
+- Si sale «Este descuento ya no está disponible», lo apagaron o lo borraron en el panel: al volver a tocar *Descuento* ya no aparece.
 - Si al quitarlo sale «Ese descuento ya no está en la cuenta», ya lo quitaron desde otro aparato: la terminal vuelve a leer la cuenta sola.
 - Si al tocar un descuento sale «El descuento "…" no rebaja nada en esta cuenta, así que no se aplicó», no se aplicó ni gastó un uso: otro descuento ya cubre lo que quedaba de esos productos (por ejemplo, el producto ya está gratis), o es de toda la cuenta en porcentaje, o uno automático de toda la cuenta (en pesos o cortesía), y lo que queda por cobrar son combos o promociones. La cuenta se queda como estaba.
 - Un descuento de toda la cuenta en porcentaje se calcula sobre lo que queda de cada producto después de sus propios descuentos (también un 2×1, una cortesía o un premio). Ejemplo: una pizza de $189 con 80 % y un café de $30, con 50 % de la cuenta, rebajan $151.20 y $33.90, y la cuenta queda en $33.90, en el orden en que los pongas. Dos descuentos de toda la cuenta en porcentaje van uno sobre lo que dejó el otro: 10 % y 20 % en una cuenta de $150 rebajan $15 y $27, y la cuenta queda en $108, en cualquier orden. Un premio de sellos en porcentaje cuenta igual: en una cuenta de $100, un premio de 20 % y luego 50 % de la cuenta rebajan $20 y $40, y queda en $40. Si la cuenta se abrió antes de este cambio, el porcentaje que ya tenía conserva su importe.
@@ -73,7 +73,7 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Pagar*). Se eligen d
 
 ## Sin internet
 
-- Si la lista no alcanzó a cargar, *Descuentos disponibles* dice «Sin conexión: la lista de descuentos necesita internet.». Si ya se había cargado antes en esa cuenta, sigue mostrando esos descuentos y se pueden tocar.
+- Si la lista no alcanzó a cargar, dice «Sin conexión: la lista de descuentos necesita internet.». Si ya se había cargado antes en esa cuenta, sigue mostrando esos descuentos y se pueden tocar.
 - Si la lista se ve y no hay internet, un descuento de toda la cuenta dice «Sin conexión — descuento guardado; se sincronizará solo» y la terminal lo intenta poner sola cuando vuelve.
 - Si es uno de producto o de categoría, la terminal guarda el intento y avisa que no pudo confirmarlo: abajo de la cuenta dice «Sin conexión: no pudimos confirmar el descuento. Cuando la cuenta se sincronice, revisa el total: si el descuento falta y todavía corresponde, dalo otra vez.» hasta que tocas *Entendido*. Cuando la cuenta se sincronice (la mesa ya se deja cobrar), revisa el total: si el descuento aparece, no lo des otra vez; si falta y todavía corresponde, dalo otra vez.
 - Mientras la terminal espera, la mesa no se cobra: dice «Falta confirmar el último cambio de esta cuenta: se cobra en cuanto la terminal la vuelva a leer.» o «Esta mesa tiene cambios sin sincronizar: cóbrala cuando se sincronicen.».

@@ -39,7 +39,7 @@ Es para productos que ya están guardados en la cuenta de una mesa en *Mesas*: l
 
 ## Pasos
 
-1. En *Mesas*, toca la mesa ocupada para abrir su cuenta. En el teléfono, toca antes *Ver cheque*.
+1. En *Mesas*, toca la mesa ocupada para abrir su cuenta. En el teléfono, toca antes *Ver cuenta* (en versiones anteriores, *Ver cheque*).
 2. Toca el producto que ya se envió.
 3. En *Motivo*, elige uno, por ejemplo «El cliente cambió de parecer». *Cancelar producto* (en versiones anteriores, *Anular producto*) se activa al elegir el motivo.
 4. Toca *Cancelar producto*: sale de la cuenta y el total baja. Si aparece «Producto cancelado — …», quedó.
