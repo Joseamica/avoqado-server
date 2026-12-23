@@ -56,6 +56,8 @@ import logger from '../../config/logger'
 import type { DejarHuella } from './sync.mobile.service'
 import { desenlaceDeLaLlave } from './separarCuenta/desenlaceDeLaLlave'
 import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
+import { exigirQueSePuedaSeparar, noSePuedeSeparar } from './separarCuenta/noSePuedeSeparar'
+import { partesDeLosRenglones } from './separarCuenta/parteDelRenglon'
 import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
 import { baseDelCargo, seRetiraSolo } from '../shared/cargoPorRenglones'
 import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
@@ -174,14 +176,12 @@ import {
   leerReparto,
   nuevoRepartoDeCuenta,
   porcentajeEnCentavos,
-  reduccionesQueNoVuelven,
   repartirConTopes,
   seRecalculaComoPorcentajeDeCuenta,
 } from '../shared/repartoDescuento'
 import { descuentoComoLoCobroLaTpvVieja } from '../shared/descuentoDeTpvVieja'
 import {
   conservarDescuentoHistorico,
-  rechazarSiRestaronIvaConLaReglaAnterior,
   revertirDescuentoDelRenglon,
   sincronizarRepartos,
   type ResultadoDeRecorte,
@@ -354,7 +354,6 @@ import {
   CUENTA_CON_ABONO_SIN_DESCUENTOS,
   CUENTA_CON_ABONO_SIN_QUITAR_DESCUENTO,
   CUENTA_CON_COBRO_SIN_DIVIDIR,
-  CUENTA_CON_COBRO_SIN_SEPARAR,
   CUENTA_DEVUELTA_SIN_QUITAR_DESCUENTO,
   abonoDeLaCuentaEnTx,
   alBajarElTotalEnTx,
@@ -876,7 +875,14 @@ export interface OrderDetailResponse {
     createdAt: Date
     isCortesia: boolean
     cortesiaReason: string | null
+    /**
+     * hz:14c40593:D4 (aditivo): lo que vale este producto en su cuenta, en CENTAVOS, con su parte de los descuentos y de los cargos por
+     * servicio: lo que se cobraría si se separa solo. null (en todos) = no se puede decir al centavo.
+     */
+    parteCents?: number | null
   }>
+  /** hz:14c40593:D4 (aditivo): por qué esta cuenta no se puede separar, con el texto que contestaría separar; null = se puede. */
+  noSePuedeSeparar?: string | null
   payments: Array<{
     id: string
     amount: number
@@ -4088,8 +4094,19 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       },
       // D15: el reparto sólo para decir qué fila quedó fija al cobrar vales (`congeladoPorVales`); no viaja.
       orderDiscounts: {
-        select: { id: true, amount: true, reparto: true, ...NOMBRE_DEL_DESCUENTO_SELECT },
+        select: {
+          id: true,
+          amount: true,
+          reparto: true,
+          type: true,
+          aplicacionId: true,
+          taxReduction: true,
+          ...NOMBRE_DEL_DESCUENTO_SELECT,
+        },
       },
+      // Sólo para saber si la cuenta se puede separar (`noSePuedeSeparar`); no viajan.
+      orderCustomers: { select: { customerId: true, isPrimary: true } },
+      areaTicketCheckoutSession: { select: { id: true } },
       // Promociones vendidas en la cuenta — el POS agrupa sus líneas bajo el
       // nombre del combo tal como se cobró (snapshot), no el nombre vivo.
       promotions: {
@@ -4127,6 +4144,11 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   // Rappi 2b: un pedido con repartidor propio en efectivo debe además propina y tarifa de Rappi (null en todo lo demás). Una venta ya
   // cerrada no vuelve a pedir nada a la caja (Codex código r1 #5): si se saldó con otro medio, la tarifa la concilia el gerente.
   const reparto = esVentaCerrada(flattenedOrder.paymentStatus) ? null : saldoDeCobroDeReparto(flattenedOrder, completados)
+  // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte y por qué ésta no se puede separar, con las cuentas y la regla de separar.
+  const partes = partesDeLosRenglones(order)
+  const porQueNo = await noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () =>
+    balance.paidAmount.greaterThan(0),
+  )
 
   return {
     id: flattenedOrder.id,
@@ -4229,7 +4251,9 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       sentToKitchenAt: item.sentToKitchenAt ?? null,
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
+      parteCents: partes?.get(item.id) ?? null,
     })),
+    noSePuedeSeparar: porQueNo,
     payments: (flattenedOrder.payments || [])
       .filter((p: any) => !esAnticipoEnLinea(p))
       .map((p: any) => ({
@@ -5427,9 +5451,6 @@ export type RespuestaDeSeparar = {
   movedPromotionIds: string[]
 }
 
-const QUITA_LOS_DESCUENTOS_PARA_SEPARAR =
-  'Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.'
-
 export async function splitOrderItemsInTransaction(
   tx: TxConReintento,
   venueId: string,
@@ -5525,6 +5546,7 @@ export async function splitOrderItemsInTransaction(
           orderPromotionId: true,
           areaTicketLineId: true,
           releasedAreaTicketLineId: true,
+          giftCardId: true,
           total: true,
           discountAmount: true,
           creditPackId: true,
@@ -5555,44 +5577,9 @@ export async function splitOrderItemsInTransaction(
     take: TOPE_DE_FILAS_AL_SEPARAR,
   })
 
-  if (source.payLater === true) {
-    exigirClientesApartados(clientesApartados, source, 'dividía')
-    clienteDelFiado(source) // una cuenta con dos clientes no se divide (FIADO_CON_DOS_CLIENTES)
-  }
-  // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
-  // el IVA dos veces (P12). Esos cambios se hacen en el POS externo.
-  rechazarSiEsImportada(source)
-  await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'divisiones de cuenta')
-  if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(source.status)) {
-    throw new BadRequestError('La cuenta ya está cerrada')
-  }
-  // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (cripto con el cierre fallido, vales).
-  if (source.paymentStatus === 'PAID' || source.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, source))) {
-    // hz:26a49023:D7: con un abono la cuenta todavía debe; sólo PAID dice «ya pagada». Lo que se rechaza no cambia.
-    throw new BadRequestError(source.paymentStatus === 'PAID' ? 'No se puede separar una cuenta ya pagada' : CUENTA_CON_COBRO_SIN_SEPARAR)
-  }
-  // 🔴 R14-1 (founder, 17-oct): una cuenta con vales de mostrador no se separa; se paga con abonos en la misma cuenta.
-  rechazarSiLaCuentaTieneVales(source)
-  // (4) Un descuento de CUENTA (cupón, %, fijo) se parte por producto; lo demás se sigue rechazando como antes (premio, cortesía de
-  // cuenta, canje de puntos, dirigido a productos, filas sin reparto). El IVA que restó con la regla anterior no se sabe repartir.
-  rechazarSiRestaronIvaConLaReglaAnterior(reduccionesQueNoVuelven(source.contratoDePrecio, filas))
-  const conPremio =
-    filas.length > 0
-      ? await tx.stampReward.findFirst({ where: { orderDiscountId: { in: filas.map(f => f.id) } }, select: { id: true } })
-      : null
-  // R7-1: un resto que sólo vive en la cabecera no tiene fila que partir; separarlo no cuadraba y pedía «intenta otra vez» sin remedio.
-  const soloEnLaCabecera = aCentavos(source.discountAmount) > filas.reduce((s, f) => s + aCentavos(f.amount), 0)
-  if (soloEnLaCabecera || conPremio || filas.some(f => !sePuedePartir(f))) throw new BadRequestError(QUITA_LOS_DESCUENTOS_PARA_SEPARAR)
-  // La base de cada renglón para un cargo es lo que cobra ya descontado, en el orden de la original. Un renglón en cortesía no pone base.
-  const base = baseDelCargo(
-    source.items,
-    filas.map(f => leerReparto(f.reparto)),
-  )
-  // Con todo en cortesía, un monto fijo sin partir no tiene a qué producto ir (`partirCargo`): también hay que quitarlo.
-  const sinDonde = (sc: (typeof cargos)[number]) => sc.renglones == null && aCentavos(sc.amount) !== 0 && Object.keys(base).length === 0
-  if (cargos.some(sc => !sc.isAutomatic || sinDonde(sc))) {
-    throw new BadRequestError('Quita los cobros por servicio antes de separar la cuenta.')
-  }
+  if (source.payLater === true) exigirClientesApartados(clientesApartados, source, 'dividía')
+  // (4) Lo que la cuenta trae y no deja separarla: la misma regla que `getOrder` dice antes de cobrar.
+  const base = await exigirQueSePuedaSeparar(tx, source, filas, cargos, () => abonoDeLaCuentaEnTx(tx, venueId, source))
 
   // Todo o nada, venga por donde venga: si otro aparato ya se llevó uno de los elegidos, no se separa ninguno.
   const sourceItemIds = new Set(source.items.map(i => i.id))
@@ -5810,27 +5797,6 @@ export async function splitOrderItemsInTransaction(
   // (8)
   await opciones.dejarHuella?.(tx, { orderId: source.id, separacionId: separacion.id })
   return { ...respuesta, repetida: false }
-}
-
-/**
- * Un descuento que se parte por producto (T-S): de toda la cuenta (cupón, %, fijo) o ya partido antes, con su reparto que suma su
- * importe. Lo demás se sigue rechazando: premio, cortesía de cuenta, canje de puntos, vales, espejo de un producto o dirigido.
- */
-function sePuedePartir(f: {
-  type: unknown
-  amount: unknown
-  reparto: unknown
-  isComp: boolean
-  loyaltyTransactionId: string | null
-  aplicacionId: string | null
-}) {
-  // La cortesía de cuenta del catálogo se guarda con `type: 'COMP'` y sin `isComp` (Mesas y el cupón de la terminal).
-  if (f.isComp || f.type === 'COMP' || f.loyaltyTransactionId != null) return false
-  const reparto = leerReparto(f.reparto)
-  if (!reparto) return false
-  if (Object.values(reparto.renglones).reduce((s, c) => s + c, 0) !== aCentavos(f.amount)) return false
-  if (f.aplicacionId != null) return true
-  return reparto.alcance === 'CUENTA' && !reparto.espejo && !reparto.regalo && !reparto.deValeV7
 }
 
 export async function splitOrderItems(

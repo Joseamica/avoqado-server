@@ -1,0 +1,239 @@
+/**
+ * hz:14c40593:D4 (fases 2 y 3 de «Separar cuenta por producto»): lo que TODA lectura de la cuenta tiene que decir antes de cobrar, contra
+ * PostgreSQL real. Las apps enseñan lo que vale cada producto (`items[].parteCents`) y frenan con `noSePuedeSeparar`, también sin red, con lo
+ * que leyeron aquí. El POS y la terminal corren los mismos casos.
+ *
+ * No es un `.test.ts` a propósito: exporta una función (como `delivery-channels/ingestionContract.ts`). Quien la llama pone sus simulacros y
+ * borra las mesas (`afterAll(borrarLasMesas)`).
+ */
+import { randomUUID } from 'crypto'
+import cuid from 'cuid'
+import { Prisma } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
+import { splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
+import * as mesas from '@tests/__helpers__/mesaSeparada'
+
+const QUITA_LOS_DESCUENTOS =
+  'Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.'
+const clienta = async (venueId: string) =>
+  (await prisma.customer.create({ data: { venueId, firstName: 'Clienta' }, select: { id: true } })).id
+/** Otros $5 de descuento en la cuenta, ya en su total. */
+async function otrosCinco(orderId: string, extra: Partial<Prisma.OrderDiscountUncheckedCreateInput>) {
+  const reparto = nuevoRepartoDeCuenta({ conPromociones: true }) as unknown as Prisma.InputJsonValue
+  await prisma.orderDiscount.create({ data: { orderId, type: 'FIXED_AMOUNT', name: '$5', value: 5, amount: 5, reparto, ...extra } })
+  await mesas.recalcular(orderId)
+}
+
+/**
+ * Lo que una cuenta puede traer y no deja separarla: cómo se le pone a la Mesa 4 y el texto con que separar la rechaza. Al leerla, el POS y
+ * la terminal tienen que decir el mismo (`noSePuedeSeparar`, hz:14c40593:D4).
+ */
+const NO_SE_SEPARA: Array<[que: string, poner: (m: Awaited<ReturnType<typeof mesas.mesa4>>) => Promise<unknown>, texto: string]> = [
+  [
+    'un premio de sellos',
+    async ({ venueId, orderId }) => {
+      const customerId = await clienta(venueId)
+      const fila = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId }, select: { id: true } })
+      const { id: stampCardId } = await prisma.stampCard.create({
+        data: { customerId, venueId, cycle: 1, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
+        select: { id: true },
+      })
+      await prisma.stampReward.create({
+        data: {
+          stampCardId,
+          customerId,
+          venueId,
+          rewardType: 'PERCENTAGE',
+          rewardValue: 10,
+          rewardLabel: '10 %',
+          orderDiscountId: fila.id,
+        },
+      })
+    },
+    QUITA_LOS_DESCUENTOS,
+  ],
+  [
+    'puntos canjeados',
+    async ({ venueId, orderId }) => {
+      const customerId = await clienta(venueId)
+      const { id } = await prisma.loyaltyTransaction.create({
+        data: { customerId, type: 'REDEEM', points: -50, orderId },
+        select: { id: true },
+      })
+      await otrosCinco(orderId, { loyaltyTransactionId: id })
+    },
+    QUITA_LOS_DESCUENTOS,
+  ],
+  ['una cortesía de toda la cuenta', ({ orderId }) => otrosCinco(orderId, { type: 'COMP', isComp: true }), QUITA_LOS_DESCUENTOS],
+  [
+    'un descuento sólo para un producto',
+    ({ orderId, tacos }) =>
+      otrosCinco(orderId, { reparto: nuevoRepartoDirigido(5, { [tacos]: 5 }, { espejo: false }) as unknown as Prisma.InputJsonValue }),
+    QUITA_LOS_DESCUENTOS,
+  ],
+  [
+    'un descuento anotado sólo en el total',
+    ({ orderId }) => prisma.order.update({ where: { id: orderId }, data: { discountAmount: 30 } }),
+    QUITA_LOS_DESCUENTOS,
+  ],
+  [
+    'vales de mostrador',
+    ({ tacos }) => prisma.orderItem.update({ where: { id: tacos }, data: { releasedAreaTicketLineId: cuid() } }),
+    'Esta cuenta tiene vales de mostrador: no se puede separar ni juntar. Para pagar entre varios, registra abonos en la misma cuenta.',
+  ],
+  [
+    'un cargo por servicio puesto a mano',
+    ({ orderId }) => prisma.orderServiceCharge.updateMany({ where: { orderId }, data: { isAutomatic: false } }),
+    'Quita los cobros por servicio antes de separar la cuenta.',
+  ],
+  [
+    'un abono',
+    ({ venueId, orderId }) =>
+      prisma.payment.create({
+        data: { venueId, orderId, amount: 50, method: 'CASH', status: 'COMPLETED', feePercentage: 0, feeAmount: 0, netAmount: 50 },
+      }),
+    'Esta cuenta ya tiene un cobro registrado: ya no se puede separar.',
+  ],
+  [
+    'todo pagado',
+    ({ orderId }) => prisma.order.update({ where: { id: orderId }, data: { paymentStatus: 'PAID' } }),
+    'No se puede separar una cuenta ya pagada',
+  ],
+  [
+    'la cuenta cerrada',
+    ({ orderId }) => prisma.order.update({ where: { id: orderId }, data: { status: 'COMPLETED' } }),
+    'La cuenta ya está cerrada',
+  ],
+  [
+    'el total que manda una plataforma de reparto',
+    ({ orderId }) => prisma.order.update({ where: { id: orderId }, data: { originSystem: 'DELIVERY_PLATFORM' } }),
+    'Este pedido viene de la plataforma de reparto y su total lo manda ella: aquí sólo se cobra.',
+  ],
+  [
+    'una tarjeta de regalo',
+    async ({ venueId, orderId }) => {
+      const { id: giftCardId } = await prisma.giftCard.create({
+        data: {
+          venueId,
+          organizationId: venueId,
+          codeHash: randomUUID(),
+          codeEnc: 'x',
+          codeLast4: '0000',
+          pageToken: randomUUID(),
+          initialAmount: 120,
+          balance: 0,
+          termsVersion: 'x',
+          deliveryChannel: 'PRINTED',
+        },
+        select: { id: true },
+      })
+      await mesas.renglon(orderId, 'Tarjeta de regalo', 120, 0, 4, { giftCardId }) // la base sólo la acepta al nacer el renglón
+    },
+    'Esta cuenta es de tarjetas de regalo y no admite divisiones de cuenta. Si hay un error, cancélala y crea otra.',
+  ],
+  [
+    'un «Pagar después» con dos clientes',
+    async ({ venueId, orderId }) => {
+      const [customerId, otra] = [await clienta(venueId), await clienta(venueId)]
+      await prisma.order.update({
+        where: { id: orderId },
+        data: { payLater: true, customerId, orderCustomers: { create: { customerId: otra, isPrimary: true } } },
+      })
+    },
+    'Esta cuenta tiene un cliente en «Detalles» distinto al de su «Pagar después». Corrige el cliente antes de dividirla o juntarla.',
+  ],
+]
+
+export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, orderId: string) => Promise<unknown>): void {
+  describe(`Al leer la cuenta en ${quien}: lo que vale cada producto en una cuenta aparte, y si se puede separar`, () => {
+    const leer = async ({ venueId, orderId }: { venueId: string; orderId: string }) => {
+      const { items, total, noSePuedeSeparar } = JSON.parse(JSON.stringify(await getOrder(venueId, orderId))) // como le llega a la app
+      return {
+        partes: Object.fromEntries(items.map((i: { id: string; parteCents: number | null }) => [i.id, i.parteCents])) as Record<
+          string,
+          number | null
+        >,
+        total: Math.round(Number(total) * 100),
+        noSePuedeSeparar,
+      }
+    }
+    const totalCents = async (orderId: string) => Math.round(Number((await mesas.dinero(orderId)).total) * 100)
+
+    it('Mesa 4: $118.80, $39.60 y $89.10, con su descuento y su servicio; la cuenta nueva vale lo de los suyos', async () => {
+      const m = await mesas.mesa4()
+      const tacos = { [m.tacos]: 11_880 }
+      const losOtros = { [m.refresco]: 3_960, [m.pozole]: 8_910 }
+      expect(await leer(m)).toEqual({ partes: { ...tacos, ...losOtros }, total: 24_750, noSePuedeSeparar: null })
+
+      const nueva = { ...m, orderId: await mesas.separarRefrescoYPozole(m) }
+      expect(await leer(nueva)).toEqual({ partes: losOtros, total: 12_870, noSePuedeSeparar: null })
+      expect(await leer(m)).toEqual({ partes: tacos, total: 11_880, noSePuedeSeparar: null })
+    })
+
+    it.each(NO_SE_SEPARA)('con %s dice por qué, con el mismo texto que contesta separar', async (_que, poner, texto) => {
+      const m = await mesas.mesa4()
+      await poner(m)
+      expect((await leer(m)).noSePuedeSeparar).toBe(texto)
+      await expect(splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)).rejects.toMatchObject({ message: texto })
+    })
+
+    it('con el IVA aparte no inventa importes; con un descuento que restó IVA con la regla anterior, además dice por qué', async () => {
+      const m = await mesas.mesaConIvaAparte()
+      const sinImportes = { partes: { [m.tacos]: null, [m.pozole]: null }, total: 25_119 }
+      expect(await leer(m)).toEqual({ ...sinImportes, noSePuedeSeparar: null })
+
+      await prisma.orderDiscount.updateMany({ where: { orderId: m.orderId }, data: { reparto: Prisma.DbNull } })
+      const { noSePuedeSeparar } = await leer(m)
+      expect(noSePuedeSeparar).toMatch(/restó IVA con la regla anterior/)
+      await expect(splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)).rejects.toMatchObject({ message: noSePuedeSeparar })
+    })
+
+    it('con un cargo por servicio que no se puede leer, la cuenta abre y ningún producto trae importe', async () => {
+      const m = await mesas.mesa4()
+      await prisma.orderServiceCharge.updateMany({ where: { orderId: m.orderId }, data: { renglones: { [m.tacos]: { cents: 'doce' } } } })
+      expect(await leer(m)).toEqual({
+        partes: { [m.tacos]: null, [m.refresco]: null, [m.pozole]: null },
+        total: 24_750,
+        noSePuedeSeparar: null,
+      })
+    })
+
+    it.each(['el primero', 'el segundo'])(
+      'dos productos de la misma hora y un centavo que sobra: es del mismo que al separar, aunque se agregara %s',
+      async cual => {
+        const m = await mesas.mesa4({ conCupon: false })
+        const [conElCentavo, sinEl] = [cuid(), cuid()].sort() // el desempate de separar es el id
+        for (const id of cual === 'el primero' ? [conElCentavo, sinEl] : [sinEl, conElCentavo]) {
+          await mesas.renglon(m.orderId, 'Agua', 10.05, 0, 4, { id })
+        }
+        await mesas.recalcular(m.orderId)
+        const { partes, total } = await leer(m)
+        expect(total).toBe(29_711) // $270.10 y su 10 %: $27.01
+        expect([partes[conElCentavo], partes[sinEl]]).toEqual([1_106, 1_105])
+
+        const { created } = await splitOrderItems(m.venueId, m.orderId, [conElCentavo], m.staffId)
+        expect(await totalCents(created.id)).toBe(1_106)
+      },
+    )
+
+    it('con un combo, un producto en cortesía y un servicio de monto fijo, cada parte sigue siendo lo que cobra su cuenta', async () => {
+      const m = await mesas.mesa4()
+      await prisma.orderServiceCharge.create({
+        data: { orderId: m.orderId, name: 'Descorche', type: 'FIXED_AMOUNT', value: 30, amount: 30, taxable: true, isAutomatic: true },
+      })
+      const combo = await mesas.combo(m.venueId, m.orderId, 99.99)
+      await compOrderItem({ venueId: m.venueId, orderId: m.orderId, itemId: m.pozole, reason: 'Tardó la cocina', staffId: m.staffId })
+
+      const { partes, total, noSePuedeSeparar } = await leer(m)
+      expect(noSePuedeSeparar).toBeNull()
+      expect(partes[m.pozole]).toBe(0)
+      expect(Object.values(partes).reduce<number>((s, c) => s + c!, 0)).toBe(total)
+
+      const { created } = await splitOrderItems(m.venueId, m.orderId, [combo, m.refresco], m.staffId)
+      expect(await totalCents(created.id)).toBe(partes[combo]! + partes[m.refresco]!)
+      expect(await totalCents(m.orderId)).toBe(partes[m.tacos]!)
+    })
+  })
+}
