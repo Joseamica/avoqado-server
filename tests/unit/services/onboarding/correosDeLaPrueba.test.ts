@@ -228,6 +228,11 @@ describe('textos', () => {
     const c = armarCorreo('4', datos({ documentos: CUATRO }))
     expect(c.text).toContain('sus documentos están guardados, pero falta que toques «Enviar a Revisión».')
     expect(c.text).not.toContain('faltan sus documentos')
+    // Sin saber si es una empresa, esos 4 podrían no ser todos.
+    expect(c.text).not.toContain('empresa')
+    expect(armarCorreo('4', datos({ documentos: CUATRO, esEmpresa: null })).text).toMatch(
+      /Si tu negocio es una empresa .* antes agrega el acta constitutiva y el poder de quien firma\./,
+    )
     expect(c.html).toContain('no nos mandes tus documentos por WhatsApp ni por correo')
     expect(c.html).toContain('href="https://panel.test/venues/negocio-de-prueba/settings/local/documents"')
   })

@@ -291,12 +291,19 @@ describe('nunca dos el mismo día', () => {
     expect(asuntosDe(v.email)).toEqual([EL_2])
   })
 
-  it('tres días antes de que termine su prueba no sale: ese día avisa Stripe, a veces más tarde', async () => {
-    const v = await negocio({ dias: 1, prueba: enDias(3) })
+  it.each([
+    ['tres días antes de que termine su prueba: avisa Stripe', 3],
+    ['el día en que termina: Stripe cobra, o no puede', 0],
+  ])('%s, a veces después de esta corrida', async (_caso, dias) => {
+    const v = await negocio({ dias: 1, prueba: enDias(dias) })
+    // También si es la prueba de OTRO de sus negocios.
+    const de = await dueno()
+    await negocio({ alta: null, de, prueba: enDias(dias) })
+    await negocio({ dias: 1, de })
     await correr()
-    expect(asuntosDe(v.email)).toEqual([])
+    expect([...asuntosDe(v.email), ...asuntosDe(de.email)]).toEqual([])
     await correr(1)
-    expect(asuntosDe(v.email)).toEqual([EL_2])
+    expect([...asuntosDe(v.email), ...asuntosDe(de.email)]).toEqual([EL_2, EL_2])
   })
 
   it('un aviso del plan nuevo por mandarse también ocupa el día, hasta que sale', async () => {

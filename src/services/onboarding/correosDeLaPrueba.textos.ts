@@ -80,9 +80,9 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
   const subir = `${d.panel}/settings/local/documents`
   const pide = documentosQuePide(d.esEmpresa === true)
   // La misma frase de la bienvenida: sin saber si es una empresa, «los 4» no serían todos.
-  const siEsEmpresa =
+  const siEsEmpresa = (verbo = 'agrega también') =>
     d.esEmpresa === null
-      ? ['Si tu negocio es una empresa (S.A., S. de R.L., S.C.…), agrega también el acta constitutiva y el poder de quien firma.']
+      ? [`Si tu negocio es una empresa (S.A., S. de R.L., S.C.…), ${verbo} el acta constitutiva y el poder de quien firma.`]
       : []
   const whatsapp = { texto: 'Escribir por WhatsApp', url: WHATSAPP }
   const comprar = { texto: 'Comprar mi terminal', url: `${d.panel}/devices?action=buy` }
@@ -95,7 +95,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         cuerpo: [
           'Esto es lo que necesitas y dónde encontrarlo:',
           { lista: pide.map(x => DOCUMENTO[x].donde) },
-          ...siEsEmpresa,
+          ...siEsEmpresa(),
           'Puedes subirlos en PDF, JPG o PNG, de hasta 10 MB cada uno. Se guardan conforme los subes: empieza con uno y regresa después por los demás.',
         ],
         boton: { texto: 'Subir mis documentos', url: subir },
@@ -117,7 +117,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
                 'La encuentras en la app de tu banco, en la primera hoja de tu estado de cuenta. La usamos para saber a qué cuenta depositarte.',
               ]
             : [{ lista: faltan.map(x => DOCUMENTO[x].donde) }]),
-          ...siEsEmpresa,
+          ...siEsEmpresa(),
         ],
         boton: { texto: 'Subir lo que falta', url: subir },
         nota: 'Después toca «Enviar a Revisión» y nosotros seguimos.',
@@ -130,7 +130,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         cuerpo: [
           `Los documentos de ${V} están completos y guardados. Falta un toque para que podamos revisarlos:`,
           { lista: ['Entra a tus documentos', 'Toca «Enviar a Revisión»'], pasos: true },
-          ...siEsEmpresa.map(s => s.replace('agrega también', 'antes agrega')),
+          ...siEsEmpresa('antes agrega'),
           'Hasta que lo hagas no nos llegan, y no podemos activar tus cobros con tarjeta.',
         ],
         boton: { texto: 'Enviar mis documentos', url: subir },
@@ -144,7 +144,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
           `No tienes que juntar los ${pide.length} documentos hoy. Empieza con el que tienes a la mano: tu INE.`,
           `Tómale una foto por los dos lados, súbela en un solo archivo y se queda guardada. Después agregas ${unirConY(despues)}.`,
           `Con los ${pide.length} podemos revisar tu cuenta para que ${V} cobre con tarjeta.`,
-          ...siEsEmpresa,
+          ...siEsEmpresa(),
         ],
         boton: { texto: 'Subir mi INE', url: subir },
       }
@@ -158,6 +158,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
           sinEnviar
             ? `${V} todavía no puede cobrar con tarjeta: sus documentos están guardados, pero falta que toques «Enviar a Revisión».`
             : `${V} todavía no puede cobrar con tarjeta porque faltan sus documentos.`,
+          ...(sinEnviar ? siEsEmpresa('antes agrega') : []),
           'Si te atoraste con alguno, o no sabes si el que tienes sirve, escríbenos. Te contesta una persona del equipo.',
           `Tu cuenta sigue abierta y puedes ${sinEnviar ? 'enviarlos' : 'subirlos'} cuando quieras.`,
         ],

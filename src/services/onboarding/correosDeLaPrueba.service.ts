@@ -30,7 +30,7 @@ import { isSuppressed, normalizeEmail } from '@/services/marketing/emailSuppress
 import { diaLocal, diasHastaElFin } from '@/services/planesLibres/avisosDelPlan.service'
 import { duenoDeLosAvisos } from '@/services/superadmin/kycReview.service'
 import { conPlazo } from '@/utils/conPlazo'
-import { venueStartOfDay, zonaValida } from '@/utils/datetime'
+import { venueEndOfDay, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { utcTs } from '@/utils/sqlDates'
@@ -174,6 +174,10 @@ const fecha = (instante: Date, zona: string) => diaLocal(instante, zona).toISOSt
  */
 async function diaOcupado(staffId: string, email: string, zona: string, ahora: Date): Promise<boolean> {
   const hoy = { gte: venueStartOfDay(zonaValida(zona), ahora) }
+  const enDias = (n: number) => {
+    const dia = new Date(ahora.getTime() + n * DIA_MS)
+    return { gte: venueStartOfDay(zonaValida(zona), dia), lte: venueEndOfDay(zonaValida(zona), dia) }
+  }
   // ponytail: 500 negocios por dueño; el resto no se mira.
   const suyos = await prisma.staffVenue.findMany({
     where: { staffId, role: 'OWNER', active: true },
@@ -206,6 +210,10 @@ async function diaOcupado(staffId: string, email: string, zona: string, ahora: D
           { winbackSentAt: hoy },
           { freeTrialNoticeFor: { ...hoy, lte: ahora } },
           { stripeSubscriptionId: null, freeTrialNoticeFor: { not: null }, updatedAt: hoy },
+          // Stripe avisa 3 días antes de que termine su prueba, y el día en que termina cobra (o no puede): a la hora en que empezó, que
+          // puede ser después de esta corrida.
+          { endDate: enDias(3) },
+          { endDate: enDias(0) },
         ],
       },
       select,
@@ -241,11 +249,9 @@ async function mandarElDeHoy(venueId: string, desde: string, ahora: Date): Promi
   if (correo === '9' ? (await isBlocked(email)) || !(await isAnnouncementEmailOn(dueno.staffId)) : await isSuppressed(email)) return false
   if (await diaOcupado(dueno.staffId, email, h.zona, ahora)) return false
 
-  const fin = await finDeSuPrueba(venueId)
-  const diasDePrueba = fin ? diasHastaElFin(ahora, fin, h.zona) : 0
-  // Stripe avisa «tu prueba termina» 3 días antes, a la hora en que empezó: puede llegar después de esta corrida.
-  if (diasDePrueba === 3) return false
   // El 4B dice cuándo termina su prueba y el 9 dice «Está incluido en tu prueba»: sin prueba vigente no salen.
+  const fin = correo === '4B' || correo === '9' ? await finDeSuPrueba(venueId) : null
+  const diasDePrueba = fin ? diasHastaElFin(ahora, fin, h.zona) : 0
   if ((correo === '4B' || correo === '9') && diasDePrueba < 1) return false
 
   if (correo === '9' && !env.BASE_URL) throw new Error('Falta BASE_URL: la liga de baja saldría rota')
