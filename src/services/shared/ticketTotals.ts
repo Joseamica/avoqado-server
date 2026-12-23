@@ -219,6 +219,33 @@ export function ticketTotals(e: EntradaDelTicket): TicketTotals {
 }
 
 /**
+ * hz:c17d3715:D7: los cargos VIGENTES de un pedido de app (bolsa, envío), para el detalle de «Pedidos»: lo que el total trae encima de la
+ * comida, como el DASHBOARD (`pedidoDeApp.ts`). `deliveryFeeAmount` a secas mentiría tras un retiro de la app, que reescribe el total y no
+ * esa columna (la factura la necesita así). Con la columna en 0, un sobrante igual a la propina ES la propina (Rappi en efectivo ya cobrado).
+ */
+export function cargosDeAppVigentes(o: {
+  originSystem?: string | null
+  subtotal: Monto
+  discountAmount?: Monto
+  serviceChargeAmount?: Monto
+  deliveryFeeAmount?: Monto
+  tipAmount?: Monto
+  total: Monto
+  taxAmount: Monto
+  contratoDePrecio: string | null | undefined
+  status: string | null | undefined
+}): number {
+  if (o.originSystem !== 'DELIVERY_PLATFORM') return 0
+  const encimaDeLaComida = aDecimal(o.total)
+    .minus(aDecimal(o.subtotal))
+    .plus(aDecimal(o.discountAmount))
+    .minus(aDecimal(o.serviceChargeAmount))
+    .minus(impuestoQueSeCobraAparte(o))
+  const esLaPropina = aDecimal(o.deliveryFeeAmount).isZero() && encimaDeLaComida.eq(aDecimal(o.tipAmount))
+  return encimaDeLaComida.gt(0) && !esLaPropina ? encimaDeLaComida.toNumber() : 0
+}
+
+/**
  * D41 «C»: un renglón de cortesía guardado en $0 (`isCortesia` y `total` 0: Mesas con «Dar de cortesía», la ronda de la terminal y el
  * `ADD_ITEMS` sin red). Su regalo vive sólo en su `discountAmount`. La cortesía de Mostrador/«Cobrar» queda a precio lleno con su fila
  * de descuento y ya está en `Order.subtotal`/`discountAmount`: no entra. El predicado del reporte de ventas
