@@ -209,8 +209,8 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   },
   'services/access/seatCap.service.ts': { usa: { clasico: 2, contratos: 1, planTier: 1, codigos: 2 }, porque: ACCESO },
   'services/announcements/audience.service.ts': {
-    usa: { planTier: 5 },
-    porque: 'Venue.planTier, que el conciliador pone al día; «Gratis» pide además no tener un plan nuevo',
+    usa: { clasico: 3, planTier: 4 },
+    porque: 'sin contratos nuevos, su plan clásico; con ellos, Venue.planTier (lo pone el conciliador), y «Gratis» pide no tener uno nuevo',
   },
   'services/billing/avisosDelBasico.ts': { usa: { contratos: 1, planTier: 1, codigos: 4 }, porque: AVISO_CLASICO },
   'services/billing/cotizacionDeLaOferta.ts': { usa: { planTier: 1, codigos: 3 }, porque: COMPRA_CLASICA },

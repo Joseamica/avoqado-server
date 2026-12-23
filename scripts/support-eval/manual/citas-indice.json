@@ -11905,6 +11905,10 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard.routes.ts": [
       {
+        "pagina": "dashboard/aparatos/comprar-una-terminal",
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
+      },
+      {
         "pagina": "dashboard/bancos/enviar-spei",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -12625,6 +12629,12 @@
       {
         "pagina": "dashboard/equipo/invitar-persona",
         "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/terminalOrder/puedeSalir.ts": [
+      {
+        "pagina": "dashboard/aparatos/comprar-una-terminal",
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/ventasPorHoraLaboral.service.ts": [
@@ -14401,6 +14411,10 @@
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
         "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      },
+      {
+        "pagina": "dashboard/aparatos/comprar-una-terminal",
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/variants.json": [
@@ -15669,10 +15683,22 @@
         "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Tpv/TerminalOrderDetail.tsx": [
+      {
+        "pagina": "dashboard/aparatos/comprar-una-terminal",
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Tpv/TpvId.tsx": [
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
         "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Tpv/Tpvs.tsx": [
+      {
+        "pagina": "dashboard/aparatos/comprar-una-terminal",
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Tpv/components/ScreenLockSection.tsx": [
