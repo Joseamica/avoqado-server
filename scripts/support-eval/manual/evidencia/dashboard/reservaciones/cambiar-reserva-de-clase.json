@@ -1,25 +1,25 @@
 {
   "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "a724a82c13715068b5370f16a46dd11a1fdd2df9",
+  "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910",
   "version": "develop (rama fix/reagendar-clase, sin publicar; hz:ea4f509b:D2) y hz:cf6cbc51:D5",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1215,
+      "linea": 1230,
       "cita": "title: t('sidebar:routes.reservations'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 179,
+      "linea": 180,
       "cita": "\"reservations\": \"Reservaciones\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 249,
+      "linea": 250,
       "cita": "\"overview\": \"Resumen\","
     },
     {
@@ -31,25 +31,25 @@
     {
       "paso": 1,
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 661,
+      "linea": 671,
       "cita": "{ path: ':reservationId', element: <ReservationDetail /> },"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 332,
+      "linea": 413,
       "cita": "const canReschedule = ['PENDING', 'CONFIRMED'].includes(reservation.status)"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 398,
+      "linea": 492,
       "cita": "if (reservation.classSessionId) {"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/ReservationDetail.tsx",
-      "linea": 409,
+      "linea": 503,
       "cita": "{t('actions.reschedule')}"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 181,
+      "linea": 182,
       "cita": "\"title\": \"Cambiar a otra clase\","
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 183,
+      "linea": 184,
       "cita": "\"pickClass\": \"Elige la clase\","
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 195,
+      "linea": 196,
       "cita": "\"spotsHint\": \"Los lugares en gris ya están ocupados.\","
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 182,
+      "linea": 183,
       "cita": "\"confirm\": \"Cambiar de clase\","
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 197,
+      "linea": 198,
       "cita": "\"success\": \"Listo: la reserva quedó en la nueva clase\","
     },
     {
