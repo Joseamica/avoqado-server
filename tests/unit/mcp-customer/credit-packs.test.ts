@@ -937,7 +937,7 @@ describe('hz:cf6cbc51:D5 · un paquete para varias clases con un solo total', ()
     const FEBRERO = new Date('2099-02-10T00:00:00Z')
     const saldo = (id: string, clases: string[], remainingQuantity: number, expiresAt: Date | null = ENERO) => ({
       ...{ id, remainingQuantity, unlimited: false, ...para(clases.map(name => P(name))) },
-      creditPackPurchase: { expiresAt, daysFromFirstClass: null, creditPack: { name: `Pack ${id}` } },
+      creditPackPurchase: { expiresAt, daysFromFirstClass: null as number | null, creditPack: { name: `Pack ${id}` } },
     })
     const canjear = async (saldos: ReturnType<typeof saldo>[], args: Record<string, unknown> = {}) => {
       ana()
@@ -1002,19 +1002,26 @@ describe('hz:cf6cbc51:D5 · un paquete para varias clases con un solo total', ()
         await elige(antes, saldo('A', ['Yin'], 1, null))
       })
 
+      // Los dos sin fecha, pero en uno los días empiezan con su primera clase: canjearlo se los pondría a correr.
+      it.each([true, false])('sin vencimiento, el que sigue sin estrenar va al final (Ilimitado: %s)', async unlimited => {
+        const sinEstrenar = { ...saldo('A', ['Yin'], unlimited ? 99_999 : 1, null), unlimited }
+        sinEstrenar.creditPackPurchase = { ...sinEstrenar.creditPackPurchase, daysFromFirstClass: 30 }
+        await elige(saldo('B', ['Yin', 'Hatha'], 7, null), sinEstrenar)
+      })
+
+      it('si vencen en el mismo instante, primero el Ilimitado: no gasta nada', async () => {
+        await elige({ ...saldo('B', ['Yin', 'Hatha'], 99_999), unlimited: true }, saldo('A', ['Yin'], 1))
+      })
+
       // `Infinity - Infinity` es `NaN`: sin pasar al siguiente criterio, ganaba el que la base diera primero.
       it.each([
         ['vencen en el mismo instante', ENERO],
         ['ninguno vence', null],
-      ])(
-        '%s: el Ilimitado, el que sirve para menos clases (deja libre el más flexible), el que tiene menos y al final por id',
-        async (_n, vence) => {
-          await elige({ ...saldo('B', ['Yin', 'Hatha'], 99_999, vence), unlimited: true }, saldo('A', ['Yin'], 1, vence))
-          await elige(saldo('B', ['Yin'], 9, vence), saldo('A', ['Yin', 'Hatha'], 1, vence))
-          await elige(saldo('B', ['Yin'], 3, vence), saldo('A', ['Yin'], 4, vence))
-          await elige(saldo('A', ['Yin'], 3, vence), saldo('B', ['Yin'], 3, vence))
-        },
-      )
+      ])('%s: el que sirve para menos clases (deja libre el más flexible), el que tiene menos y al final por id', async (_n, vence) => {
+        await elige(saldo('B', ['Yin'], 9, vence), saldo('A', ['Yin', 'Hatha'], 1, vence))
+        await elige(saldo('B', ['Yin'], 3, vence), saldo('A', ['Yin'], 4, vence))
+        await elige(saldo('A', ['Yin'], 3, vence), saldo('B', ['Yin'], 3, vence))
+      })
     })
   })
 })

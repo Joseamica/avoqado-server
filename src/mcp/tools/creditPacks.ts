@@ -392,14 +392,16 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
       // para decirlo abajo: nunca se juntan créditos de dos paquetes.
       const alcanzan = balances.filter(b => b.remainingQuantity >= cantidad && !(b.unlimited && cantidad > 1))
       const venceEn = (b: (typeof balances)[number]) => b.creditPackPurchase.expiresAt?.getTime() ?? Infinity
-      // hz:cf6cbc51:D5: si vencen igual, el Ilimitado (no gasta nada), el que sirve para menos clases (deja libre el más flexible), el que
-      // tiene menos y al final por id.
+      const sinEstrenar = ({ creditPackPurchase: c }: (typeof balances)[number]) => c.daysFromFirstClass != null && !c.expiresAt
+      // hz:cf6cbc51:D5: si vencen igual: al final el que sigue sin estrenar (este canje le pondría a correr sus días); luego el Ilimitado
+      // (no gasta nada), el que sirve para menos clases (deja libre el más flexible), el que tiene menos y al final por id.
       // Dos sin vencimiento restan `NaN`, y el `||` lo pasa al siguiente criterio.
       const target =
         alcanzan.length > 0
           ? alcanzan.sort(
               (a, b) =>
                 venceEn(a) - venceEn(b) ||
+                Number(sinEstrenar(a)) - Number(sinEstrenar(b)) ||
                 Number(!!b.unlimited) - Number(!!a.unlimited) ||
                 clasesDe(a).length - clasesDe(b).length ||
                 a.remainingQuantity - b.remainingQuantity ||

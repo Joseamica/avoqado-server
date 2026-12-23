@@ -184,6 +184,13 @@ describe('D5 · «¿Es otro?» con dos paquetes que pagan la misma clase (integr
       )
       expect(details).not.toHaveProperty('productName')
       expect(details.reservations).toMatchObject({ count: 1, only: false, productName: 'Hatha' })
+      for (const [remainingQuantity, dice] of [
+        [1, 'Queda 1 de Yin.'],
+        [0, 'Ya no queda ninguno de Yin.'],
+      ] as const) {
+        await prisma.creditItemBalance.update({ where: { id: cuatroYin }, data: { remainingQuantity } })
+        expect((await pregunta(canjear(cuatroYin))).texto).toBe(texto.replace('Quedan 3 de Yin.', dice))
+      }
     })
 
     it('varias: dice la lista de sus clases, sin repetir', async () => {
