@@ -78,7 +78,7 @@ Una clase se cambia o se cancela en **Reservaciones > Calendario**: abre la clas
 - **Si el paquete de la clienta ya venció** (por ejemplo, pospusiste la clase a una fecha después de su vencimiento), la clase no regresa a ese paquete: un paquete vencido ya no sirve. En su liga, antes de cancelar, le sale «Tu paquete ya venció: si cancelas, pierdes el crédito de esta reserva.» con «Cámbiala a otra fecha.»: cambiarse a otra clase sí lo puede hacer sin costo. Si no dejas cambiar desde la liga, le pide escribirle al estudio. Si cancelaste tú la clase completa y su paquete ya venció, resérvale otra clase desde **Reservaciones > Calendario** sin cobrarle.
 - **Ningún paquete paga una clase o cita que empieza cuando él ya venció** (el Ilimitado ya funcionaba así). Al reservar, el paquete sale con «Vence antes» y no se puede elegir; si los paquetes a la venta tampoco alcanzan esa fecha, le sale «Los paquetes a la venta vencen antes de este horario. Elige uno más cercano.».
 - Las socias que reservaron con TotalPass o Wellhub no reciben estos avisos de Avoqado.
-- Si la clienta no cancela y no llega, aplica tu regla de No Show como siempre.
+- Si la clienta no cancela y no llega, aplica tu regla de «No se presentó» como siempre.
 - Si la clienta abre «Cancelar Reservación» en su liga y, antes de confirmar, empieza la clase o pasa tu plazo de devolución, no se cancela con menos de lo que le prometía: le sale «Cambió lo que te devolvemos si cancelas ahora… Revisa y vuelve a intentarlo.» y su liga le enseña lo que se devolvería ahora. Si vuelve a confirmar, se cancela con eso.
 
 ## Checklist antes de publicar

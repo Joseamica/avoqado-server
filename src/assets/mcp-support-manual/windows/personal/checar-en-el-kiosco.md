@@ -1,13 +1,13 @@
 ---
-title: Checar entrada y salida de la coach en el kiosco de check-in en el POS Windows
-description: En el kiosco de check-in (segundo monitor), la coach toca «Coach», escribe su PIN y queda registrada su entrada o su salida, sin pasar por el POS.
+title: Checar entrada y salida de la coach en el kiosco de llegadas en el POS Windows
+description: En el kiosco de llegadas (segundo monitor), la coach toca «Coach», escribe su PIN y queda registrada su entrada o su salida, sin pasar por el POS.
 product: windows
 category: personal
 task: checar-en-el-kiosco
 requiredPermissions: []
 versionMin: 2.25.65
 sourceRepo: avoqado-android
-sourceRef: 9a66879efd31c0cfd242019fe9e4d14488e702d7
+sourceRef: 84b7b77caade4e2526ac44b0e5a18d1041473909
 keywords:
   - coach checa en el kiosco
   - checar entrada en el kiosco
@@ -21,7 +21,7 @@ keywords:
 
 ## Antes de empezar
 
-Sirve cuando el segundo monitor está en «Kiosco de check-in». Cualquier persona del equipo checa con el mismo PIN que usa en el Reloj checador del POS. El kiosco decide solo si es entrada o salida: si no tienes entrada abierta, registra tu entrada; si ya la tienes, registra tu salida. La hora del aviso sale con a. m. o p. m., por ejemplo «✅ Entrada registrada · María · 11:44 p. m.».
+Sirve cuando el segundo monitor está en «Kiosco de llegadas» (antes de la versión 2.25.85, «Kiosco de check-in»). Cualquier persona del equipo checa con el mismo PIN que usa en el Reloj checador del POS. El kiosco decide solo si es entrada o salida: si no tienes entrada abierta, registra tu entrada; si ya la tienes, registra tu salida. La hora del aviso sale con a. m. o p. m., por ejemplo «✅ Entrada registrada · María · 11:44 p. m.».
 
 ## Pasos
 

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reembolsos/reembolsar-un-pago",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "546d312471c8dd1fa7a3dd3b79b1a63a6592f227",
+  "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910",
   "version": "main",
   "pasos": [
     {
@@ -37,13 +37,13 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 828,
+      "linea": 856,
       "cita": "\"items\": \"Reembolsar productos\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/payment.json",
-      "linea": 829,
+      "linea": 857,
       "cita": "\"amount\": \"Reembolsos por importe\""
     },
     {
@@ -97,25 +97,25 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 821,
+      "linea": 849,
       "cita": "\"confirm\": \"Reabastecer existencias\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/payment.json",
-      "linea": 820,
+      "linea": 848,
       "cita": "\"skip\": \"Omitir\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 856,
+      "linea": 884,
       "cita": "\"reason\": \"Motivo del reembolso\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/payment.json",
-      "linea": 844,
+      "linea": 872,
       "cita": "\"includeTip\": \"Incluir propina en el reembolso\","
     },
     {
@@ -145,13 +145,13 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 832,
+      "linea": 860,
       "cita": "\"confirm\": \"Reembolsar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/payment.json",
-      "linea": 798,
+      "linea": 826,
       "cita": "\"success\": \"Reembolso emitido\","
     },
     {

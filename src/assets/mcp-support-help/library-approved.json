@@ -112,7 +112,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "882eb822da636f3aa46d3635b619360a50c8223dfdf410d76aad074ee535223b",
+      "sha256": "7a0347b90d999bbdfd83af9830a3ac2e6ceeca44afeccb53a6fb3daeca2704d1",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -344,7 +344,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "7711019ba60378bd5637be629aa70848228836d3927b762a12b4f94632f685bd",
+      "sha256": "c75c9447f709313ba9e239e3918b1feb22c2b344b9405297586a21e68f6fd23d",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -446,7 +446,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
-      "sha256": "ceb19b31dc47073fb5779a4f1e473a70400244f66cf1e0f418ba18b6d4af0bfb",
+      "sha256": "4ac1f4ba81cb53b613b6f4859fbbd206f2917c467506cf78625ef875cf3e8d2b",
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
@@ -488,7 +488,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "41eb3c32f2acf4fc3dd23e7ee7f449e4a9ddeeb583e8e956aa4b3f4d65ac862e",
+      "sha256": "c5eafae284ef7153e4c4fad7cd4e5e5d77486a6809a426ad095fae0502301608",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1219,7 +1219,7 @@
       ]
     },
     "dashboard/reembolsos/reembolsar-un-pago": {
-      "sha256": "ffea8943751cf2baf3690b2a55b285cbe042c908f05994d54e5f7df7ff6b2f04",
+      "sha256": "0d8a03aba50beb38a92eac0947f402fa05b18f95c376578139eb6aad4d1bda6b",
       "requiredPermissions": [
         "payments:refund"
       ]
@@ -1341,7 +1341,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
-      "sha256": "7ee8d8c90cda5e535bf9306c456e9c4236f1989a850c3491d30283618fdc5945",
+      "sha256": "e908e7881e6812de1b4bb988fbeeab5f412c364e9b7bb77640dd769ad22f92e9",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1350,7 +1350,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "be1f610ef011225af640bd09abeaf8dc0699e1f318759529c4f25b5cc72851dd",
+      "sha256": "59542b7249f1e322165837837d83fb8073493f6c479c77d0c51d7096ba954bf8",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1358,7 +1358,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "e6777fc5980ad929c71c955d69297f59701f431ad5450bc90034e4cf6843f1f8",
+      "sha256": "35896e596a32691b7c5d50e7fd9c441c37c159345f6a2bccd43ab6ce82dc90d0",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1375,7 +1375,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/deshacer-llegada": {
-      "sha256": "edee3f71d246501039cc6cf32257fb20bfaadc09f5ef7ded228a4b9aa89afd2d",
+      "sha256": "0c4045e0fe458be08544967b837c898b00a69ba8c1e97ba2f1e74a468c249b25",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1383,7 +1383,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/gestionar-reservaciones": {
-      "sha256": "4f17a7dfce0b8f47d4caf66455cf1c885298538ee8f0bf1b90875b02f97f2800",
+      "sha256": "676bcd76e97249d9f96b76aad13abf5f4093953b5b008bb9b62a2584d91af7c3",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1890,7 +1890,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "9a4cdfbc6e859182aacfbd081d0e44f601c20d9ac54669677149a4a638da3283",
+      "sha256": "828edea8f10014e353980a72525fb73930ce94048419ef27d08424ab2155db21",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
@@ -2138,7 +2138,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "a2de7786e59a745f78a3dd35d3fa4dc6b7125e9f8f9bbb6dd3f890800596b7a9",
+      "sha256": "5b8d7f830cf8ee03ed5a0cff95eb55f963d439151a6dff7d0029775171975d41",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2214,7 +2214,7 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
-      "sha256": "88fd544f37caf54d3a9a83b82f4a5918238dfab59dee3dbf8af1dc462803a787",
+      "sha256": "0c35573303c30af2c8a63f02a8056f8642256b3f189137d7859fec23a114f949",
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
@@ -2266,7 +2266,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "efcf08acdb8347c70485d6fc7f0687a1d9fb845c731e4b6c9a1404a60c6b9f5e",
+      "sha256": "f84cddfa375788da86b95ebaedaea74e100601caf6527f8ad433164ee01dec6e",
       "requiredPermissions": [
         "reservations:update"
       ],

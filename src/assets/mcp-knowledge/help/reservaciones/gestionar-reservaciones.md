@@ -49,7 +49,7 @@ permisos administrativos.
 ## Operacion diaria recomendada
 
 Al inicio del dia, revisa calendario, lista de reservas y lista de espera. Durante servicio, confirma cambios de estado para evitar
-duplicados o mesas apartadas sin seguimiento. Al cierre, revisa cancelaciones y no-shows para detectar patrones de horario o canal.
+duplicados o mesas apartadas sin seguimiento. Al cierre, revisa cancelaciones y reservas en «No se presentó» para detectar patrones de horario o canal.
 
 Si modificas ajustes, valida inmediatamente una reserva de prueba o revisa la disponibilidad publica. Cambios en horarios, capacidad o
 canales online pueden afectar reservas futuras sin que el equipo lo note de inmediato.

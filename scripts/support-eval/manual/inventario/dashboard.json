@@ -4242,9 +4242,7 @@
       "nombre": "Qué muestra cada aparato",
       "origen": "src/pages/Tpv/components/DeviceMenusTab.tsx:39",
       "quienLaVe": "Pestaña de Dispositivos (src/pages/Tpv/Tpvs.tsx:870) con plan DEVICE_MENUS (<FeatureGate>, src/pages/Tpv/components/DeviceMenusTab.tsx:41). Se guarda al elegir (src/pages/Tpv/components/DeviceMenusEditor.tsx:99); incluye «Nuevo menú» (src/pages/Tpv/components/DeviceMenusTab.tsx:88).",
-      "paginas": [
-        "dashboard/terminales/menu-de-cada-aparato"
-      ]
+      "paginas": ["dashboard/terminales/menu-de-cada-aparato"]
     },
     {
       "id": "accion:ruta:venue/devices/eliminar-dispositivo",
@@ -4317,9 +4315,7 @@
       "nombre": "Seguridad › Bloqueo de pantalla con PIN",
       "origen": "src/pages/Tpv/components/ScreenLockSection.tsx:133",
       "quienLaVe": "Pestaña «Seguridad» sólo para POS de ANDROID y de WINDOWS (src/pages/Tpv/TpvId.tsx:362); la ve quien entra a Dispositivos (tpv:read) y la cambia ADMIN para arriba (src/pages/Tpv/components/ScreenLockSection.tsx:45). Rama feat/bloqueo-con-pin (65187d1d).",
-      "paginas": [
-        "dashboard/aparatos/bloqueo-de-pantalla"
-      ]
+      "paginas": ["dashboard/aparatos/bloqueo-de-pantalla"]
     },
     {
       "id": "accion:ruta:venue/devices/:tpvId/cuentas-de-cobro-superadmin",
@@ -4737,10 +4733,7 @@
       "nombre": "Traslados entre sucursales",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:47",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:990, src/routes/venueRoutes.tsx:1011); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"INVENTORY_TRACKING\"> (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:123).",
-      "paginas": [
-        "dashboard/inventario/pedir-traslado",
-        "dashboard/inventario/ver-surtido-por-area"
-      ]
+      "paginas": ["dashboard/inventario/pedir-traslado", "dashboard/inventario/ver-surtido-por-area"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/crear-traslado",
@@ -4748,9 +4741,7 @@
       "nombre": "Nuevo traslado",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:133",
       "quienLaVe": "Permiso inventory-transfers:request (src/pages/Inventory/InterVenueTransfers/InterVenueTransfersPage.tsx:130); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/pedir-traslado"
-      ]
+      "paginas": ["dashboard/inventario/pedir-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/surtido-por-area",
@@ -4758,9 +4749,7 @@
       "nombre": "Surtido por área",
       "origen": "src/pages/Inventory/InterVenueTransfers/SurtidoPorArea.tsx:23",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:1030); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/ver-surtido-por-area"
-      ]
+      "paginas": ["dashboard/inventario/ver-surtido-por-area"]
     },
     {
       "id": "ruta:venue/inventory/inter-venue-transfers/:transferId",
@@ -4769,10 +4758,7 @@
       "nombre": "Traslados entre sucursales › (detalle del traslado)",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:276",
       "quienLaVe": "Permisos inventory:read e inventory-transfers:read (src/routes/venueRoutes.tsx:1011); por omisión MANAGER, ADMIN y OWNER. Plan: <FeatureGate feature=\"INVENTORY_TRACKING\"> (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:371).",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado",
-        "dashboard/inventario/recibir-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado", "dashboard/inventario/recibir-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/aprobar-traslado",
@@ -4780,9 +4766,7 @@
       "nombre": "Aprobar / Rechazar",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:393",
       "quienLaVe": "Permiso inventory-transfers:approve (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:391); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/cancelar-traslado",
@@ -4790,9 +4774,7 @@
       "nombre": "Cancelar",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:417",
       "quienLaVe": "Permiso inventory-transfers:approve en la sucursal de origen o inventory-transfers:request en la de destino (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:416); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/despachar-traslado",
@@ -4800,9 +4782,7 @@
       "nombre": "Despachar",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:402",
       "quienLaVe": "Permiso inventory-transfers:dispatch (src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:401); por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado"]
     },
     {
       "id": "accion:ruta:venue/inventory/inter-venue-transfers/:transferId/recibir-traslado",
@@ -4818,9 +4798,7 @@
       "nombre": "Descargar remisión",
       "origen": "src/pages/Inventory/InterVenueTransfers/InterVenueTransferDetailPage.tsx:529",
       "quienLaVe": "Permiso inventory-transfers:read (src/routes/venueRoutes.tsx:1030), cuando el traslado ya salió; por omisión MANAGER, ADMIN y OWNER.",
-      "paginas": [
-        "dashboard/inventario/despachar-traslado"
-      ]
+      "paginas": ["dashboard/inventario/despachar-traslado"]
     },
     {
       "id": "ruta:venue/inventory/modifier-analytics",
@@ -6767,7 +6745,7 @@
     {
       "id": "accion:ruta:venue/reservations/:reservationId/check-in",
       "tipo": "accion",
-      "nombre": "Check-in",
+      "nombre": "Marcar llegada",
       "origen": "src/pages/Reservations/ReservationDetail.tsx:251",
       "quienLaVe": "Todos los que abren la reservación: sin candado propio (src/pages/Reservations/ReservationDetail.tsx:90).",
       "paginas": ["dashboard/reservaciones/confirmar-o-cancelar-reservacion"]
@@ -6799,7 +6777,7 @@
     {
       "id": "accion:ruta:venue/reservations/:reservationId/marcar-no-show",
       "tipo": "accion",
-      "nombre": "Marcar No Show",
+      "nombre": "No se presentó",
       "origen": "src/pages/Reservations/ReservationDetail.tsx:269",
       "quienLaVe": "Todos los que abren la reservación: sin candado propio (src/pages/Reservations/ReservationDetail.tsx:114).",
       "paginas": ["dashboard/reservaciones/confirmar-o-cancelar-reservacion"]
@@ -6817,7 +6795,7 @@
       "tipo": "accion",
       "nombre": "Sí llegó",
       "origen": "src/pages/Reservations/components/UndoNoShow.tsx:92",
-      "quienLaVe": "Permiso reservations:update y una reservación en No Show (src/pages/Reservations/ReservationDetail.tsx:210); por omisión HOST, MANAGER, ADMIN y OWNER.",
+      "quienLaVe": "Permiso reservations:update y una reservación en «No se presentó» (src/pages/Reservations/ReservationDetail.tsx:210); por omisión HOST, MANAGER, ADMIN y OWNER.",
       "paginas": []
     },
     {
