@@ -206,6 +206,7 @@ model Venue {
   contratosLocales       ContratoLocal[]
   intentosDePago         IntentoDePago[]
   avisosDelPlan          AvisoDelPlan[]
+  correosDeLaPrueba      CorreoDeLaPrueba[]
   cobrosAlVencer         CobroAlVencer[]
   fotoDelPlan            FotoDelPlan?
   toquesDeFuncionCerrada ToqueDeFuncionCerrada[]
@@ -7441,6 +7442,25 @@ model AvisoDelPlan {
   @@unique([venueId, tipo, paraFecha])
   @@index([estado, createdAt]) // el reintento de los pendientes
   @@index([tipo, paraFecha]) // «7 días después de pasar a Gratis»
+}
+
+/// Correos de los 30 días de prueba (hz:7ec64f51:D3): cada fila aparta UN correo ANTES de mandarlo. Las dos llaves son la garantía, también
+/// con dos corridas a la vez: cada etapa sale una vez por negocio, y un destinatario no recibe dos el mismo día. Si el proceso muere
+/// después de apartar, la fila se queda sin `enviadoEn` y ese correo NO se repite. Sólo se borra si se sabe que no salió. No es
+/// `AvisoDelPlan`: aquél se reintenta solo y su llave lleva la fecha.
+model CorreoDeLaPrueba {
+  id        String    @id @default(cuid())
+  venueId   String
+  venue     Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  etapa     String // 2 | 3 | 4 | 4B | 7B | 7C | 8 | 9 (3A, 3B y 3C son la misma etapa: sólo sale uno)
+  correo    String // el texto que salió: 3A, 3B…
+  email     String // a quién, normalizado
+  dia       String // YYYY-MM-DD en la zona del negocio
+  creadoEn  DateTime  @default(now()) // apartado, antes de mandarlo
+  enviadoEn DateTime? // Resend lo aceptó
+
+  @@unique([venueId, etapa])
+  @@unique([email, dia])
 }
 
 /// Planes libres B4 (P5): el plan de cada negocio con la marca `conContratosNuevos`, como lo leyó la última pasada del conciliador del
