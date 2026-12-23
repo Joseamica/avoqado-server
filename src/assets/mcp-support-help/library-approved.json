@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "8632260d9ac2e7c2a3cfb37e630fd8aeaadab42c0d664d335a32bc0cbb3dfeac",
+      "sha256": "a9e7cd373ab3a92884d52fa3edd0765de9838725196ebe8078602d4091006cfd",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -2173,7 +2173,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "6a187d1beb036972faffa3cfca4af0a535563275092bc4e8acfed0a37f11c597",
+      "sha256": "1220a560843d3ac1041931b2727866efb1909654a68caac256b6dd29194d8a47",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
