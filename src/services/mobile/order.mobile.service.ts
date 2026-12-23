@@ -80,6 +80,7 @@ import {
   separadaDe,
   type PedidoDeUnir,
 } from './separarCuenta/unirPartes'
+import { juntadaCon } from '../shared/cuentaUnida'
 import { leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { tasaDelRenglon } from '../fiscal/ivaDeOrden'
 import AppError, {
@@ -886,6 +887,8 @@ export interface OrderDetailResponse {
   noSePuedeSeparar?: string | null
   /** hz:14c40593:D4 (aditivo): de qué cuenta se separó ésta, para ofrecer «Deshacer separación» en cualquier aparato; null = de ninguna. */
   separadaDe?: { orderId: string; orderNumber: string } | null
+  /** hz:14c40593:D4 (aditivo): la cuenta donde hoy se cobra lo de ésta, si se juntó con otra; null = no se juntó. */
+  juntadaCon?: { orderId: string; orderNumber: string } | null
   payments: Array<{
     id: string
     amount: number
@@ -4149,9 +4152,10 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   const reparto = esVentaCerrada(flattenedOrder.paymentStatus) ? null : saldoDeCobroDeReparto(flattenedOrder, completados)
   // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte y por qué ésta no se puede separar, con las cuentas y la regla de separar.
   const partes = partesDeLosRenglones(order)
-  const [porQueNo, salioDe] = await Promise.all([
+  const [porQueNo, salioDe, quedoEn] = await Promise.all([
     noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () => balance.paidAmount.greaterThan(0)),
     separadaDe(prisma, venueId, order),
+    juntadaCon(prisma, venueId, order.mergedIntoOrderId),
   ])
 
   return {
@@ -4259,6 +4263,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     })),
     noSePuedeSeparar: porQueNo,
     separadaDe: salioDe,
+    juntadaCon: quedoEn,
     payments: (flattenedOrder.payments || [])
       .filter((p: any) => !esAnticipoEnLinea(p))
       .map((p: any) => ({

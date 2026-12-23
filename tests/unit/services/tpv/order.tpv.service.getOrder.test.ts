@@ -270,13 +270,19 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
       }),
     )
     const leer = async () => {
-      const { items, noSePuedeSeparar, separadaDe, amount_left }: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
-      return { parteCents: items[0].parteCents, noSePuedeSeparar, separadaDe, amount_left }
+      const { items, noSePuedeSeparar, separadaDe, juntadaCon, amount_left }: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+      return { parteCents: items[0].parteCents, noSePuedeSeparar, separadaDe, juntadaCon, amount_left }
     }
-    expect(await leer()).toEqual({ parteCents: 10_300, noSePuedeSeparar: null, separadaDe: null, amount_left: 103 })
+    expect(await leer()).toEqual({ parteCents: 10_300, noSePuedeSeparar: null, separadaDe: null, juntadaCon: null, amount_left: 103 })
     for (const lectura of ['stampReward', 'separacionDeCuenta']) {
       ;(prisma as any)[lectura].findFirst.mockRejectedValueOnce(new Error('se cayó la base'))
-      expect(await leer()).toEqual({ parteCents: null, noSePuedeSeparar: undefined, separadaDe: undefined, amount_left: 103 })
+      expect(await leer()).toEqual({
+        parteCents: null,
+        noSePuedeSeparar: undefined,
+        separadaDe: undefined,
+        juntadaCon: undefined,
+        amount_left: 103,
+      })
     }
   })
 

@@ -188,6 +188,32 @@ export async function separarRefrescoYPozole(m: Awaited<ReturnType<typeof mesa4>
   return r.created.id
 }
 
+/** Otra cuenta de la misma mesa, sin descuento ni servicio, con un Postre de `pesos` (y una galleta de cortesía si se pide). */
+export async function tercera(
+  m: { venueId: string; staffId: string; tableId: string },
+  pesos: number,
+  { covers = 2, cortesia = false } = {},
+) {
+  const { id } = await prisma.order.create({
+    data: {
+      venueId: m.venueId,
+      tableId: m.tableId,
+      orderNumber: randomUUID(),
+      servedById: m.staffId,
+      covers,
+      subtotal: 0,
+      taxAmount: 0,
+      total: 0,
+      contratoDePrecio: 'IVA_INCLUIDO',
+    },
+    select: { id: true },
+  })
+  const postre = await renglon(id, 'Postre', pesos, 0, 40)
+  const galleta = cortesia ? await renglon(id, 'Galleta', 0, 0, 41, { isCortesia: true, unitPrice: 30 }) : null
+  await recalcular(id)
+  return { id, postre, galleta }
+}
+
 export const dinero = (id: string) =>
   prisma.order.findUniqueOrThrow({
     where: { id },

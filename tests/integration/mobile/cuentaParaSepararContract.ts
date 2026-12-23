@@ -173,26 +173,56 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
       expect(await leer(m)).toEqual({ partes: tacos, total: 11_880, noSePuedeSeparar: null })
     })
 
-    it.each<[string, (m: Awaited<ReturnType<typeof mesas.mesa4>>, nueva: string) => Promise<unknown>]>([
-      ['deshecha', (m, nueva) => mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })],
-      ['juntada con «Fusionar cuentas»', (m, nueva) => mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true })],
-      ['ya pagada', (_m, nueva) => prisma.order.update({ where: { id: nueva }, data: { paymentStatus: 'PAID' } })],
+    type Mesa4 = Awaited<ReturnType<typeof mesas.mesa4>>
+    const deshacer = (m: Mesa4, nueva: string) =>
+      mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
+    const juntar = (m: Mesa4, destino: string, origen: string) => mergeOrders(m.venueId, destino, origen, m.staffId, { porCuenta: true })
+    /** De qué cuenta salió ésta y con cuál se juntó. */
+    const parientes = async (m: Mesa4, orderId: string) => {
+      const { separadaDe, juntadaCon } = JSON.parse(JSON.stringify(await getOrder(m.venueId, orderId)))
+      return { separadaDe, juntadaCon }
+    }
+    const nombrada = async (id: string) => ({
+      orderId: id,
+      ...(await prisma.order.findUniqueOrThrow({ where: { id }, select: { orderNumber: true } })),
+    })
+    const NINGUNA = { separadaDe: null, juntadaCon: null }
+
+    it.each<[string, (m: Mesa4, nueva: string) => Promise<unknown>, boolean]>([
+      ['deshecha', deshacer, true],
+      ['juntada con «Fusionar cuentas»', (m, nueva) => juntar(m, m.orderId, nueva), true],
+      ['ya pagada', (_m, nueva) => prisma.order.update({ where: { id: nueva }, data: { paymentStatus: 'PAID' } }), false],
     ])(
-      'la cuenta que nació al separar dice de cuál salió, para ofrecer «Deshacer separación» en cualquier aparato; %s, ya no',
-      async (_como, cerrar) => {
+      'la cuenta que nació al separar dice de cuál salió, para ofrecer «Deshacer separación» en cualquier aparato; %s, ya no (y si se juntó, con cuál)',
+      async (_como, cerrar, seJunto) => {
         const m = await mesas.mesa4()
-        const salioDe = async (orderId: string) => JSON.parse(JSON.stringify(await getOrder(m.venueId, orderId))).separadaDe
-        expect(await salioDe(m.orderId)).toBeNull() // una cuenta que nadie separó
+        expect(await parientes(m, m.orderId)).toEqual(NINGUNA) // una cuenta que nadie separó
 
         const nueva = await mesas.separarRefrescoYPozole(m)
-        const original = await prisma.order.findUniqueOrThrow({ where: { id: m.orderId }, select: { orderNumber: true } })
-        expect(await salioDe(nueva)).toEqual({ orderId: m.orderId, ...original })
-        expect(await salioDe(m.orderId)).toBeNull() // la original no salió de ninguna
+        const original = await nombrada(m.orderId)
+        expect(await parientes(m, nueva)).toEqual({ separadaDe: original, juntadaCon: null })
+        expect(await parientes(m, m.orderId)).toEqual(NINGUNA) // la original no salió de ninguna
 
         await cerrar(m, nueva)
-        expect(await salioDe(nueva)).toBeNull()
+        expect(await parientes(m, nueva)).toEqual({ separadaDe: null, juntadaCon: seJunto ? original : null })
       },
     )
+
+    // Sin esto las apps pintan «Esta cuenta está cancelada, abre una nueva.» y mandan a la cajera a cobrar dos veces.
+    it('si la cuenta con la que se juntó se juntó después con otra, dice la última; una cancelada de verdad, ninguna', async () => {
+      const m = await mesas.mesa4({ conCupon: false }) // con cupón, la original no se junta con otra
+      const nueva = await mesas.separarRefrescoYPozole(m)
+      const otra = (await mesas.tercera(m, 100)).id
+      await deshacer(m, nueva)
+      await juntar(m, otra, m.orderId)
+      const ultima = { separadaDe: null, juntadaCon: await nombrada(otra) }
+      expect(await parientes(m, nueva)).toEqual(ultima)
+      expect(await parientes(m, m.orderId)).toEqual(ultima)
+
+      const cancelada = (await mesas.tercera(m, 50)).id
+      await prisma.order.update({ where: { id: cancelada }, data: { status: 'CANCELLED' } })
+      expect(await parientes(m, cancelada)).toEqual(NINGUNA)
+    })
 
     it('un descuento a un extra puesto en «Mesa 4 - 2» después de separar: cada parte sigue siendo lo que cobra, y dice por qué ya no se separa', async () => {
       const m = await mesas.mesa4()

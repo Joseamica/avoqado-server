@@ -1,6 +1,7 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus, PaymentStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
@@ -96,19 +97,7 @@ export async function cuentaUnidaDeLaLlegada(
     select: { mergedIntoOrderId: true },
   })
   if (!unida?.mergedIntoOrderId) return null
-  let id = unida.mergedIntoOrderId
-  // ponytail: tope de 10 uniones encadenadas (en la vida real son 1 o 2); más allá se trata como destino perdido.
-  for (let salto = 0; salto < 10; salto++) {
-    const fila = await tx.order.findFirst({
-      where: { id, venueId },
-      select: { id: true, orderNumber: true, status: true, paymentStatus: true, mergedIntoOrderId: true },
-    })
-    if (!fila) return { destino: null }
-    if (!fila.mergedIntoOrderId)
-      return { destino: { id: fila.id, orderNumber: fila.orderNumber, status: fila.status, paymentStatus: fila.paymentStatus } }
-    id = fila.mergedIntoOrderId
-  }
-  return { destino: null }
+  return { destino: await cuentaDondeQuedo(tx, venueId, unida.mergedIntoOrderId) }
 }
 
 /** hz:e1c9f36f:D3 · La cuenta viva de la llegada: la suya o, si se juntó con otra, la que la recibió (null si ninguna sigue viva). */

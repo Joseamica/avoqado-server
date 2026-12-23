@@ -40,6 +40,7 @@ import {
   recalcular,
   renglon,
   separarRefrescoYPozole,
+  tercera,
 } from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
@@ -107,28 +108,6 @@ const filasQueQuedan = async (orderId: string) => ({
   combos: await prisma.orderPromotion.count({ where: { orderId } }),
 })
 const NADA = { descuentos: 0, cargos: 0, renglones: 0, combos: 0 }
-
-/** Otra cuenta de la misma mesa, sin descuento ni servicio, con un Postre de `pesos` (y una galleta de cortesía si se pide). */
-async function tercera(m: Mesa, pesos: number, { covers = 2, cortesia = false } = {}) {
-  const { id } = await prisma.order.create({
-    data: {
-      venueId: m.venueId,
-      tableId: m.tableId,
-      orderNumber: randomUUID(),
-      servedById: m.staffId,
-      covers,
-      subtotal: 0,
-      taxAmount: 0,
-      total: 0,
-      contratoDePrecio: 'IVA_INCLUIDO',
-    },
-    select: { id: true },
-  })
-  const postre = await renglon(id, 'Postre', pesos, 0, 40)
-  const galleta = cortesia ? await renglon(id, 'Galleta', 0, 0, 41, { isCortesia: true, unitPrice: 30 }) : null
-  await recalcular(id)
-  return { id, postre, galleta }
-}
 
 /** Un cupón de `pesos` de toda la cuenta, como lo pone la terminal. */
 async function cuponFijo(m: Mesa, orderId: string, pesos: number) {
