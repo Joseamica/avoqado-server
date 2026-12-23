@@ -28,11 +28,11 @@ keywords:
 
 ## Antes de empezar
 
-Lo que se ve y se puede hacer en la computadora depende de quién entró. Cambiar de usuario necesita internet.
+Lo que se ve y se puede hacer en la computadora depende de quién entró. Cambiar de usuario necesita internet. Con la ventana muy angosta no sale el círculo con iniciales: entra por *Más*.
 
 ## Pasos
 
-1. En *Más*, toca *Cambiar usuario*. Desde la versión 2.25.86 también puedes tocar el círculo con tus iniciales, abajo a la izquierda junto al reloj, sin salir de la pantalla. Si la ventana está muy angosta ese círculo no sale: entra por *Más*.
+1. En *Más*, toca *Cambiar usuario*. Desde la versión 2.25.86 también puedes tocar el círculo con tus iniciales, abajo a la izquierda junto al reloj, sin salir de la pantalla.
 2. Que la persona que va a usar la computadora teclee su PIN y toque *Cambiar*. Si entra, la computadora queda con su nombre, su rol y sus permisos, y las ventas salen a su nombre.
 3. Si arriba del teclado dice «Pon tu dedo o escribe tu PIN», la persona también puede poner su dedo registrado en el lector: entra sola, sin teclear ni tocar *Cambiar*.
 4. Si cambiaste el rol de alguien en el panel, que vuelva a entrar con *Cambiar usuario* y su PIN para que la computadora tome el rol nuevo.
