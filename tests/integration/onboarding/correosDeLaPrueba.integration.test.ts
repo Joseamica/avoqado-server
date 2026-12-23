@@ -268,6 +268,10 @@ describe('nunca dos el mismo día', () => {
     ['«tu prueba termina» de Stripe', aviso('SUBSCRIPTION_TRIAL_ENDING', ['IN_APP'])],
     ['«tu pago fue rechazado»', aviso('PAYMENT_FAILED', ['IN_APP'])],
     ['el recordatorio de cobro de su plan', sello({ renewalReminderSentAt: AHORA })],
+    [
+      'el fin de su prueba hace menos de una hora: falta que el banco conteste',
+      sello({ endDate: null, trialEndDate: AHORA, stripeSubscriptionId: `sub_d3f_${stamp}` }),
+    ],
     ['«Tu prueba termina», con Stripe', sello({ freeTrialNoticeFor: AHORA, stripeSubscriptionId: `sub_d3_${stamp}` })],
     ['«Tu prueba termina» de una regalada (guarda la fecha anunciada)', sello({ freeTrialNoticeFor: enDias(20) })],
     ['«Regresa a Pro»', sello({ winbackSentAt: AHORA })],

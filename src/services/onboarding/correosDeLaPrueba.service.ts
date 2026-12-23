@@ -214,6 +214,7 @@ async function diaOcupado(staffId: string, email: string, zona: string, ahora: D
           // puede ser después de esta corrida.
           { endDate: enDias(3) },
           { endDate: enDias(0) },
+          { trialEndDate: enDias(0) }, // al terminar borra `endDate`; si el banco no paga, el rechazo llega una hora después
         ],
       },
       select,
