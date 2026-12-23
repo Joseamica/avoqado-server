@@ -20,6 +20,7 @@ import * as promotionService from '@/services/promotions/promotion.service'
 import * as featureAccess from '@/middlewares/checkFeatureAccess.middleware'
 import * as tableOwnership from '@/middlewares/checkTableOwnership.middleware'
 import * as kitchenPreparation from '@/services/kds/kitchenPreparation.service'
+import { pinDeLaCola } from '@/services/mobile/pinDeLaCola'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
@@ -56,6 +57,9 @@ jest.mock('@/utils/prismaClient', () => ({
     // hz:a3cf9914:D23: el descuento con la lista de lo que veía la caja, igual que el cargo.
     discount: { findFirst: jest.fn(async () => ({ id: 'cortesia-1' })) },
     terminalPaymentRequest: { findFirst: jest.fn() },
+    // hz:1c2e2347:D7: el PIN del gerente de «+ Abrir cuenta» (sólo se busca si el intento trae `autorizacion`).
+    permissionOverride: { findFirst: jest.fn() },
+    staffVenue: { findFirst: jest.fn() },
   },
 }))
 
@@ -3877,6 +3881,133 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
       ['i-add', 'ACKED'],
     ])
     expect((orderTpvService.addItemsToOrder as jest.Mock).mock.calls[0][1]).toBe('order-1')
+  })
+})
+
+describe('hz:1c2e2347:D7 · OPEN_TABLE con el PIN del gerente (Permisos 4e-5)', () => {
+  const LOCAL = '7f0f9c1e-52a5-4d0a-9a51-0d6a3f1b2c3d'
+  const TOKEN = 'b1c7a1de-0f43-4c1e-8f55-1f6f2a7e9d10'
+  const MARCA = { protocolo: 'huella-v1', retomable: true }
+  const abre = { id: 'i-pin', seq: 9, type: 'OPEN_TABLE', payload: { tableId: 't1', localOrderId: LOCAL, autorizacion: TOKEN } }
+  const sinPermiso = (intents: any[]) => ({ ...baseParams(intents), authorizeIntent: jest.fn(() => false) })
+  const buscarPin = prisma.permissionOverride.findFirst as jest.Mock
+  const fila = {
+    operationKey: `mesa:abrir:${LOCAL}`,
+    permission: 'tables:update',
+    requestedById: 'sv-juan',
+    authorizedById: 'sv-gerente',
+    expiresAt: new Date(0),
+    consumedAt: null as Date | null,
+    consumedRoute: null as string | null,
+  }
+  const abierta = (huella?: Record<string, unknown>) => ({
+    venueId: VENUE,
+    deviceId: DEVICE,
+    staffId: STAFF,
+    seq: 9,
+    type: 'OPEN_TABLE',
+    idempotencyKey: 'i-pin',
+    status: 'PROCESSING',
+    createdAt: new Date(Date.now() - 61_000),
+    resultJson: huella ? { ...MARCA, huella } : MARCA,
+  })
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockReset().mockResolvedValue(null)
+    ;(prisma.posSyncIntent.findFirst as jest.Mock).mockReset().mockResolvedValue(null)
+    ;(prisma.posSyncIntent.create as jest.Mock).mockResolvedValue({})
+    ;(featureAccess.hasFeatureAccess as jest.Mock).mockResolvedValue({ hasAccess: true })
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(false)
+    ;(tableService.assignTable as jest.Mock)
+      .mockReset()
+      .mockResolvedValue({ order: { id: 'order-1', orderNumber: 'ORD-1', version: 1 }, isNewOrder: true })
+    buscarPin.mockReset().mockResolvedValue(fila)
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockReset().mockResolvedValue({ id: 'sv-juan' })
+  })
+
+  it('con un PIN que vale se aplica como si tuviera el permiso', async () => {
+    const [ack] = await processIntents(sinPermiso([abre]))
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: 'order-1', localOrderId: LOCAL } })
+    expect(tableService.assignTable).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['con permiso', (i: any[]) => baseParams(i), 'ACKED'],
+    ['sin permiso', sinPermiso, 'REJECTED'],
+  ])('sin `autorizacion`, %s: ni una consulta de más', async (_caso, params, status) => {
+    const [ack] = await processIntents(params([{ ...abre, payload: { tableId: 't1', localOrderId: LOCAL } }]))
+    expect(ack.status).toBe(status)
+    expect(buscarPin).not.toHaveBeenCalled()
+    expect(prisma.staffVenue.findFirst).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'ADD_ITEMS',
+    'PAY_CASH',
+    'APPLY_DISCOUNT',
+    'APPLY_SERVICE_CHARGE',
+    'COMP_ORDER',
+    'UPDATE_DETAILS',
+    'CANCEL_ORDER',
+    'MOVE_ORDER',
+    'ASSIGN_ORDER',
+    'CLEAR_TABLE',
+    'SPLIT_BY_SEAT',
+    'KDS_TICKET_MARK',
+  ])('%s con esa `autorizacion`: no se busca ningún PIN y se rechaza como hoy', async type => {
+    const [ack] = await processIntents(sinPermiso([{ ...abre, type, payload: { ...abre.payload, orderId: 'order-9' } }]))
+    expect(ack).toMatchObject({
+      status: 'REJECTED',
+      errorCode: 'PERMISSION_DENIED',
+      message: `No tienes permiso para reproducir ${type}.`,
+    })
+    expect(buscarPin).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['nada', [], true],
+    ['sólo abrir mesas', ['tables:update'], true],
+    ['otro permiso', ['orders:comp'], false],
+    ['abrir mesas y otro', ['tables:update', 'orders:comp'], false],
+  ])('si a la persona le falta %s (%j), el PIN sólo cubre abrir mesas', async (_caso, faltan, vale) => {
+    const pin = await pinDeLaCola(prisma as any, { venueId: VENUE, staffId: STAFF, intent: abre as any, faltan, yaOcurrio: false })
+    expect(pin).toEqual(vale ? { token: TOKEN, autorizadoPor: 'sv-gerente' } : null)
+  })
+
+  it('un intento que encoló otra persona: ACTOR_MISMATCH de hoy, sin mirar el PIN', async () => {
+    const [ack] = await processIntents(sinPermiso([{ ...abre, staffId: 'staff-ana' }]))
+    expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'ACTOR_MISMATCH' })
+    expect(buscarPin).not.toHaveBeenCalled()
+  })
+
+  it('la base no contesta al buscarlo: RETRY con su código, se libera la reserva y se detiene la cola', async () => {
+    buscarPin.mockRejectedValueOnce(Object.assign(new Error('pool'), { code: 'P2024' }))
+    const acks = await processIntents(
+      sinPermiso([abre, { id: 'i-ronda', seq: 10, type: 'ADD_ITEMS', payload: { localOrderId: LOCAL, items: [] } }]),
+    )
+    expect(acks).toEqual([
+      { id: 'i-pin', status: 'RETRY', errorCode: 'P2024', message: 'No se pudo reservar la operación de forma segura. Reintenta.' },
+    ])
+    expect(prisma.posSyncIntent.deleteMany).toHaveBeenCalledTimes(1)
+    expect(tableService.assignTable).not.toHaveBeenCalled()
+  })
+
+  it('una reserva CON huella cuya segunda búsqueda falla (al aplicar): RETRY y la huella se queda', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue(abierta({ orderId: 'order-A', isNewOrder: true }))
+    const gastada = { ...fila, consumedAt: new Date(), consumedRoute: `mesa:abrir:${LOCAL}` }
+    buscarPin.mockReset().mockResolvedValueOnce(gastada).mockRejectedValueOnce(new Error('sin base'))
+    const [ack] = await processIntents(sinPermiso([abre]))
+    expect(ack).toMatchObject({ status: 'RETRY', errorCode: 'INTENT_RESERVATION_FAILED' })
+    expect(prisma.posSyncIntent.deleteMany).not.toHaveBeenCalled()
+    expect(tableService.assignTable).not.toHaveBeenCalled()
+  })
+
+  it('una reserva SIN huella con el PIN ya gastado: no se retoma, PERMISSION_DENIED y la fila no se toca', async () => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockResolvedValue(abierta())
+    buscarPin.mockResolvedValue({ ...fila, consumedAt: new Date(), consumedRoute: `mesa:abrir:${LOCAL}` })
+    const [ack] = await processIntents(sinPermiso([abre]))
+    expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+    expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
   })
 })
 

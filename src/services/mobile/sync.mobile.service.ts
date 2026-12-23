@@ -73,6 +73,7 @@ import {
   type CerrarRechazo,
 } from './separarCuenta/separarEnLaCola'
 import type { OperationReply } from './http-operation.mobile.service'
+import { gastarPinDeLaColaEnTx, pinDeLaCola, type PinDeLaCola } from './pinDeLaCola'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -257,6 +258,14 @@ export function cerrarRechazoCon(venueId: string, intentId: string, reclamo: Dat
     if (count !== 1) throw new ReservaPerdida(intentId)
   }
 }
+
+/** La base no contestó antes de aplicar nada: se reintenta. */
+const sinPoderReservar = (intentId: string, error: any): SyncIntentAck => ({
+  id: intentId,
+  status: 'RETRY',
+  errorCode: error?.code ?? 'INTENT_RESERVATION_FAILED',
+  message: 'No se pudo reservar la operación de forma segura. Reintenta.',
+})
 
 const enCurso = (intentId: string): SyncIntentAck => ({
   id: intentId,
@@ -864,12 +873,7 @@ export async function processIntents(params: {
           }
         }
         logger.error(`❌ [POS SYNC] No se pudo reservar el intent ${intent.id}`, reserveError)
-        acks.push({
-          id: intent.id,
-          status: 'RETRY',
-          errorCode: reserveError?.code ?? 'INTENT_RESERVATION_FAILED',
-          message: 'No se pudo reservar la operación de forma segura. Reintenta.',
-        })
+        acks.push(sinPoderReservar(intent.id, reserveError))
         blockedLanes.add(lane)
         continue
       }
@@ -888,10 +892,22 @@ export async function processIntents(params: {
         message: 'La operación pertenece a otra sesión. Requiere revisión del gerente.',
       }
     } else {
-      const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
-      const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
-      const yaHecho = missingPermission ? await ackDeLoYaHecho(venueId, deviceId, intent, localRefMap) : null
-      if (yaHecho) {
+      const faltan = permisosParaReproducir(intent, authorizeIntent).filter(permission => !authorizeIntent(intent, permission))
+      // Permisos 4e-5 (hz:1c2e2347:D7): con el PIN de un gerente para ESTA cuenta el permiso ya no falta. Se busca aunque no falte, para
+      // gastarlo y anotar quién autorizó. En su propio `try`: una excepción aquí contestaría 500 a todo el lote.
+      let pin: PinDeLaCola | null = null
+      let sinBase: SyncIntentAck | null = null
+      try {
+        pin = await pinDeLaCola(prisma, { venueId, staffId, intent, faltan, yaOcurrio: !!huellaPrevia })
+      } catch (error) {
+        logger.error(`❌ [POS SYNC] No se pudo buscar el PIN del intent ${intent.id}`, error)
+        sinBase = sinPoderReservar(intent.id, error)
+      }
+      const missingPermission = pin ? undefined : faltan[0]
+      const yaHecho = missingPermission && !sinBase ? await ackDeLoYaHecho(venueId, deviceId, intent, localRefMap) : null
+      if (sinBase) {
+        ack = sinBase
+      } else if (yaHecho) {
         ack = yaHecho
       } else if (missingPermission) {
         ack = {
@@ -922,6 +938,7 @@ export async function processIntents(params: {
           cerrarRechazo: cerrarRechazoCon(venueId, intent.id, turno),
           authorizeIntent,
           terminalSerialNumber: params.terminalSerialNumber,
+          pin: pin ?? undefined,
         })
       }
     }
@@ -1053,10 +1070,20 @@ async function intentarRetomar(p: {
     existing.staffId === p.staffId &&
     (existing.seq ?? null) === (intent.seq ?? null) &&
     (!intent.staffId || intent.staffId === p.staffId)
-  const sinPermiso = mismoDueño
-    ? permisosParaReproducir(intent, p.authorizeIntent).find(permission => !p.authorizeIntent(intent, permission))
-    : undefined
-  if (!mismoDueño || sinPermiso) {
+  const faltan = mismoDueño
+    ? permisosParaReproducir(intent, p.authorizeIntent).filter(permission => !p.authorizeIntent(intent, permission))
+    : []
+  let pin: PinDeLaCola | null = null
+  if (faltan.length > 0) {
+    // Permisos 4e-5 (hz:1c2e2347:D7): aquí el PIN sólo decide si se puede retomar; se vuelve a buscar, y se gasta, al aplicar.
+    try {
+      pin = await pinDeLaCola(prisma, { venueId: p.venueId, staffId: p.staffId, intent, faltan, yaOcurrio: !!marca.huella })
+    } catch (error) {
+      logger.error(`❌ [POS SYNC] No se pudo buscar el PIN del intent ${intent.id} al retomarlo`, error)
+      return { tipo: 'contestar', ack: sinPoderReservar(intent.id, error) }
+    }
+  }
+  if (!mismoDueño || (faltan.length > 0 && !pin)) {
     // D20: antes de rechazar, ¿la huella ya prueba el cobro? Entonces el dinero está registrado y se contesta con él.
     const ack = (await ackDelCobroYaRegistrado({ ...p, marca })) ??
       (await ackDeLoYaHecho(p.venueId, p.deviceId, intent, p.localRefMap)) ?? {
@@ -1320,6 +1347,8 @@ async function applyIntent(ctx: {
   cerrarRechazo: CerrarRechazo
   /** El del lote: lo pide UPDATE_DETAILS para saber si quien encoló puede cambiar el cliente de una venta cobrada (R4-2). */
   authorizeIntent?: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** Permisos 4e-5 (hz:1c2e2347:D7): el PIN del gerente que autorizó abrir esta cuenta; `applyOpenTable` lo gasta. */
+  pin?: PinDeLaCola
 }): Promise<SyncIntentAck> {
   const { venueId, staffId, intent, localRefMap, dejarHuella, authorizeIntent } = ctx
 
@@ -1332,7 +1361,7 @@ async function applyIntent(ctx: {
   try {
     switch (intent.type) {
       case 'OPEN_TABLE':
-        return await applyOpenTable(venueId, staffId, intent, localRefMap, dejarHuella, ctx.deviceId)
+        return await applyOpenTable(venueId, staffId, intent, localRefMap, dejarHuella, ctx.deviceId, ctx.pin)
       case 'ADD_ITEMS':
         return await applyAddItems(venueId, staffId, intent, localRefMap, dejarHuella, ctx.deviceId)
       case 'PAY_CASH':
@@ -1604,6 +1633,7 @@ async function applyOpenTable(
   localRefMap: Map<string, string>,
   dejarHuella?: DejarHuella,
   deviceId?: string,
+  pin?: PinDeLaCola,
 ): Promise<SyncIntentAck> {
   // D93: la hora del aparato al abrir la mesa, SIN el recorte al futuro de `abiertaSinRedEn` (Codex r2 #1), acotada a 24 h antes de
   // ahora. Sólo para reportes: la cuenta que NACE la guarda en la misma transacción (`huellaYNota`).
@@ -1671,6 +1701,23 @@ async function applyOpenTable(
     }
   }
 
+  // Permisos 4e-5 (hz:1c2e2347:D7): lo último de la transacción que abre la cuenta, también si la mesa ya tenía una: la huella y, con PIN,
+  // su gasto. Con PIN va siempre, aunque la reserva no lleve huella.
+  const alAdmitir: Parameters<typeof tableService.assignTable>[5] =
+    dejarHuella || pin
+      ? async (tx, admitida) => {
+          await dejarHuella?.(tx, admitida)
+          if (pin)
+            await gastarPinDeLaColaEnTx(tx, {
+              venueId,
+              staffId,
+              pin,
+              orderId: admitida.orderId,
+              localOrderId: localOrderId!,
+              intentId: intent.id,
+            })
+        }
+      : undefined
   // La nota de la cuenta aparte va dentro de la transacción de assignTable (bajo el candado de la mesa; Codex r1 #3): una caída
   // después del commit no la pierde. D71: nombra cuáles de las otras cuentas son de otro mesero (Codex r2 #2 rechazaba aquí; ya no
   // hace falta: assignTable nunca adopta una cuenta ajena con `soloCuentasDe`).
@@ -1708,7 +1755,7 @@ async function applyOpenTable(
         },
       })
     }
-    await dejarHuella?.(tx, admitida)
+    await alAdmitir?.(tx, admitida)
   }
   // Sin caja, hora ni nombre, la llamada de hoy byte a byte (sin un séptimo argumento): los opcionales vacíos del final
   // no se mandan.
@@ -1732,7 +1779,7 @@ async function applyOpenTable(
         staffId,
         covers,
         undefined,
-        dejarHuella ? (tx, admitida) => dejarHuella(tx, admitida) : undefined,
+        alAdmitir,
         ...(sinVaciosAlFinal([caja, undefined, undefined, undefined, customerName]) as [
           { cashDrawerSessionId: string }?,
           Date?,

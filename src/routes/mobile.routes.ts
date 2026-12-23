@@ -117,6 +117,7 @@ import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
 import { llaveDeCancelarCuenta, llaveDeCargo, llaveDeCortesia, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { llaveDeAbrirCuenta } from '../lib/llavesDeMesa'
 import {
   centavosDeLaVenta,
   llaveDeCancelarVentaDeTarjetas,
@@ -3419,12 +3420,14 @@ router.post(
   tableMobileController.openTable,
 )
 
-// Fichas de barra (cuenta con nombre): reabasto del surtido libre. Mismo permiso que abrir una mesa.
+// Fichas de barra (cuenta con nombre): reabasto del surtido libre. Mismo permiso que abrir una mesa, o el PIN del gerente atado a la
+// cuenta que se va a abrir en una (Permisos 4e-5, hz:1c2e2347:D7): aquí sólo se revisa, lo gasta su `OPEN_TABLE` en la cola.
 router.post(
   '/venues/:venueId/tab-slots/ensure',
   authenticateTokenMiddleware,
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('tables:update'),
+  autorizacionUuid,
+  conAutorizacionAtada(['tables:update'], req => llaveDeAbrirCuenta(req.body?.localOrderId)),
   tableMobileController.ensureTabSlots,
 )
 

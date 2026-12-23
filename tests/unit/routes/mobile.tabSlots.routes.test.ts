@@ -1,4 +1,7 @@
-/** POST /mobile/venues/:venueId/tab-slots/ensure: auth, plan TABLE_SERVICE y permiso tables:update. */
+/**
+ * POST /mobile/venues/:venueId/tab-slots/ensure: auth, plan TABLE_SERVICE y permiso tables:update, o el PIN del gerente atado a la cuenta
+ * que se va a abrir (hz:1c2e2347:D7). Lo que contesta con él se prueba en `permisos/mesasConPin.integration.test.ts`.
+ */
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
   ...jest.requireActual('@/middlewares/checkFeatureAccess.middleware'),
   checkFeatureAccess: (code: string) => Object.assign((_q: any, _s: any, next: any) => next(), { featureCode: code }),
@@ -21,7 +24,7 @@ describe('POST /venues/:venueId/tab-slots/ensure', () => {
     const handlers = layer.route.stack.map((l: any) => l.handle)
     expect(handlers).toContain(authenticateTokenMiddleware)
     expect(handlers.find((h: any) => h.featureCode)?.featureCode).toBe('TABLE_SERVICE')
-    expect(handlers.find((h: any) => h.requiredPermission)?.requiredPermission).toBe('tables:update')
+    expect(handlers.find((h: any) => h.requiredPermissions)?.requiredPermissions).toEqual(['tables:update'])
     expect(handlers[handlers.length - 1]).toBe(tableMobileController.ensureTabSlots)
   })
 })
