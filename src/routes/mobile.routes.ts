@@ -2586,6 +2586,8 @@ router.get('/venues/:venueId/products', authenticateTokenMiddleware, checkPermis
 router.post(
   '/venues/:venueId/products',
   authenticateTokenMiddleware,
+  // hz:310453f8:D14: antes del permiso, para que repetir un alta cuya respuesta se perdió no cree otra ni pida otro PIN.
+  conClave,
   checkPermission('tpv-products:write'),
   productMobileController.createProduct,
 )
