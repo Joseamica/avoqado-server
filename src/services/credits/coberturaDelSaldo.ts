@@ -96,11 +96,10 @@ export function conNombreJunto<T extends { product: { name: string }; alsoCovers
 type ClaseConBanderas = Clase & Banderas
 type Otra = { productId: string; product: ClaseConBanderas }
 
-/** Por nombre, las que pasan `sirve`. Si ninguna pasa, todas: un saldo cuya única clase que acepta paquetes se archivó se sigue enseñando. */
-function lasQue(sirve: (p: ClaseConBanderas) => boolean, primera: ClaseConBanderas, otras: Otra[]): ClaseConBanderas[] {
+/** Por nombre, las que pasan el primer filtro que deja alguna; si ninguno deja, todas. */
+function lasQue(primera: ClaseConBanderas, otras: Otra[], ...filtros: ((p: ClaseConBanderas) => boolean)[]): ClaseConBanderas[] {
   const todas = [primera, ...otras.map(o => o.product)].sort((a, b) => porNombre(a.name, b.name))
-  const usables = todas.filter(sirve)
-  return usables.length ? usables : todas
+  return filtros.map(sirve => todas.filter(sirve)).find(quedan => quedan.length) ?? todas
 }
 
 /**
@@ -116,7 +115,8 @@ export function comoSeOfrece<T extends { product: ClaseConBanderas; alsoCovers: 
   const resto = leido as unknown as Omit<T, 'alsoCovers' | 'product'>
   const { allowCreditRedemption, active, deletedAt, ...product } = x.product as T['product']
   if (!alsoCovers?.length) return { ...resto, product }
-  const usables = lasQue(sirve, x.product, alsoCovers)
+  // Si hoy ninguna sirve (la única que acepta paquetes se archivó), el saldo se sigue enseñando, pero la que la DUEÑA apagó no reaparece.
+  const usables = lasQue(x.product, alsoCovers, sirve, p => p.allowCreditRedemption)
   return {
     ...resto,
     product: { ...product, name: nombreJunto(usables.map(c => c.name)) },
@@ -143,8 +143,8 @@ export function conTodasSusClases<T extends { product: ClaseConBanderas; alsoCov
 ): ParaElPanel<T> {
   const { alsoCovers, ...resto } = x
   if (!alsoCovers?.length) return resto
-  const todas = lasQue(() => true, x.product, alsoCovers)
-  const conNombre = sirve ? lasQue(sirve, x.product, alsoCovers) : todas
+  const todas = lasQue(x.product, alsoCovers)
+  const conNombre = sirve ? lasQue(x.product, alsoCovers, sirve) : todas
   return {
     ...resto,
     product: { ...x.product, name: nombreJunto(conNombre.map(c => c.name)) },

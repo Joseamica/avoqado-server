@@ -86,6 +86,13 @@ describe('D5 · un renglón o un saldo para varias clases', () => {
     expect(r.covers).toHaveLength(3)
   })
 
+  it('si ninguna se puede usar, la que la DUEÑA apagó no reaparece mientras otra acepte paquetes', () => {
+    const hatha = P('h', 'Hatha', { allowCreditRedemption: false })
+    const yin = P('y', 'Yin', { deletedAt: new Date() })
+    const r = comoSeOfrece({ id: 's', productId: 'h', product: hatha, alsoCovers: [{ productId: 'y', product: yin }] }, seVendeEnLinea)
+    expect([r.product.name, r.covers]).toEqual(['Yin', [clase('y', 'Yin')]])
+  })
+
   it('al panel, todas con sus banderas y el nombre de las que hoy aceptan paquetes', () => {
     const r = conTodasSusClases({ ...saldo, product: P('y', 'Yin', { allowCreditRedemption: false }) }, aceptaPaquetes)
     expect(r.product.name).toBe('Hatha o Vinyasa')

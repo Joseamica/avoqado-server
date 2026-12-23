@@ -14,9 +14,14 @@ jest.mock('stripe', () => jest.fn(() => mockStripe))
 import cuid from 'cuid'
 import prisma from '@/utils/prismaClient'
 import { clasesDe, OTRAS_IDS } from '@/services/credits/coberturaDelSaldo'
-import { createCreditPack, getCreditPackById, updateCreditPack } from '@/services/dashboard/creditPack.dashboard.service'
+import {
+  createCreditPack,
+  getCreditPackById,
+  redeemItemManually,
+  updateCreditPack,
+} from '@/services/dashboard/creditPack.dashboard.service'
 import { sellPackInPerson } from '@/services/mobile/creditPack.mobile.service'
-import { asentar, enFila } from './enFila'
+import { asentar, elSaldo, enFila } from './enFila'
 import { sembrarEstudio } from './sembrarPaqueteEnTotal'
 
 type Renglon = Parameters<typeof createCreditPack>[1]['items'][number]
@@ -154,6 +159,40 @@ describe('D5 · la DUEÑA crea y edita un paquete con un total para varias clase
     expect(await vendido()).toEqual([
       { clases: [c.hatha, ...[c.yin, c.vinyasa].sort()], de: 8, quedan: 5, unlimited: false, renglon: null },
     ])
+  })
+
+  it('quitar una clase mientras la CAJERA canjea a quien tiene dos de esos saldos: se forman, ninguno se traba', async () => {
+    const id = await estudio.paquete([
+      { cubre: [c.hatha, c.yin], quantity: 8 },
+      { cubre: [c.vinyasa], quantity: 1 },
+    ])
+    const { id: creditPackItemId } = await prisma.creditPackItem.findFirstOrThrow({ where: { creditPackId: id, productId: c.hatha } })
+    const comprar = (saldoId: string) =>
+      prisma.creditPackPurchase.create({
+        data: {
+          ...{ venueId, customerId: estudio.ana.id, creditPackId: id, amountPaid: 1000 },
+          itemBalances: { create: { id: saldoId, creditPackItemId, productId: c.hatha, originalQuantity: 8, remainingQuantity: 8 } },
+        },
+      })
+    // Al revés de como se toman: sin ordenar, la edición tomaría primero el de id mayor.
+    const [menor, mayor] = [cuid(), cuid()].sort()
+    await comprar(mayor)
+    await comprar(menor)
+
+    const dos = await enFila(elSaldo(menor), [
+      () => asentar(redeemItemManually(venueId, menor, estudio.staffVenueId, undefined, undefined, 1, null)),
+      () => asentar(editar(id, { items: [renglon([c.vinyasa], 1)] })),
+    ])
+    expect(dos).toEqual([
+      { ok: true, error: null },
+      { ok: true, error: null },
+    ])
+    expect((await vendido()).map(b => [b.quedan, b.renglon])).toEqual(
+      expect.arrayContaining([
+        [7, null],
+        [8, null],
+      ]),
+    )
   })
 
   it('mandar las mismas clases en otro orden no toca el renglón', async () => {

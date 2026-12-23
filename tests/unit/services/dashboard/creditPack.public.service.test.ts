@@ -45,7 +45,6 @@ import {
   lookupCustomerCredits,
   createCheckoutSession,
   fulfillPurchase,
-  checkRedemptionEligibility,
   refundCreditsForReservation,
   versionDeLoMostrado,
 } from '../../../../src/services/dashboard/creditPack.public.service'
@@ -1950,94 +1949,6 @@ describe('CreditPack Public Service', () => {
   })
 
   // ==========================================
-  // checkRedemptionEligibility
-  // ==========================================
-
-  describe('checkRedemptionEligibility', () => {
-    it('should return best balance (FIFO by expiration)', async () => {
-      const balance = createMockBalance({
-        remainingQuantity: 5,
-        creditPackPurchase: {
-          id: 'purchase-001',
-          expiresAt: FUTURE_EXPIRES_AT,
-          creditPack: { name: 'Pack Fitness' },
-        },
-      })
-
-      prismaMock.creditItemBalance.findFirst.mockResolvedValue(balance)
-
-      const result = await checkRedemptionEligibility(VENUE_ID, CUSTOMER_ID, 'prod-yoga')
-
-      expect(result).toEqual(balance)
-      expect(result!.remainingQuantity).toBe(5)
-      expect(result!.creditPackPurchase.creditPack.name).toBe('Pack Fitness')
-
-      expect(prismaMock.creditItemBalance.findFirst).toHaveBeenCalledWith({
-        where: {
-          productId: 'prod-yoga',
-          remainingQuantity: { gt: 0 },
-          product: { allowCreditRedemption: true },
-          creditPackPurchase: {
-            venueId: VENUE_ID,
-            customerId: CUSTOMER_ID,
-            status: CreditPurchaseStatus.ACTIVE,
-            OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }],
-          },
-        },
-        include: {
-          creditPackPurchase: {
-            select: { id: true, expiresAt: true, creditPack: { select: { name: true } } },
-          },
-        },
-        orderBy: {
-          creditPackPurchase: { expiresAt: 'asc' },
-        },
-      })
-    })
-
-    it('should return null when no eligible balance exists', async () => {
-      prismaMock.creditItemBalance.findFirst.mockResolvedValue(null)
-
-      const result = await checkRedemptionEligibility(VENUE_ID, CUSTOMER_ID, 'prod-yoga')
-
-      expect(result).toBeNull()
-    })
-
-    it('should exclude balances with remainingQuantity = 0', async () => {
-      prismaMock.creditItemBalance.findFirst.mockResolvedValue(null)
-
-      await checkRedemptionEligibility(VENUE_ID, CUSTOMER_ID, 'prod-yoga')
-
-      // The query filters remainingQuantity > 0
-      expect(prismaMock.creditItemBalance.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            remainingQuantity: { gt: 0 },
-          }),
-        }),
-      )
-    })
-
-    it('should exclude expired purchases', async () => {
-      prismaMock.creditItemBalance.findFirst.mockResolvedValue(null)
-
-      await checkRedemptionEligibility(VENUE_ID, CUSTOMER_ID, 'prod-yoga')
-
-      const callArgs = prismaMock.creditItemBalance.findFirst.mock.calls[0][0]
-      expect(callArgs.where.creditPackPurchase.OR).toEqual([{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }])
-    })
-
-    it('should exclude non-ACTIVE purchases', async () => {
-      prismaMock.creditItemBalance.findFirst.mockResolvedValue(null)
-
-      await checkRedemptionEligibility(VENUE_ID, CUSTOMER_ID, 'prod-yoga')
-
-      const callArgs = prismaMock.creditItemBalance.findFirst.mock.calls[0][0]
-      expect(callArgs.where.creditPackPurchase.status).toBe(CreditPurchaseStatus.ACTIVE)
-    })
-  })
-
-  // ==========================================
   // refundCreditsForReservation — sólo si la reserva sigue en el estado esperado (D4, Task 0)
   // ==========================================
 
@@ -2265,20 +2176,6 @@ describe('CreditPack Public Service', () => {
       )
     })
 
-    it('Multi-tenant isolation: checkRedemptionEligibility filters by venueId', async () => {
-      prismaMock.creditItemBalance.findFirst.mockResolvedValue(null)
-
-      await checkRedemptionEligibility('venue-MULTI', CUSTOMER_ID, 'prod-yoga')
-
-      expect(prismaMock.creditItemBalance.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            creditPackPurchase: expect.objectContaining({ venueId: 'venue-MULTI' }),
-          }),
-        }),
-      )
-    })
-
     it('Idempotency: fulfillPurchase is idempotent on stripeCheckoutSessionId', async () => {
       const existingPurchase = createMockPurchase({ stripeCheckoutSessionId: 'cs_idempotent' })
 
@@ -2309,21 +2206,6 @@ describe('CreditPack Public Service', () => {
 
       // No new records created
       expect(prismaMock.creditPackPurchase.create).not.toHaveBeenCalled()
-    })
-
-    it('FIFO ordering: checkRedemptionEligibility returns soonest-expiring balance', async () => {
-      prismaMock.creditItemBalance.findFirst.mockResolvedValue(null)
-
-      await checkRedemptionEligibility(VENUE_ID, CUSTOMER_ID, 'prod-yoga')
-
-      // Verify orderBy uses expiresAt ascending (soonest first)
-      expect(prismaMock.creditItemBalance.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          orderBy: {
-            creditPackPurchase: { expiresAt: 'asc' },
-          },
-        }),
-      )
     })
   })
 })

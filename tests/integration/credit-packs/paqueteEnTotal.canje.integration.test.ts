@@ -172,6 +172,13 @@ describe('D5 · reservar gasta del mismo total (integración, base real)', () =>
     expect([await quedan(conUna.balanceId), await movimientos(conUna.balanceId), await reservas()]).toEqual([1, [], 1])
   })
 
+  it('cita de masaje y facial con un Ilimitado para los dos: la paga completa', async () => {
+    const { masaje, facial } = estudio.servicios
+    const { balanceId } = await estudio.saldo({ cubre: [masaje, facial], cantidad: 99_999, unlimited: true })
+    const cita = await enCita([masaje, facial], [balanceId, balanceId])
+    expect([cita.status, cita.body.creditsUsed, await movimientos(balanceId)]).toEqual([201, 2, ['REDEEM -1', 'REDEEM -1']])
+  })
+
   describe('cancelar (a tiempo y tarde), «No asistió», «Sí llegó», cambiar de horario y cancelar la clase entera mueven ese saldo y ninguno más', () => {
     let saldo: string
     let otro: string

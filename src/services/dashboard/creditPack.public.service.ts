@@ -1163,36 +1163,6 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
 }
 
 /**
- * Check if a customer has available credits for a specific product
- * Returns the best balance to use (FIFO by expiration)
- */
-export async function checkRedemptionEligibility(venueId: string, customerId: string, productId: string) {
-  const balance = await prisma.creditItemBalance.findFirst({
-    where: {
-      productId,
-      remainingQuantity: { gt: 0 },
-      product: { allowCreditRedemption: true },
-      creditPackPurchase: {
-        venueId,
-        customerId,
-        status: CreditPurchaseStatus.ACTIVE,
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-      },
-    },
-    include: {
-      creditPackPurchase: {
-        select: { id: true, expiresAt: true, creditPack: { select: { name: true } } },
-      },
-    },
-    orderBy: {
-      creditPackPurchase: { expiresAt: 'asc' },
-    },
-  })
-
-  return balance
-}
-
-/**
  * Cuánto regresa la política al cancelar ahora (la cuenta de siempre). `tardia` = `TIME_BASED` y dentro de la ventana: con un
  * Ilimitado no quita nada, sólo anota la falta (D679). La usan la devolución y la vista previa del widget.
  */

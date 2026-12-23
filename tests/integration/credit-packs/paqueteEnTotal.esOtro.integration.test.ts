@@ -107,7 +107,7 @@ describe('D5 · «¿Es otro?» con dos paquetes que pagan la misma clase (integr
     expect(await quedan(ochoClases)).toBe(7)
     const alReves = await pregunta(canjear(cuatroYin))
     expect(alReves.texto).toBe(
-      `Lupita Caja ya descontó 1 de Hatha o Yin a las ${hora(segundo.createdAt)} Antes ya se había descontado 1 más. Quedan 3.`,
+      `Lupita Caja ya descontó 1 de Hatha o Yin a las ${hora(segundo.createdAt)} Antes ya se había descontado 1 más. Quedan 3 de Yin.`,
     )
     expect(alReves.details).toMatchObject({ productName: 'Hatha o Yin', earlierQuantity: -1, remaining: 3, otherPack: false })
   })
@@ -180,7 +180,7 @@ describe('D5 · «¿Es otro?» con dos paquetes que pagan la misma clase (integr
       await pagada([estudio.clases.hatha], [ochoClases])
       const { texto, details } = await pregunta(canjear(cuatroYin))
       expect(texto).toBe(
-        `Lupita Caja ya descontó 1 de Yin a las ${hora(createdAt)} Su reserva de Hatha de hoy a las ${LAS_9} ya descontó 1. Quedan 3.`,
+        `Lupita Caja ya descontó 1 de Yin a las ${hora(createdAt)} Su reserva de Hatha de hoy a las ${LAS_9} ya descontó 1. Quedan 3 de Yin.`,
       )
       expect(details).not.toHaveProperty('productName')
       expect(details.reservations).toMatchObject({ count: 1, only: false, productName: 'Hatha' })
@@ -192,7 +192,7 @@ describe('D5 · «¿Es otro?» con dos paquetes que pagan la misma clase (integr
       await pagada([hatha], [ochoClases], 9)
       await pagada([yin], [cuatroYin], 18)
       const { texto, details } = await pregunta(canjear(ochoClases))
-      expect(texto).toBe('Sus 3 reservas de Hatha y Yin de hoy ya descontaron 3. Quedan 6.')
+      expect(texto).toBe('Sus 3 reservas de Hatha y Yin de hoy ya descontaron 3. Quedan 6 de Hatha o Yin.')
       expect(details.reservations).toMatchObject({ count: 3, quantity: -3, productName: 'Hatha y Yin' })
     })
 

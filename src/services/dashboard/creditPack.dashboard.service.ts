@@ -401,6 +401,8 @@ export async function updateCreditPack(
       if (sobran.length > 0) {
         // Un producto que sale del paquete: los saldos ya vendidos de ese renglón sólo pierden el enlace (como la entrega
         // por foto del paquete); su producto y sus créditos quedan intactos.
+        // Antes, por id: así los toma también el canje de quien tiene varios.
+        await tx.$queryRaw`SELECT id FROM "CreditItemBalance" WHERE "creditPackItemId" IN (${Prisma.join(sobran)}) ORDER BY id FOR UPDATE`
         await tx.creditItemBalance.updateMany({ where: { creditPackItemId: { in: sobran } }, data: { creditPackItemId: null } })
         await tx.creditPackItem.deleteMany({ where: { id: { in: sobran } } })
       }

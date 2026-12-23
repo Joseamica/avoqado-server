@@ -245,10 +245,11 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
   }
 }
 
-function cuantosQuedan(remaining: number | null) {
+/** `deEste`: de qué es el paquete que se mueve, si antes se nombró otro. Sin él, «Quedan 3» parecería de aquél. */
+function cuantosQuedan(remaining: number | null, deEste: string) {
   if (remaining === null) return ''
-  if (remaining <= 0) return ' Ya no queda ninguno.'
-  return remaining === 1 ? ' Queda 1.' : ` Quedan ${remaining}.`
+  if (remaining <= 0) return ` Ya no queda ninguno${deEste}.`
+  return remaining === 1 ? ` Queda 1${deEste}.` : ` Quedan ${remaining}${deEste}.`
 }
 
 /**
@@ -275,5 +276,6 @@ export async function preguntarSiEsOtro(tx: Prisma.TransactionClient, saldo: Sal
   const { texto, ...details } = ya
   const vistos = visto?.split(',') ?? []
   if (details.lastTransactionId.split(',').every(id => vistos.includes(id))) return
-  throw new ConflictError(texto + cuantosQuedan(details.remaining), 'CREDIT_LOOKS_REPEATED', details)
+  const deEste = details.productName || details.reservations?.productName ? ` de ${nombreDe(saldo)}` : ''
+  throw new ConflictError(texto + cuantosQuedan(details.remaining, deEste), 'CREDIT_LOOKS_REPEATED', details)
 }
