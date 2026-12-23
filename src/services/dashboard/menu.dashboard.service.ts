@@ -428,8 +428,19 @@ async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: str
   // el mismo instante no toma este candado y haría fallar el guardado (se reintenta y la reusa).
   const slug = generateSlug(SIN_CATEGORIA)
   const ocupado = await tx.menuCategory.findUnique({ where: { venueId_slug: { venueId, slug } }, select: { id: true } })
+  // Al final: con el orden 0 de fábrica saldría en la caja antes que las que el dueño ordenó (como los grupos, hz:960ee149:D1).
+  const ultima = await tx.menuCategory.findFirst({
+    where: { venueId, deletedAt: null },
+    orderBy: { displayOrder: 'desc' },
+    select: { displayOrder: true },
+  })
   const nueva = await tx.menuCategory.create({
-    data: { venueId, name: SIN_CATEGORIA, slug: ocupado ? `${slug}-${Date.now().toString(36)}` : slug },
+    data: {
+      venueId,
+      name: SIN_CATEGORIA,
+      slug: ocupado ? `${slug}-${Date.now().toString(36)}` : slug,
+      displayOrder: ultima ? Math.min(ultima.displayOrder + 1, 2_147_483_647) : 0,
+    },
     select: datos,
   })
   return { ...nueva, creada: true }
@@ -453,18 +464,22 @@ async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string,
   const destino = await sinCategoriaDelNegocio(tx, venueId)
   if (destino.id === categoryId) return null // la ficha de la propia «Sin categoría»: no hay a dónde mandarlos
 
-  const menus = await tx.$queryRaw<Array<{ menuId: string }>>`
+  // `orden`: el lugar que sigue en cada menú, para que «Sin categoría» quede al final y no antes de las que el dueño ordenó.
+  const menus = await tx.$queryRaw<Array<{ menuId: string; orden: number }>>`
     WITH RECURSIVE cadena(id, "parentId", nivel) AS (
       SELECT id, "parentId", 1 FROM "MenuCategory" WHERE id = ${categoryId} AND "venueId" = ${venueId}
       UNION ALL
       SELECT c.id, c."parentId", cadena.nivel + 1 FROM "MenuCategory" c JOIN cadena ON c.id = cadena."parentId"
        WHERE c."venueId" = ${venueId} AND cadena.nivel < 50
     )
-    SELECT DISTINCT a."menuId" FROM "MenuCategoryAssignment" a JOIN "Menu" m ON m.id = a."menuId"
+    SELECT DISTINCT a."menuId",
+           (SELECT LEAST(MAX(x."displayOrder")::bigint + 1, 2147483647)::int FROM "MenuCategoryAssignment" x
+             WHERE x."menuId" = a."menuId") AS orden
+      FROM "MenuCategoryAssignment" a JOIN "Menu" m ON m.id = a."menuId"
      WHERE a."categoryId" IN (SELECT id FROM cadena) AND m."venueId" = ${venueId}`
   if (menus.length > 0) {
     await tx.menuCategoryAssignment.createMany({
-      data: menus.map(({ menuId }) => ({ menuId, categoryId: destino.id })),
+      data: menus.map(({ menuId, orden }) => ({ menuId, categoryId: destino.id, displayOrder: orden })),
       skipDuplicates: true,
     })
   }
