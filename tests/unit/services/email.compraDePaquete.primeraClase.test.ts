@@ -5,7 +5,11 @@ import emailService from '../../../src/services/email.service'
 const sendSpy = jest.spyOn(emailService as any, 'sendEmail').mockResolvedValue(true)
 beforeEach(() => sendSpy.mockClear())
 
-async function cuerpos(extra: { validUntilIso: string | null; daysFromFirstClass?: number | null }) {
+async function cuerpos(extra: {
+  validUntilIso: string | null
+  daysFromFirstClass?: number | null
+  reserva?: 'clase' | 'cita' | 'clase o cita'
+}) {
   await emailService.sendCreditPackPurchaseEmail('mama@example.com', {
     customerName: 'Ana',
     venueName: 'Un negocio',
@@ -16,6 +20,7 @@ async function cuerpos(extra: { validUntilIso: string | null; daysFromFirstClass
     currency: 'MXN',
     purchaseRef: 'A1B2C3D4',
     timeZone: 'America/Mexico_City',
+    reserva: 'clase',
     ...extra,
   })
   return sendSpy.mock.calls[0][0] as { html: string; text: string }
@@ -28,6 +33,16 @@ describe('sendCreditPackPurchaseEmail · vigencia desde la primera clase (hz:791
       expect(cuerpo).toContain('Empieza en tu primera clase · 30 días')
       expect(cuerpo).not.toContain('Sin fecha de vencimiento')
     }
+  })
+
+  // hz:05efe1a4:D2: el paquete también sirve para citas (facial, masaje, consulta).
+  it.each([
+    ['cita', 'Empieza en tu primera cita · 30 días'],
+    ['clase o cita', 'Empieza en tu primera clase o cita · 30 días'],
+    [undefined, 'Empieza en tu primera clase o cita · 30 días'],
+  ] as const)('lo que se reserva es «%s»: «%s»', async (reserva, texto) => {
+    const { html, text } = await cuerpos({ validUntilIso: null, daysFromFirstClass: 30, reserva })
+    for (const cuerpo of [html, text]) expect(cuerpo).toContain(texto)
   })
 
   it('con un solo día: «1 día»', async () => {

@@ -28,7 +28,7 @@ import {
 import { countPriorCompletedPayments } from '@/services/shared/priorCompletedPayments'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '@/services/shared/rappiEfectivoGuard'
 import { assertNotCardOnlineOrderInTx, esCuentaDeFolioEnTx } from '@/services/online-ordering/card/guards'
-import { notarDineroEnFolioCerradoEnTx, reabrirSiRecibeDinero } from '@/services/shared/cuentaCancelada'
+import { notarDineroEnFolioCerradoEnTx, reabrirSiRecibeDinero, textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
 import { contratoDePagoManual } from '@/services/fiscal/contratoDePrecio'
 import { operationHash } from '@/utils/operationHash'
 import { withDeadlockRetry, isRetryableDbError } from '@/utils/serializableRetry'
@@ -295,7 +295,9 @@ export async function createManualPayment(
         let estadoAlCobrar = order.status
         if (order.status === 'CANCELLED' || order.status === 'DELETED') {
           if (!(await esCuentaDeFolioEnTx(tx, { venueId, orderId: order.id }))) {
-            throw new BadRequestError('No se puede registrar un pago en una orden cancelada o eliminada')
+            throw new BadRequestError(
+              textoDeCuentaAnulada(order.mergedIntoOrderId, 'No se puede registrar un pago en una orden cancelada o eliminada'),
+            )
           }
           estadoAlCobrar = await reabrirSiRecibeDinero(tx, {
             venueId,

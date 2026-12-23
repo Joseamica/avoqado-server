@@ -244,7 +244,7 @@ describe('E6 · el paso que cobra la compra de un apunte', () => {
     expect(pagosEnviados()).toBe(1) // sólo el de antes del corte: pasado el plazo sólo se lee
     expect(s.invoiceVoid).not.toHaveBeenCalled()
     expect(s.subsCancel).not.toHaveBeenCalled()
-    expect(mockReconcile).toHaveBeenCalledWith('venue', 'purchase', 'in_basic')
+    expect(mockReconcile).toHaveBeenCalledWith('venue', 'purchase', 'in_basic', expect.any(Function))
     expect(compra).toMatchObject({ status: 'PAID', initialInvoiceId: 'in_basic' })
     expect(apunte.estado).toBe('COBRANDO') // la entrega lo pasa a HECHO
   })

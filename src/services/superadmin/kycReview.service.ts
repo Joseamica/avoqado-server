@@ -6,16 +6,28 @@
  * and creates MerchantAccount upon approval.
  */
 
-import { Prisma, NotificationType, NotificationPriority, NotificationChannel, VenueStatus } from '@prisma/client'
+import {
+  Prisma,
+  NotificationType,
+  NotificationPriority,
+  NotificationChannel,
+  VenueStatus,
+  type Venue,
+  type VenueType,
+} from '@prisma/client'
 import { exigirConfirmacionDePosiciones, tomarCandado, type ConfirmacionDePosiciones } from '@/services/shared/candadoDePosiciones'
 import prisma from '@/utils/prismaClient'
 import { CON_DOCUMENTOS_KYC } from '@/utils/documentosKyc'
 import logger from '@/config/logger'
-import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import * as notificationService from '@/services/dashboard/notification.service'
 import { sendKycDocumentsToBlumon } from '@/services/resend.service'
 import { generateBlumonExcel } from '@/services/superadmin/blumonExcelGenerator.service'
 import { logAction } from '../dashboard/activity-log.service'
+import { porQueNoSale } from '../dashboard/terminalOrder/puedeSalir'
+import { avisarPedidosPorEnviar } from '../dashboard/terminalOrder/terminalOrder.service'
+import { videoParaEmpezar } from '@/utils/videosDeAyuda'
 
 /**
  * Get all venues pending KYC review
@@ -264,6 +276,59 @@ async function sendKycToBlumonAfterApproval(venueId: string, approvedById: strin
 }
 
 /**
+ * Lo que escribe aprobar los documentos, igual con o sin procesador (hz:446f6f48:D1). Un negocio nuevo queda ACTIVE. Uno suspendido o
+ * cerrado NO se reactiva: sólo se aprueban sus documentos; reactivarlo es otra decisión, con su propio botón. Se escribe sólo si el
+ * estado y los documentos siguen como se leyeron: no pisa una suspensión que entró mientras tanto, y dos aprobaciones a la vez dejan una
+ * sola (un asiento, un aviso y un correo al procesador).
+ */
+async function guardarDocumentosAprobados(
+  db: Prisma.TransactionClient,
+  venue: Pick<Venue, 'id' | 'status' | 'kycStatus'>,
+  superadminId: string,
+): Promise<Venue> {
+  const ahora = new Date()
+  try {
+    return await db.venue.update({
+      where: { id: venue.id, status: venue.status, kycStatus: venue.kycStatus },
+      data: {
+        kycStatus: 'VERIFIED',
+        kycCompletedAt: ahora,
+        kycVerifiedBy: superadminId,
+        ...(!sigueSinOperar(venue.status) && {
+          status: VenueStatus.ACTIVE,
+          // «Desde cuándo está así» sólo se mueve si el estado cambia: con esa fecha se decide el cobro de una suspendida (hz:10fba840:D2)
+          ...(venue.status !== VenueStatus.ACTIVE && { statusChangedAt: ahora, statusChangedBy: superadminId }),
+          active: true, // Backwards compatibility
+        }),
+      },
+    })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      throw new ConflictError('El estado del negocio cambió mientras lo aprobabas. Recarga la página y vuelve a intentarlo.')
+    }
+    throw error
+  }
+}
+
+const sigueSinOperar = (status: VenueStatus) => NON_OPERATIONAL_VENUE_STATUSES.includes(status)
+
+/** Bitácora y avisos. Al dueño de uno que sigue suspendido no se le avisa: el aviso lo manda a comprar su terminal para cobrar. */
+async function registrarYAvisarAprobacion(venue: { id: string; name: string; status: VenueStatus }, superadminId: string): Promise<void> {
+  const sinOperar = sigueSinOperar(venue.status)
+  logAction({
+    staffId: superadminId,
+    venueId: venue.id,
+    action: 'KYC_APPROVED',
+    entity: 'Venue',
+    entityId: venue.id,
+    data: { previousStatus: venue.status, newStatus: sinOperar ? venue.status : VenueStatus.ACTIVE },
+  })
+  if (!sinOperar) await notifyVenueOwnerKycApproved(venue.id, venue.name)
+  // Al equipo sí, siempre: de las terminales que ya pagó y esperaban esto; si está suspendido, dice que todavía no la envíen (hz:7ec64f51:D2).
+  await avisarPedidosPorEnviar(venue.id)
+}
+
+/**
  * Simple KYC approval without processor assignment
  *
  * This is a simplified approval that just marks the venue as VERIFIED
@@ -297,33 +362,11 @@ export async function approveKyc(venueId: string, superadminId: string) {
   // Note: Demo data cleanup is now done in convertDemoVenue (when user submits KYC docs)
   // We don't clean here because user might have added real data while waiting for approval
 
-  // Update venue status to VERIFIED and set operational status to ACTIVE
-  const updatedVenue = await prisma.venue.update({
-    where: { id: venueId },
-    data: {
-      kycStatus: 'VERIFIED',
-      kycCompletedAt: new Date(),
-      kycVerifiedBy: superadminId,
-      // ✅ NEW: Set operational status to ACTIVE upon KYC approval
-      status: VenueStatus.ACTIVE,
-      statusChangedAt: new Date(),
-      statusChangedBy: superadminId,
-      active: true, // Backwards compatibility
-    },
-  })
+  const updatedVenue = await guardarDocumentosAprobados(prisma, venue, superadminId)
 
-  logAction({
-    staffId: superadminId,
-    venueId,
-    action: 'KYC_APPROVED',
-    entity: 'Venue',
-    entityId: venueId,
-  })
+  logger.info(`✅ KYC approved successfully for venue ${venueId} (${venue.status} → ${updatedVenue.status})`)
 
-  logger.info(`✅ KYC approved successfully for venue ${venueId}`)
-
-  // Send notification to venue owner
-  await notifyVenueOwnerKycApproved(venueId, venue.name)
+  await registrarYAvisarAprobacion(venue, superadminId)
 
   // Send KYC documents to Blumon (fire-and-forget, doesn't block approval)
   sendKycToBlumonAfterApproval(venueId, superadminId).catch(() => {
@@ -506,27 +549,15 @@ export async function assignProcessorAndApproveKyc(
 
     logger.info(`✅ Created VenuePaymentConfig for venue ${venueId}`)
 
-    // 5. Update venue KYC status to VERIFIED and activate venue
-    await tx.venue.update({
-      where: { id: venueId },
-      data: {
-        kycStatus: 'VERIFIED',
-        kycCompletedAt: new Date(),
-        kycVerifiedBy: superadminId,
-        status: VenueStatus.ACTIVE,
-        statusChangedAt: new Date(),
-        statusChangedBy: superadminId,
-        active: true,
-      },
-    })
+    // 5. Update venue KYC status to VERIFIED and activate venue (unless suspended or closed)
+    const aprobado = await guardarDocumentosAprobados(tx, venue, superadminId)
 
-    logger.info(`✅ Updated venue ${venueId}: kycStatus=VERIFIED, status=ACTIVE`)
+    logger.info(`✅ Updated venue ${venueId}: kycStatus=VERIFIED, status=${aprobado.status}`)
 
     return merchantAccount
   })
 
-  // Notify venue owner about KYC approval
-  await notifyVenueOwnerKycApproved(venueId, venue.name)
+  await registrarYAvisarAprobacion(venue, superadminId)
 
   // Send KYC documents to Blumon (fire-and-forget, doesn't block approval)
   sendKycToBlumonAfterApproval(venueId, superadminId).catch(() => {
@@ -565,7 +596,7 @@ export async function rejectKyc(venueId: string, superadminId: string, rejection
     rejectedDocuments: rejectedDocuments || 'all documents',
   })
 
-  // Update venue KYC status to REJECTED with audit trail
+  // Sólo cambia el estado de sus DOCUMENTOS, no el del negocio: `statusChangedAt` no se toca (hz:10fba840:D2)
   const updatedVenue = await prisma.venue.update({
     where: { id: venueId },
     data: {
@@ -573,9 +604,6 @@ export async function rejectKyc(venueId: string, superadminId: string, rejection
       kycRejectionReason: rejectionReason,
       kycRejectedDocuments: rejectedDocuments || [], // Empty array means all documents rejected
       kycVerifiedBy: superadminId,
-      // Audit trail for status changes
-      statusChangedAt: new Date(),
-      statusChangedBy: superadminId,
     },
   })
 
@@ -591,7 +619,7 @@ export async function rejectKyc(venueId: string, superadminId: string, rejection
   logger.info(`✅ Venue ${venueId} KYC rejected${rejectedDocuments ? ` (specific documents: ${rejectedDocuments.join(', ')})` : ''}`)
 
   // Notify venue owner about KYC rejection
-  await notifyVenueOwnerKycRejected(venueId, venue.name, rejectionReason)
+  await notifyVenueOwnerKycRejected(venueId, venue.name, rejectionReason, rejectedDocuments)
 
   return updatedVenue
 }
@@ -623,9 +651,6 @@ export async function markKycInReview(venueId: string, superadminId: string) {
     data: {
       kycStatus: 'IN_REVIEW',
       kycVerifiedBy: superadminId, // Tracks who started the review
-      // Audit trail for status changes
-      statusChangedAt: new Date(),
-      statusChangedBy: superadminId,
     },
   })
 
@@ -650,12 +675,14 @@ export async function markKycInReview(venueId: string, superadminId: string) {
  */
 
 /**
- * Notify all superadmins when a new venue submits KYC
+ * Notify all superadmins when a new venue submits KYC. El dueño recibe aparte su propio «Recibimos tus documentos»
+ * (hz:7ec64f51:D1): antes le llegaba el correo interno del equipo.
  *
  * @param venueId - Venue ID
  * @param venueName - Venue name
  */
 export async function notifySuperadminsNewKycSubmission(venueId: string, venueName: string): Promise<void> {
+  await notifyVenueOwnerKycSubmitted(venueId, venueName)
   try {
     // Get all superadmin users (from StaffVenue where role is SUPERADMIN)
     const superadminAssignments = await prisma.staffVenue.findMany({
@@ -684,10 +711,10 @@ export async function notifySuperadminsNewKycSubmission(venueId: string, venueNa
       await notificationService.sendNotification({
         recipientId: superadminId,
         type: NotificationType.NEW_KYC_SUBMISSION,
-        title: '🆕 New KYC Submission',
-        message: `${venueName} has submitted KYC documents for review.`,
+        title: '🆕 Documentos por revisar',
+        message: `${venueName} envió sus documentos para activar cobros.`,
         actionUrl: `/superadmin/kyc/${venueId}`,
-        actionLabel: 'Review KYC',
+        actionLabel: 'Revisar documentos',
         entityType: 'Venue',
         entityId: venueId,
         metadata: {
@@ -706,173 +733,166 @@ export async function notifySuperadminsNewKycSubmission(venueId: string, venueNa
   }
 }
 
+type AvisoAlDueno = {
+  type: NotificationType
+  title: string
+  message: string
+  /** Relativa al panel (`/venues/<slug>/…`; el correo le pone el dominio) o completa. */
+  actionUrl: string
+  actionLabel: string
+  priority?: NotificationPriority
+  channels?: NotificationChannel[]
+  metadata?: Record<string, unknown>
+}
+
 /**
- * Notify venue owner that their KYC was approved
- *
- * @param venueId - Venue ID
- * @param venueName - Venue name
+ * Los avisos de documentos para el dueño (hz:7ec64f51:D1): en español y sin «KYC», que él no conoce. Textos aprobados por el founder el
+ * 23-dic-2026 (docs/audit/2026-12-22-correos-de-square/ del workspace). Nunca lanza: un aviso no puede tumbar la revisión.
  */
-export async function notifyVenueOwnerKycApproved(venueId: string, venueName: string): Promise<void> {
+async function avisarAlDueno(
+  venueId: string,
+  armar: (venue: { slug: string; type: VenueType }) => AvisoAlDueno | Promise<AvisoAlDueno>,
+): Promise<void> {
   try {
-    // Get venue slug for correct route
-    const venue = await prisma.venue.findUnique({
-      where: { id: venueId },
-      select: { slug: true },
-    })
-
-    if (!venue) {
-      logger.warn(`Venue ${venueId} not found for KYC approval notification`)
+    const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true, type: true } })
+    const owner =
+      venue && (await prisma.staffVenue.findFirst({ where: { venueId, role: 'OWNER', active: true }, select: { staffId: true } }))
+    if (!owner) {
+      logger.warn(`No owner found for venue ${venueId} to notify about its documents`)
       return
     }
-
-    // Get venue owner
-    const ownerAssignment = await prisma.staffVenue.findFirst({
-      where: {
-        venueId,
-        role: 'OWNER',
-        active: true,
-      },
-      select: {
-        staffId: true,
-      },
-    })
-
-    if (!ownerAssignment) {
-      logger.warn(`No owner found for venue ${venueId} to notify KYC approval`)
-      return
-    }
-
+    const aviso = await armar(venue)
     await notificationService.sendNotification({
-      recipientId: ownerAssignment.staffId,
+      recipientId: owner.staffId,
       venueId,
-      type: NotificationType.KYC_APPROVED,
-      title: '✅ KYC Approved',
-      message: `Your KYC documents for ${venueName} have been approved! You can now start accepting payments.`,
-      actionUrl: `/venues/${venue.slug}/home`,
-      actionLabel: 'Go to Dashboard',
       entityType: 'Venue',
       entityId: venueId,
-      metadata: {
-        venueName,
-        venueId,
-      },
       priority: NotificationPriority.HIGH,
       channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+      ...aviso,
+      metadata: { venueId, ...aviso.metadata },
     })
-
-    logger.info(`✅ Notified venue owner about KYC approval for ${venueName}`)
+    logger.info(`✅ Notified venue owner (${aviso.type}) for venue ${venueId}`)
   } catch (error) {
-    logger.error('Failed to notify venue owner about KYC approval:', error)
+    logger.error(`Failed to notify venue owner about documents for venue ${venueId}:`, error)
   }
 }
 
-/**
- * Notify venue owner that their KYC was rejected
- *
- * @param venueId - Venue ID
- * @param venueName - Venue name
- * @param rejectionReason - Reason for rejection
- */
-export async function notifyVenueOwnerKycRejected(venueId: string, venueName: string, rejectionReason: string): Promise<void> {
-  try {
-    // Get venue slug for correct route
-    const venue = await prisma.venue.findUnique({
-      where: { id: venueId },
-      select: { slug: true },
-    })
-
-    if (!venue) {
-      logger.warn(`Venue ${venueId} not found for KYC rejection notification`)
-      return
-    }
-
-    // Get venue owner
-    const ownerAssignment = await prisma.staffVenue.findFirst({
-      where: {
-        venueId,
-        role: 'OWNER',
-        active: true,
-      },
-      select: {
-        staffId: true,
-      },
-    })
-
-    if (!ownerAssignment) {
-      logger.warn(`No owner found for venue ${venueId} to notify KYC rejection`)
-      return
-    }
-
-    await notificationService.sendNotification({
-      recipientId: ownerAssignment.staffId,
-      venueId,
-      type: NotificationType.KYC_REJECTED,
-      title: '❌ KYC Rejected',
-      message: `Your KYC documents for ${venueName} have been rejected. Reason: ${rejectionReason}. Please resubmit your documents.`,
-      actionUrl: `/venues/${venue.slug}/edit/documents`,
-      actionLabel: 'View Documents',
-      entityType: 'Venue',
-      entityId: venueId,
-      metadata: {
-        venueName,
-        venueId,
-        rejectionReason,
-      },
-      priority: NotificationPriority.URGENT,
-      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-    })
-
-    logger.info(`✅ Notified venue owner about KYC rejection for ${venueName}`)
-  } catch (error) {
-    logger.error('Failed to notify venue owner about KYC rejection:', error)
-  }
-}
-
-/**
- * Notify venue owner that their KYC is under review
- *
- * @param venueId - Venue ID
- * @param venueName - Venue name
- */
-export async function notifyVenueOwnerKycInReview(venueId: string, venueName: string): Promise<void> {
-  try {
-    // Get venue owner
-    const ownerAssignment = await prisma.staffVenue.findFirst({
-      where: {
-        venueId,
-        role: 'OWNER',
-        active: true,
-      },
-      select: {
-        staffId: true,
-      },
-    })
-
-    if (!ownerAssignment) {
-      logger.warn(`No owner found for venue ${venueId} to notify KYC in review`)
-      return
-    }
-
-    await notificationService.sendNotification({
-      recipientId: ownerAssignment.staffId,
-      venueId,
+export async function notifyVenueOwnerKycSubmitted(venueId: string, venueName: string): Promise<void> {
+  await avisarAlDueno(venueId, venue => {
+    const video = videoParaEmpezar(venue.type)
+    return {
       type: NotificationType.KYC_IN_REVIEW,
-      title: '🔍 KYC Under Review',
-      message: `Your KYC documents for ${venueName} are currently being reviewed by our team.`,
-      actionUrl: `/dashboard/${venueId}`,
-      actionLabel: 'View Status',
-      entityType: 'Venue',
-      entityId: venueId,
-      metadata: {
-        venueName,
-        venueId,
-      },
-      priority: NotificationPriority.NORMAL,
-      channels: [NotificationChannel.IN_APP],
-    })
+      title: 'Recibimos tus documentos',
+      message:
+        `Ya tenemos los documentos de ${venueName}. Una persona de nuestro equipo los va a revisar; normalmente tarda de 1 a 2 días hábiles.\n\n` +
+        'No tienes que hacer nada más. Te escribimos en cuanto estén aprobados o si necesitamos que cambies alguno.\n\n' +
+        'Mientras tanto ya puedes vender en efectivo. Empieza con este video:',
+      actionUrl: video.url,
+      actionLabel: `▶ ${video.titulo} (${video.duracion})`,
+      metadata: { venueName },
+    }
+  })
+}
 
-    logger.info(`✅ Notified venue owner that KYC is in review for ${venueName}`)
-  } catch (error) {
-    logger.error('Failed to notify venue owner about KYC in review:', error)
-  }
+export async function notifyVenueOwnerKycApproved(venueId: string, venueName: string): Promise<void> {
+  await avisarAlDueno(venueId, async venue => {
+    // No decir «ya puedes cobrar»: sus papeles van al procesador DESPUÉS de aprobar, y su cuenta de cobros se abre luego.
+    const base = { type: NotificationType.KYC_APPROVED, title: 'Tus documentos quedaron aprobados', metadata: { venueName } }
+    const listo = `¡Listo! Los documentos de ${venueName} quedaron aprobados.`
+    const pedido = await prisma.terminalOrder.findFirst({
+      where: { venueId, paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
+      orderBy: { createdAt: 'desc' },
+    })
+    // Devuelto o en disputa no va a salir: no se le promete el envío. Si Stripe no contesta, se le avisa como siempre.
+    const freno = pedido && (await porQueNoSale(pedido).catch(() => null))
+    if (pedido && !freno) {
+      return {
+        ...base,
+        message: `${listo}\n\nYa podemos preparar el envío de tu terminal. Te avisamos cuando salga; mientras te llega, terminamos de abrir tu cuenta de cobros.`,
+        actionUrl: `/venues/${venue.slug}/devices/orders/${pedido.id}`,
+        actionLabel: 'Ver mi pedido',
+      }
+    }
+    // Eligió SPEI y su pago va en camino: ofrecerle «Comprar mi terminal» lo haría pagar dos veces.
+    const porConfirmar = await prisma.terminalOrder.findFirst({
+      where: { venueId, paymentMethod: 'SPEI', paymentStatus: { in: ['PROOF_UPLOADED', 'AWAITING_PROOF', 'REJECTED'] } },
+      select: { id: true, paymentStatus: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    if (porConfirmar) {
+      return {
+        ...base,
+        message:
+          porConfirmar.paymentStatus === 'PROOF_UPLOADED'
+            ? `${listo}\n\nYa tenemos el comprobante de tu terminal: en cuanto confirmemos tu pago la enviamos. No tienes que pagar otra vez.`
+            : `${listo}\n\nTu pedido de terminal espera tu transferencia. Si ya la hiciste, sube tu comprobante; no pagues otra vez.`,
+        actionUrl: `/venues/${venue.slug}/devices/orders/${porConfirmar.id}`,
+        actionLabel: 'Ver mi pedido',
+      }
+    }
+    // Sólo las de cobro: una tableta con el POS no cobra con tarjeta y no quita la oferta.
+    if ((freno && !freno.devuelto) || (await prisma.terminal.count({ where: { venueId, type: 'TPV_ANDROID' } }))) {
+      return {
+        ...base,
+        message: `${listo}\n\nNosotros terminamos de abrir tu cuenta de cobros y te avisamos cuando ya puedas cobrar con tarjeta.`,
+        actionUrl: `/venues/${venue.slug}/home`,
+        actionLabel: 'Ir a mi panel',
+      }
+    }
+    return {
+      ...base,
+      message: `${listo}\n\nEl siguiente paso es tu terminal. Mientras te llega, nosotros terminamos de abrir tu cuenta de cobros.\n\n¿No sabes cuál te conviene? Escríbenos y te ayudamos.`,
+      actionUrl: `/venues/${venue.slug}/devices?action=buy`,
+      actionLabel: 'Comprar mi terminal',
+    }
+  })
+}
+
+/** Las llaves que manda la revisión, dichas como las conoce el dueño (las mismas palabras de la bienvenida). */
+const NOMBRE_DEL_DOCUMENTO: Record<string, string> = {
+  ineUrl: 'Identificación oficial',
+  rfcDocumentUrl: 'Constancia de Situación Fiscal',
+  taxDocumentUrl: 'Constancia de Situación Fiscal',
+  comprobanteDomicilioUrl: 'Comprobante de domicilio',
+  caratulaBancariaUrl: 'Carátula de tu estado de cuenta',
+  actaDocumentUrl: 'Acta constitutiva',
+  poderLegalUrl: 'Poder de quien firma',
+}
+
+export async function notifyVenueOwnerKycRejected(
+  venueId: string,
+  venueName: string,
+  rejectionReason: string,
+  rejectedDocuments: string[] = [],
+): Promise<void> {
+  const cuales = [...new Set(rejectedDocuments.map(d => NOMBRE_DEL_DOCUMENTO[d]).filter(Boolean))]
+  const uno = cuales.length === 1
+  await avisarAlDueno(venueId, venue => ({
+    type: NotificationType.KYC_REJECTED,
+    title: uno ? 'Necesitamos otra vez un documento' : 'Necesitamos otra vez tus documentos',
+    message:
+      `Revisamos los documentos de ${venueName} y hay algo que no pudimos aceptar.\n\n` +
+      (cuales.length ? `Por cambiar: ${cuales.join(', ')}\n` : '') +
+      `Motivo: ${rejectionReason}\n\n` +
+      `Sube ${uno ? 'uno nuevo' : 'los nuevos'} y toca «Enviar a Revisión».` +
+      (cuales.length ? ' Los demás están bien, no hace falta mandarlos otra vez.' : ''),
+    actionUrl: `/venues/${venue.slug}/settings/local/documents`,
+    actionLabel: uno ? 'Subirlo de nuevo' : 'Subirlos de nuevo',
+    priority: NotificationPriority.URGENT,
+    metadata: { venueName, rejectionReason },
+  }))
+}
+
+export async function notifyVenueOwnerKycInReview(venueId: string, venueName: string): Promise<void> {
+  await avisarAlDueno(venueId, venue => ({
+    type: NotificationType.KYC_IN_REVIEW,
+    title: 'Estamos revisando tus documentos',
+    message: `Nuestro equipo ya está revisando los documentos de ${venueName}. Te avisamos en cuanto terminemos.`,
+    actionUrl: `/venues/${venue.slug}/settings/local/documents`,
+    actionLabel: 'Ver mis documentos',
+    priority: NotificationPriority.NORMAL,
+    channels: [NotificationChannel.IN_APP],
+    metadata: { venueName },
+  }))
 }

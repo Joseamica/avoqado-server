@@ -1,3 +1,4 @@
+import type Stripe from 'stripe'
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { ConflictError } from '@/errors/AppError'
@@ -71,4 +72,28 @@ export async function readHybridCreditSource(
     alreadyCredited: new Decimal(alreadyCredited).toFixed(2),
     amount,
   }
+}
+
+/**
+ * B4 P6: la tarjeta con que se queda la compra que el crédito cubre entera (Stripe sólo se la guarda a una suscripción cuando le cobra): la de
+ * la primera que reemplaza y traiga una, y de cuál viene. La usan la entrega, que se la pone, y la cotización, que se la dice antes de confirmar.
+ */
+export async function tarjetaQueHereda(origenes: readonly { sourceSubscriptionId: string }[]) {
+  for (const { sourceSubscriptionId } of origenes) {
+    const origen = await stripe.subscriptions.retrieve(
+      sourceSubscriptionId,
+      { expand: ['default_payment_method'] },
+      STRIPE_DENTRO_DEL_CANDADO,
+    )
+    const tarjeta = origen.default_payment_method as Stripe.PaymentMethod | null
+    // Sin cliente es que ya la borró de sus métodos de pago: Stripe no dejaría ponerla.
+    if (tarjeta?.customer)
+      return {
+        id: tarjeta.id,
+        brand: tarjeta.card?.brand ?? null,
+        last4: tarjeta.card?.last4 ?? null,
+        deLaSuscripcion: sourceSubscriptionId,
+      }
+  }
+  return null
 }

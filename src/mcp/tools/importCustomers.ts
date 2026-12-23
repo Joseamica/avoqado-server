@@ -1,6 +1,8 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { importarClientas, previsualizar } from '@/services/customers/importar/importarClientas'
+import type { RenglonRevisado } from '@/services/customers/importar/revisarRenglones'
+import { palabrasDelPaquete } from '@/services/credits/palabrasDelPaquete'
 import { operationHash } from '@/utils/operationHash'
 import { createGuard } from '../guard'
 import { text } from '../respond'
@@ -12,7 +14,8 @@ const celda = (descripcion: string) => z.string().max(500).optional().describe(d
  * hz:c222f6db:D1 · Importar clientas con su paquete vigente, sólo en el MCP libre. Es el mismo servicio que la ventana «Importar» del panel: decide
  * igual, y repetir la lista no duplica. Lo que trae un aviso no entra hasta que la persona lo acepta en otra vista previa.
  */
-const porQueNo = (motivo: 'VENCIDO' | 'SIN_CLASES') => (motivo === 'VENCIDO' ? 'ya venció' : 'ya no le quedan clases')
+const unidadDe = (renglones: RenglonRevisado[]) => palabrasDelPaquete(renglones.flatMap(r => r.paquete?.productTypes ?? [])).unidad
+const porQueNo = (r: RenglonRevisado) => (r.sinPaquete === 'VENCIDO' ? 'ya venció' : `ya no le quedan ${unidadDe([r])}`)
 
 export function registerImportCustomersTool(server: McpServer, scope: McpScope) {
   const guard = createGuard(scope)
@@ -87,7 +90,7 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
           name: r.nombre,
           newCustomer: r.clienta === 'NUEVA',
           pack: r.paquete,
-          ...(r.sinPaquete ? { packNotCreated: porQueNo(r.sinPaquete) } : {}),
+          ...(r.sinPaquete ? { packNotCreated: porQueNo(r) } : {}),
           ...(r.avisos.length ? { acceptedWarnings: r.avisos.map(a => a.texto) } : {}),
         })),
         needsReview: porRevisar.map(r => ({ row: r.fila, name: r.nombre, pack: r.paquete, warnings: r.avisos.map(a => a.texto) })),
@@ -96,7 +99,7 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
           row: r.fila,
           name: r.nombre,
           pack: r.paquete,
-          reason: porQueNo(r.sinPaquete!),
+          reason: porQueNo(r),
           ...(r.avisos.length ? { notes: r.avisos.map(a => a.texto) } : {}),
         })),
       }
@@ -107,7 +110,7 @@ export function registerImportCustomersTool(server: McpServer, scope: McpScope) 
           message:
             yaEstaban.length === revisados.length
               ? sinPaquete.length
-                ? `No hay nada que importar. ${sinPaquete.length} ya tienen ficha, pero su paquete no se agrega porque ya venció o no le quedan clases (ver packNotAdded).`
+                ? `No hay nada que importar. ${sinPaquete.length} ya tienen ficha, pero su paquete no se agrega porque ya venció o no le quedan ${unidadDe(sinPaquete)} (ver packNotAdded).`
                 : 'Todas ya estaban: no hay nada que importar.'
               : 'Todavía no hay renglones listos: corrige los que tienen error, o vuelve a pedir la vista previa con acceptWarningsForRows para los que la persona ya revisó.',
           ...listas,

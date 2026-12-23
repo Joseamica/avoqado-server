@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
 import { OTRAS_CLASES, otrasClases } from '@/services/credits/coberturaDelSaldo'
+import { palabrasDelPaquete, tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
 import { seVendeEnLinea } from '@/services/credits/paqueteVendible'
 import { vencimientoDesde } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { operationHash } from '@/utils/operationHash'
@@ -46,6 +47,8 @@ export type RenglonRevisado = {
     quedan: number | null
     de: number | null
     ilimitado: boolean
+    /** hz:05efe1a4:D2: los tipos de lo que trae, para decir «clases» o «créditos» y «primera clase» o «primera cita». */
+    productTypes?: Tipo[]
   } | null
   /** Entra la clienta y el paquete no. */
   sinPaquete?: 'VENCIDO' | 'SIN_CLASES'
@@ -69,7 +72,7 @@ const PAQUETE_SELECT = {
       productId: true,
       quantity: true,
       unlimited: true,
-      product: { select: { name: true, allowCreditRedemption: true, active: true, deletedAt: true } },
+      product: { select: { name: true, type: true, allowCreditRedemption: true, active: true, deletedAt: true } },
       ...OTRAS_CLASES,
     },
   },
@@ -291,16 +294,17 @@ function revisarFechas(l: Limpio, hoy: string) {
 
 /** Cuántas le quedan. `null` = Ilimitado. */
 function revisarClases(l: Limpio, pack: Paquete): number | null {
+  const sonClases = palabrasDelPaquete(tiposDe(pack.items)).unidad === 'clases'
   if (pack.items.every(i => i.unlimited)) {
-    if (l.quedan) mal('Es ilimitado: deja vacías las clases que le quedan')
+    if (l.quedan) mal(`Es ilimitado: deja ${sonClases ? 'vacías las clases' : 'vacíos los créditos'} que le quedan`)
     return null
   }
   if (pack.items.length > 1)
     mal(
-      'Este paquete lleva cuentas separadas por clase y todavía no se puede importar: deja vacías las columnas del paquete para traer sólo a la persona',
+      `Este paquete lleva cuentas separadas por ${sonClases ? 'clase' : 'producto'} y todavía no se puede importar: deja vacías las columnas del paquete para traer sólo a la persona`,
     )
   const total = pack.items[0].quantity
-  if (!l.quedan) mal(`Escribe cuántas clases le quedan (de 0 a ${total})`)
+  if (!l.quedan) mal(`Escribe ${sonClases ? 'cuántas clases' : 'cuántos créditos'} le quedan (de 0 a ${total})`)
   const quedan = /^\d+$/.test(l.quedan) ? Number(l.quedan) : NaN
   if (!(quedan <= total)) mal(`Le quedan «${l.quedan}», y este paquete es de ${total}: escribe un número de 0 a ${total}`)
   return quedan
@@ -316,7 +320,8 @@ function vigenciaDe(l: Limpio, pack: Paquete, quedan: number | null, tz: string)
     const mediodia = new Date(firstInstantOfDay(l.dia!, tz) + MEDIO_DIA_MS)
     return { expiresAt: vencimientoDesde(mediodia, pack.validityDays, tz), daysFromFirstClass: null }
   }
-  if (quedan !== null && quedan < pack.items[0].quantity) mal('Ya usó clases: escribe cuándo vence')
+  if (quedan !== null && quedan < pack.items[0].quantity)
+    mal(`Ya usó ${palabrasDelPaquete(tiposDe(pack.items)).unidad}: escribe cuándo vence`)
   return { expiresAt: null, daysFromFirstClass: pack.validityDays }
 }
 
@@ -372,6 +377,8 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
     if (!vigencia) d.sinPaquete = 'SIN_CLASES'
     else if (vigencia.expiresAt && vigencia.expiresAt <= ahora) d.sinPaquete = 'VENCIDO'
 
+    const productTypes = tiposDe(pack.items)
+    const { reserva } = palabrasDelPaquete(productTypes)
     d.pack = pack
     d.paquete = {
       nombre: pack.name,
@@ -381,6 +388,7 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
       quedan,
       de: quedan === null ? null : pack.items[0].quantity,
       ilimitado: quedan === null,
+      productTypes,
     }
     if (vigencia && !d.sinPaquete) {
       const mediodia = firstInstantOfDay(l.dia!, tz) + MEDIO_DIA_MS
@@ -398,9 +406,9 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
         d.avisos.push({ codigo: 'YA_TIENE_PAQUETE', texto: `Ya se le importó ${importada.paquete}. ¿Le das otro?` })
       } else motivos = []
       if (vigencia.daysFromFirstClass && quedan === null)
-        d.avisos.push({ codigo: 'SIN_ESTRENAR', texto: '¿Todavía no toma su primera clase? Si ya empezó, escribe cuándo vence' })
+        d.avisos.push({ codigo: 'SIN_ESTRENAR', texto: `¿Todavía no toma su primera ${reserva}? Si ya empezó, escribe cuándo vence` })
       if (!pack.items.some(sePuedeUsar))
-        d.avisos.push({ codigo: 'NO_SE_PUEDE_USAR', texto: 'Hoy ninguna clase acepta este paquete: no podría reservar con él' })
+        d.avisos.push({ codigo: 'NO_SE_PUEDE_USAR', texto: `Hoy ninguna ${reserva} acepta este paquete: no podría reservar con él` })
     }
   } else if (texto(l.r.fechaDeCompra) || l.quedan || texto(l.r.vence)) mal('Falta el paquete')
 

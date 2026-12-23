@@ -112,6 +112,20 @@ const reservaAbierta = (m: Mesa & { llave: string }, id: string, extra: Partial<
     },
   })
 
+/** El POS le mandó los $247.50 a la terminal y todavía no contesta. */
+const cobrandoEnLaTerminal = (m: Mesa) =>
+  prisma.terminalPaymentRequest.create({
+    data: {
+      requestId: randomUUID(),
+      venueId: m.venueId,
+      terminalId: `t-${randomUUID()}`,
+      status: 'PENDING',
+      amountCents: 24750,
+      orderId: m.orderId,
+      expiresAt: new Date(Date.now() + 5 * 60_000),
+    },
+  })
+
 /** Otra persona del negocio (mesero, sin permiso de tocar mesas ajenas). */
 async function otraPersona(m: Mesa) {
   const s = await prisma.staff.create({
@@ -351,23 +365,32 @@ describe('Un rechazo cierra la llave', () => {
 
   it('con la terminal cobrando esa cuenta se espera (RETRY): la llave no se cierra y después sí se separa', async () => {
     const m = await mesa()
-    const solicitud = await prisma.terminalPaymentRequest.create({
-      data: {
-        requestId: randomUUID(),
-        venueId: m.venueId,
-        terminalId: `t-${randomUUID()}`,
-        status: 'PENDING',
-        amountCents: 24750,
-        orderId: m.orderId,
-        expiresAt: new Date(Date.now() + 5 * 60_000),
-      },
-    })
+    const solicitud = await cobrandoEnLaTerminal(m)
     const intent = separar(m)
     expect(await subirUno(m, intent)).toMatchObject({ status: 'RETRY', errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' })
     expect(await reserva(m, intent.id)).toBeNull()
     await prisma.terminalPaymentRequest.delete({ where: { id: solicitud.id } })
     expect((await subirUno(m, intent)).status).toBe('ACKED')
     expect(await cuentas(m)).toHaveLength(2)
+  })
+
+  it('si la app pide no esperar a la terminal, se rechaza y la llave se cierra: la petición que llega tarde ya no separa la cuenta', async () => {
+    const m = await mesa()
+    const solicitud = await cobrandoEnLaTerminal(m)
+    const espera = await subirUno(m, separar(m))
+    expect(espera).toMatchObject({ status: 'RETRY', errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' })
+    const sinEsperar = separar(m, { payload: { rechazarSiCobraLaTerminal: true } })
+    expect(await subirUno(m, sinEsperar)).toEqual({ ...espera, id: sinEsperar.id, status: 'REJECTED' })
+
+    await prisma.terminalPaymentRequest.delete({ where: { id: solicitud.id } })
+    expect(await subirUno(m, sinEsperar)).toMatchObject({ status: 'REJECTED', errorCode: 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE' })
+    await expect(
+      splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId, { newLocalOrderId: m.llave }),
+    ).rejects.toMatchObject({ message: SEPARACION_YA_RECHAZADA })
+    expect(await cuentas(m)).toHaveLength(1)
+    // El efectivo que ya se cobró con esa llave cae en la original.
+    const efectivo: SyncIntentInput = { id: randomUUID(), type: 'PAY_CASH', payload: { localOrderId: m.llave, amountCents: 12_870 } }
+    expect(await subirUno(m, efectivo)).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
   })
 
   it('un renglón repetido se rechaza con SPLIT_DUPLICATE_ITEM_IDS', async () => {

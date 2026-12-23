@@ -89,56 +89,61 @@ describe('build de producción sin revisión de tipos (scripts/build-sin-tipos.c
     const pkg = JSON.parse(fs.readFileSync(path.join(raizRepo, 'package.json'), 'utf8'))
     expect(pkg.scripts.build).toContain('node scripts/build-sin-tipos.cjs tsconfig.build.json')
     const ci = fs.readFileSync(path.join(raizRepo, '.github/workflows/ci-cd.yml'), 'utf8')
-    const tipos = ci.indexOf('run: npm run typecheck:integracion')
     const build = ci.indexOf('run: npm run build')
+    // Este tsc (el 5.8, con la config del build) también revisa los tipos de src y prisma: un error ahí deja rojo el paso.
+    const tsc = ci.indexOf("NODE_OPTIONS='--max-old-space-size=12288' npx tsc -p tsconfig.build.json --outDir /tmp/dist-tsc")
     const comparar = ci.indexOf('node scripts/build-sin-tipos.cjs --comparar /tmp/dist-tsc /tmp/dist-sin-tipos')
-    expect(tipos).toBeGreaterThan(-1)
-    expect(build).toBeGreaterThan(tipos)
-    expect(comparar).toBeGreaterThan(build)
-    // El deploy espera al job que lleva esos pasos.
+    expect(build).toBeGreaterThan(-1)
+    expect(tsc).toBeGreaterThan(build)
+    expect(comparar).toBeGreaterThan(tsc)
+    // El deploy espera al job que lleva esos pasos y al de unitarias, que revisa los tipos de todo (la prueba de abajo).
     expect(ci).toMatch(/needs: \[test-and-build, unit-tests\]/)
   })
 
-  // hz:77bc0e80:D58 y D62 — el chequeo completo ya no cabe en un proceso y va en partes. Se compara la LISTA REAL de archivos que
-  // TypeScript revisa en cada parte (no las carpetas escritas): juntas = tsconfig.json, cada prueba en UNA sola parte (no se
-  // revisa dos veces) y lo de fuera de tests/ (src, prisma, scripts) en TODAS (sus tipos globales, como `express.d.ts`).
-  it('🔴 `npm run typecheck` corre sus partes y entre todas revisan exactamente los archivos de tsconfig.json', () => {
+  // Desde el 23-dic los tipos los revisa TypeScript 7 (founder, 23-dic; hz:a001a134:D6), en partes que van una tras otra: de una
+  // pasada pide 12.7 GB y el runner de GitHub tiene 16.
+  it('🔴 `npm run typecheck` (TypeScript 7) revisa los archivos de tsconfig.json, con sus mismas reglas, y frena el CI', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(raizRepo, 'package.json'), 'utf8'))
+    // Versión exacta y un hilo (con los 4 de fábrica pide 18 GB). Sólo partes unidas con `&&`: nada que se trague el error (`|| true`).
+    const partes = String(pkg.scripts.typecheck)
+      .split(' && ')
+      .map(
+        orden =>
+          /^npx -y -p typescript@7\.\d+\.\d+ tsc -p (\S+) --checkers 1 --diagnostics$/.exec(orden)?.[1] ?? `no es una parte: ${orden}`,
+      )
+
+    const ci = parse(fs.readFileSync(path.join(raizRepo, '.github/workflows/ci-cd.yml'), 'utf8'))
+    const job = ci.jobs['unit-tests']
+    const paso = job.steps.find((p: Record<string, unknown>) => p.run === 'npm run typecheck')
+    expect(paso).toBeDefined()
+    for (const x of [job, paso]) expect(x['continue-on-error'] ?? false).toBe(false)
+    expect(paso.if).toBeUndefined()
+    expect(ci.jobs['deploy-production'].needs).toEqual(expect.arrayContaining(['test-and-build', 'unit-tests']))
+
+    // La lista REAL de archivos y las reglas, no las carpetas escritas. Sólo cambia cómo se resuelven los módulos y que no emite.
     const ts = require('typescript') as typeof import('typescript')
-    const archivos = (archivo: string): string[] => {
+    const leer = (archivo: string) => {
       const leido = ts.readConfigFile(path.join(raizRepo, archivo), ts.sys.readFile)
       expect(leido.error).toBeUndefined()
-      const cfg = ts.parseJsonConfigFileContent(leido.config, ts.sys, raizRepo)
-      return cfg.fileNames.map(f => path.relative(raizRepo, f))
+      const archivos = ts.parseJsonConfigFileContent(leido.config, ts.sys, raizRepo).fileNames.map(f => path.relative(raizRepo, f))
+      const reglas = { ...leido.config.compilerOptions }
+      const DISTINTAS = ['baseUrl', 'incremental', 'moduleResolution', 'noEmit', 'outDir', 'paths', 'rootDir', 'tsBuildInfoFile']
+      for (const k of [...DISTINTAS, 'typeRoots', 'types']) delete reglas[k]
+      return { archivos: archivos.sort(), reglas }
     }
-    const pkg = JSON.parse(fs.readFileSync(path.join(raizRepo, 'package.json'), 'utf8'))
-    // `npm run typecheck` (avq-verify, pre-deploy-check.sh, fly-deploy.yml) = los dos grupos; el CI corre cada grupo en un job.
-    expect(pkg.scripts.typecheck).toBe('npm run typecheck:integracion && npm run typecheck:unitarias')
-    const ci = parse(fs.readFileSync(path.join(raizRepo, '.github/workflows/ci-cd.yml'), 'utf8'))
-    const corre = (job: string) => ci.jobs[job].steps.map((p: Record<string, unknown>) => String(p.run ?? ''))
-    expect(corre('test-and-build')).toContain('npm run typecheck:integracion')
-    expect(corre('unit-tests')).toContain('npm run typecheck:unitarias')
-    expect(ci.jobs['deploy-production'].needs).toEqual(expect.arrayContaining(['test-and-build', 'unit-tests']))
-    const grupos = [pkg.scripts['typecheck:integracion'], pkg.scripts['typecheck:unitarias']].map(String)
-    const partes = grupos.flatMap(g => [...g.matchAll(/NODE_OPTIONS='--max-old-space-size=(\d+)' tsc --noEmit --diagnostics -p (\S+)/g)])
-    expect(partes.length).toBeGreaterThanOrEqual(4)
-    // Cada parte corre en su propio proceso, una tras otra (`&&`), con el mismo tope de memoria y su «Memory used» en el log.
-    expect(grupos.flatMap(g => g.split(' && '))).toHaveLength(partes.length)
-    for (const [, tope, archivo] of partes) {
-      expect(tope).toBe('14336')
-      const cfg = JSON.parse(fs.readFileSync(path.join(raizRepo, archivo), 'utf8'))
-      // Las mismas reglas que tsconfig.json: una parte sólo elige QUÉ archivos, nunca cómo se revisan.
-      expect(cfg.extends).toBe('./tsconfig.json')
-      expect(Object.keys(cfg.compilerOptions).sort()).toEqual(['incremental', 'tsBuildInfoFile'])
-    }
-    const todos = archivos('tsconfig.json')
-    expect(todos.length).toBeGreaterThan(1000)
-    const porParte = partes.map(([, , archivo]) => new Set(archivos(archivo)))
+    const oficial = leer('tsconfig.json')
+    expect(oficial.archivos.length).toBeGreaterThan(1000)
+    expect(leer('tsconfig.ts7.json')).toEqual(oficial)
+
+    // Cada parte sólo elige QUÉ archivos; juntas revisan todos, y ninguna prueba dos veces.
     const veces = new Map<string, number>()
-    for (const parte of porParte) for (const f of parte) veces.set(f, (veces.get(f) ?? 0) + 1)
-    // Juntas, ni uno de más ni uno de menos.
-    expect([...veces.keys()].sort()).toEqual([...todos].sort())
-    const deTests = (f: string) => f.startsWith('tests/')
-    expect(todos.filter(f => deTests(f) && veces.get(f) !== 1)).toEqual([])
-    expect(todos.filter(f => !deTests(f) && veces.get(f) !== porParte.length)).toEqual([])
+    for (const parte of partes) {
+      const { archivos, reglas } = leer(parte)
+      expect(ts.readConfigFile(path.join(raizRepo, parte), ts.sys.readFile).config.extends).toBe('./tsconfig.ts7.json')
+      expect(reglas).toEqual({})
+      for (const f of archivos) veces.set(f, (veces.get(f) ?? 0) + 1)
+    }
+    expect([...veces.keys()].sort()).toEqual(oficial.archivos)
+    expect([...veces].filter(([f, n]) => f.startsWith('tests/') && n !== 1)).toEqual([])
   })
 })

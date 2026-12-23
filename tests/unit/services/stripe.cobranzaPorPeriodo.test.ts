@@ -13,6 +13,7 @@ const mockInvoicesRetrieve = jest.fn()
 const mockSubRetrieve = jest.fn()
 const mockSubUpdate = jest.fn()
 const mockSubList = jest.fn()
+const mockPiUpdate = jest.fn()
 const mockInvoiceUpdate = jest.fn()
 const mockInvoiceVoid = jest.fn()
 jest.mock('stripe', () =>
@@ -28,6 +29,7 @@ jest.mock('stripe', () =>
       update: (...a: unknown[]) => mockSubUpdate(...a),
       list: (...a: unknown[]) => mockSubList(...a),
     },
+    paymentIntents: { update: (...a: unknown[]) => mockPiUpdate(...a) },
     billingPortal: { sessions: { create: jest.fn().mockResolvedValue({ url: 'https://portal.test' }) } },
   })),
 )
@@ -88,6 +90,7 @@ beforeEach(() => {
   mockInvoicesRetrieve.mockReset().mockResolvedValue(factura())
   mockSubRetrieve.mockReset().mockResolvedValue({ id: 'sub_1', status: 'past_due', items: { data: [] } })
   mockSubUpdate.mockReset().mockResolvedValue({})
+  mockPiUpdate.mockReset().mockResolvedValue({})
   prismaMock.venueFeature.findFirst.mockResolvedValue(fila() as never)
   prismaMock.venueFeature.updateMany.mockReset().mockResolvedValue({ count: 1 } as never)
   jest.spyOn(emailService, 'sendPaymentFailedEmail').mockResolvedValue(true)
@@ -351,10 +354,68 @@ describe('ya suspendida por la fecha: un 4.º intento tardío no la vuelve a sel
 
 // Medido en Stripe de prueba (21-dic-2026): sin esto, pagar con otra tarjeta dejaba la vieja en la suscripción y el mes siguiente fallaba.
 describe('la tarjeta con la que paga se queda para el plan', () => {
+  const EN_LA_SUSCRIPCION = { payment_settings: { save_default_payment_method: 'on_subscription' } }
+  const EN_SU_COBRO = { setup_future_usage: 'off_session' }
+  /** La factura de la renovación rechazada, con su cobro. */
+  const porPagar = (cobro: string, over: Record<string, unknown> = {}) => ({
+    id: `in_${cobro}`,
+    status: 'open',
+    confirmation_secret: { type: 'payment_intent', client_secret: `${cobro}_secret_x` },
+    ...over,
+  })
+  const debe = (id: string, latest_invoice: unknown, over: Record<string, unknown> = {}) => ({
+    id,
+    status: 'past_due',
+    items: { data: [] },
+    latest_invoice,
+    ...over,
+  })
+
   it.each([1, 2, 3])('🔴 en el intento %s se le pide a Stripe que la guarde en la suscripción', async intento => {
     pagadas = [pagada(169900)]
     await handlePaymentFailure('sub_1', intento, INVOICE)
-    expect(mockSubUpdate).toHaveBeenCalledWith('sub_1', { payment_settings: { save_default_payment_method: 'on_subscription' } })
+    expect(mockSubUpdate).toHaveBeenCalledWith('sub_1', EN_LA_SUSCRIPCION)
+  })
+
+  // Medido en Stripe de prueba (23-dic-2026): con una predeterminada en su cuenta, lo de la suscripción no basta.
+  it('🔴 si su cuenta ya tiene una predeterminada no basta con eso: también se pide en el cobro de la factura abierta', async () => {
+    pagadas = [pagada(169900)]
+    mockSubRetrieve.mockResolvedValue(debe('sub_1', porPagar('pi_1')))
+    await handlePaymentFailure('sub_1', 1, INVOICE)
+    expect(mockSubRetrieve).toHaveBeenCalledWith('sub_1', { expand: ['latest_invoice.confirmation_secret'] })
+    expect(mockSubUpdate.mock.calls).toEqual([['sub_1', EN_LA_SUSCRIPCION]])
+    expect(mockPiUpdate.mock.calls).toEqual([['pi_1', EN_SU_COBRO]])
+  })
+
+  it('con la suscripción ya pidiéndolo no se repite, pero lo del cobro sí', async () => {
+    pagadas = [pagada(169900)]
+    mockSubRetrieve.mockResolvedValue(debe('sub_1', porPagar('pi_1'), EN_LA_SUSCRIPCION))
+    await handlePaymentFailure('sub_1', 1, INVOICE)
+    expect(mockSubUpdate).not.toHaveBeenCalled()
+    expect(mockPiUpdate.mock.calls).toEqual([['pi_1', EN_SU_COBRO]])
+  })
+
+  it.each([
+    ['su última factura ya está pagada', porPagar('pi_1', { status: 'paid' })],
+    ['no tiene factura', null],
+    ['su factura abierta no trae cobro', porPagar('pi_1', { confirmation_secret: null })],
+  ])('%s → no se toca ningún cobro', async (_caso, factura) => {
+    pagadas = [pagada(169900)]
+    mockSubRetrieve.mockResolvedValue(debe('sub_1', factura))
+    await handlePaymentFailure('sub_1', 1, INVOICE)
+    expect(mockSubUpdate.mock.calls).toEqual([['sub_1', EN_LA_SUSCRIPCION]])
+    expect(mockPiUpdate).not.toHaveBeenCalled()
+  })
+
+  it('🔴 si Stripe rechaza lo del cobro, la cobranza (gracia y correo) y la página de pagos siguen', async () => {
+    pagadas = [pagada(169900)]
+    mockSubRetrieve.mockResolvedValue(debe('sub_1', porPagar('pi_1')))
+    mockSubList.mockResolvedValue({ data: [debe('sub_1', porPagar('pi_1'))] })
+    mockPiUpdate.mockRejectedValue(new Error('Stripe 503'))
+    await handlePaymentFailure('sub_1', 1, INVOICE)
+    expect(datos()?.gracePeriodEndsAt).toEqual(expect.any(Date))
+    expect(emailService.sendPaymentFailedEmail).toHaveBeenCalledTimes(1)
+    await expect(createCustomerPortalSession('cus_1', 'https://panel')).resolves.toBe('https://portal.test')
   })
 
   it('si Stripe lo rechaza, la cobranza sigue: gracia y correo', async () => {
@@ -365,16 +426,32 @@ describe('la tarjeta con la que paga se queda para el plan', () => {
     expect(emailService.sendPaymentFailedEmail).toHaveBeenCalledTimes(1)
   })
 
-  it('🔴 al abrir «Actualizar método de pago» se vuelve a pedir, sólo a las que no lo traen', async () => {
+  it('🔴 al abrir «Actualizar método de pago» se vuelve a pedir: en la suscripción sólo si no lo trae, en su cobro siempre', async () => {
     mockSubList.mockResolvedValue({
       data: [
-        { id: 'sub_1', payment_settings: { save_default_payment_method: 'off' } },
-        { id: 'sub_2', payment_settings: { save_default_payment_method: 'on_subscription' } },
+        debe('sub_1', porPagar('pi_1'), { payment_settings: { save_default_payment_method: 'off' } }),
+        debe('sub_2', porPagar('pi_2'), EN_LA_SUSCRIPCION),
       ],
     })
     await expect(createCustomerPortalSession('cus_1', 'https://panel')).resolves.toBe('https://portal.test')
-    expect(mockSubList).toHaveBeenCalledWith({ customer: 'cus_1', status: 'past_due', limit: 100 }) // sólo las que deben
-    expect(mockSubUpdate.mock.calls).toEqual([['sub_1', { payment_settings: { save_default_payment_method: 'on_subscription' } }]])
+    expect(mockSubList).toHaveBeenCalledWith({
+      customer: 'cus_1',
+      status: 'past_due', // sólo las que deben
+      limit: 100,
+      expand: ['data.latest_invoice.confirmation_secret'],
+    })
+    expect(mockSubUpdate.mock.calls).toEqual([['sub_1', EN_LA_SUSCRIPCION]])
+    expect(mockPiUpdate.mock.calls).toEqual([
+      ['pi_1', EN_SU_COBRO],
+      ['pi_2', EN_SU_COBRO],
+    ])
+  })
+
+  it('debe dos y Stripe falla con la primera → a la segunda se le pide igual', async () => {
+    mockSubList.mockResolvedValue({ data: [debe('sub_1', porPagar('pi_1')), debe('sub_2', porPagar('pi_2'))] })
+    mockSubUpdate.mockRejectedValueOnce(new Error('Stripe 503'))
+    await createCustomerPortalSession('cus_1', 'https://panel')
+    expect(mockPiUpdate.mock.calls).toEqual([['pi_2', EN_SU_COBRO]])
   })
 
   it('si Stripe no contesta ese ajuste, la página de pagos se abre igual', async () => {
@@ -383,13 +460,13 @@ describe('la tarjeta con la que paga se queda para el plan', () => {
   })
 
   it('🔴 «Predeterminado» en el panel: la suscripción del plan suelta su tarjeta propia', async () => {
-    await cobrarConLaPredeterminada('sub_1')
+    await expect(cobrarConLaPredeterminada('sub_1')).resolves.toBe(true)
     expect(mockSubUpdate.mock.calls).toEqual([['sub_1', { default_payment_method: '' }]])
   })
 
   it('🔴 Codex cobranza r2 #2: su plan ya terminó en Stripe → no se toca (Stripe lo rechazaría y el botón fallaría)', async () => {
     mockSubRetrieve.mockResolvedValue({ id: 'sub_1', status: 'canceled', items: { data: [] } })
-    await cobrarConLaPredeterminada('sub_1')
+    await expect(cobrarConLaPredeterminada('sub_1')).resolves.toBe(false)
     expect(mockSubUpdate).not.toHaveBeenCalled()
   })
 })

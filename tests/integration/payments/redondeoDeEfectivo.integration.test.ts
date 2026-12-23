@@ -534,7 +534,8 @@ describe('cajón · redondeo de efectivo en la sesión, el POS y el DASHBOARD', 
     const [pago] = await pagosDe(o.id)
     await prisma.cashDrawerEvent.deleteMany({ where: { venueId: n.venueId, sessionId: n.caja, type: 'CASH_SALE' } })
 
-    const pendientes = await reconciliador.findUnpostedCashPayments(new Date(Date.now() - 86_400_000), new Date(), 200)
+    // Desde SU pago: la base es de todos los archivos, y el lote trae primero lo más viejo que otros dejaron sin caja (tope de 200).
+    const pendientes = await reconciliador.findUnpostedCashPayments(pago.createdAt, new Date(), 200)
     const fila = pendientes.find(p => p.id === pago.id)
     expect(fila).toBeDefined()
     expect(await reconciliador.postSale(fila!)).toBe('POSTED')

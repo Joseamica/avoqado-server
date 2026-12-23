@@ -8,7 +8,7 @@ requiredPermissions:
   - customers:read
   - customers:create
 sourceRepo: avoqado-web-dashboard
-sourceRef: 7d407adffccfccdff2864ba45c39053d73f1a623
+sourceRef: ab32cca096e73a3a1531957bf5f49c4a56813ab0
 browserTested: 2026-12-22
 keywords:
   - importar clientes
@@ -44,14 +44,14 @@ Primero crea en Avoqado los paquetes que vas a asignar, en *Paquetes de Crédito
 - No se cobra nada, no cuenta como venta y a tus clientes no les llega ningún correo ni WhatsApp.
 - Si el cliente ya existe con ese teléfono, se le agrega el paquete a su ficha; no se crea otra ni se cambian sus datos.
 - Si alguien tiene dos paquetes, va en dos renglones.
-- Un paquete que ya venció o sin clases no se agrega: el cliente sí entra y sale en *Sin su paquete*. Si le diste más días, escribe la fecha en *Vence el* y vuelve a subirlo.
+- Un paquete que ya venció o sin clases (o créditos) no se agrega: el cliente sí entra y sale en *Sin su paquete*. Si le diste más días, escribe la fecha en *Vence el* y vuelve a subirlo.
 - En la ficha del cliente y en *Compras*, el paquete dice «Traído de otro sistema».
 - Caben hasta 1,000 renglones por archivo. Si tienes más, súbelo en partes.
 
 ## Problemas frecuentes
 
 - «No existe el paquete «…»»: escríbelo igual que en *Paquetes de Créditos*, o créalo primero y toca *Revisar otra vez*.
-- «Este paquete lleva cuentas separadas por clase»: el paquete tiene más de un renglón (por ejemplo, uno por clase) y por ahora esos no se importan, salvo que todos sean *Ilimitado*. Si en realidad es un total para varias clases (8 en cualquiera), en *Paquetes de Créditos* edítalo: borra los demás renglones y, en el que queda, marca todas las clases y escribe la cantidad total; luego toca *Revisar otra vez*. Si no, deja vacías las columnas del paquete para traer sólo a la persona.
+- «Este paquete lleva cuentas separadas por clase» (o «por producto»): el paquete tiene más de un renglón (por ejemplo, uno por clase) y por ahora esos no se importan, salvo que todos sean *Ilimitado*. Si en realidad es un total para varias clases (8 en cualquiera), en *Paquetes de Créditos* edítalo: borra los demás renglones y, en el que queda, marca todas las clases y escribe la cantidad total; luego toca *Revisar otra vez*. Si no, deja vacías las columnas del paquete para traer sólo a la persona.
 - «No encontramos las columnas Nombre y Teléfono»: usa el formato que se descarga ahí, sin cambiar los títulos.
 - «Se cortó la conexión»: toca *Seguir donde se quedó*. Lo que ya había entrado no se repite.
 - «Ya hay otra «…», con el teléfono …. ¿Es otra persona?»: si de verdad es otra, pon la palomita. Si es la misma, no la pongas: el teléfono debe ser igual en los dos lados. Si el bueno es el de tu Excel, cámbialo en su ficha y toca *Revisar otra vez*; si el bueno es el de la ficha, corrígelo en tu Excel.

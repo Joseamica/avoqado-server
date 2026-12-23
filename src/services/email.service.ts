@@ -433,7 +433,7 @@ export interface PlanFreeTrialEndingEmailData {
   idempotencyKey?: string
   /**
    * D3: Facturación del negocio, cuando todavía puede quedarse con su plan poniendo la tarjeta (primer cobro al terminar la
-   * prueba). Sin ella (le quedan menos de 3 días), el botón escribe a hola@avoqado.io como antes.
+   * prueba). Sin ella (le quedan menos de 3 días, o ya se abrieron los planes nuevos), el botón escribe a hola@avoqado.io como antes.
    */
   billingUrl?: string
   /**
@@ -596,6 +596,14 @@ export interface SpeiReminderEmailData extends TerminalOrderEmailData {
 export interface SerialAssignmentRequestEmailData extends TerminalOrderEmailData {
   serialAssignmentUrl: string
   adminUiUrl: string
+  /** Pagó sin tener aprobados sus documentos: todavía no se envía. */
+  esperaDocumentos?: boolean
+  /** Ya estaba pagado y se acaban de aprobar sus documentos: ya se puede enviar. */
+  documentosAprobados?: boolean
+  /** Documentos aprobados, pero todavía no debe salir (negocio suspendido, cobro en disputa): por qué. */
+  noEnviar?: string
+  /** El negocio todavía no tiene cuenta de cobro: sus papeles van al procesador DESPUÉS de aprobarlos. */
+  sinCuenta?: boolean
 }
 
 interface TpvFeedbackEmailData {
@@ -2647,10 +2655,15 @@ Avoqado Dashboard
    * Send payment confirmation email to customer after a TPV Shop order is paid.
    * Sent to order.contactEmail after the Stripe checkout.session.completed webhook (or SPEI confirmation) flips the order to PAID.
    */
-  async sendTerminalOrderPaymentConfirmed(data: TerminalOrderEmailData): Promise<boolean> {
+  async sendTerminalOrderPaymentConfirmed(
+    data: TerminalOrderEmailData & { subirDocumentosUrl?: string; subirDocumentosBoton?: string },
+  ): Promise<boolean> {
     const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, items } = data
     const subject = `✅ Pago confirmado ${order.orderNumber}`
+    const queSigue = data.subirDocumentosUrl
+      ? 'Recibimos tu pago. Enviamos tu terminal en cuanto aprobemos tus documentos. Si no los aprobamos, te devolvemos todo tu dinero.'
+      : 'Recibimos tu pago. Te avisamos cuando enviemos tu terminal, con su número de serie.'
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const fmtMx = (cents: number) =>
       `$${(cents / 100).toLocaleString('es-MX', {
@@ -2687,9 +2700,14 @@ Avoqado Dashboard
     </div>
     <div style="background: #ecfdf5; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
       <p style="font-size: 14px; color: #065f46; margin: 0;">
-        Recibimos tu pago. Te avisamos cuando enviemos los terminales con sus números de serie.
+        ${queSigue}
       </p>
     </div>
+    ${
+      h.subirDocumentosUrl
+        ? `<div style="margin-bottom: 24px;"><a href="${h.subirDocumentosUrl}" style="display: inline-block; background: #000; color: #fff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">${h.subirDocumentosBoton ?? 'Activar mis cobros'}</a></div>`
+        : ''
+    }
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600; color: #000;">Resumen</h3>
       <table cellpadding="0" cellspacing="0" style="width: 100%;">
@@ -2716,7 +2734,7 @@ Avoqado Dashboard
       items.map(i => `${i.productName} × ${i.quantity}: ${fmtMx(i.unitPriceCents * i.quantity)}`).join('\n') +
       `\n\nSubtotal: ${fmtMx(order.subtotalCents)}\nIVA (16%): ${fmtMx(order.taxCents)}\nTotal: ${fmtMx(order.totalCents)}\n` +
       (order.stripeReceiptUrl ? `\nRecibo: ${order.stripeReceiptUrl}\n` : '') +
-      `\nTe avisamos cuando enviemos los terminales.\n\nAvoqado`
+      `\n${queSigue}\n${data.subirDocumentosUrl ? `${data.subirDocumentosBoton ?? 'Activar mis cobros'}: ${data.subirDocumentosUrl}\n` : ''}\nAvoqado`
 
     return this.sendEmail({ to: order.contactEmail, subject, html, text })
   }
@@ -2733,8 +2751,26 @@ Avoqado Dashboard
       return false
     }
 
-    const { order, items, serialAssignmentUrl, adminUiUrl } = data
-    const subject = `💰 Asigna números de serie — ${order.orderNumber}`
+    const { order, items, serialAssignmentUrl, adminUiUrl, esperaDocumentos } = data
+    // La terminal se paga desde el día 1 y se envía al aprobar los documentos (hz:7ec64f51:D2): el correo dice en cuál caso va.
+    const titulo = esperaDocumentos
+      ? 'Pedido pagado: todavía no lo envíes'
+      : data.noEnviar
+        ? 'Documentos aprobados, pero todavía no envíes la terminal'
+        : data.documentosAprobados
+          ? 'Documentos aprobados: ya puedes enviar la terminal'
+          : 'Pedido pagado: asigna los números de serie'
+    // Una devolución por SPEI se hace desde el banco y no cambia el pedido: aquí se pregunta antes de enviar. La de tarjeta la dice Stripe.
+    const ojoDevolucion = data.documentosAprobados && order.paymentMethod === 'SPEI' ? ' Si ya le devolviste el dinero, no la envíes.' : ''
+    const ojoCuenta = data.sinCuenta
+      ? ' Todavía no tiene cuenta de cobros: va con el procesador de esa marca (PAX con Blumon, NexGo con AngelPay) y sin ella la terminal no cobra con tarjeta.'
+      : ''
+    const queHacer = data.noEnviar
+      ? data.noEnviar
+      : esperaDocumentos
+        ? 'Este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega otro correo para enviarla. Si no se aprueban, hay que devolverle todo su dinero.'
+        : `Asigna los números de serie de las terminales que vas a enviar. El cliente recibe el aviso solo.${ojoDevolucion}${ojoCuenta}`
+    const subject = `${esperaDocumentos || data.noEnviar ? '⏳' : '💰'} ${titulo} (${order.orderNumber})`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const fmtMx = (cents: number) =>
       `$${(cents / 100).toLocaleString('es-MX', {
@@ -2754,7 +2790,7 @@ Avoqado Dashboard
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Asigna serials ${h.order.orderNumber}</title></head>
+<html><head><meta charset="utf-8"><title>${titulo}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -2762,11 +2798,11 @@ Avoqado Dashboard
       <span style="font-size: 18px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
     </div>
     <div style="padding-bottom: 24px;">
-      <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400;">Pedido pagado — Asigna serials</h1>
+      <h1 style="margin: 0 0 8px 0; font-size: 28px; font-weight: 400;">${titulo}</h1>
       <p style="margin: 0; font-size: 16px; color: #666;">${h.order.orderNumber} · ${h.order.contactName}</p>
     </div>
     <div style="background: #fef3c7; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
-      <p style="font-size: 14px; color: #92400e; margin: 0;"><strong>Acción requerida:</strong> Asigna los números de serie de los dispositivos a enviar y se notifica automáticamente al cliente.</p>
+      <p style="font-size: 14px; color: #92400e; margin: 0;">${queHacer}</p>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Productos a asignar</h3>
@@ -2777,9 +2813,13 @@ Avoqado Dashboard
       <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Envío a</h3>
       <p style="font-size: 14px; margin: 0;"><strong>${h.order.contactName}</strong><br>${h.order.shippingAddress}${h.order.shippingAddress2 ? `, ${h.order.shippingAddress2}` : ''}<br>${h.order.shippingCity}, ${h.order.shippingState} ${h.order.shippingZip}<br>${h.order.shippingCountry}<br><br>Teléfono: ${h.order.contactPhone}<br>Email: ${h.order.contactEmail}</p>
     </div>
-    <div style="text-align: center; margin-bottom: 24px;">
+    ${
+      esperaDocumentos
+        ? ''
+        : `<div style="text-align: center; margin-bottom: 24px;">
       <a href="${h.serialAssignmentUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Asignar números de serie</a>
-    </div>
+    </div>`
+    }
     <div style="text-align: center; margin-bottom: 32px;">
       <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
     </div>
@@ -2791,9 +2831,9 @@ Avoqado Dashboard
 </body></html>`
 
     const text =
-      `Pedido pagado — ${order.orderNumber}\n\n` +
+      `${titulo} (${order.orderNumber})\n\n${queHacer}\n\n` +
       items.map(i => `${i.productName} × ${i.quantity}`).join('\n') +
-      `\n\nTotal: ${fmtMx(order.totalCents)}\nCliente: ${order.contactName} <${order.contactEmail}>\nTeléfono: ${order.contactPhone}\n\nEnvío: ${order.shippingAddress}, ${order.shippingCity}, ${order.shippingState}, ${order.shippingZip}\n\nAsignar serials: ${serialAssignmentUrl}\nAdmin UI:        ${adminUiUrl}\n`
+      `\n\nTotal: ${fmtMx(order.totalCents)}\nCliente: ${order.contactName} <${order.contactEmail}>\nTeléfono: ${order.contactPhone}\n\nEnvío: ${order.shippingAddress}, ${order.shippingCity}, ${order.shippingState}, ${order.shippingZip}\n\n${esperaDocumentos ? '' : `Asignar números de serie: ${serialAssignmentUrl}\n`}Ver el pedido en el SUPERADMIN: ${adminUiUrl}\n`
 
     return this.sendEmail({ to: adminEmail, subject, html, text })
   }
@@ -5023,6 +5063,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
       validUntilIso: string | null
       /** hz:79185340:D6: sin fecha pero con días, la compra no ha empezado: sus días corren desde su primera clase. */
       daysFromFirstClass?: number | null
+      /** hz:05efe1a4:D2: lo que se reserva con el paquete (`palabrasDelPaquete`); sin él no se sabe y se dicen las dos. */
+      reserva?: 'clase' | 'cita' | 'clase o cita'
       /** Confirmation code for the purchase (CreditPackPurchase.id or similar). */
       purchaseRef: string
       /** Clave de Resend (`creditpack-receipt:<purchaseId>`): un solo recibo por compra aunque se intente dos veces. */
@@ -5050,7 +5092,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
           })}`
         })()
       : data.daysFromFirstClass
-        ? `Empieza en tu primera clase · ${data.daysFromFirstClass} ${data.daysFromFirstClass === 1 ? 'día' : 'días'}`
+        ? `Empieza en tu primera ${data.reserva ?? 'clase o cita'} · ${data.daysFromFirstClass} ${data.daysFromFirstClass === 1 ? 'día' : 'días'}`
         : 'Sin fecha de vencimiento'
 
     const itemsHtml = h.itemLines.map(line => `<li style="font-size: 15px; color: #000; margin: 0 0 6px 0;">${line}</li>`).join('')
