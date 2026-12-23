@@ -356,6 +356,8 @@ const overrideLimiters = [overrideIpRateLimiter, overrideVenueRateLimiter]
 /**
  * Tope de VOLUMEN de autorizaciones por negocio: 120 cada 15 min en producción (hz:1c2e2347:D7). Cuenta TODAS, salgan como salgan,
  * y nunca devuelve: por eso va primero y le basta el almacén de la librería. La declaración con PIN no pasa por aquí.
+ * Además, al final su 429 dejaría gastado el intento de la IP y del negocio. El costo de ir primero: una IP ya bloqueada que insista
+ * 120 veces cierra las autorizaciones de ese negocio hasta que acabe la ventana.
  */
 const overrideVolumenRateLimiter: RateLimitRequestHandler = rateLimit({
   windowMs: RATE_LIMIT_CONFIG.VOLUMEN.windowMs,

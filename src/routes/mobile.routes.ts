@@ -1402,7 +1402,8 @@ router.get(
  * para ESE permiso y ESE venue. No ejecuta nada: el POS reintenta su request
  * original con el header `X-Permission-Override`.
  *
- * Mismo rate limit que el login por PIN (prod: 10/15 min por IP, 20 por venue).
+ * Mismo rate limit que el login por PIN (prod: 10/15 min por IP, 20 por venue)
+ * y 120 autorizaciones por negocio cada 15 min, salgan como salgan.
  */
 router.post(
   '/venues/:venueId/permission-overrides',
