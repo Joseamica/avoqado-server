@@ -351,6 +351,9 @@ export async function listCerradasRecientes(venueId: string, stationId?: string)
  * los que el SERVIDOR ya cerró: existen y el tablero activo de esa pantalla ya no los manda (archivados, v1 terminados, entregados o
  * con papel de respaldo). Un folio que el SERVIDOR no tiene nunca sale aquí: la caja puede seguir sin red. Sin ventana de tiempo,
  * porque la copia vive 12 h en la tablet y el barrido de las 4 a. m. cierra cientos a la vez; el tope lo pone la pregunta (100).
+ *
+ * hz:74e85c6b:D2: el aviso «salió en papel» que llegó antes que su venta todavía no cierra nada: no se sabe si se prepara por producto, y
+ * ahí el papel no quita la comanda de la pantalla. Con un abono se arma hasta que se liquida la cuenta: la cocina se quedaba sin ella.
  */
 export const KDS_FOLIOS_POR_PREGUNTA_MAX = 100
 
@@ -369,7 +372,7 @@ export async function listFoliosCerrados(
   // instante, así una comanda que nace en medio nunca sale como cerrada. Si alguna condición da desconocido (NULL), la fila no
   // sale: conservar una copia de más es el lado seguro.
   const filas = await prisma.kdsOrder.findMany({
-    where: { venueId, sourceKey: { in: pedidos }, NOT: activo },
+    where: { venueId, sourceKey: { in: pedidos }, NOT: activo, OR: [{ orderId: { not: null } }, { status: { not: KdsStatus.NEW } }] },
     select: { sourceKey: true },
     take: pedidos.length,
   })

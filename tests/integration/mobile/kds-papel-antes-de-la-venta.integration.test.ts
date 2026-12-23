@@ -1,14 +1,16 @@
 /**
  * hz:74e85c6b:D2 · El aviso «salió en papel» llega al servidor ANTES que la venta de mostrador: sin internet suben por colas distintas, y con
  * un abono la comanda se arma hasta que la cuenta queda pagada. Con preparación por producto la comanda conserva SU folio, el que la pantalla
- * de cocina recibió por el WiFi del local: con otro, la cocina la veía dos veces y lo que ya había marcado se rechazaba.
+ * de cocina recibió por el WiFi del local: con otro, la cocina la veía dos veces y lo que ya había marcado se rechazaba. Y mientras esa
+ * comanda no se arma, el aviso solo no la da por cerrada: la pantalla quitaba la tarjeta que le había llegado por el WiFi.
  *
  * Sin preparación por producto no cambia nada: `kds-armado.integration.test.ts` (B10, B13 y «una marca LISTO que llegó ANTES»).
  */
+import type { Prisma } from '@prisma/client'
 import { randomUUID } from 'crypto'
 import { runWithContext } from '@/observability/executionContext'
 import { authorKitchenTickets, markKitchenTicket } from '@/services/kds/kitchenTicketAuthoring.service'
-import { listKdsOrders } from '@/services/mobile/kds.mobile.service'
+import { listFoliosCerrados, listKdsOrders } from '@/services/mobile/kds.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
@@ -70,7 +72,7 @@ afterAll(async () => {
   if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
 })
 
-const renglon = (productId: string, externalId: string) => ({
+const renglon = (productId: string, externalId: string): Omit<Prisma.OrderItemUncheckedCreateWithoutOrderInput, 'id'> => ({
   productId,
   productName: productId === taco ? 'Taco' : 'Limonada',
   quantity: 1,
@@ -131,6 +133,8 @@ const comandas = async (orderId: string, externalId: string) =>
     tipo: k.orderType,
     productos: k.items.map(i => i.externalLineId),
   }))
+/** Lo que la pantalla pregunta por las comandas que sólo le llegaron por el WiFi: las que salen aquí las quita y las borra de su disco. */
+const cerradas = (...folios: string[]) => listFoliosCerrados(venueId, cocina, folios)
 const enElTablero = async (orderId: string) => (await listKdsOrders(venueId)).filter(k => k.orderId === orderId).map(k => k.sourceKey)
 
 it('sin internet: suben el papel, lo que marcó la cocina y al final la venta ⇒ una sola comanda, con su folio y lo marcado', async () => {
@@ -141,6 +145,7 @@ it('sin internet: suben el papel, lo que marcó la cocina y al final la venta �
   expect(await subir('pantalla', marca)).toEqual([
     expect.objectContaining({ status: 'RETRY', errorCode: 'PREPARATION_DEPENDENCY_PENDING' }),
   ])
+  expect(await cerradas(folio)).toEqual([])
 
   const venta = await nuevaVenta([renglon(taco, 'taco-1')], ext)
   await authorKitchenTickets({ venueId, orderId: venta.id, trigger: 'PAID' })
@@ -180,6 +185,7 @@ it('con internet y un abono: la cuenta ya existe cuando sale el papel de una est
   expect(await subir('pantalla', marca)).toEqual([
     expect.objectContaining({ status: 'RETRY', errorCode: 'PREPARATION_DEPENDENCY_PENDING' }),
   ])
+  expect(await cerradas(enCocina)).toEqual([]) // puede tardar: la cuenta se arma hasta que la liquidan
 
   await authorKitchenTickets({ venueId, orderId: venta.id, trigger: 'SWEEP' })
   expect(await subir('pantalla', marca)).toEqual([expect.objectContaining({ status: 'ACKED' })])
@@ -192,6 +198,21 @@ it('con internet y un abono: la cuenta ya existe cuando sale el papel de una est
     ]),
   )
   expect((await enElTablero(venta.id)).sort()).toEqual([enCocina, enBarra].sort())
+
+  // Terminada de verdad (aquí o en otra pantalla), sí se cierra.
+  expect(await cerradas(enCocina)).toEqual([])
+  await prisma.kdsOrder.updateMany({ where: { venueId, sourceKey: enCocina }, data: { status: 'READY', kitchenDoneAt: new Date() } })
+  expect(await cerradas(enCocina)).toEqual([enCocina])
+})
+
+it('sin preparación por producto, el papel la sigue quitando de la pantalla en cuanto llega su venta', async () => {
+  const ext = randomUUID()
+  const folio = `sale:${ext}:${cocina}`
+  await subir('caja', salioEnPapel(folio, cocina))
+  expect(await cerradas(folio)).toEqual([])
+  const venta = await nuevaVenta([{ ...renglon(taco, 'taco-1'), serviceCourse: undefined }], ext)
+  await authorKitchenTickets({ venueId, orderId: venta.id, trigger: 'PAID' })
+  expect(await cerradas(folio)).toEqual([folio])
 })
 
 it('otro aviso de papel que cae a la mitad del armado espera, y ya no esconde la comanda', async () => {
@@ -223,6 +244,7 @@ it('un LISTO de la comanda entera que llegó antes se queda como estaba y la ven
   const ext = randomUUID()
   const folio = `sale:${ext}:${cocina}`
   await subir('pantalla', salioEnPapel(folio, cocina, 'BUMP'))
+  expect(await cerradas(folio)).toEqual([folio]) // otra pantalla de la estación también la quita, aunque la venta no haya llegado
   const venta = await nuevaVenta([renglon(taco, 'taco-1')], ext)
   await authorKitchenTickets({ venueId, orderId: venta.id, trigger: 'PAID' })
   expect((await comandas(venta.id, ext)).map(c => [c.folio === folio, c.estado, c.productos])).toEqual([
