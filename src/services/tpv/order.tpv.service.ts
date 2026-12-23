@@ -6,6 +6,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
 import { noSePuedeSeparar } from '../mobile/separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from '../mobile/separarCuenta/parteDelRenglon'
+import { separadaDe } from '../mobile/separarCuenta/unirPartes'
 import {
   cambiosDeOrdenExistente,
   decidirPrecios,
@@ -332,7 +333,15 @@ export async function getOrder(
   venueId: string,
   orderId: string,
   _orgId?: string,
-): Promise<Order & { amount_left: number; tableName: string | null; lastSplitType: string | null; noSePuedeSeparar?: string | null }> {
+): Promise<
+  Order & {
+    amount_left: number
+    tableName: string | null
+    lastSplitType: string | null
+    noSePuedeSeparar?: string | null
+    separadaDe?: Awaited<ReturnType<typeof separadaDe>>
+  }
+> {
   const order = await prisma.order.findUnique({
     where: {
       id: orderId,
@@ -468,16 +477,19 @@ export async function getOrder(
 
   logger.info(`🔍 [GET ORDER] paidItemIds: ${paidItemIds.length > 0 ? paidItemIds.join(', ') : 'none'}`)
 
-  // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte y por qué ésta no se puede separar, como en el POS. Si no se puede saber, no
-  // se dice ninguno de los dos (como un SERVIDOR anterior): nunca tumba la lectura con la que se cobra.
-  const [tarjeta, cobrado, porQueNo] = await Promise.all([
+  // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte, por qué ésta no se puede separar y de cuál salió, como en el POS. Si no se
+  // puede saber, no se dice nada de eso (como un SERVIDOR anterior): nunca tumba la lectura con la que se cobra.
+  const [tarjeta, cobrado, [porQueNo, salioDe]] = await Promise.all([
     conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
     cobradoParaLaTerminal(order),
-    noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () =>
-      summarizeRefunds(order.payments.filter(p => p.status === 'COMPLETED')).netPaidAmount.greaterThan(0),
-    ).catch(error => {
+    Promise.all([
+      noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () =>
+        summarizeRefunds(order.payments.filter(p => p.status === 'COMPLETED')).netPaidAmount.greaterThan(0),
+      ),
+      separadaDe(prisma, venueId, order),
+    ]).catch(error => {
       logger.warn(`⚠️ [GET ORDER] No se pudo saber si ${orderId} se puede separar; va sin decirlo`, { error })
-      return undefined
+      return [undefined, undefined]
     }),
   ])
   const partes = porQueNo === undefined ? null : partesDeLosRenglones(order)
@@ -490,6 +502,7 @@ export async function getOrder(
       return chargedTotal === undefined ? conParte : { ...conParte, chargedTotal }
     }),
     noSePuedeSeparar: porQueNo,
+    separadaDe: salioDe,
     // D15: cada descuento dice si quedó fijo al cobrar vales (Mesas pinta su «Quitar» en gris); el reparto no viaja.
     orderDiscounts: (order.orderDiscounts ?? []).map(({ taxReduction, isComp, loyaltyTransactionId, aplicacionId, ...descuento }) =>
       conMarcaDeVales(descuento),

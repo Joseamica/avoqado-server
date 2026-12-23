@@ -11,8 +11,9 @@ import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
-import { splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { nuevoRepartoDeCuenta, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
+import { applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import * as mesas from '@tests/__helpers__/mesaSeparada'
 
 const QUITA_LOS_DESCUENTOS =
@@ -170,6 +171,59 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
       const nueva = { ...m, orderId: await mesas.separarRefrescoYPozole(m) }
       expect(await leer(nueva)).toEqual({ partes: losOtros, total: 12_870, noSePuedeSeparar: null })
       expect(await leer(m)).toEqual({ partes: tacos, total: 11_880, noSePuedeSeparar: null })
+    })
+
+    it.each<[string, (m: Awaited<ReturnType<typeof mesas.mesa4>>, nueva: string) => Promise<unknown>]>([
+      ['deshecha', (m, nueva) => mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })],
+      ['juntada con «Fusionar cuentas»', (m, nueva) => mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true })],
+      ['ya pagada', (_m, nueva) => prisma.order.update({ where: { id: nueva }, data: { paymentStatus: 'PAID' } })],
+    ])(
+      'la cuenta que nació al separar dice de cuál salió, para ofrecer «Deshacer separación» en cualquier aparato; %s, ya no',
+      async (_como, cerrar) => {
+        const m = await mesas.mesa4()
+        const salioDe = async (orderId: string) => JSON.parse(JSON.stringify(await getOrder(m.venueId, orderId))).separadaDe
+        expect(await salioDe(m.orderId)).toBeNull() // una cuenta que nadie separó
+
+        const nueva = await mesas.separarRefrescoYPozole(m)
+        const original = await prisma.order.findUniqueOrThrow({ where: { id: m.orderId }, select: { orderNumber: true } })
+        expect(await salioDe(nueva)).toEqual({ orderId: m.orderId, ...original })
+        expect(await salioDe(m.orderId)).toBeNull() // la original no salió de ninguna
+
+        await cerrar(m, nueva)
+        expect(await salioDe(nueva)).toBeNull()
+      },
+    )
+
+    it('un descuento a un extra puesto en «Mesa 4 - 2» después de separar: cada parte sigue siendo lo que cobra, y dice por qué ya no se separa', async () => {
+      const m = await mesas.mesa4()
+      await mesas.delCatalogo(m.venueId, m.refresco, 'Café', 5)
+      const { id: groupId } = await prisma.modifierGroup.create({ data: { venueId: m.venueId, name: 'Leches' }, select: { id: true } })
+      const { id: avena } = await prisma.modifier.create({ data: { groupId, name: 'Avena', price: 15 }, select: { id: true } })
+      await prisma.orderItem.update({
+        where: { id: m.refresco },
+        data: { quantity: 2, unitPrice: 5, modifiers: { create: { modifierId: avena, name: 'Avena', quantity: 1, price: 15 } } },
+      })
+      const enLeches = await prisma.discount.create({
+        data: {
+          venueId: m.venueId,
+          name: '50 % en leches',
+          type: 'PERCENTAGE',
+          value: 50,
+          scope: 'MODIFIER',
+          targetModifierIds: [avena],
+          isStackable: true,
+        },
+        select: { id: true },
+      })
+      const orderId = await mesas.separarRefrescoYPozole(m)
+      expect(await applyPredefinedDiscount(m.venueId, orderId, enLeches.id, undefined)).toMatchObject({ success: true, amount: 15 })
+
+      // Café: $40 − $15 de la leche, su 10 % de cupón y su 10 % de servicio = $24.75; el Pozole, sus $89.10 de siempre.
+      const { partes, total, noSePuedeSeparar } = await leer({ ...m, orderId })
+      expect(partes).toEqual({ [m.refresco]: 2_475, [m.pozole]: 8_910 })
+      expect(total).toBe(11_385)
+      expect(noSePuedeSeparar).toBe(QUITA_LOS_DESCUENTOS)
+      await expect(splitOrderItems(m.venueId, orderId, [m.pozole], m.staffId)).rejects.toMatchObject({ message: noSePuedeSeparar })
     })
 
     it.each(NO_SE_SEPARA)('con %s dice por qué, con el mismo texto que contesta separar', async (_que, poner, texto) => {

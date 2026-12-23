@@ -35,6 +35,7 @@ jest.mock('@/utils/prismaClient', () => ({
     onlineOrder: { findFirst: jest.fn().mockResolvedValue(null) },
     // hz:14c40593:D4: con descuentos se pregunta si alguno es un premio (esa cuenta no se separa); aquí ninguno.
     stampReward: { findFirst: jest.fn().mockResolvedValue(null) },
+    separacionDeCuenta: { findFirst: jest.fn().mockResolvedValue(null) }, // ninguna salió de otra
   },
 }))
 
@@ -269,12 +270,14 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
       }),
     )
     const leer = async () => {
-      const { items, noSePuedeSeparar, amount_left }: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
-      return { parteCents: items[0].parteCents, noSePuedeSeparar, amount_left }
+      const { items, noSePuedeSeparar, separadaDe, amount_left }: any = await orderTpvService.getOrder(VENUE_ID, ORDER_ID)
+      return { parteCents: items[0].parteCents, noSePuedeSeparar, separadaDe, amount_left }
     }
-    expect(await leer()).toEqual({ parteCents: 10_300, noSePuedeSeparar: null, amount_left: 103 })
-    ;(prisma as any).stampReward.findFirst.mockRejectedValueOnce(new Error('se cayó la base'))
-    expect(await leer()).toEqual({ parteCents: null, noSePuedeSeparar: undefined, amount_left: 103 })
+    expect(await leer()).toEqual({ parteCents: 10_300, noSePuedeSeparar: null, separadaDe: null, amount_left: 103 })
+    for (const lectura of ['stampReward', 'separacionDeCuenta']) {
+      ;(prisma as any)[lectura].findFirst.mockRejectedValueOnce(new Error('se cayó la base'))
+      expect(await leer()).toEqual({ parteCents: null, noSePuedeSeparar: undefined, separadaDe: undefined, amount_left: 103 })
+    }
   })
 
   // REGRESSION TESTS — existing shape must survive untouched ────────────────

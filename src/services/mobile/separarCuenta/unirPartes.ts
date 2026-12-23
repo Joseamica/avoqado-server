@@ -1,13 +1,15 @@
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-import { Prisma, type OrderDiscount, type OrderServiceCharge, type SeparacionDeCuenta } from '@prisma/client'
+import { Prisma, type Order, type OrderDiscount, type OrderServiceCharge, type SeparacionDeCuenta } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import type { CentavosDelCargo } from '@/services/shared/cargoPorRenglones'
 import type { EsperadoDeUnir } from '@/services/shared/lugarEsperado'
 import { aCentavos, comoJson, esParteDePorcentaje, leerReparto, type RepartoDescuento } from '@/services/shared/repartoDescuento'
 import { tomarFilas } from '@/services/shared/usoDelDescuento'
+import { estadoDeLaCuenta } from '@/services/tpv/tarjetaDeLaCuenta'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { huellaDeLaCuentaEnTx } from './huellaDeLaCuenta'
 import { TOPE_DE_FILAS_AL_SEPARAR } from './separacionCuadra'
+import { respuestaGuardada } from './separarEnLaCola'
 
 /**
  * El camino de regreso de «Separar cuenta», sobre la unión de siempre (`mergeOrdersInTransaction`, que tiene los candados):
@@ -55,6 +57,22 @@ export async function laParejaSeparadaEnTx(
   }
   if (separacion.deshechaAt) throw new ConflictError('Esta separación ya se deshizo.', 'SEPARACION_YA_DESHECHA')
   return separacion
+}
+
+/** Al leer una cuenta abierta: de cuál salió, si esa separación no se ha deshecho. Si se puede deshacer lo contesta deshacer (hz:14c40593:D4). */
+export async function separadaDe(
+  db: Pick<Prisma.TransactionClient, 'separacionDeCuenta'>,
+  venueId: string,
+  cuenta: Pick<Order, 'id' | 'status' | 'paymentStatus'>,
+): Promise<{ orderId: string; orderNumber: string } | null> {
+  if (estadoDeLaCuenta(cuenta) !== 'ABIERTA') return null
+  const suya = await db.separacionDeCuenta.findFirst({
+    where: { newOrderId: cuenta.id, venueId, deshechaAt: null },
+    select: { respuesta: true },
+  })
+  if (!suya) return null
+  const { id: orderId, orderNumber } = respuestaGuardada(suya).source
+  return { orderId, orderNumber }
 }
 
 type LoDeAntes = {
