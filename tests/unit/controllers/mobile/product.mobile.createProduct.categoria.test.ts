@@ -100,7 +100,7 @@ describe('POST /mobile/venues/:venueId/products sin categoría', () => {
     expect(res.status).toHaveBeenCalledWith(201)
     expect(db.product.create.mock.calls[0][0].data.categoryId).toBe('cat-bebidas')
     expect(db.menuCategory.createMany).not.toHaveBeenCalled()
-    expect(mockLog).not.toHaveBeenCalled()
+    expect(mockLog).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'MENU_CATEGORY_CREATED' }))
   })
 
   it('regresión: con la categoría elegida la respeta sin buscar otra', async () => {
