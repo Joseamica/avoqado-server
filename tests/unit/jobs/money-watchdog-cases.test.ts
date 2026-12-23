@@ -30,6 +30,7 @@ jest.mock('@/utils/prismaClient', () => {
 })
 jest.mock('@/services/tpv/blumon-webhook.service', () => ({
   __esModule: true,
+  AVISO_DEL_MOTOR_SQL: 'e.motor',
   BLUMON_WEBHOOK_ERROR_REASONS: { ORPHANED: 'ORPHANED' },
 }))
 jest.mock('@/config/logger', () => ({
@@ -1041,6 +1042,8 @@ describe('detectores de fuentes: aprobado tardío y Blumon (hz:cf0cb7d8:D1, D3)'
     expect(sql).toContain(`e.status = 'ERROR'`)
     expect(sql).toContain(`LIKE 'blumon-tpv-%'`)
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m')
+    // hz:4583764e:D3: los de una venta del motor los abre su propia vuelta, a los 30 min.
+    expect(sql).toContain('AND e.motor IS NOT TRUE')
     expect(sql).toMatch(/LIMIT 1000/)
     expect(params).toEqual([casos.DIAS_DE_LOS_DETECTORES, 'ORPHANED', 'blumon-huerfano:', 'BLUMON_CHARGE_WITHOUT_PAYMENT'])
   })
