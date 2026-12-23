@@ -451,6 +451,27 @@ describe('paso 1 · KYC, traslado y carreras (Codex p12-r3)', () => {
     })
   })
 
+  // hz:446f6f48:D1: asignar procesador y aprobar deja ACTIVO a un negocio nuevo, y no reactiva a uno suspendido o cerrado.
+  it.each([
+    ['ONBOARDING', true, 'ACTIVE', true],
+    ['PENDING_ACTIVATION', true, 'ACTIVE', true],
+    ['ADMIN_SUSPENDED', false, 'ADMIN_SUSPENDED', false],
+    ['SUSPENDED', false, 'SUSPENDED', false],
+    ['CLOSED', false, 'CLOSED', false],
+  ] as const)('KYC con procesador en un negocio %s (active=%s) → %s', async (status, active, despues, activeDespues) => {
+    const venueId = await negocio(await org(`kyc ${status}`), `KYC ${status}`)
+    await prisma.venue.update({ where: { id: venueId }, data: { status, active, kycStatus: 'IN_REVIEW' } })
+    const cuentaNueva = await kyc(venueId)
+    creadas.cuentas.push(cuentaNueva.id)
+    expect(await prisma.venue.findUniqueOrThrow({ where: { id: venueId } })).toMatchObject({
+      status: despues,
+      active: activeDespues,
+      kycStatus: 'VERIFIED',
+      kycVerifiedBy: 'superadmin-kyc',
+    })
+    expect((await prisma.venuePaymentConfig.findUniqueOrThrow({ where: { venueId } })).primaryAccountId).toBe(cuentaNueva.id)
+  })
+
   it('trasladar un negocio que hereda cuentas: pide confirmar la cuenta nueva de la organización destino', async () => {
     const origen = await org('traslado origen')
     const destino = await org('traslado destino')
