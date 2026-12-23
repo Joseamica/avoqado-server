@@ -77,10 +77,10 @@ export interface ExecutionContext {
   /** El reloj del aparato al mandar la petición (`x-device-time`, epoch ms). Nunca se registra en el log (no está en la lista). */
   relojDelAparato?: number
   /**
-   * hz:nube0000:na45839e: cuándo se hizo en el aparato lo que se está aplicando (`horaDelToque`; `null` = no se supo) y desde cuándo se
-   * aplica. Lo estrena cada cobro y cada intento de la cola. Nunca se registra en el log (no está en la lista).
+   * hz:nube0000:na45839e: cuándo se hizo en el aparato lo que se está aplicando (`horaDelToque`; `null` = no se supo). Lo estrena cada
+   * cobro y cada intento de la cola. Nunca se registra en el log (no está en la lista).
    */
-  toque?: { hora: Date | null; desde: Date }
+  toque?: { hora: Date | null }
   /**
    * La app que llama, como se presenta (`x-device-platform`, `x-app-version`), recortado. Lo lee la cuenta del renglón por peso
    * (`importePorPeso.ts`) para dejar a iOS < 1.15.2 con la cuenta vieja. Nunca se registra en el log (no está en la lista).

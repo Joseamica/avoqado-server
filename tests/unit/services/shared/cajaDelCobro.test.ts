@@ -279,7 +279,6 @@ describe('prepararCajaDelCobro + la extensión', () => {
   })
 
   it('cada intento estrena su toque: el que llega sin hora no hereda la del anterior (hz:nube0000:na45839e)', () => {
-    const antes = new Date()
     runWithContext(ctx({ llegadaAt }), () => {
       const toque = (createdAtLocal: unknown) => {
         marcarCobroDeLaPeticion({ cajaDelCobro: null, deLaCola: true, createdAtLocal })
@@ -287,7 +286,6 @@ describe('prepararCajaDelCobro + la extensión', () => {
       }
       expect(toque(llegadaAt - 60_000)?.hora).toEqual(new Date(llegadaAt - 60_000))
       expect(toque(undefined)?.hora).toBeNull()
-      expect(getContext()!.toque!.desde.getTime()).toBeGreaterThanOrEqual(antes.getTime())
     })
   })
 })

@@ -5241,6 +5241,9 @@ model OrderItem {
 
   // Kitchen
   sentToKitchenAt DateTime?
+  /// Historial de cocina (hz:nube0000:na45839e): a qué hora se MANDÓ en el aparato, como `KdsOrder.sentAt`. `null` = llegó en línea
+  /// (vale `sentToKitchenAt`) o no se supo. No sale en ninguna respuesta (`serverOnlyOmit`): la pide por su nombre quien arma la comanda.
+  sentAt          DateTime?
   preparedAt      DateTime?
 
   // Print routing (PRINT_STATIONS): derived MIRROR of where/whether this line printed.

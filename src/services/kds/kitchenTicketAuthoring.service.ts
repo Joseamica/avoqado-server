@@ -45,8 +45,9 @@ export async function authorKitchenTickets(params: {
 }): Promise<{ ticketIds: string[] }> {
   const { venueId, orderId, trigger } = params
   const startedAt = new Date()
-  // Antes de cualquier `await`: a veces nadie espera este armado y el siguiente intento de la cola estrena el suyo.
-  const toque = getContext()?.toque
+  // Antes de cualquier `await`: a veces nadie espera este armado y el siguiente intento de la cola estrena el suyo. Sólo el de un cobro:
+  // lo de una ronda ya trae su hora en cada renglón, y lo que aquí no la traiga es de otro aparato.
+  const cobradoEn = trigger === 'PAID' ? getContext()?.toque?.hora : null
 
   const { routing, screens, sinComanda } = await estacionesDelNegocio(venueId)
   const preparationLine = await prisma.orderItem.findFirst({
@@ -178,6 +179,7 @@ export async function authorKitchenTickets(params: {
           notes: true,
           externalId: true,
           sentToKitchenAt: true,
+          sentAt: true,
           createdAt: true,
           serviceCourse: true,
           orderPromotionId: true,
@@ -243,6 +245,7 @@ export async function authorKitchenTickets(params: {
         notes: r.notes,
         externalId: r.externalId,
         sentToKitchenAt: r.sentToKitchenAt,
+        sentAt: r.sentAt,
         createdAt: r.createdAt,
         serviceCourse: r.serviceCourse,
         orderPromotionId: r.orderPromotionId,
@@ -275,11 +278,10 @@ export async function authorKitchenTickets(params: {
         )
           ? PREPARATION_VERSION
           : 0
-        // Una ronda que este armado sólo rescató conserva la hora en que se mandó. Lo que este intento acaba de mandar lleva la de su
-        // toque, y a lo sumado a un renglón que ya tenía comanda no le toca la vieja.
-        const deSuRonda = (l: KitchenLine) =>
-          l.sentToKitchenAt && !sentUnits.has(l.id) && !(toque && l.createdAt >= toque.desde) ? l.sentToKitchenAt : null
-        const sentAt = deSuRonda(plan.lines[0]) ?? toque?.hora ?? vigente.kitchenPendingAt ?? startedAt
+        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro. A lo sumado a un renglón que ya
+        // tenía comanda no le toca ninguna de las dos: las cantidades sólo se suben en línea.
+        const [l] = plan.lines
+        const sentAt = (sentUnits.has(l.id) ? null : (l.sentAt ?? l.sentToKitchenAt ?? cobradoEn)) ?? vigente.kitchenPendingAt ?? startedAt
         const cabecera = {
           venueId,
           stationId: plan.stationId,

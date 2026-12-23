@@ -239,8 +239,7 @@ describe('la hora del toque', () => {
   })
 
   describe('horaDeLaMarca de una comanda que entró a las 14:00, llegando a las 14:55', () => {
-    const marcar = (toque?: { hora: Date | null; desde: Date }) =>
-      en({ llegadaAt: a('14:55:00').getTime(), toque }, () => horaDeLaMarca(a('14:00:00')))
+    const marcar = (toque?: { hora: Date | null }) => en({ llegadaAt: a('14:55:00').getTime(), toque }, () => horaDeLaMarca(a('14:00:00')))
 
     it.each([
       ['la del toque', '14:09:00', '14:09:00'],
@@ -248,12 +247,12 @@ describe('la hora del toque', () => {
       ['hasta un minuto antes', '13:59:00', '14:00:00'],
       ['más de un minuto antes de entrar no es creíble: la llegada', '13:50:00', '14:55:00'],
     ])('%s', (_caso, hora, esperada) => {
-      expect(marcar({ hora: a(hora), desde: a('14:55:00') })).toEqual(a(esperada))
+      expect(marcar({ hora: a(hora) })).toEqual(a(esperada))
     })
 
     it('sin toque, o sin hora en el toque: la llegada', () => {
       expect(marcar()).toEqual(a('14:55:00'))
-      expect(marcar({ hora: null, desde: a('14:55:00') })).toEqual(a('14:55:00'))
+      expect(marcar({ hora: null })).toEqual(a('14:55:00'))
     })
   })
 })

@@ -1,5 +1,8 @@
 -- Historial de cocina (hz:nube0000:na45839e): la comanda y cada pieza guardan su hora cuando pasa, y lo cancelado queda en su propia tabla.
 -- Sólo agrega: el servidor anterior no lee ni escribe nada de esto. Se puede volver a correr.
+-- lock_timeout (molde 20261028100000): si una lectura larga tiene una de estas tablas, falla a los 5 s en vez de dejar las ventas formadas
+-- detrás. OrderItem va al final: su candado queda tomado hasta el COMMIT.
+SET LOCAL lock_timeout = '5s';
 
 -- AlterTable
 ALTER TABLE "KdsOrder" ADD COLUMN IF NOT EXISTS "sentAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -36,3 +39,6 @@ CREATE TABLE IF NOT EXISTS "KdsCancelledOrder" (
 
 -- CreateIndex
 CREATE INDEX IF NOT EXISTS "KdsCancelledOrder_venueId_sentAt_idx" ON "KdsCancelledOrder"("venueId", "sentAt");
+
+-- AlterTable
+ALTER TABLE "OrderItem" ADD COLUMN IF NOT EXISTS "sentAt" TIMESTAMP(3);

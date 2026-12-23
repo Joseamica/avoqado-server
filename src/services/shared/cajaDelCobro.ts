@@ -185,7 +185,7 @@ export function marcarCobroDeLaPeticion(cobro: {
     cajaDelCobroPedida: cobro.cajaDelCobro ?? undefined,
     deLaCola: cobro.deLaCola,
     cobroPreparado: undefined,
-    toque: { hora: horaDelToque(cobro.createdAtLocal), desde: new Date() },
+    toque: { hora: horaDelToque(cobro.createdAtLocal) },
   })
 }
 

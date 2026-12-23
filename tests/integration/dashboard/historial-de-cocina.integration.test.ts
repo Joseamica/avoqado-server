@@ -213,13 +213,14 @@ async function pedir(
         unitPrice: 0,
         taxAmount: 0,
         total: 0,
+        sentAt: entro,
         serviceCourse: sinTiempos ? undefined : (p.tiempo ?? INMEDIATO),
         modifiers: { create: p.modificadores?.map(name => ({ name, price: 0 })) },
       },
     })
     deLaCuenta.push(id)
   }
-  const { ticketIds } = await aLas(entro, () => authorKitchenTickets({ venueId, orderId, trigger: 'ROUND' }))
+  const { ticketIds } = await authorKitchenTickets({ venueId, orderId, trigger: 'ROUND' })
   expect(ticketIds).toHaveLength(1)
   const { id, sourceKey, items } = await prisma.kdsOrder.findUniqueOrThrow({ where: { id: ticketIds[0] }, include: { items: true } })
   const renglones = deLaCuenta.map(suyo => items.find(i => i.orderItemId === suyo)!.id)
@@ -733,9 +734,9 @@ describe('lo que se canceló de una comanda sin tiempos', () => {
     for (const cuantas of [51, 50]) {
       // Cada producto es de su propia ronda: una comanda por cada uno.
       const renglon = () => ({ orderId, productId, productName: 'Taco', quantity: 1, unitPrice: 0, taxAmount: 0, total: 0 })
-      const data = Array.from({ length: cuantas }, () => ({ ...renglon(), externalId: `sync:${randomUUID()}:0` }))
+      const data = Array.from({ length: cuantas }, () => ({ ...renglon(), externalId: `sync:${randomUUID()}:0`, sentAt: a('14:00') }))
       await prisma.orderItem.createMany({ data })
-      await aLas(a('14:00'), () => authorKitchenTickets({ venueId, orderId, trigger: 'ROUND' }))
+      await authorKitchenTickets({ venueId, orderId, trigger: 'ROUND' })
     }
     await cancelarLaCuenta({ orderId })
     expect(await leer({ pageSize: 1 })).toMatchObject({

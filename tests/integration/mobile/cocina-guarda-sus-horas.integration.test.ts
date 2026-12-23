@@ -8,6 +8,8 @@ import path from 'path'
 import type { Request, Response } from 'express'
 import type { Prisma } from '@prisma/client'
 import { listKdsOrders } from '@/controllers/mobile/kds.mobile.controller'
+import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
+import { addItemsToOrder as carritoDeLaTerminal, getOrder as cuentaEnLaTerminal } from '@/controllers/tpv/order.tpv.controller'
 import { runWithContext, type ExecutionContext } from '@/observability/executionContext'
 import { deleteDisposableDemoSession } from '@/services/cleanup/liveDemoCleanup.service'
 import { deleteStation } from '@/services/dashboard/printStation.dashboard.service'
@@ -16,10 +18,11 @@ import { ingestDeliveryOrder } from '@/services/delivery-channels/core/deliveryO
 import { releaseScheduledOrder } from '@/services/delivery-channels/core/releaseScheduledOrder.service'
 import type { NormalizedDeliveryOrder } from '@/services/delivery-channels/core/types'
 import { applyKitchenPreparation, finishPreparationTicket, recallPreparationTicket } from '@/services/kds/kitchenPreparation.service'
-import { authorKitchenTickets, retirarComandasDeVentaAnulada } from '@/services/kds/kitchenTicketAuthoring.service'
+import { authorKitchenTickets, retirarComandasDeVentaAnulada, tomarCandadoDeComandas } from '@/services/kds/kitchenTicketAuthoring.service'
 import { bumpKdsOrder, listRecentKdsOrders, recallKdsOrder, updateKdsOrderStatus } from '@/services/mobile/kds.mobile.service'
 import { cancelOrder, mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import { cajaDelCobroDelCuerpo, marcarCobroDeLaPeticion } from '@/services/shared/cajaDelCobro'
 import { moveOrderToTable } from '@/services/tpv/table.tpv.service'
 import prisma from '@/utils/prismaClient'
@@ -85,6 +88,7 @@ afterAll(async () => {
   await prisma.payment.deleteMany({ where: suyos })
   await prisma.inventoryPosting.deleteMany({ where: suyos })
   await prisma.order.deleteMany({ where: suyos })
+  await prisma.promotion.deleteMany({ where: suyos })
   await prisma.table.deleteMany({ where: suyos })
   await prisma.product.deleteMany({ where: suyos })
   await prisma.menuCategory.deleteMany({ where: suyos })
@@ -177,6 +181,47 @@ const cobrar = (orderId: string, cuerpo: { isOfflineReplay?: true; createdAtLoca
     cajaDelCobroDelCuerpo({ body: cuerpo } as Request, {} as Response, jest.fn())
     return payCashOrder(normal.venueId, orderId, { amount: 5000, staffId, idempotencyKey: randomUUID(), ...cuerpo })
   })
+
+type Ruta = (req: any, res: any, next: (fallo?: unknown) => void) => unknown
+/** El cuerpo con el que contesta una ruta con internet. */
+async function contesta(ruta: Ruta, orderId: string, body: object = {}) {
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+  await peticion(() =>
+    ruta({ params: { venueId: normal.venueId, orderId }, body }, res, fallo => {
+      throw fallo
+    }),
+  )
+  return res.json.mock.calls[0][0]
+}
+
+/** Tacos para una cuenta, con internet: la ronda del POS o el carrito de la terminal. */
+async function enLinea(ruta: Ruta, orderId: string, ...renglones: Record<string, unknown>[]) {
+  const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+  const items = (renglones.length ? renglones : [{}]).map(r => ({ productId: normal.taco, quantity: 1, ...r }))
+  return contesta(ruta, orderId, { items, version })
+}
+
+/**
+ * Cada paso guarda lo suyo y se queda esperando para armar: el candado de las comandas de la cuenta está tomado. Al soltarlo, el primero
+ * de la fila arma lo de todos, como cuando dos aparatos suben a la vez.
+ */
+async function todoLoArmaElPrimero(orderId: string, ...pasos: (() => Promise<unknown>)[]) {
+  const aparcada = aparcarLaSiguienteTransaccion(prisma)
+  const enFila: Promise<unknown>[] = [enEspera(prisma.$transaction(tx => tomarCandadoDeComandas(tx, orderId)))]
+  try {
+    const pids = [await aTiempo(aparcada.pid, 10_000, 'nadie tomó el candado de las comandas')]
+    for (const paso of pasos) {
+      enFila.push(enEspera(paso()))
+      const espera = await esperarBloqueado(prisma, { bloqueadoPor: [pids[0]], consulta: /pg_advisory_xact_lock/, excepto: pids })
+      expect(espera).not.toBeNull()
+      pids.push(espera!.pid)
+    }
+  } finally {
+    aparcada.soltar()
+    aparcada.restaurar()
+  }
+  await Promise.all(enFila)
+}
 
 const comandas = (orderId: string) =>
   prisma.kdsOrder.findMany({ where: { orderId }, include: { items: true }, orderBy: { sentAt: 'asc' }, take: 20 })
@@ -325,14 +370,122 @@ describe('a qué hora entró la comanda', () => {
     expect(comanda.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
   })
 
-  it('la pieza que se suma a un producto ya mandado entra a su hora, no a la de la primera vez', async () => {
+  it.each([
+    ['la que pidió primero', 35, 20],
+    ['la que pidió después', 20, 35],
+  ])('dos tabletas suben a la vez la ronda de la misma mesa y las arma %s: cada comanda lleva la hora de la suya', async (_cual, a, b) => {
+    const orderId = await cuentaDeMesa()
+    const [una, otra] = [hace(a), hace(b)]
+    await todoLoArmaElPrimero(
+      orderId,
+      () => cola([ronda(orderId, una, { quantity: 1 })]),
+      () => cola([ronda(orderId, otra, { quantity: 2 })], { deviceId: 'tablet-b' }),
+    )
+    expect(new Map((await comandas(orderId)).map(k => [k.items[0].quantity, k.sentAt]))).toEqual(
+      new Map([
+        [1, una],
+        [2, otra],
+      ]),
+    )
+  })
+
+  it('una ronda sin internet que arma otro aparato con internet lleva la hora en que se tocó', async () => {
+    const orderId = await cuentaDeMesa()
+    const [tocada, antes] = [hace(35), Date.now()]
+    await todoLoArmaElPrimero(
+      orderId,
+      () => enLinea(rondaDelPos, orderId, { quantity: 2 }),
+      () => cola([ronda(orderId, tocada)]),
+    )
+    const [sinInternet, conInternet] = await comandas(orderId)
+    expect([sinInternet.items[0].quantity, sinInternet.sentAt]).toEqual([1, tocada])
+    expect(conInternet.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
+  })
+
+  it('la pieza que se suma a un producto ya mandado no toma la hora de la primera vez ni la del cobro', async () => {
     const orderId = await venta()
     await authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'ROUND' })
     await prisma.orderItem.updateMany({ where: { orderId }, data: { quantity: 2, sentToKitchenAt: hace(20) } })
-    const cobrada = hace(4)
-    await cobrar(orderId, { isOfflineReplay: true, createdAtLocal: cobrada.getTime() })
-    expect((await comandas(orderId)).map(k => k.sentAt)).toContainEqual(cobrada)
-    expect(await comandas(orderId)).toHaveLength(2)
+    const antes = Date.now()
+    await cobrar(orderId, { isOfflineReplay: true, createdAtLocal: hace(4).getTime() })
+    const [, sumada] = await comandas(orderId)
+    expect(sumada.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
+  })
+
+  it.each([
+    ['suma a un producto ya mandado', { quantity: 2 }, 1],
+    ['agrega', { externalId: 'nuevo', quantity: 5 }, 5],
+  ])('lo que la terminal %s con internet entra al llegar, aunque lo arme una ronda de la cola', async (_que, renglon, piezas) => {
+    const orderId = await cuentaDeMesa()
+    const [primera, segunda] = [hace(50), hace(35)]
+    await cola([ronda(orderId, primera)])
+    const { externalId } = await prisma.orderItem.findFirstOrThrow({ where: { orderId } })
+    const antes = Date.now()
+    await todoLoArmaElPrimero(
+      orderId,
+      () => cola([ronda(orderId, segunda, { quantity: 3 })]),
+      () => enLinea(carritoDeLaTerminal, orderId, { externalId, ...renglon }),
+    )
+    const [a, b, deLaTerminal, ...mas] = await comandas(orderId)
+    expect([a, b, deLaTerminal, ...mas].map(k => k.items.map(i => i.quantity))).toEqual([[1], [3], [piezas]])
+    expect([a.sentAt, b.sentAt]).toEqual([primera, segunda])
+    expect(deLaTerminal.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
+  })
+
+  it('una ronda sin internet con un combo: todos sus renglones llevan la misma hora', async () => {
+    const { id: promotionId, groups } = await prisma.promotion.create({
+      data: {
+        venueId: normal.venueId,
+        name: 'Combo',
+        type: 'BUNDLE',
+        pricingMode: 'FIXED_TOTAL',
+        priceCents: 4500,
+        status: 'PUBLISHED',
+        daysOfWeek: [],
+        groups: { create: { name: 'Plato', displayOrder: 0, options: { create: { productId: normal.taco } } } },
+      },
+      include: { groups: { include: { options: true } } },
+    })
+    const selections = groups.map(g => ({ groupId: g.id, optionId: g.options[0].id }))
+    const items = [
+      { promotionRef: { promotionId, promotionInstanceId: randomUUID(), selections } },
+      { productId: normal.taco, quantity: 1 },
+      { customName: 'Salsa', customUnitPriceCents: 500, quantity: 1 },
+    ]
+    const orderId = await cuentaDeMesa()
+    const tocada = hace(25)
+    await cola([intento('ADD_ITEMS', { orderId, items }, tocada)])
+    const renglones = () =>
+      prisma.orderItem.findMany({ where: { orderId }, select: { sentAt: true }, orderBy: { createdAt: 'asc' }, take: 9 })
+    expect(await renglones()).toEqual(items.map(() => ({ sentAt: tocada })))
+    expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([tocada])
+
+    // Sin llave no llega nada de la cola; quien llame así al servicio guarda la hora igual, y sólo si es una ronda.
+    const otra = hace(5)
+    for (const esRonda of [true, false]) {
+      const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
+      const suelto = { productId: normal.taco, quantity: 1, notes: esRonda ? 'Ronda' : 'Carrito' }
+      await peticion(() => {
+        tocar(otra)
+        return addItemsToOrder(normal.venueId, orderId, [suelto], version, esRonda)
+      })
+    }
+    expect((await renglones()).slice(-2)).toEqual([{ sentAt: otra }, { sentAt: null }])
+  })
+
+  it('ni el POS ni la terminal reciben esa hora: contestan lo mismo que antes', async () => {
+    const orderId = await cuentaDeMesa()
+    await cola([ronda(orderId, hace(10))])
+    for (const respuesta of [
+      await enLinea(rondaDelPos, orderId),
+      await enLinea(carritoDeLaTerminal, orderId),
+      await contesta(cuentaEnLaTerminal, orderId),
+    ]) {
+      expect(respuesta.data.items.length).toBeGreaterThan(1)
+      expect(JSON.stringify(respuesta)).toContain('"sentToKitchenAt"')
+      expect(JSON.stringify(respuesta)).not.toContain('"sentAt"')
+    }
+    expect(await prisma.orderItem.count({ where: { orderId, sentAt: { not: null } } })).toBe(1)
   })
 
   it('si nadie espera el armado y ya empezó el siguiente intento de la cola, la comanda lleva la hora del suyo', async () => {
@@ -354,23 +507,34 @@ describe('a qué hora entró la comanda', () => {
     expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([pagada])
   })
 
-  it.each(['el barrido', 'la siguiente ronda'])(
-    'una ronda que se quedó sin comanda la rescata %s, con la hora en que se mandó',
-    async quien => {
+  describe('una ronda que se guardó y cuyo armado falló', () => {
+    /** La primera lectura del armado no contesta; la ronda ya está guardada, con la marca puesta y sin comanda. */
+    async function sinArmar(orderId: string, mandar: () => Promise<unknown>) {
+      const espia = jest.spyOn(prisma.orderItem, 'findFirst').mockRejectedValueOnce(new Error('la base no contestó'))
+      await mandar()
+      espia.mockRestore()
+      expect(await comandas(orderId)).toEqual([])
+    }
+    const barrer = (orderId: string) => authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'SWEEP' })
+
+    it.each(['el barrido', 'la siguiente ronda'])('sin internet, la rescata %s con la hora en que se tocó', async quien => {
       const orderId = await cuentaDeMesa()
-      await cola([ronda(orderId, hace(30))])
-      // El reinicio entre el commit de la ronda y el armado: enviada, con la marca puesta y sin comanda.
+      const [mandada, otra] = [hace(30), hace(2)]
+      await sinArmar(orderId, () => cola([ronda(orderId, mandada)]))
+      await (quien === 'el barrido' ? barrer(orderId) : cola([ronda(orderId, otra)]))
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual(quien === 'el barrido' ? [mandada] : [mandada, otra])
+    })
+
+    it('con internet, el barrido le pone la hora en que se mandó', async () => {
+      const orderId = await cuentaDeMesa()
+      await sinArmar(orderId, () => enLinea(rondaDelPos, orderId))
       const mandada = hace(6)
-      await prisma.kdsOrder.deleteMany({ where: { orderId } })
       await prisma.orderItem.updateMany({ where: { orderId }, data: { sentToKitchenAt: mandada } })
       await prisma.order.update({ where: { id: orderId }, data: { kitchenPendingAt: hace(5) } })
-
-      const otra = hace(2)
-      if (quien === 'el barrido') await authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'SWEEP' })
-      else await cola([ronda(orderId, otra)])
-      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual(quien === 'el barrido' ? [mandada] : [mandada, otra])
-    },
-  )
+      await barrer(orderId)
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([mandada])
+    })
+  })
 })
 
 describe('dónde estaba la cuenta y si había pantalla', () => {
