@@ -1873,8 +1873,8 @@
       "id": "accion:nav:Tables/marcar-accion-resuelta",
       "tipo": "accion",
       "nombre": "Marcar resuelta",
-      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt:194",
-      "quienLaVe": "Permiso payments:refund (QuarantineViewModel.kt:102); sin él «Pide a un gerente que la marque como resuelta» (QuarantineSheet.kt:203)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/QuarantineSheet.kt:140",
+      "quienLaVe": "Permiso payments:refund (QuarantineViewModel.kt:102); sin él «Pide a un gerente que las marque como resueltas.» (QuarantineSheet.kt:70)",
       "equipos": ["PAX", "NEXGO"],
       "paginas": []
     },
