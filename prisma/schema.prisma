@@ -685,6 +685,7 @@ model Venue {
   printGateway  PrintGateway?
   printStations PrintStation[]
   printJobs     PrintJob[]
+  kitchenPendingReports KitchenPendingReport[]
 
   // ==========================================
   // Vales por área (AREA_TICKETS) — vales independientes + consolidación en caja
@@ -6707,6 +6708,9 @@ model Terminal {
   deviceUid       String? // = PosSyncIntent.deviceId. Null en terminales provisionadas antes de este registro.
   selfRegistered  Boolean           @default(false) // true = apareció solo al hacer login; false = alta por admin (PAX compradas, onboarding)
   firstSeenAt     DateTime? // primer login registrado de este dispositivo en este venue
+  /// hz:23ae0a89:D1 · la última vez que alguien ENTRÓ aquí con este aparato o se cambió a esta sucursal en él: a ella entra la siguiente
+  /// persona. La escribe SÓLO `asegurarAparatoAlEntrar`; ninguna consulta ni latido la mueve.
+  lastPosEntryAt  DateTime?
   lastStaffId     String? // último staff que lo usó. Dispositivo y staff son ejes SEPARADOS: 3 meseros en un teléfono = 1 renglón.
   formFactor      DeviceFormFactor? // qué clase de aparato es (teléfono, tablet, POS de mano...)
   modelIdentifier String? // identificador CRUDO del fabricante: "iPhone16,2", "SM-X710", "A910S". Se guarda para poder re-mapear a nombre comercial sin release de app.
@@ -18892,6 +18896,24 @@ model PrintGateway {
   updatedAt DateTime @updatedAt
 
   @@index([venueId])
+}
+
+/// Las comandas de cocina que UN aparato todavía debe, tal como están ahora en su libreta (hz:ffa5d034:D3). Cada reporte trae la lista
+/// COMPLETA y reemplaza a la anterior; `rev` rechaza una vieja que llega tarde. Una lista vacía conserva la fila por eso mismo.
+model KitchenPendingReport {
+  id       String   @id @default(cuid())
+  venueId  String
+  venue    Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  deviceId String   @db.VarChar(128) // = Terminal.deviceUid; lo dice el aparato, sin FK
+  rev      BigInt
+  total    Int // comandas que faltan, aunque `stations` venga recortada
+  stations Json // [{ station, total, failedAt, cause, tickets: [{ orderNumber, place, failedAt, items }] }]
+
+  reportedAt DateTime // reloj del SERVIDOR
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([venueId, deviceId])
 }
 
 model PrintStation {
