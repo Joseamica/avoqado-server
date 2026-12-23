@@ -1,19 +1,19 @@
 {
   "pagina": "android/impresoras/la-comanda-no-sale",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b",
+  "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968",
   "version": "2.25.85",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3049,
+      "linea": 3153,
       "cita": "raw == null -> \"Revisa que la impresora esté encendida y en la misma red.\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3062,
+      "linea": 3166,
       "cita": "raw.contains(\"papel\", ignoreCase = true) || raw.contains(\"paper\", ignoreCase = true) ->"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandasPendientesStore.kt",
-      "linea": 523,
+      "linea": 540,
       "cita": "fun yaLaCante(aviso: EstadoDeComanda.NoSalio? = null): Job? {"
     },
     {
@@ -103,8 +103,8 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1032,
-      "cita": "text = \"Reimprimir comanda\","
+      "linea": 1020,
+      "cita": "text = if (isReimprimiendoComanda) \"Reimprimiendo comanda…\" else \"Reimprimir comanda\","
     },
     {
       "paso": 4,
@@ -121,25 +121,25 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2561,
+      "linea": 2596,
       "cita": "CUENTA(\"Cuenta\"), ACCIONES(\"Acciones\"), CLIENTE(\"Cliente\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2845,
+      "linea": 2880,
       "cita": "label = if (isReprinting) \"Reimprimiendo…\" else \"Volver a imprimir comanda\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2848,
+      "linea": 2883,
       "cita": "else \"Aún no se ha enviado ninguna comanda a cocina.\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 3280,
+      "linea": 3384,
       "cita": "showMessage(if (impresas == 1) \"Comanda reimpresa\" else \"$impresas comandas reimpresas\")"
     }
   ],
