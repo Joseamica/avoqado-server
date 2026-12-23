@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd",
+  "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909",
   "version": "sin publicar; sale en 2.25.85-escritorio o después",
   "pasos": [
     {
@@ -32,7 +32,7 @@
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
       "linea": 312,
-      "cita": "Triple(ReservationAction.CHECK_IN, \"Check-in\", onCheckIn),"
+      "cita": "Triple(ReservationAction.CHECK_IN, \"Marcar llegada\", onCheckIn),"
     },
     {
       "paso": 3,
@@ -168,7 +168,7 @@
       "linea": 591
     },
     {
-      "afirmacion": "Sin respuesta al marcar la llegada, agrega «Si ya dice «En curso», puede que su comanda no haya salido…»",
+      "afirmacion": "Sin respuesta al marcar la llegada, agrega «Si ya dice «Llegó», puede que su comanda no haya salido…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ReservationRepository.kt",
       "linea": 415
     },
@@ -385,7 +385,7 @@
       "linea": 349
     },
     {
-      "ruta": "Problema (hz:0fd37c8c:D1): al tocar Check-in se usa la cuenta viva de la cita, no se abre otra",
+      "ruta": "Problema (hz:0fd37c8c:D1): al tocar «Marcar llegada» se usa la cuenta viva de la cita, no se abre otra",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
       "linea": 123
     },
