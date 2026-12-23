@@ -15,7 +15,6 @@ it('«Pagos» de la TPV le pasa al servicio el alcance de quien pregunta, junto 
     query: { pageSize: '10', pageNumber: '1' },
     body: { staffId: null },
     authContext: { orgId: 'o' },
-    header: () => undefined,
   } as unknown as Request
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response
 

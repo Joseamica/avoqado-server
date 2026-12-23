@@ -206,9 +206,11 @@ const A_MANO: Record<string, Decision> = {
     'FINANCIERO: qué cuenta es venta o está «Sin cobrar»; mientras el banco confirma, ninguna de las dos',
   'services/mobile/order.mobile.service.ts#getOrder': 'OPERATIVO: el detalle de la caja, con «Reimprimir comanda»',
   'services/tpv/order.tpv.service.ts#getOrder': 'OPERATIVO: el detalle de la terminal, con reimpresión',
-  'services/mobile/transaction.mobile.service.ts#getTransactions': 'OPERATIVO: historial de la caja, con reimpresión',
-  'services/mobile/transaction.mobile.service.ts#getTransactionDetail': 'OPERATIVO: historial de la caja, con reimpresión',
-  'services/tpv/payment.tpv.service.ts#getPayments': 'OPERATIVO: historial de la terminal, con reimpresión',
+  'services/mobile/transaction.mobile.service.ts#getTransactions':
+    'FINANCIERO: Ventas del POS; el cobro cuenta desde que se pagó y aquí no se reimprimen comandas',
+  'services/mobile/transaction.mobile.service.ts#getTransactionDetail':
+    'FINANCIERO: el detalle de una venta; aquí no se reimprime su comanda',
+  'services/tpv/payment.tpv.service.ts#getPayments': 'FINANCIERO: la terminal suma estos cobros en su resumen de pagos',
   'services/online-ordering/printClaim.service.ts': 'CUBIERTO: AWAITING_ARRIVAL no es un estado que se imprima',
   'services/online-ordering/inbox.service.ts': 'CUBIERTO: la bandeja lista por estado, sin AWAITING_ARRIVAL de tarjeta',
 }

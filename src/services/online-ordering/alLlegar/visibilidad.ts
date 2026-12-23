@@ -38,7 +38,10 @@ export const sqlDebeSuVale = (columna: ColumnaDeOrden): Prisma.Sql =>
     `NOT EXISTS (SELECT 1 FROM "OnlineOrder" al_oo WHERE al_oo."orderId" = ${columna} AND (${sqlFilaEsperaLlegada('al_oo')} OR (al_oo."pickupDeadlineAt" IS NOT NULL AND al_oo."arrivedAt" IS NULL AND al_oo."salidaDeReservaId" IS NULL AND al_oo."refundedAt" IS NOT NULL)))`,
   )
 
-/** ¿Se le ESCONDE la cuenta a una caja vieja? Nunca llegó: también la devuelta y la de «Ya se entregó». Sólo esconde: ningún total cambia. */
+/**
+ * ¿Se le ESCONDE la cuenta a una caja vieja? Nunca llegó: también la devuelta y la de «Ya se entregó». Sólo en «Pedidos», donde se reimprime
+ * la comanda; nunca en Ventas ni en «Pagos», que suman sus renglones y dirían de menos.
+ */
 export const retenidaHastaLlegada = (oo: Llegada | null | undefined): boolean =>
   !!oo && !!oo.pickupDeadlineAt && !oo.arrivedAt && !oo.salidaDeReservaId
 

@@ -431,10 +431,13 @@ describe('hz:be9ff982:D1 · quién ve un pedido pagado que se prepara al llegar 
       expect(await numeros()).toEqual({ resumen: [100, 200, 2], tpv: 100 })
     })
 
-    describe('las cajas: la lista, los historiales y el detalle', () => {
+    describe('las cajas: «Pedidos» la esconde o la marca; Ventas y «Pagos» la enseñan siempre', () => {
       const pagina = { page: 1, pageSize: 500 }
       type Caja = { pagadosAlLlegar?: boolean }
-      /** Lo que una caja recibe de esa cuenta en cada pantalla: `undefined` si no la recibe; si sí, la marca de su comanda. */
+      /**
+       * Lo que una caja recibe de esa cuenta en cada pantalla: `undefined` si no la recibe; si sí, la marca de su comanda. Ventas y «Pagos» no
+       * reimprimen comandas y sí suman dinero: enseñan la venta a todas, sin marca.
+       */
       const recibe = async (orderId: string, pagoId: string, caja: Caja) => {
         const abrir = (p: Promise<{ retenidaHastaLlegada?: true }>) =>
           p.then(
@@ -450,8 +453,8 @@ describe('hz:be9ff982:D1 · quién ve un pedido pagado que se prepara al llegar 
         }
         const [pedidos, ventas, terminal] = [
           await listOrders(m.venueId, { ...pagina, ...caja }),
-          await getTransactions(m.venueId, 1, 500, caja),
-          await getPayments(m.venueId, 500, 1, caja),
+          await getTransactions(m.venueId, 1, 500),
+          await getPayments(m.venueId, 500, 1),
         ]
         expect(JSON.stringify([pedidos, ventas, terminal])).not.toContain('AWAITING_ARRIVAL')
         // El conteo sale del mismo filtro que la lista.
@@ -464,11 +467,11 @@ describe('hz:be9ff982:D1 · quién ve un pedido pagado que se prepara al llegar 
           pedidos: enLista(pedidos.data, orderId),
           detalle: await abrir(getOrder(m.venueId, orderId, caja)),
           ventas: enLista(ventas.data, pagoId),
-          venta: await abrir(getTransactionDetail(m.venueId, pagoId, caja) as never),
+          venta: await abrir(getTransactionDetail(m.venueId, pagoId) as never),
           terminal: enLista(terminal.data as never, pagoId),
         }
       }
-      const enTodas = (v: boolean | undefined) => ({ pedidos: v, detalle: v, ventas: v, venta: v, terminal: v })
+      const enPantallas = (v: boolean | undefined) => ({ pedidos: v, detalle: v, ventas: false, venta: false, terminal: false })
 
       it.each(CASOS.filter(([, , cuenta]) => cuenta.status === 'COMPLETED'))(
         '🔴 %s',
@@ -476,17 +479,17 @@ describe('hz:be9ff982:D1 · quién ve un pedido pagado que se prepara al llegar 
         async (...[, pedido, cuenta, , escondida, comanda, cargo]) => {
           const { orderId } = await sembrar(pedido, cuenta, cargo)
           const pagoId = await cobrar(orderId)
-          expect(await recibe(orderId, pagoId, CAJA_NUEVA)).toEqual(enTodas(comanda))
-          expect(await recibe(orderId, pagoId, {})).toEqual(enTodas(escondida ? undefined : comanda))
+          expect(await recibe(orderId, pagoId, CAJA_NUEVA)).toEqual(enPantallas(comanda))
+          expect(await recibe(orderId, pagoId, {})).toEqual(enPantallas(escondida ? undefined : comanda))
         },
       )
 
       it('🔴 una caja vieja la ve desde «Ya llegó», sin marca', async () => {
         const { orderId } = await sembrar(EN_ESPERA, PAGADA, 'CAPTURED')
         const pagoId = await cobrar(orderId)
-        expect(await recibe(orderId, pagoId, {})).toEqual(enTodas(undefined))
+        expect(await recibe(orderId, pagoId, {})).toEqual(enPantallas(undefined))
         await llega(orderId)
-        expect(await recibe(orderId, pagoId, {})).toEqual(enTodas(false))
+        expect(await recibe(orderId, pagoId, {})).toEqual(enPantallas(false))
       })
 
       it('🔴 mientras el banco confirma, ni la caja vieja la abre ni la nueva le ofrece la comanda', async () => {
@@ -497,45 +500,34 @@ describe('hz:be9ff982:D1 · quién ve un pedido pagado que se prepara al llegar 
         expect(data.map(o => o.id)).not.toContain(orderId)
       })
 
-      it('🔴 a la caja vieja también se le esconde la devolución de esa venta; un Pago rápido sigue para todas', async () => {
-        const { orderId } = await sembrar({ status: 'COMPLETED', pickupDeadlineAt: PLAZO, refundedAt: new Date() }, PAGADA, 'CAPTURED')
-        const suyos = [await cobrar(orderId), await cobrar(orderId, { type: 'REFUND', amount: -100, netAmount: -100 })]
-        const rapido = await cobrar((await sembrar(null, { ...PAGADA, type: 'MANUAL_ENTRY' })).orderId, { type: 'FAST' })
-        const ids = async (caja: Caja) => [
-          (await getTransactions(m.venueId, 1, 500, caja)).data.map(p => p.id),
-          (await getPayments(m.venueId, 500, 1, caja)).data.map(p => p.id),
-        ]
-        for (const lista of await ids(CAJA_NUEVA)) expect(lista).toEqual(expect.arrayContaining([...suyos, rapido]))
-        for (const lista of await ids({})) {
-          expect(lista).toContain(rapido)
-          for (const id of suyos) expect(lista).not.toContain(id)
+      it('🔴 Ventas y «Pagos» de la terminal suman lo cobrado: la que espera, la devuelta sin llegada y la de salida cuentan desde el pago', async () => {
+        const sumas = async () => {
+          const [ventas, terminal, enBase] = [
+            await getTransactions(m.venueId, 1, 500),
+            await getPayments(m.venueId, 500, 1),
+            await prisma.payment.aggregate({ where: { venueId: m.venueId }, _sum: { amount: true } }),
+          ]
+          const suma = (filas: Array<{ amount: unknown }>) => filas.reduce((total, f) => total + Number(f.amount), 0)
+          expect([suma(ventas.data), suma(terminal.data)]).toEqual([Number(enBase._sum.amount), Number(enBase._sum.amount)])
+          return suma(terminal.data)
         }
-        expect(await getTransactionDetail(m.venueId, rapido)).toMatchObject({ id: rapido })
+        const antes = await sumas()
+        await cobrar((await sembrar(EN_ESPERA, PAGADA, 'CAPTURED')).orderId)
+        await cobrar((await sembrar({ status: 'AWAITING_ARRIVAL', salidaDeReservaId: SALIDA }, PAGADA)).orderId)
+        const devuelta = await sembrar({ status: 'COMPLETED', pickupDeadlineAt: PLAZO, refundedAt: new Date() }, PAGADA, 'CAPTURED')
+        await cobrar(devuelta.orderId)
+        expect((await sumas()) - antes).toBe(300)
+        await cobrar(devuelta.orderId, { type: 'REFUND', amount: -40, netAmount: -40 })
+        expect((await sumas()) - antes).toBe(260)
       })
 
-      it('🔴 el filtro se suma a lo que ya filtraba: por folio, por cobro y desde el último renglón que la caja ya tiene', async () => {
-        const createdAt = H('12:00')
+      it('🔴 buscarla por folio: la caja vieja no la encuentra en «Pedidos» y sí en Ventas', async () => {
         const { orderId } = await sembrar(EN_ESPERA, PAGADA, 'CAPTURED')
-        const escondido = await cobrar(orderId, { createdAt })
-        const normal = await sembrar(null, PAGADA)
-        const visible = await cobrar(normal.orderId, { createdAt })
-        const [suFolio, elOtro] = (
-          await Promise.all([orderId, normal.orderId].map(id => prisma.order.findUniqueOrThrow({ where: { id } })))
-        ).map(o => o.orderNumber)
-        const cuantas = async (caja: Caja) => [
-          (await listOrders(m.venueId, { ...pagina, search: suFolio, ...caja })).meta.total,
-          (await getTransactions(m.venueId, 1, 20, { search: suFolio, ...caja })).meta.total,
-          (await getTransactions(m.venueId, 1, 20, { search: elOtro, ...caja })).meta.total,
-        ]
-        expect(await cuantas(CAJA_NUEVA)).toEqual([1, 1, 1])
-        expect(await cuantas({})).toEqual([0, 0, 1])
-        // Por cursor: después de las 12:00:01 siguen los dos; la caja vieja sólo ve uno, y nada más nuevo que el cursor.
-        const cursor = { dateFrom: createdAt.toISOString(), dateTo: H('12:01').toISOString(), despuesDe: 'c0' }
-        const siguen = async (caja: Caja) => (await getTransactions(m.venueId, 1, 20, { ...cursor, ...caja })).data.map(p => p.id).sort()
-        expect(await siguen(CAJA_NUEVA)).toEqual([escondido, visible].sort())
-        expect(await siguen({})).toEqual([visible])
-        await cobrar(normal.orderId, { createdAt: H('12:02') })
-        expect(await siguen({})).toEqual([visible])
+        await cobrar(orderId)
+        const { orderNumber: search } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+        const enPedidos = async (caja: Caja) => (await listOrders(m.venueId, { ...pagina, search, ...caja })).meta.total
+        expect([await enPedidos(CAJA_NUEVA), await enPedidos({})]).toEqual([1, 0])
+        expect((await getTransactions(m.venueId, 1, 20, { search })).meta.total).toBe(1)
       })
 
       it('🔴 la terminal: con tarjeta en línea nunca abre la cuenta; la de salida sí, con la marca mientras espera', async () => {
@@ -550,11 +542,9 @@ describe('hz:be9ff982:D1 · quién ve un pedido pagado que se prepara al llegar 
       })
 
       it('la marca de una página cuesta una lectura, no una por renglón; sin ventas de la tienda en línea, ninguna', async () => {
-        const uno = await sembrar(EN_ESPERA, PAGADA, 'CAPTURED')
-        const dos = await sembrar({ status: 'AWAITING_ARRIVAL', salidaDeReservaId: SALIDA }, PAGADA)
-        for (const { orderId } of [uno, dos]) await cobrar(orderId)
+        await sembrar(EN_ESPERA, PAGADA, 'CAPTURED')
+        await sembrar({ status: 'AWAITING_ARRIVAL', salidaDeReservaId: SALIDA }, PAGADA)
         const normal = await sembrar(null, PAGADA)
-        await cobrar(normal.orderId)
         const { orderNumber } = await prisma.order.findUniqueOrThrow({ where: { id: normal.orderId } })
         const una = jest.spyOn(prisma.onlineOrder, 'findFirst')
         const varias = jest.spyOn(prisma.onlineOrder, 'findMany')
@@ -566,10 +556,7 @@ describe('hz:be9ff982:D1 · quién ve un pedido pagado que se prepara al llegar 
         }
         try {
           expect(await lecturas(() => listOrders(m.venueId, { ...pagina, ...CAJA_NUEVA }))).toEqual([0, 1])
-          expect(await lecturas(() => getTransactions(m.venueId, 1, 500, CAJA_NUEVA))).toEqual([0, 1])
-          expect(await lecturas(() => getPayments(m.venueId, 500, 1, CAJA_NUEVA))).toEqual([0, 1])
           expect(await lecturas(() => listOrders(m.venueId, { ...pagina, search: orderNumber }))).toEqual([0, 0])
-          expect(await lecturas(() => getTransactions(m.venueId, 1, 20, { search: orderNumber }))).toEqual([0, 0])
         } finally {
           una.mockRestore()
           varias.mockRestore()

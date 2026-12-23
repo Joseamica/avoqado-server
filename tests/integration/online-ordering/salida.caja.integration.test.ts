@@ -663,8 +663,8 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
 
       it('🔴 su detalle en «Pedidos» dice que está retenida mientras espera, para que nadie le reimprima la comanda antes; en lo demás, el campo no viene', async () => {
         const retenida = async (id: string) => (await getOrder(m.venueId, id)).retenidaHastaLlegada
-        /** La misma marca, en cada historial de la caja y de la terminal, donde también se reimprime. */
-        const enLosHistoriales = async (id: string) => {
+        /** La misma marca en la lista de «Pedidos» y en la terminal, donde también se reimprime. En Ventas y «Pagos» su cobro sale sin marca. */
+        const enLasDemas = async (id: string) => {
           const fila = (await listOrders(m.venueId, { page: 1, pageSize: 500 })).data.find(o => o.id === id)
           // «Pedidos» no lista un folio sin aceptar, tampoco el recién pagado: como hoy.
           const { status } = await prisma.onlineOrder.findUniqueOrThrow({ where: { orderId: id } })
@@ -672,13 +672,12 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
           const pagos = (await getPayments(m.venueId, 500, 1)).data.filter(p => p.orderId === id)
           const ventas = (await getTransactions(m.venueId, 1, 500)).data.filter(v => pagos.some(p => p.id === v.id))
           expect(ventas).toHaveLength(pagos.length)
-          return [
-            ...(fila ? [fila] : []),
-            ...pagos,
-            ...ventas,
-            ...(await Promise.all(pagos.map(p => getTransactionDetail(m.venueId, p.id)))),
-            await abrirEnLaTerminal(m.venueId, id),
-          ].map(fila => (fila as { retenidaHastaLlegada?: true }).retenidaHastaLlegada)
+          expect(pagos.length > 0).toBe(id !== porCobrar)
+          const detalles = await Promise.all(pagos.map(p => getTransactionDetail(m.venueId, p.id)))
+          for (const cobro of [...pagos, ...ventas, ...detalles]) expect(cobro).not.toHaveProperty('retenidaHastaLlegada')
+          return [...(fila ? [fila] : []), await abrirEnLaTerminal(m.venueId, id)].map(
+            fila => (fila as { retenidaHastaLlegada?: true }).retenidaHastaLlegada,
+          )
         }
         const sesion = await clase(a('08:00'))
         const [orderId, devuelta] = [await esperando(), await esperando()]
@@ -691,13 +690,13 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         await devolver(devuelta)
         for (const id of [orderId, devuelta, reciente]) {
           expect([id, await retenida(id)]).toEqual([id, true])
-          const marcas = await enLosHistoriales(id)
+          const marcas = await enLasDemas(id)
           expect(marcas).toEqual(marcas.map(() => true))
         }
         await suelta()
         for (const id of [orderId, devuelta, cancelada, porCobrar, deHoy, conTarjeta]) {
           expect(await getOrder(m.venueId, id)).not.toHaveProperty('retenidaHastaLlegada')
-          const marcas = await enLosHistoriales(id)
+          const marcas = await enLasDemas(id)
           expect(marcas).toEqual(marcas.map(() => undefined))
         }
       })

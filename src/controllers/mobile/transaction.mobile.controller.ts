@@ -7,7 +7,6 @@
 import { NextFunction, Request, Response } from 'express'
 import * as transactionService from '../../services/mobile/transaction.mobile.service'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
-import { pideLosPagados } from '../../services/online-ordering/alLlegar/pagadosSenal'
 import { requireHistoricalCustomerAuthority } from '../../services/shared/customerAttributionPolicy'
 
 /**
@@ -20,7 +19,7 @@ export const listTransactions = async (req: Request, res: Response, next: NextFu
     const page = parseInt(req.query.page as string) || 1
     const pageSize = Math.min(parseInt(req.query.pageSize as string) || 20, 50)
 
-    const filters: transactionService.MobileTransactionFilters = { pagadosAlLlegar: pideLosPagados(req) }
+    const filters: transactionService.MobileTransactionFilters = {}
 
     if (req.query.search) filters.search = req.query.search as string
     if (req.query.method) filters.method = req.query.method as any
@@ -47,7 +46,7 @@ export const getTransaction = async (req: Request, res: Response, next: NextFunc
   try {
     const { venueId, paymentId } = req.params
 
-    const transaction = await transactionService.getTransactionDetail(venueId, paymentId, { pagadosAlLlegar: pideLosPagados(req) })
+    const transaction = await transactionService.getTransactionDetail(venueId, paymentId)
 
     return res.json({
       success: true,

@@ -23,8 +23,8 @@ describe('criterio SQL «pagada pero abierta»', () => {
     expect(sql).toMatch(/o\.status NOT IN \('COMPLETED', ?'CANCELLED', ?'DELETED'\)/)
 
     // El alias manda de verdad: con otro alias, el criterio habla de ESA tabla y de ninguna otra.
-    const conAlias = criterioPagadaPeroAbiertaSql('x')
-    expect(conAlias).toMatch(/x\.status NOT IN \('COMPLETED', ?'CANCELLED', ?'DELETED'\)/)
+    const conAlias = criterioPagadaPeroAbiertaSql('"Order"')
+    expect(conAlias).toMatch(/"Order"\.status NOT IN \('COMPLETED', ?'CANCELLED', ?'DELETED'\)/)
     expect(conAlias).not.toMatch(/\bo\.status/)
   })
 
@@ -66,7 +66,7 @@ describe('criterio SQL «pagada pero abierta»', () => {
     )
 
     // El alias manda también aquí: el cargo se lee de la MISMA tabla que el subtotal.
-    expect(criterioPagadaPeroAbiertaSql('x')).toContain('COALESCE(x."serviceChargeAmount", 0)')
+    expect(criterioPagadaPeroAbiertaSql('"Order"')).toContain('COALESCE("Order"."serviceChargeAmount", 0)')
 
     // 🔴 Guarda contra la «simplificación» que reintroduce el defecto: la base NO puede volver
     // a terminar en el descuento. Con el término del cargo borrado, esta línea falla.
@@ -101,7 +101,7 @@ describe('criterio SQL «pagada pero abierta»', () => {
     expect(baseQueDebeCubrirseSql('o')).toMatch(new RegExp(`^\\(CASE WHEN o\\."originSystem" = 'DELIVERY_PLATFORM' THEN GREATEST\\(`))
     expect(baseQueDebeCubrirseSql('o').endsWith(` ELSE ${deColumnas} END)`)).toBe(true)
     // El criterio la usa tal cual, con el alias que le pasen.
-    expect(criterioPagadaPeroAbiertaSql('x')).toContain('GREATEST(0, COALESCE(x."taxAmount", 0))')
+    expect(criterioPagadaPeroAbiertaSql('"Order"')).toContain('GREATEST(0, COALESCE("Order"."taxAmount", 0))')
 
     // 🔴 El IVA va CLAMPADO: un `taxAmount` negativo (el que dejaría `estimateAverageTaxRate`
     // sobre una orden con IVA incluido) nunca BAJA lo que la cuenta debe — ésa era la

@@ -2,7 +2,7 @@ import { OnlineOrderStatus, OrderSource, PaymentStatus, type Prisma } from '@pri
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { comandaRetenida, esperaLlegada } from '../alLlegar/visibilidad'
 import { salidaALaVista, type SalidaALaVista } from './proyeccion'
-import { esperaSuHora, esperasDeSalida, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
+import { esperasDeSalida, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): en qué va, para quien lo mira, un pedido de salida que todavía no sale a la barra. Trae `salida` si está
@@ -62,9 +62,15 @@ const LO_QUE_DECIDE = {
   pickupDeadlineAt: true,
 } satisfies Prisma.OnlineOrderSelect
 
-/** El de salida ya pagado y todavía sin aceptar: espera sólo si no le toca (`tocaAlPagar`), y eso se lee aparte. */
-const pagadaSinAceptar = (p: { status: OnlineOrderStatus; salidaDeReservaId: string | null }, pago: PaymentStatus) =>
-  !!p.salidaDeReservaId && p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(pago)
+type LoQueDecide = Prisma.OnlineOrderGetPayload<{ select: typeof LO_QUE_DECIDE }>
+
+/** El de salida ya pagado y todavía sin aceptar: si se retiene lo dice su hora, que se lee aparte (`esperasDeSalida`). */
+const loDiceSuHora = (p: LoQueDecide, pago: PaymentStatus) =>
+  !!p.salidaDeReservaId && !p.arrivedAt && p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(pago)
+
+/** ¿Se retiene su comanda? `esperas`: las de los pedidos con `loDiceSuHora`; los demás no la necesitan. */
+const seRetiene = (p: LoQueDecide, pago: PaymentStatus, esperas: Map<string, EsperaDeSalida>, ahora: Date) =>
+  comandaRetenida(p) || (loDiceSuHora(p, pago) && !tocaAlPagar(esperas.get(p.id)!, ahora))
 
 /**
  * ¿Esta venta es de un pedido ya pagado que todavía espera la hora de su clase, o de uno pagado con tarjeta que se prepara al llegar y nunca
@@ -83,37 +89,35 @@ export async function retenidaHastaSuHora(
     select: LO_QUE_DECIDE,
   })
   if (!p) return null
-  if (!p.salidaDeReservaId) {
-    if (!comandaRetenida(p)) return null
-    if (!esperaLlegada(p)) return {}
-    // Mientras el banco confirma el cargo todavía no está pagado: no se dice.
-    return { aviso: esVentaCerrada(venta.paymentStatus) ? 'Pagado: se prepara cuando llegue' : 'Se prepara cuando llegue' }
-  }
-  const espera = comandaRetenida(p) || (pagadaSinAceptar(p, venta.paymentStatus) && (await esperaSuHora(db, p, ahora)))
-  return espera ? { aviso: 'Para la salida de su clase: todavía no se prepara' } : null
+  const esperas = await esperasDeSalida(db, loDiceSuHora(p, venta.paymentStatus) ? [p] : [])
+  if (!seRetiene(p, venta.paymentStatus, esperas, ahora)) return null
+  if (p.salidaDeReservaId) return { aviso: 'Para la salida de su clase: todavía no se prepara' }
+  if (!esperaLlegada(p)) return {}
+  // Mientras el banco confirma el cargo todavía no está pagado: no se dice.
+  return { aviso: esVentaCerrada(venta.paymentStatus) ? 'Pagado: se prepara cuando llegue' : 'Se prepara cuando llegue' }
 }
 
 /**
- * Lo mismo para una página del historial: el campo `retenidaHastaLlegada` de cada renglón, por id de cuenta. Una lectura por página (y las
+ * Lo mismo para una página de «Pedidos»: el campo `retenidaHastaLlegada` de cada renglón, por id de cuenta. Una lectura por página (y las
  * dos de `esperasDeSalida` si hay salidas sin aceptar), sólo si trae ventas de la tienda en línea.
  */
 export async function marcasDeRetenida(
   db: Prisma.TransactionClient,
   venueId: string,
-  ventas: Array<VentaDeLaCaja | null>,
+  ventas: VentaDeLaCaja[],
   ahora: Date,
-): Promise<(orderId: string | null | undefined) => { retenidaHastaLlegada?: true }> {
-  const pagos = new Map(ventas.flatMap(v => (v?.source === OrderSource.WEB ? [[v.id, v.paymentStatus] as const] : [])))
+): Promise<(orderId: string) => { retenidaHastaLlegada?: true }> {
+  const pagos = new Map(ventas.filter(v => v.source === OrderSource.WEB).map(v => [v.id, v.paymentStatus]))
   const pedidos = pagos.size
     ? await db.onlineOrder.findMany({ where: { orderId: { in: [...pagos.keys()] }, venueId }, select: LO_QUE_DECIDE, take: pagos.size })
     : []
-  const sinAceptar = pedidos.filter(p => !p.arrivedAt && pagadaSinAceptar(p, pagos.get(p.orderId)!))
-  const esperas = await esperasDeSalida(db, sinAceptar)
-  const retenidas = new Set([
-    ...pedidos.filter(comandaRetenida).map(p => p.orderId),
-    ...sinAceptar.filter(p => !tocaAlPagar(esperas.get(p.id)!, ahora)).map(p => p.orderId),
-  ])
-  return orderId => (orderId && retenidas.has(orderId) ? { retenidaHastaLlegada: true } : {})
+  const pago = (p: LoQueDecide) => pagos.get(p.orderId)!
+  const esperas = await esperasDeSalida(
+    db,
+    pedidos.filter(p => loDiceSuHora(p, pago(p))),
+  )
+  const retenidas = new Set(pedidos.filter(p => seRetiene(p, pago(p), esperas, ahora)).map(p => p.orderId))
+  return orderId => (retenidas.has(orderId) ? { retenidaHastaLlegada: true } : {})
 }
 
 /**

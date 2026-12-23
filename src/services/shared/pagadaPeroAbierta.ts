@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
-import { sqlNoEsperaLlegada, type ColumnaDeOrden } from '../online-ordering/alLlegar/visibilidad'
+import { sqlNoEsperaLlegada } from '../online-ordering/alLlegar/visibilidad'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { BUSINESS_DAY_START_HOUR } from './cashDrawerAutoClose'
 import { utcTs } from '../../utils/sqlDates'
@@ -113,11 +113,10 @@ export function baseQueDebeCubrirseSql(alias = 'o'): string {
  *  - la pagada con tarjeta que espera a que ella llegue (hz:be9ff982:D1) la cierra su propio cobro, sin vale ni comanda: aquí no se
  *    toca hasta «Ya llegó».
  *
- * `alias` es texto de confianza (código propio), nunca entrada de usuario: se interpola
+ * `o`, el alias de `Order`, sale de una lista cerrada, nunca de entrada de usuario: se interpola
  * sin parametrizar y acaba dentro de un `$queryRawUnsafe`.
  */
-export function criterioPagadaPeroAbiertaSql(alias = 'o'): string {
-  const o = alias
+export function criterioPagadaPeroAbiertaSql(o: '"Order"' | 'o' = 'o'): string {
   return `
     ${o}.status NOT IN ('COMPLETED', 'CANCELLED', 'DELETED')
     AND (EXISTS (
@@ -127,7 +126,7 @@ export function criterioPagadaPeroAbiertaSql(alias = 'o'): string {
     ) OR (${pedidoDePlataformaPagadoYAceptadoSql(o)}
       AND ${o}.total = 0 AND ${o}."remainingBalance" = 0 AND (${baseQueDebeCubrirseSql(o)}) = 0))
     AND ${pagadoQueCubreSql(o)} >= ${baseQueDebeCubrirseSql(o)} - 0.01
-    AND ${sqlNoEsperaLlegada(`${o}.id` as ColumnaDeOrden).sql}`
+    AND ${sqlNoEsperaLlegada(`${o}.id`).sql}`
 }
 
 /**

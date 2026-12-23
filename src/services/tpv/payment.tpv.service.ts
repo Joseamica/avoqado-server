@@ -388,8 +388,6 @@ import {
   ventaDeLaColaEnTx,
   entradaDelClaim,
 } from '../shared/paymentShiftClaim'
-import { NO_RETENIDA_HASTA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
-import { marcasDeRetenida } from '../online-ordering/salida/enEspera'
 import { avisarCobroDobleSobrePedidoConTarjeta } from '../online-ordering/card/guards'
 import type { FolioCambiado } from '../online-ordering/constants'
 import { publicarFolioCambiado } from '../online-ordering/traySocket'
@@ -2795,8 +2793,6 @@ interface PaymentFilters {
   staffId?: string
   /** «Ver el historial de ventas de todo el equipo»: sin él, sólo los cobros propios o de una cuenta propia. */
   alcance?: AlcanceDeHistorial
-  /** hz:be9ff982:D1 — la terminal conoce las pagadas que se preparan al llegar (`pideLosPagados`). Sin esto no recibe las que nunca llegaron. */
-  pagadosAlLlegar?: boolean
 }
 
 interface PaginationResponse<T> {
@@ -2813,8 +2809,6 @@ interface PaginationResponse<T> {
 }
 
 interface PaymentHistoryItem extends Payment {
-  /** Aditivo: la comanda de su cuenta todavía no se ofrece, como en el detalle. */
-  retenidaHastaLlegada?: true
   refundedAmount?: string | null
   isFullyRefunded?: boolean
 }
@@ -2846,11 +2840,12 @@ export async function getPayments(
   filters: PaymentFilters = {},
   _orgId?: string,
 ): Promise<PaginationResponse<PaymentHistoryItem>> {
-  const { fromDate, toDate, staffId, alcance, pagadosAlLlegar } = filters
+  const { fromDate, toDate, staffId, alcance } = filters
 
-  const visibles = { venueId, ...(pagadosAlLlegar ? {} : { order: NO_RETENIDA_HASTA_LLEGADA }) }
   // Build the query filters
-  const whereClause: any = { ...visibles }
+  const whereClause: any = {
+    venueId: venueId,
+  }
 
   // Historial de ventas de todo el equipo (`orders:read-all`): en un AND aparte, así que el `staffId` que mande la terminal sólo
   // puede acotar más, nunca ampliar.
@@ -2900,6 +2895,7 @@ export async function getPayments(
   // Diagnóstico de toda la sucursal: sólo para quien ve el historial de todos (`orders:read-all`); a quien ve sólo lo suyo no se
   // le cuentan ni fechan los cobros ajenos.
   const conDiagnostico = !alcance || alcance.todo
+  const totalVenuePayments = conDiagnostico ? await prisma.payment.count({ where: { venueId } }) : 0
 
   // Execute the query with pagination
   const [payments, totalCount] = await prisma.$transaction([
@@ -2923,7 +2919,6 @@ export async function getPayments(
             // «Origen» en la TPV: `source` TPV + `type` TAKEOUT es una venta de «Cobrar»; sin ellos la app no lo sabe.
             source: true,
             type: true,
-            paymentStatus: true,
           },
         },
         // Include allocations for tip information
@@ -2956,13 +2951,6 @@ export async function getPayments(
   // Calculate pagination metadata
   const totalPages = Math.ceil(totalCount / pageSize)
 
-  const marca = await marcasDeRetenida(
-    prisma,
-    venueId,
-    payments.map(p => p.order),
-    new Date(),
-  )
-
   const paymentsWithRefundMeta: PaymentHistoryItem[] = payments.map(payment => {
     const processorData = (payment.processorData as Record<string, unknown>) || {}
     const refundedRaw = processorData.refundedAmount
@@ -2984,7 +2972,6 @@ export async function getPayments(
       ...payment,
       refundedAmount: refundedAmount != null ? refundedAmount.toString() : null,
       isFullyRefunded,
-      ...marca(payment.orderId),
     }
   })
 
@@ -3004,7 +2991,7 @@ export async function getPayments(
   if (totalCount === 0 && conDiagnostico) {
     const diagnosticInfo: any = {
       venueExists: (await prisma.venue.findUnique({ where: { id: venueId } })) !== null,
-      totalVenuePayments: await prisma.payment.count({ where: visibles }),
+      totalVenuePayments,
       filters: {
         dateRange: fromDate || toDate ? true : false,
         staffId: staffId ? true : false,
@@ -3013,7 +3000,7 @@ export async function getPayments(
 
     // Try to get the most recent payment for this venue
     const latestPayment = await prisma.payment.findFirst({
-      where: visibles,
+      where: { venueId },
       orderBy: { createdAt: 'desc' },
       select: { id: true, createdAt: true, processedById: true },
     })
