@@ -3,10 +3,10 @@
  * hz:cf2c4372:D4. Una cuenta que ya se separó y su HERMANA, igual pero nunca separada: a las dos les pasa lo mismo después (productos,
  * cortesías, premios, descuentos, separar otra vez, juntar) y las dos cobran lo mismo, salvo el redondeo de cada fila. Con las funciones
  * reales, sin base. Larga, a mano: `CUENTAS_HERMANAS=8000 SEMILLA=7 npx jest --selectProjects=unit --testPathPattern cuentaHermana`.
- * Fuera a propósito, porque ahí separar SÍ cambia algo: (1) el pedazo de un descuento FIJO se queda en sus productos: si uno se cancela o ya
- * no le cabe, no pasa a otro (`moverFijos`, `noCabe`); (2) ese pedazo o un % con tope, junto a un premio en % o a una cortesía dada sin
- * internet (`otraBase`): de centavos a unos pesos; (3) IVA aparte y un producto rebajado casi al 100 %: 1 a 5 de cada 8,000 cuentas no se
- * dejan separar por un centavo de IVA (`noCuadra`).
+ * Fuera a propósito, porque ahí separar SÍ cambia algo: (1) un descuento FIJO que ya no le cabe a NADIE de su cuenta (`noCabe`); (2) uno
+ * fijo o un % con tope, junto a un premio en % o a una cortesía dada sin internet (`otraBase`): de centavos a unos pesos; (3) un % y un fijo
+ * que juntos dejan un producto en $0, como un 99 % más un fijo (`lleno`); (4) IVA aparte y un producto rebajado casi al 100 %: 1 a 5 de cada
+ * 8,000 cuentas no se dejan separar por un centavo de IVA (`noCuadra`).
  */
 import { Prisma } from '@prisma/client'
 import {
@@ -199,8 +199,6 @@ const hermanaDe = (c: Cuenta) =>
 type Paso = {
   nombre: string
   hacer: (c: Cuenta) => Omit<Cuenta, 'descuento' | 'iva'>
-  sale?: string
-  entra?: string
   dirigido?: true
   fijaSuTope?: string
 }
@@ -226,31 +224,23 @@ const recortar = (id: string, seQueda: boolean) => (c: Cuenta) => ({
     ]
   }),
 })
-/** Lo que los fijos separados de `c` guardan para ese producto, por aplicación. */
-const pedazos = (c: Cuenta, id: string) =>
-  new Map(
-    c.filas
-      .filter(f => f.aplicacionId && f.type === 'FIXED_AMOUNT')
-      .map(f => [deApp(f), leerReparto(f.reparto)?.guardadoPorRenglon?.[id] ?? 0]),
+/** ¿A un fijo separado ya no le cabe todo en NADIE de su cuenta? (`amount` es lo que hoy reparte; lo guardado, lo que es de esta cuenta.) */
+const noCabe = (c: Cuenta) =>
+  c.filas.some(
+    f =>
+      f.aplicacionId &&
+      f.type === 'FIXED_AMOUNT' &&
+      suma(Object.values(leerReparto(f.reparto)!.guardadoPorRenglon!)) !== aCentavos(f.amount),
   )
-const moverFijos = (h: Cuenta, p: Map<string, number>, signo: 1 | -1): Cuenta => ({
-  ...h,
-  filas: h.filas.map(f =>
-    f.aplicacionId === null && p.get(f.id) ? { ...f, amount: new Prisma.Decimal(aCentavos(f.amount) + signo * p.get(f.id)!).div(100) } : f,
-  ),
-})
-/** ¿El pedazo de un fijo separado ya no cabe en un producto que sigue cobrando, o el producto se queda en $0? Lo que le sobra no pasa a otro. */
-const noCabe = (c: Cuenta) => {
-  const queda = capacidadRestante(c.renglones, c.filas)
-  return c.filas.some(f => {
-    const guardado = f.aplicacionId && f.type === 'FIXED_AMOUNT' ? (leerReparto(f.reparto)?.guardadoPorRenglon ?? {}) : {}
-    return c.renglones.some(y => !y.isCortesia && (guardado[y.id] ?? 0) > 0 && queda.get(y.id) === 0)
-  })
-}
 
-/** Lo que el SERVIDOR deja separar (`sePuedePartir`): nada dirigido y cada fila repartida completa (un fijo que no cabe se rechaza). */
+/** Lo que el SERVIDOR deja separar (`sePuedePartir`): ni premios, cortesías o dirigidos, y cada fila repartida completa. */
 const sePuedeSeparar = (c: Cuenta) =>
-  c.renglones.length > 1 && c.filas.every(f => suma(Object.values(leerReparto(f.reparto)!.renglones)) === aCentavos(f.amount))
+  c.renglones.length > 1 &&
+  c.filas.every(f => {
+    const reparto = leerReparto(f.reparto)!
+    const dirigida = reparto.alcance === 'DIRIGIDO' || reparto.naceDePorcentaje || f.type === 'COMP'
+    return (f.aplicacionId || !dirigida) && suma(Object.values(reparto.renglones)) === aCentavos(f.amount)
+  })
 
 /** Con un fijo o un tope, a qué producto le tocó cada peso cambia el IVA aparte cuando las tasas son distintas: ahí sólo se compara lo demás. */
 const repartoAmbiguo = (c: Cuenta) =>
@@ -272,6 +262,17 @@ const otraBase = (c: Cuenta) => {
     c.renglones.some(y => y.orderPromotionId) &&
     c.filas.some(f => !f.aplicacionId && f.type === 'PERCENTAGE' && f.createdAt! > premio.createdAt!)
   )
+}
+
+/**
+ * ¿Un % y un fijo dejaron juntos un producto en $0? En la hermana el fijo se vuelve a repartir (llega otro, se cancela uno) y le deja lugar al
+ * %, que da más; en la separada, lo que cada uno le dio a ese producto ya está guardado.
+ */
+const lleno = (c: Cuenta) => {
+  const queda = capacidadRestante(c.renglones, c.filas)
+  const leDa = (id: string, tipo: string) =>
+    c.filas.some(f => f.type === tipo && !leerReparto(f.reparto)!.regalo && leerReparto(f.reparto)!.renglones[id] > 0)
+  return c.renglones.some(y => queda.get(y.id) === 0 && leDa(y.id, 'PERCENTAGE') && leDa(y.id, 'FIXED_AMOUNT'))
 }
 
 const cuentas: Record<string, { veces: number; malas: number; peor: number; ejemplo: string }> = {}
@@ -356,14 +357,12 @@ async function unaCuenta(semilla: number, n: number) {
     if (c.renglones.length > 1) {
       opciones.push({
         nombre: 'cancelar un producto',
-        sale: x.isCortesia ? undefined : x.id,
         hacer: cta => ({ ...recortar(x.id, false)(cta), renglones: cta.renglones.filter(y => y.id !== x.id) }),
       })
     }
     if (!libre.isCortesia && !libre.orderPromotionId && !libre.creditPackId && aCentavos(libre.total) > 0) {
       opciones.push({
         nombre: 'cortesía de un producto',
-        sale: libre.id,
         hacer: cta =>
           cambiar(libre.id, y => ({ ...y, isCortesia: true, total: 0, iva: 0, taxAmount: 0 }))(recortar(libre.id, true)(cta) as Cuenta),
       })
@@ -393,7 +392,6 @@ async function unaCuenta(semilla: number, n: number) {
         opciones.push({
           nombre: 'premio: producto gratis',
           dirigido: true,
-          sale: libre.id,
           hacer: cta => ({
             ...cta,
             filas: [
@@ -412,7 +410,9 @@ async function unaCuenta(semilla: number, n: number) {
     }
     if (cortesias.length > 0) {
       const y = uno(cortesias)
-      opciones.push({ nombre: 'quitar la cortesía', entra: y.id, hacer: cambiar(y.id, z => conPrecio({ ...z, isCortesia: false })) })
+      // Tres veces: sólo se puede si antes se dio una, y es de lo que más mueve un fijo separado.
+      const quitarla: Paso = { nombre: 'quitar la cortesía', hacer: cambiar(y.id, z => conPrecio({ ...z, isCortesia: false })) }
+      opciones.push(quitarla, quitarla, quitarla)
     }
     if (deLaCuenta) {
       const p = uno([5, 10, 20, 50])
@@ -489,8 +489,11 @@ async function unaCuenta(semilla: number, n: number) {
 
   const hechos: string[] = []
   let dirigida = false
+  // Para el resto del recorrido: lo que se puso entonces (un premio, una cortesía, lo guardado al separar) ya salió de otra base.
+  let fuera = false
   const comparar = (nombre: string, a: Cuenta, b: Cuenta, exacto = false) => {
-    if (!exacto && otraBase(a)) return
+    fuera ||= otraBase(a) || lleno(a) || lleno(b)
+    if (!exacto && fuera) return
     const c = (cuentas[nombre] ??= { veces: 0, malas: 0, peor: 0, ejemplo: '' })
     c.veces++
     const margen = exacto ? 0 : a.filas.length + 1
@@ -518,13 +521,10 @@ async function unaCuenta(semilla: number, n: number) {
       Object.assign(c, { peor, ejemplo: JSON.stringify(texto) })
     }
   }
-  /** El mismo paso a la parte y a su hermana; `null` si el pedazo de un fijo ya no cabe. */
+  /** El mismo paso a la parte y a su hermana; `null` si un fijo separado ya no cabe. */
   const pasar = async (paso: Paso, a: Cuenta, b: Cuenta | null): Promise<[Cuenta, Cuenta | null] | null> => {
     hechos.push(paso.nombre)
     dirigida ||= !!paso.dirigido
-    let h = b
-    if (h && paso.sale) h = moverFijos(h, pedazos(a, paso.sale), -1)
-    if (h && paso.entra) h = moverFijos(h, pedazos(a, paso.entra), 1)
     const pasada = async (c: Cuenta) => {
       const quedo = await recalcular(paso.hacer(c))
       return paso.fijaSuTope ? conSuTope(quedo, paso.fijaSuTope) : quedo
@@ -536,8 +536,15 @@ async function unaCuenta(semilla: number, n: number) {
       const igual = filas.every((f, i) => mismoReparto(leerReparto(f.reparto), leerReparto(a.filas[i].reparto)))
       comparar('7 · cambiar una cantidad y regresarla (exacto)', igual ? a : { ...a, descuento: a.descuento + 1 }, a, true)
     }
-    if (noCabe(parte)) return null
-    return [parte, h && (await pasada(h))]
+    if (noCabe(parte)) {
+      // Volver a separarla así tampoco mueve nada: lo que hoy no cabe se guarda entre los que les falta (`partirDescuento`).
+      if (sePuedeSeparar(parte)) {
+        const otros = revueltos(parte.renglones)
+        if (!(await exactas(parte, separar(parte, new Set(otros.slice(0, entero(1, otros.length - 1))))))) noCuadra++
+      }
+      return null
+    }
+    return [parte, b && (await pasada(b))]
   }
 
   /** Al separar, las dos juntas son la de antes al centavo; y cada una, recalculada recién separada, no mueve nada. */
@@ -573,7 +580,7 @@ async function unaCuenta(semilla: number, n: number) {
     let b: Cuenta = await hermanaDe(a)
     comparar('1 · recién separada', a, b)
     for (let p = 0; p < entero(1, 4); p++) {
-      if (!dirigida && sePuedeSeparar(a) && r() < 0.2) {
+      if (sePuedeSeparar(a) && r() < 0.2) {
         hechos.push('separar otra vez')
         const otros = revueltos(a.renglones)
         const dos = separar(a, new Set(otros.slice(0, entero(1, otros.length - 1))))
