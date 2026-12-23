@@ -1,3 +1,5 @@
+import { esLlaveDeAbrirCuenta } from './llavesDeMesa'
+
 /**
  * Permisos 4e-2 (hz:1c2e2347:D7): las llaves del PIN del gerente para cancelar UNA cuenta desde el POS. Atan la autorización a ESA
  * cuenta y ESA acción; «regresar el saldo y cancelar» además a lo que se regresa (centavos). El POS arma el mismo texto exacto.
@@ -15,9 +17,19 @@ export const llaveDeRegresarSaldo = (orderId: string, hastaCentavos: number) =>
  */
 export const llaveDeCobrarAjena = (orderId: string): string => `cuenta:cobrar-ajena:${orderId}`
 
+const COBRAR_AJENA = 'cobrar-ajena:c[a-z0-9]{24}'
+const LLAVE_DE_COBRAR_AJENA = new RegExp(`^cuenta:${COBRAR_AJENA}$`)
+
 /** La cuenta de una llave de cobrar la de otro mesero, o `null` si no lo es. */
 export const cuentaDeCobrarAjena = (llave: string | null | undefined): string | null =>
-  /^cuenta:cobrar-ajena:(c[a-z0-9]{24})$/.exec(llave ?? '')?.[1] ?? null
+  LLAVE_DE_COBRAR_AJENA.exec(llave ?? '')?.[0].split(':')[2] ?? null
+
+/**
+ * Permisos 4e-5 (hz:1c2e2347:D7): abrir una cuenta y cobrar la de otro mesero valen al DARLAS, y sólo para quien las pidió: sin saber quién,
+ * no se dan. («Cerrar caja» también, con su propia revisión y su texto.)
+ */
+export const pideSaberQuien = (llave: string | null | undefined): boolean =>
+  esLlaveDeAbrirCuenta(llave) || cuentaDeCobrarAjena(llave) !== null
 
 /** Un entero ≥ 0 de a lo más 10 cifras: lo que cabe en una llave. */
 export const esEntero = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 9_999_999_999
@@ -33,4 +45,4 @@ export const llaveDeCargo = (orderId: string, serviceChargeId: unknown, hastaCen
 /** La misma forma que acepta el emisor del PIN (`permissionOverride.mobile.schema.ts`), sin `^$`. */
 export const FORMA_DE_LLAVE_DE_CUENTA =
   'cuenta:(?:cancelar:c[a-z0-9]{24}|regresar-saldo-y-cancelar:c[a-z0-9]{24}:\\d{1,10}' +
-  '|cobrar-ajena:c[a-z0-9]{24}|cortesia:c[a-z0-9]{24}:\\d{1,10}:\\d{1,10}|cargo:c[a-z0-9]{24}:c[a-z0-9]{24}:\\d{1,10})'
+  `|${COBRAR_AJENA}|cortesia:c[a-z0-9]{24}:\\d{1,10}:\\d{1,10}|cargo:c[a-z0-9]{24}:c[a-z0-9]{24}:\\d{1,10})`

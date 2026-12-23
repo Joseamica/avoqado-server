@@ -1516,6 +1516,8 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
       request(pos).post(`/m/venues/${venueId}/sync/intents`).set('x-test-staff', staffId).send({ deviceId: CAJA, intents })
     const cuentasEn = (tableId: unknown) =>
       prisma.order.findMany({ where: { venueId, tableId: String(tableId) }, select: { id: true, servedById: true } })
+    const mesaDe = (i: { payload: Record<string, unknown> }) =>
+      prisma.table.findUniqueOrThrow({ where: { id: String(i.payload.tableId) }, select: { status: true, currentOrderId: true } })
     const reserva = (id: string) => prisma.posSyncIntent.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: id } } })
     /** El SERVIDOR se cayó hace dos minutos con la reserva abierta. */
     const MARCA = { protocolo: 'huella-v1', retomable: true }
@@ -1804,6 +1806,29 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
         }
         expect(await cuentasEn(abre.payload.tableId)).toHaveLength(0)
         expect(await delPin(token)).toEqual(gastoDelOtro)
+        expect(await mesaDe(abre)).toEqual({ status: 'AVAILABLE', currentOrderId: null })
+        // El rechazo se guarda sin huella de una cuenta, y deja la misma línea que el de quien no trae PIN.
+        expect(await reserva(abre.id)).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED', resultJson: null })
+        expect(bitacorasDeHoy(abre.id, 'PERMISSION_DENIED')).toEqual([bitacoraDelRechazo(yo, abre)])
+      })
+
+      it('la mesa ya tenía la cuenta de esa persona y se adopta: ACKED, el PIN se gasta una vez y sigue siendo una sola cuenta', async () => {
+        const yo = await persona('WAITER', conMesasSetId)
+        const abierta = await abrir(randomUUID())
+        const [primera] = (await subir(yo.staffId, [abierta])).body.data
+        await prisma.staffVenue.update({ where: { id: yo.sv }, data: { permissionSetId: sinMesasSetId } })
+        // Quieta desde antes de que este aparato la «abriera»: así se adopta (D51).
+        const hace = (ms: number) => new Date(Date.now() - ms)
+        await prisma.order.update({ where: { id: primera.result.orderId }, data: { createdAt: hace(120_000) } })
+        await prisma.$executeRaw`UPDATE "Table" SET "updatedAt" = ${hace(120_000)} WHERE id = ${String(abierta.payload.tableId)}`
+
+        const local = randomUUID()
+        const abre = await abrir(local, await pinDeAbrir(local, yo))
+        abre.payload.tableId = abierta.payload.tableId
+        const r = await subir(yo.staffId, [abre])
+        expect(r.body.data[0]).toMatchObject({ result: { orderId: primera.result.orderId, isNewOrder: false } })
+        await abiertaConPin(yo, abre, r.body.data[0])
+        expect(await mesaDe(abre)).toEqual({ status: 'OCCUPIED', currentOrderId: primera.result.orderId })
       })
 
       it('si la bitácora no se puede escribir, no queda ni la cuenta ni el gasto', async () => {
@@ -1812,7 +1837,7 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
         const abre = await abrir(local, await pinDeAbrir(local, yo))
         await conLaBitacoraRota(PIN_USADO, async () => {
           const r = await subir(yo.staffId, [abre])
-          expect([r.status, r.body.data[0].status]).not.toEqual([200, 'ACKED'])
+          expect([r.status, r.body.data[0].status, r.body.data[0].errorCode]).toEqual([200, 'REJECTED', 'BUSINESS_RULE'])
         })
         expect(await cuentasEn(abre.payload.tableId)).toHaveLength(0)
         expect(await delPin(String(abre.payload.autorizacion))).toEqual(SIN_GASTAR)

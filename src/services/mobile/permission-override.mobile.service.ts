@@ -21,8 +21,7 @@ import { SELECT_FILA_DE_ROL, filaConcedeSinQueQuitarConceda } from '@/lib/permis
 import { llaveDelDescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 import { ParaLaHuella, revisarPinDeLaHuella } from '@/services/mobile/dactilar/pinDeLaHuella'
 import { cajaDeLaLlave } from '@/lib/llaveDelCierre'
-import { cuentaDeCobrarAjena } from '@/lib/llavesDeCuenta'
-import { esLlaveDeAbrirCuenta } from '@/lib/llavesDeMesa'
+import { pideSaberQuien } from '@/lib/llavesDeCuenta'
 
 /** Vida del token. Suficiente para reintentar la request, corto para no dejar la terminal elevada. */
 export const OVERRIDE_TTL_MS = 60_000
@@ -180,8 +179,7 @@ export async function createPermissionOverride(params: {
     const caja = await prisma.shift.findFirst({ where: { id: cajaACerrar, venueId }, select: { id: true, status: true } })
     if (caja?.status !== 'OPEN') throw new CajaNoAbiertaParaCerrarError()
   }
-  // Permisos 4e-5 (hz:1c2e2347:D7): abrir una cuenta y cobrar la de otro mesero también valen al DARLAS, y sólo para quien las pidió.
-  if (!requestedById && (esLlaveDeAbrirCuenta(operationKey) || cuentaDeCobrarAjena(operationKey))) {
+  if (!requestedById && pideSaberQuien(operationKey)) {
     throw new CierreSinQuienLoPideError('No se pudo saber quién pide la autorización. Vuelve a entrar e inténtalo otra vez.')
   }
 

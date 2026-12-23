@@ -731,7 +731,9 @@ recibe un token de **un solo uso, 60 s, atado a ese permiso y ese venue**, y rei
   | `PERMISSION_OVERRIDE_REJECTED`     | Token vencido, reusado, de otro permiso o de otro venue.                                                                                                         |
 
   🔴 Excepción de `PERMISSION_OVERRIDE_USED`: con `entity: 'Order'` y `data.operationKey` = `cuenta:cobrar-ajena:<orderId>` sólo quiere
-  decir que se **autorizó** cobrar esa cuenta de otra persona. No dice que se cobró, y vale para todos los pagos de esa cuenta.
+  decir que se **autorizó** cobrar esa cuenta de otra persona. No dice que se cobró, y vale para todos los pagos de esa cuenta. Al revés,
+  con `data.operationKey` = `mesa:abrir:<uuid>` sí prueba que la cuenta (`entityId`) se abrió: se escribe en esa misma transacción. Si la
+  mesa ya tenía cuenta y se siguió en ella, no hay `TABLE_OPENED`.
 
   (`PERMISSION_DENIED` sigue siendo la denegación normal, sin intento de PIN.)
 

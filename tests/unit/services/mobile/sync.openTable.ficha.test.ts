@@ -221,10 +221,13 @@ describe('OPEN_TABLE — el PIN del gerente se gasta en la transacción que abre
     expect(pasos).toEqual(['huella', 'pin'])
   })
 
-  it('sin PIN, el gancho de hoy: sólo la huella', async () => {
-    await abrir('i-sin-pin', { localOrderId: LOCAL })
+  it.each([
+    ['sin la hora', undefined, ['huella']],
+    ['con la hora, que es lo que manda el POS', Date.now() - 1_000, ['hora', 'huella']],
+  ])('sin PIN, el gancho de hoy: sin gasto ni bitácora (%s)', async (_caso, hora, esperado) => {
+    await abrir('i-sin-pin', { localOrderId: LOCAL }, hora)
     await gancho()(tx(), admitida)
-    expect(pasos).toEqual(['huella'])
+    expect(pasos).toEqual(esperado)
   })
 })
 

@@ -892,7 +892,17 @@ export async function processIntents(params: {
         message: 'La operación pertenece a otra sesión. Requiere revisión del gerente.',
       }
     } else {
-      const faltan = permisosParaReproducir(intent, authorizeIntent).filter(permission => !authorizeIntent(intent, permission))
+      const pide = permisosParaReproducir(intent, authorizeIntent)
+      const faltan = pide.filter(permission => !authorizeIntent(intent, permission))
+      const anotarSinPermiso = (permission: string) =>
+        void logAction({
+          staffId,
+          venueId,
+          action: 'PERMISSION_DENIED',
+          entity: 'pos-sync-intent',
+          entityId: intent.id,
+          data: { permission, intentType: intent.type, deviceId },
+        })
       // Permisos 4e-5 (hz:1c2e2347:D7): con el PIN de un gerente para ESTA cuenta el permiso ya no falta. Se busca aunque no falte, para
       // gastarlo y anotar quién autorizó. En su propio `try`: una excepción aquí contestaría 500 a todo el lote.
       let pin: PinDeLaCola | null = null
@@ -916,14 +926,7 @@ export async function processIntents(params: {
           errorCode: 'PERMISSION_DENIED',
           message: `No tienes permiso para reproducir ${intent.type}.`,
         }
-        void logAction({
-          staffId,
-          venueId,
-          action: 'PERMISSION_DENIED',
-          entity: 'pos-sync-intent',
-          entityId: intent.id,
-          data: { permission: missingPermission, intentType: intent.type, deviceId },
-        })
+        anotarSinPermiso(missingPermission)
       } else if (huellaPrevia && intent.type !== 'PAY_CASH') {
         ack = await ackDesdeHuella(venueId, intent, huellaPrevia, localRefMap)
       } else {
@@ -940,6 +943,8 @@ export async function processIntents(params: {
           terminalSerialNumber: params.terminalSerialNumber,
           pin: pin ?? undefined,
         })
+        // Permisos 4e-5 (hz:1c2e2347:D7): otro intento gastó el mismo PIN en medio: se rechaza como quien no lo trae.
+        if (pin && ack.errorCode === 'PERMISSION_DENIED') anotarSinPermiso(pide[0])
       }
     }
 

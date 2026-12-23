@@ -210,7 +210,9 @@ describe('4e-5 · el PIN del gerente en Mesas', () => {
     const req = {
       params: { venueId: 'venue_1' },
       body: { pin: '4321', permission, operationKey },
-      authContext: { userId: 'user_waiter', venueId: 'venue_1', role: 'WAITER' },
+      // El puesto del token es viejo; el de esta sucursal lo dejó resuelto `requireVenueMembership` en la petición.
+      authContext: { userId: 'user_waiter', venueId: 'venue_1', role: 'CASHIER' },
+      __avqRoleCache: new Map([['user_waiter:venue_1', Promise.resolve({ role: 'WAITER', source: 'staffVenue' })]]),
       ip: '10.0.0.7',
       get: () => 'POS',
     }
@@ -280,6 +282,13 @@ describe('4e-5 · el PIN del gerente en Mesas', () => {
         },
       ],
     ])
+  })
+
+  it('la llave de cobrar ajena con otro permiso: 201 y ninguna línea de bitácora', async () => {
+    const aMano = ['orders:comp', COBRAR_AJENA[1]] as const
+    expect((await pedir(aMano)).status).toBe(201)
+    expect(guardadas()).toEqual([[...aMano, 'sv_waiter']])
+    expect(logAction).not.toHaveBeenCalled()
   })
 
   it('las otras llaves no la escriben al darla', async () => {

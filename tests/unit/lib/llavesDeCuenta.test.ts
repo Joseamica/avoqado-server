@@ -5,6 +5,7 @@ import {
   llaveDeCobrarAjena,
   llaveDeCortesia,
   llaveDeRegresarSaldo,
+  pideSaberQuien,
 } from '@/lib/llavesDeCuenta'
 import { createPermissionOverrideSchema } from '@/schemas/mobile/permissionOverride.mobile.schema'
 
@@ -54,6 +55,21 @@ describe('llaves de la cuenta de una mesa (Permisos 4e-5)', () => {
     ]) {
       expect([otra, cuentaDeCobrarAjena(otra)]).toEqual([otra, null])
     }
+  })
+
+  it('piden saber quién sólo las que valen al darlas y no tienen texto propio: abrir una cuenta y cobrar la de otro mesero', () => {
+    const LOCAL = '3f1c2a4e-9b7d-4c1e-8a2b-1d2e3f4a5b6c'
+    const si = [`cuenta:cobrar-ajena:${ORDEN}`, `mesa:abrir:${LOCAL}`]
+    const no = [
+      null,
+      undefined,
+      '',
+      `cuenta:cancelar:${ORDEN}`,
+      `cuenta:cortesia:${ORDEN}:7:45000`,
+      `cierre-caja:${ORDEN}:${CARGO}`,
+      'mesa:abrir:sin-cuenta',
+    ]
+    expect([...si, ...no].filter(pideSaberQuien)).toEqual(si)
   })
 
   it.each([45000, 0, 9_999_999_999])('un entero ≥ 0 pasa (%p) y el emisor del PIN acepta la llave', n => {
