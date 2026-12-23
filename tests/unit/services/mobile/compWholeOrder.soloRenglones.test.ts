@@ -2,9 +2,12 @@
  * hz:a3cf9914:D15: una cortesía del catálogo dada SIN red en Mesas viaja con los renglones que la caja veía (`baseItemIds` →
  * `soloRenglones`). Al llegar, «Cortesía en la cuenta» regala sólo esos (por id del SERVIDOR o por el `externalId` de lo que se mandó
  * sin red) que sigan en la cuenta y sin cortesía; lo que otra caja agregó mientras tanto se cobra. Si no queda ninguno, rechaza.
- * Sin la lista, regala todo lo que hay, como siempre (botón, COMP_ORDER, MCP y la ruta en línea).
+ * Sin la lista, regala todo lo que hay, como siempre (botón, el COMP_ORDER de una app vieja, MCP y la ruta en línea).
+ *
+ * Permisos 4e-5 (hz:1c2e2347:D7): «Cortesía en la cuenta» sin red (`COMP_ORDER`) también trae su lista. Si nada queda pendiente en ella
+ * porque ESA cortesía ya había entrado, el rechazo lleva `CUENTA_YA_DE_CORTESIA` y la cola lo da por hecho.
  */
-import { compWholeOrderInTransaction } from '@/services/mobile/comp-item.mobile.service'
+import { CUENTA_YA_DE_CORTESIA, compWholeOrderInTransaction } from '@/services/mobile/comp-item.mobile.service'
 import { recortarDescuentosDeRenglones } from '@/services/shared/repartoDescuentoTx'
 
 jest.mock('@/services/shared/cuentaCancelada', () => ({
@@ -26,7 +29,14 @@ jest.mock('@/services/shared/repartoDescuentoTx', () => ({
   sincronizarRepartos: jest.fn().mockResolvedValue(undefined),
 }))
 
-type Renglon = { id: string; externalId: string | null; total: number; isCortesia: boolean }
+type Renglon = {
+  id: string
+  externalId: string | null
+  total: number
+  isCortesia: boolean
+  cortesiaReason?: string
+  creditPackId?: string
+}
 
 /** Una cuenta en memoria: el primer `findMany` es el de los renglones por regalar; los demás, los del recálculo. */
 function cuenta(renglones: Renglon[]) {
@@ -49,6 +59,7 @@ function cuenta(renglones: Renglon[]) {
     orderItem: {
       findMany: jest.fn(async ({ where }: any) => {
         let filas = renglones.filter(r => where.isCortesia === undefined || r.isCortesia === where.isCortesia)
+        if (where.creditPackId === null) filas = filas.filter(r => !r.creditPackId)
         if (where.OR) {
           const ids: string[] = where.OR.flatMap((c: any) => c.id?.in ?? [])
           const ext: string[] = where.OR.flatMap((c: any) => c.externalId?.in ?? [])
@@ -116,6 +127,52 @@ describe('compWholeOrderInTransaction · soloRenglones (D15)', () => {
       'Los productos de la cortesía ya no están en la cuenta',
     )
     expect(tx.orderItem.update).not.toHaveBeenCalled()
+  })
+
+  describe('Permisos 4e-5: nada pendiente en la lista, ¿esta cortesía ya había entrado?', () => {
+    const MOTIVO = ' Se equivocó la cocina '
+    const tacos: Renglon = { id: 'r-tacos', externalId: null, total: 0, isCortesia: true, cortesiaReason: MOTIVO.trim() }
+    const agua: Renglon = { id: 'r-agua', externalId: 'sync:intent-7:0', total: 0, isCortesia: true, cortesiaReason: MOTIVO.trim() }
+    const postre: Renglon = { id: 'r-postre', externalId: 'sync:intent-9:0', total: 90, isCortesia: false }
+    const paquete: Renglon = { id: 'r-paquete', externalId: null, total: 800, isCortesia: false, creditPackId: 'pack-1' }
+    const LISTA = ['r-tacos', 'sync:intent-7:0']
+
+    it.each<[string, Renglon[], string[], { separada: boolean }, boolean]>([
+      ['todos aquí, la cuenta nunca se separó', [tacos, agua, postre], LISTA, { separada: false }, true],
+      ['todos aquí, la cuenta se había separado', [tacos, agua, postre], LISTA, { separada: true }, true],
+      [
+        'el motivo guardado con sus espacios (la TPV)',
+        [tacos, agua].map(r => ({ ...r, cortesiaReason: MOTIVO })),
+        LISTA,
+        { separada: true },
+        true,
+      ],
+      ['quitaron uno y la cuenta nunca se separó', [tacos, postre], LISTA, { separada: false }, true],
+      ['falta uno y la cuenta se separó: lo separado se sigue debiendo', [tacos, postre], LISTA, { separada: true }, false],
+      ['basta con uno por ESTE motivo', [tacos, { ...agua, cortesiaReason: 'Otro' }], LISTA, { separada: true }, true],
+      ['todo de cortesía por OTRO motivo', [tacos, agua].map(r => ({ ...r, cortesiaReason: 'Otro' })), LISTA, { separada: false }, false],
+      [
+        'quitaron los de la lista; lo regalado por este motivo no era suyo',
+        [tacos, postre],
+        ['sync:intent-7:0'],
+        { separada: false },
+        false,
+      ],
+      ['un paquete de clases en la lista sigue en la cuenta', [tacos, paquete], ['r-tacos', 'r-paquete'], { separada: true }, true],
+      ['sólo un paquete en la lista: no hay nada regalado', [paquete], ['r-paquete'], { separada: false }, false],
+      ['lista vacía', [tacos, agua], [], { separada: false }, false],
+    ])('%s', async (_caso, renglones, soloRenglones, { separada }, yaEntro) => {
+      const { tx } = cuenta(renglones.map(r => ({ ...r })))
+      tx.activityLog.count.mockResolvedValue(separada ? 1 : 0)
+
+      const rechazo = await compWholeOrderInTransaction(tx as any, { ...BASE, reason: MOTIVO, soloRenglones }).catch(e => e)
+
+      // El texto es el de hoy; el código, el que la cola ya toma como hecho.
+      expect(rechazo).toMatchObject({ statusCode: 400, message: 'Los productos de la cortesía ya no están en la cuenta' })
+      expect(rechazo.code).toBe(yaEntro ? CUENTA_YA_DE_CORTESIA : undefined)
+      expect(tx.orderItem.update).not.toHaveBeenCalled()
+      expect(tx.order.update).not.toHaveBeenCalled()
+    })
   })
 
   it('regresión: sin la lista regala todo lo que no es cortesía, como siempre', async () => {

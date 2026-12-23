@@ -3058,9 +3058,13 @@ async function applyOrderMutation(
     case 'COMP_ORDER': {
       const reason = typeof p.reason === 'string' && p.reason.trim().length > 0 ? p.reason : null
       if (!reason) return invalid(intent, 'COMP_ORDER requiere reason')
+      // Permisos 4e-5 (hz:1c2e2347:D7): los renglones que la caja VEÍA al dar la cortesía, como en `APPLY_DISCOUNT`: regala sólo ésos. Una
+      // app vieja y la TPV no los mandan y regalan todo.
+      const base = baseDeLaCola(p.baseItemIds)
+      if (base === 'INVALIDO') return invalid(intent, 'COMP_ORDER: baseItemIds inválido')
       const { compWholeOrder, CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
       try {
-        await compWholeOrder({ venueId, orderId, reason, staffId })
+        await compWholeOrder({ venueId, orderId, reason, staffId, ...(base ? { soloRenglones: base } : {}) })
       } catch (error) {
         // 🔴 hz:95925cb6:D15: todo en la cuenta ya es cortesía (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
         // intent ya es cierto y no se escribió nada: ACKED, sin la falsa «operación por revisar» (como el descuento, hz:6d7988af:D3).
@@ -3314,7 +3318,7 @@ const DESCUENTO_QUE_YA_ESTA: ReadonlySet<string> = new Set([DESCUENTO_YA_APLICAD
 export const TOPE_BASE_DE_LA_COLA = 500
 
 /**
- * hz:a3cf9914:D15: `baseItemIds` del intent `APPLY_DISCOUNT` = los renglones que la caja veía al aplicar la cortesía sin red, cada uno
+ * hz:a3cf9914:D15: `baseItemIds` de `APPLY_DISCOUNT` y `COMP_ORDER` = los renglones que la caja veía al dar la cortesía sin red, cada uno
  * con su id del SERVIDOR o, si lo envió sin red, con su llave EXACTA de renglón: `sync:<ronda>:<n>`, y la de cada pieza de un combo,
  * `sync:<ronda>:<n>:g:<grupo>` (la que ya estampa la tablet; `sync:<ronda>:<n>` a secas no nombra sus piezas: Codex r5 #2). Ausente o
  * null ⇒ sin lista (como hoy). Presente pero mal formado (no lista, un renglón vacío o que no es texto, más del tope) ⇒ `'INVALIDO'`.

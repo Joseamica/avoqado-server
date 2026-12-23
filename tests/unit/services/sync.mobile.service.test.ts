@@ -1877,6 +1877,35 @@ describe('sync.mobile.service processIntents', () => {
     }
   })
 
+  describe('Permisos 4e-5 (hz:1c2e2347:D7) · COMP_ORDER con los renglones que veía la caja', () => {
+    const subir = (extra: Record<string, unknown>) =>
+      processIntents(baseParams([{ id: 'i-comp-lista', type: 'COMP_ORDER', payload: { orderId: 'order-12', reason: 'x', ...extra } }]))
+    const pedido = { venueId: VENUE, orderId: 'order-12', reason: 'x', staffId: STAFF }
+    beforeEach(() => (prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF }))
+
+    it.each([
+      ['con la lista, sin repetidos', { baseItemIds: ['a', 'sync:i:0', 'a'] }, { ...pedido, soloRenglones: ['a', 'sync:i:0'] }],
+      ['con la lista vacía (la caja no veía nada)', { baseItemIds: [] }, { ...pedido, soloRenglones: [] }],
+      ['sin la lista (apps viejas y la TPV): regala todo, como hoy', {}, pedido],
+      ['con null, igual que sin ella', { baseItemIds: null }, pedido],
+    ])('%s', async (_caso, extra, llega) => {
+      const acks = await subir(extra)
+      expect((compItemService.compWholeOrder as jest.Mock).mock.calls).toEqual([[llega]])
+      expect(acks[0]).toMatchObject({ status: 'ACKED' })
+    })
+
+    it.each([
+      ['no es lista', 'a'],
+      ['un renglón vacío', ['a', '  ']],
+      ['un renglón que no es texto', ['a', 7]],
+      ['más de 500', Array.from({ length: 501 }, (_, k) => `r-${k}`)],
+    ])('mal formada (%s): REJECTED, sin tocar la cuenta', async (_caso, baseItemIds) => {
+      const acks = await subir({ baseItemIds })
+      expect(compItemService.compWholeOrder).not.toHaveBeenCalled()
+      expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: 'COMP_ORDER: baseItemIds inválido' })
+    })
+  })
+
   // B2c (control de regresión): `compWholeOrder` ahora recorta descuentos de renglón y sincroniza repartos bajo el candado; un
   // transitorio de esa transacción sale tal cual del escritor y el reducer lo deja en RETRY, nunca en cuarentena.
   it('control — COMP_ORDER cuyo escritor truena con P2028 → RETRY, nunca cuarentena', async () => {

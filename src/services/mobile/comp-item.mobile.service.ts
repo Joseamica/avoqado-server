@@ -219,7 +219,7 @@ export async function compWholeOrderInTransaction(
     /**
      * hz:a3cf9914:D15: la cortesía que llega por la cola sin red regala SÓLO los renglones que la caja veía al darla (id del SERVIDOR o
      * `externalId` de lo enviado sin red), si siguen en la cuenta y sin cortesía; lo que otra caja agregó mientras tanto se cobra.
-     * Sin la lista, todo lo que hay (botón, COMP_ORDER, MCP y la ruta en línea).
+     * Sin la lista, todo lo que hay (botón, el `COMP_ORDER` de una app vieja, MCP y la ruta en línea).
      */
     soloRenglones?: string[]
     /**
@@ -288,18 +288,29 @@ export async function compWholeOrderInTransaction(
   // Permisos 4e-5 (hz:1c2e2347:D7): la cuenta ya no es la que vio el gerente. Bajo su candado y antes de escribir.
   if (conPin && order.version !== conPin.version) throw new AutorizacionNoSirveError('CUENTA_CAMBIO', conPin.autorizacion.llave)
 
+  const deLaLista = soloRenglones ? { OR: [{ id: { in: soloRenglones } }, { externalId: { in: soloRenglones } }] } : {}
   // hz:433063d4:D18: «Cortesía en la cuenta» salta el renglón del paquete (se cobra a su precio): el folio sigue debiéndolo.
   const items = await tx.orderItem.findMany({
-    where: {
-      orderId,
-      isCortesia: false,
-      creditPackId: null,
-      ...(soloRenglones ? { OR: [{ id: { in: soloRenglones } }, { externalId: { in: soloRenglones } }] } : {}),
-    },
+    where: { orderId, isCortesia: false, creditPackId: null, ...deLaLista },
     select: { id: true, total: true },
   })
+  const nuncaSeSeparo = async () =>
+    (await tx.activityLog.count({
+      where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
+    })) === 0
   // hz:a3cf9914:D15: con la lista, «ninguno» = lo que veía la caja se quitó o ya se regaló. Sin código, para que la cola lo deje a la vista.
-  if (items.length === 0 && soloRenglones) throw new BadRequestError('Los productos de la cortesía ya no están en la cuenta')
+  if (items.length === 0 && soloRenglones) {
+    // Permisos 4e-5 (hz:1c2e2347:D7): salvo que ESTA cortesía ya hubiera entrado: algo de la lista está regalado por este motivo y al
+    // separar no se llevaron nada suyo (todos siguen aquí, también el paquete, que no se regala; o la cuenta nunca se separó).
+    const quedan = await tx.orderItem.findMany({
+      where: { orderId, ...deLaLista },
+      select: { id: true, externalId: true, isCortesia: true, cortesiaReason: true },
+    })
+    const yaDada =
+      quedan.some(r => r.isCortesia && (r.cortesiaReason === reason || r.cortesiaReason === reason.trim())) &&
+      (soloRenglones.every(visto => quedan.some(r => r.id === visto || r.externalId === visto)) || (await nuncaSeSeparo()))
+    throw new BadRequestError('Los productos de la cortesía ya no están en la cuenta', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
+  }
   if (items.length === 0) {
     // hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo
     // distingue para la cola. La prueba es el motivo que la cortesía dejó en sus renglones, en su misma transacción (POS y TPV). No basta
@@ -307,9 +318,7 @@ export async function compWholeOrderInTransaction(
     // regaló (Codex r1 #1, r2 #1 a #3). En la duda, el rechazo de siempre, que se ve.
     const yaDada =
       (await tx.orderItem.count({ where: { orderId, isCortesia: true, cortesiaReason: { in: [reason, reason.trim()] } } })) > 0 &&
-      (await tx.activityLog.count({
-        where: { venueId, entity: 'Order', entityId: orderId, action: { in: ['ORDER_SPLIT', 'ORDER_SPLIT_BY_SEAT'] } },
-      })) === 0
+      (await nuncaSeSeparo())
     throw new BadRequestError('La cuenta no tiene productos por dar de cortesía', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
   }
 
@@ -357,6 +366,7 @@ export async function compWholeOrder(params: {
   orderId: string
   reason: string
   staffId?: string
+  soloRenglones?: string[]
   conPin?: CortesiaConPin
 }) {
   const { venueId, orderId, reason, conPin } = params
