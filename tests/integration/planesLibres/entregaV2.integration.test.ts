@@ -1854,8 +1854,35 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   const GRANDE_P6 = `P6G${Date.now() % 1_000_000_000}`
   const { stripe } = jest.requireMock('@/services/stripe.service')
   const deAntes = { ...stripe }
-  /** Lo que el cliente debe (positivo) o tiene a favor (negativo), en centavos. */
-  const saldos = new Map<string, number>()
+  /** El libro del saldo de cada cliente, del movimiento más nuevo al más viejo, como lo da Stripe. En centavos: negativo, a su favor. */
+  const libros = new Map<string, any[]>()
+  const leerLibro = jest.fn(async (customer: string) => ({ has_more: false, data: libros.get(customer) ?? [] }))
+  const saldo = (customer: string): number => libros.get(customer)?.[0].ending_balance ?? 0
+  const apuntar = (customer: string, type: string, amount: number, invoice: string | null = null) => {
+    const movimiento = { id: unico('cbtxn'), customer, currency: 'mxn', type, amount, ending_balance: saldo(customer) + amount, invoice }
+    libros.set(customer, [movimiento, ...(libros.get(customer) ?? [])])
+  }
+  /**
+   * Stripe cobra una factura y apunta lo que le movió al saldo (medido en Stripe de prueba: c21, c22 y c31). La primera de una compra deja
+   * UN movimiento por todo: `applied_to_invoice`, también cuando a ella le sobra (negativo), o `invoice_too_small` si queda debiendo. En
+   * una renovación, lo que le falta va aparte y antes de gastar su saldo.
+   */
+  const cobrar = (customer: string, invoice: string, total: number, esRenovacion = false) => {
+    const habia = saldo(customer)
+    const cobro = habia + total >= 1000 ? habia + total : 0
+    const queda = habia + total - cobro
+    if (esRenovacion && habia < 0 && queda > 0) {
+      apuntar(customer, 'invoice_too_small', queda, invoice)
+      apuntar(customer, 'applied_to_invoice', -habia, invoice)
+    } else if (queda !== habia) apuntar(customer, queda > 0 ? 'invoice_too_small' : 'applied_to_invoice', queda - habia, invoice)
+    return { total, amount_due: cobro, amount_paid: cobro, starting_balance: habia, ending_balance: queda }
+  }
+  /** Lo que esa factura le cobró a la tarjeta; con $0, ningún cargo. */
+  const conTarjeta = (key: string, amount: number) => {
+    const charge = { id: `ch_${key}`, amount, amount_refunded: 0, currency: 'mxn', paid: true, disputed: false }
+    payments.set(`in_${key}`, amount ? [{ status: 'paid', currency: 'mxn', amount_paid: amount, payment: { type: 'charge', charge } }] : [])
+    return charge
+  }
   const precios = new Map<string, { centavos: number; dias: number }>()
   const actualizar = jest.fn(async (id: string, cambio: object) => Object.assign(subscriptions.get(id), cambio))
   const cancelar = jest.fn(async (id: string) => Object.assign(subscriptions.get(id), { status: 'canceled' }))
@@ -1874,9 +1901,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     const start = Math.floor(Date.now() / 1000) - 5
     const period = { start, end: start + dias * 86400 }
     const credito = params.add_invoice_items?.[0].price_data.unit_amount ?? 0
-    const debia = saldos.get(params.customer) ?? 0
-    const porCobrar = centavos + credito + debia
-    const cobro = porCobrar >= 1000 ? porCobrar : 0
+    const montos = cobrar(params.customer, `in_${key}`, centavos + credito)
     const renglon = (id: string, amount: number, parent: object) => ({
       id,
       amount,
@@ -1891,12 +1916,8 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       parent: { subscription_details: { subscription: `sub_${key}` } },
       status: 'paid',
       currency: 'mxn',
-      total: centavos + credito,
-      amount_due: cobro,
-      amount_paid: cobro,
+      ...montos,
       amount_remaining: 0,
-      starting_balance: debia,
-      ending_balance: porCobrar - cobro,
       post_payment_credit_notes_amount: 0,
       lines: {
         has_more: false,
@@ -1906,8 +1927,6 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         ],
       },
     }
-    const cargo = { id: `ch_${key}`, amount: cobro, amount_refunded: 0, currency: 'mxn', paid: true, disputed: false }
-    const pago = { status: 'paid', currency: 'mxn', amount_paid: cobro, payment: { type: 'charge', charge: cargo } }
     const sub = {
       id: `sub_${key}`,
       customer: params.customer,
@@ -1916,17 +1935,16 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       metadata: params.metadata,
       schedule: null,
       cancel_at: null,
-      default_payment_method: cobro ? `pm_${key}` : null,
+      default_payment_method: montos.amount_paid ? `pm_${key}` : null,
       items: {
         has_more: false,
         data: [{ id: `si_${key}`, price: { id: price }, quantity: 1, current_period_start: period.start, current_period_end: period.end }],
       },
       latest_invoice: factura,
     }
-    saldos.set(params.customer, porCobrar - cobro)
     subscriptions.set(sub.id, sub)
     invoices.set(factura.id, factura)
-    payments.set(factura.id, cobro ? [pago] : [])
+    conTarjeta(key, montos.amount_paid)
     return sub
   }
 
@@ -2037,7 +2055,11 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
             },
           }),
       },
-      customers: { ...deAntes.customers, retrieve: async (id: string) => ({ id, balance: saldos.get(id) ?? 0 }) },
+      customers: {
+        ...deAntes.customers,
+        retrieve: async (id: string) => ({ id, balance: saldo(id) }),
+        listBalanceTransactions: leerLibro,
+      },
       checkout: { sessions: { list: async () => ({ data: [], has_more: false }) } },
     })
     process.env.HYBRID_BILLING_ENABLED = 'true'
@@ -2061,6 +2083,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   beforeEach(() => {
     actualizar.mockClear()
     cancelar.mockClear()
+    leerLibro.mockClear()
   })
 
   /** Un negocio con su cliente en Stripe. */
@@ -2154,29 +2177,20 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
 
   // Quedaba pagada en $0 y sin entregar, con «Ya hay una compra pendiente».
   it('baja de plan, se arrepiente y regresa: su crédito y su saldo cubren todo menos unos centavos; se entrega y queda una sola suscripción viva', async () => {
-    const { venueId, customer, vivas } = await conCliente()
-    /** Medido en Stripe de prueba: en las dos facturas apunta UN movimiento, por su total. En la que regresa trae el saldo y el faltante juntos. */
-    const apuntar = ({ id: invoice, total: amount, ending_balance }: { id: string; total: number; ending_balance: number }) =>
-      mockMovimientos.unshift({ customer, currency: 'mxn', type: 'invoice_too_small', amount, ending_balance, invoice })
-    try {
-      const grande = await comprar(venueId, GRANDE_P6)
-      await expect(grande.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
-      const basico = await comprar(venueId, BASICO_P6)
-      apuntar(basico.factura)
-      await expect(basico.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    const { venueId, vivas } = await conCliente()
+    const grande = await comprar(venueId, GRANDE_P6)
+    await expect(grande.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    const basico = await comprar(venueId, BASICO_P6)
+    await expect(basico.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
 
-      const otra = await comprar(venueId, GRANDE_P6)
-      apuntar(otra.factura)
-      const falta = (otra.factura.ending_balance / 100).toFixed(2)
-      expect(otra.quote).toMatchObject({ dueNow: '0.00', seSumaAlSiguiente: falta, replaces: [basico.sub.id] })
-      expect(otra.factura).toMatchObject({ status: 'paid', amount_paid: 0, starting_balance: basico.factura.ending_balance })
-      await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
-      expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: otra.id } })).status).toBe('COMPLETED')
-      expect(vivas()).toEqual([otra.sub.id])
-      expect(await pagoDe(otra.factura)).toMatchObject({ fundedAmount: new Prisma.Decimal('1158.84'), revertidoAt: null })
-    } finally {
-      mockMovimientos = []
-    }
+    const otra = await comprar(venueId, GRANDE_P6)
+    const falta = (otra.factura.ending_balance / 100).toFixed(2)
+    expect(otra.quote).toMatchObject({ dueNow: '0.00', seSumaAlSiguiente: falta, replaces: [basico.sub.id] })
+    expect(otra.factura).toMatchObject({ status: 'paid', amount_paid: 0, starting_balance: basico.factura.ending_balance })
+    await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: otra.id } })).status).toBe('COMPLETED')
+    expect(vivas()).toEqual([otra.sub.id])
+    expect(await pagoDe(otra.factura)).toMatchObject({ fundedAmount: new Prisma.Decimal('1158.84'), revertidoAt: null })
   }, 60_000)
 
   it('devuelto entero y con la baja programada: lo compra completo, sin crédito, y queda una sola suscripción viva', async () => {
@@ -2201,7 +2215,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     const { id, quoteHash } = await cotizarPlan(venueId, quien, { planId: BASICO_P6, intervalo: 'MONTHLY' })
     ids.purchases.push(id)
     await acceptHybridQuote(venueId, quien, id, { quoteHash, clientKey: id })
-    saldos.set(customer, 1) // Alguien le movió el saldo en Stripe justo entonces.
+    apuntar(customer, 'adjustment', 1) // Alguien le movió el saldo en Stripe justo entonces.
     await expect(provisionHybridPurchase(venueId, id)).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
     expect(
       await prisma.hybridBillingOperation.findUniqueOrThrow({ where: { purchaseId_step: { purchaseId: id, step: 'SUBSCRIPTION' } } }),
@@ -2336,7 +2350,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
 
     it('le cobraron también lo poco que debía, y se le devolvió todo: termina, sin caso', async () => {
       const { venueId, customer } = await conCliente()
-      saldos.set(customer, 500)
+      apuntar(customer, 'adjustment', 500)
       const compra = await comprar(venueId, BASICO_P6)
       expect(compra.factura).toMatchObject({ total: 57884, amount_paid: 58384 })
       devolver(compra)
@@ -2381,14 +2395,9 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       'cubierta entera con su saldo a favor, devueltos %s centavos y cancelada: se entrega, como hoy',
       async nota => {
         const { venueId, customer } = await conCliente()
-        const movimiento = { customer, currency: 'mxn' }
-        const ajuste = { ...movimiento, type: 'adjustment', amount: -57884, ending_balance: -57884, invoice: null }
-        saldos.set(customer, -57884)
-        mockMovimientos = [ajuste]
+        apuntar(customer, 'adjustment', -57884)
         const compra = await comprar(venueId, BASICO_P6)
         expect(compra.factura).toMatchObject({ amount_paid: 0, starting_balance: -57884, ending_balance: 0 })
-        const aplicado = { ...movimiento, type: 'applied_to_invoice', amount: 57884, ending_balance: 0, invoice: compra.factura.id }
-        mockMovimientos = [aplicado, ajuste]
         cancelada(compra)
         compra.factura.post_payment_credit_notes_amount = nota
         const notas = stripe.creditNotes.list
@@ -2399,7 +2408,6 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         try {
           await expect(compra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
         } finally {
-          mockMovimientos = []
           stripe.creditNotes.list = notas
         }
         expect(await estadoDe(compra.id)).toBe('COMPLETED')
@@ -2635,15 +2643,11 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         const venueId = await negocio()
         const c = await compraDeBasico(venueId, { clasica: true })
         await aprovisionar(venueId, c.purchaseId)
-        const factura = Object.assign(invoices.get(c.invoiceId), { starting_balance: -10_000, ending_balance: 0, amount_paid: 47_884 })
-        const [pago] = payments.get(c.invoiceId)!
-        pago.amount_paid = 47_884
-        Object.assign(pago.payment.charge, { amount: 47_884, amount_refunded: 47_884 })
-        const movimiento = { customer: factura.customer, currency: 'mxn' }
-        mockMovimientos = [
-          { ...movimiento, type: 'applied_to_invoice', amount: 10_000, ending_balance: 0, invoice: c.invoiceId },
-          { ...movimiento, type: 'adjustment', amount: -10_000, ending_balance: -10_000, invoice: null },
-        ]
+        const factura = invoices.get(c.invoiceId)
+        apuntar(factura.customer, 'adjustment', -10_000)
+        Object.assign(factura, cobrar(factura.customer, c.invoiceId, factura.total))
+        const cargo = conTarjeta(c.invoiceId.replace('in_', ''), factura.amount_paid)
+        cargo.amount_refunded = cargo.amount
         const conOtro = como.startsWith('con otro')
         if (conOtro) renovar({ factura, sub: c.sub } as Compra, 'open')
         cancelada(c)
@@ -2653,11 +2657,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
             .fn()
             .mockRejectedValue(Object.assign(new Error('cobrando'), { type: 'StripeInvalidRequestError' }))
         const conciliar = () => reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
-        try {
-          await expect(conciliar()).resolves.toMatchObject({ status: conOtro ? 'ENDED' : 'CANCELLED' })
-        } finally {
-          mockMovimientos = []
-        }
+        await expect(conciliar()).resolves.toMatchObject({ status: conOtro ? 'ENDED' : 'CANCELLED' })
         expect((await contratoDe(c.purchaseId)).endedAt).toBeInstanceOf(Date)
         // Con el otro cobro en proceso, como hoy: termina su acceso y la compra sigue abierta.
         expect(await estadoDe(c.purchaseId)).toBe(conOtro ? 'PAID' : 'CANCELLED')
@@ -2687,23 +2687,102 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     }, 60_000)
 
     /** La renovación de esa compra, como la deja Stripe: la última factura de su suscripción. */
-    const renovar = ({ factura, sub }: Compra, status = 'paid') => {
+    const renovar = ({ factura, sub }: Pick<Compra, 'factura' | 'sub'>, status = 'paid') => {
       const key = unico('st').replace(/-/g, '')
       const [linea] = factura.lines.data
       const { end } = linea.period
-      const [pago] = payments.get(factura.id)!
       const renovacion = {
         ...factura,
         id: `in_${key}`,
         status,
+        ...(status === 'paid' ? cobrar(factura.customer, `in_${key}`, linea.amount, true) : {}),
         lines: { has_more: false, data: [{ ...linea, id: `il_${key}`, period: { start: end, end: end + 30 * 86400 } }] },
       }
-      const cargo = { ...pago.payment.charge, id: `ch_${key}`, amount_refunded: 0 }
       invoices.set(renovacion.id, renovacion)
-      payments.set(renovacion.id, status === 'paid' ? [{ ...pago, payment: { ...pago.payment, charge: cargo } }] : [])
+      const cargo = conTarjeta(key, status === 'paid' ? renovacion.amount_paid : 0)
       sub.latest_invoice = renovacion
       return { factura: renovacion, cargo }
     }
+
+    /** Sus 12 meses de Básico, ya entregados, y encima el Grande al mes: $0 hoy, y lo que le sobra se queda a su favor en Stripe. */
+    const conSobrante = async () => {
+      const cliente = await conCliente()
+      const vieja = await comprar(cliente.venueId, BASICO_P6, 'YEARLY')
+      await vieja.entregar()
+      const nueva = await comprar(cliente.venueId, GRANDE_P6)
+      expect(nueva.factura).toMatchObject({ amount_paid: 0, ending_balance: -462_955 })
+      return { ...cliente, vieja, nueva }
+    }
+    /** El caso de su saldo como está ahora en Stripe (uno por cada estado), por lo que ya no tiene respaldo. */
+    const casoDelSaldo = (customer: string, pesos: string) => ({
+      ...casoDe(`saldo-sin-respaldo:${libros.get(customer)![0].id}`),
+      amount: new Prisma.Decimal(pesos),
+    })
+
+    // Codex, ronda 3 de P6, #1 y #2: ese saldo se quedaba en Stripe pagándole sus siguientes meses, y nadie se enteraba.
+    describe('se devolvió el pago de donde salió su saldo a favor', () => {
+      /** Va en su segundo mes, pagado con ese saldo, cuando se le devuelve lo que quedaba de los 12 meses. */
+      const enSuSegundoMes = async () => {
+        const compra = await conSobrante()
+        const { venueId, customer, vieja, nueva } = compra
+        empezoHace(nueva, 31)
+        await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        const { factura: segunda } = renovar(nueva)
+        expect(segunda).toMatchObject({ amount_paid: 0, ending_balance: -347_071 })
+        const vuelta = () => otraVuelta(HORA, vieja.id, nueva.id)
+        expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: null })
+        expect(await casos(venueId)).toEqual([])
+
+        devolver(vieja, 347_071)
+        expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: null })
+        const suCaso = casoDelSaldo(customer, '3470.71')
+        expect(await casos(venueId)).toEqual([suCaso])
+        return { ...compra, segunda, suCaso, vuelta }
+      }
+
+      it('ya entregada: la siguiente vuelta deja UN caso con lo que hay que quitar, su plan sigue, y otra vuelta no abre otro', async () => {
+        const { venueId, customer, vivas, nueva, suCaso, vuelta } = await enSuSegundoMes()
+        const { observedState } = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId } })
+        expect(observedState).toMatchObject({ cliente: customer, saldoAFavor: '3470.71' })
+        expect(vivas()).toEqual([nueva.sub.id])
+        expect(await estadoDelPlan(venueId, new Date())).toMatchObject({ manda: { planId: GRANDE_P6 } })
+        await vuelta()
+        expect(await casos(venueId)).toEqual([suCaso])
+      }, 60_000)
+
+      it.each(['nadie se lo quita: no le da plan', 'se lo quitan a tiempo: lo cobra su tarjeta y su plan sigue'])(
+        'su siguiente mes, si %s',
+        async como => {
+          const { venueId, customer, nueva, segunda, suCaso, vuelta } = await enSuSegundoMes()
+          const quitado = como.startsWith('se lo quitan')
+          if (quitado) apuntar(customer, 'adjustment', 347_071)
+          const { factura: tercera } = renovar({ factura: segunda, sub: nueva.sub })
+          expect(tercera.amount_paid).toBe(quitado ? 115_884 : 0)
+          expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: quitado ? null : 'HYBRID_TRANSFER_REVERSED' })
+          // Stripe gastó una parte y lo demás sigue sin respaldo: otro estado de su saldo, otro caso.
+          expect(await casos(venueId)).toEqual(quitado ? [suCaso] : [suCaso, casoDelSaldo(customer, '2311.87')])
+          const eseMes = new Date(tercera.lines.data[0].period.start * 1000 + 10 * DIA)
+          expect(await estadoDelPlan(venueId, eseMes)).toMatchObject({ manda: quitado ? { planId: GRANDE_P6 } : { fuente: 'NINGUNO' } })
+        },
+        60_000,
+      )
+
+      it('sin ninguna compra viva, vuelve meses después: al negarle otra compra nace su caso, una sola vez', async () => {
+        const { venueId, customer, vieja, nueva } = await conSobrante()
+        empezoHace(nueva, 120)
+        await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        cancelada(nueva)
+        await prisma.hybridContract.updateMany({ where: { venueId }, data: { endedAt: new Date(Date.now() - 90 * DIA) } })
+        devolver(vieja)
+        // El conciliador ya no la visita.
+        await otraVuelta(HORA, vieja.id, nueva.id)
+        expect(leerLibro).not.toHaveBeenCalled()
+        for (let intento = 0; intento < 2; intento++) {
+          await expect(comprar(venueId, BASICO_P6)).rejects.toMatchObject({ code: 'HYBRID_TRANSFER_REVERSED' })
+          expect(await casos(venueId)).toEqual([casoDelSaldo(customer, '4629.55')])
+        }
+      }, 60_000)
+    })
 
     // La entrega falló un mes y Stripe cobró la renovación: devolver sólo la primera dejaba ese dinero en Avoqado sin nadie que lo mirara.
     describe('si Stripe también le cobró una renovación', () => {
@@ -3014,23 +3093,34 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       }, 60_000)
 
       it.each(['cancelada', 'viva'])(
-        'la de $0 cuyo crédito se perdió (%s): termina, y no hay dinero que revisar',
+        'la de $0 cuyo crédito se perdió (%s): termina, con lo que le sobró en su caso; quitado ese saldo, la contrata otra vez',
         async como => {
-          const { venueId } = await conCliente()
-          const vieja = await comprar(venueId, BASICO_P6, 'YEARLY')
-          await vieja.entregar()
-          const nueva = await comprar(venueId, GRANDE_P6)
-          expect(nueva.factura.amount_paid).toBe(0)
+          const { venueId, customer, vivas, vieja, nueva } = await conSobrante()
           devolver(vieja)
           conFacturas(nueva)
           const plazo = como === 'viva' ? HORA + 3 * DIA : HORA
           if (como === 'cancelada') cancelada(nueva)
           expect(await otraVuelta(plazo - MINUTO, nueva.id)).toMatchObject({ status: 'PAID', lastIssue: 'HYBRID_TRANSFER_REVERSED' })
           expect(cancelar).not.toHaveBeenCalled()
+          const suCaso = [casoDelSaldo(customer, '4629.55')]
+          expect(await casos(venueId)).toEqual(suCaso)
           expect(await otraVuelta(plazo + MINUTO, nueva.id)).toMatchObject({ status: 'CANCELLED' })
-          if (como === 'viva') laCanceloAvoqado(nueva)
+          if (como === 'viva') {
+            laCanceloAvoqado(nueva)
+            // Su saldo se revisa antes de terminarla: ya cerrada, nadie vuelve a visitarla.
+            expect(leerLibro.mock.invocationCallOrder.at(-1)).toBeLessThan(cancelar.mock.invocationCallOrder[0])
+          }
           expect(await cierres(nueva.id)).toEqual(PASADO_SU_PLAZO)
-          expect(await casos(venueId)).toEqual([])
+
+          const suyas = () => [...subscriptions.values()].filter(s => s.customer === customer).length
+          const antes = suyas()
+          await expect(comprar(venueId, GRANDE_P6)).rejects.toThrow('Un reembolso afectó el saldo transferido.')
+          expect(suyas()).toBe(antes)
+          expect(await casos(venueId)).toEqual(suCaso)
+          apuntar(customer, 'adjustment', 462_955)
+          const otra = await comprar(venueId, GRANDE_P6)
+          await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+          expect(vivas()).toEqual([otra.sub.id])
         },
         60_000,
       )
@@ -3102,6 +3192,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
           if (como === 'cancelada') cancelada(c)
           conFacturas(c)
           expect(await otraVuelta(HORA + 3 * DIA + MINUTO, c.purchaseId)).toMatchObject({ status: 'PAID' })
+          expect(leerLibro).not.toHaveBeenCalled()
           expect(cancelar).not.toHaveBeenCalled()
           expect(await cierres(c.purchaseId)).toEqual([])
           expect(await casos(venueId)).toEqual([])
@@ -3141,6 +3232,27 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         expect(await estadoDe(laQueTruena.id)).toBe('PAID')
       }, 60_000)
 
+      it('si no se puede leer el saldo de una: igual termina, y la siguiente del lote deja su caso', async () => {
+        const { customer, venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        noCuadra(compra)
+        cancelada(compra)
+        conFacturas(compra)
+        const otra = await conSobrante()
+        await otra.nueva.entregar()
+        devolver(otra.vieja)
+        leerLibro.mockClear()
+        leerLibro.mockRejectedValueOnce(new Error('Stripe no contesta'))
+        await otraVuelta(HORA + MINUTO, compra.id, otra.nueva.id)
+        expect(leerLibro.mock.calls.map(([de]) => de)).toEqual([customer, otra.customer])
+        expect(jest.requireMock('@/config/logger').default.warn).toHaveBeenCalledWith(
+          expect.stringContaining('saldo a favor'),
+          expect.objectContaining({ venueId, purchaseId: compra.id }),
+        )
+        expect(await estadoDe(compra.id)).toBe('CANCELLED')
+        expect(await casos(otra.venueId)).toEqual([casoDelSaldo(otra.customer, '4629.55')])
+      }, 60_000)
+
       it.each(['de campaña', 'que todavía no cumple su plazo'])(
         'una %s no espera a nadie: ni pide el candado',
         async cual => {
@@ -3157,6 +3269,17 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         },
         60_000,
       )
+
+      /** Hasta que `algo` se quede esperando un candado (o termine). */
+      const queEspere = async (algo: Promise<unknown>) => {
+        let termino = false
+        const fin = () => (termino = true)
+        algo.then(fin, fin)
+        const esperando = () => prisma.$queryRaw<object[]>`
+          SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+        while (!termino && !(await esperando()).length) await new Promise(ya => setTimeout(ya, 50))
+      }
 
       it('mientras una entrega corre, esta salida la espera: se entrega, y no la cierra', async () => {
         const { venueId } = await conCliente()
@@ -3176,12 +3299,8 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         })
         const entrega = compra.entregar()
         await leyendo
-        let termino = false
-        const salida = terminarCompraSinEntregar(venueId, compra.id).finally(() => (termino = true))
-        const esperando = () => prisma.$queryRaw<object[]>`
-          SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
-        while (!termino && !(await esperando()).length) await new Promise(ya => setTimeout(ya, 50))
+        const salida = terminarCompraSinEntregar(venueId, compra.id)
+        await queEspere(salida)
         seguir()
         await expect(entrega).resolves.toMatchObject({ status: 'ACTIVE' })
         await salida
@@ -3246,6 +3365,23 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
           },
           60_000,
         )
+
+        it('la que se gana mientras la compra termina: su aviso esperaba el candado, y su caso nace una sola vez', async () => {
+          const { venueId } = await conCliente()
+          const compra = await comprar(venueId, BASICO_P6)
+          const { charge } = payments.get(compra.factura.id)![0].payment
+          const { aviso } = await conCandadoDeLaEntrega(compra.id, async () => {
+            const aviso = seCierra(charge, 'won')
+            await queEspere(aviso)
+            await cerrarIntentoEnLaBase(venueId, compra.id, null, false, { providerClosed: true, sinNadaEnStripe: false, devuelta: false })
+            return { aviso }
+          })
+          await expect(aviso).resolves.toBe(true)
+          const suCaso = [casoDe(`disputa-ganada:dp_${charge.id}`)]
+          expect(await casos(venueId)).toEqual(suCaso)
+          await expect(seCierra(charge, 'won')).resolves.toBe(true)
+          expect(await casos(venueId)).toEqual(suCaso)
+        }, 60_000)
 
         it('la que se gana de una compra de campaña ya terminada, o de un plan clásico: ningún caso', async () => {
           const venueId = await negocio()

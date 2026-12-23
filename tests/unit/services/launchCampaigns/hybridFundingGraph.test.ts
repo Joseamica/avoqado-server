@@ -5,16 +5,18 @@ const paid = new Map<string, any[]>()
 const purchases = new Map<string, any>()
 let balance: any[] = []
 let truncated = false
+/** Las facturas que el lector pidió para saber de dónde salió un saldo. */
+const leidas: string[] = []
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
-    invoices: { retrieve: async (id: string) => invoices.get(id) },
+    invoices: { retrieve: async (id: string) => (leidas.push(id), invoices.get(id)) },
     invoicePayments: { list: async ({ invoice }: any) => ({ data: paid.get(invoice) ?? [], has_more: false }) },
     creditNotes: { list: async () => ({ data: [], has_more: false }) },
     customers: { listBalanceTransactions: async () => ({ data: [...balance].reverse(), has_more: truncated }) },
   },
   STRIPE_DENTRO_DEL_CANDADO: {},
 }))
-import { hybridFundingReader } from '@/services/launchCampaigns/hybridFundingGraph'
+import { assertHybridBalanceUsable, hybridFundingReader } from '@/services/launchCampaigns/hybridFundingGraph'
 function invoice(id: string, total: number, charge = total) {
   const value = {
     id,
@@ -45,13 +47,13 @@ function invoice(id: string, total: number, charge = total) {
   )
   return value
 }
-function transfer(target: string, source: string, amount: string) {
+function transfer(target: string, source: string, amount: string, usado = 100, dura = 200) {
   purchases.set(target, {
     venueId: 'venue',
     stripeCustomerId: 'cus',
     quote: {
       credit: amount,
-      effectiveAt: 100,
+      effectiveAt: usado,
       sources: [
         {
           sourceInvoiceId: source,
@@ -60,7 +62,7 @@ function transfer(target: string, source: string, amount: string) {
           funded: String(Number(amount) * 2),
           alreadyCredited: '0.00',
           startsAt: new Date(0).toISOString(),
-          endsAt: new Date(200_000).toISOString(),
+          endsAt: new Date(dura * 1000).toISOString(),
         },
       ],
     },
@@ -68,6 +70,7 @@ function transfer(target: string, source: string, amount: string) {
 }
 /** Un movimiento del saldo del cliente, en centavos; `ending_balance` es el saldo que deja. */
 const mov = (type: string, amount: number, ending_balance: number, de?: string) => ({
+  id: `cbtxn_${de ?? type}`,
   customer: 'cus',
   currency: 'mxn',
   type,
@@ -81,6 +84,8 @@ beforeEach(() => {
   purchases.clear()
   balance = []
   truncated = false
+  leidas.length = 0
+  prismaMock.moneyAnomaly.createMany.mockReset().mockResolvedValue({ count: 1 })
   prismaMock.hybridPurchase.findUnique.mockImplementation(async ({ where }: any) => purchases.get(where.initialInvoiceId) ?? null)
 })
 it('revalidates transferred money through multiple invoices after a partial or full source refund', async () => {
@@ -108,7 +113,7 @@ it('tracks overflow credit into a later invoice while preserving service and unr
       id: 'credit',
       customer: 'cus',
       currency: 'mxn',
-      type: 'invoice_too_small',
+      type: 'applied_to_invoice',
       amount: -5000,
       ending_balance: -5000,
       invoice: 'overflow',
@@ -154,7 +159,7 @@ describe('una renovación que el saldo a favor no alcanza a cubrir por menos de 
     compra.ending_balance = -57500
     transfer('compra', 'origen', '675.00')
     balance = [
-      mov('invoice_too_small', -57500, -57500, 'compra'),
+      mov('applied_to_invoice', -57500, -57500, 'compra'),
       mov('invoice_too_small', 384, -57116, 'renovacion'),
       mov('applied_to_invoice', 57500, 384, 'renovacion'),
     ]
@@ -209,7 +214,7 @@ describe('la primera factura de una compra', () => {
     transfer('anterior', 'origen', '675.00')
     balance = [
       mov('applied_to_invoice', 500, 0, 'vieja'), // De un saldo que empezó antes de los 100 movimientos que da Stripe: no la paga.
-      mov('invoice_too_small', -57500, -57500, 'anterior'),
+      mov('applied_to_invoice', -57500, -57500, 'anterior'),
       mov('invoice_too_small', 57884, 384, 'compra'),
       mov('applied_to_invoice', -384, 0, 'siguiente'), // Su renovación ya cobró lo que faltó.
     ]
@@ -217,6 +222,154 @@ describe('la primera factura de una compra', () => {
     expect(await hybridFundingReader('venue').invoice(compra)).toMatchObject({ funded: '578.84', impaired: false })
     paid.get('origen')![0].payment.charge.amount_refunded = 20000
     expect(await hybridFundingReader('venue').invoice(compra)).toMatchObject({ funded: '478.84', impaired: true, creditLoss: '100.00' })
+  })
+})
+// Planes libres B4, medido en Stripe de prueba: lo que sobra de un cambio de plan, Stripe lo apunta en la factura de la compra como un
+// `applied_to_invoice` NEGATIVO. Por buscarlo con otro tipo, el saldo de un pago ya devuelto seguía pagando meses.
+describe('el saldo a favor que sobra de un cambio de plan', () => {
+  /** Recorrido c22: 12 meses de $5,788.40 → a los 6 días, un mes de $926.84. Le sobran $4,766.40. */
+  const compraDeC22 = () => {
+    invoice('anual', 578840)
+    const compra = invoice('compra', -476640)
+    compra.ending_balance = -476640
+    transfer('compra', 'anual', '5693.24', 6, 365)
+    balance = [mov('applied_to_invoice', -476640, -476640, 'compra')]
+    return compra
+  }
+  /** Sus seis renovaciones: el saldo al empezar, lo que usa y lo que deja. La sexta paga con tarjeta los $794.64 que faltan. */
+  const renovacionesDeC22 = () =>
+    [
+      [-476640, 92684, -383956],
+      [-383956, 92684, -291272],
+      [-291272, 92684, -198588],
+      [-198588, 92684, -105904],
+      [-105904, 92684, -13220],
+      [-13220, 13220, 0],
+    ].map(([empieza, usa, deja], i) => {
+      const renovacion = invoice(`r${i + 1}`, 92684, 92684 - usa)
+      renovacion.starting_balance = empieza
+      renovacion.ending_balance = deja
+      balance.push(mov('applied_to_invoice', usa, deja, renovacion.id))
+      return renovacion
+    })
+  const devolver = (factura: string, centavos: number) => (paid.get(factura)![0].payment.charge.amount_refunded = centavos)
+
+  it.each<[string, number, string[]]>([
+    ['sigue con Avoqado: las seis quedan cubiertas', 0, ['926.84', '926.84', '926.84', '926.84', '926.84', '926.84']],
+    ['se devolvió entero: sólo cuenta lo que pagó con tarjeta', 578840, ['0.00', '0.00', '0.00', '0.00', '0.00', '794.64']],
+    ['se devolvió en parte: gasta primero lo que tiene respaldo', 300000, ['926.84', '888.88', '0.00', '0.00', '0.00', '794.64']],
+  ])('c22, y el pago de donde salió %s', async (_caso, devuelto, cubre) => {
+    const compra = compraDeC22()
+    const renovaciones = renovacionesDeC22()
+    devolver('anual', devuelto)
+    const leer = (factura: Stripe.Invoice) => hybridFundingReader('venue').invoice(factura)
+    const leido = []
+    for (const renovacion of renovaciones) leido.push(await leer(renovacion))
+    expect(leido.map(r => r.funded)).toEqual(cubre)
+    expect(leido.map(r => r.impaired)).toEqual(cubre.map(monto => monto !== '926.84'))
+    // El mes que compró se cubre primero: sólo se pierde si no queda nada.
+    expect((await leer(compra)).funded).toBe(devuelto === 578840 ? '0.00' : '926.84')
+  })
+
+  it('c31, sus tres movimientos tal cual: al bajar y regresar, la compra de regreso y su renovación siguen cubiertas', async () => {
+    invoice('grande', 92684)
+    const baja = invoice('baja', -34542)
+    baja.ending_balance = -34542
+    transfer('baja', 'grande', '924.26', 1, 360)
+    const regreso = invoice('regreso', 34961, 0)
+    regreso.starting_balance = -34542
+    regreso.ending_balance = 419
+    transfer('regreso', 'baja', '577.23', 1, 360)
+    const renovacion = invoice('renovacion', 92684, 93103)
+    renovacion.starting_balance = 419
+    balance = [
+      mov('applied_to_invoice', -34542, -34542, 'baja'),
+      mov('invoice_too_small', 34961, 419, 'regreso'),
+      mov('applied_to_invoice', -419, 0, 'renovacion'), // Paga su deuda: no deja saldo a favor.
+    ]
+    for (const factura of [regreso, renovacion])
+      expect(await hybridFundingReader('venue').invoice(factura)).toMatchObject({ funded: '926.84', impaired: false })
+  })
+
+  describe('el saldo entero de un cliente', () => {
+    const leer = async () => {
+      const { nominal, valid, ultimo } = await hybridFundingReader('venue').balance('cus')
+      return { saldo: nominal.toFixed(2), conRespaldo: valid.toFixed(2), ultimo, leidas: [...leidas] }
+    }
+
+    it('sin movimientos: cero, sin leer de dónde salió nada', async () => {
+      expect(await leer()).toEqual({ saldo: '0.00', conRespaldo: '0.00', ultimo: undefined, leidas: [] })
+    })
+
+    it('ya gastado: cero, sin leer de dónde salió', async () => {
+      compraDeC22()
+      renovacionesDeC22()
+      devolver('anual', 578840)
+      expect(await leer()).toEqual({ saldo: '0.00', conRespaldo: '0.00', ultimo: 'cbtxn_r6', leidas: [] })
+    })
+
+    it('de un pago que se devolvió: lo que hay, lo que tiene respaldo y su último movimiento', async () => {
+      compraDeC22()
+      expect(await leer()).toEqual({ saldo: '4766.40', conRespaldo: '4766.40', ultimo: 'cbtxn_compra', leidas: ['compra', 'anual'] })
+      devolver('anual', 300000)
+      expect(await leer()).toMatchObject({ saldo: '4766.40', conRespaldo: '1815.72' })
+      devolver('anual', 578840)
+      expect(await leer()).toMatchObject({ saldo: '4766.40', conRespaldo: '0.00' })
+    })
+
+    it('agregado a mano o por una nota de crédito: vale entero, sin leer de dónde salió', async () => {
+      invoice('r1', 92684)
+      devolver('r1', 92684)
+      balance = [mov('adjustment', -5000, -5000), mov('credit_note', -3000, -8000, 'r1')]
+      expect(await leer()).toEqual({ saldo: '80.00', conRespaldo: '80.00', ultimo: 'cbtxn_r1', leidas: [] })
+    })
+
+    it('de un cambio de plan de antes, cuya factura no es de una compra nuestra: vale entero', async () => {
+      invoice('prorrateo', -3000).ending_balance = -3000
+      balance = [mov('applied_to_invoice', -3000, -3000, 'prorrateo')]
+      expect(await leer()).toEqual({ saldo: '30.00', conRespaldo: '30.00', ultimo: 'cbtxn_prorrateo', leidas: ['prorrateo'] })
+    })
+  })
+
+  describe('antes de abrir otra compra', () => {
+    const casos = () => prismaMock.moneyAnomaly.createMany.mock.calls.map(([c]) => c)
+
+    it('sin respaldo: no la abre, y le queda su caso a Avoqado', async () => {
+      compraDeC22()
+      devolver('anual', 300000)
+      await expect(assertHybridBalanceUsable('venue', 'cus', -476640)).rejects.toMatchObject({
+        code: 'HYBRID_TRANSFER_REVERSED',
+        message: 'Un reembolso afectó el saldo transferido. Revisaremos ese saldo antes de abrir otra compra.',
+      })
+      expect(casos()).toEqual([
+        {
+          data: [
+            expect.objectContaining({
+              category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
+              stripeEventId: 'saldo-sin-respaldo:cbtxn_compra',
+              venueId: 'venue',
+              amount: '2950.68',
+            }),
+          ],
+          skipDuplicates: true,
+        },
+      ])
+    })
+
+    it('con respaldo, o sin saldo a favor: la deja, sin caso', async () => {
+      compraDeC22()
+      await expect(assertHybridBalanceUsable('venue', 'cus', -476640)).resolves.toBeUndefined()
+      await expect(assertHybridBalanceUsable('venue', 'cus', 419)).resolves.toBeUndefined()
+      expect(casos()).toEqual([])
+    })
+
+    it('si el saldo que da Stripe no cuadra con sus movimientos, no la abre ni acusa a nadie', async () => {
+      const noCuadra = { code: 'HYBRID_FUNDING_UNVERIFIED' }
+      await expect(assertHybridBalanceUsable('venue', 'cus', -476640)).rejects.toMatchObject(noCuadra)
+      compraDeC22()
+      await expect(assertHybridBalanceUsable('venue', 'cus', -500)).rejects.toMatchObject(noCuadra)
+      expect(casos()).toEqual([])
+    })
   })
 })
 it('rejects cross-tenant, cyclic, and incomplete balance evidence rather than manufacturing funding', async () => {
