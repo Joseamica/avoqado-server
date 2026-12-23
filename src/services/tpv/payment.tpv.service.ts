@@ -468,6 +468,7 @@ import type { CustomerAttributionActor } from '../shared/customerAttributionPoli
 import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { debeMarcarCocina } from '../kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
+import { seCocinaConElPrimerPago } from '../shared/porCobrar'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
 import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
@@ -1458,6 +1459,8 @@ type CommittedStandaloneSettlement = {
   postingId: string | null
   ventaCerrada: boolean
   reabiertaDeCancelada: boolean
+  /** hz:fb02e3e1:D7: la app mandó la comanda con este pago aunque no salde ⇒ el post-commit la arma. */
+  comandaConElAbono?: true
   /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado; se publica tras el commit (`publicarFolioCambiado`). */
   folioCambiado?: FolioCambiado
 }
@@ -1494,7 +1497,7 @@ export async function settleStandalonePaymentInTx(
   /** `id` (Tarea 6a): la bitácora de la reapertura nombra el cobro; `newPayment` ya lo trae. */
   payment: { id?: string; amount: Prisma.Decimal; tipAmount: Prisma.Decimal },
   staffId?: string,
-  /** Etapa 3 del KDS: el negocio tiene pantalla ⇒ marca durable en la MISMA escritura que salda. */
+  /** Etapa 3 del KDS: el negocio tiene pantalla ⇒ marca durable en la MISMA escritura que salda (o que trae el primer pago de la app). */
   marcarCocina = false,
   /** Codex r10 #6: `false` ⇒ sólo los totales, sin los efectos de saldar (lealtad, marca de cocina, vale de inventario). */
   efectosDeCierre = true,
@@ -1557,6 +1560,9 @@ export async function settleStandalonePaymentInTx(
   // Codex r10 #6: la reasignación guarda así los totales del ORIGEN dentro de su transacción (`efectosDeCierre = false`): ni
   // lealtad, ni marca de cocina, ni vale de inventario — el origen ya los tuvo cuando se saldó.
   const firstSettlement = efectosDeCierre && saldada && !cobro.cerrada && !(paid.cobros > 1 && previous.isFullyPaid)
+  // hz:fb02e3e1:D7: la venta de «Cobrar» de la app que se paga en partes en la terminal: la caja ya mandó la comanda con ésta.
+  const comandaConElAbono =
+    marcarCocina && efectosDeCierre && entraDinero && !cobro.cerrada && !reabiertaDeCancelada && seCocinaConElPrimerPago(order)
   await tx.order.update({
     where: { id: orderId, venueId },
     data: {
@@ -1569,7 +1575,7 @@ export async function settleStandalonePaymentInTx(
       ...(!order.servedById && staffId && { servedById: staffId, createdById: order.createdById ?? staffId }),
       ...(firstSettlement && { loyaltyEligibleAt: new Date(), loyaltyStaffId: staffId }),
       ...(firstSettlement && horaCapturada && { loyaltySaleAt: horaCapturada }),
-      ...(firstSettlement && marcarCocina && !reabiertaDeCancelada && { kitchenPendingAt: new Date() }),
+      ...(((firstSettlement && marcarCocina && !reabiertaDeCancelada) || comandaConElAbono) && { kitchenPendingAt: new Date() }),
     },
   })
   // 🔴 S9 v5 (B2, B3): con dinero que entra, la nota (aviso una vez a un folio «Nadie» anulado y su recuperación); sin dinero (el
@@ -1602,6 +1608,7 @@ export async function settleStandalonePaymentInTx(
     postingId: posting?.id ?? null,
     ventaCerrada: cobro.cerrada,
     reabiertaDeCancelada,
+    ...(comandaConElAbono ? { comandaConElAbono } : {}),
     ...(folioCambiado.estado ? { folioCambiado } : {}),
   }
 }
@@ -1682,7 +1689,7 @@ async function updateOrderTotalsForStandalonePayment(
     /** Set to `written: true` once this call (or its one rerun) wrote the totals; `reconcileOrderFromPayments` reports it. */
     outcome?: { written: boolean }
     /**
-     * Etapa 3 del KDS: arma tras el commit. La marca la pone quien salda: `settleStandalonePaymentInTx`, la
+     * Etapa 3 del KDS: arma tras el commit. La marca la pone quien salda o trae el primer pago: `settleStandalonePaymentInTx`, la
      * finalización del vale, o —cuenta con vale sin sesión— la escritura de esta misma función.
      */
     marcarCocina?: boolean
@@ -2721,6 +2728,8 @@ async function updateOrderTotalsForStandalonePayment(
     if (options?.marcarCocina && !options.committedSettlement?.reabiertaDeCancelada && !reabiertaEnEstaPasada) {
       await armarComandasTrasCommit(updatedOrder.venueId, orderId, 'PAID')
     }
+  } else if (options?.committedSettlement?.comandaConElAbono) {
+    await armarComandasTrasCommit(updatedOrder.venueId, orderId, 'PAID')
   }
 
   // 🪑 Liberar la mesa si ésta era su última cuenta viva.

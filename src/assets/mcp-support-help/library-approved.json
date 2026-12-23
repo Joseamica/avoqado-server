@@ -442,7 +442,7 @@
       "requiredPermissions": []
     },
     "android/personal/cambiar-de-usuario": {
-      "sha256": "0f31609bd226a2939ab0c92c2032ba8a0380adb47a825bbae2dfff3fd11804cb",
+      "sha256": "caffb7c42ca64b2f99501d2242df86efcd6e61969edac1a00bfdce0e67e5703b",
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
@@ -574,6 +574,12 @@
       "sha256": "5a503cb626df11081e9506d507ccaff1fe0098d4352ab59dc7c60ca7a29b1f87",
       "requiredPermissions": [
         "tpv-settings:update"
+      ]
+    },
+    "dashboard/aparatos/comprar-una-terminal": {
+      "sha256": "0e5d9d232254e51990dabd49ba819f2bc93784e47cecb85e8f6d6a51640a10a7",
+      "requiredPermissions": [
+        "tpv:create"
       ]
     },
     "dashboard/caja/corregir-conteo-de-caja": {
@@ -2210,7 +2216,7 @@
       "requiredPermissions": []
     },
     "windows/personal/cambiar-de-usuario": {
-      "sha256": "e1a9ecad2b4f625631dc8162dd69a29f313ba017fe58f9b44fa324530781b2a0",
+      "sha256": "24270e9ab094f2a6cb77a5a2d9feb19c941f58ecee60ce4f0828a6f7b39de25d",
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {

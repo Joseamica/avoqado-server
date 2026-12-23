@@ -243,6 +243,7 @@ import {
   exigirClientesApartados,
   exigirUnSoloCliente,
   metodoNormalizado,
+  seCocinaConElPrimerPago,
 } from '../shared/porCobrar'
 import {
   ORDER_LOCK_WAIT_BUDGET,
@@ -6738,6 +6739,8 @@ export interface CashPaymentInput {
    */
   cashRoundingCents?: number
   cashRoundingMode?: CashRoundingModeTS
+  /** Las estrellas del cliente (1 a 5, ya leídas con `calificacionDelCobro`). Dejan la reseña del pago, como con tarjeta. */
+  reviewRating?: number
 }
 
 export interface CashPaymentResponse {
@@ -7153,6 +7156,8 @@ export interface AbonoEnTxEntrada {
   turnoDelServidor?: boolean
   /** hz:52819893:D3: `CashPaymentInput.expectedRemainingCents`. */
   expectedRemainingCents?: number
+  /** `CashPaymentInput.reviewRating`. */
+  reviewRating?: number
 }
 
 export interface AbonoEnTx {
@@ -7171,6 +7176,8 @@ export interface AbonoEnTx {
   ventaCerrada: boolean
   /** Pedidos en línea 1c (S1): la cuenta estaba CANCELADA y este dinero capturado la reabrió ⇒ quien llama no arma la comanda. */
   reabiertaDeCancelada: boolean
+  /** hz:fb02e3e1:D7: la app mandó la comanda con este pago aunque no salde ⇒ quien llama la arma tras el commit. */
+  comandaConElAbono: boolean
   /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado (un folio sólo de paquetes, «Entregado»): se publica tras el commit. */
   folioCambiado?: FolioCambiado
   /**
@@ -7377,6 +7384,9 @@ export async function registrarAbonoEnTx(
       version: true,
       areaTicketCode: true,
       tableId: true,
+      // hz:fb02e3e1:D7: con `source`, si la cocina la recibe con su primer pago.
+      payLater: true,
+      externalId: true,
       // R6-3: la propiedad de mesa, releída bajo el candado.
       servedById: true,
       servedBy: { select: { firstName: true, lastName: true } },
@@ -7521,6 +7531,8 @@ export async function registrarAbonoEnTx(
   // ya retiró las comandas; cobrarla no es pedirla otra vez. Vale para toda cuenta cancelada, no sólo la web.
   const reabiertaDeCancelada = estado !== fresh.status
   const marcarCocinaAqui = marcarCocina && !reabiertaDeCancelada
+  // hz:fb02e3e1:D7: la app ya mandó la comanda con este abono.
+  const comandaConElAbono = marcarCocinaAqui && !esVentaCerrada(fresh.paymentStatus) && seCocinaConElPrimerPago(fresh)
   // La cuenta con el estado con el que RECIBE este dinero: los dos saldos se calculan con él (el cierre, con `estado`). La reapertura
   // no toca `version`, así que la CAS de abajo sigue amarrada a la versión leída.
   // 🔴 R4-2 (Codex r3; la misma raíz que la terminal): la cancelada CERRADA sigue cancelada (R2-2) pero se calcula como cuando se
@@ -7674,7 +7686,7 @@ export async function registrarAbonoEnTx(
       ...(saldaAqui ? { status: 'COMPLETED' as const } : {}),
       ...(saldaAqui ? { loyaltyEligibleAt: new Date(), loyaltyStaffId: effectiveStaffId } : {}),
       ...(saldaAqui && entrada.isOfflineReplay ? { loyaltySaleAt: horaDeLaVenta(entrada, new Date()) } : {}),
-      ...(saldaAqui && marcarCocinaAqui ? { kitchenPendingAt: new Date() } : {}),
+      ...((saldaAqui && marcarCocinaAqui) || comandaConElAbono ? { kitchenPendingAt: new Date() } : {}),
       paidAmount: new Prisma.Decimal(totalPaidIncludingTip),
       remainingBalance: cobro.remainingBalance,
       tipAmount: totalTip,
@@ -7957,6 +7969,17 @@ export async function registrarAbonoEnTx(
       },
     })
   }
+  // hz:e37ffebf:D4: la calificación del cliente, con el mismo efecto durable y la misma llave que la terminal: una reseña por pago.
+  if (entrada.reviewRating !== undefined) {
+    await enqueuePaymentEffect(tx, {
+      venueId,
+      paymentId: newPayment.id,
+      orderId,
+      kind: 'REVIEW',
+      dedupeKey: 'review:' + newPayment.id + ':v1',
+      payload: { rating: entrada.reviewRating, servedById: effectiveStaffId ?? null },
+    })
+  }
   // Referido: obligación durable con el dinero, como la terminal (`payment.tpv.service.ts`). Si el proceso muere antes
   // de la llamada directa de abajo, el worker de efectos la completa; el consumidor deduplica.
   if (efectosDeSaldar) {
@@ -8008,6 +8031,7 @@ export async function registrarAbonoEnTx(
     isFullyPaid: efectosDeSaldar,
     ventaCerrada: cobro.cerrada,
     reabiertaDeCancelada,
+    comandaConElAbono,
     ...(folioCambiado.estado ? { folioCambiado } : {}),
     cuentaPropiaVivaAlCobrar: claseDeEstado(fresh.status) === 'VIVA' && fresh.originSystem === 'AVOQADO' && fresh.source !== 'RAPPI',
     aplicadoCents,
@@ -8420,6 +8444,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               terminalId,
               lineasDelTicket: input.lineasDelTicket,
               expectedRemainingCents: input.expectedRemainingCents,
+              reviewRating: input.reviewRating,
               trasCandadoDeOrden:
                 amount === 0 && tip === 0
                   ? txCandado =>
@@ -8818,10 +8843,10 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     }
   }
 
-  // 🍳 Etapa 3 del KDS: la comanda de pantalla nace al quedar la venta PAGADA. Después del commit; si falla, la marca
-  // `kitchenPendingAt` queda y el barrido la arma. `armarComandasTrasCommit` nunca lanza.
+  // 🍳 Etapa 3 del KDS: la comanda de pantalla nace al quedar la venta PAGADA, o con el primer pago si es de «Cobrar» de la app
+  // (`comandaConElAbono`). Después del commit; si falla, la marca `kitchenPendingAt` queda y el barrido la arma. Nunca lanza.
   // S1: una cancelada reabierta por dinero capturado no vuelve a la cocina (`reabiertaDeCancelada`).
-  if (orderFullyPaid && marcarCocina && !paymentResult.reabiertaDeCancelada) {
+  if (paymentResult.comandaConElAbono || (orderFullyPaid && marcarCocina && !paymentResult.reabiertaDeCancelada)) {
     await armarComandasTrasCommit(venueId, orderId, 'PAID')
   }
   publicarFolioCambiado(venueId, orderId, paymentResult.folioCambiado)
@@ -9439,7 +9464,9 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
       })
     }
   }
-  if (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada) await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  if (abono.comandaConElAbono || (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada)) {
+    await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  }
   publicarFolioCambiado(venueId, orderId, abono.folioCambiado)
 
   const broadcastingService = socketManager.getBroadcastingService()
