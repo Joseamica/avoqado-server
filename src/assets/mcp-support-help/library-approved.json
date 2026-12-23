@@ -488,7 +488,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "875fd5ec86510051203372cf4bc7a9de14e11746b46aa102502ebca40209c8cc",
+      "sha256": "41eb3c32f2acf4fc3dd23e7ee7f449e4a9ddeeb583e8e956aa4b3f4d65ac862e",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -497,7 +497,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "c1a23378210da52e7077f61a921926a3383cf0620995c69afa85018c1344d6dc",
+      "sha256": "4e78dcfafd2cc5826000eaa02de78a99dc5cd4da794d6d1ba2365c280edbaf7d",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1731,7 +1731,7 @@
       ]
     },
     "tpv/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "24727484c94f4c9049607b9034366d3685c8a5d7f2a591b495ad54ce609342e7",
+      "sha256": "79f59f185e9e6746bcef31cf83fb575e122b7897ed6e033f5252d37345364b58",
       "requiredPermissions": [
         "payments:read"
       ]
@@ -2258,7 +2258,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "288d0ce933bbff0f070633d8b27c44e36cbe330e5fddd5694d5627d2ce94861e",
+      "sha256": "efcf08acdb8347c70485d6fc7f0687a1d9fb845c731e4b6c9a1404a60c6b9f5e",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2266,7 +2266,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/cancelar-o-reagendar-cita": {
-      "sha256": "ccc0b02b964e37330591147aa57c7f905fa0072d942acd55745db72bdc0f275a",
+      "sha256": "0aba172b62db1e3d4ced8b019d819230c1930b96e85b167b86bc075f6daa8b5f",
       "requiredPermissions": [
         "reservations:read"
       ],

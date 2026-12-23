@@ -66,11 +66,15 @@ import * as productInventoryModule from '@/services/dashboard/productInventoryIn
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { addCustomerToOrder, voidItems } from '@/services/tpv/order.tpv.service'
 import { restockOrderItems } from '@/services/dashboard/inventoryRestock.service'
+import { ensureSystemTenderTypes } from '@/services/dashboard/tenderType.dashboard.service'
+import { abrirCasosDeAprobadosTardios } from '@/services/moneyCases/casosDelVigilante'
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import { PaidOrderReconcilerJob } from '@/jobs/paid-order-reconciler.job'
 import { findPaidButOpenOrders } from '@/services/shared/pagadaPeroAbierta'
 import prisma from '@/utils/prismaClient'
+import { terminalIdentityKey } from '@/utils/terminalSerial'
 import { encenderIvaPorProducto } from '@tests/__helpers__/iva-por-producto'
 import { ordenDescuentaInventarioSql } from '@/services/inventory/inventoryPosting.service'
 
@@ -222,6 +226,8 @@ afterAll(async () => {
   await prisma.areaTicketPrintAttempt.deleteMany({ where: { areaTicket: { venueId } } })
   await prisma.areaTicket.deleteMany({ where: { venueId } })
   await prisma.areaTicketCheckoutSession.deleteMany({ where: { venueId } })
+  await prisma.moneyAnomaly.deleteMany({ where: { venueId } })
+  await prisma.terminalPaymentRequest.deleteMany({ where: { venueId } })
   await prisma.order.deleteMany({ where: { venueId } })
   await prisma.customer.deleteMany({ where: { venueId } })
   await prisma.loyaltyConfig.deleteMany({ where: { venueId } })
@@ -267,14 +273,14 @@ async function ventaDeVales(): Promise<{ orderId: string; sessionId: string; tic
  * El cobro de la TERMINAL de verdad, en efectivo y con llave (las ventas con vales la exigen): el importe en centavos. `llave` fija
  * = el MISMO cobro reenviado por la terminal (respuesta perdida o cola sin red).
  */
-async function cobroDeLaTerminal(orderId: string, pesos: number, llave = `r9-tpv-${sello}-${++n}`) {
+async function cobroDeLaTerminal(orderId: string, pesos: number, llave = `r9-tpv-${sello}-${++n}`, propina = 0) {
   return recordOrderPayment(
     venueId!,
     orderId,
     {
       venueId: venueId!,
       amount: pesos * 100,
-      tip: 0,
+      tip: propina * 100,
       status: 'COMPLETED',
       method: 'CASH',
       source: 'TPV',
@@ -1118,12 +1124,38 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
   }
   const reaperturas = (orderId: string) =>
     prisma.activityLog.count({ where: { venueId, entityId: orderId, action: 'ORDER_REOPENED_BY_CAPTURED_PAYMENT' } })
+  /**
+   * D2 A (hz:310453f8:D2): el vale liberado se pudo cobrar en OTRA venta, así que el dinero que entra tarde deja un caso en la bandeja
+   * (con responsable y plazo), no sólo un log. Importes en pesos, del más viejo al más nuevo.
+   */
+  const casosDeDinero = async (orderId: string) =>
+    (
+      await prisma.moneyAnomaly.findMany({
+        where: { venueId, observedState: { path: ['orderId'], equals: orderId } },
+        orderBy: [{ detectedAt: 'asc' }, { id: 'asc' }],
+      })
+    ).map(c => ({
+      categoria: c.category,
+      importe: c.amount?.toFixed(2),
+      metodo: (c.observedState as { metodoDePago?: string }).metodoDePago,
+      motivo: (c.expectedState as { motivo?: string }).motivo,
+      abiertoConPlazo: c.resolvedAt === null && c.owner === 'Avoqado' && c.dueAt !== null,
+    }))
+  const CASO = (importe: string, metodo = 'CASH') => ({
+    categoria: 'CARD_APPROVED_LATE', // «Cobro tardío sobre una venta ya liberada» en el SUPERADMIN
+    importe,
+    metodo,
+    motivo:
+      'Entró dinero de una venta de vales que ya se había cancelado y sus vales quedaron libres: revisa si se cobraron otra vez en otra venta. Si el cliente pagó dos veces, devuélvele una; si fue un solo pago, corrige una de las dos ventas.',
+    abiertoConPlazo: true,
+  })
 
   it('🔴 R12-1: la terminal registra $100 ya capturados con la sesión CANCELADA ⇒ queda el Payment y la cuenta se reabre (antes: 409, el dinero se perdía); el vale liberado no se toca y sólo el suelto se descuenta, una vez', async () => {
     const venta = await ventaCancelada()
     expect(await valesLiberados(venta)).toEqual(LIBERADOS)
 
-    const cobro: any = await cobroDeLaTerminal(venta.orderId, 100)
+    const llave = `r12-tpv-${sello}`
+    const cobro: any = await cobroDeLaTerminal(venta.orderId, 100, llave)
 
     expect(cobro.id).toEqual(expect.any(String))
     expect(await prisma.payment.count({ where: { orderId: venta.orderId, status: 'COMPLETED' } })).toBe(1)
@@ -1135,6 +1167,135 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
     expect(await reaperturas(venta.orderId)).toBe(1)
     expect(await valesLiberados(venta)).toEqual(LIBERADOS)
     expect(await stockDe()).toEqual({ vale: 10, suelto: 9 })
+    expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00')])
+
+    // La terminal reenvía el MISMO cobro (respuesta perdida): ni otro Payment ni otro caso.
+    const reenvio: any = await cobroDeLaTerminal(venta.orderId, 100, llave)
+    expect(reenvio.id).toBe(cobro.id)
+    expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00')])
+  })
+
+  it('🔴 D2 A: dos cobros tardíos distintos de la misma venta ⇒ dos casos, cada uno con lo que entró (cobro + propina)', async () => {
+    const venta = await ventaCancelada()
+
+    await cobroDeLaTerminal(venta.orderId, 60, undefined, 5)
+    await cobroDeLaTerminal(venta.orderId, 40)
+
+    expect(await prisma.payment.count({ where: { orderId: venta.orderId, status: 'COMPLETED' } })).toBe(2)
+    expect(await casosDeDinero(venta.orderId)).toEqual([CASO('65.00'), CASO('40.00')])
+  })
+
+  it('🔴 D2 A: «Transferencia» del catálogo del negocio, con propina ⇒ el caso dice el método real y todo lo que entró', async () => {
+    const venta = await ventaCancelada()
+    await ensureSystemTenderTypes(venueId!)
+    const forma = await prisma.venueTenderType.findFirstOrThrow({
+      where: { venueId, baseMethod: 'BANK_TRANSFER', isSystem: true },
+      select: { id: true, revision: true },
+    })
+
+    // La caja manda la forma del catálogo SIN `method`: el SERVIDOR supone efectivo hasta que lee el catálogo.
+    await payCashOrder(venueId!, venta.orderId, {
+      amount: 10000,
+      tip: 500,
+      staffId,
+      idempotencyKey: `d2a-catalogo-${sello}`,
+      tenderTypeId: forma.id,
+      tenderRevision: forma.revision,
+    })
+
+    expect(await casosDeDinero(venta.orderId)).toEqual([CASO('105.00', 'BANK_TRANSFER')])
+  })
+
+  /**
+   * POS → TPV (Opus r2 #1): la terminal no contestó, la venta se soltó como «no cobrada», la caja la canceló y el banco aprobó después.
+   * El vigilante TAMBIÉN abre su caso por ese aprobado tardío: es el mismo cobro, así que queda UNO, nazca primero el que nazca.
+   */
+  it.each([
+    ['entra el cobro y luego corre el vigilante', false],
+    ['el vigilante ya había abierto el suyo por la señal del banco', true],
+  ])('🔴 D2 A: tarjeta aprobada tarde sobre la venta cancelada, %s ⇒ un solo caso', async (_caso, vigilantePrimero) => {
+    await reiniciarInventario(10)
+    const venta = await ventaDeVales()
+    const serial = `AVQD-N86${randomUUID().replace(/-/g, '').slice(0, 8)}`.toUpperCase()
+    await prisma.terminal.create({ data: { venueId: venueId!, name: serial, serialNumber: serial, type: TerminalType.TPV_ANDROID } })
+    const solicitud = await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId: randomUUID(),
+        venueId: venueId!,
+        terminalId: terminalIdentityKey(serial),
+        orderId: venta.orderId,
+        amountCents: 10000,
+        status: 'FAILED',
+        failureCode: 'NO_EVIDENCE_AFTER_WINDOW',
+        resultJson: { releasedAfterWindow: { releasedAt: new Date().toISOString() } },
+        expiresAt: new Date(),
+      },
+    })
+    await cancelarSesion(venta.sessionId)
+    if (vigilantePrimero) {
+      await prisma.activityLog.create({
+        data: {
+          action: 'TERMINAL_PAYMENT_WINDOW_BANK_APPROVED_AWAITING_PAYMENT',
+          entity: 'TerminalPaymentRequest',
+          entityId: solicitud.id,
+          venueId,
+          data: { orderId: venta.orderId },
+        },
+      })
+      await abrirCasosDeAprobadosTardios()
+      expect(await casosDeDinero(venta.orderId)).toHaveLength(1)
+    }
+
+    const intento = randomUUID()
+    const cobro: any = await recordOrderPayment(
+      venueId!,
+      venta.orderId,
+      {
+        venueId: venueId!,
+        amount: 10000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CREDIT_CARD',
+        source: 'TPV',
+        splitType: 'FULLPAYMENT',
+        staffId,
+        paidProductsId: [],
+        idempotencyKey: intento,
+        authorizationNumber: intento.slice(0, 6),
+        referenceNumber: intento.slice(0, 12),
+        currency: 'MXN',
+        isInternational: false,
+        deviceSerialNumber: serial,
+        authenticatedTerminalSerial: serial,
+        terminalPaymentRequestId: solicitud.requestId,
+      } as never,
+      staffId,
+    )
+    expect(await prisma.terminalPaymentRequest.findUniqueOrThrow({ where: { id: solicitud.id } })).toMatchObject({
+      status: 'COMPLETED',
+      paymentId: cobro.id,
+    })
+    await abrirCasosDeAprobadosTardios()
+
+    const casos = await casosDeDinero(venta.orderId)
+    expect(casos).toHaveLength(1)
+    if (!vigilantePrimero) expect(casos).toEqual([CASO('100.00', 'CREDIT_CARD')])
+  })
+
+  it('D2 A: un cobro normal de una venta de vales viva (terminal y transferencia del POS) ⇒ ningún caso', async () => {
+    await reiniciarInventario(10)
+    const venta = await ventaDeVales()
+    await cobroDeLaTerminal(venta.orderId, 50)
+    await payCashOrder(venueId!, venta.orderId, {
+      amount: 5000,
+      tip: 0,
+      staffId,
+      idempotencyKey: `d2a-normal-${sello}`,
+      method: 'BANK_TRANSFER',
+    })
+
+    expect(await estadoDeLaSesion(venta.sessionId)).toBe(AreaTicketCheckoutStatus.PAID)
+    expect(await casosDeDinero(venta.orderId)).toEqual([])
   })
 
   it('🔴 R12-1: el mismo dinero por la cola sin red del POS (PAY_CASH) ⇒ igual: Payment, cuenta reabierta, vale liberado intacto, sólo el suelto', async () => {
@@ -1154,6 +1315,7 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
       paymentStatus: 'PAID',
     })
     expect(await reaperturas(venta.orderId)).toBe(1)
+    expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00')])
     expect(await valesLiberados(venta)).toEqual(LIBERADOS)
     expect(await stockDe()).toEqual({ vale: 10, suelto: 9 })
   })
@@ -1193,6 +1355,7 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
     expect(await prisma.payment.count({ where: { orderId: venta.orderId } })).toBe(0)
     expect(await valesLiberados(venta)).toEqual(LIBERADOS)
     expect(await stockDe()).toEqual({ vale: 10, suelto: 10 })
+    expect(await casosDeDinero(venta.orderId)).toEqual([])
   })
 
   it('🔴 R12-3: venta de ANTES de R10-2 (abono $50 + manual $50: reserva ACTIVE, sesión PARTIALLY_PAID) ⇒ una pasada del barrido cierra la sesión y suelta la reserva, sin mover stock ni crear pagos ni sellos; otra pasada no encuentra nada', async () => {
@@ -1296,13 +1459,10 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
     it('🔴 R13-1: una transferencia registrada EN VIVO desde el POS con la sesión CANCELADA ⇒ queda el Payment y la cuenta se reabre (antes: 409); el vale liberado no se toca y sólo el suelto se descuenta', async () => {
       const venta = await ventaCancelada()
 
-      const cobro = await payCashOrder(venueId!, venta.orderId, {
-        amount: 10000,
-        tip: 0,
-        staffId,
-        idempotencyKey: `r13-transferencia-${sello}`,
-        method: 'BANK_TRANSFER',
-      })
+      const transferencia = (idempotencyKey: string) =>
+        payCashOrder(venueId!, venta.orderId, { amount: 10000, tip: 0, staffId, idempotencyKey, method: 'BANK_TRANSFER' })
+      const llave = `r13-transferencia-${sello}`
+      const cobro = await transferencia(llave)
 
       expect(cobro.paymentId).toEqual(expect.any(String))
       const pagos = await prisma.payment.findMany({
@@ -1320,6 +1480,15 @@ describe('🔴 Ronda 12: dinero capturado sobre una sesión cancelada, reservas 
       expect(await reaperturas(venta.orderId)).toBe(1)
       expect(await valesLiberados(venta)).toEqual(LIBERADOS)
       expect(await stockDe()).toEqual({ vale: 10, suelto: 9 })
+      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00', 'BANK_TRANSFER')])
+
+      // D2 A: la caja repite la MISMA petición ⇒ la respuesta de la primera, sin otro caso.
+      expect((await transferencia(llave)).paymentId).toBe(cobro.paymentId)
+      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00', 'BANK_TRANSFER')])
+      // Y otra transferencia sobre la venta ya pagada se rechaza DESPUÉS de los candados de los vales: se revierte todo, también su caso.
+      await expect(transferencia(`${llave}-otra`)).rejects.toMatchObject({ statusCode: 400 })
+      expect(await prisma.payment.count({ where: { orderId: venta.orderId } })).toBe(1)
+      expect(await casosDeDinero(venta.orderId)).toEqual([CASO('100.00', 'BANK_TRANSFER')])
     })
 
     it('🔴 R13-2 (dividida antes de R14-1): el renglón del vale ($60) pasó de A a B y se cobra B ⇒ el queso baja 10 → 9 y su reserva queda RELEASED (antes: 10 y ACTIVE)', async () => {
