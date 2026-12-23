@@ -94,12 +94,12 @@ describe('el rango son días completos del negocio', () => {
 })
 
 describe('más reseñas que una página', () => {
-  // 115 en un año; cada siete llegan en el mismo instante: 7 no divide a 20, así el corte de página cae en medio de un empate.
+  // 115 en un año; cada trece llegan en el mismo instante: así, en los cinco órdenes, algún corte de página cae en medio de un empate.
   const RANGO = { fromDate: '2025-12-23', toDate: '2026-12-22' }
   const resenas = Array.from({ length: 115 }, (_, i) => ({
     overallRating: (i % 5) + 1,
     comment: `n${i}`,
-    createdAt: new Date(Date.parse('2026-12-20T18:00:00.000Z') - Math.floor(i / 7) * 20 * DIA),
+    createdAt: new Date(Date.parse('2026-12-20T18:00:00.000Z') - Math.floor(i / 13) * 40 * DIA),
   }))
 
   beforeAll(async () => {
