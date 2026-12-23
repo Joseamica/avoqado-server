@@ -30,6 +30,7 @@ import {
   OTRAS_IDS,
   OTRAS_NOMBRES,
   TOPE_CLASES_COMPARTIDAS,
+  clasesCompradas,
   conNombreJunto,
   conTodasSusClases,
   listaDeNombres,
@@ -559,7 +560,8 @@ export async function getCustomerPurchases(
   ])
   const purchases = filas.map(p => ({
     ...p,
-    itemBalances: p.itemBalances.map(b => conNombreJunto(b)),
+    // `covers` sólo en el que sirve para varias: el asistente dice cuáles (hz:cf6cbc51:D5).
+    itemBalances: p.itemBalances.map(b => ({ ...conNombreJunto(b), ...(b.alsoCovers?.length ? { covers: clasesCompradas(b) } : {}) })),
     displayStatus: estadoVisible(p, ahora),
   }))
 

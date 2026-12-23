@@ -25,21 +25,39 @@ jest.mock('@/services/access/access.service', () => ({
   hasPermission: (access: { corePermissions: string[] }, permission: string) => access.corePermissions.includes(permission),
 }))
 
-type Saldo = { id: string; quedan: number; vence: string; servicio?: string }
-/** Los paquetes de la clienta; la búsqueda de abajo respeta el `where` que le manda la herramienta (saldo, id y vencimiento). */
+/** `otras`: las demás clases del mismo total (hz:cf6cbc51:D5). */
+type Saldo = { id: string; quedan: number; vence: string; servicio?: string; otras?: string[] }
+/** Los paquetes de la clienta; la búsqueda de abajo respeta el `where` que le manda la herramienta (saldo, id, vencimiento y clase por nombre). */
 let saldos: Saldo[] = []
+const seLlama = (nombre: string, { name }: { name: { equals?: string; contains?: string } }) =>
+  name.equals !== undefined
+    ? nombre.toLowerCase() === name.equals.toLowerCase()
+    : nombre.toLowerCase().includes(name.contains!.toLowerCase())
+/** Como la base: la primera clase vive en `product` y las demás en `alsoCovers`. */
+const cumple = (s: Saldo, { product, alsoCovers, OR }: any): boolean =>
+  (!product || seLlama(s.servicio ?? 'Yoga', product)) &&
+  (!alsoCovers || (s.otras ?? []).some(otra => seLlama(otra, alsoCovers.some.product))) &&
+  (!OR || OR.some((o: any) => cumple(s, o)))
+const susClases = (s: Saldo) => ({
+  productId: s.servicio ?? 'Yoga',
+  product: { name: s.servicio ?? 'Yoga' },
+  alsoCovers: (s.otras ?? []).map(name => ({ productId: name, product: { name } })),
+})
 const mockBuscar = jest.fn(async ({ where }: any) => {
   const desde: Date | undefined = where.creditPackPurchase.OR?.find((o: any) => o.expiresAt?.gte)?.expiresAt.gte
   return saldos
     .filter(
-      s => s.quedan > (where.remainingQuantity?.gt ?? -1) && (!where.id || where.id === s.id) && (!desde || new Date(s.vence) >= desde),
+      s =>
+        s.quedan > (where.remainingQuantity?.gt ?? -1) &&
+        (!where.id || where.id === s.id) &&
+        (!desde || new Date(s.vence) >= desde) &&
+        cumple(s, where),
     )
     .map(s => ({
       id: s.id,
-      productId: 'yoga',
+      ...susClases(s),
       remainingQuantity: s.quedan,
       unlimited: false,
-      product: { name: s.servicio ?? 'Yoga' },
       creditPackPurchase: { expiresAt: new Date(s.vence), daysFromFirstClass: null, creditPack: { name: `Paquete ${s.id}` } },
     }))
 })
@@ -62,23 +80,25 @@ const mockUltimo = jest.fn(async () =>
     : [],
 )
 /** Por llave: nadie ha confirmado antes. Por id: el que se acaba de hacer. */
-const mockGuardado = jest.fn(async ({ where }: any) =>
-  where.id
-    ? {
-        id: where.id,
-        quantity: -3,
-        customer: { firstName: 'Ana', lastName: 'P' },
-        creditItemBalance: { remainingQuantity: 0, unlimited: false, product: { name: 'Yoga' } },
-        creditPackPurchase: { creditPack: { name: 'Paquete A' } },
-      }
-    : null,
-)
+const mockGuardado = jest.fn(async ({ where }: any) => {
+  if (!where.id) return null
+  const [, balanceId, , , , quantity] = mockRedeem.mock.calls[0]
+  const s = saldos.find(({ id }) => id === balanceId)!
+  return {
+    id: where.id,
+    quantity: -quantity,
+    customer: { firstName: 'Ana', lastName: 'P' },
+    creditItemBalance: { remainingQuantity: s.quedan - quantity, unlimited: false, ...susClases(s) },
+    creditPackPurchase: { creditPack: { name: `Paquete ${s.id}` } },
+  }
+})
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     customer: { findMany: jest.fn().mockResolvedValue([{ id: 'c1', firstName: 'Ana', lastName: 'P' }]) },
     creditItemBalance: {
       findMany: (a: unknown) => mockBuscar(a),
+      findFirst: async ({ where }: any) => saldos.find(s => cumple(s, where)) ?? null,
       findUniqueOrThrow: async ({ where }: any) => ({ remainingQuantity: saldos.find(s => s.id === where.id)!.quedan }),
     },
     creditTransaction: {
@@ -216,5 +236,39 @@ describe('redeem_credit con el catálogo real: se confirma el paquete que se VIO
   it('Codex r2 #5: un paquete ya vencido no estorba: ofrece el vigente', async () => {
     saldos[0].vence = '2020-01-10T00:00:00Z'
     expect(await call({ quantity: 3 })).toMatchObject({ preview: { pack: 'Paquete B', remaining: 5, after: 2 } })
+  })
+
+  describe('hz:cf6cbc51:D5 · un paquete para varias clases con un solo total', () => {
+    const OCHO_CLASES = {
+      id: 'A',
+      quedan: 8,
+      vence: '2099-06-10T00:00:00Z',
+      servicio: 'Hatha',
+      otras: ['Yin', 'Vinyasa', 'Ashtanga', 'Restaurativo', 'Prenatal'],
+    }
+
+    it('«redímele una de Yin»: encuentra el paquete cuya primera clase es Hatha, y descuenta de ése', async () => {
+      saldos = [OCHO_CLASES]
+      const previa = await call({ product: 'yin' })
+      expect(previa).toMatchObject({ preview: { product: 'Ashtanga, Hatha y 4 más', pack: 'Paquete A', remaining: 8, after: 7 } })
+      expect(previa.message).toContain('CANJEARÁ 1 crédito de "Ashtanga, Hatha y 4 más" (paquete "Paquete A") de Ana P: 8 → 7.')
+      expect(await confirma(previa)).toMatchObject({
+        ok: true,
+        redeemed: { product: 'Ashtanga, Hatha y 4 más', pack: 'Paquete A', remaining: 7 },
+      })
+      expect(mockRedeem.mock.calls.map(c => c[1])).toEqual(['A'])
+    })
+
+    // El de «Yin restaurativo» vence antes: sin mirar las adicionales en «¿lo ha tenido?» y en el filtro, saldría ése.
+    it.each([
+      ['la primera', { servicio: 'Yin restaurativo' }],
+      ['adicional', { servicio: 'Vinyasa', otras: ['Yin restaurativo'] }],
+    ])('«Yin» exacto, aunque sea adicional, gana a «Yin restaurativo» como %s; ya agotado, tampoco ofrece el otro', async (_n, otro) => {
+      saldos = [{ ...OCHO_CLASES }, { id: 'B', quedan: 5, vence: '2099-01-10T00:00:00Z', ...otro }]
+      expect(await call({ product: 'yin' })).toMatchObject({ preview: { pack: 'Paquete A' } })
+      saldos[0].quedan = 0
+      expect(await call({ product: 'yin' })).toEqual({ ok: false, error: 'Ana P no tiene créditos disponibles de "yin".' })
+      expect(await call({ product: 'yin rest' })).toMatchObject({ preview: { pack: 'Paquete B' } })
+    })
   })
 })
