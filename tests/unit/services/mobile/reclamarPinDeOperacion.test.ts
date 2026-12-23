@@ -141,6 +141,20 @@ describe('autorizacionValeParaLeer (antes de contestar un camino que no escribe,
   ])('%s: no sirve', async (_n, o) => {
     await expect(autorizacionValeParaLeer(base(o as any), VENUE, a, AHORA)).resolves.toMatchObject({ vale: false })
   })
+
+  // Permisos 4e-4 (hz:1c2e2347:D7): lo que se lee es de hoy, no el resultado de algo ya aplicado.
+  it('con vigente, un PIN gastado y vencido ya no sirve', async () => {
+    const leer = (expiresAt: string) =>
+      autorizacionValeParaLeer(
+        base({ fila: fila({ consumedAt: AHORA, consumedRoute: LLAVE, expiresAt: new Date(expiresAt) }) }),
+        VENUE,
+        a,
+        AHORA,
+        { vigente: true },
+      )
+    await expect(leer('2026-12-16T09:00:00Z')).resolves.toEqual({ vale: false, motivo: 'NO_SIRVE' })
+    await expect(leer('2026-12-16T11:00:00Z')).resolves.toEqual({ vale: true, aplicada: true, autorizadoPor: 'sv-gerente' })
+  })
 })
 
 describe('pinGastadoEnSuLlave', () => {
