@@ -23,7 +23,10 @@ export async function resolveHybridPaymentDisputes(payments: Stripe.InvoicePayme
   return { disputed, payments: normalized }
 }
 
-/** Stripe boundary. Return major units, and never infer real funding from a subscription's active status. */
+/**
+ * Stripe boundary. Return major units, and never infer real funding from a subscription's active status. `settled`: what was actually
+ * charged; `funded` also counts the credit and the balance that covered the rest.
+ */
 export function invoiceFunding(
   invoice: Stripe.Invoice,
   payments: Stripe.InvoicePayment[],
@@ -34,7 +37,7 @@ export function invoiceFunding(
   const unverifiable = () =>
     new ConflictError('No pudimos verificar el pago y sus reembolsos para calcular el crédito.', 'HYBRID_FUNDING_UNVERIFIED')
   if (invoice.currency !== 'mxn') throw unverifiable()
-  if (invoice.status !== 'paid') return { funded: '0.00', refunded: '0.00' }
+  if (invoice.status !== 'paid') return { funded: '0.00', refunded: '0.00', settled: '0.00' }
   let settled = new Decimal(0)
   let refunded = new Decimal(0)
   const seenCharges = new Set<string>()
@@ -82,5 +85,5 @@ export function invoiceFunding(
       settled.add(appliedBalance).add(alSiguiente).add(transferred).sub(unavailable),
     ),
   )
-  return { funded: funded.toFixed(2), refunded: Decimal.min(funded, refunded).toFixed(2) }
+  return { funded: funded.toFixed(2), refunded: Decimal.min(funded, refunded).toFixed(2), settled: settled.toFixed(2) }
 }

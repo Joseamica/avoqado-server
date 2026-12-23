@@ -195,6 +195,7 @@ describe('la primera factura de una compra', () => {
     expect(await hybridFundingReader('venue').invoice(primera(saldo, total, pagado, queda))).toEqual({
       funded: (total / 100).toFixed(2),
       refunded: '0.00',
+      settled: (pagado / 100).toFixed(2),
       disputed: false,
       impaired: false,
       creditLoss: '0.00',
