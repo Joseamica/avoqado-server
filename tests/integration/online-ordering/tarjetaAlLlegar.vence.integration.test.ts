@@ -347,6 +347,9 @@ describe('hz:be9ff982:D1 · pagado con tarjeta y sin llegada (integration, real 
           const { motivo } = caso.expectedState as { motivo: string }
           expect(motivo).toContain('Todavía no se sabe si su tarjeta se cobró: revísalo primero en Stripe')
           expect(motivo).not.toContain('La clienta pagó')
+          // Cerrado no vuelve a abrirse, aunque la tarjeta termine fallando: el otro dinero se resuelve en este mismo caso.
+          if (otro) expect(motivo).toContain(`La cuenta también tiene $${pagado} de otro pago: revísalo y devuélvelo antes de cerrar`)
+          else expect(motivo).not.toContain('otro pago')
         }
       })
 

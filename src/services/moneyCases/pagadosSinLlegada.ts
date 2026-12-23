@@ -29,6 +29,11 @@ const MOTIVO =
 /** Con el cobro en duda no se sabe si pagó: primero Stripe, y devolver sólo si de verdad se cobró. */
 const MOTIVO_EN_DUDA =
   'Todavía no se sabe si su tarjeta se cobró: revísalo primero en Stripe. Si no se cobró, ciérralo «Explicado». Si sí se cobró, averigua con el negocio si la clienta se llevó su pedido o devuélvele su dinero, y ciérralo «Devuelto» con la referencia o «Explicado»'
+/** Si además hay otro dinero, se resuelve aquí: cerrado este caso, su llave ya no abre otro aunque la tarjeta termine fallando. */
+const motivoEnDuda = (pagado: string) =>
+  Number(pagado) > 0
+    ? `${MOTIVO_EN_DUDA}. La cuenta también tiene $${pagado} de otro pago: revísalo y devuélvelo antes de cerrar, aunque la tarjeta no se haya cobrado`
+    : MOTIVO_EN_DUDA
 const CAUSA_SIN_LLEGADA = `Venció sin que nadie registrara su llegada y lleva más de ${DIAS_SIN_RESOLVER} días sin devolverse ni entregarse`
 const CAUSA_TARJETA_FALLIDA =
   'Su tarjeta falló y la cuenta tiene dinero de otro camino: el pedido venció sin poder cerrarse solo, y ni la caja ni el panel lo enseñan'
@@ -107,7 +112,7 @@ export async function abrirCasosDePagadosSinLlegadaEn(db: Pick<Prisma.Transactio
         key: llaveDePagadoSinLlegada(r.order_id),
         venueId: r.venue_id,
         amount: enDuda ? r.importe_del_cargo : r.pagado,
-        expectedState: { venueId: r.venue_id, orderId: r.order_id, orderNumber: r.folio, motivo: enDuda ? MOTIVO_EN_DUDA : MOTIVO },
+        expectedState: { venueId: r.venue_id, orderId: r.order_id, orderNumber: r.folio, motivo: enDuda ? motivoEnDuda(r.pagado) : MOTIVO },
         observedState: {
           folio: r.folio,
           total: r.total,
