@@ -42,6 +42,7 @@ import {
   COMPRA_PAGADA,
   esDeEsteCiclo,
   estadoDelPlan,
+  estaSuspendida,
   finDeCobertura,
   GRACIA_DIAS,
   loQueVence,
@@ -104,9 +105,11 @@ const mensajeDeCobro = (fin: Date | null, zona: string | null) =>
 /**
  * El día en que se cobra la tarjeta guardada: el fin de la cadena (`loQueVence(...).fin`), el mismo que espera el cobro al vencer
  * (`cobrar.service.ts`). Lo que se le dice a la dueña sale de aquí (Codex b1e r1 #8), nunca de `finDeCobertura`, que en una cadena
- * (un periodo que empieza dentro de la gracia del anterior) es el fin del primer tramo.
+ * (un periodo que empieza dentro de la gracia del anterior) es el fin del primer tramo. Con la sucursal suspendida, null: no se cobra
+ * mientras siga así (B4 P6; founder, 22-dic).
  */
 export async function fechaDelCobro(venueId: string, ahora: Date, db: Db = prisma, o: ComoLeer = {}): Promise<Date | null> {
+  if (estaSuspendida(await db.venue.findUnique({ where: { id: venueId }, select: { status: true } }))) return null
   return (await loQueVence(venueId, ahora, db, o)).fin
 }
 

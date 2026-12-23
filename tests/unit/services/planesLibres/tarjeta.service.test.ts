@@ -95,7 +95,13 @@ jest.mock('@/services/planesLibres/barrido.service', () => ({
   cerrarLaSuscripcion: (...a: unknown[]) => mockCerrarSuscripcion(...a),
 }))
 
-import { aplicarTarjeta, cambiarIntervalo, prepararTarjeta, quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
+import {
+  aplicarTarjeta,
+  cambiarIntervalo,
+  fechaDelCobro,
+  prepararTarjeta,
+  quitarTarjeta,
+} from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 
 const AHORA = new Date('2026-12-20T18:00:00.000Z')
@@ -103,7 +109,7 @@ const AHORA = new Date('2026-12-20T18:00:00.000Z')
 const FIN = new Date('2027-01-04T18:00:00.000Z')
 const VENUE = 'cven1'
 
-let venue: { id: string; revisionDeTarjeta: number; timezone: string }
+let venue: { id: string; revisionDeTarjeta: number; timezone: string; status: string }
 let apuntes: any[]
 
 const cumple = (a: any, where: any) =>
@@ -166,7 +172,7 @@ beforeEach(() => {
   })
   mockListos = true
   mockFuente = 'LOCAL'
-  venue = { id: VENUE, revisionDeTarjeta: 4, timezone: 'America/Mexico_City' }
+  venue = { id: VENUE, revisionDeTarjeta: 4, timezone: 'America/Mexico_City', status: 'ACTIVE' }
   apuntes = []
   let n = 0
   // El candado del plan: una transacción a la vez.
@@ -269,6 +275,50 @@ it('con prueba vigente guarda la tarjeta y crea el apunte con el importe de la p
     }),
   ])
   expect(s.detach).not.toHaveBeenCalled()
+})
+
+// B4 P6 (founder, 22-dic): suspendida no se cobra su plan. La tarjeta se guarda igual, sin decir el día de un cobro que no va a pasar.
+describe('(B4 P6) con la sucursal suspendida, la tarjeta se guarda sin prometer el día del cobro', () => {
+  it.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'])(
+    '%s: ni al abrir la ventana ni al confirmarla; el apunte queda igual',
+    async status => {
+      venue.status = status
+      const r = await prepararTarjeta(VENUE, 'staff_1', { planId: 'PRO', intervalo: 'MONTHLY' })
+      expect(r).toEqual({ clientSecret: 'seti_1_secret', importeCents: 58000, revisionDeTarjeta: 5, seCobraEl: null })
+
+      s.setupIntent.mockResolvedValue(siDe(s.crearSetupIntent.mock.calls[0][1]))
+      const aplicada = await aplicarTarjeta('seti_1', VENUE)
+      expect(aplicada).toMatchObject({ aplicada: true, mensaje: 'Listo. Tu tarjeta quedó guardada' })
+      expect(apuntes).toEqual([
+        expect.objectContaining({
+          estado: 'PENDIENTE',
+          planId: 'PRO',
+          publicationId: 'pub_m',
+          intervalo: 'MONTHLY',
+          importeCents: 58000,
+          stripePaymentMethodId: 'pm_nueva',
+          revisionDeTarjeta: 5,
+        }),
+      ])
+    },
+  )
+
+  it('«Paga 12 meses» tampoco lo dice; reactivada, como siempre', async () => {
+    apuntes.push(apunte())
+    const cambiar = async () => (await cambiarIntervalo(VENUE, 'staff_1', { intervalo: 'YEARLY', apunteId: 'cav_1', revision: 1 })).mensaje
+    venue.status = 'SUSPENDED'
+    expect(await cambiar()).toBe('Listo. Tu tarjeta quedó guardada')
+    expect(apuntes[0]).toMatchObject({ intervalo: 'YEARLY', publicationId: 'pub_y', importeCents: 580000 })
+    venue.status = 'ACTIVE'
+    expect(await cambiar()).toBe('Listo. Tu tarjeta se cobrará al terminar tu plan, el 4-ene')
+  })
+
+  it('el estado de la sucursal se lee con la transacción que recibe, no por fuera', async () => {
+    const tx = { venue: { findUnique: jest.fn().mockResolvedValue({ status: 'SUSPENDED' }) } }
+    expect(await fechaDelCobro(VENUE, AHORA, tx as any)).toBeNull()
+    expect(tx.venue.findUnique).toHaveBeenCalledWith({ where: { id: VENUE }, select: { status: true } })
+    expect(await fechaDelCobro(VENUE, AHORA)).toEqual(FIN)
+  })
 })
 
 it('una ventana vieja (revisión 3, la del negocio es 4) no crea apunte y desliga su tarjeta', async () => {

@@ -917,7 +917,7 @@ type Pide = { pide: 'APUNTE' } | { pide: 'COMPRA'; purchaseId: string } | ({ pid
 type Cobro = Pick<EstadoDelPlan, 'obligacion' | 'porCortar'>
 
 /** B4 P6 (founder, 22-dic): con la sucursal suspendida no se cobra su plan; decir el día sería prometer un cobro que no va a pasar. */
-const estaSuspendida = (venue: { status: VenueStatus } | null | undefined) =>
+export const estaSuspendida = (venue: { status: VenueStatus } | null | undefined) =>
   !!venue && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)
 
 /** Pura: la obligación de la tarjeta guardada, `null` si no lo es, o lo que falta leer para saberlo. */
