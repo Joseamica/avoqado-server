@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.81
 sourceRepo: avoqado-android
-sourceRef: 440dfac2453b074f3500b39765d36147b608401a
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 deviceTested: 2026-11-18
 keywords:
   - cambio
@@ -25,7 +25,7 @@ keywords:
 
 ## Antes de empezar
 
-*Cambio* sale en la venta sólo si el negocio tiene prendidos los cambios y tienes permiso para reembolsar, o el negocio usa el código de encargado.
+*Cambio* sale en la venta sólo si el negocio tiene prendidos los cambios y tienes permiso para reembolsar, o el negocio usa el PIN de gerente.
 
 ## Pasos
 
@@ -40,7 +40,7 @@ keywords:
 
 - Si disparas la pistola y no sale nada, la app está en una versión anterior a la 2.25.81: actualízala o da clic en el ícono de escanear antes de cada disparo. Si el código se escribió junto a otro texto en *Buscar productos*, bórralo y dispara otra vez. Si sale «No hay productos para esta búsqueda», revisa que el producto tenga ese código en su SKU o en su GTIN.
 - Si devuelves la diferencia con *Transferencia*, el POS sólo registra el cambio: la transferencia se la haces tú.
-- Devolver en efectivo la diferencia de un cobro hecho con otro medio pide otro permiso. Sin él, *Efectivo* sale apagado con «Reembolsar en efectivo un cobro con otro medio necesita permiso de un encargado»; si el negocio usa el código de encargado, dice «Necesitarás que un encargado autorice el reembolso en efectivo con su código.».
+- Devolver en efectivo la diferencia de un cobro hecho con otro medio pide otro permiso. Sin él, *Efectivo* sale apagado con «Reembolsar en efectivo un cobro con otro medio necesita permiso de un gerente»; si el negocio usa el PIN de gerente, dice «Necesitarás que un gerente autorice el reembolso en efectivo con su PIN.». En versiones anteriores, esos textos dicen «encargado» y «código».
 
 ## Sin internet
 

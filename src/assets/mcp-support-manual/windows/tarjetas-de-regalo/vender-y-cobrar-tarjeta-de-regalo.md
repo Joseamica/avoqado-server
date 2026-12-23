@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: ce4ad5c0e4718de77c7d77a5036ee12f0c71150f
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 deviceTested: 2026-12-22
 keywords:
   - tarjeta de regalo
@@ -58,7 +58,7 @@ Si el negocio tiene prendido el PIN de gerente, quien puede consultar tarjetas p
 - Si el aviso «Cobro con saldo recuperado» (o la ventana de la cuenta, después de «Ya pagó … con saldo de la tarjeta…») dice «La venta quedó pagada. Si falta su ticket o su comanda, reimprímelos en Más › Cuentas.», el cobro sí se hizo y la venta ya está pagada: entra a *Más* › *Cuentas*, abre esa venta y toca *Reimprimir comanda* o imprime su ticket si no salieron. Ese texto llega con una versión nueva de la app.
 - Si sale «Esta venta la empezó …: que la retome con su sesión.», la venta quedó guardada a nombre de otra persona, con el código que le dio un gerente: que esa persona entre por *Cambiar usuario* y toque *Reintentar*. No se borra ni se cobra dos veces.
 - Si sale «La autorización ya no sirve para esta venta de tarjetas de regalo. Pide el PIN otra vez.», toca *Cobrar …* otra vez y que un gerente ponga su código.
-- Si el teclado dice «Ese código no autoriza «vender tarjetas de regalo»», el código no es de alguien que pueda venderlas: que lo ponga otro gerente o el dueño.
+- Si el teclado dice «Ese PIN no autoriza «vender tarjetas de regalo»» (en versiones anteriores, «Ese código no autoriza…»), el PIN no es de alguien que pueda venderlas: que lo ponga otro gerente o el dueño.
 
 ## Sin internet
 
