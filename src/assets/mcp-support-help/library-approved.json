@@ -1745,7 +1745,7 @@
       ]
     },
     "tpv/recibos/imprimir-y-reimprimir-recibo": {
-      "sha256": "79f59f185e9e6746bcef31cf83fb575e122b7897ed6e033f5252d37345364b58",
+      "sha256": "3a9ee1a5ee8e559084cb44ad272d02b9d5458f8b631cf6c687e736d96e4fd1b4",
       "requiredPermissions": [
         "payments:read"
       ]
