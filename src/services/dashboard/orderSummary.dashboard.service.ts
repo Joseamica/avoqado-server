@@ -85,31 +85,29 @@ export function ordersSqlScope(venueId: string, filters?: OrderFilters): Prisma.
   if (filters.startDate) parts.push(Prisma.sql`${O}."createdAt" >= ${utcTs(new Date(filters.startDate))}`)
   if (filters.endDate) parts.push(Prisma.sql`${O}."createdAt" <= ${utcTs(new Date(filters.endDate))}`)
 
-  // { OR: [ orderNumber~, total≈n, orderCustomers.some.customer.{firstName|lastName|phone}~ ] }
+  // { OR: [ orderNumber~, total≈n, {orderCustomers.some.customer | customer}.{firstName|lastName|phone}~ ] }
   if (filters.search) {
     const term = filters.search.trim()
     const n = parseFloat(term)
     const or: Prisma.Sql[] = [ilikeContains(Prisma.sql`${O}."orderNumber"`, term)]
     if (!isNaN(n)) or.push(Prisma.sql`${O}."total" >= ${decimalBind(n)} AND ${O}."total" < ${decimalBind(n + 1)}`)
-    or.push(
+    // El cliente está en la lista de la venta o en su cabecera (`porCliente`). Dos EXISTS y no un OR dentro de uno: así cada uno entra
+    // por su índice (`OrderCustomer.orderId` y la llave de `Customer`).
+    const porCliente = (condicion: Prisma.Sql) => [
       Prisma.sql`EXISTS (
         SELECT 1 FROM "OrderCustomer" oc JOIN "Customer" c ON c."id" = oc."customerId"
-        WHERE oc."orderId" = ${O}."id"
-          AND (${ilikeContains(Prisma.sql`c."firstName"`, term)} OR ${ilikeContains(Prisma.sql`c."lastName"`, term)} OR ${ilikeContains(
-            Prisma.sql`c."phone"`,
-            term,
-          )})
+        WHERE oc."orderId" = ${O}."id" AND ${condicion}
       )`,
-    )
+      Prisma.sql`EXISTS (SELECT 1 FROM "Customer" c WHERE c."id" = ${O}."customerId" AND ${condicion})`,
+    ]
+    or.push(...porCliente(orAny(['firstName', 'lastName', 'phone'].map(campo => ilikeContains(Prisma.raw(`c."${campo}"`), term)))))
     // Espejo de la rama «nombre completo» de `buildOrdersWhereClause` (D2): cada palabra en el nombre o en el apellido del mismo cliente.
     const palabras = palabrasDeBusqueda(term)
     if (palabras.length > 1) {
       or.push(
-        Prisma.sql`EXISTS (
-          SELECT 1 FROM "OrderCustomer" oc JOIN "Customer" c ON c."id" = oc."customerId"
-          WHERE oc."orderId" = ${O}."id"
-            AND ${andAll(palabras.map(p => orAny([ilikeContains(Prisma.sql`c."firstName"`, p), ilikeContains(Prisma.sql`c."lastName"`, p)])))}
-        )`,
+        ...porCliente(
+          andAll(palabras.map(p => orAny([ilikeContains(Prisma.sql`c."firstName"`, p), ilikeContains(Prisma.sql`c."lastName"`, p)]))),
+        ),
       )
     }
     parts.push(orAny(or))

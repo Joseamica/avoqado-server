@@ -36,6 +36,7 @@ import { invalidateSession, isSessionAliveCached } from '@/services/auth/session
 import { faseDelRolloutLegacy } from '@/middlewares/authenticateToken.middleware'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
+import { SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { zonaValida } from '@/utils/datetime'
 import { resolveMasterCatalogAccess } from '@/services/master-catalog/masterCatalogAccess.service'
 
@@ -634,7 +635,8 @@ export const getAuthStatus = async (req: Request, res: Response) => {
         const orgVenues = await prisma.venue.findMany({
           where: {
             organizationId: { in: ownerOrgIds },
-            active: true,
+            // Suspender apaga `active`: sin esto, a su dueño se le desaparece y no puede reactivarla (hz:627e2d60:D8).
+            OR: [{ active: true }, { status: { in: SUSPENDED_VENUE_STATUSES } }],
           },
           select: {
             id: true,

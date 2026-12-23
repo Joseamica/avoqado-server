@@ -8,6 +8,8 @@ jest.mock('@/services/venueSalesGuard', () => ({
 
 import { Prisma } from '@prisma/client'
 import { createOrderFromReservation, textoDeCuentaUnida } from '@/services/reservation/createOrderFromReservation'
+import { MAX_BOOKED_PRODUCTS } from '@/services/reservation/resolveAppointmentWindow'
+import { marcasDeLaLlegada } from '@/services/reservation/reservationPrepaymentPredicates'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 function reservation(assignedStaffId: string | null) {
@@ -62,6 +64,25 @@ describe('createOrderFromReservation staff prefill', () => {
         data: expect.objectContaining({ createdById: 'staff-checkin', servedById: 'staff-professional' }),
       }),
     )
+  })
+
+  it('🔴 cada renglón nace diciendo de qué reserva es, y se encuentran todos hasta en la reserva más grande (hz:nube0000:na59c6c6)', async () => {
+    const productIds = Array.from({ length: MAX_BOOKED_PRODUCTS }, (_, i) => `product-${i}`)
+    prismaMock.reservation.findFirst.mockResolvedValue({ ...reservation(null), productIds, partySize: 2 } as any)
+    prismaMock.product.findMany.mockResolvedValue(
+      productIds.map(id => ({ id, name: id, sku: id, price: new Prisma.Decimal(100), category: null })) as any,
+    )
+    // De cada servicio, un lugar pagado con paquete y otro por cobrar: dos renglones.
+    prismaMock.creditTransaction.findMany.mockResolvedValue(
+      productIds.map(productId => ({ type: 'REDEEM', quantity: -1, creditItemBalance: { productId } })) as any,
+    )
+
+    await createOrderFromReservation(prismaMock, { reservationId: 'reservation-1', venueId: 'venue-1' })
+
+    const marcas = prismaMock.orderItem.create.mock.calls.map(([{ data }]: any) => data.externalId)
+    expect(new Set(marcas).size).toBe(2 * MAX_BOOKED_PRODUCTS)
+    expect(marcasDeLaLlegada('reservation-1')).toEqual(expect.arrayContaining(marcas))
+    expect(marcasDeLaLlegada('reservation-10')).not.toContain(marcas[0])
   })
 
   it('omits servedById when the reservation has no assigned professional', async () => {
@@ -122,14 +143,14 @@ describe('createOrderFromReservation staff prefill', () => {
     )
   })
 
-  // hz:fa9494ad:D14 (Codex c4 #2): GERENTE deshace una llegada (su cuenta se anula con el reverso del anticipo), la clienta llega de
+  // hz:fa9494ad:D14 (Codex c4 #2): GERENTE deshace una llegada (su cuenta se cancela con su etiqueta), la clienta llega de
   // verdad y la apertura de esa segunda cuenta falla. Al reintentar, la cuenta anulada por el deshacer NO es «ya hubo cuenta».
   describe('«no reabrir la anulada» con una llegada ya deshecha (Codex c4 #2)', () => {
-    /** Hay una cuenta anulada de la reserva; `deshecha`: la anuló «Deshacer llegada» (lleva su reverso). */
+    /** Hay una cuenta anulada de la reserva; `deshecha`: la canceló «Deshacer llegada» (lleva su etiqueta). */
     const conCuentaAnulada = (deshecha: boolean) =>
       prismaMock.order.findFirst.mockImplementation(((args: any) => {
         if (args?.where?.status) return Promise.resolve(null) // ninguna viva
-        if (deshecha && args?.where?.payments?.none) return Promise.resolve(null) // la del deshacer no cuenta
+        if (deshecha && args?.where?.NOT) return Promise.resolve(null) // la del deshacer no cuenta
         return Promise.resolve({ id: 'order-anulada' })
       }) as any)
 
@@ -141,11 +162,7 @@ describe('createOrderFromReservation staff prefill', () => {
 
       expect(r).toEqual({ orderId: 'order-1', created: true })
       expect(prismaMock.order.findFirst).toHaveBeenCalledWith({
-        where: {
-          reservationId: 'reservation-1',
-          venueId: 'venue-1',
-          payments: { none: { venueId: 'venue-1', idempotencyKey: { startsWith: 'resdep-undo:' } } },
-        },
+        where: { reservationId: 'reservation-1', venueId: 'venue-1', NOT: { tags: { has: 'llegada-deshecha' } } },
         select: { id: true },
       })
     })

@@ -539,6 +539,8 @@ export type AutorizacionAtada = {
   requerido: boolean
   /** Los de `permisos` que le faltan a la sesión, de la MISMA lectura (Codex código r1 #1: «Ya llegó» dice si puede cobrar). */
   faltan?: string[]
+  /** Permisos 4e-3 (hz:1c2e2347:D7): con el PIN ya aplicado, el gerente que autorizó (para la bitácora de lo que se enseña con él). */
+  autorizadoPor?: string
 }
 
 type MotivoDelPin = 'NO_SIRVE' | 'GERENTE' | 'CIERRE'
@@ -549,12 +551,19 @@ const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {
 }
 
 const TEXTO_DE_CUENTA = 'La autorización ya no sirve para esta cuenta. Pide el PIN otra vez.'
+const TEXTO_DE_TARJETAS = 'La autorización ya no sirve para esta venta de tarjetas de regalo. Pide el PIN otra vez.'
 
 /** 403 propio: la TPV lo distingue del «tu puesto no puede» por su `code` y enseña su texto. */
 export class AutorizacionNoSirveError extends ForbiddenError {
   constructor(motivo: MotivoDelPin, llave?: string) {
-    // Permisos 4e-2 (hz:1c2e2347:D7): una llave de cuenta dice «esta cuenta», no «este pedido».
-    super(motivo === 'NO_SIRVE' && llave?.startsWith('cuenta:') ? TEXTO_DE_CUENTA : TEXTO_DEL_MOTIVO[motivo], 'AUTORIZACION_NO_SIRVE')
+    // Permisos 4e-2/4e-3 (hz:1c2e2347:D7): una llave de cuenta dice «esta cuenta»; una de tarjetas, «esta venta de tarjetas de regalo».
+    const texto =
+      motivo === 'NO_SIRVE' && llave?.startsWith('cuenta:')
+        ? TEXTO_DE_CUENTA
+        : motivo === 'NO_SIRVE' && llave?.startsWith('tarjetas:')
+          ? TEXTO_DE_TARJETAS
+          : TEXTO_DEL_MOTIVO[motivo]
+    super(texto, 'AUTORIZACION_NO_SIRVE')
   }
 }
 
@@ -641,10 +650,13 @@ export async function autorizacionValeParaLeer(
   venueId: string,
   a: AutorizacionAtada,
   ahora: Date = new Date(),
-): Promise<{ vale: true; aplicada: boolean } | { vale: false; motivo: MotivoDelPin }> {
+): Promise<{ vale: true; aplicada: boolean; autorizadoPor?: string } | { vale: false; motivo: MotivoDelPin }> {
   const f = await filaDelPin(db, venueId, a.token)
   if (!f || !esDeEsta(f, a)) return { vale: false, motivo: 'NO_SIRVE' }
-  if (f.consumedAt) return f.consumedRoute === a.llave ? { vale: true, aplicada: true } : { vale: false, motivo: 'NO_SIRVE' }
+  if (f.consumedAt) {
+    if (f.consumedRoute !== a.llave) return { vale: false, motivo: 'NO_SIRVE' }
+    return { vale: true, aplicada: true, autorizadoPor: f.authorizedById }
+  }
   if (!(f.expiresAt > ahora) || !(await interruptorPrendido(db, venueId))) return { vale: false, motivo: 'NO_SIRVE' }
   if (!(await gerentePuedeTodosEnTx(db, venueId, f.authorizedById, a.permisos))) return { vale: false, motivo: 'GERENTE' }
   return { vale: true, aplicada: false }
