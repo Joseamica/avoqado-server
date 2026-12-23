@@ -29,7 +29,7 @@ keywords:
 
 ## Antes de empezar
 
-Estos botones salen en *Tu plan* cuando tu plan empezó con una prueba gratis o lo contrataste en la tabla *Planes*, y piden permiso para gestionar suscripciones. Si en su lugar ves *Actualizar método de pago*, tu plan es de los contratados antes: sigue la guía «Actualizar el método de pago del plan en el panel».
+Estos botones salen en *Tu plan* si contrataste en la tabla *Planes* o si tu prueba o tu cortesía dice *Guardar tarjeta*, y piden permiso para gestionar suscripciones. Si ves *Poner mi tarjeta*, *Cancelar plan* o *Actualizar método de pago*, sigue la guía «Actualizar el método de pago del plan en el panel».
 
 ## Pasos
 
