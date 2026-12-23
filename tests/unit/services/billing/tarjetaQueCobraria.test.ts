@@ -28,6 +28,8 @@ const PMS: Record<string, unknown> = {
   pm_sub: tarjeta('pm_sub', 'visa', '1111'),
   pm_cliente: tarjeta('pm_cliente', 'mastercard', '4444'),
   pm_oxxo: { id: 'pm_oxxo', object: 'payment_method', type: 'oxxo' },
+  // Así contesta Stripe la que la dueña borró: existe, es tarjeta y ya no es de ningún cliente (medido 23-dic-2026).
+  pm_borrada: { ...tarjeta('pm_borrada', 'visa', '4242'), customer: null },
 }
 const fuenteVieja = { id: 'card_vieja', object: 'card', brand: 'Visa', last4: '4242' }
 
@@ -115,6 +117,35 @@ describe('tarjetaQueCobraria — la jerarquía de Stripe', () => {
         last4: '4444',
       },
     )
+    expect(mockPmRetrieve).not.toHaveBeenCalled()
+  })
+
+  describe('🔴 hz:126035cb:D13: la que se borró no cobra; se sigue con la siguiente, como Stripe al renovar (medido con su reloj)', () => {
+    const predeterminada = (pm: unknown) => cliente({ invoice_settings: { default_payment_method: pm } })
+    const conBorrada = sub({ default_payment_method: 'pm_borrada' })
+
+    it('A: la suscripción traía la suya y otra es la predeterminada → la predeterminada', async () => {
+      expect(await tarjetaQueCobraria({ sub: conBorrada, customer: predeterminada('pm_cliente') })).toMatchObject({ id: 'pm_cliente' })
+      // Y si la que sigue no es una tarjeta, esa decide: «sin tarjeta».
+      expect(await tarjetaQueCobraria({ sub: conBorrada, customer: predeterminada('pm_oxxo') })).toBeNull()
+    })
+
+    it('B: era la predeterminada (Stripe la quita del cliente) → sin tarjeta, aunque quede otra sin marcar', async () => {
+      expect(await tarjetaQueCobraria({ sub: sub(), customer: predeterminada(null) })).toBeNull()
+      expect(await tarjetaQueCobraria({ sub: sub(), customer: predeterminada(PMS.pm_borrada) })).toBeNull()
+    })
+
+    it('C: la suscripción traía la suya y la otra no es la predeterminada → sin tarjeta', async () => {
+      expect(await tarjetaQueCobraria({ sub: conBorrada, customer: predeterminada(null) })).toBeNull()
+    })
+  })
+
+  it('`sinEsta`: con cuál se cobraría si esa se borra, sin leerla', async () => {
+    const customer = cliente({ invoice_settings: { default_payment_method: PMS.pm_cliente }, default_source: fuenteVieja })
+    const propia = sub({ default_payment_method: 'pm_sub' })
+    expect(await tarjetaQueCobraria({ sub: propia, customer, sinEsta: 'pm_sub' })).toMatchObject({ id: 'pm_cliente' })
+    expect(await tarjetaQueCobraria({ sub: sub(), customer, sinEsta: 'pm_cliente' })).toMatchObject({ id: 'card_vieja' })
+    expect(await tarjetaQueCobraria({ customer: cliente({ default_source: fuenteVieja }), sinEsta: 'card_vieja' })).toBeNull()
     expect(mockPmRetrieve).not.toHaveBeenCalled()
   })
 
