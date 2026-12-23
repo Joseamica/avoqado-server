@@ -112,8 +112,7 @@ async function facturaDeLaRenovacion(venueId: string, contratoId: string) {
 
 /**
  * Ola r10 (B, Codex b1e r8 #2): lo que «Pagar ahora» cobraría, dentro de su plazo: la factura abierta de la renovación que es la
- * obligación o, si no, el apunte de este ciclo en FALLO o REVISAR. Si no hay qué cobrar, el mismo 409 que da el botón. La comparten
- * `pagarAhora` y {@link pagarAhoraLoAceptaria} (el correo del cobro fallido): el correo ofrece el botón sólo si el botón lo acepta.
+ * obligación o, si no, el apunte de este ciclo en FALLO o REVISAR. Si no hay qué cobrar, el 409 del botón.
  */
 async function loQueCobraria(venueId: string, { fin, renovacion: contratoQueRenueva }: Awaited<ReturnType<typeof plazo>>) {
   const renovacion = contratoQueRenueva && (await facturaDeLaRenovacion(venueId, contratoQueRenueva))
@@ -128,17 +127,6 @@ async function loQueCobraria(venueId: string, { fin, renovacion: contratoQueRenu
     throw new ConflictError('Tu tarjeta guardada se está cobrando. Revisa el resultado en Tu plan en unos minutos.', COBRO_EN_CURSO)
   if (!(await esDeEsteCiclo(venueId, apunte, fin))) throw sinCobro()
   return { tipo: 'APUNTE' as const, apunte }
-}
-
-/** ¿«Pagar ahora» lo aceptaría hoy? Su plazo y {@link loQueCobraria}, sin cobrar: `false` con cualquiera de sus 409. */
-export async function pagarAhoraLoAceptaria(venueId: string, ahora: Date): Promise<boolean> {
-  try {
-    await loQueCobraria(venueId, await plazo(venueId, ahora))
-    return true
-  } catch (error) {
-    if (error instanceof ConflictError) return false
-    throw error
-  }
 }
 
 export async function pagarAhora(venueId: string, staffId: string, clientKey: string): Promise<PagoAhora> {

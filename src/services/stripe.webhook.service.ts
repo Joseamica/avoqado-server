@@ -2093,7 +2093,7 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
           logger.info('ℹ️ Webhook: Unhandled event type', { type: event.type })
       }
 
-    // Planes libres E9: la renovación de un plan v2 no se pudo cobrar → COBRO_FALLIDO con «Pagar ahora», una vez por renovación. Va
+    // Planes libres E9: la renovación de un plan v2 no se pudo cobrar → COBRO_FALLIDO, una vez por renovación. Va
     // después de que la compra híbrida procesó la factura. Estricto: si no se puede decidir, el evento queda FAILED y lo vuelve a correr
     // `stripe-webhook-reconciliation` (Stripe no reintenta: el controlador le contesta 200), a lo más STRIPE_WEBHOOK_MAX_RETRIES (5) veces.
     // Ola r12 (A, Codex r10 #1): sólo una suscripción híbrida (un contrato v2 siempre lo es). Ola r13 (A): `hibrido` o, sin consultar

@@ -200,6 +200,22 @@ describe('validateDesignDraft — el candado de plan es por CAMPO, no por ruta',
     expect(validateDesignDraft({ showPromotions: false }, prendidas, SIN_PROMOS)).toMatchObject({ ok: true })
   })
 
+  it('SIN plan: la frase es la de sus opciones; sin ella, la de hoy letra por letra', () => {
+    const mensajes = (sinPromos?: string) =>
+      [{ slides: [{ assetId: 'nueva' }] }, { showPromotions: true }].map(draft => {
+        const r = validateDesignDraft(draft, ACTUAL, { ...SIN_PROMOS, sinPromos })
+        return r.ok ? null : r.message
+      })
+    expect(mensajes()).toEqual([
+      'Las promociones en reposo son del plan PRO. Puedes quitar imágenes, pero no agregarlas.',
+      'Las promociones en reposo son del plan PRO.',
+    ])
+    expect(mensajes('No vienen en tu plan.')).toEqual([
+      'No vienen en tu plan. Puedes quitar imágenes, pero no agregarlas.',
+      'No vienen en tu plan.',
+    ])
+  })
+
   it('SIN plan: dejar las promos como estaban no es «prenderlas»', () => {
     const prendidas = { ...FACTORY_DESIGN, showPromotions: true }
     expect(validateDesignDraft({ welcomeText: 'Hola' }, prendidas, SIN_PROMOS)).toMatchObject({ ok: true, value: { showPromotions: true } })

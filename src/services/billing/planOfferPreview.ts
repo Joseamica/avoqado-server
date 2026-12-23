@@ -24,6 +24,7 @@ import {
   type CambioDelPlan,
   type PagadaAparte,
 } from './planOfferImpacto'
+import { fotoVigenteSql } from '../crm/clientFacts'
 import { getDestinatariosDelAlta } from '../superadmin/platformSettings.service'
 import { estadoDelInterruptor } from './interruptorPlanesEditables'
 import { FUNCIONES_EDITABLES_LISTAS } from './funcionesListas'
@@ -99,8 +100,13 @@ export interface VistaPrevia {
    */
   preciosNuevos: RanuraDePlan[]
   bloqueos: { campanas: CampanaQueBloquea[]; promociones: RuleViolation[] }
-  /** Cuántos negocios con suscripción pagan hoy el precio vigente de cada ranura (lo conservan al publicar). */
+  /**
+   * Cuántos negocios con suscripción pagan hoy el precio vigente de cada ranura (lo conservan al publicar). Con planes libres (B4) suma
+   * las obligaciones de los contratos nuevos a ese precio: su suscripción, también con el último cobro rechazado, o su tarjeta guardada.
+   */
   conservanSuPrecio: Record<RanuraDePlan, number>
+  /** B4: los negocios con contratos nuevos cuyo plan no se pudo confirmar; pueden faltar arriba. Ausente si no hay ninguno. */
+  negociosPorConfirmar?: number
   /** Vacío al responder: con problemas, la vista previa responde 400 `PLAN_OFFER_INVALID`, igual que publicar. */
   problemas: { path: string; message: string }[]
   /** Task 13: a quién le tocan las funciones que cambian. Ausente cuando las listas no cambian. */
@@ -737,8 +743,25 @@ async function campanasConVinetasPropias(porPlan: CambioDelPlan[]) {
 // Leer
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Los negocios con suscripción que pagan hoy cada precio vigente: una consulta acotada a los precios de la vigente. */
-async function conservanSuPrecio(vigente: CualquierDefinicion): Promise<Record<RanuraDePlan, number>> {
+/** Con qué se comparan un cobro y una ranura: el mismo plan, periodo e importe con IVA. */
+const llaveDelCobro = (planId: string, periodo: Periodicidad, grossCents: number) =>
+  `${planId} ${INTERVALO_DEL_PERIODO[periodo]} ${grossCents}`
+
+/**
+ * Cuántos negocios con contratos nuevos hay por cada cobro (`llaveDelCobro`) según su foto, contados en la base. La llave `null` son los
+ * que quedan por confirmar: sin foto vigente, o con un cobro del que no se pudo saber el importe. Una sola sentencia: nadie sale dos veces.
+ */
+async function cobrosDeLosContratosNuevos(ahora = new Date()): Promise<Map<string | null, number>> {
+  const filas = await prisma.$queryRaw<{ cobro: string | null; n: number }[]>`
+    SELECT fp."cobroPlanId" || ' ' || fp."cobroIntervalo" || ' ' || fp."cobroCents" AS "cobro", COUNT(*)::int AS "n"
+      FROM "Venue" v LEFT JOIN "FotoDelPlan" fp ON fp."venueId" = v."id" AND ${fotoVigenteSql(ahora)}
+     WHERE v."conContratosNuevos" AND (fp."venueId" IS NULL OR fp."cobroTipo" IS NOT NULL)
+     GROUP BY 1`
+  return new Map(filas.map(f => [f.cobro, f.n]))
+}
+
+/** Los negocios que pagan hoy cada precio vigente: dos consultas que agrupan en la base. */
+async function conservanSuPrecio(vigente: CualquierDefinicion): Promise<Pick<VistaPrevia, 'conservanSuPrecio' | 'negociosPorConfirmar'>> {
   const ranuras = ranurasDe(vigente)
   const ids = [...new Set(ranuras.map(r => precioDeLaRanura(vigente, r).stripePriceId).filter((id): id is string => !!id))]
   const grupos = ids.length
@@ -749,11 +772,16 @@ async function conservanSuPrecio(vigente: CualquierDefinicion): Promise<Record<R
       })
     : []
   const porPrecio = new Map(grupos.map(g => [g.stripePriceId, g._count._all]))
+  const nuevos = await cobrosDeLosContratosNuevos()
   const cuenta = (r: RanuraDeLaVersion) => {
-    const id = precioDeLaRanura(vigente, r).stripePriceId
-    return id ? (porPrecio.get(id) ?? 0) : 0
+    const { stripePriceId: id, grossCents } = precioDeLaRanura(vigente, r)
+    return (id ? (porPrecio.get(id) ?? 0) : 0) + (nuevos.get(llaveDelCobro(r.planId, r.periodo, grossCents)) ?? 0)
   }
-  return Object.fromEntries(ranuras.map(r => [r.ranura, cuenta(r)]))
+  const porConfirmar = nuevos.get(null)
+  return {
+    conservanSuPrecio: Object.fromEntries(ranuras.map(r => [r.ranura, cuenta(r)])),
+    ...(porConfirmar ? { negociosPorConfirmar: porConfirmar } : {}),
+  }
 }
 
 /** La definición de una versión leída por una relación, validada como `ofertaPorId` (rota → 503 `PLAN_NOT_CONFIGURED`). */
@@ -864,7 +892,7 @@ export async function vistaPreviaDeLaOferta(entrada: unknown): Promise<VistaPrev
     cambios: cambiosEntre(vigente.definition, nueva),
     preciosNuevos,
     bloqueos: { campanas: campanas.map(({ motivo: _motivo, ...c }) => c), promociones: await promocionesQueRompe(nueva) },
-    conservanSuPrecio: await conservanSuPrecio(vigente.definition),
+    ...(await conservanSuPrecio(vigente.definition)),
     problemas: [],
     ...(funciones ? { funciones } : {}),
     ...(listasQueSeRecompilan.length ? { listasQueSeRecompilan } : {}),
