@@ -4,6 +4,14 @@ import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { cobradoQueCubreEnTx } from '@/services/shared/saldoReabiertoAlReembolsar'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { esLlaveDeRonda } from '../mobile/llaveDeRonda'
+import {
+  cambiosDeOrdenExistente,
+  decidirPrecios,
+  rastroDePreciosRespetados,
+  renglonesPorLlave,
+  type CambioDePrecio,
+  type PrecioDecidido,
+} from '../mobile/precioQueVioElCliente'
 import prisma from '../../utils/prismaClient'
 import { findCustomerIdByPhone } from '../public/customerPhoneLookup'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
@@ -86,7 +94,7 @@ import {
   ventaYaCobradaBajoCandado,
 } from '../shared/ligaDeClienteEnVenta'
 import { assertVenueSalesEnabled } from '../venueSalesGuard'
-import { debeMarcarCocina, assertPreparationAuthoringAccess } from '../kds/kitchenDisplayStations'
+import { debeMarcarCocina, assertPreparationAuthoringAccess, esperaAlCobroEnLaCita } from '../kds/kitchenDisplayStations'
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
 import {
   CODIGO_EXTRAS_FUERA_DE_REGLA,
@@ -155,7 +163,8 @@ function flattenOrderModifiers(order: any): any {
           item.modifiers?.map((om: any) => ({
             id: om.modifier?.id || om.id,
             name: om.modifier?.name || om.name,
-            price: om.modifier?.price || om.price,
+            // Lo COBRADO (guardado en la línea), no el precio vivo del extra: pudo cambiar, o cobrarse el que vio el cliente.
+            price: om.price ?? om.modifier?.price,
             type: om.modifier?.type || om.type,
             required: om.modifier?.required || om.required,
             displayOrder: om.modifier?.displayOrder || om.displayOrder,
@@ -404,7 +413,7 @@ export async function getOrder(
     if (item.modifiers && item.modifiers.length > 0) {
       item.modifiers.forEach((om: any) => {
         logger.info(`         - OrderItemModifier ID: ${om.id}`)
-        logger.info(`         - Modifier: ${om.modifier?.name || om.name || 'NULL'} (${om.modifier?.price || om.price || 'NULL'})`)
+        logger.info(`         - Modifier: ${om.modifier?.name || om.name || 'NULL'} (${om.price ?? 'NULL'})`)
       })
     }
   })
@@ -737,6 +746,14 @@ interface AddOrderItemInput {
   cortesiaReason?: string | null
   /** TABLE_SERVICE: asiento/comensal de la línea (Square's seats). */
   seat?: number | null
+  /**
+   * «Se cobra el precio que vio el cliente»: lo que mostró la tableta en este renglón (producto y cada extra, en centavos) y la hora
+   * que el servidor le puso a ESE catálogo. Sólo cuentan en una ronda del POS (`opciones.precioMostrado`); lo que no cuadre se ignora
+   * (`decidirPrecios`), nunca un 400.
+   */
+  displayedUnitPrice?: number | null
+  displayedModifierPrices?: Record<string, number> | null
+  catalogAt?: string | null
 }
 
 interface NormalizedAddOrderItemInput extends AddOrderItemInput {
@@ -748,6 +765,9 @@ function normalizeNotes(notes?: string | null): string | null {
   const trimmed = notes.trim()
   return trimmed.length > 0 ? trimmed : null
 }
+
+/** Lo lee la CAJERA (o el MESERO): el menú de su aparato iba atrás. Cuáles faltan va al log. */
+const PRODUCTO_FUERA_DEL_MENU = 'Uno de los productos ya no está en el menú. Quítalo y vuelve a intentar.'
 
 function normalizeExternalId(externalId?: string | null): string | null {
   if (!externalId) return null
@@ -803,7 +823,7 @@ export async function llavesAnuladasEnElNegocio(
  */
 export function consultaDeLapidasDelNegocio(venueId: string, pedidas: string[]): Prisma.Sql {
   return Prisma.sql`
-    SELECT anulada.llaves
+    SELECT anulada.llaves, anulada."orderId"
     FROM (
       SELECT oa."orderId", oa."metadata" -> 'externalIds' AS llaves
       FROM "OrderAction" oa
@@ -964,6 +984,9 @@ export function normalizeAddItems(items: AddOrderItemInput[]): NormalizedAddOrde
         isCortesia: item.isCortesia ?? null,
         cortesiaReason: item.cortesiaReason ?? null,
         seat: item.seat ?? null,
+        displayedUnitPrice: item.displayedUnitPrice,
+        displayedModifierPrices: item.displayedModifierPrices,
+        catalogAt: item.catalogAt,
         _count: 1,
       })
     }
@@ -1358,7 +1381,8 @@ export async function createOrderWithItems(
   if (products.length !== productIds.length) {
     const foundIds = products.map(product => product.id)
     const missingIds = productIds.filter(id => !foundIds.includes(id))
-    throw new BadRequestError(`Products not found or do not belong to this venue: ${missingIds.join(', ')}`)
+    logger.warn('🛒 [ORDER SERVICE] Piden productos que ya no están en el menú', { venueId, missingIds })
+    throw new BadRequestError(PRODUCTO_FUERA_DEL_MENU)
   }
 
   const allModifierIds = [...new Set(input.items.flatMap(item => item.modifierIds || []))]
@@ -2047,8 +2071,14 @@ export async function addItemsToOrder(
      * abono, el rechazo llega a quien llamó (antes el controlador sincronizaba aparte y se tragaba el 409: el cargo viejo se quedaba).
      */
     sincronizarCargosAutomaticos?: boolean
+    /**
+     * «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): cada producto y cada extra NUEVO de la ronda va al más bajo entre
+     * lo que mostró la tableta, si fue real en su ventana, y lo de hoy. Nunca rechaza la ronda por precio: lo pedido ya se prepara.
+     * `llegada`, sólo de la cola. Sin esto (la TPV), el precio de hoy.
+     */
+    precioMostrado?: { horaDeLaVenta: Date; llegada?: Date; staffId?: string | null }
   },
-): Promise<Order & { tableName: string | null }> {
+): Promise<Order & { tableName: string | null; priceChanges?: CambioDePrecio[] }> {
   logger.info(`📝 [ORDER SERVICE] Adding ${items.length} items to order ${orderId} (expected version: ${expectedVersion})`)
   await assertPreparationAuthoringAccess(venueId, items)
 
@@ -2081,6 +2111,7 @@ export async function addItemsToOrder(
   }
 
   const normalizedItems = normalizeAddItems(items)
+  const precioMostrado = asNewRound ? opciones?.precioMostrado : undefined
   if (normalizedItems.length !== items.length) {
     logger.warn(
       `⚠️ [ADD ITEMS] Normalized ${items.length} items → ${normalizedItems.length} unique (duplicates merged by product+modifiers+notes)`,
@@ -2098,11 +2129,14 @@ export async function addItemsToOrder(
       promotionItems.some(item => item.promotionRef!.selections.some(selection => selection.serviceCourse?.preparationVersion === 1)),
   })
 
+  // hz:nube0000:na59c6c6: en la cuenta de una cita, lo de pantalla queda sin sello y sale al cobrar; lo demás va sellado y en papel.
+  const esperaAlCobro = roundSentAt && negocioConPantalla ? await esperaAlCobroEnLaCita(venueId, orderId, roundSentAt) : null
+
   /** El MISMO 409 que las apps ya manejan cuando otra escritura movió la orden (reducer offline ⇒ RETRY). */
   const conflictoDeVersion = () =>
     Object.assign(new Error('La orden cambió en otro dispositivo — vuelve a intentar'), { code: 'VERSION_CONFLICT', statusCode: 409 })
 
-  const { updatedOrder, newOrderItems, marcarCocina } = await prisma.$transaction(
+  const { updatedOrder, newOrderItems, marcarCocina, llavesEnOtraCuenta } = await prisma.$transaction(
     async tx => {
       // hz:e313e873:D1: esta operación compara la versión y la sube ella misma; el disparador de la cuenta no la toca aquí.
       await declararVersionPropia(tx, orderId)
@@ -2155,7 +2189,6 @@ export async function addItemsToOrder(
         order.items.length > 0 &&
         ((await abonoDeLaCuentaEnTx(tx, venueId, { id: order.id })) !== null || cobradoDeLaCabecera(order).greaterThan(0))
       const reabrePorRonda = order.status === OrderStatus.COMPLETED
-
       // Etapa 3 del KDS: sólo una ronda de MESA manda su comanda a la pantalla (en mostrador nace al pagar). La marca viaja
       // en el CAS de versión de abajo.
       const marcarCocina = negocioConPantalla && Boolean(order.tableId)
@@ -2220,7 +2253,7 @@ export async function addItemsToOrder(
         },
         include: {
           category: {
-            select: { name: true },
+            select: { name: true, printStationId: true },
           },
         },
       })
@@ -2228,7 +2261,8 @@ export async function addItemsToOrder(
       if (products.length !== uniqueProductIds.length) {
         const foundIds = products.map(p => p.id)
         const missingIds = uniqueProductIds.filter(id => !foundIds.includes(id))
-        throw new BadRequestError(`Products not found or do not belong to this venue: ${missingIds.join(', ')}`)
+        logger.warn('🛒 [ORDER SERVICE] Piden productos que ya no están en el menú', { venueId, missingIds })
+        throw new BadRequestError(PRODUCTO_FUERA_DEL_MENU)
       }
 
       // Un producto en 0 NO se rechaza (hz:bddf63f4:D2): vender sin existencia se puede, la caja avisa y queda en negativo, como
@@ -2323,7 +2357,7 @@ export async function addItemsToOrder(
         const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: CUENTA_DE_LA_RONDA })
         // Como en develop, el reenvío vuelve a intentar armar la comanda tras el commit (Codex r14 #3): si el servidor se reinició
         // entre guardar la ronda y armarla, la cocina no espera al barrido. Armar es idempotente y nunca tumba la ronda.
-        return { updatedOrder, newOrderItems: [], marcarCocina }
+        return { updatedOrder, newOrderItems: [], marcarCocina, llavesEnOtraCuenta }
       }
 
       // Fetch all modifiers if any items have modifiers
@@ -2369,6 +2403,18 @@ export async function addItemsToOrder(
           throw new BadRequestError(`El producto "${product.name}" no se vende por peso; no envíes weightQuantity.`)
         }
       }
+
+      // «Se cobra el precio que vio el cliente»: se decide aquí, con la cuenta bloqueada, y sólo lo NUEVO de catálogo; un renglón que ya
+      // está guardado (el reenvío de la ronda) conserva el suyo.
+      const nuevosDeCatalogo = precioMostrado
+        ? normalizedItems.filter(
+            (item): item is NormalizedAddOrderItemInput & { productId: string } => !!item.productId && !esReplica(item),
+          )
+        : []
+      const decididas = precioMostrado
+        ? (await decidirPrecios(venueId, nuevosDeCatalogo, { products, modifiers }, precioMostrado, tx)).decididas
+        : []
+      const decididoDe = new Map(nuevosDeCatalogo.map((item, k): [NormalizedAddOrderItemInput, PrecioDecidido] => [item, decididas[k]]))
 
       // ⭐ P0 FIX: UPSERT items - update existing items or create new ones
       // This fixes the bug where quantity updates created duplicate items
@@ -2440,13 +2486,17 @@ export async function addItemsToOrder(
         // Calculate modifier total
         const itemModifiers = item.modifierIds || []
         const notasDelRenglon = notasDeLasPartes(item.modifierNotes, itemModifiers)
+        // El precio de este renglón y de cada extra suyo: el que vio el cliente, si se respetó; si no, el de hoy.
+        const decidido = decididoDe.get(item)
+        const precio = decidido?.producto ?? product.price
+        const precioDelExtra = (modifier: (typeof modifiers)[number]) => decidido?.extras.get(modifier.id) ?? modifier.price
         const modifierTotal = itemModifiers.reduce((sum, modifierId) => {
           const modifier = modifiers.find(m => m.id === modifierId)
-          return sum + (modifier ? Number(modifier.price) : 0)
+          return sum + (modifier ? Number(precioDelExtra(modifier)) : 0)
         }, 0)
 
         logger.info(
-          `💰 [ADD ITEMS] Product: ${product.name} | Base: $${product.price} | Modifiers: $${modifierTotal} | Total per unit: $${Number(product.price) + modifierTotal}`,
+          `💰 [ADD ITEMS] Product: ${product.name} | Base: $${precio} | Modifiers: $${modifierTotal} | Total per unit: $${Number(precio) + modifierTotal}`,
         )
 
         // Venta por peso: las reglas del peso ya se validaron antes de la transacción (arriba).
@@ -2459,10 +2509,10 @@ export async function addItemsToOrder(
         const weightKg = rawWeightKg != null ? Math.round(rawWeightKg * 1000) / 1000 : null
         // Parte 2 (1-nov): las rondas de las tablets (en línea y su cola ADD_ITEMS) con la cuenta de las apps; la TPV y iOS < 1.15.2,
         // la vieja (`importePorPesoDeLaPeticionCents` lo decide por la petición).
-        const weightedBase = weightKg != null ? importePorPesoDeLaPeticionCents(Number(product.price), weightKg) / 100 : null
+        const weightedBase = weightKg != null ? importePorPesoDeLaPeticionCents(Number(precio), weightKg) / 100 : null
         /** Line total for qty units — weight-aware (weighted lines: qty is 1). */
         const lineTotalFor = (qty: number) =>
-          new Prisma.Decimal(weightedBase != null ? weightedBase + modifierTotal * qty : (Number(product.price) + modifierTotal) * qty)
+          new Prisma.Decimal(weightedBase != null ? weightedBase + modifierTotal * qty : (Number(precio) + modifierTotal) * qty)
         // D3 (Codex r2 #1, r3 #3): con un abono, lo que ya estaba en el renglón conserva su importe y sólo lo que se agrega va al precio
         // de hoy; recotizar todo con un precio que bajó dejaría la cuenta debajo de lo cobrado o rechazaría un alta válida. Lo que baja
         // la cantidad o el peso lo rechaza la guarda de abajo. Sin abono, como siempre (el cliente paga el precio de hoy).
@@ -2616,7 +2666,7 @@ export async function addItemsToOrder(
                 productSku: product.sku,
                 categoryName: product.category?.name || null,
                 quantity: item.quantity,
-                unitPrice: product.price,
+                unitPrice: precio,
                 weightQuantity: weightKg != null ? new Prisma.Decimal(weightKg) : null,
                 weightUnit: weightKg != null ? ('KILOGRAM' as const) : null,
                 discountAmount: lineComped ? itemTotal : 0,
@@ -2630,16 +2680,16 @@ export async function addItemsToOrder(
                 seat: item.seat ?? null,
                 externalId: normalizedExternalId,
                 // Sin esto las rondas offline (ADD_ITEMS inyecta llaves) nunca quedaban «enviadas a cocina».
-                sentToKitchenAt: roundSentAt,
+                sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
                 modifiers: {
                   create: itemModifiers.map(modifierId => {
                     const modifier = modifiers.find(m => m.id === modifierId)!
-                    logger.info(`  📎 [ADD ITEMS] Creating OrderItemModifier: ${modifier.name} ($${modifier.price})`)
+                    logger.info(`  📎 [ADD ITEMS] Creating OrderItemModifier: ${modifier.name} ($${precioDelExtra(modifier)})`)
                     return {
                       modifierId,
                       name: modifier.name,
                       quantity: 1,
-                      price: modifier.price,
+                      price: precioDelExtra(modifier),
                       // D40: la nota de esta parte; sin nota la fila queda como siempre.
                       ...(notasDelRenglon.has(modifierId) ? { notes: notasDelRenglon.get(modifierId) } : {}),
                     }
@@ -2756,7 +2806,7 @@ export async function addItemsToOrder(
             productSku: product.sku,
             categoryName: product.category?.name || null,
             quantity: item.quantity,
-            unitPrice: product.price,
+            unitPrice: precio,
             weightQuantity: weightKg != null ? new Prisma.Decimal(weightKg) : null,
             weightUnit: weightKg != null ? ('KILOGRAM' as const) : null,
             discountAmount: plainComped ? itemTotal : 0,
@@ -2768,17 +2818,17 @@ export async function addItemsToOrder(
             course: item.course ?? null,
             ...(item.serviceCourse ? { serviceCourse: item.serviceCourse as Prisma.InputJsonValue } : {}),
             seat: item.seat ?? null,
-            sentToKitchenAt: roundSentAt,
+            sentToKitchenAt: esperaAlCobro?.(product) ? null : roundSentAt,
             modifiers: {
               create: itemModifiers.map(modifierId => {
                 const modifier = modifiers.find(m => m.id === modifierId)!
-                logger.info(`  📎 [ADD ITEMS] Creating OrderItemModifier: ${modifier.name} ($${modifier.price})`)
+                logger.info(`  📎 [ADD ITEMS] Creating OrderItemModifier: ${modifier.name} ($${precioDelExtra(modifier)})`)
                 return {
                   modifierId,
                   // Denormalized modifier name - preserved even if modifier is later deleted
                   name: modifier.name,
                   quantity: 1,
-                  price: modifier.price,
+                  price: precioDelExtra(modifier),
                   // D40: la nota de esta parte; sin nota la fila queda como siempre.
                   ...(notasDelRenglon.has(modifierId) ? { notes: notasDelRenglon.get(modifierId) } : {}),
                 }
@@ -2947,6 +2997,23 @@ export async function addItemsToOrder(
             data: { estadoAnterior: order.status, estadoNuevo: OrderStatus.PENDING, totalNuevo: newTotal },
           },
         })
+      // 🔴 Como en Cobrar: un precio respetado nunca queda sin rastro. Va en ESTA transacción: si falla, la ronda no se guarda.
+      const preciosRespetados = rastroDePreciosRespetados(nuevosDeCatalogo, decididas, { products, modifiers })
+      if (precioMostrado && preciosRespetados.length > 0)
+        await writeLegacyActivityAuditTx(tx, {
+          staffId: precioMostrado.staffId,
+          venueId,
+          action: 'ORDER_PREVIOUS_PRICE_HONORED',
+          entity: 'Order',
+          entityId: orderId,
+          data: {
+            orderNumber: order.orderNumber,
+            source: order.source,
+            enLaCola: precioMostrado.llegada !== undefined,
+            horaDeLaVenta: precioMostrado.horaDeLaVenta.toISOString(),
+            lineas: preciosRespetados,
+          },
+        })
       await dentroDeLaTx?.(tx, { orderId })
       await sincronizarCargosConLaPuerta(newTotal)
       const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: CUENTA_DE_LA_RONDA })
@@ -2966,7 +3033,7 @@ export async function addItemsToOrder(
         }
       })
 
-      return { updatedOrder, newOrderItems, marcarCocina }
+      return { updatedOrder, newOrderItems, marcarCocina, llavesEnOtraCuenta }
     },
     { timeout: 15_000, maxWait: 5_000 },
   )
@@ -2999,10 +3066,22 @@ export async function addItemsToOrder(
 
   // Construct table name for display in Android app
   const tableName = etiquetaDeCuenta(updatedOrder)
+  // Lo que se cobró distinto de lo que mostró la tableta, contra lo GUARDADO: así lo dice también el reenvío de una ronda que ya entró
+  // (se perdió su respuesta). Lo que otra caja ya pasó a otra cuenta no viene en ésta y se lee aparte. Ausente si nada cambió.
+  const vistos = precioMostrado ? normalizedItems.filter(item => item.displayedUnitPrice != null) : []
+  const enOtraCuenta =
+    vistos.length > 0 && llavesEnOtraCuenta.size > 0
+      ? await renglonesPorLlave(venueId, [...llavesEnOtraCuenta]).catch(error => {
+          logger.warn(`[ADD ITEMS] La ronda se confirma sin decir el precio de lo que otra caja separó de ${orderId}`, { venueId, error })
+          return []
+        })
+      : []
+  const priceChanges = cambiosDeOrdenExistente(vistos, [...updatedOrder.items, ...enOtraCuenta])
 
   return {
     ...flattenOrderModifiers(updatedOrder),
     tableName,
+    ...(priceChanges.length > 0 ? { priceChanges } : {}),
   }
 }
 

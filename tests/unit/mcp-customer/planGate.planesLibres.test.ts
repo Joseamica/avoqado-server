@@ -28,7 +28,7 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
 jest.mock('@/services/access/repartosDeLaOferta', () => ({ repartoDeLaVigente: () => mockReparto() }))
 
 import { CODIGOS_EDITABLES } from '@/services/access/repartoDePlanes'
-import { nombreDelPlanParaTexto, planQueLaTrae, textoDePlanRequerido } from '@/mcp/planGate'
+import { fraseDelCandado, nombreDelPlanParaTexto, planQueLaTrae, textoDePlanRequerido } from '@/mcp/planGate'
 
 const CODIGO = 'INVENTORY_TRACKING'
 
@@ -222,5 +222,44 @@ describe('nombreDelPlanParaTexto (textos fijos de menú y delivery)', () => {
     d.planes[0].features.push(CODIGO)
     vigente(d)
     expect(await nombreDelPlanParaTexto(CODIGO, 'Premium')).toBe('Premium')
+  })
+})
+
+// B4 P5: los candados que hoy dicen «PRO», «PREMIUM» o «Premium» dan ese nombre a `fraseDelCandado`; sin él, «Pro» como siempre.
+describe('(B4 P5) fraseDelCandado con el nombre que cada candado dice hoy', () => {
+  const SIN_FRASE_DE_ORGANIZACION = { conPlan: (plan: string) => `del plan ${plan}`, retirada: 'ya no', escribenos: 'escríbenos' }
+  const FRASES = { ...SIN_FRASE_DE_ORGANIZACION, sinNombre: 'de pago' }
+  beforeEach(() => mockTitular.mockReset().mockResolvedValue(null))
+  afterEach(() => {
+    mockListos = true
+  })
+
+  it('apagado o con la v1: el nombre de hoy, con negocio o sin él; sin el parámetro, «Pro»', async () => {
+    const deHoy = async () => {
+      for (const venueId of ['venue-1', undefined]) {
+        expect(await fraseDelCandado(CODIGO, venueId, FRASES, 'PREMIUM')).toBe('del plan PREMIUM')
+        expect(await fraseDelCandado(CODIGO, venueId, FRASES)).toBe('del plan Pro')
+      }
+    }
+    vigente(definicionDePrueba({ ids: idsDeLaVersion('v4') }))
+    await deHoy()
+    mockListos = false
+    vigente(v2ConBasico())
+    await deHoy()
+  })
+
+  it('con una v2: el plan que la compra le vende a ese negocio, nunca el de hoy', async () => {
+    vigente(v2ConBasico())
+    expect(await fraseDelCandado(CODIGO, 'venue-1', FRASES, 'PREMIUM')).toBe('del plan Básico')
+  })
+
+  it('con una v2 y sin poder nombrar uno (la trae el gratis, o una organización sin frase propia): el de hoy', async () => {
+    vigente(v2ConBasico())
+    expect(await fraseDelCandado(CODIGO, undefined, FRASES, 'PREMIUM')).toBe('de pago')
+    expect(await fraseDelCandado(CODIGO, undefined, SIN_FRASE_DE_ORGANIZACION, 'PREMIUM')).toBe('del plan PREMIUM')
+    const d = definicionV2DePrueba()
+    d.planes[0].features.push(CODIGO)
+    vigente(d)
+    expect(await fraseDelCandado(CODIGO, 'venue-1', FRASES, 'PREMIUM')).toBe('del plan PREMIUM')
   })
 })

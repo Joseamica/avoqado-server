@@ -38,12 +38,10 @@ export const PLANES_LIBRES_LISTOS: boolean = false
  * falla si el interruptor se prende con esta lista no vacía, y si la lista trae una clave fuera de estas siete: sólo puede encoger.
  */
 // P1 (cuadrícula con la versión histórica de la titular) y P3 (el informe de impacto distingue un plan de una función suelta) ya
-// salieron: Codex b2-s1 r2 y r3 los dan por cerrados (`direccion.md` del workspace, 20-dic). P2 y P4 se rehacen en B2-S1b con la
-// dirección de Astra (`obligacion` aparte de lo que usa y lectura por lotes) antes de prender.
+// salieron: Codex b2-s1 r2 y r3 los dan por cerrados (`direccion.md` del workspace, 20-dic). P2 (la suscripción del
+// SUPERADMIN y `subscription_status` leen el contrato nuevo) y P4 («Versiones») salieron en B4: una sola lectura por lotes del estado común.
+// P5 también salió en B4: la guardia por fuente de datos, en vez de por nombre de función, es `FUENTES` (`lectoresDelPlan.test.ts`).
 export const PENDIENTES_PARA_PRENDER: readonly string[] = [
-  'P2', // `subscription_status` del MCP y la suscripción del SUPERADMIN reconocen el contrato v2.
-  'P4', // el historial de versiones muestra los planes v2.
-  'P5', // guardia por fuente de datos, en vez de por nombre de función.
   'P6', // prueba conjunta de escenarios.
   'P7', // coherencia y tarjeta con 0 bloqueantes, y recorrido completo.
 ]
@@ -68,6 +66,8 @@ export const CORREGIR_CAPTURAS_SPEI_LISTO: boolean = false
  * publicados ANTES que el SERVIDOR que trae esto en `true`; Codex b2-s3 r1 #1 y r2 #1): «Corregir captura» y la conciliación contra el
  * banco (B2-C, con {@link CORREGIR_CAPTURAS_SPEI_LISTO} en `true`), la transferencia y «Ya te pagué» del DASHBOARD (D3c) y el registro
  * y «Confirmar» de depósitos del SUPERADMIN (B2-SA2), con los pedidos de terminal por SPEI que el estreno pasa al registro nuevo.
+ * Y falta que confirmar un depósito (`confirmarIntento`) termine el alta a medias, como la cortesía (`terminarAltaPorPlanRegalado`):
+ * hoy, la dueña que se quedó en la pantalla de la tarjeta y pagó por SPEI seguiría en `ONBOARDING`.
  * Entonces esto en `true`, y la siguiente publicación de una v2 la estrena. Una vez estrenada, apagar esto no la apaga (la marca manda).
  */
 export const TRANSFERENCIA_DEL_PLAN_LISTA: boolean = false

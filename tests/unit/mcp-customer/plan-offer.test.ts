@@ -250,6 +250,14 @@ describe('publish_plan_offer', () => {
     expect(auditMcpWrite).not.toHaveBeenCalled()
   })
 
+  it('B4: dice cuántos negocios quedaron por confirmar en «conservan su precio», y sin ninguno no trae el campo', async () => {
+    const preview = async () => read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4 })).preview
+    expect(await preview()).toMatchObject({ negociosQueConservanSuPrecio: vistaPrevia.conservanSuPrecio })
+    expect(await preview()).not.toHaveProperty('negociosPorConfirmar')
+    ;(vistaPreviaDeLaOferta as jest.Mock).mockResolvedValue({ ...vistaPrevia, negociosPorConfirmar: 2 })
+    expect(await preview()).toMatchObject({ negociosPorConfirmar: 2 })
+  })
+
   it('con confirm publica exactamente la entrada y la revisión, y audita', async () => {
     const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4, confirm: true }))
     expect(publicarVersion).toHaveBeenCalledWith(entradaNueva, 4, 'staff-1')
@@ -602,7 +610,7 @@ describe('plan_offer_versions (B3)', () => {
     expect(versionesConResultados).toHaveBeenCalledWith({ page: 1 })
     expect(r).toMatchObject({ ok: true, total: 2, page: 1, pageSize: 10 })
     expect(r.comoSeCuenta).toMatch(/con las reglas del CRM/)
-    expect(r.comoSeCuenta).toMatch(/cobro rechazado que no se ha pagado van aparte/)
+    expect(r.comoSeCuenta).toMatch(/cobro fallido que no se ha pagado van aparte/) // Codex código r5: no siempre lo rechazó el banco
     const v = r.versiones[0]
     expect(v).toMatchObject({
       number: 2,
@@ -663,6 +671,12 @@ describe('plan_offer_versions (B3)', () => {
     const d = toolsFor().descriptions.get('plan_offer_versions')!
     expect(d).toMatch(/Sólo lectura/)
     expect(d).not.toMatch(/centavos/)
+  })
+
+  it('B4 (Codex código r6 H8): su descripción dice «cobro fallido», no «rechazado»: no siempre lo rechazó el banco', () => {
+    const d = toolsFor().descriptions.get('plan_offer_versions')!
+    expect(d).toMatch(/con un cobro fallido/)
+    expect(d).not.toMatch(/rechazad/)
   })
 })
 

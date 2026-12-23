@@ -1,4 +1,5 @@
 import {
+  esCuentaDeUnaLlegada,
   isReservationPrepaymentTenderKind,
   sinReversoDelAnticipo,
   MENSAJE_LA_RESERVA_TRAE_ANTICIPO,
@@ -130,6 +131,8 @@ import {
   anotarEnvioEnTx,
   cortesiaYaDadaEnTx,
   DESCUENTO_YA_APLICADO,
+  exigirAlgoPendienteEnTx,
+  nadaPendiente,
   envioYaHechoEnTx,
   firmaDelManual,
   type DescuentoManualDeMesa,
@@ -304,14 +307,12 @@ import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import {
   CODIGO_PRECIO_CAMBIADO,
   cambiosDeOrdenExistente,
-  clasificarLinea,
+  decidirPrecios,
   horaDeLaVenta,
-  precioDeExtraMostrado,
   precioMostradoValido,
-  preciosDeExtrasQueFueronVigentes,
-  preciosQueFueronVigentes,
-  ventanaDeLaLinea,
+  rastroDePreciosRespetados,
   type CambioDePrecio,
+  type PrecioRespetado,
 } from './precioQueVioElCliente'
 import { capturadaAntesDeLlegar, conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cajaDelCobroDeLaPeticion, prepararCajaDelCobro } from '../shared/cajaDelCobro'
@@ -916,6 +917,11 @@ export interface OrderDetailResponse {
   esDeMesa?: boolean
   /** D39 (aditivo): `Order.payLater` — la cuenta se mandó a «Pagar después» a propósito; null = no se sabe. */
   payLater?: boolean | null
+  /**
+   * hz:nube0000:na59c6c6 (aditivo): el POS puede agregarle productos desde «Cuentas» y cobrar su resto aunque ya traiga un abono. Sólo la
+   * cuenta abierta que nació al llegar a una cita: la venta de una caja puede tener su resto en el carrito de otra (Q67).
+   */
+  aceptaProductos?: boolean
   /**
    * hz:a5bfa5e4:D6 (aditivo): `Order.externalId`. Una venta que nació de un abono con saldo trae `giftpay:<llave>`: la caja que la deja
    * pagada manda su comanda con el folio que arma este SERVIDOR al liquidar (`sale:<externalId>`).
@@ -1751,86 +1757,17 @@ export async function buildOrderItemsData(
     throw sinAprobacionDelDescuento()
   }
 
-  // «Se cobra el precio que vio el cliente» (`precioQueVioElCliente.ts`): el precio de cada línea es el de la base, salvo
-  // que la tablet haya mostrado uno MENOR que fue real en su ventana. Cada línea se decide sola (el mismo producto puede
-  // venir dos veces con precios distintos), y cada extra de la línea también. Sin activación, `precioDeLinea` es
-  // `product.price`, los extras su `price`, y nada más cambia.
-  const precioDeLinea: Prisma.Decimal[] = productInputs.map(item => products.find(p => p.id === item.productId)!.price)
-  // Los extras respetados de cada línea, por `modifierId`; los demás se cobran a su precio de hoy.
-  const precioDeExtra: Array<Map<string, Prisma.Decimal>> = productInputs.map(() => new Map())
-  const respetadas = new Set<number>()
-  const cambiosDePrecio: CambioDePrecio[] = []
-  if (precioMostrado) {
-    const { horaDeLaVenta, llegada } = precioMostrado
-    // Cada precio a decidir: el del producto (`modifierId` null) y, si la línea trae `catalogAt`, el de cada extra suyo.
-    const precios = productInputs.flatMap((item, k) => {
-      const catalogAt = typeof item.catalogAt === 'string' ? new Date(item.catalogAt) : null
-      const precio = (modifierId: string | null, actual: Prisma.Decimal, mostradoCents: number | null) => {
-        const actualCents = Math.round(Number(actual) * 100)
-        const veredicto = clasificarLinea({ actualCents, mostradoCents, catalogAt, horaDeLaVenta, llegada })
-        return { k, item, modifierId, mostradoCents, catalogAt, actualCents, veredicto }
-      }
-      const extras = catalogAt
-        ? [...new Set(Array.isArray(item.modifierIds) ? item.modifierIds : [])].flatMap(id => {
-            const extra = modifiers.find(m => m.id === id)
-            return extra ? [precio(id, extra.price, precioDeExtraMostrado(item.displayedModifierPrices, id))] : []
-          })
-        : []
-      return [precio(null, precioDeLinea[k], precioMostradoValido(item.displayedUnitPrice)), ...extras]
+  // «Se cobra el precio que vio el cliente» (`decidirPrecios`): el precio de cada línea es el de la base, salvo que la tablet haya
+  // mostrado uno MENOR que fue real en su ventana; cada extra de la línea, igual. Sin activación, `precios` es `null`: cada línea va a
+  // `product.price`, los extras a su `price`, y nada más cambia.
+  const precios = precioMostrado ? await decidirPrecios(venueId, productInputs, { products, modifiers }, precioMostrado, cliente) : null
+  const cambiosDePrecio: CambioDePrecio[] = precios?.cambios ?? []
+  // En línea el cajero todavía no cobra: se le dice el total nuevo antes de tomar el dinero. Desde la cola, nunca.
+  if (precioMostrado?.rechazarSiNoSeReconoce && precios?.sinReconocer) {
+    throw new ConflictError('El precio de algunos productos cambió. Revisa el total antes de cobrar.', CODIGO_PRECIO_CAMBIADO, {
+      priceChanges: cambiosDePrecio,
     })
-    const buscar = precios.filter(l => l.veredicto === 'BUSCAR')
-    const deProducto = buscar.filter(l => l.modifierId === null)
-    const deExtra = buscar.filter(l => l.modifierId !== null)
-    const ventana = (l: (typeof buscar)[number]) => ({
-      mostradoCents: l.mostradoCents!,
-      ...ventanaDeLaLinea(l.catalogAt!, horaDeLaVenta, llegada),
-    })
-    const vigentesDeProducto = deProducto.length
-      ? await preciosQueFueronVigentes(
-          venueId,
-          deProducto.map(l => ({ productId: l.item.productId, ...ventana(l) })),
-          cliente,
-        )
-      : []
-    const vigentesDeExtra = deExtra.length
-      ? await preciosDeExtrasQueFueronVigentes(
-          venueId,
-          deExtra.map(l => ({ modifierId: l.modifierId!, ...ventana(l) })),
-          cliente,
-        )
-      : []
-    const respetados = new Set([...deProducto.filter((_, j) => vigentesDeProducto[j]), ...deExtra.filter((_, j) => vigentesDeExtra[j])])
-    for (const l of respetados) {
-      const mostrado = new Prisma.Decimal(l.mostradoCents!).div(100)
-      if (l.modifierId !== null) precioDeExtra[l.k].set(l.modifierId, mostrado)
-      else {
-        respetadas.add(l.k)
-        precioDeLinea[l.k] = mostrado
-      }
-    }
-    let sinReconocer = false
-    for (const l of precios) {
-      if (l.mostradoCents === null || l.mostradoCents === l.actualCents || respetados.has(l)) continue
-      // Bajó ⇒ se cobra el actual y sólo se avisa. Subió sin reconocerse ⇒ el actual, y en línea se rechaza.
-      if (l.veredicto !== 'BAJO') sinReconocer = true
-      cambiosDePrecio.push({
-        externalId: typeof l.item.externalId === 'string' ? l.item.externalId : null,
-        productId: l.item.productId,
-        productName: products.find(p => p.id === l.item.productId)!.name,
-        ...(l.modifierId !== null ? { modifierId: l.modifierId } : {}),
-        catalogAt: typeof l.item.catalogAt === 'string' ? l.item.catalogAt : null,
-        displayedUnitPriceCents: l.mostradoCents,
-        unitPriceCents: l.actualCents,
-      })
-    }
-    // En línea el cajero todavía no cobra: se le dice el total nuevo antes de tomar el dinero. Desde la cola, nunca.
-    if (precioMostrado.rechazarSiNoSeReconoce && sinReconocer) {
-      throw new ConflictError('El precio de algunos productos cambió. Revisa el total antes de cobrar.', CODIGO_PRECIO_CAMBIADO, {
-        priceChanges: cambiosDePrecio,
-      })
-    }
   }
-  const preciosRespetados: PrecioRespetado[] = []
 
   // Calculate totals and prepare items data.
   // NOTE: Prices are treated as tax-inclusive (Mexico: IVA is already in price).
@@ -1846,7 +1783,8 @@ export async function buildOrderItemsData(
     const notasDelRenglon = notasDeLasPartes(item.modifierNotes, itemModifierIds)
 
     // Calculate modifier total — cada extra a su precio decidido (el que vio el cliente, si se respetó).
-    const precioDelExtra = (modifierId: string) => precioDeExtra[k].get(modifierId) ?? modifiers.find(m => m.id === modifierId)?.price
+    const decidido = precios?.decididas[k]
+    const precioDelExtra = (modifierId: string) => decidido?.extras.get(modifierId) ?? modifiers.find(m => m.id === modifierId)?.price
     const modifierTotal = itemModifierIds.reduce((sum, modifierId) => {
       const precio = precioDelExtra(modifierId)
       return sum + (precio ? Number(precio) : 0)
@@ -1881,37 +1819,10 @@ export async function buildOrderItemsData(
     // Weighted: base = la cuenta de las apps, round(kg × centavos/kg), + modifiers (quantity is 1); iOS < 1.15.2 y la TPV,
     // la vieja (`importePorPesoDeLaPeticionCents`).
     // El precio es el de la LÍNEA (el respetado o el de la base); peso, extras y descuento de línea no cambian.
-    const precio = precioDeLinea[k]
+    const precio = decidido?.producto ?? product.price
     const lineBase = product.soldByWeight
       ? importePorPesoDeLaPeticionCents(Number(precio), weightKg!) / 100
       : Number(precio) * item.quantity
-    if (respetadas.has(k)) {
-      preciosRespetados.push({
-        externalId: typeof item.externalId === 'string' ? item.externalId : null,
-        productId: product.id,
-        producto: product.name,
-        cantidad: item.quantity,
-        pesoKg: product.soldByWeight ? weightKg : null,
-        precioRespetado: Number(precio),
-        precioActual: Number(product.price),
-        horaDelCatalogo: new Date(item.catalogAt!).toISOString(),
-      })
-    }
-    for (const [modifierId, precioRespetado] of precioDeExtra[k]) {
-      const extra = modifiers.find(m => m.id === modifierId)!
-      preciosRespetados.push({
-        externalId: typeof item.externalId === 'string' ? item.externalId : null,
-        productId: product.id,
-        producto: product.name,
-        modifierId,
-        extra: extra.name,
-        cantidad: item.quantity * itemModifierIds.filter(id => id === modifierId).length,
-        pesoKg: null,
-        precioRespetado: Number(precioRespetado),
-        precioActual: Number(extra.price),
-        horaDelCatalogo: new Date(item.catalogAt!).toISOString(),
-      })
-    }
     const itemTotal = lineBase + modifierTotal * item.quantity
     subtotal += itemTotal
 
@@ -1997,6 +1908,8 @@ export async function buildOrderItemsData(
     }
   })
 
+  const preciosRespetados = precios ? rastroDePreciosRespetados(productInputs, precios.decididas, { products, modifiers }) : []
+
   // Custom line items ("Otro importe"): no productId, client-provided name + unitPrice (cents).
   const customItemsData = customInputs.map(item => {
     const unitPrice = (item.unitPrice ?? 0) / 100 // cents -> decimal
@@ -2071,23 +1984,6 @@ export interface RenglonDistinto {
 
 function roundPesos(value: number): number {
   return Math.round(value * 100) / 100
-}
-
-/**
- * Una línea (o un extra de ella, con `modifierId`) cobrada al precio MENOR que vio el cliente (rastro
- * `ORDER_PREVIOUS_PRICE_HONORED`). Dinero en pesos; en un extra, por unidad del extra y `cantidad` = las que se cobraron.
- */
-export type PrecioRespetado = {
-  externalId: string | null
-  productId: string
-  producto: string
-  modifierId?: string
-  extra?: string
-  cantidad: number
-  pesoKg: number | null
-  precioRespetado: number
-  precioActual: number
-  horaDelCatalogo: string
 }
 
 /** Enums del body validados ANTES de tocar la DB (la creación de mostrador y `pay-new-order`). */
@@ -4357,6 +4253,10 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
+    aceptaProductos:
+      esCuentaDeUnaLlegada(flattenedOrder) &&
+      !esVentaCerrada(flattenedOrder.paymentStatus) &&
+      !ALIVE_ORDER_EXCLUDED_STATUSES.includes(flattenedOrder.status),
     externalId: flattenedOrder.externalId ?? null,
   }
 }
@@ -4526,11 +4426,12 @@ export async function updateOrderDetails(
 
 const SOLO_DESCUENTOS_DE_ORDEN = 'Solo descuentos de orden aplican a la cuenta completa'
 
-type OpcionesDelDescuentoDeMesa = {
+export type OpcionesDelDescuentoDeMesa = {
   enLaCola?: boolean
   autorizadoPor?: string
   horaDelToque?: Date
   sinAplicarDescuentos?: 'aprobacion' | 'cortesia'
+  baseDeLaCola?: string[]
 }
 
 /**
@@ -4594,10 +4495,17 @@ export async function applyOrderDiscountInTransaction(
    * D17 (hz:a3cf9914:D17): `horaDelToque` = cuándo lo dio la mesa sin red (sólo con `enLaCola`): el vencimiento se mide ahí, como Mostrador.
    * D21 (Codex r3 #3): `sinAplicarDescuentos` = la guardia de la ruta no pidió `discounts:apply` porque ESE descuento pedía aprobación o
    * regalaba (`mesaSinAplicarDescuentos`); aquí se vuelve a juzgar con lo leído bajo el candado.
+   * D15 (hz:a3cf9914:D15): `baseDeLaCola` = los renglones que la caja veía al darla sin red; una cortesía cubre sólo esos. D23: con ella
+   * el reenvío del MISMO toque ya lo contestó su recibo (`aplicarDescuentoConRecibo`): si llega aquí es OTRO toque, y «ya está» lo decide
+   * sólo `exigirAlgoPendienteEnTx`, una vez.
    */
   opciones: OpcionesDelDescuentoDeMesa = {},
 ) {
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
+  // 🔴 hz:a3cf9914:D23: con la lista de lo que veía la caja, una cuenta cancelada, pagada o con abono no contesta aquí: se guarda el motivo
+  // (`noSePuede`) y decide `exigirAlgoPendienteEnTx`, abajo, con el descuento ya leído. Sin la lista, lo de siempre.
+  const vistosEnLaCola = typeof discountId === 'string' ? opciones.baseDeLaCola : undefined
+  let noSePuede: Error | undefined
 
   // D13-B (Codex de publicación r8 #1, r10 #1, r11 #2): en la COLA, si la cuenta ya está cancelada, la constancia de la cortesía sin
   // tope que ya regaló esta cuenta contesta «ya está» (el POST entró y se perdió la respuesta), no un rechazo. Se pregunta DESPUÉS de
@@ -4610,9 +4518,12 @@ export async function applyOrderDiscountInTransaction(
   try {
     existe = await bloquearCuentaParaEditar(tx, { venueId, orderId })
   } catch (error) {
-    if ((error as { code?: string })?.code === 'ORDER_CANCELLED_NO_EDIT' && (await yaDadaEnLaCola()))
+    if ((error as { code?: string })?.code !== 'ORDER_CANCELLED_NO_EDIT') throw error
+    if (!vistosEnLaCola && (await yaDadaEnLaCola()))
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
-    throw error
+    if (!vistosEnLaCola) throw error
+    existe = true // la cuenta existe y ya está apartada
+    noSePuede = error as Error
   }
   if (!existe) throw new NotFoundError('Order not found')
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
@@ -4691,13 +4602,17 @@ export async function applyOrderDiscountInTransaction(
     // con tope de 200 ms (que deja ese tope en el resto de la transacción).
     if (
       opciones.enLaCola &&
+      !vistosEnLaCola &&
       typeof discountId === 'string' &&
       ((await cortesiaYaDadaEnTx(tx, venueId, orderId, discountId)) || (await yaRebajaSinDetenerLaCola(tx, orderId, discountId)))
     )
       throw new BadRequestError('Ese descuento ya está aplicado a la cuenta', DESCUENTO_YA_APLICADO)
     // D1 «como Square»: con un abono el texto dice qué hacer (antes de cobrar, o devolver el pago); pagada completa, como siempre.
-    if (order.paymentStatus === 'PAID') throw new BadRequestError('No se puede descontar una orden ya pagada')
-    if (conAbono) throw new BadRequestError(textoDeCuentaConAbono(conAbono, CUENTA_CON_ABONO_SIN_DESCUENTOS), CUENTA_CON_ABONO)
+    noSePuede ??=
+      order.paymentStatus === 'PAID' || !conAbono
+        ? new BadRequestError('No se puede descontar una orden ya pagada')
+        : new BadRequestError(textoDeCuentaConAbono(conAbono, CUENTA_CON_ABONO_SIN_DESCUENTOS), CUENTA_CON_ABONO)
+    if (!vistosEnLaCola) throw noSePuede
   }
 
   // Encargo 7133e3 (hz:0555ee15:D2): el descuento MANUAL de la caja, % o fijo, como el de MOSTRADOR. Va AQUÍ, con el candado y las
@@ -4832,7 +4747,12 @@ export async function applyOrderDiscountInTransaction(
   // sigue rebajando la cuenta y su reenvío sale hecho, no «inactivo». En línea, el orden de siempre (más abajo).
   // D16 (Codex r2 #3): en línea, un descuento DE CUENTA ya puesto dice «ya está aplicado» antes que la vigencia y el tope: si esta mesa
   // gastó el último uso, tocarlo otra vez decía «agotado». Uno de producto o categoría sigue con el alcance primero (D3, abajo).
-  if (opciones.enLaCola || discount.scope === 'ORDER') await rechazarSiYaAplicado(discountId)
+  // 🔴 hz:a3cf9914:D23: con la lista de lo que veía la caja, decide UNA sola pieza y aquí: ni la constancia ni «ya está aplicado». Quién puede
+  // regalar se dice siempre, se deba algo o no.
+  if (vistosEnLaCola) {
+    if (discount.type === 'COMP' && !puedeRegalar) throw new ForbiddenError('No tienes permiso para dar cortesías', 'PERMISSION_DENIED')
+    await exigirAlgoPendienteEnTx(tx, { venueId, orderId, discount, vistos: vistosEnLaCola, noSePuede })
+  } else if (opciones.enLaCola || discount.scope === 'ORDER') await rechazarSiYaAplicado(discountId)
   // hz:3f9045b4:D2: el que tiene cupón activo sólo se da con su código (la regla de la TPV, D4: `conCuponActivo`), salvo el asignado que
   // la clienta de la cuenta puede usar hoy. hz:9520ac8a:D4: el premio de referidos (el permanente no tiene cupón) es de UNA clienta, con
   // la misma excepción (la lista del POS ya no lo trae). La cola sin red lo aplica igual: la mesa ya lo dio y un rechazo la mandaría a
@@ -4924,7 +4844,15 @@ export async function applyOrderDiscountInTransaction(
     }
     const { compWholeOrderInTransaction } = await import('./comp-item.mobile.service')
     const reason = discount.name.trim() || 'Cortesía'
-    const r = await compWholeOrderInTransaction(tx, { venueId, orderId, reason, staffId, captureBenefits: true })
+    // D15: la que llega por la cola con los renglones que la caja veía regala sólo esos (lo que otra caja agregó se cobra).
+    const r = await compWholeOrderInTransaction(tx, {
+      venueId,
+      orderId,
+      reason,
+      staffId,
+      captureBenefits: true,
+      ...(vistosEnLaCola ? { soloRenglones: vistosEnLaCola } : {}),
+    })
     // La constancia de que esta cortesía ya regaló esta cuenta, en la misma transacción (Codex de publicación r8 #1).
     await anotarCortesiaEnTx(tx, venueId, orderId, discountId)
     return {
@@ -4980,9 +4908,28 @@ export async function applyOrderDiscountInTransaction(
   // de $10 descontaba $30). En el reparto sólo viaja el de un %: el recálculo re-deriva los % y conserva el importe de un fijo.
   const topeDelCatalogo = discount.maxDiscountAmount != null ? Number(discount.maxDiscountAmount) : null
   const tope = discount.type === 'PERCENTAGE' ? topeDelCatalogo : null
-  const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable)
+  // D15 (Codex r1 #4 y r2 #1): la cortesía CON tope que llega de la cola con lo que veía la caja se queda en esos platillos: no descuenta
+  // más que ellos y se reparte SÓLO sobre ellos (la base del reparto), así que lo que otra caja agregó —aunque luego anulen lo visto— se
+  // cobra. En el reparto viaja lo que dio la mesa (`tope`, el importe con que nació): cada recálculo parte de ahí y nunca lo pasa (Codex r2 #1, r3 #1). Sin la lista, como D13-B. La lista trae ≤ 500 (`TOPE_BASE_DE_LA_COLA`); el `take` sólo acota.
+  const vistos =
+    discount.type === 'COMP' && vistosEnLaCola
+      ? await tx.orderItem.findMany({
+          where: {
+            orderId,
+            isCortesia: false,
+            creditPackId: null, // hz:433063d4:D18: el paquete se cobra a su precio
+            OR: [{ id: { in: vistosEnLaCola } }, { externalId: { in: vistosEnLaCola } }],
+          },
+          select: { id: true, total: true },
+          take: 500,
+        })
+      : null
+  const loQueVeiaLaCaja = vistos ? vistos.reduce((s, v) => s + Number(v.total), 0) : Infinity
+  const amount = Math.min(rawAmount, topeDelCatalogo ?? Infinity, remainingDiscountable, loQueVeiaLaCaja)
   // D13 (Codex plan-b r1 #7): una cortesía sobre una cuenta que ya no tiene nada por descontar no gasta un uso por $0.
-  if (discount.type === 'COMP' && amount <= 0) throw new BadRequestError('La cuenta ya no tiene nada por descontar')
+  // D23: de la cola con lo que veía la caja, eso es «nada pendiente»: la cuenta no debe nada de productos.
+  if (discount.type === 'COMP' && amount <= 0)
+    throw vistosEnLaCola ? nadaPendiente() : new BadRequestError('La cuenta ya no tiene nada por descontar')
 
   // 🔴 D19 (hz:e82938e1:D19, encargos 01765a y 5b78aa): el uso se GASTA aquí, en la misma transacción y antes de crear la fila. Antes el
   // POS revisaba el tope y nunca sumaba: un «primeros 100» aplicado en Mesas no se acababa. La cuenta ya está tomada; la fila `Discount`
@@ -5002,7 +4949,13 @@ export async function applyOrderDiscountInTransaction(
       value: discount.value,
       amount,
       // Su recálculo, en esta misma tx, la sincroniza (y la vuelve regla de recálculo) respetando el tope.
-      reparto: comoJson(nuevoRepartoDeCuenta({ conPromociones: true, tope })),
+      reparto: comoJson(
+        nuevoRepartoDeCuenta({
+          conPromociones: true,
+          tope,
+          ...(vistos ? { base: vistos.map(v => v.id), guardaLoQueCabe: true, tope: amount } : {}),
+        }),
+      ),
       appliedById: aplico,
       ...(aprobo ? { authorizedById: aprobo } : {}),
       ...motivo,
@@ -5013,7 +4966,13 @@ export async function applyOrderDiscountInTransaction(
   const totals = await recalculateOrderTotals(orderId, 0, Number(order.paidAmount || 0), tx)
   // Codex D17/D18 r1 #3: la respuesta dice lo que la fila quedó valiendo tras el recálculo, como el manual (el recálculo ordena por
   // `createdAt`, la hora del ALTA de cada fila —medido: no la del inicio de su transacción—, y recorta primero la más nueva).
-  const final = (await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true } }))?.amount ?? row.amount
+  const quedo = await tx.orderDiscount.findFirst({ where: { id: row.id, orderId }, select: { amount: true, reparto: true } })
+  const final = quedo?.amount ?? row.amount
+  // Codex r4 #2 (D15): lo que dio la mesa es lo que quedó tras ese recálculo (un % ya puesto ocupaba parte de lo que la caja veía): si
+  // después lo quitan, la cortesía no crece.
+  if (vistos && quedo && aCentavos(final) < aCentavos(amount)) {
+    await tx.orderDiscount.update({ where: { id: row.id }, data: { reparto: { ...(quedo.reparto as object), tope: Number(final) } } })
+  }
   // 🔴 D18 (hz:a3cf9914:D18): un descuento que no rebaja nada no gasta el uso. Lo decide el recálculo REAL, en esta misma tx (un % de
   // cuenta deja fuera los combos, las promociones y lo ya regalado): si la fila quedó en $0 se deshace TODO, también el uso, y la caja
   // recibe el motivo. Antes la caja decía «Descuento aplicado», la cuenta seguía igual y un «primeros N» perdía un uso. Codex r3 #1:
@@ -5023,6 +4982,8 @@ export async function applyOrderDiscountInTransaction(
   // un % de 0.004, un tope de $0, un fijo que nace en $0). Dice sólo lo que siempre es cierto; las causas posibles
   // (combos o promociones con un %, valor o tope en 0, otro descuento que ya cubre) las explica la guía del soporte.
   if (aCentavos(final) <= 0) {
+    // D23: lo mismo para la cola con la lista (Codex r6 #3): lo dice este recálculo, no un cálculo aparte que no conoce valor ni tope.
+    if (vistosEnLaCola) throw nadaPendiente()
     throw new BadRequestError(
       aCentavos(totals.discountAmount) >= aCentavos(totals.subtotal)
         ? 'La cuenta ya no tiene nada por descontar'

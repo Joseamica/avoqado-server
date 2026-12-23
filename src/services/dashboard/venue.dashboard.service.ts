@@ -107,6 +107,7 @@ import { TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS, cleanDemoData } from '../onboarding/dem
 import { deleteOnboardingProgress } from '../onboarding/onboardingProgress.service'
 import { OPERATIONAL_VENUE_STATUSES, canDeleteVenue, isDemoVenue, isTrialVenue } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
+import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
 import { asegurarCuentasDeCobroDelAlta } from './cuentasDeCobroDelAlta'
 
 export async function createVenueForOrganization(orgId: string, venueData: CreateVenueDto): Promise<Venue> {
@@ -1814,6 +1815,8 @@ async function guardarEstadoSiNoCambio(
       entityId: venueId,
       data: { previousStatus: estadoLeido, newStatus: data.status, reason: data.suspensionReason },
     })
+    // hz:627e2d60:D8: suspender o cerrar detiene la renovación del plan; reactivar la regresa. Sin esperarla: lo que falle, el barrido.
+    void conciliarSinFrenar(venueId)
     return guardada
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
@@ -2736,7 +2739,7 @@ async function exigirSinAceptacionPendiente(venueId: string, customerId: string)
   if (!viva) return null
   let pendiente: { id: string; tier: string; interval: string } | null
   try {
-    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId, { skipPauseOffer: true })
+    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId)
     pendiente = await aceptacionSinUsar(venueId, planState, suscripcion, customerId, ahora, {})
   } catch (error) {
     logger.warn('plan-checkout: no se pudo saber si la aceptación de la demo ya se usó; se trata como sin usar', {

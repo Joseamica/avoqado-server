@@ -26,6 +26,7 @@ import { startAreaTicketExternalReconciliationJob } from './jobs/areaTicketExter
 import { startPlaytelecomEventSimReassignmentJob } from './jobs/playtelecomEventSimReassignment.job'
 import { tpvHealthMonitorJob } from './jobs/tpv-health-monitor.job'
 import { subscriptionCancellationJob } from './jobs/subscription-cancellation.job'
+import { cobroDeSuspendidasJob } from './jobs/cobro-de-suspendidas.job'
 import { planRenewalReminderJob } from './jobs/plan-renewal-reminder.job'
 import { planWinbackJob } from './jobs/plan-winback.job'
 import { settlementDetectionJob } from './jobs/settlement-detection.job'
@@ -246,6 +247,7 @@ const gracefulShutdown = async (signal: string) => {
       // Stop subscription cancellation job
       logger.info('Stopping subscription cancellation job...')
       subscriptionCancellationJob.stop()
+      cobroDeSuspendidasJob.stop()
 
       // Stop plan renewal reminder + win-back jobs
       logger.info('Stopping plan renewal reminder job...')
@@ -661,6 +663,8 @@ const startApplication = async (retries = 3) => {
 
       // Start subscription cancellation job
       subscriptionCancellationJob.start()
+      // hz:627e2d60:D8: una sucursal suspendida no se renueva (cada hora, minuto 41)
+      cobroDeSuspendidasJob.start()
 
       // Start plan renewal reminder job (daily 09:00)
       planRenewalReminderJob.start()

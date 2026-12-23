@@ -414,7 +414,8 @@ describe('S4: el límite de mostrar códigos', () => {
   it('🔴 las tres llevan la MISMA instancia, justo después del permiso; ninguna otra ruta de tarjetas la lleva', () => {
     for (const ruta of REVELAR) {
       const h = capasDe('post', ruta)
-      const permiso = h.findIndex(x => typeof x?.requiredPermission === 'string')
+      // Permisos 4e-3 (hz:1c2e2347:D7): la cuenta entera pide su permiso por `conAutorizacionAtada` (o el PIN con que se vendió).
+      const permiso = h.findIndex(x => typeof x?.requiredPermission === 'string' || Array.isArray(x?.requiredPermissions))
       expect({ ruta, limite: h.slice(permiso + 1, permiso + 1 + giftCardRevealRateLimiters.length) }).toEqual({
         ruta,
         limite: giftCardRevealRateLimiters,

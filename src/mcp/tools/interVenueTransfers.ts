@@ -249,7 +249,7 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
 
   server.tool(
     'receive_inter_venue_transfer',
-    'ALTO IMPACTO: incrementa inventario del destino y crea/actualiza lotes conservando costo y caducidad. Admite recepciones parciales. Por defecto solo previsualiza.',
+    'ALTO IMPACTO: incrementa inventario del destino y crea/actualiza lotes conservando costo y caducidad. No queda a la venta lo que caducó antes de hoy (cubre primero lo vendido sin existencia y el resto sale como merma en ese momento) ni lo que llega a un lote retenido o ya dado de baja (se queda con él). Admite recepciones parciales. Por defecto solo previsualiza.',
     {
       venueId: z.string(),
       transferId: z.string(),
@@ -292,7 +292,8 @@ export function registerInterVenueTransferTools(server: McpServer, scope: McpSco
               }
             }),
           },
-          message: 'Esto incrementará inventario en la sucursal de destino. Confirma con el operador y repite con confirm:true.',
+          message:
+            'Esto incrementará inventario en la sucursal de destino, menos lo que no puede quedar a la venta: lo que caducó antes de hoy (cubre primero lo vendido sin existencia y el resto sale como merma) y lo que llega a un lote retenido o ya dado de baja (se queda con él). Confirma con el operador y repite con confirm:true.',
         })
       }
       const transfer = await receiveInterVenueTransfer(

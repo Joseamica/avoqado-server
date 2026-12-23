@@ -7,20 +7,39 @@
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '@tests/__helpers__/setup'
 
-const mockEstado = jest.fn()
+// B4: el estado común se lee EN LOTE (`estadosDelPlanPorLote`), dentro de la misma transacción del informe.
+const mockLote = jest.fn()
 jest.mock('@/services/planesLibres/planQueManda', () => ({
   ...jest.requireActual('@/services/planesLibres/planQueManda'),
-  estadoDelPlan: (...a: unknown[]) => mockEstado(...a),
+  estadosDelPlanPorLote: (...a: unknown[]) => mockLote(...a),
 }))
 import logger from '@/config/logger'
 import { definicionDePrueba, definicionV2DePrueba } from '@tests/__helpers__/planOfferFixtures'
-import {
-  PAGE_SIZE,
-  resultadoDeHoySql,
-  sucursalesConCobroRechazadoV2,
-  versionesConResultados,
-} from '@/services/billing/planOfferVersionsReport'
+import { PAGE_SIZE, resultadoDeHoySql, estadoDeLasCandidatas, versionesConResultados } from '@/services/billing/planOfferVersionsReport'
+import { LecturaIncompletaError } from '@/services/planesLibres/planQueManda'
 import { versiones as rutaDeVersiones } from '@/controllers/superadmin/planOffer.controller'
+
+/** El lote que devuelve el estado común: por sucursal su obligación, y las ilegibles aparte. */
+const lote =
+  (porSucursal: Record<string, unknown>, ilegibles: string[] = []) =>
+  async (ids: string[]) => ({
+    estados: new Map(ids.filter(id => !ilegibles.includes(id)).map(id => [id, porSucursal[id] ?? { obligacion: null }])),
+    ilegibles: new Set(ids.filter(id => ilegibles.includes(id))),
+  })
+
+/** Las dos consultas SQL del informe: las candidatas (por cursor, con su tope; sus ids empiezan con «suc») y los conteos. */
+const esDeCandidatas = (q: Prisma.Sql) => q.sql.includes('v."conContratosNuevos" = true')
+const hay = (candidatas: string[], conteos: unknown[] = []) =>
+  prismaMock.$queryRaw.mockImplementation((async (q: Prisma.Sql) => {
+    if (!esDeCandidatas(q)) return conteos
+    const cursor = String(q.values.filter(v => typeof v === 'string' && v.startsWith('suc')).pop() ?? '')
+    return candidatas
+      .filter(id => id > cursor)
+      .slice(0, Number(q.values[q.values.length - 1]))
+      .map(id => ({ id }))
+  }) as never)
+const consultas = (deCandidatas: boolean) =>
+  (prismaMock.$queryRaw.mock.calls as unknown as Prisma.Sql[][]).map(([q]) => q).filter(q => esDeCandidatas(q) === deCandidatas)
 
 const NOW = new Date('2026-12-20T12:00:00.000Z')
 const DIA = 86_400_000
@@ -83,16 +102,14 @@ beforeEach(() => {
   )
   prismaMock.planOfferPointer.findUnique.mockResolvedValue({ currentVersion: { number: 12 } })
   prismaMock.crmTeam.findUnique.mockResolvedValue(null)
-  // Sin sucursales con un cobro rechazado reciente (Codex b2-s1 r2 #5).
-  prismaMock.venue.findMany.mockResolvedValue([])
-  mockEstado.mockReset()
+  mockLote.mockReset().mockImplementation(lote({}))
   prismaMock.staff.findMany.mockImplementation(async ({ where }: any) =>
     [
       { id: 'staff-semilla', firstName: 'Ana', lastName: 'Semilla' },
       { id: 'staff-editor', firstName: 'Beto', lastName: 'Editor' },
     ].filter(s => where.id.in.includes(s.id)),
   )
-  prismaMock.$queryRaw.mockResolvedValue([])
+  hay([])
 })
 
 describe('versionesConResultados', () => {
@@ -106,10 +123,13 @@ describe('versionesConResultados', () => {
     expect(v12).toMatchObject({ desde: publicada(12).toISOString(), hasta: null, recortada: false, publicadaPor: 'Beto Editor' })
     // La 3 termina donde empieza la 4.
     expect(r.versiones[9]).toMatchObject({ number: 3, desde: publicada(3).toISOString(), hasta: publicada(4).toISOString() })
+    // B4 H5: con presupuesto de duración (20 s, y 5 s para empezar).
     expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+      timeout: 20_000,
+      maxWait: 5_000,
     })
-    expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
+    expect([consultas(true).length, consultas(false).length]).toEqual([1, 1])
   })
 
   it('página 2: la 2 termina en la 3 (de la página anterior) y la v1 semilla va recortada a 30 días, con quien la sembró', async () => {
@@ -135,11 +155,14 @@ describe('versionesConResultados', () => {
   })
 
   it('cada versión trae sus conteos; la que no trae filas sale en ceros', async () => {
-    prismaMock.$queryRaw.mockResolvedValue([
-      { number: 5, resultado: 'PAGA_PRO', n: 2 },
-      { number: 5, resultado: 'ALTA', n: 3 },
-      { number: 5, resultado: 'COBRO_RECHAZADO', n: 1 },
-    ])
+    hay(
+      [],
+      [
+        { number: 5, resultado: 'PAGA_PRO', n: 2 },
+        { number: 5, resultado: 'ALTA', n: 3 },
+        { number: 5, resultado: 'COBRO_RECHAZADO', n: 1 },
+      ],
+    )
     const r = await versionesConResultados({ page: 1, now: NOW })
     const v5 = r.versiones.find(v => v.number === 5)!
     expect(v5).toMatchObject({
@@ -155,9 +178,71 @@ describe('versionesConResultados', () => {
       pagan: { total: 0, pro: 0, premium: 0 },
       enPausa: 0,
       cobroRechazado: 0,
+      indeterminadas: 0,
       seQuedaronEnElAlta: 0,
       pagaDeCada100: null,
     })
+  })
+
+  it('B4 T3: el registro contable, las candidatas y los conteos se leen en la MISMA transacción (nada antes de ella)', async () => {
+    const ordenDeLlamadas: string[] = []
+    prismaMock.$transaction.mockImplementationOnce(async (cb: any) => {
+      ordenDeLlamadas.push('abre')
+      const r = await cb(prismaMock)
+      ordenDeLlamadas.push('cierra')
+      return r
+    })
+    prismaMock.crmTeam.findUnique.mockImplementationOnce((async () => (ordenDeLlamadas.push('registro'), null)) as never)
+    prismaMock.$queryRaw.mockImplementation(
+      (async (q: Prisma.Sql) => (ordenDeLlamadas.push(esDeCandidatas(q) ? 'candidatas' : 'conteos'), [])) as never,
+    )
+    await versionesConResultados({ page: 1, now: NOW })
+    expect(ordenDeLlamadas).toEqual(['abre', 'registro', 'candidatas', 'conteos', 'cierra'])
+  })
+
+  it.each([
+    ['la transacción no cabe en su tiempo', { code: 'P2028' }],
+    ['no hay conexión libre', { code: 'P2024' }],
+    ['la base no contesta', { code: 'P1001' }],
+    // Codex código r3 H2: una consulta anterior abortó la transacción; la que sigue contesta 25P02.
+    ['la transacción ya venía abortada', { code: 'P2010', meta: { code: '25P02' } }],
+  ])('B4 H5: si %s (%j), 503 «intenta de nuevo»; nunca un conteo parcial', async (_, falla) => {
+    prismaMock.$transaction.mockRejectedValueOnce(Object.assign(new Error('falla'), falla))
+    await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toMatchObject({ statusCode: 503, code: 'VERSIONES_TARDARON' })
+  })
+
+  it('un error de la consulta misma (una columna que no existe) sale tal cual: reintentar no lo arregla', async () => {
+    const error = Object.assign(new Error('column does not exist'), { code: 'P2010', meta: { code: '42703' } })
+    prismaMock.$transaction.mockRejectedValueOnce(error)
+    await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toBe(error)
+  })
+
+  it('B4 (plan v5): si el estado común no se pudo leer para nadie, 503 «intenta de nuevo» sin contar; otro error sale tal cual', async () => {
+    hay(['suc1'])
+    mockLote.mockRejectedValueOnce(new LecturaIncompletaError(['suc1']))
+    await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toMatchObject({ statusCode: 503, code: 'VERSIONES_TARDARON' })
+    expect(consultas(false)).toHaveLength(0)
+    mockLote.mockRejectedValueOnce(new Error('bug'))
+    await expect(versionesConResultados({ page: 1, now: NOW })).rejects.toThrow('bug')
+  })
+
+  it('Codex código r1 #7 y r2 #3: las candidatas son las sucursales reales de las MISMAS organizaciones que se cuentan (ventanas y registro)', async () => {
+    await versionesConResultados({ page: 1, now: NOW })
+    const [candidatas] = consultas(true)
+    const [conteo] = consultas(false)
+    const deLasOrganizaciones = /FROM \(VALUES[\s\S]*?w\."hasta"\)/
+    expect(candidatas.sql.match(deLasOrganizaciones)?.[0]).toBeTruthy()
+    expect(candidatas.sql.match(deLasOrganizaciones)?.[0]).toBe(conteo.sql.match(deLasOrganizaciones)?.[0])
+    for (const parte of ['"OnboardingProgress"', '"CrmHiddenClient"', 'v."demoExpiresAt" IS NULL']) expect(candidatas.sql).toContain(parte)
+  })
+
+  it('B4 H1: una sucursal ilegible llega al SQL como INDETERMINADA (y la lista de rechazadas no la incluye)', async () => {
+    hay(['suc1', 'suc2'])
+    mockLote.mockImplementation(lote({ suc1: { obligacion: { estado: 'FALLO' } } }, ['suc2']))
+    await versionesConResultados({ page: 1, now: NOW })
+    const [{ values }] = consultas(false)
+    expect(values).toContainEqual(['suc1'])
+    expect(values).toContainEqual(['suc2'])
   })
 
   it('la oferta que se veía: nombres, en venta, tarjeta, días de prueba y el mensual sin IVA de cada plan', async () => {
@@ -204,17 +289,20 @@ describe('versionesConResultados', () => {
   })
 
   it('P4: los conteos traen cada plan pagado por su id', async () => {
-    prismaMock.$queryRaw.mockResolvedValue([
-      { number: 12, resultado: 'PAGA_PLAN:BASICO_2', n: 2 },
-      { number: 12, resultado: 'PAGA_PRO', n: 1 },
-    ])
+    hay(
+      [],
+      [
+        { number: 12, resultado: 'PAGA_PLAN:BASICO_2', n: 2 },
+        { number: 12, resultado: 'PAGA_PRO', n: 1 },
+      ],
+    )
     const v12 = (await versionesConResultados({ page: 1, now: NOW })).versiones.find(v => v.number === 12)!
     expect(v12.pagan).toEqual({ total: 3, pro: 1, premium: 0, porPlan: { BASICO_2: 2, PRO: 1 } })
   })
 
   it('una versión PASADA que no se puede leer NO tumba la tabla: sale con `oferta: null` y sus conteos, y la alerta no dice que no se vende', async () => {
     todas.find(v => v.number === 5)!.definition = { roto: true }
-    prismaMock.$queryRaw.mockResolvedValue([{ number: 5, resultado: 'ALTA', n: 2 }])
+    hay([], [{ number: 5, resultado: 'ALTA', n: 2 }])
     const r = await versionesConResultados({ page: 1, now: NOW })
     const v5 = r.versiones.find(v => v.number === 5)!
     expect(v5).toMatchObject({ oferta: null, registros: 2, seQuedaronEnElAlta: 2, desde: publicada(5).toISOString() })
@@ -262,51 +350,64 @@ describe('GET /versions (controlador)', () => {
 })
 
 describe('Codex b2-s1 r2 #5: el cobro v2 rechazado sale del estado común, no del aviso solo', () => {
-  it('sólo pregunta por las candidatas con la marca; cuenta FALLO y REVISAR, no un rechazo ya resuelto ni una que no se pudo leer', async () => {
-    prismaMock.venue.findMany.mockResolvedValue([{ id: 'falla' }, { id: 'revisar' }, { id: 'resuelto' }, { id: 'rota' }] as never)
-    const porSucursal: Record<string, unknown> = {
-      falla: { obligacion: { estado: 'FALLO' } },
-      revisar: { obligacion: { estado: 'REVISAR' } },
-      // Guardó otra tarjeta tras el rechazo: lo que se le cobra está al día.
-      resuelto: { obligacion: { estado: 'AL_DIA' } },
-    }
-    mockEstado.mockImplementation(async (venueId: string) => {
-      if (venueId === 'rota') throw new Error('base caída')
-      return porSucursal[venueId]
+  /** Las organizaciones que cuenta el informe (aquí, todas). */
+  const REGISTROS = { de: Prisma.sql`"Organization" o`, donde: Prisma.sql`TRUE` }
+  beforeEach(() => mockLote.mockReset().mockImplementation(lote({})))
+
+  it('cuenta FALLO y REVISAR, no un rechazo ya resuelto; una ilegible va aparte', async () => {
+    hay(['suc1', 'suc2', 'suc3', 'suc4'])
+    mockLote.mockImplementation(
+      lote(
+        {
+          suc1: { obligacion: { estado: 'FALLO' } },
+          suc2: { obligacion: { estado: 'REVISAR' } },
+          // Guardó otra tarjeta tras el rechazo: lo que se le cobra está al día.
+          suc3: { obligacion: { estado: 'AL_DIA' } },
+        },
+        ['suc4'],
+      ),
+    )
+    expect(await estadoDeLasCandidatas(NOW, REGISTROS)).toEqual({ rechazadas: ['suc1', 'suc2'], ilegibles: ['suc4'] })
+    // UNA lectura del lote para todas, con el mismo `db`.
+    expect(mockLote.mock.calls).toEqual([[['suc1', 'suc2', 'suc3', 'suc4'], NOW, expect.anything()]])
+  })
+
+  it('Codex código r2 #3 (plan v5): una falla general se propaga; no la convierte en «N ilegibles» ni en «sin cobro rechazado»', async () => {
+    hay(['suc1', 'suc2'])
+    mockLote.mockRejectedValue(new LecturaIncompletaError(['suc1', 'suc2']))
+    await expect(estadoDeLasCandidatas(NOW, REGISTROS)).rejects.toMatchObject({ statusCode: 503 })
+  })
+
+  it('Codex código r1 #3 (ronda 2): SIN preselección por avisos ni apuntes recientes: toda sucursal marcada pasa por el estado común', async () => {
+    await estadoDeLasCandidatas(NOW, REGISTROS)
+    expect(consultas(true)[0].sql).not.toMatch(/AvisoDelPlan|CobroAlVencer/)
+  })
+
+  it('B4 H5 (501 candidatas): de 200 en 200 por cursor, cada tanda se decide antes de leer la siguiente, y ninguna se tira', async () => {
+    const ids = Array.from({ length: 501 }, (_, i) => `suc${String(i).padStart(4, '0')}`)
+    hay(ids)
+    const orden: string[] = []
+    const lee = prismaMock.$queryRaw.getMockImplementation() as (q: Prisma.Sql) => unknown
+    prismaMock.$queryRaw.mockImplementation(((q: Prisma.Sql) => (orden.push('lee'), lee(q))) as never)
+    mockLote.mockImplementation(async (tanda: string[]) => {
+      orden.push(`decide ${tanda.length}`)
+      return { estados: new Map(tanda.map(id => [id, { obligacion: { estado: 'FALLO' } }])), ilegibles: new Set() }
     })
-    expect((await sucursalesConCobroRechazadoV2(NOW)).sort()).toEqual(['falla', 'revisar'])
-    const consulta = prismaMock.venue.findMany.mock.calls[0][0] as any
-    expect(consulta.where.conContratosNuevos).toBe(true)
-    expect(consulta.take).toBeGreaterThan(0)
-    expect(mockEstado).toHaveBeenCalledWith('falla', NOW, expect.anything(), { degradar: true })
+    expect((await estadoDeLasCandidatas(NOW, REGISTROS)).rechazadas).toEqual(ids)
+    expect(orden).toEqual(['lee', 'decide 200', 'lee', 'decide 200', 'lee', 'decide 101'])
   })
 
-  it('Codex r3 #5: la ventana cubre el día LOCAL del aviso (rechazo el 1-ene 23:30 en CDMX, consulta el 4-ene 22:30, aún en gracia)', async () => {
-    // 4-ene 22:30 CDMX = 5-ene 04:30 UTC. El aviso se guarda con el día local de su fin: 1-ene a medianoche UTC.
-    const consulta = new Date('2027-01-05T04:30:00.000Z')
-    await sucursalesConCobroRechazadoV2(consulta)
-    const where = (prismaMock.venue.findMany.mock.calls[0][0] as any).where
-    const [aviso, apunte] = where.OR
-    const desde: Date = aviso.avisosDelPlan.some.paraFecha.gte
-    expect(desde.getTime()).toBeLessThanOrEqual(new Date('2027-01-01T00:00:00.000Z').getTime())
-    // El apunte también por fecha: uno viejo que se quedó en FALLO ya no ocupa lugar (r3 #6).
-    expect(apunte.cobrosAlVencer.some).toMatchObject({ estado: { in: ['FALLO', 'REVISAR'] }, updatedAt: { gte: desde } })
-  })
-
-  it('Codex r3 #6: sin tope que tire candidatas; las lee por cursor hasta acabar', async () => {
-    const pagina = (desde: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${String(desde + i).padStart(4, '0')}` }))
-    prismaMock.venue.findMany.mockResolvedValueOnce(pagina(0, 500) as never).mockResolvedValueOnce(pagina(500, 3) as never)
-    mockEstado.mockResolvedValue({ obligacion: { estado: 'FALLO' } } as never)
-    expect(await sucursalesConCobroRechazadoV2(NOW)).toHaveLength(503)
-    const segunda = prismaMock.venue.findMany.mock.calls[1][0] as any
-    expect(segunda.where.id).toEqual({ gt: 'c0499' })
-    expect(segunda.take).toBe(500)
-  })
-
-  it('sin candidatas no lee el estado común, y el SQL no marca a nadie', async () => {
-    expect(await sucursalesConCobroRechazadoV2(NOW)).toEqual([])
-    expect(mockEstado).not.toHaveBeenCalled()
+  it('sin candidatas no hay a quién marcar, y el SQL no marca a nadie', async () => {
+    expect(await estadoDeLasCandidatas(NOW, REGISTROS)).toEqual({ rechazadas: [], ilegibles: [] })
     expect(resultadoDeHoySql(NOW).sql).toContain('FALSE')
     expect(resultadoDeHoySql(NOW, undefined, ['v1']).values).toContainEqual(['v1'])
+  })
+
+  it('B4: una organización con una sucursal ilegible y sin otra que pague es INDETERMINADA (antes de pausa, rechazo, prueba, alta y resto)', () => {
+    const sql = resultadoDeHoySql(NOW, undefined, [], ['ilegible_1'])
+    expect(sql.values).toContainEqual(['ilegible_1'])
+    const texto = sql.sql
+    expect(texto.indexOf("THEN 'INDETERMINADA'")).toBeGreaterThan(-1)
+    expect(texto.indexOf("THEN 'INDETERMINADA'")).toBeLessThan(texto.indexOf("THEN 'PAUSA'"))
   })
 })

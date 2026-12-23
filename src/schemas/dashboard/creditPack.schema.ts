@@ -188,17 +188,32 @@ export const customerIdParamsSchema = z.object({
   }),
 })
 
+/** hz:16b4e757:D3: el último movimiento que la ventana ya enseñó (`null`: ninguno). Las versiones viejas no lo mandan: no saben preguntar «¿Es otro?». */
+const lastSeenTransactionId = z.string().nullable().optional()
+
 export const redeemBodySchema = z.object({
   body: z.object({
+    lastSeenTransactionId,
+    // hz:b32ef103:D1: sin cantidad es 1 (el POS y iOS no la mandan).
+    quantity: z
+      .number({ invalid_type_error: 'La cantidad debe ser un número' })
+      .int('La cantidad debe ser un número entero')
+      .min(1, 'La cantidad debe ser 1 o más')
+      .max(99_999, 'La cantidad no puede pasar de 99,999')
+      .optional(),
     reason: z.string().optional(),
   }),
 })
 
 export const adjustBodySchema = z.object({
   body: z.object({
+    lastSeenTransactionId,
     quantity: z
       .number({ required_error: 'Escribe la cantidad', invalid_type_error: 'La cantidad debe ser un número' })
       .int('La cantidad debe ser un número entero')
+      // Lo que no cabe en la columna contestaba 500, y un 500 no dice si el ajuste entró (hz:16b4e757:D3).
+      .min(-99_999, 'La cantidad no puede pasar de 99,999')
+      .max(99_999, 'La cantidad no puede pasar de 99,999')
       .refine(n => n !== 0, 'La cantidad no puede ser 0'),
     reason: z.string({ required_error: 'Escribe la razón' }).min(1, 'Escribe la razón'),
   }),
@@ -210,11 +225,36 @@ export const refundBodySchema = z.object({
   }),
 })
 
+/** hz:c222f6db:D2: `lastSeenUpdatedAt` es el `updatedAt` de la compra que se veía al decidir. */
+export const changeExpirationBodySchema = z.object({
+  body: z.object({
+    expiresOn: z
+      .string({ required_error: 'Elige la fecha de vencimiento', invalid_type_error: 'Elige la fecha de vencimiento' })
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha debe tener formato AAAA-MM-DD'),
+    reason: z
+      .string({ required_error: 'Escribe la razón' })
+      .trim()
+      .min(1, 'Escribe la razón')
+      .max(500, 'La razón es de máximo 500 caracteres'),
+    lastSeenUpdatedAt: z
+      .string({ required_error: 'Falta la versión del paquete que se vio' })
+      .datetime()
+      .transform(d => new Date(d)),
+  }),
+})
+
 export const purchasesQuerySchema = z.object({
   query: z
     .object({
       customerId: z.string().optional(),
-      status: z.enum(['ACTIVE', 'EXHAUSTED', 'EXPIRED', 'REFUNDED']).optional(),
+      // Uno o varios separados por coma: `ACTIVE,EXPIRED`.
+      status: z
+        .string()
+        .transform(s => s.split(','))
+        .pipe(z.array(z.enum(['ACTIVE', 'EXHAUSTED', 'EXPIRED', 'REFUNDED'])))
+        .optional(),
+      /** Nombre, correo o teléfono de la clienta. */
+      search: z.string().optional(),
       page: z.coerce.number().int().positive().default(1),
       limit: z.coerce.number().int().positive().max(100).default(20),
     })
@@ -226,7 +266,14 @@ export const transactionsQuerySchema = z.object({
   query: z
     .object({
       customerId: z.string().optional(),
-      type: z.enum(['PURCHASE', 'REDEEM', 'EXPIRE', 'REFUND', 'ADJUST']).optional(),
+      // Uno o varios separados por coma: `REDEEM,ADJUST`.
+      type: z
+        .string()
+        .transform(s => s.split(','))
+        .pipe(z.array(z.enum(['PURCHASE', 'REDEEM', 'EXPIRE', 'REFUND', 'ADJUST'])))
+        .optional(),
+      /** Nombre, correo o teléfono de la clienta. */
+      search: z.string().optional(),
       page: z.coerce.number().int().positive().default(1),
       limit: z.coerce.number().int().positive().max(100).default(20),
     })

@@ -89,7 +89,7 @@ describe('B4 T3 · basicOffer con una versión del editor', () => {
 
   it('🔴 el bot (getPlanState sin la opción) con la v2: basicOffer null y no dice «podrás contratar el Básico»', async () => {
     pointer.mockResolvedValue(v2())
-    const state = await getPlanState('v1', { skipPauseOffer: true })
+    const state = await getPlanState('v1')
     expect(state.trialModality).toBe('ENDS_FREE')
     expect(state.basicOffer).toBeNull()
     expect(mockBasico).not.toHaveBeenCalled()

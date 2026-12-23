@@ -1,8 +1,11 @@
 import {
+  adjustBodySchema,
   createCreditPackSchema,
   updateCreditPackSchema,
   retirePackInFolioSchema,
   publicCheckoutSchema,
+  purchasesQuerySchema,
+  transactionsQuerySchema,
   CREDIT_PACK_BADGE_ICONS,
 } from '../../../../src/schemas/dashboard/creditPack.schema'
 
@@ -145,5 +148,62 @@ describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
     ])('mal formado (%s) → se rechaza', (_que, shown) => {
       expect(() => comprar(shown)).toThrow()
     })
+  })
+})
+
+describe('ajustar un saldo a mano: la cantidad (hz:16b4e757:D3)', () => {
+  const ajustar = (quantity: number) => adjustBodySchema.safeParse({ body: { quantity, reason: 'Cortesía' } })
+
+  it.each([1, -1, 99_999, -99_999])('%s se acepta', quantity => {
+    expect(ajustar(quantity).success).toBe(true)
+  })
+
+  // Contestaba 500 (no cabe en la columna), y un 500 no dice si el ajuste entró: el panel lo dejaría «sin confirmar» sin poder terminarlo.
+  it.each([100_000, -100_000, 2_147_483_647, 7_501_234_567_890])('%s se rechaza y dice por qué', quantity => {
+    expect(ajustar(quantity).error?.issues[0].message).toBe('La cantidad no puede pasar de 99,999')
+  })
+})
+
+// hz:c417f868:D1: varios estados separados por coma; uno solo (el panel de antes) sigue sirviendo igual.
+describe('purchasesQuerySchema', () => {
+  const parse = (query: unknown) => purchasesQuerySchema.parse({ query }).query
+
+  it.each([
+    ['ACTIVE', ['ACTIVE']],
+    ['ACTIVE,EXPIRED', ['ACTIVE', 'EXPIRED']],
+    [undefined, undefined],
+  ])('status=%s', (status, esperado) => {
+    expect(parse({ status }).status).toEqual(esperado)
+  })
+
+  it.each(['OTRO', 'ACTIVE,OTRO', 'ACTIVE,', ''])('rechaza status=«%s»', status => {
+    expect(() => parse({ status })).toThrow()
+  })
+
+  it('deja pasar la búsqueda y sigue topando la página en 100', () => {
+    expect(parse({ search: 'ana' })).toEqual({ search: 'ana', page: 1, limit: 20 })
+    expect(() => parse({ limit: 200 })).toThrow()
+  })
+})
+
+// hz:bc31488e:D1: lo mismo en Transacciones, con los tipos de movimiento.
+describe('transactionsQuerySchema', () => {
+  const parse = (query: unknown) => transactionsQuerySchema.parse({ query }).query
+
+  it.each([
+    ['REDEEM', ['REDEEM']],
+    ['REDEEM,ADJUST', ['REDEEM', 'ADJUST']],
+    [undefined, undefined],
+  ])('type=%s', (type, esperado) => {
+    expect(parse({ type }).type).toEqual(esperado)
+  })
+
+  it.each(['OTRO', 'REDEEM,OTRO', 'REDEEM,', ''])('rechaza type=«%s»', type => {
+    expect(() => parse({ type })).toThrow()
+  })
+
+  it('deja pasar la búsqueda y sigue topando la página en 100', () => {
+    expect(parse({ search: 'ana' })).toEqual({ search: 'ana', page: 1, limit: 20 })
+    expect(() => parse({ limit: 200 })).toThrow()
   })
 })

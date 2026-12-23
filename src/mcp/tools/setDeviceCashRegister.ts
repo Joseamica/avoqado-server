@@ -88,7 +88,10 @@ export function registerSetDeviceCashRegisterTools(server: McpServer, scope: Mcp
           actor: { staffId: scope.staffId, source: 'MCP', extra: await mcpProvenance(scope) },
         })
         const anterior = r.efectivoHoyEnLaAnterior
-        let message = `«${aparato.name}» ya cobraba en «${r.cajaNombre}». No cambié nada.`
+        let message =
+          r.caja.tipo === 'NINGUNA'
+            ? `«${aparato.name}» ya estaba en «Ninguna». Quedó como tu elección: abrir la caja no lo cambiará.`
+            : `«${aparato.name}» ya cobraba en «${r.cajaNombre}». No cambié nada.`
         if (r.cambio) {
           message = `Listo: «${aparato.name}» cobra en «${r.cajaNombre}» desde el siguiente cobro.`
           if (!r.efectiva) message += ' Se aplica cuando actualice la app; mientras, sigue en «Caja principal».'
