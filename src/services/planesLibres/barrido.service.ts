@@ -354,7 +354,7 @@ async function abrirCasoDelCobroSinDesenlace(
       },
       observedState: {
         texto:
-          'El cobro del plan seguía sin desenlace pasado su plazo y el negocio pasó a Gratis. Revisa en Stripe si se cobró: si sí, devuélvelo o entrégale el plan',
+          'El cobro del plan seguía sin desenlace pasado su plazo y el negocio pasó a Gratis. Revisa en Stripe si se cobró: si sí y no recibió su plan, devuélvelo o dale una cortesía',
         espera,
         apunte: apunteId,
       },
@@ -474,7 +474,7 @@ export async function terminarCompraSinEntregar(venueId: string, purchaseId: str
       null,
       false,
       { providerClosed: true, sinNadaEnStripe: false, devuelta: false },
-      vencerSuApunte(venueId, purchaseId, compra.cobroAlVencerId),
+      vencerSuApunte(venueId, purchaseId, compra.cobroAlVencerId, undefined, 'COMPRA_SIN_ENTREGAR'),
     )
   })
 }

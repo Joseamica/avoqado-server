@@ -3045,6 +3045,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         expect(await cierres(compra.id)).toEqual(PASADO_SU_PLAZO)
         expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${compra.factura.id}`)])
         expect(await apunteDe(compra.apunteId)).toEqual({ estado: 'VENCIDO', revision: 2, purchaseId: compra.id })
+        expect(await renglones(compra.apunteId)).toEqual(vencido('COMPRA_SIN_ENTREGAR', compra.id))
         expect(await prisma.staffVenue.count({ where: { venueId, deactivatedBySeatCap: true } })).toBeGreaterThan(0)
       }, 60_000)
 

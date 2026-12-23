@@ -91,13 +91,21 @@ async function heredarTarjeta(venueId: string, purchaseId: string, suscripcion: 
 }
 
 /**
- * B4 P6: la compra de una tarjeta guardada se devolvió, o la canceló a mano sin pagar (`canceladaPor`): su apunte termina con ella. Vivo,
- * «Tu plan» seguía diciendo que se está cobrando, no dejaba guardar otra tarjeta y tapaba el «No pudimos cobrar» de su siguiente plan. Sin
- * correo: no hubo un cobro que fallara. Cancelada a mano, un FALLO o REVISAR se queda: es lo que deja «Pagar ahora» en sus 3 días. Y sólo
- * termina el cobro de ESA compra: una cotización vieja del mismo apunte no detiene el de otra.
+ * B4 P6: la compra de una tarjeta guardada se devolvió, pasó su plazo sin entregarse (`motivo`) o la canceló a mano sin pagar
+ * (`canceladaPor`): su apunte termina con ella. Vivo, «Tu plan» seguía diciendo que se está cobrando, no dejaba guardar otra tarjeta y
+ * tapaba el «No pudimos cobrar» de su siguiente plan. Sin correo: no hubo un cobro que fallara. Cancelada a mano, un FALLO o REVISAR se
+ * queda: es lo que deja «Pagar ahora» en sus 3 días. Y sólo termina el cobro de ESA compra: una cotización vieja del mismo apunte no
+ * detiene el de otra.
  */
 export const vencerSuApunte =
-  (venueId: string, purchaseId: string, apunteId: string | null, canceladaPor?: string) => async (tx: Prisma.TransactionClient) => {
+  (
+    venueId: string,
+    purchaseId: string,
+    apunteId: string | null,
+    canceladaPor?: string,
+    motivo = canceladaPor ? 'COMPRA_CANCELADA' : 'COMPRA_DEVUELTA',
+  ) =>
+  async (tx: Prisma.TransactionClient) => {
     if (!apunteId) return
     const { count } = await tx.cobroAlVencer.updateMany({
       where: {
@@ -114,7 +122,7 @@ export const vencerSuApunte =
         action: 'COBRO_AL_VENCER_VENCIDO',
         entity: 'CobroAlVencer',
         entityId: apunteId,
-        data: { motivo: canceladaPor ? 'COMPRA_CANCELADA' : 'COMPRA_DEVUELTA', purchaseId },
+        data: { motivo, purchaseId },
       })
   }
 
