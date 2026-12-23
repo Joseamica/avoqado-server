@@ -77,6 +77,14 @@ export async function authorKitchenTickets(params: {
       originSystem: true,
       deliveryChannelLinkId: true,
       reservationId: true,
+      payLater: true,
+      // Los mismos que cuentan en `PAGO_DE_LA_VENTA` (`stockCountBase.ts`).
+      payments: {
+        where: { status: { in: ['COMPLETED', 'REFUNDED'] }, amount: { gt: 0 } },
+        select: { clientCreatedAt: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+        take: 2,
+      },
     },
   })
   if (!order) return { ticketIds: [] }
@@ -94,6 +102,15 @@ export async function authorKitchenTickets(params: {
     return { ticketIds: [] }
   }
   const hadDisplay = await cocinaEnPantalla(venueId)
+  // La app manda a cocina la venta de «Cobrar» con su PRIMER pago, aunque sea una parte: ésa es su hora, no la del que la liquida. En las
+  // demás (terminal, «Pagar después», la nacida de un abono con saldo) la cocina la recibe al liquidar. Con un solo pago no se mira: ya
+  // trae la hora del toque, y la que guarda el pago es la del reloj del aparato, que puede ir corrido.
+  const enPartes =
+    order.payLater === false &&
+    (order.source === 'AVOQADO_ANDROID' || order.source === 'AVOQADO_IOS') &&
+    !order.externalId?.startsWith('giftpay:') &&
+    order.payments.length === 2
+  const primerPago = enPartes ? (order.payments[0].clientCreatedAt ?? order.payments[0].createdAt) : null
 
   const ticketIds = await prisma.$transaction(async tx => {
     const venue = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Venue" WHERE id=${venueId} FOR KEY SHARE`
@@ -278,10 +295,14 @@ export async function authorKitchenTickets(params: {
         )
           ? PREPARATION_VERSION
           : 0
-        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro. A lo sumado a un renglón que ya
-        // tenía comanda no le toca ninguna de las dos: las cantidades sólo se suben en línea.
+        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro: el primero, si se pagó en partes. A
+        // lo sumado a un renglón que ya tenía comanda no le toca ninguna de las dos: las cantidades sólo se suben en línea.
         const [l] = plan.lines
-        const sentAt = (sentUnits.has(l.id) ? null : (l.sentAt ?? l.sentToKitchenAt ?? cobradoEn)) ?? vigente.kitchenPendingAt ?? startedAt
+        const alLlegar = vigente.kitchenPendingAt ?? startedAt
+        const alCobrar = cobradoEn ?? alLlegar
+        const sentAt = sentUnits.has(l.id)
+          ? alLlegar
+          : (l.sentAt ?? l.sentToKitchenAt ?? (primerPago && primerPago < alCobrar ? primerPago : alCobrar))
         const cabecera = {
           venueId,
           stationId: plan.stationId,

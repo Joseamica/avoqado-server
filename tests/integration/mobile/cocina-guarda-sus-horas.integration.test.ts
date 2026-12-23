@@ -179,11 +179,16 @@ const venta = async (
   ).id
 
 /** El cobro como entra por su ruta: primero el middleware que lee el cuerpo, luego el servicio. */
-const cobrar = (orderId: string, cuerpo: { isOfflineReplay?: true; createdAtLocal?: number } = {}, venueId = normal.venueId) =>
+const cobrar = (
+  orderId: string,
+  cuerpo: { amount?: number; isOfflineReplay?: true; createdAtLocal?: number } = {},
+  venueId = normal.venueId,
+  contexto: Partial<ExecutionContext> = {},
+) =>
   peticion(() => {
     cajaDelCobroDelCuerpo({ body: cuerpo } as Request, {} as Response, jest.fn())
     return payCashOrder(venueId, orderId, { amount: 5000, staffId, idempotencyKey: randomUUID(), ...cuerpo })
-  })
+  }, contexto)
 
 type Ruta = (req: any, res: any, next: (fallo?: unknown) => void) => unknown
 /** El cuerpo con el que contesta una ruta con internet. */
@@ -564,6 +569,165 @@ describe('a qué hora entró la comanda', () => {
     const orderId = await venta(hace(70), { kitchenPendingAt: pagada, status: 'COMPLETED', paymentStatus: 'PAID' })
     await authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'SWEEP' })
     expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([pagada])
+  })
+
+  describe('una venta de «Cobrar» pagada en partes', () => {
+    const DE_LA_APP = { source: 'AVOQADO_ANDROID', payLater: false } as const
+    const MITAD = 2500
+    /** La base le pone a cada pago la hora en que se guarda: aquí se dice cuándo fue el que ya está. */
+    async function primeraMitad(orderId: string, pagada: Date) {
+      await cobrar(orderId, { amount: MITAD })
+      expect(await comandas(orderId)).toEqual([])
+      await prisma.payment.updateMany({ where: { orderId }, data: { createdAt: pagada } })
+    }
+    const otroPago = (orderId: string, extra: Partial<Prisma.PaymentUncheckedCreateInput>) =>
+      prisma.payment.create({
+        data: {
+          venueId: normal.venueId,
+          orderId,
+          amount: 25,
+          method: 'CASH',
+          status: 'COMPLETED',
+          feePercentage: 0,
+          feeAmount: 0,
+          netAmount: 25,
+          ...extra,
+        },
+      })
+    const barrer = (orderId: string) => authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'SWEEP' })
+
+    it.each(['AVOQADO_ANDROID', 'AVOQADO_IOS'] as const)('%s: entra con el primer pago, que es cuando la caja la manda', async source => {
+      const orderId = await venta(hace(8), { ...DE_LA_APP, source }, normal, { serviceCourse: INMEDIATO })
+      const primera = hace(7)
+      await primeraMitad(orderId, primera)
+      await cobrar(orderId, { amount: MITAD })
+      const [comanda, ...mas] = await comandas(orderId)
+      expect(mas).toEqual([])
+      expect([comanda.sentAt, comanda.items[0].releasedTimes]).toEqual([primera, [primera]])
+    })
+
+    it.each([
+      ['salió en papel con la primera parte', 'FALLBACK_PRINTED', 6.9],
+      ['la cocina la marcó lista antes de la última', 'BUMP', 4],
+    ] as const)('%s: conserva esa hora', async (_caso, action, minutos) => {
+      const orderId = await venta(hace(8), DE_LA_APP)
+      const { externalId } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      const [primera, marcada] = [hace(7), hace(minutos)]
+      await primeraMitad(orderId, primera)
+      await cola([marcaDeFolio(`sale:${externalId}:${normal.cocina}`, action, marcada)])
+      await cobrar(orderId, { amount: MITAD })
+      const comanda = (await comandas(orderId)).find(k => k.items.length)!
+      expect(comanda.sentAt).toEqual(primera)
+      expect(action === 'BUMP' ? comanda.items[0].readyTimes : [comanda.paperAt]).toEqual([marcada])
+    })
+
+    it('las dos partes sin internet, subidas juntas después: la hora de la primera', async () => {
+      const orderId = await venta(new Date(), DE_LA_APP)
+      const [primera, segunda] = [hace(40), hace(33)]
+      for (const cobrada of [primera, segunda]) {
+        await cobrar(orderId, { amount: MITAD, isOfflineReplay: true, createdAtLocal: cobrada.getTime() })
+      }
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([primera])
+    })
+
+    it('si la primera parte, sin internet, sube después que la otra: la hora en que se cobró', async () => {
+      const orderId = await venta(hace(13), DE_LA_APP)
+      const primera = hace(12)
+      await primeraMitad(orderId, hace(5))
+      await cobrar(orderId, { amount: MITAD, isOfflineReplay: true, createdAtLocal: primera.getTime() })
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([primera])
+    })
+
+    it('si el armado falló, el barrido le pone la misma hora', async () => {
+      const orderId = await venta(hace(20), { ...DE_LA_APP, kitchenPendingAt: hace(9), status: 'COMPLETED', paymentStatus: 'PAID' })
+      const primera = hace(16)
+      await otroPago(orderId, { createdAt: hace(9) })
+      await otroPago(orderId, { createdAt: primera })
+      await barrer(orderId)
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([primera])
+    })
+
+    it('una primera parte que ya se devolvió también mandó la comanda', async () => {
+      const orderId = await venta(hace(20), { ...DE_LA_APP, kitchenPendingAt: hace(9), status: 'COMPLETED', paymentStatus: 'PAID' })
+      const primera = hace(16)
+      await otroPago(orderId, { createdAt: primera, status: 'REFUNDED' })
+      await otroPago(orderId, { createdAt: hace(9), amount: 50 })
+      await barrer(orderId)
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([primera])
+    })
+
+    it('con un solo pago nada cambia: la hora del toque, aunque el reloj de la caja esté atrasado', async () => {
+      const orderId = await venta(new Date(), DE_LA_APP)
+      const llegadaAt = Date.now()
+      // Se cobró hace 40 minutos; su reloj va una hora atrás y dice 100.
+      const enSuReloj = new Date(llegadaAt - 100 * MIN)
+      const suReloj = { llegadaAt, relojDelAparato: llegadaAt - 60 * MIN }
+      await cobrar(orderId, { isOfflineReplay: true, createdAtLocal: enSuReloj.getTime() }, normal.venueId, suReloj)
+      expect(await prisma.payment.findMany({ where: { orderId }, select: { clientCreatedAt: true } })).toEqual([
+        { clientCreatedAt: enSuReloj },
+      ])
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([new Date(llegadaAt - 40 * MIN)])
+    })
+
+    it.each([
+      ['una tarjeta que no pasó', { status: 'FAILED' }],
+      ['una devolución', { type: 'REFUND', amount: -25 }],
+    ] as const)('%s no cuenta como otra parte', async (_caso, extra) => {
+      const orderId = await venta(hace(20), { ...DE_LA_APP, kitchenPendingAt: hace(9), status: 'COMPLETED', paymentStatus: 'PAID' })
+      await otroPago(orderId, { createdAt: hace(16), ...extra })
+      await otroPago(orderId, { createdAt: hace(9), amount: 50 })
+      const { kitchenPendingAt } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      await barrer(orderId)
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([kitchenPendingAt])
+    })
+
+    it.each([
+      ['la cobra la terminal', { source: 'TPV' }],
+      ['es de «Pagar después»', { payLater: true }],
+      ['no se sabe si era para cobrarse en el momento', { payLater: null }],
+      ['nació de un abono con tarjeta de regalo', { externalId: `giftpay:${randomUUID()}` }],
+    ] as const)('si %s, la cocina la recibe al liquidar: la hora del último pago', async (_caso, extra) => {
+      const orderId = await venta(hace(8), { ...DE_LA_APP, ...extra })
+      await primeraMitad(orderId, hace(7))
+      const antes = Date.now()
+      await cobrar(orderId, { amount: MITAD })
+      const [comanda, ...mas] = await comandas(orderId)
+      expect(mas).toEqual([])
+      expect(comanda.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
+    })
+
+    it('una mesa: cada ronda conserva la suya y el cobro en partes no arma nada', async () => {
+      const orderId = await cuentaDeMesa()
+      const rondas = [hace(40), hace(30)]
+      await cola(rondas.map(tocada => ronda(orderId, tocada)))
+      for (const amount of [5000, 5000]) await cobrar(orderId, { amount })
+      expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ paymentStatus: 'PAID', payLater: null })
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual(rondas)
+    })
+
+    it.each([
+      ['en que se tocó', (suya: Date) => ({ sentAt: suya, sentToKitchenAt: hace(2) })],
+      ['en que se mandó', (suya: Date) => ({ sentToKitchenAt: suya })],
+    ])('un producto que se agregó después y ya trae la hora %s la conserva', async (_caso, horas) => {
+      const suya = hace(3)
+      const orderId = await venta(hace(20), { ...DE_LA_APP, kitchenPendingAt: hace(1) }, normal, horas(suya))
+      await otroPago(orderId, { createdAt: hace(16) })
+      await otroPago(orderId, { createdAt: hace(1) })
+      await barrer(orderId)
+      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([suya])
+    })
+
+    it('la pieza que se suma a un producto ya mandado tampoco toma la del primer pago', async () => {
+      const orderId = await venta(hace(20), DE_LA_APP)
+      await authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'ROUND' })
+      await cobrar(orderId, { amount: MITAD })
+      await prisma.payment.updateMany({ where: { orderId }, data: { createdAt: hace(16) } })
+      await prisma.orderItem.updateMany({ where: { orderId }, data: { quantity: 2 } })
+      const antes = Date.now()
+      await cobrar(orderId, { amount: MITAD })
+      const [, sumada] = await comandas(orderId)
+      expect(sumada.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
+    })
   })
 
   describe('una ronda que se guardó y cuyo armado falló', () => {
