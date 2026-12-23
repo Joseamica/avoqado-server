@@ -516,7 +516,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/lista-de-espera": {
-      "sha256": "b2971f50a31553f26087cc6947b14583a4a2ce5b027ff24c48714841f518d863",
+      "sha256": "3b05bdc53ef06481a5e1bfc0920c816b4d0877fda6c7501d95e627ea8b7a8320",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1339,7 +1339,7 @@
       ]
     },
     "dashboard/reservaciones/agregar-a-lista-de-espera": {
-      "sha256": "aa9f8a9d8331f5c963eb55215189ee38b892d54cf7251561b3e948a67a1669ba",
+      "sha256": "781c0d8b207dd9277fa5b66702c7f3c9424d71a64d45a013f263d117135d7d59",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -2298,7 +2298,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/lista-de-espera": {
-      "sha256": "892efd9e470d3ce0a8006f8bc01cf33f51f1cde16fac93ed1d6f66d5c5909c1e",
+      "sha256": "6bde00327e08d9b6cf818ba96e578d998466c628581222db4fde408c00e49f2a",
       "requiredPermissions": [
         "reservations:read"
       ],
