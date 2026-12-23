@@ -360,7 +360,7 @@ export async function verifyPasskeyAssertion(
           timezone: sv.venue.timezone,
           // hz:ddfcd1d0:D5 (campos nuevos, opcionales): una app vieja los ignora.
           operationalRole: sv.venue.operationalRole,
-          salesEnabled: sv.venue.salesEnabled,
+          salesEnabled: vendeAhora(sv.venue),
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
@@ -786,7 +786,7 @@ export async function emitirSesionDelPos(
           timezone: sv.venue.timezone,
           // hz:ddfcd1d0:D5 (campos nuevos, opcionales): una app vieja los ignora.
           operationalRole: sv.venue.operationalRole,
-          salesEnabled: sv.venue.salesEnabled,
+          salesEnabled: vendeAhora(sv.venue),
           permissions,
           // Esta lista es la efectiva de ESTE servidor e incluye los permisos nuevos (las apps la distinguen de una guardada vieja).
           permisosVigentes: true,
@@ -810,6 +810,13 @@ export async function emitirSesionDelPos(
 function puedeEntrarALaApp(venue: VenueConAlta): boolean {
   return OPERATIONAL_VENUE_STATUSES.includes(venue.status) && !altaSinTerminar(venue)
 }
+
+/**
+ * hz:77a30fe8:D8: lo que el POS sabe de cada sucursal es «vende o no vende». Una suspendida o cerrada no vende hoy: si la persona se
+ * cambia a ella, «Cobrar» y «Mesas» lo dicen. No toca `Venue.salesEnabled`; al reactivarla, la siguiente renovación la prende.
+ */
+const vendeAhora = (venue: { salesEnabled: boolean; status: VenueStatus }) =>
+  venue.salesEnabled && OPERATIONAL_VENUE_STATUSES.includes(venue.status)
 
 /**
  * Las sucursales de la persona con la que le toca al entrar en primer lugar (hz:23ae0a89:D1). La base las devolvía sin orden y
@@ -1053,10 +1060,17 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   }
 
   const carried = venueDeLaSesion ? operationalVenues.find(v => v.venueId === venueDeLaSesion) : undefined
+  // hz:77a30fe8:D8 (23-dic): la sucursal de la sesión dejó de operar y la persona tiene otra que sí. Caer a esa otra le daba una llave
+  // de B a una tablet que sigue pintando y cobrando en A, sin límite. Se corta y al volver a entrar cae en la que opera. Es 401 y no
+  // 403: las apps publicadas cierran la sesión con los dos, pero con 403 ANDROID deja además un aviso falso de «No tienes permiso».
+  // Va antes de la guarda de PIN para que también lea el motivo.
+  if (!requested && sesionEn && !carried) {
+    throw new AuthenticationError(venueStatusMessage(sesionEn.venue.status), 'VENUE_NOT_OPERATIONAL')
+  }
   const selectedVenue = requested ?? carried ?? operationalVenues[0]
 
-  // hz:4e87da3e:D14: la guarda de arriba sólo mira la sucursal PEDIDA. Si la de una sesión por PIN deja de operar, la caída a
-  // `operationalVenues[0]` la llevaría a otra sin contraseña: mismo rechazo, antes de rotar o emitir nada.
+  // hz:4e87da3e:D14: la guarda de arriba sólo mira la sucursal PEDIDA. Si a una sesión por PIN le quitan el acceso a la suya, la caída
+  // a `operationalVenues[0]` la llevaría a otra sin contraseña: mismo rechazo, antes de rotar o emitir nada.
   if (session?.authMethod === AuthMethod.PIN && selectedVenue.venueId !== session.venueId) {
     throw new ForbiddenError('Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.')
   }
@@ -1083,7 +1097,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   // perdidas y relevos, y la sucursal de entrada dejaba de poder sacarla). Pero «Sacar aparato» en la sucursal a la que se
   // cambió tiene que encontrarla: se anota en la lista, que sólo crece, la sucursal que la tablet PIDIÓ o cuya llave PRESENTA
   // (ya la tiene), ANTES de guardar la llave nueva: así una retransmisión sólo puede entregar la llave de esa sucursal con la
-  // sucursal ya anotada (D13 Codex r3 #1). La que el SERVIDOR elige solo (la de la llave ya no opera) NO se anota: la respuesta
+  // sucursal ya anotada (D13 Codex r3 #1). La que el SERVIDOR elige solo (ya no tiene acceso a la de la llave) NO se anota: la respuesta
   // puede perderse y nunca llegar (Codex r2 y r3 #2); se anota en la siguiente renovación, cuando la tablet presente su llave.
   // Si la fila ya no está viva (la sacaron entre la lectura y aquí), no se rota ni sale nada: el 401 de siempre.
   const anotable = requested ?? carried
@@ -1163,7 +1177,7 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
     marcasDeSucursal: staff.venues.map(sv => ({
       venueId: sv.venueId,
       operationalRole: sv.venue.operationalRole,
-      salesEnabled: sv.venue.salesEnabled,
+      salesEnabled: vendeAhora(sv.venue),
     })),
   }
 }

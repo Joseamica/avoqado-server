@@ -505,6 +505,60 @@ describe('prepareExchangeInTx (S10, I1): lo que cambia entre el envío y el reen
     expect(tx.exchange.findUnique).toHaveBeenCalled()
   })
 
+  // hz:77a30fe8:D8: el Cambio que cobra una diferencia era la única venta que seguía entrando en una sucursal suspendida con sólo
+  // tenerlo abierto. Se niega lo que todavía no se ha cobrado; lo demás sigue.
+  describe('hz:77a30fe8:D8: el Cambio en una sucursal suspendida', () => {
+    const cobra = (method: 'CASH' | 'CARD_TERMINAL' | 'BANK_TRANSFER' | 'TENDER') =>
+      cuerpo({ kind: 'COLLECT', method, expectedDifferenceCents: 10000, customerId: undefined })
+    const conEstado = (status: string) =>
+      tx.venue.findUnique.mockResolvedValue({
+        id: 'v1',
+        name: 'Tienda',
+        salesEnabled: true,
+        type: 'CLOTHING',
+        settings: { exchangesEnabled: true },
+        status,
+      } as never)
+    /** Pasó las puertas: se detiene al buscar la venta, que este doble no trae. */
+    const PASA = { statusCode: 404 }
+
+    it.each([
+      ['SUSPENDED', /suspendida temporalmente/],
+      ['ADMIN_SUSPENDED', /suspendida por el administrador/],
+      ['CLOSED', /cerrada permanentemente/],
+    ])('🔴 %s: cobrar la diferencia en efectivo o con la terminal → 422 con el motivo', async (status, motivo) => {
+      conEstado(status)
+      for (const method of ['CASH', 'CARD_TERMINAL'] as const)
+        await expect(preparar(cobra(method))).rejects.toMatchObject({
+          statusCode: 422,
+          // Un código que las apps publicadas ya toman como un «no» definitivo; uno nuevo las deja en «Reintentar».
+          code: 'EXCHANGE_SETTLEMENT_UNAVAILABLE',
+          message: expect.stringMatching(motivo),
+          details: { reason: 'VENUE_NOT_OPERATIONAL' },
+        })
+    })
+
+    it('el parejo y el que devuelve siguen', async () => {
+      conEstado('SUSPENDED')
+      await expect(
+        preparar(cuerpo({ kind: 'EVEN', method: null, expectedDifferenceCents: 0, customerId: undefined })),
+      ).rejects.toMatchObject(PASA)
+      await expect(preparar(cuerpo({ method: 'CASH', customerId: undefined }))).rejects.toMatchObject(PASA)
+    })
+
+    it('🔴 lo que ya se cobró fuera de Avoqado (otra terminal, transferencia) o sin red se registra', async () => {
+      conEstado('SUSPENDED')
+      await expect(preparar(cobra('TENDER'))).rejects.toMatchObject(PASA)
+      await expect(preparar(cobra('BANK_TRANSFER'))).rejects.toMatchObject(PASA)
+      await expect(preparar({ ...cobra('CASH'), isOfflineReplay: true })).rejects.toMatchObject(PASA)
+    })
+
+    it('en una sucursal que opera no cambia nada', async () => {
+      conEstado('ACTIVE')
+      await expect(preparar(cobra('CASH'))).rejects.toMatchObject(PASA)
+    })
+  })
+
   /**
    * 🔴 D1: con «Sólo saldo a favor» prendido, un POS publicado que no sabe del interruptor (la ruta móvil lo marca: ANDROID/WINDOWS ≤ 95,
    * iOS ≤ 41, o sin cabeceras) devuelve la diferencia en efectivo como antes; sin la marca (app nueva) rige igual que hoy. Una venta en

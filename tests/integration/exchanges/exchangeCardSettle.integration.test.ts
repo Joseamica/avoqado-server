@@ -57,6 +57,15 @@ describe('settle card exchange by evidence', () => {
     expect(await complete(e.id)).toMatchObject({ status: 'COMPLETED' })
     expect(await prisma.exchangeCreditLink.count({ where: { exchangeId: e.id } })).toBe(1)
   })
+  it('🔴 hz:77a30fe8:D8: suspenden la sucursal con la terminal cobrando; la diferencia ya cobrada con tarjeta se registra igual', async () => {
+    const { exchange: e, input } = await reserve()
+    await prisma.venue.update({ where: { id: s.venueId }, data: { status: 'SUSPENDED' } })
+    // La respuesta de la reserva se perdió y la tablet la repite: contesta la misma, no la niega.
+    expect(await service.createExchange(input)).toMatchObject({ exchange: { id: e.id }, replay: true })
+    await s.terminalCharge(e.newOrderId, 10000)
+    expect(await complete(e.id)).toMatchObject({ status: 'COMPLETED' })
+    expect(await prisma.exchangeCreditLink.count({ where: { exchangeId: e.id } })).toBe(1)
+  })
   it('m2: a partial refund row on a still-COMPLETED card causes review without credit refund or original stock return', async () => {
     const { exchange: e } = await reserve()
     const charge = await s.terminalCharge(e.newOrderId, 10000)
