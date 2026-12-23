@@ -29,6 +29,7 @@ probar en hardware, con los tres lados leídos (servidor, terminal, POS).
 - **Aprobado tardío** ⇒ el cierre común reabre a `COMPLETED` con 🚨 y avisa al DUEÑO y a los gerentes (`avisarAprobadoTardio`).
   Su caso en la bandeja de casos de dinero (`cobro-tras-liberar:<solicitud>`, cobro + propina; hz:cf0cb7d8:D1) NO se escribe en esa
   transacción: lo abre el vigilante cada 6 h desde la bitácora `TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW` (`abrirCasosDeAprobadosTardios`).
+  Excepción (hz:310453f8:D2): si la venta era de vales y ya se canceló, el caso nace con el cobro, con esa misma llave (queda uno).
   Si la señal de cobro llega y NO se puede registrar (re-retención: importe distinto, cobro sin ligar, referencia repetida, la
   terminal dice que cobró; o evidencia sin identidad), el caso es el MISMO: misma llave por solicitud y misma categoría, con el
   monto pedido (`abrirCasosDeSenalesSinRegistrar`, hz:7bebcbb5:D1). La llave única de la base deja uno solo por el mismo dinero.

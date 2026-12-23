@@ -156,6 +156,22 @@ it('🔴 (hz:e5b93316:D3) con planes libres apagado, un plan clásico o un contr
   expect(text(base({ state: 'trial' }, { currentPeriodEnd: D('2026-11-05') }))).toBe(PLAN_LINE)
 })
 
+it('🔴 (hz:627e2d60:D8) con la sucursal suspendida nunca dice «Se renueva» ni «Tu primer cobro»: lo mismo que lee el dueño en el panel', () => {
+  const suspendida = { sucursalSuspendida: true as const }
+  const pagado = `${PLAN_LINE} Está pagado hasta el 3-dic-2026 y no se renovará mientras la sucursal esté suspendida.`
+  const fecha = { currentPeriodEnd: D('2026-12-03') }
+  // Los tres que salían por «Se renueva»: el plan clásico, un contrato de campaña y un plan nuevo pagado con tarjeta.
+  expect(text(base(suspendida, fecha))).toBe(pagado)
+  expect(text(base({ ...suspendida, state: 'none' }, { kind: 'CONTRACT', ...fecha }))).toBe(pagado)
+  expect(text(base({ ...suspendida, state: 'none', planName: 'Pro' }, { kind: 'CONTRACT', planId: 'pro', ...fecha }))).toBe(pagado)
+  expect(text(base({ ...suspendida, state: 'trial' }, { currentPeriodEnd: D('2026-11-20') }))).toBe(
+    `${PLAN_LINE} Tu prueba termina el 20-nov-2026. Si para entonces la sucursal sigue suspendida, no se te cobrará y el plan terminará.`,
+  )
+  // Sin fecha segura, nada; y lo que ya no decía «Se renueva» no cambia.
+  expect(text(base(suspendida, { currentPeriodEnd: D('2026-11-05') }))).toBe(PLAN_LINE)
+  expect(text(base(suspendida, { cancelAt: D('2026-12-03'), ...fecha }))).toBe(text(base({}, { cancelAt: D('2026-12-03'), ...fecha })))
+})
+
 it('a trial never says «Se renueva», and a contract with state none never says «Gratis» (case 21)', () => {
   // La prueba con tarjeta y Stripe sin contestar: sin fecha, y nunca «Se renueva»
   expect(text(base({ state: 'trial' }))).toBe(PLAN_LINE)

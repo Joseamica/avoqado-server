@@ -22,6 +22,7 @@ const prismaMock = prisma as any
 /** `progreso`: undefined = la org no tiene alta del asistente (SUPERADMIN); null = sin terminar; Date = terminada. */
 const venue = (id: string, status: VenueStatus, progreso?: Date | null, wizardVersion = 2) => ({
   venueId: id,
+  startDate: new Date('2026-01-01'), // obligatoria en la base; ordena a dónde se entra (hz:23ae0a89:D1)
   role: 'OWNER',
   permissionSetId: null,
   permissionSet: null,
@@ -152,7 +153,7 @@ describe('loginWithEmail — la lista de negocios que ve la app', () => {
 
     const r: any = await loginWithEmail('dueno@negocio.com', 'la-contraseña')
 
-    expect(r.staff.venues.map((v: any) => v.id)).toEqual(['kyc', 'abierto'])
+    expect(r.staff.venues.map((v: any) => v.id).sort()).toEqual(['abierto', 'kyc'])
   })
 })
 

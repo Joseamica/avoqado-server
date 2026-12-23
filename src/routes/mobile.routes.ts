@@ -160,6 +160,7 @@ import * as discountTpvController from '../controllers/tpv/discount.tpv.controll
 import {
   gatewayHeartbeatSchema,
   impresoraObservadaSchema,
+  kitchenPendingSchema,
   printConfigParamSchema,
   syncPrintJobsSchema,
 } from '../schemas/mobile/print.mobile.schema'
@@ -380,6 +381,7 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  *       **When to use:**
  *       - When access token expires (401 response)
  *       - Proactively before expiration
+ *       - To switch venues (`venueId`), or to finish a login that answered `elegirSucursalEntre`
  *     requestBody:
  *       required: true
  *       content:
@@ -392,6 +394,9 @@ router.post('/auth/google', limiteDeGoogleLogin, validateRequest(googleLoginSche
  *               refreshToken:
  *                 type: string
  *                 description: The refresh token stored from login
+ *               venueId:
+ *                 type: string
+ *                 description: Venue to bind the session to (optional)
  *     responses:
  *       200:
  *         description: Token refreshed successfully
@@ -4156,6 +4161,7 @@ router.post(
 /**
  * POST /api/v1/mobile/venues/:venueId/orders/:orderId/items/:itemId/void
  * «Anular producto» (Flautas, 20-nov): el renglón sale de la cuenta, aunque ya esté en cocina. Body: { reason, expectedVersion? }.
+ * También lo agregado por error a la cuenta de una cita (hz:97e5caff:D4); ahí `expectedVersion` es obligatoria (sin ella, 409).
  * Los candados de la cortesía de renglón con `orders:void` (sin él, el PIN de gerente del 403 `overridable`). La forma antes que
  * el permiso: un cuerpo inválido no le pide el PIN al gerente para después decir 400. Sin recibos HTTP (las apps no los mandan).
  */
@@ -5036,6 +5042,16 @@ router.post(
   validateRequest(impresoraObservadaSchema),
   printMobileController.reportarImpresoraObservada,
 )
+// El GERENTE se entera de que una impresora no imprime (hz:ffa5d034:D3): cualquier aparato que manda comandas reporta lo que debe,
+// sin que nadie lo designe. Mismo permiso que `observed`.
+router.put(
+  '/venues/:venueId/kitchen-pending',
+  authenticateTokenMiddleware,
+  requireVenueMembership,
+  checkPermission('orders:read'),
+  validateRequest(kitchenPendingSchema),
+  printMobileController.putKitchenPending,
+)
 router.post(
   '/venues/:venueId/print-jobs/sync',
   authenticateTokenMiddleware,
@@ -5202,10 +5218,15 @@ router.get(
   areaTicketV7MobileController.getPaymentAttempt,
 )
 
+// Quien cobra vales suelta la venta si no tiene dinero, sin la casilla «Cancelar vales» (founder, 22-dic-2026): hz:310453f8:D2
+// Hacen falta los DOS: el mesero trae `orders:cancel-unpaid` de fábrica y no cobra vales. `basta` no repite la revisión del dinero: la
+// hace `cancelAreaTicketCheckout` con la venta bloqueada, para todos, y contesta su 409; aquí sería una lectura sin candado y un 403 falso.
 router.post(
   '/venues/:venueId/area-ticket-checkouts/:sessionId/cancel',
   authenticateTokenMiddleware,
-  checkPermission('area-tickets:cancel'),
+  checkPermission('area-tickets:cancel', {
+    otroPermiso: { permiso: ['area-tickets:checkout', 'orders:cancel-unpaid'], basta: async () => true },
+  }),
   areaTicketV7MobileController.cancelCheckout,
 )
 

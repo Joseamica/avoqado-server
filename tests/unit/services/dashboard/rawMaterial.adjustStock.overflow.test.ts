@@ -29,6 +29,7 @@ jest.mock('@/services/dashboard/fifoBatch.service', () => {
     createStockBatch: jest.fn(),
     // El ajuste crea su lote con `crearLoteEnTx` (sin bitácora; la escribe adjustStock después del commit, hz:a66e7173:D1).
     crearLoteEnTx: jest.fn(),
+    leerSaldoConCandado: jest.fn(),
   }
 })
 

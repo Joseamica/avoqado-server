@@ -289,6 +289,19 @@ it('no activa inventario sin una receta con ingredientes', async () => {
   expect((await c.call('enable_recipe_inventory', { venueId: 'A', productId: 'coffee' })).data?.ok).toBe(false)
   expect(mockEnable).not.toHaveBeenCalled()
 })
+it('cambiar el costo avisa que lo que ya hay toma el costo nuevo, y al confirmar dice cuánto valía y cuánto vale (hz:bda06625:D1)', async () => {
+  const args = { venueId: 'A', rawMaterialId: 'milk', costPerUnit: 2.5 }
+  const { data } = await c.call('update_raw_material', args)
+  expect(data?.message).toContain('lo que ya tienes pasa a valer el costo nuevo')
+  const stockCostCorrection = { before: 2500, after: 25, keptOwnPrice: false }
+  mockUpdate.mockResolvedValueOnce({ id: 'milk', name: 'Leche', costPerUnit: new Decimal(2.5), stockCostCorrection })
+  const hecho = await c.call('update_raw_material', {
+    ...data?.confirmationArguments,
+    confirm: true,
+    confirmationToken: data?.confirmationToken,
+  })
+  expect(hecho.data?.stockCostCorrection).toEqual(stockCostCorrection)
+})
 it('no usa update_raw_material para cambiar existencias ni unidades', async () => {
   expect(
     (await c.call('update_raw_material', { venueId: 'A', rawMaterialId: 'milk', currentStock: 82, unit: 'MILLILITER' })).data?.ok,
