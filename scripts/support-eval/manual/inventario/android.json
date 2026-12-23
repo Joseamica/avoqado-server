@@ -2551,7 +2551,7 @@
     {
       "id": "accion:nav:\"reservations/{reservationId}\"/hacer-check-in",
       "tipo": "accion",
-      "nombre": "Check-in",
+      "nombre": "Marcar llegada",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt:211",
       "quienLaVe": "permiso `reservations:update` (o `reservations:*`; sin respaldo por rol, app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:20), si el estado lo permite.",
       "paginas": ["android/reservas/atender-una-cita"]

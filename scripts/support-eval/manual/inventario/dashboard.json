@@ -6767,7 +6767,7 @@
     {
       "id": "accion:ruta:venue/reservations/:reservationId/check-in",
       "tipo": "accion",
-      "nombre": "Check-in",
+      "nombre": "Marcar llegada",
       "origen": "src/pages/Reservations/ReservationDetail.tsx:251",
       "quienLaVe": "Todos los que abren la reservación: sin candado propio (src/pages/Reservations/ReservationDetail.tsx:90).",
       "paginas": ["dashboard/reservaciones/confirmar-o-cancelar-reservacion"]
@@ -6799,7 +6799,7 @@
     {
       "id": "accion:ruta:venue/reservations/:reservationId/marcar-no-show",
       "tipo": "accion",
-      "nombre": "Marcar No Show",
+      "nombre": "No se presentó",
       "origen": "src/pages/Reservations/ReservationDetail.tsx:269",
       "quienLaVe": "Todos los que abren la reservación: sin candado propio (src/pages/Reservations/ReservationDetail.tsx:114).",
       "paginas": ["dashboard/reservaciones/confirmar-o-cancelar-reservacion"]
@@ -6817,7 +6817,7 @@
       "tipo": "accion",
       "nombre": "Sí llegó",
       "origen": "src/pages/Reservations/components/UndoNoShow.tsx:92",
-      "quienLaVe": "Permiso reservations:update y una reservación en No Show (src/pages/Reservations/ReservationDetail.tsx:210); por omisión HOST, MANAGER, ADMIN y OWNER.",
+      "quienLaVe": "Permiso reservations:update y una reservación en «No se presentó» (src/pages/Reservations/ReservationDetail.tsx:210); por omisión HOST, MANAGER, ADMIN y OWNER.",
       "paginas": []
     },
     {

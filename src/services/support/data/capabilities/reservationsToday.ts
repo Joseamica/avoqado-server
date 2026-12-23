@@ -19,7 +19,7 @@ const STATUS: Record<ReservationStatus, string> = {
   CHECKED_IN: 'Llegó',
   COMPLETED: 'Completada',
   CANCELLED: 'Cancelada',
-  NO_SHOW: 'No llegó',
+  NO_SHOW: 'No se presentó',
 }
 
 /**

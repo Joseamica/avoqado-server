@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: a724a82c13715068b5370f16a46dd11a1fdd2df9
+sourceRef: 2be5686e1983ad1413de6ad94fa9f4782b631910
 browserTested: 2026-12-07
 keywords:
   - cambiar de clase
@@ -47,7 +47,7 @@ _Reagendar_ sale mientras la reservación está pendiente o confirmada.
   nuevos. Su liga de antes también abre la reservación nueva.
 - Si sale «La reserva cambió: ahora es … Revisa y vuelve a intentarlo.», la clienta u otra persona ya la cambió o la canceló mientras la
   tenías abierta, y no se hizo nada: el panel abre la reservación de hoy. Revísala ahí y, si todavía hace falta, vuelve a hacerlo. Lo mismo
-  pasa con _Confirmar_, _Check-in_, _Completar_, _Marcar No Show_ y _Cancelar_.
+  pasa con _Confirmar_, _Marcar llegada_, _Completar_, _No se presentó_ y _Cancelar_.
 - Si se va el internet al tocar _Cambiar de clase_, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el
   cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.». Espera unos segundos y vuelve a abrir la
   reservación: si dice «Esta reserva se cambió a otra clase.», el cambio sí quedó: toca _Ver la reserva nueva_. Si sigue igual, vuelve

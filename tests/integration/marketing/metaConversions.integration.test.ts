@@ -199,12 +199,18 @@ afterAll(async () => {
   await borra(Prisma.sql`DELETE FROM "WebhookEvent" WHERE "id" IN (${Prisma.join([...extra.webhook, ''])})`)
   await borra(Prisma.sql`DELETE FROM "Payment" WHERE "id" IN (${Prisma.join([...ids.payment, ''])})`)
   await borra(Prisma.sql`DELETE FROM "Order" WHERE "id" IN (${Prisma.join([...ids.order, ''])})`)
-  await borra(Prisma.sql`DELETE FROM "HybridPurchase" WHERE "id" IN (${Prisma.join([...extra.compra, ''])})`)
+  // Un trigger no deja borrar la compra cotizada: sin apagarlo (sólo aquí) se quedan su sucursal y TODAS las organizaciones, en 2091,
+  // y las cuentan las pruebas de otros.
+  await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL session_replication_role = replica`
+    await tx.hybridPurchase.deleteMany({ where: { id: { in: extra.compra } } })
+  })
   await borra(Prisma.sql`DELETE FROM "Venue" WHERE "id" IN (${Prisma.join([...ids.venue, ''])})`)
   await borra(Prisma.sql`DELETE FROM "CrmHiddenClient" WHERE "organizationId" IN (${Prisma.join([...ids.org, ''])})`)
   await borra(Prisma.sql`DELETE FROM "StaffOrganization" WHERE "organizationId" IN (${Prisma.join([...ids.org, ''])})`)
   await borra(Prisma.sql`DELETE FROM "Staff" WHERE "id" IN (${Prisma.join([...ids.staff, ''])})`)
   await borra(Prisma.sql`DELETE FROM "Organization" WHERE "id" IN (${Prisma.join([...ids.org, ''])})`)
+  expect(await prisma.organization.count({ where: { id: { in: ids.org } } })).toBe(0)
 })
 
 describe('qué altas salen y con qué', () => {

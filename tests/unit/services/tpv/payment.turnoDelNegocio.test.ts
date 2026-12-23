@@ -607,6 +607,7 @@ describe('recordOrderPayment — el conteo de cobros previos nunca contesta en s
       $queryRaw: jest.fn().mockResolvedValue([{ id: ORDER_ID }]),
       $executeRawUnsafe: jest.fn().mockResolvedValue(0),
       exchange: { findUnique: jest.fn().mockResolvedValue(null) },
+      order: { findUniqueOrThrow: jest.fn().mockResolvedValue({ mergedIntoOrderId: null }) },
       payment: { create: jest.fn() }, // 🔴 INCOMPLETO A PROPÓSITO: este test comprueba que un tx sin `count` reviente nombrando la dependencia. NO heredar del mock aquí.
       shift: { findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
       activityLog: { create: jest.fn() },

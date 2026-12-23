@@ -13,17 +13,31 @@ import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import type { Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
-import { mergeOrders as unirEnElPos } from '@/controllers/mobile/order.mobile.controller'
-import { mergeOrders as unirEnLaTpv } from '@/controllers/tpv/order-table.tpv.controller'
+import { cancelOrder as cancelarEnElPos, mergeOrders as unirEnElPos } from '@/controllers/mobile/order.mobile.controller'
+import { cancelOrder as cancelarEnLaTpv, mergeOrders as unirEnLaTpv } from '@/controllers/tpv/order-table.tpv.controller'
+import { syncIntents } from '@/controllers/mobile/sync.mobile.controller'
+import { firmarAutorTpv } from '@/security'
+import { createManualPayment } from '@/services/dashboard/manualPayment.service'
+import { cancelarCuentaSinCobrar, settleOrder } from '@/services/dashboard/order.dashboard.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
-import { applyOrderDiscount, mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { previaDelCanjeEnCuenta, redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
+import {
+  applyOrderDiscount,
+  cancelOrderInTransaction,
+  mergeOrders,
+  payCashOrder,
+  splitOrderItems,
+} from '@/services/mobile/order.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import { apartadosDeCupones } from '@/services/shared/aplicacionDelDescuento'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
+import { sePuedeQuitarElCliente } from '@/services/shared/ligaDeClienteEnVenta'
 import { applyCouponCode } from '@/services/tpv/discount.tpv.service'
 import { voidItems } from '@/services/tpv/order.tpv.service'
 import * as activityLog from '@/services/dashboard/activity-log.service'
+import * as candado from '@/services/shared/tableOrderLock'
+import type { TxConReintento } from '@/utils/serializableRetry'
 import {
   borrarLasMesas,
   cambiarCantidad,
@@ -40,6 +54,7 @@ import {
   recalcular,
   renglon,
   separarRefrescoYPozole,
+  tercera,
 } from '@tests/__helpers__/mesaSeparada'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
@@ -107,28 +122,6 @@ const filasQueQuedan = async (orderId: string) => ({
   combos: await prisma.orderPromotion.count({ where: { orderId } }),
 })
 const NADA = { descuentos: 0, cargos: 0, renglones: 0, combos: 0 }
-
-/** Otra cuenta de la misma mesa, sin descuento ni servicio, con un Postre de `pesos` (y una galleta de cortesía si se pide). */
-async function tercera(m: Mesa, pesos: number, { covers = 2, cortesia = false } = {}) {
-  const { id } = await prisma.order.create({
-    data: {
-      venueId: m.venueId,
-      tableId: m.tableId,
-      orderNumber: randomUUID(),
-      servedById: m.staffId,
-      covers,
-      subtotal: 0,
-      taxAmount: 0,
-      total: 0,
-      contratoDePrecio: 'IVA_INCLUIDO',
-    },
-    select: { id: true },
-  })
-  const postre = await renglon(id, 'Postre', pesos, 0, 40)
-  const galleta = cortesia ? await renglon(id, 'Galleta', 0, 0, 41, { isCortesia: true, unitPrice: 30 }) : null
-  await recalcular(id)
-  return { id, postre, galleta }
-}
 
 /** Un cupón de `pesos` de toda la cuenta, como lo pone la terminal. */
 async function cuponFijo(m: Mesa, orderId: string, pesos: number) {
@@ -365,13 +358,113 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
     expect(await foto(m.orderId)).toEqual(antes)
   })
 
-  it('deshacer con un pago en la nueva rechaza con el texto de abono de hoy', async () => {
+  it('juntar esa misma pareja con un pago en una sigue diciendo lo de siempre', async () => {
     const m = await mesa4()
     const nueva = await separarRefrescoYPozole(m)
-    await payCashOrder(m.venueId, nueva, { amount: 5000, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
-    await expect(deshacer(m, nueva)).rejects.toMatchObject({
+    await abonar(m, nueva)
+    await expect(juntar(m, m.orderId, nueva)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La cuenta origen ya tiene pagos; no se puede fusionar',
+      message: 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.',
+    })
+  })
+
+  const abonar = (m: Mesa, orderId: string) =>
+    payCashOrder(m.venueId, orderId, { amount: 5000, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
+  const CON_ABONO = 'Una de las dos cuentas ya tiene pagos: cobra lo que falte de cada una por separado.'
+  const yaNo = (que: string) => `La otra cuenta ya se ${que}: esta separación ya no se puede deshacer.`
+  const enSuMesa = (m: Mesa, nueva: string) => ({
+    destino: { tableId: m.tableId },
+    origenes: [{ orderId: nueva, tableId: m.tableId }],
+  })
+  const cobrar = async (m: Mesa, orderId: string) =>
+    payCashOrder(m.venueId, orderId, {
+      amount: Math.round((await total(orderId)) * 100),
+      tip: 0,
+      staffId: m.staffId,
+      idempotencyKey: randomUUID(),
+    })
+
+  // Nadie la movió de mesa: decía «Esa cuenta cambió de lugar; vuelve a elegirla.» (o «La cuenta destino ya está cerrada»).
+  it.each<[string, (m: Mesa, nueva: string) => Promise<unknown>, message: string]>([
+    ['cobraron la original', m => cobrar(m, m.orderId), yaNo('cobró')],
+    ['abonaron a la original', m => abonar(m, m.orderId), CON_ABONO],
+    ['abonaron a la nueva', (m, nueva) => abonar(m, nueva), CON_ABONO],
+    [
+      'abonaron a la original y su cabecera todavía no lo dice',
+      async m => {
+        await abonar(m, m.orderId)
+        await prisma.order.update({ where: { id: m.orderId }, data: { paymentStatus: 'PENDING', paidAmount: 0 } })
+      },
+      CON_ABONO,
+    ],
+    ['cobraron la nueva', (m, nueva) => cobrar(m, nueva), yaNo('cobró')],
+    ['cancelaron la original', m => prisma.order.update({ where: { id: m.orderId }, data: { status: 'CANCELLED' } }), yaNo('cerró')],
+    ['juntaron la original con otra', async m => juntar(m, (await tercera(m, 100)).id, m.orderId), yaNo('cerró')],
+  ])('si ya %s, deshacer dice eso por todas las puertas, una vez, y no mueve nada', async (_que, cerrar, message) => {
+    const m = await mesa4({ conCupon: false }) // con cupón, la original no se junta con otra
+    await prisma.venue.update({ where: { id: m.venueId }, data: { status: 'TRIAL' } }) // la cola, sin candados de plan
+    const nueva = await separarRefrescoYPozole(m)
+    await cerrar(m, nueva)
+    const antes = [await foto(m.orderId), await foto(nueva)]
+    const code = 'SEPARACION_COBRADA'
+    const rechazo = { status: 409, body: { code, message } }
+    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true }
+    const esperado = enSuMesa(m, nueva)
+
+    for (const donde of [{}, { esperado }]) {
+      expect(await post(unirEnLaTpv, m, m.orderId, { ...body, ...donde })).toMatchObject(rechazo)
+      expect(await post(unirEnElPos, m, m.orderId, { ...body, ...donde })).toMatchObject(rechazo)
+      const intent = {
+        id: randomUUID(),
+        type: 'MERGE_ORDERS' as const,
+        payload: { orderId: m.orderId, sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, ...donde },
+      }
+      const subir = async () =>
+        (
+          await processIntents({
+            venueId: m.venueId,
+            staffId: m.staffId,
+            deviceId: 'caja-1',
+            intents: [intent],
+            authorizeIntent: () => true,
+          })
+        )[0]
+      expect(await subir()).toMatchObject({ status: 'REJECTED', errorCode: code, message })
+      expect(await subir()).toMatchObject({ status: 'REJECTED', errorCode: code }) // decidido: no vuelve a la fila
+    }
+    // Con la llave del toque, el recibo contesta lo mismo aunque la app repita.
+    const conRecibo = { ...body, esperado, httpOperation: llaveDelToque() }
+    const primera = await post(unirEnElPos, m, m.orderId, conRecibo)
+    expect(primera).toMatchObject({ status: 409, body: { code, message, httpOperation: { outcome: 'REJECTED' } } })
+    expect(await post(unirEnElPos, m, m.orderId, conRecibo)).toEqual(primera)
+    expect([await foto(m.orderId), await foto(nueva)]).toEqual(antes)
+  })
+
+  it('si la cobran justo mientras deshacer espera su turno, también dice que ya se cobró', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await cobrar(m, m.orderId)
+    // El candado encontró la cuenta distinta de como la leyó al empezar.
+    jest.spyOn(candado, 'lockTableOrderScope').mockRejectedValueOnce(new candado.OrderTableTopologyChanged())
+    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, esperado: enSuMesa(m, nueva) }
+    expect(await post(unirEnElPos, m, m.orderId, body)).toEqual({
+      status: 409,
+      body: { code: 'SEPARACION_COBRADA', message: yaNo('cobró') },
+    })
+  })
+
+  it('si de verdad la movieron de mesa, deshacer sigue diciendo que cambió de lugar', async () => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    const mesa9 = await prisma.table.create({
+      data: { venueId: m.venueId, number: '9', capacity: 4, qrCode: randomUUID() },
+      select: { id: true },
+    })
+    await prisma.order.update({ where: { id: m.orderId }, data: { tableId: mesa9.id } })
+    const body = { sourceOrderId: nueva, porCuenta: true, deshacerSeparacion: true, esperado: enSuMesa(m, nueva) }
+    expect(await post(unirEnElPos, m, m.orderId, body)).toEqual({
+      status: 409,
+      body: { code: 'ORDER_MOVED', message: 'Esa cuenta cambió de lugar; vuelve a elegirla.' },
     })
   })
 
@@ -416,6 +509,134 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
     await cerveza(m.venueId, otra)
     expect(await subir(true, otra)).toMatchObject({ status: 'REJECTED', errorCode: 'SEPARACION_CAMBIO', message: CAMBIO.message })
     expect(await subir(true, (await tercera(m, 10)).id)).toMatchObject({ status: 'REJECTED', errorCode: 'SEPARACION_NO_ES_ESTA_PAREJA' })
+  })
+})
+
+describe('La cajera tiene abierta «Mesa 4 - 2» y otra tablet ya la deshizo', () => {
+  it.each<[que: string, code: string, tocar: (m: Mesa, cuenta: string) => Promise<unknown>]>([
+    [
+      'cobrar en efectivo',
+      'ORDER_CANCELLED_NO_NEW_CHARGE',
+      (m, cuenta) => payCashOrder(m.venueId, cuenta, { amount: 12_870, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() }),
+    ],
+    ['mandar una ronda', 'ORDER_CANCELLED_NO_EDIT', (m, cuenta) => cerveza(m.venueId, cuenta)],
+    ['poner un cupón', 'ORDER_CANCELLED_NO_EDIT', (m, cuenta) => applyCouponCode(m.venueId, cuenta, 'DIEZ', undefined)],
+  ])('%s le dice dónde seguir, no que abra otra; en una cancelada o borrada, lo de siempre', async (_que, code, tocar) => {
+    const m = await mesa4()
+    const nueva = await separarRefrescoYPozole(m)
+    await deshacer(m, nueva)
+    const message = 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.'
+    await expect(tocar(m, nueva)).rejects.toMatchObject({ statusCode: 400, code, message })
+
+    for (const status of ['CANCELLED', 'DELETED'] as const) {
+      const { id } = await tercera(m, 100)
+      await prisma.order.update({ where: { id }, data: { status } })
+      await expect(tocar(m, id)).rejects.toMatchObject({ statusCode: 400, code, message: 'Esta cuenta está cancelada, abre una nueva.' })
+    }
+  })
+})
+
+describe('Ninguna puerta dice «cancelada» de una cuenta que se juntó', () => {
+  const YA_SE_JUNTO = 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.'
+  /** Lo que lee la persona: el motivo si no se pudo, o «listo». */
+  const queDice = (intento: Promise<unknown>): Promise<string> =>
+    intento.then(
+      r => (r as { error?: string; reason?: string } | null)?.error ?? (r as { reason?: string } | null)?.reason ?? 'listo',
+      e => (e as Error).message,
+    )
+  async function lasDos() {
+    const m = await mesa4()
+    await prisma.venue.update({ where: { id: m.venueId }, data: { status: 'TRIAL' } }) // la cola, sin candados de plan
+    const juntada = await separarRefrescoYPozole(m)
+    await deshacer(m, juntada)
+    const { id: cancelada } = await tercera(m, 100)
+    // La del panel no es de mesa: las de mesa se cancelan en el POS.
+    await prisma.order.updateMany({ where: { id: { in: [juntada, cancelada] } }, data: { tableId: null } })
+    await prisma.order.update({ where: { id: cancelada }, data: { status: 'CANCELLED' } })
+    return { m, juntada, cancelada }
+  }
+  /** Lo que contesta un controlador, por `res` o por `next`. */
+  const porHttp = async (
+    puerta: (...args: Parameters<typeof cancelarEnElPos>) => Promise<unknown>,
+    m: Mesa,
+    orderId: string,
+    body: object = {},
+  ) => {
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), setHeader: jest.fn() }
+    const req = { params: { venueId: m.venueId, orderId }, body, authContext: { userId: m.staffId } }
+    let error: unknown
+    await puerta(req as unknown as Request, res as unknown as Response, e => (error = e))
+    if (error) throw error
+    if (res.status.mock.calls[0][0] !== 200) throw new Error(res.json.mock.calls[0][0].message)
+  }
+  const porLaCola = async (m: Mesa, orderId: string) => {
+    const [ack] = await processIntents({
+      venueId: m.venueId,
+      staffId: m.staffId,
+      deviceId: 'tableta-1',
+      intents: [{ id: randomUUID(), type: 'CANCEL_ORDER', payload: { orderId } }],
+      authorizeIntent: () => true,
+    })
+    if (ack.status !== 'ACKED') throw new Error(ack.message)
+  }
+
+  it.each<[puerta: string, cancelar: (m: Mesa, orderId: string) => Promise<unknown>, repetida: string]>([
+    ['la terminal', (m, id) => porHttp(cancelarEnLaTpv, m, id), 'listo'],
+    ['un POS viejo', (m, id) => porHttp(cancelarEnElPos, m, id), 'listo'],
+    [
+      'un POS viejo que guarda su operación',
+      (m, id) => porHttp(cancelarEnElPos, m, id, { httpOperation: { version: 1, id: randomUUID(), deviceId: randomUUID() } }),
+      'listo',
+    ],
+    ['la cola', porLaCola, 'listo'],
+    [
+      'el panel y el MCP',
+      (m, id) => cancelarCuentaSinCobrar(m.venueId, id, 'La abrí por error', m.staffId),
+      'Esta cuenta ya estaba cancelada.',
+    ],
+  ])('🔴 «Cancelar cuenta» desde %s: no contesta «cancelada» de algo que se sigue cobrando en la otra', async (_p, cancelar, repetida) => {
+    const { m, juntada, cancelada } = await lasDos()
+    expect([await queDice(cancelar(m, juntada)), await queDice(cancelar(m, cancelada))]).toEqual([YA_SE_JUNTO, repetida])
+    expect(await total(m.orderId)).toBe(247.5)
+  })
+
+  it('lo que cancela el sistema (una cita, la limpieza) no truena porque su cuenta se juntó', async () => {
+    const { m, juntada } = await lasDos()
+    const r = await prisma.$transaction(tx =>
+      cancelOrderInTransaction(tx as TxConReintento, m.venueId, juntada, 'Cita cancelada', m.staffId),
+    )
+    expect(r.yaEstabaCancelada).toBe(true)
+  })
+
+  const SIN_PUNTOS = 'Esta venta está cancelada: no se pueden canjear puntos.'
+  it.each<[que: string, hacer: (m: Mesa, orderId: string) => Promise<unknown>, cancelada: string]>([
+    ['🔴 liquidarla en el panel', (m, id) => settleOrder(m.venueId, id), 'Esta cuenta está cancelada, abre una nueva.'],
+    [
+      '🔴 registrarle un pago en el panel',
+      (m, id) => createManualPayment(m.venueId, m.staffId, { orderId: id, amount: '10', method: 'CASH', source: 'AVOQADO' } as never),
+      'No se puede registrar un pago en una orden cancelada o eliminada',
+    ],
+    [
+      '🔴 ver cuántos puntos se le pueden usar',
+      async (m, id) => {
+        const { id: clienta } = await prisma.customer.create({ data: { venueId: m.venueId, firstName: 'Clienta' } })
+        return previaDelCanjeEnCuenta(m.venueId, clienta, id, 10)
+      },
+      SIN_PUNTOS,
+    ],
+    [
+      'usarle puntos',
+      (m, id) => redeemPointsToOrder(m.venueId, id, m.staffId, 10, m.staffId),
+      'Esta cuenta está cancelada, abre una nueva.',
+    ],
+    [
+      '🔴 quitarle el cliente',
+      (m, id) => sePuedeQuitarElCliente(prisma, { venueId: m.venueId, orderId: id }),
+      'Esta venta está cancelada: ya no se le cambia el cliente.',
+    ],
+  ])('%s: dice dónde seguir; de una cancelada, lo de siempre', async (_que, hacer, texto) => {
+    const { m, juntada, cancelada } = await lasDos()
+    expect([await queDice(hacer(m, juntada)), await queDice(hacer(m, cancelada))]).toEqual([YA_SE_JUNTO, texto])
   })
 })
 
@@ -735,5 +956,73 @@ describe('sin el campo, lo de siempre', () => {
     await expect(juntar(m, c.id, a.id)).rejects.toMatchObject({
       message: 'Quita los cobros por servicio de la cuenta origen antes de fusionarla.',
     })
+  })
+})
+
+// hz:14c40593:D7: la terminal sube su cola con la sesión de quien está ADENTRO; cada operación trae la firma de quien la hizo.
+describe('Lo que se hizo sin internet en la terminal y lo sube la sesión de otra persona', () => {
+  const SERIAL = 'AVQD-PRUEBA-1'
+  /** La Mesa 4 con un MESERO (puede separar) y un HOST (no puede). `sube`: el lote por el controlador, con la firma de quien lo hizo. */
+  async function mesaDeDos() {
+    const m = await mesa4()
+    await prisma.venue.update({ where: { id: m.venueId }, data: { status: 'TRIAL' } }) // la cola, sin candados de plan
+    const persona = async (role: 'WAITER' | 'HOST') => {
+      const { id } = await prisma.staff.create({
+        data: { email: `${randomUUID()}@staff.test`, firstName: role, lastName: 'Prueba', active: true },
+      })
+      await prisma.staffVenue.create({ data: { venueId: m.venueId, staffId: id, role, active: true } })
+      return id
+    }
+    const [mesero, host] = [await persona('WAITER'), await persona('HOST')]
+    const sube = async (sesion: string, hizo: string, operaciones: Array<[type: string, payload: object]>) => {
+      const firmaDeAutor = firmarAutorTpv({ staffId: hizo, venueId: m.venueId, terminalSerialNumber: SERIAL })
+      const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
+      const intents = operaciones.map(([type, payload]) => ({ id: randomUUID(), type, payload, firmaDeAutor }))
+      const authContext = { userId: sesion, venueId: m.venueId, terminalSerialNumber: SERIAL }
+      const req = { params: { venueId: m.venueId }, body: { deviceId: 'terminal-1', intents }, authContext }
+      await syncIntents(req as unknown as Request, res as unknown as Response)
+      return (res.json.mock.calls[0][0].data as Array<{ status: string; errorCode?: string }>).map(a => a.errorCode ?? a.status)
+    }
+    const K = `llave-${randomUUID()}`
+    const separar: [string, object] = [
+      'SPLIT_ORDER',
+      { orderId: m.orderId, itemRefs: [{ id: m.refresco }, { id: m.pozole }], newLocalOrderId: K },
+    ]
+    const deshacer: [string, object] = [
+      'MERGE_ORDERS',
+      { orderId: m.orderId, sourceLocalOrderId: K, porCuenta: true, deshacerSeparacion: true },
+    ]
+    return { m, mesero, host, sube, K, separar, deshacer }
+  }
+  const autores = async (venueId: string) =>
+    new Set((await prisma.posSyncIntent.findMany({ where: { venueId }, select: { staffId: true }, take: 20 })).map(i => i.staffId))
+
+  it('el MESERO separa y deshace, y lo sube quien no puede separar: se revisa con el permiso del MESERO y queda a su nombre', async () => {
+    const { m, mesero, host, sube, separar, deshacer } = await mesaDeDos()
+    const bitacora = jest.spyOn(activityLog, 'logAction')
+    expect(await sube(host, mesero, [separar, deshacer])).toEqual(['ACKED', 'ACKED'])
+    expect(await total(m.orderId)).toBe(247.5)
+    expect(await autores(m.venueId)).toEqual(new Set([mesero]))
+    await new Promise(setImmediate)
+    const deshizo = bitacora.mock.calls.map(([nota]) => nota).filter(n => n.venueId === m.venueId && n.action === 'ORDERS_MERGED')
+    expect(deshizo).toEqual([expect.objectContaining({ staffId: mesero, data: expect.objectContaining({ deshacerSeparacion: true }) })])
+  })
+
+  it('al revés, el permiso no se presta: lo que deshizo quien no puede no entra porque lo suba el MESERO', async () => {
+    const { m, mesero, host, sube, separar, deshacer } = await mesaDeDos()
+    expect(await sube(mesero, mesero, [separar])).toEqual(['ACKED'])
+    expect(await sube(mesero, host, [deshacer])).toEqual(['PERMISSION_DENIED'])
+    expect(await total(m.orderId)).toBe(118.8)
+  })
+
+  it('el efectivo que el MESERO cobró de una cuenta que otra tablet deshizo cae en «Mesa 4» a nombre del MESERO', async () => {
+    const { m, mesero, host, sube, K, separar } = await mesaDeDos()
+    expect(await sube(mesero, mesero, [separar])).toEqual(['ACKED'])
+    await deshacer(m, (await prisma.order.findFirstOrThrow({ where: { venueId: m.venueId, id: { not: m.orderId } } })).id)
+    expect(await sube(host, mesero, [['PAY_CASH', { localOrderId: K, amountCents: 12_870, idempotencyKey: randomUUID() }]])).toEqual([
+      'ACKED',
+    ])
+    const pagos = await prisma.payment.findMany({ where: { orderId: m.orderId }, select: { amount: true, processedById: true }, take: 5 })
+    expect(pagos.map(p => [Number(p.amount), p.processedById])).toEqual([[128.7, mesero]])
   })
 })

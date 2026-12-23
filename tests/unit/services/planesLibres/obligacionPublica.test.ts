@@ -19,6 +19,7 @@ const ob = (o: Partial<ObligacionDeCobro> = {}): ObligacionDeCobro => ({
   importeCents: 57884,
   seCobraEl: seCobra,
   hasta: new Date('2027-01-18T06:00:00.000Z'),
+  sigueHasta: seCobra,
   estado: 'AL_DIA',
   stripeSubscriptionId: 'sub_secreta',
   ...o,

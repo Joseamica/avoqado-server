@@ -6,7 +6,8 @@
  * Antes: el reenvío chocaba con el rechazo de la cuenta («Esta cuenta está cancelada, abre una nueva.») o del dueño de la mesa, y la
  * ronda salía en «Acciones rechazadas» aunque el producto ya estaba en la cuenta; si el mesero la capturaba otra vez, se cobraba doble.
  * Ahora: si la ronda está ENTERA en el negocio (cada llave en alguna cuenta o anulada después, cada combo con su instancia), se
- * confirma sin escribir, como ya hace la huella de la cola. Si falta una pieza, o la ronda nunca llegó, se rechaza como antes.
+ * confirma sin escribir, como ya hace la huella de la cola. Si falta una pieza, o la ronda nunca llegó, se rechaza como antes; menos
+ * sobre una cuenta que se JUNTÓ, donde sigue a sus productos con las reglas de esa otra cuenta (S7, hz:14c40593:D4).
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
@@ -265,18 +266,36 @@ describe('hz:ad478f92:D2 · la ronda repetida que ya está guardada no se rechaz
     expect(await prisma.orderItem.count({ where: { orderId: separada, externalId: `sync:${r}:0` } })).toBe(1)
   })
 
+  /** Juntar pide productos en el origen: la cuenta trae una ronda anterior, y la que se reenvía es OTRA, que nunca llegó. */
+  async function rondaQueNuncaLlego(duenoDeB: string) {
+    const { a } = await rondaGuardadaConRed()
+    const b = (await assignTable(venueId, await mesa(), duenoDeB, 2)).order.id
+    await mergeOrders(venueId, b, a, caja)
+    const r = randomUUID()
+    return { a, b, r, reenviar: () => replay([reenvio(r, a, [{ productId: cafe, quantity: 1, externalId: `sync:${r}:0` }])]) }
+  }
+
+  it('la ronda NUNCA llegó y la cuenta ya está juntada: entra donde están sus productos, una sola vez (S7, hz:14c40593:D4)', async () => {
+    const { a, b, r, reenviar } = await rondaQueNuncaLlego(mesera)
+
+    const [ack] = await reenviar()
+
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: a, cuentaAparte: { orderId: b, total: 80 } } })
+    expect(await copias(`sync:${r}:0`)).toBe(1)
+    expect(await fotoDe(b)).toMatchObject({ total: 80, renglones: 2 })
+    expect(await fotoDe(a)).toMatchObject({ status: 'CANCELLED', renglones: 0 })
+  })
+
   describe('lo que se sigue rechazando como antes', () => {
-    it('la ronda NUNCA llegó y la cuenta ya está juntada: se rechaza («cuenta cancelada») y no escribe en ninguna', async () => {
-      // Juntar pide productos en el origen: la cuenta trae una ronda anterior, y la que se reenvía es OTRA, que nunca llegó.
-      const { a } = await rondaGuardadaConRed()
-      const b = (await assignTable(venueId, await mesa(), caja, 2)).order.id
-      await mergeOrders(venueId, b, a, caja)
-      const r = randomUUID()
+    it('la ronda NUNCA llegó y la cuenta se juntó con la de otro mesero: manda el candado del dueño de ésa', async () => {
+      const { b, r, reenviar } = await rondaQueNuncaLlego(otroMesero)
+      const antes = await fotoDe(b)
 
-      const [ack] = await replay([reenvio(r, a, [{ productId: cafe, quantity: 1, externalId: `sync:${r}:0` }])])
+      const [ack] = await reenviar()
 
-      expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'ORDER_CANCELLED_NO_EDIT' })
+      expect(ack).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
       expect(await copias(`sync:${r}:0`)).toBe(0)
+      expect(await fotoDe(b)).toEqual(antes)
     })
 
     it('mesa de otro mesero y la ronda llegó a medias (falta una pieza): el candado del dueño sigue', async () => {
