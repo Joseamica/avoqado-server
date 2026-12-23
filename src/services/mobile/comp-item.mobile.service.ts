@@ -25,6 +25,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { esEntero } from '../../lib/llavesDeCuenta'
 import { logAction } from '../dashboard/activity-log.service'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
@@ -235,13 +236,14 @@ export async function compWholeOrderInTransaction(
   if (!reason?.trim()) {
     throw new BadRequestError('reason es requerido para dar de cortesía')
   }
-  if (conPin && [conPin.version, conPin.hastaCentavos].some(n => !Number.isSafeInteger(n) || n < 0)) {
+  if (conPin && ![conPin.version, conPin.hastaCentavos].every(esEntero)) {
     throw new AutorizacionNoSirveError('NO_SIRVE', conPin.autorizacion.llave)
   }
 
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
   // Permisos 4e-5 (hz:1c2e2347:D7): la misma petición otra vez (se perdió la respuesta): ya se dio, así que contesta la cuenta de hoy sin
-  // escribir nada, aunque después haya cambiado o ya esté pagada.
+  // escribir nada, aunque después haya cambiado o ya esté pagada. Si después se CANCELÓ, contesta el 400 de cuenta cancelada (lo da el
+  // candado de arriba), que es verdad.
   if (conPin && (await pinGastadoEnSuLlave(tx, venueId, conPin.autorizacion))) {
     const { orderNumber, version, ...pesos } = await tx.order.findUniqueOrThrow({
       where: { id: orderId, venueId },

@@ -51,9 +51,12 @@ import {
   splitOrderItems,
   updateOrderDetails,
 } from '@/services/mobile/order.mobile.service'
+import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
 import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { comoJson, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import * as descuentosTpv from '@/services/tpv/discount.tpv.service'
 import * as ordenesTpv from '@/services/tpv/order.tpv.service'
+import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
 import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
 
 jest.setTimeout(120_000)
@@ -131,6 +134,7 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
     otro100 = await producto(100)
     producto300 = await producto(300)
     cargo10 = (await prisma.serviceCharge.create({ data: { venueId, name: 'Servicio', type: 'PERCENTAGE', value: 10 } })).id
+    await prisma.loyaltyConfig.create({ data: { venueId, active: true, redemptionRate: 0.01, minPointsRedeem: 100 } })
   })
 
   beforeEach(() => jest.clearAllMocks())
@@ -144,6 +148,11 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
     await prisma.payment.deleteMany({ where })
     await prisma.kdsOrder.deleteMany({ where })
     await prisma.order.deleteMany({ where })
+    await prisma.stampReward.deleteMany({ where })
+    await prisma.stampCard.deleteMany({ where })
+    await prisma.loyaltyTransaction.deleteMany({ where: { customer: where } })
+    await prisma.customer.deleteMany({ where })
+    await prisma.loyaltyConfig.deleteMany({ where })
     await prisma.serviceCharge.deleteMany({ where })
     await prisma.product.deleteMany({ where })
     await prisma.menuCategory.deleteMany({ where })
@@ -460,6 +469,114 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
         total: 0,
       })
       expect(await vista(id)).toEqual({ version: version + 1, centavos: 0 })
+    })
+
+    // Al regalar, el descuento de ese producto sale de la cuenta y lo que costó vuelve a la clienta ANTES de revisar el importe: todo en
+    // la misma transacción.
+    describe('un producto ya traía un premio o puntos de la clienta', () => {
+      const clienta = async (orderId: string) => {
+        const { id } = await prisma.customer.create({ data: { venueId, firstName: 'Clienta', loyaltyPoints: 1500 } })
+        await prisma.order.update({ where: { id: orderId }, data: { customerId: id } })
+        return id
+      }
+      /** Su saldo, sus movimientos de puntos y sus premios. */
+      const loSuyo = async (customerId: string) => ({
+        puntos: (await prisma.customer.findUniqueOrThrow({ where: { id: customerId } })).loyaltyPoints,
+        movimientos: await prisma.loyaltyTransaction.findMany({
+          where: { customerId },
+          orderBy: { id: 'asc' },
+          select: { type: true, points: true },
+        }),
+        premios: await prisma.stampReward.findMany({
+          where: { customerId },
+          select: { status: true, redeemedAt: true, orderDiscountId: true },
+        }),
+      })
+      const premioDeSellos = async (orderId: string, customerId: string) => {
+        const cartilla = await prisma.stampCard.create({
+          data: { customerId, venueId, cycle: 1, stampsRequired: 5, stampsEarned: 5, completedAt: new Date() },
+        })
+        const premio = await prisma.stampReward.create({
+          data: { stampCardId: cartilla.id, customerId, venueId, rewardType: 'FREE_PRODUCT', rewardLabel: 'Producto gratis' },
+        })
+        await redeemStampReward(venueId, orderId, premio.id, { origen: { tipo: 'PANEL' }, staffId: gerente.staffId })
+        return { regresa: { pointsRefunded: 0, stampRewardReturned: premio.id } }
+      }
+      /**
+       * 1,000 puntos por $10, con la fila puesta en UN producto (el molde de `cortesiaPendiente.mobile`): el canje de hoy es de toda la
+       * cuenta, y la cortesía todavía no lo regresa (deuda ya anotada, hz:a3cf9914:D13).
+       */
+      const puntos = async (orderId: string, customerId: string) => {
+        await redeemPointsToOrder(venueId, orderId, customerId, 1000, gerente.staffId)
+        const renglon = await renglonDe(orderId, producto100)
+        const { id } = await prisma.orderDiscount.findFirstOrThrow({ where: { orderId }, select: { id: true } })
+        await prisma.orderDiscount.update({
+          where: { id },
+          data: {
+            appliedToItemIds: [renglon],
+            reparto: comoJson(nuevoRepartoDirigido(10, { [renglon]: 100 }, { espejo: false })),
+          },
+        })
+        return { regresa: { pointsRefunded: 1000, stampRewardReturned: null } }
+      }
+
+      it.each<[string, typeof puntos | typeof premioDeSellos, { total: number; antes: object; despues: object }]>([
+        [
+          'un premio de sellos',
+          premioDeSellos,
+          {
+            total: 20000, // cubre el de $300
+            antes: { puntos: 1500, movimientos: [], premios: [expect.objectContaining({ status: 'REDEEMED' })] },
+            despues: { puntos: 1500, movimientos: [], premios: [{ status: 'PENDING', redeemedAt: null, orderDiscountId: null }] },
+          },
+        ],
+        [
+          'puntos canjeados',
+          puntos,
+          {
+            total: 49000,
+            antes: { puntos: 500, movimientos: [{ type: 'REDEEM', points: -1000 }], premios: [] },
+            despues: {
+              puntos: 1500,
+              movimientos: [
+                { type: 'REDEEM', points: -1000 },
+                { type: 'ADJUST', points: 1000 },
+              ],
+              premios: [],
+            },
+          },
+        ],
+      ])('%s: con un centavo menos nada se mueve; con el importe justo regresan UNA vez', async (_que, poner, espera) => {
+        const id = await cuenta()
+        const suya = await clienta(id)
+        const { regresa } = await poner(id, suya)
+        const { version, centavos } = await vista(id)
+        expect(centavos).toBe(espera.total)
+        const [fila] = await prisma.orderDiscount.findMany({ where: { orderId: id }, select: { id: true, name: true } })
+        const antes = await loSuyo(suya)
+        expect(antes).toEqual(espera.antes)
+        jest.clearAllMocks()
+
+        const corto = await pin(llaveDe(id, version, centavos - 1))
+        await rechazada(id, mesero.staffId, { autorizacion: corto, version, hastaCentavos: centavos - 1 }, CAMBIO)
+        expect(await loSuyo(suya)).toEqual(antes)
+
+        const pedido = await pedirPin(id)
+        const r = await regalar(id, mesero.staffId, pedido)
+        expect([r.status, r.body.data]).toEqual([200, expect.objectContaining({ itemsComped: 3, discountAmount: 0, total: 0 })])
+        expect(await prisma.orderDiscount.count({ where: { orderId: id } })).toBe(0)
+        expect(await loSuyo(suya)).toEqual(espera.despues)
+        expect(await bitacoras(id)).toEqual([
+          expect.objectContaining({
+            data: expect.objectContaining({ descuentosRetirados: [{ ...fila, ...regresa }], autorizadoPor: gerente.sv }),
+          }),
+        ])
+
+        // La misma petición otra vez (se perdió la respuesta) no los regresa dos veces.
+        expect((await regalar(id, mesero.staffId, pedido)).status).toBe(200)
+        expect(await loSuyo(suya)).toEqual(espera.despues)
+        expect(await bitacoras(id)).toHaveLength(1)
+      })
     })
 
     it('el total subió sin subir la versión (escrito directo en la base): 403 por importe y nada cambia', async () => {

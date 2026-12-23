@@ -19,7 +19,8 @@ export const llaveDeCobrarAjena = (orderId: string): string => `cuenta:cobrar-aj
 export const cuentaDeCobrarAjena = (llave: string | null | undefined): string | null =>
   /^cuenta:cobrar-ajena:(c[a-z0-9]{24})$/.exec(llave ?? '')?.[1] ?? null
 
-const esEntero = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 9_999_999_999
+/** Un entero ≥ 0 de a lo más 10 cifras: lo que cabe en una llave. */
+export const esEntero = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 9_999_999_999
 
 export const llaveDeCortesia = (orderId: string, version: unknown, hastaCentavos: unknown): string =>
   `cuenta:cortesia:${orderId}:${esEntero(version) && esEntero(hastaCentavos) ? `${version}:${hastaCentavos}` : 'sin-importe'}`
