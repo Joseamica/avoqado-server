@@ -91,6 +91,29 @@ describe('quitar un producto de una categoría', () => {
     expect(visiblesDe([menu.id], asignaciones, activas).visibleCategoryIds).toEqual(expect.arrayContaining([sin.id]))
   })
 
+  it('🔴 la «Sin categoría» nueva va AL FINAL: en la caja no sale antes que las que el dueño ya ordenó (hz:a9657299:D7)', async () => {
+    const { x, menu, cat, bbq, clasica, categoria } = await hamburguesas()
+    // El dueño ordenó su menú desde 1: Bebidas y luego Hamburguesas. Con orden 0, «Sin categoría» salía hasta arriba.
+    const bebidas = await categoria('Bebidas')
+    await prisma.menuCategoryAssignment.create({ data: { menuId: menu.id, categoryId: bebidas.id, displayOrder: 1 } })
+    await prisma.menuCategory.update({ where: { id: bebidas.id }, data: { displayOrder: 1 } })
+    await prisma.menuCategoryAssignment.updateMany({ where: { menuId: menu.id, categoryId: cat.id }, data: { displayOrder: 2 } })
+    await prisma.menuCategory.update({ where: { id: cat.id }, data: { displayOrder: 2 } })
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    const [sin] = await sinCategoria(x.venueId)
+    const enOrden = [bebidas.id, cat.id, sin.id]
+    expect((await listMenus(x.venueId)).menus.find(m => m.id === menu.id)?.categoryIds).toEqual(enOrden) // Mesas
+    expect((await getMenus(x.venueId)).find(m => m.id === menu.id)!.categories.map(c => c.categoryId)).toEqual(enOrden) // la terminal
+    const todas = await prisma.menuCategory.findMany({
+      where: { venueId: x.venueId },
+      orderBy: { displayOrder: 'asc' },
+      select: { id: true },
+    })
+    expect(todas.map(c => c.id)).toEqual(enOrden) // «Cobrar» y el panel ordenan por la categoría
+  })
+
   it('🔴 queda en la bitácora y los aparatos se enteran de las dos categorías', async () => {
     const { x, cat, bbq, clasica } = await hamburguesas()
     const escrito = jest.spyOn(bitacora, 'logAction')
