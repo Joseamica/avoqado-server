@@ -68,6 +68,8 @@ const LECTORES: Record<string, Decision> = {
   'services/superadmin/creditAssessment.service.ts': APARTE,
   'services/superadmin/dashboard.service.ts': APARTE,
   'services/tpv/refund.tpv.service.ts': APARTE,
+  'services/reservation/createOrderFromReservation.ts':
+    'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo ya pagado baja el saldo (hz:97e5caff:D1)',
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
   // hz:433063d4:D18: los dos leen sólo cuentas con renglón de paquete, y ese renglón nace sólo en un folio de la tienda, que no lleva
   // reserva (el anticipo lo escribe sólo la llegada de SU reserva, y `reasignarCobro` no lo mueve a otra cuenta).
