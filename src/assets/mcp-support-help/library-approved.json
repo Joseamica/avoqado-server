@@ -271,7 +271,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/registrar-merma": {
-      "sha256": "835361e936199f2f290b6f532e756c535894732fbe8fe41348b4859fbfc23f57",
+      "sha256": "1c6a1cb47f7160bad92c3cd106ceb967b7af9c2573e6bf002e1667a6ce48a6ea",
       "requiredPermissions": [
         "inventory:log-waste"
       ]
@@ -2029,7 +2029,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/registrar-merma": {
-      "sha256": "4b2ad5f0f6e4a309bcd3a1ca667e030e39d41b39e9883841eda59f002726c78d",
+      "sha256": "d555254bb45f7cfb3d2eb441307f7e041db6219f559618e58b47e8a1ebcdff6c",
       "requiredPermissions": [
         "inventory:log-waste"
       ]

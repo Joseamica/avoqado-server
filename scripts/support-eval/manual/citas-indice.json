@@ -1090,7 +1090,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -1226,7 +1226,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -1777,6 +1777,10 @@
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
       },
       {
+        "pagina": "android/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
+      },
+      {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
@@ -1803,6 +1807,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "windows/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -2310,7 +2318,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/inventario/transferencias",
@@ -2346,7 +2354,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/transferencias",
@@ -2618,21 +2626,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/data/PendingWasteDao.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/data/WasteSyncCoordinator.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt": [
@@ -2642,7 +2650,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -2650,47 +2658,47 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/domain/WasteReason.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteViewModel.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/presentation/PendingWasteScreen.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/EstadoDePantallasDeCocina.kt": [
@@ -3737,6 +3745,10 @@
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
+        "pagina": "android/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
+      },
+      {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
         "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
@@ -3759,6 +3771,10 @@
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
+      },
+      {
+        "pagina": "windows/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -6312,7 +6328,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -6448,7 +6464,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -6526,7 +6542,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -6538,7 +6554,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -8056,7 +8072,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/inventario/transferencias",
@@ -8268,7 +8284,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/transferencias",
@@ -8739,8 +8755,16 @@
     ],
     "avoqado-android:avoqado-server/src/services/mobile/permission-override.mobile.service.ts": [
       {
+        "pagina": "android/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
         "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "windows/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -9286,7 +9310,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
