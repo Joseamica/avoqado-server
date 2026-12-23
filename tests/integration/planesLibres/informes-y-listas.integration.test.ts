@@ -245,6 +245,7 @@ describe('anuncios a «Gratis»', () => {
     expect(await a(['GRATIS', 'PREMIUM'])).toEqual(esperados)
     // Sin filtro de plan, a todas; y Pro y Premium siguen por su nivel de siempre.
     expect(await a([])).toHaveLength(CASOS.length)
+    // Con la marca, la columna la pone el conciliador.
     const [usaBasico] = venues.filter(id => casos.get(id)![0] === 'usa Básico')
     await prisma.venue.update({ where: { id: usaBasico }, data: { planTier: 'PRO' } })
     expect(await a(['PRO'])).toEqual(['usa Básico'])
@@ -261,6 +262,40 @@ describe('anuncios a «Gratis»', () => {
         take: 100,
       })
       expect(nombres(where.map(v => v.id))).toEqual(nombres(sql.map(v => v.id)))
+    }
+  })
+
+  // hz:126035cb:D12: `planTier` puede estar vacío (Premium regalado) o decir un plan que ya no tiene. Manda el plan que usa hoy.
+  it('🔴 lee el plan clásico que el negocio usa hoy, no la columna `planTier`', async () => {
+    const plan = async (code: 'PLAN_PRO' | 'PLAN_PREMIUM') =>
+      (await prisma.feature.upsert({ where: { code }, update: {}, create: { code, name: code, category: 'OPERATIONS', monthlyPrice: 1 } }))
+        .id
+    const [pro, premium] = [await plan('PLAN_PRO'), await plan('PLAN_PREMIUM')]
+    const con = async (featureId: string | null, planTier: PlanTier | null, endDate: Date | null = null) => {
+      const venueId = await conDuena({})
+      await prisma.venue.update({ where: { id: venueId }, data: { planTier } })
+      if (featureId) await prisma.venueFeature.create({ data: { venueId, featureId, monthlyPrice: 1, active: true, endDate } })
+      return venueId
+    }
+    const casos: Record<string, [string, PlanTier]> = {
+      [await con(null, null)]: ['sin plan', 'GRATIS'],
+      [await con(premium, null)]: ['Premium regalado, columna vacía', 'PREMIUM'],
+      [await con(pro, null, hoyMas(5))]: ['Pro en prueba, columna vacía', 'PRO'],
+      [await con(pro, 'PRO', hoyMas(-1))]: ['se le acabó la prueba y la columna sigue en Pro', 'GRATIS'],
+      [await con(null, 'PREMIUM')]: ['ya sin plan y la columna sigue en Premium', 'GRATIS'],
+      [await con(null, 'ENTERPRISE')]: ['Enterprise', 'ENTERPRISE'],
+      [await con(premium, 'ENTERPRISE')]: ['Enterprise con una fila Premium', 'ENTERPRISE'],
+    }
+    const targetVenueIds = Object.keys(casos)
+    for (const tier of ['GRATIS', 'PRO', 'PREMIUM', 'ENTERPRISE'] as const) {
+      const les = await resolveAudience({ audienceRoles: ['OWNER'], targetCategories: [], targetVenueIds, targetPlanTiers: [tier] })
+      expect({ tier, les: les.map(m => casos[m.venueId][0]).sort() }).toEqual({
+        tier,
+        les: Object.values(casos)
+          .filter(([, suyo]) => suyo === tier)
+          .map(([nombre]) => nombre)
+          .sort(),
+      })
     }
   })
 
@@ -320,7 +355,7 @@ describe('anuncios a «Gratis»', () => {
   })
 
   it('sin «Gratis» no revisa nada, y volver a publicar uno ya repartido tampoco', async () => {
-    const venue = await conDuena({ planTier: 'PRO' })
+    const venue = await conDuena({ planTier: 'PRO', foto: {} })
     const pasada = jest.spyOn(lector, 'estadosDelPlanPorLote')
     await expect(publishAnnouncement(await anuncio([venue], ['PRO']))).resolves.toMatchObject({ delivered: 1 })
     await expect(publishAnnouncement(await anuncio([venue], []))).resolves.toMatchObject({ delivered: 1 })
