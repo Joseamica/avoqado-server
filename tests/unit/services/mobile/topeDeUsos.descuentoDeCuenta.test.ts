@@ -50,6 +50,7 @@ function coincide(fila: Fila, where: Fila = {}): boolean {
   return Object.entries(where).every(([k, v]) => {
     // El negocio de la cuenta (`order: { venueId }`): el doble tiene un solo negocio; la integración lo prueba contra Postgres.
     if (k === 'order') return true
+    if (k === 'OR') return (v as Fila[]).some(rama => coincide(fila, rama))
     if (v !== null && typeof v === 'object' && !(v instanceof Date)) {
       if ('not' in v && v.not === null) return fila[k] != null
       if (typeof v.gt === 'string') return fila[k] > v.gt
@@ -119,6 +120,8 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
       const [orderId, discountId] = valores
       return [{ rebaja: descuentos.some(d => d.orderId === orderId && d.discountId === discountId && Number(d.amount) > 0) }]
     }
+    // Los usos que un cupón del mismo descuento apartó en una venta sin pagar, contados por aplicación (`apartadosDeCupones`).
+    if (sql.includes('count(DISTINCT COALESCE(od."aplicacionId"')) return [{ n: estado.apartados }]
     if (!strings.join('?').includes('FOR UPDATE')) throw new Error('doble en memoria: $queryRaw no soportado')
     const [orderId, venueId] = valores
     const o = ordenes.get(orderId)
@@ -183,8 +186,6 @@ function baseEnMemoria(catalogo: Record<string, Fila>) {
     return { ...d }
   })
   const estado: { apartados: number; filaOcupada?: boolean; etiquetarTruena?: boolean } = { apartados: 0 }
-  // Los usos que un cupón del mismo descuento apartó en una venta sin pagar.
-  prismaMock.orderDiscount.count.mockImplementation(async () => estado.apartados)
   return { descuentos, catalogo, estado, renglones, ordenes }
 }
 
@@ -536,11 +537,16 @@ describe('Codex r1 #4 / r2 #6: la cuenta vacía que se borra devuelve TODOS los 
       [SIN_TOPE]: descuento(SIN_TOPE, { currentUses: 0 }),
     })
     const filas = [
-      ...Array.from({ length: 201 }, (_, i) => ({ id: `od-${String(i).padStart(3, '0')}`, discountId: PROMO })),
-      { id: 'od-zzz', discountId: SIN_TOPE },
+      ...Array.from({ length: 201 }, (_, i) => ({ id: `od-${String(i).padStart(3, '0')}`, discountId: PROMO, usoContado: true })),
+      { id: 'od-zzz', discountId: SIN_TOPE, usoContado: true },
     ]
     prismaMock.orderDiscount.findMany.mockImplementation(async ({ where, take }: any) => {
-      expect(where).toMatchObject({ orderId: 'orden-vacia', order: { venueId: VENUE }, usoContado: true, discountId: { not: null } })
+      expect(where).toMatchObject({
+        orderId: 'orden-vacia',
+        order: { venueId: VENUE },
+        discountId: { not: null },
+        OR: [{ usoContado: true }, { aplicacionId: { not: null } }],
+      })
       return filas.filter(f => !where.id?.gt || f.id > where.id.gt).slice(0, take)
     })
 

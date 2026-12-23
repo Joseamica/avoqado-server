@@ -1014,7 +1014,8 @@ describe('S11 · cerrarFolioEnCeroEnTx: un folio que un beneficio deja en $0 se 
     expect(asesor).toBeGreaterThanOrEqual(0)
     expect(fila).toBeGreaterThan(asesor)
     expect(prismaMock.couponRedemption.create).toHaveBeenCalledWith({
-      data: { couponCodeId: 'cc1', orderId: 'ord1', customerId: 'cust1', amountSaved: D('100.00') },
+      data: { couponCodeId: 'cc1', orderId: 'ord1', customerId: 'cust1', amountSaved: D('100.00'), redeemedAt: expect.any(Date) },
+      select: { id: true },
     })
     expect(prismaMock.couponCode.update).toHaveBeenCalledWith({ where: { id: 'cc1' }, data: { currentUses: { increment: 1 } } })
     expect(prismaMock.discount.update).toHaveBeenCalledWith({ where: { id: 'd1' }, data: { currentUses: { increment: 1 } } })
