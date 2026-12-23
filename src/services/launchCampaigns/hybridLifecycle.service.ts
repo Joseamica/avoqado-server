@@ -13,7 +13,7 @@ import { reconcileHybridInvoice, vencerSuApunte } from './hybridDelivery.service
 import { revisarSaldoAFavor } from './hybridFundingGraph'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { endLapsedHybridContracts } from './hybridSeats'
-import { COMPRA_SIN_TERMINAR } from './launchCampaignEnums'
+import { COMPRA_SIN_TERMINAR, problemaDePago } from './launchCampaignEnums'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const unknown = () =>
@@ -408,9 +408,14 @@ export async function reconcileHybridBatch() {
     } catch (error) {
       // Un corte de Stripe trae `code` indefinido: sin código, como cuando no existe.
       const code = error instanceof Error && 'code' in error && error.code ? String(error.code) : 'HYBRID_RECONCILIATION_PENDING'
+      // Una devolución o disputa sigue abierta aunque la vuelta truene: no se pisa con el código de la falla.
+      const actual = await prisma.hybridPurchase.findUnique({ where: { id: row.id }, select: { lastIssue: true } })
       await prisma.hybridPurchase.update({
         where: { id: row.id },
-        data: { lastIssue: code, nextAttemptAt: new Date(Date.now() + Math.min(60, 2 ** Math.min(row.attemptCount, 6)) * 60000) },
+        data: {
+          lastIssue: problemaDePago(actual?.lastIssue) ?? code,
+          nextAttemptAt: new Date(Date.now() + Math.min(60, 2 ** Math.min(row.attemptCount, 6)) * 60000),
+        },
       })
       logger.warn('Hybrid purchase awaiting reconciliation', {
         venueId: row.venueId,
