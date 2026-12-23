@@ -6,7 +6,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { abrirCasos } from './abrirCasos'
-import { BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
+import { AVISO_DEL_MOTOR_SQL, BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
 import {
   ACCION_TARJETA_CONFIRMADA_TARDE,
   casoDeTarjetaTardia,
@@ -621,6 +621,8 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
  * UNA sola sucursal; si dan varias (afiliación compartida) o ninguna, «sin negocio», con su serial y comercio a la vista: una
  * sucursal adivinada puede ser la equivocada (Codex r2 #4 y r3 #1 de D1/D3). Se calcula en la MISMA consulta, sin un viaje por
  * aviso, así un lote grande no agota la transacción (Codex r3 #5). No se guardan los datos de la tarjeta.
+ * Los de una venta del MOTOR no entran (hz:4583764e:D3): su caso lo abre `conciliarAvisosDelMotor` (`avisoDelMotor.ts`) a los
+ * 30 min, con la misma llave y categoría.
  */
 export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'
 export const llaveDeBlumonHuerfano = (eventLogId: string) => `blumon-huerfano:${eventLogId}`
@@ -643,6 +645,7 @@ export async function abrirCasosDeAvisosBlumonHuerfanos(): Promise<number> {
          FROM "ProviderEventLog" e
          WHERE e.status = 'ERROR' AND e."errorReason" = $2 AND e."eventId" LIKE 'blumon-tpv-%'
            AND e."createdAt" >= (now() AT TIME ZONE 'utc') - make_interval(days => $1::int)
+           AND ${AVISO_DEL_MOTOR_SQL} IS NOT TRUE
            AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m WHERE m."stripeEventId" = $3 || e.id AND m.category = $4)
          ORDER BY e."createdAt", e.id
          LIMIT ${CASOS_POR_CORRIDA}
