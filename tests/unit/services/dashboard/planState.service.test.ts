@@ -1206,7 +1206,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     })
 
     it.each([
-      ['sigue viva', true, ['PAGAR_AHORA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'SUBE_A', 'QUITAR_TARJETA']],
+      ['sigue viva', true, ['PAGAR_AHORA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'QUITAR_TARJETA']],
       ['Stripe ya la canceló', false, ['PAGAR_CON_TARJETA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR', 'SUBE_A']],
     ])('su siguiente cobro tampoco pasó y %s: lo mismo que se ofrece con plan', async (_, viva, botones) => {
       jest.setSystemTime(TRAS_EL_FIN)
@@ -1520,13 +1520,17 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
   })
 
   // Ensayo de la prueba final (H4): «Elegir» sólo abría la compra con «Pagar con tarjeta» o «Sube a…»; los demás acababan en WhatsApp.
-  describe('(H4) puedeElegirOtroPlan: «Elegir» otro plan abre la compra', () => {
+  describe('(H4) puedeElegirOtroPlan: «Elegir» otro plan abre la compra, y «Sube a…» dice lo mismo', () => {
+    // Aunque haya probado una función de otro plan.
+    const PREMIUM = { planId: 'PREMIUM', planName: 'Premium' }
+    beforeEach(() => mockSube.mockResolvedValue(PREMIUM))
+
     it('lo que diga la regla de la compra, con la suscripción que reemplazaría; «Sube a…» pregunta con la misma', async () => {
       conSuscripcion()
       mockReemplaza.mockResolvedValue('sub_v2')
       for (const deja of [true, false]) {
         mockPuede.mockResolvedValue(deja)
-        expect((await estado()).puedeElegirOtroPlan).toBe(deja)
+        expect(await estado()).toMatchObject({ puedeElegirOtroPlan: deja, subeA: deja ? PREMIUM : null })
       }
       expect(mockPuede).toHaveBeenLastCalledWith(V, HOY, 'sub_v2')
       expect(mockSube).toHaveBeenLastCalledWith(V, HOY, ['sub_v2'])
@@ -1550,7 +1554,9 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       ],
     ])('no, aunque la regla la deje pasar: %s', async (_, sembrar) => {
       sembrar()
-      expect((await estado()).puedeElegirOtroPlan).toBe(false)
+      const e = await estado()
+      expect(e).toMatchObject({ puedeElegirOtroPlan: false, subeA: null })
+      expect(e.botones).not.toContain('SUBE_A')
     })
 
     it('la cobranza de Stripe ya canceló su renovación rechazada: lo que diga la regla', async () => {
@@ -1563,7 +1569,8 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       const normal = await estado()
       ;(logger.warn as jest.Mock).mockClear()
       mockPuede.mockRejectedValue(new Error('la base no contesta'))
-      expect(await estado()).toEqual({ ...normal, puedeElegirOtroPlan: false })
+      const botones = normal.botones!.filter(b => b !== 'SUBE_A')
+      expect(await estado()).toEqual({ ...normal, puedeElegirOtroPlan: false, subeA: null, botones })
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Tu plan:'), expect.objectContaining({ venueId: V }))
     })
   })

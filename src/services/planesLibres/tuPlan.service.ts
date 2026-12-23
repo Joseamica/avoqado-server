@@ -296,14 +296,13 @@ export async function loDeLaTarjeta(
     } catch (error) {
       logger.warn('Tu plan: «Elegir» otro plan va por «Hablar» (no se pudo leer si puede comprarlo)', { venueId, error })
     }
-  // Ola r7 (G; ronda 1, M3): otro plan no se compra sobre días pagados que la compra no reemplaza (409 PLAN_PAGADO_VIGENTE): lo decide
-  // la sugerencia con la regla de la compra y la misma suscripción que ella reemplazaría.
-  const subeA = soloQuitar
-    ? null
-    : await sugerenciaDeSubida(venueId, ahora, reemplaza ? [reemplaza] : []).catch(error => {
+  // «Sube a…» abre la misma compra que «Elegir»: sólo sale cuando «Elegir» se puede. Pregunta con la suscripción que reemplazaría.
+  const subeA = puedeElegirOtroPlan
+    ? await sugerenciaDeSubida(venueId, ahora, reemplaza ? [reemplaza] : []).catch(error => {
         logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
         return null
       })
+    : null
   const botones: BotonDeTuPlan[] = [
     ...(primero ? [primero] : []),
     ...(clabe && !cobrando ? (['TRANSFERENCIA'] as const) : []),
