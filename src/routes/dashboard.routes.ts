@@ -1569,15 +1569,26 @@ router.delete(
  *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
  *       - { name: fromDate, in: query, required: false, schema: { type: string, format: date } }
  *       - { name: toDate, in: query, required: false, schema: { type: string, format: date } }
+ *       - { name: page, in: query, required: false, description: "Con page, el rango son días completos del negocio y la respuesta trae la página, pagination y stats; sin él, reviews con todo el rango.", schema: { type: integer, minimum: 1 } }
+ *       - { name: pageSize, in: query, required: false, description: "Sólo con page.", schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+ *       - { name: ratings, in: query, required: false, description: "Sólo con page. Calificaciones separadas por comas, p. ej. 4,5.", schema: { type: string } }
+ *       - { name: sentiment, in: query, required: false, description: "Sólo con page.", schema: { type: string, enum: [positive, neutral, negative] } }
+ *       - { name: search, in: query, required: false, description: "Sólo con page. En el comentario o el nombre, sin acentos ni mayúsculas.", schema: { type: string } }
+ *       - { name: sort, in: query, required: false, description: "Sólo con page.", schema: { type: string, enum: [newest, oldest, highestRated, lowestRated, unresponded], default: newest } }
  *     responses:
  *       200:
- *         description: A list of reviews.
+ *         description: Las reseñas del rango (sin fechas, los últimos 7 días).
  *         content:
  *           application/json:
  *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/Review'
+ *               type: object
+ *               properties:
+ *                 reviews:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/Review'
+ *                 pagination: { type: object }
+ *                 stats: { type: object }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  */
