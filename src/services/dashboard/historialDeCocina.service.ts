@@ -226,7 +226,8 @@ export async function leerHistorialDeCocina(venueId: string, filtros: FiltrosDeH
       FROM renglones r WHERE r.envio IN (SELECT envio FROM pagina) GROUP BY r.envio
     )
     SELECT EXISTS (SELECT 1 FROM "PrintStation" WHERE "venueId" = ${venueId} AND "kitchenDisplaySince" IS NOT NULL) OR EXISTS (SELECT 1 FROM leidas)
-        OR EXISTS (SELECT 1 FROM "KdsOrder" WHERE "venueId" = ${venueId} AND "hadDisplay") AS "conPantalla", -- Borrar la estación borra también desde cuándo tuvo pantalla.
+        OR EXISTS (SELECT 1 FROM "KdsOrder" WHERE "venueId" = ${venueId} AND "hadDisplay") -- Borrar la estación borra también desde cuándo tuvo pantalla.
+        OR EXISTS (SELECT 1 FROM "KdsCancelledOrder" WHERE "venueId" = ${venueId} AND "hadDisplay") AS "conPantalla",
       (SELECT json_agg(json_build_object('id', e.est, 'name', e.name) ORDER BY e.name) FROM (SELECT DISTINCT m.est, COALESCE(s.name, m."stationName") AS name FROM marcadas m LEFT JOIN "PrintStation" s ON s.id = m.est WHERE m.dentro AND m.est IS NOT NULL) e) AS estaciones,
       (SELECT json_build_object('comandas', count(*), 'listas', count(*) FILTER (WHERE estado = 'LISTA'), 'canceladas', count(*) FILTER (WHERE estado = 'CANCELADA'),
           'enCocina', count(*) FILTER (WHERE estado = 'EN_COCINA'), 'enPapel', count(*) FILTER (WHERE estado = 'EN_PAPEL'), 'sinMarcar', count(*) FILTER (WHERE estado = 'SIN_MARCAR'), 'deGolpe', count(*) FILTER (WHERE de_golpe),

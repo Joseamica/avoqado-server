@@ -981,7 +981,8 @@ describe('lo que salió en papel porque la pantalla no contestó', () => {
 
 describe('qué comandas cuentan', () => {
   it('un negocio que nunca ha prendido una pantalla, aunque use tiempos: no hay nada que contar', async () => {
-    venueId = await negocio() // el otro, con su pantalla, no es éste
+    await cancelarLaCuenta(await comanda(undefined, { sinTiempos: true }))
+    venueId = await negocio() // el otro, con su pantalla y su cancelada, no es éste
     cocina = await estacion('Cocina', null)
     await comanda([{ nombre: 'Pasta', tiempo: SEGUNDO }])
     expect(await prisma.kdsOrder.count({ where: { venueId, hadDisplay: false } })).toBe(1)
@@ -1055,6 +1056,17 @@ describe('qué comandas cuentan', () => {
     await comanda(undefined, { entro: a('14:00', '2026-11-10') })
     await deleteStation(venueId, cocina, staffId)
     expect(await leer()).toMatchObject({ conPantalla: true, estaciones: [], rows: [], resumen: { comandas: 0 } })
+  })
+
+  it('y si de esa estación sólo le quedan canceladas, también', async () => {
+    await cancelarLaCuenta(await comanda(undefined, { entro: a('14:00', '2026-11-10'), sinTiempos: true }))
+    await deleteStation(venueId, cocina, staffId)
+    expect(await prisma.kdsOrder.count({ where: { venueId } })).toBe(0)
+    expect(await leer()).toMatchObject({ conPantalla: true, estaciones: [], rows: [], resumen: { comandas: 0 } })
+
+    // Las que se armaron sin pantalla (las de una plataforma siempre se arman) no dicen que la hubo.
+    await prisma.kdsCancelledOrder.updateMany({ where: { venueId }, data: { hadDisplay: false } })
+    expect(await leer()).toMatchObject({ conPantalla: false })
   })
 
   it('lo de otro negocio, nunca: ni en la lista, ni por folio, ni por su estación', async () => {
