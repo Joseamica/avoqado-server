@@ -777,6 +777,11 @@
       "loops": 0,
       "reason": "Tienda híbrida T9 y R13 (S9 v5): el bucle (≤ 10 páginas de SYNC_BATCH_SIZE folios, con cursor por id) abre una transacción POR folio; dentro toma la Order de ese folio y sólo escribe su OnlineOrder (CAS), sin retener ventas previas."
     },
+    "src/services/online-ordering/alLlegar/sinLlegada.ts#marcarSinLlegada#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:be9ff982:D1: el bucle (≤ SYNC_BATCH_SIZE pedidos) abre una transacción POR pedido; dentro toma la Order de ese pedido y sólo escribe su OnlineOrder (CAS) y la bitácora, sin retener ventas previas."
+    },
     "src/services/online-ordering/cancelledOrderSync.ts#cerrarCanceladasReleyendo#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,

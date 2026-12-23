@@ -75,15 +75,18 @@ function reply(res: Response, r: TransitionResult, accion: 'entregado' | 'listo'
       const { outcome: _o, status, ...marcas } = r
       const cerradoSinEntregar =
         status === OnlineOrderStatus.COMPLETED && Boolean(marcas.notPickedUpAt || marcas.refundRequestedAt || marcas.refundedAt)
+      // hz:be9ff982:D1: si llegó y el corte lo cerró, «no lo recogieron» es falso: se dice «Llegó · nadie marcó Entregado».
+      const llegoSinMarcar = Boolean(marcas.arrivedAt) && !marcas.refundRequestedAt && !marcas.refundedAt
       return res.status(409).json({
         success: false,
         code: cerradoSinEntregar ? 'ORDER_CLOSED_NOT_DELIVERED' : 'ORDER_STATE_CHANGED',
         status,
         ...marcas,
-        error: cerradoSinEntregar
-          ? CERRADO_SIN_ENTREGAR
-          : (mensajeNoSeEntrega(marcas, accion) ??
-            'El pedido ya cambió de estado (otro aparato, el cliente, la caja o el tiempo). Actualiza la bandeja.'),
+        error:
+          cerradoSinEntregar && !llegoSinMarcar
+            ? CERRADO_SIN_ENTREGAR
+            : (mensajeNoSeEntrega(marcas, accion) ??
+              'El pedido ya cambió de estado (otro aparato, el cliente, la caja o el tiempo). Actualiza la bandeja.'),
       })
     }
     case 'PAYMENT_REQUIRED':

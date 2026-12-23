@@ -6,7 +6,8 @@
  * Los simulacros (`jest.mock`) se quedan en cada archivo: jest los sube al principio de SU archivo y desde aquí no aplicarían a tiempo.
  * Los ayudantes leen los ids del mundo al llamarse (después del `beforeAll`), nunca al importarse.
  */
-import { Prisma } from '@prisma/client'
+import { Prisma, type OnlineOrderChargeStatus } from '@prisma/client'
+import cuid from 'cuid'
 import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import socketManager from '@/communication/sockets/managers/socketManager'
@@ -88,6 +89,107 @@ export function seguirSenalesDeCaja() {
     await new Promise(r => setImmediate(r))
     await Promise.allSettled(escrituras.splice(0))
   }
+}
+
+const HORA = 3_600_000
+/** El comercio con el que se cobró en línea: el cargo lo exige. Quien lo crea lo borra (antes que la sucursal). */
+export const comercioDePrueba = async (venueId: string, codigo: string) => {
+  const proveedor = await prisma.paymentProvider.create({ data: { code: codigo, name: codigo, type: 'PAYMENT_PROCESSOR' } })
+  const comercio = await prisma.ecommerceMerchant.create({
+    data: {
+      venueId,
+      businessName: codigo,
+      contactEmail: 'itest-pagado-al-llegar@example.test',
+      publicKey: cuid(),
+      secretKeyHash: cuid(),
+      providerId: proveedor.id,
+      providerCredentials: {},
+    },
+  })
+  return { comercioId: comercio.id, proveedorId: proveedor.id }
+}
+
+let nPagado = 0
+/** Un pedido pagado con tarjeta que espera su llegada, como lo deja el cobro: 2 × Flautas, $200, vigente una hora más. */
+export const pagadoEnEspera = async (
+  m: { venueId: string; productoP: string },
+  comercioId: string,
+  o: {
+    cargo?: OnlineOrderChargeStatus
+    /** Hace cuántas horas se pidió y se pagó. */
+    hace?: number
+    pedido?: Partial<Prisma.OnlineOrderUncheckedCreateWithoutOrderInput>
+    cuenta?: Partial<Prisma.OrderUncheckedCreateInput>
+  } = {},
+) => {
+  const { venueId } = m
+  const cargo = o.cargo ?? 'CAPTURED'
+  const cobrado = cargo === 'CAPTURED'
+  const createdAt = new Date(Date.now() - (o.hace ?? 0) * HORA)
+  const pickupDeadlineAt = new Date(Date.now() + HORA)
+  const orden = await prisma.order.create({
+    data: {
+      venueId,
+      orderNumber: `L${String(++nPagado).padStart(3, '0')}${cuid().slice(-4).toUpperCase()}`,
+      source: 'WEB',
+      type: 'PICKUP',
+      subtotal: 200,
+      taxAmount: 0,
+      total: 200,
+      status: cobrado ? 'COMPLETED' : 'PENDING',
+      paymentStatus: cobrado ? 'PAID' : 'PENDING',
+      paidAmount: cobrado ? 200 : 0,
+      remainingBalance: cobrado ? 0 : 200,
+      completedAt: cobrado ? createdAt : null,
+      createdAt,
+      ...o.cuenta,
+      items: {
+        create: {
+          productId: m.productoP,
+          productName: 'Flautas',
+          quantity: 2,
+          unitPrice: 100,
+          taxAmount: 0,
+          total: 200,
+          createdAt,
+          updatedAt: createdAt,
+        },
+      },
+      onlineOrder: {
+        create: {
+          venueId,
+          trackingToken: cuid(),
+          acceptDeadlineAt: createdAt,
+          paymentMode: 'CARD_ONLINE',
+          requiresAcceptance: false,
+          status: 'AWAITING_ARRIVAL',
+          pickupDeadlineAt,
+          createdAt,
+          ...o.pedido,
+        },
+      },
+    },
+    select: { id: true, orderNumber: true, onlineOrder: { select: { id: true } } },
+  })
+  await prisma.onlineOrderCharge.create({
+    data: {
+      venueId,
+      onlineOrderId: orden.onlineOrder!.id,
+      ecommerceMerchantId: comercioId,
+      idempotencyKey: cuid(),
+      trackingToken: cuid(),
+      customerPhone: '',
+      request: {},
+      requestHash: cuid(),
+      checkoutExpiresAt: pickupDeadlineAt,
+      platformFeeBps: 0,
+      applicationFeeCents: 0,
+      amount: 200,
+      status: cargo,
+      merchantSnapshot: {},
+    },
+  })
+  return { orderId: orden.id, folio: orden.orderNumber }
 }
 
 export interface OpcionesDelMundo {

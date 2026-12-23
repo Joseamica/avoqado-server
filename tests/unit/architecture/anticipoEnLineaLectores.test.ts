@@ -241,6 +241,7 @@ const LECTORES: Record<string, Decision> = {
   // El saldo de UNA cuenta lo cuenta igual; en el detalle del POS viaja en `pagadoEnLineaCents`, fuera de `payments` (la caja instalada
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
+  'services/moneyCases/pagadosSinLlegada.ts': 'IGUAL: neto de la cuenta de un pedido en línea; una llegada nunca es folio',
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
   'services/online-ordering/salida/ventaDevuelta.ts':
     'IGUAL: ¿la cuenta de un folio en línea se devolvió, toda o en parte? por su neto y sus reembolsos; una llegada nunca es folio',

@@ -329,11 +329,11 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
       const noSeEntrega =
         action === 'DELIVERED' || action === 'READY' ? mensajeNoSeEntrega(order, action === 'READY' ? 'listo' : 'entregado') : null
       if (noSeEntrega) {
-        const { notPickedUpAt, refundRequestedAt, refundedAt } = order
+        const { notPickedUpAt, arrivedAt, refundRequestedAt, refundedAt } = order
         return text({
           ok: false,
           status: order.status,
-          ...(notPickedUpAt ? { notPickedUpAt } : {}),
+          ...(notPickedUpAt ? { notPickedUpAt, ...(arrivedAt ? { arrivedAt } : {}) } : {}),
           ...(refundRequestedAt ? { refundRequestedAt } : {}),
           ...(refundedAt ? { refundedAt } : {}),
           error: noSeEntrega,

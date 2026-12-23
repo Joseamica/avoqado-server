@@ -686,6 +686,16 @@ describe('online_order_respond', () => {
       const r = parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED', confirm }))
       expect(r).toEqual({ ok: false, status: 'COMPLETED', notPickedUpAt: CORTE, error: expect.stringContaining('«No lo recogió»') })
     }
+    // hz:be9ff982:D1: el que llegó y nadie marcó «Entregado» lo dice, con la hora en que llegó.
+    const LLEGO = '2026-11-06T18:00:00.000Z'
+    mockGetInboxOrder.mockResolvedValue({ ...nadie, status: 'COMPLETED', notPickedUpAt: CORTE, arrivedAt: LLEGO })
+    expect(parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED', confirm: true }))).toEqual({
+      ok: false,
+      status: 'COMPLETED',
+      notPickedUpAt: CORTE,
+      arrivedAt: LLEGO,
+      error: expect.stringContaining('«Llegó · nadie marcó Entregado»'),
+    })
     // «Devuelto» (COMPLETED + refundedAt) y «Devolviendo…» (la reserva viva sobre uno listo) tampoco son éxito.
     mockGetInboxOrder.mockResolvedValue({ ...nadie, status: 'COMPLETED', notPickedUpAt: null, refundedAt: CORTE })
     expect(parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED', confirm: true }))).toEqual({

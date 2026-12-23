@@ -22,16 +22,23 @@ export const MENSAJE_ABRIR_DESDE_LA_CAJA =
   'Este pedido es con tarjeta en línea: se abre desde la caja (TPV o POS actualizados). No se aplicó nada.'
 
 /**
+ * hz:be9ff982:D1: cómo se lee un pedido que cerró el corte del día (`notPickedUpAt`). Si llegó y se preparó, «No lo recogió» es falso: sólo
+ * faltó tocar «Entregado».
+ */
+export const marcaDelCorte = (m: { arrivedAt?: Date | string | null }) => (m.arrivedAt ? 'Llegó · nadie marcó Entregado' : 'No lo recogió')
+
+/**
  * D661 (Task 4): por qué «Entregado» (o, Task 5, «Listo») no se aplica (la API y el MCP), según la marca más fuerte del pedido; `null`
  * sin marcas.
  */
 export function mensajeNoSeEntrega(
-  m: { notPickedUpAt?: string | null; refundRequestedAt?: string | null; refundedAt?: string | null },
+  m: { notPickedUpAt?: string | null; arrivedAt?: string | null; refundRequestedAt?: string | null; refundedAt?: string | null },
   accion: 'entregado' | 'listo' = 'entregado',
 ) {
   if (m.refundedAt) return `Este pedido ya se devolvió («Devuelto»): no se marca ${accion}. No se aplicó nada.`
   if (m.refundRequestedAt) return `Este pedido se está devolviendo: no se marca ${accion}. No se aplicó nada.`
-  if (m.notPickedUpAt) return `Este pedido se cerró como «No lo recogió» al terminar el día: no se marca ${accion}. No se aplicó nada.`
+  if (m.notPickedUpAt)
+    return `Este pedido se cerró como «${marcaDelCorte(m)}» al terminar el día: no se marca ${accion}. No se aplicó nada.`
   return null
 }
 

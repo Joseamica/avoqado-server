@@ -1,6 +1,7 @@
 import type { CronJob } from 'cron'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
+import { cerrarCobrosFallidos, marcarSinLlegada } from '../services/online-ordering/alLlegar/sinLlegada'
 import { announceCancelledElsewhere, cerrarCanceladasReleyendo } from '../services/online-ordering/cancelledOrderSync'
 import { EXPIRY_BATCH_SIZE } from '../services/online-ordering/constants'
 import {
@@ -50,6 +51,10 @@ interface OnlineOrderAcceptanceExpiryDependencies {
   soltarSalidas: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** Decisión 18 (T9b): folios en «Por entregar» cuyo día del negocio terminó pasan a «Entregado», después de lo anterior y antes de vencer. */
   cerrarFoliosDelDia: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
+  /** hz:be9ff982:D1: pagó «al llegar» y venció sin llegada: sólo se marca para el dueño; no cambia de estado. */
+  marcarSinLlegada: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
+  /** hz:be9ff982:D1: el «al llegar» cuya tarjeta falló con un cobro de terminal en duda; se rechaza cuando ya no hay dinero ni duda. */
+  cerrarCobrosFallidos: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** Shake al salir (hz:a5bfc2b4:D1): lo pedido para la salida de una clase, con la clase de hoy; el único que lo vence. */
   ajustarSalidas: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** R1/R49/R50: lo vencido sin un peso con la cuenta abierta (folios y «Mi equipo»). */
@@ -90,6 +95,8 @@ const defaults: OnlineOrderAcceptanceExpiryDependencies = {
   syncPaidFolios: (reloj, readEntry) => syncPaidFolios({}, reloj, readEntry),
   syncPaidClosedFolios: (reloj, readEntry) => syncPaidClosedFolios({}, reloj, readEntry),
   cerrarFoliosDelDia: (reloj, readEntry) => cerrarFoliosDelDiaTerminado({}, reloj, readEntry),
+  marcarSinLlegada: (reloj, readEntry) => marcarSinLlegada({}, reloj, readEntry),
+  cerrarCobrosFallidos: (reloj, readEntry) => cerrarCobrosFallidos({}, reloj, readEntry),
   ajustarSalidas,
   soltarSalidas,
   leerVencidos: leerPedidosVencidos,
@@ -189,6 +196,18 @@ export class OnlineOrderAcceptanceExpiryJob {
         await this.dependencies.cerrarFoliosDelDia(reloj, this.readEntry('online-order-acceptance-expiry.cerrarFoliosDelDia'))
       } catch (error) {
         logger.error('Online-order expiry: no se pudieron entregar los folios del día terminado (la pasada sigue)', { error })
+      }
+
+      // hz:be9ff982:D1: el pagado «al llegar» que venció (sólo se marca) y el que se quedó sin cobrar.
+      try {
+        await this.dependencies.marcarSinLlegada(reloj, this.readEntry('online-order-acceptance-expiry.marcarSinLlegada'))
+      } catch (error) {
+        logger.error('Online-order expiry: no se pudieron marcar los pedidos pagados sin llegada (la pasada sigue)', { error })
+      }
+      try {
+        await this.dependencies.cerrarCobrosFallidos(reloj, this.readEntry('online-order-acceptance-expiry.cerrarCobrosFallidos'))
+      } catch (error) {
+        logger.error('Online-order expiry: no se pudieron cerrar los pedidos cuya tarjeta falló (la pasada sigue)', { error })
       }
 
       // Shake al salir: después de lo pagado (un folio cobrado ya salió de «Por pagar») y antes de vencer.

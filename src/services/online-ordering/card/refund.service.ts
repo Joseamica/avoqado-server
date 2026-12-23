@@ -70,6 +70,7 @@ import { reverseStampForOrder } from '@/services/wallet/stampLedger.service'
 import { MAX_CART_LINES, PRINT_CLAIM_TTL_MS, tienePreparables } from '../constants'
 import { comandaAdmitida } from '../printClaim.service'
 import { emitOnlineOrderUpdated } from '../traySocket'
+import { marcaDelCorte } from './guards'
 import type { CardDraftRequest } from './draft.service'
 import { DEVOLUCION_ANOTADA, ENTREGABLE, YA_ENTREGADO, cerrarComoDevueltoEnTx } from './devuelto'
 import { chargeMerchant, isForeignStripeEvent } from './merchant'
@@ -222,7 +223,7 @@ async function terminarSinDevolver(
         title: 'No se pudo reembolsar un pedido a la tarjeta',
         // D661 (B3): un «No lo recogió» reservado por el papel sigue cerrado; sólo lo por entregar vuelve a «Por entregar».
         message: YA_ENTREGADO.includes(out.retirada.status)
-          ? `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido sigue como «No lo recogió»; si la clienta lo reclama, devuélvelo otra vez.`
+          ? `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido sigue como «${marcaDelCorte(out.retirada)}»; si la clienta lo reclama, devuélvelo otra vez.`
           : `El banco no aceptó el reembolso de $${pesos(row.amountCents)} del pedido ${out.retirada.orderNumber}: no se devolvió nada. El pedido vuelve a «Por entregar»; si la clienta no lo quiere, devuélvelo otra vez.`,
         entityType: 'OnlineOrderCardRefund',
         entityId: row.id,
@@ -247,10 +248,17 @@ async function terminarSinDevolver(
 async function retirarReservaEnTx(
   tx: Prisma.TransactionClient,
   i: { venueId: string; orderId: string; chargeId: string; cardRefundId: string; now: Date },
-): Promise<{ orderNumber: string; status: OnlineOrderStatus } | null> {
+): Promise<{ orderNumber: string; status: OnlineOrderStatus; arrivedAt: Date | null } | null> {
   const pedido = await tx.onlineOrder.findFirst({
     where: { orderId: i.orderId, venueId: i.venueId },
-    select: { id: true, status: true, requiresAcceptance: true, refundRequestedAt: true, order: { select: { orderNumber: true } } },
+    select: {
+      id: true,
+      status: true,
+      requiresAcceptance: true,
+      refundRequestedAt: true,
+      arrivedAt: true,
+      order: { select: { orderNumber: true } },
+    },
   })
   if (pedido?.requiresAcceptance !== false || !pedido.refundRequestedAt) return null
   const otra = await tx.onlineOrderCardRefund.findFirst({
@@ -274,7 +282,7 @@ async function retirarReservaEnTx(
   if (ENTREGABLE.includes(pedido.status)) {
     await tx.order.updateMany({ where: { id: i.orderId, venueId: i.venueId }, data: { kitchenPendingAt: i.now } })
   }
-  return { orderNumber: pedido.order.orderNumber, status: pedido.status }
+  return { orderNumber: pedido.order.orderNumber, status: pedido.status, arrivedAt: pedido.arrivedAt }
 }
 
 /**

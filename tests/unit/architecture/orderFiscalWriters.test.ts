@@ -1601,6 +1601,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/online-ordering/folios.service.ts#prepararFolioPagado': 1,
   'src/services/online-ordering/folios.service.ts#syncPaidClosedFolios': 1,
   'src/services/online-ordering/cancelledOrderSync.ts#cerrarCanceladasReleyendo': 1,
+  // hz:be9ff982:D1: el pagado que venció sin llegada: una transacción por pedido, sólo marca su OnlineOrder.
+  'src/services/online-ordering/alLlegar/sinLlegada.ts#marcarSinLlegada': 1,
   // S11: crear el folio (y el pedido de tarjeta) canjea en la misma transacción: el premio bloquea la cuenta NUEVA
   // (bloquearCuentaParaEditar) y el $0 de «Nadie» pasa a «Por entregar» (casTransitionInTx), con el presupuesto único.
   'src/services/online-ordering/order.service.ts#createOnlineOrder': 1,

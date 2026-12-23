@@ -60,7 +60,6 @@ import { randomUUID } from 'node:crypto'
 import cuid from 'cuid'
 import express from 'express'
 import request from 'supertest'
-import type { OnlineOrderChargeStatus, Prisma } from '@prisma/client'
 import { InventoryPostingSweeperJob } from '@/jobs/inventory-posting-sweeper.job'
 import { KitchenTicketsReconciliationJob } from '@/jobs/kitchen-tickets-reconciliation.job'
 import mobileRouter from '@/routes/mobile/onlineOrders.mobile.routes'
@@ -76,7 +75,7 @@ import { casTransitionInTx } from '@/services/online-ordering/transitions.servic
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { mundoYaLlego } from './alLlegar.mundo'
+import { comercioDePrueba, mundoYaLlego, pagadoEnEspera } from './alLlegar.mundo'
 
 jest.setTimeout(120_000)
 
@@ -104,87 +103,8 @@ describe('hz:be9ff982:D1 · «Ya llegó» de un pedido ya pagado con tarjeta (in
   let proveedorId = ''
   let gerenteSV = ''
   let soloCobraSV = ''
-  let n = 0
 
-  /** Un pedido pagado con tarjeta que espera su llegada, como lo deja el cobro: 2 × Flautas, $200, vigente una hora más. */
-  const pagado = async (
-    o: {
-      cargo?: OnlineOrderChargeStatus
-      /** Hace cuántas horas se pidió y se pagó. */
-      hace?: number
-      pedido?: Partial<Prisma.OnlineOrderUncheckedCreateWithoutOrderInput>
-      cuenta?: Partial<Prisma.OrderUncheckedCreateInput>
-    } = {},
-  ) => {
-    const { venueId } = m
-    const cargo = o.cargo ?? 'CAPTURED'
-    const cobrado = cargo === 'CAPTURED'
-    const createdAt = hace(o.hace ?? 0)
-    const pickupDeadlineAt = new Date(Date.now() + HORA)
-    const orden = await prisma.order.create({
-      data: {
-        venueId,
-        orderNumber: `L${String(++n).padStart(3, '0')}${cuid().slice(-4).toUpperCase()}`,
-        source: 'WEB',
-        type: 'PICKUP',
-        subtotal: 200,
-        taxAmount: 0,
-        total: 200,
-        status: cobrado ? 'COMPLETED' : 'PENDING',
-        paymentStatus: cobrado ? 'PAID' : 'PENDING',
-        paidAmount: cobrado ? 200 : 0,
-        remainingBalance: cobrado ? 0 : 200,
-        completedAt: cobrado ? createdAt : null,
-        createdAt,
-        ...o.cuenta,
-        items: {
-          create: {
-            productId: m.productoP,
-            productName: 'Flautas',
-            quantity: 2,
-            unitPrice: 100,
-            taxAmount: 0,
-            total: 200,
-            createdAt,
-            updatedAt: createdAt,
-          },
-        },
-        onlineOrder: {
-          create: {
-            venueId,
-            trackingToken: cuid(),
-            acceptDeadlineAt: createdAt,
-            paymentMode: 'CARD_ONLINE',
-            requiresAcceptance: false,
-            status: 'AWAITING_ARRIVAL',
-            pickupDeadlineAt,
-            createdAt,
-            ...o.pedido,
-          },
-        },
-      },
-      select: { id: true, orderNumber: true, onlineOrder: { select: { id: true } } },
-    })
-    await prisma.onlineOrderCharge.create({
-      data: {
-        venueId,
-        onlineOrderId: orden.onlineOrder!.id,
-        ecommerceMerchantId: comercioId,
-        idempotencyKey: cuid(),
-        trackingToken: cuid(),
-        customerPhone: '',
-        request: {},
-        requestHash: cuid(),
-        checkoutExpiresAt: pickupDeadlineAt,
-        platformFeeBps: 0,
-        applicationFeeCents: 0,
-        amount: 200,
-        status: cargo,
-        merchantSnapshot: {},
-      },
-    })
-    return { orderId: orden.id, folio: orden.orderNumber }
-  }
+  const pagado = (o: Parameters<typeof pagadoEnEspera>[2] = {}) => pagadoEnEspera(m, comercioId, o)
 
   const llega = (orderId: string, c: Partial<Parameters<typeof yaLlegoPagado>[0]> = {}) =>
     yaLlegoPagado({ venueId: m.venueId, orderId, staffId: m.cajeraA, ...c })
@@ -233,21 +153,7 @@ describe('hz:be9ff982:D1 · «Ya llegó» de un pedido ya pagado con tarjeta (in
   }
 
   beforeAll(async () => {
-    const codigo = `ITEST_YALLEGO_PAGADO_${m.RUN}`
-    proveedorId = (await prisma.paymentProvider.create({ data: { code: codigo, name: codigo, type: 'PAYMENT_PROCESSOR' } })).id
-    comercioId = (
-      await prisma.ecommerceMerchant.create({
-        data: {
-          venueId: m.venueId,
-          businessName: codigo,
-          contactEmail: 'itest-yallego-pagado@example.test',
-          publicKey: cuid(),
-          secretKeyHash: cuid(),
-          providerId: proveedorId,
-          providerCredentials: {},
-        },
-      })
-    ).id
+    ;({ comercioId, proveedorId } = await comercioDePrueba(m.venueId, `ITEST_YALLEGO_PAGADO_${m.RUN}`))
     await prisma.product.update({ where: { id: m.productoP }, data: { trackInventory: true, inventoryMethod: 'QUANTITY' } })
     await prisma.inventory.create({ data: { venueId: m.venueId, productId: m.productoP, currentStock: 1000 } })
     const gerente = await prisma.staff.create({

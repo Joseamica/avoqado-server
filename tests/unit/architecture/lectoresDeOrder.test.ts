@@ -147,6 +147,7 @@ const LECTORES: Inventario = {
   'services/moneyCases/anticiposSinAplicar.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/casosDelVigilante.ts': 'FINANCIERO: casos de dinero',
   'services/moneyCases/clientesEliminadosConDinero.ts': 'FINANCIERO: casos de dinero',
+  'services/moneyCases/pagadosSinLlegada.ts': 'FINANCIERO: casos de dinero',
   'services/onboarding/demoCleanup.service.ts': 'NO-APLICA: borra datos de demostración',
   'services/online-ordering/folios.service.ts':
     'CUBIERTO: por estado (PENDING_ACCEPTANCE, ACCEPTED, READY); de AWAITING_ARRIVAL, los de salida y, en su sección, los pagados para la caja que los abre',

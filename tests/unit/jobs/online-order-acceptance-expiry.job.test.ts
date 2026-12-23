@@ -44,6 +44,8 @@ function harness(
     cerrarFoliosDelDia?: jest.Mock
     ajustarSalidas?: jest.Mock
     soltarSalidas?: jest.Mock
+    marcarSinLlegada?: jest.Mock
+    cerrarCobrosFallidos?: jest.Mock
   } = {},
 ) {
   const cron = { start: jest.fn(), stop: jest.fn() }
@@ -56,6 +58,8 @@ function harness(
   const cerrarFoliosDelDia = o.cerrarFoliosDelDia ?? jest.fn().mockResolvedValue(0)
   const ajustarSalidas = o.ajustarSalidas ?? jest.fn().mockResolvedValue(0)
   const soltarSalidas = o.soltarSalidas ?? jest.fn().mockResolvedValue(0)
+  const marcarSinLlegada = o.marcarSinLlegada ?? jest.fn().mockResolvedValue(0)
+  const cerrarCobrosFallidos = o.cerrarCobrosFallidos ?? jest.fn().mockResolvedValue(0)
   const leerAbonosDevueltos = o.leerAbonosDevueltos ?? jest.fn().mockResolvedValue([])
   const now = jest.fn(() => NOW)
   const job = new OnlineOrderAcceptanceExpiryJob({
@@ -69,6 +73,8 @@ function harness(
     cerrarFoliosDelDia,
     ajustarSalidas,
     soltarSalidas,
+    marcarSinLlegada,
+    cerrarCobrosFallidos,
     leerVencidos,
     leerAbonosDevueltos,
     now,
@@ -86,6 +92,8 @@ function harness(
     cerrarFoliosDelDia,
     ajustarSalidas,
     soltarSalidas,
+    marcarSinLlegada,
+    cerrarCobrosFallidos,
     now,
   }
 }
@@ -174,9 +182,27 @@ describe('online-order-acceptance-expiry.job', () => {
       syncPaidClosedFolios: falla(),
       cerrarFoliosDelDia: falla(),
       ajustarSalidas: falla(),
+      marcarSinLlegada: falla(),
+      cerrarCobrosFallidos: falla(),
       soltarSalidas: jest.fn().mockResolvedValue(3),
     })
     await expect(h2.job.checkNow()).resolves.toMatchObject({ porEntregar: 3, expired: 2, errors: 0 })
+  })
+
+  it('hz:be9ff982:D1: marca lo pagado que venció sin llegada y cierra lo que no se pudo cobrar, después de lo pagado y con el reloj; si falla uno, lo demás sigue', async () => {
+    const falla = () => jest.fn().mockRejectedValue(new Error('db'))
+    const h = harness({ marcarSinLlegada: falla(), cerrarCobrosFallidos: falla() })
+    await expect(h.job.checkNow()).resolves.toMatchObject({ expired: 2, errors: 0 })
+    const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]
+    for (const paso of [h.marcarSinLlegada, h.cerrarCobrosFallidos]) {
+      expect(paso).toHaveBeenCalledWith(h.now, expect.any(Function))
+      expect(orden(h.cerrarFoliosDelDia)).toBeLessThan(orden(paso))
+      expect(orden(paso)).toBeLessThan(orden(h.ajustarSalidas))
+      // Su lectura se reintenta si se cae la conexión (cron-jobs.md).
+      const leer = jest.fn().mockRejectedValueOnce(Object.assign(new Error('sin base'), { code: 'P1001' }))
+      await paso.mock.calls[0][1](leer)
+      expect(leer).toHaveBeenCalledTimes(2)
+    }
   })
 
   it('H7: 100 bloqueados delante no tapan a uno vencible detrás: avanza por llave estable (acceptDeadlineAt, id)', async () => {

@@ -80,6 +80,8 @@ export interface InboxOrder {
    * (pagado con tarjeta en «Nadie» y nunca entregado). `refundRequestedAt`: «Devolviendo…» (no se entrega). `refundedAt`: «Devuelto».
    */
   notPickedUpAt?: string | null
+  /** hz:be9ff982:D1, ISO o `null`: cuándo llegó quien pagó «al llegar». Con `notPickedUpAt` se lee «Llegó · nadie marcó Entregado». */
+  arrivedAt?: string | null
   refundRequestedAt?: string | null
   refundedAt?: string | null
   /**
@@ -237,6 +239,8 @@ export function toInboxOrder(r: Row, now: Date, espera?: EsperaDeSalida): InboxO
     cliente: clientaDeLaCuenta(r.order),
     ...beneficiosDeLaCuenta(r.order),
     notPickedUpAt: r.notPickedUpAt?.toISOString() ?? null,
+    // En uno de salida es la hora en que se soltó a la barra, no una llegada.
+    arrivedAt: (r.salidaDeReservaId ? null : r.arrivedAt)?.toISOString() ?? null,
     refundRequestedAt: r.refundRequestedAt?.toISOString() ?? null,
     refundedAt: (devuelto ? now : r.refundedAt)?.toISOString() ?? null,
     refund: devolucionPublica(r.charge?.cardRefunds ?? []) ?? null,

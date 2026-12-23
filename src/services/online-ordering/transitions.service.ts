@@ -32,15 +32,16 @@ import type { Reloj } from './types'
 /**
  * D661 (Task 4): el estado real que «Entregado» no pisa: «No lo recogió» (`notPickedUpAt`, lo pone el corte del día), «Devolviendo…»
  * (`refundRequestedAt`) y «Devuelto» (`refundedAt`). Sólo viajan las puestas, y sólo en la respuesta de entregar y (Task 5) de «Listo».
+ * hz:be9ff982:D1: con la del corte viaja `arrivedAt`, si llegó: se lee «Llegó · nadie marcó Entregado» (`marcaDelCorte`).
  */
-type MarcasDeCierre<T> = { notPickedUpAt?: T; refundRequestedAt?: T; refundedAt?: T }
+type MarcasDeCierre<T> = { notPickedUpAt?: T; arrivedAt?: T; refundRequestedAt?: T; refundedAt?: T }
 type MarcasLeidas = MarcasDeCierre<Date | null>
 const marcasDeCierre = <T>(m: MarcasDeCierre<Date | null>, f: (d: Date) => T): MarcasDeCierre<T> => ({
-  ...(m.notPickedUpAt ? { notPickedUpAt: f(m.notPickedUpAt) } : {}),
+  ...(m.notPickedUpAt ? { notPickedUpAt: f(m.notPickedUpAt), ...(m.arrivedAt ? { arrivedAt: f(m.arrivedAt) } : {}) } : {}),
   ...(m.refundRequestedAt ? { refundRequestedAt: f(m.refundRequestedAt) } : {}),
   ...(m.refundedAt ? { refundedAt: f(m.refundedAt) } : {}),
 })
-const MARCAS_SELECT = { notPickedUpAt: true, refundRequestedAt: true, refundedAt: true } as const
+const MARCAS_SELECT = { notPickedUpAt: true, arrivedAt: true, refundRequestedAt: true, refundedAt: true } as const
 
 export type TransitionResult =
   /** `unchanged`: ya estaba en ese estado y no se escribió nada (A12: entregar lo ya entregado). */
