@@ -50,12 +50,13 @@ Es en el cobro de la cuenta de una mesa (después de tocar *Cobrar*; en versione
 
 1. En la cuenta de la mesa, toca *Cobrar*.
 2. Toca *Descuento* (en versiones anteriores, *+ Agregar descuento*).
-3. En *Aplicar descuento* (en versiones anteriores, *Descuentos disponibles*), toca el descuento: se aplica y baja lo que queda por cobrar. Una cortesía sólo la da quien tiene permiso de cortesías: sin él, sale en gris (o avisa al tocarla); pídela a tu gerente.
+3. En *Aplicar descuento* (en versiones anteriores, *Descuentos disponibles*), toca el descuento: se aplica y baja lo que queda por cobrar.
 4. Para quitar un descuento o un cargo puesto a mano, toca *Quitar* junto a él. Sale «¿Quitar el descuento?» (o «¿Quitar el cargo?») con su nombre e importe: toca *Quitar*, o *Cancelar* para dejarlo.
 5. Cobra como siempre.
 
 ## Problemas frecuentes
 
+- Una cortesía sólo la da quien tiene permiso de cortesías: sin él, sale en gris (o avisa al tocarla). Pídela a tu gerente.
 - Si dice «No hay descuentos disponibles para esta cuenta.», no hay descuentos activos que apliquen: se crean en el panel.
 - Si un descuento con *Compra mínima* no sale en la lista, la cuenta no llega al mínimo que el dueño le puso en el panel. El mínimo se mide con lo que queda por pagar: si la cuenta ya tiene otro descuento, cuenta lo que queda después de él, igual que en la tablet. Agrega productos o quita el otro descuento y vuelve a abrir la lista.
 - Un descuento que tiene un cupón activo no sale en la lista: se da sólo con su código, en *Cobrar › Cupón*. Si el cliente de la cuenta lo tiene asignado en su ficha y todavía le toca, sí sale y se toca como cualquiera.

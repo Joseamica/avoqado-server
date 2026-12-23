@@ -19,6 +19,8 @@ keywords:
   - una sola cuenta
   - la mesa sale en gris al juntar cuentas
   - no me deja juntar las cuentas
+  - pide pin de gerente al juntar cuentas
+  - permission orders merge required
 ---
 
 ## Antes de empezar
@@ -33,6 +35,9 @@ Abre la cuenta que se queda: en *Mesas*, toca esa mesa y luego *Ver cuenta*.
 
 ## Problemas frecuentes
 
+- Al tocar *Juntar con …* pide un PIN «Para juntar estas cuentas»: tu puesto no puede juntarlas solo. Un gerente escribe su PIN y toca *Autorizar*. Necesita internet.
+- Sale «No pudimos confirmar si las cuentas se juntaron. Revisa la cuenta»: se cortó el internet justo al juntarlas. Mira si los productos ya están en ésta antes de intentarlo otra vez.
+- Sale «Permission 'orders:merge' required» (en versiones anteriores): tu puesto no puede juntar cuentas. Que lo haga un gerente con su sesión.
 - «No hay otra cuenta abierta en este momento.»: no hay otra cuenta que juntar.
 - Dos cuentas de la misma mesa también se juntan: abre una y elige la otra, que sale con su nombre o su folio. En versiones anteriores sólo se juntan desde el POS.
 - Una cuenta sale en gris con «Ya tiene un pago» o «No tiene productos»: ésa no se puede juntar. Si ya tiene un pago, cobra las dos por separado.

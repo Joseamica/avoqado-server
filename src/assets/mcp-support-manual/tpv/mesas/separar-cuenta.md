@@ -34,7 +34,7 @@ En *Mesas*, toca la mesa y luego *Ver cuenta*. Se separan productos que ya se en
 
 1. En la cuenta, toca *Más acciones* (los tres puntos de arriba) y luego *Separar cuenta*.
 2. Marca los productos que se van a la cuenta nueva.
-3. Toca *Separar … · $…*, que dice cuántos productos se van y cuánto suman. Sale «Cuenta separada — nueva cuenta …» y en pantalla queda la cuenta con lo que no moviste.
+3. Toca *Separar … · $…*, que dice cuántos productos se van y cuánto suman. Sale «Cuenta separada: la nueva está en esta misma mesa» y en pantalla queda la cuenta con lo que no moviste.
 4. Regresa a *Mesas* y toca la mesa: dice «2 cuentas». Toca la que quieras cobrar y luego *Cobrar* (en versiones anteriores, *Pagar*). Cada una se cobra aparte.
 
 ## Con descuento o cobro por servicio
@@ -46,6 +46,7 @@ En *Mesas*, toca la mesa y luego *Ver cuenta*. Se separan productos que ya se en
 
 ## Problemas frecuentes
 
+- En versiones anteriores, al separar sale «Cuenta separada — nueva cuenta …» con un número largo: es la misma mesa, con dos cuentas.
 - «Uno de los productos ya no está en esta cuenta. Ábrela otra vez y elige de nuevo.»: otra persona movió o quitó ese producto mientras lo elegías; no se separó nada.
 - «Esta cuenta ya tiene un cobro registrado: ya no se puede separar.»: cobra ahí mismo lo que falta; en *Cobrar* también se puede en partes. Devolver ese cobro no sirve para separarla.
 - «Quita los descuentos (o la recompensa) antes de separar la cuenta: su monto se calculó sobre la cuenta completa.»: trae una recompensa, una cortesía o un descuento de sólo algunos productos. En *Cobrar*, toca *Quitar* junto a él, separa la cuenta y vuelve a ponerlo donde toca (una recompensa, desde el POS).
