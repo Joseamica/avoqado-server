@@ -68,7 +68,7 @@ export type TransitionResult =
   /** hz:be9ff982:D1: la captura registró el cobro de uno que espera a que ella llegue: pagado, sin aceptar. Nunca llega a una caja. */
   | { outcome: 'AWAITING_ARRIVAL' }
 
-export type TransitionKind = 'ACCEPT' | 'REJECT' | 'EXPIRE' | 'CUSTOMER_CANCEL' | 'READY' | 'DELIVER'
+export type TransitionKind = 'ACCEPT' | 'REJECT' | 'EXPIRE' | 'CUSTOMER_CANCEL' | 'READY' | 'DELIVER' | 'ARRIVE'
 
 const OPEN_ORDER = [...OPEN_ORDER_STATUSES] as OrderStatus[]
 
@@ -117,6 +117,14 @@ const RULES: Record<
     from: [OnlineOrderStatus.READY, OnlineOrderStatus.ACCEPTED],
     to: OnlineOrderStatus.COMPLETED,
     order: { when: OPEN_ORDER, to: OrderStatus.COMPLETED },
+    cancels: false,
+  },
+  // hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta. Su venta quedó COMPLETED al cobrarse: se escribe igual para llevar la marca de
+  // cocina, y si el panel la reabrió en «Editar» vuelve a cerrarse (si no, la cocina se quedaría sin comanda).
+  ARRIVE: {
+    from: [OnlineOrderStatus.AWAITING_ARRIVAL],
+    to: OnlineOrderStatus.ACCEPTED,
+    order: { when: [OrderStatus.COMPLETED, ...OPEN_ORDER], to: OrderStatus.COMPLETED },
     cancels: false,
   },
 }
@@ -223,6 +231,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
       requiresAcceptance: true,
       acceptDeadlineAt: true,
       salidaDeReservaId: true,
+      pickupDeadlineAt: true,
       ...MARCAS_SELECT,
       order: { select: { orderNumber: true, status: true, paymentStatus: true, paidAmount: true } },
     },
@@ -264,6 +273,8 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   const falloEnEspera = a.kind === 'REJECT' && rechazoPorCobro && esperaLlegada(row)
   if (!rule.from.includes(row.status) && !esperaba && !falloEnEspera) return stale(row.status)
   if (a.kind === 'REJECT' && row.requiresAcceptance === false && !rechazoPorCobro) return stale(row.status)
+  // hz:be9ff982:D1: «Ya llegó» es sólo del que pagó con tarjeta, y antes de su plazo; al de salida, con el mismo estado, lo suelta su clase.
+  if (a.kind === 'ARRIVE' && !(esperaLlegada(row) && row.pickupDeadlineAt && row.pickupDeadlineAt > now)) return stale(row.status)
 
   const hasMoney = row.order.paymentStatus !== PaymentStatus.PENDING || new Prisma.Decimal(row.order.paidAmount).gt(0)
   // R44: un folio cuyo abono se reembolsó completo (cuenta PARTIAL con dinero neto 0, leído aquí bajo el candado que también toman
@@ -281,10 +292,11 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     if (hasMoney && !venceSinCancelar) return { r: 'HAS_PAYMENTS' }
     if (await findLiveTerminalCharge(tx, { venueId: a.venueId, orderId: a.orderId })) return { r: 'HAS_PAYMENTS' }
   }
-  // D661 (Task 4 y 5): con la devolución reservada o hecha no se entrega ni se marca «Listo»: responde su estado real. Las escribe la
-  // devolución bajo ESTE candado de la orden, así que lo leído aquí vale hasta el CAS (el corte del día, que no lo toma, cambia el
-  // estado y el CAS lo ve).
-  if ((a.kind === 'DELIVER' || a.kind === 'READY') && (row.refundRequestedAt || row.refundedAt)) return stale(row.status)
+  // D661 (Task 4 y 5): con la devolución reservada o hecha no se entrega, ni se marca «Listo», ni «Ya llegó»: responde su estado real. Las
+  // escribe la devolución bajo ESTE candado de la orden, así que lo leído aquí vale hasta el CAS (el corte del día, que no lo toma, cambia
+  // el estado y el CAS lo ve).
+  if ((a.kind === 'DELIVER' || a.kind === 'READY' || a.kind === 'ARRIVE') && (row.refundRequestedAt || row.refundedAt))
+    return stale(row.status)
   // Se entrega cuando YA se cobró, leído bajo el candado (el cobro lo hace el flujo normal de caja). M-2: falla CERRADO: sólo
   // un modo ya cobrado de antemano (`PREPAID_MODES`: la tarjeta en línea, que se captura al aceptar) se libra de exigirlo.
   // D661 (Ruling 25): la excepción es sólo de «Mi equipo»; un pedido con tarjeta de «Nadie» pasa por la MISMA regla de los folios.
@@ -292,6 +304,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   if (a.kind === 'DELIVER' && !yaCobradoDeAntemano && row.order.paymentStatus !== PaymentStatus.PAID) {
     return { r: 'PAYMENT_REQUIRED' }
   }
+  if (a.kind === 'ARRIVE' && row.order.paymentStatus !== PaymentStatus.PAID) return { r: 'PAYMENT_REQUIRED' }
 
   // Un folio (`requiresAcceptance:false`, QR o liga) no se prepara sin pago: aceptar exige la venta cobrada (`esVentaCerrada`).
   if (a.kind === 'ACCEPT' && row.requiresAcceptance === false && !esVentaCerrada(row.order.paymentStatus)) {

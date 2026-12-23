@@ -491,7 +491,12 @@ describe('D661 (3B): lo que lee la caja — tarjetasPorAbrir, comandasPorImprimi
       refundRequestedAt: null,
       refundedAt: null,
       // D661 (ronda codex-r3): 48 h: un pedido nacido justo después de un corte pide papel hasta ~26 h (el corte siguiente + 2 h).
-      createdAt: { gte: new Date(NOW.getTime() - 48 * 3_600_000) },
+      // hz:be9ff982:D1: el que esperó a que ella llegara (48 h a lo más) las cuenta desde que llegó; el piso de 96 h es para el índice.
+      createdAt: { gte: new Date(NOW.getTime() - 96 * 3_600_000) },
+      OR: [
+        { arrivedAt: { gte: new Date(NOW.getTime() - 48 * 3_600_000) } },
+        { arrivedAt: null, createdAt: { gte: new Date(NOW.getTime() - 48 * 3_600_000) } },
+      ],
     })
     expect(q.where.AND).toEqual([
       {

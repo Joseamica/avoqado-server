@@ -41,6 +41,7 @@ jest.mock('@/services/online-ordering/printClaim.service', () => ({
   confirmOnlineOrderPrinted: jest.fn(),
 }))
 jest.mock('@/services/online-ordering/alLlegar/yaLlego.service', () => ({ __esModule: true, yaLlego: jest.fn() }))
+jest.mock('@/services/online-ordering/alLlegar/yaLlegoPagado.service', () => ({ __esModule: true, yaLlegoPagado: jest.fn() }))
 jest.mock('@/services/online-ordering/alLlegar/cancelar.service', () => ({ __esModule: true, cancelarGuardado: jest.fn() }))
 jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
   __esModule: true,
@@ -61,6 +62,7 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as yaLlegoService } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
 import * as atada from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarGuardadoService } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
@@ -557,6 +559,22 @@ describe('onlineOrders.mobile.controller', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+
+  it('hz:be9ff982:D1: «Ya llegó» de un pagado pasa el pedido de la ruta y quién lo tocó, sin reloj; el desenlace va tal cual y un error a next', async () => {
+    const d = { outcome: 'VENCIDO_PAGADO', orderId: 'ord1', folio: 'W4K7', pagado: true }
+    ;(yaLlegoPagado as jest.Mock).mockResolvedValueOnce(d)
+    const { req, res, next } = mock()
+    await ctrl.yaLlegoDePagado(req, res, next)
+    expect(yaLlegoPagado).toHaveBeenCalledWith({ venueId: 'v1', orderId: 'ord1', staffId: 'staff1', autorizacion: undefined })
+    expect(res.status).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: d })
+
+    const falla = Object.assign(new Error('No encontramos ese pedido.'), { statusCode: 404, code: 'ORDER_NOT_FOUND' })
+    ;(yaLlegoPagado as jest.Mock).mockRejectedValueOnce(falla)
+    const otra = mock()
+    await ctrl.yaLlegoDePagado(otra.req, otra.res, otra.next)
+    expect(otra.next).toHaveBeenCalledWith(falla)
   })
 
   it('F12 4b: «Ya llegó» sin cuerpo (la primera vez) no inventa total ni beneficios; un error del servicio (p. ej. el 404) va a next', async () => {

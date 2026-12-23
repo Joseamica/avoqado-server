@@ -73,6 +73,15 @@ const NO_APLICAN: Record<string, string> = {
 }
 
 /**
+ * hz:be9ff982:D1: el vale de una venta que quedó pagada ANTES, en otra transacción. Los sobres se activaron ahí, con el cobro (el sitio de
+ * la derecha, que está en SITIOS); este vale sólo descuenta la mercancía cuando la clienta llega.
+ */
+const COBRADA_ANTES: Record<string, string> = {
+  'services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado':
+    'services/online-ordering/card/capture.service.ts#finishCapture',
+}
+
+/**
  * Cierre (punto 18): un NO_APLICAN no se reconoce sólo por el nombre de su función. Cada `createSalePostingInTx(` que haga debe ser
  * la constancia SKIPPED de los vales (`items: []` + `skipReason: 'AREA_TICKET_TRANSACTIONAL'`): si algún día ahí nace un vale de
  * venta de verdad, esta prueba se pone roja y el sitio tiene que pasar a SITIOS (y activar).
@@ -109,7 +118,18 @@ describe('R8: la activación de sobres acompaña a cada vale de inventario', () 
         if (cuerpo.includes('createSalePostingInTx(')) encontrados.push(ENVOLTURAS[`${rel}#${funcion}`] ?? `${rel}#${funcion}`)
       }
     }
-    expect([...new Set(encontrados)].sort()).toEqual([...SITIOS.map(([a, f]) => `${a}#${f}`), ...Object.keys(NO_APLICAN)].sort())
+    expect([...new Set(encontrados)].sort()).toEqual(
+      [...SITIOS.map(([a, f]) => `${a}#${f}`), ...Object.keys(NO_APLICAN), ...Object.keys(COBRADA_ANTES)].sort(),
+    )
+  })
+
+  it('hz:be9ff982:D1: la venta cobrada antes activó sus sobres en un sitio de la lista, y al llegar no se escribe ningún pago', () => {
+    for (const [sitio, cobro] of Object.entries(COBRADA_ANTES)) {
+      const [archivo, funcion] = sitio.split('#')
+      const cuerpo = funciones(path.join(SRC, archivo)).get(funcion) ?? ''
+      expect(SITIOS.map(([a, f]) => `${a}#${f}`)).toContain(cobro)
+      expect({ sitio, cobra: /payment\.create|paymentStatus:/.test(cuerpo) }).toEqual({ sitio, cobra: false })
+    }
   })
 
   it.each(Object.keys(NO_APLICAN))('%s sólo deja la constancia SKIPPED (items: [] y AREA_TICKET_TRANSACTIONAL)', sitio => {

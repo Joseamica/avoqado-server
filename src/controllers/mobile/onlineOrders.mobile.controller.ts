@@ -39,6 +39,7 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
+import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
 import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
@@ -445,6 +446,20 @@ export const yaLlego = async (req: Request, res: Response, next: NextFunction) =
       success: true,
       data: autorizacion ? { ...data, puedeCobrar: !(autorizacion.faltan ?? []).includes('payments:create') } : data,
     })
+  } catch (e) {
+    return next(e)
+  }
+}
+
+/**
+ * hz:be9ff982:D1: «Ya llegó» de un pedido que ya se pagó con tarjeta. Todo desenlace (también `VENCIDO_PAGADO`, `CONFIRMANDO_PAGO` y
+ * `CANCELADO`) es un 200 que la caja pinta; uno que no existe en esta sucursal es 404. Nunca manda a cobrar: no lleva `puedeCobrar`.
+ */
+export const yaLlegoDePagado = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, orderId } = req.params
+    const data = await yaLlegoPagado({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) })
+    return res.json({ success: true, data })
   } catch (e) {
     return next(e)
   }
