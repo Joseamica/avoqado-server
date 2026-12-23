@@ -3,8 +3,9 @@
  *
  * Sella la llegada marcada (CHECKED_IN o COMPLETED con su hora de llegada) que no es de un pase, cuyo lugar lo pagó un paquete y cuyo
  * servicio pagado está en «¿Qué da sello?». «Lo pagó un paquete» es la MISMA regla que la cuenta del check-in: el neto de créditos de
- * la reserva por servicio (`creditosDeLaReserva`); nunca los saldos. Una llegada marcada vale aunque después cancelen la clase: desde
- * la fase 3 ningún camino marca una llegada NUEVA en una clase cancelada (r4 #2), así que aquí ni se lee la clase.
+ * la reserva, por las clases que paga cada saldo (`creditosDeLaReserva`); nunca lo que le queda al saldo. Una llegada marcada vale
+ * aunque después cancelen la clase: desde la fase 3 ningún camino marca una llegada NUEVA en una clase cancelada (r4 #2), así que aquí
+ * ni se lee la clase.
  *
  * No importa `stampLedger` (sólo su tipo), para que el libro de sellos lo pueda importar sin ciclo.
  */

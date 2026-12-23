@@ -1,32 +1,49 @@
 import type { Prisma } from '@prisma/client'
+import type { Banderas } from './coberturaDelSaldo'
 
 /**
- * hz:3a184f5b:D5: un paquete sólo se OFRECE y se vende si todas sus clases o servicios aceptan paquetes
- * (`allowCreditRedemption`) y no están borrados; si no, la clienta pagaría algo que no puede usar. Es la regla de la caja (la
- * tienda en línea, hz:433063d4:D18, la comparte). En línea se usa `PAQUETE_VENDIBLE_EN_LINEA`. «Activo» NO entra aquí: un producto oculto del menú se sigue
- * canjeando en mostrador (Codex D5 r1 #5). La ENTREGA de lo ya cobrado (foto firmada, cuenta cobrada, pago de Stripe, caja
- * vieja) nunca lo revisa: rechazar después de cobrar deja a la clienta sin nada (Codex D5 r1 #1).
+ * Una clase, servicio o producto que hoy se puede pagar con un paquete: los acepta (`allowCreditRedemption`) y no está borrado. Es la
+ * regla de la caja (la tienda en línea, hz:433063d4:D18, la comparte). «Activo» NO entra aquí: un producto oculto del menú se sigue
+ * canjeando en mostrador (Codex D5 r1 #5).
  */
-export const PAQUETE_TODO_CANJEABLE = {
-  items: { every: { product: { allowCreditRedemption: true, deletedAt: null } } },
-} satisfies Prisma.CreditPackWhereInput
+export const CANJEABLE = { allowCreditRedemption: true, deletedAt: null } satisfies Prisma.ProductWhereInput
 
 /**
- * Lo que se vende EN LÍNEA (reservas, kiosco, pago con Stripe): además, cada clase activa («Disponible»), porque la reserva
+ * hz:3a184f5b:D5: un paquete sólo se OFRECE y se vende si a CADA renglón le queda al menos una clase o servicio así (un renglón puede
+ * servir para varias, hz:cf6cbc51:D5); si no, la clienta pagaría algo que no puede usar. En línea se usa `PAQUETE_VENDIBLE_EN_LINEA`. La
+ * ENTREGA de lo ya cobrado (foto firmada, cuenta cobrada, pago de Stripe, caja vieja) nunca lo revisa: rechazar después de cobrar deja a
+ * la clienta sin nada (Codex D5 r1 #1).
+ */
+export function alMenosUna(usable: Prisma.ProductWhereInput) {
+  return {
+    items: { every: { OR: [{ product: usable }, { alsoCovers: { some: { product: usable } } }] } },
+  } satisfies Prisma.CreditPackWhereInput
+}
+
+/**
+ * Lo que se vende EN LÍNEA (reservas, kiosco, pago con Stripe): además, esa clase activa («Disponible»), porque la reserva
  * en línea sólo acepta clases activas (Codex D5 r2 #2). En mostrador una oculta se sigue canjeando: ahí no se pide.
  */
-export const PAQUETE_VENDIBLE_EN_LINEA = {
-  items: { every: { product: { allowCreditRedemption: true, deletedAt: null, active: true } } },
-} satisfies Prisma.CreditPackWhereInput
+export const PAQUETE_VENDIBLE_EN_LINEA = alMenosUna({ ...CANJEABLE, active: true })
+
+/** `CANJEABLE`, para una clase ya leída. */
+export function aceptaPaquetes(p: Banderas): boolean {
+  return p.allowCreditRedemption && !p.deletedAt
+}
+
+/** Lo de `PAQUETE_VENDIBLE_EN_LINEA`, para una clase ya leída. */
+export function seVendeEnLinea(p: Banderas): boolean {
+  return aceptaPaquetes(p) && p.active
+}
+
+type Vista = { name?: string; allowCreditRedemption?: boolean; deletedAt?: Date | null }
+const noSirve = (p?: Vista | null) => p?.allowCreditRedemption === false || p?.deletedAt != null
 
 /**
- * Las clases de un paquete que hoy impiden venderlo, por nombre (para el aviso). Sólo cuenta lo que el dato AFIRMA (`false`, una
- * fecha de borrado): un renglón sin esos campos no bloquea. Quien decide de verdad es `PAQUETE_TODO_CANJEABLE` en la base.
+ * Los renglones de un paquete que hoy impiden venderlo, por el nombre de su clase (para el aviso): los que ya no tienen NINGUNA que
+ * sirva. Sólo cuenta lo que el dato AFIRMA (`false`, una fecha de borrado): una clase sin esos campos no bloquea. Con esto avisan la
+ * caja y el MCP; en línea decide la base (`PAQUETE_VENDIBLE_EN_LINEA`).
  */
-export function clasesQueNoAceptanPaquetes(
-  items: { product?: { name?: string; allowCreditRedemption?: boolean; deletedAt?: Date | null } | null }[],
-): string[] {
-  return items
-    .filter(i => i.product?.allowCreditRedemption === false || i.product?.deletedAt != null)
-    .map(i => i.product?.name ?? '(sin nombre)')
+export function clasesQueNoAceptanPaquetes(items: { product?: Vista | null; covers?: Vista[] }[]): string[] {
+  return items.filter(i => (i.covers ?? [i.product]).every(noSirve)).map(i => i.product?.name ?? '(sin nombre)')
 }

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 
 import { BadRequestError } from '@/errors/AppError'
+import { WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT } from '@/services/reservation/reservationPrepaymentMarks'
 import { impuestoQueSeCobraAparte, summarizeRefunds } from './orderBalance'
 import { baseDeCargos } from './serviceCharges'
 
@@ -51,10 +52,11 @@ async function cobroDeLaCuentaEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
   order: { id: string },
+  sinElAnticipo = false,
 ): Promise<{ abono: 'ABONO' | 'DEVUELTO_SIN_REABRIR' | null; sinPropina: Prisma.Decimal; propina: Prisma.Decimal }> {
   const porTipo = await tx.payment.groupBy({
     by: ['type'],
-    where: { venueId, orderId: order.id, status: 'COMPLETED' },
+    where: { venueId, orderId: order.id, status: 'COMPLETED', ...(sinElAnticipo && WHERE_PAYMENT_IS_NOT_RESERVATION_PREPAYMENT) },
     _sum: { amount: true, tipAmount: true, reopenedAmount: true, reopenedTipAmount: true },
   })
   const { netPaidAmount, netTipAmount, refundState } = summarizeRefunds(
@@ -254,16 +256,27 @@ export async function alBajarElTotalEnTx(
 /**
  * `cabecera` (Codex r7 #2 y #3): quien la pasa también rechaza la cuenta vieja con el pago sólo en el resumen, con el mismo criterio
  * que la puerta y ANTES de preguntar por la terminal: un rechazo definitivo nunca sale como el 409 que deja la cola esperando.
+ *
+ * `sinElAnticipo` (hz:97e5caff:D4): sólo para quitar lo AGREGADO a la cuenta de una cita. Lo «Pagado en línea» pagó la cita y la caja no
+ * lo puede devolver: contarlo dejaría el producto equivocado sin salida. Cualquier otro cobro sigue frenando. El tope de no quedar en lo
+ * cobrado lo pone quien llama con `alBajarElTotalEnTx`, que sí lo cuenta.
  */
 export async function rechazarQuitarConAbonoEnTx(
   tx: Prisma.TransactionClient,
-  input: { venueId: string; orderId: string },
+  input: { venueId: string; orderId: string; sinElAnticipo?: boolean },
   cabecera?: { paymentStatus: string | null; paidAmount: Monto; tipAmount: Monto },
 ): Promise<void> {
-  const abono = await abonoDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })
+  const { abono } = await cobroDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId }, input.sinElAnticipo)
   if (abono) {
     throw new BadRequestError(abono === 'DEVUELTO_SIN_REABRIR' ? CUENTA_DEVUELTA_SIN_QUITAR : CUENTA_CON_ABONO_SIN_QUITAR, CUENTA_CON_ABONO)
   }
-  if (cabecera && cobradoDeLaCabecera(cabecera).greaterThan(0)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_QUITAR, CUENTA_CON_ABONO)
+  // Con `sinElAnticipo`, de la cabecera se descuenta lo que explican TODOS los cobros (el anticipo entre ellos): lo que sobre es un pago
+  // anotado sólo en el resumen.
+  const enLaCabecera = cabecera ? cobradoDeLaCabecera(cabecera) : new Prisma.Decimal(0)
+  const explicado =
+    input.sinElAnticipo && enLaCabecera.greaterThan(0)
+      ? (await cobroDeLaCuentaEnTx(tx, input.venueId, { id: input.orderId })).sinPropina
+      : new Prisma.Decimal(0)
+  if (enLaCabecera.greaterThan(explicado)) throw new BadRequestError(CUENTA_CON_ABONO_SIN_QUITAR, CUENTA_CON_ABONO)
   await rechazarSiHayCobroEnLaTerminal(tx, input, QUITAR_CON_COBRO_EN_LA_TERMINAL)
 }

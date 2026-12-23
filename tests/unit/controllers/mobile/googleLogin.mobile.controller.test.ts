@@ -84,13 +84,30 @@ describe('POST /mobile/auth/google (controlador)', () => {
 
   it('pasa X-Device-Id y registra el aparato', async () => {
     await googleLogin(req(android({ rememberMe: true })), res(), jest.fn())
-    expect(entrarMock).toHaveBeenCalledWith(android(), true, DEVICE)
+    expect(entrarMock).toHaveBeenCalledWith(android(), true, DEVICE, false)
     expect(registerDeviceSeenMock).toHaveBeenCalledWith(expect.objectContaining({ venueId: VENUE, staffId: STAFF }))
+  })
+
+  it('si la app sabe preguntar y falta elegir sucursal, lo dice y no da de alta el aparato (hz:23ae0a89:D3)', async () => {
+    entrarMock.mockResolvedValue({
+      accessToken: 'a',
+      refreshToken: 'r',
+      staff: { id: STAFF },
+      selectedVenueId: VENUE,
+      elegirSucursalEntre: [VENUE, 'otra'],
+    })
+    const r = res()
+    const peticion = req(android())
+    peticion.headers = { ...peticion.headers, 'x-puede-elegir-sucursal': '1' }
+    await googleLogin(peticion, r, jest.fn())
+    expect(entrarMock).toHaveBeenCalledWith(android(), undefined, DEVICE, true)
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ elegirSucursalEntre: [VENUE, 'otra'] }))
+    expect(registerDeviceSeenMock).not.toHaveBeenCalled()
   })
 
   it('variante de escritorio: pasa code, codeVerifier y redirectUri', async () => {
     await googleLogin(req(desktop()), res(), jest.fn())
-    expect(entrarMock).toHaveBeenCalledWith(desktop(), undefined, DEVICE)
+    expect(entrarMock).toHaveBeenCalledWith(desktop(), undefined, DEVICE, false)
   })
 
   it('un error del servicio va a next', async () => {

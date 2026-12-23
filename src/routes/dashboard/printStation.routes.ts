@@ -40,6 +40,9 @@ router.get('/routing', checkPermission('printers:read'), validateRequest(getRout
 router.put('/routing', checkPermission('printers:manage'), validateRequest(assignRoutingSchema), controller.assignRouting)
 router.post('/routing/preview', checkPermission('printers:read'), validateRequest(previewRoutingSchema), controller.previewRouting)
 
+// ---- Comandas que no han salido, por estación ----
+router.get('/kitchen-pending', checkPermission('printers:read'), validateRequest(venueParamSchema), controller.getKitchenPending)
+
 // ---- Stations (declare AFTER static sub-paths above) ----
 router.get('/', checkPermission('printers:read'), validateRequest(venueParamSchema), controller.listStations)
 router.post('/', checkPermission('printers:manage'), validateRequest(createStationSchema), controller.createStation)

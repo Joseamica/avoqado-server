@@ -1,13 +1,13 @@
 {
   "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de",
-  "version": "main en bf13c6afb (sale en la siguiente a la 2.24.1)",
+  "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8",
+  "version": "main en b53925844 (sale en la siguiente a la 2.25.0)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2488,
+      "linea": 2497,
       "cita": "text = if (isPrinting) \"...\" else \"Imprimir\""
     },
     {
@@ -83,12 +83,12 @@
     {
       "ruta": "Antes Nexgo: sólo imprime el N86",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 487
+      "linea": 488
     },
     {
       "ruta": "Antes PAX: los botones del recibo sólo con «Opciones de ticket»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 2431
+      "linea": 2440
     },
     {
       "ruta": "Antes PAX: el interruptor «Opciones de ticket» en Configuración de Pago",
@@ -98,27 +98,32 @@
     {
       "ruta": "Antes PAX: imprimir sólo con impresora disponible",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 670
+      "linea": 672
     },
     {
       "ruta": "Problema PAX: «No se pudo imprimir»: el cobro sí quedó aprobado",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1157
+      "linea": 1166
     },
     {
       "ruta": "Problema PAX: «El cobro sí quedó aprobado.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1149
+      "linea": 1158
     },
     {
       "ruta": "Problema PAX: «Volver al ticket»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 1159
+      "linea": 1168
     },
     {
       "ruta": "Problema Nexgo: «Esta terminal no tiene impresora»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 5633
+      "linea": 5634
+    },
+    {
+      "ruta": "Problema Nexgo: «No salió el ticket. Revisa que la impresora tenga papel…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt",
+      "linea": 573
     },
     {
       "ruta": "El ticket dice el nombre de cada descuento; si no hay nombres o no suman exacto, «Descuento»",

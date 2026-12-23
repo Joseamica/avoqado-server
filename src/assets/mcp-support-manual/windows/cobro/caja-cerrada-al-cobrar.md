@@ -10,6 +10,7 @@ money: true
 versionMin: 2.25.84
 sourceRepo: avoqado-android
 sourceRef: 88ce27e99d5f0cf424487753b5ac3b4572f8590a
+deviceTested: 2026-12-22
 keywords:
   - me pide abrir caja al cobrar
   - abrir caja

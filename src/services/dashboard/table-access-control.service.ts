@@ -192,6 +192,12 @@ export class TableAccessControlService {
       reason: 'Credit pack items expose prepaid product entitlements',
     },
     {
+      table: 'CreditPackItemProduct',
+      accessLevel: AccessLevel.RESTRICTED,
+      allowedRoles: TableAccessControlService.MANAGER_AND_ABOVE,
+      reason: 'Credit pack item products expose prepaid product entitlements',
+    },
+    {
       table: 'CreditPackPurchase',
       accessLevel: AccessLevel.RESTRICTED,
       allowedRoles: TableAccessControlService.MANAGER_AND_ABOVE,
@@ -202,6 +208,12 @@ export class TableAccessControlService {
       accessLevel: AccessLevel.RESTRICTED,
       allowedRoles: TableAccessControlService.MANAGER_AND_ABOVE,
       reason: 'Credit item balances contain customer entitlement balances',
+    },
+    {
+      table: 'CreditItemBalanceProduct',
+      accessLevel: AccessLevel.RESTRICTED,
+      allowedRoles: TableAccessControlService.MANAGER_AND_ABOVE,
+      reason: 'Credit item balance products contain customer entitlement data',
     },
     {
       table: 'CreditTransaction',
