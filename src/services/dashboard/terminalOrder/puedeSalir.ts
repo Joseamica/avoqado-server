@@ -54,10 +54,12 @@ async function comoSigueElCobro(
   if (cargo.refunded) return 'DEVUELTO'
   if (!cargo.disputed) return 'COBRADO'
   const { data } = await stripe.disputes.list({ charge: cargo.id, limit: 100 })
-  // Lo que el banco ya le regresó, más lo que se le había devuelto: si es todo, es una devolución; si es una parte, decide una persona.
+  // Lo que el banco ya le regresó, más lo que se le había devuelto: si es todo, es una devolución. Si es una parte, primero terminan las
+  // demás disputas (el banco podría regresar ese mismo dinero) y luego decide una persona.
   const perdido = data.filter(d => d.status === 'lost').reduce((suma, d) => suma + d.amount, 0)
-  if (perdido > 0) return perdido + (cargo.amount_refunded ?? 0) >= cargo.amount ? 'DEVUELTO' : 'PERDIDO_EN_PARTE'
-  return data.length > 0 && data.every(d => DISPUTA_CERRADA_A_FAVOR.includes(d.status)) ? 'COBRADO' : 'EN_DISPUTA'
+  if (perdido > 0 && perdido + (cargo.amount_refunded ?? 0) >= cargo.amount) return 'DEVUELTO'
+  if (data.length === 0 || data.some(d => ![...DISPUTA_CERRADA_A_FAVOR, 'lost'].includes(d.status))) return 'EN_DISPUTA'
+  return perdido > 0 ? 'PERDIDO_EN_PARTE' : 'COBRADO'
 }
 
 /** El pedido terminó (salió o se devolvió): su caso abierto se cierra en el mismo paso, para que no siga dando órdenes. */

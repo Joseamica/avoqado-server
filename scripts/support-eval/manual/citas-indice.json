@@ -11906,7 +11906,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard.routes.ts": [
       {
         "pagina": "dashboard/aparatos/comprar-una-terminal",
-        "sourceRef": "432bfce62701b244509078a45a9c2017d4d5728a"
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
       },
       {
         "pagina": "dashboard/bancos/enviar-spei",
@@ -12634,7 +12634,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/terminalOrder/puedeSalir.ts": [
       {
         "pagina": "dashboard/aparatos/comprar-una-terminal",
-        "sourceRef": "432bfce62701b244509078a45a9c2017d4d5728a"
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/ventasPorHoraLaboral.service.ts": [
@@ -14414,7 +14414,7 @@
       },
       {
         "pagina": "dashboard/aparatos/comprar-una-terminal",
-        "sourceRef": "432bfce62701b244509078a45a9c2017d4d5728a"
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/variants.json": [
@@ -15680,7 +15680,7 @@
     "avoqado-web-dashboard:src/pages/Tpv/TerminalOrderDetail.tsx": [
       {
         "pagina": "dashboard/aparatos/comprar-una-terminal",
-        "sourceRef": "432bfce62701b244509078a45a9c2017d4d5728a"
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Tpv/TpvId.tsx": [
@@ -15692,7 +15692,7 @@
     "avoqado-web-dashboard:src/pages/Tpv/Tpvs.tsx": [
       {
         "pagina": "dashboard/aparatos/comprar-una-terminal",
-        "sourceRef": "432bfce62701b244509078a45a9c2017d4d5728a"
+        "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c"
       }
     ],
     "avoqado-web-dashboard:src/pages/Tpv/components/ScreenLockSection.tsx": [
