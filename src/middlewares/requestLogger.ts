@@ -96,8 +96,17 @@ export const requestLoggerMiddleware = (req: Request, res: Response, next: NextF
     version: corto(req.headers['x-app-version']),
     versionCode: parseVersionCode(req.headers['x-app-version-code']),
   }
+  const reloj = Number(req.headers['x-device-time']) // repetido llega como «a, b»: NaN
+  const relojDelAparato = Number.isFinite(reloj) && reloj > 0 ? reloj : undefined
   runWithContext(
-    { correlationId, source: 'http', entrypoint: normalizeEntrypoint(req.method, fullUrl), cliente, llegadaAt: Date.now() },
+    {
+      correlationId,
+      source: 'http',
+      entrypoint: normalizeEntrypoint(req.method, fullUrl),
+      cliente,
+      llegadaAt: Date.now(),
+      relojDelAparato,
+    },
     () => {
       const start = process.hrtime()
       const { method, ip } = req

@@ -6,12 +6,15 @@ import {
   capturadaAntesDeLlegar,
   conHoraRealDelAparato,
   dondeHoraRealEntre,
+  horaDeLaMarca,
+  horaDelToque,
+  horaPorEdad,
   horaRealDelAparato,
   sqlHoraReal,
   sqlRangoHoraReal,
 } from '@/services/shared/horaRealDelAparato'
 import { llegadaDeLaPeticion } from '@/services/shared/horaRealDelAparato'
-import { runWithContext } from '@/observability/executionContext'
+import { runWithContext, type ExecutionContext } from '@/observability/executionContext'
 
 const llegada = new Date('2026-11-12T06:10:00.000Z') // 00:10 del 12 en CDMX
 const vendida = new Date('2026-11-12T05:50:00.000Z') // 23:50 del 11 en CDMX
@@ -194,5 +197,78 @@ describe('llegadaDeLaPeticion — la llegada es cuando ENTRÓ la petición (Code
     expect(llegadaDeLaPeticion(otra)).toEqual(otra)
     expect(Math.abs(llegadaDeLaPeticion().getTime() - Date.now())).toBeLessThan(1000)
     expect(runWithContext(ctx(undefined), () => llegadaDeLaPeticion(otra))).toEqual(otra)
+  })
+})
+
+/** Historial de cocina (hz:nube0000:na45839e): a qué hora se TOCÓ algo en el aparato, corregida con el reloj que él mismo manda. */
+describe('la hora del toque', () => {
+  const a = (hora: string) => new Date(`2026-12-22T${hora}Z`)
+  const en = <T>(ctx: Partial<ExecutionContext>, fn: () => T) =>
+    runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'prueba', ...ctx }, fn)
+
+  describe('horaDelToque', () => {
+    const tocar = (createdAtLocal: unknown, reloj?: Date) =>
+      en({ llegadaAt: a('15:00:00').getTime(), relojDelAparato: reloj?.getTime() }, () => horaDelToque(createdAtLocal))
+
+    it.each([
+      ['sin el reloj del aparato, la hora que él dice', a('14:20:00'), undefined],
+      ['tablet una hora atrasada', a('13:20:00'), a('14:00:00')],
+      ['tablet diez minutos adelantada', a('14:30:00'), a('15:10:00')],
+    ])('%s ⇒ 14:20', (_caso, tocada, reloj) => {
+      expect(tocar(tocada.getTime(), reloj)).toEqual(a('14:20:00'))
+      expect(tocar(tocada.toISOString(), reloj)).toEqual(a('14:20:00'))
+    })
+
+    it('lo que no se puede creer no se guarda: después de la llegada, hace 24 h exactas o ilegible', () => {
+      expect(tocar(a('15:00:01').getTime())).toBeNull()
+      expect(tocar(a('15:00:00').getTime() - VENTANA_HORA_DEL_APARATO_MS)).toBeNull()
+      expect(tocar(a('15:00:00').getTime() - VENTANA_HORA_DEL_APARATO_MS + 1)).not.toBeNull()
+      for (const v of ['ayer', '', undefined, null, {}]) expect(tocar(v)).toBeNull()
+    })
+
+    it('cerraron el sábado sin internet y la tablet sube el lunes: con su reloj se cree hasta 7 días; sin él, 24 horas', () => {
+      const [sabado, lunes] = [new Date('2026-12-20T04:10:00Z'), new Date('2026-12-21T19:00:00Z')] // 22:10 y 13:00 en CDMX
+      const subir = (tocada: Date, reloj?: Date) =>
+        en({ llegadaAt: lunes.getTime(), relojDelAparato: reloj?.getTime() }, () => horaDelToque(tocada.getTime()))
+      expect(subir(sabado, lunes)).toEqual(sabado)
+      expect(subir(sabado)).toBeNull()
+
+      const haceSieteDias = lunes.getTime() - 7 * 24 * 60 * 60 * 1000
+      expect(subir(new Date(haceSieteDias + 1), lunes)).toEqual(new Date(haceSieteDias + 1))
+      expect(subir(new Date(haceSieteDias), lunes)).toBeNull()
+    })
+  })
+
+  describe('horaPorEdad: el aparato no dice a qué hora fue, sino hace cuánto', () => {
+    const SEMANA = 7 * 24 * 60 * 60 * 1000
+    const de = (edad: unknown) => en({ llegadaAt: a('15:00:00').getTime() }, () => horaPorEdad(edad))
+
+    it('la llegada menos la edad, hasta 7 días', () => {
+      expect(de(40 * 60_000)).toEqual(a('14:20:00'))
+      expect(de(0)).toEqual(a('15:00:00'))
+      expect(de(SEMANA - 1)).toEqual(new Date(a('15:00:00').getTime() - SEMANA + 1))
+    })
+
+    it.each([SEMANA, -1, 1.5, NaN, Infinity, '2400000', '', null, undefined, {}, [5]])('%p no es una edad: no se sabe', edad => {
+      expect(de(edad)).toBeNull()
+    })
+  })
+
+  describe('horaDeLaMarca de una comanda que entró a las 14:00, llegando a las 14:55', () => {
+    const marcar = (toque?: { hora: Date | null }) => en({ llegadaAt: a('14:55:00').getTime(), toque }, () => horaDeLaMarca(a('14:00:00')))
+
+    it.each([
+      ['la del toque', '14:09:00', '14:09:00'],
+      ['un toque unos segundos antes de entrar se recorta a la entrada', '13:59:30', '14:00:00'],
+      ['hasta un minuto antes', '13:59:00', '14:00:00'],
+      ['más de un minuto antes de entrar no es creíble: la llegada', '13:50:00', '14:55:00'],
+    ])('%s', (_caso, hora, esperada) => {
+      expect(marcar({ hora: a(hora) })).toEqual(a(esperada))
+    })
+
+    it('sin toque, o sin hora en el toque: la llegada', () => {
+      expect(marcar()).toEqual(a('14:55:00'))
+      expect(marcar({ hora: null })).toEqual(a('14:55:00'))
+    })
   })
 })

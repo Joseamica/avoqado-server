@@ -297,6 +297,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `ExchangeCreditLink`
 - `FulfillmentArea`
 - `InterruptorDePlataforma`
+- `KdsCancelledOrder`
 - `KdsOrder`
 - `KdsOrderItem`
 - `KitchenPendingReport`

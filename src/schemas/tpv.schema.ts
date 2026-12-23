@@ -216,7 +216,7 @@ const recordPaymentBodyFields = z.object({
   // D7 (encargo a25cd7): cuántos ms pasaron, con el reloj del aparato, desde que se abrió el intento de tarjeta; lo manda la
   // recuperación de la libreta de la TPV (el «Aprobado» que se registra tarde). Sólo decide el aviso de Pago rápido
   // `LATE_CARD_RECORDED`. Sin declararlo, `validateRequest` lo borraría. El dinero ya se cobró: un valor ilegible se descarta
-  // (no hay aviso), nunca un 400.
+  // (no hay aviso), nunca un 400. La hora de la comanda (hz:nube0000:na45839e) la lee antes `cajaDelCobroDelCuerpo`, sin validar.
   edadDelIntentoMs: z.number().int().nonnegative().max(31_536_000_000).nullish().catch(undefined),
   // Detalle legible del cobro declarado a mano ("Tarjeta (terminal externa)").
   // nullable() NO es cosmético: iOS manda `externalSource: null` explícito en los
