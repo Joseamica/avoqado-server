@@ -112,7 +112,7 @@
       ]
     },
     "android/clientes/pantalla-del-cliente": {
-      "sha256": "7a0347b90d999bbdfd83af9830a3ac2e6ceeca44afeccb53a6fb3daeca2704d1",
+      "sha256": "0423d14721d001276a3e7e85233daa53a759233db69c99c69e000bb145426a94",
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
@@ -446,7 +446,7 @@
       "requiredPermissions": []
     },
     "android/personal/checar-en-el-kiosco": {
-      "sha256": "4ac1f4ba81cb53b613b6f4859fbbd206f2917c467506cf78625ef875cf3e8d2b",
+      "sha256": "39fc0fbd269b2b6dd10031b9a496457c430d9be10eb79c33991e5c1c2f886b88",
       "requiredPermissions": []
     },
     "android/personal/checar-entrada-y-salida": {
@@ -488,7 +488,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "c5eafae284ef7153e4c4fad7cd4e5e5d77486a6809a426ad095fae0502301608",
+      "sha256": "d1ef78a790ef211021d088c90128e07e923dc47d16de0184a008efbb6382b7ba",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -1890,7 +1890,7 @@
       ]
     },
     "windows/clientes/pantalla-del-cliente": {
-      "sha256": "828edea8f10014e353980a72525fb73930ce94048419ef27d08424ab2155db21",
+      "sha256": "1ea9756ff9a2619ea3ac2031549ecb646ebdae42e6111480d77ab7a7679ddc13",
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
@@ -2214,7 +2214,7 @@
       "requiredPermissions": []
     },
     "windows/personal/checar-en-el-kiosco": {
-      "sha256": "0c35573303c30af2c8a63f02a8056f8642256b3f189137d7859fec23a114f949",
+      "sha256": "7fda5e6d067167ee9097423b729ad96600fcc280b1074d6ce09fd10fe548aa8b",
       "requiredPermissions": []
     },
     "windows/personal/checar-entrada-y-salida": {
@@ -2266,7 +2266,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "f84cddfa375788da86b95ebaedaea74e100601caf6527f8ad433164ee01dec6e",
+      "sha256": "a0460ccef9db03b16108c5a8360f1dfcd67b25ca154ae7bc54e0a8b3c389eb6c",
       "requiredPermissions": [
         "reservations:update"
       ],

@@ -21,7 +21,7 @@ keywords:
 
 ## Antes de empezar
 
-Sirve cuando el segundo monitor está en «Kiosco de llegadas» (antes de la versión 2.25.85, «Kiosco de check-in»). Cualquier persona del equipo checa con el mismo PIN que usa en el Reloj checador del POS. El kiosco decide solo si es entrada o salida: si no tienes entrada abierta, registra tu entrada; si ya la tienes, registra tu salida. La hora del aviso sale con a. m. o p. m., por ejemplo «✅ Entrada registrada · María · 11:44 p. m.».
+Sirve cuando el segundo monitor está en «Kiosco de llegadas» (antes de la versión 2.25.86, «Kiosco de check-in»). Cualquier persona del equipo checa con el mismo PIN que usa en el Reloj checador del POS. El kiosco decide solo si es entrada o salida: si no tienes entrada abierta, registra tu entrada; si ya la tienes, registra tu salida. La hora del aviso sale con a. m. o p. m., por ejemplo «✅ Entrada registrada · María · 11:44 p. m.».
 
 ## Pasos
 
