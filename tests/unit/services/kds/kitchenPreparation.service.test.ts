@@ -65,6 +65,16 @@ describe('persisted kitchen preparation', () => {
       expect.objectContaining({ data: expect.objectContaining({ venueId: 'venue-a', staffId: 'staff-a', action: 'KITCHEN_RELEASE' }) }),
     )
   })
+  it.each([
+    [null, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'],
+    ['order-b', 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.'],
+  ])('una cuenta anulada (se juntó con: %s) dice qué pasó, al liberar y al terminar la comanda', async (mergedIntoOrderId, message) => {
+    prismaMock.order.findFirst.mockResolvedValue({ id: 'order-a', status: 'CANCELLED', mergedIntoOrderId })
+    prismaMock.kdsOrder.findFirst.mockResolvedValue({ id: 'ticket-a', orderId: 'order-a', kitchenDoneAt: null, printStationId: null })
+    const dice = { statusCode: 409, code: 'PREPARATION_ORDER_CANCELLED', message }
+    await expect(applyKitchenPreparation('venue-a', 'order-a', input, 'staff-a')).rejects.toMatchObject(dice)
+    await expect(finishPreparationTicket('venue-a', 'ticket-a', 'staff-k', [])).rejects.toMatchObject(dice)
+  })
   it('D15: lo anulado en la caja no regresa a la cocina (ni «Reabrir» ni ninguna acción), y no se reintenta', async () => {
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([
       {

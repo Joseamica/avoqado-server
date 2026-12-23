@@ -255,9 +255,14 @@ describe('undo_table_check_split', () => {
     ])
   })
 
-  it('undo_table_check_split sin orders:merge se niega', async () => {
-    await expect(deshacer({ venueId: 'no-perm' })).rejects.toThrow('Forbidden')
-    expect(requiredPermissions).toEqual(['orders:merge'])
+  // Deshace quien puede separar; con `keepCurrentAmounts` es juntar y pide lo de juntar (founder, 22-dic-2026: hz:14c40593:D4).
+  it.each([
+    [undefined, 'orders:update'],
+    [false, 'orders:update'],
+    [true, 'orders:merge'],
+  ])('undo_table_check_split con keepCurrentAmounts %s, sin %s se niega', async (keepCurrentAmounts, permiso) => {
+    await expect(deshacer({ venueId: 'no-perm', keepCurrentAmounts })).rejects.toThrow('Forbidden')
+    expect(requiredPermissions).toEqual([permiso])
     expect(mockMergeOrders).not.toHaveBeenCalled()
   })
 

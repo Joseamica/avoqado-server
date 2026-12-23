@@ -1,0 +1,140 @@
+import type { Prisma } from '@prisma/client'
+import logger from '@/config/logger'
+import { aCentavos } from '@/services/shared/repartoDescuento'
+import prisma from '@/utils/prismaClient'
+import { terminalIdentityKey } from '@/utils/terminalSerial'
+import { respuestaGuardada } from './separarEnLaCola'
+import { loDeAntes } from './unirPartes'
+
+/**
+ * S11 (hz:14c40593:D4): la caja cobró la cuenta completa con lo que tenía en pantalla y otro aparato ya la había separado. Ese dinero no
+ * cabe en lo que quedó y la mesa volvía a pedir lo que ya se pagó. Como ya está cobrado, la separación que quien cobró NO conocía se junta
+ * otra vez. Una que sí conocía no se toca nunca: nadie ha pagado lo que se llevó.
+ */
+
+/** Lo que vio de la cuenta quien cobró. `cents`: lo que cobró, sin propina ni redondeo, o el saldo de su pantalla si era mayor. */
+export type LoQueVio = { cents: number; version?: number; aparato?: string | null }
+
+/** Un entero ≥ 0 que manda el aparato para esto. Mal formado se ignora con aviso: el dinero ya está cobrado y nada de esto lo rechaza. */
+export function enteroQueVio(campo: string, valor: unknown, donde: object): number | undefined {
+  if (valor == null) return undefined
+  if (Number.isSafeInteger(valor) && (valor as number) >= 0) return valor as number
+  logger.warn(`${campo} inválido; se ignora y el cobro sigue`, donde)
+  return undefined
+}
+
+/** Hay separaciones que revisar antes de registrar este dinero. Quien cobra las junta y vuelve a empezar; nunca llega al usuario. */
+export class SeSeparoLaCuenta extends Error {}
+
+/** ponytail: separaciones de una cuenta que se revisan (en la vida real son 1 o 2); las de más atrás se quedan como están. */
+const SEPARACIONES_MAX = 10
+
+const noCabe = (vio: LoQueVio, debe: Prisma.Decimal | null) => debe != null && vio.cents > aCentavos(debe) + 1
+const susSeparaciones = (venueId: string, orderId: string) => ({ venueId, sourceOrderId: orderId, deshechaAt: null })
+
+/** Bajo el candado de la cuenta, antes de registrar dinero ya cobrado. `revisadas`: las que ya pasaron por `juntarLoQueNoVioElCobro`. */
+export async function exigirSeparacionesRevisadasEnTx(
+  tx: Pick<Prisma.TransactionClient, 'separacionDeCuenta'>,
+  venueId: string,
+  cuenta: { id: string; remainingBalance: Prisma.Decimal | null },
+  vio: LoQueVio,
+  revisadas = 0,
+): Promise<void> {
+  if (!noCabe(vio, cuenta.remainingBalance)) return
+  if ((await tx.separacionDeCuenta.count({ where: susSeparaciones(venueId, cuenta.id) })) > revisadas) throw new SeSeparoLaCuenta()
+}
+
+/** Las que hizo ese mismo aparato por su cola. */
+async function lasDeEseAparato(venueId: string, llaves: string[], aparato: string | null | undefined): Promise<Set<string | null>> {
+  if (!aparato || llaves.length === 0) return new Set()
+  const intentos = await prisma.posSyncIntent.findMany({
+    where: { venueId, type: 'SPLIT_ORDER', localRefCreado: { in: llaves } },
+    select: { deviceId: true, localRefCreado: true },
+    take: SEPARACIONES_MAX * 5,
+  })
+  return new Set(intentos.filter(i => terminalIdentityKey(i.deviceId) === terminalIdentityKey(aparato)).map(i => i.localRefCreado))
+}
+
+/**
+ * De la última a la primera, junta las que no conocía hasta que el dinero quepa. Nunca impide registrarlo: si una no se puede juntar (ya
+ * está cobrada, la está cobrando la terminal…), ahí se detiene y el vigilante abre el caso. Devuelve cuántas quedan sin deshacer.
+ */
+export async function juntarLoQueNoVioElCobro(
+  venueId: string,
+  orderId: string,
+  staffId: string | undefined,
+  loQueVio: LoQueVio,
+): Promise<number> {
+  const { mergeOrders } = await import('../order.mobile.service')
+  const where = susSeparaciones(venueId, orderId)
+  const separaciones = await prisma.separacionDeCuenta.findMany({
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: SEPARACIONES_MAX,
+  })
+  const vivas = await prisma.order.findMany({
+    where: {
+      id: { in: separaciones.map(s => s.newOrderId) },
+      venueId,
+      mergedIntoOrderId: null,
+      status: { notIn: ['CANCELLED', 'DELETED'] },
+    },
+    select: { id: true },
+    take: SEPARACIONES_MAX,
+  })
+  const suyas = await lasDeEseAparato(
+    venueId,
+    separaciones.flatMap(s => s.newLocalOrderId ?? []),
+    loQueVio.aparato,
+  )
+  const esSuya = (s: (typeof separaciones)[number]) => !!s.newLocalOrderId && suyas.has(s.newLocalOrderId)
+  const deLaMasNueva = separaciones.filter(({ newOrderId }) => vivas.some(({ id }) => id === newOrderId))
+  const hoy = await prisma.order.findUniqueOrThrow({
+    where: { id: orderId, venueId },
+    select: { total: true, items: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 } },
+  })
+  const pidieronAlgoDespues = (s: (typeof separaciones)[number]) => hoy.items.some(i => i.createdAt > s.createdAt)
+  const vio = (cents: number) => Math.abs(cents - loQueVio.cents) <= 1
+
+  // Hasta cuál no conocía (quien conoce una conoce las de antes). Sin la versión sólo se sabe si lo que vio es, al centavo, la cuenta de
+  // antes de separar o la de hoy más lo que se llevaron las ajenas, y sólo si pidieron algo después (pudo pedirlo sin saberlo). Si no es
+  // ninguna, no se toca nada: pudo conocerla y que después cancelaran algo. A propósito queda con su caso quien puso un descuento en pesos.
+  let cuantas = 0
+  let quitoEse = 0 // lo que ese mismo aparato separó: en su pantalla ya no estaba
+  let conLasAjenas = aCentavos(hoy.total)
+  deLaMasNueva.forEach((s, i) => {
+    const { sourceTotals, newTotals } = respuestaGuardada(s)
+    if (esSuya(s)) quitoEse += aCentavos(newTotals.total)
+    else conLasAjenas += aCentavos(newTotals.total)
+    const noLaConocia =
+      loQueVio.version !== undefined
+        ? loQueVio.version < sourceTotals.version
+        : vio(aCentavos(loDeAntes(s).cuenta.total) - quitoEse) || (pidieronAlgoDespues(s) && vio(conLasAjenas))
+    if (noLaConocia) cuantas = i + 1
+  })
+
+  for (const s of deLaMasNueva.slice(0, cuantas).filter(s => !esSuya(s))) {
+    const { remainingBalance } = await prisma.order.findUniqueOrThrow({
+      where: { id: orderId, venueId },
+      select: { remainingBalance: true },
+    })
+    if (!noCabe(loQueVio, remainingBalance)) break
+    const juntar = (deshacerSeparacion?: true) =>
+      mergeOrders(venueId, orderId, s.newOrderId, staffId, { porCuenta: true, deshacerSeparacion }, 'COBRARON_LA_CUENTA_COMPLETA')
+    try {
+      await juntar(true).catch(error => {
+        if (error?.code !== 'SEPARACION_CAMBIO') throw error
+        return juntar()
+      })
+    } catch (error) {
+      logger.warn('[Separar cuenta] cobraron la cuenta completa y su separación no se pudo juntar; el cobro se registra igual', {
+        venueId,
+        orderId,
+        separacionId: s.id,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      break
+    }
+  }
+  return prisma.separacionDeCuenta.count({ where })
+}
