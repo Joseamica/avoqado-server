@@ -19193,6 +19193,12 @@ model AreaTicketLine {
   total                  Decimal  @db.Decimal(12, 2)
   notes                  String?
 
+  /// hz:310453f8:D2: `quantity`, `discountAmount` y `total` son lo VIVO, lo que se cobra (quantity 0 = la caja quitó el renglón). Aquí
+  /// queda lo que traía al emitirse, sólo si la caja lo cambió; quién y cuándo está en la bitácora (AREA_TICKET_LINE_ADJUSTED).
+  issuedQuantity       Decimal? @db.Decimal(12, 3)
+  issuedDiscountAmount Decimal? @db.Decimal(12, 2)
+  issuedTotal          Decimal? @db.Decimal(12, 2)
+
   orderItem OrderItem?
 
   reservations AreaTicketInventoryReservation[]
@@ -19219,6 +19225,9 @@ model AreaTicketInventoryReservation {
   quantityBaseUnits   Decimal                              @db.Decimal(12, 3)
   status              AreaTicketInventoryReservationStatus @default(ACTIVE)
   inventoryMovementId String?                              @unique
+
+  /// hz:310453f8:D2: lo apartado al emitir, sólo si la caja quitó o bajó su renglón (para deshacerlo exacto).
+  issuedQuantityBaseUnits Decimal? @db.Decimal(12, 3)
 
   /// Ancla de la REVERSA. Sin una segunda columna única, un reintento de cancelación
   /// devuelve el producto a stock dos veces.

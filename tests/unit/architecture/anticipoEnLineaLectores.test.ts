@@ -283,7 +283,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/angelpay-webhook.service.ts': 'IGUAL: empareja por llaves de AngelPay y comercio',
   'services/tpv/avisoDeCobroTardio.ts': 'IGUAL: importe por id; repetidos sólo con tarjeta',
   'services/tpv/avisoDelBancoComprobado.ts': 'IGUAL: sólo cobros con tarjeta del comercio',
-  'services/tpv/avisoDelMotor.ts': 'IGUAL: busca por referencia o llave del aviso del banco',
+  'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',
   'services/tpv/merchantRouting.service.ts': 'IGUAL: volumen por comercio; el anticipo no tiene comercio',
