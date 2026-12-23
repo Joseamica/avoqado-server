@@ -22,6 +22,7 @@ import { elPlanIncluye } from '@/services/access/repartoDePlanes'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import { grantedCapabilityCodes } from '@/services/access/capabilityGrants.service'
+import { estadoDelPlan } from '@/services/planesLibres/planQueManda'
 import { cancelSubscription, createTrialSubscriptions, estadoDeLaSuscripcion, stripeAfirmaQueNoExiste } from '../stripe.service'
 import { logAction } from './activity-log.service'
 
@@ -117,9 +118,12 @@ export async function assertNoIncluidaEnElPlan(venueId: string, featureCodes: st
   const commercialCodes = new Set(await grantedCapabilityCodes(venueId))
   const yaIncluidas = featureCodes.filter(code => commercialCodes.has(code) || elPlanIncluye(plan, code, repartos))
   if (yaIncluidas.length > 0) {
+    // `plan` no ve un plan nuevo: con la marca, el nivel lo dice el estado común (Planes libres B4). Sólo se lee al negar.
+    const marca = await prisma.venue.findUnique({ where: { id: venueId }, select: { conContratosNuevos: true } })
+    const tier = marca?.conContratosNuevos ? (await estadoDelPlan(venueId, new Date())).manda.baseTier : tierMasAlto(plan.legacy)
     throw new ConflictError(`Tu plan ya incluye ${yaIncluidas.join(', ')}: no hace falta contratarlo aparte.`, 'FEATURE_INCLUDED_IN_PLAN', {
       featureCodes: yaIncluidas,
-      tier: tierMasAlto(plan.legacy) ?? 'FREE',
+      tier: tier ?? 'FREE',
     })
   }
 }

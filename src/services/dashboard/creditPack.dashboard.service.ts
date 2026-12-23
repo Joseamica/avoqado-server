@@ -16,6 +16,7 @@ import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { errorDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { devueltoPorRenglon } from '@/services/creditPacks/paqueteEnElFolio'
+import { SEARCH_PREFILTER_CAP, condicionSqlDeBusqueda, interpretarBusquedaDeClientes } from '@/services/shared/customerSearch'
 import type { DecisionDelPaquete } from '@/services/creditPacks/puertaDelPaquete'
 import { esImportada, NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import { omitirPorDemo } from '@/services/demo/candadoDemo'
@@ -422,11 +423,23 @@ function dondeElEstado(status: CreditPurchaseStatus, ahora: Date): Prisma.Credit
   return { status }
 }
 
+/** Las clientas con compras que cumplen la búsqueda, con la regla de la lista de Clientes. Aquí también cuentan las fichas dadas de baja. */
+async function clientasConCompras(venueId: string, texto: string | undefined): Promise<string[] | null> {
+  const busqueda = interpretarBusquedaDeClientes(texto)
+  if (!busqueda) return null
+  const filas = await prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Customer"
+    WHERE "venueId" = ${venueId} AND ${condicionSqlDeBusqueda(busqueda)}
+      AND EXISTS (SELECT 1 FROM "CreditPackPurchase" p WHERE p."customerId" = "Customer"."id" AND p."venueId" = ${venueId})
+    ORDER BY "createdAt" DESC, "id" DESC LIMIT ${SEARCH_PREFILTER_CAP + 1}`
+  return filas.map(f => f.id)
+}
+
 export async function getCustomerPurchases(
   venueId: string,
   filters: {
     customerId?: string
-    status?: CreditPurchaseStatus
+    status?: CreditPurchaseStatus | CreditPurchaseStatus[]
+    search?: string
     page?: number
     limit?: number
   },
@@ -437,12 +450,16 @@ export async function getCustomerPurchases(
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
+  const clientas = await clientasConCompras(venueId, filters.search)
+  // Más clientas que el tope: se buscan las más nuevas y se dice, no se recorta callado.
+  const tope = clientas && clientas.length > SEARCH_PREFILTER_CAP ? { searchCapped: true } : {}
   const ahora = new Date()
 
   const where: Prisma.CreditPackPurchaseWhereInput = {
     venueId,
     ...(filters.customerId && { customerId: filters.customerId }),
-    ...(filters.status && dondeElEstado(filters.status, ahora)),
+    ...(filters.status && { OR: [filters.status].flat().map(s => dondeElEstado(s, ahora)) }),
+    ...(clientas && { AND: { customerId: { in: clientas.slice(0, SEARCH_PREFILTER_CAP) } } }),
   }
 
   const [filas, total] = await Promise.all([
@@ -482,6 +499,7 @@ export async function getCustomerPurchases(
       page,
       limit,
       totalPages: Math.ceil(total / limit),
+      ...tope,
     }
   const [noLlego, cancelTarde] = await Promise.all([
     prisma.creditTransaction.groupBy({
@@ -516,6 +534,7 @@ export async function getCustomerPurchases(
     page,
     limit,
     totalPages: Math.ceil(total / limit),
+    ...tope,
   }
 }
 
@@ -585,7 +604,8 @@ export async function getTransactionHistory(
   venueId: string,
   filters: {
     customerId?: string
-    type?: CreditTransactionType
+    type?: CreditTransactionType[]
+    search?: string
     page?: number
     limit?: number
   },
@@ -593,11 +613,14 @@ export async function getTransactionHistory(
   const page = filters.page || 1
   const limit = filters.limit || 20
   const skip = (page - 1) * limit
+  // Todo movimiento sale de una compra de la misma clienta: quien tiene movimientos está en `clientasConCompras`.
+  const clientas = await clientasConCompras(venueId, filters.search)
 
   const where: Prisma.CreditTransactionWhereInput = {
     venueId,
     ...(filters.customerId && { customerId: filters.customerId }),
-    ...(filters.type && { type: filters.type }),
+    ...(filters.type && { type: { in: filters.type } }),
+    ...(clientas && { AND: { customerId: { in: clientas.slice(0, SEARCH_PREFILTER_CAP) } } }),
   }
 
   const [transactions, total] = await Promise.all([
@@ -626,7 +649,14 @@ export async function getTransactionHistory(
     prisma.creditTransaction.count({ where }),
   ])
 
-  return { transactions, total, page, limit, totalPages: Math.ceil(total / limit) }
+  return {
+    transactions,
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    ...(clientas && clientas.length > SEARCH_PREFILTER_CAP ? { searchCapped: true } : {}),
+  }
 }
 
 // ==========================================

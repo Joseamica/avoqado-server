@@ -1,7 +1,7 @@
 {
   "pagina": "windows/reservas/atender-una-cita",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "aed197fc1c3984118592331eb898b98f71e839f2",
+  "sourceRef": "0365b372ce00904483c2e0562d423ae843e30b9e",
   "version": "sin publicar; sale en 2.25.85-escritorio o después",
   "pasos": [
     {
@@ -19,7 +19,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 262,
+      "linea": 309,
       "cita": "ActionPill(\"Confirmar\", libre && state.isAllowed(ReservationAction.CONFIRM), pending == ReservationAction.CONFIRM, onConfirm, Modifier.weight(1f))"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 263,
+      "linea": 310,
       "cita": "ActionPill(\"Check-in\", libre && state.isAllowed(ReservationAction.CHECK_IN), pending == ReservationAction.CHECK_IN, onCheckIn, Modifier.weight(1f))"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 264,
+      "linea": 311,
       "cita": "ActionPill(\"Completar\", libre && state.isAllowed(ReservationAction.COMPLETE), pending == ReservationAction.COMPLETE, onComplete, Modifier.weight(1f))"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 265,
+      "linea": 312,
       "cita": "ActionPill(\"No se presentó\", libre && state.isAllowed(ReservationAction.NO_SHOW), pending == ReservationAction.NO_SHOW, onNoShow, Modifier.weight(1f))"
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 240,
+      "linea": 286,
       "cita": "private const val DESHACER_LLEGADA = \"Deshacer llegada\""
     }
   ],
@@ -140,7 +140,7 @@
     {
       "afirmacion": "Mientras espera, el botón dice «Guardando…» y los demás salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 302
+      "linea": 349
     },
     {
       "afirmacion": "No se repite solo: un solo envío con su tope",
@@ -180,17 +180,17 @@
     {
       "afirmacion": "La comanda de la llegada sale una sola vez: sólo si la llegada se aplicó, con la cita abierta y de la sucursal abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 221
+      "linea": 234
     },
     {
       "afirmacion": "Una cita de otra sucursal no imprime en las impresoras de la abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 222
+      "linea": 235
     },
     {
       "afirmacion": "«Se registró la llegada, pero no se abrió su cuenta. Revisa la cita antes de cobrarla.»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 351
+      "linea": 364
     },
     {
       "afirmacion": "«Deshacer llegada» sin red: «Sin conexión: para deshacer la llegada necesitas internet. Inténtalo cuando regrese.»",
@@ -257,17 +257,17 @@
     {
       "ruta": "Problema: sin reservations:update los botones salen apagados",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 49
+      "linea": 58
     },
     {
       "ruta": "Problema (D14, rama fix/d14-pagado-en-linea, 14-dic con Codex c2): con el depósito pagado, la llegada abre la cuenta con el anticipo como pago; toma a lo más el total de la cuenta",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 40
+      "linea": 41
     },
     {
       "ruta": "Problema (D14): el pago «Pagado en línea» nace sin turno ni quien lo cobró (no lo cobró la caja)",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 507
+      "linea": 550
     },
     {
       "ruta": "Problema (D14): su medio es de sistema, fuera de la caja (EXTERNAL_RECORDED) y oculto en el POS",
@@ -332,7 +332,7 @@
     {
       "ruta": "Problema (hz:62375354:D2): al tocar «Cobrar», la caja pregunta si la cita todavía se puede cobrar y, si no, sale «No se cobró» antes de elegir cómo pagar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5520
+      "linea": 5509
     },
     {
       "ruta": "Problema (hz:62375354:D2): su único botón es «Volver al carrito»",
@@ -342,12 +342,12 @@
     {
       "ruta": "Problema (hz:62375354:D2): sin internet no se pregunta y se cobra como siempre",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5506
+      "linea": 5495
     },
     {
       "ruta": "Problema (hz:62375354:D2): si el «no» llega al crear la venta, agrega «Si ya recibiste el dinero, no quedó registrado.»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 11246
+      "linea": 11235
     },
     {
       "ruta": "Problema (hz:62375354:D2): la revisión usa las mismas reglas y textos que el alta de la venta",
@@ -362,7 +362,7 @@
     {
       "ruta": "Problema (hz:539f3754:D1): al tocar «Cobrar» la revisión lleva las personas y los lugares del carrito",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5511
+      "linea": 5500
     },
     {
       "ruta": "Problema (hz:539f3754:D1): texto exacto «… ahora es de N personas y el carrito trae M…»",
@@ -387,17 +387,17 @@
     {
       "ruta": "Problema (hz:0fd37c8c:D1): al tocar Check-in se usa la cuenta viva de la cita, no se abre otra",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 122
+      "linea": 123
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): ventana «No se pudo diferir el pago» con «Entendido»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2946
+      "linea": 2949
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): texto exacto «Esta cita ya tiene su cuenta …: cóbrala ahí.»",
       "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
-      "linea": 158
+      "linea": 201
     },
     {
       "ruta": "Problema (hz:0fd37c8c:D1): en Carritos guardados, «No se pudo dejar para después: …»",
@@ -407,17 +407,17 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): sale «Llegada deshecha»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 231
+      "linea": 277
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): y «Se canceló su cuenta RES-…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
-      "linea": 241
+      "linea": 287
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): no sale en la llegada que corrigió un «No se presentó» ni en la de un pase",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt",
-      "linea": 37
+      "linea": 41
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con un cobro no se deshace",
@@ -442,7 +442,7 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): y sin él sale «Esta llegada la marcó otra persona…»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailViewModel.kt",
-      "linea": 354
+      "linea": 367
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): el botón y su total",
@@ -457,7 +457,7 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): sale en la cuenta, junto a «Cobrar»",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1402
+      "linea": 1318
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): por peso y combos no: «se cobran aparte, en Cobrar»",
@@ -487,12 +487,32 @@
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): «Reimprimir comanda» en la cuenta",
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1029
+      "linea": 1041
     },
     {
       "ruta": "Problema (hz:nube0000:na59c6c6, agregar productos): lo agregado por error: «Cancelar orden» en Cuentas por cobrar del panel",
       "archivo": "avoqado-web-dashboard/src/locales/es/reports.json",
       "linea": 467
+    },
+    {
+      "ruta": "«Falta cobrar $… de su cuenta RES-….» en la cita, en curso o completada",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 288
+    },
+    {
+      "ruta": "Falta cobrar: al tocar «Completar» sale también en el aviso",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 99
+    },
+    {
+      "ruta": "Falta cobrar: «Cobrar $…» abre el cobro de esa cuenta; sin internet, apagado",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 174
+    },
+    {
+      "ruta": "Falta cobrar: la de una mesa dice «Está en una mesa: cóbrala en Mesas.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
+      "linea": 169
     },
     {
       "ruta": "Problema (hz:97e5caff:D4): «Cancelar producto» sale sólo donde el SERVIDOR dice que se puede (lo agregado, no lo reservado)",

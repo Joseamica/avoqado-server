@@ -193,22 +193,32 @@
     {
       "ruta": "Problema: quién, cuántos y a qué hora lo escribe el SERVIDOR",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 123
+      "linea": 179
     },
     {
       "ruta": "Problema: «Fue en otro de sus paquetes.»",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 123
+      "linea": 185
     },
     {
       "ruta": "Problema: cuántos quedan",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 137
+      "linea": 213
     },
     {
       "ruta": "Problema: las últimas 12 horas",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
       "linea": 81
+    },
+    {
+      "ruta": "Problema: «Su reserva de … de hoy … ya descontó 1.»",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 184
+    },
+    {
+      "ruta": "Problema: «Antes ya se habían descontado … más.»",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 180
     },
     {
       "ruta": "Problema: el panel también corrige el último crédito mientras no haya vencido",

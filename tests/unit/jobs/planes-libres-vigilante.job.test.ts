@@ -155,7 +155,7 @@ describe('PlanesLibresVigilanteJob · cada 5 minutos', () => {
 })
 
 describe('PlanesLibresVigilanteJob · conciliador del tier (ola 9)', () => {
-  it('va después del barrido y del vigilante, aparte de los dos; lo lanza cada vuelta con la hora de ahora', async () => {
+  it('va después del barrido y del vigilante, aparte de los dos; lo lanza cada vuelta sin hora: cada página lleva la suya', async () => {
     const orden: string[] = []
     mockBarrer.mockImplementation(async () => (orden.push('barrido'), BARRIDO_VACIO))
     mockVigilante.mockImplementation(async () => (orden.push('vigilante'), RESULTADO_VIGILANTE))
@@ -165,7 +165,7 @@ describe('PlanesLibresVigilanteJob · conciliador del tier (ola 9)', () => {
     expect(await job.runNow()).toEqual(RESULTADO_VIGILANTE)
     await despues()
     expect(orden).toEqual(['barrido', 'vigilante', 'conciliador'])
-    expect(mockConciliar).toHaveBeenCalledWith(expect.any(Date))
+    expect(mockConciliar).toHaveBeenCalledWith()
   })
 
   it('no se espera y tiene su propia guarda: colgado, la vuelta termina, el reintento sale y no se lanza otro conciliador encima', async () => {

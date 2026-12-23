@@ -294,6 +294,8 @@ export async function cerrarLaSuscripcion(venueId: string, h: SuscripcionDelCont
   const periodos = await prisma.hybridPaymentPeriod.findMany({
     where: { venueId, stripeSubscriptionId: h.stripeSubscriptionId },
     select: { stripeInvoiceId: true },
+    // Los más nuevos, como la página de facturas de Stripe: cada pagada de esa página encuentra aquí su periodo.
+    orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
     take: 100,
   })
   const facturas = await cerrarFacturasSinPagar(h.stripeSubscriptionId, new Set(periodos.map(p => p.stripeInvoiceId)))
@@ -587,8 +589,10 @@ export async function barrerNegocio(
           orderBy: [{ endsAt: 'asc' }, { id: 'asc' }],
           take: VENCIDOS_POR_NEGOCIO,
         })
-        // Sólo los v2 que esta pasada ya cerró en Stripe y siguen vencidos (una renovación entregada mientras tanto los saca).
-        const hibridos = cerrados.length ? (await hibridosVencidos(tx, venueId, reloj)).filter(h => cerrados.includes(h.id)) : []
+        // Los v2 que siguen vencidos (una renovación entregada mientras tanto los saca). Uno que venció después de cerrar lo de la tarjeta
+        // sigue vivo en Stripe: no se corta nada (sería «Pasó a Gratis» con un cobro posible); la siguiente pasada lo cierra y corta todo.
+        const hibridos = await hibridosVencidos(tx, venueId, reloj)
+        if (hibridos.some(h => !cerrados.includes(h.id))) return 'LECTURA_INCOMPLETA' as const
         if (!filas.length && !hibridos.length) return 'SIGUE' as const
         const contratos = filas.filter(c => finDeLasConcesiones(c) <= reloj)
         const inicios = filas.filter(c => c.inicioProcesadoEn === null && c.startsAt <= reloj).map(c => c.id)
