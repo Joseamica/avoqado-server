@@ -297,6 +297,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `ExchangeCreditLink`
 - `FulfillmentArea`
 - `InterruptorDePlataforma`
+- `KdsCancelledOrder`
 - `KdsOrder`
 - `KdsOrderItem`
 - `KitchenPendingReport`
@@ -430,8 +431,10 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `CouponCode`
 - `CouponRedemption`
 - `CreditItemBalance`
+- `CreditItemBalanceProduct`
 - `CreditPack`
 - `CreditPackItem`
+- `CreditPackItemProduct`
 - `CreditPackLineTitular`
 - `CreditPackPurchase`
 - `CreditTransaction`

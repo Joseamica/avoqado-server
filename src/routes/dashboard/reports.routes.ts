@@ -18,6 +18,7 @@ import { salesSummaryReport, salesSummaryExport } from '@/controllers/dashboard/
 import { salesByItemReport } from '@/controllers/dashboard/sales-by-item.dashboard.controller'
 import { promotionSalesReport } from '@/controllers/dashboard/promotion-sales.dashboard.controller'
 import { refundsReport } from '@/controllers/dashboard/refunds.dashboard.controller'
+import { kitchenHistoryReport } from '@/controllers/dashboard/kitchen-history.dashboard.controller'
 import { checkPermission, resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
 import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
 import { rangoBloqueadoPorPlan, respuestaRangoFueraDelPlan } from '@/services/dashboard/salesSummaryPlanRange'
@@ -168,5 +169,23 @@ router.get('/venues/:venueId/promotions', checkFeatureAccess('PROMOTIONS'), chec
  * @feature ADVANCED_REPORTS (Pro)
  */
 router.get('/refunds', checkFeatureAccess('ADVANCED_REPORTS'), checkPermission('reports:read'), refundsReport)
+
+/**
+ * GET /api/v1/dashboard/reports/venues/:venueId/kitchen-history
+ *
+ * Historial de comandas de cocina: a qué hora entró cada comanda, a qué hora quedó listo cada producto y cuánto tardó, con los
+ * números del periodo. Cuenta lo que entró con una pantalla de cocina prendida (`conPantalla: false` = nunca ha prendido una).
+ *
+ * Query params:
+ * - from, to: YYYY-MM-DD (opcionales; por omisión los últimos 7 días; máximo 92 días)
+ * - diaDeNegocio: '1' = cada día va de 4:00 a 4:00 (opcional)
+ * - page, pageSize: por omisión 1 y 50; máximo 100 por página (opcionales)
+ * - stationId: sólo las comandas de esa estación (opcional)
+ * - q: mesa, cliente o folio (opcional)
+ *
+ * @permission reports:read
+ * @feature KITCHEN_DISPLAY (Pro)
+ */
+router.get('/venues/:venueId/kitchen-history', checkFeatureAccess('KITCHEN_DISPLAY'), checkPermission('reports:read'), kitchenHistoryReport)
 
 export default router

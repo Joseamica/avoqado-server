@@ -419,6 +419,63 @@ describe('Carta pública contra Postgres (integration, real DB)', () => {
       }
     })
 
+    it('hz:cf6cbc51:D5: uno para varias sigue en la carta mientras le quede una que sirva, y dice cuáles; el de una sola sale igual que antes', async () => {
+      await ajustes(false)
+      const { categoryId } = await prisma.product.findFirstOrThrow({ where: { sku: `CLASE-${RUN}` }, select: { categoryId: true } })
+      const apagado = (name: string, type: 'CLASS' | 'FOOD_AND_BEV') =>
+        prisma.product.create({
+          data: {
+            venueId: venueId!,
+            sku: `${name}-${RUN}`,
+            name,
+            type,
+            active: false,
+            categoryId,
+            price: 200,
+            satProductKey: '86132000',
+            satUnitKey: 'E48',
+          },
+        })
+      const clase = await apagado('Barre', 'CLASS')
+      const jugo = await apagado('Jugo', 'FOOD_AND_BEV') // un producto común apagado está agotado por un rato: se sigue vendiendo
+      const paraVarias = await prisma.creditPack.create({
+        data: {
+          venueId: venueId!,
+          name: 'Para varias',
+          price: 1000,
+          validityDays: 30,
+          displayOrder: 1,
+          items: { create: [{ productId: clase.id, quantity: 8, alsoCovers: { create: [{ productId: jugo.id }] } }] },
+        },
+      })
+      try {
+        const paquetes = (await cartaNueva()).paquetes!
+        const comoAntes = await prisma.creditPack.findUniqueOrThrow({
+          where: { id: vendibleId },
+          include: {
+            items: { include: { product: { select: { id: true, name: true, type: true, price: true, imageUrl: true, duration: true } } } },
+          },
+        })
+        expect(JSON.stringify(paquetes[0])).toBe(JSON.stringify(comoAntes))
+        expect(paquetes.map(p => p.id)).toEqual([vendibleId, paraVarias.id])
+        expect(paquetes[1].items).toEqual([
+          {
+            id: expect.any(String),
+            creditPackId: paraVarias.id,
+            productId: clase.id,
+            quantity: 8,
+            unlimited: false,
+            product: { id: clase.id, name: 'Jugo', type: 'CLASS', price: clase.price, imageUrl: null, duration: null },
+            alsoProductIds: [jugo.id],
+            covers: [{ id: jugo.id, name: 'Jugo', type: 'FOOD_AND_BEV' }],
+          },
+        ])
+      } finally {
+        await prisma.creditPack.delete({ where: { id: paraVarias.id } })
+        await prisma.product.deleteMany({ where: { id: { in: [clase.id, jugo.id] } } })
+      }
+    })
+
     it('499 paquetes sin factura completa van antes en el orden: el vendible sale igual y no se avisa; con uno más ya se recorta, y se avisa', async () => {
       await ajustes(false)
       const sinProductos = (cuantos: number) =>

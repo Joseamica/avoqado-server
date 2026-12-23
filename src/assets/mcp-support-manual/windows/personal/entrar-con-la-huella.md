@@ -1,13 +1,13 @@
 ---
 title: Entrar, autorizar y checar con la huella en el POS Windows
-description: Pon tu dedo en el lector donde la caja pide tu PIN: Cambiar usuario, la autorización de un encargado, la pantalla bloqueada y el Reloj checador.
+description: Pon tu dedo en el lector donde la caja pide tu PIN: Cambiar usuario, la autorización de un gerente, la pantalla bloqueada y el Reloj checador.
 product: windows
 category: personal
 task: entrar-con-la-huella
 requiredPermissions: []
 versionMin: 2.25.75
 sourceRepo: avoqado-android
-sourceRef: 1a36b66083d7d69e2942bf0cb1d0202f13253f9e
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 keywords:
   - entrar con la huella
   - entrar con el dedo
@@ -45,7 +45,7 @@ Ahí, donde la caja pide tu PIN, arriba del teclado dice «Pon tu dedo o escribe
 - «No pude usar tu huella: escribe tu PIN»: cambiaron tu PIN o quitaron tu huella. Escribe tu PIN de ahora. Si tu huella sigue registrada, la próxima vez la caja te pide tu PIN una vez más («Tu PIN cambió: escríbelo una vez») y luego el dedo vuelve a entrar; si te la quitaron, pide que te la registren otra vez.
 - «La caja no muestra lo del dedo» (sólo sale el teclado): en esa caja falta activar el lector (*Ajustes* › *Lector de huellas* › *Activar en esta caja*), el lector no dice «Conectado» o nadie de la sucursal tiene huella todavía.
 - «Me registraron en otra caja y aquí no me reconoce»: con internet, esta caja se entera en un minuto; vuelve a poner el dedo. Sin internet, entra con tu PIN.
-- Si con el dedo de un encargado sale «Ese código no autoriza «…»» (con la acción que se quería autorizar; en versiones anteriores, «Ese código tampoco tiene este permiso»), su puesto no puede autorizar eso: que lo haga otro encargado.
+- Si con el dedo de un gerente sale «Ese PIN no autoriza «…»» (con la acción que se quería autorizar; en versiones anteriores, «Ese código no autoriza…» o «Ese código tampoco tiene este permiso»), su puesto no puede autorizar eso: que lo haga un administrador o el dueño.
 
 ## Sin internet
 

@@ -15,6 +15,7 @@ import logger from '../../config/logger'
 import { getUserAccess, hasPermission } from '../../services/access/access.service'
 import { operaConTodosLosPermisos } from '../../services/access/marcaBlanca'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
+import { autorDeLaOperacion } from '../../services/tpv/firmaDeAutor.service'
 
 const MAX_BATCH = 100
 
@@ -54,28 +55,59 @@ export async function syncIntents(req: Request, res: Response): Promise<void> {
     // Persona dada de baja (o sin su sucursal) con cola pendiente: NO es transitorio. Un 500 hacía que el aparato reintentara
     // el lote entero para siempre, con los cobros de los demás atorados detrás; ahora cada intent sale PERMISSION_DENIED y
     // queda visible para el gerente, igual que un permiso revocado. Cualquier otro error sigue siendo 500 (reintento).
-    let access: Awaited<ReturnType<typeof getUserAccess>> | null = null
-    try {
-      access = await getUserAccess(staffId, venueId)
-    } catch (accessError: any) {
-      if (!/has no access to venue/.test(String(accessError?.message))) throw accessError
-      logger.warn(`[SYNC MOBILE CONTROLLER] staff ${staffId} sin acceso a ${venueId}: sus intents se rechazan`)
+    const accesoDe = async (quien: string) => {
+      try {
+        return await getUserAccess(quien, venueId)
+      } catch (accessError: any) {
+        if (!/has no access to venue/.test(String(accessError?.message))) throw accessError
+        logger.warn(`[SYNC MOBILE CONTROLLER] staff ${quien} sin acceso a ${venueId}`)
+        return null
+      }
+    }
+    const access = await accesoDe(staffId)
+    const puede = (acceso: typeof access, permiso: string) =>
+      acceso !== null && (operaConTodosLosPermisos(acceso) || hasPermission(acceso, permiso))
+
+    // hz:14c40593:D7: la terminal sube su cola con la sesión de quien está ADENTRO. Lo que otra persona hizo sin red trae la firma que este
+    // SERVIDOR le dio al entrar: se revisa y se registra como suyo. Si ya no es del equipo, queda de quien lo sube (founder, 2 y 3-dic).
+    const terminalSerialNumber = req.authContext?.terminalSerialNumber
+    const firmas = new Map<unknown, string | null>()
+    const autores = new Map<string, string>()
+    const accesos = new Map<string, typeof access>()
+    for (const { id, firmaDeAutor } of intents) {
+      if (!firmas.has(firmaDeAutor)) firmas.set(firmaDeAutor, await autorDeLaOperacion(firmaDeAutor, { venueId, terminalSerialNumber }))
+      const autor = firmas.get(firmaDeAutor)
+      if (!autor || autor === staffId) continue
+      autores.set(id, autor)
+      if (!accesos.has(autor)) accesos.set(autor, await accesoDe(autor))
     }
     const customerActor = intents.some(
       (i: { type: string; payload?: Record<string, unknown> }) => i.type === 'UPDATE_DETAILS' && typeof i.payload?.customerId === 'string',
     )
       ? await customerAttributionActor(req)
       : {}
+    const authorizeIntent = (_intent: unknown, requiredPermission: string) =>
+      requiredPermission === 'orders:attach-customer' ? customerActor.canAssignHistorical === true : puede(access, requiredPermission)
     const acks = await syncService.processIntents({
       venueId,
       staffId,
       deviceId,
       intents,
-      terminalSerialNumber: req.authContext?.terminalSerialNumber,
-      authorizeIntent: (_intent, requiredPermission) =>
-        requiredPermission === 'orders:attach-customer'
-          ? customerActor.canAssignHistorical === true
-          : access !== null && (operaConTodosLosPermisos(access) || hasPermission(access, requiredPermission)),
+      terminalSerialNumber,
+      authorizeIntent,
+      actorDe: intent => {
+        const autor = autores.get(intent.id)
+        if (!autor) return null
+        const suyo = accesos.get(autor) ?? null
+        const entregadaPorOtra = { hizoId: autor, quedoASuNombre: suyo !== null }
+        if (!suyo) return { staffId, authorizeIntent, entregadaPorOtra }
+        // `orders:attach-customer` se midió sobre la sesión: no se le presta a otra persona (la terminal no liga clientes por esta cola).
+        return {
+          staffId: autor,
+          authorizeIntent: (_i, permiso) => permiso !== 'orders:attach-customer' && puede(suyo, permiso),
+          entregadaPorOtra,
+        }
+      },
     })
     res.status(200).json({ success: true, data: acks })
   } catch (error: any) {

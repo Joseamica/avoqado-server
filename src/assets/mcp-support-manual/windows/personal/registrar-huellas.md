@@ -8,7 +8,7 @@ requiredPermissions:
   - teams:update
 versionMin: 2.25.75
 sourceRepo: avoqado-android
-sourceRef: 6202879ff84c188528446e7618b56ac6f6c41718
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 keywords:
   - lector de huellas
   - huella digital
@@ -31,7 +31,7 @@ keywords:
 
 El lector de huellas se conecta por USB a la computadora y sólo se usa en el POS Windows. Está en todos los planes, sin costo extra.
 
-Activar la caja, registrar y quitar huellas necesitan internet y el permiso de editar el equipo. Quien no lo tiene puede hacerlo igual: la caja pide «Se necesita autorización» y un encargado autoriza con su código.
+Activar la caja, registrar y quitar huellas necesitan internet y el permiso de editar el equipo. Quien no lo tiene puede hacerlo igual: la caja pide «Se necesita autorización» y un gerente autoriza con su PIN.
 
 Cada persona registra su huella una sola vez y le sirve en todas las cajas activadas de la sucursal. Nadie registra su propia huella: la registra otra persona, y quien la da acepta el aviso con su PIN. Para usarla después, ve «Entrar, autorizar y checar con la huella en el POS Windows».
 
@@ -60,8 +60,8 @@ En la misma página, en «Con huella en esta sucursal», da clic en *Quitar* jun
 - Si sale «No pude registrar tu huella: pon el dedo plano, centrado y siempre igual», vuelve a poner el mismo dedo, sin moverlo.
 - Si sale «Este dedo ya está registrado como {nombre}.» o «Este dedo se parece a otra huella registrada. Usa otro dedo.», registra otro dedo.
 - Si sale «Se venció el registro. Empieza otra vez.», pasaron unos 3 minutos: da clic en *Entendido* y vuelve a *Registrar huella*.
-- Si sale «Este negocio no usa la autorización de un encargado: un gerente tiene que entrar con su usuario («Cambiar usuario») y hacerlo aquí. Nadie registra su propia huella.», el negocio tiene apagado el PIN de gerente: que un gerente entre con su usuario (*Cambiar usuario*) y la registre ahí; o prende *Activar el PIN de gerente* en el panel, en *Información de la sucursal* › *Información Básica*.
-- Si sale «La autorización venció. Pide otra vez que autorice un gerente.», vuelve a empezar y que un encargado autorice otra vez.
+- Si sale «Este negocio no usa el PIN de gerente: un gerente tiene que entrar con su usuario («Cambiar usuario») y hacerlo aquí. Nadie registra su propia huella.» (en versiones anteriores, «…no usa la autorización de un encargado…»), el negocio tiene apagado el PIN de gerente: que un gerente entre con su usuario (*Cambiar usuario*) y la registre ahí; o prende *Activar el PIN de gerente* en el panel, en *Información de la sucursal* › *Información Básica*.
+- Si sale «La autorización venció. Pide otra vez que autorice un gerente.», vuelve a empezar y que un gerente autorice otra vez.
 - Si al quitar sale «No puedes quitar la huella de alguien con un rol mayor al tuyo.», quien autorizó tiene un rol menor que esa persona (por ejemplo, un gerente con la huella del dueño). Que la quite alguien de su mismo rol o mayor: si es la del dueño, el dueño, aquí o en el panel. La huella sigue puesta.
 - Si sale «Esta caja necesita actualizarse para registrar huellas.», actualiza el POS.
 - Si sale «No pude guardar las huellas en esta computadora. Mientras, entren con su PIN.», todos entran con su PIN; si el aviso no se quita, pide ayuda.
