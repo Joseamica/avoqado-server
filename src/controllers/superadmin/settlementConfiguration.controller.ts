@@ -136,7 +136,7 @@ export async function createSettlementConfiguration(req: Request, res: Response,
     })
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'SETTLEMENT_CONFIG_CREATED',
       entity: 'SettlementConfiguration',
       entityId: configuration.id,
@@ -184,7 +184,7 @@ export async function updateSettlementConfiguration(req: Request, res: Response,
     const configuration = await settlementConfigService.updateSettlementConfiguration(id, updateData)
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'SETTLEMENT_CONFIG_UPDATED',
       entity: 'SettlementConfiguration',
       entityId: id,
@@ -259,7 +259,7 @@ export async function bulkCreateSettlementConfigurations(req: Request, res: Resp
     )
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'SETTLEMENT_CONFIG_BULK_CREATED',
       entity: 'SettlementConfiguration',
       entityId: merchantAccountId,

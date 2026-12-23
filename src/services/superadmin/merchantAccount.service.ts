@@ -24,6 +24,7 @@ import { credencialesDeBlumon } from './credencialesDeBlumon'
 import { getBalanceForMerchant } from '../financial-connections/financialConnection.service'
 import { logAction, type LogActionParams } from '../dashboard/activity-log.service'
 import { ACTIVATABLE_TERMINAL_TYPES } from '../device-capabilities.service'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * MerchantAccount Service
@@ -1649,6 +1650,7 @@ export async function upsertDiscoveredAngelPayMerchants(input: {
     })
     if (replacement) {
       void logAction({
+        staffId: getContext()?.userId,
         venueId: input.venueId,
         action: 'ANGELPAY_RESERVATION_REPLACED',
         entity: 'MerchantAccount',

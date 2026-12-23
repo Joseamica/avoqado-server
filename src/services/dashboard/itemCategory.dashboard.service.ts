@@ -17,6 +17,7 @@ import AppError from '@/errors/AppError'
 import { getMergedCategories, type CategorySource } from './category-resolution.service'
 import { logAction } from './activity-log.service'
 import { normalizeSerial } from '../serialized-inventory/serializedInventory.service'
+import { getContext } from '@/observability/executionContext'
 
 // ===========================================
 // TYPES
@@ -186,6 +187,7 @@ export async function createItemCategory(venueId: string, data: CreateItemCatego
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ITEM_CATEGORY_CREATED',
     entity: 'ItemCategory',
@@ -255,6 +257,7 @@ export async function updateItemCategory(venueId: string, categoryId: string, da
   ])
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ITEM_CATEGORY_UPDATED',
     entity: 'ItemCategory',
@@ -299,6 +302,7 @@ export async function deleteItemCategory(venueId: string, categoryId: string): P
     })
 
     logAction({
+      staffId: getContext()?.userId,
       venueId,
       action: 'ITEM_CATEGORY_DELETED',
       entity: 'ItemCategory',
@@ -317,6 +321,7 @@ export async function deleteItemCategory(venueId: string, categoryId: string): P
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ITEM_CATEGORY_DELETED',
     entity: 'ItemCategory',

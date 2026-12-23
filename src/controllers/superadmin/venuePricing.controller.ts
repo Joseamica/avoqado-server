@@ -360,7 +360,7 @@ export async function createVenuePricingStructure(req: Request, res: Response, n
     })
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'VENUE_PRICING_CREATED',
       entity: 'VenuePricingStructure',
       entityId: pricingStructure.id,
@@ -483,7 +483,7 @@ export async function updateVenuePricingStructure(req: Request, res: Response, n
     })
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'VENUE_PRICING_UPDATED',
       entity: 'VenuePricingStructure',
       entityId: id,

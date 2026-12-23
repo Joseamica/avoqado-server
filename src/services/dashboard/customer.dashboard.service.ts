@@ -53,6 +53,7 @@ import {
   sqlDeSaldosPendientesDeClientes,
   type FiltrosDeClientes,
 } from '@/services/shared/customerSearch'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * 🔴 Forma del aviso cuando el consentimiento NO se pudo capturar/actualizar (Task 5).
@@ -1287,6 +1288,7 @@ export async function settleCustomerBalance(
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CUSTOMER_BALANCE_SETTLED',
     entity: 'Customer',

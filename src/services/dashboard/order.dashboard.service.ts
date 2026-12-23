@@ -62,6 +62,7 @@ import { desactivarSobresPendientesDeCuentaEnTx } from '../giftCards/cuentaDeTar
 import { formatoPesos } from '../giftCards/giftCardLimits'
 import { CAMPOS_DE_LA_REGLA, estadoDeFacturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '../fiscal/facturaDeLaVenta'
 import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from '../tpv/fichas.service'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Flatten order modifiers from nested structure to flat array
@@ -931,6 +932,7 @@ export async function updateOrder(
   // vía posting durable.
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: updatedOrder.venueId,
     action: 'ORDER_UPDATED',
     entity: 'Order',
@@ -1008,6 +1010,7 @@ export async function deleteOrder(venueId: string, orderId: string, performedBy?
   )
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: cancelledOrder.venueId,
     action: 'ORDER_CANCELLED',
     entity: 'Order',
@@ -1439,6 +1442,7 @@ export async function settleOrder(
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORDER_SETTLED',
     entity: 'Order',

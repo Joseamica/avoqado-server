@@ -339,7 +339,7 @@ export async function toggleMerchantAccountStatus(req: Request, res: Response, n
     })
 
     await logAction({
-      staffId: (req as any).user?.uid,
+      staffId: (req as any).authContext?.userId,
       action: 'MERCHANT_ACCOUNT_STATUS_TOGGLED',
       entity: 'MerchantAccount',
       entityId: id,
@@ -388,7 +388,7 @@ export async function deleteMerchantAccount(req: Request, res: Response, next: N
     })
 
     await logAction({
-      staffId: (req as any).user?.uid,
+      staffId: (req as any).authContext?.userId,
       action: 'MERCHANT_ACCOUNT_DELETED',
       entity: 'MerchantAccount',
       entityId: id,
@@ -464,7 +464,7 @@ export async function setTerminalServesMerchant(req: Request, res: Response, nex
     const data = await merchantAccountService.setTerminalServesMerchant({ merchantAccountId: id, terminalId, serves })
 
     await logAction({
-      staffId: (req as any).user?.uid,
+      staffId: (req as any).authContext?.userId,
       action: serves ? 'MERCHANT_TERMINAL_ASSIGNED' : 'MERCHANT_TERMINAL_UNASSIGNED',
       entity: 'Terminal',
       entityId: terminalId,
@@ -2315,7 +2315,7 @@ export async function fullSetupBlumonMerchant(req: Request, res: Response, next:
     }
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'MERCHANT_ACCOUNT_PROVISIONED_BLUMON',
       entity: 'MerchantAccount',
       entityId: merchantAccountId,

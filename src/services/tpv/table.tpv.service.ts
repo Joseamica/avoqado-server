@@ -784,14 +784,9 @@ export async function cuentaAparteParaRondaTardia(p: {
  * Clear table after payment is completed
  * Marks table as AVAILABLE and removes currentOrderId link
  *
- * `performedBy` (optional, additive) is the actor's `authContext.userId` —
- * threaded through by callers that have a request context (the online `/tpv`
- * controller). Callers without one (the offline sync reducer replaying
- * CLEAR_TABLE, and the frozen `/mobile` controller) still get an audited row,
- * just with `staffId: null` — visibility beats total blindness; "liberar
- * mesa" was previously NOT audited from any path at all (found 2026-07-27
- * while closing out Plan B Task 6 — comp/discount/cancel already logged via
- * their own services, this one didn't).
+ * `performedBy` is the actor (`authContext.userId`, or the author of the replayed CLEAR_TABLE intent): it signs the
+ * TABLE_CLEARED row. "Liberar mesa" was not audited from any path until 2026-07-27, and until hz:00e03653:D9 the POS paths
+ * (offline sync and `/mobile`) signed it as «Sistema».
  */
 export async function clearTableInTransaction(tx: Prisma.TransactionClient, venueId: string, tableId: string) {
   logger.info(`🧹 [TABLE SERVICE] Clearing table ${tableId}`)
@@ -873,14 +868,14 @@ export async function clearTable(venueId: string, tableId: string, performedBy?:
  * desaparece mientras se espera el candado, tampoco se libera nada.
  * @returns `false` = la cuenta ya no está en la mesa; no se escribió nada.
  */
-export async function clearTableDeLaCuenta(venueId: string, tableId: string, orderId: string): Promise<boolean> {
+export async function clearTableDeLaCuenta(venueId: string, tableId: string, orderId: string, performedBy?: string): Promise<boolean> {
   const result = await prisma.$transaction(async tx => {
     const scope = await lockTableOrderScope(tx, { venueId, orderIds: [orderId], optionalOrderId: orderId, tableIds: [tableId] })
     if (scope.orders.find(order => order.id === orderId)?.tableId !== tableId) return null
     return clearTableInTransaction(tx, venueId, tableId)
   }, ORDER_LOCK_WAIT_BUDGET)
   if (!result) return false
-  await publishClearedTable(venueId, result)
+  await publishClearedTable(venueId, result, performedBy)
   return true
 }
 

@@ -3253,14 +3253,14 @@ async function applyClearTable(
   }
 
   if (cuentaConocida) {
-    if (!(await tableService.clearTableDeLaCuenta(venueId, tableId, cuentaConocida.id))) {
+    if (!(await tableService.clearTableDeLaCuenta(venueId, tableId, cuentaConocida.id, staffId))) {
       logger.info(
         `🪑 [POS SYNC] CLEAR_TABLE ${intent.id}: la cuenta ${cuentaConocida.id} dejó la mesa ${tableId} mientras se liberaba — sin cambios`,
       )
       return { id: intent.id, status: 'ACKED', result: { tableId, mesaSinCambios: true } }
     }
   } else {
-    await tableService.clearTable(venueId, tableId)
+    await tableService.clearTable(venueId, tableId, staffId)
   }
   return { id: intent.id, status: 'ACKED', result: { tableId } }
 }

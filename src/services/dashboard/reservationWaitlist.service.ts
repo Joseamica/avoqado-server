@@ -6,6 +6,7 @@ import { withDeadlockRetry } from '@/utils/serializableRetry'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 // ==========================================
 // WAITLIST SERVICE — Queue management + auto-promote
@@ -66,6 +67,7 @@ export async function addToWaitlist(venueId: string, data: AddToWaitlistInput, m
   logger.info(`✅ [WAITLIST] Added entry ${entry.id} | venue=${venueId} position=${position} partySize=${data.partySize ?? 1}`)
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'WAITLIST_ADDED',
     entity: 'ReservationWaitlistEntry',
@@ -146,6 +148,7 @@ export async function removeFromWaitlist(venueId: string, entryId: string) {
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'WAITLIST_REMOVED',
     entity: 'ReservationWaitlistEntry',
@@ -184,6 +187,7 @@ export async function promoteWaitlistEntry(venueId: string, entryId: string, res
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'WAITLIST_PROMOTED',
     entity: 'ReservationWaitlistEntry',

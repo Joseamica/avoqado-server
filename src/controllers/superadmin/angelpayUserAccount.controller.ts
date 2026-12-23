@@ -204,7 +204,7 @@ export async function getAngelPayUserAccountPinController(req: Request, res: Res
     })
 
     await logAction({
-      staffId: (req as any).user?.uid,
+      staffId: (req as any).authContext?.userId,
       action: 'ANGELPAY_ACCOUNT_PIN_VIEWED',
       entity: 'AngelPayUserAccount',
       entityId: id,

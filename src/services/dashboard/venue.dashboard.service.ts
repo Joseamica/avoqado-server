@@ -109,6 +109,7 @@ import { OPERATIONAL_VENUE_STATUSES, canDeleteVenue, isDemoVenue, isTrialVenue }
 import { logAction } from './activity-log.service'
 import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
 import { asegurarCuentasDeCobroDelAlta } from './cuentasDeCobroDelAlta'
+import { getContext } from '@/observability/executionContext'
 
 export async function createVenueForOrganization(orgId: string, venueData: CreateVenueDto): Promise<Venue> {
   let slugToUse = venueData.slug
@@ -942,6 +943,7 @@ export async function deleteVenue(orgId: string, venueId: string, options?: { sk
 
   // Auditoría y archivos DESPUÉS de confirmar: un borrado rechazado no deja rastro falso ni archivos borrados.
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'VENUE_DELETED',
     entity: 'Venue',

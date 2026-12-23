@@ -4,6 +4,7 @@ import { DateFilter } from '../../schemas/dashboard/home.schema'
 import { NotFoundError } from '../../errors/AppError'
 import { Review } from '@prisma/client'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 export async function getReviewsData(venueId: string, dateFilter: DateFilter): Promise<{ reviews: Review[] }> {
   // Verificar que el venue existe
@@ -54,6 +55,7 @@ export async function deleteReview(venueId: string, reviewId: string): Promise<v
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: review.venueId,
     action: 'REVIEW_DELETED',
     entity: 'Review',

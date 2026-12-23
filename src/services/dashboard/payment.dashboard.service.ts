@@ -17,6 +17,7 @@ import {
   filterLegacyRowsByMethodSource,
 } from '../legacy/qrPayments.legacy.service'
 import logger from '../../config/logger'
+import { getContext } from '@/observability/executionContext'
 
 export interface PaymentFilters {
   // Multi-select filter arrays (preferred)
@@ -811,6 +812,7 @@ export async function updatePayment(venueId: string, paymentId: string, data: Up
   const updatedPayment = escritura.payment
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: updatedPayment.venueId,
     action: 'PAYMENT_UPDATED',
     entity: 'Payment',
@@ -877,6 +879,7 @@ export async function deletePayment(venueId: string, paymentId: string): Promise
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: payment.venueId,
     action: 'PAYMENT_DELETED',
     entity: 'Payment',
