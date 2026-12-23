@@ -89,12 +89,16 @@ export async function juntarLoQueNoVioElCobro(
   )
   const esSuya = (s: (typeof separaciones)[number]) => !!s.newLocalOrderId && suyas.has(s.newLocalOrderId)
   const deLaMasNueva = separaciones.filter(({ newOrderId }) => vivas.some(({ id }) => id === newOrderId))
-  const hoy = await prisma.order.findUniqueOrThrow({ where: { id: orderId, venueId }, select: { total: true } })
+  const hoy = await prisma.order.findUniqueOrThrow({
+    where: { id: orderId, venueId },
+    select: { total: true, items: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 } },
+  })
+  const pidieronAlgoDespues = (s: (typeof separaciones)[number]) => hoy.items.some(i => i.createdAt > s.createdAt)
   const vio = (cents: number) => Math.abs(cents - loQueVio.cents) <= 1
 
   // Hasta cuál no conocía (quien conoce una conoce las de antes). Sin la versión sólo se sabe si lo que vio es, al centavo, la cuenta de
-  // antes de separar o la de hoy más lo que se llevaron las ajenas (pidió algo más sin saberlo). Si no es ninguna, no se toca nada: pudo
-  // conocerla y que después cancelaran algo.
+  // antes de separar o la de hoy más lo que se llevaron las ajenas, y sólo si pidieron algo después (pudo pedirlo sin saberlo). Si no es
+  // ninguna, no se toca nada: pudo conocerla y que después cancelaran algo. A propósito queda con su caso quien puso un descuento en pesos.
   let cuantas = 0
   let quitoEse = 0 // lo que ese mismo aparato separó: en su pantalla ya no estaba
   let conLasAjenas = aCentavos(hoy.total)
@@ -105,7 +109,7 @@ export async function juntarLoQueNoVioElCobro(
     const noLaConocia =
       loQueVio.version !== undefined
         ? loQueVio.version < sourceTotals.version
-        : vio(aCentavos(loDeAntes(s).cuenta.total) - quitoEse) || vio(conLasAjenas)
+        : vio(aCentavos(loDeAntes(s).cuenta.total) - quitoEse) || (pidieronAlgoDespues(s) && vio(conLasAjenas))
     if (noLaConocia) cuantas = i + 1
   })
 

@@ -23,7 +23,7 @@ import { recordPaymentBodySchema } from '@/schemas/tpv.schema'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
-import { hastaQueAlguienEspere, pausa, recalcular, renglon } from '@tests/__helpers__/mesaSeparada'
+import { hastaQueAlguienEspere, pausa, recalcular, renglon, ronda } from '@tests/__helpers__/mesaSeparada'
 import { crearFixture, exigirBaseDesechable, type Fixture } from './webhookCheckpoint.fixture'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -358,6 +358,46 @@ describe('La terminal cobró la cuenta completa cuando otro aparato ya la había
       { vale: 210, pide: 0 },
       { vale: 100, pide: 100 },
     ])
+  })
+
+  // «Lo que hoy vale más lo que se llevaron» sólo dice que no la conocía si pidió algo después de que la separaran.
+  it('🔴 no se toca nada si nadie pidió nada después, aunque los importes coincidan: el dinero de más queda con su aviso', async () => {
+    const { id: o } = await f.nuevaVenta(0)
+    await renglon(o, 'Tacos', 120, 0, 1)
+    const cervezas = [await renglon(o, 'Cerveza', 45, 0, 2), await renglon(o, 'Cerveza', 45, 0, 3), await renglon(o, 'Cerveza', 45, 0, 4)]
+    await recalcular(o)
+    const { created } = await splitOrderItems(f.venueId, o, [cervezas[0]], f.staffId, { newLocalOrderId: randomUUID() })
+    expect(await quedo(o)).toEqual({ vale: 210, pide: 210 })
+    // La terminal ya cobra esos $210; mientras, otro aparato cancela otra Cerveza: $165 + los $45 separados = $210.
+    await prisma.orderItem.delete({ where: { id: cervezas[1] } })
+    await recalcular(o)
+    await registrar(o, { attemptId: randomUUID(), amount: 21_000 })
+    expect(await cobrado()).toEqual([[o, 'COMPLETED', 210]])
+    expect([await quedo(o), await quedo(created.id)]).toEqual([
+      { vale: 165, pide: 0 },
+      { vale: 45, pide: 45 },
+    ])
+    expect(await prisma.activityLog.count({ where: { venueId: f.venueId, action: 'SOBREPAGO_DETECTADO', entityId: o } })).toBe(1)
+  })
+
+  it('a propósito: con un descuento en pesos puesto sin saber que la separaron tampoco se junta; queda con su aviso', async () => {
+    const { o, k } = await separada()
+    await prisma.orderDiscount.create({ data: { orderId: o, type: 'FIXED_AMOUNT', name: '$20', value: 20, amount: 20, isManual: true } })
+    await recalcular(o)
+    // En su pantalla: $220 − $20.
+    await registrar(o, { attemptId: randomUUID(), amount: 20_000 })
+    expect([await quedo(o), await quedo(k)]).toEqual([
+      { vale: 100, pide: 0 },
+      { vale: 100, pide: 100 },
+    ])
+    expect(await prisma.activityLog.count({ where: { venueId: f.venueId, action: 'SOBREPAGO_DETECTADO', entityId: o } })).toBe(1)
+  })
+
+  it('la terminal pidió un Café sin saber que la separaron y cobró todo: se junta', async () => {
+    const { o, k } = await separada()
+    await ronda(f.venueId, o, ['Café', 35])
+    await registrar(o, { attemptId: randomUUID(), amount: 25_500 })
+    expect([await quedo(o), await quedo(k)]).toEqual([{ vale: 255, pide: 0 }, 'juntada'])
   })
 
   it('dice qué versión de la cuenta leyó: con la de antes se junta aunque cobre la mitad; con la de después, no', async () => {
