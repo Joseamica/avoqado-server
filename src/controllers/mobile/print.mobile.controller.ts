@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express'
 import * as printMobileService from '../../services/mobile/print.mobile.service'
+import { reportKitchenPending } from '../../services/printing/kitchenPending.service'
 import { setKitchenDisplay } from '../../services/dashboard/printStation.dashboard.service'
 
 /** GET /mobile/venues/:venueId/print-config — config que el POS cachea (routing + impresoras + estaciones). */
@@ -16,6 +17,16 @@ export async function getPrintConfig(req: Request, res: Response, next: NextFunc
 export async function syncPrintJobs(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const data = await printMobileService.syncPrintJobs(req.params.venueId, req.body)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** PUT /mobile/venues/:venueId/kitchen-pending — la lista completa de comandas que este aparato todavía debe. */
+export async function putKitchenPending(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const data = await reportKitchenPending(req.params.venueId, req.body)
     res.status(200).json({ success: true, data })
   } catch (error) {
     next(error)

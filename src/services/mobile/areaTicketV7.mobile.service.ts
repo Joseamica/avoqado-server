@@ -130,6 +130,18 @@ export interface MaterializeCheckoutInput
   source?: 'AVOQADO_IOS' | 'AVOQADO_ANDROID' | 'TPV' | 'POS'
   customerName?: string | null
   note?: string | null
+  /**
+   * hz:310453f8:D2: los renglones de vale que la caja tiene en pantalla (`{ lineId, totalCents, discountCents }`). Si no son los vivos de la
+   * sesión, la venta no se arma. Una app vieja no lo manda.
+   */
+  expectedAreaTicketLines?: unknown
+}
+
+export interface SetAreaTicketLineQuantityInput {
+  deviceUid: string
+  staffId?: string | null
+  /** Piezas que QUEDAN en el renglón: 0 lo quita. Es la cantidad final, así que repetir la llamada deja lo mismo. */
+  quantity: number
 }
 
 export interface PreparePaymentInput extends CheckoutMutationInput {
@@ -352,6 +364,35 @@ function generateOpaqueCode(namespaceDigit: 8 | 9): string {
   return `${data}${areaTicketCheckDigit(data)}`
 }
 
+/** hz:310453f8:D2: un renglón que la caja quitó se queda en el vale con cantidad 0; ni se enseña ni se cobra. */
+function esRenglonVivo(line: { quantity: Prisma.Decimal.Value }): boolean {
+  return !new Prisma.Decimal(line.quantity).isZero()
+}
+
+/** Lo que traía el renglón al emitirse el vale. */
+function loEmitido(line: any): { quantity: Prisma.Decimal; discountAmount: Prisma.Decimal; total: Prisma.Decimal } {
+  return {
+    quantity: new Prisma.Decimal(line.issuedQuantity ?? line.quantity),
+    discountAmount: new Prisma.Decimal(line.issuedDiscountAmount ?? line.discountAmount),
+    total: new Prisma.Decimal(line.issuedTotal ?? line.total),
+  }
+}
+
+/**
+ * hz:310453f8:D2: lo que vale UNA pieza del renglón (precio congelado + sus extras), o `null` si sólo se puede quitar entero: por peso, con
+ * descuento (se calculó sobre todas las piezas) o si piezas × precio no da el importe emitido. Nunca se divide un total redondeado.
+ */
+function importePorPieza(line: any): Prisma.Decimal | null {
+  const emitido = loEmitido(line)
+  if (line.weightKg != null || !emitido.quantity.isInteger() || !emitido.discountAmount.isZero()) return null
+  const extras: SnapshotModifier[] = Array.isArray(line.modifiersSnapshot) ? line.modifiersSnapshot : []
+  const pieza = extras.reduce(
+    (suma, extra) => suma.add(new Prisma.Decimal(extra.price).mul(extra.quantity)),
+    new Prisma.Decimal(line.unitPrice),
+  )
+  return pieza.mul(emitido.quantity).equals(emitido.total) ? pieza : null
+}
+
 /** Exportada también para sus pruebas: la respuesta del vale (sin la foto interna de inventario de los extras). */
 export function mapTicket(ticket: any) {
   return {
@@ -380,7 +421,7 @@ export function mapTicket(ticket: any) {
     expiresAt: ticket.expiresAt,
     orderId: ticket.orderId,
     checkoutSessionId: ticket.checkoutSessionId,
-    lines: ticket.lines.map((line: any) => ({
+    lines: ticket.lines.filter(esRenglonVivo).map((line: any) => ({
       id: line.id,
       clientLineId: line.clientLineId,
       productId: line.productId,
@@ -397,6 +438,10 @@ export function mapTicket(ticket: any) {
       taxAmount: money(line.taxAmount),
       total: money(line.total),
       notes: line.notes,
+      // hz:310453f8:D2: lo que traía al emitirse y lo que vale una pieza (null = sólo se quita entero). Que venga `issuedQuantity` le dice
+      // a la app que este SERVIDOR sabe quitar un solo renglón.
+      issuedQuantity: quantity(loEmitido(line).quantity),
+      pieceTotal: importePorPieza(line)?.toFixed(2) ?? null,
       orderItemId: line.orderItem?.id ?? null,
     })),
     fulfillment: ticket.fulfillment
@@ -673,7 +718,8 @@ function issueIntentFromTicket(ticket: any) {
   return ticket.lines.map((line: any) => ({
     clientLineId: line.clientLineId,
     productId: line.productId,
-    quantity: quantity(line.quantity),
+    // Lo que PIDIÓ el área, no lo que dejó la caja: repetir la emisión después de quitar un renglón devuelve el mismo vale.
+    quantity: quantity(loEmitido(line).quantity),
     weightKg: line.weightKg == null ? null : quantity(line.weightKg),
     notes: line.notes ?? null,
     // Un renglón de la foto por vez elegida: los repetidos se conservan, igual que en la entrada.
@@ -1679,40 +1725,210 @@ export async function removeTicketFromCheckout(venueId: string, sessionId: strin
       select: { id: true, status: true, version: true },
     })
     if (!current) throw new NotFoundError('La sesión de caja no existe.')
+    // Ya no existe (venció o se canceló): se vuelve a escanear. «Congelada» es otra cosa: el cobro empezó.
+    if (current.status === AreaTicketCheckoutStatus.EXPIRED || current.status === AreaTicketCheckoutStatus.CANCELLED) {
+      throw domainError(409, 'CHECKOUT_SESSION_STALE', 'La sesión de caja venció. Abre una nueva.')
+    }
     if (current.status !== AreaTicketCheckoutStatus.OPEN) {
       throw domainError(409, 'CHECKOUT_SESSION_FROZEN', 'La sesión ya se congeló; no puedes retirar vales.')
     }
     const ticket = await tx.areaTicket.findFirst({
       where: { id: ticketId, venueId },
-      select: { id: true, status: true, version: true, checkoutSessionId: true },
+      select: { id: true, status: true, version: true, checkoutSessionId: true, code: true, total: true },
     })
     if (!ticket) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en esta sucursal.')
     if (ticket.checkoutSessionId == null && ticket.status === AreaTicketStatus.ISSUED) return
     if (ticket.checkoutSessionId !== current.id || ticket.status !== AreaTicketStatus.CLAIMED) {
       throw domainError(409, 'AREA_TICKET_ALREADY_CLAIMED', 'Ese vale no pertenece a esta sesión.')
     }
-    const released = await tx.areaTicket.updateMany({
-      where: {
-        id: ticket.id,
-        venueId,
-        checkoutSessionId: current.id,
-        status: AreaTicketStatus.CLAIMED,
-        version: ticket.version,
-      },
+    await soltarValeDeLaVenta(tx, { venueId, sessionId: current.id, ticket, staffId: input.staffId })
+  })
+
+  return mapCheckout(await loadCheckout(venueId, sessionId))
+}
+
+/**
+ * El vale vuelve a emitido y la venta se queda sin él. CALLER_LOCKED: la sesión ya está bloqueada y el vale es suyo. La bitácora va en la
+ * MISMA transacción (hz:310453f8:D2): el dueño ve quién sacó de la venta algo que el área ya había preparado.
+ */
+async function soltarValeDeLaVenta(
+  tx: Prisma.TransactionClient,
+  {
+    venueId,
+    sessionId,
+    ticket,
+    staffId,
+  }: {
+    venueId: string
+    sessionId: string
+    ticket: { id: string; version: number; code: string; total: Prisma.Decimal }
+    staffId?: string | null
+  },
+): Promise<void> {
+  const released = await tx.areaTicket.updateMany({
+    where: { id: ticket.id, venueId, checkoutSessionId: sessionId, status: AreaTicketStatus.CLAIMED, version: ticket.version },
+    data: {
+      status: AreaTicketStatus.ISSUED,
+      checkoutSessionId: null,
+      claimedAt: null,
+      claimExpiresAt: null,
+      version: { increment: 1 },
+    },
+  })
+  if (released.count !== 1) {
+    throw domainError(409, 'CHECKOUT_SESSION_STALE', 'El vale cambió. Recarga la sesión.')
+  }
+  await tx.areaTicketCheckoutSession.update({ where: { id: sessionId }, data: { version: { increment: 1 } } })
+  await writeLegacyActivityAuditTx(tx, {
+    staffId,
+    venueId,
+    action: 'AREA_TICKET_REMOVED_FROM_SALE',
+    entity: 'AreaTicket',
+    entityId: ticket.id,
+    data: { code: ticket.code, total: money(ticket.total) },
+  })
+}
+
+/**
+ * La caja deja `quantity` piezas en UN renglón del vale; 0 lo quita, sin llevarse el vale completo (founder, 22-dic-2026, hz:310453f8:D2:
+ * docs/audit/2026-12-22-quitar-un-producto-de-un-vale). Sin motivo ni PIN; queda en la bitácora.
+ *
+ * Renglón, total del vale, huella y apartado de inventario cambian JUNTOS: lo que queda es como si el área hubiera emitido el vale así.
+ * El renglón nunca se borra (queda en 0) y guarda lo que traía, para que «Deshacer» lo regrese exacto.
+ */
+export async function setAreaTicketLineQuantity(
+  venueId: string,
+  sessionId: string,
+  ticketId: string,
+  lineId: string,
+  input: SetAreaTicketLineQuantityInput,
+) {
+  const piezas = input.quantity
+  if (!Number.isInteger(piezas) || piezas < 0) {
+    throw new BadRequestError('La cantidad debe ser un número entero de piezas, 0 para quitar el producto.')
+  }
+  await assertCheckoutTerminal(venueId, await loadCheckout(venueId, sessionId), input.deviceUid)
+
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "AreaTicketCheckoutSession" WHERE id = ${sessionId} AND "venueId" = ${venueId} FOR UPDATE`
+    const session = await tx.areaTicketCheckoutSession.findFirst({
+      where: { id: sessionId, venueId },
+      select: { id: true, status: true, expiresAt: true },
+    })
+    if (!session) throw new NotFoundError('La sesión de caja no existe.')
+    const yaNoExiste = session.status === AreaTicketCheckoutStatus.EXPIRED || session.status === AreaTicketCheckoutStatus.CANCELLED
+    if (yaNoExiste || (session.status === AreaTicketCheckoutStatus.OPEN && session.expiresAt <= new Date())) {
+      throw domainError(409, 'CHECKOUT_SESSION_STALE', 'La sesión de caja venció. Abre una nueva.')
+    }
+    if (session.status !== AreaTicketCheckoutStatus.OPEN) {
+      throw domainError(409, 'CHECKOUT_SESSION_FROZEN', 'El cobro de esta venta ya empezó; no se le puede quitar un producto.')
+    }
+    await tx.$queryRaw`SELECT id FROM "AreaTicket" WHERE id = ${ticketId} AND "venueId" = ${venueId} FOR UPDATE`
+    const ticket = await tx.areaTicket.findFirst({
+      where: { id: ticketId, venueId },
+      include: { lines: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { reservations: true } } },
+    })
+    if (!ticket) throw domainError(404, 'AREA_TICKET_NOT_FOUND', 'No encontramos ese vale en esta sucursal.')
+    if (ticket.checkoutSessionId !== session.id || ticket.status !== AreaTicketStatus.CLAIMED) {
+      // Repetición de «quité el último»: el vale ya se soltó. Si no era el único vivo, contestar «listo» sacaría de la cuenta los demás
+      // productos sin que nadie lo pidiera; y con otra cantidad, el producto tampoco está en la venta.
+      const vivos = ticket.lines.filter(esRenglonVivo)
+      const eraElUltimo = vivos.length === 1 && vivos[0].id === lineId
+      if (piezas === 0 && eraElUltimo && ticket.checkoutSessionId == null && ticket.status === AreaTicketStatus.ISSUED) return
+      throw domainError(409, 'AREA_TICKET_NOT_IN_CHECKOUT', 'Ese vale ya no está en esta venta. Vuelve a escanearlo.')
+    }
+    assertSnapshotIntegrity(ticket)
+
+    const line = ticket.lines.find(candidate => candidate.id === lineId)
+    if (!line) throw domainError(404, 'AREA_TICKET_LINE_NOT_FOUND', 'No encontramos ese producto en el vale.')
+    const emitido = loEmitido(line)
+    if (emitido.quantity.lessThan(piezas)) {
+      throw new BadRequestError(`El vale traía ${emitido.quantity.toString()} de «${line.productNameSnapshot}»; no se le pueden agregar.`)
+    }
+    if (line.quantity.equals(piezas)) return
+    if (piezas === 0 && ticket.lines.filter(esRenglonVivo).length === 1) {
+      // Un vale nunca se queda vacío en la venta: se va completo, con lo que le quedaba.
+      await soltarValeDeLaVenta(tx, { venueId, sessionId: session.id, ticket, staffId: input.staffId })
+      return
+    }
+
+    const completo = emitido.quantity.equals(piezas)
+    const pieza = importePorPieza(line)
+    if (piezas > 0 && !completo && !pieza) {
+      throw domainError(
+        409,
+        'AREA_TICKET_LINE_NOT_REDUCIBLE',
+        `«${line.productNameSnapshot}» sólo se puede quitar completo: va por peso o trae descuento.`,
+      )
+    }
+    const cero = new Prisma.Decimal(0)
+    const vivo = {
+      quantity: new Prisma.Decimal(piezas),
+      discountAmount: completo ? emitido.discountAmount : cero,
+      total: completo ? emitido.total : piezas === 0 ? cero : pieza!.mul(piezas),
+    }
+    await tx.areaTicketLine.update({
+      where: { id: line.id },
       data: {
-        status: AreaTicketStatus.ISSUED,
-        checkoutSessionId: null,
-        claimedAt: null,
-        claimExpiresAt: null,
+        ...vivo,
+        issuedQuantity: emitido.quantity,
+        issuedDiscountAmount: emitido.discountAmount,
+        issuedTotal: emitido.total,
+      },
+    })
+
+    // El apartado se achica en la misma proporción: lo que sigue en el vale sigue apartado, y el cobro consume sólo eso. Se tocan los
+    // vivos y los que ESTA función dejó en cero; nunca uno consumido ni uno que soltó otro camino.
+    const apartados = line.reservations.filter(
+      ({ status, issuedQuantityBaseUnits }) =>
+        status === AreaTicketInventoryReservationStatus.ACTIVE ||
+        (status === AreaTicketInventoryReservationStatus.RELEASED && issuedQuantityBaseUnits !== null && line.quantity.isZero()),
+    )
+    for (const apartado of apartados) {
+      const alEmitir = apartado.issuedQuantityBaseUnits ?? apartado.quantityBaseUnits
+      await tx.areaTicketInventoryReservation.update({
+        where: { id: apartado.id },
+        data: {
+          issuedQuantityBaseUnits: alEmitir,
+          quantityBaseUnits: completo ? alEmitir : paraElAlmacen(alEmitir.mul(piezas).div(emitido.quantity)),
+          status: piezas === 0 ? AreaTicketInventoryReservationStatus.RELEASED : AreaTicketInventoryReservationStatus.ACTIVE,
+          releasedAt: piezas === 0 ? new Date() : null,
+        },
+      })
+    }
+
+    const vivos = ticket.lines.map(candidate => (candidate.id === line.id ? { ...candidate, ...vivo } : candidate)).filter(esRenglonVivo)
+    const subtotal = vivos.reduce((suma, candidate) => suma.add(candidate.total), cero)
+    const descuento = vivos.reduce((suma, candidate) => suma.add(candidate.discountAmount), cero)
+    const total = subtotal.sub(descuento)
+    await tx.areaTicket.update({
+      where: { id: ticket.id },
+      data: {
+        subtotal,
+        discountAmount: descuento,
+        total,
+        pricingSnapshotHash: canonicalSnapshotHash(ticket.currency, snapshotFromPersistedTicket({ lines: vivos })),
         version: { increment: 1 },
       },
     })
-    if (released.count !== 1) {
-      throw domainError(409, 'CHECKOUT_SESSION_STALE', 'El vale cambió. Recarga la sesión.')
-    }
-    await tx.areaTicketCheckoutSession.update({
-      where: { id: current.id },
-      data: { version: { increment: 1 } },
+    await tx.areaTicketCheckoutSession.update({ where: { id: session.id }, data: { version: { increment: 1 } } })
+    await writeLegacyActivityAuditTx(tx, {
+      staffId: input.staffId,
+      venueId,
+      action: 'AREA_TICKET_LINE_ADJUSTED',
+      entity: 'AreaTicket',
+      entityId: ticket.id,
+      data: {
+        code: ticket.code,
+        product: line.productNameSnapshot,
+        fromQuantity: line.quantity.toNumber(),
+        toQuantity: piezas,
+        ...(line.weightKg == null ? {} : { weightKg: quantity(line.weightKg) }),
+        amountBefore: money(line.total.sub(line.discountAmount)),
+        amountAfter: money(vivo.total.sub(vivo.discountAmount)),
+        ticketTotal: money(total),
+        lineId: line.id,
+      },
     })
   })
 
@@ -1758,8 +1974,9 @@ export async function getAreaTicketCheckout(venueId: string, sessionId: string, 
   return mapCheckout(session)
 }
 
+/** Lo que se cobra: los renglones vivos. La huella de un vale que nadie cambió es la misma de su emisión. */
 function snapshotFromPersistedTicket(ticket: any): SnapshotLine[] {
-  return ticket.lines.map((line: any) => ({
+  return ticket.lines.filter(esRenglonVivo).map((line: any) => ({
     clientLineId: line.clientLineId,
     productId: line.productId,
     productNameSnapshot: line.productNameSnapshot,
@@ -2103,6 +2320,18 @@ async function soltarValesDeCuentasCanceladas(tx: Prisma.TransactionClient, venu
   return [...new Set(renglones.map(renglon => renglon.orderId))].sort()
 }
 
+/** ¿Lo que la caja tiene en pantalla son exactamente los renglones vivos de estos vales? Algo mal formado no coincide con nada. */
+function traeLosVivos(enPantalla: unknown, tickets: Array<{ lines: any[] }>): boolean {
+  if (!Array.isArray(enPantalla)) return false
+  const centavosDe = (importe: Prisma.Decimal) => importe.mul(100).toNumber()
+  const vistos = enPantalla.map(renglon => JSON.stringify([renglon?.lineId, renglon?.totalCents, renglon?.discountCents])).sort()
+  const vivos = tickets
+    .flatMap(ticket => ticket.lines.filter(esRenglonVivo))
+    .map(line => JSON.stringify([line.id, centavosDe(line.total), centavosDe(line.discountAmount)]))
+    .sort()
+  return JSON.stringify(vistos) === JSON.stringify(vivos)
+}
+
 export async function materializeAreaTicketCheckout(venueId: string, sessionId: string, input: MaterializeCheckoutInput) {
   const idempotencyKey = requireIdempotencyKey(input.idempotencyKey)
   const session = await loadCheckout(venueId, sessionId)
@@ -2115,6 +2344,15 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
   }
   if (session.status !== AreaTicketCheckoutStatus.OPEN || session.expiresAt <= new Date()) {
     throw domainError(409, 'CHECKOUT_SESSION_STALE', 'La sesión no está abierta o ya venció.')
+  }
+  // hz:310453f8:D2: la caja cobra lo que tiene en pantalla. Si un cambio se quedó sin respuesta (quitar un producto, un escaneo), aquí se
+  // detiene ANTES de armar: la sesión sigue abierta y basta con ponerse al día. La transacción de abajo exige esta misma versión.
+  if (input.expectedAreaTicketLines !== undefined && !traeLosVivos(input.expectedAreaTicketLines, session.tickets)) {
+    throw domainError(
+      409,
+      'CHECKOUT_TICKETS_CHANGED',
+      'Los vales de esta venta cambiaron. No se cobró nada: revisa la cuenta y vuelve a cobrar.',
+    )
   }
   if (session.tickets.length === 0) {
     throw new BadRequestError('Agrega al menos un vale antes de materializar la venta.')
@@ -2248,7 +2486,8 @@ export async function materializeAreaTicketCheckout(venueId: string, sessionId: 
 
           const renglonesDeVale: RenglonDeValeCobrado[] = []
           for (const ticket of fresh.tickets) {
-            for (const line of ticket.lines) {
+            // Sólo lo vivo; arriba, `soltarValesDeCuentasCanceladas` recibe TODOS para que la cuenta cancelada suelte el vale entero.
+            for (const line of ticket.lines.filter(esRenglonVivo)) {
               const renglon = await tx.orderItem.create({
                 data: {
                   orderId: order.id,

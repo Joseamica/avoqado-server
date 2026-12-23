@@ -1,6 +1,16 @@
 {
   "generado": "npx ts-node --transpile-only -r tsconfig-paths/register scripts/support-eval/manual/citas-indice.ts (no se edita a mano)",
   "porArchivo": {
+    "avoqado-android:app/src/main/java/com/avoqado/pos/areatickets/data/AreaTicketRepository.kt": [
+      {
+        "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+      },
+      {
+        "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/areatickets/presentation/AreaTicketOperationsViewModel.kt": [
       {
         "pagina": "android/cobro/dar-descuento-o-cortesia",
@@ -154,7 +164,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -166,7 +176,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -1090,7 +1100,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -1226,7 +1236,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -1300,7 +1310,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -1308,7 +1318,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -1777,6 +1787,10 @@
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
       },
       {
+        "pagina": "android/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
+      },
+      {
         "pagina": "android/lealtad/ajustar-sellos",
         "sourceRef": "b451f93b277ca2080f1f9d4a706311782851974b"
       },
@@ -1803,6 +1817,10 @@
       {
         "pagina": "windows/clientes/agregar-cliente-a-una-venta-cobrada",
         "sourceRef": "1a36b66083d7d69e2942bf0cb1d0202f13253f9e"
+      },
+      {
+        "pagina": "windows/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -2310,7 +2328,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/inventario/transferencias",
@@ -2346,7 +2364,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/transferencias",
@@ -2618,21 +2636,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/data/PendingWasteDao.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/data/WasteSyncCoordinator.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt": [
@@ -2642,7 +2660,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -2650,47 +2668,47 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/domain/WasteReason.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteViewModel.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/inventory/waste/presentation/PendingWasteScreen.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/EstadoDePantallasDeCocina.kt": [
@@ -2726,7 +2744,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
@@ -2734,7 +2752,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
@@ -2794,7 +2812,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -3160,7 +3178,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -3737,6 +3755,10 @@
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
       },
       {
+        "pagina": "android/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
+      },
+      {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
         "sourceRef": "a0031b6f03b707081af8021371916ceee70ba4ee"
       },
@@ -3759,6 +3781,10 @@
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
         "sourceRef": "9a562f05ed6a24165a9d71630b595ed0142f72d9"
+      },
+      {
+        "pagina": "windows/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -3784,7 +3810,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -3812,7 +3838,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -3842,7 +3868,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -3850,7 +3876,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -4224,7 +4250,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -4276,7 +4302,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -4342,7 +4368,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -4366,7 +4392,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -4422,7 +4448,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -4454,7 +4480,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -4865,6 +4891,16 @@
         "sourceRef": "6eff35a3f7f15b01f03394eaac2589673478b337"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CambiosDeVales.kt": [
+      {
+        "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+      },
+      {
+        "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt": [
       {
         "pagina": "android/clientes/canjear-credito",
@@ -4934,7 +4970,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/clientes/agregar-cliente-a-la-venta",
@@ -5002,7 +5038,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [
@@ -5036,7 +5072,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -5080,7 +5116,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/personal/bloqueo-de-pantalla",
@@ -5103,6 +5139,16 @@
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/cart/VentanaDelRenglonDeVale.kt": [
+      {
+        "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
+      },
+      {
+        "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt": [
@@ -5164,7 +5210,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -5248,7 +5294,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -5300,7 +5346,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -5332,7 +5378,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -5400,7 +5446,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -5416,7 +5462,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/product/TextosMenuDelAparato.kt": [
@@ -5550,7 +5596,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5560,11 +5606,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ComandasPendientesStore.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/EntregaPorWifi.kt": [
@@ -5580,11 +5626,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/LoCancelado.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PantallasAlDia.kt": [
@@ -5600,11 +5646,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PoliticaDeReintento.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
@@ -5620,7 +5666,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -5632,7 +5678,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5646,11 +5692,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReplayDeComandasPendientes.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReplayDeEntregasKds.kt": [
@@ -5686,7 +5732,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/AvisoDeComandaQueNoSalio.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -5694,7 +5740,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -5704,7 +5750,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -5712,7 +5758,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
@@ -6304,7 +6350,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -6312,7 +6358,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/lealtad/ajustar-sellos",
@@ -6440,7 +6486,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -6448,7 +6494,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/lealtad/ajustar-sellos",
@@ -6526,7 +6572,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt": [
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -6538,7 +6584,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/personal/cambiar-de-usuario",
@@ -7098,7 +7144,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -7150,7 +7196,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -7200,7 +7246,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -7236,7 +7282,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -8032,7 +8078,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
@@ -8056,7 +8102,7 @@
       },
       {
         "pagina": "android/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "android/inventario/transferencias",
@@ -8244,7 +8290,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
@@ -8268,7 +8314,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/inventario/transferencias",
@@ -8739,8 +8785,16 @@
     ],
     "avoqado-android:avoqado-server/src/services/mobile/permission-override.mobile.service.ts": [
       {
+        "pagina": "android/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
+      },
+      {
         "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
         "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f"
+      },
+      {
+        "pagina": "windows/inventario/registrar-merma",
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
@@ -8930,7 +8984,7 @@
       },
       {
         "pagina": "android/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -8938,7 +8992,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/desgloseAlFirmar.ts": [
@@ -9248,7 +9302,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/auth/data/EntrarConGoogle.kt": [
@@ -9286,7 +9340,7 @@
       },
       {
         "pagina": "windows/inventario/registrar-merma",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "feab1d46ccc58e72540cd5ba41304eadadc828f2"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
@@ -9362,7 +9416,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/reembolsos/hacer-cambio",
@@ -9424,7 +9478,7 @@
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
-        "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4"
+        "sourceRef": "7da52f21ca19b485fee61ff0f582573d3cecb010"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -9524,7 +9578,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+        "sourceRef": "f94ae8f3133e04b6e6307d104f693f8f7e70a968"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/scale/UsbSerialScaleManager.kt": [
