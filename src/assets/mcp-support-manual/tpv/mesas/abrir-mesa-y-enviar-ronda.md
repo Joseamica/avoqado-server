@@ -32,6 +32,10 @@ keywords:
   - abrir una cuenta sin mesa
   - cuenta de barra
   - dónde están las cuentas con nombre
+  - la mesa dice sin subir
+  - último plano guardado
+  - enviada a cocina
+  - falta cargar el resto de la cuenta
 ---
 
 ## Antes de empezar
@@ -58,6 +62,7 @@ En versiones anteriores a la 2.25.1: ajusta los *Comensales* y toca *Abrir mesa 
 - «Productos sin enviar» al salir de la mesa: lo que está en *Por enviar* todavía no llega a cocina. Toca *Volver a la cuenta* y luego *Enviar ronda*; con *Descartar y salir* se borra.
 - Saliste de la mesa y los productos ya no están: lo que no se envió con *Enviar ronda* se borra al salir. Las versiones anteriores no preguntan; envía la ronda antes de salir.
 - Después de *Enviar ronda* no hace falta esperar en la mesa: la terminal termina el envío aunque salgas.
+- Los productos dicen *Enviada a cocina*: la ronda ya entró y la cuenta se está actualizando. No la captures otra vez.
 - «La ronda no entró a la cuenta. Revísala en «Acciones rechazadas», en el plano de mesas.», o salió un número en ese botón del plano: toca ahí. «Enviar ronda» dice la mesa, los productos y por qué no entraron; si el cliente los sigue esperando, vuelve a capturarlos en su mesa. Un gerente la quita con *Marcar resuelta*.
 - «Espera a que termine de enviarse la ronda e intenta otra vez»: la cuenta no se cancela ni se junta con otra mientras su ronda va en camino.
 
@@ -65,6 +70,9 @@ En versiones anteriores a la 2.25.1: ajusta los *Comensales* y toca *Abrir mesa 
 
 - Sin conexión, *Agregar productos* usa el menú guardado: «Sin conexión: menú guardado en la terminal. La ronda se guarda y se sube sola.». Si esa terminal nunca lo ha cargado: «Sin conexión y sin menú guardado en esta terminal. Verifica tu red e intenta de nuevo.».
 - Si la conexión se cae al enviar, sale «Sin conexión — ronda guardada; se sincronizará sola» y esos productos dicen *Por sincronizar*: la ronda quedó guardada en la terminal y sube sola. No la captures otra vez.
+- Arriba de lo que enviaste sale «Falta cargar el resto de la cuenta.»: lo demás de esa mesa se ve al volver la conexión. Puedes seguir agregando y enviando.
 - «Lo que enviaste sin conexión está guardado en la terminal. Lo verás aquí en cuanto suba.»: la ronda está guardada aunque no salga en la lista. No la captures otra vez.
+- *Mesas* dice «Último plano guardado»: son las mesas como estaban la última vez que esa terminal tuvo conexión. Otra terminal pudo abrir o cobrar alguna después.
+- En el plano o en la lista, una mesa dice *Sin subir* en lugar de su importe: le falta subir una ronda o un cobro de esa terminal. Sube solo; no lo captures ni lo cobres otra vez.
 - Una mesa abierta sin conexión sale en el plano de esa terminal con «Abierta sin internet»; tócala y sigue en la misma cuenta con *Ver cuenta*. En las versiones anteriores sale *Libre*: no la abras otra vez, porque al volver la conexión quedarían dos cuentas. Las demás terminales la ven cuando esa terminal recupera la conexión.
 - «Tu ronda no se perdió: quedó en otra cuenta por $….»: mientras no había conexión, otra caja cobró o cerró esa cuenta, y la ronda quedó en una cuenta nueva de la misma mesa. Toca *Abrir cuenta aparte* para verla y cobrarla; no la captures otra vez.

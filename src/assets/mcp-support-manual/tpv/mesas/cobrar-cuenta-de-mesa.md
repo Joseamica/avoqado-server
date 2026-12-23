@@ -58,6 +58,8 @@ keywords:
   - imprimir el ticket de la mesa
   - el botón ya trae la propina
   - no sale por producto en la Nexgo
+  - sólo faltan por cobrar
+  - la mesa dice sin subir
 ---
 
 ## Antes de empezar
@@ -78,6 +80,7 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 ## Problemas frecuentes
 
 - Los botones *Efectivo* y *Tarjeta* dicen lo que se va a cobrar ya con la propina, y debajo de *Propina (opcional)* sale «Se cobran $… con la propina». En versiones anteriores dicen la cuenta sola.
+- Debajo de *Monto a cobrar* sale «Sólo faltan $… por cobrar»: escribiste más de lo que se debe, y los botones cobran sólo lo que falta. Si te dieron más, usa *Calcular el cambio*.
 - El cliente paga con un billete más grande: en lugar de *Efectivo*, toca *¿Le dieron más? Calcular el cambio*. Toca el billete o escribe *Otro monto*, mira el *Cambio* y toca *Cobrar $…*. El recibo en pantalla repite cuánto recibiste y el cambio. En la caja sólo queda lo cobrado. Mientras el teclado está abierto esa opción se esconde: ciérralo y sale. En versiones anteriores no existe.
 - Al tocar la mesa, el botón dice *Cobrar* sin importe: la terminal no ha confirmado cuánto falta, porque no tiene conexión o le falta enviar algo de esa cuenta. Dentro de la cuenta también dice «El total no incluye lo que está por sincronizar.». Tócalo: adentro sale lo que falta. Si ahí sale «Sin conexión: esta mesa se cobra cuando vuelva la conexión.», espera a que vuelva el internet y toca *Reintentar*.
 - Al tocar la mesa sólo sale *Ver cuenta*, sin *Cobrar*: hay productos sin enviar, la mesa tiene varias cuentas (toca la que vas a cobrar), no falta nada por cobrar, tu puesto no puede cobrar mesas de otro mesero o la terminal tiene una versión anterior.
@@ -120,4 +123,5 @@ Abajo de las rondas, la cuenta enseña *Subtotal*, cada descuento con lo que de 
 - Sin conexión, *Tarjeta* sale apagada y abajo dice «Tarjeta: necesita conexión» (en versiones anteriores, *Tarjeta no disponible*): cobra en *Efectivo*. Si la cuenta no alcanzó a cargar, en lugar de todo sale «Sin conexión: esta mesa se cobra cuando vuelva la conexión.» con *Reintentar*.
 - Una cuenta en $0.00 sólo se cierra con conexión: sin internet (o con el wifi conectado pero sin salida a internet) sale «Esta cuenta está en $0.00: ciérrala cuando vuelva la conexión.» y el botón queda en gris.
 - Si el efectivo se cobró sin conexión, sale *Cobro guardado*: el cobro quedó guardado en la terminal. Cuando vuelva el internet, regresa al inicio y abre *Mesas* para que se envíe.
+- En el plano, esa mesa dice *Sin subir* en lugar de su importe hasta que el cobro sube.
 - Mientras ese efectivo no llega al sistema, la cuenta lo enseña aparte, en *Efectivo por confirmar*, y *Restante* y *Cobrar* ya lo descuentan: no lo vuelvas a cobrar. Mientras no se envía, sale «Esta mesa tiene un cobro sin sincronizar: cóbrala cuando se sincronice.» y no se cobra otra parte de esa cuenta. Cuando llega, el renglón se va y queda en *Ya pagado*. Si sale «Esta mesa tiene un cobro por revisar: un gerente lo resuelve en «Acciones rechazadas» antes de cobrarla otra vez.», el sistema no aceptó ese cobro: el renglón se va, *Restante* vuelve a lo de antes y un gerente lo resuelve en *Acciones rechazadas*.
