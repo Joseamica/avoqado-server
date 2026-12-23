@@ -31,8 +31,10 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/utils/prismaClient'
 import { updateProduct } from '@/controllers/mobile/product.mobile.controller'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const db = prisma as any
+const mockLog = logAction as jest.Mock
 const porCantidad = { trackInventory: true, inventoryMethod: 'QUANTITY' }
 
 function respuesta() {
@@ -44,7 +46,9 @@ function respuesta() {
 
 async function editar(body: Record<string, unknown>, antes = { soldByWeight: false, cost: new Decimal(40) }) {
   db.product.findFirst = jest.fn().mockResolvedValue({ id: 'p1', active: true, productGroupId: null, type: 'REGULAR' })
-  db.product.findFirstOrThrow = jest.fn().mockResolvedValue({ ivaTratamiento: 'IVA_16', taxRate: 0.16, objetoImp: '02', ...antes })
+  db.product.findFirstOrThrow = jest
+    .fn()
+    .mockResolvedValue({ ivaTratamiento: 'IVA_16', taxRate: 0.16, objetoImp: '02', price: new Decimal(180), ...antes })
   db.venueIvaPorProducto.count = jest.fn().mockResolvedValue(0)
   db.product.update = jest.fn(async ({ data }: any) => ({
     id: 'p1',
@@ -104,5 +108,57 @@ describe('PATCH /mobile/venues/:venueId/products/:productId — costo al cambiar
     expect(next).not.toHaveBeenCalled()
     expect(escrituras()).toHaveLength(1)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+  })
+})
+
+describe('editar desde el POS queda en la Bitácora (hz:00e03653:D3)', () => {
+  const fila = (data: Record<string, unknown>) => ({
+    staffId: 'staff-1',
+    venueId: 'v1',
+    action: 'PRODUCT_UPDATED',
+    entity: 'Product',
+    entityId: 'p1',
+    data,
+  })
+
+  it('cambiar el precio: una fila con el antes y el después', async () => {
+    const { res } = await editar({ price: '200.50' })
+
+    expect(res.json).toHaveBeenCalled()
+    expect(mockLog.mock.calls).toEqual([[fila({ name: 'Queso Oaxaca', changes: ['price'], price: { from: 180, to: 200.5 } })]])
+  })
+
+  it('la app manda la ficha entera con el mismo precio: no inventa un cambio de precio', async () => {
+    await editar({ name: 'Queso', price: 180, campoDesconocido: 1 })
+
+    expect(mockLog.mock.calls).toEqual([[fila({ name: 'Queso', changes: ['name', 'price'] })]])
+  })
+
+  it('pieza ↔ peso sin costo nuevo: dice el costo que se vació', async () => {
+    await editar({ soldByWeight: true })
+
+    expect(mockLog.mock.calls).toEqual([
+      [fila({ name: 'Queso Oaxaca', changes: ['soldByWeight'], costCleared: { from: 40, reason: 'SOLD_BY_WEIGHT_CHANGED' } })],
+    ])
+  })
+
+  it('un cambio revertido (400) no deja fila', async () => {
+    const { res, next } = await editar({ price: 200, type: 'CLASS' })
+
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400 }))
+    expect(res.json).not.toHaveBeenCalled()
+    expect(mockLog).not.toHaveBeenCalled()
+  })
+
+  it('si la Bitácora falla, la edición contesta igual', async () => {
+    const { res: normal } = await editar({ price: 200 })
+    mockLog.mockImplementationOnce(jest.requireActual('@/services/dashboard/activity-log.service').logAction)
+    db.activityLog.create = jest.fn().mockRejectedValue(new Error('sin conexión con la base'))
+
+    const { res, next } = await editar({ price: 200 })
+
+    expect(db.activityLog.create).toHaveBeenCalledTimes(1)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json.mock.calls).toEqual(normal.json.mock.calls)
   })
 })
