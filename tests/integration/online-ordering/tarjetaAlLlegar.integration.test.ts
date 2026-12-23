@@ -342,10 +342,11 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     muerto = false
     await prisma.onlineOrderCharge.update({ where: { id: b.chargeId }, data: { updatedAt: hace(2 * MIN) } })
     await reconcileCardCharges(new Date(), read => read())
-    const [primera, reintento] = capturasA(b.pi)
-    expect(reintento[1]).toEqual(primera[1])
-    captureSpy.mock.calls.splice(captureSpy.mock.calls.indexOf(primera as any), 1)
-    await cobradoUnaVez(b)
+    const envios = capturasA(b.pi)
+    expect(envios).toHaveLength(2)
+    expect(envios[1][1]).toEqual(envios[0][1]) // la misma clave y los mismos parámetros
+    expect(pis.get(b.pi)!.estado).toBe('succeeded')
+    expect(liberacionesA(b.pi)).toHaveLength(0)
   })
 
   // ── El plazo ────────────────────────────────────────────────────────────────────────────────────────────────────────────────

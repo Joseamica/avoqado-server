@@ -414,8 +414,9 @@ export async function loDecididoOEste<T>(leer: (tx: Prisma.TransactionClient) =>
 
 /**
  * Folio corto que no choque (dentro del candado de admisión) con otra cuenta ABIERTA del mismo negocio, con un folio «Por entregar»
- * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta; y el que espera la salida de su clase,
- * hz:a5bfc2b4:D1), con uno de «Nadie» ya cobrado que aún espera pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
+ * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta; el que espera la salida de su clase,
+ * hz:a5bfc2b4:D1; y el pagado con tarjeta que espera a que ella llegue, hz:be9ff982:D1), con uno de «Nadie» ya cobrado que aún espera
+ * pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
  */
 export async function pickOrderNumber(tx: Prisma.TransactionClient, venueId: string, now: Date = new Date()): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt++) {

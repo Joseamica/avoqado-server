@@ -194,6 +194,7 @@ async function cierreDelBorrador(charge: OnlineOrderCharge, request: CardDraftRe
  * decide si el plazo de un apartado de «Nadie» ya pasó se lee DESPUÉS del candado de admisión.
  * D661 (B, Rulings 42 y 51): `limites` acota TODA llamada a Stripe de esta confirmación (la lectura y, si no se vuelve pedido, la
  * liberación con su relectura); sólo la pasa el conciliador (la visita temprana, sus límites; la pasada, sólo el plazo duro del Ruling 73).
+ * También acota la captura de un «al llegar» (hz:be9ff982:D1), que sale de aquí; sin él, ésa lleva los de `CAPTURA_DE_QUIEN_ABRE`.
  * La clienta que regresa, el aviso de Stripe y lo demás, como siempre.
  */
 export async function confirmCardAuthorization(chargeId: string, now?: Date, limites?: ProviderRequestLimits): Promise<ConfirmOutcome> {
@@ -223,12 +224,13 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
     const nadie = cargoDeNadie(charge)
     // hz:be9ff982:D1: el «al llegar» vale hasta la hora que vio la clienta; el cierre de la franja no cuenta (la tienda puede estar cerrada).
     const valeHasta = request.alLlegar ? new Date(request.alLlegar.valeHasta) : undefined
-    const desde = (valeHasta && auth.authorizedAt) || t
+    const deAhora = nadie && !valeHasta // el apartado que una caja abre
+    const apartadoDesde = (valeHasta && auth.authorizedAt) || t
     // «Mi equipo»: 10 min desde que se confirma, como siempre. «Nadie» (Ruling 10): min(Stripe autorizó + 10 min, cierre de la franja
     // del borrador).
     const diezMin = (desde: Date) => new Date(desde.getTime() + ACCEPT_TIMEOUT_MINUTES * 60_000)
     let acceptDeadlineAt = diezMin(t)
-    if (nadie && !valeHasta) {
+    if (deAhora) {
       // 3C: sin la hora de Stripe (el adaptador siempre la trae del cargo; faltarla es un defecto), la de esta confirmación. Lo más que
       // se alarga es lo que Avoqado tardó en enterarse (aviso: segundos; el conciliador visita cada minuto desde los 2 min del borrador),
       // y el cierre de la franja la sigue topando. Contar desde la hora más temprana que hay (la del borrador, hasta 30 min antes)
@@ -243,6 +245,8 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
       const porStripe = diezMin(auth.authorizedAt ?? t)
       acceptDeadlineAt = cierre && cierre < porStripe ? cierre : porStripe
     }
+    // Antes de la transacción: entre su commit y la captura no se lee nada de la base.
+    const estimatedMinutes = valeHasta ? await prepMinutes(charge.venueId) : 0
     let created: { orderId: string; onlineOrderId: string; orderNumber: string; premio: boolean; cargo: OnlineOrderCharge } | null
     try {
       // Paquete en el folio (hz:433063d4:D18): un borrador nunca trae paquete (el borrador lo rechaza); si uno lo trajera, no nace un
@@ -283,7 +287,7 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
             // se atrasó, un pedido no puede nacer con su hora límite ya cerca o en el pasado; eso rompería «la línea de tiempo sólo crece
             // hacia adelante» de la pausa sola (que sólo cuenta «Mi equipo»).
             // «Al llegar»: 10 min para cobrar desde que nace (o desde que Stripe autorizó, si su reloj va adelante), sin tope de franja.
-            acceptDeadlineAt: nadie && !valeHasta ? acceptDeadlineAt : diezMin(new Date(Math.max(desde.getTime(), reloj().getTime()))),
+            acceptDeadlineAt: deAhora ? acceptDeadlineAt : diezMin(new Date(Math.max(apartadoDesde.getTime(), reloj().getTime()))),
             ...(valeHasta ? { status: OnlineOrderStatus.AWAITING_ARRIVAL, pickupDeadlineAt: valeHasta } : {}),
             whatsappConsent: request.whatsappConsent,
             // D661: «Nadie» nace sin aceptación (lo abre una caja); «Mi equipo», por aceptar, como siempre.
@@ -360,7 +364,7 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
       // Ya confirmado en la base: si esto truena o el proceso muere, el conciliador lo cobra con la misma clave.
       await captureCharge(created.cargo, created.orderId, {
         staffId: null,
-        estimatedMinutes: await prepMinutes(charge.venueId),
+        estimatedMinutes,
         now,
         limites: limites ?? CAPTURA_DE_QUIEN_ABRE,
       })
