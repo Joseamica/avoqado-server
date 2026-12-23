@@ -1,5 +1,6 @@
 import { OnlineOrderStatus, OrderSource, PaymentStatus, type Prisma } from '@prisma/client'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
+import { comandaRetenida, esperaLlegada } from '../alLlegar/visibilidad'
 import { salidaALaVista, type SalidaALaVista } from './proyeccion'
 import { esperaSuHora, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
 
@@ -50,28 +51,32 @@ export function paraElla(
 }
 
 /**
- * ¿Esta venta es de un pedido ya pagado que todavía espera la hora de su clase? Lo pregunta su detalle en «Pedidos»: ahí «Reimprimir
- * comanda» arma el papel en el aparato, sin pedirle permiso al SERVIDOR, y la bebida se haría una hora antes. Las ventas que no nacieron en
- * la tienda en línea no leen nada.
+ * ¿Esta venta es de un pedido ya pagado que todavía espera la hora de su clase, o de uno pagado con tarjeta que se prepara al llegar y nunca
+ * llegó (hz:be9ff982:D1)? Lo pregunta su detalle en «Pedidos»: ahí «Reimprimir comanda» arma el papel en el aparato, sin pedirle permiso al
+ * SERVIDOR, y se haría antes de tiempo. `aviso`: lo que dice la nota de cada producto mientras espera; vacío si ya no se va a preparar
+ * (devuelto, o entregado sin llegada). Las ventas que no nacieron en la tienda en línea no leen nada.
  */
 export async function retenidaHastaSuHora(
   db: Prisma.TransactionClient,
   venta: { id: string; venueId: string; source: OrderSource; paymentStatus: PaymentStatus },
   ahora: Date,
-): Promise<boolean> {
-  if (venta.source !== OrderSource.WEB) return false
+): Promise<{ aviso?: string } | null> {
+  if (venta.source !== OrderSource.WEB) return null
   const p = await db.onlineOrder.findFirst({
-    where: { orderId: venta.id, venueId: venta.venueId, salidaDeReservaId: { not: null } },
-    select: { id: true, venueId: true, orderId: true, status: true, salidaDeReservaId: true, arrivedAt: true },
+    where: { orderId: venta.id, venueId: venta.venueId },
+    select: { id: true, venueId: true, orderId: true, status: true, salidaDeReservaId: true, arrivedAt: true, pickupDeadlineAt: true },
   })
-  if (!p) return false
-  if (p.status === OnlineOrderStatus.AWAITING_ARRIVAL) return true
-  return p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(venta.paymentStatus) && esperaSuHora(db, p, ahora)
+  if (!p) return null
+  if (!p.salidaDeReservaId) return comandaRetenida(p) ? { aviso: esperaLlegada(p) ? 'Pagado: se prepara cuando llegue' : undefined } : null
+  const espera =
+    comandaRetenida(p) ||
+    (p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(venta.paymentStatus) && (await esperaSuHora(db, p, ahora)))
+  return espera ? { aviso: 'Para la salida de su clase: todavía no se prepara' } : null
 }
 
 /**
  * La nota de cada producto de esa venta mientras espera. La caja sin actualizar no conoce `retenidaHastaLlegada` y sigue ofreciendo
  * «Reimprimir comanda»: su papel lleva esta nota, y ahí lo lee la barra. Sólo va en la respuesta; en la base la nota se queda como estaba.
  */
-export const notaMientrasEspera = (nota: string | null): string =>
-  ['Para la salida de su clase: todavía no se prepara', nota].filter(Boolean).join(' · ')
+export const notaMientrasEspera = (aviso: string | undefined, nota: string | null): string | null =>
+  [aviso, nota].filter(Boolean).join(' · ') || null

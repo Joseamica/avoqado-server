@@ -408,14 +408,14 @@ async function conciliarPedidoEnLinea(
       : []
   const estadoDelFolio = estadoDeFolioPagado(items)
   // Shake al salir (hz:a5bfc2b4:D1): sólo «aceptar» suelta al que espera, toque o no; y el que todavía no toca se queda por aceptar:
-  // `syncPaidFolios` lo pone a esperar.
+  // `syncPaidFolios` lo pone a esperar. Al que se prepara al llegar (hz:be9ff982:D1) sólo lo suelta «Ya llegó».
   const espera = saldada && (await esperaSuHora(tx, { ...pedido, venueId: a.venueId, orderId: a.orderId }, ahora))
   const NO_LO_MUEVE_EL_DINERO: OnlineOrderStatus[] = [
     OnlineOrderStatus.ACCEPTED,
     OnlineOrderStatus.READY,
     OnlineOrderStatus.COMPLETED,
     ...FOLIO_CERRADO,
-    ...(pedido.salidaDeReservaId ? [OnlineOrderStatus.AWAITING_ARRIVAL] : []),
+    OnlineOrderStatus.AWAITING_ARRIVAL,
     ...(espera ? [OnlineOrderStatus.PENDING_ACCEPTANCE] : []),
   ]
   const destino: {

@@ -816,7 +816,7 @@ export interface OrderDetailResponse {
   cuentasUnidas: string[]
   /**
    * Shake al salir (hz:a5bfc2b4:D1), aditivo: ya se pagó y se prepara a la hora en que termina su clase; mientras tanto no se ofrece
-   * «Reimprimir comanda». Sólo viene en `true`.
+   * «Reimprimir comanda». Igual el pagado con tarjeta que se prepara al llegar, hasta «Ya llegó» (hz:be9ff982:D1). Sólo viene en `true`.
    */
   retenidaHastaLlegada?: true
   items: Array<{
@@ -4298,7 +4298,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       // hz:a5bfa5e4:D6 (aditivo): la categoría VIGENTE del producto, la misma con que este SERVIDOR rutea la comanda. La caja que arma
       // la comanda de una cuenta guardada la usa en vez de la de su catálogo (puede ir atrasado o vacío). null = importe libre.
       categoryId: item.product?.categoryId ?? null,
-      notes: retenida ? notaMientrasEspera(item.notes) : item.notes || null,
+      notes: notaMientrasEspera(retenida?.aviso, item.notes),
       modifiers: item.modifiers || [],
       // TABLE_SERVICE check panel (modelo Square): el POS agrupa los enviados
       // por RONDA — (course, sentToKitchenAt) — con encabezado repetible

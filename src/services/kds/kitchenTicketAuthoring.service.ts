@@ -124,12 +124,13 @@ export async function authorKitchenTickets(params: {
     // la guarda de siempre. Si la devolución falla, la transacción que retira la reserva vuelve a dejar la marca y la cocina retoma.
     // Shake al salir (hz:a5bfc2b4:D1): uno de salida todavía sin soltar tampoco, aunque ya se haya pagado: lo suelta «aceptar», a su hora.
     // Ni el que se cerró antes de su hora: si un cobro tardío lo salda, también lo suelta «aceptar».
+    // hz:be9ff982:D1: ni NINGÚN `AWAITING_ARRIVAL`, sea de salida o pagado con tarjeta al llegar, aunque alguien haya puesto la marca.
     const oo = vigente.onlineOrder
     const sinSoltar =
-      !!oo?.salidaDeReservaId &&
-      (oo.status === 'PENDING_ACCEPTANCE' ||
-        oo.status === 'AWAITING_ARRIVAL' ||
-        (FOLIO_CERRADO.includes(oo.status) && (await esperaSuHora(tx, { ...oo, venueId, orderId }, startedAt))))
+      oo?.status === 'AWAITING_ARRIVAL' ||
+      (!!oo?.salidaDeReservaId &&
+        (oo.status === 'PENDING_ACCEPTANCE' ||
+          (FOLIO_CERRADO.includes(oo.status) && (await esperaSuHora(tx, { ...oo, venueId, orderId }, startedAt)))))
     if (oo?.refundRequestedAt || oo?.refundedAt || sinSoltar) {
       await tx.order.updateMany({
         where: { id: orderId, venueId, kitchenPendingAt: { lte: startedAt } },
