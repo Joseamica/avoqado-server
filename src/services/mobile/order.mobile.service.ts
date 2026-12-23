@@ -4154,7 +4154,14 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte y por qué ésta no se puede separar, con las cuentas y la regla de separar.
   const partes = partesDeLosRenglones(order)
   const [porQueNo, salioDe, quedoEn] = await Promise.all([
-    noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () => balance.paidAmount.greaterThan(0)),
+    noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () => balance.paidAmount.greaterThan(0)).catch(
+      error => {
+        // Un dato raro no impide abrir la cuenta ni cobrarla; separar lo vuelve a revisar.
+        logger.error(`[ORDER.MOBILE] No se pudo saber si ${orderId} se puede separar; la cuenta abre sin decirlo`, { venueId, error })
+        return null
+      },
+    ),
+    // De cuál salió y con cuál se juntó no se callan: sin eso, el aparato no reconoce su propia cuenta y la podría cobrar otra vez.
     separadaDe(prisma, venueId, order),
     juntadaCon(prisma, venueId, order.mergedIntoOrderId),
   ])

@@ -480,20 +480,19 @@ export async function getOrder(
   logger.info(`🔍 [GET ORDER] paidItemIds: ${paidItemIds.length > 0 ? paidItemIds.join(', ') : 'none'}`)
 
   // hz:14c40593:D4: lo que vale cada producto en una cuenta aparte, por qué ésta no se puede separar, de cuál salió y con cuál se juntó, como en
-  // el POS. Si no se puede saber, no se dice nada de eso (como un SERVIDOR anterior): nunca tumba la lectura con la que se cobra.
-  const [tarjeta, cobrado, [porQueNo, salioDe, quedoEn]] = await Promise.all([
+  // el POS. Si se puede separar es un cálculo: si falla, no se dice nada (como un SERVIDOR anterior) y la cuenta abre. Las otras dos no se
+  // callan: sin eso, el aparato no reconoce su propia cuenta y la podría cobrar otra vez.
+  const [tarjeta, cobrado, porQueNo, salioDe, quedoEn] = await Promise.all([
     conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
     cobradoParaLaTerminal(order),
-    Promise.all([
-      noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () =>
-        summarizeRefunds(order.payments.filter(p => p.status === 'COMPLETED')).netPaidAmount.greaterThan(0),
-      ),
-      separadaDe(prisma, venueId, order),
-      juntadaCon(prisma, venueId, order.mergedIntoOrderId),
-    ]).catch(error => {
-      logger.warn(`⚠️ [GET ORDER] No se pudo saber si ${orderId} se puede separar; va sin decirlo`, { error })
-      return [undefined, undefined, undefined]
+    noSePuedeSeparar(prisma, order, order.orderDiscounts ?? [], order.serviceCharges ?? [], () =>
+      summarizeRefunds(order.payments.filter(p => p.status === 'COMPLETED')).netPaidAmount.greaterThan(0),
+    ).catch(error => {
+      logger.error(`⚠️ [GET ORDER] No se pudo saber si ${orderId} se puede separar; va sin decirlo`, { venueId, error })
+      return undefined
     }),
+    separadaDe(prisma, venueId, order),
+    juntadaCon(prisma, venueId, order.mergedIntoOrderId),
   ])
   const partes = porQueNo === undefined ? null : partesDeLosRenglones(order)
 

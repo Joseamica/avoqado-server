@@ -274,16 +274,17 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
       return { parteCents: items[0].parteCents, noSePuedeSeparar, separadaDe, juntadaCon, amount_left }
     }
     expect(await leer()).toEqual({ parteCents: 10_300, noSePuedeSeparar: null, separadaDe: null, juntadaCon: null, amount_left: 103 })
-    for (const lectura of ['stampReward', 'separacionDeCuenta']) {
-      ;(prisma as any)[lectura].findFirst.mockRejectedValueOnce(new Error('se cayó la base'))
-      expect(await leer()).toEqual({
-        parteCents: null,
-        noSePuedeSeparar: undefined,
-        separadaDe: undefined,
-        juntadaCon: undefined,
-        amount_left: 103,
-      })
-    }
+    ;(prisma as any).stampReward.findFirst.mockRejectedValueOnce(new Error('se cayó la base'))
+    expect(await leer()).toEqual({
+      parteCents: null,
+      noSePuedeSeparar: undefined,
+      separadaDe: null,
+      juntadaCon: null,
+      amount_left: 103,
+    })
+    // De cuál salió no se calla: sin saberlo, el aparato que la separó no reconoce su propia cuenta y la podría cobrar otra vez.
+    ;(prisma as any).separacionDeCuenta.findFirst.mockRejectedValueOnce(new Error('se cayó la base'))
+    await expect(leer()).rejects.toThrow('se cayó la base')
   })
 
   // REGRESSION TESTS — existing shape must survive untouched ────────────────

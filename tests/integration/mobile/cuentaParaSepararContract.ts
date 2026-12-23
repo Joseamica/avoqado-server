@@ -290,6 +290,17 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
       await expect(splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)).rejects.toMatchObject({ message: texto })
     })
 
+    it('🔴 si ese cálculo truena por un dato raro, la cuenta abre igual; si no se puede leer de cuál salió, no', async () => {
+      const m = await mesas.mesa4()
+      jest.spyOn(prisma.stampReward, 'findFirst').mockRejectedValueOnce(new Error('un dato que no se entiende'))
+      const { total, noSePuedeSeparar } = await leer(m)
+      expect([total, noSePuedeSeparar ?? null]).toEqual([24_750, null])
+
+      // Sin eso, el aparato que la separó no reconoce su propia cuenta y la podría cobrar otra vez: mejor que se vuelva a abrir.
+      jest.spyOn(prisma.separacionDeCuenta, 'findFirst').mockRejectedValueOnce(new Error('se cayó la base'))
+      await expect(getOrder(m.venueId, m.orderId)).rejects.toThrow('se cayó la base')
+    })
+
     it('una tarjeta que no pasó y un abono ya devuelto no la frenan: tampoco frenan al separar', async () => {
       const m = await mesas.mesa4()
       const deLaCuenta = { venueId: m.venueId, orderId: m.orderId, feePercentage: 0, feeAmount: 0 }
