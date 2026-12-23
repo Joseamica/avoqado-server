@@ -102,20 +102,29 @@ const ERROR_MESSAGES: Record<string, FriendlyError> = {
   },
 
   // Transaction limit errors
+  // Son topes que Blumon le puso al NEGOCIO, no al cliente: su banco no los puede cambiar.
   TX_001: {
     title: 'Límite de Transacción Excedido',
-    message: 'El monto de esta transacción excede el límite permitido por tu banco.',
-    action: 'Intenta con un monto menor o contacta a tu banco para aumentar tu límite.',
+    message: 'El importe pasa lo que este negocio puede cobrar en línea en un solo pago.',
+    action: 'Comunícate con el negocio.',
     canRetry: false,
     code: 'TX_001',
   },
 
   TX_003: {
-    title: 'Límite Mensual Excedido',
-    message: 'Has alcanzado el límite mensual de transacciones permitidas.',
-    action: 'Intenta con otra tarjeta o espera hasta el próximo mes.',
-    canRetry: true,
+    title: 'Límite de Cobros Alcanzado',
+    message: 'Este negocio llegó a su límite de cobros en línea.',
+    action: 'Comunícate con el negocio.',
+    canRetry: false,
     code: 'TX_003',
+  },
+
+  BUSINESS_UNAVAILABLE: {
+    title: 'Pago No Disponible',
+    message: 'Este negocio no puede recibir pagos en línea por ahora.',
+    action: 'Comunícate con el negocio.',
+    canRetry: false,
+    code: 'BUSINESS_UNAVAILABLE',
   },
 
   // Network and system errors
@@ -171,7 +180,15 @@ const ERROR_MESSAGES: Record<string, FriendlyError> = {
 }
 
 /** Códigos del banco con un texto más preciso que «rechazada». Los de perdida, robada o fraude (41, 43, 07, 59) nunca van aquí. */
-const CODIGOS_DEL_BANCO: Record<string, string> = { '51': 'INSUFFICIENT_FUNDS', '54': 'EXPIRED_CARD' }
+const CODIGOS_DEL_BANCO: Record<string, string> = {
+  '51': 'INSUFFICIENT_FUNDS',
+  '54': 'EXPIRED_CARD',
+  TX_002: 'TX_003',
+  TX_015: 'TX_003',
+}
+
+/** El comercio o su sucursal en Blumon no existen, no están activos o no admiten este tipo de cobro. No es culpa de la tarjeta. */
+const ES_DEL_NEGOCIO = /^((BR|BS|CRP)_\d{3}|TX_0(04|07|11|20|28|29))$/
 
 /**
  * Parse Blumon error into user-friendly message
@@ -211,7 +228,7 @@ export function parseBlumonError(error: any): FriendlyError {
     const code = String(parsed.code ?? '')
       .trim()
       .toUpperCase()
-    const porCodigo = ERROR_MESSAGES[CODIGOS_DEL_BANCO[code] ?? code]
+    const porCodigo = ERROR_MESSAGES[ES_DEL_NEGOCIO.test(code) ? 'BUSINESS_UNAVAILABLE' : (CODIGOS_DEL_BANCO[code] ?? code)]
     if (porCodigo) return porCodigo
 
     // Fallback to description matching. Un rechazo con código que no conocemos es una tarjeta rechazada, no un error nuestro.

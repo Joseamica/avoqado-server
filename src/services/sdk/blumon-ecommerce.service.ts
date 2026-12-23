@@ -42,21 +42,38 @@ import {
 // ¿RECHAZO O «NO SÉ»? (hz:77a30fe8:D4)
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** Códigos con los que Blumon NO dice que no cobró: los «no sé» de la terminal (avoqado-tpv, Clasificador.NO_SE) y los de aprobada (00, 10). */
-const CODIGOS_SIN_RECHAZO = new Set(['00', '09', '10', '68', '90', '91', '92', '94', '96', 'R9', 'RQ_006', 'TX_033', 'TX_035'])
+/**
+ * Los únicos códigos con los que Blumon dice que NO cobró. Es la lista de la terminal (avoqado-tpv, Clasificador.NEGATIVAS_DEL_BANCO) más los de su
+ * catálogo que hablan de la tarjeta, de un tope o del comercio. Cualquier otro es «no sé»: una lista de los dudosos siempre queda incompleta, y
+ * tomar una duda como rechazo deja pagar dos veces.
+ */
+const RECHAZOS_DEL_BANCO = new Set(
+  (
+    '01 03 04 05 07 12 13 14 15 33 34 36 39 41 43 51 54 55 56 57 58 59 61 62 65 75 82 83 1A N0 N2 N7 P9 Q1 T3 T5 ' +
+    'TX_001 TX_002 TX_003 TX_004 TX_007 TX_010 TX_011 TX_015 TX_020 TX_026 TX_027 TX_028 TX_029 TX_030 TX_031'
+  ).split(' '),
+)
+const COMERCIO_NO_ACTIVO = /^(BR|BS|CRP)_\d{3}$/
 
 function codigoDeBlumon(error: any): string {
   const codigo = String(error?.code ?? '')
     .trim()
     .toUpperCase()
-  return /^\d+$/.test(codigo) ? codigo.replace(/^0+/, '').padStart(2, '0') : codigo
+  return /^\d$/.test(codigo) ? `0${codigo}` : codigo
 }
+
+const esCodigoDeRechazo = (codigo: string) => RECHAZOS_DEL_BANCO.has(codigo) || COMERCIO_NO_ACTIVO.test(codigo)
 
 /** Un `status: false` sólo es rechazo si trae un código que lo diga. El 409 de adentro es un rechazo normal del banco. */
 function esRechazoClaro(error: any): boolean {
-  const codigo = codigoDeBlumon(error)
   const http = Number(error?.httpStatusCode ?? 200)
-  return codigo !== '' && !CODIGOS_SIN_RECHAZO.has(codigo) && ((http >= 200 && http < 300) || [400, 402, 404, 409, 422].includes(http))
+  return esCodigoDeRechazo(codigoDeBlumon(error)) && ((http >= 200 && http < 300) || [400, 402, 404, 409, 422].includes(http))
+}
+
+/** Un HTTP 4xx es la petición rechazada en la puerta, salvo que adentro venga la respuesta de un banco (dos caracteres) o de su host que no diga que no. */
+function traeRespuestaDudosa(error: any): boolean {
+  const codigo = codigoDeBlumon(error)
+  return /^([0-9A-Z]{2}|RQ_00[46]|NF_001)$/.test(codigo) && !esCodigoDeRechazo(codigo)
 }
 
 /** Puros ceros cuentan como dato: la terminal también los acepta y Blumon no los documenta como un «no». */
@@ -332,10 +349,7 @@ export class BlumonEcommerceService implements IBlumonEcommerceService {
       // deduplicar: se queda fail-closed.
       const status = error.response?.status
       const providerRejected =
-        status != null &&
-        status < 500 &&
-        ![408, 409, 429].includes(status) &&
-        !CODIGOS_SIN_RECHAZO.has(codigoDeBlumon(error.response?.data?.error))
+        status != null && status < 500 && ![408, 409, 429].includes(status) && !traeRespuestaDudosa(error.response?.data?.error)
       if (!providerRejected) {
         throw new PaymentOutcomeUnknownError()
       }

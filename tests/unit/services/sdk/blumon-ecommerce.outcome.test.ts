@@ -65,6 +65,12 @@ it.each([
   ['10, aprobada en parte', { code: '10' }],
   ['un código de rechazo con 500 por dentro', { code: '51', httpStatusCode: 500 }],
   ['un código de rechazo con 429 por dentro', { code: '51', httpStatusCode: 429 }],
+  ['2000, falla de conexión', { code: '2000' }],
+  ['RQ_004, respuesta vacía', { code: 'RQ_004' }],
+  ['NF_001, respuesta no encontrada', { code: 'NF_001' }],
+  ['TX_033, referencia ya pagada', { code: 'TX_033', httpStatusCode: 400 }],
+  ['TX_035, referencia duplicada', { code: 'TX_035', httpStatusCode: 400 }],
+  ['un código que nadie ha visto', { code: 'ZZ_999', httpStatusCode: 400 }],
   ['un error sin código', { description: 'ERROR' }],
   ['un código vacío', { code: '  ' }],
   ['un error que es texto', 'ERROR'],
@@ -92,9 +98,33 @@ it.each([
   ['del banco (51, con 409 por dentro)', { code: '51', httpStatusCode: 409, description: 'FONDOS INSUFICIENTES' }],
   ['del banco (05, con 200 por dentro)', { code: '05', httpStatusCode: 200 }],
   ['de Blumon (tope, con 400 por dentro)', { code: 'TX_001', httpStatusCode: 400 }],
-  ['sin código HTTP por dentro', { code: 'CARD_DECLINED' }],
+  ['sin código HTTP por dentro', { code: '14' }],
+  ['con el código como número y en una cifra', { code: 5 }],
+  ['del comercio, que no está activo', { code: 'BS_002', httpStatusCode: 400 }],
 ])('regresión: un rechazo claro %s sigue siendo definitivo', async (_label, error) => {
   await expect(serviceAnswering(rechazo(error)).authorizePayment(REQUEST)).rejects.toBeInstanceOf(BadRequestError)
+})
+
+// Codex r2 #1: con una lista de los dudosos siempre faltaba alguno. Ésta es la lista completa de los «no» de dos caracteres: ni uno más, ni uno menos.
+it('🔴 de TODOS los códigos de dos caracteres, sólo estos son rechazo', async () => {
+  const letras = [...'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ']
+  const rechazados: string[] = []
+  for (const code of letras.flatMap(a => letras.map(b => a + b))) {
+    const error = await serviceAnswering(rechazo({ code, httpStatusCode: 409 }))
+      .authorizePayment(REQUEST)
+      .catch((e: unknown) => e)
+    if (error instanceof BadRequestError) rechazados.push(code)
+    else expect(error).toBeInstanceOf(PaymentOutcomeUnknownError)
+  }
+  expect(rechazados.join(' ')).toBe(
+    '01 03 04 05 07 12 13 14 15 1A 33 34 36 39 41 43 51 54 55 56 57 58 59 61 62 65 75 82 83 N0 N2 N7 P9 Q1 T3 T5',
+  )
+})
+
+it('un HTTP 401 con el «000000» de una credencial vencida sigue siendo rechazo: la petición no pasó de la puerta', async () => {
+  const error: any = httpError(401)
+  error.response.data = { error: { code: '000000', description: 'NO AUTORIZADO' } }
+  await expect(serviceRejecting(error).authorizePayment(REQUEST)).rejects.toBeInstanceOf(BadRequestError)
 })
 
 it('regresión: una aprobada sigue aprobada', async () => {

@@ -14,7 +14,12 @@ describe('parseBlumonError: los códigos del banco (hz:77a30fe8:D6)', () => {
     ['54', 'TARJETA EXPIRADA', 'EXPIRED_CARD'],
     ['33', 'TARJETA EXPIRADA', 'EXPIRED_CARD'],
     ['05', 'DECLINADA', 'CARD_DECLINED'],
-    ['TX_020', 'TRANSACCIÓN CON COMERCIO INVALIDO', 'CARD_DECLINED'],
+    // Un tope o un comercio inactivo son del NEGOCIO: ni el banco ni otra tarjeta los arreglan.
+    ['TX_002', 'LA TRANSACCIÓN EXCEDE EL MONTO DIARIO PERMITIDO', 'TX_003'],
+    ['TX_015', 'EXCEDE LAS TRANSACCIONES DIARIAS PERMITIDAS', 'TX_003'],
+    ['TX_020', 'TRANSACCIÓN CON COMERCIO INVALIDO', 'BUSINESS_UNAVAILABLE'],
+    ['BS_002', 'EL COMERCIO NO SE ENCUENTRA ACTIVO', 'BUSINESS_UNAVAILABLE'],
+    ['TX_010', 'TARJETA INVALIDA', 'CARD_DECLINED'],
     ['ZZ', undefined, 'CARD_DECLINED'],
     ['ZZ', { raro: true }, 'CARD_DECLINED'],
     // En el catálogo de Blumon no son el CVV: «MODULO DE SEGURIDAD INCORRECTO» y «CLIENTE SIN NEG».
@@ -40,6 +45,13 @@ describe('parseBlumonError: los códigos del banco (hz:77a30fe8:D6)', () => {
     expect(parseBlumonError(new Error('DECLINADA'))).toBe(TEXTOS.CARD_DECLINED)
     expect(parseBlumonError(new Error('Request failed with status code 400'))).toBe(TEXTOS.UNKNOWN_ERROR)
     expect(parseBlumonError(new Error('{"description":"ALGO"}'))).toBe(TEXTOS.UNKNOWN_ERROR)
+  })
+
+  it.each(['TX_001', 'TX_003', 'BUSINESS_UNAVAILABLE'])('🔴 %s no culpa al banco ni pide otra tarjeta', code => {
+    const { message, action, canRetry } = TEXTOS[code]
+    expect(`${message} ${action}`).not.toMatch(/banco|tarjeta/i)
+    expect(action).toBe('Comunícate con el negocio.')
+    expect(canRetry).toBe(false)
   })
 
   it('regresión: lo que ya se traducía sigue igual', () => {

@@ -1212,7 +1212,7 @@ describe('PaymentLink Service', () => {
           description: 'LA TRANSACCIÓN EXCEDE EL MONTO PERMITIDO',
           binInformation: { bin: '411111', bank: 'UN BANCO', brand: 'VISA' },
         }),
-        'El monto de esta transacción excede el límite permitido por tu banco. Intenta con un monto menor o contacta a tu banco para aumentar tu límite.',
+        'El importe pasa lo que este negocio puede cobrar en línea en un solo pago. Comunícate con el negocio.',
       ],
       [
         'sin fondos',

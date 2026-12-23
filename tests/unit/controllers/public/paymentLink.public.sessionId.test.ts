@@ -47,6 +47,13 @@ it('🔴 un rechazo definitivo llega con su código, y otro 400 («ya fue proces
   expect(r.status).toHaveBeenLastCalledWith(400)
   expect(r.json).toHaveBeenLastCalledWith({ success: false, error: 'Fondos insuficientes', code: 'PAYMENT_NOT_CHARGED' })
 
+  // El negocio se suspendió entre abrir el cobro y cobrar: tampoco se cobró, y la página conserva este texto.
+  mockComplete.mockRejectedValueOnce(
+    new BadRequestError('Este negocio no está recibiendo pagos en línea por ahora.', 'VENUE_NOT_OPERATIONAL'),
+  )
+  await completeCharge({ params: { shortCode: 'abc' }, body: { sessionId: 'cs_pl_s1' } } as any, r)
+  expect(r.json).toHaveBeenLastCalledWith(expect.objectContaining({ code: 'VENUE_NOT_OPERATIONAL' }))
+
   mockComplete.mockRejectedValueOnce(new BadRequestError('Este pago ya fue procesado'))
   await completeCharge({ params: { shortCode: 'abc' }, body: { sessionId: 'cs_pl_s1' } } as any, r)
   expect(r.json).toHaveBeenLastCalledWith({ success: false, error: 'Este pago ya fue procesado' })
