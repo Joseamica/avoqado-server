@@ -460,7 +460,7 @@ import { linkCustomerToExistingOrder, normalizeRequestedCustomerId, resolveFastO
 import type { CustomerAttributionActor } from '../shared/customerAttributionPolicy'
 import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { debeMarcarCocina } from '../kds/kitchenDisplayStations'
-import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
+import { armarComandasTrasCommit, seCocinaConElPrimerPago } from '../kds/kitchenTicketAuthoring.service'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
 import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
@@ -1451,6 +1451,8 @@ type CommittedStandaloneSettlement = {
   postingId: string | null
   ventaCerrada: boolean
   reabiertaDeCancelada: boolean
+  /** hz:fb02e3e1:D7: la app mandó la comanda con este pago aunque no salde ⇒ el post-commit la arma. */
+  comandaConElAbono?: true
   /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado; se publica tras el commit (`publicarFolioCambiado`). */
   folioCambiado?: FolioCambiado
 }
@@ -1550,6 +1552,9 @@ export async function settleStandalonePaymentInTx(
   // Codex r10 #6: la reasignación guarda así los totales del ORIGEN dentro de su transacción (`efectosDeCierre = false`): ni
   // lealtad, ni marca de cocina, ni vale de inventario — el origen ya los tuvo cuando se saldó.
   const firstSettlement = efectosDeCierre && saldada && !cobro.cerrada && !(paid.cobros > 1 && previous.isFullyPaid)
+  // hz:fb02e3e1:D7: la venta de «Cobrar» de la app que se paga en partes en la terminal: la caja ya mandó la comanda con ésta.
+  const comandaConElAbono =
+    marcarCocina && efectosDeCierre && entraDinero && !cobro.cerrada && !reabiertaDeCancelada && seCocinaConElPrimerPago(order)
   await tx.order.update({
     where: { id: orderId, venueId },
     data: {
@@ -1562,7 +1567,7 @@ export async function settleStandalonePaymentInTx(
       ...(!order.servedById && staffId && { servedById: staffId, createdById: order.createdById ?? staffId }),
       ...(firstSettlement && { loyaltyEligibleAt: new Date(), loyaltyStaffId: staffId }),
       ...(firstSettlement && horaCapturada && { loyaltySaleAt: horaCapturada }),
-      ...(firstSettlement && marcarCocina && !reabiertaDeCancelada && { kitchenPendingAt: new Date() }),
+      ...(((firstSettlement && marcarCocina && !reabiertaDeCancelada) || comandaConElAbono) && { kitchenPendingAt: new Date() }),
     },
   })
   // 🔴 S9 v5 (B2, B3): con dinero que entra, la nota (aviso una vez a un folio «Nadie» anulado y su recuperación); sin dinero (el
@@ -1595,6 +1600,7 @@ export async function settleStandalonePaymentInTx(
     postingId: posting?.id ?? null,
     ventaCerrada: cobro.cerrada,
     reabiertaDeCancelada,
+    ...(comandaConElAbono ? { comandaConElAbono } : {}),
     ...(folioCambiado.estado ? { folioCambiado } : {}),
   }
 }
@@ -2714,6 +2720,8 @@ async function updateOrderTotalsForStandalonePayment(
     if (options?.marcarCocina && !options.committedSettlement?.reabiertaDeCancelada && !reabiertaEnEstaPasada) {
       await armarComandasTrasCommit(updatedOrder.venueId, orderId, 'PAID')
     }
+  } else if (options?.committedSettlement?.comandaConElAbono) {
+    await armarComandasTrasCommit(updatedOrder.venueId, orderId, 'PAID')
   }
 
   // 🪑 Liberar la mesa si ésta era su última cuenta viva.

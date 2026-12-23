@@ -204,6 +204,31 @@ async function contesta(ruta: Ruta, orderId: string, body: object = {}, contexto
   return res.json.mock.calls[0][0]
 }
 
+/** `POST /tpv/…/orders/:orderId`, en su orden: el middleware lee el cuerpo como llegó; luego se valida y se registra. */
+const registrar: Ruta = (req, res, next) => {
+  cajaDelCobroDelCuerpo(req, res, jest.fn())
+  return recordPayment({ ...req, ...recordPaymentBodySchema.parse(req) }, res, next)
+}
+/** Un cobro con tarjeta, como lo registra la terminal. */
+const tarjeta = (orderId: string, extra: Record<string, unknown> = {}, contexto: Partial<ExecutionContext> = {}) =>
+  contesta(
+    registrar,
+    orderId,
+    {
+      venueId: normal.venueId,
+      amount: 5000,
+      tip: 0,
+      status: 'COMPLETED',
+      method: 'CREDIT_CARD',
+      blumonSerialNumber: '0000000000',
+      splitType: 'FULLPAYMENT',
+      staffId,
+      idempotencyKey: randomUUID(),
+      ...extra,
+    },
+    contexto,
+  )
+
 /** Tacos para una cuenta, con internet: la ronda del POS o el carrito de la terminal. */
 async function enLinea(ruta: Ruta, orderId: string, ...renglones: Record<string, unknown>[]) {
   const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { version: true } })
@@ -382,28 +407,11 @@ describe('a qué hora entró la comanda', () => {
 
   describe('una tarjeta que la terminal registra tarde', () => {
     const EDAD = 40 * MIN
-    /** `POST /tpv/…/orders/:orderId`, en su orden: el middleware lee el cuerpo como llegó; luego se valida y se registra. */
-    const registrar: Ruta = (req, res, next) => {
-      cajaDelCobroDelCuerpo(req, res, jest.fn())
-      return recordPayment({ ...req, ...recordPaymentBodySchema.parse(req) }, res, next)
-    }
     /** Cobra con tarjeta una venta guardada, y dice a qué hora llegó el registro, la comanda que salió y el pago que quedó. */
     async function conTarjeta(extra: Record<string, unknown> = {}) {
       const orderId = await venta(hace(70))
       const llegadaAt = Date.now()
-      const cobro = {
-        venueId: normal.venueId,
-        amount: 5000,
-        tip: 0,
-        status: 'COMPLETED',
-        method: 'CREDIT_CARD',
-        blumonSerialNumber: '0000000000',
-        splitType: 'FULLPAYMENT',
-        staffId,
-        idempotencyKey: randomUUID(),
-        ...extra,
-      }
-      await contesta(registrar, orderId, cobro, { llegadaAt })
+      await tarjeta(orderId, extra, { llegadaAt })
       const [{ sentAt }] = await comandas(orderId)
       const pago = await prisma.payment.findFirstOrThrow({
         where: { orderId },
@@ -580,6 +588,8 @@ describe('a qué hora entró la comanda', () => {
       expect(await comandas(orderId)).toEqual([])
       await prisma.payment.updateMany({ where: { orderId }, data: { createdAt: pagada } })
     }
+    const estado = (orderId: string) =>
+      prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { paymentStatus: true, kitchenPendingAt: true } })
     const otroPago = (orderId: string, extra: Partial<Prisma.PaymentUncheckedCreateInput>) =>
       prisma.payment.create({
         data: {
@@ -596,14 +606,52 @@ describe('a qué hora entró la comanda', () => {
       })
     const barrer = (orderId: string) => authorKitchenTickets({ venueId: normal.venueId, orderId, trigger: 'SWEEP' })
 
-    it.each(['AVOQADO_ANDROID', 'AVOQADO_IOS'] as const)('%s: entra con el primer pago, que es cuando la caja la manda', async source => {
-      const orderId = await venta(hace(8), { ...DE_LA_APP, source }, normal, { serviceCourse: INMEDIATO })
-      const primera = hace(7)
-      await primeraMitad(orderId, primera)
+    // hz:fb02e3e1:D7: si nadie termina de cobrarla, la pantalla que estaba apagada la recupera y el historial la trae.
+    it.each(['AVOQADO_ANDROID', 'AVOQADO_IOS'] as const)(
+      '%s: entra con el primer pago, aunque nadie cobre el resto; al cobrarlo no sale otra',
+      async source => {
+        const orderId = await venta(hace(8), { ...DE_LA_APP, source }, normal, { serviceCourse: INMEDIATO })
+        const primera = hace(7)
+        await cobrar(orderId, { amount: MITAD, isOfflineReplay: true, createdAtLocal: primera.getTime() })
+        const conElAbono = await comandas(orderId)
+        expect(conElAbono.map(k => [k.sentAt, k.items.map(i => [i.productName, i.quantity, i.releasedTimes])])).toEqual([
+          [primera, [['Taco', 1, [primera]]]],
+        ])
+        expect(await estado(orderId)).toEqual({ paymentStatus: 'PARTIAL', kitchenPendingAt: null })
+        expect((await tablero()).ids).toContain(conElAbono[0].id)
+
+        await cobrar(orderId, { amount: MITAD })
+        expect(await comandas(orderId)).toEqual(conElAbono)
+        expect(await estado(orderId)).toEqual({ paymentStatus: 'PAID', kitchenPendingAt: null })
+      },
+    )
+
+    it('la primera parte con tarjeta, desde la terminal, también la manda; la segunda no saca otra', async () => {
+      const orderId = await venta(hace(8), DE_LA_APP)
+      for (const paymentStatus of ['PARTIAL', 'PAID']) {
+        await tarjeta(orderId, { amount: MITAD })
+        expect((await comandas(orderId)).map(k => k.items.map(i => i.quantity))).toEqual([[1]])
+        expect(await estado(orderId)).toEqual({ paymentStatus, kitchenPendingAt: null })
+      }
+    })
+
+    it('si el armado falla con la primera parte, la marca se queda y el barrido la arma', async () => {
+      const orderId = await venta(hace(8), DE_LA_APP)
+      const fallo = jest.spyOn(prisma.printStation, 'findMany').mockRejectedValue(new Error('se cayó la base'))
+      await cobrar(orderId, { amount: MITAD }).finally(() => fallo.mockRestore())
+      expect(await comandas(orderId)).toEqual([])
+      expect((await estado(orderId)).kitchenPendingAt).not.toBeNull()
+      await barrer(orderId)
+      expect(await comandas(orderId)).toHaveLength(1)
+    })
+
+    it('si se cancela con el abono ya devuelto, sale de la cocina', async () => {
+      const orderId = await venta(hace(8), DE_LA_APP)
       await cobrar(orderId, { amount: MITAD })
-      const [comanda, ...mas] = await comandas(orderId)
-      expect(mas).toEqual([])
-      expect([comanda.sentAt, comanda.items[0].releasedTimes]).toEqual([primera, [primera]])
+      expect(await comandas(orderId)).toHaveLength(1)
+      await retirar(orderId)
+      expect(await comandas(orderId)).toEqual([])
+      expect(await canceladas(orderId)).toHaveLength(1)
     })
 
     it.each([
@@ -613,12 +661,16 @@ describe('a qué hora entró la comanda', () => {
       const orderId = await venta(hace(8), DE_LA_APP)
       const { externalId } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
       const [primera, marcada] = [hace(7), hace(minutos)]
-      await primeraMitad(orderId, primera)
+      await cobrar(orderId, { amount: MITAD, isOfflineReplay: true, createdAtLocal: primera.getTime() })
       await cola([marcaDeFolio(`sale:${externalId}:${normal.cocina}`, action, marcada)])
       await cobrar(orderId, { amount: MITAD })
-      const comanda = (await comandas(orderId)).find(k => k.items.length)!
+      const [comanda, ...mas] = await comandas(orderId)
+      expect(mas).toEqual([])
       expect(comanda.sentAt).toEqual(primera)
-      expect(action === 'BUMP' ? comanda.items[0].readyTimes : [comanda.paperAt]).toEqual([marcada])
+      expect(action === 'BUMP' ? [comanda.status, comanda.completedAt] : [comanda.status, comanda.paperAt]).toEqual([
+        action === 'BUMP' ? 'COMPLETED' : 'NEW',
+        marcada,
+      ])
     })
 
     it('las dos partes sin internet, subidas juntas después: la hora de la primera', async () => {
@@ -630,12 +682,13 @@ describe('a qué hora entró la comanda', () => {
       expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([primera])
     })
 
-    it('si la primera parte, sin internet, sube después que la otra: la hora en que se cobró', async () => {
+    it('si la primera parte, sin internet, sube después que la otra: sigue la comanda que ya salió, con su hora', async () => {
       const orderId = await venta(hace(13), DE_LA_APP)
-      const primera = hace(12)
-      await primeraMitad(orderId, hace(5))
-      await cobrar(orderId, { amount: MITAD, isOfflineReplay: true, createdAtLocal: primera.getTime() })
-      expect((await comandas(orderId)).map(k => k.sentAt)).toEqual([primera])
+      await cobrar(orderId, { amount: MITAD })
+      const conLaOtra = await comandas(orderId)
+      await cobrar(orderId, { amount: MITAD, isOfflineReplay: true, createdAtLocal: hace(12).getTime() })
+      expect(conLaOtra).toHaveLength(1)
+      expect(await comandas(orderId)).toEqual(conLaOtra)
     })
 
     it('si el armado falló, el barrido le pone la misma hora', async () => {

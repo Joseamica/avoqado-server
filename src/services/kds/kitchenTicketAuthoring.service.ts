@@ -7,7 +7,7 @@
  * una app vieja) no duplican platillos.
  */
 import { createHash, randomUUID } from 'crypto'
-import { Prisma } from '@prisma/client'
+import { Prisma, type OrderSource } from '@prisma/client'
 import logger from '../../config/logger'
 import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
@@ -37,6 +37,14 @@ const MAX_RENGLONES = 500
 const HOLGURA_DE_RELOJ_MS = 5_000
 /** Los `OrderSource` que pone la ingesta de reparto (`deliveryOrderIngestion.service.ts`). */
 const ORIGENES_DE_AGREGADOR = new Set<string>(['UBER_EATS', 'RAPPI', 'DIDI_FOOD', 'DELIVERY_PLATFORM'])
+
+/**
+ * La app manda a cocina la venta de «Cobrar» con su PRIMER pago, aunque sea una parte: ahí nace también su comanda de pantalla
+ * (hz:fb02e3e1:D7), o la de una venta que nadie termina de cobrar no saldría nunca. En las demás (la terminal sola, «Pagar después», una
+ * app vieja que no lo dice y la nacida de un abono con tarjeta de regalo) la cocina la recibe al liquidar.
+ */
+export const seCocinaConElPrimerPago = (o: { payLater: boolean | null; source: OrderSource; externalId: string | null }): boolean =>
+  o.payLater === false && (o.source === 'AVOQADO_ANDROID' || o.source === 'AVOQADO_IOS') && !o.externalId?.startsWith('giftpay:')
 
 export async function authorKitchenTickets(params: {
   venueId: string
@@ -102,14 +110,9 @@ export async function authorKitchenTickets(params: {
     return { ticketIds: [] }
   }
   const hadDisplay = await cocinaEnPantalla(venueId)
-  // La app manda a cocina la venta de «Cobrar» con su PRIMER pago, aunque sea una parte: ésa es su hora, no la del que la liquida. En las
-  // demás (terminal, «Pagar después», la nacida de un abono con saldo) la cocina la recibe al liquidar. Con un solo pago no se mira: ya
-  // trae la hora del toque, y la que guarda el pago es la del reloj del aparato, que puede ir corrido.
-  const enPartes =
-    order.payLater === false &&
-    (order.source === 'AVOQADO_ANDROID' || order.source === 'AVOQADO_IOS') &&
-    !order.externalId?.startsWith('giftpay:') &&
-    order.payments.length === 2
+  // Si su armado falló y la arma otro pago o el barrido, su hora sigue siendo la del primero. Con un solo pago no se mira: ya trae la hora
+  // del toque, y la que guarda el pago es la del reloj del aparato, que puede ir corrido.
+  const enPartes = seCocinaConElPrimerPago(order) && order.payments.length === 2
   const primerPago = enPartes ? (order.payments[0].clientCreatedAt ?? order.payments[0].createdAt) : null
 
   const ticketIds = await prisma.$transaction(async tx => {
