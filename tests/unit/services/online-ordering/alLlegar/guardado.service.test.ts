@@ -261,18 +261,27 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
     expect(res).toMatchObject({ guardado: { valeHasta: VALE_HOY, abrimos: null }, replay: false })
   })
 
+  /** Los folios, los de «Mi equipo» y los borradores de ahora llenan SUS cupos; de «al llegar» no hay ninguno. */
+  const otrosCupos = (pedidos: number, borradores: number) => {
+    const ajenos = (n: number) => ((a: any) => Promise.resolve(/AWAITING_ARRIVAL|alLlegar/.test(JSON.stringify(a.where)) ? 0 : n)) as any
+    prismaMock.onlineOrder.count.mockImplementation(ajenos(pedidos))
+    prismaMock.onlineOrderCharge.count.mockImplementation(ajenos(borradores))
+  }
+
   it('vio AL_LLEGAR y la caja volvió con 30 de «Mi equipo» por aceptar (TOO_BUSY), misma ventana: entra', async () => {
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(estado('PAUSED', 'TOO_BUSY'))
-    prismaMock.onlineOrder.count.mockResolvedValue(30)
+    otrosCupos(30, 0)
     const res = await createOnlineOrder(noche({ now: MEDIODIA, abrimosVisto: null, valeHastaVisto: VALE_HOY }), PUEDE_CREAR)
     expect(res).toMatchObject({ orderNumber: 'WAAA1', replay: false })
   })
 
   it('a las 22:00 con 60 folios sin pagar y pedidos de «Mi equipo» por aceptar: entra (no pasa por OPEN, horario ni admitFolio)', async () => {
-    prismaMock.onlineOrder.count.mockResolvedValue(60)
-    prismaMock.onlineOrderCharge.count.mockResolvedValue(30)
+    otrosCupos(60, 30)
     await expect(createOnlineOrder(noche(), PUEDE_CREAR)).resolves.toMatchObject({ replay: false })
-    expect(prismaMock.onlineOrder.count).not.toHaveBeenCalled()
+    // Sólo pregunta por los pagados «al llegar» de su propio tope (hz:be9ff982:D1), nunca por folios ni por lo de «Mi equipo».
+    const preguntas = prismaMock.onlineOrder.count.mock.calls.map(([a]: any[]) => a.where)
+    expect(preguntas).toHaveLength(2)
+    for (const where of preguntas) expect(where).toMatchObject({ status: 'AWAITING_ARRIVAL', salidaDeReservaId: null })
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
 
