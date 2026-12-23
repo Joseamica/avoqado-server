@@ -3,16 +3,18 @@ import { exigirQueSePuedaConceder } from '../access/concederPlan'
 import prisma from '@/utils/prismaClient'
 import { subscriptionPeriod } from '@/utils/stripeSubscriptionPeriod'
 import logger from '@/config/logger'
-import Stripe from 'stripe'
-import { Prisma } from '@prisma/client'
+import { Prisma, type VenueStatus } from '@prisma/client'
 import { addDays } from 'date-fns'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
-import { exigirSinObligacionViva, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
+import { exigirSinObligacionViva, stripeAfirmaQueNoExiste, suscripcionConTopeCorto } from '@/services/stripe.service'
+import { descuentoDelPlan, hayDescuentoSinEntender, precioConDescuentoCents } from '@/services/billing/descuentoDelPlan'
+import { noHabraCobro } from '@/services/billing/siguienteCobro'
 import { PAID_PLAN_TIER_CODES, derivePlanState } from '@/services/access/basePlan.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
 import {
   cobroEnCursoSiVencio,
+  estaSuspendida,
   estadosDelPlanPorLote,
   exigirSinObligacionLocal,
   type EstadoDelPlan,
@@ -30,8 +32,6 @@ import { esMensualidad } from '@/services/planesLibres/fotoDelPlan'
 import { sincronizarTierDelNegocio } from '@/services/planesLibres/contratoLocal.service'
 import { registrarAvisoDelDia } from '@/services/planesLibres/avisosDelPlan.service'
 import { marcarEquipoPorRevisar, recortarTrasPlanClasico } from '@/services/planesLibres/vigilante.service'
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '')
 
 export type SubscriptionState = 'none' | 'trial' | 'active' | 'canceling' | 'past_due' | 'suspended' | 'canceled'
 export type SuperadminPlanTier = 'GRATIS' | 'PRO' | 'PREMIUM' | 'ENTERPRISE' | null
@@ -72,8 +72,8 @@ export type SuperadminVenueSubscription = {
    */
   contratosLocales?: ContratoLocalPublico[]
   /**
-   * B4: su estado no se pudo leer con certeza (sus contratos nuevos, o si Stripe le cobra su plan clásico, hz:126035cb:D11); la fila sale
-   * como lo clásico y NO cuenta en ningún estado ni en el ingreso.
+   * B4: su estado no se pudo leer con certeza (sus contratos nuevos, o cuánto le cobra Stripe por su plan clásico, hz:126035cb:D11); la fila
+   * sale como lo clásico y NO cuenta en ningún estado ni en el ingreso.
    */
   ilegible?: true
 }
@@ -146,6 +146,7 @@ type VenueSubscriptionRow = {
   name: string
   slug: string
   planTier: string | null
+  status: VenueStatus
   /** La marca del negocio (D8 parada 10 (a)): sin ella no se pregunta por contratos nuevos. */
   conContratosNuevos?: boolean
   features: Array<{
@@ -261,8 +262,9 @@ function filaDelPlanNuevo(v: VenueSubscriptionRow, { manda, obligacion: ob, publ
         : manda.fuente === 'HIBRIDO' && !ob
           ? 'canceling'
           : 'active'
+  // Suspendida o cerrada, su cobro está en pausa. `seCobraEl` vacío no lo dice: también lo trae quien paga y aún no tiene su periodo.
   const mensual =
-    ob && esMensualidad(ob) && ob.importeCents !== null
+    ob && esMensualidad(ob) && ob.importeCents !== null && !estaSuspendida(v)
       ? Math.round(ob.intervalo === 'YEARLY' ? ob.importeCents / 12 : ob.importeCents) / 100
       : 0
   return {
@@ -307,25 +309,39 @@ async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuev
   let stripeSub: { status: string; cancelAtPeriodEnd: boolean } | null = null
   let mrr = 0
   let currentPeriodEnd: string | null = null
-  let stripeNoContesto = false
+  let seSabeCuanto = true
   if (vf?.stripeSubscriptionId) {
     try {
-      const sub = (await stripe.subscriptions.retrieve(vf.stripeSubscriptionId)) as any
-      stripeSub = { status: sub.status, cancelAtPeriodEnd: !!sub.cancel_at_period_end }
-      currentPeriodEnd = subscriptionPeriod(sub).end?.toISOString() ?? null
-      const price = sub.items?.data?.[0]?.price ?? null
-      mrr = monthlyMrrFromPrice(price)
+      const sub = await suscripcionConTopeCorto(vf.stripeSubscriptionId, { expand: ['discounts.source.coupon.applies_to'] })
+      const { end } = subscriptionPeriod(sub)
+      const fin = end?.getTime() ?? Date.now()
+      const termina = noHabraCobro({ ...sub, pause_collection: null }, fin)
+      const enPausa = !termina && noHabraCobro(sub, fin)
+      stripeSub = { status: sub.status, cancelAtPeriodEnd: termina }
+      // En pausa Stripe la sigue diciendo `active`, pero no hay renovación que enseñar.
+      currentPeriodEnd = enPausa ? null : (end?.toISOString() ?? null)
+      if (sub.status === 'active' && !enPausa) {
+        const price = sub.items?.data?.[0]?.price ?? null
+        const producto = typeof price?.product === 'string' ? price.product : null
+        const descuento = descuentoDelPlan(sub, producto)
+        mrr = monthlyMrrFromPrice(
+          price?.unit_amount != null && descuento
+            ? { ...price, unit_amount: precioConDescuentoCents(price.unit_amount, descuento) }
+            : price,
+        )
+        seSabeCuanto = !hayDescuentoSinEntender(sub, producto)
+      }
     } catch (err) {
       // «No existe» sí es una respuesta: no hay nada que cobre.
-      stripeNoContesto = !stripeAfirmaQueNoExiste(err)
+      seSabeCuanto = stripeAfirmaQueNoExiste(err)
       logger.warn(`[superadmin/subscriptions] Stripe read failed for ${vf.stripeSubscriptionId}`, err)
     }
   }
 
   const { state } = derivePlanState(vf, stripeSub)
-  // hz:126035cb:D11: el ingreso es lo que Stripe cobra hoy, como los planes nuevos y «Clientes»: un plan regalado o en prueba suma $0, nunca
+  // hz:126035cb:D11: el ingreso es lo que Stripe cobra hoy, con su cupón: un plan regalado, en prueba o con el cobro en pausa suma $0, nunca
   // el precio de lista de la fila (`monthlyPrice`).
-  if (state !== 'active' || stripeSub?.status !== 'active') mrr = 0
+  if (state !== 'active' || !seSabeCuanto) mrr = 0
 
   const owner = ownerDe(v)
 
@@ -343,8 +359,8 @@ async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuev
     mrr,
     stripeSubscriptionId: vf?.stripeSubscriptionId ?? null,
     owner,
-    // Sin Stripe, sólo de una «activa» no se sabe si cobra; los demás estados ya dicen $0.
-    ...(stripeNoContesto && state === 'active' ? { ilegible: true as const } : {}),
+    // Sin Stripe, o con un descuento que no se entiende, sólo de una «activa» no se sabe cuánto cobra; los demás estados ya dicen $0.
+    ...(!seSabeCuanto && state === 'active' ? { ilegible: true as const } : {}),
   }
 }
 
@@ -354,6 +370,7 @@ const VENUE_SUBSCRIPTION_SELECT = {
   name: true,
   slug: true,
   planTier: true,
+  status: true,
   conContratosNuevos: true,
   features: {
     where: { feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },

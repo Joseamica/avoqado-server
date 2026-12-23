@@ -250,6 +250,85 @@ describe('ingreso del mes: sólo lo que Stripe cobra hoy', () => {
     }
   })
 
+  // Ronda 1: en pausa o con cupón, Stripe la sigue diciendo `active` con su precio de lista.
+  const FIN = Math.floor(Date.now() / 1000) + 20 * 86400
+  const conFin = (over: object = {}, precio: object = {}) =>
+    stripeDice({
+      items: {
+        data: [
+          {
+            current_period_end: FIN,
+            price: { product: 'prod_pro', unit_amount: 115884, recurring: { interval: 'month', interval_count: 1 }, ...precio },
+          },
+        ],
+      },
+      ...over,
+    })
+
+  it.each([
+    ['sin fecha para reanudarse', { behavior: 'void' }],
+    ['hasta después del fin del periodo', { behavior: 'void', resumes_at: FIN + 86400 }],
+  ])('cobro en pausa %s: $0 y sin una renovación que no se cobrará', async (_n, pause_collection) => {
+    const { fila, resumen } = await leer(plan(), conFin({ pause_collection }))
+    expect(fila).toMatchObject({ state: 'active', mrr: 0, currentPeriodEnd: null })
+    expect(fila.ilegible).toBeUndefined()
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, counts: { active: 1 } })
+  })
+
+  it('pausa que se reanuda antes del fin del periodo: sí se cobrará, suma', async () => {
+    const { fila } = await leer(plan(), conFin({ pause_collection: { behavior: 'void', resumes_at: FIN - 86400 } }))
+    expect(fila).toMatchObject({ state: 'active', mrr: 1158.84, currentPeriodEnd: new Date(FIN * 1000).toISOString() })
+  })
+
+  it('baja guardada sólo como `cancel_at`: antes o en el fin del periodo es «Por cancelar» y $0; después, todavía cobra', async () => {
+    for (const cancel_at of [FIN - 86400, FIN]) {
+      expect((await leer(plan(), conFin({ cancel_at }))).fila).toMatchObject({ state: 'canceling', mrr: 0 })
+    }
+    expect((await leer(plan(), conFin({ cancel_at: FIN + 86400 }))).fila).toMatchObject({ state: 'active', mrr: 1158.84 })
+  })
+
+  const cupon = (c: object) => ({ discounts: [{ source: { coupon: { duration: 'forever', ...c } } }] })
+  const anual = { unit_amount: 1158840, recurring: { interval: 'year', interval_count: 1 } }
+  it.each([
+    ['fijo', { amount_off: 23200, currency: 'mxn' }, {}, 926.84],
+    ['de porcentaje', { percent_off: 30 }, {}, 811.19],
+    ['del 100 %', { percent_off: 100 }, {}, 0],
+    ['fijo en un anual: se resta antes de dividir entre 12', { amount_off: 120000, currency: 'mxn' }, anual, 865.7],
+    ['limitado a este plan', { percent_off: 30, applies_to: { products: ['prod_pro'] } }, {}, 811.19],
+    ['limitado a otro plan: no descuenta nada', { percent_off: 30, applies_to: { products: ['prod_otro'] } }, {}, 1158.84],
+  ])('cupón %s: suma lo que paga', async (_n, c, precio, esperado) => {
+    const retrieve = conFin(cupon(c), precio)
+    const { fila, resumen } = await leer(plan(), retrieve)
+    expect(fila).toMatchObject({ state: 'active', mrr: esperado })
+    expect(fila.ilegible).toBeUndefined()
+    expect(resumen.mrr.total).toBe(esperado)
+  })
+
+  it('el cupón viene en la misma lectura, de 5 s y sin reintentos', async () => {
+    const retrieve = conFin()
+    await leer(plan(), retrieve)
+    expect(retrieve).toHaveBeenCalledWith(
+      'sub_1',
+      { expand: ['discounts.source.coupon.applies_to'] },
+      { timeout: 5_000, maxNetworkRetries: 0 },
+    )
+    expect(retrieve).toHaveBeenCalledTimes(2) // la lista y el resumen, una cada uno
+  })
+
+  it.each([
+    ['dos a la vez', { discounts: [...cupon({ percent_off: 10 }).discounts, ...cupon({ percent_off: 20 }).discounts] }],
+    ['en otra moneda', cupon({ amount_off: 500, currency: 'usd' })],
+    ['sin su detalle', { discounts: ['di_1'] }],
+  ])('un descuento que no se entiende (%s): ilegible, nunca un número inventado', async (_n, over) => {
+    const { fila, resumen } = await leer(plan(), conFin(over))
+    expect(fila).toMatchObject({ mrr: 0, ilegible: true })
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, ilegibles: 1 })
+    // En pausa ya se sabe que no se cobra: $0 legible.
+    const enPausa = (await leer(plan(), conFin({ ...over, pause_collection: { behavior: 'void' } }))).fila
+    expect(enPausa).toMatchObject({ mrr: 0 })
+    expect(enPausa.ilegible).toBeUndefined()
+  })
+
   it('Stripe afirma que esa suscripción no existe: eso sí es una respuesta, $0 y legible', async () => {
     const { fila } = await leer(plan(), jest.fn().mockRejectedValue({ code: 'resource_missing', statusCode: 404 }))
     expect(fila).toMatchObject({ state: 'active', mrr: 0 })
@@ -769,6 +848,25 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(de('anual').mrr).toBe(482.37)
     expect(retrieve).not.toHaveBeenCalled()
   })
+
+  it.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'])(
+    'sucursal %s: su cobro está en pausa, $0; una que opera sin fecha todavía sí suma',
+    async status => {
+      prismaMock.venue.findMany.mockResolvedValue([
+        { ...conMarca('suspendida'), status },
+        { ...conMarca('sinPeriodo'), status: 'ACTIVE' },
+      ])
+      // Paga y su periodo aún no se entrega: tampoco trae fecha (`seCobraEl`), pero se le cobra.
+      const sinFecha = { manda: basico('SUSCRIPCION', 'HIBRIDO'), obligacion: { ...cobro(), seCobraEl: null } }
+      estados({ suspendida: sinFecha, sinPeriodo: sinFecha })
+      const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+      expect(items.map(i => [i.venueId, i.mrr])).toEqual([
+        ['sinPeriodo', 578.84],
+        ['suspendida', 0],
+      ])
+      expect(prismaMock.venue.findMany.mock.calls[0][0]).toMatchObject({ select: { status: true } })
+    },
+  )
 
   it('Codex r1 #1: lo que usa no es lo que se cobra (cancelado con días pagados, cortesía encima, renovación rechazada)', async () => {
     prismaMock.venue.findMany.mockResolvedValue([conMarca('cancelado'), conMarca('cortesia'), conMarca('rechazado')])
