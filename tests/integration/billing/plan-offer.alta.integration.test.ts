@@ -811,7 +811,7 @@ describe('el alta cita su versión y la recuperación cierra con su suscripción
 // Planes libres A7: un plan OCULTO de una v2 (schemaVersion 2) se vende en el alta sólo con su liga
 // ---------------------------------------------------------------------------------------------------------------------
 
-describe('A7: la liga de un plan OCULTO en el alta, por HTTP (Postgres real, interruptor de planes libres apagado)', () => {
+describe('A7: la liga de un plan OCULTO en el alta, por HTTP (Postgres real)', () => {
   const LIGA = 'ligaDeProVigente_00001'
   const LIGA_ROTADA = 'ligaDeProRotada_000002'
   /** Una v2 con Pro mensual a $799 + IVA (otro precio que la v1) en `estado`; OCULTO con su `liga`. */

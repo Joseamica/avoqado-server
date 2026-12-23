@@ -181,7 +181,7 @@ type PlanesNuevos = {
 /**
  * P2 (planes libres): el plan nuevo de estos negocios, del estado común EN LOTE (`estadosDelPlanPorLote`, B4 T1b: lecturas fijas, sin una
  * por negocio): el que usa (contrato local o híbrido v2) o, sin él, una suscripción v2 que todavía cobra (Codex b2-s1 r2 #2: un periodo
- * reembolsado quita la cobertura, no la suscripción). Sólo pregunta por los negocios con la marca `conContratosNuevos` (hoy, ninguno:
+ * reembolsado quita la cobertura, no la suscripción). Sólo pregunta por los negocios con la marca `conContratosNuevos` (sin ninguno,
  * cero consultas de más). Sólo muestra: lo que no se pueda leer queda en `ilegibles` (la fila sale como lo clásico y no cuenta), y
  * los demás no se pierden por él.
  */

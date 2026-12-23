@@ -427,8 +427,9 @@ export async function getPublicHybridOffer(slug: string, conocido: { basicoRetir
 
 /**
  * Codex código r2 #2: con una v2 vigente, la ficha de una promoción de plan lee el mismo estado de venta que el catálogo de la compra
- * (`planesQueNoSeVenden`): la de un plan que la v2 no vende, o la de un plan por su id (la compra híbrida no los vende en el bloque A),
- * sale con `purchaseAvailable: false`. Una oferta que no es de plan no lee la oferta de los planes; con la v1, `false` (lo de hoy).
+ * (`planesQueNoSeVenden`): la de un plan que la v2 no vende, o la de un plan por su id (se vende al precio de su lista, nunca por una
+ * promoción), sale con `purchaseAvailable: false`. Una oferta que no es de plan no lee la oferta de los planes; con la v1, `false` (lo
+ * de hoy).
  */
 async function esPlanQueNoSeVende(definition: unknown): Promise<boolean> {
   const plan = definition as { kind?: unknown; planTier?: unknown; planId?: unknown } | null
