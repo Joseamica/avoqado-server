@@ -479,6 +479,7 @@ export async function getCustomerPurchases(
             product: {
               select: { id: true, name: true, type: true },
             },
+            ...OTRAS_NOMBRES,
           },
         },
         orderItem: { select: { id: true, order: { select: { id: true, orderNumber: true, onlineOrder: { select: { id: true } } } } } },
@@ -489,7 +490,11 @@ export async function getCustomerPurchases(
     }),
     prisma.creditPackPurchase.count({ where }),
   ])
-  const purchases = filas.map(p => ({ ...p, displayStatus: estadoVisible(p, ahora) }))
+  const purchases = filas.map(p => ({
+    ...p,
+    itemBalances: p.itemBalances.map(b => conNombreJunto(b)),
+    displayStatus: estadoVisible(p, ahora),
+  }))
 
   // D679 (regla 8): las compras con un Ilimitado traen sus faltas, contadas por RESERVA (una cita de dos servicios es una falta).
   // Sólo se cuentan: no castigan. Dos agregados sobre las compras de ESTA página.

@@ -377,7 +377,8 @@ describe('CreditPack Public Service', () => {
             itemBalances: expect.objectContaining({
               where: {
                 remainingQuantity: { gt: 0 },
-                product: { allowCreditRedemption: true },
+                // hz:cf6cbc51:D5: basta que acepte paquetes una de las clases del saldo.
+                OR: [{ product: { allowCreditRedemption: true } }, { alsoCovers: { some: { product: { allowCreditRedemption: true } } } }],
               },
             }),
           }),

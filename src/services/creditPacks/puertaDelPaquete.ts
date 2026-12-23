@@ -8,6 +8,7 @@ import {
   reglaDelPaquete,
   type EstadoDelPaquete,
 } from '@/services/creditPacks/paqueteEnElFolio'
+import { conNombreJunto, OTRAS_NOMBRES } from '@/services/credits/coberturaDelSaldo'
 import { clasesAEntregar, datosDelSaldo } from '@/services/credits/saldosDeLaCompra'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { bloquearCobroParaReembolso, devolucionesDeLaCuentaEnTx } from '@/services/dashboard/refund.dashboard.service'
@@ -183,7 +184,14 @@ const SELECT_COMPRA = {
   refundDecision: true,
   itemBalances: {
     orderBy: { id: 'asc' },
-    select: { productId: true, originalQuantity: true, remainingQuantity: true, unlimited: true, product: { select: { name: true } } },
+    select: {
+      productId: true,
+      originalQuantity: true,
+      remainingQuantity: true,
+      unlimited: true,
+      product: { select: { name: true } },
+      ...OTRAS_NOMBRES,
+    },
   },
   _count: { select: { transactions: true } },
 } satisfies Prisma.CreditPackPurchaseSelect
@@ -429,7 +437,7 @@ export async function estadoDelPaqueteEnElFolio(p: {
                   status: compra.status,
                   clases: compra.itemBalances.map(b => ({
                     productId: b.productId,
-                    nombre: b.product.name,
+                    nombre: conNombreJunto(b).product.name,
                     total: b.unlimited ? null : b.originalQuantity,
                     restantes: b.unlimited ? null : b.remainingQuantity,
                   })),
