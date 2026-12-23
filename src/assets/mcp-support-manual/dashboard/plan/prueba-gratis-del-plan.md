@@ -9,7 +9,7 @@ requiredPermissions:
   - billing:subscriptions:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: d9a9e334a7322684eebf0f8fa9d66703584e0829
+sourceRef: 3d1a72149fc160fb372563581dcab3ddf339f669
 browserTested: 2026-12-22
 keywords:
   - prueba gratis
@@ -36,6 +36,6 @@ Ver tu plan pide permiso de ver la facturación (el dueño y el administrador lo
 
 - Si ya terminó tu prueba, tienes 3 días más con tu plan: toca *Pagar con tarjeta* para quedarte con él. Después pasas a Gratis: no se borra nada, puedes seguir cobrando y contratar cuando quieras.
 - Si guardaste tu tarjeta y ya no quieres que se cobre, toca *Quitar tarjeta* antes del día que dice.
-- Si quieres otro plan y *Elegir* (en la tabla *Planes*) abre WhatsApp, ese cambio lo hace contigo una persona del equipo de Avoqado. Si se abre la compra, ese plan se paga hoy y tu prueba termina: para no perder días, espera al último.
-- Si dice «Tu primer cobro será el …», es una prueba con tarjeta: ese día se cobra. Si no quieres seguir, toca *Cancelar plan* antes.
+- Si quieres otro plan, toca *Elegir* en la tabla *Planes*: ese plan se paga hoy y tu prueba termina. Para no perder días, espera al último.
+- Si dice «Tu primer cobro será el …», es una prueba con tarjeta: ese día se cobra. Si no quieres seguir, toca *Cancelar plan* antes. Con esa prueba, *Elegir* abre WhatsApp: el cambio de plan lo hace contigo una persona del equipo de Avoqado.
 - Si al pasar a Gratis tenías más personas activas de las que caben, las que no caben quedan apagadas y no se borran; en *RH* › *Personas* las vuelves a activar cuando tu plan tenga lugar.

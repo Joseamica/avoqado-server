@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: d9a9e334a7322684eebf0f8fa9d66703584e0829
+sourceRef: 3d1a72149fc160fb372563581dcab3ddf339f669
 browserTested: 2026-12-22
 keywords:
   - guardar tarjeta
@@ -41,8 +41,8 @@ Estos botones salen en *Tu plan* cuando tu plan empezó con una prueba gratis o 
 
 ## Problemas frecuentes
 
-- Si dice «No pudimos cobrar tu tarjeta el … Tienes hasta el …» o «No se hizo el cobro de tu plan del … Tienes hasta el …», toca *Pagar ahora* y luego *Abrir la página de pago*: es la página segura de Stripe y ahí puedes pagar con otra tarjeta. Hasta esa fecha conservas tu plan; si no se paga, pasas a Gratis y no se borra nada. Si con ese aviso no sale *Pagar ahora*, vuelve a entrar en unos minutos.
-- *Cambiar tarjeta* te lleva a *Métodos de pago* cuando tu plan ya se pagó con tarjeta: el siguiente cobro sale de la que dice *Predeterminado*.
+- Si dice «No pudimos cobrar tu tarjeta el … Tienes hasta el …» o «No se hizo el cobro de tu plan del … Tienes hasta el …», toca *Pagar ahora*, otra vez *Pagar ahora* en la ventana y luego *Abrir la página de pago*: es la página segura de Stripe y ahí puedes pagar con otra tarjeta. La tarjeta con la que pagues se queda para los siguientes cobros. Hasta esa fecha conservas tu plan; si no se paga, pasas a Gratis y no se borra nada. Si con ese aviso no sale *Pagar ahora*, vuelve a entrar en unos minutos.
+- *Cambiar tarjeta* te lleva a *Métodos de pago* cuando tu plan ya se pagó con tarjeta: al tocar *Establecer como Predeterminado* en una, el siguiente cobro sale de ésa.
 - Si sale *Pagar con tarjeta* en lugar de *Guardar tarjeta*, los días de tu plan ya terminaron: se cobra hoy.
 - Quitar la tarjeta no corta el plan ese día. Al terminar tus días tienes 3 más para pagar y después pasas a Gratis.
 - Si dice «No supimos si tu tarjeta quedó guardada», toca *Volver a revisar* antes de escribirla otra vez.

@@ -1,6 +1,6 @@
 ---
 title: Contratar un plan o cambiar de plan en el panel
-description: En Configuración › Plan y facturación › Plan, la tabla «Planes» dice cuánto cuesta y qué trae cada plan; si estás en Gratis, «Elegir» abre la compra.
+description: En Configuración › Plan y facturación › Plan, la tabla «Planes» dice cuánto cuesta y qué trae cada plan, y «Elegir» abre la compra.
 product: dashboard
 category: plan
 task: contratar-un-plan
@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: d9a9e334a7322684eebf0f8fa9d66703584e0829
+sourceRef: 3d1a72149fc160fb372563581dcab3ddf339f669
 browserTested: 2026-12-22
 keywords:
   - contratar un plan
@@ -32,15 +32,18 @@ keywords:
 
 ## Pasos
 
-1. En *Configuración* › *Plan y facturación* › *Plan*, baja a la tabla *Planes*: cada columna dice su precio, cuántos usuarios permite y qué funciones trae. La de tu negocio dice *Tu plan*.
+1. En *Configuración* › *Plan y facturación* › *Plan*, baja a la tabla *Planes*: cada columna dice su precio, cuántos usuarios permite y sus funciones, con *Elegir* justo debajo del precio. La de tu negocio dice *Tu plan*.
 2. Si quieres pagar por año, toca *Anual* arriba de la tabla.
-3. Toca *Elegir* en el plan que quieres. Se abre una ventana con *Hoy se cobra* y el total, ya con IVA. Si te quedaban días pagados, dice cuánto se te descuenta.
+3. Toca *Elegir* en el plan que quieres. La ventana dice *Hoy se cobra*, el total con IVA y, si tenías días pagados, cuánto se descuenta. Si estás en una prueba, el plan nuevo empieza y se cobra hoy, y tu prueba termina.
 4. Toca *Pagar*. Si ya tienes una tarjeta guardada, se cobra a ésa. Si no, toca *Abrir la página de pago* y paga en la página segura de Stripe; la ventana del panel se actualiza sola.
 5. Cuando dice «Listo: ya tienes …», tu plan ya cambió.
 
 ## Problemas frecuentes
 
-- Si *Elegir* abre WhatsApp en lugar de la compra, estás en una prueba, tienes una cortesía o ya pagas un plan: ese cambio lo hace contigo una persona del equipo de Avoqado. Para quedarte con el plan de tu prueba o de tu cortesía, toca *Guardar tarjeta* si te sale.
+- Si *Elegir* abre WhatsApp en lugar de la compra, tu plan es de los contratados antes (arriba sale *Cancelar plan*) o ya pagaste meses que todavía no terminan: ese cambio lo hace contigo una persona del equipo de Avoqado.
+- Si al tocar *Elegir* sale «Primero resuelve el cobro que no pasó…», tu última renovación no se pudo cobrar: toca *Pagar ahora* o, si no quieres pagarla, *Quitar tarjeta*. Después eliges el otro plan ahí mismo.
+- Si sale «Estamos cobrando tu plan…», tu renovación se está cobrando en ese momento y puede tardar cerca de una hora: vuelve después y toca *Elegir*. Si dice «Primero toca «Quitar tarjeta»…», te queda un cobro programado de un plan anterior: quítalo ahí y luego elige.
+- Si dice «… tuvo un problema y la estamos revisando. No la pagues otra vez.», tu pago ya está con Avoqado y una persona lo está viendo: no contrates otra vez; escribe desde *Habla con nosotros*.
 - Si dice «Ya tienes una compra esperando el pago», la empezaste y no la pagaste. *Retomar el pago* la abre; *Cancelarla* la quita para que elijas otro plan.
 - Si dice «El plan … permite … usuarios», tienes más personas activas de las que caben. Elige quién se queda y toca *Seguir*. Las demás se desactivan cuando se confirma el pago; no se borran.
 - Si dice «Algunas de tus funciones no vienen en …», ese plan no trae algo que hoy usas. *Seguir* acepta dejarlo al cambiar de plan.

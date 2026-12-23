@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/plan/prueba-gratis-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829",
+  "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1306,
+      "linea": 1316,
       "cita": "title: t('sidebar:settingsMenu.title', { defaultValue: 'Configuración' }),"
     },
     {
@@ -43,25 +43,25 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 251,
+      "linea": 282,
       "cita": "{acceso && <p className=\"text-sm\">{acceso}</p>}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 904,
+      "linea": 906,
       "cita": "\"PRUEBA\": \"Tu acceso actual: {{plan}} de prueba hasta el {{date}}\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1008,
+      "linea": 1011,
       "cita": "\"GUARDAR_TARJETA\": \"Guardar tarjeta\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 948,
+      "linea": 951,
       "cita": "\"seCobra\": \"Se cobrará {{amount}} el {{date}} por {{plan}} {{cada}}.\","
     },
     {
@@ -73,13 +73,13 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 269,
+      "linea": 272,
       "cita": "primero = nuevo && !enGracia ? 'GUARDAR_TARJETA' : 'PAGAR_CON_TARJETA'"
     },
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/planesLibres/avisosDelPlan.service.ts",
-      "linea": 346,
+      "linea": 347,
       "cita": "lineas: ['Tu plan vence hoy.', `Tienes ${GRACIA_DIAS} días para pagarlo; después tu negocio pasa a ${gratis}.`],"
     }
   ],
@@ -87,7 +87,7 @@
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 914
+      "linea": 922
     },
     {
       "permiso": "billing:read",
@@ -97,12 +97,12 @@
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 922
+      "linea": 930
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
-      "linea": 3
+      "linea": 5
     }
   ],
   "plan": [],
@@ -116,12 +116,12 @@
     {
       "ruta": "Antes: esta «Tu plan» sale cuando el SERVIDOR dice que hay planes nuevos a la venta (modo LIBRES)",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 601
+      "linea": 609
     },
     {
       "ruta": "Antes: guardar la tarjeta pide gestionar suscripciones",
       "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
-      "linea": 12
+      "linea": 14
     },
     {
       "ruta": "Problema: 3 días más después de la prueba",
@@ -131,27 +131,37 @@
     {
       "ruta": "Problema: texto Pagar con tarjeta",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1006
+      "linea": 1009
     },
     {
       "ruta": "Problema: texto Quitar tarjeta",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1010
+      "linea": 1013
+    },
+    {
+      "ruta": "Problema: texto Elegir",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 938
+    },
+    {
+      "ruta": "Problema: texto Planes",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 927
     },
     {
       "ruta": "Problema: «Elegir» abre la compra sólo si el SERVIDOR la ofrece",
       "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
-      "linea": 56
+      "linea": 63
     },
     {
-      "ruta": "Problema: si no la ofrece, abre WhatsApp",
+      "ruta": "Problema: con una prueba con tarjeta de los planes de antes, Elegir abre WhatsApp",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 436
+      "linea": 414
     },
     {
       "ruta": "Problema: comprar otro plan en la prueba lo cobra hoy",
       "archivo": "avoqado-server/src/services/planesLibres/compraDePlan.service.ts",
-      "linea": 327
+      "linea": 351
     },
     {
       "ruta": "Problema: prueba con tarjeta, fecha del primer cobro",
@@ -169,9 +179,19 @@
       "linea": 413
     },
     {
+      "ruta": "Problema: una prueba con tarjeta es un plan de los de antes",
+      "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
+      "linea": 158
+    },
+    {
+      "ruta": "Problema: y ahí el SERVIDOR no deja comprar otro plan",
+      "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
+      "linea": 164
+    },
+    {
       "ruta": "Problema: las personas que no caben se apagan, no se borran",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1029
+      "linea": 1039
     },
     {
       "ruta": "Problema: vuelven a mano en RH › Personas",
@@ -197,7 +217,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3016 (SERVIDOR y panel de la rama de los planes nuevos, base desechable, 22-dic) · http://localhost:3013 (base desechable, Stripe en modo de prueba, 20-dic)",
+    "servidor": "http://localhost:3016 (SERVIDOR y panel de la rama de los planes nuevos, base desechable, 22-dic) · http://localhost:3013 (base desechable, Stripe en modo de prueba, 20-dic) · http://localhost:3016 (ensayo del 23-dic, antes de los últimos arreglos de esta guía; base desechable, Stripe en modo de prueba)",
     "fecha": "2026-12-22",
     "fotos": [
       "docs/audit/2026-12-04-planes-libres/full-testing/b4-p6/b4-prueba.png",
@@ -207,10 +227,12 @@
       "docs/audit/2026-12-04-planes-libres/capturas-d3b/01-tu-plan-prueba.png",
       "docs/audit/2026-12-04-planes-libres/capturas-d3b/02-guardar-tarjeta.png",
       "docs/audit/2026-12-04-planes-libres/capturas-d3b/05-tras-guardar.png",
-      "docs/audit/2026-12-04-planes-libres/capturas-d3b/40-quitar-quien-se-queda.png"
+      "docs/audit/2026-12-04-planes-libres/capturas-d3b/40-quitar-quien-se-queda.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/20-tres-dias-despues-de-la-prueba.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/21-pagar-con-tarjeta.png"
     ],
     "filasCreadas": [],
-    "nota": "22-dic: «Tu acceso actual: … de prueba hasta el …» con *Guardar tarjeta* en una prueba sin tarjeta; la misma prueba ya con tarjeta y su ventana de *Quitar tarjeta*, sólo leída; y una prueba con tarjeta de los planes de antes, «Tu primer cobro será el …» con *Cancelar plan*. 20-dic, con Stripe en modo de prueba: *Guardar tarjeta* durante la prueba, con el importe y el día en la ventana, y nada cobrado ese día. SIN FOTO: los 3 días después de la prueba con *Pagar con tarjeta* y el paso a Gratis: su texto y sus fechas vienen del código."
+    "nota": "22-dic: «Tu acceso actual: … de prueba hasta el …» con *Guardar tarjeta* en una prueba sin tarjeta; la misma prueba ya con tarjeta y su ventana de *Quitar tarjeta*, sólo leída; y una prueba con tarjeta de los planes de antes, «Tu primer cobro será el …» con *Cancelar plan*. 20-dic, con Stripe en modo de prueba: *Guardar tarjeta* durante la prueba, con el importe y el día en la ventana, y nada cobrado ese día. 23-dic (ensayo, antes de los últimos arreglos, con Stripe en modo de prueba): los 3 días después de la prueba con *Pagar con tarjeta* y su cobro, y la ventana de otro plan durante la prueba («… empieza hoy y se cobra hoy», «Tu prueba de … termina»). SIN FOTO: que *Elegir* abra esa compra sin ayuda, y el paso a Gratis: su texto y sus fechas vienen del código."
   },
   "codex": {
     "lote": 3,

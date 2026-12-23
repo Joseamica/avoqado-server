@@ -1195,7 +1195,7 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "c5d0758bbf1b90a48543d57d7beda07282b433f8e10d518f962acce53a0e466b",
+      "sha256": "ba0a0acb1fc5c0fbfc3088256dffeff61e821c5f688681cf31e65bd25d50c808",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1203,14 +1203,14 @@
       ]
     },
     "dashboard/plan/prueba-gratis-del-plan": {
-      "sha256": "42e90e75bf223583a71487cd534534026fa43b6ed5c9a51ff30cd26375729a10",
+      "sha256": "01d4829e816020375e92b06381586821bc989a368f191210175803063dee1461",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read"
       ]
     },
     "dashboard/plan/tarjeta-del-plan": {
-      "sha256": "1d3a3e2b2d94b5abfbfde53e66d307d1a28b0293401afbfccd15e7b427030bf0",
+      "sha256": "505dd1af20fbd10b6c2886cc00e2b3d415942761cf5f607e8be50e4e2b7f0467",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",

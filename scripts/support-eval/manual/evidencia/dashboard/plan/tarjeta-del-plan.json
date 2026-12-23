@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/plan/tarjeta-del-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829",
+  "sourceRef": "3d1a72149fc160fb372563581dcab3ddf339f669",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1306,
+      "linea": 1316,
       "cita": "title: t('sidebar:settingsMenu.title', { defaultValue: 'Configuración' }),"
     },
     {
@@ -43,25 +43,25 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 249,
+      "linea": 280,
       "cita": "<h2 className=\"text-xl font-semibold\">{t('tuPlan.titulo', { plan: nombre })}</h2>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 901,
+      "linea": 903,
       "cita": "\"titulo\": \"Tu plan: {{plan}}\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 279,
+      "linea": 311,
       "cita": "{botones.map((boton, i) => {"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1008,
+      "linea": 1011,
       "cita": "\"GUARDAR_TARJETA\": \"Guardar tarjeta\","
     },
     {
@@ -73,7 +73,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 948,
+      "linea": 951,
       "cita": "\"seCobra\": \"Se cobrará {{amount}} el {{date}} por {{plan}} {{cada}}.\","
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 950,
+      "linea": 953,
       "cita": "\"guardar\": \"Guardar tarjeta\","
     },
     {
@@ -97,13 +97,13 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1009,
+      "linea": 1012,
       "cita": "\"CAMBIAR_TARJETA\": \"Cambiar tarjeta\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 296,
+      "linea": 328,
       "cita": "<Link to=\"../payment-methods\" relative=\"path\" data-tour=\"tu-plan-cambiar-tarjeta\">"
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Settings/components/PaymentMethodsSection.tsx",
-      "linea": 237,
+      "linea": 238,
       "cita": "{t('paymentMethods.setDefaultButton')}"
     },
     {
@@ -139,14 +139,14 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1010,
+      "linea": 1013,
       "cita": "\"QUITAR_TARJETA\": \"Quitar tarjeta\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 963,
-      "cita": "\"conFecha\": \"Ya no se cobrará {{plan}} el {{date}}. Sigues con {{plan}} hasta ese día.\","
+      "linea": 966,
+      "cita": "\"conFecha\": \"Ya no se cobrará {{plan}} el {{date}}. Sigues con {{plan}} hasta entonces.\","
     },
     {
       "paso": 4,
@@ -157,7 +157,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 966,
+      "linea": 969,
       "cita": "\"confirmar\": \"Quitar tarjeta\""
     },
     {
@@ -169,7 +169,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 1011,
+      "linea": 1014,
       "cita": "\"PAGA_12_MESES\": \"Paga 12 meses\","
     },
     {
@@ -181,7 +181,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 970,
+      "linea": 973,
       "cita": "\"conFecha\": \"Se cobrarán {{amount}} cada año desde el {{date}} por {{plan}}, con tu tarjeta guardada.\","
     }
   ],
@@ -189,7 +189,7 @@
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 914
+      "linea": 922
     },
     {
       "permiso": "billing:read",
@@ -199,12 +199,12 @@
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 922
+      "linea": 930
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
-      "linea": 3
+      "linea": 5
     },
     {
       "permiso": "billing:subscriptions:manage",
@@ -219,7 +219,7 @@
     {
       "permiso": "billing:payment-methods:manage",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 120
+      "linea": 135
     },
     {
       "permiso": "billing:payment-methods:manage",
@@ -243,12 +243,12 @@
     {
       "ruta": "Antes: esta «Tu plan» sale cuando el SERVIDOR dice que hay planes nuevos a la venta (modo LIBRES)",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 601
+      "linea": 609
     },
     {
       "ruta": "Antes: cada botón pide el permiso de su ruta",
       "archivo": "src/pages/Settings/Billing/plan/botonesDeTuPlan.ts",
-      "linea": 46
+      "linea": 48
     },
     {
       "ruta": "Antes: un plan de los de antes trae Actualizar método de pago",
@@ -263,12 +263,12 @@
     {
       "ruta": "Paso 2: guardar la tarjeta sale en una prueba, una cortesía o un plan que se paga una vez",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 269
+      "linea": 272
     },
     {
       "ruta": "Paso 3: con la tarjeta guardada que todavía no cobra se escribe la nueva ahí mismo",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 223
+      "linea": 226
     },
     {
       "ruta": "Paso 4: con más personas de las que caben en Gratis, primero se elige quién se queda",
@@ -278,22 +278,27 @@
     {
       "ruta": "Paso 4: debiendo un cobro, la ventana de Quitar tarjeta no trae día",
       "archivo": "src/locales/es/billing.json",
-      "linea": 965
+      "linea": 968
     },
     {
       "ruta": "Problema: con el plan ya pagado, Cambiar tarjeta va a Métodos de pago",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 118
+      "linea": 133
     },
     {
       "ruta": "Problema: Predeterminado mueve también la del plan",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 242
+      "linea": 245
     },
     {
-      "ruta": "Problema: texto Predeterminado",
+      "ruta": "Problema: texto Establecer como Predeterminado",
       "archivo": "src/locales/es/billing.json",
-      "linea": 538
+      "linea": 537
+    },
+    {
+      "ruta": "Problema: la suscripción deja su tarjeta propia y cobra con la Predeterminada",
+      "archivo": "avoqado-server/src/services/stripe.service.ts",
+      "linea": 2625
     },
     {
       "ruta": "Problema: el cobro rechazado y hasta cuándo se puede pagar",
@@ -308,17 +313,27 @@
     {
       "ruta": "Problema: con cualquiera de los dos avisos sale Pagar ahora",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 230
+      "linea": 233
     },
     {
       "ruta": "Problema: si Stripe no contesta a tiempo, el aviso sale sin Pagar ahora",
       "archivo": "avoqado-server/src/services/planesLibres/tuPlan.service.ts",
-      "linea": 258
+      "linea": 261
     },
     {
       "ruta": "Problema: texto Pagar ahora",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1007
+      "linea": 1010
+    },
+    {
+      "ruta": "Problema: la ventana pide otra vez Pagar ahora",
+      "archivo": "src/pages/Settings/Billing/plan/PagarAhora.tsx",
+      "linea": 134
+    },
+    {
+      "ruta": "Problema: texto Pagar ahora, el de la ventana",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 1005
     },
     {
       "ruta": "Problema: abre la página segura de Stripe",
@@ -328,12 +343,22 @@
     {
       "ruta": "Problema: texto Abrir la página de pago",
       "archivo": "src/locales/es/billing.json",
-      "linea": 992
+      "linea": 995
+    },
+    {
+      "ruta": "Problema: al abrir la página se pide que la tarjeta con la que pague se quede",
+      "archivo": "avoqado-server/src/services/planesLibres/cobroAlVencer/pagarAhora.service.ts",
+      "linea": 91
+    },
+    {
+      "ruta": "Problema: se queda en la suscripción aunque su cuenta tenga otra Predeterminada",
+      "archivo": "avoqado-server/src/services/stripe.service.ts",
+      "linea": 2827
     },
     {
       "ruta": "Problema: texto Pagar con tarjeta",
       "archivo": "src/locales/es/billing.json",
-      "linea": 1006
+      "linea": 1009
     },
     {
       "ruta": "Problema: 3 días más para pagar",
@@ -343,22 +368,22 @@
     {
       "ruta": "Problema: no se supo si quedó guardada",
       "archivo": "src/locales/es/billing.json",
-      "linea": 954
+      "linea": 957
     },
     {
       "ruta": "Problema: texto Volver a revisar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 955
+      "linea": 958
     },
     {
       "ruta": "Problema: el formulario de Stripe no cargó",
       "archivo": "src/locales/es/billing.json",
-      "linea": 953
+      "linea": 956
     },
     {
       "ruta": "Problema: sin el permiso de métodos de pago no sale Cambiar tarjeta",
       "archivo": "src/pages/Settings/Billing/plan/TuPlanLibre.tsx",
-      "linea": 120
+      "linea": 135
     }
   ],
   "aparato": {
@@ -369,7 +394,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3016 (SERVIDOR y panel de la rama de los planes nuevos, base desechable, 22-dic) · http://localhost:3013 (base desechable, Stripe en modo de prueba, 20-dic)",
+    "servidor": "http://localhost:3016 (SERVIDOR y panel de la rama de los planes nuevos, base desechable, 22-dic) · http://localhost:3013 (base desechable, Stripe en modo de prueba, 20-dic) · http://localhost:3016 (ensayo del 23-dic, antes de los últimos arreglos de esta guía; base desechable, Stripe en modo de prueba)",
     "fecha": "2026-12-22",
     "fotos": [
       "docs/audit/2026-12-04-planes-libres/full-testing/b4-p6/b4-prueba.png",
@@ -387,10 +412,16 @@
       "docs/audit/2026-12-04-planes-libres/capturas-d3b/11-paga-12-meses.png",
       "docs/audit/2026-12-04-planes-libres/capturas-d3b/12-quitar-tarjeta.png",
       "docs/audit/2026-12-04-planes-libres/capturas-d3b/13-tras-quitar.png",
-      "docs/audit/2026-12-04-planes-libres/capturas-d3b/40-quitar-quien-se-queda.png"
+      "docs/audit/2026-12-04-planes-libres/capturas-d3b/40-quitar-quien-se-queda.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/20-tres-dias-despues-de-la-prueba.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/21-pagar-con-tarjeta.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/22-cobro-rechazado.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/23-pagar-ahora.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/guias/24-pagar-ahora-abrir.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/fila4-7-predeterminada.png"
     ],
     "filasCreadas": [],
-    "nota": "22-dic: qué botones salen en *Tu plan* en una prueba sin tarjeta (*Guardar tarjeta*, *Paga 12 meses*), en una prueba con tarjeta, en un plan pagado y con una cortesía encima (*Paga 12 meses*, *Quitar tarjeta*, *Cambiar tarjeta*); las ventanas de *Quitar tarjeta*, sólo leídas; y los dos avisos de un cobro que no se hizo: «No se hizo el cobro de tu plan del … Tienes hasta el … para pagarlo» con *Pagar ahora*, y «No pudimos cobrar tu tarjeta el … Tienes hasta el …» sin él, porque ese banco no tenía Stripe (sólo salió *Habla con nosotros*). 20-dic, con Stripe en modo de prueba y de principio a fin, también con 3 s de demora y dos toques: *Guardar tarjeta*, *Paga 12 meses* y *Quitar tarjeta* (con más personas de las que caben, antes salió *Elige quién se queda*). SIN FOTO: lo que sigue al tocar *Pagar ahora* en un plan nuevo (contra Stripe de prueba sólo se recorrió en el SERVIDOR), *Cambiar tarjeta* de un plan ya pagado hasta *Establecer como Predeterminado* (el botón sí sale), *Pagar con tarjeta* en los 3 días y los dos avisos de la tarjeta («No supimos…», «No pudimos cargar el formulario…»): su texto viene del código."
+    "nota": "22-dic: qué botones salen en *Tu plan* en una prueba sin tarjeta (*Guardar tarjeta*, *Paga 12 meses*), en una prueba con tarjeta, en un plan pagado y con una cortesía encima (*Paga 12 meses*, *Quitar tarjeta*, *Cambiar tarjeta*); las ventanas de *Quitar tarjeta*, sólo leídas; y los dos avisos de un cobro que no se hizo: «No se hizo el cobro de tu plan del … Tienes hasta el … para pagarlo» con *Pagar ahora*, y «No pudimos cobrar tu tarjeta el … Tienes hasta el …» sin él, porque ese banco no tenía Stripe (sólo salió *Habla con nosotros*). 20-dic, con Stripe en modo de prueba y de principio a fin, también con 3 s de demora y dos toques: *Guardar tarjeta*, *Paga 12 meses* y *Quitar tarjeta* (con más personas de las que caben, antes salió *Elige quién se queda*). 23-dic (ensayo, antes de los últimos arreglos, con Stripe en modo de prueba): «No pudimos cobrar tu tarjeta…» con *Pagar ahora*, su ventana con otro *Pagar ahora* y *Abrir la página de pago*; *Cambiar tarjeta* de un plan ya pagado, en *Métodos de pago*, hasta *Establecer como Predeterminado*; y *Pagar con tarjeta* en los 3 días. SIN FOTO: que la tarjeta con la que se paga se quede para los siguientes cobros (el 23-dic se comprobó con Stripe en modo de prueba, sólo en el SERVIDOR) y los dos avisos de la tarjeta («No supimos…», «No pudimos cargar el formulario…»): su texto viene del código."
   },
   "codex": {
     "lote": 3,
