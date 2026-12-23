@@ -4,6 +4,7 @@ import AppError, { BadRequestError } from '@/errors/AppError'
 import { rechazarSiEsCuentaDeTarjetas } from '@/services/giftCards/cuentaDeTarjetas'
 import { tieneRenglonDeTarjeta } from '@/services/giftCards/giftCardPredicados'
 import { baseDelCargo } from '@/services/shared/cargoPorRenglones'
+import { textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 import { rechazarSiLaCuentaTieneVales } from '@/services/shared/cuentaConVales'
 import { rechazarSiEsImportada } from '@/services/shared/ordenImportada'
@@ -16,7 +17,15 @@ const QUITA_LOS_DESCUENTOS_PARA_SEPARAR =
 
 type Cuenta = Pick<
   Order,
-  'id' | 'status' | 'paymentStatus' | 'payLater' | 'customerId' | 'originSystem' | 'contratoDePrecio' | 'discountAmount'
+  | 'id'
+  | 'status'
+  | 'paymentStatus'
+  | 'payLater'
+  | 'customerId'
+  | 'originSystem'
+  | 'contratoDePrecio'
+  | 'discountAmount'
+  | 'mergedIntoOrderId'
 > & {
   orderCustomers: Array<{ customerId: string; isPrimary: boolean }>
   areaTicketCheckoutSession: { id: string } | null
@@ -46,7 +55,7 @@ export async function exigirQueSePuedaSeparar(
   rechazarSiEsImportada(cuenta)
   if (tieneRenglonDeTarjeta(cuenta.items)) await rechazarSiEsCuentaDeTarjetas(db, cuenta.id, 'divisiones de cuenta')
   if (['COMPLETED', 'CANCELLED', 'DELETED'].includes(cuenta.status)) {
-    throw new BadRequestError('La cuenta ya está cerrada')
+    throw new BadRequestError(textoDeCuentaAnulada(cuenta.mergedIntoOrderId, 'La cuenta ya está cerrada'))
   }
   // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (cripto con el cierre fallido, vales).
   if (cuenta.paymentStatus === 'PAID' || cuenta.paymentStatus === 'PARTIAL' || (await conAbono())) {

@@ -290,6 +290,14 @@ export function casosAlLeerLaCuenta(quien: string, getOrder: (venueId: string, o
       await expect(splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)).rejects.toMatchObject({ message: texto })
     })
 
+    it('🔴 una que ya se juntó dice dónde seguir, no «ya está cerrada»', async () => {
+      const m = await mesas.mesa4()
+      const nueva = await mesas.separarRefrescoYPozole(m)
+      await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
+      const { noSePuedeSeparar } = await leer({ ...m, orderId: nueva })
+      expect(noSePuedeSeparar).toBe('Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.')
+    })
+
     it('🔴 si ese cálculo truena por un dato raro, la cuenta abre igual; si no se puede leer de cuál salió, no', async () => {
       const m = await mesas.mesa4()
       jest.spyOn(prisma.stampReward, 'findFirst').mockRejectedValueOnce(new Error('un dato que no se entiende'))
