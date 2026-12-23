@@ -7,7 +7,7 @@ import Stripe from 'stripe'
 import { Prisma } from '@prisma/client'
 import { addDays } from 'date-fns'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
-import { exigirSinObligacionViva } from '@/services/stripe.service'
+import { exigirSinObligacionViva, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import { PAID_PLAN_TIER_CODES, derivePlanState } from '@/services/access/basePlan.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { terminarAltaPorPlanRegalado } from '@/services/onboarding/terminarAltaCobrada'
@@ -71,7 +71,10 @@ export type SuperadminVenueSubscription = {
    * prepago o una cortesía). `revision` es la que pide «Corregir fin».
    */
   contratosLocales?: ContratoLocalPublico[]
-  /** B4: su estado no se pudo leer con certeza; la fila sale como lo clásico, sin contratos, y NO cuenta en ningún estado ni en el ingreso. */
+  /**
+   * B4: su estado no se pudo leer con certeza (sus contratos nuevos, o si Stripe le cobra su plan clásico, hz:126035cb:D11); la fila sale
+   * como lo clásico y NO cuenta en ningún estado ni en el ingreso.
+   */
   ilegible?: true
 }
 
@@ -99,7 +102,7 @@ export type SubscriptionOverview = {
   }
   mrr: { total: number; currency: 'MXN' }
   trialsEndingSoon: Array<{ venueId: string; name: string; trialEndsAt: string }>
-  /** B4: sucursales cuyo estado no se pudo leer; no entran en `counts` ni en `mrr`. */
+  /** B4: sucursales cuyo estado o cobro no se pudo leer; no entran en `counts` ni en `mrr`. */
   ilegibles?: number
 }
 
@@ -152,7 +155,6 @@ type VenueSubscriptionRow = {
     gracePeriodEndsAt: Date | null
     stripeSubscriptionId: string | null
     stripePriceId: string | null
-    monthlyPrice: { toString(): string }
     updatedAt?: Date
     feature?: { code: string } | null
   }>
@@ -305,6 +307,7 @@ async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuev
   let stripeSub: { status: string; cancelAtPeriodEnd: boolean } | null = null
   let mrr = 0
   let currentPeriodEnd: string | null = null
+  let stripeNoContesto = false
   if (vf?.stripeSubscriptionId) {
     try {
       const sub = (await stripe.subscriptions.retrieve(vf.stripeSubscriptionId)) as any
@@ -313,14 +316,16 @@ async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuev
       const price = sub.items?.data?.[0]?.price ?? null
       mrr = monthlyMrrFromPrice(price)
     } catch (err) {
+      // «No existe» sí es una respuesta: no hay nada que cobre.
+      stripeNoContesto = !stripeAfirmaQueNoExiste(err)
       logger.warn(`[superadmin/subscriptions] Stripe read failed for ${vf.stripeSubscriptionId}`, err)
     }
   }
 
   const { state } = derivePlanState(vf, stripeSub)
-  // MRR only counts for entitled states. Fallback to VenueFeature.monthlyPrice when no Stripe amount (DB-only trial).
-  if (state !== 'active' && state !== 'trial') mrr = 0
-  else if (mrr === 0 && vf) mrr = Number(vf.monthlyPrice.toString()) || 0
+  // hz:126035cb:D11: el ingreso es lo que Stripe cobra hoy, como los planes nuevos y «Clientes»: un plan regalado o en prueba suma $0, nunca
+  // el precio de lista de la fila (`monthlyPrice`).
+  if (state !== 'active' || stripeSub?.status !== 'active') mrr = 0
 
   const owner = ownerDe(v)
 
@@ -338,6 +343,8 @@ async function mapVenueSubscription(v: VenueSubscriptionRow, nuevos?: PlanesNuev
     mrr,
     stripeSubscriptionId: vf?.stripeSubscriptionId ?? null,
     owner,
+    // Sin Stripe, sólo de una «activa» no se sabe si cobra; los demás estados ya dicen $0.
+    ...(stripeNoContesto && state === 'active' ? { ilegible: true as const } : {}),
   }
 }
 
@@ -357,7 +364,6 @@ const VENUE_SUBSCRIPTION_SELECT = {
       gracePeriodEndsAt: true,
       stripeSubscriptionId: true,
       stripePriceId: true,
-      monthlyPrice: true,
       updatedAt: true,
       // 🔴 Codex R10: el tier que se MUESTRA sale de la fila elegida, no de `Venue.planTier` (que la entrega no
       // actualiza y por eso podía anunciar un plan que ya no respalda nadie).
