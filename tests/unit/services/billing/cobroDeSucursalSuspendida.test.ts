@@ -53,6 +53,7 @@ import {
   conciliarCobroDeLaSucursal,
   conciliarSinFrenar,
 } from '@/services/billing/cobroDeSucursalSuspendida'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const V = 'cven000000000000000000001'
 const seg = (iso: string) => Date.parse(iso) / 1000
@@ -158,6 +159,32 @@ describe('conciliarCobroDeLaSucursal', () => {
     expect(enStripe.get('s_plan').status).toBe('canceled')
     expect(mockCancel).toHaveBeenCalledWith('s_plan', { invoice_now: false, prorate: false }, expect.anything())
     expect(mockAbrirCasos).not.toHaveBeenCalled()
+  })
+
+  it('suspendida y con la factura de ese periodo todavía en borrador, no termina el plan hasta que Stripe la anula', async () => {
+    alta('s_plan')
+    sucursal(VenueStatus.SUSPENDED)
+    await conciliarCobroDeLaSucursal(V)
+    pasaLaFecha('s_plan', { status: 'draft' })
+    const enPausa = enStripe.get('s_plan')
+    jest.mocked(logAction).mockClear()
+    await conciliarCobroDeLaSucursal(V)
+    expect(enStripe.get('s_plan')).toBe(enPausa) // el mismo objeto: ni cancelada, ni sin pausa, ni escrita
+    expect(enPausa.pause_collection).toEqual({ behavior: 'void' })
+    expect(logAction).not.toHaveBeenCalled()
+    pasaLaFecha('s_plan', { status: 'void' })
+    await conciliarCobroDeLaSucursal(V) // la revisión de la hora siguiente
+    expect(enStripe.get('s_plan').status).toBe('canceled')
+  })
+
+  it('reactivada con esa factura todavía en borrador, el plan termina al momento', async () => {
+    alta('s_plan')
+    sucursal(VenueStatus.SUSPENDED)
+    await conciliarCobroDeLaSucursal(V)
+    pasaLaFecha('s_plan', { status: 'draft' })
+    sucursal(VenueStatus.ACTIVE, new Date('2027-01-15T12:30:00Z'))
+    await conciliarCobroDeLaSucursal(V)
+    expect(enStripe.get('s_plan').status).toBe('canceled')
   })
 
   it('si se reactivó a tiempo pero Stripe falló hasta después de la fecha, el plan NO termina', async () => {

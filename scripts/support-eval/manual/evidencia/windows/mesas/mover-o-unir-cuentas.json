@@ -69,7 +69,7 @@
     {
       "permiso": "tables:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3345
+      "linea": 3352
     },
     {
       "permiso": "tables:read",
@@ -79,7 +79,7 @@
     {
       "permiso": "tables:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3453
+      "linea": 3460
     },
     {
       "permiso": "tables:update",
@@ -89,7 +89,7 @@
     {
       "permiso": "orders:merge",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3884
+      "linea": 3899
     },
     {
       "permiso": "orders:merge",
@@ -106,7 +106,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3452
+      "linea": 3459
     }
   ],
   "sinInternet": [
@@ -210,12 +210,12 @@
     {
       "ruta": "Problema: las dos cuentas traen descuentos o cargos distintos",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 213
+      "linea": 261
     },
     {
       "ruta": "Problema: si el cobro por servicio se quita en la cuenta que se queda, el que llega no cubre lo que ya tenía (guarda 0)",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 284
+      "linea": 332
     },
     {
       "ruta": "Problema: la cuenta que se queda se recalcula completa: lo que pasó toma su % y su servicio",
@@ -230,7 +230,7 @@
     {
       "ruta": "Problema: si después de quitarlo en una vuelve a salir, la otra cuenta trae uno que ésta no tiene",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 183
+      "linea": 231
     },
     {
       "ruta": "Problema: la app enseña «Quitar» si el SERVIDOR no manda el cobro por servicio como automático",
@@ -241,6 +241,11 @@
       "ruta": "Problema: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
       "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
       "linea": 29
+    },
+    {
+      "ruta": "Problema: otro aparato juntó esta cuenta con otra mientras la tenías abierta",
+      "archivo": "avoqado-server/src/services/shared/cuentaCancelada.ts",
+      "linea": 34
     }
   ],
   "aparato": {

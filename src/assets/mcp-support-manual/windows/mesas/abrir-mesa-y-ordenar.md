@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: bd641f12bf8ff165ae1317633c8789685258efee
+sourceRef: 84b7b77caade4e2526ac44b0e5a18d1041473909
 keywords:
   - la ronda se quedó por sincronizar
   - la ronda quedó en otra cuenta
@@ -51,7 +51,7 @@ keywords:
 - Si al salir aparece «Productos sin enviar» (antes «Artículos sin enviar»), *Descartar y salir* borra lo que no enviaste; para conservarlo, cierra el aviso y toca *Enviar*.
 - La pistola de códigos no agrega a la mesa: toca *Acciones* › *Escanear* y vuelve a disparar. Si así sí entra, el POS es de una versión anterior: actualízalo. Tampoco agrega si el cobro u otra ventana está encima: ciérrala y vuelve a disparar (con un aviso encima, como «marcaba 0», sí agrega). Con el cursor en *Buscar* sí agrega y lo escrito se queda (hasta la 2.25.81 lo escribía en la búsqueda: actualiza el POS). Un código de 4 o 5 letras sí se queda escrito en *Buscar*: toca el producto en los resultados.
 - Si al disparar aparece «Producto no encontrado», ese código no está guardado en ningún producto.
-- Una mesa reservada no se abre aquí: se abre desde el check-in de su reservación.
+- Una mesa reservada no se abre aquí: se abre al marcar la llegada en su reservación.
 - Un producto por kilo no pide el peso y *Enviar* falla: el POS es de una versión anterior; actualízalo.
 - «Falta el peso de …»: ese producto quedó guardado sin kilos. Quítalo, agrégalo otra vez y pésalo.
 - *Repetir* no copia los kilos: pide el peso de cada pieza («Pieza 1 de 2»). Si dice «cambia la pieza de la báscula», quita la anterior y pon la siguiente. La X salta esa pieza.

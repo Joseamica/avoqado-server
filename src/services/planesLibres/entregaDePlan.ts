@@ -96,7 +96,8 @@ export async function entregarElCambioDePlan(tx: Prisma.TransactionClient, e: Ca
     take: 10,
   })
   for (const prueba of pruebas) await terminarContratoLocal(tx, prueba.id, ahora, e.staffId)
-  // COBRANDO de otra compra no se toca: la guardia de compra pendiente no deja que coincidan (R36).
+  // COBRANDO de otra compra no se toca (R36): la guardia de compra pendiente no deja que esa compra siga abierta, y el cierre de una devuelta
+  // (también por un aviso de Stripe) termina su apunte en la misma transacción.
   const reemplazados = await tx.cobroAlVencer.updateMany({
     where: { venueId, estado: { in: ['PENDIENTE', 'REVISAR'] }, ...(e.cobroAlVencerId ? { id: { not: e.cobroAlVencerId } } : {}) },
     data: { estado: 'REEMPLAZADO', revision: { increment: 1 } },

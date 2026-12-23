@@ -129,6 +129,7 @@ import { BadRequestError } from '../errors/AppError'
 import { z } from 'zod'
 import { marcarPermiso, PERMISO_VER_ESPERADO } from '../middlewares/permissionFlag.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
+import { permisoDeUnirCuentas } from '../middlewares/permisoDeUnirCuentas.middleware'
 import { PAYMENT_OWNERSHIP_OVERRIDES, checkTableOwnership } from '../middlewares/checkTableOwnership.middleware'
 import { conClave } from '../middlewares/simCustodyIdempotency.middleware'
 import { validateVenueAccess, requireVenueMembership } from '../middlewares/validateVenueAccess.middleware'
@@ -3888,13 +3889,14 @@ router.post(
  * "Fusionar cuentas" (Square's merge): el inverso de dividir.
  * 🔴 Permiso PROPIO desde 2026-08: junta el dinero de dos cheques y cierra el
  * origen. WAITER no lo trae — el POS ofrece PIN de gerente si el venue lo activó.
+ * «Deshacer separación» (`deshacerSeparacion: true`) pide el de separar: `permisoDeUnirCuentas`.
  */
 router.post(
   '/venues/:venueId/orders/:orderId/merge',
   authenticateTokenMiddleware,
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:merge'),
+  permisoDeUnirCuentas,
   checkTableOwnership('order'),
   orderMobileController.mergeOrders,
 )

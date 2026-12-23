@@ -569,7 +569,7 @@ describe('Fusión de cuentas (mergeOrders)', () => {
     const destino = await nuevaOrdenConArticulos(1)
     const origen = await nuevaOrdenConArticulos(1)
     await escenarioRegistroRetiene(origen.id, () => mergeOrders(venueId, destino.id, origen.id), {
-      stableMessage: 'La cuenta origen ya tiene pagos; no se puede fusionar',
+      stableMessage: 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.',
       otherOrderIds: [destino.id],
     })
     expect(await prisma.orderItem.count({ where: { orderId: origen.id } })).toBe(1)
@@ -707,7 +707,7 @@ describe('Fusión de cuentas (mergeOrders)', () => {
     expect((stable as { e: unknown }).e).toMatchObject({
       statusCode: 400,
       code: 'ORDER_CANCELLED_NO_EDIT',
-      message: 'Esta cuenta está cancelada, abre una nueva.',
+      message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
     })
     expect(await estadoCompletoOrdenes([a.id, b.id])).toEqual(committed)
     expect(referrals).toHaveBeenCalledTimes(1)

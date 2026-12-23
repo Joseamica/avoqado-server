@@ -26,7 +26,8 @@ import { ConflictError } from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { lockSeatCap } from '@/services/access/seatCap.service'
-import { stripe } from '@/services/stripe.service'
+import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
+import { guardarLaTarjetaConQuePague, stripe } from '@/services/stripe.service'
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
 import { cerrarCompraDeApunte } from '@/services/launchCampaigns/hybridProvision.service'
 import { reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
@@ -70,7 +71,14 @@ function mismaCompra(p: HybridPurchase): PagoAhora {
   return { tipo: 'COMPRA', quoteId: p.id, quoteHash: p.quoteHash }
 }
 
-function aLaFactura(venueId: string, staffId: string, purchaseId: string, factura: Stripe.Invoice, origen: string): PagoAhora {
+/** La liga de esa factura. Antes se pide que la tarjeta con la que pague se quede para el siguiente cobro; si Stripe no alcanza, la liga sale. */
+async function aLaFactura(
+  venueId: string,
+  staffId: string,
+  purchaseId: string,
+  factura: Stripe.Invoice,
+  origen: string,
+): Promise<PagoAhora> {
   void logAction({
     staffId,
     venueId,
@@ -79,6 +87,8 @@ function aLaFactura(venueId: string, staffId: string, purchaseId: string, factur
     entityId: purchaseId,
     data: { camino: 'FACTURA', origen, invoiceId: factura.id },
   })
+  const sub = factura.parent?.subscription_details?.subscription
+  if (sub) await guardarLaTarjetaConQuePague({ subscriptionId: typeof sub === 'string' ? sub : sub.id }, LECTURA_ACOTADA)
   return { tipo: 'FACTURA', url: factura.hosted_invoice_url! }
 }
 

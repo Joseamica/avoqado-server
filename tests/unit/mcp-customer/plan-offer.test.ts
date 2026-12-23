@@ -856,13 +856,15 @@ describe('las funciones de cada plan (F2 Task 14)', () => {
 
 describe('A7: el MCP lee y publica una oferta v2 (planes libres)', () => {
   const LIGA = 'liga_del_basico_aaaaaa'
+  const LIGA_DEL_ALTA = `https://panel.example/signup?plan=${LIGA}`
   const estadoV2 = () => {
     const d = definicionV2DePrueba()
     d.planes[1].estado = 'OCULTO'
     d.planes[1].ligaToken = LIGA
     const entradaV2 = entradaV2Valida()
     entradaV2.planes[1].estado = 'OCULTO'
-    return estado({ vigente: { ...estado().vigente, definition: d, entradaV2, ligasDeOcultos: { BASICO_2: LIGA } } })
+    const ligas = { ligasDeOcultos: { BASICO_2: LIGA }, ligasDelAlta: { BASICO_2: LIGA_DEL_ALTA } }
+    return estado({ vigente: { ...estado().vigente, definition: d, entradaV2, ...ligas } })
   }
   /** La v2 que se quiere publicar: Básico de vuelta a la venta a $599 + IVA y un plan nuevo «Plus» de $1,199 + IVA. */
   const nuevaV2 = () => {
@@ -889,6 +891,7 @@ describe('A7: el MCP lee y publica una oferta v2 (planes libres)', () => {
     expect(r.entradaV2.schemaVersion).toBe(2)
     expect(r.entradaV2.planes.map((p: { id: string }) => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
     expect(r.ligasDeOcultos).toEqual({ BASICO_2: LIGA })
+    expect(r.ligasDelAlta).toEqual({ BASICO_2: LIGA_DEL_ALTA })
     expect(r.vigente.planes.BASICO_2).toMatchObject({ estado: 'OCULTO', usuarios: 3, mensual: { sinIva: 499, conIva: 578.84 } })
   })
 
