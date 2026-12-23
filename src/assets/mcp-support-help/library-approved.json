@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "8632260d9ac2e7c2a3cfb37e630fd8aeaadab42c0d664d335a32bc0cbb3dfeac",
+      "sha256": "2ea8d39974177edf51b1de697554651317846ec3d4e9572e278aa0aa108f214c",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -876,7 +876,7 @@
       ]
     },
     "dashboard/equipo/invitar-persona": {
-      "sha256": "a225112e6d6bd250bcf291e23558c83c9dafdc43c342aa3627d87f5e6b0b4ec3",
+      "sha256": "08a16ce88f5322b7d83a78e794191e9581f066f4c3257c26e14da3d680d11466",
       "requiredPermissions": [
         "teams:read",
         "teams:invite"
@@ -1172,7 +1172,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "48f3d078ab9925bc1a38f98985b3cb2b21919b0825c959018ff4d080932cd304",
+      "sha256": "e066aeb2491b1fc8abc53c308d314d02fd1283e7e6451564e41021342672cec1",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1181,7 +1181,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "51fea1e54b9301b51177b3abf97508202c3159888e830f04ec581c8c33efdcea",
+      "sha256": "65a6fb8874daf6690ddbafbc094550d5721ad4e242cb184902316bc1a2e4bf88",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1189,7 +1189,22 @@
       ]
     },
     "dashboard/plan/contratar-un-plan": {
-      "sha256": "06e3e2cec739d62293c8838fbff533da22bb1536ad931ee44789832d05b4723b",
+      "sha256": "c5d0758bbf1b90a48543d57d7beda07282b433f8e10d518f962acce53a0e466b",
+      "requiredPermissions": [
+        "billing:read",
+        "billing:subscriptions:read",
+        "billing:subscriptions:manage"
+      ]
+    },
+    "dashboard/plan/prueba-gratis-del-plan": {
+      "sha256": "42e90e75bf223583a71487cd534534026fa43b6ed5c9a51ff30cd26375729a10",
+      "requiredPermissions": [
+        "billing:read",
+        "billing:subscriptions:read"
+      ]
+    },
+    "dashboard/plan/tarjeta-del-plan": {
+      "sha256": "1d3a3e2b2d94b5abfbfde53e66d307d1a28b0293401afbfccd15e7b427030bf0",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1522,7 +1537,7 @@
       "gateKind": "FEATURE"
     },
     "general/overview": {
-      "sha256": "6fcec4c03c995ed59b771b78df770b0ed94ff0283c88c4f4250796705d2ccd9f",
+      "sha256": "1cf8e6fcbee7b2ef7125030829c5ca86b24de6e81fcc0285faeda36517cb3e51",
       "requiredPermissions": []
     },
     "tpv/asistencia/registrar-entrada-y-salida": {
@@ -2167,7 +2182,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "6a187d1beb036972faffa3cfca4af0a535563275092bc4e8acfed0a37f11c597",
+      "sha256": "1fc87b765dcd8fff046502834448d0c9aa5d2a3f7506b593100d663858c7ae6d",
       "requiredPermissions": [
         "orders:read",
         "orders:update"

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/equipo/invitar-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985",
+  "sourceRef": "d9a9e334a7322684eebf0f8fa9d66703584e0829",
   "version": "main",
   "pasos": [
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 960,
+      "linea": 982,
       "cita": "{t('header.inviteButton')}"
     },
     {
@@ -188,12 +188,12 @@
     {
       "permiso": "teams:invite",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 953
+      "linea": 967
     },
     {
       "permiso": "teams:invite",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 8416
+      "linea": 8417
     }
   ],
   "plan": [],
@@ -207,7 +207,7 @@
     {
       "ruta": "Problema: con el tope, Agregar al equipo abre el aviso",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 957
+      "linea": 973
     },
     {
       "ruta": "Problema: título del aviso",
@@ -232,7 +232,7 @@
     {
       "ruta": "Problema: el panel enseña el mensaje del SERVIDOR en el aviso",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 975
+      "linea": 997
     },
     {
       "ruta": "Problema: el SERVIDOR contesta éxito aunque el correo no salga (emailSent)",
@@ -307,7 +307,7 @@
     {
       "ruta": "Problema: después se pone con Editar",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 772
+      "linea": 786
     },
     {
       "ruta": "Problema: texto Editar",
@@ -353,6 +353,31 @@
       "ruta": "Problema: el aviso sale en el formulario",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
       "linea": 679
+    },
+    {
+      "ruta": "Problema: texto Llegaste al límite de tu plan …",
+      "archivo": "src/locales/es/team.json",
+      "linea": 139
+    },
+    {
+      "ruta": "Problema: en Gratis son 2",
+      "archivo": "src/locales/es/team.json",
+      "linea": 136
+    },
+    {
+      "ruta": "Problema: dice cuántos son y qué plan trae más",
+      "archivo": "src/locales/es/team.json",
+      "linea": 143
+    },
+    {
+      "ruta": "Problema: si ningún plan trae más, no lo nombra",
+      "archivo": "src/locales/es/team.json",
+      "linea": 145
+    },
+    {
+      "ruta": "Problema: a quien no puede cambiar el plan le dice a quién pedírselo",
+      "archivo": "src/locales/es/team.json",
+      "linea": 149
     }
   ],
   "aparato": {
@@ -362,8 +387,13 @@
   },
   "navegador": {
     "estado": "NO PROBADO EN NAVEGADOR",
-    "fotos": [],
-    "filasCreadas": []
+    "fotos": [
+      "docs/audit/2026-12-04-planes-libres/full-testing/b4-p6/equipo-vuelve-1-llena.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/b4-p5/equipo-basico-manager.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/b4-p5/equipo-gratis-owner.png"
+    ],
+    "filasCreadas": [],
+    "nota": "22-dic, sólo la ventana del límite (SERVIDOR y panel de la rama de los planes nuevos, base desechable): con el plan lleno, *Agregar al equipo* abre «Llegaste al límite de tu plan …», dice cuántos usuarios permite y qué plan trae más; al gerente, que no puede cambiar el plan, le dice «pídele a quien administra el plan que lo mejore» y sólo *Entendido*. Los seis pasos y los demás problemas no se recorrieron en el navegador."
   },
   "codex": {
     "lote": 6,

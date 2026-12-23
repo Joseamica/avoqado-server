@@ -899,8 +899,11 @@ export function savedGuidesNeed(
  * PIN del gerente en «Cancelar cuenta» (21-dic, hz:1c2e2347:D7): «Cancelar una cuenta de tarjetas de regalo o regresar su saldo»
  * lleva la app más grande a 209 (251 con el 20 %), así que sube a 260 (216 entre 1.2). La guía de más agrega ~70 tokens
  * (~US$0.000008 por mensaje sin caché), lejos del tope de la barra 7.
+ * Planes libres (23-dic, hz:e5b93316:D6): las guías de la tarjeta del plan y de la prueba gratis llevan la app más grande (WINDOWS)
+ * a 218 (262 con el 20 %), así que sube a 270 (225 entre 1.2). Las 2 agregan 983 caracteres medidos (~285 tokens, ~US$0.00003 por
+ * mensaje sin caché), lejos del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 260
+export const UNDERSTAND_INDEX_CAP = 270
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))

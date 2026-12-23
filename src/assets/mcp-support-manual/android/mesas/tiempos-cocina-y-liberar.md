@@ -41,7 +41,7 @@ keywords:
 
 ## Antes de empezar
 
-En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* llega a la cocina como «Pendiente» y los demás tiempos llegan como «En espera de liberar»: la cocina los ve, pero no los prepara hasta que alguien los libera. Los tiempos son del plan Pro.
+En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* llega a la cocina como «Pendiente» y los demás tiempos llegan como «En espera de liberar»: la cocina los ve, pero no los prepara hasta que alguien los libera. Los tiempos vienen en los planes que traen servicio de mesas; el plan Gratis no.
 
 ## Pasos
 

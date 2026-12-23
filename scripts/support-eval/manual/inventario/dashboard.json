@@ -7214,6 +7214,8 @@
       "paginas": [
         "dashboard/configuracion/comprar-addons-suscripciones",
         "dashboard/plan/contratar-un-plan",
+        "dashboard/plan/tarjeta-del-plan",
+        "dashboard/plan/prueba-gratis-del-plan",
         "dashboard/plan/cancelar-o-reanudar-plan"
       ]
     },

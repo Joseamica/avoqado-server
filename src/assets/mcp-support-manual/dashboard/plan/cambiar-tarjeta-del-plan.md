@@ -11,8 +11,8 @@ requiredPermissions:
   - billing:payment-methods:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9
-browserTested: 2026-12-21
+sourceRef: d9a9e334a7322684eebf0f8fa9d66703584e0829
+browserTested: 2026-12-22
 keywords:
   - cambiar tarjeta
   - no pudimos cobrar tu plan
@@ -37,8 +37,9 @@ keywords:
 
 ## Problemas frecuentes
 
+- Si en *Tu plan* no sale *Actualizar método de pago* y sí *Guardar tarjeta*, *Cambiar tarjeta* o *Pagar ahora*, sigue la guía «Guardar, cambiar o quitar la tarjeta de tu plan y pagar lo pendiente en el panel».
 - Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: toca *Actualizar método de pago* y paga la factura pendiente. Poner otra tarjeta sin pagar la factura no reactiva el plan.
-- Cuando falla el cobro sigues con tu plan 7 días (4 si acababa de terminar tu prueba gratis). Si no se paga, el plan se suspende y, 7 días después, se cancela. Pagando antes, vuelve solo.
+- En un plan con *Actualizar método de pago*, cuando falla el cobro sigues con tu plan 7 días (4 si acababa de terminar tu prueba gratis). Si no se paga, el plan se suspende y, 7 días después, se cancela. Pagando antes, vuelve solo.
 - La tarjeta con la que pagas la factura pendiente se queda para los siguientes cobros del plan.
 - *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador ni junto a *Cancelar renovación*.
 - Agregar una tarjeta en la pestaña *Métodos de pago* no cambia la del plan hasta que la marcas *Predeterminado*. Marcarla no paga lo pendiente: para eso usa *Actualizar método de pago*.
