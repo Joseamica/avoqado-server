@@ -1,7 +1,7 @@
 {
   "pagina": "windows/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "ce4ad5c0e4718de77c7d77a5036ee12f0c71150f",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
   "version": "2.25.85",
   "pasos": [
     {
@@ -169,8 +169,8 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 1036,
-      "cita": "AvoqadoFullscreenHeader(title = \"Cuenta abierta\", onNav = { salir() }, showDivider = true)"
+      "linea": 1091,
+      "cita": "AvoqadoDialogCard(title = \"Cuenta abierta\""
     },
     {
       "paso": 6,
@@ -193,7 +193,7 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1541,
+      "linea": 1548,
       "cita": "primaryLabel = \"Ver cuenta\","
     },
     {
@@ -205,8 +205,8 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1032,
-      "cita": "text = \"Reimprimir comanda\","
+      "linea": 1043,
+      "cita": "else \"Reimprimir comanda\","
     }
   ],
   "permisos": [
@@ -343,7 +343,7 @@
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo…»: «hay cuenta o artículos» = una cuenta ya creada o algún producto del catálogo (un monto tecleado no cuenta)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4712
+      "linea": 4722
     },
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo…»: el motivo sale debajo de la fila «Tarjeta de regalo» apagada",
@@ -376,9 +376,9 @@
       "linea": 554
     },
     {
-      "ruta": "Problema: «Ese código no autoriza «…»»",
+      "ruta": "Problema: «Ese PIN no autoriza «…»»",
       "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
-      "linea": 83
+      "linea": 128
     }
   ],
   "aparato": {
