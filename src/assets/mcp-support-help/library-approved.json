@@ -1105,7 +1105,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-categoria": {
-      "sha256": "3e709c23f7ccfbe2bd699e85dd8202f13a94a1d8dbe8c22336379c1b9c7acdfb",
+      "sha256": "c46c4720ab92ae3b260bbc337ef60a02aad020ee9f43148b437147a447d3bf90",
       "requiredPermissions": [
         "menu:read"
       ]
