@@ -297,6 +297,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/launchCampaigns/launchCampaignStripe.service.ts': { usa: { planTier: 17, codigos: 2 }, porque: CAMPANA },
   'services/launchCampaigns/launchOfferMath.ts': { usa: { planTier: 6 }, porque: CAMPANA },
   'services/liveDemo.service.ts': { usa: { codigos: 1 }, porque: 'una demo nace con un solo plan: prende todo menos PLAN_PRO' },
+  'services/onboarding/correosDeLaPrueba.service.ts': { usa: { estado: 2 }, porque: ESTADO_COMUN },
   'services/onboarding/planActivation.service.ts': { usa: { planTier: 6, codigos: 14 }, porque: ALTA },
   'services/organization-dashboard/venueDuplication.service.ts': {
     usa: { contratos: 1, planTier: 3 },

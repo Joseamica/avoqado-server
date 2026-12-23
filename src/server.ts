@@ -78,6 +78,7 @@ import { crmDailyDigestJob } from './jobs/crm-daily-digest.job'
 import { crmGmailRepliesJob } from './jobs/crm-gmail-replies.job'
 import { crmSweepJob } from './jobs/crm-sweep.job'
 import { metaConversionesJob } from './jobs/meta-conversiones.job'
+import { correosDeLaPruebaJob } from './jobs/correos-de-la-prueba.job'
 import { platformChargeDigestJob } from './jobs/platform-charge-digest.job'
 import { altasAMediasJob } from './jobs/altas-a-medias.job'
 import { kioskOutreachJob } from './jobs/kiosk-outreach.job'
@@ -360,6 +361,7 @@ const gracefulShutdown = async (signal: string) => {
       // CRM propio: barrido de reparación y primer dinero, y el aviso diario de pendientes
       crmSweepJob.stop()
       metaConversionesJob.stop()
+      correosDeLaPruebaJob.stop()
       crmDailyDigestJob.stop()
       crmCampaignSenderJob.stop()
       crmGmailRepliesJob.stop()
@@ -778,6 +780,7 @@ const startApplication = async (retries = 3) => {
       crmSweepJob.start()
       // Meta Conversions API: cuenta creada, primera venta y primer pago de las altas que llegaron por Meta (cada 15 min; sin token, nada)
       metaConversionesJob.start()
+      correosDeLaPruebaJob.start()
       // CRM propio: «Tus pendientes de hoy» a cada vendedor (lunes a viernes, 8:30; hasta las 11:00 retoma lo que quedó a medias)
       crmDailyDigestJob.start()
       // CRM propio: el remitente de las campañas masivas (cada minuto, con el tope diario; MARKETING_KILL_SWITCH lo apaga)

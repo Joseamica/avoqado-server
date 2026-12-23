@@ -726,6 +726,10 @@ type AvisoAlDueno = {
   metadata?: Record<string, unknown>
 }
 
+/** El dueño al que le llegan los avisos de sus documentos; también los correos de su prueba (`correosDeLaPrueba.service.ts`). */
+export const duenoDeLosAvisos = (venueId: string) =>
+  prisma.staffVenue.findFirst({ where: { venueId, role: 'OWNER', active: true }, select: { staffId: true } })
+
 /**
  * Los avisos de documentos para el dueño (hz:7ec64f51:D1): en español y sin «KYC», que él no conoce. Textos aprobados por el founder el
  * 23-dic-2026 (docs/audit/2026-12-22-correos-de-square/ del workspace). Nunca lanza: un aviso no puede tumbar la revisión.
@@ -736,8 +740,7 @@ async function avisarAlDueno(
 ): Promise<void> {
   try {
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true, type: true } })
-    const owner =
-      venue && (await prisma.staffVenue.findFirst({ where: { venueId, role: 'OWNER', active: true }, select: { staffId: true } }))
+    const owner = venue && (await duenoDeLosAvisos(venueId))
     if (!owner) {
       logger.warn(`No owner found for venue ${venueId} to notify about its documents`)
       return
