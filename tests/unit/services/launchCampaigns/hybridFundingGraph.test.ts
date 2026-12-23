@@ -332,7 +332,7 @@ describe('el saldo a favor que sobra de un cambio de plan', () => {
   })
 
   describe('antes de abrir otra compra', () => {
-    const casos = () => prismaMock.moneyAnomaly.createMany.mock.calls.map(([c]) => c)
+    const casos = () => prismaMock.moneyAnomaly.createMany.mock.calls.map((llamada: unknown[]) => llamada[0])
 
     it('sin respaldo: no la abre, y le queda su caso a Avoqado', async () => {
       compraDeC22()
