@@ -476,8 +476,8 @@ function horarioEnLaTienda(m: HorarioDeMenu): string {
  * Quitar productos de una categoría (hz:5fad4f26:D11, founder 2-dic): como en Square y Toast no se borran ni se esconden, pasan a
  * «Sin categoría» y se siguen vendiendo (`Product.categoryId` es obligatorio). Sólo los de la lista que SIGUEN vivos en esta
  * categoría: una ficha abierta desde antes no toca lo que otro movió. Para que la caja la vea donde veía la de origen, «Sin
- * categoría» se suma a los menús de la de origen y de sus padres: Mesas, «Menú del aparato» y la TPV muestran las categorías de
- * cada menú (y Mesas, las hijas de ésas). Lo que «Sin categoría» YA tenía no cambia por esto (auditoría r1): ni se prende lo que
+ * categoría» se suma a los menús de la de origen y de sus padres: Mesas y «Menú del aparato» muestran las categorías de cada menú
+ * (y Mesas, las hijas de ésas); la TPV, todas las activas. Lo que «Sin categoría» YA tenía no cambia por esto: ni se prende lo que
  * el dueño pausó, ni se le mueve el horario de la tienda en línea. Va en la transacción del guardado. `null` = no se movió nada.
  */
 async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string, categoryId: string, ids: string[]) {
