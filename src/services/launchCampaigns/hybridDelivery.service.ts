@@ -201,6 +201,11 @@ async function reconcileInvoice(
     include: { contracts: { include: { publication: true }, orderBy: { id: 'asc' }, take: 9 } },
   })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
+  const quote = purchase.quote as unknown as HybridQuoteSnapshot
+  // B4 P6: Avoqado la terminó mientras el aviso de su propia cancelación esperaba el candado: ya no hay nada que conciliar. Con un contrato
+  // vivo debajo sí truena: quien lo cierra necesita ese error para abrir el caso de su cobro.
+  if (purchase.status === 'CANCELLED' && quote.lines.some(line => line.planId) && purchase.contracts.every(c => c.endedAt))
+    return { status: 'CANCELLED' }
   if (
     !purchase.stripeSubscriptionId ||
     !purchase.stripeCustomerId ||
@@ -209,7 +214,6 @@ async function reconcileInvoice(
     ['QUOTED', 'EXPIRED', 'CANCELLED'].includes(purchase.status)
   )
     throw mismatch()
-  const quote = purchase.quote as unknown as HybridQuoteSnapshot
   // A Plan Básico carries its own seat cap: its team moves at the same points as a plan tier's (spec decision 3).
   const hasBasicPlan = purchase.contracts.some(contract => isBasicPlanDefinition(contract.publication.definition))
   const [sub, invoice] = await Promise.all([
@@ -272,12 +276,12 @@ async function reconcileInvoice(
       ? await hybridFundingReader(venueId).invoice(invoice)
       : null
   // «Algo devuelto»: una sin un peso que devolver no se cierra por aquí. El menor de los dos: `refunded` nunca pasa de `funded`, y lo cobrado
-  // puede traer los menos de $10 que le faltaron en otro cobro.
+  // puede traer los menos de $10 que le faltaron en otro cobro. Sin nada cobrado con tarjeta, contra el saldo que la pagó.
   if (
     leido &&
     !leido.disputed &&
     Number(leido.refunded) > 0 &&
-    new Prisma.Decimal(leido.refunded).gte(Prisma.Decimal.min(leido.settled, leido.funded))
+    new Prisma.Decimal(leido.refunded).gte(Number(leido.settled) ? Prisma.Decimal.min(leido.settled, leido.funded) : leido.funded)
   ) {
     const conCredito = new Prisma.Decimal(leido.funded).sub(leido.refunded)
     const ultima = idOf(sub.latest_invoice)
@@ -319,8 +323,9 @@ async function reconcileInvoice(
         )
       }
     }
-    // Todavía no termina, y con crédito saldría válida: entregarla sería dar un plan cuyo cobro ya se devolvió.
-    if (conCredito.gt(0)) return { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
+    // Todavía no termina, y con crédito saldría válida: entregarla sería dar un plan cuyo cobro ya se devolvió. Una de campaña llega aquí ya
+    // cancelada: abajo termina su acceso, como antes.
+    if (esV2 && conCredito.gt(0)) return { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
   }
   if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
     await assertLive()

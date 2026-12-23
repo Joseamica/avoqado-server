@@ -112,7 +112,7 @@ jest.mock('@/services/billing/planOffer', () => {
     versionQueCobra: (...a: unknown[]) => (mockVigente ? Promise.resolve(mockVigente) : actual.versionQueCobra(...a)),
   }
 })
-import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
+import { conCandadoDeLaEntrega, reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import emailService from '@/services/email.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { fechaCorta } from '@/services/depositos/depositos.service'
@@ -2079,7 +2079,8 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     await provisionHybridPurchase(venueId, id)
     const compra = await prisma.hybridPurchase.findUniqueOrThrow({ where: { id } })
     const [sub, factura] = [subscriptions.get(compra.stripeSubscriptionId!), invoices.get(compra.initialInvoiceId!)]
-    return { id, quote, aviso, paymentCard, sub, factura, entregar: () => reconcileHybridInvoice(venueId, id, factura.id) }
+    const entregar = () => reconcileHybridInvoice(venueId, id, factura.id)
+    return { id, quote: quote as unknown as { credit: string }, aviso, paymentCard, sub, factura, entregar }
   }
   const pagoDe = (factura: { id: string }) => prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: factura.id } })
   const casos = (venueId: string) =>
@@ -2313,8 +2314,24 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(pasos).toContainEqual({ step: 'CANCEL_UNDELIVERED' })
       expect(pasos).not.toContainEqual({ step: 'CANCEL_AT_CUT' })
       await expect(avisoDeCancelada(compra)).resolves.toBe(true)
+      // El que llegó antes y esperaba el candado la encuentra ya terminada: no truena.
+      await expect(compra.entregar()).resolves.toEqual({ status: 'CANCELLED' })
       expect(await cierres(compra.id)).toEqual(CERRADA)
       expect(await casos(venueId)).toEqual([])
+      // Con un contrato vivo debajo, sí: quien lo cierra necesita ese error para abrir el caso de su cobro.
+      await prisma.hybridContract.updateMany({ where: { purchaseId: compra.id }, data: { endedAt: null } })
+      await expect(compra.entregar()).rejects.toMatchObject({ code: 'HYBRID_DELIVERY_UNVERIFIED' })
+    }, 60_000)
+
+    it('si la cancela ella y ya estaba devuelta: se le dice que quedó cancelada, no que se le están entregando sus accesos', async () => {
+      const { venueId } = await conCliente()
+      const compra = await comprar(venueId, BASICO_P6)
+      devolver(compra)
+      // Pagada en Stripe, y Avoqado todavía no se entera.
+      await prisma.hybridPurchase.update({ where: { id: compra.id }, data: { status: 'PAYMENT_PENDING' } })
+      await expect(cancelHybridPurchase(venueId, compra.id, quien)).resolves.toEqual({ status: 'CANCELLED' })
+      laCanceloAvoqado(compra)
+      expect(await cierres(compra.id)).toEqual(CERRADA)
     }, 60_000)
 
     it('le cobraron también lo poco que debía, y se le devolvió todo: termina, sin caso', async () => {
@@ -2359,25 +2376,36 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(await cierres(compra.id)).toEqual([])
     }, 60_000)
 
-    // Nadie devolvió nada: sin «algo devuelto», una compra sin un cobro de tarjeta se cancelaría sola en vez de entregarse (R21).
-    it('cubierta entera con su saldo a favor y cancelada: se entrega, como hoy', async () => {
-      const { venueId, customer } = await conCliente()
-      const movimiento = { customer, currency: 'mxn' }
-      const ajuste = { ...movimiento, type: 'adjustment', amount: -57884, ending_balance: -57884, invoice: null }
-      saldos.set(customer, -57884)
-      mockMovimientos = [ajuste]
-      const compra = await comprar(venueId, BASICO_P6)
-      expect(compra.factura).toMatchObject({ amount_paid: 0, starting_balance: -57884, ending_balance: 0 })
-      const aplicado = { ...movimiento, type: 'applied_to_invoice', amount: 57884, ending_balance: 0, invoice: compra.factura.id }
-      mockMovimientos = [aplicado, ajuste]
-      cancelada(compra)
-      try {
-        await expect(compra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
-      } finally {
-        mockMovimientos = []
-      }
-      expect(await estadoDe(compra.id)).toBe('COMPLETED')
-    }, 60_000)
+    // Sin un cobro de tarjeta, «todo lo devuelto» se mide contra el saldo que la pagó: nada devuelto (R21), o sólo una parte, no la cierra.
+    it.each([0, 10_000])(
+      'cubierta entera con su saldo a favor, devueltos %s centavos y cancelada: se entrega, como hoy',
+      async nota => {
+        const { venueId, customer } = await conCliente()
+        const movimiento = { customer, currency: 'mxn' }
+        const ajuste = { ...movimiento, type: 'adjustment', amount: -57884, ending_balance: -57884, invoice: null }
+        saldos.set(customer, -57884)
+        mockMovimientos = [ajuste]
+        const compra = await comprar(venueId, BASICO_P6)
+        expect(compra.factura).toMatchObject({ amount_paid: 0, starting_balance: -57884, ending_balance: 0 })
+        const aplicado = { ...movimiento, type: 'applied_to_invoice', amount: 57884, ending_balance: 0, invoice: compra.factura.id }
+        mockMovimientos = [aplicado, ajuste]
+        cancelada(compra)
+        compra.factura.post_payment_credit_notes_amount = nota
+        const notas = stripe.creditNotes.list
+        if (nota) {
+          const data = [{ status: 'issued', post_payment_amount: nota, refunds: [] }]
+          stripe.creditNotes.list = jest.fn(async () => ({ has_more: false, data }))
+        }
+        try {
+          await expect(compra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        } finally {
+          mockMovimientos = []
+          stripe.creditNotes.list = notas
+        }
+        expect(await estadoDe(compra.id)).toBe('COMPLETED')
+      },
+      60_000,
+    )
 
     it('pagada entera con un crédito que después se devolvió (queda en $0, nada devuelto de ella): sigue pendiente, como hoy', async () => {
       const { venueId } = await conCliente()
@@ -2600,6 +2628,46 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       stripeEventId: llave,
       amount: new Prisma.Decimal('578.84'),
     })
+
+    it.each(['sin otro cobro', 'con otro cobro en proceso'])(
+      'una de campaña ya cancelada, con $100 pagados con su saldo y lo de la tarjeta devuelto (%s)',
+      async como => {
+        const venueId = await negocio()
+        const c = await compraDeBasico(venueId, { clasica: true })
+        await aprovisionar(venueId, c.purchaseId)
+        const factura = Object.assign(invoices.get(c.invoiceId), { starting_balance: -10_000, ending_balance: 0, amount_paid: 47_884 })
+        const [pago] = payments.get(c.invoiceId)!
+        pago.amount_paid = 47_884
+        Object.assign(pago.payment.charge, { amount: 47_884, amount_refunded: 47_884 })
+        const movimiento = { customer: factura.customer, currency: 'mxn' }
+        mockMovimientos = [
+          { ...movimiento, type: 'applied_to_invoice', amount: 10_000, ending_balance: 0, invoice: c.invoiceId },
+          { ...movimiento, type: 'adjustment', amount: -10_000, ending_balance: -10_000, invoice: null },
+        ]
+        const conOtro = como.startsWith('con otro')
+        if (conOtro) renovar({ factura, sub: c.sub } as Compra, 'open')
+        cancelada(c)
+        conFacturas(c)
+        if (conOtro)
+          stripe.invoices.voidInvoice = jest
+            .fn()
+            .mockRejectedValue(Object.assign(new Error('cobrando'), { type: 'StripeInvalidRequestError' }))
+        const conciliar = () => reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+        try {
+          await expect(conciliar()).resolves.toMatchObject({ status: conOtro ? 'ENDED' : 'CANCELLED' })
+        } finally {
+          mockMovimientos = []
+        }
+        expect((await contratoDe(c.purchaseId)).endedAt).toBeInstanceOf(Date)
+        // Con el otro cobro en proceso, como hoy: termina su acceso y la compra sigue abierta.
+        expect(await estadoDe(c.purchaseId)).toBe(conOtro ? 'PAID' : 'CANCELLED')
+        expect(await casos(venueId)).toEqual(
+          conOtro ? [] : [{ ...casoDe(`factura-pagada-sin-entregar:${c.invoiceId}`), amount: new Prisma.Decimal('100') }],
+        )
+        if (!conOtro) await expect(conciliar()).rejects.toMatchObject({ code: 'HYBRID_DELIVERY_UNVERIFIED' })
+      },
+      60_000,
+    )
 
     it('refund.failed con la compra ya terminada por esa devolución: abre su caso, uno solo, y sigue terminada', async () => {
       const { venueId } = await conCliente()
@@ -2862,7 +2930,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       ['devuelta entera', HORA + MINUTO, 0],
       ['3 días después de su plazo', HORA + 3 * DIA + MINUTO, 1],
     ])(
-      'si Stripe falla al cancelarla (%s): sigue abierta, y la vuelta siguiente termina',
+      'si Stripe falla al cancelarla (%s): sigue abierta, y cuando contesta, aunque sea un día después, termina',
       async (_, vencioHace, suCaso) => {
         const { venueId } = await conCliente()
         const compra = await comprar(venueId, BASICO_P6)
@@ -2876,7 +2944,14 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
           expect.objectContaining({ purchaseId: compra.id, ...(suCaso ? {} : { stripeSubscriptionId: compra.sub.id }) }),
         )
         expect(await casos(venueId)).toHaveLength(suCaso)
-        expect(await otraVuelta(vencioHace, compra.id)).toMatchObject({ status: 'CANCELLED', lastIssue: null })
+        // Stripe tardó un día en contestar: ya no recuerda la llave de aquel intento, y cancelar se repite igual.
+        const reloj = Date.now
+        jest.spyOn(Date, 'now').mockImplementation(() => reloj() + DIA)
+        try {
+          expect(await otraVuelta(vencioHace, compra.id)).toMatchObject({ status: 'CANCELLED', lastIssue: null })
+        } finally {
+          jest.mocked(Date.now).mockRestore()
+        }
         expect(cancelar).toHaveBeenCalledTimes(2)
         expect(await casos(venueId)).toHaveLength(suCaso)
       },
@@ -3065,6 +3140,23 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         expect(await otraVuelta(HORA + MINUTO, laQueTruena.id, laSiguiente.id)).toMatchObject({ status: 'CANCELLED' })
         expect(await estadoDe(laQueTruena.id)).toBe('PAID')
       }, 60_000)
+
+      it.each(['de campaña', 'que todavía no cumple su plazo'])(
+        'una %s no espera a nadie: ni pide el candado',
+        async cual => {
+          const { venueId } = await conCliente()
+          const deCampana = cual === 'de campaña'
+          const id = deCampana ? (await compraDeBasico(venueId, { clasica: true })).purchaseId : (await comprar(venueId, BASICO_P6)).id
+          if (deCampana) await prisma.hybridPurchase.update({ where: { id }, data: { paymentExpiresAt: new Date(Date.now() - 9 * DIA) } })
+          await conCandadoDeLaEntrega(id, () =>
+            Promise.race([
+              terminarCompraSinEntregar(venueId, id),
+              new Promise((_, no) => setTimeout(() => no(new Error('esperó el candado de la entrega')), 5_000).unref()),
+            ]),
+          )
+        },
+        60_000,
+      )
 
       it('mientras una entrega corre, esta salida la espera: se entrega, y no la cierra', async () => {
         const { venueId } = await conCliente()

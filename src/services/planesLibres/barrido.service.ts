@@ -448,14 +448,20 @@ export async function abrirCasoDeCompraPagadaSinEntregar(venueId: string, purcha
  * nada.
  */
 export async function terminarCompraSinEntregar(venueId: string, purchaseId: string): Promise<void> {
-  await conCandadoDeLaEntrega(purchaseId, async assertLive => {
-    const plazo = Date.now() - MARGEN_DEL_PLAZO_MS
+  const { cerrarIntentoEnLaBase, llevaPlanNuevo } = await import('@/services/launchCampaigns/hybridLifecycle.service')
+  const plazo = Date.now() - MARGEN_DEL_PLAZO_MS
+  const laQueToca = async () => {
     const compra = await prisma.hybridPurchase.findFirst({
       where: { id: purchaseId, venueId, status: { in: COMPRA_SIN_TERMINAR }, paymentExpiresAt: { lte: new Date(plazo) } },
       select: { quote: true, stripeSubscriptionId: true, stripeCustomerId: true, paymentExpiresAt: true, cobroAlVencerId: true },
     })
-    const { cerrarIntentoEnLaBase, llevaPlanNuevo } = await import('@/services/launchCampaigns/hybridLifecycle.service')
-    if (!compra?.paymentExpiresAt || !llevaPlanNuevo(compra.quote)) return
+    return compra && llevaPlanNuevo(compra.quote) ? compra : null
+  }
+  if (!(await laQueToca())) return
+  await conCandadoDeLaEntrega(purchaseId, async assertLive => {
+    // Otra vez, ya con el candado: la entrega pudo terminarla mientras tanto.
+    const compra = await laQueToca()
+    if (!compra?.paymentExpiresAt) return
     const { suscripcion, terminada } = await primeraFacturaSinGuardar(purchaseId, compra.stripeSubscriptionId, compra.stripeCustomerId)
     if (!suscripcion || (!terminada && compra.paymentExpiresAt.getTime() > plazo - DIAS_DEL_CASO * DIA_MS)) return
     // 🔴 Antes de cancelar: a una renovación que sí se entregó y todavía da plan no se le toca.
@@ -562,6 +568,7 @@ export async function cancelarAlCorte(
       const actual = await stripe.subscriptions.retrieve(subscriptionId, {}, STRIPE_DENTRO_DEL_CANDADO)
       return ['canceled', 'incomplete_expired'].includes(actual.status) ? actual : null
     },
+    true,
   )
 }
 

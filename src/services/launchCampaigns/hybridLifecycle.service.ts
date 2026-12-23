@@ -46,7 +46,8 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     }
     const invoice = await readInvoice()
     if (invoice.status === 'paid') {
-      await reconcileHybridInvoice(venueId, purchaseId, invoiceId)
+      const { status } = await reconcileHybridInvoice(venueId, purchaseId, invoiceId)
+      if (status === 'CANCELLED') return { status }
       throw new ConflictError('El pago ya fue confirmado. Estamos entregando tus accesos.', 'HYBRID_ALREADY_PAID')
     }
     await recordedStripeWrite(

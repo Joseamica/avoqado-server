@@ -31,6 +31,8 @@ export async function recordedStripeWrite<P extends object, T extends { id: stri
   request: P,
   perform: (saved: P, idempotencyKey: string, limite: number) => Promise<T>,
   recover: (providerId: string | null) => Promise<T | null>,
+  // Una que no crea nada (cancelar): repetirla no duplica, así que no se rinde al pasar la ventana.
+  sinVentana = false,
 ): Promise<T> {
   const requestHash = hybridHash(request)
   const operation = await prisma.hybridBillingOperation.upsert({
@@ -51,7 +53,7 @@ export async function recordedStripeWrite<P extends object, T extends { id: stri
     }
     // Stripe retains keys for at least 24 hours. A one-hour margin also covers slow calls and clock skew.
     const limite = operation.createdAt.getTime() + VENTANA_PARA_CREAR_MS
-    if (operation.providerId || Date.now() >= limite) throw unknownResult()
+    if (operation.providerId || (!sinVentana && Date.now() >= limite)) throw unknownResult()
     const observed = await perform(operation.request as P, `hybrid:${operation.id}`, limite)
     await prisma.hybridBillingOperation.update({
       where: { id: operation.id },
