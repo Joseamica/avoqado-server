@@ -33,8 +33,9 @@ const defaults: KitchenTicketsReconciliationDependencies = {
 
 /**
  * Etapa 3 del KDS (spec 2026-09-27 §2): la venta o la ronda es la fila durable del «outbox». La escritura que la
- * salda o suma la ronda pone `Order.kitchenPendingAt`; el armado la limpia. Si el proceso murió entre el commit y el
- * armado, este barrido la encuentra y la arma. Mismo patrón que `loyalty-reconciliation.job.ts`.
+ * salda, que suma la ronda o que trae el primer pago de una venta de la app pone `Order.kitchenPendingAt`; el armado la
+ * limpia. Si el proceso murió entre el commit y el armado, este barrido la encuentra y la arma. Mismo patrón que
+ * `loyalty-reconciliation.job.ts`.
  */
 export class KitchenTicketsReconciliationJob {
   private readonly dependencies: KitchenTicketsReconciliationDependencies
