@@ -12,6 +12,7 @@ import request from 'supertest'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '@/mcp/scope'
 import { ofertaVigente, versionQueCobra } from '@/services/billing/planOffer'
+import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
@@ -782,6 +783,36 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
     })
 
     // «Pagar ahora»: la factura de esa renovación, dentro de sus 3 días.
+    expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
+  }, 60_000)
+
+  // Ensayo de la prueba final (H12): con otra predeterminada en su cuenta de Stripe, el mes siguiente volvía a la tarjeta que no pasó.
+  it('2a · … y antes de darle la liga pide que la tarjeta con la que pague se quede para el siguiente cobro; si Stripe falla ahí, la liga sale igual', async () => {
+    const venueId = await negocio()
+    const sub = await suscripcionDelBasico(venueId, enDias(-1))
+    expect(await renovacionRechazada(sub)).toBe(true)
+    mockFactura = { parent: { subscription_details: { subscription: sub } } }
+    // Corre la función de verdad: sólo se espía su cliente de Stripe (el de arriba es el que reciben los demás).
+    const { stripe: suyo } = jest.requireActual<typeof import('@/services/stripe.service')>('@/services/stripe.service')
+    const leer = jest.spyOn(suyo.subscriptions, 'retrieve').mockResolvedValue({
+      id: sub,
+      payment_settings: { save_default_payment_method: 'on_subscription' },
+      latest_invoice: { id: 'in_renovacion', status: 'open', confirmation_secret: { client_secret: 'pi_renovacion_secret_x' } },
+    } as never)
+    let pedido = false
+    const cobro = jest.spyOn(suyo.paymentIntents, 'update').mockImplementation((async () => {
+      await new Promise(listo => setTimeout(listo, 50))
+      pedido = true
+    }) as never)
+
+    expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
+    expect(pedido).toBe(true)
+    expect(leer).toHaveBeenCalledWith(sub, { expand: ['latest_invoice.confirmation_secret'] }, LECTURA_ACOTADA)
+    expect(cobro).toHaveBeenCalledWith('pi_renovacion', { setup_future_usage: 'off_session' }, LECTURA_ACOTADA)
+
+    cobro.mockRejectedValue(new Error('Stripe 503'))
+    expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
+    leer.mockRejectedValue(new Error('Request aborted due to timeout being reached (5000ms)'))
     expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
   }, 60_000)
 
