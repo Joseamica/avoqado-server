@@ -159,7 +159,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "edf24d36bc53d5616b55d1b00d73aca8956a359361b4fecee4a0f1f6171823ba",
+      "sha256": "07443d39e5ff54c6fc3d746068aee7fbad76368feed585d3c439fa4292a6471b",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -271,7 +271,7 @@
       "gateKind": "FEATURE"
     },
     "android/inventario/registrar-merma": {
-      "sha256": "835361e936199f2f290b6f532e756c535894732fbe8fe41348b4859fbfc23f57",
+      "sha256": "1c6a1cb47f7160bad92c3cd106ceb967b7af9c2573e6bf002e1667a6ce48a6ea",
       "requiredPermissions": [
         "inventory:log-waste"
       ]
@@ -412,7 +412,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "cc1ebbcd244109c828c5a7e953f17ee9d413de95d83a7374129bb422b77fa7b2",
+      "sha256": "8632260d9ac2e7c2a3cfb37e630fd8aeaadab42c0d664d335a32bc0cbb3dfeac",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
@@ -1925,7 +1925,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "1709514d383c40016c559fffcd1360f1f1e20895186da44ec448684102989236",
+      "sha256": "8a2cbb4dbffbc4c2af758279b71873eb58462a81efb242a0984e494bb11c16f5",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2037,7 +2037,7 @@
       "gateKind": "FEATURE"
     },
     "windows/inventario/registrar-merma": {
-      "sha256": "4b2ad5f0f6e4a309bcd3a1ca667e030e39d41b39e9883841eda59f002726c78d",
+      "sha256": "d555254bb45f7cfb3d2eb441307f7e041db6219f559618e58b47e8a1ebcdff6c",
       "requiredPermissions": [
         "inventory:log-waste"
       ]
@@ -2175,7 +2175,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/tiempos-cocina-y-liberar": {
-      "sha256": "465759338696be3d55855183aa12914cac01a5233f3ece2d2f770ed70ec6b226",
+      "sha256": "6a187d1beb036972faffa3cfca4af0a535563275092bc4e8acfed0a37f11c597",
       "requiredPermissions": [
         "orders:read",
         "orders:update"
