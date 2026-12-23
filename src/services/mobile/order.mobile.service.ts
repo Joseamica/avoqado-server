@@ -8947,6 +8947,8 @@ export interface PayGiftCardBalanceInput {
   staffId: string
   /** `X-Device-Id`. */
   deviceId: string | null
+  /** Estrellas del cliente (1 a 5); no entra a la huella: un reenvío sin ellas es el mismo cobro. */
+  reviewRating?: number
 }
 
 export interface PayGiftCardBalanceResult {
@@ -9153,6 +9155,7 @@ export async function payGiftCardBalanceOnOrder(
     deviceId: input.deviceId ?? null,
     marcarCocina,
     cliente: order.customer ? { id: order.customer.id, firstName: order.customer.firstName, lastName: order.customer.lastName } : null,
+    reviewRating: input.reviewRating,
   }
 
   let hecho: AbonoConSaldoEnTx
@@ -9235,6 +9238,7 @@ export interface ContextoDeCobroConSaldo {
   cliente: { id: string; firstName: string | null; lastName: string | null } | null
   /** Sólo `pay-new-order` (S2b): la huella del cuerpo, que se guarda en el REDEEM. */
   operationHash?: string
+  reviewRating?: number
 }
 
 type CanjeConSaldo = Array<{ giftCardId: string; amount: Prisma.Decimal; balanceAfter: Prisma.Decimal }>
@@ -9289,6 +9293,7 @@ export async function prepararAbonoConSaldoEnTx(
       method: 'OTHER',
       idempotencyKey: ctx.idempotencyKey,
       isOfflineReplay: false,
+      reviewRating: ctx.reviewRating,
       tender: { resuelto: tenderResuelto },
       canal: CANAL_DEL_COBRO_CON_SALDO,
       // Bajo el candado de la Order y ANTES de que el núcleo reclame el turno: aquí se rechaza todo lo que no puede
@@ -9508,6 +9513,8 @@ export interface PayGiftCardOnNewOrderInput
   deviceId: string | null
   /** Q110: el usuario de la sesión, quien PROCESA el cobro. `staffId` sigue siendo el vendedor de la cuenta (Q76). */
   procesadoPor: string
+  /** Como en `PayGiftCardBalanceInput`: es del cobro y no entra a la huella. */
+  reviewRating?: number
 }
 
 /**
@@ -10111,7 +10118,7 @@ export async function payGiftCardOnNewOrder(
   // La venta como la crearía `POST /orders`, con lo que esta ruta NO acepta puesto por el server: la cuenta nace con la llave
   // del cobro, en línea, sin mesa (las mesas usan `pay-gift-card`) y sin propina de orden (`tip` es la propina DEL COBRO). Mesa,
   // `externalId` e `isOfflineReplay` ya los rechaza el esquema con 400 (`payNewOrderSchema`); pisarlos aquí es la segunda red.
-  const { idempotencyKey: _llave, proof, amount: _monto, tip: _propina, deviceId, procesadoPor, ...datosDeLaVenta } = input
+  const { idempotencyKey: _llave, proof, amount: _monto, tip: _propina, deviceId, procesadoPor, reviewRating, ...datosDeLaVenta } = input
   const venta: CreateOrderInput = {
     ...datosDeLaVenta,
     externalId: llaveDeLaCuentaConSaldo(llave),
@@ -10207,6 +10214,7 @@ export async function payGiftCardOnNewOrder(
             // La cuenta nace con su cliente primario (`orderCustomers`): la lealtad lo lee de ahí; esto es sólo el respaldo.
             cliente: prep.normalizedCustomerId ? { id: prep.normalizedCustomerId, firstName: null, lastName: null } : null,
             operationHash: huella,
+            reviewRating,
           }
           const cobro = await prepararAbonoConSaldoEnTx(tx, ctx, tomada.ahora)
           const abono = await registrarAbonoEnTx(tx, cobro.contexto, cobro.entrada, reconciliationEnabled)
@@ -10302,6 +10310,8 @@ export interface VentaQueCobroLaMaquina<T> {
   procesadoPor: string
   /** Hora física del cierre (para reportes, D93); `null` = desconocida. */
   horaDelCierre: Date | null
+  /** Estrellas del cliente (1 a 5), del carrito congelado. */
+  reviewRating?: number
   /** El turno de la venta (A, ya validado por el servidor con inicio y fin) o, sin turno conocido, `porConciliar` (nunca el vivo). */
   turno: { shiftIdDeLaVenta: string | null; porConciliar: boolean }
   /** Dentro de la MISMA transacción, con el pago ya escrito: el cierre de la máquina. */
@@ -10371,6 +10381,7 @@ export async function venderLoQueCobroLaMaquina<T>(venueId: string, v: VentaQueC
           isOfflineReplay: true,
           ...(v.horaDelCierre ? { horaDelAparato: v.horaDelCierre.getTime() } : {}),
           llegada,
+          reviewRating: v.reviewRating,
           tender: null,
           cashMachineRef: v.referenceCC,
           shiftIdDeLaVenta: v.turno.shiftIdDeLaVenta ?? undefined,

@@ -205,11 +205,15 @@ describe('cobro con saldo · Postgres real', () => {
       tip: D(0),
       staffId,
       deviceId: null,
+      reviewRating: 4,
     }
 
     const a = await payGiftCardBalanceOnOrder(venueId, orderId, pedido)
     const b = await payGiftCardBalanceOnOrder(venueId, orderId, pedido)
     expect(b).toMatchObject({ paymentId: a.paymentId, redeemed: [{ giftCardId: t.id, amount: 300, balanceAfter: 700 }] })
+    // hz:e37ffebf:D4: la calificación nace con el cobro, una sola vez.
+    const resenas = await prisma.paymentEffect.findMany({ where: { paymentId: a.paymentId, kind: 'REVIEW' } })
+    expect(resenas.map(e => e.payload)).toEqual([{ rating: 4, servedById: staffId }])
     expect([a.replay, b.replay]).toEqual([false, true]) // r1 (F9): sólo el primero deja bitácora (C3)
     expect(await saldoDe(t.id)).toBe('700.00')
     await expect(payGiftCardBalanceOnOrder(venueId, orderId, { ...pedido, amount: D(200) })).rejects.toMatchObject({
