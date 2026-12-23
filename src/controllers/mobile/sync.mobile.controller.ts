@@ -15,7 +15,7 @@ import logger from '../../config/logger'
 import { getUserAccess, hasPermission } from '../../services/access/access.service'
 import { operaConTodosLosPermisos } from '../../services/access/marcaBlanca'
 import { customerAttributionActor } from '../../middlewares/customerAttribution.middleware'
-import { autorDeLaFirmaTpv } from '../../security'
+import { autorDeLaOperacion } from '../../services/tpv/firmaDeAutor.service'
 
 const MAX_BATCH = 100
 
@@ -71,12 +71,14 @@ export async function syncIntents(req: Request, res: Response): Promise<void> {
     // hz:14c40593:D7: la terminal sube su cola con la sesión de quien está ADENTRO. Lo que otra persona hizo sin red trae la firma que este
     // SERVIDOR le dio al entrar: se revisa y se registra como suyo. Si ya no es del equipo, queda de quien lo sube (founder, 2 y 3-dic).
     const terminalSerialNumber = req.authContext?.terminalSerialNumber
+    const firmas = new Map<unknown, string | null>()
     const autores = new Map<string, string>()
     const accesos = new Map<string, typeof access>()
-    for (const intent of intents) {
-      const autor = autorDeLaFirmaTpv(intent.firmaDeAutor, { venueId, terminalSerialNumber })
+    for (const { id, firmaDeAutor } of intents) {
+      if (!firmas.has(firmaDeAutor)) firmas.set(firmaDeAutor, await autorDeLaOperacion(firmaDeAutor, { venueId, terminalSerialNumber }))
+      const autor = firmas.get(firmaDeAutor)
       if (!autor || autor === staffId) continue
-      autores.set(intent.id, autor)
+      autores.set(id, autor)
       if (!accesos.has(autor)) accesos.set(autor, await accesoDe(autor))
     }
     const customerActor = intents.some(

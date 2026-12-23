@@ -398,6 +398,9 @@ export const checkPermission = (
     /** hz:1c2e2347:D5: si falta el permiso, `permiso` basta cuando `basta` lo confirma para ESTA petición (p. ej. la comanda de un
      *  pedido ya pagado: basta poder cobrarlo). El permiso pedido sigue siendo el de la ruta: superadmin, PIN y bitácora, igual. */
     otroPermiso?: { permiso: string; basta: (req: Request, venueId: string) => Promise<boolean> }
+    /** hz:14c40593:D7: lo hecho sin red lo sube la terminal con la sesión de quien está adentro. Si a ESA sesión le falta el permiso, basta
+     *  que lo tenga quien lo hizo, comprobado por la ruta (`firmaDeAutor.service.ts`). Un error al preguntarlo es 500, no un «no». */
+    loHizoQuienPuede?: (req: Request, venueId: string) => Promise<boolean>
   } = {},
 ) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
@@ -629,6 +632,15 @@ export const checkPermission = (
           (await opciones.otroPermiso.basta(req, venueId))
         ) {
           logger.info(`checkPermission: '${requiredPermission}' faltaba; basta '${opciones.otroPermiso.permiso}' en esta petición`, {
+            venueId,
+            staffId: authContext.userId,
+            userRole,
+          })
+          return next()
+        }
+
+        if (await opciones.loHizoQuienPuede?.(req, venueId)) {
+          logger.info(`checkPermission: '${requiredPermission}' faltaba a la sesión, pero lo hizo sin red quien sí puede`, {
             venueId,
             staffId: authContext.userId,
             userRole,

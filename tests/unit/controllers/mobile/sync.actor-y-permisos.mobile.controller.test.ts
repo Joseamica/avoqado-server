@@ -302,6 +302,9 @@ describe('replay de la cola de la TERMINAL: lo hecho sin red es de quien lo hizo
     })
     ;(prisma.staff.findUnique as jest.Mock).mockResolvedValue({ firstName: 'Ana', lastName: 'Ruiz' })
   })
+  /** La misma lectura de `staff` contesta el nombre (nota) y el corte de sus sesiones (`concesionCortada`). */
+  const corteDeAna = (corte: { lastPasswordReset?: Date; sessionsRevokedAt?: Date }) =>
+    (prisma.staff.findUnique as jest.Mock).mockResolvedValue({ firstName: 'Ana', lastName: 'Ruiz', ...corte })
   /** La nota se escribe sin hacer esperar la respuesta. */
   const notas = async () => {
     await new Promise(setImmediate)
@@ -421,6 +424,30 @@ describe('replay de la cola de la TERMINAL: lo hecho sin red es de quien lo hizo
     expect(prisma.posSyncIntent.create).not.toHaveBeenCalled()
   })
 
+  it('la firma que Ana recibió DESPUÉS del corte sí vale', async () => {
+    corteDeAna({ sessionsRevokedAt: new Date(Date.now() - 5000) })
+    const { body } = await replay(COCINA, [conFirma('d7-tras-corte', firmaDe(CAJERA_A))], SERIAL)
+    expect(body.data?.[0]).toMatchObject({ status: 'ACKED' })
+  })
+
+  it('un error de la base al leer ese corte también es transitorio (500), no un rechazo', async () => {
+    ;(prisma.staff.findUnique as jest.Mock).mockRejectedValue(new Error("Can't reach database server"))
+    const { status } = await replay(COCINA, [conFirma('d7-corte-infra', firmaDe(CAJERA_A))], SERIAL)
+    expect(status).toBe(500)
+    expect(prisma.posSyncIntent.create).not.toHaveBeenCalled()
+  })
+
+  it('un lote de una sola persona lee su corte una vez, no una por operación', async () => {
+    const firma = firmaDe(CAJERA_A)
+    await replay(
+      COCINA,
+      [1, 2, 3].map(n => conFirma(`d7-lote-corte-${n}`, firma, { seq: n })),
+      SERIAL,
+    )
+    const lecturasDelCorte = (prisma.staff.findUnique as jest.Mock).mock.calls.filter(([q]) => q.select?.sessionsRevokedAt)
+    expect(lecturasDelCorte).toHaveLength(1)
+  })
+
   describe('una firma que no vale se ignora: todo queda como antes, con quien está adentro', () => {
     const secreto = process.env.ACCESS_TOKEN_SECRET as string
     const token = {
@@ -463,6 +490,34 @@ describe('replay de la cola de la TERMINAL: lo hecho sin red es de quien lo hizo
       expect(status).toBe(200)
       expect(body.data?.[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
       expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['Ana cerró sus sesiones en todos sus dispositivos', { sessionsRevokedAt: new Date(Date.now() + 1000) }],
+      ['Ana cambió su contraseña', { lastPasswordReset: new Date(Date.now() + 1000) }],
+    ])('es anterior a que %s', async (_caso, corte) => {
+      const firma = firmaDe(CAJERA_A)
+      corteDeAna(corte)
+      const { status, body } = await replay(COCINA, [conFirma('d7-cortada', firma)], SERIAL)
+      expect(status).toBe(200)
+      expect(body.data?.[0]).toMatchObject({ status: 'REJECTED', errorCode: 'PERMISSION_DENIED' })
+    })
+
+    it('tiene más de 60 días', async () => {
+      const firma = firmaDe(CAJERA_A)
+      const enDias = (dias: number) => jest.spyOn(Date, 'now').mockReturnValue(new Date().getTime() + dias * 86_400_000)
+      try {
+        enDias(59)
+        expect((await replay(COCINA, [conFirma('d7-59-dias', firma)], SERIAL)).body.data?.[0]).toMatchObject({ status: 'ACKED' })
+        jest.restoreAllMocks()
+        enDias(61)
+        expect((await replay(COCINA, [conFirma('d7-61-dias', firma)], SERIAL)).body.data?.[0]).toMatchObject({
+          status: 'REJECTED',
+          errorCode: 'PERMISSION_DENIED',
+        })
+      } finally {
+        jest.restoreAllMocks()
+      }
     })
 
     it('una sesión que no es de terminal (POS, panel) no puede usarla', async () => {
