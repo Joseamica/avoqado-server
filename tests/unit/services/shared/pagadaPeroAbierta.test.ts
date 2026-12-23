@@ -25,7 +25,7 @@ describe('criterio SQL «pagada pero abierta»', () => {
     // El alias manda de verdad: con otro alias, el criterio habla de ESA tabla y de ninguna otra.
     const conAlias = criterioPagadaPeroAbiertaSql('x')
     expect(conAlias).toMatch(/x\.status NOT IN \('COMPLETED', ?'CANCELLED', ?'DELETED'\)/)
-    expect(conAlias).not.toMatch(/o\.status/)
+    expect(conAlias).not.toMatch(/\bo\.status/)
   })
 
   it('exige al menos un cobro REGULAR o FAST positivo; la suma ignora el tipo salvo REFUND', () => {

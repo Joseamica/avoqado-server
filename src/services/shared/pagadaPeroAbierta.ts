@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
+import { sqlNoEsperaLlegada, type ColumnaDeOrden } from '../online-ordering/alLlegar/visibilidad'
 import { DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { BUSINESS_DAY_START_HOUR } from './cashDrawerAutoClose'
 import { utcTs } from '../../utils/sqlDates'
@@ -108,7 +109,9 @@ export function baseQueDebeCubrirseSql(alias = 'o'): string {
  *  - asimetría deliberada con `type` NULL: la puerta del EXISTS lo RECHAZA (un NULL no
  *    entra en un `IN (...)`) pero la suma sí lo CUENTA (`IS DISTINCT FROM` conserva los
  *    NULL). Es el lado conservador: un tipo desconocido no basta para declarar cobrada una
- *    orden, pero tampoco se ignora al sumar lo que ya entró.
+ *    orden, pero tampoco se ignora al sumar lo que ya entró;
+ *  - la pagada con tarjeta que espera a que ella llegue (hz:be9ff982:D1) la cierra su propio cobro, sin vale ni comanda: aquí no se
+ *    toca hasta «Ya llegó».
  *
  * `alias` es texto de confianza (código propio), nunca entrada de usuario: se interpola
  * sin parametrizar y acaba dentro de un `$queryRawUnsafe`.
@@ -123,7 +126,8 @@ export function criterioPagadaPeroAbiertaSql(alias = 'o'): string {
         AND p.type IN ('REGULAR', 'FAST') AND p.amount > 0
     ) OR (${pedidoDePlataformaPagadoYAceptadoSql(o)}
       AND ${o}.total = 0 AND ${o}."remainingBalance" = 0 AND (${baseQueDebeCubrirseSql(o)}) = 0))
-    AND ${pagadoQueCubreSql(o)} >= ${baseQueDebeCubrirseSql(o)} - 0.01`
+    AND ${pagadoQueCubreSql(o)} >= ${baseQueDebeCubrirseSql(o)} - 0.01
+    AND ${sqlNoEsperaLlegada(`${o}.id` as ColumnaDeOrden).sql}`
 }
 
 /**

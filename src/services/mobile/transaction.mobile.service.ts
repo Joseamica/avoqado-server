@@ -33,6 +33,8 @@ import {
   isReservationPrepaymentTenderKind,
 } from '../reservation/reservationPrepaymentPredicates'
 import { exchangeDetailFields } from '../exchanges/exchangeDetail'
+import { NO_RETENIDA_HASTA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
+import { marcasDeRetenida, retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 import { tiemposDeLaVenta } from './tiemposDeLaVenta'
 import { opcionDeSaldoAFavor, saldosAFavorDeReembolsos } from '../storeCredit/storeCreditRefund.service'
 import { esDevolucionASaldoAFavor, esMedioDeSaldoAFavor } from '../fiscal/fiscalScope'
@@ -48,6 +50,8 @@ export interface MobileTransactionFilters {
    * Opcional: las apps viejas no lo mandan y paginan por número como siempre.
    */
   despuesDe?: string
+  /** hz:be9ff982:D1 — la caja conoce las pagadas que se preparan al llegar (`pideLosPagados`). Sin esto no recibe las que nunca llegaron. */
+  pagadosAlLlegar?: boolean
 }
 
 /**
@@ -69,6 +73,7 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
     status: {
       notIn: ['PENDING', 'FAILED'] as TransactionStatus[],
     },
+    ...(filters?.pagadosAlLlegar ? {} : { order: NO_RETENIDA_HASTA_LLEGADA }),
   }
 
   if (filters) {
@@ -131,6 +136,9 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
         tenderType: { select: { systemKind: true } },
         order: {
           select: {
+            id: true,
+            source: true,
+            paymentStatus: true,
             orderNumber: true,
             // D4 (mesas40): la reimpresión dice «Mesa N» / «Para llevar» como el ticket del cobro.
             type: true,
@@ -160,6 +168,12 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
     venueId,
     payments.filter(p => esMedioDeSaldoAFavor(p.tenderType?.systemKind)).map(p => p.id),
   )
+  const marca = await marcasDeRetenida(
+    prisma,
+    venueId,
+    payments.map(p => p.order),
+    new Date(),
+  )
 
   return {
     data: payments.map(p => ({
@@ -187,6 +201,8 @@ export async function getTransactions(venueId: string, page: number, pageSize: n
       esPagadoEnLinea: isReservationPrepaymentTenderKind(p.tenderType?.systemKind),
       // Aditivo (saldo a favor): sólo en la devolución a saldo; «Devuelto con: Saldo a favor (nombre)».
       ...reimpresionDeSaldo(saldos.get(p.id)),
+      // Aditivo: su comanda todavía no se ofrece, como en el detalle de la cuenta.
+      ...marca(p.order?.id),
     })),
     meta: {
       total,
@@ -209,11 +225,16 @@ const toCents = (pesos: unknown): number => Math.round(Number(pesos ?? 0) * 100)
 /**
  * Get full transaction detail with order items.
  */
-export async function getTransactionDetail(venueId: string, paymentId: string) {
+export async function getTransactionDetail(
+  venueId: string,
+  paymentId: string,
+  caja: Pick<MobileTransactionFilters, 'pagadosAlLlegar'> = {},
+) {
   const payment = await prisma.payment.findFirst({
     where: {
       id: paymentId,
       venueId,
+      ...(caja.pagadosAlLlegar ? {} : { order: NO_RETENIDA_HASTA_LLEGADA }),
     },
     select: {
       id: true,
@@ -249,6 +270,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       order: {
         select: {
           status: true,
+          source: true,
           paymentStatus: true,
           customerId: true,
           customerName: true,
@@ -301,6 +323,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     throw new NotFoundError(`Payment con ID ${paymentId} no encontrado`)
   }
 
+  const retenida = payment.order && (await retenidaHastaSuHora(prisma, { ...payment.order, id: payment.orderId, venueId }, new Date()))
   const { fields, itemExtras } = await exchangeDetailFields(prisma, venueId, paymentId)
   const tiempos = await tiemposDeLaVenta(venueId, payment.order?.items ?? [])
   const nombresDeCombos = await nombresDeLosCombos(prisma, payment.order?.items ?? [])
@@ -406,6 +429,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
     tableNumber: payment.order?.table?.number ?? null,
     // Aditivo (fichas de barra): la reimpresión dice «Juan» como el recibo del cobro (mismo texto que cocina y el detalle de la orden).
     etiqueta: payment.order ? etiquetaDeFicha(payment.order) : null,
+    // Aditivo: su comanda todavía no se ofrece, como en el detalle de la cuenta.
+    ...(retenida ? { retenidaHastaLlegada: true as const } : {}),
     remainingRefundable,
     remainingRefundableSale,
     remainingRefundableTip,

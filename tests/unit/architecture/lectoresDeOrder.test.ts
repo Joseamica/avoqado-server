@@ -9,7 +9,6 @@
  * - `OPERATIVO: <porqué>` / `INVENTARIO: <porqué>`: no la ve hasta que llega; su código NOMBRA la regla (no basta un import).
  * - `CUBIERTO: <qué otra condición lo protege>`: es operativo, pero otra condición suya ya la deja fuera.
  * - `NO-APLICA: <porqué>`: no puede toparse con ella, o la lee por id sin enseñarla ni prepararla.
- * - `PENDIENTE: <tarea y qué falta>`: operativo sin cubrir todavía; la prueba lo deja pasar, pero lo imprime.
  *
  * Los archivos MIXTOS se clasifican por función. Si esta prueba falla, un archivo empezó (o dejó) de leer cuentas: decide y anótalo.
  *
@@ -25,9 +24,9 @@ const SRC = path.resolve(__dirname, '../../../src')
 const LEE_CUENTAS = [/\.order\s*\.\s*(findMany|count|aggregate|groupBy)\s*\(/g, /\b(FROM|JOIN)\s+"Order"(?!\w)/g]
 /** Los nombres de la regla, y la llamada (no la declaración) a las dos funciones que ya la traen dentro, también revisadas. */
 const NOMBRA_LA_REGLA =
-  /\b(NO_ESPERA_LLEGADA|sqlNoEsperaLlegada|esperaLlegada|NO_RETENIDA_HASTA_LLEGADA|comandaRetenida|sqlLlegadaDeLaVenta)\b|\bretenidaHastaLlegada\(|(?<!function )\b(openOrdersWhere|retenidaHastaSuHora)\(/
+  /\b(NO_ESPERA_LLEGADA|sqlNoEsperaLlegada|esperaLlegada|NO_RETENIDA_HASTA_LLEGADA|comandaRetenida|sqlLlegadaDeLaVenta|sqlDebeSuVale)\b|\bretenidaHastaLlegada\(|(?<!function )\b(openOrdersWhere|retenidaHastaSuHora)\(/
 
-type Decision = `${'FINANCIERO' | 'OPERATIVO' | 'INVENTARIO' | 'CUBIERTO' | 'NO-APLICA' | 'PENDIENTE'}: ${string}`
+type Decision = `${'FINANCIERO' | 'OPERATIVO' | 'INVENTARIO' | 'CUBIERTO' | 'NO-APLICA'}: ${string}`
 type Inventario = Record<string, Decision | Record<string, Decision>>
 
 const LECTORES: Inventario = {
@@ -41,7 +40,7 @@ const LECTORES: Inventario = {
   'jobs/giftCardReconciliation.job.ts': 'FINANCIERO: ventas de tarjetas de regalo y paquetes',
   'jobs/kitchen-tickets-reconciliation.job.ts': 'CUBIERTO: por `kitchenPendingAt`, y el autor de comandas frena todo AWAITING_ARRIVAL',
   'jobs/loyalty-reconciliation.job.ts': 'FINANCIERO: puntos y sellos de lo pagado',
-  'jobs/money-integrity-watchdog.job.ts': 'PENDIENTE: Task 7 · «orden sin vale» no debe marcar la que espera o se devolvió sin llegar',
+  'jobs/money-integrity-watchdog.job.ts': 'INVENTARIO: «orden sin vale» no marca la que espera ni la devuelta que nunca llegó',
   'jobs/nightly-sales-summary.job.ts': 'FINANCIERO: el correo de ventas del día',
   'jobs/nightly-upsell-rules.job.ts': 'FINANCIERO: qué se vende junto',
   'jobs/playtelecomEventSimReassignment.job.ts': 'NO-APLICA: ventas de artículos con número de serie',
@@ -133,11 +132,11 @@ const LECTORES: Inventario = {
   'services/mobile/areaTicketV7.mobile.service.ts': 'NO-APLICA: cuentas con vale de área',
   'services/mobile/comandaCancelada.mobile.service.ts': 'NO-APLICA: comandas que ya existen',
   'services/mobile/end-of-day.mobile.service.ts':
-    'PENDIENTE: Task 7 · mientras el banco confirma cuenta como cuenta abierta y frena el cierre del día',
+    'OPERATIVO: las cuentas abiertas que frenan el cierre del día; tampoco mientras el banco confirma',
   'services/mobile/kdsCapacidades.ts': 'NO-APLICA: comandas que ya existen',
   'services/mobile/kdsOutOfStock.mobile.service.ts': 'NO-APLICA: sólo pedidos de reparto de terceros',
   'services/mobile/order.mobile.service.ts': {
-    listOrders: 'PENDIENTE: Task 7 · hoy excluye la tarjeta sin cobrar; ya cobrada, hay que esconderla a la caja vieja',
+    listOrders: 'OPERATIVO: «Pedidos», con reimpresión; se le esconde a la caja que no la conoce y a las demás se les marca',
     cancelOrderInTransaction: 'NO-APLICA: una cuenta por id, para cancelarla',
   },
   'services/mobile/stockCountBase.ts': 'INVENTARIO: la hora en que salió la mercancía',
@@ -171,7 +170,7 @@ const LECTORES: Inventario = {
   'services/shared/ligaDeClienteEnVenta.ts': 'NO-APLICA: la clienta de una venta, por id',
   'services/shared/loyaltyOnLateCustomer.ts': 'FINANCIERO: puntos y sellos de lo pagado',
   'services/shared/lugarEsperado.ts': 'NO-APLICA: cuentas con mesa, por id',
-  'services/shared/pagadaPeroAbierta.ts': 'PENDIENTE: Task 7 · el barrido de pagadas abiertas no debe cerrar una que espera',
+  'services/shared/pagadaPeroAbierta.ts': 'OPERATIVO: el barrido de pagadas abiertas no cierra una que espera',
   'services/shared/paymentShiftClaim.ts': 'FINANCIERO: el turno de un cobro',
   'services/shared/puntosAlReembolsar.ts': 'FINANCIERO: puntos de lo devuelto',
   'services/shared/tableOrderLock.ts': 'NO-APLICA: cuentas con mesa',
@@ -204,12 +203,12 @@ const A_MANO: Record<string, Decision> = {
   'services/dashboard/openOrders.service.ts#openOrdersWhere':
     'OPERATIVO: la definición de «cuenta abierta»; listOpenOrdersBrief sólo la llama',
   'services/dashboard/salesSummaryPoblacion.ts#sqlEsCuenta':
-    'PENDIENTE: Task 7 · es FINANCIERO, pero mientras el banco confirma (CAPTURING) no debe contarla en «Sin cobrar»',
+    'FINANCIERO: qué cuenta es venta o está «Sin cobrar»; mientras el banco confirma, ninguna de las dos',
   'services/mobile/order.mobile.service.ts#getOrder': 'OPERATIVO: el detalle de la caja, con «Reimprimir comanda»',
-  'services/tpv/order.tpv.service.ts#getOrder': 'PENDIENTE: Task 7 · el detalle de la terminal, con reimpresión',
-  'services/mobile/transaction.mobile.service.ts#getTransactions': 'PENDIENTE: Task 7 · historial de la caja, con reimpresión',
-  'services/mobile/transaction.mobile.service.ts#getTransactionDetail': 'PENDIENTE: Task 7 · historial de la caja, con reimpresión',
-  'services/tpv/payment.tpv.service.ts#getPayments': 'PENDIENTE: Task 7 · historial de la terminal, con reimpresión',
+  'services/tpv/order.tpv.service.ts#getOrder': 'OPERATIVO: el detalle de la terminal, con reimpresión',
+  'services/mobile/transaction.mobile.service.ts#getTransactions': 'OPERATIVO: historial de la caja, con reimpresión',
+  'services/mobile/transaction.mobile.service.ts#getTransactionDetail': 'OPERATIVO: historial de la caja, con reimpresión',
+  'services/tpv/payment.tpv.service.ts#getPayments': 'OPERATIVO: historial de la terminal, con reimpresión',
   'services/online-ordering/printClaim.service.ts': 'CUBIERTO: AWAITING_ARRIVAL no es un estado que se imprima',
   'services/online-ordering/inbox.service.ts': 'CUBIERTO: la bandeja lista por estado, sin AWAITING_ARRIVAL de tarjeta',
 }
@@ -333,12 +332,10 @@ describe('hz:be9ff982:D1 — todo lector de cuentas decide qué hace con una pag
     ])
   })
 
-  it('lo PENDIENTE se imprime para que nadie lo dé por hecho', () => {
+  it('cada decisión dice su porqué', () => {
     const planas = Object.entries({ ...LECTORES, ...A_MANO }).flatMap(
       ([rel, d]): Array<[string, string]> => (typeof d === 'string' ? [[rel, d]] : Object.entries(d).map(([fn, v]) => [`${rel}#${fn}`, v])),
     )
-    const pendientes = planas.filter(([, d]) => d.startsWith('PENDIENTE:'))
-    if (pendientes.length) console.warn(`Pagada al llegar — lectores pendientes:\n${pendientes.map(([r, d]) => `- ${r}: ${d}`).join('\n')}`)
     expect(planas.every(([, d]) => /^[A-Z-]+: \S/.test(d))).toBe(true)
   })
 })

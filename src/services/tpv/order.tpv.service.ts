@@ -19,6 +19,7 @@ import {
 import logger from '../../config/logger'
 import socketManager from '../../communication/sockets'
 import { NO_ES_FOLIO_POR_PAGAR } from '../online-ordering/constants'
+import { retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 import { SocketEventType } from '../../communication/sockets/types'
 import { serializedInventoryService } from '../serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../serialized-inventory/simRegistration.service'
@@ -442,7 +443,11 @@ export async function getOrder(
 
   logger.info(`🔍 [GET ORDER] paidItemIds: ${paidItemIds.length > 0 ? paidItemIds.join(', ') : 'none'}`)
 
-  const [tarjeta, cobrado] = await Promise.all([conOrigenes(tarjetaParaLaTerminal(order), venueId, order), cobradoParaLaTerminal(order)])
+  const [tarjeta, cobrado, retenida] = await Promise.all([
+    conOrigenes(tarjetaParaLaTerminal(order), venueId, order),
+    cobradoParaLaTerminal(order),
+    retenidaHastaSuHora(prisma, order, new Date()),
+  ])
 
   return {
     ...flattenedOrder,
@@ -457,6 +462,8 @@ export async function getOrder(
     lastSplitType, // 🆕 For split type restriction in Android UI
     paidItemIds, // 🆕 For SplitByProduct screen to show paid items as disabled
     tarjeta,
+    // Aditivo, como en el POS: su comanda todavía no se ofrece. Aquí sólo puede ser de salida: con tarjeta en línea ya se negó arriba.
+    ...(retenida ? { retenidaHastaLlegada: true as const } : {}),
   }
 }
 

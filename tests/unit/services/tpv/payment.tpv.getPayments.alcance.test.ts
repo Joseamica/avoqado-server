@@ -4,6 +4,7 @@
  */
 import { prismaMock } from '../../../__helpers__/setup'
 import { getPayments } from '@/services/tpv/payment.tpv.service'
+import { NO_RETENIDA_HASTA_LLEGADA } from '@/services/online-ordering/alLlegar/visibilidad'
 import { wherePagosVisibles } from '@/services/shared/alcanceDeHistorial'
 
 const PROPIO = { todo: false as const, staffId: 'cstaffaaaaaaaaaaaaaaaaaaa' }
@@ -33,9 +34,15 @@ it('🔴 sin el permiso, pedir los cobros de otra persona no amplía nada: se su
   expect(where.AND).toEqual([wherePagosVisibles(PROPIO)])
 })
 
-it('con el permiso, la lista es la de hoy', async () => {
-  await getPayments('venue-1', 10, 1, { alcance: { todo: true } })
+it('con el permiso, la lista es la de hoy; a la terminal que no conoce las pagadas al llegar (hz:be9ff982:D1) sólo se le esconden ésas', async () => {
+  await getPayments('venue-1', 10, 1, { alcance: { todo: true }, pagadosAlLlegar: true })
   expect(whereDeLaLista()).toEqual({ venueId: 'venue-1' })
+  ;(prismaMock.payment.findMany as jest.Mock).mockClear()
+  await getPayments('venue-1', 10, 1, { alcance: { todo: true } })
+  expect(whereDeLaLista()).toEqual({ venueId: 'venue-1', order: NO_RETENIDA_HASTA_LLEGADA })
+  // Sin cobros a la vista, el diagnóstico tampoco cuenta ni fecha los escondidos.
+  expect((prismaMock.payment.count as jest.Mock).mock.calls.at(-1)[0].where).toEqual(whereDeLaLista())
+  expect((prismaMock.payment.findFirst as jest.Mock).mock.calls.at(-1)[0].where).toEqual(whereDeLaLista())
 })
 
 it('🔴 sin el permiso y sin cobros propios, la respuesta no trae el total ni la fecha de los cobros de la sucursal', async () => {

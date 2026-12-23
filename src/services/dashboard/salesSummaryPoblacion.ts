@@ -7,6 +7,7 @@
  * `o` es el alias de la fila de `Order`: `"Order"` (sin alias) u `o`. Texto de confianza (código propio), nunca entrada de usuario.
  */
 import { sqlOrdenSinTarjetasTexto } from '@/services/giftCards/giftCardMarks'
+import { sqlFilaEsperaLlegada } from '@/services/online-ordering/alLlegar/visibilidad'
 import { sqlImpuestoQueSeCobraAparte } from '@/services/shared/orderBalance'
 import { pagadoQueCubreSql } from '@/services/shared/pagadaPeroAbierta'
 
@@ -46,7 +47,8 @@ export function sqlCuentaCobrada(o: AliasDeOrden): string {
  *    plataforma ya lo haya pagado: ese dinero se revierte si el negocio lo rechaza;
  *  - el kiosco legacy (abandonado, `OrderSource.KIOSK`) y el pedido en línea por aceptar (`PENDING_ACCEPTANCE`: «Mi equipo» sin
  *    aceptar, el apartado con tarjeta y el folio por pagar de la tienda híbrida, «A» del coordinador del 23-nov), salvo que ya se
- *    hayan cobrado en el negocio (entonces son venta, como todo lo cobrado);
+ *    hayan cobrado en el negocio (entonces son venta, como todo lo cobrado); igual el de tarjeta que se prepara al llegar mientras el
+ *    banco confirma (hz:be9ff982:D1; no el de salida, que comparte el estado);
  *  - el pedido en línea vencido, rechazado o cancelado que sigue `PENDING` sin dinero neto (R44: el folio vencido con su abono
  *    devuelto). Con dinero —también sólo propina— sí: vuelve a ser cobrable en «Cuentas abiertas» (Codex B3 r2 #3, r3 F4);
  *  - la orden testigo de un cobro con cripto que no se completó (`b4bit`: sin renglones) y no está cobrada. Sin renglones por otra
@@ -56,7 +58,7 @@ export function sqlCuentaCobrada(o: AliasDeOrden): string {
 export function sqlEsCuenta(o: AliasDeOrden): string {
   const cobrada = sqlCuentaCobrada(o)
   // El estado de su pedido en línea, leído UNA vez: 0 = por aceptar, 1 = vencido/rechazado/cancelado, 2 = vivo o sin pedido en línea.
-  const pedidoEnLinea = `COALESCE((SELECT CASE WHEN oo.status = 'PENDING_ACCEPTANCE' THEN 0 WHEN oo.status IN ('EXPIRED', 'REJECTED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF') THEN 1 ELSE 2 END FROM "OnlineOrder" oo WHERE oo."orderId" = ${o}.id), 2)`
+  const pedidoEnLinea = `COALESCE((SELECT CASE WHEN oo.status = 'PENDING_ACCEPTANCE' OR ${sqlFilaEsperaLlegada('oo')} THEN 0 WHEN oo.status IN ('EXPIRED', 'REJECTED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF') THEN 1 ELSE 2 END FROM "OnlineOrder" oo WHERE oo."orderId" = ${o}.id), 2)`
   // Dinero neto que entró (importe y propina, sin lo que una devolución de abono volvió a deber).
   const conDinero = `(SELECT COALESCE(SUM(CASE WHEN pn.type = 'REFUND' THEN -(ABS(COALESCE(pn."reopenedAmount", 0)) + ABS(COALESCE(pn."reopenedTipAmount", 0))) ELSE pn.amount + pn."tipAmount" END), 0) FROM "Payment" pn WHERE pn."orderId" = ${o}.id AND pn.status = 'COMPLETED') > 0`
   const testigoDeCripto = `NOT EXISTS (SELECT 1 FROM "OrderItem" oi WHERE oi."orderId" = ${o}.id) AND EXISTS (SELECT 1 FROM "Payment" px WHERE px."orderId" = ${o}.id AND px.method = 'CRYPTOCURRENCY' AND px.status <> 'COMPLETED')`

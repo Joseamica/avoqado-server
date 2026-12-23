@@ -2,7 +2,7 @@ import { OnlineOrderStatus, OrderSource, PaymentStatus, type Prisma } from '@pri
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { comandaRetenida, esperaLlegada } from '../alLlegar/visibilidad'
 import { salidaALaVista, type SalidaALaVista } from './proyeccion'
-import { esperaSuHora, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
+import { esperaSuHora, esperasDeSalida, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): en qué va, para quien lo mira, un pedido de salida que todavía no sale a la barra. Trae `salida` si está
@@ -50,6 +50,22 @@ export function paraElla(
   }
 }
 
+type VentaDeLaCaja = { id: string; source: OrderSource; paymentStatus: PaymentStatus }
+
+const LO_QUE_DECIDE = {
+  id: true,
+  venueId: true,
+  orderId: true,
+  status: true,
+  salidaDeReservaId: true,
+  arrivedAt: true,
+  pickupDeadlineAt: true,
+} satisfies Prisma.OnlineOrderSelect
+
+/** El de salida ya pagado y todavía sin aceptar: espera sólo si no le toca (`tocaAlPagar`), y eso se lee aparte. */
+const pagadaSinAceptar = (p: { status: OnlineOrderStatus; salidaDeReservaId: string | null }, pago: PaymentStatus) =>
+  !!p.salidaDeReservaId && p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(pago)
+
 /**
  * ¿Esta venta es de un pedido ya pagado que todavía espera la hora de su clase, o de uno pagado con tarjeta que se prepara al llegar y nunca
  * llegó (hz:be9ff982:D1)? Lo pregunta su detalle en «Pedidos»: ahí «Reimprimir comanda» arma el papel en el aparato, sin pedirle permiso al
@@ -58,13 +74,13 @@ export function paraElla(
  */
 export async function retenidaHastaSuHora(
   db: Prisma.TransactionClient,
-  venta: { id: string; venueId: string; source: OrderSource; paymentStatus: PaymentStatus },
+  venta: VentaDeLaCaja & { venueId: string },
   ahora: Date,
 ): Promise<{ aviso?: string } | null> {
   if (venta.source !== OrderSource.WEB) return null
   const p = await db.onlineOrder.findFirst({
     where: { orderId: venta.id, venueId: venta.venueId },
-    select: { id: true, venueId: true, orderId: true, status: true, salidaDeReservaId: true, arrivedAt: true, pickupDeadlineAt: true },
+    select: LO_QUE_DECIDE,
   })
   if (!p) return null
   if (!p.salidaDeReservaId) {
@@ -73,10 +89,31 @@ export async function retenidaHastaSuHora(
     // Mientras el banco confirma el cargo todavía no está pagado: no se dice.
     return { aviso: esVentaCerrada(venta.paymentStatus) ? 'Pagado: se prepara cuando llegue' : 'Se prepara cuando llegue' }
   }
-  const espera =
-    comandaRetenida(p) ||
-    (p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(venta.paymentStatus) && (await esperaSuHora(db, p, ahora)))
+  const espera = comandaRetenida(p) || (pagadaSinAceptar(p, venta.paymentStatus) && (await esperaSuHora(db, p, ahora)))
   return espera ? { aviso: 'Para la salida de su clase: todavía no se prepara' } : null
+}
+
+/**
+ * Lo mismo para una página del historial: el campo `retenidaHastaLlegada` de cada renglón, por id de cuenta. Una lectura por página (y las
+ * dos de `esperasDeSalida` si hay salidas sin aceptar), sólo si trae ventas de la tienda en línea.
+ */
+export async function marcasDeRetenida(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  ventas: Array<VentaDeLaCaja | null>,
+  ahora: Date,
+): Promise<(orderId: string | null | undefined) => { retenidaHastaLlegada?: true }> {
+  const pagos = new Map(ventas.flatMap(v => (v?.source === OrderSource.WEB ? [[v.id, v.paymentStatus] as const] : [])))
+  const pedidos = pagos.size
+    ? await db.onlineOrder.findMany({ where: { orderId: { in: [...pagos.keys()] }, venueId }, select: LO_QUE_DECIDE, take: pagos.size })
+    : []
+  const sinAceptar = pedidos.filter(p => !p.arrivedAt && pagadaSinAceptar(p, pagos.get(p.orderId)!))
+  const esperas = await esperasDeSalida(db, sinAceptar)
+  const retenidas = new Set([
+    ...pedidos.filter(comandaRetenida).map(p => p.orderId),
+    ...sinAceptar.filter(p => !tocaAlPagar(esperas.get(p.id)!, ahora)).map(p => p.orderId),
+  ])
+  return orderId => (orderId && retenidas.has(orderId) ? { retenidaHastaLlegada: true } : {})
 }
 
 /**
