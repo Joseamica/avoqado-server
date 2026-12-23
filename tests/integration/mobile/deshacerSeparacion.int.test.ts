@@ -363,7 +363,7 @@ describe('«Deshacer separación»: la pareja exacta, una vez', () => {
     await payCashOrder(m.venueId, nueva, { amount: 5000, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
     await expect(deshacer(m, nueva)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La cuenta origen ya tiene pagos; no se puede fusionar',
+      message: 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.',
     })
   })
 

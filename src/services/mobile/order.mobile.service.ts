@@ -6195,7 +6195,7 @@ export async function mergeOrdersInTransaction(
     }
     // D3 (Codex r4 #1): también con un cobro registrado que la cabecera aún no refleja (las dos, bajo el candado de arriba).
     if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL' || (await abonoDeLaCuentaEnTx(tx, venueId, order))) {
-      throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar`)
+      throw new BadRequestError(`La cuenta ${label} ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.`)
     }
   }
   // 🔴 R14-1 (founder, 17-oct): ni la venta de vales se junta en otra (su sesión quedaba huérfana y sus renglones fuera de su vale) ni
