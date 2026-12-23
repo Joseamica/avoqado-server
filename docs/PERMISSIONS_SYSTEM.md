@@ -726,9 +726,12 @@ recibe un token de **un solo uso, 60 s, atado a ese permiso y ese venue**, y rei
 
   | Acción                             | Qué pasó                                                                                                           |
   | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-  | `PERMISSION_OVERRIDE_USED`         | Se autorizó y se ejecutó. `data.authorizedByStaffVenueId` = quién autorizó.                                        |
+  | `PERMISSION_OVERRIDE_USED`         | Se autorizó y se ejecutó. `data.authorizedByStaffVenueId` = quién autorizó. Excepción abajo.                       |
   | `PERMISSION_OVERRIDE_INSUFFICIENT` | El PIN existe pero tampoco trae ese permiso. Señal clásica de que alguien está probando el código de un compañero. |
   | `PERMISSION_OVERRIDE_REJECTED`     | Token vencido, reusado, de otro permiso o de otro venue.                                                           |
+
+  🔴 Excepción de `PERMISSION_OVERRIDE_USED`: con `entity: 'Order'` y `data.operationKey` = `cuenta:cobrar-ajena:<orderId>` sólo quiere
+  decir que se **autorizó** cobrar esa cuenta de otra persona. No dice que se cobró, y vale para todos los pagos de esa cuenta.
 
   (`PERMISSION_DENIED` sigue siendo la denegación normal, sin intento de PIN.)
 

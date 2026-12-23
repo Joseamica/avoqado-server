@@ -116,7 +116,7 @@ import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
-import { llaveDeCancelarCuenta, llaveDeCortesia, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { llaveDeCancelarCuenta, llaveDeCargo, llaveDeCortesia, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
 import {
   centavosDeLaVenta,
   llaveDeCancelarVentaDeTarjetas,
@@ -4043,7 +4043,8 @@ router.post(
   authenticateTokenMiddleware,
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:update'),
+  autorizacionUuid,
+  conAutorizacionAtada(['orders:update'], req => llaveDeCargo(req.params.orderId, req.body?.serviceChargeId, req.body?.hastaCentavos)),
   checkTableOwnership('order'),
   serviceChargeMobileController.applyServiceCharge,
 )

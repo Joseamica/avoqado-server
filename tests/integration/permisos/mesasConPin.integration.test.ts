@@ -5,7 +5,10 @@
  * gerente y a los centavos que regala como máximo. Se gasta, y la bitácora `ORDER_COMPED` con quién autorizó se escribe, en la MISMA
  * transacción que regala. Sin `autorizacion`, lo de hoy (incluido el PIN suelto por `X-Permission-Override`).
  *
- * `logAction` está simulado y no escribe nada (como una bitácora caída): toda fila `ORDER_COMPED` en la base sale de la transacción. Las
+ * «Cobro por servicio» (`POST …/orders/:orderId/service-charges`): el PIN va atado a ESA cuenta, a ESE cobro y a los centavos que pone como
+ * máximo. No se compara la versión: decide el importe. Se gasta, y `ORDER_SERVICE_CHARGE_APPLIED` se escribe, donde se pone el cobro.
+ *
+ * `logAction` está simulado y no escribe nada (como una bitácora caída): toda fila de esas dos en la base sale de la transacción. Las
  * llaves van escritas a mano, como las arma el POS. «Otra caja» son los servicios de verdad del POS y de la TPV.
  */
 import { randomUUID } from 'node:crypto'
@@ -52,7 +55,7 @@ import {
   updateOrderDetails,
 } from '@/services/mobile/order.mobile.service'
 import { redeemPointsToOrder } from '@/services/mobile/loyalty.mobile.service'
-import { applyServiceCharge } from '@/services/mobile/service-charge.mobile.service'
+import { applyServiceCharge, removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { comoJson, nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 import * as descuentosTpv from '@/services/tpv/discount.tpv.service'
 import * as ordenesTpv from '@/services/tpv/order.tpv.service'
@@ -87,18 +90,22 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
   /** Un mesero de fábrica: trae `orders:update` y no `orders:comp`. El POS le pide el PIN. */
   let mesero: Persona
   let otroMesero: Persona
+  /** Un puesto que sólo ve cuentas: sin `orders:update`. El POS le pide el PIN para poner un cobro por servicio. */
+  let limitado: Persona
+  let otroLimitado: Persona
   let regalaSetId = ''
+  let soloVeSetId = ''
   let producto100 = ''
   let otro100 = ''
   let producto300 = ''
   let cargo10 = ''
 
-  const persona = async (role: 'MANAGER' | 'WAITER'): Promise<Persona> => {
+  const persona = async (role: 'MANAGER' | 'WAITER', permissionSetId?: string): Promise<Persona> => {
     const s = await prisma.staff.create({
       data: { email: `itest-pin4e5-${randomUUID()}@test.com`, firstName: 'Persona', lastName: 'ITEST', active: true },
     })
     staffIds.push(s.id)
-    const sv = await prisma.staffVenue.create({ data: { venueId, staffId: s.id, role } })
+    const sv = await prisma.staffVenue.create({ data: { venueId, staffId: s.id, role, permissionSetId } })
     return { staffId: s.id, sv: sv.id }
   }
 
@@ -123,6 +130,9 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
     regalaSetId = (
       await prisma.permissionSet.create({ data: { venueId, name: `Regala ${RUN}`, permissions: ['orders:comp', 'orders:update'] } })
     ).id
+    soloVeSetId = (await prisma.permissionSet.create({ data: { venueId, name: `Sólo ve ${RUN}`, permissions: ['orders:read'] } })).id
+    limitado = await persona('WAITER', soloVeSetId)
+    otroLimitado = await persona('WAITER', soloVeSetId)
     const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Catálogo', slug: 'catalogo' } })
     const producto = async (price: number) =>
       (
@@ -242,17 +252,59 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
   const delPin = (token: string) =>
     prisma.permissionOverride.findUniqueOrThrow({ where: { token }, select: { consumedAt: true, consumedRoute: true } })
 
-  const bitacoras = (orderId: string) =>
+  type Accion = 'ORDER_COMPED' | 'ORDER_SERVICE_CHARGE_APPLIED'
+  const bitacoras = (orderId: string, action: Accion = 'ORDER_COMPED') =>
     prisma.activityLog.findMany({
-      where: { venueId, entityId: orderId, action: 'ORDER_COMPED' },
+      where: { venueId, entityId: orderId, action },
       select: { staffId: true, entity: true, data: true },
     })
   /** Las que salieron por `logAction` (después del commit, lo de hoy). */
-  const bitacorasDeHoy = (orderId: string) =>
+  const bitacorasDeHoy = (orderId: string, action: Accion = 'ORDER_COMPED') =>
     jest
       .mocked(logAction)
       .mock.calls.map(([p]) => p)
-      .filter(p => p.action === 'ORDER_COMPED' && p.entityId === orderId)
+      .filter(p => p.action === action && p.entityId === orderId)
+
+  /** La base rechaza la bitácora `action` de este negocio mientras corre `mientras` (el disparador de `mermaConPin.integration.test.ts`). */
+  const conLaBitacoraRota = async (action: Accion, mientras: () => Promise<void>) => {
+    const sufijo = randomUUID().replace(/-/g, '')
+    await prisma.$executeRawUnsafe(`
+      CREATE FUNCTION "mesas_pin_${sufijo}"() RETURNS trigger LANGUAGE plpgsql AS $body$
+      BEGIN
+        IF NEW.action = '${action}' AND NEW."venueId" = '${venueId}' THEN
+          RAISE EXCEPTION 'bitacora-rollback-probe';
+        END IF;
+        RETURN NEW;
+      END
+      $body$
+    `)
+    await prisma.$executeRawUnsafe(
+      `CREATE TRIGGER "mesas_pin_trigger_${sufijo}" BEFORE INSERT ON "ActivityLog" FOR EACH ROW EXECUTE FUNCTION "mesas_pin_${sufijo}"()`,
+    )
+    try {
+      await mientras()
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "mesas_pin_trigger_${sufijo}" ON "ActivityLog"`)
+      await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "mesas_pin_${sufijo}"()`)
+    }
+  }
+  /** Lo que devuelva `envio` cuando la cuenta la tiene otra transacción y, mientras espera, pasa `enMedio`. */
+  const conLaCuentaTomada = async (orderId: string, envio: () => Promise<request.Response>, enMedio: () => Promise<unknown>) => {
+    const aparcada = aparcarLaSiguienteTransaccion(prisma)
+    try {
+      const cuentaTomada = enEspera(prisma.$transaction(tx => tx.$queryRaw`SELECT 1 FROM "Order" WHERE id = ${orderId} FOR UPDATE`))
+      const pid = await aTiempo(aparcada.pid, 20_000, 'no se pudo tomar la cuenta')
+      const enviado = enEspera(envio())
+      expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Order"/ })).not.toBeNull()
+      await enMedio()
+      aparcada.soltar()
+      await cuentaTomada
+      return await enviado
+    } finally {
+      aparcada.soltar()
+      aparcada.restaurar()
+    }
+  }
 
   describe('«Cortesía en la cuenta»', () => {
     const llaveDe = (orderId: string, version: unknown, centavos: unknown) => `cuenta:cortesia:${orderId}:${version}:${centavos}`
@@ -755,21 +807,12 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
         const pedido = await pedirPin(id, { authorizedById: suyo.sv })
         const antes = await foto(id)
 
-        const aparcada = aparcarLaSiguienteTransaccion(prisma)
-        try {
-          const cuentaTomada = enEspera(prisma.$transaction(tx => tx.$queryRaw`SELECT 1 FROM "Order" WHERE id = ${id} FOR UPDATE`))
-          const pid = await aTiempo(aparcada.pid, 20_000, 'no se pudo tomar la cuenta')
-          const envio = enEspera(regalar(id, mesero.staffId, pedido).then(r => r))
-          expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Order"/ })).not.toBeNull()
-          await prisma.staffVenue.update({ where: { id: suyo.sv }, data: { active: false } })
-          aparcada.soltar()
-          await cuentaTomada
-          const r = await envio
-          expect([r.status, r.body]).toEqual([403, GERENTE_YA_NO])
-        } finally {
-          aparcada.soltar()
-          aparcada.restaurar()
-        }
+        const r = await conLaCuentaTomada(
+          id,
+          () => regalar(id, mesero.staffId, pedido).then(x => x),
+          () => prisma.staffVenue.update({ where: { id: suyo.sv }, data: { active: false } }),
+        )
+        expect([r.status, r.body]).toEqual([403, GERENTE_YA_NO])
         expect(await foto(id)).toBe(antes)
         expect(await delPin(pedido.autorizacion)).toEqual(SIN_GASTAR)
       })
@@ -779,29 +822,11 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
       const id = await cuenta()
       const pedido = await pedirPin(id)
       const antes = await foto(id)
-      // El disparador de `mermaConPin.integration.test.ts`, acotado a este negocio.
-      const sufijo = randomUUID().replace(/-/g, '')
-      await prisma.$executeRawUnsafe(`
-        CREATE FUNCTION "cortesia_pin_${sufijo}"() RETURNS trigger LANGUAGE plpgsql AS $body$
-        BEGIN
-          IF NEW.action = 'ORDER_COMPED' AND NEW."venueId" = '${venueId}' THEN
-            RAISE EXCEPTION 'cortesia-rollback-probe';
-          END IF;
-          RETURN NEW;
-        END
-        $body$
-      `)
-      await prisma.$executeRawUnsafe(
-        `CREATE TRIGGER "cortesia_pin_trigger_${sufijo}" BEFORE INSERT ON "ActivityLog" FOR EACH ROW EXECUTE FUNCTION "cortesia_pin_${sufijo}"()`,
-      )
-      try {
+      await conLaBitacoraRota('ORDER_COMPED', async () => {
         const r = await regalar(id, mesero.staffId, pedido)
         expect(r.status).toBe(500)
-        expect(r.body.error).toContain('cortesia-rollback-probe')
-      } finally {
-        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "cortesia_pin_trigger_${sufijo}" ON "ActivityLog"`)
-        await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "cortesia_pin_${sufijo}"()`)
-      }
+        expect(r.body.error).toContain('bitacora-rollback-probe')
+      })
       expect(await foto(id)).toBe(antes)
       expect(await delPin(pedido.autorizacion)).toEqual(SIN_GASTAR)
 
@@ -873,6 +898,497 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
         expect([r.status, r.body.overridable]).toEqual([403, true])
         expect(r.body.code).not.toBe('AUTORIZACION_NO_SIRVE')
         expect((await renglones(id)).some(x => x.isCortesia)).toBe(false)
+      })
+    })
+  })
+
+  describe('«Cobro por servicio»', () => {
+    const PUESTO = 'ORDER_SERVICE_CHARGE_APPLIED'
+    const YA_PUESTO = 'Ese cobro ya está aplicado a la cuenta'
+    const llaveDe = (orderId: string, cargoId: string, centavos: unknown) => `cuenta:cargo:${orderId}:${cargoId}:${centavos}`
+    /** $100 + $50 + $300: el 10 % son $45. */
+    const cuentaDe450 = () =>
+      cuenta([
+        { productId: producto100, price: 100 },
+        { productId: otro100, price: 50 },
+        { productId: producto300, price: 300 },
+      ])
+    const enCatalogo = async (type: 'PERCENTAGE' | 'FIXED_AMOUNT', value: number) =>
+      prisma.serviceCharge.create({
+        data: { venueId, name: `Cargo ${randomUUID().slice(0, 8)}`, type, value },
+        select: { id: true, name: true },
+      })
+    const cambiar = (id: string, data: Prisma.ServiceChargeUpdateInput) => prisma.serviceCharge.update({ where: { id }, data })
+
+    const poner = (orderId: string, staffId: string, body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+      request(pos).post(`/m/venues/${venueId}/orders/${orderId}/service-charges`).set('x-test-staff', staffId).set(headers).send(body)
+    /** El gerente ve «Poner «Cargo» a la cuenta: $X» y teclea su PIN: lo que el POS manda después. */
+    const pedirPin = async (
+      orderId: string,
+      serviceChargeId: string,
+      hastaCentavos: number,
+      otro: Partial<Prisma.PermissionOverrideUncheckedCreateInput> = {},
+    ) => ({
+      autorizacion: await pin(llaveDe(orderId, serviceChargeId, hastaCentavos), {
+        permission: 'orders:update',
+        requestedById: limitado.sv,
+        ...otro,
+      }),
+      serviceChargeId,
+      hastaCentavos,
+    })
+    const puestos = (orderId: string) =>
+      prisma.orderServiceCharge.findMany({
+        where: { orderId },
+        select: { id: true, serviceChargeId: true, amount: true, isAutomatic: true },
+      })
+    /** No se puso: su código y su texto, la cuenta como estaba, nadie avisado, sin bitácora y el PIN libre. */
+    const rechazado = async (
+      orderId: string,
+      staffId: string,
+      body: { autorizacion: string } & Record<string, unknown>,
+      error: unknown[],
+    ) => {
+      const antes = await foto(orderId)
+      const yaHabia = await bitacoras(orderId, PUESTO)
+      jest.clearAllMocks()
+      const r = await poner(orderId, staffId, body)
+      expect([r.status, r.body]).toEqual(error)
+      expect(await foto(orderId)).toBe(antes)
+      expect(await delPin(body.autorizacion)).toEqual(SIN_GASTAR)
+      expect(await bitacoras(orderId, PUESTO)).toEqual(yaHabia)
+      expect(bitacorasDeHoy(orderId, PUESTO)).toHaveLength(0)
+      expect(avisarQueCambioLaCuenta).not.toHaveBeenCalled()
+    }
+    const agregarRonda = async (id: string) =>
+      ordenesTpv.addItemsToOrder(venueId, id, [{ productId: producto100, quantity: 1 }], (await vista(id)).version, true)
+
+    it.each<[string, 'PERCENTAGE' | 'FIXED_AMOUNT', number, number]>([
+      ['en %', 'PERCENTAGE', 10, 4500],
+      ['en pesos', 'FIXED_AMOUNT', 150, 15000],
+    ])('con PIN: un cobro, PIN gastado, bitácora con autorizadoPor (%s)', async (_que, tipo, valor, centavos) => {
+      const id = await cuentaDe450()
+      const cargo = await enCatalogo(tipo, valor)
+      const { version } = await vista(id)
+      const pedido = await pedirPin(id, cargo.id, centavos)
+
+      const r = await poner(id, limitado.staffId, pedido)
+      // Los mismos campos de hoy, ni uno más.
+      expect([r.status, r.body]).toEqual([
+        200,
+        {
+          success: true,
+          data: {
+            subtotal: 450,
+            discountAmount: 0,
+            serviceChargeAmount: centavos / 100,
+            total: 450 + centavos / 100,
+            version: version + 1,
+          },
+        },
+      ])
+      expect((await puestos(id)).map(p => [p.serviceChargeId, p.amount.toNumber(), p.isAutomatic])).toEqual([
+        [cargo.id, centavos / 100, false],
+      ])
+      expect(await delPin(pedido.autorizacion)).toEqual({ consumedAt: expect.any(Date), consumedRoute: llaveDe(id, cargo.id, centavos) })
+      expect(await bitacoras(id, PUESTO)).toEqual([
+        {
+          staffId: limitado.staffId,
+          entity: 'Order',
+          data: { serviceChargeId: cargo.id, name: cargo.name, amount: centavos / 100, autorizadoPor: gerente.sv },
+        },
+      ])
+      expect(bitacorasDeHoy(id, PUESTO)).toHaveLength(0)
+      expect(avisarQueCambioLaCuenta).toHaveBeenCalledTimes(1)
+    })
+
+    it('entra una ronda de $100 después del PIN: 10 % sería $55 con llave de $45 → 403 y nada se pone (Codex r1 #1)', async () => {
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500)
+      await agregarRonda(id)
+      expect((await vista(id)).centavos).toBe(55000)
+
+      await rechazado(id, limitado.staffId, pedido, [403, CAMBIO])
+    })
+
+    it('le dan el permiso después del PIN y entra la ronda: 403 igual (Codex r2 #4)', async () => {
+      const quien = await persona('WAITER', soloVeSetId)
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500, { requestedById: quien.sv })
+      await prisma.staffVenue.update({ where: { id: quien.sv }, data: { permissionSetId: regalaSetId } })
+      await agregarRonda(id)
+
+      await rechazado(id, quien.staffId, pedido, [403, CAMBIO])
+    })
+
+    it('el dueño lo sube de 10 a 15 %: 403', async () => {
+      const id = await cuentaDe450()
+      const cargo = await enCatalogo('PERCENTAGE', 10)
+      const pedido = await pedirPin(id, cargo.id, 4500)
+      await cambiar(cargo.id, { value: 15 })
+
+      await rechazado(id, limitado.staffId, pedido, [403, CAMBIO])
+    })
+
+    it('lo baja a 5 %: se pone el 5 %', async () => {
+      const id = await cuentaDe450()
+      const cargo = await enCatalogo('PERCENTAGE', 10)
+      const pedido = await pedirPin(id, cargo.id, 4500)
+      await cambiar(cargo.id, { value: 5 })
+
+      const r = await poner(id, limitado.staffId, pedido)
+      expect([r.status, r.body.data?.serviceChargeAmount, r.body.data?.total]).toEqual([200, 22.5, 472.5])
+      expect((await bitacoras(id, PUESTO)).map(b => b.data)).toEqual([expect.objectContaining({ amount: 22.5, autorizadoPor: gerente.sv })])
+      expect((await delPin(pedido.autorizacion)).consumedAt).toBeInstanceOf(Date)
+    })
+
+    it('la cuenta cambió de versión y el importe es el mismo: se pone (decide el importe)', async () => {
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500)
+      const { version } = await vista(id)
+      await agregarRonda(id)
+      const nuevo = (await prisma.orderItem.findFirstOrThrow({ where: { orderId: id }, orderBy: { id: 'desc' }, select: { id: true } })).id
+      await ordenesTpv.removeOrderItem(venueId, id, nuevo, (await vista(id)).version)
+      expect((await vista(id)).version).toBeGreaterThan(version)
+
+      const r = await poner(id, limitado.staffId, pedido)
+      expect([r.status, r.body.data?.total]).toEqual([200, 495])
+    })
+
+    // El POS le enseña al gerente el importe que calcula con lo que ya tiene en pantalla; si el SERVIDOR sacara otro, el PIN no serviría.
+    it.each<[string, 'PERCENTAGE' | 'FIXED_AMOUNT', number, number]>([
+      ['12.5 %, con medio centavo', 'PERCENTAGE', 12.5, 1253],
+      ['8.3333 %', 'PERCENTAGE', 8.3333, 835],
+      ['un fijo de $12.345', 'FIXED_AMOUNT', 12.345, 1235],
+    ])(
+      'el importe calculado con el detalle de la cuenta (subtotal, discountAmount y valor del catálogo) es el que aplica el servidor: %s',
+      async (_que, tipo, valor, esperado) => {
+        // $33.33 + $77.89 = $111.22, menos $11.02 de toda la cuenta = $100.20.
+        const id = await cuenta([{ price: 33.33 }, { price: 77.89 }])
+        await applyOrderDiscount(
+          venueId,
+          id,
+          { type: 'FIXED_AMOUNT', value: 11.02, name: 'Descuento', llave: randomUUID() },
+          gerente.staffId,
+          true,
+          {},
+        )
+        const cargo = await enCatalogo(tipo, valor)
+        const leer = async (ruta: string) => {
+          const r = await request(pos).get(`/m/venues/${venueId}/${ruta}`).set('x-test-staff', limitado.staffId)
+          expect(r.status).toBe(200)
+          return r.body
+        }
+        const { subtotal, discountAmount } = (await leer(`orders/${id}`)).order
+        const { type, value } = (await leer('service-charges')).data.find((c: { id: string }) => c.id === cargo.id)
+        // Centavos enteros y el valor con sus 4 decimales, mitad hacia arriba.
+        const base = Math.round(Number(subtotal) * 100) - Math.round(Number(discountAmount) * 100)
+        const diezmilesimos = Math.round(value * 10_000)
+        const centavos = Math.round(type === 'PERCENTAGE' ? (base * diezmilesimos) / 1_000_000 : diezmilesimos / 100)
+        expect(centavos).toBe(esperado)
+
+        // Un centavo menos no alcanza; con el calculado, sí.
+        await rechazado(id, limitado.staffId, await pedirPin(id, cargo.id, centavos - 1), [403, CAMBIO])
+        const r = await poner(id, limitado.staffId, await pedirPin(id, cargo.id, centavos))
+        expect([r.status, r.body.data?.serviceChargeAmount]).toEqual([200, centavos / 100])
+        expect((await puestos(id)).map(p => p.amount.mul(100).toNumber())).toEqual([centavos])
+        expect((await vista(id)).centavos).toBe(10020 + centavos)
+      },
+    )
+
+    describe('la misma petición otra vez', () => {
+      /** Se puso y se perdió la respuesta. */
+      const yaPuesto = async () => {
+        const id = await cuentaDe450()
+        const cargo = await enCatalogo('PERCENTAGE', 10)
+        const pedido = await pedirPin(id, cargo.id, 4500)
+        expect((await poner(id, limitado.staffId, pedido)).body.data?.total).toBe(495)
+        return { id, cargo, pedido, fila: (await puestos(id))[0].id }
+      }
+      /** 200 con la cuenta como está: nada escrito, nadie avisado y la única bitácora es la de la primera vez. */
+      const repetida = async (id: string, pedido: Record<string, unknown>) => {
+        const antes = await foto(id)
+        const o = await prisma.order.findUniqueOrThrow({ where: { id } })
+        jest.clearAllMocks()
+        const r = await poner(id, limitado.staffId, pedido)
+        expect([r.status, r.body]).toEqual([
+          200,
+          {
+            success: true,
+            data: {
+              subtotal: Number(o.subtotal),
+              discountAmount: Number(o.discountAmount),
+              serviceChargeAmount: Number(o.serviceChargeAmount),
+              total: Number(o.total),
+              version: o.version,
+            },
+          },
+        ])
+        expect(await foto(id)).toBe(antes)
+        expect(await bitacoras(id, PUESTO)).toHaveLength(1)
+        expect(bitacorasDeHoy(id, PUESTO)).toHaveLength(0)
+        expect(avisarQueCambioLaCuenta).not.toHaveBeenCalled()
+        return r.body.data
+      }
+
+      it('repetida: un solo cobro y 200, con los totales de hoy', async () => {
+        const { id, pedido } = await yaPuesto()
+        await agregarRonda(id)
+        expect(await repetida(id, pedido)).toMatchObject({ subtotal: 550, serviceChargeAmount: 55, total: 605 })
+      })
+
+      it('las dos a la vez: un solo cobro y dos 200', async () => {
+        const id = await cuentaDe450()
+        const pedido = await pedirPin(id, cargo10, 4500)
+        // La primera tiene todo escrito y sin confirmar; la segunda pasa la revisión del PIN (sigue libre) y espera la cuenta.
+        const enviar = () => enEspera(poner(id, limitado.staffId, pedido).then(r => r))
+        const aparcada = aparcarLaSiguienteTransaccion(prisma)
+        try {
+          const primera = enviar()
+          const pid = await aTiempo(aparcada.pid, 20_000, 'la primera petición no llegó a poner el cobro')
+          // Ni el gasto del PIN ni la bitácora se ven desde afuera: van en esa misma transacción.
+          expect(await delPin(pedido.autorizacion)).toEqual(SIN_GASTAR)
+          expect(await bitacoras(id, PUESTO)).toHaveLength(0)
+          const segunda = enviar()
+          expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Order"/ })).not.toBeNull()
+          aparcada.soltar()
+          const [a, b] = await Promise.all([primera, segunda])
+          expect([a.status, b.status]).toEqual([200, 200])
+          expect(a.body.data).toMatchObject({ serviceChargeAmount: 45, total: 495 })
+          expect(b.body).toEqual(a.body)
+        } finally {
+          aparcada.soltar()
+          aparcada.restaurar()
+        }
+        expect(await puestos(id)).toHaveLength(1)
+        expect(await bitacoras(id, PUESTO)).toHaveLength(1)
+      })
+
+      it.each<[string, (cargoId: string) => Promise<unknown>]>([
+        ['sube a 15 %', cargoId => cambiar(cargoId, { value: 15 })],
+        ['lo apaga', cargoId => cambiar(cargoId, { active: false })],
+      ])(
+        'puesto, respuesta perdida, el dueño cambia el catálogo (%s) y se repite: 200 y un solo cobro (Codex r1 #6)',
+        async (_que, elDueno) => {
+          const { id, cargo, pedido } = await yaPuesto()
+          await elDueno(cargo.id)
+          expect(await repetida(id, pedido)).toMatchObject({ serviceChargeAmount: 45, total: 495 })
+        },
+      )
+
+      it('puesto, cobran la cuenta y se repite: 200', async () => {
+        const { id, pedido } = await yaPuesto()
+        await payCashOrder(venueId, id, { amount: 49500, tip: 0, staffId: gerente.staffId, idempotencyKey: randomUUID() })
+        expect((await prisma.order.findUniqueOrThrow({ where: { id } })).paymentStatus).toBe('PAID')
+        expect(await repetida(id, pedido)).toMatchObject({ serviceChargeAmount: 45, total: 495 })
+      })
+
+      it.each<[string, (id: string, cargoId: string) => Promise<unknown>]>([
+        ['', async () => undefined],
+        [
+          ' y la regla de comensales lo puso sola',
+          (id, cargoId) =>
+            prisma.orderServiceCharge.create({
+              data: { orderId: id, serviceChargeId: cargoId, name: 'Cargo', type: 'PERCENTAGE', value: 10, amount: 45, isAutomatic: true },
+            }),
+        ],
+      ])('puesto, otra persona lo quita%s y se repite: 400 con su texto y no se vuelve a poner', async (_que, despues) => {
+        const { id, cargo, pedido, fila } = await yaPuesto()
+        await removeServiceCharge(venueId, id, fila, gerente.staffId)
+        await despues(id, cargo.id)
+        const antes = await foto(id)
+        jest.clearAllMocks()
+
+        const r = await poner(id, limitado.staffId, pedido)
+        // Sin `code`: es un texto para leerse.
+        expect([r.status, r.body]).toEqual([400, { error: 'Ese cobro ya se había puesto y otra persona lo quitó.' }])
+        expect(await foto(id)).toBe(antes)
+        expect(await bitacoras(id, PUESTO)).toHaveLength(1)
+        expect(avisarQueCambioLaCuenta).not.toHaveBeenCalled()
+      })
+    })
+
+    it('otra persona ya lo puso: el 400 de hoy y el PIN libre', async () => {
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500)
+      await applyServiceCharge(venueId, id, cargo10, gerente.staffId)
+
+      await rechazado(id, limitado.staffId, pedido, [400, { error: YA_PUESTO }])
+      expect(await puestos(id)).toHaveLength(1)
+    })
+
+    it('apagado en el catálogo después del PIN: 404 y el PIN libre', async () => {
+      const id = await cuentaDe450()
+      const cargo = await enCatalogo('PERCENTAGE', 10)
+      const pedido = await pedirPin(id, cargo.id, 4500)
+      await cambiar(cargo.id, { active: false })
+
+      await rechazado(id, limitado.staffId, pedido, [404, { error: 'Cobro por servicio no encontrado' }])
+    })
+
+    it('cobraron la cuenta antes de ponerlo: el 400 de hoy y el PIN libre', async () => {
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500)
+      await payCashOrder(venueId, id, { amount: 45000, tip: 0, staffId: gerente.staffId, idempotencyKey: randomUUID() })
+
+      await rechazado(id, limitado.staffId, pedido, [400, { error: 'No se puede modificar una orden ya pagada' }])
+    })
+
+    it('con el permiso y el importe igual: 200, el PIN sin gastar y UNA fila sin autorizadoPor', async () => {
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500, { requestedById: mesero.sv })
+
+      const r = await poner(id, mesero.staffId, pedido)
+      expect([r.status, r.body.data?.total]).toEqual([200, 495])
+      expect(await delPin(pedido.autorizacion)).toEqual(SIN_GASTAR)
+      expect(await bitacoras(id, PUESTO)).toEqual([
+        { staffId: mesero.staffId, entity: 'Order', data: { serviceChargeId: cargo10, name: 'Servicio', amount: 45 } },
+      ])
+      expect(bitacorasDeHoy(id, PUESTO)).toHaveLength(0)
+
+      // El PIN no se gastó, así que la repetida no se reconoce: el 400 de hoy, y nunca lo pone dos veces.
+      const otraVez = await poner(id, mesero.staffId, pedido)
+      expect([otraVez.status, otraVez.body]).toEqual([400, { error: YA_PUESTO }])
+    })
+
+    it.each<
+      [
+        string,
+        (id: string, otra: string, otroCargo: string) => { llave?: string; enviado?: Record<string, unknown>; quien?: () => Persona },
+      ]
+    >([
+      ['en otra cuenta', (_id, otra) => ({ llave: llaveDe(otra, cargo10, 4500) })],
+      ['con otro cobro', (_id, _otra, otroCargo) => ({ enviado: { serviceChargeId: otroCargo } })],
+      ['con otros centavos', () => ({ enviado: { hastaCentavos: 9000 } })],
+      ['de una cortesía', id => ({ llave: `cuenta:cortesia:${id}:1:4500` })],
+      ['de otra persona', () => ({ quien: () => otroLimitado })],
+    ])('el mismo PIN %s: 403', async (_que, caso) => {
+      const id = await cuentaDe450()
+      const { llave, enviado, quien } = caso(id, await cuentaDe450(), (await enCatalogo('PERCENTAGE', 10)).id)
+      const pedido = await pedirPin(id, cargo10, 4500, llave ? { operationKey: llave } : {})
+
+      await rechazado(id, (quien?.() ?? limitado).staffId, { ...pedido, ...enviado }, [403, NO_SIRVE])
+    })
+
+    it.each<[string, unknown]>([
+      ['sin centavos', undefined],
+      ['como texto', '4500'],
+      ['con fracción', 4500.5],
+      ['negativos', -1],
+      ['nulos', null],
+      ['de más de 10 cifras', 10_000_000_000],
+    ])('un importe que no es un entero ≥ 0 (%s): 403, también con el permiso', async (_que, hastaCentavos) => {
+      const id = await cuentaDe450()
+      for (const quien of [limitado, mesero]) {
+        const pedido = await pedirPin(id, cargo10, 4500, { requestedById: quien.sv })
+        await rechazado(id, quien.staffId, { ...pedido, hastaCentavos }, [403, NO_SIRVE])
+      }
+    })
+
+    // El PIN pasó el candado de la ruta y ya no sirve al gastarlo: el cobro ya escrito se revierte.
+    it('dan de baja al gerente con el cobro ya en curso: 403, ni cobro ni PIN gastado', async () => {
+      const suyo = await persona('MANAGER')
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500, { authorizedById: suyo.sv })
+      const antes = await foto(id)
+
+      const r = await conLaCuentaTomada(
+        id,
+        () => poner(id, limitado.staffId, pedido).then(x => x),
+        () => prisma.staffVenue.update({ where: { id: suyo.sv }, data: { active: false } }),
+      )
+      expect([r.status, r.body]).toEqual([403, GERENTE_YA_NO])
+      expect(await foto(id)).toBe(antes)
+      expect(await delPin(pedido.autorizacion)).toEqual(SIN_GASTAR)
+    })
+
+    it('si la bitácora falla después de gastar: ni cobro ni PIN gastado', async () => {
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500)
+      const antes = await foto(id)
+      await conLaBitacoraRota(PUESTO, async () => {
+        const r = await poner(id, limitado.staffId, pedido)
+        expect(r.status).toBe(500)
+        expect(r.body.error).toContain('bitacora-rollback-probe')
+      })
+      expect(await foto(id)).toBe(antes)
+      expect(await delPin(pedido.autorizacion)).toEqual(SIN_GASTAR)
+
+      // Ese mismo PIN lo pone en el siguiente intento.
+      expect((await poner(id, limitado.staffId, pedido)).body.data?.total).toBe(495)
+    })
+
+    it('con httpOperation: 400 AUTORIZACION_CON_OPERACION', async () => {
+      const id = await cuentaDe450()
+      const pedido = await pedirPin(id, cargo10, 4500)
+      const httpOperation = { version: 1, id: randomUUID(), deviceId: randomUUID() }
+
+      await rechazado(id, limitado.staffId, { ...pedido, httpOperation }, [
+        400,
+        {
+          code: 'AUTORIZACION_CON_OPERACION',
+          error: 'La autorización del gerente no viaja con una operación guardada. Vuelve a poner el cobro.',
+        },
+      ])
+    })
+
+    it('`autorizacion` que no es uuid: 400 «Autorización inválida» y nada cambia', async () => {
+      const id = await cuentaDe450()
+      const antes = await foto(id)
+      const r = await poner(id, limitado.staffId, { autorizacion: 'x', serviceChargeId: cargo10, hastaCentavos: 4500 })
+      expect([r.status, r.body.error]).toEqual([400, 'Autorización inválida'])
+      expect(await foto(id)).toBe(antes)
+    })
+
+    describe('sin autorizacion, como hoy, con y sin llave', () => {
+      it.each<[string, () => Persona, boolean, Record<string, unknown>]>([
+        ['con permiso', () => mesero, false, {}],
+        // Kotlin manda los nulos explícitos: `null` es no mandarla.
+        ['con permiso y los campos en null', () => mesero, false, { autorizacion: null, hastaCentavos: null }],
+        ['con el PIN suelto', () => limitado, true, {}],
+        ['con la llave del toque', () => mesero, false, { httpOperation: { version: 1, id: randomUUID(), deviceId: randomUUID() } }],
+        [
+          'con la llave del toque y los campos en null',
+          () => mesero,
+          false,
+          { httpOperation: { version: 1, id: randomUUID(), deviceId: randomUUID() }, autorizacion: null, hastaCentavos: null },
+        ],
+      ])('%s: se pone con el importe de hoy, aunque la cuenta haya crecido', async (_que, quien, conPinSuelto, body) => {
+        const id = await cuentaDe450()
+        const suelto = conPinSuelto ? await pin(null, { permission: 'orders:update', requestedById: limitado.sv }) : undefined
+        await agregarRonda(id)
+        jest.clearAllMocks()
+
+        const { staffId } = quien()
+        const r = await poner(id, staffId, { serviceChargeId: cargo10, ...body }, suelto ? { 'x-permission-override': suelto } : {})
+        expect([r.status, r.body.success, r.body.data]).toEqual([
+          200,
+          true,
+          { subtotal: 550, discountAmount: 0, serviceChargeAmount: 55, total: 605, version: (await vista(id)).version },
+        ])
+        expect(r.body.httpOperation?.outcome).toBe('httpOperation' in body ? 'APPLIED' : undefined)
+        if (suelto) expect((await delPin(suelto)).consumedAt).toBeInstanceOf(Date)
+        // La bitácora de hoy: una, por fuera de la transacción y sin quién autorizó.
+        expect(await bitacoras(id, PUESTO)).toHaveLength(0)
+        expect(bitacorasDeHoy(id, PUESTO)).toEqual([
+          {
+            action: PUESTO,
+            entity: 'Order',
+            entityId: id,
+            staffId,
+            venueId,
+            data: { serviceChargeId: cargo10, name: 'Servicio', amount: 55 },
+          },
+        ])
+        expect(avisarQueCambioLaCuenta).toHaveBeenCalledTimes(1)
+      })
+
+      it('sin permiso y sin PIN: el 403 de hoy, con `overridable: true`', async () => {
+        const id = await cuentaDe450()
+        const r = await poner(id, limitado.staffId, { serviceChargeId: cargo10 })
+        expect([r.status, r.body.overridable]).toEqual([403, true])
+        expect(r.body.code).not.toBe('AUTORIZACION_NO_SIRVE')
+        expect(await puestos(id)).toHaveLength(0)
       })
     })
   })
