@@ -22,11 +22,15 @@ export interface AudienceMember {
  * plan cuenta como «Gratis» (founder, 27-ago). Con contratos nuevos sí vale la columna: la pone al día su conciliador.
  */
 function delPlanWhere(tier: PlanTier, now: Date): Prisma.VenueWhereInput {
-  // Enterprise no tiene fila ni contrato que leer.
+  // Enterprise no tiene fila ni contrato que leer: lo dice la columna, y entonces no entra a ningún otro. (`not` a secas dejaría fuera los NULL.)
   if (tier === PlanTier.ENTERPRISE) return { planTier: tier }
-  if (tier === PlanTier.GRATIS) return { AND: [planMasAltoWhere('FREE', now), sinPlanNuevoWhere(now)] }
+  const noEsEnterprise: Prisma.VenueWhereInput = { OR: [{ planTier: null }, { planTier: { not: PlanTier.ENTERPRISE } }] }
+  if (tier === PlanTier.GRATIS) return { AND: [noEsEnterprise, planMasAltoWhere('FREE', now), sinPlanNuevoWhere(now)] }
   return {
-    OR: [{ conContratosNuevos: true, planTier: tier }, { AND: [{ conContratosNuevos: false }, planMasAltoWhere(tier, now)] }],
+    OR: [
+      { conContratosNuevos: true, planTier: tier },
+      { AND: [{ conContratosNuevos: false }, noEsEnterprise, planMasAltoWhere(tier, now)] },
+    ],
   }
 }
 

@@ -291,6 +291,14 @@ const QUINCE: Caso[] = [
     esperado: { nivel: 'PREMIUM', condicion: 'PAGADO', mensualidad: 'PREMIUM', cliente: true, publico: ['PREMIUM'] },
   },
   {
+    nombre: '15a marcado, y le manda su Pro clásico en prueba',
+    sembrar: async v => {
+      await clasico(v, 'PRO', { endDate: dentroDe(3 * DIA) })
+      await conFoto(v, NADA)
+    },
+    esperado: { nivel: 'PRO', condicion: 'PRUEBA_SIN_TARJETA', mensualidad: null, cliente: false, publico: ['PRO'] },
+  },
+  {
     // Su clásico se sigue cobrando, pero sin foto vigente no se sabe si manda: ni al público de Pro ni a ninguno.
     nombre: '15b marcado, con su Pro clásico y la foto vencida',
     sembrar: async v => {

@@ -283,9 +283,11 @@ describe('anuncios a «Gratis»', () => {
       [await con(pro, null, hoyMas(5))]: ['Pro en prueba, columna vacía', 'PRO'],
       [await con(pro, 'PRO', hoyMas(-1))]: ['se le acabó la prueba y la columna sigue en Pro', 'GRATIS'],
       [await con(null, 'PREMIUM')]: ['ya sin plan y la columna sigue en Premium', 'GRATIS'],
+      [await con(null, 'ENTERPRISE')]: ['Enterprise', 'ENTERPRISE'],
+      [await con(premium, 'ENTERPRISE')]: ['Enterprise con una fila Premium', 'ENTERPRISE'],
     }
     const targetVenueIds = Object.keys(casos)
-    for (const tier of ['GRATIS', 'PRO', 'PREMIUM'] as const) {
+    for (const tier of ['GRATIS', 'PRO', 'PREMIUM', 'ENTERPRISE'] as const) {
       const les = await resolveAudience({ audienceRoles: ['OWNER'], targetCategories: [], targetVenueIds, targetPlanTiers: [tier] })
       expect({ tier, les: les.map(m => casos[m.venueId][0]).sort() }).toEqual({
         tier,
