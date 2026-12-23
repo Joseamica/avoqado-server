@@ -80,6 +80,10 @@ deliveries; si cambiaron las PERSONAS (aunque el total sea igual) es 409 `CRM_CA
 vez»), y si sólo creció sigue siendo `CRM_CAMPANA_PUBLICO_CRECIO`. Un token firmado antes del despliegue (sin `conjuntoHash`) se valida como
 siempre.
 
+🔴 **503 `PLANES_SIN_REVISAR`:** con «Gratis» entre los planes del público, la vista previa y «Mandar» de un borrador corren antes la pasada
+del conciliador; si truena o deja una foto del plan sin guardar, `ponerAlDiaLasFotos` (`planesLibres/conciliadorDelTier.service.ts`)
+contesta ese 503 y no se cuenta ni se manda nada.
+
 ## 🔴 La liga de baja de «Envíame una prueba» es REAL
 
 `sendTestToSelf` firma `platformUnsubscribeUrl` con el correo de quien prueba. Si lo usa (Rafa, por ejemplo), su correo queda bloqueado y

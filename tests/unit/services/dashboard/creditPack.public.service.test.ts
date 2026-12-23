@@ -382,7 +382,8 @@ describe('CreditPack Public Service', () => {
             itemBalances: expect.objectContaining({
               where: {
                 remainingQuantity: { gt: 0 },
-                product: { allowCreditRedemption: true },
+                // hz:cf6cbc51:D5: basta que acepte paquetes una de las clases del saldo.
+                OR: [{ product: { allowCreditRedemption: true } }, { alsoCovers: { some: { product: { allowCreditRedemption: true } } } }],
               },
             }),
           }),
@@ -1446,6 +1447,16 @@ describe('CreditPack Public Service', () => {
               observedState: expect.objectContaining({ faltan: [{ productId: 'prod-hatha', quantity: 8 }] }),
             }),
           ])
+        })
+
+        it('sólo le queda una clase: el saldo es de ella y el recibo dice lo de siempre, sin `unidad`', async () => {
+          const metadata = await abrirPago(compartido())
+          // Las otras cinco se borraron de verdad.
+          await entregarCon(metadata, editado(), [{ ...enElNegocio(['prod-yin'])[0], name: 'Yin' }])
+
+          expect(nacieron()).toEqual([[['prod-yin'], 8]])
+          const { receiptSnapshot } = prismaMock.creditPackPurchase.create.mock.calls[0][0].data
+          expect(receiptSnapshot.items).toStrictEqual([{ name: 'Yin', qty: 8, unlimited: false }])
         })
 
         it('(regresión) un paquete normal manda, entrega y guarda exactamente lo de siempre', async () => {

@@ -87,7 +87,7 @@ describe('D5 · comprar en línea un paquete para varias clases (integración, b
 
     expect(compra.customerId).toBe(estudio.ana.id)
     expect(cubre(compra)).toEqual([[8, 8, seis]])
-    const name = 'Ashtanga, Hatha, Prenatal, Restaurativo, Vinyasa y Yin'
+    const name = 'Ashtanga, Hatha, Prenatal, Restaurativo, Vinyasa o Yin'
     const recibo = await getKioskPackCheckoutStatus({ venueId: estudio.venue.id, sessionId: compra.sessionId })
     expect(recibo.purchase).toMatchObject({ totalClasses: 8, items: [{ name, qty: 8, unlimited: false, unidad: 'clases' }] })
     expect(mockCorreo).toHaveBeenCalledTimes(1)

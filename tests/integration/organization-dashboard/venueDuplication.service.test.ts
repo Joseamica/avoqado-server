@@ -504,6 +504,20 @@ describe('duplicateVenue — mismo plan que la modelo', () => {
     expect(await getVenueSeatCap(venueId)).toEqual(await getVenueSeatCap(modelo))
     expect(await getVenueSeatCap(venueId)).toEqual(exento ? null : 2)
   })
+
+  // Planes libres (B4): el `planTier` de una modelo con la marca es el reflejo de un contrato que se queda con ella.
+  it.each([
+    { conContratosNuevos: true, esperado: 'GRATIS' },
+    { conContratosNuevos: false, esperado: 'PREMIUM' },
+  ])('modelo en Premium con la marca de contratos nuevos=$conContratosNuevos: la copia nace en $esperado y sin la marca', async o => {
+    const modelo = await tienda(ORG_A, `MARCA (${6000 + ++n})`, { planTier: 'PREMIUM', conContratosNuevos: o.conContratosNuevos })
+    const { venueId } = await duplicateVenue(entrada({ templateVenueId: modelo }))
+    const copia = await prisma.venue.findUniqueOrThrow({
+      where: { id: venueId },
+      select: { planTier: true, conContratosNuevos: true },
+    })
+    expect(copia).toEqual({ planTier: o.esperado, conContratosNuevos: false })
+  })
 })
 
 describe('duplicateVenue — tope de usuarios del plan (hz:fcd47470:D1)', () => {

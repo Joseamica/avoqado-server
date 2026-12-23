@@ -1691,7 +1691,7 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { orgId } = req.params
-      const { venueId, staffId, action, entity, search, startDate, endDate, page, pageSize } = req.query as z.infer<
+      const { venueId, staffId, action, entity, search, searchActions, startDate, endDate, page, pageSize } = req.query as z.infer<
         typeof orgActivityLogQuerySchema
       >['query']
 
@@ -1702,6 +1702,7 @@ router.get(
         action,
         entity,
         search,
+        searchActions,
         startDate,
         endDate,
         page,

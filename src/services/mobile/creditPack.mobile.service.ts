@@ -14,7 +14,7 @@ import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetr
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
-import { OTRAS_IDS, otrasClases } from '@/services/credits/coberturaDelSaldo'
+import { conNombreJunto, OTRAS_IDS, OTRAS_NOMBRES, otrasClases } from '@/services/credits/coberturaDelSaldo'
 import { vigenciaAlEntregar } from '@/services/credits/ilimitado'
 import { crearSaldos, renglonesDeLaFoto, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
@@ -59,9 +59,11 @@ export async function grantPackInTx(
     countSpend?: boolean
     /** hz:e681e423:D2: ya se cobró (venta del carrito con llave). Pasar el máximo no rechaza: queda escrito en el movimiento. */
     topeSoloAviso?: boolean
+    /** hz:c222f6db:D1: se compró en otro sistema. Trae su fecha, su vencimiento y lo que le queda (`null` = Ilimitado, completo). */
+    traido?: { purchasedAt: Date; expiresAt: Date | null; daysFromFirstClass: number | null; remaining: number | null }
   },
 ) {
-  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso } = args
+  const { pack, venueId, staffId, amountPaid, orderItemId, deliveryKey, countSpend = true, topeSoloAviso, traido } = args
   let { note } = args
   // hz:95925cb6:D13 (dirección 1; Codex r5 #3): el máximo por clienta se cuenta con las compras de la ficha que quedó.
   const customerId = (await fichaVigenteEnTx(tx, venueId, args.customerId)).id
@@ -85,7 +87,7 @@ export async function grantPackInTx(
 
   // D679 (Codex código r1 #3): con un renglón Ilimitado sin vigencia, la vigente se relee en esta transacción.
   // hz:79185340:D6: con «desde la primera clase» la compra nace sin estrenar (sin fecha, con sus días).
-  const { expiresAt, daysFromFirstClass } = await vigenciaAlEntregar(tx, pack)
+  const { expiresAt, daysFromFirstClass } = traido ?? (await vigenciaAlEntregar(tx, pack))
 
   const newPurchase = await tx.creditPackPurchase.create({
     data: {
@@ -93,6 +95,7 @@ export async function grantPackInTx(
       customerId,
       creditPackId: pack.id,
       amountPaid,
+      ...(traido ? { purchasedAt: traido.purchasedAt } : {}),
       expiresAt,
       ...(daysFromFirstClass ? { daysFromFirstClass } : {}),
       status: CreditPurchaseStatus.ACTIVE,
@@ -101,7 +104,13 @@ export async function grantPackInTx(
     },
   })
 
-  await crearSaldos(tx, { id: newPurchase.id, venueId, customerId }, pack.items, { reason: note, createdById: staffId ?? undefined })
+  await crearSaldos(
+    tx,
+    { id: newPurchase.id, venueId, customerId },
+    // Lo traído nace con lo que le queda, en UN movimiento: sin un ajuste aparte, el primer canje a mano no pregunta «¿Es otro?».
+    traido ? pack.items.map(i => ({ ...i, quedan: traido.remaining ?? undefined })) : pack.items,
+    { reason: note, createdById: staffId ?? undefined },
+  )
 
   if (countSpend) {
     // En la ficha donde quedó el paquete: si se juntó con otra, la base lo guardó en la que quedó (hz:95925cb6:D13).
@@ -144,19 +153,22 @@ const PURCHASE_INCLUDE = {
   creditPack: { select: { name: true } },
   itemBalances: {
     orderBy: { id: 'asc' },
-    include: { product: { select: { id: true, name: true, imageUrl: true } } },
+    include: { product: { select: { id: true, name: true, imageUrl: true } }, ...OTRAS_NOMBRES },
   },
 } as const
+
+/** La compra como la contestan la venta y su reintento. */
+async function leerCompra(where: Prisma.CreditPackPurchaseWhereUniqueInput) {
+  const compra = await prisma.creditPackPurchase.findUnique({ where, include: PURCHASE_INCLUDE })
+  return compra && { ...compra, itemBalances: compra.itemBalances.map(b => conNombreJunto(b)) }
+}
 
 /**
  * La compra que ya hizo esta llave, si la hay. Es de otro paquete o de otro cliente sólo si alguien reusó la llave: nunca se
  * contesta una compra ajena como si fuera la suya.
  */
 async function compraDeLaLlave(venueId: string, deliveryKey: string, packId: string, customerId: string) {
-  const compra = await prisma.creditPackPurchase.findUnique({
-    where: { venueId_deliveryKey: { venueId, deliveryKey } },
-    include: PURCHASE_INCLUDE,
-  })
+  const compra = await leerCompra({ venueId_deliveryKey: { venueId, deliveryKey } })
   // hz:95925cb6:D13 (dirección 1): si la clienta se juntó con otra, la compra ya es de la que quedó; el reintento con el id viejo
   // es la MISMA entrega. Se resuelve después de leer la compra: si la compra ya ve la junta, esta lectura también (Codex r4 #5).
   const deOtraClienta = compra && compra.customerId !== customerId && compra.customerId !== (await idVigente(venueId, customerId))
@@ -330,11 +342,7 @@ export async function sellPackInPerson(
 
   logger.info('✅ [CREDIT PACK] In-person sale', { purchaseId: purchase.id, venueId, packId, customerId, staffId })
 
-  const enriched = await prisma.creditPackPurchase.findUnique({
-    where: { id: purchase.id },
-    include: PURCHASE_INCLUDE,
-  })
-  return enriched ?? purchase
+  return (await leerCompra({ id: purchase.id })) ?? purchase
 }
 
 /**
@@ -361,7 +369,7 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
       itemBalances: {
         where: { remainingQuantity: { gt: 0 } },
         orderBy: { id: 'asc' },
-        include: { product: { select: { id: true, name: true, type: true, imageUrl: true } } },
+        include: { product: { select: { id: true, name: true, type: true, imageUrl: true } }, ...OTRAS_NOMBRES },
       },
     },
     orderBy: { expiresAt: 'asc' },
@@ -375,7 +383,8 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
     return null
   })
   const maximo: { packsAtLimit?: string[]; packsAtLimitUnknown?: true } = packsAtLimit ? { packsAtLimit } : { packsAtLimitUnknown: true }
-  return { customer, purchases: purchases.filter(p => p.itemBalances.length > 0), ...maximo }
+  const conSaldo = purchases.filter(p => p.itemBalances.length > 0)
+  return { customer, purchases: conSaldo.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => conNombreJunto(b)) })), ...maximo }
 }
 
 // ponytail: un negocio con más paquetes con máximo que esto no los revisa: contesta «sin revisar» y la ficha no los vende

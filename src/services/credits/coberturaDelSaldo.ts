@@ -70,9 +70,9 @@ export function nombreJunto(nombres: string[]): string {
   return orden.length > 3 ? `${orden[0]}, ${orden[1]} y ${orden.length - 2} más` : enLista(orden, 'disjunction')
 }
 
-/** Completa: «Hatha, Vinyasa y Yin». */
-export function listaDeNombres(nombres: string[]): string {
-  return enLista(enOrden(nombres), 'conjunction')
+/** Completa: «Hatha, Vinyasa y Yin»; con `'disjunction'`, «Hatha, Vinyasa o Yin». */
+export function listaDeNombres(nombres: string[], type: Union = 'conjunction'): string {
+  return enLista(enOrden(nombres), type)
 }
 
 // Las tres formas quitan `alsoCovers`, y lo de UNA sola clase sale idéntico a como salía antes de que existiera.

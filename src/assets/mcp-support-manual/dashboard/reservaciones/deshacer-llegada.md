@@ -1,0 +1,44 @@
+---
+title: Deshacer una llegada marcada por error en el panel
+description: Regresa una reservación a como estaba antes del Check-in y cancela la cuenta que se abrió al llegar, si sigue sin cobrar.
+product: dashboard
+category: reservaciones
+task: deshacer-llegada
+requiredPermissions:
+  - reservations:update
+featureCode: RESERVATIONS
+gateKind: FEATURE
+money: true
+sourceRepo: avoqado-web-dashboard
+sourceRef: 546d312471c8dd1fa7a3dd3b79b1a63a6592f227
+browserTested: 2026-12-22
+keywords:
+  - deshacer llegada
+  - deshacer check-in
+  - marqué la llegada por error
+  - le di check-in a otra clienta
+  - quitar el check-in
+  - no me deja deshacer la llegada
+  - no se deshizo la llegada
+  - cancelar una cita que ya tiene check-in
+---
+
+## Antes de empezar
+
+Reservaciones es para los negocios que tienen incluida esa función. Para deshacer una llegada necesitas permiso para editar reservaciones, el mismo del *Check-in*.
+
+## Pasos
+
+1. En *Reservaciones* › *Resumen*, toca la reservación para abrirla.
+2. Toca *Deshacer llegada*.
+3. En la ventana que sale, revisa el nombre y la hora, y toca otra vez *Deshacer llegada*: sale «Llegada deshecha» y la reservación regresa a como estaba.
+
+## Problemas frecuentes
+
+- Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela: el aviso dice cuál («Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la reservación.
+- *Deshacer llegada* no sale en una reservación completada, en una llegada que corrigió un *No Show* ni en la de un pase como TotalPass o Wellhub.
+- Si sale «No se deshizo la llegada», no cambió nada y abajo dice por qué.
+- Si dice «Su cuenta ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.», revisa si la persona sí vino: entonces la llegada está bien. Si ese cobro también fue un error, primero reembólsalo.
+- Si dice «Su cuenta … ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.», alguien le agregó o le quitó algo: *Ver cuenta* la abre.
+- Si dice «Su cuenta se separó o se juntó con otra (…): mientras siga así, la llegada no se puede deshacer.», déjala así: ahí puede haber cosas de otra persona. La reservación se puede completar.
+- Si dice «… Para deshacerla te falta el permiso «Cancelar cuentas sin cobrar».», la llegada la marcó otra persona o la clienta en el kiosco: que la deshaga quien la marcó, o pide ese permiso al dueño o a un administrador.

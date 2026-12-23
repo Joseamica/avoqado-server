@@ -23,7 +23,6 @@ const mockVenueFindUnique = jest.fn()
 const mockPackFindMany = jest.fn()
 const mockSell = jest.fn()
 const mockPurchaseCount = jest.fn()
-const mockUltimoCanje = jest.fn()
 const mockCanjeGuardado = jest.fn()
 
 jest.mock('@/services/dashboard/creditPack.dashboard.service', () => ({
@@ -50,11 +49,14 @@ jest.mock('@/utils/prismaClient', () => ({
     customer: { findMany: (...a: unknown[]) => mockCustomerFindMany(...(a as [])) },
     creditItemBalance: { findMany: (...a: unknown[]) => mockBalanceFindMany(...(a as [])), findFirst: async () => null },
     staffVenue: { findFirst: (...a: unknown[]) => mockStaffVenueFindFirst(...(a as [])) },
-    venue: { findUnique: (...a: unknown[]) => mockVenueFindUnique(...(a as [])) },
+    venue: {
+      findUnique: (...a: unknown[]) => mockVenueFindUnique(...(a as [])),
+      findUniqueOrThrow: async () => ({ timezone: 'America/Mexico_City' }),
+    },
     creditPack: { findMany: (...a: unknown[]) => mockPackFindMany(...(a as [])) },
     creditPackPurchase: { count: (...a: unknown[]) => mockPurchaseCount(...(a as [])) },
     creditTransaction: {
-      findFirst: (...a: unknown[]) => mockUltimoCanje(...(a as [])),
+      findMany: async () => [],
       findUnique: (...a: unknown[]) => mockCanjeGuardado(...(a as [])),
     },
   },
@@ -223,6 +225,7 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
         {
           creditPack: { name: 'Paquete 10 clases' },
           status: 'ACTIVE',
+          displayStatus: 'ACTIVE',
           purchasedAt: new Date('2026-06-01T10:00:00Z'),
           expiresAt: new Date('2026-12-01T10:00:00Z'),
           amountPaid: 1500,
@@ -314,11 +317,47 @@ describe('customer_credit_balance (read, creditPacks:read)', () => {
     expect(out.purchases[2].items[0].display).toBe('Ilimitado · empieza en su primera clase · 1 día')
   })
 
+  // hz:c417f868:D1: con más de 50 compras se cortaba sin decirlo.
+  it('dice el total sólo cuando hay más compras de las que vienen', async () => {
+    const compra = { creditPack: { name: '5 clases' }, displayStatus: 'ACTIVE', purchasedAt: new Date(), amountPaid: 1, itemBalances: [] }
+    for (const [total, esperado] of [
+      [60, 60],
+      [1, undefined],
+    ]) {
+      mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+      mockGetPurchases.mockResolvedValueOnce({ purchases: [compra], total })
+      const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan' }))
+      expect(out).toMatchObject({ count: 1 })
+      expect(out.total).toBe(esperado)
+    }
+  })
+
   it('includeInactive asks for all statuses', async () => {
     mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
     mockGetPurchases.mockResolvedValueOnce({ purchases: [], total: 0 })
     await call('customer_credit_balance', { venueId: 'v1', search: 'juan', includeInactive: true })
     expect(mockGetPurchases).toHaveBeenCalledWith('v1', { customerId: 'cust1', limit: 50 })
+  })
+
+  // hz:c222f6db:D4: en la base una compra vencida sigue ACTIVE; aquí se dice EXPIRED, como en el panel.
+  it('dice el estado que se enseña (`displayStatus`), no la columna', async () => {
+    mockCustomerFindMany.mockResolvedValueOnce([{ id: 'cust1', firstName: 'Juan', lastName: 'Pérez' }])
+    mockGetPurchases.mockResolvedValueOnce({
+      purchases: [
+        {
+          creditPack: { name: 'P' },
+          status: 'ACTIVE',
+          displayStatus: 'EXPIRED',
+          purchasedAt: new Date('2020-01-01T10:00:00Z'),
+          expiresAt: new Date('2020-02-01T10:00:00Z'),
+          amountPaid: 100,
+          itemBalances: [],
+        },
+      ],
+      total: 1,
+    })
+    const out = parse(await call('customer_credit_balance', { venueId: 'v1', search: 'juan', includeInactive: true }))
+    expect(out.purchases[0].status).toBe('EXPIRED')
   })
 
   it('returns ambiguous when several customers match (no balance leaked)', async () => {

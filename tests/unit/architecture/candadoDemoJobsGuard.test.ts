@@ -69,6 +69,7 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'stripe-webhook-reconciliation.job.ts':
     'eventos de Stripe de suscripciones; el demo no puede contratar (capa 1). El correo del cobro al vencer (Planes libres E5) sale por mandarAviso, con conNegocio(venueId)',
   'subscription-cancellation.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
+  'cobro-de-suspendidas.job.ts': 'pausa el cobro en Stripe de sucursales suspendidas; el demo no puede contratar (capa 1)',
   'terminal-payment-watchdog.job.ts': 'cobros en terminal; el demo no tiene terminales (la TPV queda fuera)',
   'tpv-order-expiry.job.ts': 'compras de terminales; el demo no puede comprar (capa 1)',
   'venue-commission-settlement.job.ts': 'reporte interno a Avoqado de comisiones de agregador; los demos no tienen agregador',

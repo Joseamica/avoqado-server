@@ -6,6 +6,7 @@
  */
 import type { Request, Response } from 'express'
 import logger from '@/config/logger'
+import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { getGiftCardSettings, updateGiftCardSettings } from '@/services/giftCards/giftCardSettings.service'
 import { iniciarCancelacionDeVenta, liberarCancelacionDeVenta } from '@/services/giftCards/giftCardCancel.service'
 import {
@@ -14,7 +15,7 @@ import {
   estadoParaPrender,
   negocioHaActivadoTarjetas,
 } from '@/services/giftCards/giftCardSurface.service'
-import { staffDe } from '@/utils/giftCardRequest'
+import { origenDe, staffDe } from '@/utils/giftCardRequest'
 
 /** Es un campo de más: si su consulta falla, abrir la hoja sigue funcionando para quien iba a vender o consultar, y no ofrece prender. */
 async function paraPrenderSinTumbarLaLectura(venueId: string) {
@@ -52,14 +53,28 @@ export async function cancelSale(req: Request, res: Response) {
   const { venueId, orderId } = req.params
   const { operationKey } = req.body as { operationKey: string }
   // Sólo `giftCardIds`: el contrato de la ruta no cambia (`bloqueadas` es para quien escribe su propia bitácora, el MCP).
-  const { giftCardIds } = await iniciarCancelacionDeVenta(venueId, orderId, { staffId: staffDe(req), operationKey })
+  const { giftCardIds } = await iniciarCancelacionDeVenta(venueId, orderId, {
+    staffId: staffDe(req),
+    operationKey,
+    // Permisos 4e-3 (hz:1c2e2347:D7): sólo la ruta del POS deja una autorización; en la del panel es `undefined`.
+    autorizacion: autorizacionDelRequest(req),
+    origen: origenDe(req),
+  })
   res.json({ success: true, data: { giftCardIds } })
 }
 
 /** F6: el esquema ya exigió `confirmacionNoDevuelto: true` (el gerente comprobó que la devolución NO se hizo). */
 export async function releaseCancel(req: Request, res: Response) {
   const { venueId, orderId } = req.params
-  const { operationKey } = req.body as { operationKey: string; confirmacionNoDevuelto: true }
-  await liberarCancelacionDeVenta(venueId, orderId, { staffId: staffDe(req), operationKey, confirmacionNoDevuelto: true })
+  const { operationKey, cancelacionDesde } = req.body as { operationKey: string; confirmacionNoDevuelto: true; cancelacionDesde?: string }
+  await liberarCancelacionDeVenta(venueId, orderId, {
+    staffId: staffDe(req),
+    operationKey,
+    confirmacionNoDevuelto: true,
+    // Permisos 4e-3 (hz:1c2e2347:D7): los manda sólo el POS; el esquema del panel los quita y aquí llegan `undefined`.
+    cancelacionDesde,
+    autorizacion: autorizacionDelRequest(req),
+    origen: origenDe(req),
+  })
   res.json({ success: true, data: { released: true } })
 }

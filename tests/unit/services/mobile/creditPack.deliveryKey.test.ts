@@ -23,7 +23,14 @@ describe('Venta en persona con llave de entrega', () => {
     maxPerCustomer: null as number | null,
     items: [{ id: 'item-1', productId: 'prod-1', quantity: 10 }],
   }
-  const compra = { id: 'purchase-1', venueId: 'venue-1', creditPackId: 'pack-1', customerId: 'cust-1', deliveryKey: 'llave-1' }
+  const compra = {
+    id: 'purchase-1',
+    venueId: 'venue-1',
+    creditPackId: 'pack-1',
+    customerId: 'cust-1',
+    deliveryKey: 'llave-1',
+    itemBalances: [],
+  }
 
   function makeTx() {
     return {

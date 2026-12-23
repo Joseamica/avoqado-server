@@ -28,8 +28,16 @@ import { UNLIMITED_LATE_CANCEL_MARK, vigenciaAlEntregar } from '@/services/credi
 import { DEFAULT_TIMEZONE } from '@/utils/datetime'
 import { LUGAR_DEL_PASE } from '@/services/credits/ilimitado'
 import { llegaAlHorario, veredictoDelSaldo } from '@/services/credits/veredictoDelSaldo'
-import { PAQUETE_VENDIBLE_EN_LINEA, seVendeEnLinea } from '@/services/credits/paqueteVendible'
-import { comoSeOfrece, listaDeNombres, OTRAS_CLASES, OTRAS_IDS, otrasClases } from '@/services/credits/coberturaDelSaldo'
+import { aceptaPaquetes, PAQUETE_VENDIBLE_EN_LINEA, seVendeEnLinea } from '@/services/credits/paqueteVendible'
+import {
+  CLASE_CON_BANDERAS,
+  comoSeOfrece,
+  listaDeNombres,
+  OTRAS_CLASES,
+  OTRAS_IDS,
+  otrasClases,
+  saldosQueCubren,
+} from '@/services/credits/coberturaDelSaldo'
 import { clasesAEntregar, crearSaldos, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { noAntesDe, recalcularVigencia, usosVivos } from '@/services/credits/vigenciaDesdePrimeraClase'
@@ -193,10 +201,12 @@ export async function getAvailablePacks(
  *
  * Optional `opts.seats`: annotates each itemBalance with `sufficient: remainingQuantity >= seats`
  *   so the widget can disable balances that can't cover the booking.
- * Optional `opts.productId`: filters balances to only those that match the productId.
- * Optional `opts.productIds`: filters balances to those matching ANY of the listed
+ * Optional `opts.productId`: filters balances to only those that pay for the productId.
+ * Optional `opts.productIds`: filters balances to those that pay for ANY of the listed
  *   productIds (multi-service /appointments). Wins over `productId` when both
  *   are provided; the widget never sends both.
+ *
+ * hz:cf6cbc51:D5: un saldo puede servir para varias clases. Sale una vez, con las que hoy puede pagar (`comoSeOfrece`).
  */
 export async function lookupCustomerCredits(
   venueId: string,
@@ -238,22 +248,9 @@ export async function lookupCustomerCredits(
       // hz:79185340:D6: ¿la compra trae un Ilimitado? Aunque el filtro de abajo esconda su renglón (la regla es de la compra).
       _count: { select: { itemBalances: { where: { unlimited: true } } } },
       itemBalances: {
-        where: {
-          remainingQuantity: { gt: 0 },
-          product: { allowCreditRedemption: true },
-          ...(productIds ? { productId: { in: productIds } } : productId ? { productId } : {}),
-        },
+        where: { remainingQuantity: { gt: 0 }, ...saldosQueCubren(productIds ?? (productId ? [productId] : undefined)) },
         orderBy: { id: 'asc' },
-        include: {
-          product: {
-            select: {
-              id: true,
-              name: true,
-              type: true,
-              imageUrl: true,
-            },
-          },
-        },
+        include: { product: { select: { ...CLASE_CON_BANDERAS, imageUrl: true } }, ...OTRAS_CLASES },
       },
     },
     orderBy: { expiresAt: 'asc' },
@@ -294,7 +291,7 @@ export async function lookupCustomerCredits(
     .map(({ _count, ...p }) => ({
       ...p,
       itemBalances: p.itemBalances.map(b => ({
-        ...b,
+        ...comoSeOfrece(b, aceptaPaquetes),
         // D679 (N2): un Ilimitado es personal, cubre 1 lugar; su 99,999 no cuenta como «alcanza para 2».
         sufficient: seats == null ? true : b.unlimited ? seats <= 1 : b.remainingQuantity >= seats,
         ...(desdeDe.has(p.id) ? { noAntesDe: desdeDe.get(p.id)?.toISOString() ?? null } : {}),
@@ -1014,7 +1011,11 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
           const clases = [productId, ...alsoProductIds].map(id => productos.get(id))
           const unidad: RenglonDelRecibo['unidad'] = clases.every(c => c?.type === 'CLASS') ? 'clases' : 'créditos'
           return {
-            name: listaDeNombres(clases.map(c => c?.name ?? 'Servicio')),
+            // Con «o»: el kiosco ya publicado escribe «8 x <nombre>», y con «y» se lee como 8 de cada una.
+            name: listaDeNombres(
+              clases.map(c => c?.name ?? 'Servicio'),
+              'disjunction',
+            ),
             qty: quantity,
             unlimited: !!unlimited,
             ...(clases.length > 1 ? { unidad } : {}),
@@ -1117,7 +1118,7 @@ export async function fulfillPurchase(checkoutSessionId: string, connectAccountI
       try {
         // Los nombres de la foto del recibo: el correo dice «5 sesiones de Yoga», no ids.
         const itemLines = receiptSnapshot.items.map(it => {
-          // hz:cf6cbc51:D5: el total que sirve para varias dice para cuáles: «8 clases para usar en Hatha, Vinyasa y Yin».
+          // hz:cf6cbc51:D5: el total que sirve para varias dice para cuáles: «8 clases para usar en Hatha, Vinyasa o Yin».
           if (it.unidad) {
             if (it.unlimited) return `Ilimitado en ${it.name}`
             return `${it.qty} ${it.qty === 1 ? it.unidad.slice(0, -1) : it.unidad} para usar en ${it.name}`

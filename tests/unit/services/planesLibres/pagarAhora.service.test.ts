@@ -51,7 +51,7 @@ jest.mock('@/services/stripe.service', () => ({
 }))
 jest.mock('stripe')
 
-import { pagarAhora, pagarAhoraLoAceptaria } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
+import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { esDeEsteCiclo } from '@/services/planesLibres/planQueManda'
 
 const VENUE = 'cven1'
@@ -454,7 +454,6 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
       avisoViejo()
       mockReconcile.mockResolvedValue({ status: 'ACTIVE' })
       await expect(pagarAhora(VENUE, STAFF, 'llave-h3-a')).rejects.toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })
-      await expect(pagarAhoraLoAceptaria(VENUE, new Date())).resolves.toBe(false)
       expect(mockQuote).not.toHaveBeenCalled()
       expect(mockAccept).not.toHaveBeenCalled()
       expect(s.subRetrieve).not.toHaveBeenCalled()
@@ -465,7 +464,6 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
       mockReconcile.mockResolvedValue({ status: 'RENEWAL_PENDING' })
       s.subRetrieve.mockResolvedValue({ id: 'sub_ren', latest_invoice: factura('in_ren', { status: 'paid' }) })
       await expect(pagarAhora(VENUE, STAFF, 'llave-h3-b')).rejects.toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })
-      await expect(pagarAhoraLoAceptaria(VENUE, new Date())).resolves.toBe(false)
       expect(mockQuote).not.toHaveBeenCalled()
       expect(mockAccept).not.toHaveBeenCalled()
     })

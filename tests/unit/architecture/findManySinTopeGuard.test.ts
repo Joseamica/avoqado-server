@@ -410,7 +410,6 @@ const INVENTARIO: Record<string, number> = {
   // así a propósito — truncar la lista de reembolsos haría que una orden ya reembolsada por
   // completo se leyera como parcial. Lo que la acota es su `where` por orden y venue.
   'src/services/referrals/referralReversalPolicy.service.ts': 1,
-  'src/services/reservation/checkIn.service.ts': 1,
   'src/services/reservation/createOrderFromReservation.ts': 1,
   'src/services/reservation/customerApprovalOutbox.service.ts': 2,
   'src/services/reservation/kioskCheckIn.service.ts': 1,

@@ -16,6 +16,7 @@ jest.mock('stripe', () => {
 // hz:79185340:D6: la regla de la vigencia vive en su módulo (probada contra la base real); aquí sólo se ve que el canje a mano la llama.
 jest.mock('../../../../src/services/credits/vigenciaDesdePrimeraClase', () => ({ recalcularVigencia: jest.fn(async () => new Map()) }))
 
+import { NO_IMPORTADA } from '@/services/customers/importar/marcaDeImportada'
 import {
   getCreditPacks,
   getCreditPackById,
@@ -184,7 +185,7 @@ describe('Credit Pack Dashboard Service', () => {
               ...OTRAS_CLASES,
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
         orderBy: { displayOrder: 'asc' },
       })
@@ -247,7 +248,7 @@ describe('Credit Pack Dashboard Service', () => {
               ...OTRAS_CLASES,
             },
           },
-          _count: { select: { purchases: true } },
+          _count: { select: { purchases: { where: NO_IMPORTADA } } },
         },
       })
       expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), {
@@ -830,13 +831,50 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditPackPurchase.findMany.mockResolvedValue([])
       prismaMock.creditPackPurchase.count.mockResolvedValue(0)
 
-      await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.ACTIVE })
+      await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.EXHAUSTED })
 
       expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', status: CreditPurchaseStatus.ACTIVE },
+          where: { venueId: 'venue-123', OR: [{ status: CreditPurchaseStatus.EXHAUSTED }] },
         }),
       )
+    })
+
+    // hz:c417f868:D1: más clientes que el tope: se buscan los primeros 5,000 y se dice, no se recorta callado.
+    it.each([
+      [5000, undefined],
+      [5001, true],
+    ])('con %i clientes que coinciden, searchCapped es %s', async (cuantos, searchCapped) => {
+      prismaMock.$queryRaw.mockResolvedValue(Array.from({ length: cuantos }, (_, i) => ({ id: `c${i}` })) as any)
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([])
+      prismaMock.creditPackPurchase.count.mockResolvedValue(0)
+
+      const r = await getCustomerPurchases('venue-123', { search: 'ana' })
+
+      expect((r as { searchCapped?: boolean }).searchCapped).toBe(searchCapped)
+      const { where } = prismaMock.creditPackPurchase.findMany.mock.calls.at(-1)![0] as any
+      expect(where.AND.customerId.in).toHaveLength(5000)
+    })
+
+    // hz:c222f6db:D4: filtro y etiqueta salen del mismo instante: si vence mientras la base contesta, «Activo» no trae una que diga «Expirado».
+    it('decides displayStatus with the same instant as the filter', async () => {
+      const vence = new Date('2030-01-01T06:00:00.000Z')
+      jest.useFakeTimers({ now: vence.getTime() - 1 })
+      try {
+        prismaMock.creditPackPurchase.findMany.mockImplementation(async () => {
+          jest.setSystemTime(vence.getTime() + 1000)
+          return [createMockPurchase({ status: CreditPurchaseStatus.ACTIVE, expiresAt: vence, itemBalances: [] })]
+        })
+        prismaMock.creditPackPurchase.count.mockResolvedValue(1)
+
+        const antes = await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.ACTIVE })
+        expect(antes.purchases[0]).toMatchObject({ status: 'ACTIVE', displayStatus: 'ACTIVE' })
+
+        const despues = await getCustomerPurchases('venue-123', { status: CreditPurchaseStatus.EXPIRED })
+        expect(despues.purchases[0]).toMatchObject({ status: 'ACTIVE', displayStatus: 'EXPIRED' })
+      } finally {
+        jest.useRealTimers()
+      }
     })
 
     it('should return correct pagination metadata', async () => {
@@ -938,13 +976,29 @@ describe('Credit Pack Dashboard Service', () => {
       prismaMock.creditTransaction.findMany.mockResolvedValue([])
       prismaMock.creditTransaction.count.mockResolvedValue(0)
 
-      await getTransactionHistory('venue-123', { type: CreditTransactionType.REDEEM })
+      await getTransactionHistory('venue-123', { type: [CreditTransactionType.REDEEM, CreditTransactionType.ADJUST] })
 
       expect(prismaMock.creditTransaction.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { venueId: 'venue-123', type: CreditTransactionType.REDEEM },
+          where: { venueId: 'venue-123', type: { in: [CreditTransactionType.REDEEM, CreditTransactionType.ADJUST] } },
         }),
       )
+    })
+
+    // hz:bc31488e:D1: como en Compras: más clientes que el tope se dice, no se recorta callado.
+    it.each([
+      [5000, undefined],
+      [5001, true],
+    ])('con %i clientes que coinciden, searchCapped es %s', async (cuantos, searchCapped) => {
+      prismaMock.$queryRaw.mockResolvedValue(Array.from({ length: cuantos }, (_, i) => ({ id: `c${i}` })) as any)
+      prismaMock.creditTransaction.findMany.mockResolvedValue([])
+      prismaMock.creditTransaction.count.mockResolvedValue(0)
+
+      const r = await getTransactionHistory('venue-123', { search: 'ana' })
+
+      expect((r as { searchCapped?: boolean }).searchCapped).toBe(searchCapped)
+      const { where } = prismaMock.creditTransaction.findMany.mock.calls.at(-1)![0] as any
+      expect(where.AND.customerId.in).toHaveLength(5000)
     })
 
     it('should return correct pagination metadata', async () => {
@@ -993,6 +1047,7 @@ describe('Credit Pack Dashboard Service', () => {
             creditItemBalance: {
               include: {
                 product: { select: { id: true, name: true } },
+                alsoCovers: { select: { productId: true, product: { select: { name: true } } } },
               },
             },
             creditPackPurchase: {
@@ -1004,6 +1059,51 @@ describe('Credit Pack Dashboard Service', () => {
           },
         }),
       )
+    })
+
+    // hz:cf6cbc51:D5: qué clase o cita pagó un saldo para varias clases. Lo que dice, con la base real, en `paqueteEnTotal.movimientos`.
+    it('una página de 20 hace una sola consulta más: las reservas que pagaron', async () => {
+      // Cubre el masaje y no el facial: de la cita sólo nombra el masaje.
+      const creditItemBalance = {
+        productId: 'masaje',
+        product: { id: 'masaje', name: 'Masaje' },
+        alsoCovers: [{ productId: 'yin', product: { name: 'Yin' } }],
+      }
+      const ids = Array.from({ length: 20 }, (_, i) => `reserva-${i}`)
+      const startsAt = new Date('2027-01-14T13:00:00Z')
+      const enClase = { startsAt, productId: 'yin', productIds: [], classSession: { startsAt, product: { name: 'Yin' } } }
+      const enCita = { startsAt, productId: 'masaje', productIds: ['masaje', 'facial'], classSession: null }
+      prismaMock.creditTransaction.findMany.mockResolvedValue(
+        ids.map(reservationId => createMockTransaction({ reservationId, creditItemBalance })),
+      )
+      prismaMock.creditTransaction.count.mockResolvedValue(20)
+      prismaMock.reservation.findMany.mockResolvedValueOnce(ids.map((id, i) => ({ id, ...(i % 2 ? enClase : enCita) })))
+
+      const { transactions } = await getTransactionHistory('venue-123', {})
+
+      expect(transactions.map(t => t.usedFor?.name)).toEqual(ids.map((_, i) => (i % 2 ? 'Yin' : 'Masaje')))
+      expect(prismaMock.reservation.findMany).toHaveBeenCalledTimes(1)
+      expect(prismaMock.reservation.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: { in: ids }, venueId: 'venue-123' }, take: 20 }),
+      )
+      expect(prismaMock.product.findMany).not.toHaveBeenCalled() // los nombres ya vienen en el saldo
+    })
+
+    it('si ninguna fila lo necesita no consulta nada más, y el saldo de una sola clase sale igual que hoy', async () => {
+      const saldo = { ...createMockBalance(), product: { id: 'hatha', name: 'Hatha' } }
+      const deUna = createMockTransaction({ reservationId: 'reserva-1', creditItemBalance: saldo })
+      const alsoCovers = [{ productId: 'yin', product: { name: 'Yin' } }]
+      prismaMock.creditTransaction.findMany.mockResolvedValue([
+        { ...deUna, creditItemBalance: { ...saldo, alsoCovers: [] } },
+        createMockTransaction({ reservationId: null, creditItemBalance: { ...saldo, alsoCovers } }), // canje a mano
+      ])
+      prismaMock.creditTransaction.count.mockResolvedValue(2)
+
+      const { transactions } = await getTransactionHistory('venue-123', {})
+
+      expect(JSON.stringify(transactions[0])).toBe(JSON.stringify(deUna))
+      expect(prismaMock.reservation.findMany).not.toHaveBeenCalled()
+      expect(prismaMock.product.findMany).not.toHaveBeenCalled()
     })
   })
 
