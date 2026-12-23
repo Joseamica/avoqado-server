@@ -6750,6 +6750,8 @@ export interface CashPaymentInput {
    */
   cashRoundingCents?: number
   cashRoundingMode?: CashRoundingModeTS
+  /** Las estrellas del cliente (1 a 5, ya leídas con `calificacionDelCobro`). Dejan la reseña del pago, como con tarjeta. */
+  reviewRating?: number
 }
 
 export interface CashPaymentResponse {
@@ -7165,6 +7167,8 @@ export interface AbonoEnTxEntrada {
   turnoDelServidor?: boolean
   /** hz:52819893:D3: `CashPaymentInput.expectedRemainingCents`. */
   expectedRemainingCents?: number
+  /** `CashPaymentInput.reviewRating`. */
+  reviewRating?: number
 }
 
 export interface AbonoEnTx {
@@ -7969,6 +7973,17 @@ export async function registrarAbonoEnTx(
       },
     })
   }
+  // hz:e37ffebf:D4: la calificación del cliente, con el mismo efecto durable y la misma llave que la terminal: una reseña por pago.
+  if (entrada.reviewRating !== undefined) {
+    await enqueuePaymentEffect(tx, {
+      venueId,
+      paymentId: newPayment.id,
+      orderId,
+      kind: 'REVIEW',
+      dedupeKey: 'review:' + newPayment.id + ':v1',
+      payload: { rating: entrada.reviewRating, servedById: effectiveStaffId ?? null },
+    })
+  }
   // Referido: obligación durable con el dinero, como la terminal (`payment.tpv.service.ts`). Si el proceso muere antes
   // de la llamada directa de abajo, el worker de efectos la completa; el consumidor deduplica.
   if (efectosDeSaldar) {
@@ -8432,6 +8447,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               terminalId,
               lineasDelTicket: input.lineasDelTicket,
               expectedRemainingCents: input.expectedRemainingCents,
+              reviewRating: input.reviewRating,
               trasCandadoDeOrden:
                 amount === 0 && tip === 0
                   ? txCandado =>
