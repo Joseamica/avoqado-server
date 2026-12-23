@@ -58,8 +58,8 @@ export async function juntadaCon(
  * S7 (hz:14c40593:D4): lo que ya pasó (dinero cobrado o una ronda servida) en una cuenta que se juntó mientras viajaba va a donde
  * quedaron sus productos. Si su llave ya tiene pago, manda la cuenta de ese pago: un reenvío nunca crea otro. null = no se juntó, o su
  * pago ya está en ella. `soloSiYaCobro`: todavía no se sabe si es dinero ya cobrado; sólo se sigue una llave que ya tiene su pago.
- * Si nació de una separación y todo lo que se llevó está hoy en UNA cuenta viva (la deshicieron y volvieron a separar), es ésa; si no,
- * la que dice la marca.
+ * Si nació de una separación y lo que queda de lo que se llevó está hoy en UNA cuenta viva (la deshicieron y volvieron a separar), es
+ * ésa; si no, la que dice la marca.
  */
 export async function cuentaDeLoQueYaPaso(
   db: Pick<Prisma.TransactionClient, 'order' | 'payment' | 'separacionDeCuenta' | 'orderItem'>,
@@ -75,7 +75,7 @@ export async function cuentaDeLoQueYaPaso(
   if (soloSiYaCobro && !pago) return null
   if (pago?.orderId === cuenta.id) return null
   const suya = await db.separacionDeCuenta.findUnique({ where: { newOrderId: cuenta.id, venueId }, select: { movidos: true } })
-  const juntos = suya && (await dondeEstanJuntos(db, venueId, suya.movidos, cuenta.id))
+  const juntos = suya && (await dondeEstanJuntos(db, venueId, suya.movidos, cuenta.id, true))
   if (juntos && juntos !== cuenta.id && (!pago || pago.orderId === juntos)) {
     const alla = await db.order.findFirst({
       where: { id: juntos, venueId, mergedIntoOrderId: null, status: { notIn: ['CANCELLED', 'DELETED'] } },

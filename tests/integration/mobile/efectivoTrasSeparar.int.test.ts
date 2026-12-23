@@ -602,6 +602,24 @@ describe('Las cuentas se juntaron mientras el dinero viajaba: sigue a sus produc
       },
     ],
     [
+      '🔴 la deshicieron, cancelaron el Refresco y volvieron a separar el Pozole: lo que queda de ella',
+      async () => {
+        const { m, nueva } = await deshecha()
+        await prisma.orderItem.delete({ where: { id: m.refresco } })
+        await recalcular(m.orderId)
+        return { m, nueva, cents: 12_870, final: await llevarse(m, m.pozole) }
+      },
+    ],
+    [
+      'la deshicieron y cancelaron todo lo que se había llevado: va a «Mesa 4»',
+      async () => {
+        const { m, nueva } = await deshecha()
+        await prisma.orderItem.deleteMany({ where: { id: { in: [m.refresco, m.pozole] } } })
+        await recalcular(m.orderId)
+        return { m, nueva, cents: 12_870, final: m.orderId }
+      },
+    ],
+    [
       'la deshicieron y otra tablet separó sólo una parte: ya no hay una cuenta con todo, así que va a «Mesa 4»',
       async () => {
         const { m, nueva } = await deshecha()
@@ -632,7 +650,7 @@ describe('Las cuentas se juntaron mientras el dinero viajaba: sigue a sus produc
       expect(await mandar(m, nueva, cents, id)).toMatchObject({ orderId: nueva, cuentaAparte, paymentId: primera.paymentId })
 
       expect(await cobros(m)).toEqual([[final, cents / 100]])
-      expect(Number((await cuenta(final)).remainingBalance)).toBeCloseTo(seDebe - cents / 100, 2)
+      expect(Number((await cuenta(final)).remainingBalance)).toBeCloseTo(Math.max(0, seDebe - cents / 100), 2)
       expect((await cuenta(nueva)).status).toBe('CANCELLED')
       expect(Number((await dinero(nueva)).total)).toBe(0)
       expect(await rastro(m, 'ORDER_REOPENED_BY_CAPTURED_PAYMENT')).toEqual([])
