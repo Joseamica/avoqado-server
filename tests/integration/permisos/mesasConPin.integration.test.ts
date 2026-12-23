@@ -2123,6 +2123,25 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
       await comoSiFueraSuya(orderId, token)
     })
 
+    /** Lo que devuelve `envio` cuando la cuenta era suya al revisarla y, antes de que la tome el cobro, se la pasan a `mesero`. */
+    const mientrasLaReasignan = async (orderId: string, envio: () => Promise<request.Response>) => {
+      const aparcada = aparcarLaSiguienteTransaccion(prisma)
+      try {
+        const laReasignan = enEspera(
+          prisma.$transaction(tx => tx.order.update({ where: { id: orderId }, data: { servedById: mesero.staffId } })),
+        )
+        const pid = await aTiempo(aparcada.pid, 20_000, 'no se pudo reasignar la cuenta')
+        const enviado = enEspera(envio())
+        expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Order"/ })).not.toBeNull()
+        aparcada.soltar()
+        await laReasignan
+        return await enviado
+      } finally {
+        aparcada.soltar()
+        aparcada.restaurar()
+      }
+    }
+
     describe('/pay: la mesa cambia de dueño entre el middleware y el candado y el PIN también vale ahí', () => {
       it.each([
         ['con PIN', true],
@@ -2132,22 +2151,8 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
         // Todavía es suya: el middleware lo deja pasar sin buscar ningún PIN.
         await prisma.order.update({ where: { id: orderId }, data: { servedById: otroMesero.staffId } })
         if (conPin) await pinDeCobrar(orderId)
-        const aparcada = aparcarLaSiguienteTransaccion(prisma)
-        try {
-          const laReasignan = enEspera(
-            prisma.$transaction(tx => tx.order.update({ where: { id: orderId }, data: { servedById: mesero.staffId } })),
-          )
-          const pid = await aTiempo(aparcada.pid, 20_000, 'no se pudo reasignar la cuenta')
-          const enviado = enEspera(pagar(orderId, 10000).then(r => r))
-          expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Order"/ })).not.toBeNull()
-          aparcada.soltar()
-          await laReasignan
-          const r = await enviado
-          expect([r.status, r.body.code]).toEqual(conPin ? [200, undefined] : [403, MESA_AJENA])
-        } finally {
-          aparcada.soltar()
-          aparcada.restaurar()
-        }
+        const r = await mientrasLaReasignan(orderId, () => pagar(orderId, 10000).then(r => r))
+        expect([r.status, r.body.code]).toEqual(conPin ? [200, undefined] : [403, MESA_AJENA])
         expect(await cobros(orderId)).toEqual(conPin ? [mio(100)] : [])
         expect(bitacorasDeHoy(orderId, RASTRO)).toHaveLength(0)
       })
@@ -2194,12 +2199,48 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
 
     describe('la base falla al buscar el PIN', () => {
       let espia: jest.SpyInstance | undefined
-      const sinBase = () => {
-        espia = jest
-          .spyOn(prisma.permissionOverride, 'findFirst')
-          .mockRejectedValueOnce(Object.assign(new Error("Can't reach database server"), { code: 'P1001' }))
+      const sinBase = (falla: Error = Object.assign(new Error("Can't reach database server"), { code: 'P1001' })) => {
+        espia = jest.spyOn(prisma.permissionOverride, 'findFirst').mockRejectedValueOnce(falla)
       }
       afterEach(() => espia?.mockRestore())
+
+      describe('bajo el candado, con la mesa que cambia de dueño', () => {
+        /** La cuenta sin lo que escribió quien la reasignó. */
+        const sinSuDueno = async (orderId: string) => ({ ...JSON.parse(await foto(orderId)), servedById: null, updatedAt: null })
+        const cuentaSuya = async () => {
+          const orderId = await cuentaEnMesa(100)
+          await prisma.order.update({ where: { id: orderId }, data: { servedById: otroMesero.staffId } })
+          await pinDeCobrar(orderId)
+          return orderId
+        }
+
+        it('en vivo: 500, ningún cobro y la cuenta igual', async () => {
+          const orderId = await cuentaSuya()
+          const antes = await sinSuDueno(orderId)
+          sinBase()
+          const r = await mientrasLaReasignan(orderId, () => pagar(orderId, 10000).then(r => r))
+          expect(espia).toHaveBeenCalledTimes(1)
+          expect(r.status).toBe(500)
+          expect(await cobros(orderId)).toHaveLength(0)
+          expect(await sinSuDueno(orderId)).toEqual(antes)
+        })
+
+        it('por la cola, sin ningún código: RETRY y la cuenta igual; al repetir queda registrado una vez', async () => {
+          const orderId = await cuentaSuya()
+          const antes = await sinSuDueno(orderId)
+          const cobro = cobroSinRed(orderId, 10000)
+          sinBase(new Error('terminating connection due to administrator command'))
+          const r = await mientrasLaReasignan(orderId, () => subir(otroMesero.staffId, [cobro]).then(r => r))
+          expect(espia).toHaveBeenCalledTimes(1)
+          expect([r.status, r.body.data[0].status]).toEqual([200, 'RETRY'])
+          expect(await reserva(cobro.id)).toBeNull()
+          expect(await cobros(orderId)).toHaveLength(0)
+          expect(await sinSuDueno(orderId)).toEqual(antes)
+
+          expect((await subir(otroMesero.staffId, [cobro])).body.data).toMatchObject([{ status: 'ACKED' }])
+          expect(await cobros(orderId)).toEqual([mio(100)])
+        })
+      })
 
       it('la base falla al buscar el PIN de un cobro de la cola: RETRY, y al repetir queda registrado una vez', async () => {
         const orderId = await cuentaEnMesa(100)

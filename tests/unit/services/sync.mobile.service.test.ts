@@ -825,7 +825,10 @@ describe('sync.mobile.service processIntents', () => {
       const enviado = (orderMobileService.payCashOrder as jest.Mock).mock.calls[0][2]
       expect([enviado.mesaAjena, enviado.soloRecuperarPago]).toEqual([undefined, undefined])
       ;(tableOwnership.staffCanManageAllTables as jest.Mock).mockResolvedValue(false)
+      const permiso = (tableOwnership.staffCanManageAllTables as jest.Mock).mock.calls.length
       await expect(enviado.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(true)
+      // Con la cuenta bloqueada ya no se pregunta nada: ni el permiso ni el PIN.
+      expect([(tableOwnership.staffCanManageAllTables as jest.Mock).mock.calls.length, buscarPin.mock.calls.length]).toEqual([permiso, 1])
       expect(buscarPin).toHaveBeenLastCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
@@ -859,11 +862,32 @@ describe('sync.mobile.service processIntents', () => {
       expect(buscarPin).not.toHaveBeenCalled()
     })
 
-    it('la base falla al buscarlo: RETRY, sin tocar payCashOrder', async () => {
-      buscarPin.mockRejectedValue(Object.assign(new Error('sin base'), { code: 'P1001' }))
-      const acks = await processIntents(baseParams([cobro('i-pin-base', 10000)]))
-      expect(acks[0]).toMatchObject({ status: 'RETRY' })
-      expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+    describe.each([
+      ['con su código', Object.assign(new Error('sin base'), { code: 'P1001' }), 'P1001'],
+      ['sin ningún código (la base se reinicia)', new Error('terminating connection'), 'INTENT_RESERVATION_FAILED'],
+    ])('la base falla al buscarlo, %s: RETRY, nunca a revisión', (_que, falla, errorCode) => {
+      const reintenta = { status: 'RETRY', errorCode, message: 'No se pudo reservar la operación de forma segura. Reintenta.' }
+
+      it.each([
+        ['el PIN', () => buscarPin.mockRejectedValue(falla)],
+        ['quién lo pidió', () => (prisma.staffVenue.findFirst as jest.Mock).mockRejectedValue(falla)],
+      ])('antes de cobrar, al leer %s: sin tocar payCashOrder', async (_lectura, romper) => {
+        romper()
+        const acks = await processIntents(baseParams([cobro('i-pin-base', 10000)]))
+        expect(acks[0]).toEqual({ id: 'i-pin-base', ...reintenta })
+        expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+      })
+
+      it('bajo el candado, porque la mesa cambió de dueño en ese momento', async () => {
+        ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ tableId: 't1', servedById: STAFF, servedBy: null })
+        ;(orderMobileService.payCashOrder as jest.Mock).mockImplementation((_venue, _cuenta, input) =>
+          input.propiedadDeMesa.puedeCobrarAjena(),
+        )
+        buscarPin.mockRejectedValue(falla)
+        const acks = await processIntents(baseParams([cobro('i-pin-candado', 10000)]))
+        expect(orderMobileService.payCashOrder).toHaveBeenCalledTimes(1)
+        expect(acks[0]).toEqual({ id: 'i-pin-candado', ...reintenta })
+      })
     })
   })
 

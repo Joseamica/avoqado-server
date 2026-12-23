@@ -17,6 +17,7 @@ import {
   PAYMENT_OWNERSHIP_OVERRIDES,
   staffCanManageAllTables,
 } from '@/middlewares/checkTableOwnership.middleware'
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -218,12 +219,36 @@ describe('Permisos 4e-5 (hz:1c2e2347:D7) · el PIN del gerente para cobrar ESTA 
     expect(buscarPin).not.toHaveBeenCalled()
   })
 
-  it('la revisión bajo el candado del cobro hace la misma pregunta', async () => {
+  it('ya pasó con su PIN: bajo el candado del cobro contesta el mismo «sí» sin volver a preguntarle nada a la base', async () => {
     const { res } = await pasar(StaffRole.WAITER, { dineroCapturado: true, pinDeMesaAjena: true })
     expect(res.locals.mesaAjena).toBeUndefined()
-    await expect(res.locals.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(true)
+    jest.clearAllMocks()
     buscarPin.mockResolvedValue(null)
+    await expect(res.locals.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(true)
+    for (const consulta of [buscarPin, prisma.staffVenue.findFirst, prisma.staffVenue.findUnique, prisma.venueRolePermission.findUnique]) {
+      expect(consulta).not.toHaveBeenCalled()
+    }
+  })
+
+  it('la mesa era suya al pasar y cambió de dueño en esa ventana: bajo el candado sí se pregunta, y un «no» no se recuerda', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ tableId: 'mesa-1', servedById: USER, servedBy: null })
+    const { res, paso } = await pasar(StaffRole.WAITER, { dineroCapturado: true, pinDeMesaAjena: true })
+    expect(paso).toBe(true)
+    expect(buscarPin).not.toHaveBeenCalled()
+    buscarPin.mockResolvedValueOnce(null)
     await expect(res.locals.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(false)
+    await expect(res.locals.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(true)
+    expect(buscarPin).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['el PIN', StaffRole.WAITER, 'PIN del gerente'],
+    ['su permiso', StaffRole.CASHIER, '[tables:manage-all, tables:pay-any]'],
+  ])('el log dice que lo dejó pasar %s', async (_que, role, dice) => {
+    await pasar(role, { pinDeMesaAjena: true })
+    expect((logger.debug as jest.Mock).mock.calls.map(([linea]) => linea)).toEqual([
+      `checkTableOwnership: override ${dice} para ${USER} en venue ${VENUE}`,
+    ])
   })
 
   it('la base falla al buscarlo: 500, nunca un «no» ni un «sí»', async () => {

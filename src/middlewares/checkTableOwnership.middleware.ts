@@ -159,11 +159,20 @@ export const checkTableOwnership = (
       if (!(await isTableOwnershipEnforced(venueId))) return next()
 
       // El PIN se busca al final: sólo si la mesa es de otro y a la persona le falta el permiso.
-      const puedeCobrarAjena = async () =>
-        (await staffCanManageAllTables(authContext.userId, venueId, authContext.venueId, authContext.role, overridePermissions, req)) ||
-        (opciones.pinDeMesaAjena === true &&
+      // Permisos 4e-5 (hz:1c2e2347:D7): su «sí» se recuerda (vale al darlo y nadie lo borra). Así el cobro no vuelve a preguntarlo, por otra
+      // conexión, con la cuenta bloqueada: ahí sólo se pregunta si la mesa cambió de dueño después de pasar por aquí.
+      let conPin = false
+      const puedeCobrarAjena = async () => {
+        if (conPin) return true
+        if (await staffCanManageAllTables(authContext.userId, venueId, authContext.venueId, authContext.role, overridePermissions, req)) {
+          return true
+        }
+        conPin =
+          opciones.pinDeMesaAjena === true &&
           source === 'order' &&
-          (await autorizadoACobrarAjena({ venueId, orderId: req.params.orderId, staffId: authContext.userId })))
+          (await autorizadoACobrarAjena({ venueId, orderId: req.params.orderId, staffId: authContext.userId }))
+        return conPin
+      }
 
       // 🔴 R6-3 (Codex r5 #3): lo de abajo se decide ANTES del candado del cobro; si la cuenta cambia de dueño en esa ventana, el cobro
       // vuelve a revisar la propiedad bajo el candado con la MISMA regla. Marca interna (nunca del body), sólo en la ruta de cobro.
@@ -211,7 +220,8 @@ export const checkTableOwnership = (
       if (!foreign) return next()
 
       if (await puedeCobrarAjena()) {
-        logger.debug(`checkTableOwnership: override [${overridePermissions.join(', ')}] para ${authContext.userId} en venue ${venueId}`)
+        const override = conPin ? 'PIN del gerente' : `[${overridePermissions.join(', ')}]`
+        logger.debug(`checkTableOwnership: override ${override} para ${authContext.userId} en venue ${venueId}`)
         return next()
       }
 

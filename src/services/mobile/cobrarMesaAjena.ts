@@ -1,6 +1,5 @@
 import { llaveDeCobrarAjena } from '@/lib/llavesDeCuenta'
 import prisma from '@/utils/prismaClient'
-import type { DbDelPin } from './permission-override.mobile.service'
 
 /** Sólo para usar el índice `[venueId, createdAt]`: ninguna cuenta sigue abierta tanto. No es un vencimiento. */
 const HASTA_HACE_MS = 60 * 24 * 60 * 60 * 1000
@@ -11,13 +10,10 @@ const HASTA_HACE_MS = 60 * 24 * 60 * 60 * 1000
  * Permisos 4e-5 (hz:1c2e2347:D7): a propósito no mira si venció, el interruptor ni si el gerente sigue: el cobro puede subir horas después,
  * con el efectivo ya en la caja. No gasta el PIN ni escribe bitácora (la suya se escribió al darlo). Si la base falla, lanza.
  */
-export async function autorizadoACobrarAjena(
-  p: { venueId: string; orderId: string; staffId: string },
-  db: DbDelPin = prisma,
-): Promise<boolean> {
-  const pidio = await db.staffVenue.findFirst({ where: { staffId: p.staffId, venueId: p.venueId }, select: { id: true } })
+export async function autorizadoACobrarAjena(p: { venueId: string; orderId: string; staffId: string }): Promise<boolean> {
+  const pidio = await prisma.staffVenue.findFirst({ where: { staffId: p.staffId, venueId: p.venueId }, select: { id: true } })
   if (!pidio) return false
-  const autorizacion = await db.permissionOverride.findFirst({
+  const autorizacion = await prisma.permissionOverride.findFirst({
     where: {
       venueId: p.venueId,
       permission: 'tables:pay-any',

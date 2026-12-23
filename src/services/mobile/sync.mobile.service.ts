@@ -268,6 +268,16 @@ const sinPoderReservar = (intentId: string, error: any): SyncIntentAck => ({
   message: 'No se pudo reservar la operación de forma segura. Reintenta.',
 })
 
+/**
+ * Permisos 4e-5 (hz:1c2e2347:D7): la base falló al buscar el PIN de un cobro. Ese efectivo ya está en la caja: cualquier falla de esa
+ * búsqueda sale RETRY, también una sin código conocido, antes de cobrar o con la cuenta ya bloqueada (cruza `payCashOrder`).
+ */
+class SinPoderBuscarElPin extends Error {
+  constructor(readonly causa: unknown) {
+    super('No se pudo buscar el PIN del cobro')
+  }
+}
+
 const enCurso = (intentId: string): SyncIntentAck => ({
   id: intentId,
   status: 'RETRY',
@@ -1433,6 +1443,10 @@ async function applyIntent(ctx: {
       }
     }
   } catch (error: any) {
+    if (error instanceof SinPoderBuscarElPin) {
+      logger.error(`❌ [POS SYNC] No se pudo buscar el PIN del intent ${intent.id}`, error.causa)
+      return sinPoderReservar(intent.id, error.causa)
+    }
     const rechazo = ackDelRechazo(intent.id, error)
     const { errorCode } = rechazo
     // TRANSITORIO (conflicto de versión, etc.) → RETRY: el cliente lo deja
@@ -2745,8 +2759,17 @@ async function applyPayCash(
   const yaCobrado = !!pagoDeLaLlave && esCobroCompletadoDeLaOrden(pagoDeLaLlave, orderId)
   // Permisos 4e-5 (hz:1c2e2347:D7): con el PIN del gerente para ESTA cuenta y ESTA persona, como si la mesa no fuera ajena: sin marca ni
   // rastro, y el $0 la cierra. Se busca con la cuenta ya resuelta: si la juntaron con otra antes de subir, el PIN nombra la primera y el
-  // cobro queda con la marca de siempre.
-  const conPin = () => autorizadoACobrarAjena({ venueId, orderId, staffId })
+  // cobro queda con la marca de siempre. Su «sí» se recuerda (vale al darlo y nadie lo borra): con la cuenta bloqueada sólo se pregunta si
+  // la mesa cambió de dueño después de la revisión de aquí.
+  let tienePin = false
+  const conPin = async () => {
+    try {
+      tienePin ||= await autorizadoACobrarAjena({ venueId, orderId, staffId })
+    } catch (error) {
+      throw new SinPoderBuscarElPin(error)
+    }
+    return tienePin
+  }
   const ajena = await mesaAjenaDe(venueId, staffId, orderId, PAYMENT_OWNERSHIP_OVERRIDES)
   const mesaAjena = ajena && !(await conPin()) ? ajena : null
   const hayDinero = hayDineroQueSeGuarda(amountCents, tipCents)
@@ -2765,7 +2788,7 @@ async function applyPayCash(
         propiedadDeMesa: {
           userId: staffId,
           puedeCobrarAjena: async () =>
-            (await staffCanManageAllTables(staffId, venueId, undefined, undefined, PAYMENT_OWNERSHIP_OVERRIDES)) || conPin(),
+            tienePin || (await staffCanManageAllTables(staffId, venueId, undefined, undefined, PAYMENT_OWNERSHIP_OVERRIDES)) || conPin(),
         },
       }
     : {}

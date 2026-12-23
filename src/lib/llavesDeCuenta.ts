@@ -17,12 +17,11 @@ export const llaveDeRegresarSaldo = (orderId: string, hastaCentavos: number) =>
  */
 export const llaveDeCobrarAjena = (orderId: string): string => `cuenta:cobrar-ajena:${orderId}`
 
-const COBRAR_AJENA = 'cobrar-ajena:c[a-z0-9]{24}'
+const COBRAR_AJENA = 'cobrar-ajena:(c[a-z0-9]{24})'
 const LLAVE_DE_COBRAR_AJENA = new RegExp(`^cuenta:${COBRAR_AJENA}$`)
 
 /** La cuenta de una llave de cobrar la de otro mesero, o `null` si no lo es. */
-export const cuentaDeCobrarAjena = (llave: string | null | undefined): string | null =>
-  LLAVE_DE_COBRAR_AJENA.exec(llave ?? '')?.[0].split(':')[2] ?? null
+export const cuentaDeCobrarAjena = (llave: string | null | undefined): string | null => LLAVE_DE_COBRAR_AJENA.exec(llave ?? '')?.[1] ?? null
 
 /**
  * Permisos 4e-5 (hz:1c2e2347:D7): abrir una cuenta y cobrar la de otro mesero valen al DARLAS, y sólo para quien las pidió: sin saber quién,
