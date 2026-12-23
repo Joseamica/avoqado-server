@@ -1,0 +1,113 @@
+/** Los avisos de documentos al dueño: en español, sin «KYC», y al aprobar se avisa de las terminales pagadas (hz:7ec64f51:D1 y D2). */
+jest.mock('@/utils/prismaClient', () => ({
+  __esModule: true,
+  default: {
+    venue: { findUnique: jest.fn(), update: jest.fn() },
+    staffVenue: { findFirst: jest.fn(), findMany: jest.fn() },
+    staff: { findUnique: jest.fn() },
+    terminal: { count: jest.fn() },
+    terminalOrder: { findFirst: jest.fn(), findMany: jest.fn() },
+    onboardingProgress: { findUnique: jest.fn() },
+  },
+}))
+const avisar = jest.fn()
+jest.mock('@/services/dashboard/notification.service', () => ({ sendNotification: (...a: unknown[]) => avisar(...a) }))
+jest.mock('@/services/resend.service', () => ({ sendKycDocumentsToBlumon: jest.fn().mockResolvedValue(true) }))
+jest.mock('@/services/superadmin/blumonExcelGenerator.service', () => ({
+  generateBlumonExcel: jest.fn().mockResolvedValue({ success: false }),
+}))
+jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+const porEnviar = jest.fn()
+jest.mock('@/services/dashboard/terminalOrder/terminalOrder.service', () => ({
+  avisarPedidosPorEnviar: (...a: unknown[]) => porEnviar(...a),
+}))
+
+import prisma from '@/utils/prismaClient'
+import { approveKyc, markKycInReview, notifySuperadminsNewKycSubmission, rejectKyc } from '@/services/superadmin/kycReview.service'
+
+const db = prisma as any
+const venue = (extra = {}) => ({ id: 'v1', name: 'Estética Luna', slug: 'estetica-luna', type: 'SALON', kycStatus: 'IN_REVIEW', ...extra })
+const alDueno = () => avisar.mock.calls.map(c => c[0]).filter(n => n.recipientId === 'dueno')
+
+beforeEach(() => {
+  jest.resetAllMocks()
+  db.venue.findUnique.mockResolvedValue(venue())
+  db.venue.update.mockResolvedValue(venue())
+  db.staffVenue.findFirst.mockResolvedValue({ staffId: 'dueno' })
+  db.staffVenue.findMany.mockResolvedValue([])
+  db.terminal.count.mockResolvedValue(0)
+  db.terminalOrder.findFirst.mockResolvedValue(null)
+  db.terminalOrder.findMany.mockResolvedValue([])
+})
+afterEach(() => {
+  for (const n of alDueno()) {
+    const texto = `${n.title} ${n.message} ${n.actionLabel ?? ''}`
+    expect(texto).not.toMatch(/KYC|Your|documents|Dashboard|—|undefined|null/)
+    if (n.actionUrl) expect(n.actionUrl).toMatch(/^(\/venues\/estetica-luna\/|https:\/\/youtu\.be\/)/)
+  }
+})
+
+describe('aprobados', () => {
+  it('sin terminal: le ofrece comprarla y no promete que ya puede cobrar', async () => {
+    await approveKyc('v1', 'sa')
+    const [n] = alDueno()
+    expect(n.title).toBe('Tus documentos quedaron aprobados')
+    expect(n.message).not.toMatch(/ya puedes cobrar/i)
+    expect(n).toMatchObject({ actionLabel: 'Comprar mi terminal', actionUrl: '/venues/estetica-luna/devices?action=buy' })
+    expect(porEnviar).toHaveBeenCalledWith('v1')
+  })
+
+  it('si ya la pagó: le dice que va en camino a enviarse y lo lleva a su pedido', async () => {
+    db.terminalOrder.findFirst.mockResolvedValue({ id: 'ord_1' })
+    await approveKyc('v1', 'sa')
+    const [n] = alDueno()
+    expect(n.message).toMatch(/preparar el envío de tu terminal/)
+    expect(n).toMatchObject({ actionLabel: 'Ver mi pedido', actionUrl: '/venues/estetica-luna/devices/orders/ord_1' })
+  })
+
+  it('si ya tiene terminal: no le vende otra', async () => {
+    db.terminal.count.mockResolvedValue(1)
+    await approveKyc('v1', 'sa')
+    expect(alDueno()[0].actionLabel).toBe('Ir a mi panel')
+  })
+})
+
+describe('por cambiar', () => {
+  it('nombra el documento y la razón, y dice que los demás están bien', async () => {
+    await rejectKyc('v1', 'sa', 'La foto salió borrosa', ['comprobanteDomicilioUrl'])
+    const [n] = alDueno()
+    expect(n.title).toBe('Necesitamos otra vez un documento')
+    expect(n.message).toMatch(/Comprobante de domicilio/i)
+    expect(n.message).toMatch(/La foto salió borrosa/)
+    expect(n.message).toMatch(/Los demás están bien/)
+    expect(n.actionUrl).toBe('/venues/estetica-luna/settings/local/documents')
+  })
+
+  it('sin decir cuál, no afirma que los demás están bien', async () => {
+    await rejectKyc('v1', 'sa', 'No se leen')
+    expect(alDueno()[0].message).not.toMatch(/Los demás están bien/)
+  })
+})
+
+describe('recibidos y en revisión', () => {
+  it('al enviarlos, el dueño recibe SU aviso aunque no haya ningún superadmin', async () => {
+    await notifySuperadminsNewKycSubmission('v1', 'Estética Luna')
+    const [n] = alDueno()
+    expect(n.title).toBe('Recibimos tus documentos')
+    expect(n.message).toMatch(/1 a 2 días hábiles/)
+    expect(n.actionUrl).toMatch(/^https:\/\/youtu\.be\//)
+  })
+
+  it('al equipo se le avisa en español', async () => {
+    db.staffVenue.findMany.mockResolvedValue([{ staffId: 'sa' }])
+    await notifySuperadminsNewKycSubmission('v1', 'Estética Luna')
+    const equipo = avisar.mock.calls.map(c => c[0]).find(n => n.recipientId === 'sa')
+    expect(`${equipo.title} ${equipo.message} ${equipo.actionLabel}`).not.toMatch(/New|submitted|Review/)
+  })
+
+  it('en revisión', async () => {
+    db.venue.findUnique.mockResolvedValue(venue({ kycStatus: 'PENDING_REVIEW' }))
+    await markKycInReview('v1', 'sa')
+    expect(alDueno()[0].title).toBe('Estamos revisando tus documentos')
+  })
+})

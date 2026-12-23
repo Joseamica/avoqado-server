@@ -2048,6 +2048,12 @@ export async function handleStripeWebhookEvent(event: Stripe.Event, opts?: { cla
           await handlePaymentIntentFailed(event.data.object as Stripe.PaymentIntent)
           break
 
+        case 'charge.refunded': {
+          const { handleTerminalOrderRefunded } = await import('./stripe-webhooks/terminalOrderRefunded.handler')
+          await handleTerminalOrderRefunded(event.data.object as Stripe.Charge)
+          break
+        }
+
         case 'checkout.session.completed': {
           const session = event.data.object as Stripe.Checkout.Session
           if (session.metadata?.type === 'credit_pack_purchase') {

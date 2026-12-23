@@ -40,6 +40,7 @@
  */
 
 import { Resend } from 'resend'
+import { VIDEO } from '@/utils/videosDeAyuda'
 import logger from '../config/logger'
 import { isDeliverableRecipient } from '../utils/undeliverableEmail'
 import { conMiles } from '../utils/conMiles'
@@ -78,7 +79,9 @@ interface KycNotificationData {
   venueId: string
   actionUrl: string
   dashboardBaseUrl?: string
-  recipients: string[] // Array of email addresses (superadmins + owner)
+  recipients: string[] // Sólo el equipo: el dueño recibe su propio «Recibimos tus documentos»
+  /** Lo que ya pagó y espera esta revisión, p. ej. «PAX A910S × 1». */
+  terminalPagada?: string
 }
 
 interface KycDocumentsToBlumonData {
@@ -305,7 +308,7 @@ Servicios Tecnologicos Avo S.A. de C.V.`
 
 /**
  * Send KYC submission notification to admin team
- * Now sends to multiple recipients: all SUPERADMINs + venue OWNER
+ * Sends to the onboarding alias + all SUPERADMINs. Never to the venue OWNER: it is the internal email.
  */
 export async function sendKycSubmissionNotification(data: KycNotificationData): Promise<boolean> {
   if (!resend) {
@@ -316,6 +319,9 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
   try {
     const dashboardUrl = data.dashboardBaseUrl || process.env.FRONTEND_URL || 'https://dashboard.avoqado.io'
     const fullActionUrl = `${dashboardUrl}${data.actionUrl}`
+    const terminalPagada =
+      data.terminalPagada &&
+      `Ya pagó su terminal: ${data.terminalPagada}. Elige el procesador de esa marca (PAX con Blumon, NexGo con AngelPay) y al aprobar te llega el aviso para enviarla.`
 
     // Validate recipients
     if (!data.recipients || data.recipients.length === 0) {
@@ -357,6 +363,12 @@ export async function sendKycSubmissionNotification(data: KycNotificationData): 
                   🆔 <strong>ID:</strong> <code style="background: #e0e0e0; padding: 2px 6px; border-radius: 3px; font-family: monospace;">${data.venueId}</code>
                 </p>
               </div>
+
+              ${
+                terminalPagada
+                  ? `<div style="background: #fef3c7; padding: 20px; margin: 30px 0; border-radius: 8px;"><p style="font-size: 14px; margin: 0; color: #92400e;">${escapeHtml(terminalPagada)}</p></div>`
+                  : ''
+              }
 
               <!-- Action Required -->
               <div style="background: #fff8e1; border-left: 4px solid #ffc107; padding: 20px; margin: 30px 0; border-radius: 0 8px 8px 0;">
@@ -420,7 +432,7 @@ ${data.venueName} ha completado el onboarding y ha enviado sus documentos KYC pa
 INFORMACIÓN DE LA SUCURSAL:
 - Sucursal: ${data.venueName}
 - ID: ${data.venueId}
-
+${terminalPagada ? `\n${terminalPagada}\n` : ''}
 ACCIÓN REQUERIDA:
 - Revisar documentos KYC subidos
 - Verificar información CLABE bancaria
@@ -1009,8 +1021,7 @@ interface OnboardingWelcomeData {
   ownerFirstName: string
   venueName: string
   venueSlug: string
-  /** Whether the wizard included KYC docs. If false, we surface the
-   *  "upload docs to speed things up" CTA. */
+  /** Whether the wizard included KYC docs. If false, the email asks for the 4 that are missing. */
   hasKycDocuments: boolean
 }
 
@@ -1034,63 +1045,67 @@ export async function sendOnboardingWelcomeEmail(data: OnboardingWelcomeData): P
   }
 
   const dashboardUrl = process.env.FRONTEND_URL || 'https://dashboard.avoqado.io'
-  const homeUrl = `${dashboardUrl}/venues/${data.venueSlug}/home`
-  const docsUrl = `${dashboardUrl}/venues/${data.venueSlug}/edit/documents`
   const supportEmail = process.env.ONBOARDING_NOTIFICATIONS_EMAIL || 'onboarding@avoqado.io'
   const logoUrl = 'https://avoqado.io/isotipo.svg'
 
   // Owner first-name might come as "Gibran bernardo" — take only the first
   // token so the greeting reads natural.
   const firstName = (data.ownerFirstName || '').trim().split(/\s+/)[0] || ''
-  const greeting = firstName ? `¡Hola, ${firstName}!` : '¡Hola!'
+  const greeting = firstName ? `Hola, ${firstName}:` : 'Hola:'
 
-  // Plain-text body — readable inline preview in clients that hide HTML.
-  const textLines: string[] = [
-    `${greeting}`,
+  // Textos aprobados por el founder el 23-dic-2026 (hz:7ec64f51:D1): el botón principal lleva a lo que le falta para cobrar con tarjeta.
+  const subject = data.hasKycDocuments ? 'Ya tienes tu cuenta en Avoqado' : 'Te faltan 4 documentos para cobrar con tarjeta'
+  const intro = data.hasKycDocuments
+    ? 'ya tiene su cuenta en Avoqado. Recibimos tus documentos para cobrar con tarjeta y te escribimos en cuanto los revisemos.'
+    : 'ya tiene su cuenta en Avoqado. Para cobrar con tarjeta y depositarte en tu banco, nos faltan 4 documentos:'
+  const documentos = data.hasKycDocuments
+    ? []
+    : [
+        'Identificación oficial (INE o pasaporte)',
+        'Constancia de Situación Fiscal, de menos de 3 meses',
+        'Comprobante de domicilio (luz, agua o teléfono)',
+        'Carátula de tu estado de cuenta, con la CLABE visible',
+      ]
+  const notas = data.hasKycDocuments
+    ? []
+    : [
+        'De ahí tomamos tu RFC y tu CLABE, para que no los escribas a mano.',
+        'Si tu negocio es una empresa (S.A., S. de R.L., S.C.…), agrega el acta constitutiva y el poder de quien firma.',
+      ]
+  const cta = data.hasKycDocuments
+    ? { label: 'Ir a mi panel', url: `${dashboardUrl}/venues/${data.venueSlug}/home` }
+    : { label: 'Activar mis cobros', url: `${dashboardUrl}/venues/${data.venueSlug}/activar-cobros` }
+  const video = VIDEO.productos
+  const antesDelVideo = data.hasKycDocuments
+    ? 'Mientras tanto, deja listos tus productos:'
+    : 'Mientras los juntas, deja listos tus productos:'
+  const cierre = 'También puedes registrar ventas en efectivo desde hoy. ¿Dudas? Responde a este correo.'
+
+  const text = [
+    greeting,
     '',
-    `Recibimos los datos de ${data.venueName} y los estamos revisando.`,
-    'Nuestro equipo de onboarding te contacta en menos de 24 horas hábiles.',
+    `${data.venueName} ${intro}`,
+    ...documentos.map(d => `  - ${d}`),
+    ...notas.flatMap(n => ['', n]),
     '',
-    'Mientras tanto puedes:',
-    `  - Explorar tu dashboard:  ${homeUrl}`,
-  ]
-  if (!data.hasKycDocuments) {
-    textLines.push(`  - Subir documentos para acelerar la activación: ${docsUrl}`)
-  }
-  textLines.push(
-    `  - Escribirnos:            ${supportEmail}`,
+    `${cta.label}: ${cta.url}`,
     '',
-    '¿Tienes preguntas? Solo responde a este correo y te contestamos.',
+    `${antesDelVideo} ${video.titulo} (${video.duracion}) ${video.url}`,
     '',
-    '— Equipo Avoqado',
+    cierre,
     '',
     '---',
     'Servicios Tecnologicos Avo S.A. de C.V.',
-  )
-  const text = textLines.join('\n')
+  ].join('\n')
 
-  // Optional secondary CTA for KYC docs when they didn't upload during signup.
-  const docsCta = !data.hasKycDocuments
-    ? `
-    <p style="margin:24px 0 8px 0;font-size:14px;color:#000;">
-      ¿Quieres acelerar tu activación?
-    </p>
-    <p style="margin:0 0 16px 0;font-size:14px;color:#666;">
-      Sube tus documentos (INE, RFC, comprobante de domicilio) cuando estés listo. No es obligatorio para empezar a explorar el dashboard.
-    </p>
-    <div style="margin:0 0 32px 0;">
-      <a href="${docsUrl}" style="font-size:14px;color:#1a73e8;text-decoration:none;font-weight:600;">
-        Subir documentos →
-      </a>
-    </div>`
-    : ''
+  const parrafo = (contenido: string) => `<p style="margin:0 0 16px 0;font-size:15px;color:#000;">${contenido}</p>`
 
   const html = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bienvenido a Avoqado</title>
+  <title>${subject}</title>
 </head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;line-height:1.6;margin:0;padding:0;background-color:#ffffff;color:#000000;">
   <div style="max-width:600px;margin:0 auto;padding:32px 24px;">
@@ -1101,40 +1116,35 @@ export async function sendOnboardingWelcomeEmail(data: OnboardingWelcomeData): P
       <span style="font-size:18px;font-weight:700;color:#000;vertical-align:middle;margin-left:8px;">Avoqado</span>
     </div>
 
-    <!-- Title Section -->
-    <h1 style="margin:0 0 8px 0;font-size:28px;font-weight:400;color:#000;line-height:1.2;">
-      ${escapeHtml(greeting)}
-    </h1>
-    <p style="margin:0 0 24px 0;font-size:14px;color:#666;">
-      Bienvenido a Avoqado
-    </p>
-
     <!-- Body -->
-    <p style="margin:0 0 16px 0;font-size:15px;color:#000;">
-      Recibimos los datos de <strong>${escapeHtml(data.venueName)}</strong> y los estamos revisando.
-    </p>
-    <p style="margin:0 0 24px 0;font-size:15px;color:#000;">
-      Nuestro equipo de onboarding te contacta en menos de <strong>24 horas hábiles</strong> para terminar de activar tu cuenta y resolver cualquier duda.
-    </p>
+    ${parrafo(escapeHtml(greeting))}
+    ${parrafo(`<strong>${escapeHtml(data.venueName)}</strong> ${intro}`)}
+    ${
+      documentos.length
+        ? `<ul style="margin:0 0 16px 0;padding-left:20px;font-size:15px;color:#000;">${documentos.map(d => `<li style="margin-bottom:6px;">${d}</li>`).join('')}</ul>`
+        : ''
+    }
+    ${notas.map(parrafo).join('\n    ')}
 
     <!-- Primary CTA (black) -->
-    <div style="margin:0 0 32px 0;">
-      <a href="${homeUrl}" style="display:inline-block;background-color:#000000;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;">
-        Explorar mi dashboard
+    <div style="margin:24px 0 32px 0;">
+      <a href="${cta.url}" style="display:inline-block;background-color:#000000;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;">
+        ${cta.label}
       </a>
     </div>
 
-    ${docsCta}
+    <!-- Video: el correo no lo reproduce; la imagen y el texto abren YouTube -->
+    ${parrafo(antesDelVideo)}
+    <a href="${video.url}" style="display:block;margin:0 0 24px 0;color:#000;text-decoration:none;font-size:14px;">
+      <img src="${video.imagen}" alt="Video: ${video.titulo}" width="360" style="display:block;width:100%;max-width:360px;height:auto;border-radius:8px;margin-bottom:8px;">
+      ▶ <strong>${video.titulo}</strong> · ${video.duracion} min
+    </a>
 
-    <!-- Help section -->
-    <hr style="border:none;border-top:1px solid #e5e7eb;margin:32px 0;" />
-    <p style="margin:0 0 8px 0;font-size:13px;color:#666;">
-      ¿Tienes preguntas? Solo responde a este correo y te contestamos, o escríbenos a
-      <a href="mailto:${escapeHtml(supportEmail)}" style="color:#1a73e8;text-decoration:none;">${escapeHtml(supportEmail)}</a>.
-    </p>
+    <p style="margin:0;font-size:14px;color:#666;">${cierre}</p>
 
     <!-- Footer -->
-    <div style="padding-top:24px;">
+    <hr style="border:none;border-top:1px solid #e5e7eb;margin:32px 0;" />
+    <div>
       <div style="margin-bottom:16px;">
         <img src="${logoUrl}" alt="Avoqado" width="24" height="24" style="display:inline-block;vertical-align:middle;">
         <span style="font-size:14px;font-weight:700;color:#000;vertical-align:middle;margin-left:6px;">Avoqado</span>
@@ -1159,7 +1169,7 @@ export async function sendOnboardingWelcomeEmail(data: OnboardingWelcomeData): P
       // Reply-to so when the owner hits "Reply" it lands in the team inbox
       // instead of the noreply mailbox.
       replyTo: supportEmail,
-      subject: firstName ? `Bienvenido a Avoqado, ${firstName}` : 'Bienvenido a Avoqado',
+      subject,
       html,
       text,
     })

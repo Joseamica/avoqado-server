@@ -14,7 +14,7 @@ import emailService from '@/services/email.service'
 import logger from '@/config/logger'
 import { uploadFileToStorage, buildStoragePath } from '@/services/storage.service'
 import { signApprovalToken, signSerialAssignmentToken } from './token.service'
-import { buildMagicLinkUrls, buildSerialAssignmentUrls } from './urls'
+import { buildMagicLinkUrls, buildPaymentActivationUrl, buildSerialAssignmentUrls } from './urls'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import cuid from 'cuid'
 import type { TerminalOrder, TerminalOrderItem } from '@prisma/client'
@@ -29,6 +29,7 @@ import {
 } from '@/services/depositos/depositos.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 
 export function calculateTotals(items: CreateOrderItemInput[]): OrderTotals {
   if (items.length === 0) {
@@ -143,6 +144,15 @@ function generateActivationCode(): string {
   return code
 }
 
+/**
+ * La terminal se vende desde el día 1 y se envía cuando el negocio ya puede cobrar (founder, 23-dic-2026; cambia su D5 del 17-sep):
+ * docs/audit/2026-12-23-terminal-antes-de-los-documentos/promesa.md del workspace. Ya puede cobrar si tiene sus documentos aprobados
+ * o una cuenta de cobro, propia o de su organización.
+ */
+async function faltanDocumentos(venueId: string, kycStatus: string | null | undefined): Promise<boolean> {
+  return kycStatus !== 'VERIFIED' && !(await getEffectivePaymentConfig(venueId))
+}
+
 export async function assignSerials(input: AssignSerialsInput) {
   const order = await prisma.terminalOrder.findUnique({
     where: { id: input.orderId },
@@ -154,6 +164,12 @@ export async function assignSerials(input: AssignSerialsInput) {
   }
   if (order.fulfillmentStatus === 'SERIALS_ASSIGNED' || order.fulfillmentStatus === 'SHIPPED' || order.fulfillmentStatus === 'DELIVERED') {
     throw new Error(`El pedido ${order.orderNumber} ya está asignado`)
+  }
+  const venue = await prisma.venue.findUnique({ where: { id: order.venueId }, select: { kycStatus: true } })
+  if (await faltanDocumentos(order.venueId, venue?.kycStatus)) {
+    throw new Error(
+      'No la envíes todavía: este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega el aviso.',
+    )
   }
 
   // Validate payloads against order items
@@ -446,39 +462,74 @@ export async function approveSpei(input: ApproveSpeiInput) {
     }),
   )
 
-  await avisarPagoSpeiAprobado(updated, order.items, serialToken)
+  await avisarPagoAprobado(updated, order.items, serialToken)
   return updated
 }
 
 /**
- * Emails #4 (customer payment confirmed) + #5 (sales assign serials), después del commit. Same emails as the Stripe webhook handler —
- * keep behavior identical. Lo comparten la liga del correo (`approveSpei`) y la aprobación con depósito (Planes libres C2).
+ * Correos #4 (al cliente: pago confirmado) y #5 (al equipo: asignar series), después del commit. Lo comparten el aviso de Stripe, la liga
+ * del correo (`approveSpei`) y la aprobación con depósito (Planes libres C2). Si faltan documentos, los dos lo dicen: el equipo no la
+ * envía y el cliente sabe qué sigue. Se lee DESPUÉS de escribir PAID, y la aprobación lee los pedidos después de escribir VERIFIED:
+ * si pasan a la vez, al menos uno ve al otro.
  */
-async function avisarPagoSpeiAprobado(updated: TerminalOrder, items: TerminalOrderItem[], serialToken: string): Promise<void> {
+export async function avisarPagoAprobado(updated: TerminalOrder, items: TerminalOrderItem[], serialToken: string): Promise<void> {
+  let esperaDocumentos = false
+  let subirDocumentosUrl: string | undefined
   try {
-    const { default: emailSvc } = await import('@/services/email.service')
-    await emailSvc.sendTerminalOrderPaymentConfirmed({
-      order: updated as any,
-      items,
-    })
+    const venue = await prisma.venue.findUnique({ where: { id: updated.venueId }, select: { kycStatus: true, slug: true } })
+    esperaDocumentos = await faltanDocumentos(updated.venueId, venue?.kycStatus)
+    if (esperaDocumentos && venue) subirDocumentosUrl = buildPaymentActivationUrl(venue.slug)
   } catch (err) {
-    logger.error('SPEI approve: failed to send payment-confirmed email', {
+    // Los correos salen como siempre; el freno de verdad está en `assignSerials`.
+    logger.error('avisarPagoAprobado: no se pudo leer si faltan documentos', {
+      orderId: updated.id,
       error: err instanceof Error ? err.message : String(err),
     })
   }
   try {
-    const { default: emailSvc } = await import('@/services/email.service')
-    const urls = buildSerialAssignmentUrls(updated.id, serialToken)
-    await emailSvc.sendTerminalOrderSerialAssignmentRequest({
+    await emailService.sendTerminalOrderPaymentConfirmed({ order: updated as any, items, subirDocumentosUrl })
+  } catch (err) {
+    logger.error('Failed to send payment-confirmed email', { orderId: updated.id, error: err instanceof Error ? err.message : String(err) })
+  }
+  try {
+    await emailService.sendTerminalOrderSerialAssignmentRequest({
       order: updated as any,
       items,
-      serialAssignmentUrl: urls.serialAssignmentUrl,
-      adminUiUrl: urls.adminUiUrl,
+      ...buildSerialAssignmentUrls(updated.id, serialToken),
+      esperaDocumentos,
     })
   } catch (err) {
-    logger.error('SPEI approve: failed to send serial-assignment email', {
-      error: err instanceof Error ? err.message : String(err),
+    logger.error('Failed to send serial-assignment email', { orderId: updated.id, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/**
+ * Al aprobar los documentos: el equipo recibe «ya puedes enviarla» de cada pedido que ya estaba pagado. La liga es nueva porque la del
+ * pago dura 30 días y los documentos pueden tardar más. Nunca lanza: no puede tumbar la aprobación.
+ */
+export async function avisarPedidosPorEnviar(venueId: string): Promise<void> {
+  try {
+    const pedidos = await prisma.terminalOrder.findMany({
+      where: { venueId, paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
+      include: { items: true },
     })
+    for (const pedido of pedidos) {
+      try {
+        await emailService.sendTerminalOrderSerialAssignmentRequest({
+          order: pedido as any,
+          items: pedido.items,
+          ...buildSerialAssignmentUrls(pedido.id, signSerialAssignmentToken(pedido.id)),
+          documentosAprobados: true,
+        })
+      } catch (err) {
+        logger.error('avisarPedidosPorEnviar: falló un correo', {
+          orderId: pedido.id,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      }
+    }
+  } catch (err) {
+    logger.error('avisarPedidosPorEnviar falló', { venueId, error: err instanceof Error ? err.message : String(err) })
   }
 }
 
@@ -565,7 +616,7 @@ export async function aprobarSpeiConDeposito(
     }),
   )
 
-  await avisarPagoSpeiAprobado(pedido, pedido.items, serialToken)
+  await avisarPagoAprobado(pedido, pedido.items, serialToken)
   return { pedido, yaEstaba: false }
 }
 

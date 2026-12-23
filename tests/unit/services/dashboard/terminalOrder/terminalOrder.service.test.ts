@@ -14,6 +14,7 @@ jest.mock('../../../../../src/utils/prismaClient', () => ({
     },
     venue: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({ slug: 'test-venue' }),
+      findUnique: jest.fn().mockResolvedValue({ slug: 'test-venue', kycStatus: 'VERIFIED' }),
     },
     $transaction: jest.fn(),
   },
