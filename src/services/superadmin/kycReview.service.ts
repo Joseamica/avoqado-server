@@ -285,8 +285,8 @@ async function guardarDocumentosAprobados(
         kycVerifiedBy: superadminId,
         ...(!sigueSinOperar(venue.status) && {
           status: VenueStatus.ACTIVE,
-          statusChangedAt: ahora,
-          statusChangedBy: superadminId,
+          // «Desde cuándo está así» sólo se mueve si el estado cambia: con esa fecha se decide el cobro de una suspendida (hz:10fba840:D2)
+          ...(venue.status !== VenueStatus.ACTIVE && { statusChangedAt: ahora, statusChangedBy: superadminId }),
           active: true, // Backwards compatibility
         }),
       },
@@ -583,7 +583,7 @@ export async function rejectKyc(venueId: string, superadminId: string, rejection
     rejectedDocuments: rejectedDocuments || 'all documents',
   })
 
-  // Update venue KYC status to REJECTED with audit trail
+  // Sólo cambia el estado de sus DOCUMENTOS, no el del negocio: `statusChangedAt` no se toca (hz:10fba840:D2)
   const updatedVenue = await prisma.venue.update({
     where: { id: venueId },
     data: {
@@ -591,9 +591,6 @@ export async function rejectKyc(venueId: string, superadminId: string, rejection
       kycRejectionReason: rejectionReason,
       kycRejectedDocuments: rejectedDocuments || [], // Empty array means all documents rejected
       kycVerifiedBy: superadminId,
-      // Audit trail for status changes
-      statusChangedAt: new Date(),
-      statusChangedBy: superadminId,
     },
   })
 
@@ -641,9 +638,6 @@ export async function markKycInReview(venueId: string, superadminId: string) {
     data: {
       kycStatus: 'IN_REVIEW',
       kycVerifiedBy: superadminId, // Tracks who started the review
-      // Audit trail for status changes
-      statusChangedAt: new Date(),
-      statusChangedBy: superadminId,
     },
   })
 
