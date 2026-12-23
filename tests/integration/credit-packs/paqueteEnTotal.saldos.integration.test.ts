@@ -92,10 +92,10 @@ describe('D5 · cada pantalla enseña un solo saldo con sus clases (integración
   })
 
   it.each([
-    ['la tablet', tablet],
-    ['las compras del panel', panel],
-  ])('%s: lo comprado las dice todas, también la que ya no acepta paquetes', async (_, compras) => {
-    const { hatha } = estudio.clases
+    ['la tablet', tablet, false],
+    ['las compras del panel, que además dicen cuáles (`covers`)', panel, true],
+  ])('%s: lo comprado las dice todas, también la que ya no acepta paquetes', async (_, compras, diceCuales) => {
+    const { hatha, yin, vinyasa, ashtanga, restaurativo, prenatal } = estudio.clases
     const { balanceId } = await deSeisClases()
     await apagar(hatha)
 
@@ -103,7 +103,16 @@ describe('D5 · cada pantalla enseña un solo saldo con sus clases (integración
     expect(itemBalances).toMatchObject([
       { id: balanceId, remainingQuantity: 5, originalQuantity: 8, product: { id: hatha, name: 'Ashtanga, Hatha y 4 más' } },
     ])
-    for (const nuevo of ['alsoCovers', 'alsoProductIds', 'covers']) expect(itemBalances[0]).not.toHaveProperty(nuevo)
+    for (const nuevo of ['alsoCovers', 'alsoProductIds']) expect(itemBalances[0]).not.toHaveProperty(nuevo)
+    const covers = [
+      { id: ashtanga, name: 'Ashtanga' },
+      { id: hatha, name: 'Hatha' },
+      { id: prenatal, name: 'Prenatal' },
+      { id: restaurativo, name: 'Restaurativo' },
+      { id: vinyasa, name: 'Vinyasa' },
+      { id: yin, name: 'Yin' },
+    ]
+    expect(itemBalances[0].covers).toEqual(diceCuales ? covers : undefined)
   })
 
   it('la venta en la tablet, y su reintento con la misma llave: igual', async () => {

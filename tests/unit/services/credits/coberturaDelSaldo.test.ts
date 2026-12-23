@@ -3,6 +3,7 @@
  * en `paqueteEnTotal.cobertura.integration.test.ts`.
  */
 import {
+  clasesCompradas,
   clasesDe,
   comoSeOfrece,
   conNombreJunto,
@@ -62,6 +63,15 @@ describe('D5 · un renglón o un saldo para varias clases', () => {
         alsoCovers: [{ product: { name: 'Vinyasa' } }, { product: { name: 'Hatha' } }],
       }),
     ).toEqual({ id: 's', product: { id: 'y', name: 'Hatha, Vinyasa o Yin' } }))
+
+  it('lo comprado, clase por clase: todas y por nombre', () => {
+    expect(clasesCompradas(saldo)).toEqual([
+      { id: 'h', name: 'Hatha' },
+      { id: 'v', name: 'Vinyasa' },
+      { id: 'y', name: 'Yin' },
+    ])
+    expect(clasesCompradas({ productId: 'h', product: { name: 'Hatha' } } as any)).toEqual([{ id: 'h', name: 'Hatha' }]) // datos simulados de antes
+  })
 
   it('de los servicios de una cita, sólo los que cubre el saldo que la pagó', () => {
     expect(nombresQueCubre(saldo, ['h', 'otro', 'y'])).toEqual(['Yin', 'Hatha'])

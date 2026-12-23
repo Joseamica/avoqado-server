@@ -62,7 +62,7 @@ const { ListFormat } = Intl as unknown as {
 const enLista = (nombres: string[], type: Union) => new ListFormat('es', { type }).format(nombres)
 const porNombre = (a: string, b: string) => a.localeCompare(b, 'es')
 /** Dos clases con el mismo nombre se dicen una sola vez. */
-const enOrden = (nombres: string[]) => [...new Set(nombres)].sort(porNombre)
+export const enOrden = (nombres: string[]) => [...new Set(nombres)].sort(porNombre)
 
 /** «Hatha» · «Hatha o Yin» · «Hatha, Vinyasa o Yin» · «Ashtanga, Hatha y 4 más». */
 export function nombreJunto(nombres: string[]): string {
@@ -80,6 +80,13 @@ type ConNombre = { productId: string; product: { name: string } }
 /** De los servicios de una cita, los que cubre el saldo que la pagó: los demás no los pagó él. Lee OTRAS_NOMBRES. */
 export function nombresQueCubre(saldo: ConNombre & { alsoCovers: ConNombre[] }, productIds: string[]): string[] {
   return [saldo, ...(saldo.alsoCovers ?? [])].filter(c => productIds.includes(c.productId)).map(c => c.product.name)
+}
+
+/** Lo comprado, clase por clase: TODAS, por nombre. Lee OTRAS_NOMBRES. */
+export function clasesCompradas(saldo: ConNombre & { alsoCovers: ConNombre[] }): Pick<Clase, 'id' | 'name'>[] {
+  return [saldo, ...(saldo.alsoCovers ?? [])]
+    .map(c => ({ id: c.productId, name: c.product.name }))
+    .sort((a, b) => porNombre(a.name, b.name))
 }
 
 // Las tres formas quitan `alsoCovers`, y lo de UNA sola clase sale idéntico a como salía antes de que existiera.
