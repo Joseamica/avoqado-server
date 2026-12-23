@@ -157,9 +157,11 @@ it('rige la 3: B sigue en 5 y paga la suya; «Versiones» cuenta a cada quien en
   expect(await renglon(b.venueId, vigente)).toEqual(pagando('Básico Más', 694.84, el))
   expect(await bot(b.venueId)).toBe(`Plan de Negocio de prueba: Básico Más. Se renueva el ${fecha(el)}.`)
 
+  // La 3 rige sin fin: ahí caen también las altas con fecha futura que otra suite deje en esta base, así que su cuenta no dice nada de
+  // esta prueba. Las cuatro de aquí salen completas en la 2 y en la 1.
   const { versiones } = await versionesConResultados({ page: 1 })
-  expect(versiones.slice(0, 3).map(v => [v.vigente, v.registros, v.pagan.porPlan])).toEqual([
-    [true, 0, {}], // la 3
+  expect(versiones[0].vigente).toBe(true)
+  expect(versiones.slice(1, 3).map(v => [v.vigente, v.registros, v.pagan.porPlan])).toEqual([
     [false, 2, { BASICO_2: 1 }], // la 2: B y D
     [false, 2, { BASICO_2: 1 }], // la 1: A y C
   ])

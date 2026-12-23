@@ -1,6 +1,6 @@
 ---
 title: Deshacer una llegada marcada por error en el panel
-description: Regresa una reservación a como estaba antes del Check-in y cancela la cuenta que se abrió al llegar, si sigue sin cobrar.
+description: Regresa una reservación a como estaba antes de marcar la llegada y cancela la cuenta que se abrió al llegar, si sigue sin cobrar.
 product: dashboard
 category: reservaciones
 task: deshacer-llegada
@@ -10,7 +10,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 546d312471c8dd1fa7a3dd3b79b1a63a6592f227
+sourceRef: 2be5686e1983ad1413de6ad94fa9f4782b631910
 browserTested: 2026-12-22
 keywords:
   - deshacer llegada
@@ -25,7 +25,7 @@ keywords:
 
 ## Antes de empezar
 
-Reservaciones es para los negocios que tienen incluida esa función. Para deshacer una llegada necesitas permiso para editar reservaciones, el mismo del *Check-in*.
+Reservaciones es para los negocios que tienen incluida esa función. Para deshacer una llegada necesitas permiso para editar reservaciones, el mismo de *Marcar llegada*.
 
 ## Pasos
 
@@ -36,7 +36,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Para deshac
 ## Problemas frecuentes
 
 - Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela: el aviso dice cuál («Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la reservación.
-- *Deshacer llegada* no sale en una reservación completada, en una llegada que corrigió un *No Show* ni en la de un pase como TotalPass o Wellhub.
+- *Deshacer llegada* no sale en una reservación completada, en una llegada que corrigió un *No se presentó* ni en la de un pase como TotalPass o Wellhub.
 - Si sale «No se deshizo la llegada», no cambió nada y abajo dice por qué.
 - Si dice «Su cuenta ya tiene un cobro: mientras lo tenga, la llegada no se puede deshacer.», revisa si la persona sí vino: entonces la llegada está bien. Si ese cobro también fue un error, primero reembólsalo.
 - Si dice «Su cuenta … ya no trae sólo lo de la reserva: mientras siga así, la llegada no se puede deshacer.», alguien le agregó o le quitó algo: *Ver cuenta* la abre.

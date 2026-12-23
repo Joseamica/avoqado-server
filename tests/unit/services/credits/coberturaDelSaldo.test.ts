@@ -66,9 +66,9 @@ describe('D5 · un renglón o un saldo para varias clases', () => {
 
   it('lo comprado, clase por clase: todas y por nombre', () => {
     expect(clasesCompradas(saldo)).toEqual([
-      { id: 'h', name: 'Hatha' },
-      { id: 'v', name: 'Vinyasa' },
-      { id: 'y', name: 'Yin' },
+      { id: 'h', name: 'Hatha', type: 'CLASS' },
+      { id: 'v', name: 'Vinyasa', type: 'CLASS' },
+      { id: 'y', name: 'Yin', type: 'CLASS' },
     ])
     expect(clasesCompradas({ productId: 'h', product: { name: 'Hatha' } } as any)).toEqual([{ id: 'h', name: 'Hatha' }]) // datos simulados de antes
   })
