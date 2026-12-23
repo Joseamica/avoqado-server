@@ -7,7 +7,7 @@
  * una app vieja) no duplican platillos.
  */
 import { createHash, randomUUID } from 'crypto'
-import { Prisma, type OrderSource } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
 import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
@@ -23,6 +23,7 @@ import { parseServiceCourseSnapshot } from '../service-courses/serviceCourseCont
 import { marcaCreible } from '../shared/horaRealDelAparato'
 import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredicates'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
+import { seCocinaConElPrimerPago } from '../shared/porCobrar'
 import { cobradoATiempoEnTx } from '../shared/cuentaCancelada'
 
 export type KitchenTrigger = 'PAID' | 'ROUND' | 'LEGACY_POST' | 'SWEEP'
@@ -37,14 +38,6 @@ const MAX_RENGLONES = 500
 const HOLGURA_DE_RELOJ_MS = 5_000
 /** Los `OrderSource` que pone la ingesta de reparto (`deliveryOrderIngestion.service.ts`). */
 const ORIGENES_DE_AGREGADOR = new Set<string>(['UBER_EATS', 'RAPPI', 'DIDI_FOOD', 'DELIVERY_PLATFORM'])
-
-/**
- * La app manda a cocina la venta de «Cobrar» con su PRIMER pago, aunque sea una parte: ahí nace también su comanda de pantalla
- * (hz:fb02e3e1:D7), o la de una venta que nadie termina de cobrar no saldría nunca. En las demás (la terminal sola, «Pagar después», una
- * app vieja que no lo dice y la nacida de un abono con tarjeta de regalo) la cocina la recibe al liquidar.
- */
-export const seCocinaConElPrimerPago = (o: { payLater: boolean | null; source: OrderSource; externalId: string | null }): boolean =>
-  o.payLater === false && (o.source === 'AVOQADO_ANDROID' || o.source === 'AVOQADO_IOS') && !o.externalId?.startsWith('giftpay:')
 
 export async function authorKitchenTickets(params: {
   venueId: string

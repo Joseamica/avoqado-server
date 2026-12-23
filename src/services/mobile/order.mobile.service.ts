@@ -239,6 +239,7 @@ import {
   exigirClientesApartados,
   exigirUnSoloCliente,
   metodoNormalizado,
+  seCocinaConElPrimerPago,
 } from '../shared/porCobrar'
 import {
   ORDER_LOCK_WAIT_BUDGET,
@@ -329,7 +330,6 @@ import { consultarCocina, debeMarcarCocina, assertPreparationAuthoringAccess } f
 import { notasDeLasPartes } from '../kds/kdsModifierLabels'
 import {
   armarComandasTrasCommit,
-  seCocinaConElPrimerPago,
   cuentasDeSusComandas,
   ponerComandasConSuCuenta,
   retirarComandasDeVentaAnulada,
