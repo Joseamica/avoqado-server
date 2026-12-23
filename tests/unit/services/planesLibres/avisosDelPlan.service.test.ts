@@ -757,6 +757,16 @@ describe('con tarjeta guardada para el día que vence (apunte)', () => {
     expect(avisos).toHaveLength(0)
   })
 
+  // Con el plan terminado a las 8:00 y su cobro ya intentado, quien lo dejó así registró su propio correo («No pudimos cobrar tu tarjeta» o
+  // «No se hizo el cobro de tu plan»): los botones para pagar de «vence hoy» contestan 409 ese día.
+  it.each(['FALLO', 'REVISAR'] as const)('el día que vence, con ese cobro en %s, tampoco sale «Tu plan vence hoy»', async estado => {
+    manda({ finDeCobertura: new Date('2027-01-04T14:00:00.000Z') })
+    mockObligacion = apunteSinCobrar(estado)
+    await pasada(alas920('2027-01-04'))
+    expect(envio).not.toHaveBeenCalled()
+    expect(avisos).toHaveLength(0)
+  })
+
   it('sin apunte, el VENCE de siempre (con «Pagar con tarjeta»)', async () => {
     mockObligacion = null
     await pasada(alas920('2026-12-28'))

@@ -272,9 +272,7 @@ it('si ese primer cobro se rechaza: sigue 3 días con su plan, y se lo dicen «T
     bot: `Plan de Negocio de prueba: Pro Especial. ${frase(m => fecha(new Date(m)))}.`,
   })
   expect((await tuPlan(rechazada.venueId)).botones?.[0]).toBe('PAGAR_AHORA')
-  // Se mira sólo el del cobro: ese día sale además «Tu plan vence hoy», que la hoja no esperaba (reportado; no se da por bueno aquí).
-  const delCobro = (await correosDe(rechazada)).filter(([asunto]) => asunto === 'No pudimos cobrar tu tarjeta')
-  expect(delCobro).toEqual([['No pudimos cobrar tu tarjeta', `${frase(dia)}\n\nVer mi plan:`]])
+  expect(await correosDe(rechazada)).toEqual([['No pudimos cobrar tu tarjeta', `${frase(dia)}\n\nVer mi plan:`]])
 })
 
 it('… y «Pagar ahora» la recupera con la misma factura: un solo cargo, una sola suscripción', async () => {

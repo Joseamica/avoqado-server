@@ -92,7 +92,7 @@ interface Vencimiento {
   alFin: PlanQueManda
   /** La suscripción de Stripe que lo renueva sola; null si no se cobra así. */
   suscripcion: string | null
-  /** E9: hay tarjeta guardada para cobrarse al terminar (un apunte pendiente o cobrándose): el correo sólo avisa la fecha del cobro. */
+  /** E9: hay tarjeta guardada para cobrarse al terminar (un apunte): el correo sólo avisa la fecha del cobro. */
   conApunte: boolean
 }
 
@@ -142,9 +142,10 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
   if (!vence || (vence.fuente !== 'LOCAL' && vence.fuente !== 'HIBRIDO')) return null
   const tipo = VENCE_A_LOS[diasHastaElFin(ahora, fin, zona)]
   if (!tipo) return null
-  // E9: con tarjeta guardada para el fin (apunte), el 7 y el 1 sólo avisan la fecha del cobro; el día que vence no se le pide que pague
-  // (la tarjeta se cobra sola, y si falla sale COBRO_FALLIDO). Un híbrido sin obligación ya no se cobra solo: avisa como un prepago.
-  const conApunte = obligacion?.tipo === 'APUNTE' && (obligacion.estado === 'AL_DIA' || obligacion.estado === 'COBRANDO')
+  // E9: con tarjeta guardada para el fin (apunte), el 7 y el 1 sólo avisan la fecha del cobro; el día que vence no se le pide que pague,
+  // esté como esté el apunte: la tarjeta se cobra sola, y quien lo deja en FALLO o REVISAR registra ahí mismo su COBRO_FALLIDO o su
+  // IMPORTE_CAMBIO. Un híbrido sin obligación ya no se cobra solo: avisa como un prepago.
+  const conApunte = obligacion?.tipo === 'APUNTE'
   if (conApunte && (tipo === 'VENCE_HOY' || (await suspendida(venueId, db)))) return null
   // Ya avisó que pagó por transferencia: no se le pide que pague (el aviso no alarga nada; sólo quita estos correos).
   if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
