@@ -2,6 +2,7 @@
  * IVA por producto, plan 7 (r2 R2-13): el detalle de orden dice el IVA que la orden de verdad SUMA aparte. Con contrato
  * IVA_INCLUIDO y un `taxAmount` escrito (el contraejemplo de la Tarea 1) no hay IVA agregado.
  */
+import { NO_RETENIDA_HASTA_LLEGADA } from '@/services/online-ordering/alLlegar/visibilidad'
 import prisma from '@/utils/prismaClient'
 import { getOrder } from '@/services/mobile/order.mobile.service'
 
@@ -152,7 +153,9 @@ describe('getOrder — saldo aditivo para precuenta, sin cambiar los importes le
     expect(result).toMatchObject({ addedTaxAmount: addedTax, refundState, refundedAmount })
     expect(prismaMock.order.findUnique).toHaveBeenCalledTimes(1)
     expect(prismaMock.order.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'FULLTEST-prebill-order', venueId: 'FULLTEST-prebill-venue' } }),
+      expect.objectContaining({
+        where: { id: 'FULLTEST-prebill-order', venueId: 'FULLTEST-prebill-venue', ...NO_RETENIDA_HASTA_LLEGADA },
+      }),
     )
   })
 })
