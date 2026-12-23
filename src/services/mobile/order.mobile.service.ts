@@ -70,6 +70,7 @@ import {
   tomarLlaveDeSeparar,
   type CerrarRechazo,
 } from './separarCuenta/separarEnLaCola'
+import { exigirSeparacionesRevisadasEnTx, juntarLoQueNoVioElCobro, SeSeparoLaCuenta } from './separarCuenta/juntarLoQueNoVio'
 import {
   exigirQueNadaCambioEnTx,
   fundirPartesEnTx,
@@ -6503,6 +6504,7 @@ export async function publishMergedOrders(
   venueId: string,
   result: Awaited<ReturnType<typeof mergeOrdersInTransaction>>,
   staffId?: string,
+  motivo?: string,
 ): Promise<void> {
   const { source, target, itemsCount } = result
   // D2 (Codex r4 #3): la cuenta destino cambió de total (productos y quizá el cargo por comensales); la de origen avisa abajo.
@@ -6538,16 +6540,25 @@ export async function publishMergedOrders(
       sourceOrderNumber: source.orderNumber,
       items: itemsCount,
       ...(result.separacionId ? { deshacerSeparacion: true, separacionId: result.separacionId } : {}),
+      ...(motivo ? { motivo } : {}),
     },
   })
 }
 
-export async function mergeOrders(venueId: string, targetOrderId: string, sourceOrderId: string, staffId?: string, unir?: PedidoDeUnir) {
+/** `motivo`: por qué se juntaron sin que nadie lo pidiera (`juntarLoQueNoVioElCobro`), para la bitácora. */
+export async function mergeOrders(
+  venueId: string,
+  targetOrderId: string,
+  sourceOrderId: string,
+  staffId?: string,
+  unir?: PedidoDeUnir,
+  motivo?: string,
+) {
   const result = await withDeadlockRetry(tx => mergeOrdersInTransaction(tx, venueId, targetOrderId, sourceOrderId, staffId, unir), {
     etiqueta: 'mergeOrders',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
-  await publishMergedOrders(venueId, result, staffId)
+  await publishMergedOrders(venueId, result, staffId, motivo)
   return result.data
 }
 
@@ -6679,6 +6690,13 @@ export interface CashPaymentInput {
    * del servidor al aplicarlo difiere en más de 1 centavo; nunca cambia el cobro.
    */
   saldoEsperadoSinRed?: { antesCents: number; deviceId: string | null }
+  /**
+   * S11: el saldo y la versión de la cuenta que tenía en pantalla quien cobró, y su aparato. Sólo dicen si conocía una separación que hizo
+   * otro (`juntarLoQueNoVioElCobro`); nunca rechazan el cobro ni cambian su importe.
+   */
+  loQueVio?: { saldoCents?: number; version?: number; aparato: string | null }
+  /** S11: cuántas separaciones de esta cuenta ya se revisaron para este cobro. Marca INTERNA, nunca del body. */
+  separacionesRevisadas?: number
   /**
    * 🔴 hz:52819893:D3 · lo que faltaba de la cuenta (centavos, sin propina) según la caja que armó ESTE cobro: el
    * `preBillBalance.remainingBalanceCents` que leyó justo antes (ANDROID, pago mixto de Mesas; el mismo dato que su tarjeta manda a
@@ -7008,6 +7026,7 @@ export interface CuentaBajoCandado {
     serviceChargeAmount: Prisma.Decimal
     status: OrderStatus
     mergedIntoOrderId: string | null
+    remainingBalance: Prisma.Decimal | null
     contratoDePrecio: ContratoDePrecio
     taxAmount: Prisma.Decimal
     originSystem: OriginSystem
@@ -7315,6 +7334,7 @@ export async function registrarAbonoEnTx(
       // móvil daba por saldada con $100 una cuenta de $100 + $16.
       status: true,
       mergedIntoOrderId: true,
+      remainingBalance: true,
       contratoDePrecio: true,
       taxAmount: true,
       // Tarea 6a: una cancelada de Avoqado se reabre con cualquier dinero ya capturado; una externa, sólo cuando hoy salía
@@ -8051,7 +8071,12 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     ? await cuentaDeLoQueYaPaso(prisma, venueId, order, input.idempotencyKey, !yaCobrado)
     : null
   if (quedoEn) {
-    const cobro = await payCashOrder(venueId, quedoEn.id, { ...input, mesaAjena: undefined, cuentaPedida })
+    const cobro = await payCashOrder(venueId, quedoEn.id, {
+      ...input,
+      mesaAjena: undefined,
+      separacionesRevisadas: undefined,
+      cuentaPedida,
+    })
     return { ...cobro, orderId, cuentaAparte: cobro.cuentaAparte ?? { orderId: quedoEn.id, orderNumber: quedoEn.orderNumber } }
   }
   if (order.areaTicketCheckoutSession && !input.idempotencyKey) {
@@ -8320,6 +8345,9 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
   // 🔴 R2-1: la cola de Android/Windows ≤ 2.23 (H1) manda el TOTAL de la cuenta; para ella, el cobro de antes de S1/S2 (el núcleo lo
   // decide con `colaConDefectoH1`; aquí, el aviso de sobrepago de después del commit).
   const conH1 = input.isOfflineReplay === true && input.colaConDefectoH1 === true
+  // S11: sólo dinero ya cobrado, y no el de esa cola vieja, que siempre manda el total.
+  const vio =
+    input.isOfflineReplay === true && !conH1 ? { ...input.loQueVio, cents: Math.max(amount, input.loQueVio?.saldoCents ?? 0) } : null
   const tenderRef =
     input.tenderTypeId != null && input.tenderRevision != null ? { ref: { id: input.tenderTypeId, revision: input.tenderRevision } } : null
   let paymentResult: AbonoEnTx | undefined
@@ -8370,9 +8398,10 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
                           mensaje: 'Hay un cobro en curso en la terminal. Espera su resultado antes de cerrar esta cuenta en $0.',
                         },
                       )
-                  : async (_tx, { fresh, cobroNuevo }) => {
+                  : async (txCandado, { fresh, cobroNuevo }) => {
                       const yaSeBusco = yaCobrado && order.mergedIntoOrderId
                       if (fresh.mergedIntoOrderId && !cobroNuevo && !yaSeBusco) throw new SeJuntoLaCuenta()
+                      if (vio) await exigirSeparacionesRevisadasEnTx(txCandado, venueId, fresh, vio, input.separacionesRevisadas)
                     },
             },
             reconciliationEnabled,
@@ -8383,6 +8412,10 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
       break // ganamos la transición
     } catch (err: any) {
       if (err instanceof SeJuntoLaCuenta) return payCashOrder(venueId, orderId, { ...input, cuentaPedida })
+      if (err instanceof SeSeparoLaCuenta && vio) {
+        const separacionesRevisadas = await juntarLoQueNoVioElCobro(venueId, orderId, effectiveStaffId, vio)
+        return payCashOrder(venueId, orderId, { ...input, separacionesRevisadas })
+      }
       // 🛡️ Carrera IDEMPOTENTE: si dos requests con la MISMA idempotencyKey pasan
       // el findUnique de arriba (ninguna había commiteado aún), la segunda choca
       // en el índice único (P2002); la atrapamos y devolvemos el pago ganador —

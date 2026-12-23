@@ -2,6 +2,9 @@
  * S7 (hz:14c40593:D4) · la terminal registra una tarjeta ya cobrada sobre una cuenta que se juntó con otra en esos segundos, contra
  * PostgreSQL real. Antes revivía la que se juntó, vacía y pagada, y la mesa volvía a pedir ese dinero. Ahora el pago queda en la cuenta
  * donde están sus productos, y su reintento (por llave o por referencia) encuentra el mismo pago.
+ *
+ * S11 · la terminal sola cobra la cuenta completa y, en lo que el banco contesta, otro aparato ya la había separado: esa separación se
+ * junta otra vez y nadie vuelve a pedir lo que ya se pagó.
  */
 import { randomUUID } from 'crypto'
 import type { Request, Response } from 'express'
@@ -10,7 +13,12 @@ import prisma from '@/utils/prismaClient'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { recordPayment } from '@/controllers/tpv/payment.tpv.controller'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { mergeOrders, mergeOrdersInTransaction } from '@/services/mobile/order.mobile.service'
+import {
+  mergeOrders,
+  mergeOrdersInTransaction,
+  splitOrderItems,
+  splitOrderItemsInTransaction,
+} from '@/services/mobile/order.mobile.service'
 import { recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import socketManager from '@/communication/sockets/managers/socketManager'
 import { terminalRegistry } from '@/communication/sockets/terminal-registry'
@@ -49,6 +57,8 @@ beforeEach(() => {
 })
 afterEach(async () => {
   jest.restoreAllMocks()
+  await prisma.separacionDeCuenta.deleteMany({ where: { venueId: f.venueId } })
+  await prisma.posSyncIntent.deleteMany({ where: { venueId: f.venueId } })
   await f.limpiar()
 })
 afterAll(() => f.destruir())
@@ -207,5 +217,89 @@ describe('Una tarjeta aprobada sobre una cuenta que se juntó queda donde están
       code: 'ORDER_CANCELLED_NO_NEW_CHARGE',
     })
     expect(await prisma.payment.count({ where: { orderId: o } })).toBe(0)
+  })
+})
+
+describe('La terminal cobró la cuenta completa cuando otro aparato ya la había separado (S11)', () => {
+  /** «Mesa 4»: Tacos $120 y Refresco $100, sin separar. */
+  async function completa() {
+    const { id } = await f.nuevaVenta(0)
+    await renglon(id, 'Tacos', 120, 0, 1)
+    const refresco = await renglon(id, 'Refresco', 100, 0, 2)
+    await recalcular(id)
+    return { o: id, refresco }
+  }
+  async function separada(newLocalOrderId = randomUUID()) {
+    const { o, refresco } = await completa()
+    const { created } = await splitOrderItems(f.venueId, o, [refresco], f.staffId, { newLocalOrderId })
+    return { o, k: created.id }
+  }
+  const quedo = async (id: string) => {
+    const { total, remainingBalance, mergedIntoOrderId } = await cuenta(id)
+    return mergedIntoOrderId ? 'juntada' : { vale: Number(total), pide: Number(remainingBalance) }
+  }
+  const cobrado = async () => (await pagos()).map(p => [p.orderId, p.status, Number(p.amount)])
+
+  it('queda pagada exacta y la separación se junta otra vez; el reintento contesta el mismo pago', async () => {
+    const { o, k } = await separada()
+    const registro = { attemptId: randomUUID(), amount: 22_000, tip: 1_000 }
+    const pago = await registrar(o, registro)
+    expect((await registrar(o, registro)).id).toBe(pago.id)
+    expect(await cobrado()).toEqual([[o, 'COMPLETED', 220]])
+    // La cuenta suma la propina que se cobró.
+    expect([await quedo(o), await quedo(k)]).toEqual([{ vale: 230, pide: 0 }, 'juntada'])
+    expect(
+      jest
+        .mocked(logAction)
+        .mock.calls.filter(([l]) => l.action === 'ORDERS_MERGED')
+        .map(([l]) => l.data),
+    ).toEqual([expect.objectContaining({ sourceOrderId: k, motivo: 'COBRARON_LA_CUENTA_COMPLETA' })])
+  })
+
+  it('la separan justo antes de que la terminal tome la cuenta', async () => {
+    const { o, refresco } = await completa()
+    const { espera: adentro, seguir: avisar } = pausa()
+    const { espera, seguir } = pausa()
+    const separacion = prisma.$transaction(
+      async tx => {
+        await splitOrderItemsInTransaction(tx as TxConReintento, f.venueId, o, [refresco], f.staffId)
+        avisar()
+        await espera
+      },
+      { timeout: 30_000 },
+    )
+    await Promise.race([adentro, separacion])
+    const cobro = registrar(o, { attemptId: randomUUID(), amount: 22_000 })
+    await hastaQueAlguienEspere()
+    seguir()
+    await separacion
+    await cobro
+    const { newOrderId: k } = await prisma.separacionDeCuenta.findFirstOrThrow({ where: { sourceOrderId: o } })
+    expect(await cobrado()).toEqual([[o, 'COMPLETED', 220]])
+    expect([await quedo(o), await quedo(k)]).toEqual([{ vale: 220, pide: 0 }, 'juntada'])
+  })
+
+  it('no se toca nada si la separó ella misma, si cobró sólo una parte o si el banco la rechazó', async () => {
+    const llave = randomUUID()
+    const { o, k } = await separada(llave)
+    // Su cola guarda el serial como lo lee del aparato; el token, con «AVQD-».
+    await prisma.posSyncIntent.create({
+      data: {
+        venueId: f.venueId,
+        deviceId: f.serialCrudo,
+        type: 'SPLIT_ORDER',
+        idempotencyKey: randomUUID(),
+        status: 'ACKED',
+        localRefCreado: llave,
+      },
+    })
+    await registrar(o, { attemptId: randomUUID(), amount: 22_000 })
+    // Una parte ($123 de $220) no dice que haya visto la cuenta completa: los $3 de más quedan con su aviso.
+    const parte = await separada()
+    await registrar(parte.o, { attemptId: randomUUID(), amount: 12_300 })
+    const rechazada = await separada()
+    await registrar(rechazada.o, { attemptId: randomUUID(), amount: 22_000 }, { status: 'FAILED' })
+
+    for (const id of [k, parte.k, rechazada.k]) expect(await quedo(id)).toEqual({ vale: 100, pide: 100 })
   })
 })

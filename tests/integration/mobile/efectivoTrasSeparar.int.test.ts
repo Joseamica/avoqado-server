@@ -6,11 +6,14 @@
  * Sin red, la tableta separó Refresco y Pozole de la Mesa 4 ($247.50) y cobró «Mesa 4 - 2» en efectivo: $128.70. Ese cobro sólo sabe la
  * llave de la cuenta nueva. Al volver la red: ya separada ⇒ su cuenta; separándose ⇒ espera; rechazada ⇒ donde estén hoy juntos los
  * productos que pedía (S13) y, si no lo están, la original, porque el dinero que ya está en el cajón nunca se descarta; y si la cuenta se
- * juntó con otra mientras viajaba, la cuenta donde quedaron sus productos (S7). El dinero de más lo abre sólo el vigilante.
+ * juntó con otra mientras viajaba, la cuenta donde quedaron sus productos (S7). Y si cobraron la cuenta completa sin saber que otro aparato
+ * la había separado, esa separación se junta otra vez (S11). El dinero de más lo abre sólo el vigilante.
  */
 import { randomUUID } from 'crypto'
+import type { Request, Response } from 'express'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { payCash } from '@/controllers/mobile/order.mobile.controller'
 import { moneyIntegrityWatchdogJob } from '@/jobs/money-integrity-watchdog.job'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { createTenderType } from '@/services/dashboard/tenderType.dashboard.service'
@@ -1077,5 +1080,264 @@ describe('El dinero de más lo abre el vigilante (R6-9)', () => {
       isOfflineReplay: true,
     })
     await esperarSinCasos(rechazada, aplicada, ...deshechas)
+  })
+})
+
+describe('Cobraron la cuenta completa sin saber que otro aparato ya la había separado (S11)', () => {
+  /** Lo que sabe el aparato que cobra: el saldo que vio y la versión de la cuenta en esa lectura (las apps instaladas no la mandan). */
+  type Vio = { expectedBalanceBeforeCents?: unknown; versionVista?: unknown; cashRoundingCents?: number; cashRoundingMode?: string }
+  type Envio = { id?: string; aparato?: string; headers?: Record<string, string> }
+  type Cola = (m: Mesa, amountCents: number, vio?: Vio, envio?: Envio) => Promise<void>
+  const mandar = (m: Mesa, deviceId: string, ...intents: SyncIntentInput[]) =>
+    processIntents({ venueId: m.venueId, staffId: m.staffId, deviceId, intents, authorizeIntent: () => true })
+
+  const porLaCola: Cola = async (m, amountCents, vio = {}, { id = randomUUID(), aparato = 'caja' } = {}) => {
+    const [ack] = await mandar(m, aparato, { id, type: 'PAY_CASH', payload: { orderId: m.orderId, amountCents, ...vio } })
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+  }
+  /** Por su controlador: ahí se leen los campos y el aparato. */
+  const porPay: Cola = async (m, amount, vio = {}, { id = randomUUID(), aparato = 'caja', headers = {} } = {}) => {
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn(), locals: {} }
+    const next = jest.fn()
+    const req = {
+      params: { venueId: m.venueId, orderId: m.orderId },
+      body: { amount, idempotencyKey: id, isOfflineReplay: true, ...vio },
+      headers: { 'x-device-id': aparato, ...headers },
+      authContext: { userId: m.staffId },
+    }
+    await payCash(req as unknown as Request, res as unknown as Response, next)
+    expect(next.mock.calls).toEqual([])
+    expect(res.json.mock.calls[0][0]).toMatchObject({ success: true, payment: { orderId: m.orderId } })
+  }
+  const COLAS: Array<[string, Cola]> = [
+    ['la cola de mesas', porLaCola],
+    ['«/pay»', porPay],
+  ]
+
+  /** Cómo quedó una cuenta: `juntada`, o lo que vale, lo que se le cobró y lo que pide. */
+  const quedo = async (id: string) => {
+    const o = await prisma.order.findUniqueOrThrow({ where: { id } })
+    if (o.mergedIntoOrderId) return 'juntada'
+    return { vale: Number(o.total), cobrado: Number(o.paidAmount), pide: Number(o.remainingBalance) }
+  }
+  const pagada = (pesos: number) => ({ vale: pesos, cobrado: pesos, pide: 0 })
+  const sinCobrar = (pesos: number) => ({ vale: pesos, cobrado: 0, pide: pesos })
+  const motivos = (m: Mesa) =>
+    jest
+      .mocked(logAction)
+      .mock.calls.map(([l]) => l)
+      .filter(l => l.venueId === m.venueId && l.action === 'ORDERS_MERGED')
+      .map(l => [l.entityId, (l.data as { motivo?: string }).motivo])
+  const POR_ESTO = 'COBRARON_LA_CUENTA_COMPLETA'
+  const version = async (m: Mesa) => (await dinero(m.orderId)).version
+
+  it.each(COLAS)(
+    'la separación sigue intacta: «Mesa 4» queda pagada exacta y nadie vuelve a pedir lo de «Mesa 4 - 2» (%s)',
+    async (_c, paga) => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      const id = randomUUID()
+      await paga(m, 24_750, {}, { id })
+      // El reenvío contesta lo mismo y no cobra ni junta otra vez.
+      await paga(m, 24_750, {}, { id })
+      expect(await cobros(m)).toEqual([[m.orderId, 247.5]])
+      expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
+      expect((await prisma.separacionDeCuenta.findUniqueOrThrow({ where: { newOrderId: nueva } })).deshechaAt).not.toBeNull()
+      expect(motivos(m)).toEqual([[m.orderId, POR_ESTO]])
+      await esperarSinCasos(m)
+    },
+  )
+
+  it.each(COLAS)('la separaron dos veces: se juntan las dos (%s)', async (_c, paga) => {
+    const m = await mesa()
+    const nuevas = [await llevarse(m, m.refresco), await llevarse(m, m.pozole)]
+    await paga(m, 24_750)
+    expect(await cobros(m)).toEqual([[m.orderId, 247.5]])
+    expect([await quedo(m.orderId), ...(await Promise.all(nuevas.map(quedo)))]).toEqual([pagada(247.5), 'juntada', 'juntada'])
+  })
+
+  it.each(COLAS)('pagada en tres partes de $82.50 con el saldo de antes en pantalla (%s)', async (_c, paga) => {
+    const m = await mesa()
+    const nueva = await separarDirecto(m)
+    for (const expectedBalanceBeforeCents of [24_750, 16_500, 8_250]) await paga(m, 8_250, { expectedBalanceBeforeCents })
+    expect(await cobros(m)).toEqual([82.5, 82.5, 82.5].map(pesos => [m.orderId, pesos]))
+    expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
+    await esperarSinCasos(m)
+  })
+
+  it.each(COLAS)('la caja agregó un Café antes de cobrar todo: ya no se puede deshacer, pero sí juntar (%s)', async (_c, paga) => {
+    const m = await mesa()
+    const nueva = await separarDirecto(m)
+    // La caja ve $247.50 + $34.65 del Café (con su 10 % de descuento y de servicio).
+    const [ronda] = await mandar(m, 'caja', intento('ADD_ITEMS', { orderId: m.orderId, items: [linea('Café', 35)] }))
+    expect(ronda.status).toBe('ACKED')
+    await paga(m, 28_215)
+    expect(await cobros(m)).toEqual([[m.orderId, 282.15]])
+    expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(282.15), 'juntada'])
+    expect(motivos(m)).toEqual([[m.orderId, POR_ESTO]])
+    await esperarSinCasos(m)
+  })
+
+  it.each(COLAS)(
+    'la app nueva dice qué versión leyó: con la de antes de separar se junta aunque pague una parte (%s)',
+    async (_c, paga) => {
+      const m = await mesa()
+      const versionVista = await version(m)
+      const nueva = await separarDirecto(m)
+      await paga(m, 12_375, { versionVista })
+      expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([{ vale: 247.5, cobrado: 123.75, pide: 123.75 }, 'juntada'])
+    },
+  )
+
+  it('«Mesa 4 - 2» ya está cobrada: no se mueve; se cobró dos veces de verdad y el vigilante lo ve', async () => {
+    const m = await mesa()
+    const nueva = await separarDirecto(m)
+    expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: nueva } })
+    await porLaCola(m, 24_750)
+    expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([{ vale: 118.8, cobrado: 247.5, pide: 0 }, pagada(128.7)])
+    expect(motivos(m)).toEqual([])
+    await vigilar(m)
+    expect((await casos(m)).map(c => [c.category, c.amount?.toFixed(2)])).toEqual([['WATCHDOG_OVERPAYMENT', '128.70']])
+  })
+
+  it('la separaron dos veces y la primera ya está cobrada: se junta la segunda y sobra sólo lo que se cobró dos veces', async () => {
+    const m = await mesa()
+    const [primera, segunda] = [await llevarse(m, m.refresco), await llevarse(m, m.pozole)]
+    expect(await subirUno(m, intento('PAY_CASH', { orderId: primera, amountCents: 3_960 }))).toMatchObject({ status: 'ACKED' })
+    await porLaCola(m, 24_750)
+    expect([await quedo(primera), await quedo(segunda)]).toEqual([pagada(39.6), 'juntada'])
+    expect(await quedo(m.orderId)).toEqual({ vale: 207.9, cobrado: 247.5, pide: 0 })
+  })
+
+  it('la última ya la había juntado alguien a mano: no estorba para juntar la anterior', async () => {
+    const m = await mesa()
+    const [primera, ultima] = [await llevarse(m, m.refresco), await llevarse(m, m.pozole)]
+    await mergeOrders(m.venueId, m.orderId, ultima, m.staffId, { porCuenta: true })
+    await porLaCola(m, 24_750)
+    expect([await quedo(m.orderId), await quedo(primera), await quedo(ultima)]).toEqual([pagada(247.5), 'juntada', 'juntada'])
+  })
+
+  describe('no se toca nada', () => {
+    const sigueSeparada = async (m: Mesa, nueva: string, cobrado: number) => {
+      expect(await cobros(m)).toEqual([[m.orderId, cobrado]])
+      expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([{ vale: 118.8, cobrado, pide: 0 }, sinCobrar(128.7)])
+      expect(motivos(m)).toEqual([])
+    }
+
+    it.each(COLAS)('🔴 la MISMA tablet la separó, pidió algo que se rechazó y cobró «Mesa 4» con eso (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const yaNoExiste = { productId: `c${'0'.repeat(24)}`, quantity: 2 }
+      const [separada, ronda] = await mandar(m, 'tableta-1', separar(m), intento('ADD_ITEMS', { orderId: m.orderId, items: [yaNoExiste] }))
+      expect([separada.status, ronda.status]).toEqual(['ACKED', 'REJECTED'])
+      // Con más de lo que valía la mesa completa: sólo que la separación sea suya dice que la conocía.
+      await paga(m, 33_880, {}, { aparato: 'tableta-1' })
+      await sigueSeparada(m, separada.result!.createdOrderId as string, 338.8)
+      await vigilar(m)
+      expect((await casos(m)).map(c => [c.category, c.amount?.toFixed(2)])).toEqual([['WATCHDOG_OVERPAYMENT', '220.00']])
+    })
+
+    it.each(COLAS)('otra tablet ya había leído la cuenta separada, y dice qué versión (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      await paga(m, 33_880, { versionVista: await version(m) })
+      await sigueSeparada(m, nueva, 338.8)
+    })
+
+    it.each(COLAS)('una app instalada cobró menos de lo que valía la mesa completa: ya la había leído separada (%s)', async (_c, paga) => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      await paga(m, 15_345)
+      await sigueSeparada(m, nueva, 153.45)
+    })
+
+    it.each(COLAS)('su parte exacta, también con redondeo (%s)', async (_c, paga) => {
+      for (const redondeo of [{}, { cashRoundingCents: 20, cashRoundingMode: 'NEAREST' }]) {
+        const m = await mesa()
+        const nueva = await separarDirecto(m)
+        await paga(m, 11_880, { expectedBalanceBeforeCents: 11_880, ...redondeo })
+        await sigueSeparada(m, nueva, 118.8)
+      }
+    })
+
+    it('quien ya conocía la última separación conocía también la de antes, aunque la cuenta valiera menos', async () => {
+      const m = await mesa()
+      const primera = await llevarse(m, m.refresco)
+      await ronda(m.venueId, m.orderId, ['Vino', 300])
+      const ultima = await llevarse(m, m.pozole)
+      // «Mesa 4» quedó en $415.80; cobró $434.80: no cabe, pero es menos de los $504.90 que valía antes de la última.
+      await porLaCola(m, 43_480)
+      expect([await quedo(m.orderId), await quedo(primera), await quedo(ultima)]).toEqual([
+        { vale: 415.8, cobrado: 434.8, pide: 0 },
+        sinCobrar(39.6),
+        sinCobrar(89.1),
+      ])
+    })
+
+    it('un centavo de diferencia no es una cuenta que no vio', async () => {
+      const m = await mesa()
+      const versionVista = await version(m)
+      const nueva = await separarDirecto(m)
+      await porLaCola(m, 11_881, { versionVista })
+      await sigueSeparada(m, nueva, 118.81)
+    })
+
+    it('la cola vieja que siempre manda el total de la cuenta', async () => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      await porPay(m, 24_750, {}, { headers: { 'x-device-platform': 'ANDROID', 'x-app-version': '2.23.0' } })
+      expect(await quedo(nueva)).toEqual(sinCobrar(128.7))
+      expect(motivos(m)).toEqual([])
+    })
+
+    it('el efectivo en vivo: la persona todavía tiene el dinero en la mano', async () => {
+      const m = await mesa()
+      const nueva = await separarDirecto(m)
+      await payCashOrder(m.venueId, m.orderId, { amount: 24_750, staffId: m.staffId, idempotencyKey: randomUUID() })
+      expect(await quedo(nueva)).toEqual(sinCobrar(128.7))
+      expect(motivos(m)).toEqual([])
+    })
+
+    it('el efectivo de una separación rechazada cabe en «Mesa 4», aunque otra tablet haya separado algo', async () => {
+      const m = await mesa()
+      const nueva = await llevarse(m, m.refresco)
+      await rechazar(m, separar(m))
+      expect(await subirUno(m, cobrar(m.llave))).toMatchObject({ status: 'ACKED', result: { orderId: m.orderId } })
+      expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([{ vale: 207.9, cobrado: 128.7, pide: 79.2 }, sinCobrar(39.6)])
+    })
+  })
+
+  it.each([
+    ['después de que otra ya había separado el Refresco', true],
+    ['y después otra separó el Refresco', false],
+  ])('la tablet separó el Pozole %s, y cobró «Mesa 4» con el Refresco: sólo se junta la ajena', async (_cuando, ajenaPrimero) => {
+    const m = await mesa()
+    const suya = intento('SPLIT_ORDER', { orderId: m.orderId, itemRefs: [{ id: m.pozole }], newLocalOrderId: m.llave })
+    const separaLaSuya = async () => (await mandar(m, 'tableta-1', suya))[0].result!.createdOrderId as string
+    let ajena = ajenaPrimero ? await llevarse(m, m.refresco) : ''
+    const propia = await separaLaSuya()
+    ajena ||= await llevarse(m, m.refresco)
+    // En su pantalla: $247.50 − $89.10 del Pozole.
+    await porLaCola(m, 15_840, {}, { aparato: 'tableta-1' })
+    expect([await quedo(m.orderId), await quedo(ajena), await quedo(propia)]).toEqual([pagada(158.4), 'juntada', sinCobrar(89.1)])
+  })
+
+  it.each(COLAS)('un dato mal formado se ignora y el cobro sigue (%s)', async (_c, paga) => {
+    const m = await mesa()
+    const nueva = await separarDirecto(m)
+    await paga(m, 24_750, { expectedBalanceBeforeCents: -5, versionVista: 'dos' })
+    expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
+  })
+
+  it.each(COLAS)('la separan justo antes de que el cobro tome la cuenta (%s)', async (_c, paga) => {
+    const m = await mesa()
+    const { adentro, seguir, directa } = directaLenta(m, { newLocalOrderId: m.llave })
+    await Promise.race([adentro, directa])
+    const cobro = paga(m, 24_750)
+    await hastaQueAlguienEspere()
+    seguir()
+    const { newOrder } = await directa
+    await cobro
+    expect(await cobros(m)).toEqual([[m.orderId, 247.5]])
+    expect([await quedo(m.orderId), await quedo(newOrder.id)]).toEqual([pagada(247.5), 'juntada'])
   })
 })

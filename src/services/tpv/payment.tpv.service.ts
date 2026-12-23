@@ -429,6 +429,7 @@ import {
   salirSiLaLlaveYaTienePago,
 } from '../shared/cuentaCancelada'
 import { anotarCobroEnCuentaJuntada, cuentaDeLoQueYaPaso, SeJuntoLaCuenta } from '../shared/cuentaUnida'
+import { exigirSeparacionesRevisadasEnTx, juntarLoQueNoVioElCobro, SeSeparoLaCuenta } from '../mobile/separarCuenta/juntarLoQueNoVio'
 import { horaDelIntentoParaGuardar, revisarTarjetaTardia } from '../shared/avisoDeTarjetaTardia'
 // El candado del toque repetido en «Efectivo». La regla vive AHÍ, pura y probada aparte.
 import { aplicaCandadoDeEfectivo, cobroEnEfectivoSobreOrdenSaldada } from '../shared/cobroEnEfectivoDuplicado'
@@ -3850,6 +3851,8 @@ export async function recordOrderPayment(
   _orgId?: string,
   /** Cuándo ENTRÓ la petición (cota de `loyaltySaleAt`): la pasa el controlador; `recordFastPayment`, la suya al delegar. */
   llegada: Date = new Date(),
+  /** S11: cuántas separaciones de la cuenta ya se revisaron para este cobro. Marca interna. */
+  separacionesRevisadas?: number,
 ) {
   const timing = paymentStepTimer(venueId, paymentData.terminalPaymentRequestId)
   logger.info('Recording order payment', { venueId, orderId, splitType: paymentData.splitType })
@@ -4128,6 +4131,8 @@ export async function recordOrderPayment(
   const shiftTip = new Prisma.Decimal(tipAmount)
   // Etapa 3 del KDS: FUERA de la transacción del dinero (nunca tumba un cobro).
   const marcarCocina = await debeMarcarCocina(venueId)
+  // S11: la terminal que cobra sola no dice qué saldo vio; lo que cobró, sí.
+  const loQueVio = { cents: paymentData.amount, aparato: paymentData.authenticatedTerminalSerial }
   try {
     payment = await timing.time('financial_commit', () =>
       prisma.$transaction(async tx => {
@@ -4172,11 +4177,12 @@ export async function recordOrderPayment(
           )
         }
         if (yaCobrado) {
-          const { mergedIntoOrderId } = await tx.order.findUniqueOrThrow({
+          const suya = await tx.order.findUniqueOrThrow({
             where: { id: activeOrder.id, venueId },
-            select: { mergedIntoOrderId: true },
+            select: { id: true, mergedIntoOrderId: true, remainingBalance: true },
           })
-          if (mergedIntoOrderId && !activeOrder.mergedIntoOrderId) throw new SeJuntoLaCuenta()
+          if (suya.mergedIntoOrderId && !activeOrder.mergedIntoOrderId) throw new SeJuntoLaCuenta()
+          await exigirSeparacionesRevisadasEnTx(tx, venueId, suya, loQueVio, separacionesRevisadas)
         }
 
         await tx.$executeRawUnsafe('SAVEPOINT exchange_sale_policy')
@@ -4714,10 +4720,12 @@ export async function recordOrderPayment(
       }, OPCIONES_DE_TRANSACCION_DEL_INTENTO),
     )
   } catch (error) {
-    if (error instanceof SeJuntoLaCuenta) {
+    if (error instanceof SeJuntoLaCuenta || error instanceof SeSeparoLaCuenta) {
+      const revisadas =
+        error instanceof SeSeparoLaCuenta ? await juntarLoQueNoVioElCobro(venueId, activeOrder.id, validatedStaffId, loQueVio) : undefined
       // Se vuelve a resolver desde la cuenta pedida, con la afiliación como la mandó el aparato (arriba se reemplazó por la definitiva).
       const comoLlego = { ...paymentData, merchantAccountId: afiliacion.merchantAccountIdDelApk ?? undefined }
-      return recordOrderPayment(venueId, cuentaPedida, comoLlego, userId, _orgId, llegada)
+      return recordOrderPayment(venueId, cuentaPedida, comoLlego, userId, _orgId, llegada, revisadas)
     }
     if (error instanceof RegistroYaExistentePorReferencia) return devolverExistentePorReferencia(error.registro)
     if (error instanceof CobroDuplicadoEnEfectivo) {

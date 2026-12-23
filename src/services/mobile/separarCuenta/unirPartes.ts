@@ -85,7 +85,7 @@ type LoDeAntes = {
   /** Las reglas de servicio (`serviceChargeId`) que a la cuenta ya le habían quitado (`reglasDeSusSeparacionesEnTx`). */
   retirados?: string[]
 }
-const loDeAntes = (s: Pick<SeparacionDeCuenta, 'antes'>) => s.antes as unknown as LoDeAntes
+export const loDeAntes = (s: Pick<SeparacionDeCuenta, 'antes'>) => s.antes as unknown as LoDeAntes
 
 /**
  * Las reglas de servicio automático que ya se decidieron en las separaciones (no deshechas) de esta cuenta: las que traía al separarse y las

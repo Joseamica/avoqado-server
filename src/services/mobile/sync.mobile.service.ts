@@ -60,6 +60,7 @@ import { nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
 import { leerDeshacerSeparacion, permisoDeUnir } from './separarCuenta/unirPartes'
 import { desenlaceDeLaLlave, leerLlaveDeSeparar, PRODUCTOS_PEDIDOS } from './separarCuenta/desenlaceDeLaLlave'
+import { enteroQueVio } from './separarCuenta/juntarLoQueNoVio'
 import { TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
 import {
   ackDeSeparar,
@@ -2816,6 +2817,11 @@ async function applyPayCash(
     ...(shiftIdDeLaVenta ? { shiftIdDeLaVenta } : {}),
     ...(terminalSerialNumber ? { terminalSerialNumber } : {}),
     ...(antesCents !== undefined ? { saldoEsperadoSinRed: { antesCents, deviceId: deviceId ?? null } } : {}),
+    loQueVio: {
+      saldoCents: antesCents,
+      version: enteroQueVio('PAY_CASH: versionVista', intent.payload.versionVista, { venueId, intentId: intent.id }),
+      aparato: deviceId ?? null,
+    },
     ...marcaDeMesaAjena,
     ...propiedadDeMesa,
     ...(quedoEn && cuentaPedida ? { cuentaPedida } : {}),
