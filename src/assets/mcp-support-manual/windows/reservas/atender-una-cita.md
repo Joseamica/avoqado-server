@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 0365b372ce00904483c2e0562d423ae843e30b9e
+sourceRef: 73dd321c273c87eee51568679098a5d808ae01dd
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -58,6 +58,9 @@ keywords:
   - no me sale agregar productos
   - la cuenta de la cita cambió
   - no sabemos si se agregó
+  - no me sale el botón de check-in
+  - no me sale completar
+  - la cita no trae botones
 ---
 
 ## Antes de empezar
@@ -75,8 +78,8 @@ keywords:
 
 ## Problemas frecuentes
 
-- Cada botón se prende sólo en su momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*.
-- Sin el permiso de editar reservaciones, los botones salen apagados.
+- Desde la versión 2.25.85 sólo salen los botones que puedes usar en ese momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*. En una versión anterior salen todos, en gris los que no puedes usar.
+- Si no sale ningún botón, la cita ya se completó, se canceló o se marcó *No se presentó*, o no tienes permiso de editar reservaciones (con el de cancelar, sólo sale *Cancelar*).
 - *Completar* no cobra. Desde la versión 2.25.85, si la cuenta que se abrió al llegar sigue sin cobrar, la cita dice «Falta cobrar $… de su cuenta RES-….» desde la llegada, y otra vez al tocar *Completar*: toca *Cobrar $…* ahí mismo, o cóbrala en *Más*, *Cuentas*. Si dice «Está en una mesa: cóbrala en Mesas.», hazlo en *Mesas*. Sin internet, ese *Cobrar* sale apagado. Si no dice nada, esa cuenta ya no debe o la cita no tiene cuenta. Una versión anterior no avisa: revisa *Más*, *Cuentas*.
 - *Deshacer llegada* (desde la versión 2.25.85) regresa la cita a como estaba antes de marcarla. Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela y el aviso dice cuál («Llegada deshecha», «Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la cita. La comanda que ya salió no se regresa: avísale a quien la iba a atender.
 - *Deshacer llegada* no sale si la cita ya se completó, si no tienes permiso de editar reservaciones, si esa llegada corrigió un *No se presentó* o si es de un pase como TotalPass o Wellhub. En una versión anterior a la 2.25.85 tampoco sale: actualiza la app o hazlo en el panel.
@@ -109,4 +112,4 @@ keywords:
 - Si al marcar la llegada sale «Ya estaba así: no se cambió nada.», la llegada ya estaba marcada (otra computadora, una tablet, el kiosco o tu toque anterior): no sale otra comanda.
 - Si al marcar la llegada sale «Se registró la llegada, pero no se abrió su cuenta. Revisa la cita antes de cobrarla.», la llegada sí quedó pero su cuenta no se abrió sola: revisa la cita antes de cobrar nada. Si la visita ya está pagada (con un pase como TotalPass o Wellhub, o con créditos de un paquete), no se cobra.
 - Si marcas la llegada de una cita de otra sucursal (no la que tienes abierta), la comanda no sale en las impresoras de la tuya: avísale a quien la va a atender.
-- En una versión anterior a la 2.25.76, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en el computadora para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.» (o «Pudo haber llegado al servidor: revisa la reserva antes de repetirla.»). Abre la cita en *Calendario*, hazlo otra vez sólo si no quedó, y descarta la fila.
+- En una versión anterior a la 2.25.76, sin internet sale «Sin conexión: … al volver el internet.» (o «Guardado sin conexión» al crear o editar): el cambio quedó guardado en la computadora para mandarse después. Al actualizar, lo que haya quedado guardado así ya no se manda solo: sale en *Operaciones por revisar* con «Se guardó sin internet en una versión anterior: revisa la reserva y repítelo si hace falta.» (o «Pudo haber llegado al servidor: revisa la reserva antes de repetirla.»). Abre la cita en *Calendario*, hazlo otra vez sólo si no quedó, y descarta la fila.
