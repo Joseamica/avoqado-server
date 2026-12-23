@@ -239,6 +239,11 @@ describe('getOrder — los cargos de un pedido de app', () => {
     ['🔴 tras un retiro de la app dice el cargo de hoy, no el del cobro original', { subtotal: 150, total: 153 }, 3],
     ['centavos', { subtotal: 194.1, deliveryFeeAmount: 5.2, total: 199.3 }, 5.2],
     ['llegó antes de que se guardara la columna', { deliveryFeeAmount: 0 }, 40],
+    [
+      'entró sin cargos y un retiro le puso uno igual a la propina (r1 #1)',
+      { subtotal: 50, deliveryFeeAmount: 0, tipAmount: 5, total: 55 },
+      5,
+    ],
     ['un cargo por servicio de la casa no se cuenta aquí', { serviceChargeAmount: 20, total: 260 }, 40],
     ['sin cargos', { deliveryFeeAmount: 0, total: 200 }, 0],
     ['el total ya no los trae', { total: 200 }, 0],

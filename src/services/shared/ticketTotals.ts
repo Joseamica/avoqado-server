@@ -221,10 +221,12 @@ export function ticketTotals(e: EntradaDelTicket): TicketTotals {
 /**
  * hz:c17d3715:D7: los cargos VIGENTES de un pedido de app (bolsa, envío), para el detalle de «Pedidos»: lo que el total trae encima de la
  * comida, como el DASHBOARD (`pedidoDeApp.ts`). `deliveryFeeAmount` a secas mentiría tras un retiro de la app, que reescribe el total y no
- * esa columna (la factura la necesita así). Con la columna en 0, un sobrante igual a la propina ES la propina (Rappi en efectivo ya cobrado).
+ * esa columna (la factura la necesita así). Con la columna en 0, un sobrante igual a la propina ES la propina (Rappi en efectivo ya cobrado),
+ * salvo en Uber: entra pagado y su total nunca la lleva.
  */
 export function cargosDeAppVigentes(o: {
   originSystem?: string | null
+  source?: string | null
   subtotal: Monto
   discountAmount?: Monto
   serviceChargeAmount?: Monto
@@ -241,7 +243,7 @@ export function cargosDeAppVigentes(o: {
     .plus(aDecimal(o.discountAmount))
     .minus(aDecimal(o.serviceChargeAmount))
     .minus(impuestoQueSeCobraAparte(o))
-  const esLaPropina = aDecimal(o.deliveryFeeAmount).isZero() && encimaDeLaComida.eq(aDecimal(o.tipAmount))
+  const esLaPropina = o.source !== 'UBER_EATS' && aDecimal(o.deliveryFeeAmount).isZero() && encimaDeLaComida.eq(aDecimal(o.tipAmount))
   return encimaDeLaComida.gt(0) && !esLaPropina ? encimaDeLaComida.toNumber() : 0
 }
 
