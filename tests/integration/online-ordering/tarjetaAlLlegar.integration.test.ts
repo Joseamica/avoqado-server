@@ -16,6 +16,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
 import { SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { cerrarCanceladasReleyendo } from '@/services/online-ordering/cancelledOrderSync'
+import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
 import { acceptCardOnlineOrder, failCapture, finishCapture } from '@/services/online-ordering/card/capture.service'
 import { confirmCardAuthorization } from '@/services/online-ordering/card/confirm.service'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
@@ -43,6 +44,7 @@ import {
   prepararYaMismo,
   rejectOnlineOrder,
 } from '@/services/online-ordering/transitions.service'
+import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
 import { HORARIO, TZ, dormir, mundoYaLlego } from './alLlegar.mundo'
 
@@ -464,6 +466,71 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
         data: expect.objectContaining({ chargeId: b.chargeId, amount: '200.00', orderNumber: expect.any(String) }),
       },
     ])
+  })
+
+  it('R8: lo que se activa al quedar pagada (sobres y clases) se activa al cobrar, aunque el pedido espere su llegada', async () => {
+    const b = await cobradoSinRegistrar()
+    // La tienda no vende sobres, y su libreta no se puede borrar: el testigo es un renglón de paquete, que entrega la misma llamada.
+    const pack = await prisma.creditPack.create({
+      data: {
+        venueId: m.venueId,
+        name: '2 clases',
+        price: 200,
+        validityDays: 30,
+        items: { create: [{ productId: m.productoP, quantity: 2 }] },
+      },
+      include: { items: { select: { productId: true, quantity: true } } },
+    })
+    try {
+      await prisma.orderItem.updateMany({
+        where: { orderId: b.orderId },
+        data: {
+          quantity: 1,
+          unitPrice: 200,
+          total: 200,
+          creditPackId: pack.id,
+          creditPackSnapshot: buildCreditPackSnapshot(pack) as unknown as Prisma.InputJsonValue,
+        },
+      })
+      await finishCapture(b.chargeId, leerPi(b.pi) as any, meta)
+      await registrado(b) // sigue en espera, sin vale
+      const compras = await prisma.creditPackPurchase.findMany({
+        where: { venueId: m.venueId, creditPackId: pack.id },
+        select: { status: true },
+        take: 5,
+      })
+      expect(compras).toEqual([{ status: 'ACTIVE' }])
+    } finally {
+      await prisma.creditTransaction.deleteMany({ where: { venueId: m.venueId } })
+      await prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId: m.venueId } } })
+      await prisma.creditPackPurchase.deleteMany({ where: { venueId: m.venueId } })
+      await prisma.orderItem.deleteMany({ where: { orderId: b.orderId } })
+      await prisma.creditPack.deleteMany({ where: { venueId: m.venueId } })
+    }
+  })
+
+  it('de punta a punta: lo que Stripe cobró se registra y «Ya llegó» lo suelta: un solo Payment, un solo vale y una comanda', async () => {
+    const b = await pagado()
+    await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('CREATED')
+    const { orderId } = await registrado(b) // pagado, en espera, sin vale
+    expect(await m.comandas(orderId)).toBe(0)
+
+    const llega = () => yaLlegoPagado({ venueId: m.venueId, orderId, staffId: m.cajeraA })
+    expect(await llega()).toMatchObject({ outcome: 'OK', orderId, pagado: true, estadoFolio: 'POR_ENTREGAR' })
+    expect(await llega()).toMatchObject({ outcome: 'YA_LLEGO' })
+    await m.postingsQuietos()
+
+    expect(await pedidoDe(b.chargeId)).toMatchObject({ status: 'ACCEPTED', arrivedAt: expect.any(Date), order: { paymentStatus: 'PAID' } })
+    const pagos = await prisma.payment.findMany({ where: { venueId: m.venueId, orderId }, select: { processorId: true }, take: 5 })
+    expect(pagos).toEqual([{ processorId: b.pi }])
+    const vales = await prisma.inventoryPosting.findMany({
+      where: { venueId: m.venueId, sourceId: orderId },
+      select: { effectKind: true },
+      take: 5,
+    })
+    expect(vales).toEqual([{ effectKind: 'SALE' }])
+    expect(await m.comandas(orderId)).toBe(1)
+    expect(capturasA(b.pi)).toHaveLength(1)
   })
 
   it('el Payment lleva la hora en que Avoqado registró el cobro y la cuenta queda COMPLETED con esa hora', async () => {
