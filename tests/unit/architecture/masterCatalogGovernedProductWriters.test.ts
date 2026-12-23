@@ -23,7 +23,8 @@ const EXPECTED_WRITES: Record<string, Partial<Record<ProductMutation, number>>> 
   'src/services/commerce-channels/shopify/shopify.catalog.service.ts': { create: 1, update: 2 },
   // WHY (plan 5, D2): replace archives through archivarProductos; no product deleteMany left here.
   // Bloque 5 (V8): el 2.º update deja a cada talla que crea el import igual que un re-import, detrás del cerco CREATE.
-  'src/services/dashboard/menu.dashboard.service.ts': { create: 1, update: 2, updateMany: 3 },
+  // hz:5fad4f26:D11: el 4.º updateMany pasa a «Sin categoría» los que el dueño quitó; sólo `categoryId`, como los otros dos de ahí.
+  'src/services/dashboard/menu.dashboard.service.ts': { create: 1, update: 2, updateMany: 4 },
   'src/services/dashboard/pricing.service.ts': { update: 1 },
   'src/services/dashboard/printStation.dashboard.service.ts': { updateMany: 1 },
   // WHY (plan 5): deleteProduct archiva por archivarProductos (updateMany con active:false), ya no por un update propio.

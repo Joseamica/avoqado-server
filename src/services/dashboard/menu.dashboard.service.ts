@@ -25,12 +25,12 @@ import {
   UpdateModifierDto,
   AssignModifierGroupToProductDto,
 } from '../../schemas/dashboard/menu.schema'
-import AppError, { NotFoundError, BadRequestError } from '../../errors/AppError'
+import AppError, { NotFoundError, BadRequestError, ConflictError } from '../../errors/AppError'
 import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
-import { TX_DEL_AREA, areaBajoCandado, areasGuardadas } from '../menus/areaDeReportes'
+import { TX_DEL_AREA, areaBajoCandado, areasGuardadas, claveDeNombre } from '../menus/areaDeReportes'
 import { PresupuestoDeEspera } from '../../utils/esperaDeCandados'
 import { exigirGrupoVendible, motivoDeMinimoInalcanzable, revisarMinimoBajoCandado, type ReglaDelGrupo } from '../menus/minimoDelGrupo'
 import { deleteFileFromStorage, estaEnLaCarpetaDelNegocio } from '../storage.service'
@@ -399,14 +399,26 @@ export async function listMenuCategoriesForVenue(venueId: string): Promise<MenuC
 export const SIN_CATEGORIA = 'Sin categoría'
 
 /**
- * La «Sin categoría» del negocio, dentro de la transacción del guardado. Se reusa la que ya ve el dueño (mismo nombre, como
- * «Crear categoría»: sin distinguir mayúsculas, que no deja tener dos); una que eliminó se vuelve a mostrar, prendida, como al
- * crearla a mano; si no hay, se crea sin menú (los menús los pone quien la usa).
+ * La «Sin categoría» del negocio, dentro de la transacción del guardado. Se reusa la que ya ve el dueño (el mismo nombre sin
+ * mayúsculas ni acentos: «Sin categoria» es ésta; si hay dos, la que está a la venta); una que eliminó se vuelve a mostrar,
+ * prendida, como al crearla a mano; si no hay, se crea sin menú (los menús los pone quien la usa).
  */
 async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: string) {
   const datos = { id: true, name: true, displayOrder: true, active: true, parentId: true } as const
-  const conEseNombre = { venueId, name: { equals: SIN_CATEGORIA, mode: 'insensitive' as const } }
-  const visible = () => tx.menuCategory.findFirst({ where: { ...conEseNombre, deletedAt: null }, orderBy: { id: 'asc' }, select: datos })
+  const conEseNombre = async (
+    deletedAt: Prisma.MenuCategoryWhereInput['deletedAt'],
+    orderBy: Prisma.MenuCategoryOrderByWithRelationInput[],
+  ) => {
+    // La base no quita acentos: se le piden las que empiezan igual y aquí se comparan con la regla de siempre.
+    const parecidas = await tx.menuCategory.findMany({
+      where: { venueId, name: { contains: 'sin categor', mode: 'insensitive' }, deletedAt },
+      orderBy,
+      take: 20,
+      select: datos,
+    })
+    return parecidas.find(c => claveDeNombre(c.name) === claveDeNombre(SIN_CATEGORIA))
+  }
+  const visible = () => conEseNombre(null, [{ active: 'desc' }, { id: 'asc' }])
 
   const ya = await visible()
   if (ya) return { ...ya, creada: false }
@@ -415,11 +427,7 @@ async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: str
   const trasEsperar = await visible()
   if (trasEsperar) return { ...trasEsperar, creada: false }
 
-  const eliminada = await tx.menuCategory.findFirst({
-    where: { ...conEseNombre, deletedAt: { not: null } },
-    orderBy: [{ deletedAt: 'desc' }, { id: 'asc' }],
-    select: { id: true },
-  })
+  const eliminada = await conEseNombre({ not: null }, [{ deletedAt: 'desc' }, { id: 'asc' }])
   if (eliminada) {
     const otraVez = await tx.menuCategory.update({ where: { id: eliminada.id }, data: { active: true, deletedAt: null }, select: datos })
     return { ...otraVez, creada: true }
@@ -451,7 +459,8 @@ async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: str
  * «Sin categoría» y se siguen vendiendo (`Product.categoryId` es obligatorio). Sólo los de la lista que SIGUEN vivos en esta
  * categoría: una ficha abierta desde antes no toca lo que otro movió. Para que la caja la vea donde veía la de origen, «Sin
  * categoría» se suma a los menús de la de origen y de sus padres: Mesas, «Menú del aparato» y la TPV muestran las categorías de
- * cada menú (y Mesas, las hijas de ésas). Va en la transacción del guardado. `null` = no se movió nada.
+ * cada menú (y Mesas, las hijas de ésas). Lo que «Sin categoría» YA tenía no cambia por esto (auditoría r1): ni se prende lo que
+ * el dueño pausó, ni se le mueve el horario de la tienda en línea. Va en la transacción del guardado. `null` = no se movió nada.
  */
 async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string, categoryId: string, ids: string[]) {
   const productos = await tx.product.findMany({
@@ -464,29 +473,55 @@ async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string,
   const destino = await sinCategoriaDelNegocio(tx, venueId)
   if (destino.id === categoryId) return null // la ficha de la propia «Sin categoría»: no hay a dónde mandarlos
 
-  // `orden`: el lugar que sigue en cada menú, para que «Sin categoría» quede al final y no antes de las que el dueño ordenó.
-  const menus = await tx.$queryRaw<Array<{ menuId: string; orden: number }>>`
+  // Pausada, lo que llega dejaría de venderse en línea. Vacía, se prende; con productos no: volvería a vender lo que el dueño pausó.
+  const prendida = !destino.active
+  if (prendida) {
+    if ((await tx.product.count({ where: { venueId, categoryId: destino.id, deletedAt: null } })) > 0)
+      throw new ConflictError(
+        `Los productos que quitas pasan a «${destino.name}», y está pausada. Actívala y vuelve a guardar, o agrégalos a otra categoría.`,
+      )
+    await tx.menuCategory.update({ where: { id: destino.id }, data: { active: true } })
+    destino.active = true
+  }
+
+  // Los menús de la de origen y los que «Sin categoría» ya tiene. `orden`: el lugar que sigue en cada uno, para que quede al final
+  // y no antes de las que el dueño ordenó. `enLinea` y `conHorario`: lo que mira la tienda en línea (`loadCategoryVisibility`).
+  const menus = await tx.$queryRaw<Array<{ menuId: string; orden: number; yaEsta: boolean; enLinea: boolean; conHorario: boolean }>>`
     WITH RECURSIVE cadena(id, "parentId", nivel) AS (
       SELECT id, "parentId", 1 FROM "MenuCategory" WHERE id = ${categoryId} AND "venueId" = ${venueId}
       UNION ALL
       SELECT c.id, c."parentId", cadena.nivel + 1 FROM "MenuCategory" c JOIN cadena ON c.id = cadena."parentId"
        WHERE c."venueId" = ${venueId} AND cadena.nivel < 50
     )
-    SELECT DISTINCT a."menuId",
-           (SELECT LEAST(MAX(x."displayOrder")::bigint + 1, 2147483647)::int FROM "MenuCategoryAssignment" x
-             WHERE x."menuId" = a."menuId") AS orden
-      FROM "MenuCategoryAssignment" a JOIN "Menu" m ON m.id = a."menuId"
-     WHERE a."categoryId" IN (SELECT id FROM cadena) AND m."venueId" = ${venueId}`
-  if (menus.length > 0) {
+    SELECT m.id AS "menuId",
+           LEAST(MAX(todas."displayOrder")::bigint + 1, 2147483647)::int AS orden,
+           bool_or(todas."categoryId" = ${destino.id}) AS "yaEsta",
+           m.active AND m."appliesToOnline" AS "enLinea",
+           m."startDate" IS NOT NULL OR m."endDate" IS NOT NULL OR cardinality(m."availableDays") > 0
+             OR (m."availableFrom" IS NOT NULL AND m."availableUntil" IS NOT NULL) AS "conHorario"
+      FROM "Menu" m JOIN "MenuCategoryAssignment" todas ON todas."menuId" = m.id
+     WHERE m."venueId" = ${venueId}
+     GROUP BY m.id
+    HAVING bool_or(todas."categoryId" = ${destino.id} OR todas."categoryId" IN (SELECT id FROM cadena))`
+  let nuevos = menus.filter(m => !m.yaEsta)
+  // La tienda en línea vende una categoría a toda hora si no está en ningún menú en línea o si alguno no tiene horario. Si sumarla a
+  // éstos le cambia las horas a algo que «Sin categoría» ya vende en línea, a los menús en línea no se suma.
+  const aTodaHora = (lista: typeof menus) => lista.length === 0 || lista.some(m => !m.conHorario)
+  const enLinea = (lista: typeof menus) => lista.filter(m => m.enLinea)
+  const suyos = enLinea(menus.filter(m => m.yaEsta))
+  const mismasHoras = enLinea(nuevos).length === 0 || (aTodaHora(suyos) && aTodaHora([...suyos, ...enLinea(nuevos)]))
+  if (!mismasHoras && (await tx.product.count({ where: { venueId, categoryId: destino.id, availableOnline: true, deletedAt: null } })) > 0)
+    nuevos = nuevos.filter(m => !m.enLinea)
+  if (nuevos.length > 0) {
     await tx.menuCategoryAssignment.createMany({
-      data: menus.map(({ menuId, orden }) => ({ menuId, categoryId: destino.id, displayOrder: orden })),
+      data: nuevos.map(({ menuId, orden }) => ({ menuId, categoryId: destino.id, displayOrder: orden })),
       skipDuplicates: true,
     })
   }
   await tx.product
     .updateMany({ where: { id: { in: productos.map(p => p.id) }, venueId, categoryId }, data: { categoryId: destino.id } })
     .catch(rechazoDelEscritorUnico)
-  return { destino, productos }
+  return { destino: { ...destino, prendida }, productos }
 }
 
 export async function updateMenuCategory(venueId: string, categoryId: string, data: UpdateMenuCategoryDto): Promise<MenuCategory> {
@@ -681,7 +716,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
       broadcastingService.broadcastMenuCategoryUpdated(venueId, {
         categoryId: destino.id,
         categoryName: destino.name,
-        action: destino.creada ? 'CREATED' : 'UPDATED',
+        action: destino.creada ? 'CREATED' : destino.prendida ? 'ENABLED' : 'UPDATED',
         displayOrder: destino.displayOrder,
         active: destino.active,
         parentId: destino.parentId,
@@ -690,13 +725,20 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     }
   }
 
-  if (movidos?.destino.creada) {
+  if (movidos?.destino.creada || movidos?.destino.prendida) {
+    const { destino } = movidos
     logAction({
       venueId,
-      action: 'MENU_CATEGORY_CREATED',
+      action: destino.creada ? 'MENU_CATEGORY_CREATED' : 'MENU_CATEGORY_UPDATED',
       entity: 'MenuCategory',
-      entityId: movidos.destino.id,
-      data: { name: movidos.destino.name, automatica: true, motivo: 'productos quitados de otra categoría', desde: categoryId },
+      entityId: destino.id,
+      data: {
+        name: destino.name,
+        ...(destino.prendida ? { active: true } : {}),
+        automatica: true,
+        motivo: 'productos quitados de otra categoría',
+        desde: categoryId,
+      },
     })
   }
   logAction({
