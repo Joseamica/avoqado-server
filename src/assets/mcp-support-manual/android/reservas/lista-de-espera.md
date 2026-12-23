@@ -15,6 +15,7 @@ keywords:
   - anotar cliente en espera
   - promover de la lista
   - quitar de la lista de espera
+  - se repite en la lista de espera
   - waitlist
 ---
 
@@ -33,6 +34,11 @@ keywords:
 
 ## Problemas frecuentes
 
-- Si *Agregar* no se prende, abajo dice qué falta: «Busca y elige un cliente para agregarlo» o «Escribe el nombre del cliente para agregarlo».
+- Si *Agregar* no se prende, abajo dice qué falta: «Busca y elige un cliente para agregarlo», «Escribe el nombre del cliente para agregarlo» o, desde la versión 2.25.85, «Completa el teléfono o bórralo para agregarlo».
 - *Promover* y *Quitar* sólo salen para quien sigue esperando.
-- Si al tocar *Agregar* la ventana no se cierra, el alta no se pudo confirmar. No lo vuelvas a agregar: una persona de soporte tiene que confirmar si quedó registrado.
+- Con internet lento, desde la versión 2.25.86 mientras manda se apaga el botón *Agregar* y no se puede cambiar ni cerrar nada hasta tener respuesta (con el internet muy mal, unos 15 segundos). En una versión anterior, cada toque de más anotaba otra vez a la misma persona: deja un renglón y toca *Quitar* en los repetidos.
+- Desde la versión 2.25.86, si algo falla lo dice y lo que escribiste se queda en la ventana:
+  - «No se pudo agregar» trae el motivo. No quedó anotado: arréglalo y toca *Agregar* otra vez.
+  - «No se pudo confirmar» quiere decir que no hubo respuesta y puede que sí haya quedado. Cuando vuelva la conexión, abre otra vez *Lista de espera* y revisa si ya está: agrégalo de nuevo sólo si no aparece.
+- En una versión anterior no sale ningún aviso: si la ventana no se cierra, ciérrala tú y busca a la persona en la lista igual, antes de agregarla otra vez.
+- Si la lista no se pudo cargar, desde la versión 2.25.86 dice «Sin conexión» o «No se pudo cargar la lista de espera»: toca *Reintentar*. En una versión anterior decía «No hay solicitudes de lista de espera» aunque sí hubiera; con internet, cierra la lista y vuelve a abrirla.
