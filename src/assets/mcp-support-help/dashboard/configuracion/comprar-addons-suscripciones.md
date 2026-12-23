@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-11-26
+lastVerified: 2026-12-23
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -41,13 +41,9 @@ Para módulos como Reservaciones, no basta con comprar el add-on. También debes
 5. Confirma la compra solo cuando el responsable del negocio la haya aprobado.
 6. Después de activar, entra al módulo correspondiente para terminar la configuración operativa.
 
-## Plan Básico
+## Planes
 
-El precio vigente de tu plan está en «Tu plan», en Facturación (precio, cuánto cuesta, mensualidad). El Plan Básico trae conteo de efectivo en cada corte, servicio de mesas y comandas, pantalla de cocina, reservaciones y citas y lealtad, con usuarios sin tope en una sucursal. Sólo aparece cuando Avoqado lo tiene publicado.
-
-- **Si lo elegiste en el alta:** tienes una prueba gratis con todo Pro. Al terminar no se cobra nada. Antes y ese día te llega un aviso con **Contratar Básico** y **Contratar Pro**. Se contrata con un clic, con la tarjeta que ya guardaste.
-- **Si no eliges nada:** el negocio pasa a Gratis sin perder datos. Los usuarios arriba del tope de Gratis se pausan; cuando contrates no regresan solos: los vuelves a activar en **Equipo** con **Volver a activarlas**. Puedes contratar el Básico después en **Configuración > Plan y facturación**, en **Tu plan**, con **Contratar Básico**.
-- **Si tienes Pro con descuento:** en el último mes con descuento aparece **¿Prefieres el Básico?** con **Terminar mi Pro al acabar el periodo**. Tu Pro sigue hasta que acaba ese periodo, y ese día contratas el Básico.
+El precio vigente de tu plan está en «Tu plan», en Facturación (precio, cuánto cuesta, mensualidad). Los planes que puedes contratar hoy, con cuántos usuarios permite cada uno y qué funciones trae, están en **Configuración > Plan y facturación > Plan**, en la tabla **Planes**. Para contratar o cambiar de plan, sigue la guía «Contratar un plan o cambiar de plan en el panel».
 
 ## Problemas frecuentes
 

@@ -787,7 +787,7 @@
       ]
     },
     "dashboard/configuracion/comprar-addons-suscripciones": {
-      "sha256": "819b971dd5d1a49103d1920a630c7abb53c7d2444f0e418d37cbaeeca9ab7fc1",
+      "sha256": "cdcc3f1a626044e52b876707f8e4f2b33f7cee41ff5e5913f97397bbc17722ea",
       "requiredPermissions": [
         "billing:read"
       ]
