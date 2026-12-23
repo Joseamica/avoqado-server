@@ -4,7 +4,12 @@
  * rechazada que «Pagar ahora» recupera con la misma factura y quien nunca guardó tarjeta. Lo esperado se escribió antes de correr.
  *
  * La línea de tiempo termina en el presente: cada prueba empezó hace 30 días (33 la de control), para que el cobro ocurra ahora.
+ *
+ * Al final, aparte, la receta de prender con un plan regalado de los de hoy: va aquí porque este archivo ya guarda los correos.
  */
+import { PlanRenewalReminderJob } from '@/jobs/plan-renewal-reminder.job'
+import { SubscriptionCancellationJob } from '@/jobs/subscription-cancellation.job'
+import { venueEndOfDay } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
@@ -16,6 +21,7 @@ import { cobrarApuntesVencidos } from '@/services/planesLibres/cobroAlVencer/cob
 import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.service'
 import { aplicarTarjeta, prepararTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
+import { darCortesia } from '@/services/planesLibres/cortesia.service'
 import { empezarPruebaLocal } from '@/services/planesLibres/pruebaLocal.service'
 import { entradaV2Valida } from '../../__helpers__/planOfferFixtures'
 import {
@@ -307,4 +313,58 @@ it('el control, que nunca guardó tarjeta: a los 3 días queda en Gratis, sin ni
     bot: 'Negocio de prueba: Tu negocio está en el plan Gratis.',
   })
   expect(await enStripe(control)).toEqual({ suscripciones: [], facturas: [], cargos: [] })
+})
+
+// La receta del día de prender para quien trae un plan regalado de los de hoy (B4 P6): no se le toca, y encima se le da una cortesía del
+// mismo plan hasta el final del día en que termina. Aquí, el regalo terminó ayer a media tarde.
+it('la receta de prender, con un Premium regalado de hoy: puede guardar su tarjeta, sólo recibe los correos nuevos y el regalo termina solo', async () => {
+  const regalada = await negocio()
+  const { venueId, duena } = regalada
+  const hasta = venueEndOfDay(ZONA, new Date(Date.now() - DIA))
+  const fin = hasta.getTime()
+  const premium = await prisma.feature.upsert({
+    where: { code: 'PLAN_PREMIUM' },
+    update: {},
+    create: { code: 'PLAN_PREMIUM', name: 'Plan Premium', category: 'OPERATIONS', monthlyPrice: 1699 },
+  })
+  const deHoy = await prisma.venueFeature.create({
+    data: {
+      venueId,
+      featureId: premium.id,
+      monthlyPrice: 1699,
+      startDate: new Date(fin - 30 * DIA),
+      endDate: new Date(fin - 8 * 60 * MINUTO),
+    },
+  })
+  const suRegalo = () => prisma.venueFeature.findUniqueOrThrow({ where: { id: deHoy.id } })
+
+  const plan = await enElMomento(fin - 10 * DIA, async () => {
+    await darCortesia(venueId, duena, { planId: 'PREMIUM', hasta })
+    return tuPlan(venueId)
+  })
+  expect(plan.botones).toContain('GUARDAR_TARJETA')
+  expect(plan.planDeLaTarjeta).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+
+  // Los dos trabajos, cada día a mediodía: el aviso de hoy («Tu prueba gratis… termina») y los nuevos.
+  const avisoDeHoy = new PlanRenewalReminderJob() as unknown as { avisarPruebasSinTarjeta(): Promise<void> }
+  const recibe: Array<[faltan: number, asunto: string]> = []
+  for (let faltan = 9; faltan >= 0; faltan--) {
+    await enElMomento(fin - faltan * DIA - 12 * 60 * MINUTO, async () => {
+      await avisoDeHoy.avisarPruebasSinTarjeta()
+      await mandarAvisosDelDia(new Date())
+    })
+    for (const [asunto] of await correosDe(regalada)) recibe.push([faltan, asunto])
+  }
+  expect(recibe).toEqual([
+    [7, `Tu plan vence el ${dia(fin)}`],
+    [1, `Tu plan vence el ${dia(fin)}`],
+    [0, 'Tu plan vence hoy'],
+  ])
+  expect(await suRegalo()).toEqual(deHoy)
+
+  // La revisión de cada noche lo apaga, sin «Tu prueba terminó»: ella sigue en Premium, en los 3 días que tiene para pagarlo.
+  await (new SubscriptionCancellationJob() as unknown as { expireDbOnlyTrials(): Promise<void> }).expireDbOnlyTrials()
+  expect((await suRegalo()).active).toBe(false)
+  expect(await correosDe(regalada)).toEqual([])
+  expect((await tuPlan(venueId)).planName).toBe('Premium')
 })
