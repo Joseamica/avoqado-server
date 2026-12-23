@@ -101,6 +101,15 @@ beforeAll(async () => {
   // El 13, una cuenta de cortesía que se cerró sin cobro: un día con orden y sin dinero. Y el 14, $40.
   await cuenta({ abre: a(13, 10), total: 0 })
   await cobro(await cuenta({ abre: a(14, 10), total: 40 }), a(14, 10), 40)
+
+  // Una venta que sólo cabe en su semana (el domingo 15), una sólo en su mes, una sólo en su trimestre y una sólo en su año.
+  const otras: Array<[Date, number]> = [
+    [a(15, 12), 5],
+    [a(2, 12), 7],
+    [new Date('2026-10-05T18:00:00Z'), 11],
+    [new Date('2026-02-10T18:00:00Z'), 13],
+  ]
+  for (const [cuando, monto] of otras) await cobro(await cuenta({ abre: cuando, total: monto }), cuando, monto)
 })
 
 afterAll(async () => {
@@ -133,17 +142,17 @@ describe('Historial contra Resumen de la terminal', () => {
   // La terminal siempre pide «ahora − 30 días … ahora», a media tarde. Una tarjeta que dice «noviembre» trae noviembre completo: aquí el
   // rango empieza el 11 a las 14:10 (después del abono) y termina el 14 a las 9:00 (antes de la venta de ese día).
   it.each([
-    [HistoricalGrouping.DAILY, 4],
-    [HistoricalGrouping.WEEKLY, 1],
-    [HistoricalGrouping.MONTHLY, 1],
-    [HistoricalGrouping.QUARTERLY, 1],
-    [HistoricalGrouping.YEARLY, 1],
+    [HistoricalGrouping.DAILY, 4, 330],
+    [HistoricalGrouping.WEEKLY, 1, 445],
+    [HistoricalGrouping.MONTHLY, 1, 452],
+    [HistoricalGrouping.QUARTERLY, 1, 463],
+    [HistoricalGrouping.YEARLY, 1, 476],
   ])(
     '%s: cada tarjeta dice lo mismo que el Resumen de su inicio a su fin, aunque el rango empiece y termine a medio periodo',
-    async (g, tarjetas) => {
+    async (g, tarjetas, vendido) => {
       const { periods } = await getHistoricalSummaries(n.venueId, g, a(11, 14, 10), a(14, 9))
       expect(periods).toHaveLength(tarjetas)
-      expect(periods[periods.length - 1].totalSales).toBe(g === HistoricalGrouping.DAILY ? 330 : 440)
+      expect(periods[periods.length - 1].totalSales).toBe(vendido)
       for (const p of periods) {
         const { summary } = await getShiftsSummary(n.venueId, {
           startTime: p.periodStart.toISOString(),
@@ -160,6 +169,10 @@ describe('Historial contra Resumen de la terminal', () => {
     expect(cambio.get('2026-11-11')).toBeCloseTo(230, 5) // $330 contra $100
     expect(cambio.get('2026-11-13')).toBeNull() // contra -$30
     expect(cambio.get('2026-11-14')).toBeNull() // contra $0
+
+    const mes = await historial(HistoricalGrouping.MONTHLY, 11, 14)
+    expect(mes.periods[0].salesChange).toBeCloseTo(((452 - 11) / 11) * 100, 5) // noviembre completo contra octubre completo
+    expect(mes.periods[0].ordersChange).toBeCloseTo((mes.periods[0].totalOrders - 1) * 100, 5)
   })
 
   it('por páginas de uno, no se salta ni repite el día sin órdenes ni el día sin cobros', async () => {
