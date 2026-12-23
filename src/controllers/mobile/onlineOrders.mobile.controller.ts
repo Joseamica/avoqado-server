@@ -230,13 +230,15 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
     // panel (que no manda cabeceras: el CORS no las deja pasar). La caja vieja recibe exactamente lo de hoy.
     const conGuardados = !puedeLatir || req.header(ONLINE_ORDERS_AL_LLEGAR_HEADER) === '1'
     const q = typeof req.query.q === 'string' ? req.query.q : undefined
+    // hz:be9ff982:D1: en esa sección, además los ya pagados con tarjeta: sólo la caja que sabe abrirlos (el panel los ve en su Bandeja).
+    const conPagados = puedeLatir && pideLosPagados(req)
     // Shake al salir (hz:a5bfc2b4:D1): lo ya pagado que espera su hora, sólo para la caja que sabe mostrarlo y el panel que lo pide.
     const conSalidas = puedeLatir ? pideLasSalidas(req) : req.query.salidas === '1'
     const data = await listFolios({
       venueId,
       ...(section ? { section } : {}),
       ...(cursor ? { cursor } : {}),
-      ...(conGuardados ? { alLlegar: q ? { q } : {} } : {}),
+      ...(conGuardados ? { alLlegar: { ...(q ? { q } : {}), ...(conPagados ? { pagados: true } : {}) } } : {}),
       ...(conSalidas ? { salidas: true } : {}),
     })
     // Pedir sin caja prendida (§3.9): la caja nueva (`x-online-orders-al-llegar: 1`) es CAPAZ si cobra y abre pedidos, si no SIN_PERMISO;

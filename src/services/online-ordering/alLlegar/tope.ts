@@ -1,7 +1,7 @@
-import { OnlineOrderChargeStatus, OnlineOrderStatus, Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import { MAX_AL_LLEGAR_PER_PHONE, MAX_AL_LLEGAR_PER_VENUE, borradoresNadieWhere } from '../constants'
-import { guardadoNormalVivoWhere } from './vivo'
+import { guardadoNormalVivoWhere, pagadoVivoWhere } from './vivo'
 
 /** La clienta: su ficha y, si lo probó, su teléfono canónico. Lo suyo cuenta por cualquiera de los dos. */
 export interface ClientaDelTope {
@@ -29,13 +29,7 @@ export async function cuentaDelTopeAlLlegar(
     ...borradoresNadieWhere(venueId),
     request: { path: ['alLlegar', 'valeHasta'], not: Prisma.AnyNull },
   }
-  const pagados: Prisma.OnlineOrderWhereInput = {
-    venueId,
-    status: OnlineOrderStatus.AWAITING_ARRIVAL,
-    salidaDeReservaId: null,
-    pickupDeadlineAt: { gt: now },
-    charge: { status: { notIn: [OnlineOrderChargeStatus.RELEASED, OnlineOrderChargeStatus.CAPTURE_FAILED] } },
-  }
+  const pagados = pagadoVivoWhere(venueId, now)
   /** Sin ficha ni teléfono, un `OR` vacío: nada es suyo. */
   const suyo = <T>(porFicha: (id: string) => T, porTelefono: (t: string) => T): T[] => [
     ...(customerId ? [porFicha(customerId)] : []),

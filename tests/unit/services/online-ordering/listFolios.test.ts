@@ -733,6 +733,33 @@ describe('listFolios · sección al llegar (6b)', () => {
     expect(r.counts.alLlegar).toBe(1)
   })
 
+  it('hz:be9ff982:D1: los pagados se leen en la MISMA transacción, con tope; sin pedirlos, ni una lectura de ellos', async () => {
+    const lecturas: Array<{ enTx: boolean; args: any }> = []
+    const espiar = (enTx: boolean) => ({
+      findMany: jest.fn(async (args: any) => (lecturas.push({ enTx, args }), [])),
+      count: jest.fn(async (args: any) => (lecturas.push({ enTx, args }), 0)),
+      findFirst: jest.fn(async (args: any) => (lecturas.push({ enTx, args }), null)),
+    })
+    const deTx = espiar(true)
+    ;(prismaMock.$transaction as jest.Mock).mockImplementation(async (fn: any) => fn({ ...prismaMock, onlineOrder: deTx }))
+    const fuera = espiar(false)
+    prismaMock.onlineOrder.findMany.mockImplementation(fuera.findMany as any)
+    prismaMock.onlineOrder.count.mockImplementation(fuera.count as any)
+    const dePagados = () => lecturas.filter(l => JSON.stringify(l.args.where).includes('pickupDeadlineAt'))
+
+    await listFolios({ venueId: 'v1', now: NOW, alLlegar: { q: 'ana' } })
+    expect(dePagados()).toEqual([])
+    const deHoy = lecturas.length
+    lecturas.length = 0
+
+    await listFolios({ venueId: 'v1', now: NOW, alLlegar: { q: 'ana', pagados: true } })
+    // La página, los vivos, las coincidencias y si queda alguno en la lista: cuatro, sin importar cuántos haya.
+    expect(dePagados()).toHaveLength(4)
+    expect(lecturas).toHaveLength(deHoy + 4)
+    expect(dePagados().every(l => l.enTx)).toBe(true)
+    expect(deTx.findMany.mock.calls.find(([a]) => JSON.stringify(a.where).includes('pickupDeadlineAt'))![0].take).toBe(INBOX_PAGE_SIZE + 1)
+  })
+
   it('página llena: sigue por (createdAt, id) con section=alLlegar; las otras dos secciones vienen vacías y sin leer', async () => {
     GUARDADOS = Array.from({ length: INBOX_PAGE_SIZE + 1 }, (_, i) => guardadoRow(i + 1))
     VIVOS = INBOX_PAGE_SIZE + 1

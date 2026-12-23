@@ -34,7 +34,21 @@ import {
 export { estadoDeFolioPagado } from './constants'
 // Ciclo a propósito: `inbox.service` usa las sincronizaciones de aquí y esta lista usa su forma; todo se usa al llamar, nunca al cargar.
 import { INBOX_SELECT, filaDeSalida, fromActiveCursor, porPagarDeHoy, toActiveCursor, toInboxOrder, type InboxOrder } from './inbox.service'
-import { GUARDADO_EN_LISTA_SELECT, buscarGuardadoWhere, guardadosEnListaWhere, guardadosParaCaja } from './alLlegar/listaDeLaCaja'
+import {
+  GUARDADO_EN_LISTA_SELECT,
+  PAGADO_EN_LISTA_SELECT,
+  alLlegarParaCaja,
+  buscarGuardadoWhere,
+  buscarPagadoWhere,
+  enOrdenDeLlegada,
+  guardadosEnListaWhere,
+  guardadosParaCaja,
+  pagadoVivoEnListaWhere,
+  pagadosEnListaWhere,
+  type FilaDeGuardado,
+  type FilaDePagado,
+  type RenglonAlLlegar,
+} from './alLlegar/listaDeLaCaja'
 import { guardadoVivoWhere } from './alLlegar/vivo'
 import { getSettings } from './settings.service'
 import { notifyOrderEvent } from './notifications.service'
@@ -674,6 +688,8 @@ export interface ComandaPorImprimir {
  * en las pruebas. La respuesta lleva la hora de después de sincronizar.
  * Pedir sin caja prendida (§3.6): con `alLlegar`, además la sección de los pedidos guardados (`listaDeLaCaja.ts`): su página, sus conteos
  * y el mosaico salen de la MISMA foto y con el MISMO reloj que los folios. Sin `alLlegar` no hay ni una lectura ni un campo más.
+ * hz:be9ff982:D1: con `alLlegar.pagados` (la caja que sabe abrirlos), la sección y sus conteos traen además los ya pagados con tarjeta
+ * que esperan su llegada, en la misma página y con el mismo cursor. Sin él, tampoco una lectura ni un campo más.
  * Shake al salir (hz:a5bfc2b4:D1): lo que se suelta solo también sale en `comandasPorImprimir`, y mientras uno espere, `proximaSalida` dice
  * a qué hora sale el primero: con la pantalla apagada, el aparato que imprime despierta a esa hora. Con `salidas` (la caja, el panel y el
  * MCP que saben mostrarlo), el que ya se pagó y espera su hora también está en «Por entregar», en su conteo y en el mosaico, y
@@ -684,7 +700,7 @@ export async function listFolios(p: {
   section?: FolioSection
   cursor?: string
   now?: Date
-  alLlegar?: { q?: string }
+  alLlegar?: { q?: string; pagados?: boolean }
   salidas?: boolean
 }) {
   const fija = p.now
@@ -752,19 +768,18 @@ export async function listFolios(p: {
   const orden = [{ createdAt: 'asc' as const }, { id: 'asc' as const }]
   // Pedir sin caja prendida: la lista de guardados (con su búsqueda) sigue por (createdAt, id) como las otras; las coincidencias se
   // cuentan sin el cursor (iguales en cada página) y los vivos sin la búsqueda.
+  const sigueAlCursor =
+    after && p.section === 'alLlegar'
+      ? { OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] }
+      : null
   const leerGuardados = async (tx: Prisma.TransactionClient, q: string | undefined) => {
     const enLista = guardadosEnListaWhere(p.venueId, now)
-    const filtro = q ? { AND: [enLista, buscarGuardadoWhere(q)] } : enLista
+    const filtro = q ? { AND: [enLista, buscarGuardadoWhere(q, p.alLlegar?.pagados)] } : enLista
     const pagina =
       p.section && p.section !== 'alLlegar'
         ? []
         : await tx.onlineOrderGuardado.findMany({
-            where:
-              after && p.section === 'alLlegar'
-                ? {
-                    AND: [filtro, { OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] }],
-                  }
-                : filtro,
+            where: sigueAlCursor ? { AND: [filtro, sigueAlCursor] } : filtro,
             orderBy: orden,
             take: INBOX_PAGE_SIZE + 1,
             select: GUARDADO_EN_LISTA_SELECT,
@@ -776,7 +791,25 @@ export async function listFolios(p: {
       vivos > 0 || pagina.length > 0 || (await tx.onlineOrderGuardado.findFirst({ where: enLista, select: { id: true } })) !== null
     return { pagina, vivos, coincidencias, hayEnLista }
   }
-  const [[payRows, deliverRows, toPayCount, toDeliverCount, enEspera, abrirRows, imprimirRows, guardados], settings] = await Promise.all([
+  // hz:be9ff982:D1: lo mismo, de los pagados que esperan su llegada. Cada lectura trae su tope + 1: juntas alcanzan para la página.
+  const leerPagados = async (tx: Prisma.TransactionClient, q: string | undefined) => {
+    const enLista = pagadosEnListaWhere(p.venueId, now)
+    const filtro = q ? { AND: [enLista, buscarPagadoWhere(q)] } : enLista
+    const pagina =
+      p.section && p.section !== 'alLlegar'
+        ? []
+        : await tx.onlineOrder.findMany({
+            where: sigueAlCursor ? { AND: [filtro, sigueAlCursor] } : filtro,
+            orderBy: orden,
+            take: INBOX_PAGE_SIZE + 1,
+            select: PAGADO_EN_LISTA_SELECT,
+          })
+    const vivos = await tx.onlineOrder.count({ where: pagadoVivoEnListaWhere(p.venueId, now) })
+    const coincidencias = q ? await tx.onlineOrder.count({ where: filtro }) : null
+    const hayEnLista = vivos > 0 || pagina.length > 0 || (await tx.onlineOrder.findFirst({ where: enLista, select: { id: true } })) !== null
+    return { pagina, vivos, coincidencias, hayEnLista }
+  }
+  const [[payRows, deliverRows, toPayCount, toDeliverCount, enEspera, abrirRows, imprimirRows, seccion], settings] = await Promise.all([
     prisma.$transaction(
       async tx => {
         const pay = await page(tx, porPagar, 'toPay')
@@ -803,14 +836,21 @@ export async function listFolios(p: {
           take: D661_CAJA_LIST_CAP,
           select: { orderId: true, order: { select: { orderNumber: true } } },
         })
-        const guardados = p.alLlegar ? await leerGuardados(tx, p.alLlegar.q) : null
-        return [pay, deliver, toPayN, toDeliverN, enEsperaN, abrir, imprimir, guardados] as const
+        const seccion = p.alLlegar
+          ? {
+              guardados: await leerGuardados(tx, p.alLlegar.q),
+              pagados: p.alLlegar.pagados ? await leerPagados(tx, p.alLlegar.q) : null,
+            }
+          : null
+        return [pay, deliver, toPayN, toDeliverN, enEsperaN, abrir, imprimir, seccion] as const
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 10_000, maxWait: 5_000 },
     ),
     getSettings(p.venueId),
   ])
 
+  const guardados = seccion?.guardados
+  const pagados = seccion?.pagados
   const toPay = payRows.slice(0, INBOX_PAGE_SIZE)
   const toDeliver = deliverRows.slice(0, INBOX_PAGE_SIZE)
   // Shake al salir (hz:a5bfc2b4:D1): DESPUÉS de la foto, para que lo que se suelte entre las dos lecturas no falte en ninguna lista.
@@ -851,10 +891,17 @@ export async function listFolios(p: {
   const rapida =
     showTile ||
     guardados?.hayEnLista === true ||
+    pagados?.hayEnLista === true ||
     esperando.length > 0 ||
     (await prisma.onlineOrderCharge.findFirst({ where: borradoresNadieWhere(p.venueId), select: { id: true } })) !== null
-  const paginaGuardados = guardados?.pagina.slice(0, INBOX_PAGE_SIZE) ?? []
-  const alLlegar = guardados ? await guardadosParaCaja(p.venueId, paginaGuardados, now) : null
+  const deGuardados = guardados?.pagina ?? []
+  const filasAlLlegar: Array<FilaDeGuardado | FilaDePagado> = pagados ? enOrdenDeLlegada([...deGuardados, ...pagados.pagina]) : deGuardados
+  const paginaAlLlegar = filasAlLlegar.slice(0, INBOX_PAGE_SIZE)
+  const alLlegar: RenglonAlLlegar[] | null = !guardados
+    ? null
+    : pagados
+      ? await alLlegarParaCaja(p.venueId, paginaAlLlegar, now)
+      : await guardadosParaCaja(p.venueId, deGuardados.slice(0, INBOX_PAGE_SIZE), now)
   // Sin `salidas`, el renglón es el de hoy.
   const paraEstaCaja = (o: InboxOrder): InboxOrder => {
     const { esDeSalida, ...deHoy } = o
@@ -872,7 +919,12 @@ export async function listFolios(p: {
       // Shake al salir (hz:a5bfc2b4:D1): de los de `toDeliver`, cuántos esperan su hora.
       ...(enEspera !== null ? { enEspera } : {}),
       // Pedir sin caja prendida: los vivos (sin `q`) y, con `q`, todas las coincidencias (vivas y cerradas).
-      ...(guardados ? { alLlegar: guardados.vivos, alLlegarCoincidencias: guardados.coincidencias } : {}),
+      ...(guardados
+        ? {
+            alLlegar: guardados.vivos + (pagados?.vivos ?? 0),
+            alLlegarCoincidencias: guardados.coincidencias === null ? null : guardados.coincidencias + (pagados?.coincidencias ?? 0),
+          }
+        : {}),
     },
     toPay: (await porPagarDeHoy(p.venueId, toPay, now)).map(paraEstaCaja),
     toDeliver: toDeliver.map(r => paraEstaCaja(toInboxOrder(r, now, esperas.get(r.id)))),
@@ -900,7 +952,7 @@ export async function listFolios(p: {
       toDeliver: deliverRows.length > INBOX_PAGE_SIZE ? toActiveCursor(toDeliver[toDeliver.length - 1]) : null,
       ...(guardados
         ? {
-            alLlegar: guardados.pagina.length > INBOX_PAGE_SIZE ? toActiveCursor(paginaGuardados[paginaGuardados.length - 1]) : null,
+            alLlegar: filasAlLlegar.length > INBOX_PAGE_SIZE ? toActiveCursor(paginaAlLlegar[paginaAlLlegar.length - 1]) : null,
           }
         : {}),
     },

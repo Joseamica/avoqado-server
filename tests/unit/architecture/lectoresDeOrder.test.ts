@@ -149,7 +149,7 @@ const LECTORES: Inventario = {
   'services/moneyCases/clientesEliminadosConDinero.ts': 'FINANCIERO: casos de dinero',
   'services/onboarding/demoCleanup.service.ts': 'NO-APLICA: borra datos de demostración',
   'services/online-ordering/folios.service.ts':
-    'CUBIERTO: por estado (PENDING_ACCEPTANCE, ACCEPTED, READY); de AWAITING_ARRIVAL sólo los de salida',
+    'CUBIERTO: por estado (PENDING_ACCEPTANCE, ACCEPTED, READY); de AWAITING_ARRIVAL, los de salida y, en su sección, los pagados para la caja que los abre',
   'services/online-ordering/presence.service.ts': 'NO-APLICA: candado de los pedidos por aceptar',
   'services/online-ordering/salida/lugarEnLaBarra.ts': 'NO-APLICA: sólo pedidos de salida',
   'services/online-ordering/salida/tocaPreparar.ts': 'NO-APLICA: sólo pedidos de salida',
@@ -212,6 +212,8 @@ const A_MANO: Record<string, Decision> = {
     'FINANCIERO: el detalle de una venta; aquí no se reimprime su comanda',
   'services/tpv/payment.tpv.service.ts#getPayments': 'FINANCIERO: la terminal suma estos cobros en su resumen de pagos',
   'services/online-ordering/printClaim.service.ts': 'CUBIERTO: AWAITING_ARRIVAL no es un estado que se imprima',
+  'services/online-ordering/alLlegar/listaDeLaCaja.ts':
+    'CUBIERTO: «Se prepara al llegar» enseña los pagados como en espera, sólo a la caja que los pide; no los prepara ni imprime',
   'services/online-ordering/inbox.service.ts': 'CUBIERTO: la bandeja lista por estado, sin AWAITING_ARRIVAL de tarjeta',
 }
 

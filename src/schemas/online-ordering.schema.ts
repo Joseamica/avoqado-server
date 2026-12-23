@@ -108,7 +108,8 @@ export const busquedaAlLlegar = z
   .transform(v => v || undefined)
 /**
  * Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo.
- * Pedir sin caja prendida (§3.6): `alLlegar` y `q` (folio o nombre) son de la sección de pedidos guardados; un `q` vacío es no buscar.
+ * Pedir sin caja prendida (§3.6): `alLlegar` y `q` (folio o nombre; la caja que pide los pagados, también
+ * el final del teléfono) son de la sección de pedidos guardados; un `q` vacío es no buscar.
  */
 export const toPaySchema = z.object({
   params: venueParams,

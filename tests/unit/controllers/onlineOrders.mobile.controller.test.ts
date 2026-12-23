@@ -1214,10 +1214,12 @@ describe('toPay · la caja que muestra lo pagado que espera su salida', () => {
       ],
       [
         { ...NUEVA, ...PAGADOS },
-        { venueId: 'v1', alLlegar: {} },
+        { venueId: 'v1', alLlegar: { pagados: true } },
       ],
       [NUEVA, { venueId: 'v1', alLlegar: {} }],
       [{ 'x-online-orders-to-pay': '1', ...SALIDA }, { venueId: 'v1' }],
+      // Sin la cabecera de la fase 1, la de pagados sola no pide nada.
+      [PAGADOS, { venueId: 'v1' }],
       [{}, { venueId: 'v1' }],
     ] as const) {
       ;(listFolios as jest.Mock).mockClear()
@@ -1233,7 +1235,7 @@ describe('toPay · la caja que muestra lo pagado que espera su salida', () => {
     const nuevo = mock({ query: { salidas: '1' } })
     await ctrl.toPayPanel(nuevo.req, nuevo.res, nuevo.next)
     expect(listFolios).toHaveBeenLastCalledWith({ venueId: 'v1', alLlegar: {}, salidas: true })
-    const viejo = mock({ headers: { ...NUEVA, ...SALIDA } })
+    const viejo = mock({ headers: { ...NUEVA, ...SALIDA, ...PAGADOS } })
     await ctrl.toPayPanel(viejo.req, viejo.res, viejo.next)
     expect(listFolios).toHaveBeenLastCalledWith({ venueId: 'v1', alLlegar: {} })
     expect(anotarSenalDeCaja).not.toHaveBeenCalled()
