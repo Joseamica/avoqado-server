@@ -18,7 +18,7 @@ import logger from '../../config/logger'
 import { BadRequestError } from '../../errors/AppError'
 import { enrichContext, getContext } from '../../observability/executionContext'
 import { type Caja, cajaKey, elAparatoDeLaPeticion } from './cajaDelAparato'
-import { horaDelToque, llegadaDeLaPeticion } from './horaRealDelAparato'
+import { horaDelToque, horaPorEdad, llegadaDeLaPeticion } from './horaRealDelAparato'
 
 const PRINCIPAL: Caja = { tipo: 'PRINCIPAL' }
 const NINGUNA: Caja = { tipo: 'NINGUNA' }
@@ -180,14 +180,24 @@ export function marcarCobroDeLaPeticion(cobro: {
   cajaDelCobro: string | null | undefined
   deLaCola: boolean
   createdAtLocal: unknown
+  edadDelIntentoMs?: unknown
 }): void {
   enrichContext({
     cajaDelCobroPedida: cobro.cajaDelCobro ?? undefined,
     deLaCola: cobro.deLaCola,
     cobroPreparado: undefined,
-    toque: { hora: horaDelToque(cobro.createdAtLocal) },
+    toque: { hora: horaDelToque(cobro.createdAtLocal) ?? horaPorEdad(cobro.edadDelIntentoMs) },
   })
 }
+
+/** Lo mismo, leído del cuerpo: la única lectura de las rutas que cobran. */
+export const marcarCobroDelCuerpo = (cuerpo: Request['body']): void =>
+  marcarCobroDeLaPeticion({
+    cajaDelCobro: cuerpo?.cajaDelCobro,
+    deLaCola: cuerpo?.isOfflineReplay === true,
+    createdAtLocal: cuerpo?.createdAtLocal,
+    edadDelIntentoMs: cuerpo?.edadDelIntentoMs,
+  })
 
 export const cajaDelCobroSchema = z.union([z.literal('PRINCIPAL'), z.literal('NINGUNA'), z.string().cuid()], {
   errorMap: () => ({ message: 'cajaDelCobro debe ser PRINCIPAL, NINGUNA o el id de una caja' }),
@@ -210,10 +220,6 @@ export function cajaDelCobroDelCuerpo(req: Request, _res: Response, next: NextFu
   if (valor != null && !cajaDelCobroSchema.safeParse(valor).success) {
     return next(new BadRequestError('Error de validación: cajaDelCobro debe ser PRINCIPAL, NINGUNA o el id de una caja'))
   }
-  marcarCobroDeLaPeticion({
-    cajaDelCobro: valor ?? null,
-    deLaCola: req.body?.isOfflineReplay === true,
-    createdAtLocal: req.body?.createdAtLocal,
-  })
+  marcarCobroDelCuerpo(req.body)
   next()
 }

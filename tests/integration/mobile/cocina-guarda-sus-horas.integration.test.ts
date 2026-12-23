@@ -10,7 +10,9 @@ import type { Prisma } from '@prisma/client'
 import { listKdsOrders } from '@/controllers/mobile/kds.mobile.controller'
 import { addItemsToOrder as rondaDelPos } from '@/controllers/mobile/order.mobile.controller'
 import { addItemsToOrder as carritoDeLaTerminal, getOrder as cuentaEnLaTerminal } from '@/controllers/tpv/order.tpv.controller'
+import { recordPayment } from '@/controllers/tpv/payment.tpv.controller'
 import { runWithContext, type ExecutionContext } from '@/observability/executionContext'
+import { recordPaymentBodySchema } from '@/schemas/tpv.schema'
 import { deleteDisposableDemoSession } from '@/services/cleanup/liveDemoCleanup.service'
 import { deleteStation } from '@/services/dashboard/printStation.dashboard.service'
 import { cancelDeliveryOrder } from '@/services/delivery-channels/core/cancelDeliveryOrder.service'
@@ -184,12 +186,14 @@ const cobrar = (orderId: string, cuerpo: { isOfflineReplay?: true; createdAtLoca
 
 type Ruta = (req: any, res: any, next: (fallo?: unknown) => void) => unknown
 /** El cuerpo con el que contesta una ruta con internet. */
-async function contesta(ruta: Ruta, orderId: string, body: object = {}) {
+async function contesta(ruta: Ruta, orderId: string, body: object = {}, contexto: Partial<ExecutionContext> = {}) {
   const res = { status: jest.fn().mockReturnThis(), json: jest.fn() }
-  await peticion(() =>
-    ruta({ params: { venueId: normal.venueId, orderId }, body }, res, fallo => {
-      throw fallo
-    }),
+  await peticion(
+    () =>
+      ruta({ params: { venueId: normal.venueId, orderId }, body }, res, fallo => {
+        throw fallo
+      }),
+    contexto,
   )
   return res.json.mock.calls[0][0]
 }
@@ -368,6 +372,60 @@ describe('a qué hora entró la comanda', () => {
     await cobrar(guardada)
     const [comanda] = await comandas(guardada)
     expect(comanda.sentAt.getTime()).toBeGreaterThanOrEqual(antes)
+  })
+
+  describe('una tarjeta que la terminal registra tarde', () => {
+    const EDAD = 40 * MIN
+    /** `POST /tpv/…/orders/:orderId`, en su orden: el middleware lee el cuerpo como llegó; luego se valida y se registra. */
+    const registrar: Ruta = (req, res, next) => {
+      cajaDelCobroDelCuerpo(req, res, jest.fn())
+      return recordPayment({ ...req, ...recordPaymentBodySchema.parse(req) }, res, next)
+    }
+    /** Cobra con tarjeta una venta guardada, y dice a qué hora llegó el registro, la comanda que salió y el pago que quedó. */
+    async function conTarjeta(extra: Record<string, unknown> = {}) {
+      const orderId = await venta(hace(70))
+      const llegadaAt = Date.now()
+      const cobro = {
+        venueId: normal.venueId,
+        amount: 5000,
+        tip: 0,
+        status: 'COMPLETED',
+        method: 'CREDIT_CARD',
+        blumonSerialNumber: '0000000000',
+        splitType: 'FULLPAYMENT',
+        staffId,
+        idempotencyKey: randomUUID(),
+        ...extra,
+      }
+      await contesta(registrar, orderId, cobro, { llegadaAt })
+      const [{ sentAt }] = await comandas(orderId)
+      const pago = await prisma.payment.findFirstOrThrow({
+        where: { orderId },
+        omit: { id: true, orderId: true, idempotencyKey: true, createdAt: true, updatedAt: true, internationalityClassifiedAt: true },
+      })
+      return { llegadaAt, sentAt, pago }
+    }
+
+    it('la comanda entra cuando se cobró; el pago queda igual que sin la edad', async () => {
+      const [con, sin] = [await conTarjeta({ edadDelIntentoMs: EDAD }), await conTarjeta()]
+      expect(con.sentAt).toEqual(new Date(con.llegadaAt - EDAD))
+      expect(sin.sentAt.getTime()).toBeGreaterThanOrEqual(sin.llegadaAt)
+      expect(con.pago).toEqual(sin.pago)
+    })
+
+    it.each([
+      ['ilegible', 'cuarenta'],
+      ['negativa', -EDAD],
+      ['de más de 7 días', 8 * 24 * 60 * MIN],
+    ])('una edad %s no dice nada: entra al llegar', async (_cual, edadDelIntentoMs) => {
+      const { sentAt, llegadaAt } = await conTarjeta({ edadDelIntentoMs })
+      expect(sentAt.getTime()).toBeGreaterThanOrEqual(llegadaAt)
+    })
+
+    it('si también manda la hora del cobro, gana la hora', async () => {
+      const cobrada = hace(25)
+      expect((await conTarjeta({ edadDelIntentoMs: EDAD, createdAtLocal: cobrada.getTime() })).sentAt).toEqual(cobrada)
+    })
   })
 
   it.each([

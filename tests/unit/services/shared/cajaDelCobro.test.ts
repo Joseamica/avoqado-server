@@ -291,8 +291,8 @@ describe('prepararCajaDelCobro + la extensión', () => {
 })
 
 describe('cajaDelCobroDelCuerpo (middleware de /pay, /fast, «Cambio» y tarjetas de regalo)', () => {
-  const correr = (body: unknown) =>
-    runWithContext(ctx(), () => {
+  const correr = (body: unknown, extra: Partial<ExecutionContext> = {}) =>
+    runWithContext(ctx(extra), () => {
       const next = jest.fn()
       cajaDelCobroDelCuerpo({ body } as any, {} as any, next)
       return { next, c: getContext() }
@@ -319,5 +319,14 @@ describe('cajaDelCobroDelCuerpo (middleware de /pay, /fast, «Cambio» y tarjeta
   it('deja la hora en que se cobró en el aparato (hz:nube0000:na45839e)', () => {
     const cobrada = Date.now() - 60_000
     expect(correr({ createdAtLocal: cobrada }).c?.toque?.hora).toEqual(new Date(cobrada))
+  })
+
+  it('una tarjeta que la terminal registra tarde no manda esa hora: es la llegada menos su edad. Si vienen las dos, gana la hora', () => {
+    const llegadaAt = Date.parse('2026-12-22T15:00:00Z')
+    const hora = (cuerpo: object) => correr({ edadDelIntentoMs: 40 * 60_000, ...cuerpo }, { llegadaAt }).c?.toque?.hora
+    expect(hora({})).toEqual(new Date('2026-12-22T14:20:00Z'))
+    expect(hora({ createdAtLocal: Date.parse('2026-12-22T14:55:00Z') })).toEqual(new Date('2026-12-22T14:55:00Z'))
+    expect(hora({ createdAtLocal: 'ayer' })).toEqual(new Date('2026-12-22T14:20:00Z'))
+    expect(hora({ edadDelIntentoMs: 'cuarenta' })).toBeNull()
   })
 })

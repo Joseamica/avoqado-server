@@ -106,6 +106,15 @@ export function horaDelToque(createdAtLocal: unknown): Date | null {
 }
 
 /**
+ * La misma hora, para la tarjeta que la terminal registra tarde: en vez de `createdAtLocal`, que le movería la fecha a la lealtad, manda
+ * cuántos ms pasaron en su reloj desde que abrió el intento (`edadDelIntentoMs`). Llega sin validar: lo que no es una edad, `null`.
+ */
+export function horaPorEdad(edad: unknown): Date | null {
+  const creible = typeof edad === 'number' && Number.isInteger(edad) && edad >= 0 && edad < ESPERA_CON_SU_RELOJ_MS
+  return creible ? new Date(llegadaDeLaPeticion().getTime() - edad) : null
+}
+
+/**
  * La hora de una marca de cocina sobre una comanda que entró a las `entro`, o `null`: un toque más de un minuto ANTES de que la comanda
  * existiera no es creíble; uno apenas antes (dos aparatos) queda en la entrada.
  */

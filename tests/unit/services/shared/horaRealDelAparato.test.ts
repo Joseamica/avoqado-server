@@ -8,6 +8,7 @@ import {
   dondeHoraRealEntre,
   horaDeLaMarca,
   horaDelToque,
+  horaPorEdad,
   horaRealDelAparato,
   sqlHoraReal,
   sqlRangoHoraReal,
@@ -235,6 +236,21 @@ describe('la hora del toque', () => {
       const haceSieteDias = lunes.getTime() - 7 * 24 * 60 * 60 * 1000
       expect(subir(new Date(haceSieteDias + 1), lunes)).toEqual(new Date(haceSieteDias + 1))
       expect(subir(new Date(haceSieteDias), lunes)).toBeNull()
+    })
+  })
+
+  describe('horaPorEdad: el aparato no dice a qué hora fue, sino hace cuánto', () => {
+    const SEMANA = 7 * 24 * 60 * 60 * 1000
+    const de = (edad: unknown) => en({ llegadaAt: a('15:00:00').getTime() }, () => horaPorEdad(edad))
+
+    it('la llegada menos la edad, hasta 7 días', () => {
+      expect(de(40 * 60_000)).toEqual(a('14:20:00'))
+      expect(de(0)).toEqual(a('15:00:00'))
+      expect(de(SEMANA - 1)).toEqual(new Date(a('15:00:00').getTime() - SEMANA + 1))
+    })
+
+    it.each([SEMANA, -1, 1.5, NaN, Infinity, '2400000', '', null, undefined, {}, [5]])('%p no es una edad: no se sabe', edad => {
+      expect(de(edad)).toBeNull()
     })
   })
 
