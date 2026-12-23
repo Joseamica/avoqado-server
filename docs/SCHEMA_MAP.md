@@ -299,6 +299,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `InterruptorDePlataforma`
 - `KdsOrder`
 - `KdsOrderItem`
+- `KitchenPendingReport`
 - `MoneyAnomaly`
 - `OnlineOrder`
 - `OnlineOrderCardRefund`
