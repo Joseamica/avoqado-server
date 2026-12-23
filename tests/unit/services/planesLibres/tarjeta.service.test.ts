@@ -343,6 +343,19 @@ it('confirmar y el webhook a la vez dejan un solo apunte', async () => {
   expect(prismaMock.cobroAlVencer.create).toHaveBeenCalledTimes(1)
 })
 
+// R3-1 (decisión 3-112): «hasta el X» es el último día con acceso; «se cobra el X», el momento.
+it.each([
+  ['a las 0:00 del 5', '2027-01-05T06:00:00.000Z', '5-ene'],
+  ['el 4 a media tarde', '2027-01-04T21:00:00.000Z', '4-ene'],
+])('quitar con PENDIENTE y el fin %s: el cobro dice su momento y «sigue hasta» el último día con acceso', async (_caso, iso, cobro) => {
+  const fin = new Date(iso)
+  mockFin.mockResolvedValue(fin)
+  apuntes.push(apunte())
+  loPagadoLlega('cav_1', fin)
+  const r = await quitarTarjeta(VENUE, 'staff_1')
+  expect(r.mensaje).toBe(`Listo. Ya no se cobrará el ${cobro}. Tu plan sigue hasta el 4-ene`)
+})
+
 it('quitar con PENDIENTE: «Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene»', async () => {
   apuntes.push(apunte())
   loPagadoLlega('cav_1', FIN)
@@ -530,6 +543,22 @@ describe('E4 · lo que se niega antes de abrir la ventana', () => {
     s.setupIntent.mockResolvedValue({ ...siDe(meta()), metadata: { venueId: VENUE, purpose: 'plan_pro_onboarding' } })
     await expect(aplicarTarjeta('seti_1', VENUE)).rejects.toMatchObject({ statusCode: 404 })
     expect(apuntes).toEqual([])
+  })
+
+  it('(R3-1) lo pagado que termina a las 0:00 del 5: «Tu plan sigue hasta el 4-ene»', async () => {
+    const fin = new Date('2027-01-05T06:00:00.000Z')
+    prismaMock.hybridContract.findFirst.mockResolvedValue({
+      id: 'hc_1',
+      revision: 3,
+      purchaseId: 'hp_1',
+      stripeSubscriptionId: 'sub_1',
+      paidThrough: fin,
+    } as any)
+    mockPagado.mockResolvedValue([{ planId: 'PRO', stripeSubscriptionId: 'sub_1', hasta: fin }])
+    mockCancelar.mockResolvedValue({ contractId: 'hc_1', revision: 4, cancelAt: fin.toISOString() })
+    loPagadoLlega('hc_1', fin)
+    const r = await quitarTarjeta(VENUE, 'staff_1')
+    expect(r.mensaje).toBe('Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el 4-ene')
   })
 
   it('quitar con un periodo pagado y sin apunte cancela al fin, como hoy (E9: ANTES del fin sigue por `cancelHybridContract`)', async () => {

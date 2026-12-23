@@ -493,6 +493,8 @@ export async function quitarTarjeta(
     return { camino, fin, obligacion, sigueHasta: obligacion?.id === quitado ? obligacion?.sigueHasta : null, zona: venue.timezone }
   })
   const f = (d: Date) => fechaCorta(d, zona)
+  // «Hasta el X» es el último día con acceso (el fin guardado es el primer instante sin él); «se cobra el X», el momento.
+  const hastaEl = (d: Date) => f(new Date(d.getTime() - 1))
   // B4 P6: «Tu plan sigue hasta el…» sólo con lo ya pagado de ESE plan (`sigueHasta`). Qué pasa después (otro plan, una cortesía, Gratis) y
   // cuándo lo dice «Tu plan» (`pasaAGratisEl`), no esta respuesta.
   const noVolveremos = 'Listo. No volveremos a intentar el cobro'
@@ -503,7 +505,7 @@ export async function quitarTarjeta(
     // Con el fin ya pasado está en sus 3 días. Todavía PENDIENTE, nadie intentó cobrarla: su tarjeta no falló.
     if (fin && fin <= ahora) return { mensaje: camino.pendiente ? yaNoSeCobra : noVolveremos, quitada: true }
     return {
-      mensaje: fin && sigueHasta ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${f(sigueHasta)}` : yaNoSeCobra,
+      mensaje: fin && sigueHasta ? `Listo. Ya no se cobrará el ${f(fin)}. Tu plan sigue hasta el ${hastaEl(sigueHasta)}` : yaNoSeCobra,
       quitada: true,
     }
   }
@@ -550,7 +552,7 @@ export async function quitarTarjeta(
   if (camino.tipo === 'CONTRATO') {
     await cancelHybridContract(venueId, camino.contractId, staffId, { expectedRevision: camino.revision })
     return {
-      mensaje: sigueHasta ? `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${f(sigueHasta)}` : yaNoSeCobra,
+      mensaje: sigueHasta ? `Listo. Tu tarjeta ya no se cobrará. Tu plan sigue hasta el ${hastaEl(sigueHasta)}` : yaNoSeCobra,
       quitada: true,
     }
   }
