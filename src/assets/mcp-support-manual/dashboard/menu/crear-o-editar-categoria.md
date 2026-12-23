@@ -7,7 +7,7 @@ task: crear-o-editar-categoria
 requiredPermissions:
   - menu:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: 8e35ba6da28e1cd51a7e1279bef899efe19652f2
+sourceRef: c766ecb769b99144ce54df893191cb7600661f9a
 keywords:
   - nueva categoría
   - crear categoría
@@ -43,7 +43,7 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 
 ## Problemas frecuentes
 
-- Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo, con la impresora, horario, clave SAT y descuentos de esa categoría.
+- Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo, con la impresora, horario, clave SAT y descuentos de esa categoría. Si la categoría estaba pausada, vuelve a venderse en línea.
 - Sin nombre, *Siguiente* no avanza y sale «El nombre es requerido.»
 - Con la hora de inicio igual o después de la de cierre, *Siguiente* se apaga y sale «La hora de inicio debe ser anterior a la hora de cierre.»
 - *Guardar* se prende hasta que cambias algo.
