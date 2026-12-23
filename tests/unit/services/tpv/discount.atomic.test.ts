@@ -533,8 +533,9 @@ describe('🔴 hz:2a215c44:D1 — una fila que no se re-deriva guarda lo que el 
 describe('fresh discount mutations', () => {
   it.each(writers)('%s uses the canonical Order lock before any child/charge write', async (name, run) => {
     await run()
-    // D5 (Codex r3 #1): el cupón toma, DESPUÉS del de la orden, el candado de su descuento para apartar el uso.
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(name === 'coupon' ? 2 : 1)
+    // D5 (Codex r3 #1): el cupón toma, DESPUÉS del de la orden, el candado de su descuento para apartar el uso, y como trae tope por
+    // clienta lee también lo que apartan las aplicaciones separadas de ella (T-S).
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(name === 'coupon' ? 3 : 1)
     for (const model of ['orderDiscount', 'orderServiceCharge'])
       for (const method of ['create', 'update', 'delete']) {
         const mock = tx[model][method]
@@ -690,7 +691,8 @@ describe('fresh discount mutations', () => {
     await run()
     expect(tx.order.findUnique.mock.calls.filter(([args]: any[]) => args?.select?.venueId)).toHaveLength(0)
     // D5 (Codex r3 #1): el cupón toma un segundo candado, el de su descuento, para apartar el uso; el primero sigue siendo el de la orden.
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(name === 'coupon' ? 2 : 1)
+    // Y una lectura de las aplicaciones separadas de su clienta (T-S).
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(name === 'coupon' ? 3 : 1)
     // Tagged template: [strings, orderId, venueId] — the bound venue must be the route's.
     expect(Prisma.sql(tx.$queryRaw.mock.calls[0][0], ...tx.$queryRaw.mock.calls[0].slice(1)).values).toEqual(['order', 'venue'])
   })
@@ -1628,7 +1630,14 @@ describe('D5: la ruta vieja de cupón aparta como la venta nueva (Codex r3 #1 y 
       validUntil: null,
       _count: { redemptions: 0 },
     })
-    tx.orderDiscount.count.mockResolvedValue(1)
+    // T-S (hz:cf2c4372:D4): los apartados se cuentan una vez por aplicación, en SQL (`apartadosDeCupones`).
+    tx.$queryRaw.mockImplementation(async (plantilla: TemplateStringsArray | Prisma.Sql, ...valores: unknown[]) =>
+      (Array.isArray(plantilla) ? Prisma.sql(plantilla as TemplateStringsArray, ...valores) : (plantilla as Prisma.Sql)).sql.includes(
+        'count(DISTINCT',
+      )
+        ? [{ n: 1 }]
+        : [{ id: 'order' }],
+    )
     await expect(tpv.applyCouponCode('venue', 'order', 'TEN', 'staff')).rejects.toMatchObject({
       statusCode: 400,
       message: 'Este cupón ya alcanzó su límite de usos.',

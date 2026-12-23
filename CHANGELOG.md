@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Ventas por categoría de un corte de caja (hz:310453f8:D3): `GET /mobile/.../cash-drawer/category-breakdown?sesionId=` suma los cobros de esa
+  caja por categoría; su total es el de «Ventas netas» del corte. Con la caja abierta y conteo a ciegas contesta `{ oculto: true }`, sin importes.
+  Permiso `payments:read`. El cierre, la foto del corte y `tender-breakdown` no cambian.
 - Surtir entre sucursales en caja, cono o kilo (hz:5e629f81:D4): `POST .../inventory/inter-venue-transfers` acepta por renglón, opcionales,
   `presentationName`, `presentationQuantity`, `presentationFactor`, `presentationPrice` y `destinationArea`; el mismo insumo puede repetirse si
   cambia la presentación o el área. Despachar y recibir aceptan `presentationQuantity` en lugar de `quantity`. El inventario y el costo siguen en

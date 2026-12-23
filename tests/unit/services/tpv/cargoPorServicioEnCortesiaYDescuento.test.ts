@@ -76,7 +76,7 @@ jest.mock('@/utils/prismaClient', () => {
       updateMany: jest.fn(async () => ({ count: 0 })),
       delete: jest.fn(),
     },
-    orderServiceCharge: { findMany: jest.fn(), update: jest.fn() },
+    orderServiceCharge: { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     orderCustomer: { deleteMany: jest.fn() },
     staff: { findUnique: jest.fn() },
     // B2c T4 (P5): la cortesía de la terminal crea su fila espejo con quien la otorga (StaffVenue) y el recorte puede retirar filas.

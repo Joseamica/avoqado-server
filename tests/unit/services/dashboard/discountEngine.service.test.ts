@@ -14,7 +14,7 @@ import logger from '../../../../src/config/logger'
 import { prismaMock } from '../../../__helpers__/setup'
 import { NotFoundError } from '../../../../src/errors/AppError'
 import { Decimal } from '@prisma/client/runtime/library'
-import { DiscountType, DiscountScope } from '@prisma/client'
+import { DiscountType, DiscountScope, Prisma } from '@prisma/client'
 
 // D1 (hz:bfdfe409:D1): el motor pregunta por el abono leyendo los cobros (`payment.groupBy`); en estas pruebas la cuenta no tiene ninguno.
 beforeEach(() => {
@@ -230,8 +230,11 @@ describe('Discount Engine Service', () => {
       expect((await getEligibleDiscounts('venue-123')).map(d => d.id)).toEqual(['d2'])
       expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1)
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
-      expect((sql as unknown as string[]).join('?')).toMatch(/"CouponRedemption"/)
-      expect(valores).toContainEqual(['d1', 'd2'])
+      // T-S (hz:cf2c4372:D4): el «sin canje» y «la parte cuenta» van como fragmentos; se lee la consulta ya armada.
+      const armada = Prisma.sql(sql as unknown as string[], ...valores)
+      expect(armada.sql).toMatch(/"CouponRedemption"/)
+      expect(armada.sql).toMatch(/count\(DISTINCT COALESCE\(od\."aplicacionId", od\.id\)\)/)
+      expect(armada.values).toContainEqual(['d1', 'd2'])
     })
 
     it('D9 (Codex r3 #2): compara contra el tope del mismo instante en que contó, no contra el del catálogo leído antes', async () => {
@@ -423,14 +426,20 @@ describe('Discount Engine Service', () => {
 
       expect(await getCustomerDiscounts('venue-123', 'customer-123')).toHaveLength(0)
       const [sql, ...valores] = prismaMock.$queryRaw.mock.calls[0]
+      const armada = Prisma.sql(sql as unknown as string[], ...valores)
       // Una por venta y sin las anuladas: el conteo real lo prueba la integración contra PostgreSQL.
-      expect(sql.join('?')).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
+      expect(armada.sql).toMatch(/count\(DISTINCT o\.id\)[\s\S]*NOT IN \('CANCELLED', 'DELETED'\)/)
+      // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): sus cuentas sin separar y, aparte, las aplicaciones
+      // separadas cuya beneficiaria congelada es ella.
       // D13-B (Codex de publicación r8 #3): también la constancia de la cortesía sin tope de Mesas (negocio, actor y texto por descuento).
       // Codex r12 / CI R5': la constancia se busca desde las del negocio (una lista de textos), no una por cuenta × descuento.
-      expect(valores).toEqual([
+      expect(armada.values).toEqual([
         ['discount-1'],
         'customer-123',
         'venue-123',
+        'customer-123',
+        'venue-123',
+        ['discount-1'],
         'venue-123',
         'pos-mesas',
         ['POST /mobile/discounts/discount-1/cortesia-de-mesa'],

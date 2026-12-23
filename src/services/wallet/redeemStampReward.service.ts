@@ -16,6 +16,7 @@ import {
   aCentavos,
   capacidadRestante,
   comoJson,
+  esParteDePorcentaje,
   leerReparto,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
@@ -156,8 +157,11 @@ async function leerCuentaDelPremio(db: Prisma.TransactionClient, orderId: string
   // D1 (Codex r1 #1): tampoco un % dirigido que se re-deriva dentro de su ámbito (10 % al café): sin la pieza regalada vuelve a lo suyo.
   const filas = await filasDeLaOrden(db, orderId)
   const seRederiva = (f: (typeof filas)[number]) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
-  const dirigidas = filas.filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
-  const rederivables = filas.filter(seRederiva).reduce((s, f) => s + aCentavos(f.amount), 0)
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Ni las partes de una cuenta separada: van después de lo dirigido, como cuando la fila era de cuenta. La de un % se vuelve a calcular sin
+  // la pieza regalada; la de un fijo conserva su importe y sigue contando en el tope.
+  const dirigidas = filas.filter(f => !f.aplicacionId && leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
+  const rederivables = filas.filter(f => seRederiva(f) || esParteDePorcentaje(f)).reduce((s, f) => s + aCentavos(f.amount), 0)
   return {
     renglones,
     capacidad: capacidadRestante(

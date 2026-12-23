@@ -1429,6 +1429,70 @@ describe('🔴 D4 (hz:518a5782) — el ámbito de un % dirigido se congela por r
   })
 })
 
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+describe('🔴 T-S Task 2 — reduccionPorRenglon: los centavos de IVA que cada producto ya restó', () => {
+  const dirigido = (renglones: Record<string, number>, extra: Record<string, unknown> = {}) => ({
+    v: 1,
+    alcance: 'DIRIGIDO',
+    conPromociones: null,
+    espejo: false,
+    renglones,
+    guardaLoQueCabe: true,
+    ...extra,
+  })
+  const sale = (id: string) => ({ id, appliedDiscountId: null, isCortesia: false, discountAmount: 0 })
+
+  it('leerReparto conserva reduccionPorRenglon y mismoReparto lo compara', () => {
+    const con = dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: { a: 97, b: 96 } })
+    expect(leerReparto(con)).toEqual(con)
+    expect(leerReparto(con)?.reduccionPorRenglon).toEqual({ a: 97, b: 96 })
+    // Mismo contenido en otro orden de llaves: igual; otro centavo: distinto; con y sin mapa: distinto; mapa vacío ≠ sin mapa.
+    expect(mismoReparto(leerReparto(con), leerReparto(dirigido({ b: 500, a: 500 }, { reduccionPorRenglon: { b: 96, a: 97 } })))).toBe(true)
+    expect(mismoReparto(leerReparto(con), leerReparto(dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: { a: 96, b: 97 } })))).toBe(false)
+    expect(mismoReparto(leerReparto(con), leerReparto(dirigido({ a: 500, b: 500 })))).toBe(false)
+    expect(mismoReparto(leerReparto(dirigido({ a: 500 })), leerReparto(dirigido({ a: 500 }, { reduccionPorRenglon: {} })))).toBe(false)
+    expect(mismoReparto(leerReparto(con), leerReparto(con))).toBe(true)
+  })
+
+  it('leerReparto sólo toma enteros ≥ 0 de renglones del propio reparto; lo demás se ignora sin invalidar el reparto', () => {
+    const lee = (mapa: unknown) => leerReparto(dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: mapa }))
+    expect(lee({ a: 97, fuera: 5 })?.reduccionPorRenglon).toEqual({ a: 97 }) // «fuera» no es renglón del reparto
+    expect(lee({ a: 97, b: -1 })?.reduccionPorRenglon).toEqual({ a: 97 })
+    expect(lee({ a: 97, b: 0.5 })?.reduccionPorRenglon).toEqual({ a: 97 })
+    expect(lee({ a: 97, b: '96' })?.reduccionPorRenglon).toEqual({ a: 97 })
+    expect(lee({ constructor: 1, a: 3 })?.reduccionPorRenglon).toEqual({ a: 3 }) // ni los nombres del prototipo cuentan como renglón
+    expect(lee({ a: 0 })?.reduccionPorRenglon).toEqual({ a: 0 })
+    for (const basura of [null, 'x', 5, ['a'], undefined]) {
+      expect(lee(basura)).toEqual(dirigido({ a: 500, b: 500 })) // sin mapa, y el reparto sigue valiendo
+      expect(lee(basura)).not.toHaveProperty('reduccionPorRenglon')
+    }
+  })
+
+  it('el recorte quita los renglones que se van: la fila que queda conserva sólo los centavos de IVA de los que siguen', () => {
+    const f = fila('cta', 10, dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: { a: 97, b: 96 } }))
+    expect(recorteDeFila(f, [sale('a')])).toEqual({
+      accion: 'RECORTAR',
+      quitaCents: 500,
+      amountCents: 500,
+      appliedToItemIds: [],
+      reparto: dirigido({ b: 500 }, { reduccionPorRenglon: { b: 96 } }),
+    })
+    // Sin mapa, el recorte no lo inventa.
+    const sinMapa = recorteDeFila(fila('cta', 10, dirigido({ a: 500, b: 500 })), [sale('a')])
+    expect(sinMapa).toMatchObject({ accion: 'RECORTAR' })
+    expect((sinMapa as { reparto: object }).reparto).not.toHaveProperty('reduccionPorRenglon')
+    // Si salen todos los destinos, la fila se retira entera como siempre.
+    expect(recorteDeFila(f, [sale('a'), sale('b')])).toEqual({ accion: 'RETIRAR', quitaCents: 1000 })
+  })
+
+  it('el reparto canónico de la orden no pierde el mapa de una fila dirigida', () => {
+    const f = fila('cta', 10, dirigido({ a: 500, b: 500 }, { reduccionPorRenglon: { a: 97, b: 96 } }))
+    const finales = repartosDeLaOrden([r('a', 10), r('b', 10)], [f])
+    expect(finales.get('cta')?.reduccionPorRenglon).toEqual({ a: 97, b: 96 })
+    expect(mismoReparto(leerReparto(f.reparto), finales.get('cta') ?? null)).toBe(true)
+  })
+})
+
 // hz:a9657299:D2 (founder, 22-dic: «A»): el tope de cada extra. En centavos: `costo` lo cobrado, `parte` lo que la fila le rebaja.
 describe('una fila a extras', () => {
   const extrasDe = (costos: Record<string, Record<string, number>>) =>
