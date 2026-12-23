@@ -109,6 +109,10 @@ describe('porQueNoSale', () => {
     intento.mockResolvedValue(cobrado({ disputed: true, amount: 464000 }))
     disputas.mockResolvedValue({ data: [{ status: 'lost', amount: 100000 }] })
     expect((await porQueNoSale(PEDIDO))?.motivo).toMatch(/una parte de este cobro. Devuélvele lo que falte/)
+    await revisarPagadosSinEnviar([{ ...PEDIDO, createdAt: hace(3) }])
+    const { texto } = db.moneyAnomaly.createMany.mock.calls[0][0].data[0].observedState
+    expect(texto).toMatch(/Al devolverlo, cierra este caso como «Devuelto»/)
+    expect(texto).not.toMatch(/devuelve todo el dinero|No devuelvas/)
   })
 
   it('una disputa ganada no la detiene', async () => {

@@ -21,7 +21,7 @@ type Pedido = Pick<
   TerminalOrder,
   'id' | 'venueId' | 'orderNumber' | 'paymentMethod' | 'stripePaymentIntentId' | 'fulfillmentStatus' | 'totalCents'
 >
-type Freno = { motivo: string; devuelto: boolean; disputa?: boolean; sinRespuesta?: boolean }
+type Freno = { motivo: string; devuelto: boolean; disputa?: boolean; enParte?: boolean; sinRespuesta?: boolean }
 
 /** Pagada y sin salir: alguien del equipo la envía o devuelve el dinero. A lo más uno abierto por pedido, en «Casos de dinero». */
 const CATEGORIA_SIN_ENVIAR = 'TERMINAL_PAID_NOT_SHIPPED'
@@ -134,7 +134,11 @@ async function frenoDelCobro(pedido: Pedido): Promise<Freno | null> {
       motivo: 'No la envíes todavía: el cliente reclamó este cobro con su banco. Revisa la disputa en Stripe.',
     }
   if (estado === 'PERDIDO_EN_PARTE')
-    return { devuelto: false, motivo: 'No la envíes: el banco ya le regresó al cliente una parte de este cobro. Devuélvele lo que falte.' }
+    return {
+      devuelto: false,
+      enParte: true,
+      motivo: 'No la envíes: el banco ya le regresó al cliente una parte de este cobro. Devuélvele lo que falte.',
+    }
   if (estado === 'SIN_COBRAR')
     return {
       devuelto: false,
@@ -190,7 +194,9 @@ export async function revisarPagadosSinEnviar(pedidos: (Pedido & { createdAt: Da
         ? 'No devuelvas el dinero por otro lado: si el banco se lo regresa todo, el pedido se cancela solo.'
         : cobro?.sinRespuesta
           ? 'Se vuelve a revisar solo en unas horas.'
-          : 'Si no va a salir, devuelve todo el dinero y cierra este caso como «Devuelto»: el pedido se cancela.'
+          : cobro?.enParte
+            ? 'Al devolverlo, cierra este caso como «Devuelto»: el pedido se cancela.'
+            : 'Si no va a salir, devuelve todo el dinero y cierra este caso como «Devuelto»: el pedido se cancela.'
       const observedState = {
         texto: `El pedido ${pedido.orderNumber} está pagado y no ha salido (${dias(pedido.createdAt)} días desde que se hizo). ${motivo} ${siNoSale}`,
         ...(cobro?.disputa ? { disputa: 'Sí' } : {}),
