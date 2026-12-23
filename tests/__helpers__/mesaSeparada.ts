@@ -342,5 +342,7 @@ export async function borrarLasMesas() {
   await prisma.orderItem.deleteMany({ where: { orderId: { in: ordenes } } })
   await prisma.table.updateMany({ where: { venueId: { in: venues } }, data: { currentOrderId: null } })
   await prisma.order.deleteMany({ where: { id: { in: ordenes }, payments: { none: {} } } }) // la cobrada se queda como evidencia
+  // Y su efectivo sale del conciliador de caja: revisa 200 pagos por vuelta de toda la base, y el de otra prueba se quedaba fuera.
+  await prisma.payment.updateMany({ where: { venueId: { in: venues }, sinCaja: false }, data: { sinCaja: true } })
   await prisma.$disconnect()
 }
