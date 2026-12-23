@@ -26,6 +26,7 @@ jest.mock('@/services/dashboard/fifoBatch.service', () => {
     deductStockFIFO: jest.fn(),
     deductStockFIFOInTx: jest.fn(),
     crearLoteEnTx: jest.fn(),
+    leerSaldoConCandado: jest.fn(),
   }
 })
 

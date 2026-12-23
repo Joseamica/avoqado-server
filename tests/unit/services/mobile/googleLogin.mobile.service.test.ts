@@ -55,7 +55,7 @@ describe('entrarAlPosConGoogle', () => {
     prismaMock.staff.findUnique.mockResolvedValue(cuenta({ googleId: 'sub-A' }))
     await expect(entrarAlPosConGoogle(pase, true, 'dev')).resolves.toEqual({ ok: true })
     expect(prismaMock.staff.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'ana@gmail.com' } }))
-    expect(emitir).toHaveBeenCalledWith(expect.anything(), 'google', true, 'dev')
+    expect(emitir).toHaveBeenCalledWith(expect.anything(), 'google', true, 'dev', false)
   })
 
   it('con contraseña, sin googleId y gmail: se liga y entra', async () => {
@@ -101,6 +101,15 @@ describe('entrarAlPosConGoogle', () => {
     const cerrada = { venue: { ...OK_VENUE.venue, id: 'v0', status: 'CLOSED', organizationId: 'org_0' } }
     const abierta = { venue: { ...OK_VENUE.venue, id: 'v2', organizationId: 'org_2' } }
     prismaMock.staff.findUnique.mockResolvedValue(cuenta({ venues: [cerrada, abierta] }))
+    await entrarAlPosConGoogle(pase, false, 'd')
+    expect(ligar).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'org_2', { siempreEscribir: true })
+  })
+
+  it('con dos operativas de organizaciones distintas, liga con la de la sucursal a la que va a entrar (hz:23ae0a89:D1)', async () => {
+    const una = { venueId: 'v1', startDate: new Date('2026-01-01'), venue: { ...OK_VENUE.venue, id: 'v1', organizationId: 'org_1' } }
+    const ultima = { venueId: 'v2', startDate: new Date('2026-02-01'), venue: { ...OK_VENUE.venue, id: 'v2', organizationId: 'org_2' } }
+    prismaMock.staff.findUnique.mockResolvedValue(cuenta({ venues: [una, ultima] }))
+    prismaMock.terminal.findFirst.mockResolvedValue({ venueId: 'v2' }) // la última que usó este aparato
     await entrarAlPosConGoogle(pase, false, 'd')
     expect(ligar).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'org_2', { siempreEscribir: true })
   })
