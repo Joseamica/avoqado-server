@@ -22,7 +22,7 @@ export interface ReviewsPage {
     averageRating: number
     ratingCounts: Record<Estrellas, number>
     sentiment: { positive: number; neutral: number; negative: number }
-    /** % que cambió el promedio de los últimos 7 días contra los 7 anteriores; 0 si falta una de las dos semanas. */
+    /** % que cambió el promedio de los últimos 7 días contra los 7 anteriores; 0 si el rango no trae completas las dos semanas. */
     trend: number
   }
 }
@@ -71,8 +71,11 @@ export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): 
     ...(sentiment ? [SENTIMIENTO[sentiment]] : []),
     ...busqueda(search),
   ])
-  const haceUnaSemana = new Date(Date.now() - 7 * 86_400_000)
-  const haceDosSemanas = new Date(Date.now() - 14 * 86_400_000)
+  const ahora = Date.now()
+  const haceUnaSemana = new Date(ahora - 7 * 86_400_000)
+  const haceDosSemanas = new Date(ahora - 14 * 86_400_000)
+  // Con «Semana pasada», por ejemplo, compararía un pedazo de esa semana con el otro.
+  const dosSemanas = from <= haceDosSemanas && to.getTime() >= ahora
 
   // Los números y la página salen de la misma foto, en una sola consulta.
   const [{ ids, total, ultimaSemana, semanaAnterior, ...stats }] = await prisma.$queryRaw<
@@ -106,7 +109,7 @@ export async function getReviewsPage(venueId: string, query: ReviewsPageQuery): 
     // Una borrada entre las dos consultas no está: se salta.
     reviews: ids.flatMap(id => porId.get(id) ?? []),
     pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
-    stats: { ...stats, trend: ultimaSemana && semanaAnterior ? (ultimaSemana / semanaAnterior - 1) * 100 : 0 },
+    stats: { ...stats, trend: dosSemanas && ultimaSemana && semanaAnterior ? (ultimaSemana / semanaAnterior - 1) * 100 : 0 },
   }
 }
 

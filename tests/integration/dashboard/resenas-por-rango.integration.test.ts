@@ -94,12 +94,12 @@ describe('el rango son días completos del negocio', () => {
 })
 
 describe('más reseñas que una página', () => {
-  // 115 en un año; cada cinco llegan en el mismo instante, para que el corte de página caiga en medio de un empate.
+  // 115 en un año; cada siete llegan en el mismo instante: 7 no divide a 20, así el corte de página cae en medio de un empate.
   const RANGO = { fromDate: '2025-12-23', toDate: '2026-12-22' }
   const resenas = Array.from({ length: 115 }, (_, i) => ({
     overallRating: (i % 5) + 1,
     comment: `n${i}`,
-    createdAt: new Date(Date.parse('2026-12-20T18:00:00.000Z') - Math.floor(i / 5) * 14 * DIA),
+    createdAt: new Date(Date.parse('2026-12-20T18:00:00.000Z') - Math.floor(i / 7) * 20 * DIA),
   }))
 
   beforeAll(async () => {
@@ -195,6 +195,16 @@ describe('«vs semana pasada»', () => {
       { overallRating: 1, createdAt: hace(20) },
     ])
     expect((await pedir(MES(), id)).stats.trend).toBeCloseTo(25)
+  })
+
+  // Con «Semana pasada» comparaba la segunda mitad de esa semana con la primera, y decía que bajó cuando subió.
+  it.each([
+    ['empieza después', 12, 0],
+    ['termina antes', 30, 3],
+  ])('un rango que no trae completas las dos semanas no compara nada (%s)', async (_caso, desde, hasta) => {
+    const id = await negocio([1, 5, 9, 11].map(dias => ({ overallRating: dias < 7 ? 5 : 4, createdAt: hace(dias) })))
+    const cuerpo = await pedir({ page: '1', fromDate: hace(desde).toISOString(), toDate: hace(hasta).toISOString() }, id)
+    expect(cuerpo.stats.trend).toBe(0)
   })
 
   it('sin reseñas en una de las dos semanas no hay comparación (nada de «−100 %»)', async () => {
