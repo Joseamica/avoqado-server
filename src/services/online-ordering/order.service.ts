@@ -528,6 +528,9 @@ export async function writeOnlineOrderInTx(
     whatsappConsent: boolean
     requiresAcceptance: boolean
     channel: 'QR' | 'LINK' | null
+    /** hz:be9ff982:D1: `AWAITING_ARRIVAL` = nace pagado en espera de la llegada, y vale hasta `pickupDeadlineAt`. Sin ellos, por aceptar. */
+    status?: OnlineOrderStatus
+    pickupDeadlineAt?: Date
     /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
     salidaDeReservaId?: string | null
     beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null } | null
@@ -551,7 +554,8 @@ export async function writeOnlineOrderInTx(
     data: {
       orderId: order.orderId,
       venueId: i.venueId,
-      status: OnlineOrderStatus.PENDING_ACCEPTANCE,
+      status: i.status ?? OnlineOrderStatus.PENDING_ACCEPTANCE,
+      pickupDeadlineAt: i.pickupDeadlineAt,
       paymentMode: i.paymentMode,
       trackingToken: i.trackingToken,
       requestHash: i.requestHash,

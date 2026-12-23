@@ -3,8 +3,10 @@
  * Fase 2 — la tarjeta quedó apartada: el borrador (`OnlineOrderCharge`) se vuelve pedido (`Order` + `OnlineOrder`) con los
  * precios congelados del borrador. Idempotente: la llaman el aviso de Stripe, la página de seguimiento y el conciliador; el CAS
  * `PENDING_AUTH → AUTHORIZED` decide al único ganador. Nunca queda una tarjeta apartada sin pedido ni liberación (Codex r2 #5).
+ * hz:be9ff982:D1: el que se paga al pedir con la caja apagada («al llegar») nace pagado en espera con su cargo ya `CAPTURING`, y se
+ * cobra aquí mismo después del commit; si el proceso muere antes, el conciliador lo cobra.
  */
-import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, Prisma, type OnlineOrderCharge } from '@prisma/client'
+import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, OnlineOrderStatus, Prisma, type OnlineOrderCharge } from '@prisma/client'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import AppError from '@/errors/AppError'
@@ -21,6 +23,8 @@ import { closesAt } from '../hours'
 import { emitOnlineOrderCreated, fromQuoteSnapshot, lockAdmission, pickOrderNumber, writeOnlineOrderInTx } from '../order.service'
 import { BENEFIT_UNAVAILABLE, simularBeneficios, type BeneficioElegido } from '../beneficios.service'
 import { despertarPasesTrasCommit } from '../cortesiaDeFolio'
+import { prepMinutes } from '../transitions.service'
+import { CAPTURA_DE_QUIEN_ABRE, captureCharge } from './capture.service'
 import type { CardDraftRequest } from './draft.service'
 import { rechazarSiTraePaquete } from '../paqueteDeLaTienda'
 import { chargeMerchant } from './merchant'
@@ -162,7 +166,10 @@ async function capturedOutside(charge: OnlineOrderCharge, auth: AuthorizationSta
   return 'CAPTURED_OUTSIDE'
 }
 
-/** D661 (Ruling 10): Stripe autorizó, pero el plazo del apartado ya había pasado cuando Avoqado lo supo: se libera sin pedido. */
+/**
+ * D661 (Ruling 10): Stripe autorizó, pero cuando Avoqado lo supo ya había pasado el plazo del apartado, o la hora hasta la que valía el
+ * «al llegar» (hz:be9ff982:D1): se libera sin pedido.
+ */
 class AutorizacionTardia extends Error {
   constructor() {
     super('la autorización llegó después del plazo del apartado')
@@ -214,11 +221,14 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
     const customerId = request.customerId ?? null
     // D661: el modo es el del borrador (su marca), nunca el de hoy de la tienda.
     const nadie = cargoDeNadie(charge)
+    // hz:be9ff982:D1: el «al llegar» vale hasta la hora que vio la clienta; el cierre de la franja no cuenta (la tienda puede estar cerrada).
+    const valeHasta = request.alLlegar ? new Date(request.alLlegar.valeHasta) : undefined
+    const desde = (valeHasta && auth.authorizedAt) || t
     // «Mi equipo»: 10 min desde que se confirma, como siempre. «Nadie» (Ruling 10): min(Stripe autorizó + 10 min, cierre de la franja
     // del borrador).
     const diezMin = (desde: Date) => new Date(desde.getTime() + ACCEPT_TIMEOUT_MINUTES * 60_000)
     let acceptDeadlineAt = diezMin(t)
-    if (nadie) {
+    if (nadie && !valeHasta) {
       // 3C: sin la hora de Stripe (el adaptador siempre la trae del cargo; faltarla es un defecto), la de esta confirmación. Lo más que
       // se alarga es lo que Avoqado tardó en enterarse (aviso: segundos; el conciliador visita cada minuto desde los 2 min del borrador),
       // y el cierre de la franja la sigue topando. Contar desde la hora más temprana que hay (la del borrador, hasta 30 min antes)
@@ -233,7 +243,7 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
       const porStripe = diezMin(auth.authorizedAt ?? t)
       acceptDeadlineAt = cierre && cierre < porStripe ? cierre : porStripe
     }
-    let created: { orderId: string; onlineOrderId: string; orderNumber: string; premio: boolean } | null
+    let created: { orderId: string; onlineOrderId: string; orderNumber: string; premio: boolean; cargo: OnlineOrderCharge } | null
     try {
       // Paquete en el folio (hz:433063d4:D18): un borrador nunca trae paquete (el borrador lo rechaza); si uno lo trajera, no nace un
       // folio con tarjeta: se libera (abajo), como todo apartado que no se vuelve pedido.
@@ -242,11 +252,12 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
         async tx => {
           await lockAdmission(tx, charge.venueId)
           // Ruling 10: bajo el candado y con la hora de ESTE momento: lo que se supo después del plazo no nace abrible.
-          if (nadie && acceptDeadlineAt.getTime() <= reloj().getTime()) throw new AutorizacionTardia()
+          if (nadie && (valeHasta ?? acceptDeadlineAt).getTime() <= reloj().getTime()) throw new AutorizacionTardia()
           const won = await tx.onlineOrderCharge.updateMany({
             where: { id: charge.id, status: OnlineOrderChargeStatus.PENDING_AUTH },
             data: {
-              status: OnlineOrderChargeStatus.AUTHORIZED,
+              // «Al llegar» nadie lo abre después: nace cobrándose, en esta misma transacción.
+              status: valeHasta ? OnlineOrderChargeStatus.CAPTURING : OnlineOrderChargeStatus.AUTHORIZED,
               paymentIntentId: auth.paymentIntentId,
               authorizedAt: t,
               captureBefore: auth.captureBefore,
@@ -271,7 +282,9 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
             // hora límite cuenta desde que el pedido de verdad nace (nunca antes que el reloj de esta escritura): si la lectura de Stripe
             // se atrasó, un pedido no puede nacer con su hora límite ya cerca o en el pasado; eso rompería «la línea de tiempo sólo crece
             // hacia adelante» de la pausa sola (que sólo cuenta «Mi equipo»).
-            acceptDeadlineAt: nadie ? acceptDeadlineAt : diezMin(new Date(Math.max(t.getTime(), reloj().getTime()))),
+            // «Al llegar»: 10 min para cobrar desde que nace (o desde que Stripe autorizó, si su reloj va adelante), sin tope de franja.
+            acceptDeadlineAt: nadie && !valeHasta ? acceptDeadlineAt : diezMin(new Date(Math.max(desde.getTime(), reloj().getTime()))),
+            ...(valeHasta ? { status: OnlineOrderStatus.AWAITING_ARRIVAL, pickupDeadlineAt: valeHasta } : {}),
             whatsappConsent: request.whatsappConsent,
             // D661: «Nadie» nace sin aceptación (lo abre una caja); «Mi equipo», por aceptar, como siempre.
             requiresAcceptance: !nadie,
@@ -280,12 +293,13 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
           })
           // R2': con tarjeta el folio nace SÓLO si el total estricto = lo AUTORIZADO (la captura exige esa igualdad); si no, se revierte.
           if (customerId && !r.total.equals(new Prisma.Decimal(charge.amount))) throw new TotalDistintoDelAutorizado(r.total)
-          await tx.onlineOrderCharge.update({ where: { id: charge.id }, data: { onlineOrderId: r.onlineOrderId } })
+          const cargo = await tx.onlineOrderCharge.update({ where: { id: charge.id }, data: { onlineOrderId: r.onlineOrderId } })
           return {
             orderId: r.orderId,
             onlineOrderId: r.onlineOrderId,
             orderNumber,
             premio: r.premio,
+            cargo,
           }
         },
         // S11: canjea en la cuenta nueva: el presupuesto único del candado de la orden (los mismos 15 s / 5 s de antes).
@@ -322,11 +336,14 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
     if (!created) return 'ALREADY'
     if (created.premio && customerId) despertarPasesTrasCommit(charge.venueId, [customerId])
 
-    emitOnlineOrderCreated(
-      charge.venueId,
-      { orderId: created.orderId, orderNumber: created.orderNumber, externalId: request.externalId },
-      t,
-    )
+    // «Al llegar» no se anuncia: ninguna caja lo prepara hasta que la clienta llegue.
+    if (!valeHasta) {
+      emitOnlineOrderCreated(
+        charge.venueId,
+        { orderId: created.orderId, orderNumber: created.orderNumber, externalId: request.externalId },
+        t,
+      )
+    }
     void logAction({
       venueId: charge.venueId,
       action: 'ONLINE_ORDER_CARD_AUTHORIZED',
@@ -339,6 +356,15 @@ export async function confirmCardAuthorization(chargeId: string, now?: Date, lim
         card: auth.card ? { brand: auth.card.brand, last4: auth.card.last4 } : null,
       },
     })
+    if (valeHasta) {
+      // Ya confirmado en la base: si esto truena o el proceso muere, el conciliador lo cobra con la misma clave.
+      await captureCharge(created.cargo, created.orderId, {
+        staffId: null,
+        estimatedMinutes: await prepMinutes(charge.venueId),
+        now,
+        limites: limites ?? CAPTURA_DE_QUIEN_ABRE,
+      })
+    }
     return 'CREATED'
   }
 

@@ -200,8 +200,9 @@ const UN_SOLO_ENVIO: ProviderRequestLimits = { timeoutMs: 40_000, maxNetworkRetr
  * D661 (C, Ruling 52): la captura de quien abre o acepta el pedido (caja, panel o MCP): 60 s por intento y UN reintento del SDK. Su peor
  * caso (≈ 60 s + hasta 60 s de `Retry-After` + 60 s) queda dentro de la gracia de 5 min de «Nadie»; con los valores del cliente (80 s
  * por intento, dos reintentos y `Retry-After`) llegaba hasta ~360 s. Si no alcanza, la caja ve «Confirmando…» y el conciliador lo termina.
+ * hz:be9ff982:D1: también la de un pedido «al llegar», que se cobra al confirmarlo (`confirm.service`), si quien confirma no trae límites.
  */
-const CAPTURA_DE_QUIEN_ABRE: ProviderRequestLimits = { timeoutMs: 60_000, maxNetworkRetries: 1 }
+export const CAPTURA_DE_QUIEN_ABRE: ProviderRequestLimits = { timeoutMs: 60_000, maxNetworkRetries: 1 }
 
 /**
  * Cobra con Stripe (fuera de toda transacción) un cargo que ya está en `CAPTURING`, y termina según el desenlace. La usa también el
