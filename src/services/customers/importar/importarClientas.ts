@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import AppError from '@/errors/AppError'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { otrasClases } from '@/services/credits/coberturaDelSaldo'
 import { candadoDelTelefono } from '@/services/customers/candadoDelTelefono'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { grantPackInTx } from '@/services/mobile/creditPack.mobile.service'
@@ -102,7 +103,7 @@ async function guardarPersona(
 
   for (const d of conPaquete) {
     const compra = await grantPackInTx(tx, {
-      pack: d.pack!,
+      pack: { ...d.pack!, items: d.pack!.items.map(i => ({ ...i, alsoProductIds: otrasClases(i) })) },
       venueId,
       customerId,
       staffId: asignacionId,

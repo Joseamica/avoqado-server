@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { BadRequestError } from '@/errors/AppError'
+import { OTRAS_CLASES, otrasClases } from '@/services/credits/coberturaDelSaldo'
+import { seVendeEnLinea } from '@/services/credits/paqueteVendible'
 import { vencimientoDesde } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { operationHash } from '@/utils/operationHash'
 import { canonicalPhoneE164, phoneLast10, phonesMatch } from '@/utils/phone'
@@ -68,6 +70,7 @@ const PAQUETE_SELECT = {
       quantity: true,
       unlimited: true,
       product: { select: { name: true, allowCreditRedemption: true, active: true, deletedAt: true } },
+      ...OTRAS_CLASES,
     },
   },
 } satisfies Prisma.CreditPackSelect
@@ -317,7 +320,7 @@ function vigenciaDe(l: Limpio, pack: Paquete, quedan: number | null, tz: string)
   return { expiresAt: null, daysFromFirstClass: pack.validityDays }
 }
 
-const sePuedeUsar = ({ product: p }: Paquete['items'][number]) => p.allowCreditRedemption && p.active && p.deletedAt === null
+const sePuedeUsar = ({ product, alsoCovers }: Paquete['items'][number]) => [product, ...alsoCovers.map(o => o.product)].some(seVendeEnLinea)
 
 function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar>): Decision {
   const { timezone: tz, ahora } = estado
@@ -408,12 +411,13 @@ function decidirUno(l: Limpio, estado: Estado, indice: ReturnType<typeof indexar
 
   d.estado = d.avisos.length > 0 ? 'POR_REVISAR' : 'LISTA'
   // Lo que se vio al decidir. Si al guardar sale otra, no se guarda y se vuelve a enseñar. MISMO_NOMBRE no entra: depende de los demás renglones
-  // del archivo, y al guardar sólo van los de una persona.
+  // del archivo, y al guardar sólo van los de una persona. Las clases adicionales del paquete entran sólo si las hay: la huella de uno normal es la
+  // de siempre, y una vista previa abierta al publicar sigue guardando (hz:cf6cbc51:D5).
   d.huella = operationHash({
     llave: l.llave,
     persona: l.persona,
     clienta: d.customerId ?? 'NUEVA',
-    pack: d.pack && [d.pack.id, ...d.pack.items.map(i => `${i.productId}:${i.quantity}:${i.unlimited}`).sort()],
+    pack: d.pack && [d.pack.id, ...d.pack.items.map(i => [i.productId, i.quantity, i.unlimited, ...otrasClases(i)].join(':')).sort()],
     compra: d.compra && [d.compra.expiresAt?.toISOString() ?? null, d.compra.daysFromFirstClass, d.compra.remaining],
     sinPaquete: d.sinPaquete ?? null,
     nota: l.nota,
