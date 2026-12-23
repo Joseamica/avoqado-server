@@ -46,7 +46,7 @@ it.each(caminos)('%s: si el estado no se guardó, no toca el cobro', async (_n, 
 it('Avoqado, doble clic: la petición que ya encontró el estado como lo pedía no vuelve a tocar el cobro', async () => {
   prismaMock.venue.findUnique
     .mockResolvedValueOnce({ status: VenueStatus.ACTIVE, name: 'Sucursal', organizationId: 'o' } as never)
-    .mockResolvedValueOnce({ status: VenueStatus.SUSPENDED } as never)
+    .mockResolvedValueOnce({ status: VenueStatus.SUSPENDED, suspensionReason: 'x' } as never)
   prismaMock.venue.updateMany.mockResolvedValue({ count: 0 } as never)
   await changeVenueStatus('v', VenueStatus.SUSPENDED, 'x', 'avoqado')
   expect(mockConciliar).not.toHaveBeenCalled()

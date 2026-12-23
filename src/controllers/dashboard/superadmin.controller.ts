@@ -68,9 +68,10 @@ export async function getAllFeatures(req: Request, res: Response, next: NextFunc
 export async function approveVenue(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
+    const nota = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
     logger.info('Approving venue', { venueId, userId: req.authContext?.userId })
 
-    await superadminService.approveVenue(venueId, req.authContext!.userId)
+    await superadminService.approveVenue(venueId, req.authContext!.userId, nota || undefined)
 
     logger.info('Venue approved successfully', { venueId, approvedBy: req.authContext!.userId })
     res.json({ success: true, data: { venueId }, message: 'Venue approved successfully' })

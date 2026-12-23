@@ -447,8 +447,9 @@ export async function getAllPlatformFeatures(): Promise<PlatformFeature[]> {
  *
  * En el banco un doble clic en «Cambiar Estado» mandó dos peticiones: las dos leyeron «Activo», las dos escribieron y la
  * bitácora quedó con dos asientos de un solo cambio. Con el candado, la segunda ya no encuentra el negocio así:
- * - si quedó en el estado que pedía, contesta 'ya-estaba' y quien llama no escribe asiento (el cambio ya lo registró la otra);
- * - si quedó en OTRO estado, 409 con un texto que se puede enseñar.
+ * - si quedó como pedía (estado y motivo), contesta 'ya-estaba' y quien llama no escribe asiento (el cambio ya lo registró la otra);
+ * - si quedó en OTRO estado o con otro motivo, 409 con un texto que se puede enseñar: el suyo no se guardó (igual que
+ *   `guardarEstadoSiNoCambio`, el camino del dueño).
  */
 async function escribirEstadoSiSigueIgual(
   venueId: string,
@@ -458,8 +459,9 @@ async function escribirEstadoSiSigueIgual(
 ): Promise<'cambiado' | 'ya-estaba'> {
   const { count } = await prisma.venue.updateMany({ where: { id: venueId, status: estadoLeido }, data })
   if (count === 1) return 'cambiado'
-  const ahora = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true } })
-  if (ahora?.status === estadoNuevo) return 'ya-estaba'
+  const ahora = await prisma.venue.findUnique({ where: { id: venueId }, select: { status: true, suspensionReason: true } })
+  const mismoMotivo = data.suspensionReason === undefined || ahora?.suspensionReason === data.suspensionReason
+  if (ahora?.status === estadoNuevo && mismoMotivo) return 'ya-estaba'
   throw new ConflictError('El estado del negocio cambió mientras lo editabas. Recarga la página y vuelve a intentarlo.')
 }
 
@@ -467,7 +469,7 @@ async function escribirEstadoSiSigueIgual(
  * Approve a venue for platform access (Superadmin action)
  * Transitions venue from PENDING_ACTIVATION to ACTIVE
  */
-export async function approveVenue(venueId: string, approvedBy: string): Promise<void> {
+export async function approveVenue(venueId: string, approvedBy: string, reason?: string): Promise<void> {
   try {
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
@@ -500,6 +502,7 @@ export async function approveVenue(venueId: string, approvedBy: string): Promise
       action: 'VENUE_APPROVED',
       entity: 'Venue',
       entityId: venueId,
+      data: { previousStatus: venue.status, newStatus: VenueStatus.ACTIVE, ...(reason ? { reason } : {}) },
     })
   } catch (error) {
     logger.error('Error approving venue:', error)
@@ -515,7 +518,7 @@ export async function suspendVenueByAdmin(venueId: string, reason: string, suspe
   try {
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
-      select: { status: true, name: true, organizationId: true },
+      select: { status: true, name: true },
     })
 
     if (!venue) {
@@ -543,11 +546,10 @@ export async function suspendVenueByAdmin(venueId: string, reason: string, suspe
     logAction({
       staffId: suspendedBy,
       venueId,
-      organizationId: venue.organizationId,
       action: 'VENUE_SUSPENDED',
       entity: 'Venue',
       entityId: venueId,
-      data: { changes: { status: { from: venue.status, to: VenueStatus.ADMIN_SUSPENDED } }, reason },
+      data: { previousStatus: venue.status, newStatus: VenueStatus.ADMIN_SUSPENDED, reason },
     })
   } catch (error) {
     logger.error('Error suspending venue:', error)
@@ -594,6 +596,7 @@ export async function reactivateVenueByAdmin(venueId: string, reactivatedBy: str
       action: 'VENUE_REACTIVATED',
       entity: 'Venue',
       entityId: venueId,
+      data: { previousStatus: venue.status, newStatus: VenueStatus.ACTIVE },
     })
   } catch (error) {
     logger.error('Error reactivating venue:', error)
@@ -628,7 +631,7 @@ export async function changeVenueStatus(
   try {
     const venue = await prisma.venue.findUnique({
       where: { id: venueId },
-      select: { status: true, name: true, organizationId: true },
+      select: { status: true, name: true },
     })
 
     if (!venue) {
@@ -660,16 +663,15 @@ export async function changeVenueStatus(
       reason,
     })
 
-    // Encargo 1569b9: la bitácora del negocio no veía este cambio (sólo el log). Misma acción y forma que el panel nuevo
-    // (`venueAdministration.service.ts`), que el DASHBOARD ya sabe leer.
+    // Encargo 1569b9: la bitácora del negocio no veía este cambio (sólo el log). Misma acción que el panel nuevo
+    // (`venueAdministration.service.ts`), con los campos que el DASHBOARD ya dice en palabras (los del camino del dueño).
     void logAction({
       staffId: changedBy,
       venueId,
-      organizationId: venue.organizationId,
       action: 'SUPERADMIN_VENUE_STATUS_UPDATED',
       entity: 'Venue',
       entityId: venueId,
-      data: { changes: { status: { from: venue.status, to: newStatus } }, ...(reason ? { reason } : {}) },
+      data: { previousStatus: venue.status, newStatus, ...(reason ? { reason } : {}) },
     })
   } catch (error) {
     logger.error('Error changing venue status:', error)
