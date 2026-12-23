@@ -340,9 +340,9 @@ export async function cotizarPlan(
     // Import diferido: la fecha corta vive con los depósitos (correo, almacenamiento), que esta cotización no necesita cargar.
     const { fechaCorta } = await import('@/services/depositos/depositos.service')
     const suyo = deHoy ? `Tu ${manda.planName} de hoy` : `Tu cortesía de ${manda.planName}`
-    avisos.push(
-      `${suyo} sigue${hasta ? ` hasta el ${fechaCorta(hasta, venue?.timezone)}` : ''}; ${nombre} ${seCobraHoy ? 'se cobra' : 'empieza'} hoy`,
-    )
+    // El fin guardado es el primer instante SIN acceso: se dice el último día con él, como «Tu plan».
+    const ultimoDia = hasta && fechaCorta(new Date(hasta.getTime() - 1), venue?.timezone)
+    avisos.push(`${suyo} sigue${ultimoDia ? ` hasta el ${ultimoDia}` : ''}; ${nombre} ${seCobraHoy ? 'se cobra' : 'empieza'} hoy`)
   }
   if (manda.tipo === 'PRUEBA' && manda.planId !== i.planId)
     avisos.push(
