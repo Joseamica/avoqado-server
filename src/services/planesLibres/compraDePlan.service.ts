@@ -95,7 +95,7 @@ export async function derechoALaPublicacion(
  * (`exigirQueSeCobreHoy`, en la cotización y en la aceptación), y «Tu plan» y los correos no ofrecen «Sube a…» (`sugerenciaDeSubida`).
  * Apagado, ninguno (develop).
  */
-export async function pagadosQueNoSeReemplazan(db: Db, venueId: string, ahora: Date, reemplaza: readonly string[] = []) {
+async function pagadosQueNoSeReemplazan(db: Db, venueId: string, ahora: Date, reemplaza: readonly string[] = []) {
   if (!PLANES_LIBRES_LISTOS) return []
   return (await pagadoPorAdelantado(venueId, ahora, db)).filter(p => !reemplaza.includes(p.stripeSubscriptionId))
 }

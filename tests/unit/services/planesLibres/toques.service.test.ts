@@ -74,6 +74,8 @@ beforeEach(() => {
   yaTiene()
   ;(venueHasCommissionsAccess as jest.Mock).mockResolvedValue(false)
   toques({})
+  // Los contratos locales vivos que lee la regla de la compra: ninguno.
+  prismaMock.contratoLocal.findMany.mockResolvedValue([])
   prismaMock.planOfferPointer.findUnique.mockReset().mockResolvedValue(
     punteroA('cv2', 2, {
       ...definicionV2DePrueba(),
@@ -208,7 +210,7 @@ describe('sugerenciaDeSubida', () => {
     mockPagados.mockResolvedValue([{ planId: 'BASICO_2', stripeSubscriptionId: 'sub_1', hasta: new Date(ahora.getTime() + 9 * DIA) }])
     expect(await sugerenciaDeSubida(V, ahora)).toBeNull()
     expect(mockPagados).toHaveBeenCalledWith(V, ahora, expect.anything())
-    expect(await sugerenciaDeSubida(V, ahora, ['sub_1'])).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
+    expect(await sugerenciaDeSubida(V, ahora, 'sub_1')).toEqual({ planId: 'PREMIUM', planName: 'Premium' })
     mockListos = false
     mockPagados.mockClear()
     try {
@@ -217,6 +219,16 @@ describe('sugerenciaDeSubida', () => {
     } finally {
       mockListos = true
     }
+  })
+
+  it.each([
+    ['PREPAGO', false],
+    ['PRUEBA', true],
+    ['CORTESIA', true],
+  ])('con un contrato %s de otro plan, vivo, contesta lo que la compra (sólo el prepago la rechaza): se ofrece %s', async (tipo, sale) => {
+    toques({ [SOLO_PREMIUM]: 3 })
+    prismaMock.contratoLocal.findMany.mockResolvedValue([{ tipo, planId: 'BASICO_2' }] as never)
+    expect(await sugerenciaDeSubida(V, ahora)).toEqual(sale ? { planId: 'PREMIUM', planName: 'Premium' } : null)
   })
 
   it('2 toques no alcanzan', async () => {

@@ -1533,7 +1533,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
         expect(await estado()).toMatchObject({ puedeElegirOtroPlan: deja, subeA: deja ? PREMIUM : null })
       }
       expect(mockPuede).toHaveBeenLastCalledWith(V, HOY, 'sub_v2')
-      expect(mockSube).toHaveBeenLastCalledWith(V, HOY, ['sub_v2'])
+      expect(mockSube).toHaveBeenLastCalledWith(V, HOY, 'sub_v2')
     })
 
     it.each<[string, () => unknown]>([

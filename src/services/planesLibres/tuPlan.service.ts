@@ -298,7 +298,7 @@ export async function loDeLaTarjeta(
     }
   // «Sube a…» abre la misma compra que «Elegir»: sólo sale cuando «Elegir» se puede. Pregunta con la suscripción que reemplazaría.
   const subeA = puedeElegirOtroPlan
-    ? await sugerenciaDeSubida(venueId, ahora, reemplaza ? [reemplaza] : []).catch(error => {
+    ? await sugerenciaDeSubida(venueId, ahora, reemplaza).catch(error => {
         logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
         return null
       })

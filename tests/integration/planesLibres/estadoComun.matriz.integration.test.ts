@@ -38,6 +38,7 @@ import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.ser
 import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
 import { estadoDelPlan, estadosDelPlanPorLote, planQueManda } from '@/services/planesLibres/planQueManda'
+import { registrarToqueCerrado } from '@/services/planesLibres/toques.service'
 import { sinPlanNuevoSql, sinPlanNuevoWhere } from '@/services/crm/clientFacts'
 import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
@@ -1687,6 +1688,36 @@ describe('ola r7 · ronda 1 · M3: «Sube a…» sale de la misma regla que el 4
     expect(correo).toMatch(/^Pagar con tarjeta: /m)
     expect(correo).not.toMatch(/Sube a/)
   }, 60_000)
+
+  it.each([
+    ['un prepago', 'PREPAGO', 'PREPAGO_VIGENTE'],
+    ['su prueba', 'PRUEBA', null],
+  ] as const)(
+    'con %s del Básico y tres toques a una función del Pro, «Tu plan» y los correos de 7 días y de 1 día contestan lo que la compra',
+    async (_, tipo, rechazo) => {
+      const venueId = await negocio()
+      const { endsAt } = await local(venueId, tipo, 'BASICO_2', -10, 20)
+      const cerrada = PREMIUM.features.find(f => !BASICO.features.includes(f) && f !== 'COMMISSIONS')!
+      for (const h of [3, 2, 1]) await registrarToqueCerrado(venueId, null, cerrada, new Date(Date.now() - h * 3_600_000))
+      const compra = exigirQueSeCobreHoy(prisma, venueId, 'PRO', new Date())
+      if (rechazo) await expect(compra).rejects.toMatchObject({ code: rechazo })
+      else await expect(compra).resolves.toBeUndefined()
+
+      const { botones } = await getPlanState(venueId, { degradar: true, conBotones: true })
+      const correos: string[] = []
+      for (const [aviso, dias] of [
+        ['VENCE_7D', 7],
+        ['VENCE_1D', 1],
+      ] as const) {
+        ;(emailService.sendEmail as jest.Mock).mockClear()
+        expect(await mandarAviso(venueId, aviso, diaLocal(endsAt!, ZONA), undefined, new Date(endsAt!.getTime() - dias * DIA))).toBe(true)
+        correos.push(String((emailService.sendEmail as jest.Mock).mock.calls.at(-1)?.[0]?.text ?? ''))
+      }
+      for (const correo of correos) expect(correo).toMatch(/^Pagar con tarjeta: /m)
+      expect([botones!.includes('SUBE_A'), ...correos.map(correo => /^Sube a Pro: /m.test(correo))]).toEqual(Array(3).fill(!rechazo))
+    },
+    60_000,
+  )
 })
 
 describe('ola r6 · C: «Paga 12 meses» con una confirmación vieja', () => {

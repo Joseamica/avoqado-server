@@ -11,7 +11,7 @@ import { venueHasCommissionsAccess, venueHasFeatureAccess } from '@/services/acc
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
 import { planQueManda } from './planQueManda'
-import { pagadosQueNoSeReemplazan } from './compraDePlan.service'
+import { puedeComprarOtroPlan } from './compraDePlan.service'
 import { primerPlanQueLeSirve } from './planQueLeSirve'
 
 /** Doble clic o tres toques seguidos de la misma persona a la misma función cuentan UNO si caen dentro de este margen. */
@@ -63,7 +63,7 @@ export async function registrarToqueCerrado(
 export async function sugerenciaDeSubida(
   venueId: string,
   ahora: Date,
-  reemplaza: readonly string[] = [],
+  reemplaza: string | null = null,
 ): Promise<{ planId: string; planName: string } | null> {
   const [actual, oferta, toques] = await Promise.all([
     // Sólo el botón «Sube a…» de un correo: lee degradando (ola 12).
@@ -82,8 +82,8 @@ export async function sugerenciaDeSubida(
   // Ola r6 (H): como la compra se lo vendería a ELLA (`primerPlanQueLeSirve`): nunca su plan, nunca Gratis, nunca una versión sin la función.
   const arriba = await primerPlanQueLeSirve(oferta, venueId, p => p.rango > actual.rango && p.features.some(f => tocadas.has(f)))
   if (!arriba) return null
-  // Ola r7 (ronda 1, M3): con días pagados que esa compra no reemplaza (`reemplaza`: la suscripción que cobra hoy, si la hay), la
-  // cotización contestaría 409: la MISMA regla decide no ofrecerlo.
-  if ((await pagadosQueNoSeReemplazan(prisma, venueId, ahora, reemplaza)).length) return null
+  // «Sube a…» abre la misma compra que «Elegir»: la MISMA regla que la rechazaría (su 409) decide no ofrecerlo, en «Tu plan» y en el
+  // correo (ola r7, ronda 1, M3). `reemplaza`: la suscripción que esa compra reemplazaría, si se sabe.
+  if (!(await puedeComprarOtroPlan(venueId, ahora, reemplaza))) return null
   return { planId: arriba.id, planName: arriba.displayName }
 }
