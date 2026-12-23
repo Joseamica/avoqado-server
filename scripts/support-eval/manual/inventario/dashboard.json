@@ -6723,6 +6723,14 @@
       "paginas": ["dashboard/reportes/revisar-reportes-ventas"]
     },
     {
+      "id": "ruta:venue/reports/kitchen-history",
+      "tipo": "pantalla",
+      "nombre": "Historial de cocina",
+      "origen": "src/pages/Reports/KitchenHistory.tsx:135",
+      "quienLaVe": "Ruta con candado reports:read (src/routes/venueRoutes.tsx:346) y en el menú el mismo permiso (src/components/Sidebar/app-sidebar.tsx:967). Plan Pro: <FeatureGate feature=\"KITCHEN_DISPLAY\"> (src/pages/Reports/KitchenHistory.tsx:55).",
+      "paginas": ["dashboard/reportes/historial-de-cocina"]
+    },
+    {
       "id": "ruta:venue/reservations",
       "superficie": "ruta:venue/reservations",
       "tipo": "pantalla",
@@ -8442,6 +8450,14 @@
       "origen": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx:168",
       "quienLaVe": "Permiso payments:refund (CardRefundSheet.tsx:194; avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:70); por omisión CASHIER, MANAGER, ADMIN y OWNER. Sale en «Por entregar» de la Bandeja (src/pages/OnlineOrdering/components/FolioSections.tsx:317), en «Últimas 24 horas» (InboxTab.tsx:450) y en el pedido de *Ventas* › *Pedidos* (src/pages/Order/OrderDrawerContent.tsx:179). *Efectivo de la caja* pide además payments:refund-to-cash (CardRefundSheet.tsx:569). Las líneas son del commit f4e3180b42107eeb9e66a62174fa76fa21ffe9ad (D661, PR #392, 21-nov-2026), posterior a la ref de este inventario.",
       "paginas": ["dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea"]
+    },
+    {
+      "id": "extra:aviso-de-impresora-que-no-imprime",
+      "tipo": "accion",
+      "nombre": "Aviso «Cocina · no imprime desde las …» arriba de cualquier página, con «Ver comandas», «Ver impresoras» y «Quitar»",
+      "origen": "src/components/AvisoDeImpresoraQueNoImprime.tsx:29",
+      "quienLaVe": "Permiso printers:read (src/components/AvisoDeImpresoraQueNoImprime.tsx:38); por omisión MANAGER, ADMIN y OWNER. En todos los planes. Rama feat/impresora-que-no-imprime-gerente (ef000af21).",
+      "paginas": ["dashboard/impresoras/aviso-de-impresora-que-no-imprime"]
     }
   ]
 }

@@ -12,6 +12,7 @@ import request from 'supertest'
 import prisma from '@/utils/prismaClient'
 import type { McpScope } from '@/mcp/scope'
 import { ofertaVigente, versionQueCobra } from '@/services/billing/planOffer'
+import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import type { PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import emailService from '@/services/email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
@@ -37,6 +38,7 @@ import { pagarAhora } from '@/services/planesLibres/cobroAlVencer/pagarAhora.ser
 import { cotizarPlan, exigirQueSeCobreHoy } from '@/services/planesLibres/compraDePlan.service'
 import * as compraHibrida from '@/services/launchCampaigns/hybridPurchase.service'
 import { estadoDelPlan, estadosDelPlanPorLote, planQueManda } from '@/services/planesLibres/planQueManda'
+import { registrarToqueCerrado } from '@/services/planesLibres/toques.service'
 import { sinPlanNuevoSql, sinPlanNuevoWhere } from '@/services/crm/clientFacts'
 import { conciliarTiers } from '@/services/planesLibres/conciliadorDelTier.service'
 import { planStatus } from '@/services/support/data/capabilities/planStatus'
@@ -441,6 +443,12 @@ async function ver(venueId: string): Promise<Visto> {
     cobroEstado: obligacion?.estado ?? null,
   })
   const tuPlan = await getPlanState(venueId, { degradar: true, conBotones: true })
+  // B4 P6 (H4): si «Elegir» abre la compra de otro plan, su regla la deja pasar (reemplaza lo que sigue vivo en Stripe).
+  if (tuPlan.puedeElegirOtroPlan) {
+    const suyas = await prisma.hybridContract.findMany({ where: { venueId }, select: { stripeSubscriptionId: true }, take: 10 })
+    const vivas = suyas.map(c => c.stripeSubscriptionId).filter(sub => !mockCanceladas.has(sub))
+    await exigirQueSeCobreHoy(prisma, venueId, '', ahora, vivas)
+  }
   const scope = {
     venueId,
     organizationId: 'o',
@@ -776,6 +784,36 @@ describe('caso 2 · cortesía Premium y su Básico con tarjeta que se renueva so
     })
 
     // «Pagar ahora»: la factura de esa renovación, dentro de sus 3 días.
+    expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
+  }, 60_000)
+
+  // Ensayo de la prueba final (H12): con otra predeterminada en su cuenta de Stripe, el mes siguiente volvía a la tarjeta que no pasó.
+  it('2a · … y antes de darle la liga pide que la tarjeta con la que pague se quede para el siguiente cobro; si Stripe falla ahí, la liga sale igual', async () => {
+    const venueId = await negocio()
+    const sub = await suscripcionDelBasico(venueId, enDias(-1))
+    expect(await renovacionRechazada(sub)).toBe(true)
+    mockFactura = { parent: { subscription_details: { subscription: sub } } }
+    // Corre la función de verdad: sólo se espía su cliente de Stripe (el de arriba es el que reciben los demás).
+    const { stripe: suyo } = jest.requireActual<typeof import('@/services/stripe.service')>('@/services/stripe.service')
+    const leer = jest.spyOn(suyo.subscriptions, 'retrieve').mockResolvedValue({
+      id: sub,
+      payment_settings: { save_default_payment_method: 'on_subscription' },
+      latest_invoice: { id: 'in_renovacion', status: 'open', confirmation_secret: { client_secret: 'pi_renovacion_secret_x' } },
+    } as never)
+    let pedido = false
+    const cobro = jest.spyOn(suyo.paymentIntents, 'update').mockImplementation((async () => {
+      await new Promise(listo => setTimeout(listo, 50))
+      pedido = true
+    }) as never)
+
+    expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
+    expect(pedido).toBe(true)
+    expect(leer).toHaveBeenCalledWith(sub, { expand: ['latest_invoice.confirmation_secret'] }, LECTURA_ACOTADA)
+    expect(cobro).toHaveBeenCalledWith('pi_renovacion', { setup_future_usage: 'off_session' }, LECTURA_ACOTADA)
+
+    cobro.mockRejectedValue(new Error('Stripe 503'))
+    expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
+    leer.mockRejectedValue(new Error('Request aborted due to timeout being reached (5000ms)'))
     expect(await pagarAhora(venueId, ids.staff, unico('llave'))).toEqual({ tipo: 'FACTURA', url: FACTURA })
   }, 60_000)
 
@@ -1650,6 +1688,36 @@ describe('ola r7 · ronda 1 · M3: «Sube a…» sale de la misma regla que el 4
     expect(correo).toMatch(/^Pagar con tarjeta: /m)
     expect(correo).not.toMatch(/Sube a/)
   }, 60_000)
+
+  it.each([
+    ['un prepago', 'PREPAGO', 'PREPAGO_VIGENTE'],
+    ['su prueba', 'PRUEBA', null],
+  ] as const)(
+    'con %s del Básico y tres toques a una función del Pro, «Tu plan» y los correos de 7 días y de 1 día contestan lo que la compra',
+    async (_, tipo, rechazo) => {
+      const venueId = await negocio()
+      const { endsAt } = await local(venueId, tipo, 'BASICO_2', -10, 20)
+      const cerrada = PREMIUM.features.find(f => !BASICO.features.includes(f) && f !== 'COMMISSIONS')!
+      for (const h of [3, 2, 1]) await registrarToqueCerrado(venueId, null, cerrada, new Date(Date.now() - h * 3_600_000))
+      const compra = exigirQueSeCobreHoy(prisma, venueId, 'PRO', new Date())
+      if (rechazo) await expect(compra).rejects.toMatchObject({ code: rechazo })
+      else await expect(compra).resolves.toBeUndefined()
+
+      const { botones } = await getPlanState(venueId, { degradar: true, conBotones: true })
+      const correos: string[] = []
+      for (const [aviso, dias] of [
+        ['VENCE_7D', 7],
+        ['VENCE_1D', 1],
+      ] as const) {
+        ;(emailService.sendEmail as jest.Mock).mockClear()
+        expect(await mandarAviso(venueId, aviso, diaLocal(endsAt!, ZONA), undefined, new Date(endsAt!.getTime() - dias * DIA))).toBe(true)
+        correos.push(String((emailService.sendEmail as jest.Mock).mock.calls.at(-1)?.[0]?.text ?? ''))
+      }
+      for (const correo of correos) expect(correo).toMatch(/^Pagar con tarjeta: /m)
+      expect([botones!.includes('SUBE_A'), ...correos.map(correo => /^Sube a Pro: /m.test(correo))]).toEqual(Array(3).fill(!rechazo))
+    },
+    60_000,
+  )
 })
 
 describe('ola r6 · C: «Paga 12 meses» con una confirmación vieja', () => {
@@ -2200,8 +2268,8 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
       await sembrar(venueId)
       const loSuyo = async () => {
         const plan = await getPlanState(venueId, { degradar: true, conBotones: true })
-        const { botones, obligacion, cobroAlVencer, planDeLaTarjeta, pagaDoce, mensajeDelCobro, cobroFallido } = plan
-        return { botones, obligacion, cobroAlVencer, planDeLaTarjeta, pagaDoce, mensajeDelCobro, cobroFallido }
+        const { botones, puedeElegirOtroPlan, obligacion, cobroAlVencer, planDeLaTarjeta, pagaDoce, mensajeDelCobro, cobroFallido } = plan
+        return { botones, puedeElegirOtroPlan, obligacion, cobroAlVencer, planDeLaTarjeta, pagaDoce, mensajeDelCobro, cobroFallido }
       }
       const sinCortesia = await loSuyo()
       expect(sinCortesia).toMatchObject(esperado)
@@ -2244,6 +2312,100 @@ describe('P6 · lo que se le cobra se ve, y se puede quitar', () => {
     const compra = jest.spyOn(compraHibrida, 'createHybridQuote').mockRejectedValueOnce(new Error('alto: sólo la cotización'))
     await expect(cotizarPlan(venueId, ids.staff, { planId: 'BASICO_2', intervalo: 'MONTHLY' })).rejects.toThrow('alto: sólo la cotización')
     expect(compra.mock.calls[0][2]).toEqual({ lines: [{ publicationId: expect.any(String) }] })
+  }, 60_000)
+})
+
+// Ensayo de la prueba final (H4): quien ya pagaba, estaba en prueba o tenía cortesía acababa en WhatsApp aunque la compra sí la dejaba.
+describe('H4 · «Elegir» otro plan: la compra se abre cuando el SERVIDOR la aceptaría', () => {
+  const vencida = async (v: string) => {
+    const sub = await suscripcionDelBasico(v, enDias(-1))
+    expect(await renovacionRechazada(sub)).toBe(true)
+    return sub
+  }
+  /** `rechazo`: con qué 409 la rechaza la regla de la compra; null, la deja pasar. */
+  it.each<[string, (v: string) => Promise<unknown>, boolean, string | null]>([
+    ['en Gratis, sin nada', async () => undefined, true, null],
+    ['en su prueba', v => local(v, 'PRUEBA', 'BASICO_2', -10, 20), true, null],
+    [
+      'en su prueba, con la tarjeta guardada',
+      async v => {
+        await local(v, 'PRUEBA', 'BASICO_2', -10, 20)
+        await tarjetaDelBasico(v)
+      },
+      true,
+      null,
+    ],
+    ['con una cortesía de las nuevas', v => local(v, 'CORTESIA', 'PREMIUM', -10, 20), true, null],
+    ['paga su Básico, al día', v => suscripcionDelBasico(v, enDias(20)), true, null],
+    ['ya quitó su tarjeta y le quedan días pagados', v => suscripcionDelBasico(v, enDias(20), enDias(20)), true, null],
+    [
+      'Stripe ya canceló su Básico pagado',
+      async v => stripeLaCancelo(await suscripcionDelBasico(v, enDias(20))),
+      false,
+      'PLAN_PAGADO_VIGENTE',
+    ],
+    ['con un prepago', v => local(v, 'PREPAGO', 'BASICO_2', -10, 20), false, 'PREPAGO_VIGENTE'],
+    // Lo que la regla deja pasar y aun así no se ofrece. La rechazada: la cotización pide pagar antes su factura (`hybridPurchase.planV2`).
+    ['mientras se cobra su renovación', v => suscripcionDelBasico(v, enDias(-1)), false, null],
+    [
+      'se le devolvió su cobro y le toca otro',
+      async v => renovacionDevuelta(await suscripcionDelBasico(v, enDias(-10)), enDias(20)),
+      false,
+      null,
+    ],
+    ['su renovación rechazada, con la factura abierta', vencida, false, null],
+    ['su renovación rechazada, y Stripe ya la canceló', async v => mockCanceladas.add(await vencida(v)), true, null],
+    [
+      'su renovación rechazada, y ella quitó su tarjeta',
+      async v => {
+        await vencida(v)
+        await quitarTarjeta(v, ids.staff)
+      },
+      true,
+      null,
+    ],
+  ])(
+    '%s',
+    async (_, sembrar, puede, rechazo) => {
+      const venueId = await negocio()
+      await sembrar(venueId)
+      expect((await getPlanState(venueId, { degradar: true, conBotones: true })).puedeElegirOtroPlan).toBe(puede)
+      // Lo que la compra reemplazaría de verdad (le pregunta a Stripe si sigue viva), y su regla.
+      const compra = jest.spyOn(compraHibrida, 'createHybridQuote').mockRejectedValueOnce(new Error('alto: sólo la cotización'))
+      await expect(cotizarPlan(venueId, ids.staff, { planId: 'BASICO_2', intervalo: 'YEARLY' })).rejects.toThrow('alto: sólo la cotización')
+      const { replaceSubscriptionIds } = compra.mock.calls[0][2] as { replaceSubscriptionIds?: string[] }
+      const laRegla = exigirQueSeCobreHoy(prisma, venueId, '', new Date(), replaceSubscriptionIds)
+      if (rechazo) await expect(laRegla).rejects.toMatchObject({ statusCode: 409, code: rechazo })
+      else await expect(laRegla).resolves.toBeUndefined()
+    },
+    60_000,
+  )
+
+  // El panel le dice «Primero resuelve el cobro que no pasó…» con esos dos botones: los dos tienen que estar, y quitarla tiene que bastar.
+  it('su renovación rechazada: no elige otro plan, y «Quitar tarjeta» lo resuelve en ese momento', async () => {
+    const venueId = await negocio()
+    await vencida(venueId)
+    const plan = () => getPlanState(venueId, { degradar: true, conBotones: true })
+    expect(await plan()).toMatchObject({
+      puedeElegirOtroPlan: false,
+      botones: ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'],
+      obligacion: { estado: 'FALLO' },
+    })
+    expect(await quitarTarjeta(venueId, ids.staff)).toMatchObject({ quitada: true })
+    const { puedeElegirOtroPlan, botones, obligacion } = await plan()
+    expect(puedeElegirOtroPlan).toBe(true)
+    expect(obligacion).toBeNull()
+    expect(botones).not.toContain('PAGAR_AHORA')
+  }, 60_000)
+
+  it('ya quitó su tarjeta y le quedan días: con tres toques a una función cerrada también sale «Sube a…»', async () => {
+    const venueId = await negocio()
+    await suscripcionDelBasico(venueId, enDias(20), enDias(20))
+    const cerrada = PREMIUM.features.find(f => !BASICO.features.includes(f) && f !== 'COMMISSIONS')!
+    await prisma.toqueDeFuncionCerrada.createMany({
+      data: [1, 2, 3].map(h => ({ venueId, featureCode: cerrada, createdAt: new Date(Date.now() - h * 3_600_000) })),
+    })
+    expect((await ver(venueId)).botones).toContain('SUBE_A')
   }, 60_000)
 })
 

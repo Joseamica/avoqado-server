@@ -148,6 +148,7 @@ describe('credit source verification', () => {
                   sourceCustomerId: 'cus_test',
                   amount: '150.00',
                   funded: '300.00',
+                  refunded: '0.00',
                   alreadyCredited: '0.00',
                   startsAt: new Date((now - 86400 * 10) * 1000).toISOString(),
                   endsAt: new Date((now + 86400 * 10) * 1000).toISOString(),

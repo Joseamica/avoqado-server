@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e",
-  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2 y hz:c222f6db:D4 y hz:c417f868:D1 y hz:bc31488e:D1)",
+  "sourceRef": "e23793d0332234247905245c98978847e5f4d47b",
+  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2 y hz:c222f6db:D4 y hz:c417f868:D1 y hz:bc31488e:D1 y hz:cf6cbc51:D5)",
   "pasos": [
     {
       "paso": 1,
@@ -37,19 +37,19 @@
     {
       "paso": 1,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 348,
+      "linea": 360,
       "cita": "{t('actions.create')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 112,
+      "linea": 120,
       "cita": "\"create\": \"Crear Paquete\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 392,
+      "linea": 342,
       "cita": "<FormLabel>{t('form.fields.name')}</FormLabel>"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 425,
+      "linea": 375,
       "cita": "<FormLabel>{t('form.fields.price')}</FormLabel>"
     },
     {
@@ -85,19 +85,19 @@
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 562,
+      "linea": 512,
       "cita": "<h3 className=\"font-medium text-sm\">{t('form.badgeTitle')}</h3>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 70,
+      "linea": 78,
       "cita": "\"badgeTitle\": \"Destacar este paquete (opcional)\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 566,
+      "linea": 516,
       "cita": "<Label htmlFor=\"credit-pack-badge-text\">{t('form.fields.badgeText')}</Label>"
     },
     {
@@ -109,49 +109,49 @@
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 116,
+      "linea": 49,
       "cita": "const BADGE_TEXT_MAX = 40"
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 570,
+      "linea": 520,
       "cita": "maxLength={BADGE_TEXT_MAX}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 53,
+      "linea": 54,
       "cita": "\"badgeText\": \"Más popular\""
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 579,
+      "linea": 529,
       "cita": "{CREDIT_PACK_BADGE_ICONS.map(name => {"
     },
     {
       "paso": 3,
       "archivo": "src/types/creditPack.ts",
-      "linea": 14,
+      "linea": 18,
       "cita": "export const CREDIT_PACK_BADGE_ICONS = ['star', 'tag', 'flame', 'heart', 'sparkles', 'trophy'] as const"
     },
     {
       "paso": 3,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 609,
+      "linea": 559,
       "cita": "<span>{t('form.badgePreview')}</span>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 73,
+      "linea": 81,
       "cita": "\"badgePreview\": \"Vista previa\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 630,
+      "linea": 580,
       "cita": "<h3 className=\"font-medium text-sm\">{t('form.fields.items')}</h3>"
     },
     {
@@ -163,19 +163,19 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 662,
-      "cita": "<FormLabel>{t('form.fields.product')}</FormLabel>"
+      "linea": 622,
+      "cita": "<FormLabel>{t('form.fields.usableFor')}</FormLabel>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 41,
-      "cita": "\"product\": \"Producto\","
+      "cita": "\"usableFor\": \"Se puede usar en\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 690,
+      "linea": 667,
       "cita": "<FormLabel>{t('form.fields.quantity')}</FormLabel>"
     },
     {
@@ -187,19 +187,19 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 636,
-      "cita": "onClick={() => append({ productId: '', quantity: 1, unlimited: false })}"
+      "linea": 586,
+      "cita": "onClick={() => append({ productIds: [], quantity: 1, unlimited: false })}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 40,
-      "cita": "\"addItem\": \"Agregar producto\","
+      "cita": "\"addItem\": \"Agregar otro renglón\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 723,
+      "linea": 708,
       "cita": "<FormLabel>{t('form.fields.unlimited')}</FormLabel>"
     },
     {
@@ -211,67 +211,73 @@
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 724,
+      "linea": 709,
       "cita": "<FormDescription>{t('form.unlimitedHelp')}</FormDescription>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 66,
+      "linea": 74,
       "cita": "\"unlimitedHelp\": \"Personal: sólo a nombre de quien lo compra, un lugar por clase\""
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 676,
+      "linea": 653,
       "cita": "{!ilimitado && ("
     },
     {
       "paso": 4,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 136,
-      "cita": "? { productId: item.productId, unlimited: true }"
+      "linea": 73,
+      "cita": "unlimited ? { productId, alsoProductIds, unlimited: true } : { productId, alsoProductIds, quantity, unlimited: false },"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 624,
+      "cita": "<MultiSelectCombobox"
     },
     {
       "paso": 5,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 359,
+      "linea": 309,
       "cita": "{mutation.isPending ? tCommon('saving') : t('actions.save')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 115,
+      "linea": 123,
       "cita": "\"save\": \"Guardar Cambios\","
     },
     {
       "paso": 5,
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 332,
+      "linea": 282,
       "cita": "title: isEditing ? t('toasts.updateSuccess') : t('toasts.createSuccess'),"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 189,
+      "linea": 200,
       "cita": "\"createSuccess\": \"Paquete de créditos creado exitosamente\","
     },
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 305,
+      "linea": 317,
       "cita": "<MoreHorizontal className=\"h-4 w-4\" />"
     },
     {
       "paso": 6,
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 310,
+      "linea": 322,
       "cita": "<DropdownMenuItem onClick={() => openEdit(row.original.id)} className=\"cursor-pointer\">"
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 113,
+      "linea": 121,
       "cita": "\"edit\": \"Editar\","
     }
   ],
@@ -289,27 +295,27 @@
     {
       "permiso": "creditPacks:create",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 345
+      "linea": 357
     },
     {
       "permiso": "creditPacks:create",
       "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
-      "linea": 76
+      "linea": 85
     },
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 309
+      "linea": 321
     },
     {
       "permiso": "creditPacks:update",
       "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
-      "linea": 80
+      "linea": 89
     },
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 413
+      "linea": 411
     }
   ],
   "plan": [],
@@ -323,47 +329,47 @@
     {
       "ruta": "Problema: regla del nombre",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 389
+      "linea": 339
     },
     {
       "ruta": "Problema: texto del nombre",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 56
+      "linea": 57
     },
     {
       "ruta": "Problema: regla del precio",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 420
+      "linea": 370
     },
     {
       "ruta": "Problema: texto del precio",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 57
+      "linea": 58
     },
     {
       "ruta": "Problema: regla del producto",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 659
+      "linea": 619
     },
     {
       "ruta": "Problema: texto del producto",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 60
+      "linea": 61
     },
     {
       "ruta": "Problema: el error trae la razón del SERVIDOR",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 340
+      "linea": 290
     },
     {
       "ruta": "Problema: texto por omisión",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 195
+      "linea": 206
     },
     {
       "ruta": "Problema: título del error",
       "archivo": "src/locales/es/common.json",
-      "linea": 574
+      "linea": 577
     },
     {
       "ruta": "D6: un error de red no dice si llegó; el panel repite solo lo que no crea (crear un paquete no se repite)",
@@ -373,42 +379,42 @@
     {
       "ruta": "Ilimitado: con un renglón Ilimitado, Días de Validez es obligatorio (regla)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 477
+      "linea": 427
     },
     {
       "ruta": "Ilimitado: texto debajo de Días de Validez",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 64
+      "linea": 65
     },
     {
       "ruta": "Ilimitado: el SERVIDOR exige la vigencia al crear",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 140
+      "linea": 228
     },
     {
       "ruta": "Ilimitado: un editor viejo no cambia los productos de un paquete con Ilimitado",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 289
+      "linea": 383
     },
     {
       "ruta": "Ilimitado: compras dicen «Ilimitado · vence el … · usó N»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 302
+      "linea": 300
     },
     {
       "ruta": "Ilimitado: compra reembolsada dice «Ilimitado · reembolsado»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 299
+      "linea": 297
     },
     {
       "ruta": "Ilimitado: texto de compras",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 231
+      "linea": 248
     },
     {
       "ruta": "Ilimitado: texto reembolsado",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 232
+      "linea": 249
     },
     {
       "ruta": "Ilimitado: ficha de la clienta con el mismo texto",
@@ -418,22 +424,22 @@
     {
       "ruta": "Ilimitado: faltas en la compra",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 336
+      "linea": 334
     },
     {
       "ruta": "Ilimitado: texto de faltas",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 236
+      "linea": 253
     },
     {
       "ruta": "Ilimitado: sin Ajustar Balance en un Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 321
+      "linea": 319
     },
     {
       "ruta": "Ilimitado: texto de Ajustar Balance",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 119
+      "linea": 127
     },
     {
       "ruta": "Ilimitado: textos del SERVIDOR que ve la clienta o el panel (personal, misma clase, nombre ligado, titular, ajuste, vigencia, panel actualizado)",
@@ -448,7 +454,7 @@
     {
       "ruta": "Destacado: la etiqueta sale arriba del paquete en la página de reservas (texto de ayuda)",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 71
+      "linea": 79
     },
     {
       "ruta": "Destacado: la página de reservas pinta la etiqueta con su ícono arriba del paquete; sin etiqueta no hay destacado",
@@ -458,87 +464,87 @@
     {
       "ruta": "Destacado: los nombres de los seis íconos",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 74
+      "linea": 82
     },
     {
       "ruta": "Destacado: sin etiqueta el ícono no se guarda",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 301
+      "linea": 251
     },
     {
       "ruta": "Destacado: tocar el ícono elegido lo quita; tocar otro lo cambia",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 593
+      "linea": 543
     },
     {
       "ruta": "Destacado: borrar la etiqueta y guardar quita el destacado (texto e ícono)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 318
+      "linea": 268
     },
     {
       "ruta": "Problema: los íconos se apagan mientras no hay etiqueta",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 590
+      "linea": 540
     },
     {
       "ruta": "Problema: texto «Escribe primero la etiqueta»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 72
+      "linea": 80
     },
     {
-      "ruta": "D5: cada producto del paquete debe aceptar paquetes y no estar borrado (caja)",
+      "ruta": "D5: a cada renglón le queda al menos una que acepta paquetes y no está borrada (caja)",
       "archivo": "avoqado-server/src/services/credits/paqueteVendible.ts",
-      "linea": 10
+      "linea": 19
     },
     {
-      "ruta": "D5: en línea (reservas, kiosco, Stripe) además deben estar disponibles",
+      "ruta": "D5: en línea (reservas, kiosco, Stripe) esa una además debe estar disponible",
       "archivo": "avoqado-server/src/services/credits/paqueteVendible.ts",
-      "linea": 18
+      "linea": 27
     },
     {
       "ruta": "D5: la página de reservas y el kiosco usan la regla en línea",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 133
+      "linea": 145
     },
     {
       "ruta": "D5: el pago en línea no se crea si no cumple",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 353
+      "linea": 377
     },
     {
       "ruta": "D5: la lista del panel manda qué clases lo frenan",
       "archivo": "avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts",
-      "linea": 36
+      "linea": 37
     },
     {
       "ruta": "D5: la caja de ANDROID no lo ofrece",
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt",
-      "linea": 190
+      "linea": 315
     },
     {
       "ruta": "Problema: «No se vende» en la lista, sólo si está a la venta",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 272
+      "linea": 284
     },
     {
       "ruta": "Problema: texto «No se vende»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 267
+      "linea": 284
     },
     {
       "ruta": "Problema: debajo de «No se vende» dice qué la frena",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 279
+      "linea": 291
     },
     {
       "ruta": "Problema: texto del detalle (incluye la clase borrada)",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 268
+      "linea": 285
     },
     {
-      "ruta": "Problema: quien ya lo compró no puede usar ese saldo en esa clase (reservas filtra los saldos)",
+      "ruta": "Problema: quien ya lo compró no puede reservar esa clase con ese saldo (reservas filtra los saldos)",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
-      "linea": 229
+      "linea": 251
     },
     {
       "ruta": "Antes de empezar: nombre del ajuste en la ficha",
@@ -551,49 +557,49 @@
       "linea": 863
     },
     {
-      "ruta": "Problema: «Sólo en caja» si una clase no está disponible",
+      "ruta": "Problema: «Sólo en caja» en la lista, si está a la venta y no dice «No se vende»",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 283
+      "linea": 295
     },
     {
       "ruta": "Problema: texto «Sólo en caja»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 271
+      "linea": 290
     },
     {
       "ruta": "Problema: texto del detalle de «Sólo en caja»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 272
+      "linea": 291
     },
     {
       "ruta": "Máximo por Cliente: vacío al editar se guarda como sin tope (null)",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 316
+      "linea": 266
     },
     {
       "ruta": "Máximo por Cliente: texto «déjalo vacío para no poner límite»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 63
+      "linea": 64
     },
     {
       "ruta": "Máximo por Cliente: el SERVIDOR acepta null al editar (quita el tope)",
       "archivo": "avoqado-server/src/schemas/dashboard/creditPack.schema.ts",
-      "linea": 146
+      "linea": 148
     },
     {
       "ruta": "Máximo por Cliente: editar escribe null y el paquete queda sin tope",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 371
+      "linea": 441
     },
     {
       "ruta": "Desde la primera clase: el interruptor sólo vale con días; sin días se guarda apagado",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 203
+      "linea": 275
     },
     {
       "ruta": "Desde la primera clase: editar el paquete escribe el interruptor en el paquete y no toca las compras ya hechas",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 370
+      "linea": 440
     },
     {
       "ruta": "Desde la primera clase: la compra nueva nace sin fecha y con sus días",
@@ -623,7 +629,7 @@
     {
       "ruta": "Desde la primera clase: el interruptor «Contar los días desde la primera clase reservada», debajo de Días de Validez",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 533
+      "linea": 483
     },
     {
       "ruta": "Desde la primera clase: el texto del interruptor",
@@ -633,137 +639,137 @@
     {
       "ruta": "Desde la primera clase: sin días de validez el interruptor sale apagado",
       "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
-      "linea": 547
+      "linea": 497
     },
     {
       "ruta": "Desde la primera clase: «Pon primero los días de validez»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 69
+      "linea": 77
     },
     {
       "ruta": "Desde la primera clase: «Usar otro crédito del paquete también los empieza»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 68
+      "linea": 76
     },
     {
       "ruta": "Desde la primera clase: en Compras, una compra sin estrenar dice «Empieza en su primera clase · N días»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 403
+      "linea": 401
     },
     {
       "ruta": "Desde la primera clase: el texto de la compra sin estrenar",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 222
+      "linea": 233
     },
     {
       "ruta": "Problema: «Ajustar Balance» también en una compra agotada que no ha vencido (hz:b32ef103:D3)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 280
+      "linea": 278
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): botón «Redimir» con permiso creditPacks:redeem",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 313
+      "linea": 311
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): «Cantidad a redimir», sólo si no es Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 594
+      "linea": 592
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): texto del campo",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 140
+      "linea": 148
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): el SERVIDOR pide creditPacks:redeem",
       "archivo": "avoqado-server/src/routes/dashboard/creditPack.routes.ts",
-      "linea": 59
+      "linea": 68
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): «Sólo quedan 2 créditos: no alcanzan…» y no descuenta ninguno",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 692
+      "linea": 812
     },
     {
       "ruta": "«¿Es otro?» (hz:16b4e757:D3): la ventana",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 651
+      "linea": 650
     },
     {
       "ruta": "«¿Es otro?»: su título",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 170
+      "linea": 178
     },
     {
       "ruta": "«¿Es otro?»: quién, cuántos y a qué hora",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 171
+      "linea": 179
     },
     {
       "ruta": "«¿Es otro?»: «Fue en otro de sus paquetes.»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 180
+      "linea": 188
     },
     {
       "ruta": "«¿Es otro?»: «No, ya quedó»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 184
+      "linea": 195
     },
     {
       "ruta": "«¿Es otro?»: «Sí, redimir otro»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 185
+      "linea": 196
     },
     {
       "ruta": "«¿Es otro?»: «Sí, hacer otro ajuste»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 186
+      "linea": 197
     },
     {
       "ruta": "«¿Es otro?»: el SERVIDOR no mueve nada y pregunta",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 227
+      "linea": 264
     },
     {
       "ruta": "«¿Es otro?»: las últimas 12 horas",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 81
+      "linea": 83
     },
     {
       "ruta": "«¿Es otro?»: también la reserva de hoy que ya descontó",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 184
+      "linea": 213
     },
     {
       "ruta": "«¿Es otro?»: «Antes ya se habían descontado … más.»",
       "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
-      "linea": 180
+      "linea": 209
     },
     {
       "ruta": "«No supimos si quedó…» al redimir",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 143
+      "linea": 151
     },
     {
       "ruta": "«No supimos si quedó…» al ajustar",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 152
+      "linea": 160
     },
     {
       "ruta": "«No supimos si quedó…» y era el último crédito: ese servicio ya no trae «Redimir»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 291
+      "linea": 289
     },
     {
       "ruta": "«No supimos si quedó…»: «Transacciones» dice la fecha y «Realizado por»",
       "archivo": "src/pages/CreditPacks/CreditPackTransactions.tsx",
-      "linea": 180
+      "linea": 181
     },
     {
       "ruta": "«Cambiar vencimiento» en ⋯ de Compras (activa, agotada o vencida; no reembolsada)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 413
+      "linea": 411
     },
     {
       "ruta": "«Cambiar vencimiento» en la ficha de la clienta › Créditos",
@@ -783,22 +789,22 @@
     {
       "ruta": "«Cambiar vencimiento»: «Sirve todo ese día.»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 157
+      "linea": 165
     },
     {
       "ruta": "«Cambiar vencimiento»: «Queda 1 reserva después de esa fecha. No se canceló.»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 165
+      "linea": 173
     },
     {
       "ruta": "«Cambiar vencimiento»: deja de contar desde la primera clase",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 159
+      "linea": 167
     },
     {
       "ruta": "«Cambiar vencimiento»: «No supimos si quedó»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 143
+      "linea": 175
     },
     {
       "ruta": "«Cambiar vencimiento»: otra persona la cambió, la ventana se cierra",
@@ -808,22 +814,22 @@
     {
       "ruta": "«Estado» › «Expirado» en Compras",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 250
+      "linea": 248
     },
     {
       "ruta": "La etiqueta «Expirado» de una compra vencida que aún tenía créditos",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 389
+      "linea": 387
     },
     {
       "ruta": "Varios estados a la vez en Compras (hz:c417f868:D1)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 109
+      "linea": 111
     },
     {
       "ruta": "«Buscar» en Compras le pregunta al SERVIDOR (hz:c417f868:D1)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 110
+      "linea": 112
     },
     {
       "ruta": "Varios tipos a la vez en Transacciones (hz:bc31488e:D1)",
@@ -843,7 +849,307 @@
     {
       "ruta": "«Expirado»: el SERVIDOR lo decide con la fecha",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 421
+      "linea": 493
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): debajo del renglón sale su total cuando sirve para varias",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 700
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): «8 en total, en cualquiera de estas 6.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 68
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): «de estos 6» si incluye algo que no es clase",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 69
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): Ilimitado, «Sin límite, en cualquiera de estas 6.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 70
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): al final sale «La clienta recibe: …»",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 728
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): «La clienta recibe: 8 en Ashtanga, Hatha y 4 más.»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 72
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): con varios renglones, el total va entre paréntesis",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 73
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): ese total suma la cantidad de cada renglón",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 178
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): enseña los tres primeros renglones",
+      "archivo": "src/pages/CreditPacks/contenidoDelPaquete.ts",
+      "linea": 31
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): y «…» si hay más",
+      "archivo": "src/pages/CreditPacks/contenidoDelPaquete.ts",
+      "linea": 38
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): con cuatro clases o más dice las dos primeras y cuántas más",
+      "archivo": "src/pages/CreditPacks/contenidoDelPaquete.ts",
+      "linea": 18
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): cada lugar que reserva gasta uno",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 2869
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): en una cita, cada servicio gasta uno por persona",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 1471
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): el saldo paga cualquiera de sus clases",
+      "archivo": "avoqado-server/src/services/reservation/creditRedemption.service.ts",
+      "linea": 361
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): al cancelar, cuánto regresa lo dice la política del negocio",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 1170
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): y regresa al mismo saldo",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 1294
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): la clienta ve un solo saldo, «Te quedan 5 clases»",
+      "archivo": "avoqado-booking-widget/src/components/CustomerPortal.tsx",
+      "linea": 1167
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): el texto «Te quedan 5 clases»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 672
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): «créditos» en vez de «clases» si incluye algo que no es clase",
+      "archivo": "avoqado-booking-widget/src/lib/palabras.ts",
+      "linea": 18
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): y abajo «Sirve para …»",
+      "archivo": "avoqado-booking-widget/src/components/CustomerPortal.tsx",
+      "linea": 1188
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): un solo renglón en Compras",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 293
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): un solo renglón en la ficha de la clienta",
+      "archivo": "src/pages/Customers/CustomerDetail.tsx",
+      "linea": 678
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): un solo renglón en el POS",
+      "archivo": "avoqado-server/src/services/mobile/creditPack.mobile.service.ts",
+      "linea": 387
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): «Hatha o Yin»; con cuatro o más, «Ashtanga, Hatha y 4 más»",
+      "archivo": "avoqado-server/src/services/credits/coberturaDelSaldo.ts",
+      "linea": 70
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): Transacciones dice la clase que pagó la reserva y cuándo es",
+      "archivo": "src/pages/CreditPacks/CreditPackTransactions.tsx",
+      "linea": 148
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): sin reserva (un canje a mano), los nombres juntos",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 718
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): la compra guarda su propia copia de las clases: editar el paquete no la cambia",
+      "archivo": "avoqado-server/src/services/credits/saldosDeLaCompra.ts",
+      "linea": 55
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): el panel manda todas las clases del renglón",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 73
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): el POS manda los renglones sólo si alguien los cambió",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/articles/presentation/ArticlesViewModel.kt",
+      "linea": 1063
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): desde el POS, con los renglones como estaban, se guarda lo demás",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 102
+    },
+    {
+      "ruta": "Total para varias clases (hz:cf6cbc51:D5): en el POS, el renglón enseña sólo una de sus clases",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/articles/presentation/creditpacks/CreditPackFormSheet.kt",
+      "linea": 424
+    },
+    {
+      "ruta": "Problema: «Este paquete sirve para varias clases: cámbialo en el panel actualizado.» (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 103
+    },
+    {
+      "ruta": "Problema: «Para guardar, quita “Yin” del paquete: ya no está disponible.» (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 81
+    },
+    {
+      "ruta": "Problema: sale sólo al crear o si se cambian los renglones",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 376
+    },
+    {
+      "ruta": "Problema: al cambiar sólo el nombre o el precio, el panel no manda los renglones",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 256
+    },
+    {
+      "ruta": "Problema: sin ningún renglón para varias clases, «Uno o mas productos no existen…», sin decir cuál (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 76
+    },
+    {
+      "ruta": "Problema: borrar una clase también la deja sin «Disponible»",
+      "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
+      "linea": 1278
+    },
+    {
+      "ruta": "Problema: lo que el paquete ya trae siempre se ve en «Se puede usar en» y se puede quitar",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 126
+    },
+    {
+      "ruta": "Problema: una clase que está en otro renglón sale en gris (hz:cf6cbc51:D5)",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 631
+    },
+    {
+      "ruta": "Problema: texto «Ya está en otro renglón»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 67
+    },
+    {
+      "ruta": "Problema: el bote de basura borra un renglón",
+      "archivo": "src/pages/CreditPacks/CreditPackForm.tsx",
+      "linea": 692
+    },
+    {
+      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): lo de una compra reembolsada ya no regresa al cancelar",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 1271
+    },
+    {
+      "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): sólo se ofrece con la cuenta abierta",
+      "archivo": "avoqado-booking-widget/src/components/BookingFlow.tsx",
+      "linea": 2492
+    },
+    {
+      "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): su cuenta nombra las que compró que hoy aceptan paquetes",
+      "archivo": "avoqado-server/src/services/public/customerPortal.public.service.ts",
+      "linea": 320
+    },
+    {
+      "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): la clase empieza después de que vence",
+      "archivo": "avoqado-booking-widget/src/lib/credits.ts",
+      "linea": 56
+    },
+    {
+      "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): pide más lugares de los que le quedan",
+      "archivo": "avoqado-booking-widget/src/lib/credits.ts",
+      "linea": 57
+    },
+    {
+      "ruta": "Problema: con más de un paquete, propone el que vence antes (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-booking-widget/src/lib/eleccionDePaquete.ts",
+      "linea": 90
+    },
+    {
+      "ruta": "Problema: «Cambiar» sale si hay más de una forma de pagarla",
+      "archivo": "avoqado-booking-widget/src/components/ConfirmarReserva.tsx",
+      "linea": 211
+    },
+    {
+      "ruta": "Problema: «El paquete cambió. Revísalo antes de pagar.», antes de abrir el pago",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 405
+    },
+    {
+      "ruta": "Problema: y la página vuelve a leer los paquetes",
+      "archivo": "avoqado-booking-widget/src/components/CustomerPortal.tsx",
+      "linea": 519
+    },
+    {
+      "ruta": "Problema: el botón «Comprar»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 307
+    },
+    {
+      "ruta": "Problema: hasta 100 entre todos los renglones (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 67
+    },
+    {
+      "ruta": "Problema: el tope",
+      "archivo": "avoqado-server/src/services/credits/coberturaDelSaldo.ts",
+      "linea": 8
+    },
+    {
+      "ruta": "Problema: «Sólo en caja» cuando nada de lo que acepta paquetes está disponible en un renglón (hz:cf6cbc51:D5)",
+      "archivo": "src/pages/CreditPacks/paqueteVendible.ts",
+      "linea": 17
+    },
+    {
+      "ruta": "Problema: «No se vende» cuando a un renglón no le queda ninguna que los acepte (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/credits/paqueteVendible.ts",
+      "linea": 48
+    },
+    {
+      "ruta": "«¿Es otro?» (hz:cf6cbc51:D5): lo hecho a mano dice de qué paquete salió",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 196
+    },
+    {
+      "ruta": "«¿Es otro?»: la reserva dice qué clase es",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 175
+    },
+    {
+      "ruta": "«¿Es otro?»: si todo salió de otro paquete, no dice cuántos quedan",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 234
+    },
+    {
+      "ruta": "«¿Es otro?»: «Quedan 7 de Ashtanga, Hatha y 4 más.», del paquete que se está usando",
+      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 675
+    },
+    {
+      "ruta": "«¿Es otro?»: el texto «Quedan 7 de …»",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 194
     }
   ],
   "aparato": {

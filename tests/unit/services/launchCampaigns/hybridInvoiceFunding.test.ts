@@ -48,16 +48,45 @@ describe('confirmed invoice funding in pesos', () => {
     ).toThrow()
     expect(() => invoiceFunding(invoice as any, [{ ...payment, amount_paid: 9000 } as any], [], '0')).toThrow()
   })
+  const cobro = (amount: number, devuelto = 0) => ({
+    ...payment,
+    amount_paid: amount,
+    payment: { type: 'charge', charge: { ...charge, amount, amount_refunded: devuelto } },
+  })
+  // B4 P6: con esto, y no con lo que también cubrió un crédito, se compara lo devuelto de una compra que no se entregó.
+  it.each<[string, object, object[], object[], string, { funded: string; refunded: string; settled: string }]>([
+    ['con tarjeta sola', {}, [cobro(10000)], [], '0', { funded: '100.00', refunded: '0.00', settled: '100.00' }],
+    [
+      'con crédito de su plan anterior',
+      { total: 7000 },
+      [cobro(7000, 7000)],
+      [],
+      '30',
+      { funded: '100.00', refunded: '70.00', settled: '70.00' },
+    ],
+    ['con saldo a favor', { starting_balance: -2000 }, [cobro(8000)], [], '0', { funded: '100.00', refunded: '0.00', settled: '80.00' }],
+    [
+      'con una nota de crédito: lo devuelto no baja lo que se cobró',
+      { post_payment_credit_notes_amount: 4000 },
+      [cobro(10000, 2500)],
+      [{ status: 'issued', post_payment_amount: 4000, refunds: [{ amount_refunded: 2500 }] }],
+      '0',
+      { funded: '100.00', refunded: '40.00', settled: '100.00' },
+    ],
+    ['sin pagar', { status: 'open' }, [cobro(10000)], [], '0', { funded: '0.00', refunded: '0.00', settled: '0.00' }],
+  ])('lo que se le cobró a su tarjeta: %s', (_caso, cambios, pagos, notas, credito, leido) => {
+    expect(invoiceFunding({ ...invoice, ...cambios } as any, pagos as any, notas as any, credito)).toEqual(leido)
+  })
   // B4 P6, medido en Stripe de prueba: lo que falta por menos de $10 no se cobra; la factura queda pagada y se suma al siguiente cobro.
   describe('lo que Stripe pasó al siguiente cobro', () => {
-    const cobro = (amount: number) => ({ ...payment, amount_paid: amount, payment: { type: 'charge', charge: { ...charge, amount } } })
     const renovacion = { ...invoice, total: 57884, starting_balance: -57500, ending_balance: 384 }
 
     it('cuenta como cubierto: una renovación con $575.00 a favor y una compra a la que su crédito le deja $0.01', () => {
-      expect(invoiceFunding(renovacion as any, [], [], '0')).toEqual({ funded: '578.84', refunded: '0.00' })
+      expect(invoiceFunding(renovacion as any, [], [], '0')).toEqual({ funded: '578.84', refunded: '0.00', settled: '0.00' })
       expect(invoiceFunding({ ...invoice, total: 1, ending_balance: 1 } as any, [], [], '578.83')).toEqual({
         funded: '578.84',
         refunded: '0.00',
+        settled: '0.00',
       })
     })
 

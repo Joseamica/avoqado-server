@@ -56,7 +56,7 @@ export function casoDeFacturaSinEntregar(
     expectedState: { texto: 'Una factura pagada respalda un plan', ...de },
     observedState: {
       texto:
-        'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o entrégale el plan. Si lo devuelves, cancela también su suscripción, de inmediato. Si después cambió de plan, revisa antes si su crédito paga el de hoy: devolverlo se lo apagaría.',
+        'Stripe cobró esta factura y hoy no respalda un plan: no se pudo entregar, o lo perdió por una devolución, una disputa o un crédito. Si sigue sin su plan, primero cancela su suscripción en Stripe, de inmediato, si no lo está. Luego revisa cuánto sigue con Avoqado: devuélvelo o dale una cortesía. Lo que pagó con crédito de su plan o función anterior sólo se le debe si eso ya no le da acceso; si todavía se lo da, no lo devuelvas y quita de Stripe el saldo a favor que le haya sobrado. El saldo a favor que ya tenía y usó aquí, regrésaselo. Si después cambió de plan, revisa antes si su crédito paga el de hoy: devolverlo se lo apagaría.',
       factura,
       problema,
     },
@@ -79,6 +79,50 @@ export function casoDeDevolucionFallida(
         'La devolución no se completó y el dinero volvió a Avoqado. Revisa en Stripe la disputa y las demás devoluciones antes de decidir cuánto falta devolver.',
       factura,
       devolucion: devolucion.id,
+    },
+  }
+}
+
+/** La disputa que Avoqado gana con la compra ya terminada: el dinero volvió y nadie más lo mira. Un caso por disputa. */
+export function casoDeDisputaGanada(
+  { venueId, compra, suscripcion, factura }: FacturaDelPlan,
+  disputa: { id: string; amount: number },
+): CasoNuevo {
+  return {
+    category: CATEGORIA_FACTURA_SIN_ENTREGAR,
+    key: `disputa-ganada:${disputa.id}`,
+    venueId,
+    amount: fromStripeAmount(disputa.amount).toFixed(2),
+    expectedState: { texto: 'Una factura pagada respalda un plan', compra, suscripcion },
+    observedState: {
+      texto:
+        'Avoqado ganó la disputa y ese dinero volvió, pero su compra ya había terminado: hoy no respalda un plan. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o dale una cortesía.',
+      factura,
+      disputa: disputa.id,
+    },
+  }
+}
+
+/**
+ * El saldo a favor que sobró de un cambio de plan o de funciones y cuyo pago ya no tiene Avoqado: su importe es justo lo que hay que
+ * quitar. Un caso por cada estado del saldo (su `ultimo` id).
+ */
+export function casoDeSaldoSinRespaldo(
+  venueId: string,
+  cliente: string,
+  { nominal, valid, ultimo }: { nominal: Prisma.Decimal; valid: Prisma.Decimal; ultimo?: string },
+): CasoNuevo {
+  return {
+    category: CATEGORIA_FACTURA_SIN_ENTREGAR,
+    key: `saldo-sin-respaldo:${ultimo}`,
+    venueId,
+    amount: nominal.sub(valid).toFixed(2),
+    expectedState: { texto: 'Su saldo a favor en Stripe viene de un pago que sigue con Avoqado' },
+    observedState: {
+      texto:
+        'Le sobró saldo a favor al cambiar de plan o de funciones, y el pago de donde salió ya se devolvió o está en disputa. Quítale de su saldo en Stripe, en la página de su cliente, el importe de este caso, antes de su siguiente cobro: si se queda, ese cobro no le da lo que contrató y no puede contratar nada más. No cierres el caso antes de quitárselo. Si ya se quedó sin lo que contrató, cancela además en Stripe la suscripción de lo que perdió y avísale, para que vuelva a contratar. Si su saldo en Stripe ya no es el que dice este caso, no le quites nada y ciérralo: lo que falte por quitarle saldrá en un caso más nuevo. Si era una disputa y Avoqado la gana, regrésaselo.',
+      cliente,
+      saldoAFavor: nominal.toFixed(2),
     },
   }
 }

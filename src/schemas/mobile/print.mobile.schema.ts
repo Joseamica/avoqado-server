@@ -97,6 +97,47 @@ export const impresoraObservadaSchema = z.object({
   query: z.object({}).passthrough().optional(),
 })
 
+/**
+ * PUT /mobile/venues/:venueId/kitchen-pending — la lista COMPLETA de comandas que este aparato todavía debe (hz:ffa5d034:D3).
+ * Sin `.strict()`: si una app futura manda un campo de más, se ignora; rechazar la lista dejaría al gerente sin aviso.
+ * `ageSeconds` = hace cuánto falló: la hora la calcula el SERVIDOR, así un aparato con el reloj mal puesto no miente.
+ */
+export const kitchenPendingSchema = z.object({
+  body: z.object({
+    deviceId: z.string().min(1, 'El dispositivo es requerido').max(128, 'Máximo 128 caracteres'),
+    rev: z
+      .number({ message: 'Revisión inválida' })
+      .int('La revisión debe ser un entero')
+      .positive('La revisión debe ser mayor a 0')
+      .max(Number.MAX_SAFE_INTEGER, 'Revisión inválida'),
+    stations: z
+      .array(
+        z.object({
+          station: z.string().min(1, 'La estación es requerida').max(120, 'Máximo 120 caracteres'),
+          total: z.number().int().min(1, 'Mínimo 1').max(100_000, 'Demasiadas comandas'),
+          cause: z.string().max(500, 'Máximo 500 caracteres').nullable().optional(),
+          tickets: z
+            .array(
+              z.object({
+                orderNumber: z.string().max(120, 'Máximo 120 caracteres'),
+                place: z.string().max(120, 'Máximo 120 caracteres').nullable().optional(),
+                ageSeconds: z.number().int('La edad debe ser un entero'),
+                items: z
+                  .array(z.object({ name: z.string().max(200, 'Máximo 200 caracteres'), quantity: z.number() }))
+                  .max(30, 'Máximo 30 productos por comanda'),
+              }),
+            )
+            .min(1, 'Envía al menos una comanda')
+            .max(20, 'Máximo 20 comandas por estación'),
+        }),
+      )
+      .max(20, 'Máximo 20 estaciones'),
+  }),
+  params: z.object({ venueId: z.string().min(1, 'La sucursal es requerida') }).passthrough(),
+  query: z.object({}).passthrough().optional(),
+})
+
+export type KitchenPendingInput = z.infer<typeof kitchenPendingSchema>['body']
 export type ImpresoraObservadaInput = z.infer<typeof impresoraObservadaSchema>['body']
 export type SyncPrintJobsInput = z.infer<typeof syncPrintJobsSchema>['body']
 export type GatewayHeartbeatInput = z.infer<typeof gatewayHeartbeatSchema>['body']

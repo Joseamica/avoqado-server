@@ -21,6 +21,7 @@ import { prepareExchangeInTx, finishExchangeInTx, type ExchangeTxOutcome, type E
 import { ExchangeGenerationChanged, type ExchangeSettleTxInput } from '../exchanges/exchangeSettle'
 import { ExchangeError } from '../exchanges/exchangeErrors'
 import { rechazarLlaveDeCambio, WHERE_NO_ES_CUENTA_APARTADA_DE_CAMBIO } from '../exchanges/exchangeMarks'
+import { esLlaveDeRonda } from './llaveDeRonda'
 import { candadoDeLaLlave, rechazarSiLaLlaveSeCerroEnTx } from './pagarDespuesLlave'
 import type { ExchangeTxInput } from '../exchanges/exchange.service'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
@@ -876,6 +877,8 @@ export interface OrderDetailResponse {
     createdAt: Date
     isCortesia: boolean
     cortesiaReason: string | null
+    /** hz:97e5caff:D4 (aditivo): se agregó a la cuenta de una cita desde el POS y todavía se puede cancelar (`voidOrderItem`). */
+    sePuedeCancelar?: boolean
   }>
   payments: Array<{
     id: string
@@ -4127,6 +4130,10 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   // Rappi 2b: un pedido con repartidor propio en efectivo debe además propina y tarifa de Rappi (null en todo lo demás). Una venta ya
   // cerrada no vuelve a pedir nada a la caja (Codex código r1 #5): si se saldó con otro medio, la tarifa la concilia el gerente.
   const reparto = esVentaCerrada(flattenedOrder.paymentStatus) ? null : saldoDeCobroDeReparto(flattenedOrder, completados)
+  const aceptaProductos =
+    esCuentaDeUnaLlegada(flattenedOrder) &&
+    !esVentaCerrada(flattenedOrder.paymentStatus) &&
+    !ALIVE_ORDER_EXCLUDED_STATUSES.includes(flattenedOrder.status)
 
   return {
     id: flattenedOrder.id,
@@ -4229,6 +4236,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       sentToKitchenAt: item.sentToKitchenAt ?? null,
       isCortesia: item.isCortesia ?? false,
       cortesiaReason: item.cortesiaReason ?? null,
+      sePuedeCancelar: aceptaProductos && esLlaveDeRonda(item.externalId) && !item.orderPromotionId,
     })),
     payments: (flattenedOrder.payments || [])
       .filter((p: any) => !esAnticipoEnLinea(p))
@@ -4272,10 +4280,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // D39 (Codex r1 #1): «Pagar después» elegido a propósito (`Order.payLater`). Sin mesa no basta: una importada o de plataforma tampoco
     // tiene. El POS ofrece «Recompensas» en Pedidos sólo con `true`. Aditivo: una app vieja lo ignora; null = no se sabe.
     payLater: flattenedOrder.payLater ?? null,
-    aceptaProductos:
-      esCuentaDeUnaLlegada(flattenedOrder) &&
-      !esVentaCerrada(flattenedOrder.paymentStatus) &&
-      !ALIVE_ORDER_EXCLUDED_STATUSES.includes(flattenedOrder.status),
+    aceptaProductos,
     externalId: flattenedOrder.externalId ?? null,
   }
 }
@@ -7308,6 +7313,10 @@ export async function registrarAbonoEnTx(
     // saldo es un cobro NUEVO»); hoy es el único que llega con el tender ya resuelto (`resuelto`). Inalcanzable hoy —el cobro con
     // saldo rechaza las ventas con vales—, pero falla CERRADO como antes del núcleo compartido.
     dineroCapturado: !cobroNuevo && !cobroConSaldo,
+    paraElCaso: {
+      cobrado: new Prisma.Decimal(efectivoFisicoCents(amount, tip, redondeoPedido)).dividedBy(100),
+      metodoDePago: effectiveMethod,
+    },
   })
   // Order ya está bloqueada (arriba, antes del punto de la llave): lo siguiente conserva Order → Payment (si aplica) → Shift.
   // 🔴 Founder 1-dic «Sí, como Toast» (hz:52819893:D10; antes «B», hz:3642d917:D6): NINGÚN rechazo en vivo se recuerda por llave, ni

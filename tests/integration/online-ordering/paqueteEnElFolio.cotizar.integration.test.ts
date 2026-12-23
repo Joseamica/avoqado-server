@@ -62,6 +62,9 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
   const noVendibles: Record<string, string> = {}
   /** Paquetes cuyas claves SAT salen de la categoría o del giro: su id y lo que debe traer su foto. */
   const claveResuelta: Record<string, [string, { satProductKey: string; satUnitKey: string }]> = {}
+  /** hz:cf6cbc51:D5: paquetes con un renglón que sirve para varias, y las clases de ellos que mira una prueba. */
+  const paraVarias: Record<string, string> = {}
+  const clases: Record<string, string> = {}
   let sesion: string
 
   const app = express()
@@ -146,7 +149,13 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     const servicioDesactivado = await clase('servicio-desactivado', { type: 'APPOINTMENTS_SERVICE', active: false })
     const eventoDesactivado = await clase('evento-desactivado', { type: 'EVENT', active: false })
     const cafeAgotado = await clase('cafe-agotado', { type: 'FOOD_AND_BEV', active: false })
-    const paquete = (data: Partial<Prisma.CreditPackUncheckedCreateInput> & { productos?: string[] } = {}, venue: string = venueId!) => {
+    const exentaApagada = await clase('exenta-apagada', { ivaTratamiento: 'EXENTO', active: false })
+    Object.assign(clases, { yoga, desactivada, yin: await clase('yin'), prenatal: await clase('prenatal') })
+    /** `productos`: un renglón por cada uno; si es una lista, ese renglón sirve para todas (la primera va en `productId`). */
+    const paquete = (
+      data: Partial<Prisma.CreditPackUncheckedCreateInput> & { productos?: (string | string[])[] } = {},
+      venue: string = venueId!,
+    ) => {
       const { productos = [yoga], ...resto } = data
       return prisma.creditPack
         .create({
@@ -155,7 +164,12 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
             name: '10 clases',
             price: new Prisma.Decimal(1000),
             validityDays: 30,
-            items: { create: productos.map(productId => ({ productId, quantity: 10 })) },
+            items: {
+              create: productos.map(p => {
+                const [productId, ...otras] = [p].flat()
+                return { productId, quantity: 10, alsoCovers: { create: otras.map(id => ({ productId: id })) } }
+              }),
+            },
             ...resto,
           },
           select: { id: true },
@@ -194,6 +208,14 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     noVendibles['uno de sus servicios está desactivado'] = await paquete({ productos: [yoga, servicioDesactivado] })
     noVendibles['uno de sus eventos está desactivado'] = await paquete({ productos: [yoga, eventoDesactivado] })
     conCafeAgotado = await paquete({ productos: [yoga, cafeAgotado] })
+    noVendibles['ninguna de las clases de un renglón se puede usar'] = await paquete({
+      productos: [yoga, [desactivada, sinCreditos, archivada]],
+    })
+    paraVarias.unRenglon = await paquete({ productos: [[yoga, clases.yin, desactivada]] })
+    paraVarias.dosRenglones = await paquete({ productos: [[yoga, clases.yin], pilates] })
+    paraVarias.conExenta = await paquete({ productos: [[yoga, exenta]] })
+    paraVarias.conExentaApagada = await paquete({ productos: [[yoga, exentaApagada]] })
+    paraVarias.conCafeAgotado = await paquete({ productos: [[desactivada, cafeAgotado]] })
 
     customerId = (await prisma.customer.create({ data: { venueId, phone: TELEFONO, firstName: 'Ana' }, select: { id: true } })).id
     // La sesión que deja «Entrar» con el teléfono probado por WhatsApp.
@@ -334,6 +356,7 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     'una de sus clases está desactivada',
     'uno de sus servicios está desactivado',
     'uno de sus eventos está desactivado',
+    'ninguna de las clases de un renglón se puede usar',
   ])('paquete %s → PACK_UNAVAILABLE en su renglón', async caso => {
     const q = await quoteCart(
       venueId!,
@@ -355,6 +378,58 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     expect((await getPublicMenu(venueId!)).paquetes?.map(p => p.id)).toContain(conCafeAgotado)
     // La lista de reservas sí pide todo activo (hz:3a184f5b:D5): son dos reglas a propósito.
     expect((await getAvailablePacks(venueId!)).map(p => p.id)).not.toContain(conCafeAgotado)
+  })
+
+  // hz:cf6cbc51:D5: un renglón que sirve para varias clases, con un solo total.
+  it('tienda: la cotización dice para qué sirve, y si la DUEÑA cambia Yin por Prenatal al mismo precio, la lista cambia', async () => {
+    const cotizado = async (creditPackId: string) => (await cotizarPorLaRuta([{ creditPackId, quantity: 1 }])).body.data.packs[0]
+    const visto = await cotizado(paraVarias.unRenglon)
+    // Sólo las que hoy se pueden usar, por su nombre.
+    expect(visto.packContents).toEqual({ sessions: 10, unlimited: false, validityDays: 30, goodFor: ['Clase yin', 'Clase yoga'] })
+    // Con otro renglón no va: «20 sesiones · sirve para Yin y Yoga» sería falso para las 10 de Pilates.
+    expect((await cotizado(paraVarias.dosRenglones)).packContents).toEqual({ sessions: 20, unlimited: false, validityDays: 30 })
+
+    await prisma.creditPackItemProduct.updateMany({
+      where: { productId: clases.yin, creditPackItem: { creditPackId: paraVarias.unRenglon } },
+      data: { productId: clases.prenatal },
+    })
+    await prisma.onlineOrderingSettings.update({ where: { venueId: venueId! }, data: { lastToPayPollAt: new Date() } })
+    const r = await request(app)
+      .post(`/venues/${SLUG}/ordering/orders`)
+      .set('Authorization', `Bearer ${sesion}`)
+      .set('Idempotency-Key', randomUUID().replace(/-/g, ''))
+      .send({
+        items: [{ creditPackId: paraVarias.unRenglon, quantity: 1, packVersion: visto.packVersion }],
+        paymentMode: 'PAY_AT_PICKUP',
+        expectedTotal: '1000.00',
+        customer: { name: 'Ana' },
+      })
+    // El precio es el mismo: lo que le dice a la ALUMNA qué cambió es la lista.
+    expect(r.body).toMatchObject({
+      code: 'PACK_CHANGED',
+      details: { quote: { total: 1000, packs: [{ packContents: { goodFor: ['Clase prenatal', 'Clase yoga'] } }] } },
+    })
+  })
+
+  it('tienda: la foto con que se vende lleva TODAS las clases del renglón, también la que hoy está apagada', async () => {
+    const q = await quoteCart(venueId!, [{ creditPackId: paraVarias.dosRenglones, quantity: 1 }], { customerId })
+    const factura = { quantity: 10, satProductKey: '86132000', satUnitKey: 'E48', ivaTratamiento: 'IVA_16' }
+    expect(q.packs[0].snapshot.items.find(i => i.productId === clases.yoga)).toEqual({
+      productId: clases.yoga,
+      ...factura,
+      alsoProductIds: [clases.yin],
+    })
+    const conApagada = await quoteCart(venueId!, [{ creditPackId: paraVarias.unRenglon, quantity: 1 }], { customerId })
+    expect(conApagada.packs[0].snapshot.items[0].alsoProductIds).toContain(clases.desactivada)
+  })
+
+  it('tienda: una clase ADICIONAL con otro IVA no se vende; un producto común agotado sí', async () => {
+    const cotizar = (creditPackId: string) => quoteCart(venueId!, [{ creditPackId, quantity: 1 }], { customerId })
+    for (const caso of ['conExenta', 'conExentaApagada']) {
+      expect((await cotizar(paraVarias[caso])).issues.map(i => i.code)).toEqual(['PACK_UNAVAILABLE'])
+    }
+    // Su clase está desactivada; el café agotado (apagado por un rato) lo mantiene a la venta, y es lo único que nombra.
+    expect(await cotizar(paraVarias.conCafeAgotado)).toMatchObject({ ok: true, issues: [], packs: [{ goodFor: ['Clase cafe-agotado'] }] })
   })
 
   it('el mismo paquete dos veces → PACK_DUPLICATE en el segundo renglón (lineIndex 2)', async () => {

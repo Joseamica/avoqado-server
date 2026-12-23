@@ -77,6 +77,7 @@ jest.mock('@/services/stripe.service', () => ({
     },
   },
   createPlanSetupIntent: jest.fn(async () => 'seti_secret'),
+  guardarLaTarjetaConQuePague: jest.fn(async () => undefined),
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
 }))
@@ -112,7 +113,7 @@ jest.mock('@/services/billing/planOffer', () => {
     versionQueCobra: (...a: unknown[]) => (mockVigente ? Promise.resolve(mockVigente) : actual.versionQueCobra(...a)),
   }
 })
-import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
+import { conCandadoDeLaEntrega, reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import emailService from '@/services/email.service'
 import { getPlanState } from '@/services/dashboard/planState.service'
 import { fechaCorta } from '@/services/depositos/depositos.service'
@@ -138,13 +139,13 @@ import {
   cerrarCompraVencidaDeApunte,
   provisionHybridPurchase,
 } from '@/services/launchCampaigns/hybridProvision.service'
-import { acceptHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
+import { acceptHybridQuote, createHybridQuote, hybridPurchaseView } from '@/services/launchCampaigns/hybridPurchase.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { olvidarRepartos } from '@/services/access/repartosDeLaOferta'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
 import { crearContratoLocal, sincronizarTierDelNegocio, type NuevoContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
-import { abrirCasoDeCompraPagadaSinEntregar, barrerNegocio } from '@/services/planesLibres/barrido.service'
+import { abrirCasoDeCompraPagadaSinEntregar, barrerNegocio, terminarCompraSinEntregar } from '@/services/planesLibres/barrido.service'
 import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import { getVenueSubscriptions } from '@/services/superadmin/subscription.service'
 import { handleStripeWebhookEvent, replayStripeWebhookEvent } from '@/services/stripe.webhook.service'
@@ -182,6 +183,7 @@ afterAll(async () => {
     await tx.hybridPaymentPeriod.deleteMany({ where: { venueId: { in: ids.venues } } })
     await tx.hybridBillingOperation.deleteMany({ where: { purchaseId: { in: ids.purchases } } })
     await tx.hybridCreditAllocation.deleteMany({ where: { purchaseId: { in: ids.purchases } } })
+    await tx.hybridRedemption.deleteMany({ where: { purchaseId: { in: ids.purchases } } })
     await tx.hybridContract.deleteMany({ where: { venueId: { in: ids.venues } } })
     await tx.hybridPurchase.deleteMany({ where: { id: { in: ids.purchases } } })
     await tx.hybridOfferPublication.deleteMany({ where: { id: { in: ids.publications } } })
@@ -282,6 +284,7 @@ async function compraDeBasico(
     replaces?: string[]
     /** Ola r13 (A): una compra híbrida CLÁSICA (funciones sueltas, sin plan): su contrato no trae `planId`. */
     clasica?: boolean
+    centavos?: number
   } = {},
 ) {
   const funciones = o.funciones ?? BASICO
@@ -289,7 +292,7 @@ async function compraDeBasico(
   const ahora = Math.floor(Date.now() / 1000)
   const inicio = o.inicio ?? ahora
   const fin = o.fin ?? inicio + (o.anual ? 365 : 30) * 86400
-  const centavos = o.anual ? 578840 : 57884
+  const centavos = o.centavos ?? (o.anual ? 578840 : 57884)
   const terms = {
     currency: 'MXN',
     interval: o.anual ? 'YEARLY' : 'MONTHLY',
@@ -1282,6 +1285,16 @@ describe('(ola r10, A2) la factura pagada sin cubrir: una sola regla', () => {
     })
     await abrirCasoDeCompraPagadaSinEntregar(venueId, c.purchaseId, 'PRUEBA')
     expect(await casos(venueId)).toEqual([])
+
+    // (B4 P6) Hasta aquí Stripe no la dejaba cancelar: cuando ya deja, la vuelta siguiente la cancela una vez y la termina, sin caso.
+    const { subscriptions: enStripe } = jest.requireMock('@/services/stripe.service').stripe
+    const cancel = jest.fn(async () => Object.assign(c.sub, { status: 'canceled' }))
+    enStripe.cancel = cancel
+    const vuelta = await reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+    delete enStripe.cancel
+    expect(vuelta).toEqual({ status: 'CANCELLED' })
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(await casos(venueId)).toEqual([])
   }, 60_000)
 
   it('(B4 P6) pierde el crédito con que se pagó una parte: UN caso por lo que sigue pagado; el mismo aviso otra vez, ninguno más', async () => {
@@ -1844,8 +1857,35 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   const GRANDE_P6 = `P6G${Date.now() % 1_000_000_000}`
   const { stripe } = jest.requireMock('@/services/stripe.service')
   const deAntes = { ...stripe }
-  /** Lo que el cliente debe (positivo) o tiene a favor (negativo), en centavos. */
-  const saldos = new Map<string, number>()
+  /** El libro del saldo de cada cliente, del movimiento más nuevo al más viejo, como lo da Stripe. En centavos: negativo, a su favor. */
+  const libros = new Map<string, any[]>()
+  const leerLibro = jest.fn(async (customer: string) => ({ has_more: false, data: libros.get(customer) ?? [] }))
+  const saldo = (customer: string): number => libros.get(customer)?.[0].ending_balance ?? 0
+  const apuntar = (customer: string, type: string, amount: number, invoice: string | null = null) => {
+    const movimiento = { id: unico('cbtxn'), customer, currency: 'mxn', type, amount, ending_balance: saldo(customer) + amount, invoice }
+    libros.set(customer, [movimiento, ...(libros.get(customer) ?? [])])
+  }
+  /**
+   * Stripe cobra una factura y apunta lo que le movió al saldo (medido en Stripe de prueba: c21, c22 y c31). La primera de una compra deja
+   * UN movimiento por todo: `applied_to_invoice`, también cuando a ella le sobra (negativo), o `invoice_too_small` si queda debiendo. En
+   * una renovación, lo que le falta va aparte y antes de gastar su saldo.
+   */
+  const cobrar = (customer: string, invoice: string, total: number, esRenovacion = false) => {
+    const habia = saldo(customer)
+    const cobro = habia + total >= 1000 ? habia + total : 0
+    const queda = habia + total - cobro
+    if (esRenovacion && habia < 0 && queda > 0) {
+      apuntar(customer, 'invoice_too_small', queda, invoice)
+      apuntar(customer, 'applied_to_invoice', -habia, invoice)
+    } else if (queda !== habia) apuntar(customer, queda > 0 ? 'invoice_too_small' : 'applied_to_invoice', queda - habia, invoice)
+    return { total, amount_due: cobro, amount_paid: cobro, starting_balance: habia, ending_balance: queda }
+  }
+  /** Lo que esa factura le cobró a la tarjeta; con $0, ningún cargo. */
+  const conTarjeta = (key: string, amount: number) => {
+    const charge = { id: `ch_${key}`, amount, amount_refunded: 0, currency: 'mxn', paid: true, disputed: false }
+    payments.set(`in_${key}`, amount ? [{ status: 'paid', currency: 'mxn', amount_paid: amount, payment: { type: 'charge', charge } }] : [])
+    return charge
+  }
   const precios = new Map<string, { centavos: number; dias: number }>()
   const actualizar = jest.fn(async (id: string, cambio: object) => Object.assign(subscriptions.get(id), cambio))
   const cancelar = jest.fn(async (id: string) => Object.assign(subscriptions.get(id), { status: 'canceled' }))
@@ -1864,9 +1904,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     const start = Math.floor(Date.now() / 1000) - 5
     const period = { start, end: start + dias * 86400 }
     const credito = params.add_invoice_items?.[0].price_data.unit_amount ?? 0
-    const debia = saldos.get(params.customer) ?? 0
-    const porCobrar = centavos + credito + debia
-    const cobro = porCobrar >= 1000 ? porCobrar : 0
+    const montos = cobrar(params.customer, `in_${key}`, centavos + credito)
     const renglon = (id: string, amount: number, parent: object) => ({
       id,
       amount,
@@ -1881,12 +1919,8 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       parent: { subscription_details: { subscription: `sub_${key}` } },
       status: 'paid',
       currency: 'mxn',
-      total: centavos + credito,
-      amount_due: cobro,
-      amount_paid: cobro,
+      ...montos,
       amount_remaining: 0,
-      starting_balance: debia,
-      ending_balance: porCobrar - cobro,
       post_payment_credit_notes_amount: 0,
       lines: {
         has_more: false,
@@ -1896,8 +1930,6 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         ],
       },
     }
-    const cargo = { id: `ch_${key}`, amount: cobro, amount_refunded: 0, currency: 'mxn', paid: true, disputed: false }
-    const pago = { status: 'paid', currency: 'mxn', amount_paid: cobro, payment: { type: 'charge', charge: cargo } }
     const sub = {
       id: `sub_${key}`,
       customer: params.customer,
@@ -1906,17 +1938,16 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       metadata: params.metadata,
       schedule: null,
       cancel_at: null,
-      default_payment_method: cobro ? `pm_${key}` : null,
+      default_payment_method: montos.amount_paid ? `pm_${key}` : null,
       items: {
         has_more: false,
         data: [{ id: `si_${key}`, price: { id: price }, quantity: 1, current_period_start: period.start, current_period_end: period.end }],
       },
       latest_invoice: factura,
     }
-    saldos.set(params.customer, porCobrar - cobro)
     subscriptions.set(sub.id, sub)
     invoices.set(factura.id, factura)
-    payments.set(factura.id, cobro ? [pago] : [])
+    conTarjeta(key, montos.amount_paid)
     return sub
   }
 
@@ -2027,7 +2058,11 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
             },
           }),
       },
-      customers: { ...deAntes.customers, retrieve: async (id: string) => ({ id, balance: saldos.get(id) ?? 0 }) },
+      customers: {
+        ...deAntes.customers,
+        retrieve: async (id: string) => ({ id, balance: saldo(id) }),
+        listBalanceTransactions: leerLibro,
+      },
       checkout: { sessions: { list: async () => ({ data: [], has_more: false }) } },
     })
     process.env.HYBRID_BILLING_ENABLED = 'true'
@@ -2051,6 +2086,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   beforeEach(() => {
     actualizar.mockClear()
     cancelar.mockClear()
+    leerLibro.mockClear()
   })
 
   /** Un negocio con su cliente en Stripe. */
@@ -2061,17 +2097,40 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     const vivas = () => [...subscriptions.values()].filter(s => s.customer === customer && s.status === 'active').map(s => s.id)
     return { venueId, customer, vivas }
   }
-  /** La cotización de «Pagar con tarjeta», su aceptación y su suscripción en Stripe; la entrega se pide aparte. */
-  const comprar = async (venueId: string, planId: string, intervalo: 'MONTHLY' | 'YEARLY' = 'MONTHLY') => {
-    const { id, quoteHash, quote, aviso, paymentCard } = await cotizarPlan(venueId, quien, { planId, intervalo })
+  /** Acepta su cotización y abre su suscripción en Stripe; la entrega se pide aparte. */
+  const aceptar = async (venueId: string, { id, quoteHash, quote, aviso, paymentCard }: Awaited<ReturnType<typeof cotizarPlan>>) => {
     ids.purchases.push(id)
     await acceptHybridQuote(venueId, quien, id, { quoteHash, clientKey: id })
     await provisionHybridPurchase(venueId, id)
     const compra = await prisma.hybridPurchase.findUniqueOrThrow({ where: { id } })
     const [sub, factura] = [subscriptions.get(compra.stripeSubscriptionId!), invoices.get(compra.initialInvoiceId!)]
-    return { id, quote, aviso, paymentCard, sub, factura, entregar: () => reconcileHybridInvoice(venueId, id, factura.id) }
+    const entregar = () => reconcileHybridInvoice(venueId, id, factura.id)
+    return { id, quote: quote as unknown as { credit: string }, aviso, paymentCard, sub, factura, entregar }
   }
+  /** «Pagar con tarjeta»: su cotización, y la acepta. */
+  const comprar = async (venueId: string, planId: string, intervalo: 'MONTHLY' | 'YEARLY' = 'MONTHLY') =>
+    aceptar(venueId, await cotizarPlan(venueId, quien, { planId, intervalo }))
   const pagoDe = (factura: { id: string }) => prisma.hybridPaymentPeriod.findUniqueOrThrow({ where: { stripeInvoiceId: factura.id } })
+  const casos = (venueId: string) =>
+    prisma.moneyAnomaly.findMany({
+      where: { venueId },
+      select: { category: true, stripeEventId: true, amount: true },
+      orderBy: { detectedAt: 'asc' },
+      take: 5,
+    })
+  const MINUTO = 60_000
+  const HORA = 60 * MINUTO
+  /** Una vuelta del conciliador sólo con estas compras, en orden y vencidas hace `vencioHace` (las demás de este archivo, después). */
+  const otraVuelta = async (vencioHace: number, ...compras: string[]) => {
+    const manana = new Date(Date.now() + DIA)
+    await prisma.hybridPurchase.updateMany({ where: { id: { in: ids.purchases } }, data: { nextAttemptAt: manana } })
+    for (const [orden, id] of compras.entries()) {
+      const data = { paymentExpiresAt: new Date(Date.now() - vencioHace), nextAttemptAt: new Date(orden) }
+      await prisma.hybridPurchase.update({ where: { id }, data })
+    }
+    await reconcileHybridBatch()
+    return prisma.hybridPurchase.findUniqueOrThrow({ where: { id: compras.at(-1) } })
+  }
 
   // B4 P6 (founder, 22-dic): con la sucursal suspendida su plan no se renueva; tampoco se le promete ese cobro.
   it('«Tu tarjeta se cobrará…» 7 días antes de renovarse: suspendida no sale; operativa, sí', async () => {
@@ -2123,29 +2182,20 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
 
   // Quedaba pagada en $0 y sin entregar, con «Ya hay una compra pendiente».
   it('baja de plan, se arrepiente y regresa: su crédito y su saldo cubren todo menos unos centavos; se entrega y queda una sola suscripción viva', async () => {
-    const { venueId, customer, vivas } = await conCliente()
-    /** Medido en Stripe de prueba: en las dos facturas apunta UN movimiento, por su total. En la que regresa trae el saldo y el faltante juntos. */
-    const apuntar = ({ id: invoice, total: amount, ending_balance }: { id: string; total: number; ending_balance: number }) =>
-      mockMovimientos.unshift({ customer, currency: 'mxn', type: 'invoice_too_small', amount, ending_balance, invoice })
-    try {
-      const grande = await comprar(venueId, GRANDE_P6)
-      await expect(grande.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
-      const basico = await comprar(venueId, BASICO_P6)
-      apuntar(basico.factura)
-      await expect(basico.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    const { venueId, vivas } = await conCliente()
+    const grande = await comprar(venueId, GRANDE_P6)
+    await expect(grande.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    const basico = await comprar(venueId, BASICO_P6)
+    await expect(basico.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
 
-      const otra = await comprar(venueId, GRANDE_P6)
-      apuntar(otra.factura)
-      const falta = (otra.factura.ending_balance / 100).toFixed(2)
-      expect(otra.quote).toMatchObject({ dueNow: '0.00', seSumaAlSiguiente: falta, replaces: [basico.sub.id] })
-      expect(otra.factura).toMatchObject({ status: 'paid', amount_paid: 0, starting_balance: basico.factura.ending_balance })
-      await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
-      expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: otra.id } })).status).toBe('COMPLETED')
-      expect(vivas()).toEqual([otra.sub.id])
-      expect(await pagoDe(otra.factura)).toMatchObject({ fundedAmount: new Prisma.Decimal('1158.84'), revertidoAt: null })
-    } finally {
-      mockMovimientos = []
-    }
+    const otra = await comprar(venueId, GRANDE_P6)
+    const falta = (otra.factura.ending_balance / 100).toFixed(2)
+    expect(otra.quote).toMatchObject({ dueNow: '0.00', seSumaAlSiguiente: falta, replaces: [basico.sub.id] })
+    expect(otra.factura).toMatchObject({ status: 'paid', amount_paid: 0, starting_balance: basico.factura.ending_balance })
+    await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: otra.id } })).status).toBe('COMPLETED')
+    expect(vivas()).toEqual([otra.sub.id])
+    expect(await pagoDe(otra.factura)).toMatchObject({ fundedAmount: new Prisma.Decimal('1158.84'), revertidoAt: null })
   }, 60_000)
 
   it('devuelto entero y con la baja programada: lo compra completo, sin crédito, y queda una sola suscripción viva', async () => {
@@ -2164,32 +2214,27 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     expect(vivas()).toEqual([otra.sub.id])
   }, 60_000)
 
-  // Stripe creó la suscripción y la cobró, pero no es la que ella aceptó: el paso queda sin su id, y nadie se enteraba.
-  it('una compra que Stripe sí creó y Avoqado no reconoce: pasado su plazo + 1 h, el conciliador abre UN caso', async () => {
+  /** Stripe creó la suscripción y la cobró, pero no es la que ella aceptó: el paso queda sin su id, y nadie se enteraba. */
+  const noReconocida = async () => {
     const { venueId, customer, vivas } = await conCliente()
     const { id, quoteHash } = await cotizarPlan(venueId, quien, { planId: BASICO_P6, intervalo: 'MONTHLY' })
     ids.purchases.push(id)
     await acceptHybridQuote(venueId, quien, id, { quoteHash, clientKey: id })
-    saldos.set(customer, 1) // Alguien le movió el saldo en Stripe justo entonces.
+    apuntar(customer, 'adjustment', 1) // Alguien le movió el saldo en Stripe justo entonces.
     await expect(provisionHybridPurchase(venueId, id)).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
     expect(
       await prisma.hybridBillingOperation.findUniqueOrThrow({ where: { purchaseId_step: { purchaseId: id, step: 'SUBSCRIPTION' } } }),
     ).toMatchObject({ status: 'UNKNOWN', providerId: null })
-    const factura = subscriptions.get(vivas()[0]).latest_invoice
-    expect(factura).toMatchObject({ status: 'paid', amount_paid: 57885 })
+    const sub = subscriptions.get(vivas()[0])
+    expect(sub.latest_invoice).toMatchObject({ status: 'paid', amount_paid: 57885 })
+    return { venueId, vivas, id, sub, factura: sub.latest_invoice }
+  }
 
-    // El conciliador sólo con esta compra vencida (las demás de este archivo, después).
-    await prisma.hybridPurchase.updateMany({
-      where: { id: { in: ids.purchases.filter(otra => otra !== id) } },
-      data: { nextAttemptAt: new Date(Date.now() + DIA) },
-    })
-    const HORA = 3_600_000
+  it('una compra que Stripe sí creó y Avoqado no reconoce: pasado su plazo + 1 h, el conciliador abre UN caso', async () => {
+    const { venueId, vivas, id, factura } = await noReconocida()
     const casosTrasOtraVuelta = async (vencioHace: number) => {
-      const data = { paymentExpiresAt: new Date(Date.now() - vencioHace), nextAttemptAt: new Date('2000-01-01T00:00:00Z') }
-      await prisma.hybridPurchase.update({ where: { id }, data })
-      await reconcileHybridBatch()
-      expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id } })).lastIssue).toBe('HYBRID_PROVIDER_UNKNOWN')
-      return prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
+      expect((await otraVuelta(vencioHace, id)).lastIssue).toBe('HYBRID_PROVIDER_UNKNOWN')
+      return casos(venueId)
     }
     expect(await casosTrasOtraVuelta(HORA / 2)).toEqual([])
     factura.status = 'open'
@@ -2218,8 +2263,22 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       const { charge } = payments.get(factura.id)![0].payment
       charge.amount_refunded = centavos ?? charge.amount
     }
-    const cancelada = ({ sub }: Compra) =>
+    const cancelada = ({ sub }: Pick<Compra, 'sub'>) =>
       Object.assign(sub, { status: 'canceled', cancellation_details: { reason: 'cancellation_requested' } })
+    /** La cancela Avoqado: una sola vez y sin cobrar nada más. */
+    const laCanceloAvoqado = ({ sub }: Pick<Compra, 'sub'>) =>
+      expect(cancelar.mock.calls).toEqual([[sub.id, { invoice_now: false, prorate: false }, expect.anything()]])
+    /** La entrega truena: su composición no cuadra. */
+    const noCuadra = ({ factura }: Compra) => {
+      factura.lines.data[0].amount += 100
+    }
+    /** Su primer periodo, de 30 días, empezó hace `dias`. */
+    const empezoHace = ({ factura, sub }: Compra, dias: number) => {
+      const start = Math.floor(Date.now() / 1000) - dias * 86400
+      const end = start + 30 * 86400
+      factura.lines.data[0].period = { start, end }
+      Object.assign(sub.items.data[0], { current_period_start: start, current_period_end: end })
+    }
     const avisoDeCancelada = ({ sub }: Compra) =>
       handleHybridStripeEvent({ type: 'customer.subscription.deleted', data: { object: sub } } as never)
     const estadoDe = async (id: string) => (await prisma.hybridPurchase.findUniqueOrThrow({ where: { id } })).status
@@ -2231,6 +2290,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         take: 5,
       })
     const CERRADA = [{ action: 'HYBRID_PURCHASE_CANCELLED', staffId: null, data: { providerClosed: true, devuelta: true } }]
+    const PASADO_SU_PLAZO = [{ ...CERRADA[0], data: { providerClosed: true, devuelta: false } }]
 
     it.each(['la entrega nunca corrió', 'la entrega fallaba: su composición no cuadra'])(
       '%s: CANCELLED, sin plan y con su renglón; el mismo aviso otra vez no escribe nada, y otra compra se acepta',
@@ -2263,16 +2323,55 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       60_000,
     )
 
-    it('con la suscripción viva sigue pendiente; al llegar la cancelación, termina', async () => {
+    it('con la suscripción viva: Avoqado la cancela y termina a la primera; el aviso de esa cancelación no escribe nada', async () => {
       const { venueId } = await conCliente()
       const compra = await comprar(venueId, BASICO_P6)
       devolver(compra)
-      await expect(compra.entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
-      expect(await estadoDe(compra.id)).toBe('PAID')
-      cancelada(compra)
+      await expect(compra.entregar()).resolves.toEqual({ status: 'CANCELLED' })
+      laCanceloAvoqado(compra)
+      const pasos = await prisma.hybridBillingOperation.findMany({ where: { purchaseId: compra.id }, select: { step: true }, take: 5 })
+      expect(pasos).toContainEqual({ step: 'CANCEL_UNDELIVERED' })
+      expect(pasos).not.toContainEqual({ step: 'CANCEL_AT_CUT' })
       await expect(avisoDeCancelada(compra)).resolves.toBe(true)
-      expect(await estadoDe(compra.id)).toBe('CANCELLED')
+      // El que llegó antes y esperaba el candado la encuentra ya terminada: no truena.
+      await expect(compra.entregar()).resolves.toEqual({ status: 'CANCELLED' })
       expect(await cierres(compra.id)).toEqual(CERRADA)
+      expect(await casos(venueId)).toEqual([])
+      // Con un contrato vivo debajo, sí: quien lo cierra necesita ese error para abrir el caso de su cobro.
+      await prisma.hybridContract.updateMany({ where: { purchaseId: compra.id }, data: { endedAt: null } })
+      await expect(compra.entregar()).rejects.toMatchObject({ code: 'HYBRID_DELIVERY_UNVERIFIED' })
+    }, 60_000)
+
+    it('si la cancela ella y ya estaba devuelta: se le dice que quedó cancelada, no que se le están entregando sus accesos', async () => {
+      const { venueId } = await conCliente()
+      const compra = await comprar(venueId, BASICO_P6)
+      devolver(compra)
+      // Pagada en Stripe, y Avoqado todavía no se entera.
+      await prisma.hybridPurchase.update({ where: { id: compra.id }, data: { status: 'PAYMENT_PENDING' } })
+      await expect(cancelHybridPurchase(venueId, compra.id, quien)).resolves.toEqual({ status: 'CANCELLED' })
+      laCanceloAvoqado(compra)
+      expect(await cierres(compra.id)).toEqual(CERRADA)
+    }, 60_000)
+
+    it('le cobraron también lo poco que debía, y se le devolvió todo: termina, sin caso', async () => {
+      const { venueId, customer } = await conCliente()
+      apuntar(customer, 'adjustment', 500)
+      const compra = await comprar(venueId, BASICO_P6)
+      expect(compra.factura).toMatchObject({ total: 57884, amount_paid: 58384 })
+      devolver(compra)
+      await expect(compra.entregar()).resolves.toEqual({ status: 'CANCELLED' })
+      expect(await casos(venueId)).toEqual([])
+    }, 60_000)
+
+    it('una de campaña devuelta entera y con su suscripción viva: se queda como hoy', async () => {
+      const venueId = await negocio()
+      const { purchaseId, invoiceId } = await compraDeBasico(venueId, { clasica: true })
+      await aprovisionar(venueId, purchaseId)
+      const { charge } = payments.get(invoiceId)![0].payment
+      charge.amount_refunded = charge.amount
+      await expect(reconcileHybridInvoice(venueId, purchaseId, invoiceId)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+      expect(await estadoDe(purchaseId)).toBe('PAID')
+      expect(cancelar).not.toHaveBeenCalled()
     }, 60_000)
 
     it('devuelta sólo una parte y cancelada: se entrega, como hoy', async () => {
@@ -2296,25 +2395,30 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(await cierres(compra.id)).toEqual([])
     }, 60_000)
 
-    // Nadie devolvió nada: sin «algo devuelto», una compra sin un cobro de tarjeta se cancelaría sola en vez de entregarse (R21).
-    it('cubierta entera con su saldo a favor y cancelada: se entrega, como hoy', async () => {
-      const { venueId, customer } = await conCliente()
-      const movimiento = { customer, currency: 'mxn' }
-      const ajuste = { ...movimiento, type: 'adjustment', amount: -57884, ending_balance: -57884, invoice: null }
-      saldos.set(customer, -57884)
-      mockMovimientos = [ajuste]
-      const compra = await comprar(venueId, BASICO_P6)
-      expect(compra.factura).toMatchObject({ amount_paid: 0, starting_balance: -57884, ending_balance: 0 })
-      const aplicado = { ...movimiento, type: 'applied_to_invoice', amount: 57884, ending_balance: 0, invoice: compra.factura.id }
-      mockMovimientos = [aplicado, ajuste]
-      cancelada(compra)
-      try {
-        await expect(compra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
-      } finally {
-        mockMovimientos = []
-      }
-      expect(await estadoDe(compra.id)).toBe('COMPLETED')
-    }, 60_000)
+    // Sin un cobro de tarjeta, «todo lo devuelto» se mide contra el saldo que la pagó: nada devuelto (R21), o sólo una parte, no la cierra.
+    it.each([0, 10_000])(
+      'cubierta entera con su saldo a favor, devueltos %s centavos y cancelada: se entrega, como hoy',
+      async nota => {
+        const { venueId, customer } = await conCliente()
+        apuntar(customer, 'adjustment', -57884)
+        const compra = await comprar(venueId, BASICO_P6)
+        expect(compra.factura).toMatchObject({ amount_paid: 0, starting_balance: -57884, ending_balance: 0 })
+        cancelada(compra)
+        compra.factura.post_payment_credit_notes_amount = nota
+        const notas = stripe.creditNotes.list
+        if (nota) {
+          const data = [{ status: 'issued', post_payment_amount: nota, refunds: [] }]
+          stripe.creditNotes.list = jest.fn(async () => ({ has_more: false, data }))
+        }
+        try {
+          await expect(compra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        } finally {
+          stripe.creditNotes.list = notas
+        }
+        expect(await estadoDe(compra.id)).toBe('COMPLETED')
+      },
+      60_000,
+    )
 
     it('pagada entera con un crédito que después se devolvió (queda en $0, nada devuelto de ella): sigue pendiente, como hoy', async () => {
       const { venueId } = await conCliente()
@@ -2359,7 +2463,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     }, 60_000)
 
     /** Las facturas de su suscripción, como las lista y las anula Stripe. */
-    const conFacturas = ({ sub }: Compra) => {
+    const conFacturas = ({ sub }: Pick<Compra, 'sub'>) => {
       stripe.invoices.list = jest.fn(async () => ({
         data: [...invoices.values()].filter(f => f.parent.subscription_details.subscription === sub.id).reverse(),
         has_more: false,
@@ -2532,13 +2636,43 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       expect(await prisma.staffVenue.count({ where: { venueId, deactivatedBySeatCap: true } })).toBeGreaterThan(0)
     }, 60_000)
 
-    const casos = (venueId: string) =>
-      prisma.moneyAnomaly.findMany({ where: { venueId }, select: { category: true, stripeEventId: true, amount: true }, take: 5 })
     const casoDe = (llave: string) => ({
       category: 'PLAN_FACTURA_PAGADA_SIN_ENTREGAR',
       stripeEventId: llave,
       amount: new Prisma.Decimal('578.84'),
     })
+
+    it.each(['sin otro cobro', 'con otro cobro en proceso'])(
+      'una de campaña ya cancelada, con $100 pagados con su saldo y lo de la tarjeta devuelto (%s)',
+      async como => {
+        const venueId = await negocio()
+        const c = await compraDeBasico(venueId, { clasica: true })
+        await aprovisionar(venueId, c.purchaseId)
+        const factura = invoices.get(c.invoiceId)
+        apuntar(factura.customer, 'adjustment', -10_000)
+        Object.assign(factura, cobrar(factura.customer, c.invoiceId, factura.total))
+        const cargo = conTarjeta(c.invoiceId.replace('in_', ''), factura.amount_paid)
+        cargo.amount_refunded = cargo.amount
+        const conOtro = como.startsWith('con otro')
+        if (conOtro) renovar({ factura, sub: c.sub } as Compra, 'open')
+        cancelada(c)
+        conFacturas(c)
+        if (conOtro)
+          stripe.invoices.voidInvoice = jest
+            .fn()
+            .mockRejectedValue(Object.assign(new Error('cobrando'), { type: 'StripeInvalidRequestError' }))
+        const conciliar = () => reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)
+        await expect(conciliar()).resolves.toMatchObject({ status: conOtro ? 'ENDED' : 'CANCELLED' })
+        expect((await contratoDe(c.purchaseId)).endedAt).toBeInstanceOf(Date)
+        // Con el otro cobro en proceso, como hoy: termina su acceso y la compra sigue abierta.
+        expect(await estadoDe(c.purchaseId)).toBe(conOtro ? 'PAID' : 'CANCELLED')
+        expect(await casos(venueId)).toEqual(
+          conOtro ? [] : [{ ...casoDe(`factura-pagada-sin-entregar:${c.invoiceId}`), amount: new Prisma.Decimal('100') }],
+        )
+        if (!conOtro) await expect(conciliar()).rejects.toMatchObject({ code: 'HYBRID_DELIVERY_UNVERIFIED' })
+      },
+      60_000,
+    )
 
     it('refund.failed con la compra ya terminada por esa devolución: abre su caso, uno solo, y sigue terminada', async () => {
       const { venueId } = await conCliente()
@@ -2557,52 +2691,154 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       }
     }, 60_000)
 
-    // La entrega falló un mes y Stripe cobró la renovación: devolver sólo la primera dejaba ese dinero en Avoqado sin nadie que lo mirara.
-    describe('si Stripe también le cobró una renovación', () => {
-      /** La renovación de esa compra, como la deja Stripe: la última factura de su suscripción. */
-      const renovar = ({ factura, sub }: Compra, status = 'paid') => {
-        const key = unico('st').replace(/-/g, '')
-        const [linea] = factura.lines.data
-        const { end } = linea.period
-        const [pago] = payments.get(factura.id)!
-        const renovacion = {
-          ...factura,
-          id: `in_${key}`,
-          status,
-          lines: { has_more: false, data: [{ ...linea, id: `il_${key}`, period: { start: end, end: end + 30 * 86400 } }] },
-        }
-        const cargo = { ...pago.payment.charge, id: `ch_${key}`, amount_refunded: 0 }
-        invoices.set(renovacion.id, renovacion)
-        payments.set(renovacion.id, status === 'paid' ? [{ ...pago, payment: { ...pago.payment, charge: cargo } }] : [])
-        sub.latest_invoice = renovacion
-        return { factura: renovacion, cargo }
+    /** La renovación de esa compra, como la deja Stripe: la última factura de su suscripción. */
+    const renovar = ({ factura, sub }: Pick<Compra, 'factura' | 'sub'>, status = 'paid') => {
+      const key = unico('st').replace(/-/g, '')
+      const [linea] = factura.lines.data
+      const { end } = linea.period
+      const renovacion = {
+        ...factura,
+        id: `in_${key}`,
+        status,
+        ...(status === 'paid' ? cobrar(factura.customer, `in_${key}`, linea.amount, true) : {}),
+        lines: { has_more: false, data: [{ ...linea, id: `il_${key}`, period: { start: end, end: end + 30 * 86400 } }] },
+      }
+      invoices.set(renovacion.id, renovacion)
+      const cargo = conTarjeta(key, status === 'paid' ? renovacion.amount_paid : 0)
+      sub.latest_invoice = renovacion
+      return { factura: renovacion, cargo }
+    }
+
+    /** Sus 12 meses de Básico, ya entregados, y encima el Grande al mes: $0 hoy, y lo que le sobra se queda a su favor en Stripe. */
+    const conSobrante = async () => {
+      const cliente = await conCliente()
+      const vieja = await comprar(cliente.venueId, BASICO_P6, 'YEARLY')
+      await vieja.entregar()
+      const nueva = await comprar(cliente.venueId, GRANDE_P6)
+      expect(nueva.factura).toMatchObject({ amount_paid: 0, ending_balance: -462_955 })
+      return { ...cliente, vieja, nueva }
+    }
+    /** El caso de su saldo como está ahora en Stripe (uno por cada estado), por lo que ya no tiene respaldo. */
+    const casoDelSaldo = (customer: string, pesos: string) => ({
+      ...casoDe(`saldo-sin-respaldo:${libros.get(customer)![0].id}`),
+      amount: new Prisma.Decimal(pesos),
+    })
+
+    // Codex, ronda 3 de P6, #1 y #2: ese saldo se quedaba en Stripe pagándole sus siguientes meses, y nadie se enteraba.
+    describe('se devolvió el pago de donde salió su saldo a favor', () => {
+      /** Va en su segundo mes, pagado con ese saldo, cuando se le devuelve lo que quedaba de los 12 meses. */
+      const enSuSegundoMes = async () => {
+        const compra = await conSobrante()
+        const { venueId, customer, vieja, nueva } = compra
+        empezoHace(nueva, 31)
+        await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        const { factura: segunda } = renovar(nueva)
+        expect(segunda).toMatchObject({ amount_paid: 0, ending_balance: -347_071 })
+        const vuelta = () => otraVuelta(HORA, vieja.id, nueva.id)
+        expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: null })
+        expect(await casos(venueId)).toEqual([])
+
+        devolver(vieja, 347_071)
+        expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: null })
+        const suCaso = casoDelSaldo(customer, '3470.71')
+        expect(await casos(venueId)).toEqual([suCaso])
+        return { ...compra, segunda, suCaso, vuelta }
       }
 
-      it('sigue abierta y ese dinero queda en UN caso con su factura; al devolverla también, termina', async () => {
+      it('ya entregada: la siguiente vuelta deja UN caso con lo que hay que quitar, su plan sigue, y otra vuelta no abre otro', async () => {
+        const { venueId, customer, vivas, nueva, suCaso, vuelta } = await enSuSegundoMes()
+        const { observedState } = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId } })
+        expect(observedState).toMatchObject({ cliente: customer, saldoAFavor: '3470.71' })
+        expect(vivas()).toEqual([nueva.sub.id])
+        expect(await estadoDelPlan(venueId, new Date())).toMatchObject({ manda: { planId: GRANDE_P6 } })
+        await vuelta()
+        expect(await casos(venueId)).toEqual([suCaso])
+      }, 60_000)
+
+      it.each(['nadie se lo quita: no le da plan', 'se lo quitan a tiempo: lo cobra su tarjeta y su plan sigue'])(
+        'su siguiente mes, si %s',
+        async como => {
+          const { venueId, customer, nueva, segunda, suCaso, vuelta } = await enSuSegundoMes()
+          const quitado = como.startsWith('se lo quitan')
+          if (quitado) apuntar(customer, 'adjustment', 347_071)
+          const { factura: tercera } = renovar({ factura: segunda, sub: nueva.sub })
+          expect(tercera.amount_paid).toBe(quitado ? 115_884 : 0)
+          expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: quitado ? null : 'HYBRID_TRANSFER_REVERSED' })
+          // Stripe gastó una parte y lo demás sigue sin respaldo: otro estado de su saldo, otro caso.
+          expect(await casos(venueId)).toEqual(quitado ? [suCaso] : [suCaso, casoDelSaldo(customer, '2311.87')])
+          const eseMes = new Date(tercera.lines.data[0].period.start * 1000 + 10 * DIA)
+          expect(await estadoDelPlan(venueId, eseMes)).toMatchObject({ manda: quitado ? { planId: GRANDE_P6 } : { fuente: 'NINGUNO' } })
+        },
+        60_000,
+      )
+
+      it('sin ninguna compra viva, vuelve meses después: al negarle otra compra nace su caso, una sola vez', async () => {
+        const { venueId, customer, vieja, nueva } = await conSobrante()
+        empezoHace(nueva, 120)
+        await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        cancelada(nueva)
+        await prisma.hybridContract.updateMany({ where: { venueId }, data: { endedAt: new Date(Date.now() - 90 * DIA) } })
+        devolver(vieja)
+        // El conciliador ya no la visita.
+        await otraVuelta(HORA, vieja.id, nueva.id)
+        expect(leerLibro).not.toHaveBeenCalled()
+        for (let intento = 0; intento < 2; intento++) {
+          await expect(comprar(venueId, BASICO_P6)).rejects.toMatchObject({ code: 'HYBRID_TRANSFER_REVERSED' })
+          expect(await casos(venueId)).toEqual([casoDelSaldo(customer, '4629.55')])
+        }
+      }, 60_000)
+
+      /** Contrata al mes una campaña de funciones sueltas, sin ningún plan (aquí se publica), en lugar de las que `reemplaza`. */
+      const comprarCampana = async (venueId: string, centavos: number, ...reemplaza: string[]) => {
+        const { publicationId, sub } = await compraDeBasico(await negocio(), { clasica: true, centavos })
+        precios.set(sub.items.data[0].price.id, { centavos, dias: 30 })
+        await prisma.hybridCampaign.updateMany({
+          where: { publications: { some: { id: publicationId } } },
+          data: { status: 'ACTIVE', currentPublicationId: publicationId },
+        })
+        const pedido = { lines: [{ publicationId }], replaceSubscriptionIds: reemplaza }
+        return aceptar(venueId, hybridPurchaseView(await createHybridQuote(venueId, quien, pedido)))
+      }
+
+      // La regla es una sola para toda compra híbrida: sin su caso, Avoqado se enteraba hasta que ella quisiera contratar otra cosa.
+      it('la de una campaña: el mes que ya pagó ese saldo deja de contar, y la siguiente vuelta deja UN caso', async () => {
+        const { venueId, customer } = await conCliente()
+        const vieja = await comprarCampana(venueId, 10_000)
+        await vieja.entregar()
+        const nueva = await comprarCampana(venueId, 2_000, vieja.sub.id)
+        empezoHace(nueva, 31)
+        await expect(nueva.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        const { factura: segunda } = renovar(nueva)
+        expect(segunda).toMatchObject({ amount_paid: 0, ending_balance: -5_999 })
+        const vuelta = () => otraVuelta(HORA, nueva.id)
+        const funcionesDeHoy = () => prisma.capabilityGrant.count({ where: { venueId, revokedAt: null, endsAt: { gt: new Date() } } })
+        expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: null })
+        expect(await funcionesDeHoy()).toBe(BASICO.length)
+        expect(await casos(venueId)).toEqual([])
+
+        devolver(vieja)
+        for (let otra = 0; otra < 2; otra++) {
+          expect(await vuelta()).toMatchObject({ status: 'COMPLETED', lastIssue: 'HYBRID_TRANSFER_REVERSED' })
+          expect(await funcionesDeHoy()).toBe(0)
+          expect(await casos(venueId)).toEqual([casoDelSaldo(customer, '59.99')])
+        }
+      }, 60_000)
+    })
+
+    // La entrega falló un mes y Stripe cobró la renovación: devolver sólo la primera dejaba ese dinero en Avoqado sin nadie que lo mirara.
+    describe('si Stripe también le cobró una renovación', () => {
+      it('termina, y ese dinero queda en UN caso con su factura', async () => {
         const { venueId } = await conCliente()
         const compra = await comprar(venueId, BASICO_P6)
-        const renovacion = renovar(compra)
+        const { factura } = renovar(compra)
         devolver(compra)
         cancelada(compra)
         conFacturas(compra)
         for (let vuelta = 0; vuelta < 2; vuelta++) {
-          await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
-          expect(await estadoDe(compra.id)).toBe('PAID')
-          expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${renovacion.factura.id}`)])
+          await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
+          expect(await cierres(compra.id)).toEqual(CERRADA)
+          expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${factura.id}`)])
         }
-        expect(await cierres(compra.id)).toEqual([])
-
-        // La mitad no alcanza.
-        renovacion.cargo.amount_refunded = 20_000
-        await reconcileHybridPurchase(venueId, compra.id)
-        expect(await estadoDe(compra.id)).toBe('PAID')
-
-        // Entera: el aviso de esa devolución guarda su periodo, sellado, que nunca le dio nada.
-        renovacion.cargo.amount_refunded = renovacion.cargo.amount
-        await reconcileHybridInvoice(venueId, compra.id, renovacion.factura.id)
-        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
-        expect(await cierres(compra.id)).toEqual(CERRADA)
-        expect(await casos(venueId)).toHaveLength(1)
       }, 60_000)
 
       // Stripe no anula la factura abierta al cancelar la suscripción: pagada después, su aviso llega a una compra ya cerrada, que no
@@ -2620,41 +2856,56 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         expect(await casos(venueId)).toEqual([])
       }, 60_000)
 
-      it('la paga justo mientras se anula: no termina, y ese dinero queda en su caso', async () => {
-        const { venueId } = await conCliente()
-        const compra = await comprar(venueId, BASICO_P6)
-        const { factura } = renovar(compra, 'open')
-        const [pago] = payments.get(compra.factura.id)!
-        devolver(compra)
-        cancelada(compra)
-        conFacturas(compra)
-        stripe.invoices.voidInvoice = jest.fn(async () => {
-          Object.assign(factura, { status: 'paid' })
-          const cargo = { ...pago.payment.charge, id: `${pago.payment.charge.id}r`, amount_refunded: 0 }
-          payments.set(factura.id, [{ ...pago, payment: { ...pago.payment, charge: cargo } }])
-          throw Object.assign(new Error('ya pagada'), { type: 'StripeInvalidRequestError' })
-        })
-        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
-        expect(await estadoDe(compra.id)).toBe('PAID')
-        expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${factura.id}`)])
-      }, 60_000)
+      it.each(['al momento', 'después'])(
+        'la paga justo mientras se anula: termina, y ese dinero queda en su caso (la lista de Stripe lo sabe %s)',
+        async cuando => {
+          const { venueId } = await conCliente()
+          const compra = await comprar(venueId, BASICO_P6)
+          const { factura } = renovar(compra, 'open')
+          const [pago] = payments.get(compra.factura.id)!
+          devolver(compra)
+          cancelada(compra)
+          conFacturas(compra)
+          stripe.invoices.voidInvoice = jest.fn(async () => {
+            Object.assign(factura, { status: 'paid' })
+            const cargo = { ...pago.payment.charge, id: `${pago.payment.charge.id}r`, amount_refunded: 0 }
+            payments.set(factura.id, [{ ...pago, payment: { ...pago.payment, charge: cargo } }])
+            throw Object.assign(new Error('ya pagada'), { type: 'StripeInvalidRequestError' })
+          })
+          if (cuando === 'después') {
+            const listar = stripe.invoices.list
+            const vieja = { data: [{ ...factura }, compra.factura], has_more: false }
+            stripe.invoices.list = jest.fn(async () => vieja)
+            await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+            stripe.invoices.list = listar
+          }
+          await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
+          expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${factura.id}`)])
+        },
+        60_000,
+      )
 
-      it('la renovación sí se entregó: no se cierra por aquí, conserva su plan y no hay caso', async () => {
-        const { venueId } = await conCliente()
-        const compra = await comprar(venueId, BASICO_P6)
-        const renovacion = renovar(compra)
-        await expect(reconcileHybridInvoice(venueId, compra.id, renovacion.factura.id)).resolves.toMatchObject({ status: 'ACTIVE' })
-        devolver(compra)
-        cancelada(compra)
-        await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
-        expect(await estadoDe(compra.id)).toBe('PAID')
-        const contrato = await contratoDe(compra.id)
-        expect(contrato.endedAt).toBeNull()
-        const suyas = await concesiones(contrato.id)
-        expect(suyas.length).toBeGreaterThan(0)
-        expect(suyas.every(g => !g.revokedAt)).toBe(true)
-        expect(await casos(venueId)).toEqual([])
-      }, 60_000)
+      it.each(['cancelada', 'viva'])(
+        'la renovación sí se entregó (%s): no se cierra por aquí, conserva su plan y no hay caso',
+        async como => {
+          const { venueId } = await conCliente()
+          const compra = await comprar(venueId, BASICO_P6)
+          const renovacion = renovar(compra)
+          await expect(reconcileHybridInvoice(venueId, compra.id, renovacion.factura.id)).resolves.toMatchObject({ status: 'ACTIVE' })
+          devolver(compra)
+          if (como === 'cancelada') cancelada(compra)
+          await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+          expect(cancelar).not.toHaveBeenCalled()
+          expect(await estadoDe(compra.id)).toBe('PAID')
+          const contrato = await contratoDe(compra.id)
+          expect(contrato.endedAt).toBeNull()
+          const suyas = await concesiones(contrato.id)
+          expect(suyas.length).toBeGreaterThan(0)
+          expect(suyas.every(g => !g.revokedAt)).toBe(true)
+          expect(await casos(venueId)).toEqual([])
+        },
+        60_000,
+      )
 
       // Haberse entregado alguna vez no es tener su dinero: se quedaba abierta para siempre, y ella no podía volver a contratar.
       it('la renovación se entregó y después se devolvieron las dos: termina, sin plan y sin caso, y la contrata otra vez', async () => {
@@ -2683,7 +2934,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
         expect(vivas()).toEqual([otra.sub.id])
       }, 60_000)
 
-      it('la renovación se entregó y está en disputa: sigue abierta, con el caso que abrió la entrega y ninguno más', async () => {
+      it('la renovación se entregó y está en disputa: termina, con el caso que abrió la entrega y ninguno más', async () => {
         const { venueId } = await conCliente()
         const compra = await comprar(venueId, BASICO_P6)
         const { factura, cargo } = renovar(compra)
@@ -2699,8 +2950,7 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
           devolver(compra)
           cancelada(compra)
           conFacturas(compra)
-          await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
-          expect(await estadoDe(compra.id)).toBe('PAID')
+          await expect(reconcileHybridPurchase(venueId, compra.id)).resolves.toEqual({ status: 'CANCELLED' })
           expect(await casos(venueId)).toEqual(elDeLaEntrega)
         } finally {
           stripe.disputes.list.mockResolvedValue({ data: [], has_more: false })
@@ -2725,18 +2975,486 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
       }, 60_000)
     })
 
-    // «El pago ya fue confirmado» protege el dinero que Avoqado tiene. La única excepción es la compra devuelta, y nunca una entregada.
+    // Comparado con todo lo pagado, crédito incluido, nunca salía «devuelta entera»: se entregaba un plan cuyo cobro ya no estaba.
+    describe('si una parte la pagó con el crédito de su plan', () => {
+      /** Su Básico va a media vigencia y compra el grande: con tarjeta, sólo la diferencia. */
+      const conCredito = async () => {
+        const { venueId, vivas } = await conCliente()
+        const basico = await comprar(venueId, BASICO_P6)
+        empezoHace(basico, 15)
+        await expect(basico.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        const compra = await comprar(venueId, GRANDE_P6)
+        expect(Number(compra.quote.credit)).toBeCloseTo(289.42, 1)
+        expect(compra.factura.amount_paid).toBe(115884 - Math.round(Number(compra.quote.credit) * 100))
+        return { venueId, vivas, basico, compra }
+      }
+
+      it.each(['cancelada', 'viva', 'cancelada, y su composición no cuadra', 'viva, y su composición no cuadra'])(
+        'devuelto lo de la tarjeta (%s): termina sin entregarse, su crédito queda en UN caso, sigue su Básico y lo compra otra vez',
+        async como => {
+          const { venueId, vivas, basico, compra } = await conCredito()
+          if (como.includes('no cuadra')) {
+            noCuadra(compra)
+            await expect(compra.entregar()).rejects.toMatchObject({ code: 'HYBRID_DELIVERY_UNVERIFIED' })
+          }
+          devolver(compra)
+          if (como.startsWith('cancelada')) cancelada(compra)
+          await expect(compra.entregar()).resolves.toEqual({ status: 'CANCELLED' })
+          if (como.startsWith('viva')) laCanceloAvoqado(compra)
+          else expect(cancelar).not.toHaveBeenCalled()
+          expect(await cierres(compra.id)).toEqual(CERRADA)
+          expect(await prisma.hybridPaymentPeriod.count({ where: { stripeInvoiceId: compra.factura.id } })).toBe(0)
+          expect(await casos(venueId)).toEqual([
+            { ...casoDe(`factura-pagada-sin-entregar:${compra.factura.id}`), amount: new Prisma.Decimal(compra.quote.credit) },
+          ])
+          expect(vivas()).toEqual([basico.sub.id])
+          expect((await contratoDe(basico.id)).endedAt).toBeNull()
+          expect(await estadoDelPlan(venueId, new Date())).toMatchObject({ manda: { planId: BASICO_P6 } })
+
+          const otra = await comprar(venueId, GRANDE_P6)
+          expect(otra.quote).toMatchObject({ sources: [{ alreadyCredited: '0.00' }] })
+          expect(Number(otra.quote.credit)).toBeCloseTo(Number(compra.quote.credit), 1)
+          await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+          expect(vivas()).toEqual([otra.sub.id])
+        },
+        60_000,
+      )
+
+      it('con otro cobro en proceso en Stripe: ni se entrega ni termina; cuando ya se puede anular, termina, aunque la primera cancelación falle', async () => {
+        const { venueId, compra } = await conCredito()
+        const { factura } = renovar(compra, 'open')
+        devolver(compra)
+        conFacturas(compra)
+        const anular = stripe.invoices.voidInvoice
+        stripe.invoices.voidInvoice = jest
+          .fn()
+          .mockRejectedValue(Object.assign(new Error('cobrando'), { type: 'StripeInvalidRequestError' }))
+        await expect(compra.entregar()).resolves.toEqual({ status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' })
+        expect(await estadoDe(compra.id)).toBe('PAID')
+        expect(await concesiones((await contratoDe(compra.id)).id)).toEqual([])
+        expect(await casos(venueId)).toEqual([])
+        expect(cancelar).not.toHaveBeenCalled()
+
+        stripe.invoices.voidInvoice = anular
+        cancelar.mockRejectedValueOnce(new Error('Stripe no contesta'))
+        await expect(compra.entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+        expect(factura.status).toBe('void')
+        expect(await concesiones((await contratoDe(compra.id)).id)).toEqual([])
+        expect(await casos(venueId)).toHaveLength(1)
+        await expect(compra.entregar()).resolves.toEqual({ status: 'CANCELLED' })
+        expect(await casos(venueId)).toHaveLength(1)
+      }, 60_000)
+    })
+
+    it.each([
+      ['devuelta entera', HORA + MINUTO, 0],
+      ['3 días después de su plazo', HORA + 3 * DIA + MINUTO, 1],
+    ])(
+      'si Stripe falla al cancelarla (%s): sigue abierta, y cuando contesta, aunque sea un día después, termina',
+      async (_, vencioHace, suCaso) => {
+        const { venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        if (suCaso) noCuadra(compra)
+        else devolver(compra)
+        conFacturas(compra)
+        cancelar.mockRejectedValueOnce(new Error('Stripe no contesta'))
+        expect(await otraVuelta(vencioHace, compra.id)).toMatchObject({ status: 'PAID' })
+        expect(jest.requireMock('@/config/logger').default.warn).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({ purchaseId: compra.id, ...(suCaso ? {} : { stripeSubscriptionId: compra.sub.id }) }),
+        )
+        expect(await casos(venueId)).toHaveLength(suCaso)
+        // Stripe tardó un día en contestar: ya no recuerda la llave de aquel intento, y cancelar se repite igual.
+        const reloj = Date.now
+        jest.spyOn(Date, 'now').mockImplementation(() => reloj() + DIA)
+        try {
+          expect(await otraVuelta(vencioHace, compra.id)).toMatchObject({ status: 'CANCELLED', lastIssue: null })
+        } finally {
+          jest.mocked(Date.now).mockRestore()
+        }
+        expect(cancelar).toHaveBeenCalledTimes(2)
+        expect(await casos(venueId)).toHaveLength(suCaso)
+      },
+      60_000,
+    )
+
+    // Sin devolverla se quedaba abierta para siempre: ella leía «Ya hay una compra pendiente» y sólo se destrababa editando la base.
+    describe('si nadie la devolvió: termina pasado su plazo, y su dinero se queda en su caso', () => {
+      const escritos = (venueId: string) => prisma.activityLog.count({ where: { venueId } })
+
+      it('cancelada en Stripe: un minuto antes sigue abierta; después termina, otra vuelta no escribe nada y otra compra se acepta', async () => {
+        const { venueId, vivas } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        noCuadra(compra)
+        cancelada(compra)
+        conFacturas(compra)
+        expect(await otraVuelta(HORA - MINUTO, compra.id)).toMatchObject({ status: 'PAID', lastIssue: 'HYBRID_DELIVERY_UNVERIFIED' })
+        expect(await casos(venueId)).toEqual([])
+
+        const suCaso = [casoDe(`factura-pagada-sin-entregar:${compra.factura.id}`)]
+        expect(await otraVuelta(HORA + MINUTO, compra.id)).toMatchObject({ status: 'CANCELLED', lastIssue: null })
+        expect(await cierres(compra.id)).toEqual(PASADO_SU_PLAZO)
+        expect(await casos(venueId)).toEqual(suCaso)
+
+        const antes = await escritos(venueId)
+        await terminarCompraSinEntregar(venueId, compra.id)
+        await otraVuelta(HORA + MINUTO, compra.id)
+        expect(await escritos(venueId)).toBe(antes)
+        expect(await casos(venueId)).toEqual(suCaso)
+        expect(cancelar).not.toHaveBeenCalled()
+
+        const otra = await comprar(venueId, BASICO_P6)
+        await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        expect(vivas()).toEqual([otra.sub.id])
+      }, 60_000)
+
+      it('viva en Stripe: nadie la toca hasta 3 días después; entonces Avoqado anula lo abierto, la cancela una vez y termina', async () => {
+        const { venueId, vivas } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        const { factura: abierta } = renovar(compra, 'open')
+        noCuadra(compra)
+        conFacturas(compra)
+        const suCaso = [casoDe(`factura-pagada-sin-entregar:${compra.factura.id}`)]
+        expect(await otraVuelta(HORA + 3 * DIA - MINUTO, compra.id)).toMatchObject({ status: 'PAID' })
+        expect(await casos(venueId)).toEqual(suCaso)
+        expect(stripe.invoices.voidInvoice).not.toHaveBeenCalled()
+        expect(cancelar).not.toHaveBeenCalled()
+
+        for (let vuelta = 0; vuelta < 2; vuelta++) {
+          expect(await otraVuelta(HORA + 3 * DIA + MINUTO, compra.id)).toMatchObject({ status: 'CANCELLED' })
+          expect(abierta.status).toBe('void')
+          laCanceloAvoqado(compra)
+          expect(await cierres(compra.id)).toEqual(PASADO_SU_PLAZO)
+          expect(await casos(venueId)).toEqual(suCaso)
+        }
+
+        const otra = await comprar(venueId, BASICO_P6)
+        await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+        expect(vivas()).toEqual([otra.sub.id])
+      }, 60_000)
+
+      it.each(['cancelada', 'viva'])(
+        'la de $0 cuyo crédito se perdió (%s): termina, con lo que le sobró en su caso; quitado ese saldo, la contrata otra vez',
+        async como => {
+          const { venueId, customer, vivas, vieja, nueva } = await conSobrante()
+          devolver(vieja)
+          conFacturas(nueva)
+          const plazo = como === 'viva' ? HORA + 3 * DIA : HORA
+          if (como === 'cancelada') cancelada(nueva)
+          expect(await otraVuelta(plazo - MINUTO, nueva.id)).toMatchObject({ status: 'PAID', lastIssue: 'HYBRID_TRANSFER_REVERSED' })
+          expect(cancelar).not.toHaveBeenCalled()
+          const suCaso = [casoDelSaldo(customer, '4629.55')]
+          expect(await casos(venueId)).toEqual(suCaso)
+          expect(await otraVuelta(plazo + MINUTO, nueva.id)).toMatchObject({ status: 'CANCELLED' })
+          if (como === 'viva') {
+            laCanceloAvoqado(nueva)
+            // Su saldo se revisa antes de terminarla: ya cerrada, nadie vuelve a visitarla.
+            expect(leerLibro.mock.invocationCallOrder.at(-1)).toBeLessThan(cancelar.mock.invocationCallOrder[0])
+          }
+          expect(await cierres(nueva.id)).toEqual(PASADO_SU_PLAZO)
+
+          const suyas = () => [...subscriptions.values()].filter(s => s.customer === customer).length
+          const antes = suyas()
+          await expect(comprar(venueId, GRANDE_P6)).rejects.toThrow('Un reembolso afectó el saldo transferido.')
+          expect(suyas()).toBe(antes)
+          expect(await casos(venueId)).toEqual(suCaso)
+          apuntar(customer, 'adjustment', 462_955)
+          const otra = await comprar(venueId, GRANDE_P6)
+          await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+          expect(vivas()).toEqual([otra.sub.id])
+        },
+        60_000,
+      )
+
+      it('la que Avoqado no reconoció, ya cancelada: queda ligada a su suscripción, y una devolución suya que falle después abre su caso', async () => {
+        const { venueId, id, sub, factura } = await noReconocida()
+        await prisma.venue.update({ where: { id: venueId }, data: { conContratosNuevos: true } })
+        cancelada({ sub })
+        conFacturas({ sub })
+        expect(await otraVuelta(HORA - MINUTO, id)).toMatchObject({ stripeSubscriptionId: null, lastIssue: 'HYBRID_PROVIDER_UNKNOWN' })
+        expect(await otraVuelta(HORA + MINUTO, id)).toMatchObject({ status: 'CANCELLED', stripeSubscriptionId: sub.id })
+        const amount = new Prisma.Decimal('578.85')
+        const suCaso = { ...casoDe(`factura-pagada-sin-entregar:${factura.id}`), amount }
+        expect(await casos(venueId)).toEqual([suCaso])
+
+        const { charge } = payments.get(factura.id)![0].payment
+        const object = { id: unico('re'), amount: charge.amount, status: 'failed', payment_intent: null, charge: charge.id }
+        await expect(handleHybridStripeEvent({ type: 'refund.failed', data: { object } } as never)).resolves.toBe(true)
+        expect(await casos(venueId)).toEqual([suCaso, { ...casoDe(`devolucion-fallida:${object.id}`), amount }])
+      }, 60_000)
+
+      it('la que Avoqado no reconoció y nadie pagó (`incomplete_expired`): termina sin ningún caso', async () => {
+        const { venueId, id, sub, factura } = await noReconocida()
+        Object.assign(sub, { status: 'incomplete_expired' })
+        Object.assign(factura, { status: 'void', amount_paid: 0 })
+        conFacturas({ sub })
+        expect(await otraVuelta(HORA + MINUTO, id)).toMatchObject({ status: 'CANCELLED', stripeSubscriptionId: sub.id })
+        expect(await cierres(id)).toEqual(PASADO_SU_PLAZO)
+        expect(await casos(venueId)).toEqual([])
+      }, 60_000)
+
+      // 🔴 Viva y con su plan corriendo: es la que nunca se debe cancelar.
+      it.each([
+        ['terminó hace 2 días: todavía le da plan y no se cierra', 62, 'PAID'],
+        ['terminó hace 4 días, con el aviso de su devolución perdido: termina', 64, 'CANCELLED'],
+      ])(
+        'su renovación se entregó y %s',
+        async (_, empezo, queda) => {
+          const { venueId } = await conCliente()
+          const compra = await comprar(venueId, BASICO_P6)
+          empezoHace(compra, empezo)
+          const { factura, cargo } = renovar(compra)
+          await expect(reconcileHybridInvoice(venueId, compra.id, factura.id)).resolves.toMatchObject({ status: 'ACTIVE' })
+          cargo.amount_refunded = queda === 'CANCELLED' ? cargo.amount : 0
+          noCuadra(compra)
+          conFacturas(compra)
+          expect(await otraVuelta(HORA + 3 * DIA + MINUTO, compra.id)).toMatchObject({ status: queda })
+          expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${compra.factura.id}`)])
+          if (queda === 'CANCELLED') return laCanceloAvoqado(compra)
+          expect(cancelar).not.toHaveBeenCalled()
+          const contrato = await contratoDe(compra.id)
+          expect(contrato.endedAt).toBeNull()
+          const suyas = await concesiones(contrato.id)
+          expect(suyas.length).toBeGreaterThan(0)
+          expect(suyas.every(g => !g.revokedAt && g.endsAt! > new Date())).toBe(true)
+        },
+        60_000,
+      )
+
+      it.each(['cancelada', 'viva'])(
+        'una de campaña (%s) se queda como hoy: sólo se lee su saldo',
+        async como => {
+          const venueId = await negocio()
+          const c = await compraDeBasico(venueId, { clasica: true })
+          await aprovisionar(venueId, c.purchaseId)
+          const factura = invoices.get(c.invoiceId)
+          factura.amount_paid = factura.total
+          factura.lines.data[0].amount += 100
+          if (como === 'cancelada') cancelada(c)
+          conFacturas(c)
+          expect(await otraVuelta(HORA + 3 * DIA + MINUTO, c.purchaseId)).toMatchObject({ status: 'PAID' })
+          expect(leerLibro.mock.calls.map(([de]) => de)).toEqual([factura.customer])
+          expect(cancelar).not.toHaveBeenCalled()
+          expect(await cierres(c.purchaseId)).toEqual([])
+          expect(await casos(venueId)).toEqual([])
+        },
+        60_000,
+      )
+
+      it('la de una tarjeta guardada: vence su apunte, el equipo queda dentro de su tope y su primera factura tiene caso aunque nadie lo abriera', async () => {
+        const { venueId } = await conCliente()
+        await equipo(venueId)
+        const compra = await deApunte(venueId)
+        cancelada(compra)
+        conFacturas(compra)
+        await prisma.hybridPurchase.update({ where: { id: compra.id }, data: { paymentExpiresAt: new Date(Date.now() - 2 * HORA) } })
+        await terminarCompraSinEntregar(venueId, compra.id)
+        expect(await cierres(compra.id)).toEqual(PASADO_SU_PLAZO)
+        expect(await casos(venueId)).toEqual([casoDe(`factura-pagada-sin-entregar:${compra.factura.id}`)])
+        expect(await apunteDe(compra.apunteId)).toEqual({ estado: 'VENCIDO', revision: 2, purchaseId: compra.id })
+        expect(await renglones(compra.apunteId)).toEqual(vencido('COMPRA_SIN_ENTREGAR', compra.id))
+        expect(await prisma.staffVenue.count({ where: { venueId, deactivatedBySeatCap: true } })).toBeGreaterThan(0)
+      }, 60_000)
+
+      it('si una truena, la siguiente del lote también termina', async () => {
+        const [una, otra] = [await conCliente(), await conCliente()]
+        const [laQueTruena, laSiguiente] = [await comprar(una.venueId, BASICO_P6), await comprar(otra.venueId, BASICO_P6)]
+        for (const compra of [laQueTruena, laSiguiente]) {
+          noCuadra(compra)
+          cancelada(compra)
+        }
+        conFacturas(laSiguiente)
+        const listar = stripe.invoices.list
+        stripe.invoices.list = jest.fn(async (params: { subscription: string }) => {
+          if (params.subscription === laQueTruena.sub.id) throw new Error('Stripe no contesta')
+          return listar(params)
+        })
+        expect(await otraVuelta(HORA + MINUTO, laQueTruena.id, laSiguiente.id)).toMatchObject({ status: 'CANCELLED' })
+        expect(await estadoDe(laQueTruena.id)).toBe('PAID')
+      }, 60_000)
+
+      it('si no se puede leer el saldo de una: igual termina, y la siguiente del lote deja su caso', async () => {
+        const { customer, venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        noCuadra(compra)
+        cancelada(compra)
+        conFacturas(compra)
+        const otra = await conSobrante()
+        await otra.nueva.entregar()
+        devolver(otra.vieja)
+        leerLibro.mockClear()
+        leerLibro.mockRejectedValueOnce(new Error('Stripe no contesta'))
+        await otraVuelta(HORA + MINUTO, compra.id, otra.nueva.id)
+        expect(leerLibro.mock.calls.map(([de]) => de)).toEqual([customer, otra.customer])
+        expect(jest.requireMock('@/config/logger').default.warn).toHaveBeenCalledWith(
+          expect.stringContaining('saldo a favor'),
+          expect.objectContaining({ venueId, purchaseId: compra.id }),
+        )
+        expect(await estadoDe(compra.id)).toBe('CANCELLED')
+        expect(await casos(otra.venueId)).toEqual([casoDelSaldo(otra.customer, '4629.55')])
+      }, 60_000)
+
+      it.each(['de campaña', 'que todavía no cumple su plazo'])(
+        'una %s no espera a nadie: ni pide el candado',
+        async cual => {
+          const { venueId } = await conCliente()
+          const deCampana = cual === 'de campaña'
+          const id = deCampana ? (await compraDeBasico(venueId, { clasica: true })).purchaseId : (await comprar(venueId, BASICO_P6)).id
+          if (deCampana) await prisma.hybridPurchase.update({ where: { id }, data: { paymentExpiresAt: new Date(Date.now() - 9 * DIA) } })
+          await conCandadoDeLaEntrega(id, () =>
+            Promise.race([
+              terminarCompraSinEntregar(venueId, id),
+              new Promise((_, no) => setTimeout(() => no(new Error('esperó el candado de la entrega')), 5_000).unref()),
+            ]),
+          )
+        },
+        60_000,
+      )
+
+      /** Hasta que `algo` se quede esperando un candado (o termine). */
+      const queEspere = async (algo: Promise<unknown>) => {
+        let termino = false
+        const fin = () => (termino = true)
+        algo.then(fin, fin)
+        const esperando = () => prisma.$queryRaw<object[]>`
+          SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+        while (!termino && !(await esperando()).length) await new Promise(ya => setTimeout(ya, 50))
+      }
+
+      it('mientras una entrega corre, esta salida la espera: se entrega, y no la cierra', async () => {
+        const { venueId } = await conCliente()
+        const compra = await comprar(venueId, BASICO_P6)
+        cancelada(compra)
+        conFacturas(compra)
+        await prisma.hybridPurchase.update({ where: { id: compra.id }, data: { paymentExpiresAt: new Date(Date.now() - 2 * HORA) } })
+        const listar = stripe.invoicePayments.list
+        let seguir = () => {}
+        const leyendo = new Promise<void>(empezo => {
+          stripe.invoicePayments.list = jest.fn(async (...params: unknown[]) => {
+            stripe.invoicePayments.list = listar
+            empezo()
+            await new Promise<void>(ya => (seguir = ya))
+            return listar(...params)
+          })
+        })
+        const entrega = compra.entregar()
+        await leyendo
+        const salida = terminarCompraSinEntregar(venueId, compra.id)
+        await queEspere(salida)
+        seguir()
+        await expect(entrega).resolves.toMatchObject({ status: 'ACTIVE' })
+        await salida
+        expect(await estadoDe(compra.id)).toBe('COMPLETED')
+        expect(await casos(venueId)).toEqual([])
+      }, 60_000)
+
+      describe('con una disputa', () => {
+        const conDisputa = async (status: string, hacer: () => Promise<void>) => {
+          stripe.disputes.list.mockResolvedValue({ data: [{ status }], has_more: false })
+          try {
+            await hacer()
+          } finally {
+            stripe.disputes.list.mockResolvedValue({ data: [], has_more: false })
+          }
+        }
+        /** Stripe avisa cómo se cerró la disputa de ese cobro (la misma, siempre). */
+        const seCierra = (charge: { id: string; amount: number }, status: string) =>
+          handleHybridStripeEvent({
+            type: 'charge.dispute.closed',
+            data: { object: { id: `dp_${charge.id}`, amount: charge.amount, status, charge: charge.id } },
+          } as never)
+
+        it.each([
+          ['needs_response', 'abierto'],
+          ['lost', 'ya cerrado por una persona'],
+        ])(
+          '%s: termina con el único caso que abrió la entrega; si después se gana, abre otro (el primero, %s)',
+          async (status, primero) => {
+            const { venueId } = await conCliente()
+            const compra = await comprar(venueId, BASICO_P6)
+            const { charge } = payments.get(compra.factura.id)![0].payment
+            charge.disputed = true
+            cancelada(compra)
+            conFacturas(compra)
+            await conDisputa(status, async () => {
+              await expect(compra.entregar()).resolves.toMatchObject({ status: 'PAYMENT_REVERSED' })
+              const suCaso = await casos(venueId)
+              expect(suCaso).toHaveLength(1)
+              await expect(seCierra(charge, 'won')).resolves.toBe(true)
+              expect(await casos(venueId)).toEqual(suCaso)
+              expect(await otraVuelta(HORA - MINUTO, compra.id)).toMatchObject({ status: 'PAID' })
+              expect(await otraVuelta(HORA + MINUTO, compra.id)).toMatchObject({ status: 'CANCELLED' })
+              expect(await cierres(compra.id)).toEqual(PASADO_SU_PLAZO)
+              expect(await casos(venueId)).toEqual(suCaso)
+
+              for (const nada of ['lost', 'warning_closed']) {
+                await expect(seCierra(charge, nada)).resolves.toBe(true)
+                expect(await casos(venueId)).toEqual(suCaso)
+              }
+              const { id, amount } = await prisma.moneyAnomaly.findFirstOrThrow({ where: { venueId } })
+              if (primero !== 'abierto')
+                await closeMoneyCase({ id, tipo: 'EXPLICADO', texto: 'Se perdió', montoVisto: amount!.toFixed(2), staffId: quien })
+              const antes = await escritos(venueId)
+              for (let aviso = 0; aviso < 2; aviso++) {
+                await expect(seCierra(charge, 'won')).resolves.toBe(true)
+                expect(await casos(venueId)).toEqual([...suCaso, casoDe(`disputa-ganada:dp_${charge.id}`)])
+              }
+              expect(await estadoDe(compra.id)).toBe('CANCELLED')
+              expect(await escritos(venueId)).toBe(antes)
+            })
+          },
+          60_000,
+        )
+
+        it('la que se gana mientras la compra termina: su aviso esperaba el candado, y su caso nace una sola vez', async () => {
+          const { venueId } = await conCliente()
+          const compra = await comprar(venueId, BASICO_P6)
+          const { charge } = payments.get(compra.factura.id)![0].payment
+          const { aviso } = await conCandadoDeLaEntrega(compra.id, async () => {
+            const aviso = seCierra(charge, 'won')
+            await queEspere(aviso)
+            await cerrarIntentoEnLaBase(venueId, compra.id, null, false, { providerClosed: true, sinNadaEnStripe: false, devuelta: false })
+            return { aviso }
+          })
+          await expect(aviso).resolves.toBe(true)
+          const suCaso = [casoDe(`disputa-ganada:dp_${charge.id}`)]
+          expect(await casos(venueId)).toEqual(suCaso)
+          await expect(seCierra(charge, 'won')).resolves.toBe(true)
+          expect(await casos(venueId)).toEqual(suCaso)
+        }, 60_000)
+
+        it('la que se gana de una compra de campaña ya terminada, o de un plan clásico: ningún caso', async () => {
+          const venueId = await negocio()
+          const c = await compraDeBasico(venueId, { clasica: true })
+          await aprovisionar(venueId, c.purchaseId)
+          const { charge } = payments.get(c.invoiceId)![0].payment
+          charge.amount_refunded = charge.amount
+          cancelada(c)
+          await expect(reconcileHybridInvoice(venueId, c.purchaseId, c.invoiceId)).resolves.toEqual({ status: 'CANCELLED' })
+          await expect(seCierra(charge, 'won')).resolves.toBe(true)
+          invoices.get(c.invoiceId).parent = { subscription_details: { subscription: 'sub_clasica' } }
+          await expect(seCierra(charge, 'won')).resolves.toBe(false)
+          expect(await casos(venueId)).toEqual([])
+        }, 60_000)
+      })
+    })
+
+    // «El pago ya fue confirmado» protege el dinero que Avoqado tiene. Sólo la cierran sus dos salidas (devuelta, o pasado su plazo), y
+    // nunca una entregada.
     it.each(['PAID', 'DELIVERING', 'COMPLETED'] as const)('el candado de una compra %s', async status => {
-      const { venueId } = await conCliente()
-      const { id } = await comprar(venueId, BASICO_P6)
-      await prisma.hybridPurchase.update({ where: { id }, data: { status } })
-      const cerrar = (devuelta?: true) =>
-        cerrarIntentoEnLaBase(venueId, id, null, false, { providerClosed: true, sinNadaEnStripe: false, devuelta })
-      const YA_PAGADA = { code: 'HYBRID_ALREADY_PAID' }
-      await expect(cerrar()).rejects.toMatchObject(YA_PAGADA)
-      if (status === 'COMPLETED') await expect(cerrar(true)).rejects.toMatchObject(YA_PAGADA)
-      else await expect(cerrar(true)).resolves.toEqual({ status: 'CANCELLED' })
-      expect(await estadoDe(id)).toBe(status === 'COMPLETED' ? status : 'CANCELLED')
+      for (const devuelta of [true, false]) {
+        const { venueId } = await conCliente()
+        const { id } = await comprar(venueId, BASICO_P6)
+        await prisma.hybridPurchase.update({ where: { id }, data: { status } })
+        const cerrar = (salida?: boolean) =>
+          cerrarIntentoEnLaBase(venueId, id, null, false, { providerClosed: true, sinNadaEnStripe: false, devuelta: salida })
+        const YA_PAGADA = { code: 'HYBRID_ALREADY_PAID' }
+        await expect(cerrar()).rejects.toMatchObject(YA_PAGADA)
+        if (status === 'COMPLETED') await expect(cerrar(devuelta)).rejects.toMatchObject(YA_PAGADA)
+        else await expect(cerrar(devuelta)).resolves.toEqual({ status: 'CANCELLED' })
+        expect(await estadoDe(id)).toBe(status === 'COMPLETED' ? status : 'CANCELLED')
+      }
     })
   })
 

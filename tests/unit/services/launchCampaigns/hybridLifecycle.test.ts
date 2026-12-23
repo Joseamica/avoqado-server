@@ -356,6 +356,7 @@ describe('safe purchase recovery and abandonment', () => {
       status: 'paid',
       parent: { subscription_details: { subscription: 'sub' } },
     })
+    deliver.mockResolvedValue({ status: 'ACTIVE' })
     await expect(cancelHybridPurchase('venue', 'purchase', 'staff')).rejects.toMatchObject({ code: 'HYBRID_ALREADY_PAID' })
     expect(deliver).toHaveBeenCalledWith('venue', 'purchase', 'in')
     expect(cancelSub).not.toHaveBeenCalled()

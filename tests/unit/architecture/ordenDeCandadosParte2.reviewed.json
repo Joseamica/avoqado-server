@@ -912,7 +912,7 @@
     "src/services/dashboard/printStation.dashboard.service.ts#deleteStation": {
       "etiqueta": "deleteStation",
       "cantidad": 1,
-      "nota": "hz:e82938e1:D40 (Codex d40-r4 #2): el SET NULL de la estación se cruza con el folio de cocina que copia esa estación al anular una cuenta separada; el cuerpo sólo borra (logAction va después del commit)."
+      "nota": "hz:e82938e1:D40 (Codex d40-r4 #2): el SET NULL de la estación se cruza con el folio de cocina que copia esa estación al anular una cuenta separada; el cuerpo sólo deja su nombre en sus comandas y la borra (logAction va después del commit)."
     },
     "src/services/dashboard/paymentLink.service.ts#completeCharge": {
       "etiqueta": "completeCharge",
@@ -1449,6 +1449,11 @@
       "cantidad": 1,
       "serializable": true,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta por receta; la traza nace en el intento y sale en su retorno."
+    },
+    "src/services/dashboard/rawMaterial.service.ts#updateRawMaterial": {
+      "etiqueta": "updateRawMaterial",
+      "cantidad": 1,
+      "nota": "hz:bda06625:D1: recetas, insumo y, al final, sus lotes sin esperar; una venta en curso la puede cruzar. repetirNoDuplica: sólo escribe en la base; la bitácora y las recetas recalculadas salen del retorno, después del commit."
     },
     "src/services/dashboard/supplierInvoiceInventory.service.ts#confirmSupplierInvoiceInventory": {
       "etiqueta": "confirmSupplierInvoiceInventory",

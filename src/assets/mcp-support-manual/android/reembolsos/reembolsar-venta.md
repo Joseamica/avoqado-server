@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 276b0b523210fe37c2e6826390cc6693dc5b0cb4
+sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
 deviceTested: 2026-11-18
 keywords:
   - reembolso
@@ -24,7 +24,7 @@ keywords:
 
 ## Antes de empezar
 
-*Emitir reembolso* sale si tienes permiso para reembolsar. Si no lo tienes y el negocio usa el código de encargado, al tocarlo se pide el código de un encargado.
+*Emitir reembolso* sale si tienes permiso para reembolsar. Si no lo tienes y el negocio usa el PIN de gerente, al tocarlo se pide el PIN de un gerente.
 
 ## Pasos
 
@@ -39,7 +39,7 @@ keywords:
 
 - Si el botón no se prende, arriba de él dice qué falta (por ejemplo, «Elige el motivo del reembolso.»).
 - Si dice que sólo se registra («Esto sólo lo registra…» o «Tú le haces la transferencia; aquí sólo queda registrado.»), el POS no mueve el dinero: se lo devuelves tú por ese medio.
-- Reembolsar en efectivo un cobro que no fue en efectivo pide otro permiso. Si no lo tienes, debajo de *Reembolsar con* dice si un encargado lo autoriza con su código o si tiene que hacerlo él desde su usuario.
+- Reembolsar en efectivo un cobro que no fue en efectivo pide otro permiso. Si no lo tienes, debajo de *Reembolsar con* dice si un gerente lo autoriza con su PIN o si tiene que hacerlo él desde su usuario.
 
 ## Sin internet
 

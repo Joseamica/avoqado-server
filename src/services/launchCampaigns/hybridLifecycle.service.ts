@@ -5,11 +5,12 @@ import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import { GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
-import { casoDeDevolucionFallida } from '@/services/moneyCases/facturaPagadaSinEntregar'
+import { casoDeDevolucionFallida, casoDeDisputaGanada } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
 import { bajaAMedias, operacionSinNadaEnStripe, recordedStripeWrite } from './hybridProvider'
 import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridProvision.service'
 import { reconcileHybridInvoice, vencerSuApunte } from './hybridDelivery.service'
+import { revisarSaldoAFavor } from './hybridFundingGraph'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
 import { endLapsedHybridContracts } from './hybridSeats'
 import { COMPRA_SIN_TERMINAR } from './launchCampaignEnums'
@@ -46,7 +47,8 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
     }
     const invoice = await readInvoice()
     if (invoice.status === 'paid') {
-      await reconcileHybridInvoice(venueId, purchaseId, invoiceId)
+      const { status } = await reconcileHybridInvoice(venueId, purchaseId, invoiceId)
+      if (status === 'CANCELLED') return { status }
       throw new ConflictError('El pago ya fue confirmado. Estamos entregando tus accesos.', 'HYBRID_ALREADY_PAID')
     }
     await recordedStripeWrite(
@@ -103,15 +105,16 @@ export async function cancelHybridPurchase(venueId: string, purchaseId: string, 
 /**
  * El cierre en la base de un intento ya cerrado en Stripe (o que nunca dejó nada ahí): libera lugares de campaña y créditos, termina
  * sus contratos y lo deja EXPIRED o CANCELLED. E6: `alCerrar` corre en la MISMA transacción (el apunte de la compra de un apunte).
- * 🔴 B4 P6: una compra pagada no se cierra (Avoqado tiene su dinero), salvo la que se devolvió entera sin entregarse (`devuelta`; sólo la
- * pasa la entrega, que lo comprobó con Stripe). Una entregada, nunca.
+ * 🔴 B4 P6: una compra pagada no se cierra (Avoqado tiene su dinero), salvo la que no se entregó, por una de sus dos salidas: `devuelta: true`,
+ * se le devolvió todo lo cobrado con tarjeta (la entrega); `false`, pasó su plazo y ese dinero quedó en su caso (`terminarCompraSinEntregar`).
+ * Las dos lo comprobaron con Stripe. Una entregada, nunca.
  */
 export async function cerrarIntentoEnLaBase(
   venueId: string,
   purchaseId: string,
   staffId: string | null,
   expired: boolean,
-  { providerClosed, sinNadaEnStripe, devuelta }: { providerClosed: boolean; sinNadaEnStripe: boolean; devuelta?: true },
+  { providerClosed, sinNadaEnStripe, devuelta }: { providerClosed: boolean; sinNadaEnStripe: boolean; devuelta?: boolean },
   alCerrar?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<{ status: string }> {
   return prisma.$transaction(async tx => {
@@ -119,7 +122,7 @@ export async function cerrarIntentoEnLaBase(
     await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
     const current = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
     if (['CANCELLED', 'EXPIRED'].includes(current.status)) return { status: current.status }
-    if (current.status === 'COMPLETED' || (!devuelta && ['PAID', 'DELIVERING'].includes(current.status)))
+    if (current.status === 'COMPLETED' || (devuelta === undefined && ['PAID', 'DELIVERING'].includes(current.status)))
       throw new ConflictError('El pago ya fue confirmado.', 'HYBRID_ALREADY_PAID')
     const prepared = await tx.hybridBillingOperation.findUnique({ where: { purchaseId_step: { purchaseId, step: 'SUBSCRIPTION' } } })
     // Codex r2 #1: lo que se revisó en Stripe vale sólo si, bajo el candado, nadie guardó todavía una suscripción del intento.
@@ -148,7 +151,7 @@ export async function cerrarIntentoEnLaBase(
     const actor = normalizeLegacyActivityActor(staffId, {
       providerClosed,
       ...(sinNadaEnStripe ? { sinNadaEnStripe } : {}),
-      ...(devuelta ? { devuelta } : {}),
+      ...(devuelta === undefined ? {} : { devuelta }),
     })
     await tx.activityLog.create({
       data: {
@@ -169,7 +172,7 @@ export async function cerrarIntentoEnLaBase(
  * ¿La compra es de un plan nuevo? Lo decide su cotización (inmutable): un contrato sólo copia `planId` de su línea (`hybridProvision`), así
  * que sin una línea con `planId` (una compra clásica o de campaña) no puede tener contratos v2.
  */
-const llevaPlanNuevo = (quote: Prisma.JsonValue) =>
+export const llevaPlanNuevo = (quote: Prisma.JsonValue) =>
   ((quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []).some(linea => linea.planId)
 
 export async function reconcileHybridPurchase(venueId: string, purchaseId: string) {
@@ -254,6 +257,7 @@ async function queueCustomerFundingReview(invoice: Stripe.Invoice) {
 export async function handleHybridStripeEvent(event: Stripe.Event): Promise<boolean> {
   // B4 P6: una devolución que no se completó llega a su compra por el mismo camino, desde su pago o su cobro (nunca desde su `re_…`).
   const devolucion = event.type === 'refund.failed' ? event.data.object : null
+  const ganada = event.type === 'charge.dispute.closed' && event.data.object.status === 'won' ? event.data.object : null
   // Sin ningún negocio con la marca (la misma del lote) no hay plan nuevo que revisar: `false` como en develop, sin leer Stripe.
   // Techo aceptado (extremadamente raro): si la primera compra de todas se devuelve sin contrato aún y esa devolución falla, no abre caso.
   if (devolucion && !(await prisma.venue.findFirst({ where: { conContratosNuevos: true }, select: { id: true } }))) return false
@@ -288,8 +292,15 @@ export async function handleHybridStripeEvent(event: Stripe.Event): Promise<bool
       }
       await queueCustomerFundingReview(invoice)
       if (!purchase) continue
-      if (!['QUOTED', 'CANCELLED', 'EXPIRED'].includes(purchase.status))
-        await reconcileHybridInvoice(purchase.venueId, purchase.id, invoiceId)
+      const quedo = ['QUOTED', 'CANCELLED', 'EXPIRED'].includes(purchase.status)
+        ? purchase
+        : await reconcileHybridInvoice(purchase.venueId, purchase.id, invoiceId)
+      // La disputa ganada con la compra ya terminada, aunque fuera mientras este aviso esperaba su candado: ese dinero volvió y nadie más
+      // lo mira. Con la compra viva, la atiende la entrega.
+      if (ganada && ['CANCELLED', 'EXPIRED'].includes(quedo.status) && llevaPlanNuevo(purchase.quote)) {
+        const { venueId, id: compra, stripeSubscriptionId: suscripcion } = purchase
+        await abrirCasos(prisma, [casoDeDisputaGanada({ venueId, compra, suscripcion, factura: invoiceId }, ganada)])
+      }
       handled = true
     }
     return handled
@@ -360,7 +371,7 @@ export async function reconcileHybridBatch() {
           nextAttemptAt: { lte: new Date() },
           OR: [{ status: { in: COMPRA_SIN_TERMINAR } }, { status: 'COMPLETED', contracts: { some: { endedAt: null } } }, ...deV2],
         },
-        select: { id: true, venueId: true, status: true, nextAttemptAt: true, attemptCount: true },
+        select: { id: true, venueId: true, status: true, nextAttemptAt: true, attemptCount: true, stripeCustomerId: true },
         orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }],
         take: 10,
       }),
@@ -414,6 +425,27 @@ export async function reconcileHybridBatch() {
           .then(m => m.abrirCasoDeCompraPagadaSinEntregar(row.venueId, row.id, code))
           .catch(detectorError => logger.warn('Hybrid purchase money-case check failed', { purchaseId: row.id, error: detectorError }))
     }
+    // B4 P6: su saldo a favor, si el pago de donde salió ya no lo tiene Avoqado, deja su caso, sea de un plan o de una campaña. Antes de
+    // terminarla: ya cerrada, nadie la vuelve a visitar. Aparte de lo demás: un saldo que no se pudo leer no la deja abierta.
+    if (row.stripeCustomerId)
+      await revisarSaldoAFavor(row.venueId, row.stripeCustomerId).catch(error =>
+        logger.warn('Conciliador híbrido: no se pudo revisar su saldo a favor', {
+          venueId: row.venueId,
+          purchaseId: row.id,
+          error,
+        }),
+      )
+    // B4 P6: haya contestado o tronado la entrega, y ya con su caso: la que no se pudo entregar termina pasado su plazo.
+    if (row.status !== 'COMPLETED')
+      await import('@/services/planesLibres/barrido.service')
+        .then(m => m.terminarCompraSinEntregar(row.venueId, row.id))
+        .catch(error =>
+          logger.warn('Conciliador híbrido: no se pudo terminar la compra sin entregar; la siguiente vuelta lo repite', {
+            venueId: row.venueId,
+            purchaseId: row.id,
+            error,
+          }),
+        )
   }
 }
 

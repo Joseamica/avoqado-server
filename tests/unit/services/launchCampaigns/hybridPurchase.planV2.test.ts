@@ -310,6 +310,19 @@ describe('B2-S2 · quién se queda al comprar un plan v2 (Codex d3 plan r2 H8)',
 })
 
 describe('E2 · cotizar un plan v2 con tarjeta', () => {
+  // H4: de aquí sale que «Elegir» no abra la compra mientras siga viva su renovación rechazada (`puedeElegirOtroPlan`).
+  it('otro plan con su renovación rechazada: 409 mientras su factura siga abierta; si Stripe ya canceló esa suscripción, se vende', async () => {
+    pagaBasico()
+    creditSource.mockImplementation(jest.requireActual('@/services/launchCampaigns/hybridSources').readHybridCreditSource)
+    const factura = { customer: 'cus_test', status: 'open' }
+    subsRetrieve.mockResolvedValue({ id: 'sub_h', customer: 'cus_test', status: 'past_due', latest_invoice: factura })
+    const cotizar = () => cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    await expect(cotizar()).rejects.toMatchObject({ statusCode: 409, code: 'HYBRID_SOURCE_UNPAID' })
+    subsRetrieve.mockResolvedValue({ id: 'sub_h', status: 'canceled' })
+    inventory.mockResolvedValue(sinObligaciones)
+    await expect(cotizar()).resolves.toMatchObject({ status: 'QUOTED' })
+  })
+
   it('titular de BASICO_2 v3 cotiza la publicación de la v3 aunque la vigente sea la v5', async () => {
     pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA', 5))
     // Su prepago de la v3 terminó hace un día: está en sus 3 días.
@@ -362,7 +375,11 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
   })
 
   // E2 (fallo del revisor, nota para E9): con una cortesía de un plan mayor, la dueña paga hoy el menor y la cortesía sigue mandando.
-  it('desde una cortesía de un plan mayor: «Tu cortesía de Premium sigue hasta el 4-ene; Pro se cobra hoy»', async () => {
+  it.each([
+    // El fin guardado es el primer instante SIN acceso: «hasta el 4» se guarda como el 5 a las 0:00, hora del negocio.
+    ['el 5 a las 0:00', '2027-01-05T06:00:00.000Z'],
+    ['el 4 a media tarde', '2027-01-04T21:00:00.000Z'],
+  ])('desde una cortesía de un plan mayor que termina %s: sigue hasta el 4-ene, y Pro se cobra hoy', async (_fin, endsAt) => {
     mockManda.mockResolvedValue({
       ...NINGUNO,
       fuente: 'LOCAL',
@@ -375,14 +392,15 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       finDeCobertura: new Date('2027-01-21T05:59:00.000Z'),
     })
     prismaMock.contratoLocal.findUnique.mockImplementation((async ({ where }: any) =>
-      where.id === 'cl_contrato' ? { endsAt: new Date('2027-01-05T05:59:00.000Z') } : null) as never)
+      where.id === 'cl_contrato' ? { endsAt: new Date(endsAt) } : null) as never)
     vivos([{ tipo: 'CORTESIA', planId: 'PREMIUM' }])
     const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
     expect(quote.quote).toMatchObject({ replaces: [], dueNow: '1158.84' })
     expect(quote.aviso).toBe('Tu cortesía de Premium sigue hasta el 4-ene; Pro se cobra hoy')
   })
 
-  it('una cortesía de un plan menor no lleva ese aviso: el plan nuevo manda desde hoy', async () => {
+  // R3-3: su regalo menor sigue corriendo debajo y no le descuenta nada: se le dice antes de pagar.
+  it('desde una cortesía de un plan menor: también dice hasta cuándo sigue, y que Pro se cobra hoy', async () => {
     mockManda.mockResolvedValue({
       ...NINGUNO,
       fuente: 'LOCAL',
@@ -393,8 +411,11 @@ describe('E2 · cotizar un plan v2 con tarjeta', () => {
       rango: 1,
       finDeCobertura: new Date('2027-01-05T05:59:00.000Z'),
     })
+    prismaMock.contratoLocal.findUnique.mockImplementation((async ({ where }: any) =>
+      where.id === 'cl_contrato' ? { endsAt: new Date('2027-01-05T06:00:00.000Z') } : null) as never)
     vivos([{ tipo: 'CORTESIA', planId: 'BASICO_2' }])
-    expect(await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })).not.toHaveProperty('aviso')
+    const quote = await cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    expect(quote.aviso).toBe('Tu cortesía de Básico sigue hasta el 4-ene; Pro se cobra hoy')
   })
 
   it('con prueba vigente del mismo plan: 409 GUARDA_LA_TARJETA', async () => {
@@ -849,10 +870,13 @@ describe('B4 P6 · lo que se le dice antes de confirmar', () => {
   const SUYO = 'Tu Premium de hoy sigue hasta el 4-ene; Pro se cobra hoy'
   const A_FAVOR = 'Te quedan $3,841.16 a favor: se descuentan de tus siguientes cobros'
   const EL_CENTAVO = 'Los $0.01 que faltan se suman a tu siguiente cobro'
-  const cuatroDeEnero = new Date('2027-01-05T05:59:00.000Z')
+  /** Su fin guardado: el primer instante SIN acceso, el 5 a las 0:00 en la hora del negocio. */
+  const cuatroDeEnero = new Date('2027-01-05T06:00:00.000Z')
 
   it('una cortesía o una prueba de hoy de un plan mayor sigue: con su último día en la hora del negocio, o sin fecha si no lo tiene', async () => {
     deHoy('PREMIUM', cuatroDeEnero)
+    expect(await aPro()).toBe(SUYO)
+    deHoy('PREMIUM', new Date('2027-01-04T21:00:00.000Z'))
     expect(await aPro()).toBe(SUYO)
     deHoy('PREMIUM')
     expect(await aPro()).toBe('Tu Premium de hoy sigue; Pro se cobra hoy')

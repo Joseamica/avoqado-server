@@ -60,6 +60,8 @@ export interface LoDeLaTarjeta {
     conTarjetaAutomatica: string | null
   }
   botones: BotonDeTuPlan[]
+  /** «Elegir» otro plan en la tabla abre su compra: el SERVIDOR se la aceptaría hoy. Si no, «Hablar». */
+  puedeElegirOtroPlan: boolean
   /**
    * El plan de «Guardar tarjeta», «Cambiar tarjeta» (la guardada; la de una suscripción se cambia en «Métodos de pago»), «Pagar con
    * tarjeta» (con un plan que vence) y «Paga 12 meses» sin apunte: el que TERMINA la cobertura (ruling #9; `/preparar` sólo acepta
@@ -159,6 +161,7 @@ export async function loDeLaTarjeta(
       cobroAlVencer: null,
       pagoManual: { transferenciaDisponible: !!clabe, intentos, conTarjetaAutomatica: null },
       botones: ['HABLAR'],
+      puedeElegirOtroPlan: false,
       planDeLaTarjeta: null,
       pagaDoce: null,
       subeA: null,
@@ -276,19 +279,30 @@ export async function loDeLaTarjeta(
   // Ola r6 (B, b1e r4 #1, R21): un periodo pagado con tarjeta que ya no se renueva (la cobranza de Stripe la canceló, o una baja
   // programada) es cobertura sin obligación, no tarjeta automática.
   const pagadoSinRenovar = !ob && nuevo?.fuente === 'HIBRIDO' && !!fin && fin > ahora ? fin : null
-  // Ola r7 (G; ronda 1, M3): otro plan no se compra sobre días pagados que la compra no reemplaza (409 PLAN_PAGADO_VIGENTE): lo decide
-  // la sugerencia con la regla de la compra. La compra de «Sube a…» reemplaza la suscripción que cobra (la obligación). B4 P6: sin plan que
-  // mande y con su suscripción por cobrarse, de tarjeta sólo «Quitar tarjeta».
-  const reemplaza = ob?.tipo === 'SUSCRIPCION' && ob.stripeSubscriptionId ? [ob.stripeSubscriptionId] : []
+  // B4 P6: sin plan que mande y con su suscripción por cobrarse, de tarjeta sólo «Quitar tarjeta».
   const soloQuitar = !nuevo && !!ob && ob.estado !== 'FALLO'
-  const subeA = soloQuitar
-    ? null
-    : await sugerenciaDeSubida(venueId, ahora, reemplaza).catch(error => {
+  // Menor #9: mientras la tarjeta se cobra (la guardada o la renovación de su suscripción), ni transferencia ni «Ya te pagué».
+  const cobrando = ob?.estado === 'COBRANDO'
+  // Cambia de plan sola, sin WhatsApp (founder, 4-dic): docs/audit/2026-12-04-planes-libres/promesa.md
+  // Lo decide la regla que rechaza la compra. Con su renovación rechazada y viva, no: la cotización pide pagar antes esa factura (409).
+  let reemplaza: string | null = null
+  let puedeElegirOtroPlan = !estado
+  if (estado && !soloQuitar)
+    try {
+      const { suscripcionQueReemplaza, puedeComprarOtroPlan } = await import('./compraDePlan.service')
+      reemplaza = await suscripcionQueReemplaza(venueId, estado)
+      const facturaAbierta = tarjetaAutomatica && ob?.estado === 'FALLO'
+      if (!cobrando && !sinBotonDeTarjeta && !facturaAbierta) puedeElegirOtroPlan = await puedeComprarOtroPlan(venueId, ahora, reemplaza)
+    } catch (error) {
+      logger.warn('Tu plan: «Elegir» otro plan va por «Hablar» (no se pudo leer si puede comprarlo)', { venueId, error })
+    }
+  // «Sube a…» abre la misma compra que «Elegir»: sólo sale cuando «Elegir» se puede. Pregunta con la suscripción que reemplazaría.
+  const subeA = puedeElegirOtroPlan
+    ? await sugerenciaDeSubida(venueId, ahora, reemplaza).catch(error => {
         logger.warn('Tu plan: sin «Sube a…» (la sugerencia falló)', { venueId, error })
         return null
       })
-  // Menor #9: mientras la tarjeta se cobra (la guardada o la renovación de su suscripción), ni transferencia ni «Ya te pagué».
-  const cobrando = ob?.estado === 'COBRANDO'
+    : null
   const botones: BotonDeTuPlan[] = [
     ...(primero ? [primero] : []),
     ...(clabe && !cobrando ? (['TRANSFERENCIA'] as const) : []),
@@ -333,6 +347,7 @@ export async function loDeLaTarjeta(
       conTarjetaAutomatica: conTransferencia ? conTarjetaAutomatica : null,
     },
     botones,
+    puedeElegirOtroPlan,
     planDeLaTarjeta,
     pagaDoce,
     subeA,

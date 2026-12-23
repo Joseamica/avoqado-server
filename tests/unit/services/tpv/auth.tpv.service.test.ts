@@ -32,6 +32,7 @@ jest.mock('../../../../src/security', () => ({
   __esModule: true,
   generateAccessToken: jest.fn(),
   generateRefreshToken: jest.fn(),
+  firmarAutorTpv: jest.fn(() => 'firma-de-autor'),
   StaffRole: jest.requireActual('@prisma/client').StaffRole,
 }))
 
@@ -143,6 +144,7 @@ describe('TPV Auth Service - Venue-Specific PIN', () => {
         refreshToken: 'mock-refresh-token',
         expiresIn: 2592000,
         tokenType: 'Bearer',
+        firmaDeAutor: 'firma-de-autor',
 
         // Metadata
         correlationId: expect.any(String),

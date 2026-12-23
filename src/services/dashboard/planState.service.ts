@@ -14,6 +14,7 @@ import logger from '../../config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '../../errors/AppError'
 import { derivePlanState, PAID_PLAN_TIER_CODES, IVA_RATE, type PlanStateValue } from '@/services/access/basePlan.service'
 import { getVenueBaseTier } from '@/services/access/basePlan.service'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { daAcceso } from '@/services/access/ventanaDeAcceso'
 import { GRANDFATHER_SELECT, resolveGrandfathered } from '@/services/access/grandfather'
 import {
@@ -105,6 +106,8 @@ export interface PlanState {
    * cap AND every feature paywall. The dashboard reads this to suppress all FeatureGate upsells.
    */
   grandfathered: boolean
+  /** hz:627e2d60:D8: la sucursal está suspendida o cerrada: su plan no se renueva mientras siga así. Si opera, la llave no viene. */
+  sucursalSuspendida?: true
   /**
    * Whether the venue qualifies for the cancellation-retention DISCOUNT offer. True only when
    * there is an active base-plan Stripe subscription, its tenure is ≥ 30 days (past the first
@@ -170,6 +173,7 @@ export interface PlanState {
   cobroAlVencer?: LoDeLaTarjeta['cobroAlVencer']
   pagoManual?: LoDeLaTarjeta['pagoManual']
   botones?: LoDeLaTarjeta['botones']
+  puedeElegirOtroPlan?: LoDeLaTarjeta['puedeElegirOtroPlan']
   /**
    * B2-S2 (Codex d3 plan r2 H5): sólo para quien pinta «Tu plan» (`conBotones`) y con el interruptor prendido. LIBRES = la página nueva;
    * CLASICO = la de hoy (también el negocio grandfathered); DESCONOCIDO = la oferta no se pudo leer. Sin el campo, la de hoy.
@@ -644,9 +648,10 @@ async function estadoClasico(
 ): Promise<{ planState: PlanState; suscripcion: ResumenDeLaSuscripcionDelPlan | null; conContratosNuevos: boolean }> {
   const venue = await prisma.venue.findUnique({
     where: { id: venueId },
-    select: { id: true, stripeCustomerId: true, conContratosNuevos: true, ...GRANDFATHER_SELECT },
+    select: { id: true, stripeCustomerId: true, conContratosNuevos: true, status: true, ...GRANDFATHER_SELECT },
   })
   if (!venue) throw new NotFoundError(`Venue ${venueId} no encontrado`)
+  const suspendida = NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status) ? { sucursalSuspendida: true as const } : {}
   const conContratosNuevos = venue.conContratosNuevos === true
 
   // Grandfather flag — exempt from BOTH the seat cap AND feature paywalls (see schema.prisma).
@@ -675,6 +680,7 @@ async function estadoClasico(
       paymentMethod: null,
       stripeSubscriptionId: null,
       grandfathered,
+      ...suspendida,
       retentionOfferEligible: false,
       origin,
       pauseOfferEligible: false,
@@ -785,6 +791,7 @@ async function estadoClasico(
     paymentMethod: null, // payment-method summary handled by the existing /payment-methods endpoint (out of scope here)
     stripeSubscriptionId: vf.stripeSubscriptionId,
     grandfathered,
+    ...suspendida,
     retentionOfferEligible,
     origin,
     pauseOfferEligible: false,

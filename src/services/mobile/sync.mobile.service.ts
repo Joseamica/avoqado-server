@@ -90,7 +90,7 @@ import { motivoDelDescuento } from '../shared/motivoDelDescuento'
 import { DESCUENTO_SIN_PENDIENTE, DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
-import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { horaDelToque, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { cambiosDeOrdenExistente, horaDeLaVenta, renglonesPorLlave } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
@@ -134,6 +134,16 @@ export interface SyncIntentInput {
   staffId?: string
   /** Epoch ms del reloj local al crear el intent (informativo, NUNCA ordena). */
   createdAtLocal?: number
+  /** TPV: quién hizo la operación, firmado por este SERVIDOR (`firmarAutorTpv`). La resuelve el controller. */
+  firmaDeAutor?: unknown
+}
+
+/** De quién es una operación de la cola: su permiso y su autor. */
+export interface ActorDelIntent {
+  staffId: string
+  authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** La entregó la sesión de otra persona: quién la hizo y si quedó a su nombre. Al aplicarse deja UNA nota en la bitácora. */
+  entregadaPorOtra?: { hizoId: string; quedoASuNombre: boolean }
 }
 
 export interface SyncIntentAck {
@@ -695,8 +705,10 @@ export async function processIntents(params: {
   /** Terminal serial from the authenticated session, never deviceId or payload. */
   terminalSerialNumber?: string
   authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** hz:14c40593:D7: quién la hizo, si no fue la sesión que sube (TPV). `null` = la sesión, como siempre. */
+  actorDe?: (intent: SyncIntentInput) => ActorDelIntent | null
 }): Promise<SyncIntentAck[]> {
-  const { venueId, staffId, deviceId, authorizeIntent } = params
+  const { venueId, deviceId } = params
   const acks: SyncIntentAck[] = []
   /** localRef (UUID del dispositivo) → orderId de server, dentro del batch. */
   const localRefMap = new Map<string, string>()
@@ -711,11 +723,18 @@ export async function processIntents(params: {
   // Sin esto, un ADD_ITEMS que llegara antes que su OPEN_TABLE se rechazaría.
   const intents = [...params.intents].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
 
-  logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${staffId}`)
+  logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${params.staffId}`)
 
   for (const intent of intents) {
+    // hz:14c40593:D7 (founder, 22-dic: docs/audit/2026-12-22-efectivo-espera-permiso): la operación entera es de quien la hizo, como si
+    // esa persona la hubiera subido. Ni quien entró después le presta su permiso, ni se lo quita.
+    const { staffId, authorizeIntent, entregadaPorOtra }: ActorDelIntent = params.actorDe?.(intent) ?? params
     // Varias cajas (vc-r1 #8): la caja del cobro sale del payload de ESTE intento, nunca del lote; todo lo de la cola es «de la cola».
-    marcarCobroDeLaPeticion({ cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id), deLaCola: true })
+    marcarCobroDeLaPeticion({
+      cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id),
+      deLaCola: true,
+      createdAtLocal: intent.createdAtLocal,
+    })
     const lane = intent.type === 'KDS_ITEM_PROGRESS' ? 'preparation' : 'financial'
     if (blockedLanes.has(lane)) continue
     if (intent.id.startsWith('http:v1:') || String(intent.type) === 'HTTP_OP_V1') {
@@ -1013,12 +1032,38 @@ export async function processIntents(params: {
     }
 
     acks.push(ack)
+    if (entregadaPorOtra && ack.status === 'ACKED') void anotarQuienLaEntrego(venueId, params.staffId, deviceId, intent, entregadaPorOtra)
   }
 
   acks.push(...enEspera)
   const rejected = acks.filter(a => a.status === 'REJECTED').length
   logger.info(`🔁 [POS SYNC] Batch listo: ${acks.length - rejected} ACKED, ${rejected} REJECTED`)
   return acks
+}
+
+/** hz:14c40593:D7: la operación quedó a nombre de quien la hizo; la bitácora guarda además con la sesión de quién llegó. */
+async function anotarQuienLaEntrego(
+  venueId: string,
+  entrega: string,
+  deviceId: string,
+  intent: SyncIntentInput,
+  { hizoId, quedoASuNombre }: NonNullable<ActorDelIntent['entregadaPorOtra']>,
+): Promise<void> {
+  const quien = await prisma.staff.findUnique({ where: { id: hizoId }, select: { firstName: true, lastName: true } }).catch(() => null)
+  await logAction({
+    staffId: entrega,
+    venueId,
+    action: 'POS_SYNC_DELIVERED_BY_OTHER',
+    entity: 'pos-sync-intent',
+    entityId: intent.id,
+    data: {
+      hizo: quien ? `${quien.firstName} ${quien.lastName}`.trim() : null,
+      hizoId,
+      quedoASuNombre,
+      intentType: intent.type,
+      deviceId,
+    },
+  })
 }
 
 // ─── Retoma de una reserva huérfana ─────────────────────────────────────────
@@ -3534,7 +3579,7 @@ async function applyKdsTicketMark(venueId: string, intent: SyncIntentInput): Pro
       stationId: typeof p.stationId === 'string' && p.stationId ? p.stationId : null,
       action,
       label: typeof p.label === 'string' ? p.label : null,
-      at: horaDeLaMarca(intent),
+      at: horaDelToque(intent.createdAtLocal) ?? llegadaDeLaPeticion(),
     })
     return { id: intent.id, status: 'ACKED', result: { sourceKey, action } }
   } catch (error: any) {
@@ -3543,13 +3588,6 @@ async function applyKdsTicketMark(venueId: string, intent: SyncIntentInput): Pro
     logger.error(`[POS SYNC] KDS_TICKET_MARK no se aplicó (${errorCode}); se reconoce para no bloquear la cola (intent ${intent.id})`)
     return { id: intent.id, status: 'ACKED', result: { ignored: errorCode } }
   }
-}
-
-/** El reloj del aparato es informativo: se usa sólo si es razonable (no futuro, no más de 24 h atrás). */
-function horaDeLaMarca(intent: SyncIntentInput): Date {
-  const ahora = Date.now()
-  const t = typeof intent.createdAtLocal === 'number' ? intent.createdAtLocal : Number.NaN
-  return Number.isFinite(t) && t <= ahora && t >= ahora - 24 * 60 * 60 * 1000 ? new Date(t) : new Date(ahora)
 }
 
 // ─── Estado de sync (dashboard/MCP) ─────────────────────────────────────────

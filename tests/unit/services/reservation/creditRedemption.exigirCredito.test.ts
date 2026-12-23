@@ -4,7 +4,10 @@ import { exigirCreditoDeLosServicios } from '@/services/reservation/creditRedemp
  * hz:58b8415a:D2: «Requiere crédito para reservar» también en CITAS de un servicio (en clases ya se exigía): necesita, en lo que se
  * va a canjear, un saldo de SU producto. Un servicio sin la marca no pide nada. Saldos de otro negocio no cuentan.
  */
-function dbFalsa(productos: { id: string; requireCreditForBooking: boolean }[], saldos: { id: string; productId: string }[]) {
+function dbFalsa(
+  productos: { id: string; requireCreditForBooking: boolean }[],
+  saldos: { id: string; productId: string; alsoCovers?: { productId: string }[] }[],
+) {
   return {
     product: {
       findMany: jest.fn(async ({ where }: any) =>
@@ -29,6 +32,15 @@ describe('exigirCreditoDeLosServicios', () => {
   it('un saldo de OTRO servicio no cuenta', async () => {
     const db = dbFalsa([TRATAMIENTO], [{ id: 'b-cons', productId: 'cons' }])
     await expect(exigirCreditoDeLosServicios(db, 'v1', ['trat'], ['b-cons'])).rejects.toMatchObject({
+      code: 'CREDIT_REQUIRED_FOR_BOOKING',
+    })
+  })
+
+  it('hz:cf6cbc51:D5: un saldo para varias clases cuenta por cualquiera de ellas, y por otra no', async () => {
+    const saldo = { id: 'b-varias', productId: 'cons', alsoCovers: [{ productId: 'trat' }] }
+    await expect(exigirCreditoDeLosServicios(dbFalsa([TRATAMIENTO], [saldo]), 'v1', ['trat'], [saldo.id])).resolves.toBeUndefined()
+    const OTRO = { id: 'otro', requireCreditForBooking: true }
+    await expect(exigirCreditoDeLosServicios(dbFalsa([OTRO], [saldo]), 'v1', ['otro'], [saldo.id])).rejects.toMatchObject({
       code: 'CREDIT_REQUIRED_FOR_BOOKING',
     })
   })
