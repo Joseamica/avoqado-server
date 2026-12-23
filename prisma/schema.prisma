@@ -6706,6 +6706,9 @@ model Terminal {
   deviceUid       String? // = PosSyncIntent.deviceId. Null en terminales provisionadas antes de este registro.
   selfRegistered  Boolean           @default(false) // true = apareció solo al hacer login; false = alta por admin (PAX compradas, onboarding)
   firstSeenAt     DateTime? // primer login registrado de este dispositivo en este venue
+  /// hz:23ae0a89:D1 · la última vez que alguien ENTRÓ aquí con este aparato o se cambió a esta sucursal en él: a ella entra la siguiente
+  /// persona. La escribe SÓLO `asegurarAparatoAlEntrar`; ninguna consulta ni latido la mueve.
+  lastPosEntryAt  DateTime?
   lastStaffId     String? // último staff que lo usó. Dispositivo y staff son ejes SEPARADOS: 3 meseros en un teléfono = 1 renglón.
   formFactor      DeviceFormFactor? // qué clase de aparato es (teléfono, tablet, POS de mano...)
   modelIdentifier String? // identificador CRUDO del fabricante: "iPhone16,2", "SM-X710", "A910S". Se guarda para poder re-mapear a nombre comercial sin release de app.
