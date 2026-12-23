@@ -118,9 +118,24 @@
       "linea": 358
     },
     {
-      "ruta": "Antes: las ligas de pago se pausan aparte",
-      "archivo": "src/locales/es/paymentLinks.json",
-      "linea": 114
+      "ruta": "Antes: las ligas, el cobro en su página y los paquetes en línea dejan de cobrar y vuelven al reactivar",
+      "archivo": "avoqado-server/src/services/venueSalesGuard.ts",
+      "linea": 48
+    },
+    {
+      "ruta": "Problema: lo que ve el cliente al abrir la liga",
+      "archivo": "avoqado-server/src/services/venueSalesGuard.ts",
+      "linea": 37
+    },
+    {
+      "ruta": "Problema: una liga ya pagada sigue enseñando su pago",
+      "archivo": "avoqado-server/src/services/dashboard/paymentLink.service.ts",
+      "linea": 1696
+    },
+    {
+      "ruta": "Problema: un pago ya empezado termina y se registra",
+      "archivo": "avoqado-server/src/services/dashboard/paymentLink.service.ts",
+      "linea": 2815
     },
     {
       "ruta": "Problema: no se pudo reactivar",

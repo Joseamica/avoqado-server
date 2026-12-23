@@ -12301,6 +12301,10 @@
       {
         "pagina": "dashboard/ligas-de-pago/pausar-o-archivar-liga-de-pago",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/planState.service.ts": [
@@ -12733,6 +12737,12 @@
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
         "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/venueSalesGuard.ts": [
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/wallet/redeemStampReward.service.ts": [
@@ -13691,10 +13701,6 @@
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
         "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
-      },
-      {
-        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
-        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/printStations.json": [
