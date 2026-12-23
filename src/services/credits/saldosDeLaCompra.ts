@@ -9,7 +9,8 @@ export type RenglonVendido = {
   /** El `CreditPackItem` del catálogo (POS y kiosco lo mandan). `null` = renglón nacido de la FOTO (0.d). */
   id: string | null
   productId: string
-  alsoProductIds?: string[]
+  /** Las demás clases del renglón. Se manda siempre: si alguien las olvida, no compila (el importador las perdía sin que nadie avisara). */
+  alsoProductIds: string[] | undefined
   quantity: number
   unlimited?: boolean
   /** Lo que le queda al nacer, si ya venía empezado. Sin él, `quantity`. */
@@ -32,7 +33,7 @@ export function clasesAEntregar(
 
 /** Los renglones de una foto, para entregarlos completos: `null` si a alguno no le queda ninguna clase. */
 export function renglonesDeLaFoto(
-  items: Omit<RenglonVendido, 'id' | 'quedan'>[],
+  items: { productId: string; alsoProductIds?: string[]; quantity: number; unlimited?: boolean }[],
   existe: (id: string) => boolean,
 ): RenglonVendido[] | null {
   const renglones: RenglonVendido[] = []

@@ -51,13 +51,14 @@ describe('renglonesDeLaFoto', () => {
 describe('datosDelSaldo', () => {
   it('una clase normal: exactamente lo de siempre, sin `unlimited` ni `alsoCovers`', () => {
     const hoy = { productId: 'h', originalQuantity: 8, remainingQuantity: 8 }
-    expect(datosDelSaldo({ productId: 'h', quantity: 8 })).toStrictEqual(hoy)
+    expect(datosDelSaldo({ productId: 'h', alsoProductIds: undefined, quantity: 8 })).toStrictEqual(hoy)
     expect(datosDelSaldo({ productId: 'h', alsoProductIds: [], quantity: 8, unlimited: false })).toStrictEqual(hoy)
   })
 
   it('`quedan` es lo que le queda al nacer, también 0', () => {
-    expect(datosDelSaldo({ productId: 'h', quantity: 8, quedan: 5 })).toMatchObject({ originalQuantity: 8, remainingQuantity: 5 })
-    expect(datosDelSaldo({ productId: 'h', quantity: 8, quedan: 0 })).toMatchObject({ originalQuantity: 8, remainingQuantity: 0 })
+    const ocho = { productId: 'h', alsoProductIds: [], quantity: 8 }
+    expect(datosDelSaldo({ ...ocho, quedan: 5 })).toMatchObject({ originalQuantity: 8, remainingQuantity: 5 })
+    expect(datosDelSaldo({ ...ocho, quedan: 0 })).toMatchObject({ originalQuantity: 8, remainingQuantity: 0 })
   })
 
   it('Ilimitado y para varias clases', () =>
@@ -86,9 +87,9 @@ describe('crearSaldos', () => {
   it('un saldo y su PURCHASE por renglón; sólo liga el renglón del paquete que sigue vivo', async () => {
     const tx = makeTx()
     const renglones = [
-      { id: 'vivo', productId: 'h', quantity: 8 },
-      { id: 'borrado', productId: 'y', quantity: 4 },
-      { id: null, productId: 'v', quantity: 2 },
+      { id: 'vivo', productId: 'h', alsoProductIds: [], quantity: 8 },
+      { id: 'borrado', productId: 'y', alsoProductIds: [], quantity: 4 },
+      { id: null, productId: 'v', alsoProductIds: [], quantity: 2 },
     ]
     await crearSaldos(tx as any, compra, renglones, { reason: 'Mostrador', createdById: 'caja' })
 
@@ -107,7 +108,7 @@ describe('crearSaldos', () => {
 
   it('un paquete ya empezado (`quedan`): el movimiento lleva lo que le queda, para que la suma dé el saldo', async () => {
     const tx = makeTx()
-    await crearSaldos(tx as any, compra, [{ id: null, productId: 'h', quantity: 8, quedan: 5 }])
+    await crearSaldos(tx as any, compra, [{ id: null, productId: 'h', alsoProductIds: [], quantity: 8, quedan: 5 }])
 
     expect(datos(tx.creditItemBalance.create)[0]).toMatchObject({ originalQuantity: 8, remainingQuantity: 5 })
     expect(datos(tx.creditTransaction.create)[0]).toMatchObject({ type: 'PURCHASE', quantity: 5 })
