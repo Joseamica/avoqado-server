@@ -207,6 +207,7 @@ model Venue {
   intentosDePago         IntentoDePago[]
   avisosDelPlan          AvisoDelPlan[]
   cobrosAlVencer         CobroAlVencer[]
+  fotoDelPlan            FotoDelPlan?
   toquesDeFuncionCerrada ToqueDeFuncionCerrada[]
   hybridPurchases        HybridPurchase[]
   hybridContracts        HybridContract[]
@@ -7434,6 +7435,31 @@ model AvisoDelPlan {
   @@unique([venueId, tipo, paraFecha])
   @@index([estado, createdAt]) // el reintento de los pendientes
   @@index([tipo, paraFecha]) // «7 días después de pasar a Gratis»
+}
+
+/// Planes libres B4 (P5): el plan de cada negocio con la marca `conContratosNuevos`, como lo leyó la última pasada del conciliador del
+/// tier, para lo que no puede preguntar negocio por negocio (listas, filtros, totales, envíos). La escribe SÓLO `conciliarTiers` y una
+/// operación de dinero nunca la lee. Vale 15 min (`VIGENCIA_DE_LA_FOTO_MS`): vencida, ilegible o sin fila, el plan está «por confirmar»,
+/// nunca Gratis. Qué dice cada columna y sus valores: `src/services/planesLibres/fotoDelPlan.ts`.
+model FotoDelPlan {
+  venueId        String   @id
+  venue          Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  /// La hora con que se decidió la lectura. Sólo avanza.
+  leidaEn        DateTime
+  legible        Boolean
+  nivel          String? // PRO | PREMIUM | OTRO; null si hoy no manda un plan nuevo
+  planId         String?
+  nombre         String?
+  condicion      String? // PAGADO | POR_RENOVAR | PRUEBA_CON_TARJETA | PRUEBA_SIN_TARJETA | CORTESIA | PRORROGA
+  yaPago         Boolean // corre algo pagado, o su suscripción sigue viva (se le cobra, o está por cortarse)
+  /// Lo que se le cobra (`ObligacionDeCobro`), aunque use otro plan; todo null sin cobro.
+  cobroTipo      String? // SUSCRIPCION | APUNTE
+  cobroPlanId    String?
+  cobroNombre    String?
+  cobroNivel     String?
+  cobroIntervalo String? // MONTHLY | YEARLY
+  cobroCents     Int? // con IVA
+  cobroEstado    String? // AL_DIA | COBRANDO | FALLO | REVISAR
 }
 
 /// Planes libres D1: cada vez que alguien toca una función que su plan no incluye. Se cuenta, no se audita (es un evento frecuente).

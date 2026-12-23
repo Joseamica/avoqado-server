@@ -8,6 +8,7 @@ import { auditMcpWrite } from '../audit'
 import {
   getVenueServiceCourses,
   getOrganizationServiceCourses,
+  mensajeTiemposSinPlan,
   putVenueServiceCourses,
   putOrganizationServiceCourses,
   setKitchenRelease,
@@ -68,7 +69,7 @@ export function registerServiceCourseTools(server: McpServer, scope: McpScope) {
       guard.venueFilter(input.venueId)
       guard.requirePermission('settings:manage', input.venueId)
       const current = await getVenueServiceCourses(input.venueId)
-      if (!current.enabled) throw new ScopeError('Los tiempos de servicio requieren Pro o acceso a Mesas')
+      if (!current.enabled) throw new ScopeError(await mensajeTiemposSinPlan(input.venueId))
       const label = (on: boolean) => (on ? 'La cocina puede liberar tiempos' : 'Sólo la caja libera tiempos')
       if (!input.confirm)
         return text({
@@ -103,7 +104,7 @@ export function registerServiceCourseTools(server: McpServer, scope: McpScope) {
       const current = input.venueId
         ? await getVenueServiceCourses(input.venueId)
         : await getOrganizationServiceCourses(input.organizationId!)
-      if (!current.enabled) throw new ScopeError('Los tiempos de servicio requieren Pro o acceso a Mesas')
+      if (!current.enabled) throw new ScopeError(await mensajeTiemposSinPlan(input.venueId))
       if (!input.confirm)
         return text({
           requiresConfirmation: true,

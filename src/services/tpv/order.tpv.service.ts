@@ -2395,7 +2395,7 @@ export async function addItemsToOrder(
         const rawWeightKg = item.weightQuantity != null ? Number(item.weightQuantity) : null
         if (product.soldByWeight) {
           if (rawWeightKg == null || !Number.isFinite(rawWeightKg) || rawWeightKg <= 0) {
-            throw new BadRequestError(`El producto "${product.name}" se vende por peso; envía weightQuantity en kilogramos.`)
+            throw new BadRequestError(`El producto "${product.name}" se vende por peso: captura los kilos.`)
           }
           if (rawWeightKg < 0.001 || rawWeightKg > 99.999) {
             throw new BadRequestError(`El peso para "${product.name}" está fuera de rango (0.001–99.999 kg).`)
@@ -2404,7 +2404,7 @@ export async function addItemsToOrder(
             throw new BadRequestError(`Las líneas por peso llevan cantidad 1 — cada pesada es una línea (producto "${product.name}").`)
           }
         } else if (rawWeightKg != null) {
-          throw new BadRequestError(`El producto "${product.name}" no se vende por peso; no envíes weightQuantity.`)
+          throw new BadRequestError(`El producto "${product.name}" no se vende por peso: agrégalo por pieza.`)
         }
       }
 

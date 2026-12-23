@@ -154,11 +154,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/personal/cambiar-de-usuario",
@@ -166,15 +166,15 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -600,21 +600,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/lan/RachaSinAcuse.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/lan/TransporteLan.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/local/PayloadCache.kt": [
@@ -692,7 +692,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/mesas/abrir-cuenta-sin-mesa",
@@ -700,7 +700,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -712,7 +712,7 @@
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -720,7 +720,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -860,7 +860,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -996,7 +996,7 @@
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/inventario/contar-existencia",
@@ -1128,7 +1128,7 @@
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
@@ -1234,19 +1234,19 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/util/DiaDeNegocio.kt": [
@@ -1680,7 +1680,7 @@
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/cobro/cobrar-sin-internet",
@@ -1688,7 +1688,7 @@
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/components/EstrellasDeCalificacion.kt": [
@@ -1770,7 +1770,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -1782,7 +1782,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -1806,11 +1806,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/designsystem/theme/Color.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt": [
@@ -2622,55 +2622,55 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/EstadoDePantallasDeCocina.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/KDSRepository.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/KitchenPreparationRepository.kt": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -2678,11 +2678,11 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -2690,79 +2690,79 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/domain/KitchenPreparation.kt": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/presentation/KDSOrderCard.kt": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/presentation/KDSScreen.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/presentation/KDSSettingsSheet.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kds/presentation/PreparationServiceSheet.kt": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/kiosk/domain/KioskCoach.kt": [
@@ -3038,7 +3038,7 @@
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/personal/bloqueo-de-pantalla",
@@ -3078,11 +3078,11 @@
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -3176,7 +3176,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3316,7 +3316,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3420,7 +3420,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3460,7 +3460,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3694,7 +3694,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -3722,7 +3722,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -3752,7 +3752,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/orders/presentation/OrdersViewModel.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/recibos/imprimir-y-reimprimir-recibo",
@@ -3760,7 +3760,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/recibos/imprimir-y-reimprimir-recibo",
@@ -4134,11 +4134,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
-      },
-      {
-        "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/lealtad/premio-dice-agrega-producto",
@@ -4190,11 +4186,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
-      },
-      {
-        "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/lealtad/premio-dice-agrega-producto",
@@ -4260,11 +4252,11 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -4340,11 +4332,11 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -4702,7 +4694,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/ProductsRepository.kt": [
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -5310,7 +5302,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -5326,7 +5318,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -5460,7 +5452,7 @@
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -5468,51 +5460,61 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ComandasPendientesStore.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/EntregaPorWifi.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/LoCancelado.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PantallasAlDia.kt": [
+      {
+        "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+      },
+      {
+        "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PoliticaDeReintento.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/PrinterService.kt": [
@@ -5528,37 +5530,47 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReintentoDeComanda.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReplayDeComandasPendientes.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/ReplayDeEntregasKds.kt": [
+      {
+        "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+      },
+      {
+        "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/data/model/ComboPrintLines.kt": [
@@ -5584,17 +5596,25 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/AvisoDeComandaQueNoSalio.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+      },
+      {
+        "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
+      },
+      {
+        "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/ImpresorasDeEstaCaja.kt": [
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/agregar-y-probar-impresora",
@@ -5602,7 +5622,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/presentation/PrinterConfigSheet.kt": [
@@ -5668,11 +5688,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/referrals/data/api/ReferralsApiService.kt": [
@@ -6190,11 +6210,11 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/inventario/registrar-merma",
@@ -6206,7 +6226,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
@@ -6322,11 +6342,11 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/inventario/registrar-merma",
@@ -6346,7 +6366,7 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -6614,7 +6634,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -6630,7 +6650,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6648,7 +6668,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -6828,11 +6848,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableRoundRequests.kt": [
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt": [
@@ -6952,7 +6972,7 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -6964,7 +6984,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -6984,7 +7004,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
@@ -6996,7 +7016,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -7008,7 +7028,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7024,7 +7044,7 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/tarjetas-de-regalo/cancelar-cuenta-o-regresar-saldo",
@@ -7038,11 +7058,11 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -7050,7 +7070,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7070,11 +7090,11 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -7082,7 +7102,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7104,7 +7124,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7136,7 +7156,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -7162,7 +7182,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -7174,7 +7194,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -7540,11 +7560,11 @@
     "avoqado-android:avoqado-server/src/controllers/mobile/kds.mobile.controller.ts": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts": [
@@ -7764,11 +7784,11 @@
     "avoqado-android:avoqado-server/src/routes/dashboard/serviceCourse.routes.ts": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/mobile.routes.ts": [
@@ -7850,11 +7870,11 @@
       },
       {
         "pagina": "android/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/inventario/contar-existencia",
@@ -7894,7 +7914,7 @@
       },
       {
         "pagina": "android/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "android/mesas/anular-producto-enviado",
@@ -7914,7 +7934,7 @@
       },
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "android/ordenes/agregar-productos-a-la-venta",
@@ -8054,11 +8074,11 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/inventario/contar-existencia",
@@ -8114,7 +8134,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/anular-producto-enviado",
@@ -8130,7 +8150,7 @@
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -8366,31 +8386,31 @@
     "avoqado-android:avoqado-server/src/services/kds/kitchenDisplayStations.ts": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:avoqado-server/src/services/kds/kitchenPreparation.service.ts": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:avoqado-server/src/services/kds/pantallasVivas.ts": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/cash-drawer.mobile.service.ts": [
@@ -8456,11 +8476,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/kds.mobile.service.ts": [
       {
         "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/kioskCoachClock.service.ts": [
@@ -8812,11 +8832,11 @@
     "avoqado-android:avoqado-web-dashboard/src/locales/es/serviceCourses.json": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/locales/es/tpv.json": [
@@ -8838,11 +8858,11 @@
     "avoqado-android:avoqado-web-dashboard/src/pages/Settings/ServiceCourses.tsx": [
       {
         "pagina": "android/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       },
       {
         "pagina": "windows/mesas/tiempos-cocina-y-liberar",
-        "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:avoqado-web-dashboard/src/routes/venueRoutes.tsx": [
@@ -8936,7 +8956,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -9018,7 +9038,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -9082,7 +9102,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -9144,7 +9164,7 @@
       },
       {
         "pagina": "windows/mesas/abrir-mesa-y-ordenar",
-        "sourceRef": "d717a728330e5bd9bcb1008fe834d39a099b366d"
+        "sourceRef": "bd641f12bf8ff165ae1317633c8789685258efee"
       },
       {
         "pagina": "windows/ordenes/cambiar-o-quitar-articulos-del-carrito",
@@ -9248,7 +9268,7 @@
       },
       {
         "pagina": "windows/impresoras/la-comanda-no-sale",
-        "sourceRef": "530c362e3e056981aa0a64763a942583f2d5aa95"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/scale/UsbSerialScaleManager.kt": [
@@ -9260,7 +9280,7 @@
     "avoqado-android:desktop/pos/windows/LEEME-RED-LOCAL.txt": [
       {
         "pagina": "windows/impresoras/pantalla-de-cocina-sin-internet",
-        "sourceRef": "6e37a5418eda101109e73fd319bdb3eb5932cbe6"
+        "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/data/network/PermisoRequerido.kt": [
@@ -11026,7 +11046,7 @@
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt": [
@@ -11068,7 +11088,7 @@
     "avoqado-web-dashboard:avoqado-booking-widget/src/components/ui/PaqueteExtras.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/order/components/TrackingScreen.tsx": [
@@ -11106,7 +11126,7 @@
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/creditPack.dashboard.controller.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/controllers/dashboard/financialConnection.controller.ts": [
@@ -11342,7 +11362,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -11465,6 +11485,10 @@
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
       {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+      },
+      {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
         "sourceRef": "152d895b45f752d57ebc0d25656cb698422e66aa"
       }
@@ -11472,7 +11496,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/financialConnection.routes.ts": [
@@ -11620,7 +11644,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/inventory.schema.ts": [
@@ -11633,6 +11657,12 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/access/seatCap.service.ts": [
+      {
+        "pagina": "dashboard/equipo/invitar-persona",
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/ventanaDeAcceso.ts": [
@@ -11674,19 +11704,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/llaveDelMovimiento.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/paqueteVendible.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11696,7 +11726,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/credits/vigenciaDesdePrimeraClase.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/customers/importar/revisarRenglones.ts": [
@@ -11720,13 +11750,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/creditPack.public.service.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -11942,7 +11972,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/team.dashboard.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/ventasPorHoraLaboral.service.ts": [
@@ -11960,11 +11990,11 @@
     "avoqado-web-dashboard:avoqado-server/src/services/email.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/financial-connections/financialConnection.service.ts": [
@@ -12032,7 +12062,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/invitation.service.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/kds/kitchenTicketAuthoring.service.ts": [
@@ -12372,7 +12402,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12494,7 +12524,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/facturas/autofactura-con-qr-sin-terminal",
@@ -12578,7 +12608,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12766,7 +12796,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -12775,6 +12805,18 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      }
+    ],
+    "avoqado-web-dashboard:src/context/AuthContext.tsx": [
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+      }
+    ],
+    "avoqado-web-dashboard:src/dashboard.tsx": [
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/features/master-catalog/errors.ts": [
@@ -12962,7 +13004,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13008,7 +13050,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13152,7 +13194,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -13241,6 +13283,10 @@
       {
         "pagina": "dashboard/ligas-de-pago/quitar-descuento-de-liga-de-pago",
         "sourceRef": "501e37072a13f5ed8f22e3d650f2598d3d8820b6"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/promotions.json": [
@@ -13330,7 +13376,7 @@
     "avoqado-web-dashboard:src/locales/es/rh.json": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/settings.json": [
@@ -13381,6 +13427,10 @@
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
         "sourceRef": "c79a962bdfd4b1b43d3a17db7388e734e12caecd"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/shifts.json": [
@@ -13508,7 +13558,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -13638,7 +13688,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -13671,6 +13721,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/pages/AvailableBalance/AvailableBalance.tsx": [
@@ -13804,19 +13858,19 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CambiarVencimiento.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackForm.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackPurchases.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
@@ -13826,13 +13880,13 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPackTransactions.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/CreditPacks.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -13862,7 +13916,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/CustomerGroups.tsx": [
@@ -14164,7 +14218,7 @@
     "avoqado-web-dashboard:src/pages/InviteAccept.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:src/pages/Loyalty/LoyaltySettings.tsx": [
@@ -14866,7 +14920,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -14882,13 +14936,13 @@
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberDialog.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/InviteTeamMemberForm.tsx": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
     "avoqado-web-dashboard:src/pages/Team/components/SeatCapSuspendedNotice.tsx": [
@@ -14923,6 +14977,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/components/CashRoundingSetting.tsx": [
@@ -15016,7 +15074,7 @@
       },
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       },
       {
         "pagina": "dashboard/facturas/factura-con-tarjeta-de-un-pedido-de-app",
@@ -15096,7 +15154,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
@@ -15270,7 +15328,7 @@
     "avoqado-web-dashboard:src/types/creditPack.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
-        "sourceRef": "551523fbf800699fb55ba8a49703c9b2f2be0ec0"
+        "sourceRef": "f7684d6eb2bb7ca5ebb70054126c1642f2473b0e"
       }
     ],
     "avoqado-web-dashboard:src/utils/dashboard-comparison.ts": [
@@ -15302,7 +15360,7 @@
     "avoqado-web-dashboard:src/utils/pin.ts": [
       {
         "pagina": "dashboard/equipo/invitar-persona",
-        "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+        "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ]
   }

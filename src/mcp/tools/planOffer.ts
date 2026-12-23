@@ -404,6 +404,8 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
               preciosNuevosEnStripe: vista.preciosNuevos,
               bloqueos: enPesos(vista.bloqueos),
               negociosQueConservanSuPrecio: vista.conservanSuPrecio,
+              // B4: con contratos nuevos cuyo plan no se pudo confirmar; pueden faltar en la cuenta de arriba.
+              ...(vista.negociosPorConfirmar ? { negociosPorConfirmar: vista.negociosPorConfirmar } : {}),
               ...(vista.funciones ? { funciones: vista.funciones } : {}),
               ...(vista.listasQueSeRecompilan ? { listasQueSeRecompilan: vista.listasQueSeRecompilan } : {}),
               ...(avisoDeRevision ? { aviso: avisoDeRevision, revisionVigente: estado.revision } : {}),
