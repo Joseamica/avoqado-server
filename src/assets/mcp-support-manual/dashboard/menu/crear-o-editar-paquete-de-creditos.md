@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd
+sourceRef: e23793d0332234247905245c98978847e5f4d47b
 keywords:
   - crear paquete de clases
   - paquete para varias clases
@@ -128,7 +128,7 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 - En la lista sale «No se vende» junto al paquete: en uno de sus renglones ya no queda ninguna clase, producto o servicio que acepte paquetes. Debajo dice cuál («Lo frena «Yoga»…»). En su ficha prende *Acepta paquetes de créditos*; si lo borraste, quítalo del paquete o, si era el único, desactiva el paquete. Mientras tanto, el paquete no sale en la caja, en tu página de reservas ni en el kiosco. Quien ya lo compró conserva su saldo. Si el renglón sirve para varias clases y alguna todavía los acepta, el paquete se sigue vendiendo y sólo deja de servir para reservar la que apagaste.
 - En la lista sale «Sólo en caja» junto al paquete: en uno de sus renglones, nada de lo que acepta paquetes está *Disponible*. El paquete se sigue vendiendo en la caja, pero no sale en tu página de reservas ni en el kiosco. Debajo dice cuáles; para venderlo en línea, vuelve a marcar al menos una como *Disponible* en el menú.
 - «La clienta recibió 8 de cada clase en lugar de 8 en total»: el paquete tiene un renglón por clase. Edítalo: borra los demás renglones con el bote de basura y, en el que queda, marca todas en *Se puede usar en* y escribe la *Cantidad* total. Las compras nuevas ya salen bien; la que ya vendiste no cambia sola. Para dejarla en 8:
-  - Primero, en *Compras*, abre la compra con la flecha y, en cada clase, toca *Ajustar Balance* y resta todo lo que le queda, hasta dejarla en 0. Para restar 8, escribe primero el 8 y luego pon el «-» delante: si empiezas por el «-», se borra y le sumarías 8. Antes de tocar *Ajustar*, revisa que el «-» siga ahí y escribe la razón. Si sale «¿Es otro?», toca *Sí, hacer otro ajuste*.
+  - Primero, en *Compras*, abre la compra con la flecha y, en cada clase, toca *Ajustar Balance*, escribe en negativo todo lo que le queda (por ejemplo, -8), hasta dejarla en 0, y escribe la razón. Si sale «¿Es otro?», toca *Sí, hacer otro ajuste*.
   - Después, en *Clientes*, toca *Importar* y sube a esa clienta con su mismo nombre y teléfono, el paquete ya corregido, la fecha en que lo compró y las clases que de verdad le quedan (8 menos las que ya usó o reservó). Si su compra tenía fecha de vencimiento, escríbela en *Vence el*. No se cobra ni cuenta como otra venta. Los pasos completos están en la guía de importar clientes.
   - No uses *Reembolsar*: si después cancela una clase que ya tenía reservada, no se le regresa.
 - A la clienta no le sale su paquete al reservar una de sus clases (por ejemplo, Yin): primero, que entre a su cuenta en tu página de reservas; sin entrar, no le sale. Luego, en la ficha de Yin, revisa que *Acepta paquetes de créditos* esté prendido y, en su cuenta, que «Sirve para …» la nombre. Si está prendido y no la nombra, su compra no la incluye: agrégala al paquete, si todavía no está, y sigue los pasos de «La clienta recibió 8 de cada clase…». Tampoco sale si la clase empieza después de que vence su paquete o si pide más lugares de los que le quedan.

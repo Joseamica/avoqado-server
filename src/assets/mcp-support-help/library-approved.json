@@ -1117,7 +1117,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "af1451d4ee75f85e113ceeecc110d7c04cae580b1627303b1a0ee9e877e58d5e",
+      "sha256": "f3ea067c9b4c985508810ebe3869146ddb182b5d4ea7aedf2c57bc68615bd7ba",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1350,7 +1350,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/confirmar-o-cancelar-reservacion": {
-      "sha256": "70ea884a3bb3275963ff911ad9560b7058a2847e9bd7d369ea4866064e1b3828",
+      "sha256": "e6777fc5980ad929c71c955d69297f59701f431ad5450bc90034e4cf6843f1f8",
       "requiredPermissions": [
         "reservations:read"
       ],

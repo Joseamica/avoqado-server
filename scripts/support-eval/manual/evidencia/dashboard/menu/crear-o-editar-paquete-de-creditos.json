@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd",
+  "sourceRef": "e23793d0332234247905245c98978847e5f4d47b",
   "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2 y hz:c222f6db:D4 y hz:c417f868:D1 y hz:bc31488e:D1 y hz:cf6cbc51:D5)",
   "pasos": [
     {
@@ -315,7 +315,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 415
+      "linea": 411
     }
   ],
   "plan": [],
@@ -369,7 +369,7 @@
     {
       "ruta": "Problema: título del error",
       "archivo": "src/locales/es/common.json",
-      "linea": 574
+      "linea": 577
     },
     {
       "ruta": "D6: un error de red no dice si llegó; el panel repite solo lo que no crea (crear un paquete no se repite)",
@@ -399,12 +399,12 @@
     {
       "ruta": "Ilimitado: compras dicen «Ilimitado · vence el … · usó N»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 304
+      "linea": 300
     },
     {
       "ruta": "Ilimitado: compra reembolsada dice «Ilimitado · reembolsado»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 301
+      "linea": 297
     },
     {
       "ruta": "Ilimitado: texto de compras",
@@ -424,7 +424,7 @@
     {
       "ruta": "Ilimitado: faltas en la compra",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 338
+      "linea": 334
     },
     {
       "ruta": "Ilimitado: texto de faltas",
@@ -434,7 +434,7 @@
     {
       "ruta": "Ilimitado: sin Ajustar Balance en un Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 323
+      "linea": 319
     },
     {
       "ruta": "Ilimitado: texto de Ajustar Balance",
@@ -654,7 +654,7 @@
     {
       "ruta": "Desde la primera clase: en Compras, una compra sin estrenar dice «Empieza en su primera clase · N días»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 405
+      "linea": 401
     },
     {
       "ruta": "Desde la primera clase: el texto de la compra sin estrenar",
@@ -664,17 +664,17 @@
     {
       "ruta": "Problema: «Ajustar Balance» también en una compra agotada que no ha vencido (hz:b32ef103:D3)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 282
+      "linea": 278
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): botón «Redimir» con permiso creditPacks:redeem",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 315
+      "linea": 311
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): «Cantidad a redimir», sólo si no es Ilimitado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 596
+      "linea": 592
     },
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): texto del campo",
@@ -694,7 +694,7 @@
     {
       "ruta": "«¿Es otro?» (hz:16b4e757:D3): la ventana",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 653
+      "linea": 650
     },
     {
       "ruta": "«¿Es otro?»: su título",
@@ -759,7 +759,7 @@
     {
       "ruta": "«No supimos si quedó…» y era el último crédito: ese servicio ya no trae «Redimir»",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 293
+      "linea": 289
     },
     {
       "ruta": "«No supimos si quedó…»: «Transacciones» dice la fecha y «Realizado por»",
@@ -769,7 +769,7 @@
     {
       "ruta": "«Cambiar vencimiento» en ⋯ de Compras (activa, agotada o vencida; no reembolsada)",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 415
+      "linea": 411
     },
     {
       "ruta": "«Cambiar vencimiento» en la ficha de la clienta › Créditos",
@@ -814,12 +814,12 @@
     {
       "ruta": "«Estado» › «Expirado» en Compras",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 252
+      "linea": 248
     },
     {
       "ruta": "La etiqueta «Expirado» de una compra vencida que aún tenía créditos",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 391
+      "linea": 387
     },
     {
       "ruta": "Varios estados a la vez en Compras (hz:c417f868:D1)",
@@ -954,7 +954,7 @@
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): un solo renglón en Compras",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 297
+      "linea": 293
     },
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): un solo renglón en la ficha de la clienta",
@@ -1062,14 +1062,9 @@
       "linea": 155
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): el campo borra un «-» tecleado antes del número y lo deja en positivo (visto en el navegador con el mismo campo, 22-dic)",
-      "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 626
-    },
-    {
       "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): «Ajustar» sale apagado sin la razón",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 636
+      "linea": 633
     },
     {
       "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): resta hasta 0, nunca menos",
@@ -1189,7 +1184,7 @@
     {
       "ruta": "«¿Es otro?»: «Quedan 7 de Ashtanga, Hatha y 4 más.», del paquete que se está usando",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 678
+      "linea": 675
     },
     {
       "ruta": "«¿Es otro?»: el texto «Quedan 7 de …»",
