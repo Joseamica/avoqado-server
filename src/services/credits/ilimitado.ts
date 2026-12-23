@@ -128,10 +128,10 @@ export function marcaDelRenglon(pedido: { unlimited?: boolean }, actual: { unlim
 }
 
 /**
- * La vigencia con la que se entrega una venta (Codex código r1 #3). La venta lee el paquete fuera del candado de la edición y en
- * dos consultas: puede ver la vigencia vieja (vacía) y los renglones ya Ilimitados. La edición escribe las dos cosas juntas, así
- * que ante un renglón Ilimitado sin vigencia se relee la vigente DENTRO de la transacción de la entrega. Si aun así no tiene, no se
- * entrega un Ilimitado eterno. Un paquete normal no se toca.
+ * La vigencia con la que se entrega una venta (Codex código r1 #3). La entrega en línea sin foto lee el paquete fuera del candado de
+ * la edición y en varias consultas: puede ver la vigencia vieja (vacía) y los renglones ya Ilimitados (la caja lo lee en una sola foto
+ * de la base). La edición escribe las dos cosas juntas, así que ante un renglón Ilimitado sin vigencia se relee la vigente DENTRO de la
+ * transacción de la entrega. Si aun así no tiene, no se entrega un Ilimitado eterno. Un paquete normal no se toca.
  *
  * hz:79185340:D6: devuelve la fecha y no el número. Con «desde la primera clase» la compra nace sin estrenar: sin fecha y con sus
  * días (`daysFromFirstClass`); la fecha la pone su primera clase. La relectura trae los dos campos juntos.

@@ -35,7 +35,9 @@ import { ACTOR_DE_LA_CORTESIA } from '@/services/shared/llaveDelDescuentoDeMesa'
 import { usosSeparadosDeLaClienta } from '@/services/shared/aplicacionDelDescuento'
 import { generateCustomerSession, type ContactoProbado } from '@/jwt.service'
 import { normalizarTelefonoMx, phonesMatch } from '@/utils/phone'
+import { CLASE_CON_BANDERAS, comoSeOfrece, OTRAS_CLASES, saldosQueCubren } from '@/services/credits/coberturaDelSaldo'
 import { errorIlimitado } from '@/services/credits/ilimitado'
+import { aceptaPaquetes } from '@/services/credits/paqueteVendible'
 import type { CustomerAuthContext } from '@/middlewares/customerAuth.middleware'
 import { mismoCorreo } from '@/utils/mismoNombre'
 import { apartarReto, consumirReto, requestOtp } from '@/services/public/otpAuth.public.service'
@@ -204,14 +206,9 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
       include: {
         creditPack: { select: { name: true } },
         itemBalances: {
-          where: {
-            remainingQuantity: { gt: 0 },
-            product: { allowCreditRedemption: true },
-          },
+          where: { remainingQuantity: { gt: 0 }, ...saldosQueCubren() },
           orderBy: { id: 'asc' },
-          include: {
-            product: { select: { id: true, name: true, type: true, imageUrl: true } },
-          },
+          include: { product: { select: { ...CLASE_CON_BANDERAS, imageUrl: true } }, ...OTRAS_CLASES },
         },
       },
       orderBy: { expiresAt: 'asc' },
@@ -320,7 +317,7 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
 
   return {
     customer,
-    credits: { purchases },
+    credits: { purchases: purchases.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => comoSeOfrece(b, aceptaPaquetes)) })) },
     reservations: {
       upcoming: upcomingReservations,
       past: pastReservations,

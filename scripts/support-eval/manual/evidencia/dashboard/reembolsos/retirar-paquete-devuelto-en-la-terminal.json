@@ -75,17 +75,17 @@
     {
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 336
+      "linea": 345
     },
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 334
+      "linea": 343
     },
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 335
+      "linea": 344
     },
     {
       "permiso": "orders:read",
@@ -99,12 +99,12 @@
     {
       "ruta": "puede.retirar = creditPacks:delete; puede.absorber = creditPacks:delete y payments:read; puede.quitarAviso = payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 338
+      "linea": 347
     },
     {
       "ruta": "«Absorber» guarda el faltante visto, con quién y cuándo",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 991
+      "linea": 995
     },
     {
       "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",

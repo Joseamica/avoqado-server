@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { ACCESS_TOKEN_SECRET } from '@/config/env'
 import logger from '@/config/logger'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { renglonesDeLaFoto, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { grantPackInTx } from '@/services/mobile/creditPack.mobile.service'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
@@ -31,7 +32,8 @@ export type CreditPackSnapshot = {
   validityDays: number | null
   /** `unlimited` (D679): sólo en un renglón Ilimitado. Una foto vieja sin el campo es lo que se vendió entonces: normal.
    *  `satProductKey`, `satUnitKey`, `ivaTratamiento` (D18): la factura del producto al venderse, sólo en la foto de la tienda en
-   *  línea. Una foto sin ellos (vieja, o de la caja del POS) es válida. */
+   *  línea. Una foto sin ellos (vieja, o de la caja del POS) es válida.
+   *  `alsoProductIds` (hz:cf6cbc51:D5): las otras clases para las que sirve el renglón, ordenadas; sin otras, no va la llave. */
   items: {
     productId: string
     quantity: number
@@ -39,6 +41,7 @@ export type CreditPackSnapshot = {
     satProductKey?: string | null
     satUnitKey?: string | null
     ivaTratamiento?: IvaTratamiento
+    alsoProductIds?: string[]
   }[]
   /** hz:79185340:D6: «Contar los días desde la primera clase reservada», sólo si estaba prendido (y con días). Sin la llave, normal:
    *  así la foto, su firma y la versión de la tienda de un paquete normal salen byte por byte como antes. */
@@ -62,10 +65,14 @@ export const CreditPackSnapshotSchema: z.ZodType<CreditPackSnapshot> = z
           satProductKey: z.string().nullable().optional(),
           satUnitKey: z.string().nullable().optional(),
           ivaTratamiento: z.nativeEnum(IvaTratamiento).optional(),
+          alsoProductIds: z.array(z.string().min(1)).min(1).optional(),
         }),
       )
       .min(1, 'La foto del paquete no trae productos')
-      .refine(items => new Set(items.map(i => i.productId)).size === items.length, 'Producto repetido en la foto del paquete'),
+      .refine(items => {
+        const clases = items.flatMap(i => [i.productId, ...(i.alsoProductIds ?? [])])
+        return new Set(clases).size === clases.length
+      }, 'Producto repetido en la foto del paquete'),
     validityStartsOnFirstClass: z.literal(true).optional(),
   })
   .refine(foto => !foto.validityStartsOnFirstClass || foto.validityDays != null, 'Desde la primera clase necesita días de vigencia.')
@@ -101,6 +108,7 @@ export function buildCreditPackSnapshot(pack: {
       ...(i.satProductKey !== undefined ? { satProductKey: i.satProductKey } : {}),
       ...(i.satUnitKey !== undefined ? { satUnitKey: i.satUnitKey } : {}),
       ...(i.ivaTratamiento !== undefined ? { ivaTratamiento: i.ivaTratamiento } : {}),
+      ...(i.alsoProductIds?.length ? { alsoProductIds: [...i.alsoProductIds].sort() } : {}),
     })),
     // hz:79185340:D6: al final y sólo prendido (con días): un paquete normal sale idéntico a antes.
     ...(pack.validityStartsOnFirstClass && pack.validityDays ? { validityStartsOnFirstClass: true as const } : {}),
@@ -212,7 +220,7 @@ export async function retenerRenglonDePaqueteEnTx(
 /**
  * Entrega, UNA vez, los paquetes que venden los renglones de una orden ya pagada. Va DENTRO de la transacción que la deja
  * pagada. Nunca lee `CreditPackItem` ni el precio, la vigencia o `active` vigentes: sólo la foto, más la identidad del paquete
- * y de los productos (que sigan siendo del negocio de la orden; un producto archivado se entrega igual).
+ * y de los productos (los que sigan siendo del negocio de la orden; un producto archivado se entrega igual).
  *
  * Idempotente: `FOR UPDATE` sobre los renglones serializa dos entregas de la misma orden, y `CreditPackPurchase.orderItemId`
  * único deja a lo más una compra por renglón. Lo imposible de entregar queda retenido con UNA anomalía por renglón.
@@ -255,7 +263,7 @@ export async function fulfillCreditPacksForOrder(
   const fotos = lineas.flatMap(l => (l.foto.success ? [l.foto.data] : []))
   // Sólo identidad (el editor nunca cambia id ni venueId), en dos consultas para todos los renglones.
   const packIds = [...new Set(fotos.map(f => f.creditPackId))]
-  const productIds = [...new Set(fotos.flatMap(f => f.items.map(i => i.productId)))]
+  const productIds = [...new Set(fotos.flatMap(f => f.items.flatMap(i => [i.productId, ...(i.alsoProductIds ?? [])])))]
   const packsDelVenue = new Set(
     (packIds.length
       ? await tx.creditPack.findMany({ where: { id: { in: packIds }, venueId: order.venueId }, select: { id: true }, take: packIds.length })
@@ -293,7 +301,7 @@ export async function fulfillCreditPacksForOrder(
 
   for (const { linea, foto } of lineas) {
     // El primer motivo que aplique. Cambiar o quitar productos del paquete NO es motivo: se entrega la foto.
-    const revisar = (): { motivo: string } | { f: CreditPackSnapshot; customerId: string } => {
+    const revisar = (): { motivo: string } | { f: CreditPackSnapshot; customerId: string; items: RenglonVendido[] } => {
       if (!foto.success) return { motivo: 'foto inválida' }
       if (foto.data.creditPackId !== linea.creditPackId) return { motivo: 'la foto es de otro paquete' }
       if (linea.quantity !== 1) return { motivo: `cantidad ${linea.quantity} (se vende de uno en uno)` }
@@ -301,9 +309,9 @@ export async function fulfillCreditPacksForOrder(
       if (!titular) return { motivo: 'la orden no tiene clienta' }
       if (!clientasDelVenue.has(titular)) return { motivo: 'la titular no es clienta del negocio' }
       if (!packsDelVenue.has(foto.data.creditPackId)) return { motivo: 'el paquete no es del negocio de la orden' }
-      if (foto.data.items.some(i => !productosDelVenue.has(i.productId)))
-        return { motivo: 'un producto de la foto no es del negocio de la orden' }
-      return { f: foto.data, customerId: titular }
+      const items = renglonesDeLaFoto(foto.data.items, id => productosDelVenue.has(id))
+      if (!items) return { motivo: 'un producto de la foto no es del negocio de la orden' }
+      return { f: foto.data, customerId: titular, items }
     }
     const r = revisar()
 
@@ -319,7 +327,7 @@ export async function fulfillCreditPacksForOrder(
       continue
     }
 
-    const { f, customerId } = r
+    const { f, customerId, items } = r
     const compra = await grantPackInTx(tx, {
       pack: {
         id: f.creditPackId,
@@ -329,7 +337,7 @@ export async function fulfillCreditPacksForOrder(
         validityDays: f.validityDays,
         validityStartsOnFirstClass: f.validityStartsOnFirstClass === true,
         maxPerCustomer: null,
-        items: f.items.map(i => ({ id: null, productId: i.productId, quantity: i.quantity, unlimited: i.unlimited === true })),
+        items,
       },
       venueId: order.venueId,
       customerId,

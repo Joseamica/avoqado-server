@@ -432,8 +432,8 @@
         "quote": "Para cancelarla, toca *Cancelar* y luego *Confirmar Cancelación*: mientras se guarda, el botón dice «Cancelando…»; al terminar sale «Reservación cancelada»."
       },
       {
-        "text": "Si la reservación tenía depósito o usó créditos de un paquete, al cancelarla se aplican las reglas de *Cancelación* de tu negocio.",
-        "quote": "Si la reservación tenía depósito o usó créditos de un paquete, al cancelarla se aplican las reglas de *Cancelación* de tu negocio."
+        "text": "Al cancelarla, el depósito sigue tus reglas de *Cancelación* y los créditos de un paquete, las de *Reembolso de créditos al cancelar*.",
+        "quote": "Al cancelarla, el depósito sigue tus reglas de *Cancelación* y los créditos de un paquete, las de *Reembolso de créditos al cancelar*."
       },
       {
         "text": "No le prometas una devolución al cliente: si pregunta por ella, pide que lo revise una persona del equipo de Avoqado.",
