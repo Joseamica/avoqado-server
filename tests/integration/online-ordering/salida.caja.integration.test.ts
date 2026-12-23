@@ -370,6 +370,25 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect(await porPagar(hoy, orderId)).not.toHaveProperty('salida')
     })
 
+    it('🔴 por pagar dice a qué hora se prepararía: la caja que lo cobra sin internet es la única que lo sabe', async () => {
+      const sesion = await clase(a('08:00'))
+      const [g, otro] = [await pedido(sesion), await normal()]
+      const [orderId, deHoy] = [(await llega(g.id)).orderId!, (await llega(otro.id)).orderId!]
+      const suya = { hora: a('09:00').toISOString(), clase: 'Yoga', prepararA: a('08:45').toISOString() }
+      expect((await porPagar(a('08:00'), orderId))?.salida).toEqual(suya)
+      expect((await getInboxOrder({ venueId: m.venueId, orderId, now: a('08:00') }))?.salida).toEqual(suya)
+      // Ya pasó esa hora y sigue sin pagar: se dice igual, para que esa caja sepa que ya toca.
+      expect((await porPagar(a('08:50'), orderId))?.salida).toEqual(suya)
+      expect(await porPagar(a('08:00'), deHoy)).not.toHaveProperty('salida')
+      // Pagado ya no: su hora la dice `sale`.
+      await cobrar(orderId)
+      expect((await getInboxOrder({ venueId: m.venueId, orderId, now: a('08:00') }))?.salida).toEqual({
+        hora: suya.hora,
+        clase: 'Yoga',
+        sale: a('08:45').toISOString(),
+      })
+    })
+
     it('🔴 nadie ve el techo de 72 h: con la clase cancelada, o ya cerrado, no vale después de ahora', async () => {
       const [cancelada, otra] = [await clase(a('08:00')), await clase(a('08:00'))]
       const [sinClase, cerrado] = [await pedido(cancelada), await pedido(otra)]

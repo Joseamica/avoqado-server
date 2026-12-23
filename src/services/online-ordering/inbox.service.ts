@@ -261,7 +261,8 @@ const CLASE_CANCELADA_CON_ABONO = 'Clase cancelada: tiene un abono. Reembólsalo
 
 /**
  * Los folios por pagar, como los ve la caja. Uno de salida (hz:a5bfc2b4:D1) sale con el plazo de su clase de HOY, no el de la columna (la
- * TPV lo compara por su cuenta), y con `salida`; si tiene un abono vivo y su clase ya no está en pie, su nota lo dice antes que la de ella.
+ * TPV lo compara por su cuenta), y con `salida` y su `prepararA`; si tiene un abono vivo y su clase ya no está en pie, su nota lo dice antes
+ * que la de ella.
  * Ya pagado y todavía sin aceptar (sólo por su id: la lista los acepta antes de leer), con `sale` si va a esperar: la caja que lo cobró dice
  * a qué hora sale. Sin folios de salida, lo de siempre y sin una lectura más.
  */
@@ -273,10 +274,7 @@ export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Pr
   )
   if (deSalida.length === 0) return rows.map(r => toInboxOrder(r, now))
   const plazos = await plazosDeFolios(prisma, deSalida)
-  const esperas = await esperasDeSalida(
-    prisma,
-    deSalida.filter(f => esVentaCerrada(f.cuenta.paymentStatus)),
-  )
+  const esperas = await esperasDeSalida(prisma, deSalida)
   // `hoy` sólo falta si su clase ya no está en pie: movida a una hora sin barra no se dice «cancelada».
   const canceladas = deSalida.filter(f => !plazos.get(f.id)?.hoy && f.cuenta.paymentStatus === PaymentStatus.PARTIAL)
   const neto = await netoCobradoPorCuenta(
@@ -284,14 +282,17 @@ export async function porPagarDeHoy(venueId: string, rows: Row[], now: Date): Pr
     canceladas.map(f => f.orderId),
   )
   return rows.map(r => {
-    const o = toInboxOrder(r, now, esperas.get(r.id))
+    const espera = esperas.get(r.id)
+    const pagado = esVentaCerrada(r.order.paymentStatus)
+    const o = toInboxOrder(r, now, pagado ? espera : undefined)
     const plazo = plazos.get(r.id)
     if (!plazo) return o
+    const prepararA = pagado ? undefined : espera?.sale?.toISOString()
     return {
       ...o,
       acceptDeadlineAt: plazo.pagarAntesDe.toISOString(),
       ...(neto.get(r.order.id)?.gt(0) ? { note: [CLASE_CANCELADA_CON_ABONO, o.note].filter(Boolean).join(' · ') } : {}),
-      ...(plazo.hoy ? { salida: o.salida ?? salidaALaVista(plazo.hoy) } : {}),
+      ...(plazo.hoy ? { salida: o.salida ?? { ...salidaALaVista(plazo.hoy), ...(prepararA ? { prepararA } : {}) } } : {}),
     }
   })
 }

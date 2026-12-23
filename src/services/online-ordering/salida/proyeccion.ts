@@ -26,6 +26,11 @@ export interface SalidaALaVista {
   clase: string
   /** ISO: a qué hora sale solo a la barra. Sólo mientras espera, ya pagado: es lo que dice que espera. A ella, también con `motivo`. */
   sale?: string
+  /**
+   * ISO, sólo a la caja y sólo sin pagar: a qué hora se prepararía. No es `sale`: todavía no espera nada. La caja que lo cobra sin internet es
+   * la única que sabe que ya está pagado, y con esto dice que ya toca.
+   */
+  prepararA?: string
   /** Sólo para la clienta y sólo mientras espera, o si ya salió y la barra lo confirma con ella: por qué conviene que hable con la barra. */
   motivo?: 'CLASE_CANCELADA' | 'BARRA_CERRADA'
 }
