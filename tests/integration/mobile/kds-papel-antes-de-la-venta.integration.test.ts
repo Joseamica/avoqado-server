@@ -205,7 +205,13 @@ it('con internet y un abono: la cuenta ya existe cuando sale el papel de una est
   expect(await cerradas(enCocina)).toEqual([enCocina])
 })
 
-it('si la venta no llega en 12 h, el aviso de papel sí la cierra: a ésa ya no se le arma comanda y la tarjeta se quedaría para siempre', async () => {
+it('una ronda de MESA rechazada que ya salió en papel sí se cierra: su comanda no va a existir y la cocina no la podría terminar', async () => {
+  const folio = `round:${randomUUID()}:${cocina}`
+  await subir('caja', salioEnPapel(folio, cocina))
+  expect(await cerradas(folio)).toEqual([folio])
+})
+
+it('si la venta no llega en 12 h, el aviso de papel sí la cierra: si no, la tarjeta se quedaría para siempre', async () => {
   const folio = `sale:${randomUUID()}:${cocina}`
   await subir('caja', salioEnPapel(folio, cocina))
   const haceHoras = (horas: number) =>

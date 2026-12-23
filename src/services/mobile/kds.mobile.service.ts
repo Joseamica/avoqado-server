@@ -353,9 +353,10 @@ export async function listCerradasRecientes(venueId: string, stationId?: string)
  * con papel de respaldo). Un folio que el SERVIDOR no tiene nunca sale aquí: la caja puede seguir sin red. Sin ventana de tiempo,
  * porque la copia vive 12 h en la tablet y el barrido de las 4 a. m. cierra cientos a la vez; el tope lo pone la pregunta (100).
  *
- * hz:74e85c6b:D2: el aviso «salió en papel» que llegó antes que su venta todavía no cierra nada: no se sabe si se prepara por producto, y
- * ahí el papel no quita la comanda de la pantalla. Con un abono se arma hasta que se liquida la cuenta: la cocina se quedaba sin ella.
- * A las 12 h sí, porque a esa venta ya no se le arma comanda.
+ * hz:74e85c6b:D2: en Mostrador, el aviso «salió en papel» que llegó antes que su venta todavía no cierra nada: no se sabe si se prepara por
+ * producto, y ahí el papel no quita la comanda de la pantalla. Con un abono se arma hasta que se liquida la cuenta: la cocina se quedaba sin
+ * ella. A las 12 h sí: si su venta no llegó, la tarjeta se quedaría para siempre. Una mesa no lo necesita: su ronda va en la misma cola,
+ * delante de su papel, y si no está es que se rechazó.
  */
 export const KDS_FOLIOS_POR_PREGUNTA_MAX = 100
 
@@ -379,6 +380,7 @@ export async function listFoliosCerrados(
       sourceKey: { in: pedidos },
       NOT: activo,
       OR: [
+        { NOT: { sourceKey: { startsWith: 'sale:' } } },
         { orderId: { not: null } },
         { status: { not: KdsStatus.NEW } },
         { createdAt: { lt: new Date(Date.now() - KITCHEN_STALENESS_MS) } },
