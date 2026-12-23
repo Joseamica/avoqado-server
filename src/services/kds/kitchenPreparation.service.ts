@@ -295,11 +295,17 @@ export async function applyKitchenPreparation(
     // Lo pendiente de una cuenta que se unió o se anuló ya se mudó; lo terminado se queda con ella. Reabrirlo desde la cuenta nueva lo
     // regresaba a la cocina, que manda la cuenta de la comanda (cancelada) y ya no lo podía avanzar (auditoría r1 #1).
     const deOtraCuenta = [...new Set(selected.flatMap(r => r.kdsOrder.orderId ?? []))].filter(id => id !== orderId)
-    if (
+    const anulada =
       deOtraCuenta.length > 0 &&
-      (await tx.order.count({ where: { id: { in: deOtraCuenta }, venueId, status: { in: ['CANCELLED', 'DELETED'] } } })) > 0
-    ) {
-      throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
+      (await tx.order.findFirst({
+        where: { id: { in: deOtraCuenta }, venueId, status: { in: ['CANCELLED', 'DELETED'] } },
+        select: { mergedIntoOrderId: true },
+      }))
+    if (anulada) {
+      throw new ConflictError(
+        textoDeCuentaAnulada(anulada.mergedIntoOrderId, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
     }
     const matches = command.items.map(i =>
       selected.filter(r =>
