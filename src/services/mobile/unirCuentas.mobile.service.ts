@@ -1,8 +1,8 @@
 import type { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
-import type { EsperadoDeUnir } from '../shared/lugarEsperado'
 import { executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
 import { mergeOrdersInTransaction, publishMergedOrders } from './order.mobile.service'
+import type { PedidoDeUnir } from './separarCuenta/unirPartes'
 import { rechazarSiLaMesaEsDeOtro } from './service-charge.mobile.service'
 
 type Union = Awaited<ReturnType<typeof mergeOrdersInTransaction>>
@@ -22,7 +22,7 @@ export async function unirCuentasConRecibo(p: {
   orderId: string
   sourceOrderId: string
   staffId: string
-  unir: { porCuenta: boolean; esperado?: EsperadoDeUnir }
+  unir: PedidoDeUnir
   operation: HttpOperation
   cola?: { soloSusMesas: boolean }
 }): Promise<{ reply: OperationReply; tpvTableFreed?: boolean }> {
@@ -30,7 +30,12 @@ export async function unirCuentasConRecibo(p: {
   const manifest = {
     action: 'mergeOrders' as const,
     refs: { orderId, sourceOrderId },
-    payload: { ...(unir.porCuenta ? { porCuenta: true as const } : {}), ...(unir.esperado ? { esperado: unir.esperado } : {}) },
+    payload: {
+      ...(unir.porCuenta ? { porCuenta: true as const } : {}),
+      ...(unir.esperado ? { esperado: unir.esperado } : {}),
+      // T-S: sólo si viene, para que la huella de un «Juntar» de siempre no cambie.
+      ...(unir.deshacerSeparacion ? { deshacerSeparacion: true as const } : {}),
+    },
   }
   // El reenvío de la cola es el mismo toque aunque suba con la sesión de otra persona (cambio de usuario).
   const input = { venueId, actorId: staffId, operation, manifest, ...(cola ? { deLaCola: true as const } : {}) }

@@ -71,7 +71,7 @@ describe('order-table.tpv.controller — splitOrder', () => {
 
     await controller.splitOrder(req, mockRes())
 
-    expect(splitOrderItemsMock).toHaveBeenCalledWith('venue-a', 'orden-1', ['item-1'], 'staff-real')
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('venue-a', 'orden-1', ['item-1'], 'staff-real', { newLocalOrderId: undefined })
   })
 
   it('delega los argumentos en el orden exacto (venueId, orderId, itemIds, staffId)', async () => {
@@ -85,7 +85,13 @@ describe('order-table.tpv.controller — splitOrder', () => {
     await controller.splitOrder(req, mockRes())
 
     expect(splitOrderItemsMock).toHaveBeenCalledTimes(1)
-    expect(splitOrderItemsMock.mock.calls[0]).toEqual(['venue-a', 'orden-1', ['item-1', 'item-2'], 'staff-real'])
+    expect(splitOrderItemsMock.mock.calls[0]).toEqual([
+      'venue-a',
+      'orden-1',
+      ['item-1', 'item-2'],
+      'staff-real',
+      { newLocalOrderId: undefined },
+    ])
   })
 
   it('responde 200 con la data del servicio', async () => {
@@ -117,7 +123,25 @@ describe('order-table.tpv.controller — splitOrder', () => {
 
     await controller.splitOrder(req, mockRes())
 
-    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], undefined)
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], undefined, { newLocalOrderId: undefined })
+  })
+
+  // T-S (hz:cf2c4372:D4): la llave del aparato llega al servicio; una llave mal formada se rechaza en español antes de separar.
+  it('pasa la llave del aparato (newLocalOrderId) y rechaza una mal formada', async () => {
+    splitOrderItemsMock.mockResolvedValue({})
+    const req: any = {
+      params: { venueId: 'v', orderId: 'o' },
+      body: { itemIds: ['i'], newLocalOrderId: 'llave-12345' },
+      authContext: { userId: 's' },
+    }
+    await controller.splitOrder(req, mockRes())
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], 's', { newLocalOrderId: 'llave-12345' })
+
+    splitOrderItemsMock.mockClear()
+    const res = mockRes()
+    await controller.splitOrder({ ...req, body: { itemIds: ['i'], newLocalOrderId: 'corta' } }, res)
+    expect(splitOrderItemsMock).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(400)
   })
 })
 
@@ -290,6 +314,21 @@ describe('order-table.tpv.controller — mergeOrders · porCuenta (fichas de bar
   it('con esperado mal formado ⇒ 400 INVALID_PAYLOAD y no une', async () => {
     const res = mockRes()
     await controller.mergeOrders(req({ esperado: { destino: { tableId: 'mesa-1' }, origenes: [] } }), res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_PAYLOAD' }))
+    expect(mergeOrdersMock).not.toHaveBeenCalled()
+  })
+
+  // «Deshacer separación» (hz:cf2c4372:D4): sólo `true`; otra cosa nunca se vuelve un «Juntar» que nadie pidió.
+  it('con deshacerSeparacion: true ⇒ la fusión lo recibe', async () => {
+    mergeOrdersMock.mockResolvedValue({ data: {}, tpvTableFreed: false })
+    await controller.mergeOrders(req({ deshacerSeparacion: true }), mockRes())
+    expect(mergeOrdersMock.mock.calls[0][5]).toEqual({ porCuenta: false, deshacerSeparacion: true })
+  })
+
+  it.each([['true'], [false], [null], [1]])('con deshacerSeparacion: %p ⇒ 400 INVALID_PAYLOAD y no une', async deshacerSeparacion => {
+    const res = mockRes()
+    await controller.mergeOrders(req({ deshacerSeparacion }), res)
     expect(res.status).toHaveBeenCalledWith(400)
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_PAYLOAD' }))
     expect(mergeOrdersMock).not.toHaveBeenCalled()

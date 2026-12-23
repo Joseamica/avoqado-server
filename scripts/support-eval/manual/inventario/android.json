@@ -854,7 +854,7 @@
       "nombre": "Separar en otra cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2437",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); «Separar (N)» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:3536).",
-      "paginas": []
+      "paginas": ["android/mesas/separar-en-otra-cuenta"]
     },
     {
       "id": "accion:nav:\"table-order\"/fusionar-cuentas",
