@@ -11,18 +11,20 @@ requiredPermissions:
   - billing:payment-methods:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9
+sourceRef: 92827ddfa5449f10e0451a8e1757099b9dacb1de
 browserTested: 2026-12-21
 keywords:
   - cambiar tarjeta
+  - poner mi tarjeta
+  - no he puesto tarjeta
   - no pudimos cobrar tu plan
   - pago pendiente
-  - actualizar método de pago
   - tarjeta vencida
   - plan suspendido
   - pagué con otra tarjeta y sigue fallando
   - cuántos días tengo para pagar
   - no me deja cambiar la tarjeta
+  - actualizar método de pago
   - actualizar método de pago apagado
 ---
 
@@ -37,6 +39,7 @@ keywords:
 
 ## Problemas frecuentes
 
+- Si estás en tu prueba gratis y no has puesto tarjeta, en *Plan* sale *Poner mi tarjeta*, en el recuadro *Tu selección*: ahí dice cuánto se cobrará y qué día, y el botón te lleva a la página segura de Stripe. Antes de ese día no se cobra nada. Si no la pones, ese día pasas a Gratis: no se cobra ni se borra nada.
 - Si junto a tu plan dice «No pudimos cobrar tu plan…» o «Tu pago está pendiente…», el cobro del plan falló: toca *Actualizar método de pago* y paga la factura pendiente. Poner otra tarjeta sin pagar la factura no reactiva el plan.
 - Cuando falla el cobro sigues con tu plan 7 días (4 si acababa de terminar tu prueba gratis). Si no se paga, el plan se suspende y, 7 días después, se cancela. Pagando antes, vuelve solo.
 - La tarjeta con la que pagas la factura pendiente se queda para los siguientes cobros del plan.
