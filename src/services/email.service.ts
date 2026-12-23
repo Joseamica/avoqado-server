@@ -2753,11 +2753,10 @@ Avoqado Dashboard
         ? 'Documentos aprobados: ya puedes enviar la terminal'
         : 'Pedido pagado: asigna los números de serie'
     // Una devolución por SPEI se hace desde el banco y no cambia el pedido: aquí se pregunta antes de enviar.
-    const ojoSpei =
-      data.documentosAprobados && order.paymentMethod === 'SPEI' ? ' Pagó por SPEI: si ya le devolviste el dinero, no la envíes.' : ''
+    const ojoDevolucion = data.documentosAprobados ? ' Si ya le devolviste el dinero, no la envíes.' : ''
     const queHacer = esperaDocumentos
       ? 'Este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega otro correo para enviarla. Si no se aprueban, hay que devolverle todo su dinero.'
-      : `Asigna los números de serie de las terminales que vas a enviar. El cliente recibe el aviso solo.${ojoSpei}`
+      : `Asigna los números de serie de las terminales que vas a enviar. El cliente recibe el aviso solo.${ojoDevolucion}`
     const subject = `${esperaDocumentos ? '⏳' : '💰'} ${titulo} (${order.orderNumber})`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const fmtMx = (cents: number) =>

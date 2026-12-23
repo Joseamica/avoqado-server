@@ -226,7 +226,8 @@ export async function assignSerials(input: AssignSerialsInput) {
     await tx.terminal.createMany({ data: terminalsToCreate })
 
     return tx.terminalOrder.update({
-      where: { id: order.id },
+      // Si lo devolvieron mientras se tecleaban las series, no sale: la transacción se deshace.
+      where: { id: order.id, paymentStatus: 'PAID' },
       data: {
         fulfillmentStatus: 'SERIALS_ASSIGNED',
         serialsAssignedAt: new Date(),
