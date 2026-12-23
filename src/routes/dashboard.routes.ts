@@ -2655,6 +2655,12 @@ router.post(
  *                           last4: { type: string, example: "4242" }
  *                           exp_month: { type: number, example: 12 }
  *                           exp_year: { type: number, example: 2025 }
+ *                       cobroDelPlan:
+ *                         type: object
+ *                         nullable: true
+ *                         description: Con esta tarjeta se cobra el plan de la sucursal. null = con ésta no; si el campo no viene, no se pudo saber.
+ *                         properties:
+ *                           fecha: { type: string, format: date-time, nullable: true, description: Próximo cobro; null si no hay una fecha segura }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }

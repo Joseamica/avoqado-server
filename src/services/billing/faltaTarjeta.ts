@@ -24,7 +24,7 @@ function esperaTarjeta(sub: Stripe.Subscription): boolean {
  * La tarjeta que cobraría Stripe. 🔴 Lee el cliente SÓLO si la suscripción no trae método propio: con él decide la suscripción (la
  * jerarquía nunca llega al cliente) y del cliente sólo hace falta su id, para leer una fuente (`default_source`) de la API vieja.
  */
-async function tarjetaDe(sub: Stripe.Subscription, leerCliente: LeerCliente): Promise<TarjetaQueCobraria | null> {
+export async function tarjetaDe(sub: Stripe.Subscription, leerCliente: LeerCliente): Promise<TarjetaQueCobraria | null> {
   const customerId = idDe(sub.customer as string | { id: string } | null)
   if (sub.default_payment_method || sub.default_source) {
     return tarjetaQueCobraria({ sub, customer: { id: customerId ?? '', object: 'customer' } as Stripe.Customer })

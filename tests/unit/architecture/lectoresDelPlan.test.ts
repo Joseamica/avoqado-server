@@ -233,6 +233,11 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   },
   'services/billing/planOfferVersionsReport.ts': { usa: { clasico: 2, contratos: 4, codigos: 8 }, porque: INFORME },
   'services/billing/precioDelPlan.ts': { usa: { codigos: 1 }, porque: EN_VENTA },
+  'services/billing/tarjetaDelPlan.ts': {
+    usa: { contratos: 1, codigos: 3 },
+    porque:
+      'con qué tarjeta se cobra: la suscripción clásica en Stripe y, de un plan nuevo, la obligación del estado común; no dice qué plan tiene',
+  },
   'services/cleanup/liveDemoCleanup.service.ts': { usa: { contratos: 1 }, porque: 'borra los cobros de una demo vencida; no lee el plan' },
   'services/crm/clientFacts.ts': { usa: { foto: 4, clasico: 6, contratos: 3, planTier: 4, codigos: 8 }, porque: LA_FILA },
   'services/crm/clientPage.ts': { usa: { planTier: 1, codigos: 5 }, porque: LA_FILA },
