@@ -1273,7 +1273,7 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
 
     it('«Mis créditos» de la página de reservas (lookupCustomerCredits): días sin fecha para la compra sin estrenar', async () => {
       const { purchases } = await lookupCustomerCredits(venueId!, ana)
-      expect(de(purchases, sinEstrenar.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+      expect(de(purchases, sinEstrenar.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30, productTypes: ['CLASS'] })
       expect(de(purchases, normal.id).daysFromFirstClass).toBeNull()
     })
 
