@@ -149,6 +149,23 @@ describe('planState.service', () => {
       expect(result.stripeSubscriptionId).toBeNull()
     })
 
+    it('🔴 (hz:627e2d60:D8) dice que la sucursal está suspendida, con fila de plan o sin ella; si opera, el campo no viene', async () => {
+      const conEstado = (status: string) =>
+        prismaMock.venue.findUnique.mockResolvedValue({ id: 'venue_1', stripeCustomerId: 'cus_1', status })
+      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
+      for (const fila of [[], [planProFeature()]]) {
+        prismaMock.venueFeature.findMany.mockResolvedValue(fila)
+        for (const status of ['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED']) {
+          conEstado(status)
+          expect((await getPlanState('venue_1')).sucursalSuspendida).toBe(true)
+        }
+        for (const status of ['ACTIVE', 'TRIAL', 'PENDING_ACTIVATION']) {
+          conEstado(status)
+          expect(await getPlanState('venue_1')).not.toHaveProperty('sucursalSuspendida')
+        }
+      }
+    })
+
     it('returns "active" with real currentPeriodEnd + IVA gross/base price from Stripe', async () => {
       prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
       mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary())
