@@ -6,6 +6,7 @@
  */
 import prisma from '@/utils/prismaClient'
 import { BadRequestError } from '@/errors/AppError'
+import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { venueHasCommissionsAccess, venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { ofertaVigente } from '@/services/billing/planOffer'
@@ -24,10 +25,11 @@ const yaLaTiene = (venueId: string, code: string) =>
   code === 'COMMISSIONS' ? venueHasCommissionsAccess(venueId) : venueHasFeatureAccess(venueId, code)
 
 /**
- * Anota que `staffId` tocó `featureCode`, una función que su plan no incluye. Una función que no existe es 400 `FUNCION_DESCONOCIDA`
- * (nadie ensucia la tabla con códigos inventados). Con planes libres apagado, o si el negocio ya la tiene hoy por cualquier camino (su
- * plan, una compra suelta, una concesión, cliente de antes), no se anota nada (Codex b1d r1 #6, r2 #3). El candado por persona+función hace que tres clics en el mismo
- * segundo, incluso concurrentes, cuenten uno. Sin ActivityLog: es un evento frecuente.
+ * Anota que `staffId` tocó `featureCode`, una función que su plan no incluye. «Existe» es estar en el catálogo, del que se arman los
+ * planes (no en la tabla `Feature`: a varias que el panel cierra les falta su fila); otra es 400 `FUNCION_DESCONOCIDA` (nadie ensucia la
+ * tabla con códigos inventados). Con planes libres apagado, o si el negocio ya la tiene hoy por cualquier camino (su plan, una compra
+ * suelta, una concesión, cliente de antes), no se anota nada (Codex b1d r1 #6, r2 #3). El candado por persona+función hace que tres
+ * clics en el mismo segundo, incluso concurrentes, cuenten uno. Sin ActivityLog: es un evento frecuente.
  *
  * ponytail: las filas se guardan para siempre, a lo más una por persona y función por minuto; si la tabla crece, agregar una purga
  * (los toques de más de 30 días ya no cuentan para nada).
@@ -39,8 +41,7 @@ export async function registrarToqueCerrado(
   ahora: Date = new Date(),
 ): Promise<void> {
   if (!PLANES_LIBRES_LISTOS) return
-  const existe = await prisma.feature.findUnique({ where: { code: featureCode }, select: { id: true } })
-  if (!existe) throw new BadRequestError('Esa función no existe.', 'FUNCION_DESCONOCIDA')
+  if (!FEATURE_CATALOG.some(e => e.featureCode === featureCode)) throw new BadRequestError('Esa función no existe.', 'FUNCION_DESCONOCIDA')
   if (await yaLaTiene(venueId, featureCode)) return
 
   await prisma.$transaction(async tx => {
