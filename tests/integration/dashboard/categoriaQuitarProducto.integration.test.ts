@@ -11,6 +11,7 @@ import { updateMenuCategory, getMenus } from '@/services/dashboard/menu.dashboar
 import * as bitacora from '@/services/dashboard/activity-log.service'
 import { listMenus } from '@/services/mobile/menu.mobile.service'
 import { visiblesDe } from '@/services/devices/deviceMenus.service'
+import { loadCategoryVisibility } from '@/services/online-ordering/menu.service'
 import socketManager from '@/communication/sockets'
 import prisma from '@/utils/prismaClient'
 import type { UpdateMenuCategoryDto } from '@/schemas/dashboard/menuCategory.schema'
@@ -247,5 +248,121 @@ describe('quitar un producto de una categoría', () => {
     expect(sin).toHaveLength(1)
     expect(await categoriaDe(bbq.id)).toBe(SIN_CATEGORIA)
     expect(await categoriaDe(agua.id)).toBe(SIN_CATEGORIA)
+  })
+})
+
+/** Auditoría r1 (hz:a9657299:D7): el negocio ya tenía una «Sin categoría», con lo suyo. */
+describe('quitar un producto cuando «Sin categoría» ya existe', () => {
+  const MANANA = { availableFrom: '08:00', availableUntil: '12:00' }
+  /** ¿La tienda en línea vende esta categoría a las 8 de la noche (México)? */
+  const enLineaALas20 = async (venueId: string, categoryId: string) => {
+    const categoria = await prisma.menuCategory.findUniqueOrThrow({ where: { id: categoryId } })
+    return (await loadCategoryVisibility(venueId, new Date('2026-12-22T02:00:00Z'), [categoria]))(categoryId)
+  }
+  const menusDe = async (categoryId: string) =>
+    (await prisma.menuCategoryAssignment.findMany({ where: { categoryId }, select: { menuId: true } })).map(a => a.menuId)
+  /** «Hamburguesas» en «Comida», y una «Sin categoría» sin menú con «Huevos», que ya se vende en la tienda en línea. */
+  async function conHuevosEnLinea() {
+    const h = await hamburguesas()
+    const sin = await h.categoria(SIN_CATEGORIA)
+    const huevos = await h.producto('Huevos', sin.id)
+    await prisma.product.update({ where: { id: huevos.id }, data: { availableOnline: true } })
+    return { ...h, sin, huevos }
+  }
+
+  it('🔴 lo que ya vendía en línea todo el día no queda con el horario del menú de origen; a un menú sólo de aparatos sí entra', async () => {
+    const { x, menu, cat, bbq, clasica, sin } = await conHuevosEnLinea()
+    await prisma.menu.update({ where: { id: menu.id }, data: MANANA })
+    const barra = await prisma.menu.create({ data: { venueId: x.venueId, name: 'Barra', appliesToOnline: false, ...MANANA } })
+    await prisma.menuCategoryAssignment.create({ data: { menuId: barra.id, categoryId: cat.id } })
+    expect(await enLineaALas20(x.venueId, sin.id)).toBe(true)
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    expect(await categoriaDe(bbq.id)).toBe(SIN_CATEGORIA)
+    expect(await enLineaALas20(x.venueId, sin.id)).toBe(true)
+    expect(await menusDe(sin.id)).toEqual([barra.id])
+  })
+
+  it('🔴 lo que sólo vendía en la mañana no se empieza a vender en la noche', async () => {
+    const { x, cat, bbq, clasica, sin } = await conHuevosEnLinea()
+    const desayunos = await prisma.menu.create({ data: { venueId: x.venueId, name: 'Desayunos', ...MANANA } })
+    await prisma.menuCategoryAssignment.create({ data: { menuId: desayunos.id, categoryId: sin.id } })
+    expect(await enLineaALas20(x.venueId, sin.id)).toBe(false)
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id])) // «Comida» no tiene horario
+
+    expect(await enLineaALas20(x.venueId, sin.id)).toBe(false)
+    expect(await menusDe(sin.id)).toEqual([desayunos.id])
+  })
+
+  it('si en línea no cambia nada (el menú de origen no tiene horario), entra a ese menú y la caja lo ve', async () => {
+    const { x, menu, cat, bbq, clasica, sin } = await conHuevosEnLinea()
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    expect(await menusDe(sin.id)).toEqual([menu.id])
+    expect(await enLineaALas20(x.venueId, sin.id)).toBe(true)
+  })
+
+  it('si no vende nada en línea, entra al menú de origen aunque tenga horario', async () => {
+    const { x, menu, cat, bbq, clasica, sin, huevos } = await conHuevosEnLinea()
+    await prisma.product.update({ where: { id: huevos.id }, data: { availableOnline: false } })
+    await prisma.menu.update({ where: { id: menu.id }, data: MANANA })
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    expect(await menusDe(sin.id)).toEqual([menu.id])
+  })
+
+  it('🔴 pausada y sin productos (la «eliminó» desde la app): se prende, para que lo que llega se siga vendiendo', async () => {
+    const { x, cat, bbq, clasica, categoria } = await hamburguesas()
+    const sin = await categoria(SIN_CATEGORIA)
+    await prisma.menuCategory.update({ where: { id: sin.id }, data: { active: false } })
+    const escrito = jest.spyOn(bitacora, 'logAction')
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    expect(await categoriaDe(bbq.id)).toBe(SIN_CATEGORIA)
+    expect(await sinCategoria(x.venueId)).toEqual([{ id: sin.id, active: true, deletedAt: null }])
+    expect(aviso).toHaveBeenCalledWith(x.venueId, expect.objectContaining({ categoryId: sin.id, action: 'ENABLED', active: true }))
+    expect(escrito).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'MENU_CATEGORY_UPDATED', entityId: sin.id, data: expect.objectContaining({ active: true }) }),
+    )
+    escrito.mockRestore()
+  })
+
+  it('🔴 pausada y con productos: se rechaza con su porqué y no se mueve nada (prenderla vendería lo que el dueño escondió)', async () => {
+    const { x, cat, bbq, clasica, sin } = await conHuevosEnLinea()
+    await prisma.menuCategory.update({ where: { id: sin.id }, data: { active: false } })
+
+    await expect(updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringContaining('está pausada'),
+    })
+
+    expect(await categoriaDe(bbq.id)).toBe('Hamburguesas')
+    expect(await sinCategoria(x.venueId)).toEqual([{ id: sin.id, active: false, deletedAt: null }])
+    expect(await menusDe(sin.id)).toEqual([])
+  })
+
+  it('🔴 «Sin categoria», sin acento, es la misma: no se crea otra', async () => {
+    const { x, cat, bbq, clasica, categoria } = await hamburguesas()
+    const ya = await categoria('Sin categoria')
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: bbq.id } })).categoryId).toBe(ya.id)
+    expect(await prisma.menuCategory.count({ where: { venueId: x.venueId } })).toBe(2)
+  })
+
+  it('si hay dos, usa la que está a la venta', async () => {
+    const { x, cat, bbq, clasica, categoria, sin } = await conHuevosEnLinea()
+    await prisma.menuCategory.update({ where: { id: sin.id }, data: { active: false } })
+    const aLaVenta = await categoria('Sin categoria') // la app deja crearla: busca repetidas sin acento
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    expect((await prisma.product.findUniqueOrThrow({ where: { id: bbq.id } })).categoryId).toBe(aLaVenta.id)
   })
 })
