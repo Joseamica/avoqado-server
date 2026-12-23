@@ -2324,6 +2324,15 @@ describe('H4 · «Elegir» otro plan: la compra se abre cuando el SERVIDOR la ac
     ],
     ['su renovación rechazada, con la factura abierta', vencida, false, null],
     ['su renovación rechazada, y Stripe ya la canceló', async v => mockCanceladas.add(await vencida(v)), true, null],
+    [
+      'su renovación rechazada, y ella quitó su tarjeta',
+      async v => {
+        await vencida(v)
+        await quitarTarjeta(v, ids.staff)
+      },
+      true,
+      null,
+    ],
   ])(
     '%s',
     async (_, sembrar, puede, rechazo) => {
@@ -2340,6 +2349,23 @@ describe('H4 · «Elegir» otro plan: la compra se abre cuando el SERVIDOR la ac
     },
     60_000,
   )
+
+  // El panel le dice «Primero resuelve el cobro que no pasó…» con esos dos botones: los dos tienen que estar, y quitarla tiene que bastar.
+  it('su renovación rechazada: no elige otro plan, y «Quitar tarjeta» lo resuelve en ese momento', async () => {
+    const venueId = await negocio()
+    await vencida(venueId)
+    const plan = () => getPlanState(venueId, { degradar: true, conBotones: true })
+    expect(await plan()).toMatchObject({
+      puedeElegirOtroPlan: false,
+      botones: ['PAGAR_AHORA', 'HABLAR', 'QUITAR_TARJETA'],
+      obligacion: { estado: 'FALLO' },
+    })
+    expect(await quitarTarjeta(venueId, ids.staff)).toMatchObject({ quitada: true })
+    const { puedeElegirOtroPlan, botones, obligacion } = await plan()
+    expect(puedeElegirOtroPlan).toBe(true)
+    expect(obligacion).toBeNull()
+    expect(botones).not.toContain('PAGAR_AHORA')
+  }, 60_000)
 
   it('ya quitó su tarjeta y le quedan días: con tres toques a una función cerrada también sale «Sube a…»', async () => {
     const venueId = await negocio()
