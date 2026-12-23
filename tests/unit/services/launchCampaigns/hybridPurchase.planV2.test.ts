@@ -310,6 +310,19 @@ describe('B2-S2 · quién se queda al comprar un plan v2 (Codex d3 plan r2 H8)',
 })
 
 describe('E2 · cotizar un plan v2 con tarjeta', () => {
+  // H4: de aquí sale que «Elegir» no abra la compra mientras siga viva su renovación rechazada (`puedeElegirOtroPlan`).
+  it('otro plan con su renovación rechazada: 409 mientras su factura siga abierta; si Stripe ya canceló esa suscripción, se vende', async () => {
+    pagaBasico()
+    creditSource.mockImplementation(jest.requireActual('@/services/launchCampaigns/hybridSources').readHybridCreditSource)
+    const factura = { customer: 'cus_test', status: 'open' }
+    subsRetrieve.mockResolvedValue({ id: 'sub_h', customer: 'cus_test', status: 'past_due', latest_invoice: factura })
+    const cotizar = () => cotizarPlan('venue', 'staff', { planId: 'PRO', intervalo: 'MONTHLY' })
+    await expect(cotizar()).rejects.toMatchObject({ statusCode: 409, code: 'HYBRID_SOURCE_UNPAID' })
+    subsRetrieve.mockResolvedValue({ id: 'sub_h', status: 'canceled' })
+    inventory.mockResolvedValue(sinObligaciones)
+    await expect(cotizar()).resolves.toMatchObject({ status: 'QUOTED' })
+  })
+
   it('titular de BASICO_2 v3 cotiza la publicación de la v3 aunque la vigente sea la v5', async () => {
     pointer.mockResolvedValue(conPlan(BASICO_2, 'EN_VENTA', 5))
     // Su prepago de la v3 terminó hace un día: está en sus 3 días.

@@ -321,7 +321,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   },
   'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { usa: { contratos: 24 }, porque: DINERO },
   'services/planesLibres/compraDePlan.service.ts': {
-    usa: { contratos: 5, codigos: 1 },
+    usa: { contratos: 4, codigos: 1 },
     porque:
       'dinero: qué días ya pagó, con qué versión de la oferta y hasta cuándo sigue el que ya tiene; qué plan manda lo dice el estado común',
   },

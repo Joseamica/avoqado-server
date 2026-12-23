@@ -53,9 +53,14 @@ jest.mock('@/services/billing/planesLibresListos', () => ({
   },
 }))
 const mockViva = jest.fn()
+/** H4: qué suscripción reemplazaría la compra de otro plan, y si su regla la deja pasar (de verdad, en la matriz del estado común). */
+const mockReemplaza = jest.fn()
+const mockPuede = jest.fn()
 jest.mock('@/services/planesLibres/compraDePlan.service', () => ({
   ...jest.requireActual('@/services/planesLibres/compraDePlan.service'),
   sigueViva: (...a: unknown[]) => mockViva(...a),
+  suscripcionQueReemplaza: (...a: unknown[]) => mockReemplaza(...a),
+  puedeComprarOtroPlan: (...a: unknown[]) => mockPuede(...a),
 }))
 
 const DAY_MS = 86400000
@@ -753,6 +758,17 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     // `planContractOrigin` (con `include`) sólo ve contratos con tier: el v2 no lo tiene. El de E9 se lee con `select`, sin baja programada.
     prismaMock.hybridContract.findFirst.mockImplementation((async (a: { select?: unknown; where?: { cancelAt?: unknown } }) =>
       a.select && !(a.where?.cancelAt === null && c?.cancelAt) ? c : null) as never)
+  /** Lo que «Tu plan» agrega: apagado, o sin una v2 vigente, nada de esto viene en la respuesta. */
+  const LOS_DE_TU_PLAN = [
+    'cobroAlVencer',
+    'pagoManual',
+    'botones',
+    'puedeElegirOtroPlan',
+    'planDeLaTarjeta',
+    'subeA',
+    'mensajeDelCobro',
+    'cobroFallido',
+  ]
   /** El texto de «Pagar por transferencia» y «Ya te pagué» con una tarjeta automática viva (spec §3.4). */
   const CON_TARJETA = 'Tienes tarjeta automática. Para pagar por transferencia, quítala: se deja de cobrar al terminar tu mes pagado'
   // Sólo quien pinta «Tu plan» (GET /plan y el MCP) lo pide: los demás lectores del estado no pagan estas lecturas.
@@ -783,8 +799,10 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     mockClabe.mockReturnValue({ beneficiario: 'b', clabe: 'c', rfc: 'r', banco: 'x' })
     mockEstrenado = { estrenadoEn: new Date('2026-12-01T00:00:00Z') }
     mockIntentos.mockResolvedValue({ intentos: [], total: 0 })
-    mockSube.mockResolvedValue(null)
+    mockSube.mockReset().mockResolvedValue(null)
     mockViva.mockReset()
+    mockReemplaza.mockReset().mockResolvedValue(null)
+    mockPuede.mockReset().mockResolvedValue(true)
     // La fecha en que E12 cobra (`loQueVence(...).fin`): sin cadena, el mismo fin de la cobertura.
     mockVence.mockReset().mockResolvedValue({ fin: FIN, alFin: null })
     mockObligacion.mockReset()
@@ -1401,12 +1419,15 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     it('con el interruptor prendido, Gratis compra su primer plan v2: Pagar con tarjeta (sin leer el plan nuevo)', async () => {
       const e = await estado()
       expect(e.botones).toEqual(['PAGAR_CON_TARJETA', 'TRANSFERENCIA', 'YA_TE_PAGUE', 'HABLAR'])
+      expect(e.puedeElegirOtroPlan).toBe(true)
       expect(e.cobroAlVencer).toBeNull()
       expect(e.pagoManual).toEqual({ transferenciaDisponible: true, intentos: [], conTarjetaAutomatica: null })
       expect(e.planDeLaTarjeta).toBeNull()
       // D8: sin la marca, ni contratos nuevos ni el lector del plan.
       expect(mockNuevos).not.toHaveBeenCalled()
       expect(mockVence).not.toHaveBeenCalled()
+      expect(mockReemplaza).not.toHaveBeenCalled()
+      expect(mockPuede).not.toHaveBeenCalled()
     })
 
     it('con el interruptor prendido, un negocio con suscripción clásica: sólo Hablar', async () => {
@@ -1420,8 +1441,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     it('con el interruptor apagado, «Tu plan» es el de hoy: ningún campo nuevo ni lectura', async () => {
       mockListos = false
       const e = await estado()
-      for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
-        expect(e).not.toHaveProperty(k)
+      for (const k of LOS_DE_TU_PLAN) expect(e).not.toHaveProperty(k)
       expect(e).toEqual(await getPlanState(V, { degradar: true }))
       expect(mockIntentos).not.toHaveBeenCalled()
       expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
@@ -1432,8 +1452,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     mockListos = false
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
     const e = await estado()
-    for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
-      expect(e).not.toHaveProperty(k)
+    for (const k of LOS_DE_TU_PLAN) expect(e).not.toHaveProperty(k)
     expect(e).toEqual(await getPlanState(V, { degradar: true }))
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
   })
@@ -1448,8 +1467,7 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     ;(prismaMock.planOfferPointer.findUnique as jest.Mock).mockResolvedValue(puntero())
     prismaMock.cobroAlVencer.findFirst.mockResolvedValue(apunte())
     const e = await estado()
-    for (const k of ['cobroAlVencer', 'pagoManual', 'botones', 'planDeLaTarjeta', 'subeA', 'mensajeDelCobro', 'cobroFallido'])
-      expect(e).not.toHaveProperty(k)
+    for (const k of LOS_DE_TU_PLAN) expect(e).not.toHaveProperty(k)
     // B2-S2: sólo dice que es el clásico; lo demás, igual a develop.
     expect(e).toEqual({ ...(await getPlanState(V, { degradar: true })), modoDelPlan: 'CLASICO' })
     expect(prismaMock.cobroAlVencer.findFirst).not.toHaveBeenCalled()
@@ -1497,6 +1515,56 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
     const e = await estado()
     expect(e.origin?.kind).toBe('CLASSIC')
     expect(e.botones).toEqual(['HABLAR'])
+    expect(e.puedeElegirOtroPlan).toBe(false)
     expect(e.cobroAlVencer).toBeNull()
+  })
+
+  // Ensayo de la prueba final (H4): «Elegir» sólo abría la compra con «Pagar con tarjeta» o «Sube a…»; los demás acababan en WhatsApp.
+  describe('(H4) puedeElegirOtroPlan: «Elegir» otro plan abre la compra', () => {
+    it('lo que diga la regla de la compra, con la suscripción que reemplazaría; «Sube a…» pregunta con la misma', async () => {
+      conSuscripcion()
+      mockReemplaza.mockResolvedValue('sub_v2')
+      for (const deja of [true, false]) {
+        mockPuede.mockResolvedValue(deja)
+        expect((await estado()).puedeElegirOtroPlan).toBe(deja)
+      }
+      expect(mockPuede).toHaveBeenLastCalledWith(V, HOY, 'sub_v2')
+      expect(mockSube).toHaveBeenLastCalledWith(V, HOY, ['sub_v2'])
+    })
+
+    it.each<[string, () => unknown]>([
+      ['se está cobrando su suscripción', () => conSuscripcion({ estado: 'COBRANDO' })],
+      ['se está cobrando su tarjeta guardada', () => conApunte(apunte({ estado: 'COBRANDO' }))],
+      [
+        'su renovación rechazada sigue viva (la compra pediría pagar antes esa factura)',
+        () => (conSuscripcion({ estado: 'FALLO' }), mockViva.mockResolvedValue(true)),
+      ],
+      ['… y Stripe no contesta si sigue viva', () => (conSuscripcion({ estado: 'FALLO' }), mockViva.mockRejectedValue(new Error('tarde')))],
+      [
+        'se le devolvió su cobro y le toca otro: de su tarjeta, sólo quitarla',
+        () => (manda(null), mockVence.mockResolvedValue({ fin: null, alFin: null }), conSuscripcion({ intervalo: 'MONTHLY' })),
+      ],
+      [
+        'otra suscripción suya, vencida, sigue viva en Stripe',
+        () => (mockVence.mockResolvedValue({ fin: FIN, alFin: null, porCortar: 'sub_vieja' }), mockViva.mockResolvedValue(true)),
+      ],
+    ])('no, aunque la regla la deje pasar: %s', async (_, sembrar) => {
+      sembrar()
+      expect((await estado()).puedeElegirOtroPlan).toBe(false)
+    })
+
+    it('la cobranza de Stripe ya canceló su renovación rechazada: lo que diga la regla', async () => {
+      conSuscripcion({ estado: 'FALLO' })
+      mockViva.mockResolvedValue(false)
+      expect((await estado()).puedeElegirOtroPlan).toBe(true)
+    })
+
+    it('si no se puede leer: no, con su aviso, y lo demás de «Tu plan» igual', async () => {
+      const normal = await estado()
+      ;(logger.warn as jest.Mock).mockClear()
+      mockPuede.mockRejectedValue(new Error('la base no contesta'))
+      expect(await estado()).toEqual({ ...normal, puedeElegirOtroPlan: false })
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Tu plan:'), expect.objectContaining({ venueId: V }))
+    })
   })
 })

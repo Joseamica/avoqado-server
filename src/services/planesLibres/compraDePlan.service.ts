@@ -24,7 +24,7 @@ import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
 import { ventanaDeAccesoWhere } from '@/services/access/ventanaDeAcceso'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
-import { COMPRA_PAGADA, estadoDelPlan, pagadoPorAdelantado } from './planQueManda'
+import { COMPRA_PAGADA, estadoDelPlan, pagadoPorAdelantado, type EstadoDelPlan } from './planQueManda'
 import { ofertaDeLaTitular } from './pagoManual/cotizacion'
 import { tarjetaQueHereda } from '@/services/launchCampaigns/hybridSources'
 import type { hybridPurchaseView, HybridQuoteSnapshot } from '@/services/launchCampaigns/hybridPurchase.service'
@@ -144,6 +144,41 @@ export async function exigirQueSeCobreHoy(
     )
 }
 
+/**
+ * La suscripción de su plan que reemplaza la compra de otro (o de los 12 meses), con crédito por lo no usado (R31); desde la prueba, ninguna.
+ * Ola E r4 (coherencia r2 #9): también la que COBRA con una cortesía mayor encima; si dejara dos planes cobrando, la compra la rechaza antes.
+ * B4 P6: y la que ya tiene su baja programada, que sigue viva en Stripe hasta su último día y no es ni lo uno ni lo otro. La que empezó a
+ * comprar y no pagó, no: la rechaza la compra. Tampoco la que Stripe ya canceló y la base lo sabe (R21): no hay qué reemplazar, y sus días
+ * pagados se respetan.
+ */
+export async function suscripcionQueReemplaza(
+  venueId: string,
+  { manda, obligacion }: Pick<EstadoDelPlan, 'manda' | 'obligacion'>,
+): Promise<string | null> {
+  const elQueManda = manda.fuente === 'HIBRIDO' ? manda.contratoId : null
+  if (!elQueManda && obligacion?.tipo === 'SUSCRIPCION' && obligacion.stripeSubscriptionId) return obligacion.stripeSubscriptionId
+  const sinCancelar = { operations: { none: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' } } } satisfies Prisma.HybridPurchaseWhereInput
+  const contrato = await prisma.hybridContract.findFirst({
+    where: elQueManda
+      ? { id: elQueManda, venueId, purchase: sinCancelar }
+      : { venueId, planId: { not: null }, endedAt: null, purchase: { status: { in: COMPRA_PAGADA }, ...sinCancelar } },
+    orderBy: { id: 'desc' },
+    select: { stripeSubscriptionId: true },
+  })
+  return contrato?.stripeSubscriptionId ?? null
+}
+
+/** ¿La compra de OTRO plan se le aceptaría hoy? La misma regla que la rechaza, con un id que no es de ningún plan; no le pregunta a Stripe. */
+export async function puedeComprarOtroPlan(venueId: string, ahora: Date, reemplaza: string | null): Promise<boolean> {
+  try {
+    await exigirQueSeCobreHoy(prisma, venueId, '', ahora, reemplaza ? [reemplaza] : [])
+    return true
+  } catch (error) {
+    if (error instanceof ConflictError) return false
+    throw error
+  }
+}
+
 export interface CotizarPlan {
   planId: string
   intervalo: 'MONTHLY' | 'YEARLY'
@@ -246,31 +281,18 @@ export async function cotizarPlan(
   // Ola E r4: UNA lectura del estado común (lo que usa y lo que paga).
   const estado = await estadoDelPlan(venueId, ahora)
   const { publicationId, vigente } = await publicacionQueSeCotiza(venueId, i, ahora, estado)
-  // Desde una suscripción con su periodo pagado: se reemplaza, con crédito por lo no usado (R31). Desde la prueba, sin crédito. Ola E r4
-  // (coherencia r2 #9): también la que COBRA con una cortesía mayor encima; si dejara dos planes cobrando, la compra la rechaza antes.
-  // B4 P6: y la que ya tiene su baja programada, que sigue viva en Stripe hasta su último día y no es ni lo uno ni lo otro. La que empezó a
-  // comprar y no pagó, no: la rechaza la compra.
   const { manda, obligacion } = estado
-  const contrato =
-    manda.fuente === 'HIBRIDO' && manda.contratoId
-      ? await prisma.hybridContract.findFirst({ where: { id: manda.contratoId, venueId }, select: { stripeSubscriptionId: true } })
-      : obligacion?.tipo === 'SUSCRIPCION' && obligacion.stripeSubscriptionId
-        ? { stripeSubscriptionId: obligacion.stripeSubscriptionId }
-        : await prisma.hybridContract.findFirst({
-            where: { venueId, planId: { not: null }, endedAt: null, purchase: { status: { in: COMPRA_PAGADA } } },
-            orderBy: { id: 'desc' },
-            select: { stripeSubscriptionId: true },
-          })
+  const suya = await suscripcionQueReemplaza(venueId, estado)
   // Si la cobranza de Stripe ya la canceló (en sus 3 días el contrato sigue mandando), no hay qué reemplazar ni qué acreditar: la
   // dueña paga sin ella (E2 menor #1; sin esto, 400 «No encontramos una suscripción de origen»).
-  const origen = contrato && (await sigueViva(contrato.stripeSubscriptionId)) ? contrato : null
+  const origen = suya && (await sigueViva(suya)) ? suya : null
   const plan = planDe(aV2(vigente.definition), i.planId)
   const nombre = plan?.displayName ?? i.planId
   // B4 P6: lo mismo que ya paga no se compra otra vez. En 12 meses, otro plan o con su renovación rechazada, sí.
   if (
     origen &&
     obligacion?.estado === 'AL_DIA' &&
-    obligacion.stripeSubscriptionId === origen.stripeSubscriptionId &&
+    obligacion.stripeSubscriptionId === origen &&
     obligacion.planId === i.planId &&
     obligacion.intervalo === i.intervalo
   )
@@ -282,7 +304,7 @@ export async function cotizarPlan(
     staffId,
     {
       lines: [{ publicationId }],
-      ...(origen ? { replaceSubscriptionIds: [origen.stripeSubscriptionId] } : {}),
+      ...(origen ? { replaceSubscriptionIds: [origen] } : {}),
       ...(i.keepStaffVenueIds ? { keepStaffVenueIds: i.keepStaffVenueIds } : {}),
       ...(i.dropFeatureCodes?.length ? { dropFeatureCodes: i.dropFeatureCodes } : {}),
     },

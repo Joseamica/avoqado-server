@@ -173,6 +173,7 @@ export interface PlanState {
   cobroAlVencer?: LoDeLaTarjeta['cobroAlVencer']
   pagoManual?: LoDeLaTarjeta['pagoManual']
   botones?: LoDeLaTarjeta['botones']
+  puedeElegirOtroPlan?: LoDeLaTarjeta['puedeElegirOtroPlan']
   /**
    * B2-S2 (Codex d3 plan r2 H5): sólo para quien pinta «Tu plan» (`conBotones`) y con el interruptor prendido. LIBRES = la página nueva;
    * CLASICO = la de hoy (también el negocio grandfathered); DESCONOCIDO = la oferta no se pudo leer. Sin el campo, la de hoy.
