@@ -376,6 +376,7 @@ beforeEach(() => {
       paymentAllocation: { create: prisma.paymentAllocation.create },
       venueTransaction: { create: prisma.venueTransaction.create },
       order: { ...(prisma as any).order, update: prisma.order.update },
+      separacionDeCuenta: { count: jest.fn(async () => 0) }, // ninguna de estas cuentas se separó
       shift: { findFirst: prisma.shift.findFirst, updateMany: prisma.shift.updateMany, update: prisma.shift.update },
       activityLog: { create: prisma.activityLog.create },
       // El claim del turno pregunta si la orden es una cuenta de tarjetas de regalo: aquí es mercancía.

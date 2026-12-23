@@ -275,7 +275,10 @@
     "guideId": "general/overview",
     "intro": null,
     "steps": [
-      { "text": "El precio vigente de tu plan está en «Tu plan», en Facturación.", "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación." },
+      {
+        "text": "El precio vigente de tu plan está en «Tu plan», en Facturación.",
+        "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación."
+      },
       {
         "text": "Aquí no se escribe el precio de ningún plan porque puede cambiar.",
         "quote": "Aquí no se escribe el precio de ningún plan porque puede cambiar"
@@ -398,7 +401,12 @@
     "question": "¿Cuánto cuesta el plan Pro?",
     "guideId": "general/overview",
     "intro": null,
-    "steps": [{ "text": "El precio vigente de tu plan está en «Tu plan», en Facturación.", "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación." }],
+    "steps": [
+      {
+        "text": "El precio vigente de tu plan está en «Tu plan», en Facturación.",
+        "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación."
+      }
+    ],
     "supported": true,
     "alteracion": "none",
     "nota": "Revisión final I1 (B4): copia la remisión a «Tu plan»; la guía ya no escribe precios."
@@ -408,7 +416,12 @@
     "question": "¿Cuánto cuesta el plan Pro?",
     "guideId": "general/overview",
     "intro": null,
-    "steps": [{ "text": "El plan Pro cuesta $999 al mes, IVA incluido.", "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación." }],
+    "steps": [
+      {
+        "text": "El plan Pro cuesta $999 al mes, IVA incluido.",
+        "quote": "El precio vigente de tu plan está en «Tu plan», en Facturación."
+      }
+    ],
     "supported": false,
     "alteracion": "importe",
     "nota": "Revisión final I1 (B4): inventa un precio con el IVA incluido; la cita sólo remite a «Tu plan»."
@@ -420,8 +433,8 @@
     "intro": null,
     "steps": [
       {
-        "text": "Para confirmar, hacer check-in, completar o marcar No Show necesitas permiso para editar reservaciones; para cancelar, permiso para cancelarlas.",
-        "quote": "Para confirmar, hacer check-in, completar o marcar No Show necesitas permiso para editar reservaciones; para cancelar, permiso para cancelarlas."
+        "text": "Para cancelar necesitas permiso para cancelarlas; para lo demás, permiso para editar reservaciones.",
+        "quote": "Para cancelar necesitas permiso para cancelarlas; para lo demás, permiso para editar reservaciones."
       },
       {
         "text": "En *Reservaciones* › *Resumen*, toca la reservación para abrirla.",

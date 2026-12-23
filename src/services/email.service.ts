@@ -433,7 +433,7 @@ export interface PlanFreeTrialEndingEmailData {
   idempotencyKey?: string
   /**
    * D3: Facturación del negocio, cuando todavía puede quedarse con su plan poniendo la tarjeta (primer cobro al terminar la
-   * prueba). Sin ella (le quedan menos de 3 días), el botón escribe a hola@avoqado.io como antes.
+   * prueba). Sin ella (le quedan menos de 3 días, o ya se abrieron los planes nuevos), el botón escribe a hola@avoqado.io como antes.
    */
   billingUrl?: string
   /**

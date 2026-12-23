@@ -31,6 +31,8 @@ export async function recordedStripeWrite<P extends object, T extends { id: stri
   request: P,
   perform: (saved: P, idempotencyKey: string, limite: number) => Promise<T>,
   recover: (providerId: string | null) => Promise<T | null>,
+  // Una que no crea nada (cancelar): repetirla no duplica, así que no se rinde al pasar la ventana.
+  sinVentana = false,
 ): Promise<T> {
   const requestHash = hybridHash(request)
   const operation = await prisma.hybridBillingOperation.upsert({
@@ -51,7 +53,7 @@ export async function recordedStripeWrite<P extends object, T extends { id: stri
     }
     // Stripe retains keys for at least 24 hours. A one-hour margin also covers slow calls and clock skew.
     const limite = operation.createdAt.getTime() + VENTANA_PARA_CREAR_MS
-    if (operation.providerId || Date.now() >= limite) throw unknownResult()
+    if (operation.providerId || (!sinVentana && Date.now() >= limite)) throw unknownResult()
     const observed = await perform(operation.request as P, `hybrid:${operation.id}`, limite)
     await prisma.hybridBillingOperation.update({
       where: { id: operation.id },
@@ -112,6 +114,18 @@ export async function anotarObservada(
   if (guardada && guardada.requestHash !== requestHash)
     logger.warn('Compra híbrida: la operación observada ya tiene otra solicitud guardada; no se toca', { purchaseId, step, providerId })
 }
+
+/** Una baja («Quitar tarjeta») que Avoqado empezó en Stripe y no terminó. Su paso dice su contrato y su revisión: con eso se retoma. */
+export const bajaAMedias = (db: Prisma.TransactionClient, purchaseId: string) =>
+  db.hybridBillingOperation.findFirst({
+    where: {
+      purchaseId,
+      resultHash: null,
+      OR: [{ step: { startsWith: 'SCHEDULE_CONFIGURE:' } }, { step: { startsWith: 'SCHEDULE_CANCEL_CREATE:' } }],
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { step: true },
+  })
 
 /**
  * Stripe guarda una llave de idempotencia al menos 24 h. `recordedStripeWrite` sólo escribe con ella las primeras 23 h, y quien

@@ -48,7 +48,8 @@ import { planQueManda } from '@/services/planesLibres/planQueManda'
 import { MARGEN_OFERTA_MS } from '@/services/billing/cobroDiferido'
 import { modalidadDePrueba } from '@/services/billing/modalidadDePrueba'
 import { avisoDeLaPruebaSinTarjeta, LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
-import { nombresDeLosPlanes } from '@/services/billing/nombresDeLosPlanes'
+import { nombresDeLosPlanes, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { avisarAlEquipoPruebaPorVencer, ligaDeWhatsApp, ofertaDelAnuncio } from '@/services/billing/anunciosConOferta'
 import {
   avisarPlanTerminado,
@@ -372,6 +373,8 @@ export class PlanRenewalReminderJob {
           }
 
           const nombres = await nombresDeLosPlanes()
+          // B4 P6: con los planes nuevos abiertos Facturación ya no trae ese botón: sólo «Elige tu plan», que cobra ese mismo día.
+          const abiertos = PLANES_LIBRES_LISTOS && (await vigenteV2ParaMostrar())
           const sent = await emailService.sendPlanFreeTrialEndingEmail(target.email, {
             locale: target.locale,
             venueName: target.venueName,
@@ -383,7 +386,7 @@ export class PlanRenewalReminderJob {
             idempotencyKey: `prueba-regalada:${vf.id}:${fin.toISOString()}`,
             // D3: mientras Facturación ofrezca «Quedarme con mi plan» (≥ 72 h; la consulta ya garantiza prueba regalada
             // activa, sin Stripe ni suspender), el botón lleva ahí; si no, a hola@avoqado.io.
-            ...(fin.getTime() - now >= MARGEN_OFERTA_MS ? { billingUrl: billingPageUrl(vf.venue?.slug) } : {}),
+            ...(!abiertos && fin.getTime() - now >= MARGEN_OFERTA_MS ? { billingUrl: billingPageUrl(vf.venue?.slug) } : {}),
           })
           // Not delivered → no stamp, so the next daily run retries.
           if (!sent) continue

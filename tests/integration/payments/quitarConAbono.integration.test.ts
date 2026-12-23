@@ -831,7 +831,7 @@ describe('D3 (Codex r4): separar, fusionar y comensales', () => {
     const [antesDestino, antesOrigen] = [await foto(destino.id), await foto(origen.id)]
     await expect(mergeOrders(venueId, destino.id, origen.id, staffId)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La cuenta origen ya tiene pagos; no se puede fusionar',
+      message: 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.',
     })
     expect(await foto(destino.id)).toEqual(antesDestino)
     expect(await foto(origen.id)).toEqual(antesOrigen)
@@ -1013,7 +1013,7 @@ describe('D3 «D» (Codex r6): una sola puerta para todo lo que baja el total', 
     await terminalCobrando(destino.id)
     await expect(mergeOrders(venueId, destino.id, origen.id, staffId)).rejects.toMatchObject({
       statusCode: 400,
-      message: 'La cuenta origen ya tiene pagos; no se puede fusionar',
+      message: 'La cuenta origen ya tiene pagos; no se puede fusionar. Cobra lo que falte de cada una por separado.',
     })
     const conDescuento = await cuenta()
     await prisma.orderDiscount.create({

@@ -870,7 +870,10 @@ export async function setVenueDefaultPaymentMethod(
     const { paymentMethodId } = req.body
     const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
-    await venueDashboardService.setVenueDefaultPaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
+    await venueDashboardService.setVenueDefaultPaymentMethod(orgId, venueId, paymentMethodId, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId,
+    })
 
     res.status(200).json({
       success: true,

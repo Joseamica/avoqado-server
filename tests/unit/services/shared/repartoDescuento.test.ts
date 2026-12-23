@@ -1590,3 +1590,62 @@ describe('una fila a extras', () => {
     expect(mismoReparto(con(uno), con(undefined))).toBe(false)
   })
 })
+
+// hz:14c40593:D4: en una cuenta separada, su parte de un descuento en PESOS es un importe de ESA cuenta, no centavos atados a un producto.
+describe('la parte fija de una cuenta separada se queda completa en su cuenta', () => {
+  const reparto = (guardadoPorRenglon: Record<string, number>, mas: Record<string, unknown> = {}) => ({
+    v: 1,
+    alcance: 'DIRIGIDO',
+    conPromociones: null,
+    espejo: false,
+    renglones: guardadoPorRenglon,
+    guardaLoQueCabe: true,
+    guardadoPorRenglon,
+    ...mas,
+  })
+  const parte = (guardado: Record<string, number>, mas: Record<string, unknown> = {}) =>
+    fila('f', Object.values(guardado).reduce((s, c) => s + c, 0) / 100, reparto(guardado, mas), { aplicacionId: 'apl' })
+  const deHoy = (renglones: RenglonParaReparto[], f: FilaParaReparto) => repartosDeLaOrden(renglones, [f]).get('f')!.renglones
+  const deLaMesa = parte({ refresco: 800, pozole: 1800 })
+
+  it('lo del que se fue, se regaló o ya no tiene lugar pasa a los demás según su lugar; si todo cabe, cada quien lo suyo', () => {
+    expect(deHoy([r('refresco', 40), r('pozole', 90)], deLaMesa)).toEqual({ refresco: 800, pozole: 1800 })
+    expect(deHoy([r('refresco', 40), r('pozole', 90), r('cerveza', 100)], deLaMesa)).toEqual({ refresco: 800, pozole: 1800 })
+    expect(deHoy([r('pozole', 90)], deLaMesa)).toEqual({ pozole: 2600 })
+    expect(deHoy([r('refresco', 0), r('pozole', 90)], deLaMesa)).toEqual({ refresco: 0, pozole: 2600 })
+    expect(deHoy([r('refresco', 5), r('pozole', 90)], deLaMesa)).toEqual({ refresco: 500, pozole: 2100 })
+    // $8 libres entre los $72 que le quedan al Pozole y los $28 de la Cerveza que llegó después.
+    expect(deHoy([r('pozole', 90), r('cerveza', 28)], deLaMesa)).toEqual({ pozole: 2376, cerveza: 224 })
+    // No cabe en nadie: la cuenta queda en $0 y lo guardado sigue ahí para lo que llegue.
+    expect(importesDeLasFilas([r('pozole', 20)], [deLaMesa])).toMatchObject({ descuento: 20 })
+    expect(importesDeLasFilas([r('pozole', 20), r('cerveza', 100)], [{ ...deLaMesa, amount: 20 }])).toMatchObject({ descuento: 26 })
+  })
+
+  it('un combo lo recibe sólo si el descuento ya los incluía; un paquete de clases, nunca', () => {
+    const cuenta = [r('agua', 10), r('combo', 100, 0, 'promo'), { ...r('clases', 500), creditPackId: 'paquete' }]
+    expect(deHoy(cuenta, parte({ refresco: 2600 }))).toEqual({ agua: 1000 })
+    expect(deHoy(cuenta, parte({ refresco: 2600 }, { conCombos: true }))).toEqual({ agua: 236, combo: 2364 })
+  })
+
+  it('el recorte no la retira ni olvida lo del que sale, aunque salgan todos: queda en $0, como la de un %', () => {
+    const sale = (id: string, seQueda = false) => ({ id, discountAmount: 0, seQueda })
+    const queda = (amountCents: number, renglones: Record<string, number>) => ({
+      accion: 'RECORTAR',
+      quitaCents: 2600 - amountCents,
+      amountCents,
+      appliedToItemIds: [],
+      reparto: { ...reparto({ refresco: 800, pozole: 1800 }), renglones },
+    })
+    expect(recorteDeFila(deLaMesa, [sale('tacos')])).toEqual({ accion: 'NADA' })
+    expect(recorteDeFila(deLaMesa, [sale('refresco')])).toEqual(queda(1800, { pozole: 1800 }))
+    expect(recorteDeFila(deLaMesa, [sale('refresco', true)])).toEqual(queda(1800, { refresco: 0, pozole: 1800 }))
+    expect(recorteDeFila(deLaMesa, [sale('refresco'), sale('pozole')])).toEqual(queda(0, {}))
+  })
+
+  it('leerReparto conserva si incluía combos (uno mal formado se ignora) y mismoReparto lo distingue', () => {
+    const con = reparto({ a: 5 }, { conCombos: true })
+    expect(leerReparto(con)).toEqual(con)
+    expect(leerReparto({ ...con, conCombos: 'sí' })).toEqual(reparto({ a: 5 }))
+    expect(mismoReparto(leerReparto(con), leerReparto(reparto({ a: 5 })))).toBe(false)
+  })
+})

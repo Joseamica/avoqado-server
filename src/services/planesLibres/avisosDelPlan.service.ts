@@ -3,9 +3,11 @@
  *
  * Quién recibe qué (decisiones de D4 y contexto del bloque D, 6–9):
  *   - VENCE_7D / VENCE_1D / VENCE_HOY: un plan LOCAL termina su cobertura (sin la gracia) a 7, 1 o 0 días de calendario en la zona del
- *     negocio. Con tarjeta viva (HIBRIDO sin `cancelAt`) sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>». Un negocio con un intento
- *     AVISADO (ya avisó que pagó) no recibe ninguno, y uno al que al perder la cobertura le sigue otro plan (un Pro clásico, una prueba
- *     que dura más) tampoco: no pierde su plan (Codex b1d r2 #5). Avisa sólo el plan que termina al último: si la prueba clásica termina
+ *     negocio; también uno pagado con tarjeta que ya no se renueva (la quitó, o Stripe canceló la suscripción): ya nadie le va a cobrar.
+ *     Con su suscripción viva sólo VENCE_7D, «Tu tarjeta se cobrará el <fecha>», y ni ése si su saldo a favor la paga toda. Con la
+ *     sucursal suspendida, ninguno: no se cobra y su panel no le enseña dónde pagar. Un negocio
+ *     con un intento AVISADO (ya avisó que pagó) no recibe ninguno, y uno al que al perder la cobertura le sigue otro plan (un Pro
+ *     clásico, una prueba que dura más) tampoco: no pierde su plan (Codex b1d r2 #5). Avisa sólo el plan que termina al último: si la prueba clásica termina
  *     después, avisa ella (ola 14, Codex b1d r14 #1). Dicen lo del diseño (§3.2), «Tu plan vence el 4-ene», sin el nombre del plan.
  *     Fecha y «Paga 12 meses» salen de UNA lectura (`loQueVence`, Codex b1d r2 #1); «¿queda otro plan?», del lector en el fin del acceso.
  *   - PASO_A_GRATIS lo registra PENDIENTE el barrido (D2), con el plan que terminó en ESE corte en la fila (`planId`), y lo manda el
@@ -13,12 +15,11 @@
  *     se vuelve a comprobar que lo sigue siendo (Codex b1d r1 #4, r2 #2). Los dos sólo si el negocio sigue sin plan (fuente NINGUNO), no se
  *     le cobra ninguno ni le queda una suscripción por cortar y no está comprando uno (`COMPRA_SIN_TERMINAR`), y nombran el plan de la
  *     fila del corte, nunca el de los contratos.
- *   - COBRO_FALLIDO (E5): la tarjeta guardada no se pudo cobrar al terminar el plan. Lo registra el cobro al vencer en su
- *     transacción, para el día en que terminó la cobertura, y sale mientras ese apunte sea el último del negocio, el fin no se haya
- *     movido y siga en sus 3 días. También la renovación rechazada de una suscripción v2 (E9), que concilia además la compra de su contrato.
- *   - IMPORTE_CAMBIO (E6): el cobro sin la dueña no se hizo porque la factura pasaba del tope o ya no era la cotizada. Lo registra el
- *     cobro en la transacción que deja el apunte en REVISAR, con su importe en la fila (`importeCents`), para el día en que terminó la
- *     cobertura, y sale mientras el último apunte del negocio siga en REVISAR.
+ *   - COBRO_FALLIDO (E5): el banco rechazó la tarjeta guardada al terminar el plan; o la renovación de una suscripción v2 (E9), que
+ *     concilia además la compra de su contrato. IMPORTE_CAMBIO (E6): Avoqado no hizo el cobro porque ya no era lo que ella autorizó (otro
+ *     importe, otra moneda, otro cliente); el importe queda en la fila (`importeCents`) sólo como constancia. Los registra el cobro al
+ *     vencer en su transacción, para el día en que terminó la cobertura, y los dos salen por UNA misma revisión: la obligación del
+ *     negocio sigue en ese estado (FALLO o REVISAR), con el cobro de ESE día y en sus 3 días (`cobroSinHacer`).
  *
  * Antes de decidir cualquiera se concilia con Stripe la compra a medias del negocio, si ya tiene factura (Codex P5 r2 #1 y #2): pudo
  * haberse cobrado sin que aquí se sepa. Pagada, se entrega y cada aviso se decide con lo recién leído.
@@ -31,20 +32,25 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import logger from '@/config/logger'
+import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { nombreDeGratis, vigenteV2ParaMostrar } from '@/services/billing/nombresDeLosPlanes'
 import { ofertaDeRespaldo, ofertaVigente } from '@/services/billing/planOffer'
 import { aV2, planDe, type PlanOfferDefinitionV2 } from '@/services/billing/planOfferV2'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { montoDelSiguienteCobro } from '@/services/billing/siguienteCobro'
+import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import { conNegocio } from '@/services/demo/candadoDemo'
 import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
 import { COMPRA_SIN_TERMINAR } from '@/services/launchCampaigns/launchCampaignEnums'
+import { stripe } from '@/services/stripe.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { conPlazo } from '@/utils/conPlazo'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
+import { fraseDelCobroSinHacer, type CobroSinHacer } from './cobroQueNoSeHizo'
 import { cuentaParaTransferir } from './pagoManual/intentos.service'
 import { estadoDelPlan, GRACIA_DIAS, loQueVence, planQueManda, type PlanQueManda } from './planQueManda'
 import { sugerenciaDeSubida } from './toques.service'
@@ -84,8 +90,9 @@ interface Vencimiento {
   fin: Date
   /** El plan que termina la cobertura (su «Paga 12 meses»). */
   alFin: PlanQueManda
-  conTarjeta: boolean
-  /** E9: hay tarjeta guardada para cobrarse al terminar (un apunte pendiente o cobrándose): el correo sólo avisa la fecha del cobro. */
+  /** La suscripción de Stripe que lo renueva sola; null si no se cobra así. */
+  suscripcion: string | null
+  /** E9: hay tarjeta guardada para cobrarse al terminar (un apunte): el correo sólo avisa la fecha del cobro. */
   conApunte: boolean
 }
 
@@ -99,6 +106,12 @@ type Db = Prisma.TransactionClient | PrismaClient
 const contratoQueVence = ({ manda, alFin }: { manda: PlanQueManda; alFin: PlanQueManda | null }) =>
   manda.fuente === 'LOCAL' || manda.fuente === 'HIBRIDO' ? manda : alFin
 
+/** B4 P6 (founder, 22-dic): suspendida no se cobra su plan y su panel no le enseña dónde pagar: ni prometerle el cobro ni pedírselo. */
+const suspendida = async (venueId: string, db: Db) => {
+  const venue = await db.venue.findUnique({ where: { id: venueId }, select: { status: true } })
+  return !!venue && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status)
+}
+
 /**
  * El VENCE_* que le toca hoy al negocio, o null. La misma regla decide en la pasada del día y al volver a comprobar antes de mandar.
  * Fecha y plan salen de UNA lectura (`loQueVence`) y «¿sigue otro plan?», del lector en el fin del acceso, los dos con `db`: dentro de
@@ -109,27 +122,36 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
   // escritor que lo pide no escribe nada) y la revisión antes de mandar lanza dentro del intento (la fila sigue PENDIENTE para el reintento).
   const { manda, fin, alFin, accesoHasta, quedaClasico, obligacion } = await estadoDelPlan(venueId, ahora, db)
   // Ola E r4 (b1e r2 #5): con una suscripción que cobra, sólo el aviso de 7 días de SU renovación, con la fecha de su periodo (la que
-  // cobra Stripe), aunque una cortesía siga dando acceso; nunca se ofrece pagar a mano lo que la tarjeta ya cobra.
+  // cobra Stripe), aunque una cortesía siga dando acceso; nunca se ofrece pagar a mano lo que la tarjeta ya cobra. Con la sucursal
+  // suspendida esa fecha viene null: no sale.
   if (obligacion?.tipo === 'SUSCRIPCION') {
     const el = obligacion.estado === 'AL_DIA' ? obligacion.seCobraEl : null
     if (!el || VENCE_A_LOS[diasHastaElFin(ahora, el, zona)] !== 'VENCE_7D') return null
     if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
-    return { tipo: 'VENCE_7D', paraFecha: diaLocal(el, zona), fin: el, alFin: alFin ?? manda, conTarjeta: true, conApunte: false }
+    return {
+      tipo: 'VENCE_7D',
+      paraFecha: diaLocal(el, zona),
+      fin: el,
+      alFin: alFin ?? manda,
+      suscripcion: obligacion.stripeSubscriptionId as string,
+      conApunte: false,
+    }
   }
   if (!fin || !accesoHasta) return null
   const vence = contratoQueVence({ manda, alFin })
   if (!vence || (vence.fuente !== 'LOCAL' && vence.fuente !== 'HIBRIDO')) return null
   const tipo = VENCE_A_LOS[diasHastaElFin(ahora, fin, zona)]
   if (!tipo) return null
-  // E9: con tarjeta guardada para el fin (apunte), el 7 y el 1 sólo avisan la fecha del cobro; el día que vence no se le pide que pague
-  // (la tarjeta se cobra sola, y si falla sale COBRO_FALLIDO). Un híbrido que ya se cancela y sin apunte no recibe ninguno.
-  const conApunte = obligacion?.tipo === 'APUNTE' && (obligacion.estado === 'AL_DIA' || obligacion.estado === 'COBRANDO')
+  // E9: con tarjeta guardada para el fin (apunte), el 7 y el 1 sólo avisan la fecha del cobro; el día que vence no se le pide que pague,
+  // esté como esté el apunte: la tarjeta se cobra sola, y quien lo deja en FALLO o REVISAR registra ahí mismo su COBRO_FALLIDO o su
+  // IMPORTE_CAMBIO. Un híbrido sin obligación ya no se cobra solo: avisa como un prepago.
+  const conApunte = obligacion?.tipo === 'APUNTE'
   if (conApunte && tipo === 'VENCE_HOY') return null
-  if (vence.fuente === 'HIBRIDO' && !conApunte) return null
+  if (await suspendida(venueId, db)) return null
   // Ya avisó que pagó por transferencia: no se le pide que pague (el aviso no alarga nada; sólo quita estos correos).
   if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
   if (await sigueOtroPlan(venueId, accesoHasta, quedaClasico, db)) return null
-  return { tipo, paraFecha: diaLocal(fin, zona), fin, alFin: alFin ?? manda, conTarjeta: false, conApunte }
+  return { tipo, paraFecha: diaLocal(fin, zona), fin, alFin: alFin ?? manda, suscripcion: null, conApunte }
 }
 
 /**
@@ -160,7 +182,8 @@ const nombreDeGratisHoy = async () => nombreDeGratis(PLANES_LIBRES_LISTOS ? awai
 
 /**
  * «Sube a <plan>» es un extra: si la sugerencia falla (p. ej. la oferta rota), el correo sale sin ese botón. Sólo la piden los VENCE sin
- * suscripción que cobre (con ella sale «Tu tarjeta se cobrará», sin este botón): su compra no reemplaza nada (ronda 1, M3).
+ * suscripción que cobre (con ella sale «Tu tarjeta se cobrará», sin este botón). A quien ya programó su baja, que sí puede comprar otro
+ * plan, el correo no se lo ofrece mientras le queden días pagados: aquí no se dice qué suscripción reemplazaría. Lo ve en «Tu plan».
  */
 const sugerencia = (venueId: string, ahora: Date) =>
   sugerenciaDeSubida(venueId, ahora).catch(error => {
@@ -205,6 +228,21 @@ const compraSinTerminar = (venueId: string) =>
     select: { id: true, initialInvoiceId: true },
   })
 
+/** El estado de la obligación que cuenta cada aviso de un cobro que no se hizo. */
+const COBRO_SIN_HACER: Partial<Record<TipoDeAviso, CobroSinHacer>> = { COBRO_FALLIDO: 'FALLO', IMPORTE_CAMBIO: 'REVISAR' }
+
+/**
+ * El cobro que no se hizo, si se sigue debiendo: la obligación del negocio está en ESE estado, su cobro es de ESE día (en su zona) y sigue
+ * en sus 3 días. Pagar, extenderle la prueba, darle una cortesía o guardar otra tarjeta la cambian. La renovación de una suscripción
+ * cuenta por SU periodo, aunque una cortesía dé acceso (ola E r4).
+ */
+async function cobroSinHacer(venueId: string, estado: CobroSinHacer, dia: Date, zona: string, ahora: Date) {
+  const { obligacion: ob } = await estadoDelPlan(venueId, ahora)
+  if (ob?.estado !== estado || !ob.seCobraEl || !ob.hasta || ahora >= ob.hasta) return null
+  if (diaLocal(ob.seCobraEl, zona).getTime() !== dia.getTime()) return null
+  return { tipo: ob.tipo, id: ob.id, seCobraEl: ob.seCobraEl, hasta: ob.hasta }
+}
+
 /** El correo de ese aviso, o null si ya no aplica (pagó entre medio, el fin se movió, volvió a tener plan). */
 async function armarCorreo(
   venueId: string,
@@ -213,7 +251,6 @@ async function armarCorreo(
   venue: { slug: string | null; zona: string },
   ahora: Date,
   ultimoIntento: boolean,
-  importeCents: number | null = null,
 ): Promise<Correo | null> {
   const liga = (accion?: string) => billingPageUrl(venue.slug, accion ? `?accion=${accion}` : '')
 
@@ -255,62 +292,23 @@ async function armarCorreo(
     }
   }
 
-  if (tipo === 'COBRO_FALLIDO') {
-    // Sigue aplicando mientras el cobro que falló sea de ESE día (pagar lo mueve) y siga en sus 3 días (ola E r4, de la obligación):
-    // la renovación de una suscripción, por SU periodo aunque una cortesía dé acceso; o el apunte más reciente del negocio, si es el que
-    // falló (otra tarjeta guardada lo reemplaza), por el fin de la cobertura.
-    const sigueSinPagar = async (): Promise<{ fin: Date; hasta: Date; contratoId: string | null } | null> => {
-      const { fin: finDeLaCobertura, obligacion } = await estadoDelPlan(venueId, ahora)
-      const suscripcion = obligacion?.tipo === 'SUSCRIPCION' ? obligacion : null
-      const fin = suscripcion ? (suscripcion.estado === 'FALLO' ? suscripcion.seCobraEl : null) : finDeLaCobertura
-      if (!fin || diaLocal(fin, venue.zona).getTime() !== dia.getTime()) return null
-      const hasta = new Date(fin.getTime() + GRACIA_DIAS * DIA_MS)
-      if (ahora >= hasta) return null
-      if (!suscripcion) {
-        const ultimo = await prisma.cobroAlVencer.findFirst({
-          where: { venueId },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          select: { estado: true },
-        })
-        if (ultimo?.estado !== 'FALLO') return null
-      }
-      return { fin, hasta, contratoId: suscripcion?.id ?? null }
-    }
-    let sigue = await sigueSinPagar()
+  const estado = COBRO_SIN_HACER[tipo]
+  if (estado) {
+    let ob = await cobroSinHacer(venueId, estado, dia, venue.zona, ahora)
     // Lo que falló es la renovación de una suscripción: el texto sale de lo que se lee DESPUÉS de conciliarla. Ya pagada, no sale.
-    if (sigue?.contratoId) {
+    if (ob?.tipo === 'SUSCRIPCION') {
       const contrato = await prisma.hybridContract.findFirst({
-        where: { id: sigue.contratoId, venueId, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
+        where: { id: ob.id, venueId, endedAt: null, planId: { not: null }, purchase: { status: 'COMPLETED' } },
         select: { purchaseId: true },
       })
       if (contrato) await conciliarLaCompra(venueId, contrato.purchaseId, ultimoIntento)
-      sigue = await sigueSinPagar()
+      ob = await cobroSinHacer(venueId, estado, dia, venue.zona, ahora)
     }
-    if (!sigue) return null
+    if (!ob) return null
     // B4 P5: el correo no decide si se puede pagar; abre «Tu plan», donde está el botón que toca hoy.
     return {
-      subject: 'No pudimos cobrar tu tarjeta',
-      lineas: [
-        `No pudimos cobrar tu tarjeta el ${fechaCorta(sigue.fin, venue.zona)}. Tienes hasta el ${fechaCorta(sigue.hasta, venue.zona)}`,
-      ],
-      botones: [{ label: 'Ver mi plan', url: liga() }],
-    }
-  }
-
-  if (tipo === 'IMPORTE_CAMBIO') {
-    // E6 (R38): el cobro sin la dueña no se hizo porque el importe ya no era el que vio. Aplica mientras su apunte siga en REVISAR
-    // (guardar otra tarjeta, pagar o quitarla lo cambian). `dia` es el día del cobro (el fin de la cobertura), ya en fecha local.
-    if (importeCents === null) return null
-    const ultimo = await prisma.cobroAlVencer.findFirst({
-      where: { venueId },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { estado: true },
-    })
-    if (ultimo?.estado !== 'REVISAR') return null
-    const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(importeCents / 100)
-    return {
-      subject: 'Tu cobro cambió',
-      lineas: [`Tu cobro del ${fechaCorta(dia, 'UTC')} cambió a ${pesos}. Revísalo en Tu plan`],
+      subject: estado === 'FALLO' ? 'No pudimos cobrar tu tarjeta' : 'No se hizo el cobro de tu plan',
+      lineas: [fraseDelCobroSinHacer(estado, fechaCorta(ob.seCobraEl, venue.zona), fechaCorta(ob.hasta, venue.zona))],
       botones: [{ label: 'Ver mi plan', url: liga() }],
     }
   }
@@ -319,12 +317,15 @@ async function armarCorreo(
   const v = await vencimientoDeHoy(venueId, venue.zona, ahora)
   if (!v || v.tipo !== tipo || v.paraFecha.getTime() !== dia.getTime()) return null
   const fecha = fechaCorta(v.fin, venue.zona)
-  if (v.conTarjeta)
+  if (v.suscripcion) {
+    // Su saldo a favor paga toda la renovación: ese día no se le cobra nada. Si Stripe no contesta, no se sabe, y se avisa.
+    if ((await montoDelSiguienteCobro(stripe, v.suscripcion, LECTURA_ACOTADA)) === 0) return null
     return {
       subject: `Tu tarjeta se cobrará el ${fecha}`,
       lineas: [`Tu tarjeta se cobrará el ${fecha} para renovar tu plan.`],
       botones: [{ label: 'Ver mi plan', url: liga() }],
     }
+  }
   if (v.conApunte)
     return {
       subject: `Tu tarjeta se cobrará el ${fecha}`,
@@ -375,7 +376,7 @@ async function marcarFallido(id: string, venueId: string, tipo: TipoDeAviso, mot
  */
 export async function registrarAviso(venueId: string, tipo: TipoDeAviso, paraFecha: Date, db: Db = prisma, importeCents?: number) {
   const llave = { venueId, tipo, paraFecha: diaLocal(paraFecha, 'UTC') }
-  // E6: IMPORTE_CAMBIO guarda su importe en la fila: el reintento de pendientes lo manda sin volver a calcularlo.
+  // E6: IMPORTE_CAMBIO guarda en la fila el importe que ya no era el autorizado, como constancia; el correo no lo dice.
   await db.avisoDelPlan.createMany({ data: [{ ...llave, ...(importeCents === undefined ? {} : { importeCents }) }], skipDuplicates: true })
   return llave
 }
@@ -397,7 +398,7 @@ export async function mandarAviso(
   const llave = await registrarAviso(venueId, tipo, paraFecha, prisma, datos?.importeCents)
   const fila = await prisma.avisoDelPlan.findUniqueOrThrow({
     where: { venueId_tipo_paraFecha: llave },
-    select: { id: true, estado: true, intentos: true, createdAt: true, importeCents: true },
+    select: { id: true, estado: true, intentos: true, createdAt: true },
   })
   if (fila.estado !== 'PENDIENTE') return false
   // El apartado y los plazos miden tiempo real: con el reloj de ESTE momento, nunca con `ahora` (la hora en que empezó la pasada). Una
@@ -425,7 +426,6 @@ export async function mandarAviso(
       { slug: venue?.slug ?? null, zona: zonaValida(venue?.timezone) },
       new Date(Math.max(ahora.getTime(), reloj.getTime())),
       fila.intentos + 1 >= MAX_INTENTOS,
-      fila.importeCents,
     )
     if (!correo) {
       await prisma.avisoDelPlan.updateMany({ where: { id: fila.id, estado: 'PENDIENTE' }, data: { estado: 'DESCARTADO' } })
@@ -565,7 +565,7 @@ export async function mandarAvisosDelDia(ahora: Date): Promise<{ enviados: numbe
           ...(despuesDe ? { id: { gt: despuesDe } } : {}),
           OR: [
             { contratosLocales: { some: { endedAt: null, endsAt: ventana } } },
-            { hybridContracts: { some: { planId: { not: null }, endedAt: null, cancelAt: null, paidThrough: ventana } } },
+            { hybridContracts: { some: { planId: { not: null }, endedAt: null, paidThrough: ventana } } },
           ],
         },
         select: { id: true, timezone: true },
