@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.55
 sourceRepo: avoqado-android
-sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
+sourceRef: 7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b
 keywords:
   - segundo tiempo
   - no me deja marcar el segundo tiempo
@@ -35,6 +35,7 @@ keywords:
   - terminar comanda gris sin conexión
   - espera a que se sincronice
   - no se pudo confirmar revisa el tablero
+  - liberé un tiempo y la pantalla de cocina estaba apagada
 ---
 
 ## Antes de empezar
@@ -72,7 +73,7 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 ## Sin internet
 
 - *Preparar*, *Marcar listo* y *Liberar* (con el interruptor prendido) funcionan igual sin internet: se guardan en la tablet y suben solos. La comanda también sale de la pantalla al quedar todo listo.
-- *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet. Sin internet, *Terminar comanda* se ve gris con «Sin conexión: márcala producto por producto o espera a que regrese la red»: *Preparar* y *Marcar listo* siguen funcionando.
+- *Recientes*, *Deshacer* y *Terminar comanda* necesitan internet. Sin internet, *Terminar comanda* se ve gris con «Sin conexión: márcala producto por producto o espera a que regrese la red»: *Preparar* y *Marcar listo* siguen funcionando. Desde la 2.25.85 hay una excepción: en una comanda que dice «Llegó tarde · revisa si ya se preparó», *Terminar comanda* funciona sin internet; deja listo lo pendiente y lo que se está preparando, y lo que espera su tiempo se queda.
 - Si la red se cae justo al tocar *Terminar*, sale «No se pudo confirmar. Revisa el tablero cuando vuelva la red.»: no se sabe si se terminó. Cuando regrese el internet, mira el tablero o *Recientes* antes de volver a tocarlo.
-- Si la caja libera sin internet y la pantalla de cocina tampoco le contesta por el WiFi del local, la hoja dice «Pendiente de sincronizar» y, si esa estación no tiene impresora, a los pocos segundos (menos de un minuto) dice «Esa estación no tiene impresora: revisa la configuración de impresoras.»: avisa a cocina. Al volver la red se libera una sola vez.
+- Si la caja libera sin internet y la pantalla de cocina tampoco le contesta por el WiFi del local, la hoja dice «Pendiente de sincronizar» y, si esa estación no tiene impresora, a los pocos segundos (menos de un minuto) dice «Esa estación no tiene impresora: revisa la configuración de impresoras.» (desde la 2.25.85, «Su pantalla no contesta. En cuanto la prendan, la comanda le llega sola.»): avisa a cocina. Desde la 2.25.85, al abrir esa pantalla le llega también lo que se liberó y el aviso se quita solo. Al volver la red se libera una sola vez.
 - Si el negocio apaga el interruptor mientras la tablet de cocina está sin internet, lo que esa tablet libere ya no se acepta al volver la red: queda marcado para revisión y lo libera la caja.

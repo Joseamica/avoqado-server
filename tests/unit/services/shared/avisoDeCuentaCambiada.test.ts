@@ -248,9 +248,12 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
       seatsToMove: [2],
       results: [{ id: 'cnueva0000000000000000000', orderNumber: '2', seat: 2, total: 40 }],
     }
-    for (const separar of [() => splitOrderItems(VENUE, ORDEN, ['i1'], 'cstaff'), () => splitOrderBySeat(VENUE, ORDEN, 'cstaff')]) {
+    for (const [separar, guardado] of [
+      [() => splitOrderItems(VENUE, ORDEN, ['i1'], 'cstaff'), { hecha: partes }], // o { rechazo }: la cola guarda su desenlace
+      [() => splitOrderBySeat(VENUE, ORDEN, 'cstaff'), partes],
+    ] as const) {
       mockBroadcast.mockClear()
-      retryMock.mockResolvedValueOnce(partes)
+      retryMock.mockResolvedValueOnce(guardado)
       await separar()
       expect(mockBroadcast).toHaveBeenCalledWith(VENUE, ...AVISO)
 

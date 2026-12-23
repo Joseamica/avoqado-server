@@ -11043,6 +11043,10 @@ model CouponRedemption {
 
   redeemedAt DateTime @default(now())
 
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  /// La aplicación del cupón que este canje cuenta: un canje por aplicación, aunque la cuenta se separe en dos. Null = canjes de antes.
+  aplicacionId String? @unique
+
   @@index([couponCodeId])
   @@index([customerId])
   @@index([orderId])
@@ -11147,9 +11151,19 @@ model OrderDiscount {
 
   createdAt DateTime @default(now())
 
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  /// Identidad de la aplicación del descuento de cuenta: las filas de las cuentas en que se separó comparten la misma (una autorización,
+  /// un uso, un canje). Null = fila de antes: se lee como hoy (su identidad es su `id`, `llaveDeAplicacion = aplicacionId ?? id`).
+  aplicacionId           String?
+  /// La cuenta donde nació la aplicación. Con `aplicacionId`, manda esta columna (también si queda null); sin él, la cuenta de la fila.
+  nacioEnOrderId         String?
+  /// La clienta beneficiaria de la aplicación, tal como quedó al aplicarla (también si es null). Sin FK a propósito: es una llave.
+  beneficiarioCustomerId String?
+
   @@index([orderId])
   @@index([discountId])
   @@index([couponCodeId])
+  @@index([aplicacionId])
 }
 
 /// Cobros por servicio del venue (catálogo). A DIFERENCIA de un descuento o de
@@ -11206,6 +11220,12 @@ model OrderServiceCharge {
   appliedBy   StaffVenue? @relation("OrderServiceChargeAppliedBy", fields: [appliedById], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
+
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  /// Identidad de la aplicación del cargo (una misma en las cuentas en que se separó). Null = fila de antes.
+  aplicacionId String?
+  /// Por `orderItemId`, centavos del cargo al separar y lo que el producto valía (`cents`, `base`); en un %, lo agregado y lo que cambió cobran su % de hoy. Null = sin repartir (de antes).
+  renglones    Json?
 
   // Dos requests concurrentes (doble tap / sync + apply) no pueden duplicar el
   // mismo cargo en la misma cuenta (auditoría 2026-07-18).
@@ -21258,10 +21278,46 @@ model PosSyncIntent {
   cancelEffectsJson Json?
   createdAt         DateTime @default(now())
 
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  /// SPLIT_ORDER: la llave del aparato de la cuenta que ESTE intento creó (`newLocalOrderId`). Sirve para que un intento posterior
+  /// resuelva esa referencia. Null en los demás tipos y en los intentos de antes.
+  localRefCreado String? @db.VarChar(64)
+  /// SPLIT_ORDER: la cuenta de la que se separó (id del servidor). Sin FK a propósito, como el resto de esta tabla.
+  origenOrderId  String?
+
   @@unique([venueId, idempotencyKey])
   @@unique([venueId, deviceId, seq])
   @@index([venueId, localRef])
+  // Este índice se crea con CREATE INDEX CONCURRENTLY en la migración 20261222230100 (la tabla es de las más escritas); aquí sólo se declara.
+  @@index([venueId, localRefCreado])
   @@index([venueId, deviceId, createdAt])
+}
+
+// Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+/// Una separación de cuenta ya aplicada («Separar cuenta»): la guarda para que la MISMA llave del aparato nunca separe dos veces, para
+/// poder «Deshacer» (exacto, sólo si nada cambió) y para devolver la respuesta original a quien repita. Sin relaciones con `Order`
+/// a propósito (como `PosSyncIntent`): borrar una cuenta no debe borrar el registro de que se separó.
+model SeparacionDeCuenta {
+  id              String    @id @default(cuid())
+  venueId         String
+  sourceOrderId   String
+  newOrderId      String    @unique
+  /// La llave del aparato de la cuenta nueva; null = app vieja (sin llave no hay protección contra el doble envío).
+  newLocalOrderId String?   @db.VarChar(64)
+  /// Ids del servidor de los renglones movidos, ordenados (identidad canónica de qué se separó).
+  movidos         String[]
+  /// La respuesta original; cada entrada (POS, TPV, MCP, cola) la entrega en su formato.
+  respuesta       Json
+  /// Huella completa de cada cuenta justo después de separar: «Deshacer» exige que siga igual (`huellaDeLaCuentaEnTx`).
+  huellaOrigen    String
+  huellaNueva     String
+  /// Las filas de descuento y de cargo de la original y su cabecera de dinero, tal como estaban antes de separar, y las reglas de servicio que ya le habían quitado (`retirados`).
+  antes           Json
+  deshechaAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@unique([venueId, newLocalOrderId])
+  @@index([venueId, sourceOrderId])
 }
 
 // ==========================================

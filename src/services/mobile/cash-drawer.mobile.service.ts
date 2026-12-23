@@ -1302,7 +1302,7 @@ const MAX_ADOPTADOS_POR_SESION = 2000
  * adoptó antes de abrir (los ids salen de sus movimientos; el importe, del pago). Sin él, desde la TPV: todo, como hoy (sus «Reportes»);
  * desde un POS: sólo la caja del que llama (app vieja o sin aparato = la principal). Los movimientos del cajón nunca alimentan las ventas.
  */
-async function alcanceDelDesglose(
+export async function alcanceDelDesglose(
   venueId: string,
   from: Date,
   to: Date,

@@ -102,8 +102,13 @@ const INVENTARIO: Record<string, Clase> = {
     marcadores: ['lockTableOrderScope(', 'assertNoLiveTerminalCharge', 'sellarToqueDePersonaAlAnularEnTx('],
     sinCuentaDeFolio: {
       motivo:
-        'Juntar no anula beneficios: un folio no se junta (R53, assertNotFolioInTx) y una cuenta origen con cualquier descuento o recompensa se rechaza antes de cancelarla, así que nunca cancela una cuenta con beneficios que devolver.',
-      marcadores: ['assertNotFolioInTx(tx', 'Quita los descuentos (o la recompensa) de la cuenta origen'],
+        'Juntar no anula beneficios: un folio no se junta (R53, assertNotFolioInTx) y una cuenta origen con cualquier descuento o recompensa se rechaza antes de cancelarla; las partes de una cuenta separada (T-S) pasan al destino con su marca de uso, así que nunca cancela una cuenta con beneficios que devolver.',
+      marcadores: [
+        'assertNotFolioInTx(tx',
+        'Quita los descuentos (o la recompensa) de la cuenta origen',
+        'fundirPartesEnTx(',
+        'reponerLoDeAntesEnTx(',
+      ],
     },
   },
   // Anular: candado + relectura con CAS de versión + G2 (cualquier anulación con cobro vivo).

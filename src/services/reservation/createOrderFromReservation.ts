@@ -1,6 +1,7 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus, PaymentStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
@@ -123,6 +124,48 @@ export async function cuentaVivaDeLaLlegada(
     select: { id: true },
   })
   return propia?.id ?? null
+}
+
+/** La cuenta de una cita que todavía debe. `isTableOrder`: está en una mesa y se cobra ahí. */
+export interface CuentaSinCobrar {
+  id: string
+  orderNumber: string
+  amountDueCents: number
+  isTableOrder: boolean
+}
+
+/**
+ * hz:97e5caff:D1 · La cuenta de la cita, si sigue sin cobrar, con lo que falta (el mismo saldo que «Cuentas» del POS y la terminal);
+ * null si no tiene, ya se pagó, se reembolsó o se canceló. Sólo informa: nunca frena «Completar».
+ */
+export async function cuentaSinCobrarDeLaReserva(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<CuentaSinCobrar | null> {
+  const id = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
+  if (!id) return null
+  const cuenta = await tx.order.findFirst({
+    where: { id, venueId },
+    select: {
+      id: true,
+      orderNumber: true,
+      status: true,
+      paymentStatus: true,
+      subtotal: true,
+      discountAmount: true,
+      serviceChargeAmount: true,
+      taxAmount: true,
+      contratoDePrecio: true,
+      thirdPartyCashDue: true,
+      cashTipDue: true,
+      tableId: true,
+      payments: { where: { status: 'COMPLETED' }, select: { ...PAGO_PARA_SALDO_SELECT, thirdPartyCashAmount: true } },
+    },
+  })
+  if (!cuenta || cuenta.status === 'COMPLETED' || cuenta.paymentStatus === 'PAID' || cuenta.paymentStatus === 'REFUNDED') return null
+  const amountDueCents = saldoPorCobrar(cuenta, cuenta.payments).times(100).round().toNumber()
+  if (amountDueCents <= 0) return null
+  return { id: cuenta.id, orderNumber: cuenta.orderNumber, amountDueCents, isTableOrder: cuenta.tableId != null }
 }
 
 /** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita cuya cuenta ya se juntó con otra. */

@@ -11,6 +11,8 @@ export const CODIGOS_TRANSITORIOS: ReadonlySet<string> = new Set([
   'VERSION_CONFLICT',
   // D25: otra caja movía las mismas comandas de cocina a la vez (`ponerComandasConSuCuenta`); anular o unir sin red se reintenta.
   'KDS_ORDER_OWNER_CHANGED',
+  // hz:cf2c4372:D4: otra operación de la cola con la misma llave todavía está separando (la llamada directa contesta su 409).
+  'SEPARAR_EN_CURSO',
   // Prisma / PostgreSQL transitorios: nunca deben convertirse en cuarentena.
   'P1001', // database unreachable
   'P1002', // connection timeout
