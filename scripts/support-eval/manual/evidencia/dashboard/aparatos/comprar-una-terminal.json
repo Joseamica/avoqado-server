@@ -106,7 +106,7 @@
     {
       "ruta": "Antes: no se envía sin documentos aprobados",
       "archivo": "avoqado-server/src/services/dashboard/terminalOrder/puedeSalir.ts",
-      "linea": 117
+      "linea": 136
     },
     {
       "ruta": "Problema: pagado y faltan documentos",
