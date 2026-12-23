@@ -30,6 +30,8 @@ import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
+import { toMinutes } from '../mobile/menu.mobile.service'
+import { ONLINE_PRODUCT_WHERE } from '../online-ordering/menu.service'
 import { TX_DEL_AREA, areaBajoCandado, areasGuardadas, claveDeNombre } from '../menus/areaDeReportes'
 import { PresupuestoDeEspera } from '../../utils/esperaDeCandados'
 import { exigirGrupoVendible, motivoDeMinimoInalcanzable, revisarMinimoBajoCandado, type ReglaDelGrupo } from '../menus/minimoDelGrupo'
@@ -454,6 +456,22 @@ async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: str
   return { ...nueva, creada: true }
 }
 
+type HorarioDeMenu = Pick<Menu, 'startDate' | 'endDate' | 'availableDays' | 'availableFrom' | 'availableUntil'>
+
+/** El horario de un menú como lo lee la tienda (`appliesNow`): '' = a toda hora, que en el panel son los 7 días y sin horas. */
+function horarioEnLaTienda(m: HorarioDeMenu): string {
+  const dias = new Set(m.availableDays)
+  const [desde, hasta] = [toMinutes(m.availableFrom), toMinutes(m.availableUntil)]
+  return [
+    m.startDate && `desde ${m.startDate.toISOString()}`,
+    m.endDate && `hasta ${m.endDate.toISOString()}`,
+    dias.size % 7 !== 0 && [...dias].sort().join(),
+    desde !== null && hasta !== null && `${desde}-${hasta}`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
 /**
  * Quitar productos de una categoría (hz:5fad4f26:D11, founder 2-dic): como en Square y Toast no se borran ni se esconden, pasan a
  * «Sin categoría» y se siguen vendiendo (`Product.categoryId` es obligatorio). Sólo los de la lista que SIGUEN vivos en esta
@@ -485,8 +503,8 @@ async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string,
   }
 
   // Los menús de la de origen y los que «Sin categoría» ya tiene. `orden`: el lugar que sigue en cada uno, para que quede al final
-  // y no antes de las que el dueño ordenó. `enLinea` y `conHorario`: lo que mira la tienda en línea (`loadCategoryVisibility`).
-  const menus = await tx.$queryRaw<Array<{ menuId: string; orden: number; yaEsta: boolean; enLinea: boolean; conHorario: boolean }>>`
+  // y no antes de las que el dueño ordenó. `enLinea` y el horario: lo que mira la tienda en línea (`loadCategoryVisibility`).
+  const menus = await tx.$queryRaw<Array<HorarioDeMenu & { menuId: string; orden: number; yaEsta: boolean; enLinea: boolean }>>`
     WITH RECURSIVE cadena(id, "parentId", nivel) AS (
       SELECT id, "parentId", 1 FROM "MenuCategory" WHERE id = ${categoryId} AND "venueId" = ${venueId}
       UNION ALL
@@ -497,21 +515,23 @@ async function moverASinCategoria(tx: Prisma.TransactionClient, venueId: string,
            LEAST(MAX(todas."displayOrder")::bigint + 1, 2147483647)::int AS orden,
            bool_or(todas."categoryId" = ${destino.id}) AS "yaEsta",
            m.active AND m."appliesToOnline" AS "enLinea",
-           m."startDate" IS NOT NULL OR m."endDate" IS NOT NULL OR cardinality(m."availableDays") > 0
-             OR (m."availableFrom" IS NOT NULL AND m."availableUntil" IS NOT NULL) AS "conHorario"
+           m."startDate", m."endDate", m."availableDays", m."availableFrom", m."availableUntil"
       FROM "Menu" m JOIN "MenuCategoryAssignment" todas ON todas."menuId" = m.id
      WHERE m."venueId" = ${venueId}
      GROUP BY m.id
     HAVING bool_or(todas."categoryId" = ${destino.id} OR todas."categoryId" IN (SELECT id FROM cadena))`
   let nuevos = menus.filter(m => !m.yaEsta)
-  // La tienda en línea vende una categoría a toda hora si no está en ningún menú en línea o si alguno no tiene horario. Si sumarla a
-  // éstos le cambia las horas a algo que «Sin categoría» ya vende en línea, a los menús en línea no se suma.
-  const aTodaHora = (lista: typeof menus) => lista.length === 0 || lista.some(m => !m.conHorario)
-  const enLinea = (lista: typeof menus) => lista.filter(m => m.enLinea)
-  const suyos = enLinea(menus.filter(m => m.yaEsta))
-  const mismasHoras = enLinea(nuevos).length === 0 || (aTodaHora(suyos) && aTodaHora([...suyos, ...enLinea(nuevos)]))
-  if (!mismasHoras && (await tx.product.count({ where: { venueId, categoryId: destino.id, availableOnline: true, deletedAt: null } })) > 0)
-    nuevos = nuevos.filter(m => !m.enLinea)
+  // La tienda vende una categoría en las horas de sus menús en línea, o a toda hora si no está en ninguno. A un menú que le cambiaría
+  // esas horas no se suma si «Sin categoría» ya tiene algo que se vende en línea (lo pausado cuenta: puede volver).
+  const enLinea = menus.filter(m => m.enLinea)
+  const suyas = new Set(enLinea.filter(m => m.yaEsta).map(horarioEnLaTienda))
+  const aTodaHora = suyas.size > 0 ? suyas.has('') : enLinea.some(m => horarioEnLaTienda(m) === '')
+  const leCambiaLasHoras = (m: (typeof menus)[number]) => m.enLinea && !aTodaHora && !suyas.has(horarioEnLaTienda(m))
+  if (
+    nuevos.some(leCambiaLasHoras) &&
+    (await tx.product.count({ where: { venueId, categoryId: destino.id, ...ONLINE_PRODUCT_WHERE, active: undefined } })) > 0
+  )
+    nuevos = nuevos.filter(m => !leCambiaLasHoras(m))
   if (nuevos.length > 0) {
     await tx.menuCategoryAssignment.createMany({
       data: nuevos.map(({ menuId, orden }) => ({ menuId, categoryId: destino.id, displayOrder: orden })),

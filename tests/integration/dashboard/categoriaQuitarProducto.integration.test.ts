@@ -305,6 +305,50 @@ describe('quitar un producto cuando «Sin categoría» ya existe', () => {
     expect(await enLineaALas20(x.venueId, sin.id)).toBe(true)
   })
 
+  /** Como lo guarda el panel: siempre con días. «Todo el día» = los 7 y sin horas. */
+  const TODOS = { availableDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] }
+  const menuCon = async (venueId: string, categoryId: string, data: { name: string; availableFrom?: string; availableUntil?: string }) => {
+    const menu = await prisma.menu.create({ data: { venueId, ...TODOS, ...data } })
+    await prisma.menuCategoryAssignment.create({ data: { menuId: menu.id, categoryId } })
+    return menu.id
+  }
+
+  it('🔴 dos menús «todo el día» hechos en el panel (los 7 días, sin horas): entra también al segundo, en línea no cambia nada', async () => {
+    const { x, menu, cat, bbq, clasica, sin } = await conHuevosEnLinea()
+    await prisma.menu.update({ where: { id: menu.id }, data: TODOS })
+    const bebidas = await menuCon(x.venueId, sin.id, { name: 'Bebidas' })
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    expect((await menusDe(sin.id)).sort()).toEqual([menu.id, bebidas].sort())
+    expect(await enLineaALas20(x.venueId, sin.id)).toBe(true)
+  })
+
+  it('🔴 un menú con el mismo horario que uno que ya tiene sí se suma; uno con otro horario, no', async () => {
+    const { x, menu, cat, bbq, clasica, sin } = await conHuevosEnLinea()
+    await prisma.menu.update({ where: { id: menu.id }, data: { ...TODOS, ...MANANA } })
+    await menuCon(x.venueId, cat.id, { name: 'Cenas', availableFrom: '19:00', availableUntil: '23:00' })
+    const desayunos = await menuCon(x.venueId, sin.id, { name: 'Desayunos', ...MANANA })
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+
+    expect((await menusDe(sin.id)).sort()).toEqual([menu.id, desayunos].sort())
+    expect(await enLineaALas20(x.venueId, sin.id)).toBe(false)
+  })
+
+  it('🔴 lo que la tienda no puede vender (por peso) no cuenta; lo que está pausado sí, porque puede volver', async () => {
+    const { x, menu, cat, bbq, clasica, sin, huevos } = await conHuevosEnLinea()
+    await prisma.menu.update({ where: { id: menu.id }, data: MANANA })
+    await prisma.product.update({ where: { id: huevos.id }, data: { active: false } })
+
+    await updateMenuCategory(x.venueId, cat.id, quitar([clasica], [bbq.id]))
+    expect(await menusDe(sin.id)).toEqual([])
+
+    await prisma.product.update({ where: { id: huevos.id }, data: { active: true, soldByWeight: true } })
+    await updateMenuCategory(x.venueId, cat.id, quitar([], [clasica.id]))
+    expect(await menusDe(sin.id)).toEqual([menu.id])
+  })
+
   it('si no vende nada en línea, entra al menú de origen aunque tenga horario', async () => {
     const { x, menu, cat, bbq, clasica, sin, huevos } = await conHuevosEnLinea()
     await prisma.product.update({ where: { id: huevos.id }, data: { availableOnline: false } })
