@@ -9936,7 +9936,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -9998,7 +9998,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/TotalesDelCobro.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/receivers/AppUpdateReceiver.kt": [
@@ -10269,6 +10269,12 @@
         "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
+    "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt": [
+      {
+        "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+      }
+    ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/PaymentQueueRepositoryImpl.kt": [
       {
         "pagina": "tpv/cobro/cobrar-en-efectivo",
@@ -10438,7 +10444,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -10556,7 +10562,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt": [
@@ -10570,7 +10576,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/TextosNoSeCobro.kt": [
@@ -10588,7 +10594,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -10602,7 +10608,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -10726,7 +10732,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -11180,7 +11186,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -11296,7 +11302,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "bf13c6afb9818f43dbec9440606a122ff5dcf2de"
+        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
       },
       {
         "pagina": "tpv/reportes/ver-reporte-del-dia",
