@@ -79,7 +79,12 @@ import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { markKitchenTicket } from '../kds/kitchenTicketAuthoring.service'
 import { FOLIO_VALIDO } from '../kds/kitchenTicketPlanning'
-import { applyKitchenPreparation, preparationActionSchema, preparationCommandSchema } from '../kds/kitchenPreparation.service'
+import {
+  applyKitchenPreparation,
+  preparationActionSchema,
+  preparationCommandSchema,
+  TEXTO_COMANDA_VENCIDA,
+} from '../kds/kitchenPreparation.service'
 import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
 import { DESCUENTO_SIN_PENDIENTE, DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
@@ -267,6 +272,66 @@ async function contestarVigente(venueId: string, intentId: string): Promise<Sync
   return ackDeFilaCerrada(vigente, intentId)
 }
 
+/** Marca interna en `PosSyncIntent`: desde cuándo espera un avance de cocina. No es una operación del aparato (sin `seq`). */
+const TIPO_ESPERA_DE_COCINA = 'KDS_WAIT_V1'
+const ESPERA_MAXIMA_DE_COCINA_MS = 7 * 24 * 60 * 60 * 1000
+/** Lo que un avance puede esperar: que llegue su comanda, o el avance anterior del mismo producto. */
+const ESPERAS_DE_COCINA: ReadonlySet<string> = new Set(['PREPARATION_DEPENDENCY_PENDING', 'PREPARATION_REVISION_PENDING'])
+const llaveDeEspera = (intentId: string) => `espera:${createHash('sha256').update(intentId).digest('hex').slice(0, 40)}`
+
+/** Desde cuándo espera aquí este avance; `null` si nunca ha esperado. */
+async function esperaDesde(venueId: string, intentId: string): Promise<Date | null> {
+  const fila = await prisma.posSyncIntent.findUnique({
+    where: { venueId_idempotencyKey: { venueId, idempotencyKey: llaveDeEspera(intentId) } },
+    select: { createdAt: true },
+  })
+  return fila?.createdAt ?? null
+}
+
+/**
+ * hz:f9598584:D1 (auditorías r3 y r4): un avance de cocina que espera su comanda, o el avance anterior de su producto, espera SOLO. Antes
+ * detenía a todos los de atrás, de cualquier mesa, y por eso había que adivinar cuándo rendirse. No hace falta el orden entre productos: el
+ * del mismo producto lo cuida su revisión (`expectedRevision`), así que el siguiente también espera.
+ *
+ * La espera se anota porque los de atrás ya pasaron con una `seq` mayor: al volver, la nota prueba que no es una secuencia repetida. Si no
+ * se pudo anotar, el carril se detiene como siempre. El tope (7 días, contados aquí y no con el reloj del aparato) sólo limpia lo que ya no
+ * va a llegar.
+ */
+async function anotarEspera(venueId: string, deviceId: string, intentId: string): Promise<'ANOTADA' | 'VENCIDA' | 'SIN_ANOTAR'> {
+  try {
+    const desde = await esperaDesde(venueId, intentId)
+    if (desde) return Date.now() - desde.getTime() > ESPERA_MAXIMA_DE_COCINA_MS ? 'VENCIDA' : 'ANOTADA'
+    await prisma.posSyncIntent.createMany({
+      data: [
+        { venueId, deviceId, type: TIPO_ESPERA_DE_COCINA, idempotencyKey: llaveDeEspera(intentId), status: 'ACKED', createdAt: new Date() },
+      ],
+      skipDuplicates: true,
+    })
+    return 'ANOTADA'
+  } catch (error) {
+    logger.warn(`⚠️ [POS SYNC] No se pudo anotar la espera de ${intentId}: detiene su carril`, error)
+    return 'SIN_ANOTAR'
+  }
+}
+
+/**
+ * ¿`posterior` se tocó contando con `anterior` (mismo producto, revisión mayor)? Rechazado el anterior, la revisión que espera el posterior
+ * no va a llegar por este aparato: se rechaza con él. Dejarlo esperando descomponía el tablero de esa pantalla (auditoría r5 #3). Salvo que
+ * el rechazo diga que la fila ya iba más adelante: otro aparato hizo ese paso y lo que falta viene de otro lado; espera (r6 #1).
+ */
+function dependeDe(posterior: SyncIntentInput, anterior: SyncIntentInput, rechazo: SyncIntentAck): boolean {
+  if (anterior.type !== 'KDS_ITEM_PROGRESS') return false
+  const renglones = (i: SyncIntentInput): any[] => (Array.isArray(i.payload?.items) ? (i.payload.items as any[]) : [])
+  const mismo = (a: any, b: any) =>
+    a.id && b.id ? a.id === b.id : !!a.externalId && a.externalId === b.externalId && a.sourceKey === b.sourceKey
+  const vaEn = (rechazo.details as { preparationRevision?: number } | undefined)?.preparationRevision ?? 0
+  return renglones(posterior).some(p =>
+    renglones(anterior).some(a => mismo(p, a) && a.expectedRevision < p.expectedRevision && a.expectedRevision >= vaEn),
+  )
+}
+
+const TEXTO_AVANCE_VENCIDO = 'Esta marca de cocina esperó su pedido más de una semana y ya no se aplicó. Revisa el producto con cocina.'
+
 /**
  * Lo mismo, para quien traía su propio desenlace y no pudo cerrar: ya no es su turno (otro la retomó) o un servicio la cerró en su
  * transacción. Manda la fila; si es su mismo rechazo, se contesta el suyo, que sí trae su texto (la fila sólo guarda el código).
@@ -292,6 +357,12 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       return 'No se pudo confirmar si la operación terminó. Revisa la cuenta antes de repetirla.'
     case 'UNKNOWN_INTENT_TYPE':
       return `Tipo de intent desconocido: ${tipo ?? ''}`.trimEnd()
+    case 'PREPARATION_ROUND_REJECTED':
+      return 'El pedido de este producto no entró a la cuenta: ya no se prepara. Avisa a cocina.'
+    case 'PREPARATION_TICKET_TOO_OLD':
+      return TEXTO_COMANDA_VENCIDA
+    case 'PREPARATION_DEPENDENCY_EXPIRED':
+      return TEXTO_AVANCE_VENCIDO
     case 'ORDER_MOVED':
       return 'Esa cuenta cambió de lugar; vuelve a elegirla.'
     // D1 (Codex r3 #7, r8 #1): el texto original no se guardó y hay dos (abono vivo, o pago ya devuelto que sigue aplicado): uno que
@@ -632,6 +703,8 @@ export async function processIntents(params: {
   // Preparation revisions are independent of financial versions. A retry pauses
   // only its own lane; the financial lane still preserves its original FIFO.
   const blockedLanes = new Set<'preparation' | 'financial'>()
+  // Se contestan AL FINAL: las apps dejan de leer los acuses en el primer RETRY, y los demás avances de este lote sí se aplicaron.
+  const enEspera: SyncIntentAck[] = []
 
   // 🛡️ Orden FIFO defensivo por seq: el cliente ya manda en orden, pero el
   // server NO debe confiar 100% en eso (cliente viejo/buggy, request a mano).
@@ -704,7 +777,10 @@ export async function processIntents(params: {
           orderBy: { seq: 'desc' },
           select: { seq: true },
         })
-        if (typeof latestForDevice?.seq === 'number' && latestForDevice.seq >= intent.seq) {
+        const repetida = typeof latestForDevice?.seq === 'number' && latestForDevice.seq >= intent.seq
+        // Un avance que estuvo esperando vuelve con una `seq` menor que la de los que pasaron delante: no es una secuencia reutilizada.
+        const estuvoEsperando = repetida && lane === 'preparation' && (await esperaDesde(venueId, intent.id)) !== null
+        if (repetida && !estuvoEsperando) {
           // The same UUID may have been reserved after the first lookup; its result wins over the sequence fence.
           const concurrent = await prisma.posSyncIntent.findUnique({
             where: { venueId_idempotencyKey: { venueId, idempotencyKey: intent.id } },
@@ -721,7 +797,7 @@ export async function processIntents(params: {
             status: 'REJECTED',
             errorCode: 'STALE_DEVICE_SEQUENCE',
             message: 'La secuencia del dispositivo ya fue utilizada. Requiere revisión antes de repetir la operación.',
-            details: { latestSeq: latestForDevice.seq },
+            details: { latestSeq: latestForDevice!.seq },
           })
           continue
         }
@@ -858,6 +934,28 @@ export async function processIntents(params: {
       continue
     }
 
+    if (
+      ack.errorCode === 'PREPARATION_REVISION_PENDING' &&
+      acks.some(a => a.status === 'REJECTED' && intents.some(previo => previo.id === a.id && dependeDe(intent, previo, a)))
+    ) {
+      ack = {
+        id: intent.id,
+        status: 'REJECTED',
+        errorCode: 'PREPARATION_CONFLICT',
+        message: 'Otro compañero cambió este producto. Revisa su estado.',
+      }
+    }
+
+    let esperaSolo = false
+    if (ack.status === 'RETRY' && lane === 'preparation' && ESPERAS_DE_COCINA.has(ack.errorCode ?? '')) {
+      const espera = await anotarEspera(venueId, deviceId, intent.id)
+      esperaSolo = espera === 'ANOTADA'
+      if (espera === 'VENCIDA') {
+        logger.warn(`⚠️ [POS SYNC] ${intent.id} esperó más de 7 días (${ack.errorCode}) — rechazado`)
+        ack = { id: intent.id, status: 'REJECTED', errorCode: 'PREPARATION_DEPENDENCY_EXPIRED', message: TEXTO_AVANCE_VENCIDO }
+      }
+    }
+
     // hz:cf2c4372:D4: el rechazo de una separación con llave se cierra con la llave tomada (el paso 4 ya encuentra la fila cerrada).
     const llave = ack.status === 'REJECTED' ? llaveDeLaCola(intent) : null
     if (llave) ack = await cerrarReservaDeSeparar({ venueId, intent, llave, turno, localRefMap }, ack)
@@ -876,6 +974,11 @@ export async function processIntents(params: {
             where: { venueId, idempotencyKey: intent.id, status: 'PROCESSING', createdAt: turno, resultJson: filtroJson(marca) },
           })
           .catch(error => logger.error(`❌ [POS SYNC] No se pudo liberar reserva RETRY ${intent.id}`, error))
+      }
+      if (esperaSolo) {
+        // `waitsAlone`: la app puede mandar el lote siguiente aunque éste espere. Sin la marca (servidor viejo, o nota que no se guardó), se detiene.
+        enEspera.push({ ...ack, details: { waitsAlone: true } })
+        continue
       }
       acks.push(ack)
       logger.info(`🔁 [POS SYNC] Intent ${intent.id} en RETRY — pauso ${lane} para preservar su FIFO`)
@@ -912,6 +1015,7 @@ export async function processIntents(params: {
     acks.push(ack)
   }
 
+  acks.push(...enEspera)
   const rejected = acks.filter(a => a.status === 'REJECTED').length
   logger.info(`🔁 [POS SYNC] Batch listo: ${acks.length - rejected} ACKED, ${rejected} REJECTED`)
   return acks
@@ -1299,9 +1403,7 @@ async function applyIntent(ctx: {
     // TRANSITORIO (conflicto de versión, etc.) → RETRY: el cliente lo deja
     // PENDING y reintenta; NUNCA se pierde. PERMANENTE (regla de negocio) →
     // REJECTED terminal → cuarentena visible.
-    const preparationDependency =
-      intent.type === 'KDS_ITEM_PROGRESS' &&
-      (errorCode === 'PREPARATION_DEPENDENCY_PENDING' || errorCode === 'PREPARATION_REVISION_PENDING')
+    const preparationDependency = intent.type === 'KDS_ITEM_PROGRESS' && ESPERAS_DE_COCINA.has(errorCode ?? '')
     if (
       error instanceof OrderTableTopologyChanged ||
       esErrorTransitorio(error) ||
@@ -3495,7 +3597,7 @@ function horaDeLaMarca(intent: SyncIntentInput): Date {
 export async function getRecentIntents(venueId: string, limit = 50) {
   return prisma.posSyncIntent.findMany({
     // Ni las operaciones HTTP ni el cierre de un cobro con saldo (hz:a029cb6b:D26) son ventas de la cola sin red.
-    where: { venueId, type: { notIn: ['HTTP_OP_V1', TIPO_CIERRE_DE_LLAVE] } },
+    where: { venueId, type: { notIn: ['HTTP_OP_V1', TIPO_CIERRE_DE_LLAVE, TIPO_ESPERA_DE_COCINA] } },
     orderBy: { createdAt: 'desc' },
     take: Math.min(limit, 200),
     select: {

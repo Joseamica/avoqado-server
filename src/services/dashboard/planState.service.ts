@@ -126,8 +126,15 @@ export interface PlanState {
   /**
    * Plan Básico (17-nov): el contrato del Básico del negocio (no terminado), para que «Tu plan» diga «Básico» y no «Gratis».
    * `active` = alguna de sus funciones cubre hoy. `price` = el de su oferta (con IVA en `gross`). `null` sin contrato.
+   * `currentPeriodEnd` = hasta cuándo está pagado; `cancelAt` = cuándo termina si ya se canceló (hz:627e2d60:D8).
    */
-  basicPlan?: { active: boolean; name: string; price: { base: number; gross: number; currency: 'MXN' } | null } | null
+  basicPlan?: {
+    active: boolean
+    name: string
+    price: { base: number; gross: number; currency: 'MXN' } | null
+    currentPeriodEnd?: string | null
+    cancelAt?: string | null
+  } | null
   /**
    * Plan Básico: si se le ofrece el Básico publicado y desde cuándo. `availableAt` null = ya (Gratis); con un Pro vivo, el
    * fin de su periodo (o de su prueba). `canEndProNow` = Pro mensual sin la cancelación programada y en su último periodo con
@@ -332,6 +339,8 @@ async function basicPlanOf(venueId: string, now: Date): Promise<PlanState['basic
   const contract = await prisma.hybridContract.findFirst({
     where: { venueId, endedAt: null, publication: { definition: BASIC_PLAN_DEFINITION_WHERE } },
     select: {
+      paidThrough: true,
+      cancelAt: true,
       publication: { select: { name: true, definition: true } },
       grants: { where: activeGrantWhere(now), select: { id: true }, take: 1 },
     },
@@ -345,6 +354,8 @@ async function basicPlanOf(venueId: string, now: Date): Promise<PlanState['basic
     active: (contract.grants?.length ?? 0) > 0,
     name: contract.publication.name,
     price: gross === null ? null : { base: round2(gross / (1 + IVA_RATE)), gross, currency: 'MXN' },
+    currentPeriodEnd: contract.paidThrough?.toISOString() ?? null,
+    cancelAt: contract.cancelAt?.toISOString() ?? null,
   }
 }
 

@@ -130,6 +130,10 @@ describe('GET /crm/clients: los filtros de C1', () => {
     for (const dueno of ['MIOS', 'SIN_DUENO', 'cstaffoth0000000000000001']) expect(parse({ dueno }).success).toBe(true)
   })
 
+  it('acepta los niveles de los planes nuevos: otro plan y por confirmar', () => {
+    for (const nivel of ['OTRO', 'POR_CONFIRMAR']) expect(parse({ nivel }).success).toBe(true)
+  })
+
   it('un valor que no existe dice «Ese filtro no existe»; ENTERPRISE no es un nivel', () => {
     for (const query of [{ usa: 'OTRA' }, { nivel: 'ENTERPRISE' }, { estado: 'PAGANDO' }, { motivo: 'CARO' }] as Array<
       Record<string, string>

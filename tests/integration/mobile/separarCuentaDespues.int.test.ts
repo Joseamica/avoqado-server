@@ -14,7 +14,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { applyOrderDiscount, removeOrderDiscount, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
-import { applyCouponCode, applyManualDiscount } from '@/services/tpv/discount.tpv.service'
+import { applyCouponCode, applyManualDiscount, applyPredefinedDiscount } from '@/services/tpv/discount.tpv.service'
 import { applyDiscount, compItems, voidItems } from '@/services/tpv/order.tpv.service'
 import { baseDeCargos, recalcularCargosPorServicio } from '@/services/shared/serviceCharges'
 import type { CentavosDelCargo } from '@/services/shared/cargoPorRenglones'
@@ -434,6 +434,38 @@ describe('Lo que cambia después de separar se cobra como en una cuenta sin sepa
         Number(antes.taxAmount),
       ])
     })
+  })
+
+  // hz:a9657299:D2 llegó a `develop` mientras se separaba: el descuento a un extra se sirve antes que la parte del cupón, y le baja su base.
+  it('50 % en leches con 2 cafés de $20 (leche de $15) en «Mesa 4 - 2»: baja $15, las dos $232.65 como sin separar; al quitarlo, $128.70', async () => {
+    const m = await mesa4()
+    await delCatalogo(m.venueId, m.refresco, 'Café', 5)
+    const grupo = await prisma.modifierGroup.create({ data: { venueId: m.venueId, name: 'Leches' }, select: { id: true } })
+    const avena = await prisma.modifier.create({ data: { groupId: grupo.id, name: 'Avena', price: 15 }, select: { id: true } })
+    await prisma.orderItem.update({
+      where: { id: m.refresco },
+      data: { quantity: 2, unitPrice: 5, modifiers: { create: { modifierId: avena.id, name: 'Avena', quantity: 1, price: 15 } } },
+    })
+    const enLeches = await prisma.discount.create({
+      data: {
+        venueId: m.venueId,
+        name: '50 % en leches',
+        type: 'PERCENTAGE',
+        value: 50,
+        scope: 'MODIFIER',
+        targetModifierIds: [avena.id],
+        isStackable: true,
+      },
+      select: { id: true },
+    })
+    const nueva = await separarRefrescoYPozole(m)
+    expect(await applyPredefinedDiscount(m.venueId, nueva, enLeches.id, undefined)).toMatchObject({ success: true, amount: 15 })
+    const conLeches = await lasDos(m, nueva)
+    await quitarLoPuesto(m, nueva)
+    expect([conLeches, await lasDos(m, nueva)]).toEqual([
+      [113.85, 118.8],
+      [128.7, 118.8],
+    ])
   })
 
   it('el Refresco de «Mesa 4 - 2» pasa de 1 a 2: $168.30, las dos $287.10 como sin separar', async () => {
