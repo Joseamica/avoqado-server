@@ -238,7 +238,7 @@ describe('hz:310453f8:D2 A · quien cobra vales suelta su venta sin dinero', () 
       deviceUid: caja,
       staffId: cajera,
     })
-    expect(conVale.tickets.map(t => t.id)).toEqual([v.ticketId])
+    expect(conVale.tickets.map((t: { id: string }) => t.id)).toEqual([v.ticketId])
   })
 
   it('🔴 la CAJERA de fábrica suelta también la venta que todavía no tiene orden', async () => {
