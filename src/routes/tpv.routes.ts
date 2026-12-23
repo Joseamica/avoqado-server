@@ -6795,6 +6795,14 @@ export async function createTpvQuickAddProductHandler(req: Request, res: Respons
       return created
     })
 
+    void logAction({
+      staffId: req.authContext?.userId,
+      venueId,
+      action: 'PRODUCT_CREATED',
+      entity: 'Product',
+      entityId: product.id,
+      data: { name: product.name },
+    })
     if (categoriaCreada) {
       void logAction({
         staffId: req.authContext?.userId,
