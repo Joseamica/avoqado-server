@@ -12018,7 +12018,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -12268,7 +12268,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/access/ventanaDeAcceso.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/billing/tarjetaDelPlan.ts": [
+      {
+        "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/creditPacks/entregaDelFolio.ts": [
@@ -12980,13 +12986,13 @@
     "avoqado-web-dashboard:avoqado-server/src/services/stripe.service.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/stripe.webhook.service.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -13124,7 +13130,7 @@
     "avoqado-web-dashboard:src/components/AddPaymentMethodDialog.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       }
     ],
     "avoqado-web-dashboard:src/components/AvisoDeCarga.tsx": [
@@ -13310,7 +13316,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -13604,7 +13610,7 @@
     "avoqado-web-dashboard:src/locales/es/billing.json": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -14094,7 +14100,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -14278,7 +14284,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15458,7 +15464,7 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/Subscriptions.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15472,7 +15478,7 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/pestanasDeFacturacion.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15486,13 +15492,13 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/PlanRow.tsx": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15512,7 +15518,7 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/planActions.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/contratar-un-plan",
@@ -15522,7 +15528,7 @@
     "avoqado-web-dashboard:src/pages/Settings/Billing/plan/usePlanOperations.ts": [
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15548,7 +15554,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
@@ -15563,6 +15569,12 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Settings/components/PaymentMethodsSection.tsx": [
+      {
+        "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       }
     ],
     "avoqado-web-dashboard:src/pages/Shift/ShiftId.tsx": [
@@ -15894,7 +15906,7 @@
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
-        "sourceRef": "92827ddfa5449f10e0451a8e1757099b9dacb1de"
+        "sourceRef": "7594559e57631e99691ba2ecaf9774d1a49110a2"
       },
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",

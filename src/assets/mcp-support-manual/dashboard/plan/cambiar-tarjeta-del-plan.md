@@ -11,7 +11,7 @@ requiredPermissions:
   - billing:payment-methods:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 92827ddfa5449f10e0451a8e1757099b9dacb1de
+sourceRef: 7594559e57631e99691ba2ecaf9774d1a49110a2
 browserTested: 2026-12-21
 keywords:
   - cambiar tarjeta
@@ -26,6 +26,8 @@ keywords:
   - no me deja cambiar la tarjeta
   - actualizar método de pago
   - actualizar método de pago apagado
+  - eliminar la tarjeta del plan
+  - con ésta se paga tu plan
 ---
 
 ## Antes de empezar
@@ -45,3 +47,4 @@ keywords:
 - La tarjeta con la que pagas la factura pendiente se queda para los siguientes cobros del plan.
 - *Actualizar método de pago* no sale en Gratis, en un plan de cortesía, en un negocio fundador ni junto a *Cancelar renovación*.
 - Agregar una tarjeta en la pestaña *Métodos de pago* no cambia la del plan hasta que la marcas *Predeterminado*. Marcarla no paga lo pendiente: para eso usa *Actualizar método de pago*.
+- En *Métodos de pago*, la tarjeta con la que se cobra tu plan dice «Con ésta se paga tu plan». Si tocas *Eliminar* en ella, el panel te avisa qué día no habrá con qué cobrarlo (sin el día si tu pago está pendiente). *Elegir otra* no cambia nada: regresas a tus tarjetas para marcar otra con *Establecer como Predeterminado* o, si es la única, se abre *Agregar Método de Pago*. *Eliminar de todas formas* sí la borra. Si ninguna trae la marca, tu plan no se cobra con ellas o no pudimos comprobarlo.
