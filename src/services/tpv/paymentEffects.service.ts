@@ -432,14 +432,14 @@ export async function runClaimedPaymentEffect(claim: PaymentEffectClaim, db: Pri
     const payload = effect.payload as Record<string, unknown>
     if (effect.kind === 'REVIEW') {
       const rating = Number(payload.rating)
-      const servedById = typeof payload.servedById === 'string' ? payload.servedById : null
+      const quienCobro = typeof payload.servedById === 'string' ? payload.servedById : null
       if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new Error('INVALID_REVIEW_SNAPSHOT')
-      if (
-        servedById &&
-        !(await tx.staffVenue.findFirst({ where: { venueId: effect.venueId, staffId: servedById }, select: { id: true } }))
-      ) {
-        throw new Error('INVALID_REVIEW_RECIPIENT')
-      }
+      // hz:e37ffebf:D4: si quien cobró ya no es de ESTE negocio, la calificación del cliente se guarda sin persona (nunca a nombre de
+      // alguien de fuera). Rechazarla la dejaba en DEAD_LETTER y nadie se enteraba.
+      const servedById =
+        quienCobro && (await tx.staffVenue.findFirst({ where: { venueId: effect.venueId, staffId: quienCobro }, select: { id: true } }))
+          ? quienCobro
+          : null
       await tx.review.createMany({
         data: [{ venueId: effect.venueId, paymentId: effect.paymentId, source: 'TPV', overallRating: rating, servedById }],
         skipDuplicates: true,

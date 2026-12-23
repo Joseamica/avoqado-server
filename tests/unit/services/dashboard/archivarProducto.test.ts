@@ -187,7 +187,7 @@ describe('borrar desde el móvil ARCHIVA con la misma función y la MISMA respue
   }
 
   it('archiva y responde { success: true, data: { id } }', async () => {
-    prismaMock.product.findFirst.mockResolvedValue({ id: 'p1' } as never)
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p1', name: 'Refresco' } as never)
     prismaMock.product.updateMany.mockResolvedValue({ count: 1 })
     const res = respuesta()
 
@@ -203,6 +203,31 @@ describe('borrar desde el móvil ARCHIVA con la misma función y la MISMA respue
     })
     expect(prismaMock.product.update).not.toHaveBeenCalled()
     expect(res.json).toHaveBeenCalledWith({ success: true, data: { id: 'p1' } })
+    // hz:00e03653:D3: el mismo renglón de la Bitácora que deja el panel.
+    expect(logAction).toHaveBeenCalledWith({
+      staffId: 'staff-2',
+      venueId: 'v1',
+      action: 'PRODUCT_DELETED',
+      entity: 'Product',
+      entityId: 'p1',
+      data: { name: 'Refresco' },
+    })
+  })
+
+  it('si otro aparato lo archivó en ese instante, no dice que lo borró éste (hz:00e03653:D3)', async () => {
+    ;(logAction as jest.Mock).mockClear()
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p1', name: 'Refresco' } as never)
+    prismaMock.product.updateMany.mockResolvedValue({ count: 0 })
+    const res = respuesta()
+
+    await deleteProductMovil(
+      { params: { venueId: 'v1', productId: 'p1' }, authContext: { userId: 'staff-2' } } as never,
+      res as never,
+      jest.fn(),
+    )
+
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: { id: 'p1' } })
+    expect(logAction).not.toHaveBeenCalled()
   })
 
   it('🔴 en una orden de compra abierta no se archiva y pasa el error al manejador (hz:78d02b29:D1)', async () => {
@@ -219,6 +244,7 @@ describe('borrar desde el móvil ARCHIVA con la misma función y la MISMA respue
     expect(next).toHaveBeenCalledWith(
       expect.objectContaining({ statusCode: 400, message: expect.stringContaining('«Refresco»: viene en la orden OC-12') }),
     )
+    expect(logAction).not.toHaveBeenCalled()
     expect(prismaMock.product.updateMany).not.toHaveBeenCalled()
   })
 
