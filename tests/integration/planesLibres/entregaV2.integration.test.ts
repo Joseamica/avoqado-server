@@ -77,6 +77,7 @@ jest.mock('@/services/stripe.service', () => ({
     },
   },
   createPlanSetupIntent: jest.fn(async () => 'seti_secret'),
+  guardarLaTarjetaConQuePague: jest.fn(async () => undefined),
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
 }))
