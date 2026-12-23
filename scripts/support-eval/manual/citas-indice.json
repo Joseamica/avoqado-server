@@ -8893,6 +8893,16 @@
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts": [
+      {
+        "pagina": "android/mesas/separar-en-otra-cuenta",
+        "sourceRef": "d0a3aacba8f022206d71312a9ad67e9257b56d4a"
+      },
+      {
+        "pagina": "windows/mesas/separar-en-otra-cuenta",
+        "sourceRef": "d0a3aacba8f022206d71312a9ad67e9257b56d4a"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts": [
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -9039,6 +9049,16 @@
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
         "sourceRef": "d0a3aacba8f022206d71312a9ad67e9257b56d4a"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/shared/cuentaCancelada.ts": [
+      {
+        "pagina": "android/mesas/mover-o-unir-cuentas",
+        "sourceRef": "843c15ae06bf68dd0d9c755525a9971e701052b7"
+      },
+      {
+        "pagina": "windows/mesas/mover-o-unir-cuentas",
+        "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb"
       }
     ],
     "avoqado-android:avoqado-server/src/services/shared/cuentaConAbono.ts": [
@@ -11399,6 +11419,12 @@
         "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts": [
+      {
+        "pagina": "tpv/mesas/separar-cuenta",
+        "sourceRef": "4feb2a8faba07d4bac47e18b3eb0e71087ab11be"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts": [
       {
         "pagina": "tpv/mesas/fusionar-cuentas",
@@ -11449,6 +11475,12 @@
       {
         "pagina": "tpv/mesas/separar-cuenta",
         "sourceRef": "4feb2a8faba07d4bac47e18b3eb0e71087ab11be"
+      }
+    ],
+    "avoqado-tpv:avoqado-server/src/services/shared/cuentaCancelada.ts": [
+      {
+        "pagina": "tpv/mesas/fusionar-cuentas",
+        "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660"
       }
     ],
     "avoqado-tpv:avoqado-server/src/services/shared/cuentaConAbono.ts": [

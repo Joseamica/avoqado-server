@@ -57,7 +57,7 @@
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4529
+      "linea": 4537
     }
   ],
   "plan": [
@@ -69,7 +69,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4528
+      "linea": 4536
     }
   ],
   "sinInternet": [
@@ -143,7 +143,7 @@
     {
       "ruta": "Problema: con un cobro registrado no se separa",
       "archivo": "avoqado-server/src/services/shared/cuentaConAbono.ts",
-      "linea": 185
+      "linea": 187
     },
     {
       "ruta": "Problema: al devolver ese cobro la cuenta sigue como pagada en parte (paymentStatus no se toca)",
@@ -152,28 +152,28 @@
     },
     {
       "ruta": "Problema: con pago parcial (PARTIAL) separar se rechaza aunque el cobro se haya devuelto",
-      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5570
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts",
+      "linea": 61
     },
     {
       "ruta": "Con descuento: qué descuentos se parten por producto (de toda la cuenta) y cuáles no",
-      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5819
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts",
+      "linea": 107
     },
     {
       "ruta": "Problema: el texto de quitar los descuentos",
-      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5431
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts",
+      "linea": 16
     },
     {
       "ruta": "Problema: un cobro por servicio puesto a mano se quita antes",
-      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5594
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/noSePuedeSeparar.ts",
+      "linea": 87
     },
     {
       "ruta": "Problema: una promoción se mueve completa",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5625
+      "linea": 5636
     },
     {
       "ruta": "Con cobro por servicio: la app enseña «Quitar» si el SERVIDOR no lo manda como automático",
@@ -188,7 +188,7 @@
     {
       "ruta": "Problema: uno de los productos ya no está en la cuenta (otra persona lo movió o lo quitó): no se separa nada",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 5603
+      "linea": 5614
     }
   ],
   "aparato": {
