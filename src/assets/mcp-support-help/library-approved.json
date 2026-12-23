@@ -1892,6 +1892,12 @@
         "discounts:apply"
       ]
     },
+    "windows/cobro/caja-cerrada-al-cobrar": {
+      "sha256": "ab9bc6f60063872c0f88aee58fa59ce4f5eaedf09c5f74a5d435daeb7374dbf3",
+      "requiredPermissions": [
+        "payments:create"
+      ]
+    },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
       "sha256": "575ccbeedd22e107383118b5357abe6503abb45c0b173faf9600bdbf4336cb3c",
       "requiredPermissions": [
