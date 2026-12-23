@@ -27,7 +27,7 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 const FRASES_DE_PLANES_LIBRES =
   'Un plan pagado con tarjeta trae origin CONTRACT con su planId, su precio con IVA (gross) y sin IVA (base) del último periodo y su intervalo (month o year); su tier es el nivel para las apps viejas y puede ser null. ' +
   'Con planes libres, pagadoHasta dice hasta cuándo está cubierto (fecha y hora del negocio) y cobroAlVencer la tarjeta guardada para cobrarse al terminar el plan: su estado (PENDIENTE, COBRANDO, FALLO o REVISAR), el plan, el intervalo (MONTHLY o YEARLY), la marca y los últimos 4 dígitos de la tarjeta, cuándo se cobra (seCobraEl, fecha y hora del negocio) y el importe en pesos con IVA; null si no tiene tarjeta guardada. ' +
-  'pagadoHasta, contratoLocal.hasta y contratoLocal.finDeGracia son el último momento con acceso, en la hora del negocio (lo que acaba a las 0:00 del día 23 sale como 22 a las 23:59). ' +
+  'pagadoHasta, contratoLocal.hasta, contratoLocal.finDeGracia, obligacion.hasta y obligacion.sigueHasta dicen el último momento de cada tramo (lo cubierto, el contrato y su gracia), en la hora del negocio (lo que acaba a las 0:00 del día 23 sale como 22 a las 23:59). ' +
   'modoDelPlan dice cómo se ve «Tu plan» en el panel: LIBRES (la página de planes libres), CLASICO (la de siempre) o DESCONOCIDO (no se pudo leer la oferta de planes; vuelve a intentarlo). ' +
   'pasaAGratisEl dice el día en que el negocio pasa a Gratis si nada lo renueva (fecha y hora del negocio); null si una tarjeta o suscripción lo renueva o si no aplica. ' +
   'pagaDoce dice por dónde se pagaría el plan por 12 meses: APUNTE (la tarjeta guardada pasa al anual, con su importe en pesos con IVA), COMPRA (se compra el anual de su plan), GUARDAR (se guarda la tarjeta para el anual) o PAGAR_HOY (se compra hoy el anual); null si no aplica. ' +
@@ -54,10 +54,7 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
       const obligacion = PLANES_LIBRES_LISTOS ? state.obligacion : undefined
       const planLocal = state.planLocal
       const conFechas =
-        state.cobroAlVencer !== undefined ||
-        pagadoHasta !== undefined ||
-        obligacion !== undefined ||
-        (PLANES_LIBRES_LISTOS && !!planLocal)
+        state.cobroAlVencer !== undefined || pagadoHasta !== undefined || obligacion !== undefined || (PLANES_LIBRES_LISTOS && !!planLocal)
       const zona = conFechas
         ? zonaValida((await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone)
         : ''
@@ -134,8 +131,8 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
                 importe: typeof obligacion.importeCents === 'number' ? obligacion.importeCents / 100 : null,
                 estado: obligacion.estado,
                 seCobraEl: local(obligacion.seCobraEl),
-                hasta: local(obligacion.hasta),
-                sigueHasta: local(obligacion.sigueHasta),
+                hasta: ultimo(obligacion.hasta),
+                sigueHasta: ultimo(obligacion.sigueHasta),
               },
             }
           : {}),

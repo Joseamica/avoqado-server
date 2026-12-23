@@ -450,9 +450,7 @@ describe('la prueba que empezó sin tarjeta', () => {
 
   it('dice cuándo termina y que sólo se cobra con tarjeta, en vez de prometer un cobro', async () => {
     mockSuscripcion = { sinTarjeta: true }
-    expect(await leido(prueba())).toBe(
-      `${PLAN_LINE} Tu prueba termina el 20-nov-2026. Ese día sólo se cobra si ya guardaste una tarjeta.`,
-    )
+    expect(await leido(prueba())).toBe(`${PLAN_LINE} Tu prueba termina el 20-nov-2026. Ese día sólo se cobra si ya guardaste una tarjeta.`)
   })
 
   it('con tarjeta, o si Stripe no contestó, la frase de hoy', async () => {
@@ -568,6 +566,13 @@ describe('coherencia #4: el plan nuevo que manda', () => {
       }
       expect(text(estado, { ...scope, timezone })).toMatch(/ el 22-ene-2027\.$/)
     }
+  })
+
+  it('a las 0:00 del 23, el cobro que no se hizo y «sigue hasta» también dicen el 22', () => {
+    const fin = '2027-01-23T06:00:00.000Z'
+    const conV2 = { ...v2({ currentPeriodEnd: fin }), planesLibres: true as const }
+    expect(text({ ...conV2, cobroFallido: { el: D('2027-01-20'), hasta: fin } })).toMatch(/Tienes hasta el 22-ene-2027\.$/)
+    expect(text({ ...conV2, obligacion: null, finDeGracia: fin } as PlanState)).toMatch(/Tu plan Plus sigue hasta el 22-ene-2027\.$/)
   })
 
   it('con el interruptor apagado (sin la marca de planStatus) un plan local sigue como hoy, byte por byte', () => {

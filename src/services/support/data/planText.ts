@@ -24,6 +24,9 @@ const HASTA_DEL_LOCAL: Record<string, (plan: Nombre, dia: Nombre) => string> = {
   PRORROGA: (plan, dia) => `Tu plan ${plan()} sigue hasta el ${dia()}.`,
 }
 
+/** `instante` es el primero SIN acceso: «hasta el X» dice el último día CON él. */
+const ultimoDia = (instante: string | Date) => new Date(new Date(instante).getTime() - 1)
+
 /** Lo de hoy, byte por byte, cuando no hay una versión del editor (sin base: este módulo es puro). */
 const NOMBRES_DE_HOY: NombresDeLosPlanes = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }
 /** El nombre de un plan donde el texto lo dice: un hueco de texto, para que checkRendered lo cotee como cualquier dato de la base. */
@@ -109,7 +112,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   // Ola r3 #8: un cobro de su plan que no se hizo se dice como «Tu plan» (sus mismas fechas y su misma frase), antes que sus fechas de fin.
   const fallo = state.planesLibres && !state.grandfathered ? state.cobroFallido : null
   const noSeHizo = (f: { el: string; hasta: string }) =>
-    `${fraseDelCobroSinHacer(state.obligacion?.estado === 'REVISAR' ? 'REVISAR' : 'FALLO', t.date(f.el), t.date(f.hasta))}.`
+    `${fraseDelCobroSinHacer(state.obligacion?.estado === 'REVISAR' ? 'REVISAR' : 'FALLO', t.date(f.el), t.date(ultimoDia(f.hasta)))}.`
   // Ola r5 (D): lo que ella paga y cuándo (sin precio: el bot no los dice), aparte de lo que usa hoy (una cortesía o una prueba).
   // Ola r6 (E): cada frase anota sus huecos cuando se escribe, en el orden del texto (checkRendered los coteja en ese orden).
   const ob = state.planesLibres && !state.grandfathered && !fallo ? state.obligacion : null
@@ -123,8 +126,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   if (local && hasta) {
     const plan = () => t.text(local.planName)
     const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
-    // `local.hasta` es el primer instante sin acceso: «hasta el X» es el último día con él.
-    const cuando = fallo ? noSeHizo(fallo) : hasta(plan, () => t.date(new Date(new Date(local.hasta).getTime() - 1)))
+    const cuando = fallo ? noSeHizo(fallo) : hasta(plan, () => t.date(ultimoDia(local.hasta)))
     return listo(line, cuando, paga())
   }
   // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.
@@ -157,7 +159,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
     state.obligacion === null &&
     !origin.cancelAt &&
     state.finDeGracia
-      ? `Tu plan ${tier()} sigue hasta el ${t.date(state.finDeGracia)}.`
+      ? `Tu plan ${tier()} sigue hasta el ${t.date(ultimoDia(state.finDeGracia))}.`
       : null
   return listo(line, fallo ? noSeHizo(fallo) : (sinRenovar() ?? planSentence(t, state, origin, tier, free, scope.now) ?? paga()))
 }

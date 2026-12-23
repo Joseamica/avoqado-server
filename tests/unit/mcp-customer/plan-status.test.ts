@@ -280,12 +280,12 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       importe: 578.84,
       estado: 'FALLO',
       seCobraEl: '2027-01-04 23:59',
-      hasta: '2027-01-07 23:59',
+      hasta: '2027-01-07 23:58',
       sigueHasta: null,
     })
     // B4 P6: hasta cuándo llega lo que ya pagó de ese plan, también en la hora del negocio.
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: { tipo: 'SUSCRIPCION', seCobraEl: FIN, sigueHasta: FIN } })
-    expect(parse(await call('v1')).obligacion).toMatchObject({ sigueHasta: '2027-01-04 23:59' })
+    expect(parse(await call('v1')).obligacion).toMatchObject({ sigueHasta: '2027-01-04 23:58' })
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: null })
     expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
   })
@@ -303,6 +303,8 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     expect(parse(await call('v1')).contratoLocal).toEqual({ ...planLocal, hasta, finDeGracia })
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: fin })
     expect(parse(await call('v1')).pagadoHasta).toBe(hasta)
+    getPlanState.mockResolvedValue({ ...base, obligacion: { tipo: 'APUNTE', seCobraEl: fin, hasta: gracia, sigueHasta: fin } })
+    expect(parse(await call('v1')).obligacion).toMatchObject({ hasta: finDeGracia, sigueHasta: hasta })
   })
 
   it('con el interruptor apagado, contratoLocal sale como hoy (UTC, sin leer el negocio)', async () => {
@@ -458,7 +460,9 @@ describe('get_venue_plan_status · la descripción con el interruptor', () => {
     mockListos = true
     const desc = registrar()
     expect(desc).toContain('Con planes libres, pagadoHasta dice hasta cuándo está cubierto')
-    expect(desc).toContain('contratoLocal.hasta y contratoLocal.finDeGracia son el último momento con acceso')
+    expect(desc).toContain(
+      'pagadoHasta, contratoLocal.hasta, contratoLocal.finDeGracia, obligacion.hasta y obligacion.sigueHasta dicen el último momento de cada tramo (lo cubierto, el contrato y su gracia)',
+    )
     // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
     expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
     expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)
