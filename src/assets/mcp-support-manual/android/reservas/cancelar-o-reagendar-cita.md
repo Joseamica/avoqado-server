@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: da84a4f7d7a857ce4390d8402c2c1f62ce92a147
+sourceRef: 73dd321c273c87eee51568679098a5d808ae01dd
 keywords:
   - cancelar cita
   - reagendar cita
@@ -23,6 +23,8 @@ keywords:
   - editar cita sin internet
   - guardando
   - no me deja cancelar una cita que ya llegó
+  - no me sale cancelar la cita
+  - no me sale reagendar
   - no me deja cambiar el número de personas de la cita
   - esta reserva ya tiene su cuenta
 ---
@@ -40,7 +42,7 @@ keywords:
 
 ## Problemas frecuentes
 
-- *Reagendar* y *Cancelar* sólo se prenden antes de marcar la llegada del cliente. Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón sale apagado.
+- *Reagendar* y *Cancelar* sólo salen antes de marcar la llegada del cliente, y si tienes el permiso (en una versión anterior a la 2.25.85 salen en gris). Si la cita ya cambió en otro aparato (otra recepción la canceló o ya marcó la llegada), el botón ya no sale.
 - Una cita cancelada no se puede volver a abrir.
 - Si sale «Sin número de teléfono», el cliente no recibirá aviso por WhatsApp ni SMS.
 - Si en *Editar* cambias cuántas personas son o el servicio y sale «Esta reserva ya tiene su cuenta…», no se guardó nada: esa cuenta seguiría cobrando lo de antes. Para sumar a alguien, crea otra cita para esa persona. Si es menos gente u otro servicio, la cita se queda como está y el cambio va en la cuenta que dice el aviso: si todavía no tiene ningún pago, corrígela ahí; si ya tiene uno, primero se devuelve ese pago (o la parte que toque).

@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 0365b372ce00904483c2e0562d423ae843e30b9e
+sourceRef: 73dd321c273c87eee51568679098a5d808ae01dd
 keywords:
   - la reserva ahora es de 2 personas
   - cambiaron las personas de la reserva
@@ -59,6 +59,11 @@ keywords:
   - no me sale agregar productos
   - la cuenta de la cita cambió
   - no sabemos si se agregó
+  - no me sale el botón de check-in
+  - no me sale completar
+  - la cita no trae botones
+  - los botones de la cita salen en blanco
+  - círculos sin texto en la cita
 ---
 
 ## Antes de empezar
@@ -76,8 +81,8 @@ keywords:
 
 ## Problemas frecuentes
 
-- Cada botón se prende sólo en su momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*.
-- Sin el permiso de editar reservaciones, los botones salen apagados.
+- Desde la versión 2.25.85 sólo salen los botones que puedes usar en ese momento: *Confirmar* en una cita pendiente, *Check-in* y *No se presentó* antes de la llegada, y *Completar* después del *Check-in*. En una versión anterior salen todos, en gris los que no puedes usar; y en un teléfono o una terminal salen en blanco, como círculos sin texto: actualiza la app.
+- Si no sale ningún botón, la cita ya se completó, se canceló o se marcó *No se presentó*, o no tienes permiso de editar reservaciones (con el de cancelar, sólo sale *Cancelar*).
 - *Completar* no cobra. Desde la versión 2.25.85, si la cuenta que se abrió al llegar sigue sin cobrar, la cita dice «Falta cobrar $… de su cuenta RES-….» desde la llegada, y otra vez al tocar *Completar*: toca *Cobrar $…* ahí mismo, o cóbrala en *Más*, *Cuentas*. Si dice «Está en una mesa: cóbrala en Mesas.», hazlo en *Mesas*. Sin internet, ese *Cobrar* sale apagado. Si no dice nada, esa cuenta ya no debe o la cita no tiene cuenta. Una versión anterior no avisa: revisa *Más*, *Cuentas*.
 - *Deshacer llegada* (desde la versión 2.25.85) regresa la cita a como estaba antes de marcarla. Si al llegar se abrió su cuenta y sigue sin cobrar, también se cancela y el aviso dice cuál («Llegada deshecha», «Se canceló su cuenta RES-….»). El anticipo pagado en línea se queda en la cita. La comanda que ya salió no se regresa: avísale a quien la iba a atender.
 - *Deshacer llegada* no sale si la cita ya se completó, si no tienes permiso de editar reservaciones, si esa llegada corrigió un *No se presentó* o si es de un pase como TotalPass o Wellhub. En una versión anterior a la 2.25.85 tampoco sale: actualiza la app o hazlo en el panel.
