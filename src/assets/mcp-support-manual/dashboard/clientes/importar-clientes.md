@@ -59,5 +59,5 @@ Primero crea en Avoqado los paquetes que vas a asignar, en *Paquetes de Crédito
 - «Hay otra ficha de «…»… Acéptalo sólo si este paquete no está ya en ésa»: esa persona aparece dos veces en *Clientes*, o hay dos con el mismo nombre. Abre la otra ficha; si no tiene este paquete, pon la palomita.
 - «Ese teléfono ya es de «…»»: ese número está en la ficha de otra persona; corrige el teléfono en tu Excel o en esa ficha.
 - «¿Salir sin importar?»: cerraste con palomitas puestas. Lo ya importado se queda; lo demás no se guarda.
-- Subiste el mismo archivo dos veces: lo que ya estaba sale en *Ya estaban* y no se duplica.
+- Subiste el mismo archivo dos veces: lo que ya estaba sale en *Ya estaban* y no se duplica. Tampoco se entrega otra vez, aunque esa compra ya esté en 0: si de verdad le toca otra, pon la fecha de compra del día anterior y, si vence, escribe su fecha en *Vence el* (si no, vence un día antes).
 - «Para importar paquetes necesitas permiso para venderlos y para editarlos»: pídeselo al dueño, o sube el archivo sin la columna de paquete.

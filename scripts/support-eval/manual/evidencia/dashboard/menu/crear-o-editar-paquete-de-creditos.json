@@ -1057,49 +1057,104 @@
       "linea": 692
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): «Ajustar Balance» resta con una cantidad negativa",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): «Ajustar Balance» resta con una cantidad negativa",
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 155
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): «Ajustar» sale apagado sin la razón",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): «Ajustar» sale apagado sin la razón",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
       "linea": 633
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): resta hasta 0, nunca menos",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): resta hasta 0, nunca menos",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
       "linea": 958
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): al importarla no se cobra",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): al importarla no se cobra",
       "archivo": "avoqado-server/src/services/customers/importar/importarClientas.ts",
       "linea": 110
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): ni suma a lo que ha gastado",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): ni suma a lo que ha gastado",
       "archivo": "avoqado-server/src/services/customers/importar/importarClientas.ts",
       "linea": 113
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): le quedan de 0 al total del paquete",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): le quedan de 0 al total del paquete",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
       "linea": 305
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): «Vence el» manda sobre los días del paquete",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): «Vence el» manda sobre los días del paquete",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
       "linea": 310
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): lo de una compra reembolsada ya no regresa al cancelar",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): lo de una compra reembolsada ya no regresa al cancelar",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
       "linea": 1270
     },
     {
-      "ruta": "Problema: 8 de cada clase, la compra ya vendida (hz:cf6cbc51:D5): si quedó en 0 sí regresa, y la compra vuelve a servir",
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): si quedó en 0 sí regresa, y la compra vuelve a servir",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
       "linea": 1308
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): «Ya tiene …», si todavía tiene ese paquete vigente",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 396
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): «Ya se le importó …», si ya se le había importado uno",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 398
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): sin la palomita no entra",
+      "archivo": "src/pages/Customers/components/ImportCustomersDialog.tsx",
+      "linea": 54
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): un renglón se reconoce por persona, nombre, paquete, fecha de compra, clases y «Vence el»",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 193
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): si ya se había importado igual, no entrega nada",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 346
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): y eso se busca sin mirar si esa compra ya quedó en 0",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 470
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): «Ya estaban»",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 520
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): «Importados»",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 519
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): la fecha de compra sale en la ficha: «Comprado el …»",
+      "archivo": "src/locales/es/customers.json",
+      "linea": 63
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): en un Ilimitado, las clases que le quedan van vacías",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 295
+    },
+    {
+      "ruta": "Problema: darle el paquete corregido a quien ya lo compró (hz:cf6cbc51:D5): la importada cuenta para «Máximo por Cliente»",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.public.service.ts",
+      "linea": 448
     },
     {
       "ruta": "Problema: no le sale su paquete (hz:cf6cbc51:D5): sólo se ofrece con la cuenta abierta",

@@ -730,7 +730,7 @@
       ]
     },
     "dashboard/clientes/importar-clientes": {
-      "sha256": "3c79433eae91bb7f66eeb512a6df4c137e610840ca3732d457fff7cf4788cee4",
+      "sha256": "91f2be399b392fa0125a1cf391181487990b032a24853f683b6dd7bb165f8908",
       "requiredPermissions": [
         "customers:read",
         "customers:create"
@@ -1117,7 +1117,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "f3ea067c9b4c985508810ebe3869146ddb182b5d4ea7aedf2c57bc68615bd7ba",
+      "sha256": "8a7b3bb4c535d62e920c52dd4bb866f553b5a4ac9514e4bb18a30c1b82383edb",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1333,7 +1333,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/cambiar-reserva-de-clase": {
-      "sha256": "5ed78ab8f4e54f31ca934e739ab728e7d33fb6a7fb1799e92a5121a2f96cd2a7",
+      "sha256": "7ee8d8c90cda5e535bf9306c456e9c4236f1989a850c3491d30283618fdc5945",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"

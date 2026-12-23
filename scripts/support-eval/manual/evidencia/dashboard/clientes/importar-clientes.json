@@ -200,6 +200,26 @@
       "linea": 519
     },
     {
+      "ruta": "Problema: ya estaban, no se entrega otra vez (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 346
+    },
+    {
+      "ruta": "Problema: ya estaban, aunque esa compra ya esté en 0 (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 470
+    },
+    {
+      "ruta": "Problema: ya estaban, con otra fecha de compra es otro renglón (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 193
+    },
+    {
+      "ruta": "Problema: ya estaban, sin «Vence el» los días corren desde la fecha de compra (hz:cf6cbc51:D5)",
+      "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
+      "linea": 317
+    },
+    {
       "ruta": "Problema: ya hay otra ficha con ese nombre",
       "archivo": "avoqado-server/src/services/customers/importar/revisarRenglones.ts",
       "linea": 360
@@ -266,7 +286,7 @@
       "docs/audit/2026-12-22-importar-clientas-con-paquete/fotos/sin-permiso.png"
     ],
     "filasCreadas": [],
-    "nota": "Recorrido real con el panel, el SERVIDOR y Postgres (recorrido-temprano.md): pasos 1 a 6, dueño y recepción sin permiso de paquetes, archivo repetido, dos pestañas y corte con red lenta. No se probaron en el navegador: más de 1,000 renglones ni el archivo sin encabezados (los cubren sus pruebas). «Este paquete lleva cuentas separadas por clase» frente a un total para varias clases (hz:cf6cbc51:D5) se comprobó en el código, no en el navegador."
+    "nota": "Recorrido real con el panel, el SERVIDOR y Postgres (recorrido-temprano.md): pasos 1 a 6, dueño y recepción sin permiso de paquetes, archivo repetido, dos pestañas y corte con red lenta. No se probaron en el navegador: más de 1,000 renglones ni el archivo sin encabezados (los cubren sus pruebas). «Este paquete lleva cuentas separadas por clase» frente a un total para varias clases, y que «Ya estaban» no entrega otra vez aunque esa compra ya esté en 0 (hz:cf6cbc51:D5), se comprobaron en el código, no en el navegador."
   },
   "codex": {
     "lote": 1,

@@ -11567,6 +11567,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
+      },
+      {
+        "pagina": "dashboard/reservaciones/cambiar-reserva-de-clase",
+        "sourceRef": "a724a82c13715068b5370f16a46dd11a1fdd2df9"
       }
     ],
     "avoqado-web-dashboard:avoqado-booking-widget/src/lib/credits.ts": [
@@ -13633,6 +13637,10 @@
       {
         "pagina": "dashboard/cuentas-por-cobrar/liquidar-saldo-de-cliente",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+      },
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/delivery.json": [
@@ -14511,6 +14519,10 @@
       {
         "pagina": "dashboard/clientes/importar-clientes",
         "sourceRef": "7d407adffccfccdff2864ba45c39053d73f1a623"
+      },
+      {
+        "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
+        "sourceRef": "e23793d0332234247905245c98978847e5f4d47b"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/components/customerSchema.ts": [

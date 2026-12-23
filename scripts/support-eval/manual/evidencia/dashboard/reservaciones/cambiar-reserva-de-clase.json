@@ -281,6 +281,26 @@
       "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): «Ajustar Balance» en Paquetes de Créditos › Compras",
       "archivo": "src/locales/es/creditPacks.json",
       "linea": 111
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): en la página no sale la clase que ya no se puede reservar por la anticipación",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 812
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): ni la que es para una fecha todavía muy lejana",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 801
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): la que no tiene lugar dice «Llena»",
+      "archivo": "avoqado-booking-widget/src/i18n/es.json",
+      "linea": 641
+    },
+    {
+      "ruta": "Problema: a otro tipo de clase (hz:cf6cbc51:D5): cada lugar gasta 1 del paquete",
+      "archivo": "avoqado-server/src/controllers/public/reservation.public.controller.ts",
+      "linea": 2869
     }
   ],
   "aparato": {
