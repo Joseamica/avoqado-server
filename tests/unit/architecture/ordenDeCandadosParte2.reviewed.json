@@ -1141,6 +1141,10 @@
       "etiqueta": "splitOrderItems",
       "cantidad": 1
     },
+    "src/services/mobile/service-charge.mobile.service.ts#applyServiceCharge": {
+      "etiqueta": "applyServiceCharge",
+      "cantidad": 1
+    },
     "src/services/mobile/sync.mobile.service.ts#cerrarReservaDeSeparar": {
       "etiqueta": "cerrarReservaDeSeparar",
       "cantidad": 1,

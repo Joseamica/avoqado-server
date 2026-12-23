@@ -25,6 +25,7 @@ import {
 
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { esEntero } from '../../lib/llavesDeCuenta'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
@@ -32,6 +33,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { aCentavos } from '../shared/repartoDescuento'
+import { conservarDescuentoHistorico } from '../shared/repartoDescuentoTx'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
 import { seRetiraSolo } from '../shared/cargoPorRenglones'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
@@ -208,6 +210,9 @@ export async function applyServiceChargeInTransaction(
   // Permisos 4e-5 (hz:1c2e2347:D7): creció la cuenta o el dueño lo subió, y ya es más de lo que vio el gerente.
   if (conPin && aCentavos(amount) > conPin.hastaCentavos) throw new AutorizacionNoSirveError('CUENTA_CAMBIO', conPin.autorizacion.llave)
 
+  // Permisos 4e-5 (hz:1c2e2347:D7): un descuento viejo que sólo vive en la cabecera gana su fila; sin ella, el recálculo de abajo lo borraba
+  // y el cobro salía sobre la cuenta sin descontar, por encima de lo que vio el gerente.
+  await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
   const row = await tx.orderServiceCharge.create({
     data: {
       orderId,
@@ -244,12 +249,13 @@ export async function applyServiceCharge(
   staffId?: string,
   conPin?: CargoConPin,
 ) {
-  const puesto = await prisma
-    .$transaction(tx => applyServiceChargeInTransaction(tx, venueId, orderId, serviceChargeId, staffId, conPin), ORDER_LOCK_WAIT_BUDGET)
-    .catch(err => {
-      if ((err as { code?: string }).code === 'P2002') throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
-      throw err
-    })
+  const puesto = await withDeadlockRetry(tx => applyServiceChargeInTransaction(tx, venueId, orderId, serviceChargeId, staffId, conPin), {
+    etiqueta: 'applyServiceCharge',
+    ...ORDER_LOCK_WAIT_BUDGET,
+  }).catch(err => {
+    if ((err as { code?: string }).code === 'P2002') throw new BadRequestError('Ese cobro ya está aplicado a la cuenta')
+    throw err
+  })
   // Permisos 4e-5 (hz:1c2e2347:D7): la repetida no cambió nada, y con PIN la bitácora ya se escribió en la transacción.
   if (!puesto.yaHecho) avisarQueCambioLaCuenta(venueId, orderId)
   if (!conPin)

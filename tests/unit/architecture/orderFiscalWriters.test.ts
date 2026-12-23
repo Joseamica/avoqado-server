@@ -427,6 +427,8 @@ const WRITERS: Record<string, Writer> = {
       'src/services/mobile/loyalty.mobile.service.ts#redeemPointsToOrderInTransaction',
       'src/services/mobile/order.mobile.service.ts#applyOrderDiscountInTransaction',
       'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction',
+      // Permisos 4e-5 (hz:1c2e2347:D7): poner un cobro por servicio recalcula desde las filas; antes congela el resto histórico.
+      'src/services/mobile/service-charge.mobile.service.ts#applyServiceChargeInTransaction',
       'src/services/promotions/promotion.service.ts#removePromotionFromOrder',
       'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
       'src/services/online-ordering/beneficios.service.ts#aplicarCuponEnTx',

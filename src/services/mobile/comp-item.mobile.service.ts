@@ -22,7 +22,6 @@ import {
  */
 
 import { Prisma } from '@prisma/client'
-import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { esEntero } from '../../lib/llavesDeCuenta'

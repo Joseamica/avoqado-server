@@ -767,6 +767,7 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
       ['centavos con fracción', { hastaCentavos: 50000.5 }],
       ['centavos negativos', { hastaCentavos: -1 }],
       ['centavos nulos', { hastaCentavos: null }],
+      ['centavos de 11 cifras', { hastaCentavos: 10_000_000_000 }],
     ])('versión u importe que no son enteros ≥ 0 (%s): 403, también con el permiso', async (_que, mala) => {
       const id = await cuenta()
       for (const quien of [mesero, gerente]) {
@@ -1096,6 +1097,55 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
       },
     )
 
+    // Una cuenta de antes, o de una terminal vieja: el descuento está sólo en el resumen, sin su fila.
+    it.each<[string, (id: string) => Promise<request.Response>]>([
+      ['con PIN', async id => poner(id, limitado.staffId, await pedirPin(id, cargo10, 4000))],
+      ['sin PIN', async id => poner(id, mesero.staffId, { serviceChargeId: cargo10 })],
+    ])(
+      'con un descuento viejo de $50 sin su fila (%s): el 10 %% son $40, el descuento se queda y el total es $440',
+      async (_que, enviar) => {
+        const id = await cuentaDe450()
+        await prisma.order.update({ where: { id }, data: { discountAmount: 50, total: 400, remainingBalance: 400 } })
+
+        const r = await enviar(id)
+        expect([r.status, r.body.data]).toEqual([
+          200,
+          expect.objectContaining({ subtotal: 450, discountAmount: 50, serviceChargeAmount: 40, total: 440 }),
+        ])
+        expect((await puestos(id)).map(p => p.amount.toNumber())).toEqual([40])
+        // Ya con su fila, lo que siga en la cuenta tampoco lo borra.
+        await agregarRonda(id)
+        expect(await vista(id)).toMatchObject({ centavos: 55000 })
+      },
+    )
+
+    it.each<[string, 'PERCENTAGE' | 'FIXED_AMOUNT', number, number]>([
+      ['el 10 % queda en $0.00', 'PERCENTAGE', 10, 0],
+      ['uno de $150 sale completo', 'FIXED_AMOUNT', 150, 15000],
+    ])('con PIN y un descuento mayor que los productos: %s', async (_que, tipo, valor, centavos) => {
+      // $400 menos sobre $450; luego se quita el producto de $300 y quedan $150.
+      const id = await cuentaDe450()
+      await applyOrderDiscount(
+        venueId,
+        id,
+        { type: 'FIXED_AMOUNT', value: 400, name: 'Descuento', llave: randomUUID() },
+        gerente.staffId,
+        true,
+        {},
+      )
+      await ordenesTpv.removeOrderItem(venueId, id, await renglonDe(id, producto300), (await vista(id)).version)
+      const { subtotal, discountAmount } = await prisma.order.findUniqueOrThrow({ where: { id } })
+      expect([Number(subtotal), Number(discountAmount)]).toEqual([150, 400])
+      const cargo = await enCatalogo(tipo, valor)
+
+      const r = await poner(id, limitado.staffId, await pedirPin(id, cargo.id, centavos))
+      expect([r.status, r.body.data]).toEqual([
+        200,
+        expect.objectContaining({ subtotal: 150, discountAmount: 400, serviceChargeAmount: centavos / 100, total: centavos / 100 }),
+      ])
+      expect((await puestos(id)).map(p => p.amount.mul(100).toNumber())).toEqual([centavos])
+    })
+
     describe('la misma petición otra vez', () => {
       /** Se puso y se perdió la respuesta. */
       const yaPuesto = async () => {
@@ -1181,6 +1231,30 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
         await payCashOrder(venueId, id, { amount: 49500, tip: 0, staffId: gerente.staffId, idempotencyKey: randomUUID() })
         expect((await prisma.order.findUniqueOrThrow({ where: { id } })).paymentStatus).toBe('PAID')
         expect(await repetida(id, pedido)).toMatchObject({ serviceChargeAmount: 45, total: 495 })
+      })
+
+      // Con un cobro puesto a mano la cuenta ya no se separa (#1359): el cobro sólo puede llegar a una que se separó antes.
+      it('en una cuenta ya separada: se repite y contesta 200, sin duplicarlo ni tocar la otra cuenta', async () => {
+        const id = await cuentaDe450()
+        const { created } = await splitOrderItems(venueId, id, [await renglonDe(id, producto300)], gerente.staffId)
+        const pedido = await pedirPin(id, cargo10, 1500)
+        expect((await poner(id, limitado.staffId, pedido)).body.data?.total).toBe(165)
+        const otra = await foto(created.id)
+        await expect(splitOrderItems(venueId, id, [await renglonDe(id, producto100)], gerente.staffId)).rejects.toThrow(
+          'Quita los cobros por servicio antes de separar la cuenta.',
+        )
+
+        expect(await repetida(id, pedido)).toMatchObject({ subtotal: 150, serviceChargeAmount: 15, total: 165 })
+        expect(await puestos(id)).toHaveLength(1)
+        expect(await foto(created.id)).toBe(otra)
+      })
+
+      it('puesto, otra persona lo quita, lo vuelve a poner a mano y se repite: 200 sin escribir nada', async () => {
+        const { id, cargo, pedido, fila } = await yaPuesto()
+        await removeServiceCharge(venueId, id, fila, gerente.staffId)
+        await applyServiceCharge(venueId, id, cargo.id, gerente.staffId)
+        expect(await repetida(id, pedido)).toMatchObject({ serviceChargeAmount: 45, total: 495 })
+        expect(await puestos(id)).toHaveLength(1)
       })
 
       it.each<[string, (id: string, cargoId: string) => Promise<unknown>]>([
