@@ -14,6 +14,7 @@ import { recordPayment } from '@/controllers/tpv/payment.tpv.controller'
 import { runWithContext, type ExecutionContext } from '@/observability/executionContext'
 import { recordPaymentBodySchema } from '@/schemas/tpv.schema'
 import { deleteDisposableDemoSession } from '@/services/cleanup/liveDemoCleanup.service'
+import { leerHistorialDeCocina } from '@/services/dashboard/historialDeCocina.service'
 import { deleteStation } from '@/services/dashboard/printStation.dashboard.service'
 import { cancelDeliveryOrder } from '@/services/delivery-channels/core/cancelDeliveryOrder.service'
 import { ingestDeliveryOrder } from '@/services/delivery-channels/core/deliveryOrderIngestion.service'
@@ -178,10 +179,10 @@ const venta = async (
   ).id
 
 /** El cobro como entra por su ruta: primero el middleware que lee el cuerpo, luego el servicio. */
-const cobrar = (orderId: string, cuerpo: { isOfflineReplay?: true; createdAtLocal?: number } = {}) =>
+const cobrar = (orderId: string, cuerpo: { isOfflineReplay?: true; createdAtLocal?: number } = {}, venueId = normal.venueId) =>
   peticion(() => {
     cajaDelCobroDelCuerpo({ body: cuerpo } as Request, {} as Response, jest.fn())
-    return payCashOrder(normal.venueId, orderId, { amount: 5000, staffId, idempotencyKey: randomUUID(), ...cuerpo })
+    return payCashOrder(venueId, orderId, { amount: 5000, staffId, idempotencyKey: randomUUID(), ...cuerpo })
   })
 
 type Ruta = (req: any, res: any, next: (fallo?: unknown) => void) => unknown
@@ -784,6 +785,23 @@ describe('la marca que sube antes que su venta', () => {
       expect((await tablero(venueId)).ids).toEqual(suyas.map(k => k.id))
     },
   )
+
+  it('el papel, con tiempos: queda UNA comanda, con su folio, la hora de la venta y la del papel; el historial la dice «En papel»', async () => {
+    const suNegocio = await negocio()
+    const { venueId, cocina } = suNegocio
+    const [externalId, cobrada, impresa] = [randomUUID(), hace(40), hace(39)]
+    const sourceKey = `sale:${externalId}:${cocina}`
+    await cola([marcaDeFolio(sourceKey, 'FALLBACK_PRINTED', impresa)], { venueId })
+    const orderId = await venta(new Date(), { externalId }, suNegocio, { serviceCourse: INMEDIATO })
+    await cobrar(orderId, { isOfflineReplay: true, createdAtLocal: cobrada.getTime() }, venueId)
+
+    // Todas las del negocio: la cabecera vacía que dejó el aviso también contaría.
+    const suyas = await prisma.kdsOrder.findMany({ where: { venueId } })
+    expect(suyas).toMatchObject([{ orderId, sourceKey, sentAt: cobrada, paperAt: impresa }])
+    expect((await leerHistorialDeCocina(venueId)).rows).toMatchObject([
+      { id: suyas[0].id, entro: cobrada, estado: 'EN_PAPEL', lista: null },
+    ])
+  })
 
   it.each([
     ['«Listo»', 'BUMP'],
