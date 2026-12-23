@@ -291,6 +291,23 @@ describe('checkPermission Middleware', () => {
       expect(basta).not.toHaveBeenCalled()
     })
 
+    // hz:310453f8:D2: soltar una venta de vales pide cobrar vales Y cancelar cuentas sin cobrar.
+    it.each([
+      [['area-tickets:checkout', 'orders:cancel-unpaid'], true],
+      [['area-tickets:checkout'], false],
+      [['orders:cancel-unpaid'], false],
+    ])('varios permisos hacen falta juntos: con %j pasa = %s', async (perms, pasa) => {
+      tiene(...perms)
+      const permiso = ['area-tickets:checkout', 'orders:cancel-unpaid']
+      await checkPermission('area-tickets:cancel', { otroPermiso: { permiso, basta: async () => true } })(
+        mockReq as Request,
+        mockRes as Response,
+        mockNext,
+      )
+      expect(mockNext).toHaveBeenCalledTimes(pasa ? 1 : 0)
+      if (!pasa) expect(jsonMock).toHaveBeenCalledWith(expect.objectContaining({ required: 'area-tickets:cancel' }))
+    })
+
     it('un superadmin pasa como siempre, sin preguntar el caso', async () => {
       ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({ id: 'sv-super' })
       const basta = jest.fn()
