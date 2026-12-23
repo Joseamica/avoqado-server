@@ -55,6 +55,7 @@ import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaE
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
 import { computeStoredOrderTotal, impuestoQueSeCobraAparte } from '../shared/orderBalance'
 import { chargedTotalDe, leerCobradoDeLaOrden, type CobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { seRetiraSolo } from '../shared/cargoPorRenglones'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarCancelacionLocalDeRappi } from '../shared/orderCancelGuard'
@@ -462,6 +463,9 @@ export async function getOrder(
     }),
     // D15: cada descuento dice si quedó fijo al cobrar vales (Mesas pinta su «Quitar» en gris); el reparto no viaja.
     orderDiscounts: (order.orderDiscounts ?? []).map(conMarcaDeVales),
+    // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+    // Con `isAutomatic: true` la terminal esconde «Quitar»: el de una cuenta separada ya no se retira solo.
+    serviceCharges: (order.serviceCharges ?? []).map(sc => ({ ...sc, isAutomatic: seRetiraSolo(sc) })),
     amount_left,
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI
@@ -877,7 +881,7 @@ export function consultaDeLlavesEnOtraCuenta(venueId: string, orderId: string, p
 
 /**
  * D34: las INSTANCIAS de combo pedidas que viven en OTRA cuenta del negocio. Separar mueve la instancia (`OrderPromotion`) con sus
- * renglones; juntar deja la instancia en la cuenta cancelada y lleva los renglones al destino. La instancia es el UUID de UNA venta
+ * renglones, y juntar la lleva con ellos al destino (hz:cf2c4372:D4). La instancia es el UUID de UNA venta
  * del POS y no se repite entre cuentas (D7 ya se apoya en eso en `rondaYaEnAlgunaCuenta`). Misma regla que
  * `llavesEnOtraCuentaDelNegocio` (D29) para los productos sueltos.
  */
@@ -3606,6 +3610,7 @@ export async function compItems(venueId: string, orderId: string, input: CompIte
         renglones: itemsToComp.map(item => item.id),
         venueId,
         staffId: autor,
+        seQuedanEnLaCuenta: true, // T-S: el renglón regalado sigue en la cuenta
       })
 
       // Calculate discount amount (total of comped items)
@@ -4477,6 +4482,8 @@ export async function applyDiscount(
       // hoy; si después llega otra fila, `conservarDescuentoHistorico` la congela.
       // B2b (Codex r4 R4-2): lo que la sincronización devuelva a `Order.taxAmount` en ESTA transacción entra al total de abajo.
       let impuestoDevuelto = new Prisma.Decimal(0)
+      // Update order: add to existing discount
+      let newDiscountAmount = Number(order.discountAmount) + discountAmount
       if (discountAmount > 0 && order.items.length > 0) {
         await conservarDescuentoHistorico(tx, orderId, order.discountAmount)
         const conArticulos = !!input.itemIds && input.itemIds.length > 0
@@ -4506,13 +4513,22 @@ export async function applyDiscount(
             ),
           },
         })
+        const filas = await filasDeLaOrden(tx, orderId)
+        const separada =
+          filas.some(f => f.aplicacionId) ||
+          (await tx.orderServiceCharge.findFirst({ where: { orderId, aplicacionId: { not: null } }, select: { id: true } }))
         // Re-repartir otra fila que participa en D16 mueve el impuesto en esta misma transacción.
-        const sincronizado = await sincronizarRepartos(tx, orderId)
-        impuestoDevuelto = sincronizado.impuestoDevuelto
+        if (separada) {
+          // T-S (hz:cf2c4372:D4): en una cuenta separada cada parte vale según lo que hoy le queda a su producto, así que los importes y la
+          // cabecera salen de la regla única, como en `compItems` y `voidItems`. Una sin separar sigue como siempre.
+          const renglones = await renglonesParaReparto(tx, orderId)
+          const { montosRederivados, descuento } = importesDeLasFilas(renglones, filas)
+          impuestoDevuelto = (await sincronizarRepartos(tx, orderId, { renglones, filas, montosRederivados })).impuestoDevuelto
+          newDiscountAmount = descuento
+        } else {
+          impuestoDevuelto = (await sincronizarRepartos(tx, orderId, { filas })).impuestoDevuelto
+        }
       }
-
-      // Update order: add to existing discount
-      const newDiscountAmount = Number(order.discountAmount) + discountAmount
 
       const currentPaidAmount = Number(order.paidAmount || 0)
       let newTotal = 0
