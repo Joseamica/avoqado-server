@@ -69,7 +69,7 @@
     {
       "permiso": "tables:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2855
+      "linea": 3345
     },
     {
       "permiso": "tables:read",
@@ -79,7 +79,7 @@
     {
       "permiso": "tables:update",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2954
+      "linea": 3453
     },
     {
       "permiso": "tables:update",
@@ -89,7 +89,7 @@
     {
       "permiso": "orders:merge",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 3364
+      "linea": 3884
     },
     {
       "permiso": "orders:merge",
@@ -106,7 +106,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2917
+      "linea": 3452
     }
   ],
   "sinInternet": [
@@ -206,6 +206,41 @@
       "ruta": "Unir llama al repositorio por cada cuenta abierta",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesViewModel.kt",
       "linea": 741
+    },
+    {
+      "ruta": "Problema: las dos cuentas traen descuentos o cargos distintos",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 213
+    },
+    {
+      "ruta": "Problema: si el cobro por servicio se quita en la cuenta que se queda, el que llega no cubre lo que ya tenía (guarda 0)",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 284
+    },
+    {
+      "ruta": "Problema: la cuenta que se queda se recalcula completa: lo que pasó toma su % y su servicio",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 6473
+    },
+    {
+      "ruta": "Problema: la cuenta origen trae un descuento",
+      "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
+      "linea": 6225
+    },
+    {
+      "ruta": "Problema: si después de quitarlo en una vuelve a salir, la otra cuenta trae uno que ésta no tiene",
+      "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
+      "linea": 183
+    },
+    {
+      "ruta": "Problema: la app enseña «Quitar» si el SERVIDOR no manda el cobro por servicio como automático",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 3290
+    },
+    {
+      "ruta": "Problema: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
+      "linea": 29
     }
   ],
   "aparato": {

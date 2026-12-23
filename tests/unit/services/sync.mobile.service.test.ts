@@ -47,6 +47,8 @@ jest.mock('@/utils/prismaClient', () => ({
     shift: { findFirst: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
+    // hz:cf2c4372:D4: lo que ya pasó con la llave de una separación (aquí, nada). La cola completa se prueba en `separarEnLaCola.int`.
+    separacionDeCuenta: { findUnique: jest.fn(async () => null) },
     orderPromotion: { count: jest.fn() },
     kdsOrder: { findFirst: jest.fn() },
     // hz:6d7988af:D4: el cargo existe en el negocio antes de ir a su recibo (sin él, rechazo como en develop).
@@ -2039,7 +2041,10 @@ describe('sync.mobile.service processIntents', () => {
 
   it('SPLIT_ORDER resuelve items por externalId (offline) y mapea el cheque nuevo a newLocalOrderId', async () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 3, tableId: 't1', servedById: STAFF })
-    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-real-1' }, { id: 'item-real-2' }])
+    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([
+      { id: 'item-real-1', externalId: 'sync:i19:0', orderId: 'order-20' },
+      { id: 'item-real-2', externalId: 'sync:i19:1', orderId: 'order-20' },
+    ])
     ;(orderMobileService.splitOrderItems as jest.Mock).mockResolvedValue({
       source: { id: 'order-20', orderNumber: 'A-1', total: 100, version: 4 },
       created: { id: 'order-21', orderNumber: 'A-2', total: 60, version: 1 },
@@ -2062,7 +2067,12 @@ describe('sync.mobile.service processIntents', () => {
       ]),
     )
 
-    expect(orderMobileService.splitOrderItems).toHaveBeenCalledWith(VENUE, 'order-20', ['item-real-1', 'item-real-2'], STAFF)
+    // Con llave va con lo de la cola: su huella, su reserva y cómo cerrar el rechazo (hz:cf2c4372:D4).
+    expect(orderMobileService.splitOrderItems).toHaveBeenCalledWith(VENUE, 'order-20', ['item-real-1', 'item-real-2'], STAFF, {
+      newLocalOrderId: 'local-split-B',
+      dejarHuella: expect.any(Function),
+      cola: { reserva: 'i20', cerrarRechazo: expect.any(Function) },
+    })
     expect(acks[0]).toMatchObject({
       status: 'ACKED',
       result: { createdOrderId: 'order-21', createdOrderNumber: 'A-2', newLocalOrderId: 'local-split-B' },
@@ -2098,7 +2108,7 @@ describe('sync.mobile.service processIntents', () => {
       isNewOrder: true,
     })
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
-    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-1' }])
+    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-1', externalId: 'sync:i30b:0', orderId: 'order-30' }])
     ;(orderMobileService.splitOrderItems as jest.Mock).mockResolvedValue({
       source: { id: 'order-30', orderNumber: 'A-9', total: 80, version: 3 },
       created: { id: 'order-31', orderNumber: 'A-10', total: 40, version: 1 },
@@ -2224,7 +2234,7 @@ describe('sync.mobile.service processIntents', () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't9', servedById: STAFF })
     // El reducer inyectó `sync:i61:0` y `sync:i61:1` al aplicar el ADD_ITEMS;
     // el dispositivo los conoce porque son deterministas.
-    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-real-A' }])
+    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-real-A', externalId: 'sync:i61:0', orderId: 'order-80' }])
     ;(orderMobileService.splitOrderItems as jest.Mock).mockResolvedValue({
       source: { id: 'order-80', orderNumber: 'A-20', total: 60, version: 3 },
       created: { id: 'order-81', orderNumber: 'A-21', total: 40, version: 1 },
@@ -2246,11 +2256,16 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED', 'ACKED'])
     // El split resolvió el cheque por su id LOCAL (nunca existió un id de server
     // en el dispositivo) y los items por su externalId.
-    expect(orderMobileService.splitOrderItems).toHaveBeenCalledWith(VENUE, 'order-80', ['item-real-A'], STAFF)
+    expect(orderMobileService.splitOrderItems).toHaveBeenCalledWith(
+      VENUE,
+      'order-80',
+      ['item-real-A'],
+      STAFF,
+      expect.objectContaining({ newLocalOrderId: 'local-Z-split' }),
+    )
+    // Con llave se busca en el negocio, no sólo en la cuenta: la llamada directa del mismo toque pudo llevárselo ya (8-c, 8-l).
     expect(prisma.orderItem.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ orderId: 'order-80', OR: [{ externalId: { in: ['sync:i61:0'] } }] }),
-      }),
+      expect.objectContaining({ where: { externalId: { in: ['sync:i61:0'] }, order: { venueId: VENUE } } }),
     )
   })
 
@@ -3118,6 +3133,17 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     })
   })
 
+  // hz:a3cf9914:D23: con la lista de lo que veía la caja lleva recibo por toque, así que se puede retomar; sin lista, como siempre.
+  it.each([
+    ['con lista de lo que veía la caja', { baseItemIds: [] }, MARCA],
+    ['sin lista', {}, undefined],
+  ])('APPLY_DISCOUNT %s: su reserva nace con marca sólo si lleva recibo por toque', async (_caso, extra, marca) => {
+    await processIntents(
+      baseParams([{ id: 'i-desc', seq: 9, type: 'APPLY_DISCOUNT', payload: { orderId: 'order-9', discountId: 'cortesia-1', ...extra } }]),
+    )
+    expect((prisma.posSyncIntent.create as jest.Mock).mock.calls[0][0].data.resultJson).toEqual(marca)
+  })
+
   // hz:5bda0b30:D3: la ronda con combos es UNA transacción (como la normal) y deja su huella adentro: se retoma igual.
   it('ADD_ITEMS con promoción nace retomable, como cualquier ronda', async () => {
     await processIntents(
@@ -3339,6 +3365,79 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
     expect(prisma.posSyncIntent.deleteMany).not.toHaveBeenCalled()
     expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+  })
+
+  // La unión o el descuento entró por su POST, se perdió la respuesta y la cola lo reenvía con OTRA persona en sesión: manda su recibo.
+  describe.each([
+    {
+      type: 'MERGE_ORDERS',
+      payload: { orderId: 'order-9', sourceOrderId: 'order-8', porCuenta: true },
+      recibo: {
+        action: 'mergeOrders',
+        refs: { orderId: 'order-9', sourceOrderId: 'order-8' },
+        data: {
+          target: { id: 'order-9', orderNumber: 'ORD-9', total: 120, version: 3 },
+          merged: { id: 'order-8', orderNumber: 'ORD-8', items: 1 },
+          tableFreed: false,
+        },
+      },
+      result: { orderId: 'order-9', mergedFromOrderId: 'order-8', version: 3 },
+    },
+    {
+      type: 'APPLY_DISCOUNT',
+      payload: { orderId: 'order-9', discountId: 'cortesia-1', baseItemIds: ['item-a'] },
+      recibo: {
+        action: 'applyOrderDiscount',
+        refs: { orderId: 'order-9', discountId: 'cortesia-1' },
+        data: {
+          subtotal: 120,
+          discountAmount: 12,
+          serviceChargeAmount: 0,
+          total: 108,
+          version: 3,
+          orderDiscountId: 'od-1',
+          name: 'Cortesía',
+          amount: 12,
+        },
+      },
+      result: { orderId: 'order-9', version: 3 },
+    },
+  ])('$type con recibo por toque, reservado por otra persona', ({ type, payload, recibo, result }) => {
+    const TABLETA = '3f2c9a10-7b4d-4e5f-8a61-0c1d2e3f4a5b'
+    const TOQUE = '9b1d2c3e-4f50-4a61-8b72-9c0d1e2f3a4b'
+    const reenviar = async (conRecibo: boolean) => {
+      const filas: Record<string, unknown> = {
+        [TOQUE]: reserva(type, TOQUE, 90_000, MARCA, { deviceId: TABLETA, staffId: 'staff-ana' }),
+        ...(conRecibo && {
+          [`http:v1:${TOQUE}`]: {
+            deviceId: TABLETA,
+            resultJson: {
+              protocol: 'HTTP_OP_V1',
+              action: recibo.action,
+              outcome: 'APPLIED',
+              request: { originalActorId: 'staff-ana', deviceId: TABLETA, refs: recibo.refs, payloadHash: 'a'.repeat(64) },
+              affectedRefs: [],
+              originalResponse: { status: 200, body: { success: true, data: recibo.data } },
+            },
+          },
+        }),
+      }
+      ;(prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(
+        async ({ where }: any) => filas[where.venueId_idempotencyKey.idempotencyKey] ?? null,
+      )
+      const [ack] = await processIntents({ ...baseParams([{ id: TOQUE, seq: 9, type, payload }]), deviceId: TABLETA })
+      // Con recibo o sin él, la reserva queda para su dueño: ni se toma ni se vuelve a ejecutar.
+      expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
+      return ack
+    }
+
+    it('si su recibo dice «aplicada», se contesta con él: nunca «necesita revisión»', async () => {
+      expect(await reenviar(true)).toEqual({ id: TOQUE, status: 'ACKED', result })
+    })
+
+    it('control: sin recibo aplicado, REJECTED ACTOR_MISMATCH como siempre', async () => {
+      expect(await reenviar(false)).toMatchObject({ status: 'REJECTED', errorCode: 'ACTOR_MISMATCH' })
+    })
   })
 
   it('sin permiso vigente NO se toca la fila: REJECTED sin persistir', async () => {

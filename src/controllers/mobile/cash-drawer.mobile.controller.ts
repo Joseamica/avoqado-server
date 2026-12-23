@@ -6,6 +6,7 @@
 
 import { NextFunction, Request, Response } from 'express'
 import * as cashDrawerService from '../../services/mobile/cash-drawer.mobile.service'
+import { getCategoriasDelCorte } from '../../services/mobile/categoriasDelCorte.service'
 import { centavosDelRetiro } from '../../lib/llaveDelRetiro'
 import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { pideDiaDeNegocio } from '../../utils/diaDeNegocio'
@@ -384,6 +385,24 @@ export const getTenderBreakdown = async (req: Request, res: Response, next: Next
     const sesionId = typeof req.query.sesionId === 'string' && req.query.sesionId ? req.query.sesionId : undefined
     const result = await cashDrawerService.getTenderBreakdown(venueId, from, to, sesionId)
     return res.json({ success: true, data: result })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * «Ventas por categoría» de UNA sesión de caja, para el corte en pantalla y en papel (hz:310453f8:D3).
+ * Query: ?sesionId=<id>. Con la caja abierta y sin `cash-drawer:view-expected` contesta `{ oculto: true }`, sin importes.
+ * @route GET /api/v1/mobile/venues/:venueId/cash-drawer/category-breakdown
+ */
+export const getCategoryBreakdown = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { sesionId } = req.query
+    if (typeof sesionId !== 'string' || !sesionId) {
+      return res.status(400).json({ success: false, message: 'Falta sesionId: la caja de la que quieres ver las ventas' })
+    }
+    const data = await getCategoriasDelCorte(req.params.venueId, sesionId, (req as any).puedeVerEsperado === true)
+    return res.json({ success: true, data })
   } catch (error) {
     next(error)
   }
