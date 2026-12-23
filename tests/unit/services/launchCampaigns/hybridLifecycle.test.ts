@@ -575,7 +575,11 @@ describe('bounded intent recovery', () => {
     })
   })
 
-  it('claims only a bounded due batch and schedules the next observation without clearing unknown intents', async () => {
+  // Un corte de Stripe trae `code` indefinido (StripeConnectionError): antes guardaba el texto «undefined».
+  it.each([
+    ['sin la propiedad code', new Error('Provider unavailable')],
+    ['con code indefinido', Object.assign(new Error('Provider unavailable'), { code: undefined })],
+  ])('claims only a bounded due batch and schedules the next observation without clearing unknown intents (%s)', async (_, falla) => {
     prismaMock.hybridPurchase.findMany.mockResolvedValue([
       { id: 'purchase', venueId: 'venue', status: 'PAYMENT_PENDING', nextAttemptAt: new Date(0), attemptCount: 1 },
     ])
@@ -586,7 +590,7 @@ describe('bounded intent recovery', () => {
       stripeSubscriptionId: 'sub',
       initialInvoiceId: 'in',
     })
-    deliver.mockRejectedValue(new Error('Provider unavailable'))
+    deliver.mockRejectedValue(falla)
     await reconcileHybridBatch()
     expect(prismaMock.hybridPurchase.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: 10, orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }] }),

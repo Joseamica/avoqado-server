@@ -15,6 +15,7 @@ import {
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { hybridOfferDefinition } from './hybridOffer.schema'
+import { problemaDePago } from './launchCampaignEnums'
 import { previewHybridOffer } from './hybridOffer.service'
 
 export const hybridContractListQuery = z
@@ -59,7 +60,7 @@ function hybridContractView(
     revision: row.revision,
     pendingFeatureCodes: row.pendingFeatureCodes,
     pendingEffectiveAt: row.pendingEffectiveAt,
-    paymentIssue: row.purchase?.lastIssue ?? null,
+    paymentIssue: problemaDePago(row.purchase?.lastIssue),
   }
 }
 

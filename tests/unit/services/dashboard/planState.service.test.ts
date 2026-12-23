@@ -1342,6 +1342,29 @@ describe('E9 · Tu plan con la tarjeta guardada', () => {
       })
     })
 
+    // `lastIssue` guarda cualquier falla del conciliador (un corte de Stripe): sólo una devolución o disputa es un problema de pago.
+    it.each([
+      ['HYBRID_PAYMENT_REVERSED', 'HYBRID_PAYMENT_REVERSED'],
+      ['HYBRID_TRANSFER_REVERSED', 'HYBRID_TRANSFER_REVERSED'],
+      ['HYBRID_RECONCILIATION_PENDING', null],
+      ['HYBRID_PROVIDER_UNKNOWN', null],
+      ['ECONNRESET', null],
+      [null, null],
+    ])('paymentIssue con lastIssue %s → %s', async (lastIssue, paymentIssue) => {
+      prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where?: { id?: string } }) =>
+        a.where?.id === HC ? { ...v2Anual, purchase: { lastIssue } } : null) as never)
+      expect((await getPlanState(V, { degradar: true })).origin?.paymentIssue).toBe(paymentIssue)
+    })
+
+    it('tras una falla del conciliador, el bot dice su renovación normal y no una devolución', async () => {
+      prismaMock.hybridContract.findFirst.mockImplementation((async (a: { where?: { id?: string } }) =>
+        a.where?.id === HC ? { ...v2Anual, purchase: { lastIssue: 'HYBRID_RECONCILIATION_PENDING' } } : null) as never)
+      const scope = { venueName: 'Negocio', timezone: 'America/Mexico_City', now: HOY } as DataScope
+      const { text } = renderPlan(scope, await getPlanState(V, { degradar: true }))
+      expect(text).toContain('Se renueva el 4-ene-2027.')
+      expect(text).not.toMatch(/reembolso|disputa/)
+    })
+
     it('un plan LOCAL que manda no cambia su origen (contratoLocal/planLocal lo dicen)', async () => {
       manda(ganador())
       const e = await getPlanState(V, { degradar: true })

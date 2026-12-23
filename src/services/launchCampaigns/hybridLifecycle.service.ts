@@ -406,7 +406,8 @@ export async function reconcileHybridBatch() {
         },
       })
     } catch (error) {
-      const code = error instanceof Error && 'code' in error ? String(error.code) : 'HYBRID_RECONCILIATION_PENDING'
+      // Un corte de Stripe trae `code` indefinido: sin código, como cuando no existe.
+      const code = error instanceof Error && 'code' in error && error.code ? String(error.code) : 'HYBRID_RECONCILIATION_PENDING'
       await prisma.hybridPurchase.update({
         where: { id: row.id },
         data: { lastIssue: code, nextAttemptAt: new Date(Date.now() + Math.min(60, 2 ** Math.min(row.attemptCount, 6)) * 60000) },
