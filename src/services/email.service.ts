@@ -433,7 +433,7 @@ export interface PlanFreeTrialEndingEmailData {
   idempotencyKey?: string
   /**
    * D3: Facturación del negocio, cuando todavía puede quedarse con su plan poniendo la tarjeta (primer cobro al terminar la
-   * prueba). Sin ella (le quedan menos de 3 días), el botón escribe a hola@avoqado.io como antes.
+   * prueba). Sin ella (le quedan menos de 3 días, o ya se abrieron los planes nuevos), el botón escribe a hola@avoqado.io como antes.
    */
   billingUrl?: string
   /**
@@ -600,6 +600,10 @@ export interface SerialAssignmentRequestEmailData extends TerminalOrderEmailData
   esperaDocumentos?: boolean
   /** Ya estaba pagado y se acaban de aprobar sus documentos: ya se puede enviar. */
   documentosAprobados?: boolean
+  /** Documentos aprobados, pero todavía no debe salir (negocio suspendido, cobro en disputa): por qué. */
+  noEnviar?: string
+  /** El negocio todavía no tiene cuenta de cobro: sus papeles van al procesador DESPUÉS de aprobarlos. */
+  sinCuenta?: boolean
 }
 
 interface TpvFeedbackEmailData {
@@ -2651,7 +2655,9 @@ Avoqado Dashboard
    * Send payment confirmation email to customer after a TPV Shop order is paid.
    * Sent to order.contactEmail after the Stripe checkout.session.completed webhook (or SPEI confirmation) flips the order to PAID.
    */
-  async sendTerminalOrderPaymentConfirmed(data: TerminalOrderEmailData & { subirDocumentosUrl?: string }): Promise<boolean> {
+  async sendTerminalOrderPaymentConfirmed(
+    data: TerminalOrderEmailData & { subirDocumentosUrl?: string; subirDocumentosBoton?: string },
+  ): Promise<boolean> {
     const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, items } = data
     const subject = `✅ Pago confirmado ${order.orderNumber}`
@@ -2699,7 +2705,7 @@ Avoqado Dashboard
     </div>
     ${
       h.subirDocumentosUrl
-        ? `<div style="margin-bottom: 24px;"><a href="${h.subirDocumentosUrl}" style="display: inline-block; background: #000; color: #fff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">Activar mis cobros</a></div>`
+        ? `<div style="margin-bottom: 24px;"><a href="${h.subirDocumentosUrl}" style="display: inline-block; background: #000; color: #fff; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">${h.subirDocumentosBoton ?? 'Activar mis cobros'}</a></div>`
         : ''
     }
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
@@ -2728,7 +2734,7 @@ Avoqado Dashboard
       items.map(i => `${i.productName} × ${i.quantity}: ${fmtMx(i.unitPriceCents * i.quantity)}`).join('\n') +
       `\n\nSubtotal: ${fmtMx(order.subtotalCents)}\nIVA (16%): ${fmtMx(order.taxCents)}\nTotal: ${fmtMx(order.totalCents)}\n` +
       (order.stripeReceiptUrl ? `\nRecibo: ${order.stripeReceiptUrl}\n` : '') +
-      `\n${queSigue}\n${data.subirDocumentosUrl ? `Activar mis cobros: ${data.subirDocumentosUrl}\n` : ''}\nAvoqado`
+      `\n${queSigue}\n${data.subirDocumentosUrl ? `${data.subirDocumentosBoton ?? 'Activar mis cobros'}: ${data.subirDocumentosUrl}\n` : ''}\nAvoqado`
 
     return this.sendEmail({ to: order.contactEmail, subject, html, text })
   }
@@ -2746,18 +2752,25 @@ Avoqado Dashboard
     }
 
     const { order, items, serialAssignmentUrl, adminUiUrl, esperaDocumentos } = data
-    // La terminal se paga desde el día 1 y se envía al aprobar los documentos (hz:7ec64f51:D2): el correo dice cuál de los tres casos es.
+    // La terminal se paga desde el día 1 y se envía al aprobar los documentos (hz:7ec64f51:D2): el correo dice en cuál caso va.
     const titulo = esperaDocumentos
       ? 'Pedido pagado: todavía no lo envíes'
-      : data.documentosAprobados
-        ? 'Documentos aprobados: ya puedes enviar la terminal'
-        : 'Pedido pagado: asigna los números de serie'
-    // Una devolución por SPEI se hace desde el banco y no cambia el pedido: aquí se pregunta antes de enviar.
-    const ojoDevolucion = data.documentosAprobados ? ' Si ya le devolviste el dinero, no la envíes.' : ''
-    const queHacer = esperaDocumentos
-      ? 'Este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega otro correo para enviarla. Si no se aprueban, hay que devolverle todo su dinero.'
-      : `Asigna los números de serie de las terminales que vas a enviar. El cliente recibe el aviso solo.${ojoDevolucion}`
-    const subject = `${esperaDocumentos ? '⏳' : '💰'} ${titulo} (${order.orderNumber})`
+      : data.noEnviar
+        ? 'Documentos aprobados, pero todavía no envíes la terminal'
+        : data.documentosAprobados
+          ? 'Documentos aprobados: ya puedes enviar la terminal'
+          : 'Pedido pagado: asigna los números de serie'
+    // Una devolución por SPEI se hace desde el banco y no cambia el pedido: aquí se pregunta antes de enviar. La de tarjeta la dice Stripe.
+    const ojoDevolucion = data.documentosAprobados && order.paymentMethod === 'SPEI' ? ' Si ya le devolviste el dinero, no la envíes.' : ''
+    const ojoCuenta = data.sinCuenta
+      ? ' Todavía no tiene cuenta de cobros: va con el procesador de esa marca (PAX con Blumon, NexGo con AngelPay) y sin ella la terminal no cobra con tarjeta.'
+      : ''
+    const queHacer = data.noEnviar
+      ? data.noEnviar
+      : esperaDocumentos
+        ? 'Este negocio todavía no tiene aprobados sus documentos y no podría cobrar con tarjeta. Al aprobarlos te llega otro correo para enviarla. Si no se aprueban, hay que devolverle todo su dinero.'
+        : `Asigna los números de serie de las terminales que vas a enviar. El cliente recibe el aviso solo.${ojoDevolucion}${ojoCuenta}`
+    const subject = `${esperaDocumentos || data.noEnviar ? '⏳' : '💰'} ${titulo} (${order.orderNumber})`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
     const fmtMx = (cents: number) =>
       `$${(cents / 100).toLocaleString('es-MX', {

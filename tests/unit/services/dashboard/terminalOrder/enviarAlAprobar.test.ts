@@ -7,6 +7,8 @@ jest.mock('@/utils/prismaClient', () => ({
     terminalOrder: { findUnique: jest.fn(), findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     terminal: { findFirst: jest.fn(), createMany: jest.fn() },
     venue: { findUnique: jest.fn() },
+    staffVenue: { findFirst: jest.fn() },
+    moneyAnomaly: { findMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }))
@@ -23,13 +25,21 @@ jest.mock('@/services/email.service', () => ({
 }))
 const cuentaDeCobro = jest.fn()
 jest.mock('@/services/organization-payment-config.service', () => ({ getEffectivePaymentConfig: (...a: unknown[]) => cuentaDeCobro(...a) }))
-const bitacora = jest.fn()
-jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: (...a: unknown[]) => bitacora(...a) }))
+jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
+const intento = jest.fn()
+jest.mock('stripe', () => ({
+  __esModule: true,
+  default: jest.fn(() => ({ paymentIntents: { retrieve: (...a: unknown[]) => intento(...a) } })),
+}))
 
 import prisma from '@/utils/prismaClient'
-import { assignSerials, avisarPagoAprobado, avisarPedidosPorEnviar } from '@/services/dashboard/terminalOrder/terminalOrder.service'
+import {
+  assignSerials,
+  avisarPagoAprobado,
+  avisarPedidosPorEnviar,
+  markShipped,
+} from '@/services/dashboard/terminalOrder/terminalOrder.service'
 import { handleTerminalOrderCheckoutCompleted } from '@/services/stripe-webhooks/terminalOrderCheckoutCompleted.handler'
-import { handleTerminalOrderRefunded } from '@/services/stripe-webhooks/terminalOrderRefunded.handler'
 
 const db = prisma as any
 const PEDIDO: any = {
@@ -39,6 +49,8 @@ const PEDIDO: any = {
   paymentMethod: 'CARD_STRIPE',
   paymentStatus: 'PAID',
   fulfillmentStatus: 'AWAITING_SERIALS',
+  stripePaymentIntentId: 'pi_1',
+  createdById: 'staff_1',
   totalCents: 464_000,
   currency: 'MXN',
   items: [{ id: 'oi_1', brand: 'PAX', model: 'A910S', productName: 'PAX A910S', quantity: 1, unitPriceCents: 400_000 }],
@@ -53,6 +65,9 @@ beforeEach(() => {
   db.terminalOrder.findUnique.mockResolvedValue(PEDIDO)
   db.venue.findUnique.mockResolvedValue({ kycStatus: 'NOT_SUBMITTED', slug: 'mi-negocio' })
   cuentaDeCobro.mockResolvedValue(null)
+  db.moneyAnomaly.findMany.mockResolvedValue([])
+  db.staffVenue.findFirst.mockResolvedValue({ id: 'sv_1' })
+  intento.mockResolvedValue({ status: 'succeeded', latest_charge: { id: 'ch_1', refunded: false, disputed: false } })
   db.$transaction.mockResolvedValue({ ...PEDIDO, fulfillmentStatus: 'SERIALS_ASSIGNED', terminals: [] })
 })
 
@@ -80,6 +95,44 @@ describe('asignar series (lo que hace salir la terminal)', () => {
   })
 })
 
+describe('entre asignar y enviar', () => {
+  const ASIGNADO = { ...PEDIDO, fulfillmentStatus: 'SERIALS_ASSIGNED' }
+  const envio = { orderId: 'ord_1', trackingNumber: 'T1', carrier: 'DHL' }
+  beforeEach(() => {
+    db.venue.findUnique.mockResolvedValue({ kycStatus: 'VERIFIED' })
+    db.terminalOrder.findUnique.mockResolvedValue(ASIGNADO)
+    db.terminalOrder.updateMany.mockResolvedValue({ count: 1 })
+    db.terminalOrder.update.mockResolvedValue({ id: 'ord_1' })
+  })
+
+  it('si se devolvió el dinero, no se marca enviada y el pedido queda cancelado', async () => {
+    intento.mockResolvedValue({ status: 'succeeded', latest_charge: { id: 'ch_1', refunded: true } })
+    await expect(markShipped(envio)).rejects.toThrow(/ya se devolvió/)
+    expect(db.terminalOrder.updateMany.mock.calls[0][0].data).toMatchObject({ paymentStatus: 'REFUNDED', fulfillmentStatus: 'CANCELLED' })
+    expect(db.terminalOrder.update).not.toHaveBeenCalled()
+  })
+
+  it('un pedido ya reembolsado tampoco', async () => {
+    db.terminalOrder.findUnique.mockResolvedValue({ ...ASIGNADO, paymentStatus: 'REFUNDED' })
+    await expect(markShipped(envio)).rejects.toThrow(/no está pagado/)
+  })
+
+  it('dos personas asignan a la vez: la segunda lee que el pedido cambió, no un error de la base', async () => {
+    db.terminalOrder.findUnique.mockResolvedValue(PEDIDO)
+    db.$transaction.mockRejectedValue(Object.assign(new Error('No record was found for an update.'), { code: 'P2025' }))
+    await expect(assignSerials(SERIES)).rejects.toThrow('El pedido cambió mientras lo trabajabas. Ábrelo otra vez para ver cómo quedó.')
+  })
+
+  it('si sigue en pie, sí; y sólo si nadie lo cambió entretanto', async () => {
+    await markShipped(envio)
+    expect(db.terminalOrder.update.mock.calls[0][0].where).toEqual({
+      id: 'ord_1',
+      paymentStatus: 'PAID',
+      fulfillmentStatus: 'SERIALS_ASSIGNED',
+    })
+  })
+})
+
 describe('pago confirmado', () => {
   it('sin documentos aprobados, los dos correos lo dicen', async () => {
     await avisarPagoAprobado(PEDIDO, PEDIDO.items, 'tok')
@@ -87,11 +140,26 @@ describe('pago confirmado', () => {
     expect(pedirSeries.mock.calls[0][0].esperaDocumentos).toBe(true)
   })
 
+  it('a quien compró sin ser dueño ni administrador lo lleva a su pedido: «Activar mis cobros» no le abre', async () => {
+    db.staffVenue.findFirst.mockResolvedValue(null)
+    await avisarPagoAprobado(PEDIDO, PEDIDO.items, 'tok')
+    expect(pagoConfirmado.mock.calls[0][0].subirDocumentosUrl).toMatch(/\/tpv\/orders\/ord_1$/)
+  })
+
   it('con documentos aprobados, como siempre', async () => {
     db.venue.findUnique.mockResolvedValue({ kycStatus: 'VERIFIED', slug: 'mi-negocio' })
     await avisarPagoAprobado(PEDIDO, PEDIDO.items, 'tok')
     expect(pagoConfirmado.mock.calls[0][0].subirDocumentosUrl).toBeUndefined()
     expect(pedirSeries.mock.calls[0][0].esperaDocumentos).toBe(false)
+  })
+
+  it('si compra con los documentos ya aprobados, el equipo sabe si todavía no tiene cuenta de cobro', async () => {
+    db.venue.findUnique.mockResolvedValue({ kycStatus: 'VERIFIED', slug: 'mi-negocio' })
+    await avisarPagoAprobado(PEDIDO, PEDIDO.items, 'tok')
+    expect(pedirSeries.mock.calls[0][0].sinCuenta).toBe(true)
+    cuentaDeCobro.mockResolvedValue({ source: 'venue' })
+    await avisarPagoAprobado(PEDIDO, PEDIDO.items, 'tok')
+    expect(pedirSeries.mock.calls[1][0].sinCuenta).toBe(false)
   })
 
   it('si no se pudo leer el negocio, los correos salen igual (el freno sigue en asignar series)', async () => {
@@ -103,6 +171,39 @@ describe('pago confirmado', () => {
 })
 
 describe('al aprobar los documentos', () => {
+  beforeEach(() => db.venue.findUnique.mockResolvedValue({ kycStatus: 'VERIFIED', status: 'ACTIVE', slug: 'mi-negocio' }))
+
+  it('el correo dice si todavía no tiene cuenta de cobro', async () => {
+    db.terminalOrder.findMany.mockResolvedValue([PEDIDO])
+    await avisarPedidosPorEnviar('v1')
+    expect(pedirSeries.mock.calls[0][0]).toMatchObject({ sinCuenta: true, noEnviar: undefined })
+    cuentaDeCobro.mockResolvedValue({ source: 'venue' })
+    await avisarPedidosPorEnviar('v1')
+    expect(pedirSeries.mock.calls[1][0].sinCuenta).toBe(false)
+  })
+
+  it('negocio suspendido: avisa, pero dice que no la envíe', async () => {
+    db.venue.findUnique.mockResolvedValue({ kycStatus: 'VERIFIED', status: 'SUSPENDED' })
+    db.terminalOrder.findMany.mockResolvedValue([PEDIDO])
+    await avisarPedidosPorEnviar('v1')
+    expect(pedirSeries.mock.calls[0][0].noEnviar).toMatch(/suspendido o cerrado/)
+  })
+
+  it('de uno que ya se devolvió en Stripe no sale correo', async () => {
+    intento.mockResolvedValue({ status: 'succeeded', latest_charge: { id: 'ch_1', refunded: true } })
+    db.terminalOrder.updateMany.mockResolvedValue({ count: 1 })
+    db.terminalOrder.findMany.mockResolvedValue([PEDIDO])
+    await avisarPedidosPorEnviar('v1')
+    expect(pedirSeries).not.toHaveBeenCalled()
+  })
+
+  it('si Stripe no contesta, el correo sale igual (asignar series lo vuelve a preguntar)', async () => {
+    intento.mockRejectedValue(new Error('timeout'))
+    db.terminalOrder.findMany.mockResolvedValue([PEDIDO])
+    await avisarPedidosPorEnviar('v1')
+    expect(pedirSeries).toHaveBeenCalledTimes(1)
+  })
+
   it('avisa al equipo de cada pedido pagado que esperaba, con una liga nueva', async () => {
     db.terminalOrder.findMany.mockResolvedValue([PEDIDO, { ...PEDIDO, id: 'ord_2' }])
     await avisarPedidosPorEnviar('v1')
@@ -124,47 +225,7 @@ describe('al aprobar los documentos', () => {
   })
 })
 
-describe('devolución en Stripe', () => {
-  const cargo = (extra = {}): any => ({
-    id: 'ch_1',
-    refunded: true,
-    payment_intent: 'pi_1',
-    metadata: { terminalOrderId: 'ord_1' },
-    ...extra,
-  })
-
-  it('completa y sin haber salido: el pedido queda reembolsado y cancelado, y ya no se puede asignar', async () => {
-    db.terminalOrder.findFirst.mockResolvedValue(PEDIDO)
-    db.terminalOrder.updateMany.mockResolvedValue({ count: 1 })
-    await handleTerminalOrderRefunded(cargo())
-    expect(db.terminalOrder.updateMany).toHaveBeenCalledWith({
-      where: { id: 'ord_1', paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
-      data: {
-        paymentStatus: 'REFUNDED',
-        fulfillmentStatus: 'CANCELLED',
-        serialAssignmentToken: null,
-        serialAssignmentTokenExpiresAt: null,
-      },
-    })
-    expect(bitacora).toHaveBeenCalledWith(expect.objectContaining({ action: 'PEDIDO_TERMINAL_REEMBOLSADO', entityId: 'ord_1' }))
-  })
-
-  it('si la terminal ya había salido, sólo cambia el pago: el envío sigue contando lo que pasó', async () => {
-    db.terminalOrder.findFirst.mockResolvedValue({ ...PEDIDO, fulfillmentStatus: 'SHIPPED' })
-    db.terminalOrder.updateMany.mockResolvedValue({ count: 1 })
-    await handleTerminalOrderRefunded(cargo())
-    expect(db.terminalOrder.updateMany.mock.calls[0][0].data).toEqual({ paymentStatus: 'REFUNDED' })
-  })
-
-  it('parcial, de otra cosa o repetida: no toca nada', async () => {
-    await handleTerminalOrderRefunded(cargo({ refunded: false }))
-    db.terminalOrder.findFirst.mockResolvedValue(null)
-    await handleTerminalOrderRefunded(cargo({ metadata: {} }))
-    db.terminalOrder.findFirst.mockResolvedValue({ ...PEDIDO, paymentStatus: 'REFUNDED', fulfillmentStatus: 'CANCELLED' })
-    await handleTerminalOrderRefunded(cargo())
-    expect(db.terminalOrder.updateMany).not.toHaveBeenCalled()
-  })
-
+describe('un pedido ya reembolsado', () => {
   it('un «pago completado» repetido no revive un pedido reembolsado', async () => {
     db.terminalOrder.findUnique.mockResolvedValue({ ...PEDIDO, paymentStatus: 'REFUNDED', fulfillmentStatus: 'CANCELLED' })
     await handleTerminalOrderCheckoutCompleted({ id: 'cs_1', payment_intent: 'pi_1', metadata: { terminalOrderId: 'ord_1' } } as any)

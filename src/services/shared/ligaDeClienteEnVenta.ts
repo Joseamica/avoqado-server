@@ -340,11 +340,18 @@ export async function sePuedeQuitarElCliente(
       serviceChargeAmount: true,
       contratoDePrecio: true,
       taxAmount: true,
+      mergedIntoOrderId: true,
     },
   })
   if (!order) return null
-  if (claseDeEstado(order.status) === 'CANCELADA')
-    return { allowed: false, code: 'ORDER_CANCELLED_NO_EDIT', reason: 'Esta venta está cancelada: ya no se le cambia el cliente.' }
+  if (claseDeEstado(order.status) === 'CANCELADA') {
+    const { textoDeCuentaAnulada } = await import('./cuentaCancelada') // ese archivo importa a éste
+    return {
+      allowed: false,
+      code: 'ORDER_CANCELLED_NO_EDIT',
+      reason: textoDeCuentaAnulada(order.mergedIntoOrderId, 'Esta venta está cancelada: ya no se le cambia el cliente.'),
+    }
+  }
   const paid = await ventaYaCobradaBajoCandado(db, venta, order)
   if (!paid?.cobrada) return { allowed: true }
   // Con cliente en la cabecera ya hay dueño: no hace falta buscar el primario.

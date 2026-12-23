@@ -16,6 +16,7 @@ import * as notificationService from '@/services/dashboard/notification.service'
 import { sendKycDocumentsToBlumon } from '@/services/resend.service'
 import { generateBlumonExcel } from '@/services/superadmin/blumonExcelGenerator.service'
 import { logAction } from '../dashboard/activity-log.service'
+import { porQueNoSale } from '../dashboard/terminalOrder/puedeSalir'
 import { avisarPedidosPorEnviar } from '../dashboard/terminalOrder/terminalOrder.service'
 import { videoParaEmpezar } from '@/utils/videosDeAyuda'
 
@@ -786,10 +787,11 @@ export async function notifyVenueOwnerKycApproved(venueId: string, venueName: st
     const listo = `¡Listo! Los documentos de ${venueName} quedaron aprobados.`
     const pedido = await prisma.terminalOrder.findFirst({
       where: { venueId, paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
-      select: { id: true },
       orderBy: { createdAt: 'desc' },
     })
-    if (pedido) {
+    // Devuelto o en disputa no va a salir: no se le promete el envío. Si Stripe no contesta, se le avisa como siempre.
+    const freno = pedido && (await porQueNoSale(pedido).catch(() => null))
+    if (pedido && !freno) {
       return {
         ...base,
         message: `${listo}\n\nYa podemos preparar el envío de tu terminal. Te avisamos cuando salga; mientras te llega, terminamos de abrir tu cuenta de cobros.`,
@@ -797,8 +799,25 @@ export async function notifyVenueOwnerKycApproved(venueId: string, venueName: st
         actionLabel: 'Ver mi pedido',
       }
     }
+    // Eligió SPEI y su pago va en camino: ofrecerle «Comprar mi terminal» lo haría pagar dos veces.
+    const porConfirmar = await prisma.terminalOrder.findFirst({
+      where: { venueId, paymentMethod: 'SPEI', paymentStatus: { in: ['PROOF_UPLOADED', 'AWAITING_PROOF', 'REJECTED'] } },
+      select: { id: true, paymentStatus: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    if (porConfirmar) {
+      return {
+        ...base,
+        message:
+          porConfirmar.paymentStatus === 'PROOF_UPLOADED'
+            ? `${listo}\n\nYa tenemos el comprobante de tu terminal: en cuanto confirmemos tu pago la enviamos. No tienes que pagar otra vez.`
+            : `${listo}\n\nTu pedido de terminal espera tu transferencia. Si ya la hiciste, sube tu comprobante; no pagues otra vez.`,
+        actionUrl: `/venues/${venue.slug}/devices/orders/${porConfirmar.id}`,
+        actionLabel: 'Ver mi pedido',
+      }
+    }
     // Sólo las de cobro: una tableta con el POS no cobra con tarjeta y no quita la oferta.
-    if (await prisma.terminal.count({ where: { venueId, type: 'TPV_ANDROID' } })) {
+    if ((freno && !freno.devuelto) || (await prisma.terminal.count({ where: { venueId, type: 'TPV_ANDROID' } }))) {
       return {
         ...base,
         message: `${listo}\n\nNosotros terminamos de abrir tu cuenta de cobros y te avisamos cuando ya puedas cobrar con tarjeta.`,

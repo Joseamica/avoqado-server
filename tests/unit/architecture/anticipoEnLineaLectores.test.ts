@@ -155,6 +155,7 @@ const LECTORES: Record<string, Decision> = {
   'services/shared/candadosDelLote.ts': 'NO-SUMA: sólo candados por id',
   'services/shared/cobroDelProtocolo.ts': 'NO-SUMA: pertenencia al protocolo y candados por id',
   'services/shared/cuentaCancelada.ts': 'NO-SUMA: busca por llave y cuenta cobros de un folio en línea',
+  'services/shared/cuentaUnida.ts': 'NO-SUMA: busca por llave en qué cuenta quedó un cobro',
   'services/shared/eventosDelCorte.ts': 'NO-SUMA: suma movimientos del cajón; el cobro sólo aporta hora y aparato',
   'services/shared/orderCancelGuard.ts': 'NO-SUMA: ¿la cuenta tiene cobros?',
   'services/shared/paymentShiftClaim.ts': 'NO-SUMA: escritor del turno y candados',

@@ -1,13 +1,15 @@
 // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-import { Prisma, type OrderDiscount, type OrderServiceCharge, type SeparacionDeCuenta } from '@prisma/client'
+import { Prisma, type Order, type OrderDiscount, type OrderServiceCharge, type SeparacionDeCuenta } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import type { CentavosDelCargo } from '@/services/shared/cargoPorRenglones'
 import type { EsperadoDeUnir } from '@/services/shared/lugarEsperado'
 import { aCentavos, comoJson, esParteDePorcentaje, leerReparto, type RepartoDescuento } from '@/services/shared/repartoDescuento'
 import { tomarFilas } from '@/services/shared/usoDelDescuento'
+import { estadoDeLaCuenta } from '@/services/tpv/tarjetaDeLaCuenta'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { huellaDeLaCuentaEnTx } from './huellaDeLaCuenta'
 import { TOPE_DE_FILAS_AL_SEPARAR } from './separacionCuadra'
+import { respuestaGuardada } from './separarEnLaCola'
 
 /**
  * El camino de regreso de «Separar cuenta», sobre la unión de siempre (`mergeOrdersInTransaction`, que tiene los candados):
@@ -29,14 +31,30 @@ export function leerDeshacerSeparacion(valor: unknown): true | undefined {
   throw new BadRequestError('`deshacerSeparacion` mal formado', 'INVALID_PAYLOAD')
 }
 
+/**
+ * El permiso de las cuatro puertas (el POS, la terminal, la cola sin red y el MCP): «Deshacer separación» lo hace quien puede separar;
+ * juntar cuentas sigue pidiendo el suyo (founder, 22-dic-2026, «A»: hz:14c40593:D4). Sólo el `true` exacto lo baja.
+ */
+export const permisoDeUnir = (deshacerSeparacion: unknown) => (deshacerSeparacion === true ? 'orders:update' : 'orders:merge')
+
 /** Los rechazos de «Deshacer» deciden una vez: su recibo queda guardado y la cola no los reintenta. */
 export const RECHAZOS_DE_DESHACER: ReadonlySet<string> = new Set([
   'SEPARACION_NO_ES_ESTA_PAREJA',
   'SEPARACION_YA_DESHECHA',
   'SEPARACION_CAMBIO',
+  'SEPARACION_COBRADA',
 ])
 
-/** Bajo el candado de las dos cuentas: la separación que hizo nacer `origenId` de `destinoId`, si todavía no se deshace. */
+/** Lo que dicen leer la cuenta (`separadaDe`) y deshacer cuando una de las dos ya no está abierta; con las dos abiertas, nada. */
+const YA_NO_SE_DESHACE = {
+  ABIERTA: null,
+  SALDADA: 'La otra cuenta ya se cobró: esta separación ya no se puede deshacer.',
+  ANULADA: 'La otra cuenta ya se cerró: esta separación ya no se puede deshacer.', // cancelada o juntada con otra
+}
+/** Con las dos abiertas, si una tiene un abono. */
+export const SEPARACION_CON_ABONO = 'Una de las dos cuentas ya tiene pagos: cobra lo que falte de cada una por separado.'
+
+/** Bajo el candado de las dos cuentas: la separación que hizo nacer `origenId` de `destinoId`, si no se ha deshecho y las dos siguen abiertas. */
 export async function laParejaSeparadaEnTx(
   tx: TxConReintento,
   venueId: string,
@@ -48,7 +66,37 @@ export async function laParejaSeparadaEnTx(
     throw new ConflictError('Estas dos cuentas no salieron de la misma separación.', 'SEPARACION_NO_ES_ESTA_PAREJA')
   }
   if (separacion.deshechaAt) throw new ConflictError('Esta separación ya se deshizo.', 'SEPARACION_YA_DESHECHA')
+  const cuentas = await tx.order.findMany({
+    where: { id: { in: [destinoId, origenId] }, venueId },
+    select: { status: true, paymentStatus: true },
+    take: 2,
+  })
+  const porQueNo = cuentas.map(c => YA_NO_SE_DESHACE[estadoDeLaCuenta(c)]).find(Boolean)
+  if (porQueNo) throw new ConflictError(porQueNo, 'SEPARACION_COBRADA')
   return separacion
+}
+
+/**
+ * Al leer una cuenta abierta: de cuál salió, si esa separación no se ha deshecho, y por qué ya no se deshace si la original ya no está abierta
+ * o una de las dos tiene un abono (el que la cabecera todavía no refleja, o lo que cambió después, lo contesta deshacer). La llave es para el
+ * aparato que la separó y no recibió la respuesta: sabe que es la suya y no la cobra otra vez (hz:14c40593:D4).
+ */
+export async function separadaDe(
+  db: Pick<Prisma.TransactionClient, 'separacionDeCuenta' | 'order'>,
+  venueId: string,
+  cuenta: Pick<Order, 'id' | 'status' | 'paymentStatus'>,
+): Promise<{ orderId: string; orderNumber: string; newLocalOrderId: string | null; noSePuedeDeshacer: string | null } | null> {
+  if (estadoDeLaCuenta(cuenta) !== 'ABIERTA') return null
+  const suya = await db.separacionDeCuenta.findFirst({
+    where: { newOrderId: cuenta.id, venueId, deshechaAt: null },
+    select: { respuesta: true, newLocalOrderId: true },
+  })
+  if (!suya) return null
+  const { id: orderId, orderNumber } = respuestaGuardada(suya).source
+  const original = await db.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, paymentStatus: true } })
+  const conAbono = [original, cuenta].some(c => c?.paymentStatus === 'PARTIAL')
+  const noSePuedeDeshacer = YA_NO_SE_DESHACE[original ? estadoDeLaCuenta(original) : 'ANULADA'] ?? (conAbono ? SEPARACION_CON_ABONO : null)
+  return { orderId, orderNumber, newLocalOrderId: suya.newLocalOrderId, noSePuedeDeshacer }
 }
 
 type LoDeAntes = {
@@ -58,7 +106,7 @@ type LoDeAntes = {
   /** Las reglas de servicio (`serviceChargeId`) que a la cuenta ya le habían quitado (`reglasDeSusSeparacionesEnTx`). */
   retirados?: string[]
 }
-const loDeAntes = (s: Pick<SeparacionDeCuenta, 'antes'>) => s.antes as unknown as LoDeAntes
+export const loDeAntes = (s: Pick<SeparacionDeCuenta, 'antes'>) => s.antes as unknown as LoDeAntes
 
 /**
  * Las reglas de servicio automático que ya se decidieron en las separaciones (no deshechas) de esta cuenta: las que traía al separarse y las

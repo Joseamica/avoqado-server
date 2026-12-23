@@ -18,6 +18,8 @@ jest.mock('@/services/superadmin/blumonExcelGenerator.service', () => ({
 }))
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn() }))
 const porEnviar = jest.fn()
+const freno = jest.fn()
+jest.mock('@/services/dashboard/terminalOrder/puedeSalir', () => ({ porQueNoSale: (...a: unknown[]) => freno(...a) }))
 jest.mock('@/services/dashboard/terminalOrder/terminalOrder.service', () => ({
   avisarPedidosPorEnviar: (...a: unknown[]) => porEnviar(...a),
 }))
@@ -37,6 +39,7 @@ beforeEach(() => {
   db.staffVenue.findMany.mockResolvedValue([])
   db.terminal.count.mockResolvedValue(0)
   db.terminalOrder.findFirst.mockResolvedValue(null)
+  freno.mockResolvedValue(null)
   db.terminalOrder.findMany.mockResolvedValue([])
 })
 afterEach(() => {
@@ -63,6 +66,32 @@ describe('aprobados', () => {
     const [n] = alDueno()
     expect(n.message).toMatch(/preparar el envío de tu terminal/)
     expect(n).toMatchObject({ actionLabel: 'Ver mi pedido', actionUrl: '/venues/estetica-luna/devices/orders/ord_1' })
+  })
+
+  it.each([
+    ['ya se devolvió', { devuelto: true, motivo: 'x' }, 'Comprar mi terminal'],
+    ['está en disputa', { devuelto: false, motivo: 'x' }, 'Ir a mi panel'],
+  ])('si su pedido %s, no le promete el envío', async (_n, motivo, boton) => {
+    db.terminalOrder.findFirst.mockImplementation(async ({ where }: any) => (where.paymentStatus === 'PAID' ? { id: 'ord_1' } : null))
+    freno.mockResolvedValue(motivo)
+    await approveKyc('v1', 'sa')
+    const [n] = alDueno()
+    expect(n.message).not.toMatch(/preparar el envío/)
+    expect(n.actionLabel).toBe(boton)
+  })
+
+  it.each([
+    ['PROOF_UPLOADED', /Ya tenemos el comprobante/],
+    ['AWAITING_PROOF', /espera tu transferencia/],
+    ['REJECTED', /espera tu transferencia/],
+  ])('si eligió SPEI y su pago va en camino (%s): lo lleva a su pedido, no le vende otra', async (paymentStatus, texto) => {
+    db.terminalOrder.findFirst.mockImplementation(async ({ where }: any) =>
+      where.paymentMethod === 'SPEI' ? { id: 'ord_2', paymentStatus } : null,
+    )
+    await approveKyc('v1', 'sa')
+    const [n] = alDueno()
+    expect(n.message).toMatch(texto)
+    expect(n).toMatchObject({ actionLabel: 'Ver mi pedido', actionUrl: '/venues/estetica-luna/devices/orders/ord_2' })
   })
 
   it('si ya tiene terminal: no le vende otra', async () => {

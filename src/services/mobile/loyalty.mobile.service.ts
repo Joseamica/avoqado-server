@@ -1,4 +1,4 @@
-import { bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import { bloquearCuentaParaEditar, textoDeCuentaAnulada } from '../shared/cuentaCancelada'
 /**
  * Loyalty for the mobile POS ("Recompensas" in the check panel).
  *
@@ -250,11 +250,11 @@ export async function previaDelCanjeEnCuenta(
   const vista = await getCustomerLoyalty(venueId, customerId, orderId)
   const cuenta = await prisma.order.findFirst({
     where: { id: orderId, venueId },
-    select: { status: true, paymentStatus: true, customerId: true },
+    select: { status: true, paymentStatus: true, customerId: true, mergedIntoOrderId: true },
   })
   if (!cuenta) return { ok: false, error: 'Orden no encontrada' }
   if (cuenta.status === 'CANCELLED' || cuenta.status === 'DELETED') {
-    return { ok: false, error: 'Esta venta está cancelada: no se pueden canjear puntos.' }
+    return { ok: false, error: textoDeCuentaAnulada(cuenta.mergedIntoOrderId, 'Esta venta está cancelada: no se pueden canjear puntos.') }
   }
   // D1 (Codex r7 #3): la misma lectura del abono que el canje, no la cabecera: con el abono devuelto vuelve a ofrecerse, y un cobro
   // registrado con la cuenta aún en PENDING ya no se ofrece. Codex r8 #3: ni con la terminal cobrando esa cuenta (el canje lo rechaza).

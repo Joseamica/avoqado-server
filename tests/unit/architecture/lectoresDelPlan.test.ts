@@ -254,8 +254,9 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     porque: 'cortesías y pruebas del plan clásico; lo que contesta sale de getPlanState',
   },
   'services/dashboard/venue.dashboard.service.ts': {
-    usa: { contratos: 1, estado: 2, codigos: 11 },
-    porque: 'compra, conversión de la demo y tarjeta del plan clásico; si ya compró el que aceptó en la demo, lo dice el estado común',
+    usa: { contratos: 2, estado: 2, codigos: 11 },
+    porque:
+      'compra y conversión de la demo; «Predeterminado» cambia la tarjeta de las suscripciones del plan, clásico o nuevo; si ya compró el que aceptó en la demo, lo dice el estado común',
   },
   'services/dashboard/venueFeature.dashboard.service.ts': {
     usa: { clasico: 3, codigos: 4 },
@@ -265,7 +266,9 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/launchCampaigns/hybridBestOffer.ts': { usa: { planTier: 2 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridCampaign.service.ts': { usa: { planTier: 6 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridCoverage.ts': { usa: { contratos: 2, planTier: 6, codigos: 3 }, porque: YA_COBRA },
-  'services/launchCampaigns/hybridDelivery.service.ts': { usa: { contratos: 13, planTier: 1 }, porque: ESCRITOR },
+  // 18: antes de cerrar una compra sin entregar mira si una renovación suya le sigue dando plan (`hybridPaymentPeriod`); no dice qué plan
+  // tiene.
+  'services/launchCampaigns/hybridDelivery.service.ts': { usa: { contratos: 18, planTier: 1 }, porque: ESCRITOR },
   'services/launchCampaigns/hybridFeatureGrid.service.ts': {
     usa: { clasico: 2, contratos: 3, planTier: 4 },
     porque: 'de dónde viene cada función: plan clásico, contrato de campaña o plan nuevo',
@@ -298,14 +301,18 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/launchCampaigns/launchOfferMath.ts': { usa: { planTier: 6 }, porque: CAMPANA },
   'services/liveDemo.service.ts': { usa: { codigos: 1 }, porque: 'una demo nace con un solo plan: prende todo menos PLAN_PRO' },
   'services/onboarding/correosDeLaPrueba.service.ts': { usa: { estado: 2 }, porque: ESTADO_COMUN },
+  'services/moneyCases/facturaPagadaSinEntregar.ts': {
+    usa: { contratos: 2 },
+    porque: 'dinero: sólo el tipo del periodo pagado, no lee la base',
+  },
   'services/onboarding/planActivation.service.ts': { usa: { planTier: 6, codigos: 14 }, porque: ALTA },
   'services/organization-dashboard/venueDuplication.service.ts': {
     usa: { contratos: 1, planTier: 3 },
     porque: 'duplicar una tienda: la copia nace sin el plan nuevo de la modelo',
   },
   'services/planesLibres/avisosDelPlan.service.ts': {
-    usa: { contratos: 6 },
-    porque: 'a quién avisar y por qué compra o cobro; lo que dice el correo sale del estado común',
+    usa: { contratos: 4 },
+    porque: 'a quién avisar y qué compra conciliar antes; lo que dice el correo, también de un cobro que no se hizo, sale del estado común',
   },
   'services/planesLibres/barrido.service.ts': { usa: { contratos: 21 }, porque: DINERO },
   'services/planesLibres/cobroAlVencer/cobrar.service.ts': { usa: { contratos: 12 }, porque: COBRA_AL_VENCER },
@@ -315,8 +322,9 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   },
   'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { usa: { contratos: 24 }, porque: DINERO },
   'services/planesLibres/compraDePlan.service.ts': {
-    usa: { contratos: 4 },
-    porque: 'dinero: qué días ya pagó y con qué versión de la oferta; qué plan manda lo dice el estado común',
+    usa: { contratos: 4, codigos: 1 },
+    porque:
+      'dinero: qué días ya pagó, con qué versión de la oferta y hasta cuándo sigue el que ya tiene; qué plan manda lo dice el estado común',
   },
   'services/planesLibres/conciliadorDelTier.service.ts': {
     usa: { foto: 2, planTier: 6 },

@@ -891,7 +891,10 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   allowed: boolean
   exempt: boolean
   suspendedByCap: SeatCapSuspended
-  /** B4: el tope es de un plan nuevo. Su nombre y el plan que da más lugares (null = ninguno, o no se pudo saber: «Escríbenos»). */
+  /**
+   * B4: el nombre del plan de ese tope y el que da más lugares (null = ninguno, o no se pudo saber: «Escríbenos»). Con un plan nuevo, y en
+   * Gratis si se sabe a cuál subir; si no, no viaja y el panel dice el texto de hoy.
+   */
   limite?: { plan: string; sube: { plan: string; usuarios: number | null } | null }
   /**
    * Cuándo EMPEZÓ esta lectura (reloj del servidor, una sola instancia): toda consulta de abajo ve al menos lo guardado antes de
@@ -924,7 +927,7 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
   const suspendedByCap: SeatCapSuspended = { total: suspendedTotal, people: suspended.map(personaDelAviso) }
   // También con lugares libres: así el panel ya lo tiene cuando alguien llega al límite. Es sólo lo que se muestra: nunca tumba la respuesta.
   const sube =
-    nuevo && cap !== null
+    cap !== null && (nuevo || cap === FREE_TIER_SEAT_CAP)
       ? await planQueSubeElTope(cap, venueId).catch(error => {
           logger.warn('getVenueSeatStatus: no se pudo saber a qué plan subir; el panel no nombra uno', {
             venueId,
@@ -933,7 +936,8 @@ export async function getVenueSeatStatus(venueId: string): Promise<{
           return undefined
         })
       : undefined
-  const limite = nuevo && cap !== null ? { plan: nuevo.planName, sube: sube ?? null } : undefined
+  const plan = nuevo ? nuevo.planName : sube !== undefined && nombreDeGratis(await vigenteV2ParaMostrar())
+  const limite = plan && cap !== null ? { plan, sube: sube ?? null } : undefined
   return { cap, active, pending, current, allowed, exempt, suspendedByCap, ...(limite && { limite }), readAt }
 }
 
