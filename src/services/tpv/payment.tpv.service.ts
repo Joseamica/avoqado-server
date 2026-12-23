@@ -4192,6 +4192,7 @@ export async function recordOrderPayment(
         // S0 (Codex, 13-sep): UN ganador por solicitud POS→terminal, decidido AQUÍ — bajo el candado de la fila, antes
         // de reclamar turno y antes de crear cualquier Payment. Ver `arbitrarRegistroDeSolicitud`.
         let ligarSolicitud = false
+        let solicitudGanada: string | undefined
         if (paymentData.terminalPaymentRequestId) {
           const arbitraje = await arbitrarSinPerderElCobro(tx, {
             requestId: paymentData.terminalPaymentRequestId,
@@ -4221,6 +4222,8 @@ export async function recordOrderPayment(
             })
           }
           ligarSolicitud = arbitraje.kind === 'WINNER'
+          // El efectivo no puede ligarse a la solicitud: con su llave taparía el caso de la tarjeta que sí llegue después.
+          if (arbitraje.kind === 'WINNER' && classicMethod !== 'CASH') solicitudGanada = arbitraje.row.id
         }
         // Codex R4-6: la colisión de referencia (decidida ANTES de la transacción, bajo el candado del candidato) se
         // guarda como evidencia PENDING sobre ESTA venta — nunca como una segunda venta ni como el existente.
@@ -4260,6 +4263,7 @@ export async function recordOrderPayment(
             // 🔴 R11-8: lo que registra la TPV ya se capturó (el banco lo aprobó o el efectivo ya entró): una sesión cerrada por otro
             // canal, en conciliación o con otro intento vivo lo recibe igual (nunca 409). Sólo el cobro NUEVO se rechaza.
             dineroCapturado: paymentData.cobroNuevo !== true,
+            paraElCaso: { cobrado: new Prisma.Decimal(totalAmount).plus(tipAmount), solicitud: solicitudGanada },
           })
         }
 
