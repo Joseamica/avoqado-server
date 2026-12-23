@@ -343,6 +343,12 @@
   "services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceChargesInTransaction": {
     "clase": "AYUDANTE"
   },
+  "services/mobile/separarCuenta/unirPartes.ts#fundirPartesEnTx": {
+    "clase": "AYUDANTE_HISTORICO"
+  },
+  "services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx": {
+    "clase": "AYUDANTE_HISTORICO"
+  },
   "services/onboarding/demoCleanup.service.ts#cleanDemoData": {
     "clase": "EXCEPCION",
     "categoria": "ADMIN",
@@ -382,10 +388,18 @@
     "categoria": "ANULACION",
     "motivo": "S9 (P2-5): parte de la anulación misma de un folio. Sólo la llama devolverCanjesDeVentaAnuladaEnTx, bajo el candado del que anula, y convierte sus filas de beneficio en cortesía del mismo importe, IVA y reparto: tiene que operar sobre la cuenta que se está anulando."
   },
+  "services/shared/cargoPorRenglones.ts#guardarCargoPorRenglonesEnTx": {
+    "clase": "AYUDANTE_HISTORICO"
+  },
   "services/shared/usoDelDescuento.ts#devolverUsosMarcadosEnTx": {
     "clase": "EXCEPCION",
     "categoria": "ANULACION",
     "motivo": "hz:e82938e1:D24: parte de la anulación misma. Con la marca la llama sólo devolverCanjesDeVentaAnuladaEnTx, bajo el candado del que anula, y devuelve el uso que el descuento de cuenta sumó (D19), quitándole la marca a la fila; sin la marca (barrido de vacías) no escribe filas de la cuenta."
+  },
+  "services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx": {
+    "clase": "EXCEPCION",
+    "categoria": "ANULACION",
+    "motivo": "hz:cf2c4372:D4 (T-S): una parte de una aplicación separada sale (su cuenta se anula o se borra, o se quita la fila) y sólo mueve la marca del uso (usoContado / usoDevueltoAlAnular) entre las partes de esa aplicación, con la fila Discount ya tomada; no toca importes, IVA ni reparto de ninguna cuenta."
   },
   "services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx": {
     "clase": "EXCEPCION",

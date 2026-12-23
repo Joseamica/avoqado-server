@@ -155,10 +155,10 @@
       "loops": 0,
       "reason": "Unión completa de Payments o GiftCards por id ASC antes del primer candado; los reingresos no amplían el conjunto (R6)."
     },
-    "src/services/tpv/blumon-webhook.service.ts#attemptPaymentMatch": {
+    "src/services/tpv/blumon-webhook.service.ts#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Una sola sentencia fuera de transacción que aparta UN Payment (FOR NO KEY UPDATE, el mismo nivel que su propio UPDATE) para leer y parchar su processorData; no retiene ni espera otra fila, así que no hay cruce posible (hz:485ef8e6:D1)."
+      "reason": "Una sentencia aparta UN Payment (FOR NO KEY UPDATE, el mismo nivel que su propio UPDATE) para leer y parchar su processorData. Suelta (attemptPaymentMatch, hz:485ef8e6:D1): lo libera al terminar la sentencia. Dentro de la transacción de ligarAvisosDelMotor (hz:4583764e:D3): retiene ese Payment hasta el commit y después sólo aparta la fila de su propio aviso; nadie retiene ese aviso esperando ese Payment, así que no hay cruce posible."
     },
     "src/services/tpv/digitalReceipt.tpv.service.ts#generateDigitalReceipt": {
       "count": 1,
@@ -927,20 +927,15 @@
       "loops": 0,
       "reason": "Un Payment exacto por solicitud; reentrada del registrado en esa misma transacción, o transacción propia por fila."
     },
-    "src/services/tpv/angelpay-webhook.service.ts#reconciliarEventoPendiente#attemptPaymentMatch": {
+    "src/services/tpv/blumon-webhook.service.ts#attemptPaymentMatch#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Homónimo: es el attemptPaymentMatch de AngelPay (mismo nombre que el de Blumon), que no aparta filas; se llama fuera de transacción."
+      "reason": "Fuera de transacción; aparta un solo Payment."
     },
-    "src/services/tpv/blumon-webhook.service.ts#processBlumonPaymentWebhook#attemptPaymentMatch": {
+    "src/services/tpv/avisoDelMotor.ts#ligarAvisosDelMotor#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Fuera de transacción: el llamador no retiene ninguna fila al llamar; attemptPaymentMatch aparta un solo Payment en una sentencia propia (hz:485ef8e6:D1)."
-    },
-    "src/services/tpv/blumon-webhook.service.ts#reconcileBlumonEvent#attemptPaymentMatch": {
-      "count": 1,
-      "loops": 0,
-      "reason": "Fuera de transacción: el llamador no retiene ninguna fila al llamar; attemptPaymentMatch aparta un solo Payment en una sentencia propia (hz:485ef8e6:D1)."
+      "reason": "Cada aviso abre y termina su propia transacción; el bucle externo no conserva filas de avisos anteriores."
     },
     "src/services/tpv/angelpay-webhook.service.ts#recuperarEventosDebilesPorVinculo#reabrirEventosDebiles": {
       "count": 2,

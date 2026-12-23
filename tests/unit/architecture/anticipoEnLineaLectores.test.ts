@@ -68,6 +68,8 @@ const LECTORES: Record<string, Decision> = {
   'services/superadmin/creditAssessment.service.ts': APARTE,
   'services/superadmin/dashboard.service.ts': APARTE,
   'services/tpv/refund.tpv.service.ts': APARTE,
+  'services/reservation/createOrderFromReservation.ts':
+    'IGUAL: lo que falta cobrar de la cuenta de la cita; el anticipo ya pagado baja el saldo (hz:97e5caff:D1)',
   // ── Sin PENDIENTE hoy (cuenta mal y está anotado: la prueba lo deja pasar, pero lo imprime). Los tres que lo fueron, decididos: ──
   // hz:433063d4:D18: los dos leen sólo cuentas con renglón de paquete, y ese renglón nace sólo en un folio de la tienda, que no lleva
   // reserva (el anticipo lo escribe sólo la llegada de SU reserva, y `reasignarCobro` no lo mueve a otra cuenta).
@@ -127,6 +129,8 @@ const LECTORES: Record<string, Decision> = {
   'services/marketing/metaConversions.service.ts': 'NO-SUMA: fecha del primer cobro del negocio (aviso «Primera venta» a Meta)',
   'services/mobile/avisoDeVentaSinRed.ts': 'NO-SUMA: datos del POS de un cobro por id',
   'services/mobile/cortesia-pendiente.mobile.service.ts': 'NO-SUMA: ¿la cuenta ya tiene pagos?',
+  'services/mobile/separarCuenta/huellaDeLaCuenta.ts':
+    'NO-SUMA: sólo cuenta cuántos cobros tiene la cuenta para su huella (Separar cuenta)',
   'services/mobile/stockCountBase.ts': 'NO-SUMA: hora del primer cobro de la venta para fechar el kardex',
   'services/mobile/sync-recovery.mobile.service.ts': 'NO-SUMA: ¿la cuenta tiene pagos?',
   'services/mobile/sync.mobile.service.ts': 'NO-SUMA: ¿el intento ya cobró esta cuenta? (idempotencia por llave)',
@@ -233,6 +237,8 @@ const LECTORES: Record<string, Decision> = {
   'services/inventory/reponerLoQueFalta.ts': 'IGUAL: ¿la venta quedó toda devuelta? para reponer inventario',
   'services/legacy/qrPayments.legacy.service.ts': 'IGUAL: legacy: base vieja de QR',
   'services/mobile/areaTicketV7.mobile.service.ts': 'IGUAL: saldo de UNA cuenta de vales por área',
+  'services/mobile/categoriasDelCorte.service.ts':
+    'IGUAL: ventas por categoría del corte: los mismos cobros que su desglose por método (la fila de abajo), para que sumen lo mismo',
   'services/mobile/cash-drawer.mobile.service.ts':
     'IGUAL: desglose por método del corte del POS: venta por método, como saldo de regalo y crédito de Cambio',
   'services/mobile/end-of-day.mobile.service.ts': 'IGUAL: cierre del día del POS: ventas por método; la venta cuenta el día de la llegada',
@@ -277,7 +283,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/angelpay-webhook.service.ts': 'IGUAL: empareja por llaves de AngelPay y comercio',
   'services/tpv/avisoDeCobroTardio.ts': 'IGUAL: importe por id; repetidos sólo con tarjeta',
   'services/tpv/avisoDelBancoComprobado.ts': 'IGUAL: sólo cobros con tarjeta del comercio',
-  'services/tpv/avisoDelMotor.ts': 'IGUAL: busca por referencia o llave del aviso del banco',
+  'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',
   'services/tpv/merchantRouting.service.ts': 'IGUAL: volumen por comercio; el anticipo no tiene comercio',

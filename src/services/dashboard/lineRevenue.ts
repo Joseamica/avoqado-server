@@ -175,14 +175,16 @@ export function lineBase(item: LineLike): number {
 
 /** Σ of the line's modifiers, times the pieces they were charged for — see `lineModifiersSql`. */
 export function lineModifiers(item: Omit<LineLike, 'id'>): number {
-  const porPieza = (item.modifiers ?? []).reduce((sum, m) => sum + Number(m.price ?? 0) * (m.quantity ?? 1), 0)
-  return porPieza * piezasDelExtra(item, porPieza)
+  return extrasPorPieza(item) * piezasDelExtra(item)
 }
 
-/** Twin of `piezasDelExtraSql`. */
-function piezasDelExtra(item: Omit<LineLike, 'id'>, porPieza: number): number {
+const extrasPorPieza = (item: Pick<LineLike, 'modifiers'>): number =>
+  (item.modifiers ?? []).reduce((sum, m) => sum + Number(m.price ?? 0) * (m.quantity ?? 1), 0)
+
+/** Twin of `piezasDelExtraSql`. Needs ALL the line's extras, also the ones deleted from the menu. */
+export function piezasDelExtra(item: Omit<LineLike, 'id'>): number {
   if (item.originSystem === 'DELIVERY_PLATFORM') return 1
-  const porPiezaDelRenglon = (Number(item.unitPrice ?? 0) + porPieza) * item.quantity
+  const porPiezaDelRenglon = (Number(item.unitPrice ?? 0) + extrasPorPieza(item)) * item.quantity
   return Math.abs(Number(item.total ?? 0) - porPiezaDelRenglon) < 0.005 ? item.quantity : 1
 }
 
