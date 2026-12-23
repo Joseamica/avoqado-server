@@ -85,16 +85,22 @@ export function hybridFundingReader(venueId: string) {
     // ponytail: last 100 movements; persist funded balance lots if long-lived credit cycles exceed this ceiling.
     const response = await stripe.customers.listBalanceTransactions(customerId, { limit: 100 }, options)
     const chronological = [...response.data].reverse()
+    // El uso que una factura hizo del saldo es su `applied_to_invoice`. Lo que falta por menos de $10 Stripe no lo cobra: lo pasa al siguiente
+    // cobro con un `invoice_too_small` positivo. En una renovación va aparte y no gasta el saldo; en la primera factura de una compra es su
+    // único movimiento, con el saldo y el faltante juntos, y entonces el uso es ése (medido en Stripe de prueba).
+    const esUso = (row: Stripe.CustomerBalanceTransaction) =>
+      row.type === 'applied_to_invoice' ||
+      (row.type === 'invoice_too_small' &&
+        row.amount > 0 &&
+        !chronological.some(otro => otro.type === 'applied_to_invoice' && idOf(otro.invoice) === idOf(row.invoice)))
     let last = invoiceId ? -1 : chronological.length - 1
     if (invoiceId)
       chronological.forEach((row, index) => {
-        if (row.type === 'applied_to_invoice' && idOf(row.invoice) === invoiceId) last = index
+        if (esUso(row) && idOf(row.invoice) === invoiceId) last = index
       })
     if (last < 0) throw unverified()
     const rows = chronological.slice(0, last + 1)
-    const firstUse = invoiceId
-      ? rows.findIndex(row => row.type === 'applied_to_invoice' && idOf(row.invoice) === invoiceId)
-      : rows.length - 1
+    const firstUse = invoiceId ? rows.findIndex(row => esUso(row) && idOf(row.invoice) === invoiceId) : rows.length - 1
     // Start at the latest zero/debit balance before this use. Older closed cycles cannot fund it.
     let start = 0
     for (let index = 0; index <= firstUse; index++) if (rows[index].ending_balance - rows[index].amount >= 0) start = index
@@ -118,14 +124,14 @@ export function hybridFundingReader(venueId: string) {
           if (source.disputed) loss = nominal
         }
         lots.push({ nominal, valid: Decimal.max(0, nominal.sub(loss)) })
-      } else if (row.type !== 'invoice_too_small') {
-        // En positivo es lo que Stripe pasa al siguiente cobro (menos de $10): lo apunta antes de aplicar el saldo y no lo gasta.
+      } else if (row.type !== 'invoice_too_small' || esUso(row)) {
+        // El `invoice_too_small` de una renovación no entra: sólo pasa lo que faltó al siguiente cobro.
         let debit = fromStripeAmount(row.amount)
         while (debit.gt(0) && lots.length) {
           const lot = lots[0],
             used = Decimal.min(lot.nominal, debit),
             valid = Decimal.min(lot.valid, used)
-          if (invoiceId && row.type === 'applied_to_invoice' && idOf(row.invoice) === invoiceId) {
+          if (invoiceId && esUso(row) && idOf(row.invoice) === invoiceId) {
             nominalUsed = nominalUsed.add(used)
             validUsed = validUsed.add(valid)
           }

@@ -2121,6 +2121,33 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
     expect((await estadoDelPlan(venueId, new Date())).obligacion).toMatchObject({ estado: 'AL_DIA', stripeSubscriptionId: otra.sub.id })
   }, 60_000)
 
+  // Quedaba pagada en $0 y sin entregar, con «Ya hay una compra pendiente».
+  it('baja de plan, se arrepiente y regresa: su crédito y su saldo cubren todo menos unos centavos; se entrega y queda una sola suscripción viva', async () => {
+    const { venueId, customer, vivas } = await conCliente()
+    /** Medido en Stripe de prueba: en las dos facturas apunta UN movimiento, por su total. En la que regresa trae el saldo y el faltante juntos. */
+    const apuntar = ({ id: invoice, total: amount, ending_balance }: { id: string; total: number; ending_balance: number }) =>
+      mockMovimientos.unshift({ customer, currency: 'mxn', type: 'invoice_too_small', amount, ending_balance, invoice })
+    try {
+      const grande = await comprar(venueId, GRANDE_P6)
+      await expect(grande.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+      const basico = await comprar(venueId, BASICO_P6)
+      apuntar(basico.factura)
+      await expect(basico.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+
+      const otra = await comprar(venueId, GRANDE_P6)
+      apuntar(otra.factura)
+      const falta = (otra.factura.ending_balance / 100).toFixed(2)
+      expect(otra.quote).toMatchObject({ dueNow: '0.00', seSumaAlSiguiente: falta, replaces: [basico.sub.id] })
+      expect(otra.factura).toMatchObject({ status: 'paid', amount_paid: 0, starting_balance: basico.factura.ending_balance })
+      await expect(otra.entregar()).resolves.toMatchObject({ status: 'ACTIVE' })
+      expect((await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: otra.id } })).status).toBe('COMPLETED')
+      expect(vivas()).toEqual([otra.sub.id])
+      expect(await pagoDe(otra.factura)).toMatchObject({ fundedAmount: new Prisma.Decimal('1158.84'), revertidoAt: null })
+    } finally {
+      mockMovimientos = []
+    }
+  }, 60_000)
+
   it('devuelto entero y con la baja programada: lo compra completo, sin crédito, y queda una sola suscripción viva', async () => {
     const { venueId, vivas } = await conCliente()
     const primera = await comprar(venueId, BASICO_P6)

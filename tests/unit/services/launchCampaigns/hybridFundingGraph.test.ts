@@ -66,6 +66,15 @@ function transfer(target: string, source: string, amount: string) {
     },
   })
 }
+/** Un movimiento del saldo del cliente, en centavos; `ending_balance` es el saldo que deja. */
+const mov = (type: string, amount: number, ending_balance: number, de?: string) => ({
+  customer: 'cus',
+  currency: 'mxn',
+  type,
+  amount,
+  ending_balance,
+  ...(de ? { invoice: de } : {}),
+})
 beforeEach(() => {
   invoices.clear()
   paid.clear()
@@ -115,14 +124,6 @@ it('tracks overflow credit into a later invoice while preserving service and unr
 // B4 P6, medido en Stripe de prueba: la renovación de $578.84 con $575.00 a favor. Stripe apunta los $3.84 que no cobra ANTES de aplicar
 // el saldo; no lo gastan.
 describe('una renovación que el saldo a favor no alcanza a cubrir por menos de $10', () => {
-  const mov = (type: string, amount: number, ending_balance: number, de?: string) => ({
-    customer: 'cus',
-    currency: 'mxn',
-    type,
-    amount,
-    ending_balance,
-    ...(de ? { invoice: de } : {}),
-  })
   function renovacion() {
     const r = invoice('renovacion', 57884, 0)
     r.starting_balance = -57500
@@ -164,6 +165,57 @@ describe('una renovación que el saldo a favor no alcanza a cubrir por menos de 
       impaired: true,
       creditLoss: '100.00',
     })
+  })
+})
+// B4 P6, medido en Stripe de prueba: la PRIMERA factura de una compra trae siempre UN solo movimiento. Si lo que falta es menos de $10, es un
+// `invoice_too_small` con el saldo y el faltante juntos; por no leerlo, la compra quedaba pagada en $0 y sin entregar.
+describe('la primera factura de una compra', () => {
+  function primera(saldo: number, total: number, pagado: number, queda: number) {
+    const compra = invoice('compra', total, pagado)
+    compra.starting_balance = saldo
+    compra.ending_balance = queda
+    return compra
+  }
+
+  // En centavos: su saldo al empezar (negativo, a favor), el total y lo que pagó; luego el movimiento: tipo, monto y saldo que deja.
+  it.each<[string, number, number, number, string, number, number]>([
+    ['$3.00 a favor y son $8.00', -300, 800, 0, 'invoice_too_small', 800, 500],
+    ['$8.00 a favor y son $13.00', -800, 1300, 0, 'invoice_too_small', 1300, 500],
+    ['$575.00 a favor y son $578.84', -57500, 57884, 0, 'invoice_too_small', 57884, 384],
+    ['$0.01 a favor y son $10.00', -1, 1000, 0, 'invoice_too_small', 1000, 999],
+    ['sin saldo y son $5.00', 0, 500, 0, 'invoice_too_small', 500, 500],
+    ['debía $3.84 y son $5.00', 384, 500, 0, 'invoice_too_small', 500, 884],
+    ['debía $3.84 y son $8.00: los paga juntos', 384, 800, 1184, 'applied_to_invoice', -384, 0],
+    ['su saldo alcanza y sobra', -2000, 800, 0, 'applied_to_invoice', 800, -1200],
+    ['su saldo alcanza exacto', -800, 800, 0, 'applied_to_invoice', 800, 0],
+    ['paga los $78.84 que faltan', -50000, 57884, 7884, 'applied_to_invoice', 50000, 0],
+    ['paga los $10.00 que faltan', -56884, 57884, 1000, 'applied_to_invoice', 56884, 0],
+  ])('%s: queda cubierta entera', async (_caso, saldo, total, pagado, tipo, monto, queda) => {
+    balance = [...(saldo ? [mov('initial', saldo, saldo)] : []), mov(tipo, monto, queda, 'compra')]
+    expect(await hybridFundingReader('venue').invoice(primera(saldo, total, pagado, queda))).toEqual({
+      funded: (total / 100).toFixed(2),
+      refunded: '0.00',
+      disputed: false,
+      impaired: false,
+      creditLoss: '0.00',
+    })
+  })
+
+  it('si la compra que dejó ese saldo se devolvió después, queda sin cubrir en lo que perdió', async () => {
+    invoice('origen', 135000)
+    const anterior = invoice('anterior', -57500)
+    anterior.ending_balance = -57500
+    transfer('anterior', 'origen', '675.00')
+    balance = [
+      mov('applied_to_invoice', 500, 0, 'vieja'), // De un saldo que empezó antes de los 100 movimientos que da Stripe: no la paga.
+      mov('invoice_too_small', -57500, -57500, 'anterior'),
+      mov('invoice_too_small', 57884, 384, 'compra'),
+      mov('applied_to_invoice', -384, 0, 'siguiente'), // Su renovación ya cobró lo que faltó.
+    ]
+    const compra = primera(-57500, 57884, 0, 384)
+    expect(await hybridFundingReader('venue').invoice(compra)).toMatchObject({ funded: '578.84', impaired: false })
+    paid.get('origen')![0].payment.charge.amount_refunded = 20000
+    expect(await hybridFundingReader('venue').invoice(compra)).toMatchObject({ funded: '478.84', impaired: true, creditLoss: '100.00' })
   })
 })
 it('rejects cross-tenant, cyclic, and incomplete balance evidence rather than manufacturing funding', async () => {
