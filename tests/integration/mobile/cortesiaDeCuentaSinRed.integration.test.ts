@@ -2,18 +2,20 @@
  * Permisos 4e-5 (hz:1c2e2347:D7) · DINERO, contra PostgreSQL real: «Cortesía en la cuenta» dada sin internet (`COMP_ORDER`) por quien tiene
  * el permiso. Sube horas después con los renglones que veía la tableta (`baseItemIds`, cada uno por su id o por la llave con que lo envió sin
  * red) y regala sólo ésos: lo que otra caja agregó mientras tanto se cobra. Si ya había entrado y sólo se perdió la respuesta, es un hecho
- * (ACKED) y no escribe nada; si no se puede probar, queda por revisar. Una app sin la lista regala todo, como siempre.
+ * (ACKED) y no escribe nada; si no se puede probar, queda por revisar. Si separaron la cuenta y algo de la lista se debe en la otra, tampoco
+ * escribe: no se regala sólo una parte, como la cortesía del catálogo. Una app sin la lista regala todo, como siempre.
  */
 import { randomUUID } from 'crypto'
 import prisma from '@/utils/prismaClient'
 import { compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
-import { mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { cancelOrder, mergeOrders, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { processIntents, TOPE_BASE_DE_LA_COLA } from '@/services/mobile/sync.mobile.service'
 import { voidOrderItem } from '@/services/mobile/void-item.mobile.service'
+import { CORTESIA_EN_OTRA_CUENTA } from '@/services/shared/llaveDelDescuentoDeMesa'
 
 jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
 jest.mock('@/services/wallet/notifyPassUpdated.service', () => ({ notifyCustomerPassUpdated: jest.fn() }))
-// La bitácora de verdad: la fila de separar es la que dice si la cuenta se separó.
+// La bitácora de verdad: sin la lista, la fila de separar es la que dice si la cuenta se separó.
 jest.mock('@/services/dashboard/activity-log.service', () => jest.requireActual('@/services/dashboard/activity-log.service'))
 
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
@@ -23,7 +25,7 @@ if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/avoqado_[a-z
 
 const MOTIVO = 'Se equivocó la cocina'
 const YA_NO_ESTAN = 'Los productos de la cortesía ya no están en la cuenta'
-const PRECIOS = { tacos: 100, agua: 50, postre: 90 }
+const PRECIOS = { tacos: 100, agua: 50, postre: 90, salsa: 0 }
 type Platillo = keyof typeof PRECIOS
 
 const nombre = `cortesia-cuenta-${randomUUID()}`
@@ -52,6 +54,7 @@ afterAll(async () => {
   await prisma.order.deleteMany(deAqui)
   await prisma.table.deleteMany(deAqui)
   await prisma.discount.deleteMany(deAqui)
+  await prisma.creditPack.deleteMany(deAqui)
   await prisma.product.deleteMany(deAqui)
   await prisma.menuCategory.deleteMany(deAqui)
   await prisma.staffVenue.deleteMany(deAqui)
@@ -146,11 +149,11 @@ describe('«Cortesía en la cuenta» sin internet · regala sólo lo que vio la 
     expect(await cobra(orderId)).toBe(90)
   })
 
-  /** Por revisar, con el texto de hoy y sin código nuevo; la cuenta no se mueve. */
-  const quedaPorRevisar = async (orderId: string, lista: string[]) => {
-    const antes = await foto(orderId)
-    expect(await encolada(orderId, lista)).toMatchObject({ status: 'REJECTED', errorCode: 'BUSINESS_RULE', message: YA_NO_ESTAN })
-    expect(await foto(orderId)).toEqual(antes)
+  /** Por revisar, sin código nuevo; ni la cuenta ni la que se separó de ella se mueven. */
+  const quedaPorRevisar = async (orderId: string, lista: string[], message = YA_NO_ESTAN, otra = orderId) => {
+    const antes = [await foto(orderId), await foto(otra)]
+    expect(await encolada(orderId, lista)).toMatchObject({ status: 'REJECTED', errorCode: 'BUSINESS_RULE', message })
+    expect([await foto(orderId), await foto(otra)]).toEqual(antes)
   }
 
   it('con la lista y todo ya de cortesía por OTRO motivo: REJECTED, a la vista', async () => {
@@ -167,8 +170,64 @@ describe('«Cortesía en la cuenta» sin internet · regala sólo lo que vio la 
     const [tacos, agua] = renglones
     const otra = await separar(orderId, agua.id)
     await porSuRuta(orderId) // por el mismo motivo, pero ya sin el agua
-    await quedaPorRevisar(orderId, [tacos.id, agua.llave])
+    await quedaPorRevisar(orderId, [tacos.id, agua.llave], CORTESIA_EN_OTRA_CUENTA, otra)
     expect([await regalados(otra), await cobra(otra)]).toEqual([[], 50])
+  })
+
+  it('🔴 los tacos por regalar y el agua ya en otra cuenta: REJECTED, no se regala sólo una parte', async () => {
+    const { orderId, renglones } = await mesaCon('tacos', 'agua')
+    const [tacos, agua] = renglones
+    const otra = await separar(orderId, agua.id)
+    await quedaPorRevisar(orderId, [tacos.id, agua.llave], CORTESIA_EN_OTRA_CUENTA, otra)
+    expect([await cobra(orderId), await cobra(otra)]).toEqual([100, 50])
+  })
+
+  it('la cortesía ya había entrado y después separaron un renglón ya regalado: ACKED, nada se escribe', async () => {
+    const { orderId, renglones } = await mesaCon('tacos', 'agua')
+    const [tacos, agua] = renglones
+    await porSuRuta(orderId)
+    const otra = await separar(orderId, agua.id)
+    const antes = [await foto(orderId), await foto(otra)]
+
+    expect(await encolada(orderId, [tacos.id, agua.llave])).toMatchObject({ status: 'ACKED' })
+
+    expect([await foto(orderId), await foto(otra)]).toEqual(antes)
+    expect([await regalados(otra), await cobra(otra)]).toEqual([[agua.id], 0])
+  })
+
+  it('separaron el agua y deshicieron la separación antes de que subiera la cortesía: se regala todo', async () => {
+    const { orderId, renglones } = await mesaCon('tacos', 'agua')
+    const [tacos, agua] = renglones
+    const otra = await separar(orderId, agua.id)
+    await mergeOrders(venueId!, orderId, otra, staffId, { porCuenta: true, deshacerSeparacion: true })
+
+    expect(await encolada(orderId, [tacos.id, agua.llave])).toMatchObject({ status: 'ACKED' })
+
+    expect([await regalados(orderId), await cobra(orderId)]).toEqual([[tacos.id, agua.id].sort(), 0])
+  })
+
+  it.each<[string, Platillo, (otra: string, itemId: string) => Promise<unknown>]>([
+    ['esa cuenta ya se canceló', 'agua', otra => cancelOrder(venueId!, otra, 'Se fueron', staffId)],
+    [
+      'es un paquete de clases',
+      'agua',
+      async (_otra, itemId) => {
+        const { id: creditPackId } = await prisma.creditPack.create({ data: { venueId: venueId!, name: 'Diez clases', price: 50 } })
+        await prisma.orderItem.update({ where: { id: itemId }, data: { creditPackId } })
+      },
+    ],
+    ['vale $0', 'salsa', async () => undefined],
+  ])('lo que pasó a otra cuenta no frena si ahí no se debe: %s', async (_caso, platillo, prepara) => {
+    const { orderId, renglones } = await mesaCon('tacos', platillo)
+    const [tacos, aparte] = renglones
+    const otra = await separar(orderId, aparte.id)
+    await prepara(otra, aparte.id)
+    const antes = await foto(otra)
+
+    expect(await encolada(orderId, [tacos.id, aparte.llave])).toMatchObject({ status: 'ACKED' })
+
+    expect([await regalados(orderId), await cobra(orderId)]).toEqual([[tacos.id], 0])
+    expect(await foto(otra)).toEqual(antes)
   })
 
   it('la cuenta se había separado antes y todos los de la lista siguen aquí, ya de cortesía por este motivo: ACKED', async () => {
