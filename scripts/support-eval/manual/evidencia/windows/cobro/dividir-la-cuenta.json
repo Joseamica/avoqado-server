@@ -1,25 +1,25 @@
 {
   "pagina": "windows/cobro/dividir-la-cuenta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "64c05b18b94c069f5d3afa42fd8fb12fa4db7f42",
+  "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622",
   "version": "2.25.41-escritorio",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 324,
+      "linea": 323,
       "cita": "contentDescription = \"Opciones de sección\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 339,
+      "linea": 338,
       "cita": "Text(\"Dividir cuenta\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 629,
+      "linea": 652,
       "cita": "text = \"Dividir importe\","
     },
     {
@@ -73,20 +73,20 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2496,
+      "linea": 2553,
       "cita": "val cobro = cartViewModel.aplicarCobroConfirmado("
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3199,
+      "linea": 3417,
       "cita": "addCustomAmount(name = \"Saldo pendiente\", amountCents = remainingBalanceCents)"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3178,
-      "cita": "paidItemIds.forEach { removeItem(it) }"
+      "linea": 3395,
+      "cita": ".forEach { removeItem(it) }"
     }
   ],
   "permisos": [
@@ -106,34 +106,44 @@
     {
       "afirmacion": "Fuera de Mesas, el «⋯ Dividir cuenta» sin conexión se detiene con DIVIDIR_SIN_CONEXION",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1090
+      "linea": 1145
     },
     {
       "afirmacion": "«Dividir importe» también se detiene sin conexión",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2643
+      "linea": 2702
     },
     {
       "afirmacion": "Texto «Dividir necesita conexión con Avoqado…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 809
+      "linea": 847
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: «Por producto» sólo con más de un renglón",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2719
+      "linea": 2778
     },
     {
       "ruta": "Problema: con membresía no se divide",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1088
+      "linea": 1143
     },
     {
       "ruta": "Problema: texto de la membresía",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2950
+      "linea": 3018
+    },
+    {
+      "ruta": "Problema (desde la 2.25.86): la comanda sale completa con el primer cobro y lo que queda no se manda otra vez",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 3400
+    },
+    {
+      "ruta": "Problema (desde la 2.25.86): en el siguiente cobro sólo va a cocina lo agregado o lo que cambió de nota",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 10130
     }
   ],
   "aparato": {

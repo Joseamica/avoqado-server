@@ -1,19 +1,19 @@
 {
   "pagina": "android/mesas/tiempos-cocina-y-liberar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "67fe77a03279e229499295507baa8e05ed5e8093",
-  "version": "2.25.85",
+  "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622",
+  "version": "2.25.86",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 839,
+      "linea": 837,
       "cita": "label = \"Servicio y entregas\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/PreparationServiceSheet.kt",
-      "linea": 309,
+      "linea": 321,
       "cita": "label = { Text(\"En servicio\") }"
     },
     {
@@ -37,13 +37,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 329,
+      "linea": 331,
       "cita": "preparationRepository?.refreshCapabilities(it)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 846,
+      "linea": 844,
       "cita": "label = \"Pantalla de cocina\","
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 641,
+      "linea": 658,
       "cita": "repository.act(venueId, listOf(row), action, quantity, from, reason, withPaper = false, fromKitchen = true)"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 1054,
+      "linea": 1073,
       "cita": "kdsRepository.recall(id, terminadaEn)"
     },
     {
@@ -103,7 +103,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1127,
+      "linea": 1126,
       "cita": "text = if (perProduct) \"Ver preparación y liberar\" else \"¡MARCHAR!\","
     },
     {
@@ -117,7 +117,7 @@
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/KitchenPreparationRepository.kt",
-      "linea": 149
+      "linea": 150
     },
     {
       "permiso": "orders:read",
@@ -136,7 +136,7 @@
     {
       "afirmacion": "Preparar, Marcar listo y Liberar se guardan en la tablet antes de la red (cola KDS_ITEM_PROGRESS)",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/KitchenPreparationRepository.kt",
-      "linea": 544
+      "linea": 545
     },
     {
       "afirmacion": "La comanda sale de la pantalla con lo que la tablet guardó (proyección local)",
@@ -156,7 +156,7 @@
     {
       "afirmacion": "Sin respuesta de la pantalla ni del servidor, la liberación espera el «sí» hasta un tope y luego, si la estación no tiene impresora, dice «Esa estación no tiene impresora…»; con el servidor al día y sólo estaciones de pantalla, sin papel ni aviso (D16)",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt",
-      "linea": 386
+      "linea": 394
     },
     {
       "afirmacion": "El texto del aviso de una estación sin impresora",
@@ -176,22 +176,22 @@
     {
       "afirmacion": "Desde la 2.25.85: al liberar sin impresora, «Su pantalla no contesta…» hasta que su pantalla la enseña",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt",
-      "linea": 396
+      "linea": 409
     },
     {
       "afirmacion": "Desde la 2.25.85: al leer la cuenta se guarda su preparación, y lo mandado con internet se libera sin él",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/KitchenPreparationRepository.kt",
-      "linea": 321
+      "linea": 322
     },
     {
       "afirmacion": "Desde la 2.25.85: liberar no cuenta como cambio sin sincronizar, así que no impide cobrar la mesa",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
-      "linea": 1138
+      "linea": 1147
     },
     {
       "afirmacion": "Caja que nunca abrió la cuenta con internet: «La cuenta todavía no se puede leer del servidor…»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1883
+      "linea": 1886
     },
     {
       "afirmacion": "«Avance de cocina» en Operaciones por revisar",
@@ -226,7 +226,7 @@
     {
       "afirmacion": "*Liberar y cobrar* en gris mientras «La ronda se está confirmando. Espera un momento.»",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/KitchenPreparationRepository.kt",
-      "linea": 157
+      "linea": 158
     },
     {
       "afirmacion": "Desde la 2.25.85: el aviso al cobrar sale sin internet con lo que ese aparato tiene guardado",
@@ -234,7 +234,23 @@
       "linea": 66
     }
   ],
-  "rutas": [],
+  "rutas": [
+    {
+      "ruta": "Problema (desde la 2.25.86): «Falta en …» nombra sólo la estación que no salió y se guarda sólo lo que falta",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt",
+      "linea": 410
+    },
+    {
+      "ruta": "Problema (desde la 2.25.86): *Reimprimir* lee otra vez las impresoras del panel antes de imprimir",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/data/PreparationDeliveryService.kt",
+      "linea": 139
+    },
+    {
+      "ruta": "Problema: los botones *Reimprimir ticket* y *Ya avisé a cocina*",
+      "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/PreparationServiceSheet.kt",
+      "linea": 347
+    }
+  ],
   "aparato": {
     "estado": "NO PROBADO EN APARATO",
     "fotos": [],
