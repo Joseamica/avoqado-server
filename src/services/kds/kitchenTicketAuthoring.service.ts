@@ -103,8 +103,8 @@ export async function authorKitchenTickets(params: {
     return { ticketIds: [] }
   }
   const hadDisplay = await cocinaEnPantalla(venueId)
-  // Si su armado falló y la arma otro pago o el barrido, su hora sigue siendo la del primero. Con un solo pago no se mira: ya trae la hora
-  // del toque, y la que guarda el pago es la del reloj del aparato, que puede ir corrido.
+  // Si su armado falló y la arma otro pago, su hora sigue siendo la del primero. Con un solo pago no se mira: trae la hora del toque o, si la
+  // rescata el barrido, la de su marca (cuándo llegó al servidor); la que guarda el pago es la del reloj del aparato, que puede ir corrido.
   const enPartes = seCocinaConElPrimerPago(order) && order.payments.length === 2
   const primerPago = enPartes ? (order.payments[0].clientCreatedAt ?? order.payments[0].createdAt) : null
 
