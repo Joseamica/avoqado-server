@@ -12,6 +12,7 @@ import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CreditPurchaseStatus, Prisma } from '@prisma/client'
 import AppError from '@/errors/AppError'
 import { cambiarVencimiento } from '@/services/credits/cambiarVencimiento'
+import { OTRAS_NOMBRES } from '@/services/credits/coberturaDelSaldo'
 import { ultimoMovimiento, yaMovido } from '@/services/credits/llaveDelMovimiento'
 import { formatInTimeZone } from 'date-fns-tz'
 import { es } from 'date-fns/locale'
@@ -296,6 +297,7 @@ export function registerCreditPackTools(server: McpServer, scope: McpScope) {
           remainingQuantity: true,
           unlimited: true,
           product: { select: { name: true } },
+          ...OTRAS_NOMBRES,
           creditPackPurchase: { select: { expiresAt: true, daysFromFirstClass: true, creditPack: { select: { name: true } } } },
         },
       })

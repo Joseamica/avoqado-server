@@ -33,6 +33,7 @@ import {
   conNombreJunto,
   conTodasSusClases,
   listaDeNombres,
+  nombresQueCubre,
   otrasClases,
 } from '@/services/credits/coberturaDelSaldo'
 import { aceptaPaquetes } from '@/services/credits/paqueteVendible'
@@ -703,11 +704,9 @@ async function conLaClaseQuePago<
   const loQuePago = (m: M) => {
     const reserva = reservas.find(r => r.id === reservaQuePago(m))
     if (!reserva) return undefined
-    const { productId, product, alsoCovers } = m.creditItemBalance
-    const deLaCita = productIdsDeLaReserva(reserva)
     const nombres = reserva.classSession
       ? [reserva.classSession.product.name]
-      : [{ productId, product }, ...alsoCovers].filter(c => deLaCita.includes(c.productId)).map(c => c.product.name)
+      : nombresQueCubre(m.creditItemBalance, productIdsDeLaReserva(reserva))
     return { name: listaDeNombres(nombres), startsAt: (reserva.classSession ?? reserva).startsAt.toISOString() }
   }
   return movimientos.map(m => {
@@ -842,6 +841,7 @@ async function canjear(
     where: { id: balanceId },
     include: {
       product: { select: { name: true } },
+      ...OTRAS_NOMBRES,
       creditPackPurchase: {
         select: { id: true, venueId: true, customerId: true, status: true, expiresAt: true },
       },
@@ -935,6 +935,7 @@ async function ajustarSaldo(
     where: { id: balanceId },
     include: {
       product: { select: { name: true } },
+      ...OTRAS_NOMBRES,
       creditPackPurchase: {
         select: { id: true, venueId: true, customerId: true, status: true },
       },

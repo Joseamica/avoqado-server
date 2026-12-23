@@ -51,7 +51,7 @@ const mockUltimo = jest.fn(async () =>
         {
           id: ultimo,
           type: 'REDEEM',
-          creditItemBalance: { id: 'A' },
+          creditItemBalance: { id: 'A', product: { name: 'Yoga' } },
           reservationId: null,
           reservation: null,
           quantity: -1,

@@ -10,6 +10,7 @@ import {
   cubreElProducto,
   listaDeNombres,
   nombreJunto,
+  nombresQueCubre,
   otrasClases,
 } from '@/services/credits/coberturaDelSaldo'
 import { aceptaPaquetes, clasesQueNoAceptanPaquetes, seVendeEnLinea } from '@/services/credits/paqueteVendible'
@@ -61,6 +62,12 @@ describe('D5 · un renglón o un saldo para varias clases', () => {
         alsoCovers: [{ product: { name: 'Vinyasa' } }, { product: { name: 'Hatha' } }],
       }),
     ).toEqual({ id: 's', product: { id: 'y', name: 'Hatha, Vinyasa o Yin' } }))
+
+  it('de los servicios de una cita, sólo los que cubre el saldo que la pagó', () => {
+    expect(nombresQueCubre(saldo, ['h', 'otro', 'y'])).toEqual(['Yin', 'Hatha'])
+    expect(nombresQueCubre(saldo, ['otro'])).toEqual([])
+    expect(nombresQueCubre({ productId: 'h', product: { name: 'Hatha' } } as any, ['h'])).toEqual(['Hatha']) // datos simulados de antes
+  })
 
   it('a la ALUMNA, sólo las usables; la foto conserva todas', () => {
     const r = comoSeOfrece(saldo, seVendeEnLinea)
