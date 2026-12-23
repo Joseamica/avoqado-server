@@ -340,7 +340,7 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
               true,
               {},
             )
-            await removeOrderDiscount(venueId, id, d.orderDiscountId, caja())
+            await removeOrderDiscount(venueId, id, d.orderDiscountId!, caja())
           },
           50000,
         ],
