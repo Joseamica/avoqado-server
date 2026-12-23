@@ -9974,7 +9974,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -10036,7 +10036,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/printer/TotalesDelCobro.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/core/receivers/AppUpdateReceiver.kt": [
@@ -10310,7 +10310,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/processor/angelpay/AngelPaySdkGateway.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/data/repository/PaymentQueueRepositoryImpl.kt": [
@@ -10482,7 +10482,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -10600,7 +10600,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPaySuccessContent.kt": [
@@ -10614,7 +10614,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       }
     ],
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/TextosNoSeCobro.kt": [
@@ -10632,7 +10632,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsScreen.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -10646,7 +10646,7 @@
     "avoqado-tpv:app/src/main/java/com/jaac/avoqado_tpv/features/payments/presentation/PaymentsViewModel.kt": [
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/reembolsos/reembolsar-cobro-nexgo",
@@ -10770,7 +10770,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -11224,7 +11224,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/recibos/no-imprime-pax",
@@ -11340,7 +11340,7 @@
       },
       {
         "pagina": "tpv/recibos/imprimir-y-reimprimir-recibo",
-        "sourceRef": "b5392584412bd537325ac8bef1d96402f63eefa8"
+        "sourceRef": "599df63773ea8936d3aa942c554f068ef78ee046"
       },
       {
         "pagina": "tpv/reportes/ver-reporte-del-dia",
