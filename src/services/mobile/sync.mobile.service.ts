@@ -73,6 +73,7 @@ import {
   type CerrarRechazo,
 } from './separarCuenta/separarEnLaCola'
 import type { OperationReply } from './http-operation.mobile.service'
+import { autorizadoACobrarAjena } from './cobrarMesaAjena'
 import { gastarPinDeLaColaEnTx, pinDeLaCola, type PinDeLaCola } from './pinDeLaCola'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
@@ -2742,7 +2743,12 @@ async function applyPayCash(
   })
   // R5-2: «ya cobrado» = un COBRO COMPLETADO de esta orden (no un intento fallido ni una devolución con esa llave).
   const yaCobrado = !!pagoDeLaLlave && esCobroCompletadoDeLaOrden(pagoDeLaLlave, orderId)
-  const mesaAjena = await mesaAjenaDe(venueId, staffId, orderId, PAYMENT_OWNERSHIP_OVERRIDES)
+  // Permisos 4e-5 (hz:1c2e2347:D7): con el PIN del gerente para ESTA cuenta y ESTA persona, como si la mesa no fuera ajena: sin marca ni
+  // rastro, y el $0 la cierra. Se busca con la cuenta ya resuelta: si la juntaron con otra antes de subir, el PIN nombra la primera y el
+  // cobro queda con la marca de siempre.
+  const conPin = () => autorizadoACobrarAjena({ venueId, orderId, staffId })
+  const ajena = await mesaAjenaDe(venueId, staffId, orderId, PAYMENT_OWNERSHIP_OVERRIDES)
+  const mesaAjena = ajena && !(await conPin()) ? ajena : null
   const hayDinero = hayDineroQueSeGuarda(amountCents, tipCents)
   // 🔴 R3-1 (Codex r2, P2): $0 + $0 NO es dinero capturado (cerraría la mesa de otro sin un peso): conserva el rechazo de antes.
   // R4-4: medido como se guarda (centavos enteros): una fracción de centavo es $0.
@@ -2758,7 +2764,8 @@ async function applyPayCash(
     ? {
         propiedadDeMesa: {
           userId: staffId,
-          puedeCobrarAjena: () => staffCanManageAllTables(staffId, venueId, undefined, undefined, PAYMENT_OWNERSHIP_OVERRIDES),
+          puedeCobrarAjena: async () =>
+            (await staffCanManageAllTables(staffId, venueId, undefined, undefined, PAYMENT_OWNERSHIP_OVERRIDES)) || conPin(),
         },
       }
     : {}

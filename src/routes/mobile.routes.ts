@@ -1187,7 +1187,8 @@ router.post(
   // aviso exige el permiso justo detrás), y ANTES de validar
   // el cuerpo: esta ruta no tiene `validateRequest`, pero si se le pone uno reemplazaría el cuerpo y borraría `cajaDelCobro`.
   cajaDelCobroDelCuerpo,
-  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true }),
+  // Permisos 4e-5 (hz:1c2e2347:D7): el PIN del gerente para cobrar ESTA mesa ajena sólo vale aquí y en `/pay-gift-card`.
+  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true, pinDeMesaAjena: true }),
   orderMobileController.payCash,
 )
 
@@ -2220,7 +2221,7 @@ router.post(
   validateRequest(giftCardMobileSchemas.payGiftCardSchema),
   checkPermission('giftCards:redeem'),
   ...giftCardPayFailureRateLimiters,
-  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES),
+  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { pinDeMesaAjena: true }),
   giftCardMobileController.payWithBalance,
 )
 // S2b (Q58, Q61): una venta de mostrador nace y se cobra con saldo en UNA transacción. Crear la cuenta es crear una venta

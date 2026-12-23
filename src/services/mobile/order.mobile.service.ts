@@ -6664,7 +6664,7 @@ export interface CashPaymentInput {
    * 🔴 R6-3 (Codex r5 #3): la propiedad de mesa estaba encendida cuando se autorizó la petición. El middleware (o el reducer) la revisó
    * ANTES del candado; si la cuenta cambia de dueño en esa ventana (una reasignación usa el mismo candado de la orden), el cobro la
    * vuelve a revisar bajo el candado con la MISMA regla: `puedeCobrarAjena` = `staffCanManageAllTables` con los overrides de cobro
-   * (`tables:pay-any`/`tables:manage-all`). Marca INTERNA (res.locals o el reducer), nunca el body.
+   * (`tables:pay-any`/`tables:manage-all`) o el PIN del gerente para esa cuenta. Marca INTERNA (res.locals o el reducer), nunca el body.
    */
   propiedadDeMesa?: { userId: string; puedeCobrarAjena: () => Promise<boolean> }
   /**

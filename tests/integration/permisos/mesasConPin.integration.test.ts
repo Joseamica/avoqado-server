@@ -12,11 +12,16 @@
  * cuenta y vale al DARLO, porque la cola puede subir horas después con rondas y efectivo detrás. Se gasta, y `PERMISSION_OVERRIDE_USED` se
  * escribe, en la transacción que abre la cuenta. Asegurar fichas sólo lo revisa.
  *
+ * Cobrar la mesa de otro mesero (`POST …/orders/:orderId/pay`, `…/pay-gift-card` y `PAY_CASH` de la cola), con «Solo el propietario puede
+ * modificar sus mesas» prendido: la app no manda nada; el SERVIDOR busca si a ESA persona le autorizaron ESA cuenta. Vale al DARLA y para
+ * todos los cobros de esa cuenta: aquí no se gasta ni se escribe bitácora (`PERMISSION_OVERRIDE_USED` ya se escribió al dar el PIN).
+ *
  * `logAction` está simulado y no escribe nada (como una bitácora caída): toda fila de esas tres en la base sale de la transacción. Las
  * llaves van escritas a mano, como las arma el POS. «Otra caja» son los servicios de verdad del POS y de la TPV.
  */
 import { randomUUID } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
+import 'express-async-errors' // Como `src/app.ts`: los controladores de tarjetas de regalo no usan try/catch.
 import express, { type NextFunction, type Request, type Response } from 'express'
 import request from 'supertest'
 
@@ -260,7 +265,13 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
   const delPin = (token: string) =>
     prisma.permissionOverride.findUniqueOrThrow({ where: { token }, select: { consumedAt: true, consumedRoute: true } })
 
-  type Accion = 'ORDER_COMPED' | 'ORDER_SERVICE_CHARGE_APPLIED' | 'PERMISSION_OVERRIDE_USED' | 'PERMISSION_DENIED'
+  type Accion =
+    | 'ORDER_COMPED'
+    | 'ORDER_SERVICE_CHARGE_APPLIED'
+    | 'PERMISSION_OVERRIDE_USED'
+    | 'PERMISSION_DENIED'
+    | 'CAPTURED_PAYMENT_ON_FOREIGN_TABLE'
+  const PIN_USADO: Accion = 'PERMISSION_OVERRIDE_USED'
   const bitacoras = (orderId: string, action: Accion = 'ORDER_COMPED') =>
     prisma.activityLog.findMany({
       where: { venueId, entityId: orderId, action },
@@ -313,6 +324,28 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
       aparcada.restaurar()
     }
   }
+
+  const nuevaMesa = async () =>
+    (
+      await prisma.table.create({
+        data: { venueId, number: randomUUID().slice(0, 8), capacity: 4, qrCode: randomUUID() },
+        select: { id: true },
+      })
+    ).id
+
+  // La cola del POS.
+  const CAJA = `caja-${RUN}`
+  let seq = 0
+  const intento = (type: string, payload: Record<string, unknown>) => ({
+    id: randomUUID(),
+    seq: ++seq,
+    type,
+    createdAtLocal: Date.now(),
+    payload,
+  })
+  const subir = (staffId: string, intents: object[]) =>
+    request(pos).post(`/m/venues/${venueId}/sync/intents`).set('x-test-staff', staffId).send({ deviceId: CAJA, intents })
+  const reserva = (id: string) => prisma.posSyncIntent.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: id } } })
 
   describe('«Cortesía en la cuenta»', () => {
     const llaveDe = (orderId: string, version: unknown, centavos: unknown) => `cuenta:cortesia:${orderId}:${version}:${centavos}`
@@ -1476,12 +1509,9 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
   })
 
   describe('«+ Abrir cuenta»', () => {
-    const PIN_USADO: Accion = 'PERMISSION_OVERRIDE_USED'
-    const CAJA = `caja-${RUN}`
     /** Toma rondas y cobra, sin `tables:update`: el POS le pide el PIN para «+ Abrir cuenta». */
     let sinMesasSetId = ''
     let conMesasSetId = ''
-    let seq = 0
 
     beforeAll(async () => {
       const base = ['orders:read', 'orders:create', 'payments:create']
@@ -1492,33 +1522,16 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
     })
 
     const llaveDe = (localOrderId: string) => `mesa:abrir:${localOrderId}`
-    const nuevaMesa = async () =>
-      (
-        await prisma.table.create({
-          data: { venueId, number: randomUUID().slice(0, 8), capacity: 4, qrCode: randomUUID() },
-          select: { id: true },
-        })
-      ).id
     /** Un PIN que el gerente ya tecleó para que `pidio` abra la cuenta `localOrderId`. */
     const pinDeAbrir = (localOrderId: string, pidio: Persona, otro: Partial<Prisma.PermissionOverrideUncheckedCreateInput> = {}) =>
       pin(llaveDe(localOrderId), { permission: 'tables:update', requestedById: pidio.sv, ...otro })
-    const intento = (type: string, payload: Record<string, unknown>) => ({
-      id: randomUUID(),
-      seq: ++seq,
-      type,
-      createdAtLocal: Date.now(),
-      payload,
-    })
     /** Lo que el POS encola al tocar «Abrir cuenta» en una mesa libre. */
     const abrir = async (localOrderId: string, autorizacion?: string) =>
       intento('OPEN_TABLE', { tableId: await nuevaMesa(), covers: 2, localOrderId, ...(autorizacion ? { autorizacion } : {}) })
-    const subir = (staffId: string, intents: object[]) =>
-      request(pos).post(`/m/venues/${venueId}/sync/intents`).set('x-test-staff', staffId).send({ deviceId: CAJA, intents })
     const cuentasEn = (tableId: unknown) =>
       prisma.order.findMany({ where: { venueId, tableId: String(tableId) }, select: { id: true, servedById: true } })
     const mesaDe = (i: { payload: Record<string, unknown> }) =>
       prisma.table.findUniqueOrThrow({ where: { id: String(i.payload.tableId) }, select: { status: true, currentOrderId: true } })
-    const reserva = (id: string) => prisma.posSyncIntent.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: id } } })
     /** El SERVIDOR se cayó hace dos minutos con la reserva abierta. */
     const MARCA = { protocolo: 'huella-v1', retomable: true }
     const reservaAbierta = (i: Awaited<ReturnType<typeof abrir>>, staffId: string) =>
@@ -1957,6 +1970,261 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
         const r = await asegurar(yo.staffId, { autorizacion: 'x', localOrderId: randomUUID() })
         expect([r.status, r.body.error]).toEqual([400, 'Autorización inválida'])
         expect(await fichas()).toBe(0)
+      })
+    })
+  })
+
+  describe('cobrar la mesa de otro mesero', () => {
+    const RASTRO: Accion = 'CAPTURED_PAYMENT_ON_FOREIGN_TABLE'
+    const MESA_AJENA = 'TABLE_OWNED_BY_OTHER'
+    const reglas = (data: { enforceTableOwnership?: boolean; managerPinOverrideEnabled?: boolean }) =>
+      prisma.venueSettings.update({ where: { venueId }, data })
+    beforeAll(() => reglas({ enforceTableOwnership: true }))
+    afterEach(() => reglas({ managerPinOverrideEnabled: true }))
+    afterAll(() => reglas({ enforceTableOwnership: false }))
+
+    /** Una cuenta de `pesos` en una mesa de `mesero`. Quien cobra es `otroMesero`, que de fábrica no trae `tables:pay-any`. */
+    const cuentaEnMesa = async (pesos: number) => {
+      const orderId = await cuenta([{ productId: producto100, price: pesos }])
+      const tableId = await nuevaMesa()
+      await prisma.order.update({ where: { id: orderId }, data: { tableId } })
+      await prisma.table.update({ where: { id: tableId }, data: { status: 'OCCUPIED', currentOrderId: orderId } })
+      return orderId
+    }
+    /** Un PIN que el gerente ya tecleó para que `otroMesero` cobre `orderId`. */
+    const pinDeCobrar = (orderId: string, otro: Partial<Prisma.PermissionOverrideUncheckedCreateInput> = {}) =>
+      pin(`cuenta:cobrar-ajena:${orderId}`, { permission: 'tables:pay-any', requestedById: otroMesero.sv, ...otro })
+    const pagar = (orderId: string, centavos: number, method = 'CASH') =>
+      request(pos)
+        .post(`/m/venues/${venueId}/orders/${orderId}/pay`)
+        .set('x-test-staff', otroMesero.staffId)
+        .send({ amount: centavos, tip: 0, method, idempotencyKey: randomUUID() })
+    const cobroSinRed = (orderId: string, centavos: number) =>
+      intento('PAY_CASH', { orderId, amountCents: centavos, tipCents: 0, method: 'CASH' })
+    const cobros = async (orderId: string) =>
+      (await prisma.payment.findMany({ where: { orderId }, orderBy: { createdAt: 'asc' } })).map(p => [
+        p.amount.toNumber(),
+        p.method,
+        p.processedById,
+      ])
+    const mio = (pesos: number, method = 'CASH') => [pesos, method, otroMesero.staffId]
+    const pagada = async (orderId: string) =>
+      (await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { paymentStatus: true } })).paymentStatus === 'PAID'
+    /** Cobrar no gasta el PIN ni escribe nada por él, y no deja el rastro de una mesa ajena. */
+    const comoSiFueraSuya = async (orderId: string, token: string) => {
+      expect(await delPin(token)).toEqual(SIN_GASTAR)
+      expect(bitacorasDeHoy(orderId, RASTRO)).toHaveLength(0)
+      expect(await bitacoras(orderId, PIN_USADO)).toHaveLength(0)
+      expect(bitacorasDeHoy(orderId, PIN_USADO)).toHaveLength(0)
+    }
+    /** El 403 de hoy, y la cuenta igual. */
+    const rechazaEnVivo = async (orderId: string, centavos: number) => {
+      const antes = await foto(orderId)
+      const r = await pagar(orderId, centavos)
+      expect([r.status, r.body.code, r.body.ownerId]).toEqual([403, MESA_AJENA, mesero.staffId])
+      expect(await cobros(orderId)).toHaveLength(0)
+      expect(await foto(orderId)).toBe(antes)
+    }
+
+    it('en vivo: sin PIN, 403 TABLE_OWNED_BY_OTHER; con PIN, cobra', async () => {
+      const orderId = await cuentaEnMesa(100)
+      await rechazaEnVivo(orderId, 10000)
+
+      const token = await pinDeCobrar(orderId)
+      const r = await pagar(orderId, 10000)
+      expect([r.status, r.body.success]).toEqual([200, true])
+      expect(await cobros(orderId)).toEqual([mio(100)])
+      expect(await pagada(orderId)).toBe(true)
+      await comoSiFueraSuya(orderId, token)
+    })
+
+    it('con tarjeta de regalo: sin PIN, el mismo 403; con PIN, pasa a buscar la tarjeta', async () => {
+      const permissions = ['orders:read', 'payments:create', 'giftCards:redeem']
+      const setId = (await prisma.permissionSet.create({ data: { venueId, name: `Saldo ${RUN}`, permissions } })).id
+      const yo = await persona('WAITER', setId)
+      const orderId = await cuentaEnMesa(100)
+      const conSaldo = () =>
+        request(pos)
+          .post(`/m/venues/${venueId}/orders/${orderId}/pay-gift-card`)
+          .set('x-test-staff', yo.staffId)
+          .send({ amount: 100, idempotencyKey: randomUUID(), proof: { kind: 'CODE', code: 'NOEXISTE1234' } })
+      const sinPin = await conSaldo()
+      expect([sinPin.status, sinPin.body.code]).toEqual([403, MESA_AJENA])
+
+      await pinDeCobrar(orderId, { requestedById: yo.sv })
+      const conPin = await conSaldo()
+      expect([conPin.status, conPin.body.code]).toEqual([404, 'GIFT_CARD_NOT_FOUND'])
+    })
+
+    it('dividido en tres cobros: los tres, con un PIN (el último, sin red y con el PIN ya vencido)', async () => {
+      const orderId = await cuentaEnMesa(300)
+      const token = await pinDeCobrar(orderId)
+      for (const parte of [1, 2]) expect([parte, (await pagar(orderId, 10000)).status]).toEqual([parte, 200])
+      await prisma.permissionOverride.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 60_000) } })
+      const tercero = await subir(otroMesero.staffId, [cobroSinRed(orderId, 10000)])
+      expect(tercero.body.data).toMatchObject([{ status: 'ACKED' }])
+
+      expect(await cobros(orderId)).toEqual([mio(100), mio(100), mio(100)])
+      expect(await pagada(orderId)).toBe(true)
+      await comoSiFueraSuya(orderId, token)
+    })
+
+    describe('vencido, con el interruptor apagado o el gerente dado de baja después: cobra', () => {
+      it.each<[string, (autorizo: Persona, token: string) => Promise<unknown>]>([
+        [
+          'vencido',
+          (_g, token) => prisma.permissionOverride.update({ where: { token }, data: { expiresAt: new Date(Date.now() - 60_000) } }),
+        ],
+        ['con el interruptor apagado', () => reglas({ managerPinOverrideEnabled: false })],
+        [
+          'con el gerente dado de baja',
+          async g => {
+            await prisma.staffVenue.update({ where: { id: g.sv }, data: { active: false } })
+            await prisma.staff.update({ where: { id: g.staffId }, data: { active: false } })
+          },
+        ],
+      ])('%s: efectivo, transferencia y otra forma', async (_que, despues) => {
+        const autorizo = await persona('MANAGER')
+        const orderId = await cuentaEnMesa(300)
+        const token = await pinDeCobrar(orderId, { authorizedById: autorizo.sv })
+        await despues(autorizo, token)
+
+        const formas = ['CASH', 'BANK_TRANSFER', 'OTHER']
+        for (const forma of formas) expect([forma, (await pagar(orderId, 10000, forma)).status]).toEqual([forma, 200])
+        expect(await cobros(orderId)).toEqual(formas.map(forma => mio(100, forma)))
+        expect(await pagada(orderId)).toBe(true)
+        await comoSiFueraSuya(orderId, token)
+      })
+    })
+
+    describe('con el PIN de otra persona, otra cuenta u otro permiso: 403', () => {
+      it.each<[string, (orderId: string) => Promise<unknown>]>([
+        ['de otra persona', orderId => pinDeCobrar(orderId, { requestedById: limitado.sv })],
+        ['que no dice quién lo pidió', orderId => pinDeCobrar(orderId, { requestedById: null })],
+        ['de otra cuenta', async () => pinDeCobrar(await cuentaEnMesa(100))],
+        // La misma llave: quien arma la petición a mano pide el PIN con un permiso que sí le dan.
+        ['de otro permiso', orderId => pinDeCobrar(orderId, { permission: 'orders:update' })],
+        ['de otra sucursal', orderId => pinDeCobrar(orderId, { venueId: OTRA_SUCURSAL })],
+        ['de hace 61 días', orderId => pinDeCobrar(orderId, { createdAt: new Date(Date.now() - 61 * 24 * 60 * 60_000) })],
+        ['suelto', () => pin(null, { permission: 'tables:pay-any', requestedById: otroMesero.sv })],
+      ])('%s', async (_que, darPin) => {
+        const orderId = await cuentaEnMesa(100)
+        await darPin(orderId)
+        await rechazaEnVivo(orderId, 10000)
+      })
+    })
+
+    it('reasignan la cuenta a otro mesero tras el PIN: cobra', async () => {
+      const orderId = await cuentaEnMesa(100)
+      const token = await pinDeCobrar(orderId)
+      await prisma.order.update({ where: { id: orderId }, data: { servedById: limitado.staffId } })
+      expect((await pagar(orderId, 10000)).status).toBe(200)
+      expect(await cobros(orderId)).toEqual([mio(100)])
+      await comoSiFueraSuya(orderId, token)
+    })
+
+    describe('/pay: la mesa cambia de dueño entre el middleware y el candado y el PIN también vale ahí', () => {
+      it.each([
+        ['con PIN', true],
+        ['sin PIN, el 403 de hoy', false],
+      ])('%s', async (_que, conPin) => {
+        const orderId = await cuentaEnMesa(100)
+        // Todavía es suya: el middleware lo deja pasar sin buscar ningún PIN.
+        await prisma.order.update({ where: { id: orderId }, data: { servedById: otroMesero.staffId } })
+        if (conPin) await pinDeCobrar(orderId)
+        const aparcada = aparcarLaSiguienteTransaccion(prisma)
+        try {
+          const laReasignan = enEspera(
+            prisma.$transaction(tx => tx.order.update({ where: { id: orderId }, data: { servedById: mesero.staffId } })),
+          )
+          const pid = await aTiempo(aparcada.pid, 20_000, 'no se pudo reasignar la cuenta')
+          const enviado = enEspera(pagar(orderId, 10000).then(r => r))
+          expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Order"/ })).not.toBeNull()
+          aparcada.soltar()
+          await laReasignan
+          const r = await enviado
+          expect([r.status, r.body.code]).toEqual(conPin ? [200, undefined] : [403, MESA_AJENA])
+        } finally {
+          aparcada.soltar()
+          aparcada.restaurar()
+        }
+        expect(await cobros(orderId)).toEqual(conPin ? [mio(100)] : [])
+        expect(bitacorasDeHoy(orderId, RASTRO)).toHaveLength(0)
+      })
+    })
+
+    it.each([
+      ['con PIN, aunque ya haya vencido: registrado y sin CAPTURED_PAYMENT_ON_FOREIGN_TABLE', true],
+      ['sin PIN: registrado y con él, como hoy', false],
+    ])('por la cola %s', async (_que, conPin) => {
+      const orderId = await cuentaEnMesa(100)
+      const token = conPin ? await pinDeCobrar(orderId, { expiresAt: new Date(Date.now() - 60_000) }) : null
+      const r = await subir(otroMesero.staffId, [cobroSinRed(orderId, 10000)])
+      expect([r.status, r.body.data[0].status]).toEqual([200, 'ACKED'])
+      expect(await cobros(orderId)).toEqual([mio(100)])
+      expect(await pagada(orderId)).toBe(true)
+      if (token) await comoSiFueraSuya(orderId, token)
+      else expect(bitacorasDeHoy(orderId, RASTRO)).toMatchObject([{ staffId: otroMesero.staffId, data: { tableOwnerId: mesero.staffId } }])
+    })
+
+    it('cerrar en $0 una cuenta ajena: con PIN sí, en vivo y por la cola; sin PIN, no', async () => {
+      const enVivo = await cuentaEnMesa(0)
+      const sinRed = await cuentaEnMesa(0)
+      await rechazaEnVivo(enVivo, 0)
+      const rechazado = await subir(otroMesero.staffId, [cobroSinRed(sinRed, 0)])
+      expect(rechazado.body.data).toMatchObject([{ status: 'REJECTED', errorCode: MESA_AJENA }])
+      expect([await pagada(enVivo), await pagada(sinRed)]).toEqual([false, false])
+
+      await pinDeCobrar(enVivo)
+      await pinDeCobrar(sinRed)
+      expect((await pagar(enVivo, 0)).status).toBe(200)
+      const cerrada = await subir(otroMesero.staffId, [cobroSinRed(sinRed, 0)])
+      expect(cerrada.body.data).toMatchObject([{ status: 'ACKED' }])
+      expect([await pagada(enVivo), await pagada(sinRed)]).toEqual([true, true])
+    })
+
+    it('el PIN de cobrar no deja editar la mesa de otro, tampoco por la cola', async () => {
+      const orderId = await cuentaEnMesa(100)
+      await pinDeCobrar(orderId)
+      const antes = await foto(orderId)
+      const ronda = intento('ADD_ITEMS', { orderId, items: [{ productId: producto100, quantity: 1 }] })
+      expect((await subir(otroMesero.staffId, [ronda])).body.data).toMatchObject([{ status: 'REJECTED', errorCode: MESA_AJENA }])
+      expect(await foto(orderId)).toBe(antes)
+    })
+
+    describe('la base falla al buscar el PIN', () => {
+      let espia: jest.SpyInstance | undefined
+      const sinBase = () => {
+        espia = jest
+          .spyOn(prisma.permissionOverride, 'findFirst')
+          .mockRejectedValueOnce(Object.assign(new Error("Can't reach database server"), { code: 'P1001' }))
+      }
+      afterEach(() => espia?.mockRestore())
+
+      it('la base falla al buscar el PIN de un cobro de la cola: RETRY, y al repetir queda registrado una vez', async () => {
+        const orderId = await cuentaEnMesa(100)
+        const token = await pinDeCobrar(orderId)
+        const cobro = cobroSinRed(orderId, 10000)
+        sinBase()
+        const r = await subir(otroMesero.staffId, [cobro])
+        expect([r.status, r.body.data[0].status]).toEqual([200, 'RETRY'])
+        expect(await reserva(cobro.id)).toBeNull()
+        expect(await cobros(orderId)).toHaveLength(0)
+
+        for (const vez of [1, 2]) {
+          const otraVez = await subir(otroMesero.staffId, [cobro])
+          expect([vez, otraVez.body.data[0].status]).toEqual([vez, 'ACKED'])
+        }
+        expect(await cobros(orderId)).toEqual([mio(100)])
+        await comoSiFueraSuya(orderId, token)
+      })
+
+      it('en vivo: 500 y ningún cobro', async () => {
+        const orderId = await cuentaEnMesa(100)
+        await pinDeCobrar(orderId)
+        sinBase()
+        expect((await pagar(orderId, 10000)).status).toBe(500)
+        expect(await cobros(orderId)).toHaveLength(0)
       })
     })
   })

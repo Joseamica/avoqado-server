@@ -68,6 +68,7 @@ jest.mock('@/services/tpv/table.tpv.service', () => ({
   moveOrderToTable: jest.fn(),
   assignOrderWaiter: jest.fn(),
   clearTable: jest.fn(),
+  cadenaDeRondaTardia: jest.fn(),
 }))
 // La normalización es la REAL: el reconocimiento de una ronda ya guardada usa la misma que escribe (hz:5bda0b30:D3, Codex r3 #1).
 jest.mock('@/services/tpv/order.tpv.service', () => ({
@@ -797,6 +798,73 @@ describe('sync.mobile.service processIntents', () => {
     ;(orderMobileService.payCashOrder as jest.Mock).mockResolvedValue({ paymentId: 'pay-7', orderNumber: 'A-7', digitalReceipt: null })
     await processIntents(baseParams([{ id: 'i6a', type: 'PAY_CASH', payload: { orderId: 'order-4', amountCents: 10000 } }]))
     expect((orderMobileService.payCashOrder as jest.Mock).mock.calls[0][2].propiedadDeMesa).toBeUndefined()
+  })
+
+  describe('Permisos 4e-5 (hz:1c2e2347:D7) · PAY_CASH en la mesa de otro mesero con el PIN del gerente', () => {
+    const buscarPin = prisma.permissionOverride.findFirst as jest.Mock
+    const cobro = (id: string, amountCents: number) => ({ id, type: 'PAY_CASH', payload: { orderId: 'order-4', amountCents } })
+
+    beforeEach(() => {
+      ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ tableId: 't1', servedById: 'staff-otro', servedBy: null })
+      ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({ id: 'sv-mesero' })
+      ;(orderMobileService.payCashOrder as jest.Mock).mockResolvedValue({ paymentId: 'pay-pin', orderNumber: 'A-4', digitalReceipt: null })
+      buscarPin.mockReset().mockResolvedValue({ id: 'pin-1' })
+    })
+    afterEach(() => {
+      buscarPin.mockReset()
+      ;(prisma.staffVenue.findFirst as jest.Mock).mockReset()
+    })
+
+    it.each([
+      ['con dinero', 10000],
+      ['de $0', 0],
+    ])('%s: se registra como si la mesa fuera suya, también bajo el candado', async (_que, centavos) => {
+      const acks = await processIntents(baseParams([cobro('i-pin', centavos)]))
+      expect(acks[0]).toMatchObject({ status: 'ACKED', result: { paymentId: 'pay-pin' } })
+      const enviado = (orderMobileService.payCashOrder as jest.Mock).mock.calls[0][2]
+      expect([enviado.mesaAjena, enviado.soloRecuperarPago]).toEqual([undefined, undefined])
+      ;(tableOwnership.staffCanManageAllTables as jest.Mock).mockResolvedValue(false)
+      await expect(enviado.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(true)
+      expect(buscarPin).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            venueId: VENUE,
+            permission: 'tables:pay-any',
+            operationKey: 'cuenta:cobrar-ajena:order-4',
+            requestedById: 'sv-mesero',
+          }),
+        }),
+      )
+    })
+
+    it('su ronda tardía cayó en una cuenta aparte: se busca el PIN de la cuenta que recibe el cobro, no el de la que nombra', async () => {
+      const aparte = { tableId: 't1', servedById: 'staff-otro', servedBy: null, paymentStatus: 'PAID' }
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue(aparte)
+      ;(tableService.cadenaDeRondaTardia as jest.Mock).mockResolvedValueOnce([{ id: 'order-aparte' }])
+      buscarPin.mockImplementation(async ({ where }: any) =>
+        where.operationKey === 'cuenta:cobrar-ajena:order-4' ? { id: 'pin-1' } : null,
+      )
+      await processIntents(baseParams([cobro('i-pin-aparte', 10000)]))
+      expect(orderMobileService.payCashOrder).toHaveBeenCalledWith(
+        VENUE,
+        'order-aparte',
+        expect.objectContaining({ mesaAjena: { ownerId: 'staff-otro', ownerName: 'otro mesero' } }),
+      )
+    })
+
+    it('la mesa propia no paga la consulta', async () => {
+      ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ tableId: 't1', servedById: STAFF, servedBy: null })
+      await processIntents(baseParams([cobro('i-pin-propia', 10000)]))
+      expect(buscarPin).not.toHaveBeenCalled()
+    })
+
+    it('la base falla al buscarlo: RETRY, sin tocar payCashOrder', async () => {
+      buscarPin.mockRejectedValue(Object.assign(new Error('sin base'), { code: 'P1001' }))
+      const acks = await processIntents(baseParams([cobro('i-pin-base', 10000)]))
+      expect(acks[0]).toMatchObject({ status: 'RETRY' })
+      expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+    })
   })
 
   it('PAY_CASH en mesa propia o con override ⇒ sin marca de mesa ajena', async () => {
