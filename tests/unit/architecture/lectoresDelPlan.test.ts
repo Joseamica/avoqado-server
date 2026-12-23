@@ -300,6 +300,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/launchCampaigns/launchCampaignStripe.service.ts': { usa: { planTier: 17, codigos: 2 }, porque: CAMPANA },
   'services/launchCampaigns/launchOfferMath.ts': { usa: { planTier: 6 }, porque: CAMPANA },
   'services/liveDemo.service.ts': { usa: { codigos: 1 }, porque: 'una demo nace con un solo plan: prende todo menos PLAN_PRO' },
+  'services/onboarding/correosDeLaPrueba.service.ts': { usa: { estado: 2 }, porque: ESTADO_COMUN },
   'services/moneyCases/facturaPagadaSinEntregar.ts': {
     usa: { contratos: 2 },
     porque: 'dinero: sólo el tipo del periodo pagado, no lee la base',
