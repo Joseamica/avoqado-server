@@ -64,6 +64,18 @@ describe('D5 · vender un paquete para varias clases (integración, base real)',
     return body.packs ?? body
   }
   const apagar = (id: string, data: Prisma.ProductUpdateInput = { active: false }) => prisma.product.update({ where: { id }, data })
+  /** Abre el pago con lo que se vio en la lista: 200, o el código del rechazo. */
+  const pagar = async (pack: string, version: string) => {
+    const { status, body } = await request(app)
+      .post(`/pagina/${estudio.venue.slug}/${pack}`)
+      .send({
+        phone: '+525512345678',
+        successUrl: 'https://x.test/si',
+        cancelUrl: 'https://x.test/no',
+        shown: { priceCents: 100_000, validityDays: 30, version },
+      })
+    return body.code ?? status
+  }
   /** Así van en `covers`. */
   const conNombre = (...nombres: string[]) =>
     nombres.map(name => ({ id: estudio.clases[name.toLowerCase() as keyof typeof estudio.clases], name, type: 'CLASS' }))
@@ -125,28 +137,17 @@ describe('D5 · vender un paquete para varias clases (integración, base real)',
   it('la version de la lista abre el pago; si la DUEÑA quita una clase, esa version da 409', async () => {
     const pack = await estudio.paquete([{ cubre: seis, quantity: 8 }])
     const enLaLista = async () => (await paquetes(pagina()))[0].version
-    const pagar = async (version: string) => {
-      const { status, body } = await request(app)
-        .post(`/pagina/${estudio.venue.slug}/${pack}`)
-        .send({
-          phone: '+525512345678',
-          successUrl: 'https://x.test/si',
-          cancelUrl: 'https://x.test/no',
-          shown: { priceCents: 100_000, validityDays: 30, version },
-        })
-      return body.code ?? status
-    }
     const conLas6 = await enLaLista()
     expect(conLas6).toEqual(expect.stringMatching(/^[0-9a-f]{16}$/))
-    expect(await pagar(conLas6)).toBe(200)
+    expect(await pagar(pack, conLas6)).toBe(200)
 
     // Apagar una no cambia lo que se compra: ni la versión, ni el pago.
     await apagar(estudio.clases.vinyasa)
     expect(await enLaLista()).toBe(conLas6)
 
     await prisma.creditPackItemProduct.deleteMany({ where: { productId: estudio.clases.yin } })
-    expect(await pagar(conLas6)).toBe('KIOSK_PACK_CHANGED')
-    expect(await pagar(await enLaLista())).toBe(200)
+    expect(await pagar(pack, conLas6)).toBe('KIOSK_PACK_CHANGED')
+    expect(await pagar(pack, await enLaLista())).toBe(200)
   })
 
   it('POS: clasesSinPaquetes [] si queda una, saleProof trae las 6 y el nombre sólo dice las que aceptan paquetes', async () => {
@@ -235,6 +236,7 @@ describe('D5 · vender un paquete para varias clases (integración, base real)',
       expect(sinRenglones.saleProof).toBeNull()
     }
     expect(enLaPagina.body.map((p: any) => 'version' in p)).toEqual([true, false])
+    expect(await pagar(normal, enLaPagina.body[0].version)).toBe(200) // con un Ilimitado y «desde la primera clase»
   })
 
   it('la tienda nombra (`seUsaEnLaTienda`) justo lo que vende: una clase y un producto común, en sus 16 combinaciones', async () => {
