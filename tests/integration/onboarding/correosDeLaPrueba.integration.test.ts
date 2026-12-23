@@ -416,7 +416,7 @@ describe('se detiene por lo que ya hizo', () => {
     const solicitud = await prisma.documentRequest.create({
       data: {
         organizationId: v.orgId,
-        provider: 'x',
+        provider: 'BLUMON',
         entityType: 'PERSONA_FISICA',
         businessName: 'x',
         tokenHash: `d3-${stamp}-${++n}`,
