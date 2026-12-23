@@ -57,10 +57,10 @@ it.each([VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED, VenueStatus.CLOSED]
   },
 )
 
-it('si lo suspenden justo mientras se aprueba, no lo pisa: 409 y nada de bitácora', async () => {
+it('si lo suspenden o alguien más lo aprueba en ese momento, no lo pisa ni lo repite: 409 y nada de bitácora', async () => {
   db.venue.findUnique.mockResolvedValue({ id: 'v1', name: 'Luna', kycStatus: 'IN_REVIEW', status: 'ACTIVE' })
   db.venue.update.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('no', { code: 'P2025', clientVersion: 'x' }))
   await expect(approveKyc('v1', 'sa')).rejects.toMatchObject({ statusCode: 409 })
-  expect(db.venue.update.mock.calls[0][0].where).toEqual({ id: 'v1', status: 'ACTIVE' })
+  expect(db.venue.update.mock.calls[0][0].where).toEqual({ id: 'v1', status: 'ACTIVE', kycStatus: 'IN_REVIEW' })
   expect(logAction).not.toHaveBeenCalled()
 })

@@ -267,17 +267,18 @@ async function sendKycToBlumonAfterApproval(venueId: string, approvedById: strin
 /**
  * Lo que escribe aprobar los documentos, igual con o sin procesador (hz:446f6f48:D1). Un negocio nuevo queda ACTIVE. Uno suspendido o
  * cerrado NO se reactiva: sólo se aprueban sus documentos; reactivarlo es otra decisión, con su propio botón. Se escribe sólo si el
- * estado sigue como se leyó, para no pisar una suspensión que entró mientras tanto.
+ * estado y los documentos siguen como se leyeron: no pisa una suspensión que entró mientras tanto, y dos aprobaciones a la vez dejan una
+ * sola (un asiento, un aviso y un correo al procesador).
  */
 async function guardarDocumentosAprobados(
   db: Prisma.TransactionClient,
-  venue: { id: string; status: VenueStatus },
+  venue: Pick<Venue, 'id' | 'status' | 'kycStatus'>,
   superadminId: string,
 ): Promise<Venue> {
   const ahora = new Date()
   try {
     return await db.venue.update({
-      where: { id: venue.id, status: venue.status },
+      where: { id: venue.id, status: venue.status, kycStatus: venue.kycStatus },
       data: {
         kycStatus: 'VERIFIED',
         kycCompletedAt: ahora,
