@@ -669,6 +669,26 @@ describe('hz:28d26371:D4: la nota relee el descuento con fracción de centavo de
     expect(bueno.discountDecimal).toMatch(/^12\.\d{6}$/)
     expect(checkCreditNoteEligibility(conDescuento(bueno))).toEqual({ eligible: true, reason: null, message: null })
   })
+  it('🔴 la nota de un producto (o de todos) procede aunque el centavo del reparto haya caído en el otro ($85 con 15 % + $280)', () => {
+    const crudos = [incluido(8500, 'Tasa', 0.16, 1275), incluido(28000, 'Tasa', 0.16)]
+    const c = regla.cuadrarConElPac(crudos.map(regla.conceptoDesdeElPayload as any), 35225, { desbloqueado: false })
+    if (!c.ok) throw new Error(c.motivo)
+    const [{ aCents }] = c.ajustes
+    expect(Number.isInteger(aCents)).toBe(false)
+    const entrada = entradaDe([{ ...crudos[0], ...regla.descuentoParaElPac(aCents) }, crudos[1]])
+    expect(entrada.montosPorRenglon.map(m => m.totalCents)).toEqual([7224, 28001]) // el centavo cayó en el que no trae descuento
+    const nota = (...articulos: Array<[string, number]>) => {
+      const l = makeLoaded({ original: makeOriginal({ entrada: entrada as any }) })
+      l.refund.salesRefundCents = articulos.reduce((s, [, cents]) => s + cents, 0)
+      l.refund.processorData = { refundedItems: articulos.map(([orderItemId, amountCents]) => ({ orderItemId, amountCents })) }
+      return checkCreditNoteEligibility(l)
+    }
+    const procede = { eligible: true, reason: null, message: null }
+    expect(nota(['a0', 7225])).toEqual(procede)
+    expect(nota(['a1', 28000])).toEqual(procede)
+    expect(nota(['a0', 7225], ['a1', 28000])).toEqual(procede)
+    expect(nota(['a0', 7226]).reason).toBe('ARTICULO_EXCEDE_LO_FACTURADO') // el margen es de UN centavo
+  })
   it.each(['12.7562131', '12.75.1', 12.75, '20.000000'])(
     '🔴 un `discountDecimal` mal formado o que no es el redondeo de `discountCents` (%s) invalida la entrada',
     discountDecimal => {
