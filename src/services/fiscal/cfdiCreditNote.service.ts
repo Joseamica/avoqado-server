@@ -1357,6 +1357,11 @@ export function checkCreditNoteEligibility(loaded: LoadedRefundForCreditNote): C
             cents(i.unitPriceCents) &&
             cents(i.discountCents) &&
             (i.unitPriceDecimal === undefined || (typeof i.unitPriceDecimal === 'string' && PRECIO_DECIMAL.test(i.unitPriceDecimal))) &&
+            // hz:28d26371:D4: el descuento con fracción de centavo es el que se timbró; `discountCents`, su redondeo.
+            (i.discountDecimal === undefined ||
+              (typeof i.discountDecimal === 'string' &&
+                PRECIO_DECIMAL.test(i.discountDecimal) &&
+                Math.round(new Prisma.Decimal(i.discountDecimal).mul(100).toNumber()) === i.discountCents)) &&
             typeof i.taxIncluded === 'boolean' &&
             Number.isFinite(i.quantity) &&
             i.quantity > 0 &&

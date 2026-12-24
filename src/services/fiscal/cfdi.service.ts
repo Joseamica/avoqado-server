@@ -2761,7 +2761,7 @@ export async function loadOrderForCfdiFromDb(
     if (!cuadre.ok) unsupportedReasons.push(cuadre.motivo)
     else {
       for (const { indice, aCents } of cuadre.ajustes) {
-        conceptos[indice] = { ...conceptos[indice], discountAmount: new Prisma.Decimal(aCents / 100) }
+        conceptos[indice] = { ...conceptos[indice], discountAmount: new Prisma.Decimal(aCents).div(100) }
       }
       // Lo que se guarda es lo que dirá el XML: base neta del descuento, el IVA de cada tasa y el total = lo cobrado. SIEMPRE, aun
       // sin ajustes (ronda final F1, Codex final #1): con IVA aparte el escritor nativo guarda el subtotal BRUTO, y 20000 + 2880 ≠

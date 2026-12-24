@@ -15,6 +15,7 @@ import {
   conceptoValidoAnteElSat,
   cotaDeRedondeoCents, // 🔴 la cota de B3a, firma final: (conceptos, filasD16). C1 la llama por tasa y por documento; no copia su fórmula
   cuadrarConElPac,
+  descuentoParaElPac,
   documentoSegunElPac,
   MOTIVO_CONCEPTO_INVALIDO_ANTE_EL_SAT,
   type AjusteAlCobro,
@@ -368,6 +369,10 @@ export function cuadrarPorTasa(
   return { ok: true, ajustes: ajustes.sort((a, b) => a.indice - b.indice), documento }
 }
 
+/** Un descuento que `cuadrarConElPac` pudo dar: centavos ≥ 0, con hasta 4 decimales (hz:28d26371:D4). */
+const esDescuentoCuadrado = (cents: unknown): cents is number =>
+  typeof cents === 'number' && Math.abs(cents) <= Number.MAX_SAFE_INTEGER && cents >= 0 && new Prisma.Decimal(cents).decimalPlaces() <= 4
+
 export type CuadreDeLaGlobal =
   | { ok: true; items: CfdiItemInput[]; ajustes: AjusteAlCobro[]; montos: ReturnType<typeof montosDesdeDocumento> }
   | { ok: false; motivo: string; montos: ReturnType<typeof montosDesdeDocumento> }
@@ -393,7 +398,7 @@ export function cuadrarLaGlobal(
   const ajustes = c.ajustes.map(a => ({ ...a, indice: mapa[a.indice] }))
   const nuevos = items.map((it, i) => {
     const a = ajustes.find(x => x.indice === i)
-    return a ? { ...it, discountCents: a.aCents } : it
+    return a ? { ...it, ...descuentoParaElPac(a.aCents) } : it
   })
   return { ok: true, items: nuevos, ajustes, montos: montosDesdeDocumento(c.documento) }
 }
@@ -423,10 +428,9 @@ export function aplicarAjustes(
   const nuevos = [...items]
   for (const a of ajustes) {
     const it = items[a.indice]
-    if (!it || vistos.has(a.indice) || conBase(it) || it.discountCents !== a.deCents || !Number.isSafeInteger(a.aCents) || a.aCents < 0)
-      return null
+    if (!it || vistos.has(a.indice) || conBase(it) || it.discountCents !== a.deCents || !esDescuentoCuadrado(a.aCents)) return null
     vistos.add(a.indice)
-    nuevos[a.indice] = { ...it, discountCents: a.aCents }
+    nuevos[a.indice] = { ...it, ...descuentoParaElPac(a.aCents) }
     if (!conceptoValidoAnteElSat(conceptoDesdeElPayload(nuevos[a.indice]))) return null
   }
   // C1-36: confinamiento. Las partes van en el mismo orden que antes (sólo cambió un descuento), así que los grupos de `o` siguen valiendo.

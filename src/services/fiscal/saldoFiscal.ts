@@ -40,6 +40,8 @@ export type Unidad = {
   totalMicros: number
   importeMicros: number
   descuentoMicros: number
+  /** hz:28d26371:D4: su descuento lleva una fracción de centavo (lo cuadró `conFraccionDeCentavo`). */
+  conFraccion?: true
 }
 /** El `DocumentoSegunElPac` de la 6b: lo que dice (o dirá) el XML, en centavos. */
 export type DocumentoFiscal = { subtotalCents: number; descuentoCents: number; ivaCents: number; totalCents: number }
@@ -47,7 +49,10 @@ export type ResumenFiscal = Partial<Record<ConObjeto, { baseCents: number; ivaCe
 export type Asignacion = {
   porTratamiento: FiscalDeNota
   porClave: Map<string, FiscalDeNota>
-  /** C2-23: el centavo del documento que se queda en la tasa que lo produce (total − base − IVA de esa tasa). */
+  /**
+   * C2-23: el centavo del documento que se queda en la tasa que lo produce (total − base − IVA de esa tasa). Donde un descuento lleva una
+   * fracción de centavo (hz:28d26371:D4) es al menos 1: la fracción también puede pasarle el centavo de un artículo a otro, sin dejar ajuste.
+   */
   ajustePorTratamiento: Partial<Record<TratamientoDeNota, number>>
 }
 export type Ambito = 'FACTURA' | 'TICKET' | 'DOCUMENTO_GLOBAL'
@@ -243,6 +248,7 @@ export function unidadesDeConceptosParaElPac(cs: ConceptoParaElPac[], claveDe: (
       totalMicros: micros(neto) + ivaMicros,
       importeMicros: micros(x.importe),
       descuentoMicros: micros(x.descuento),
+      ...(Number.isInteger(c.descuentoCents) ? {} : { conFraccion: true as const }),
     })
   }
   return u
@@ -446,7 +452,8 @@ export function asignacionFiscal(
     const totales = repartirProporcional(totalT, pesosT) // cada unidad, lo que cobró (con el centavo de SU tasa)
     us.forEach((u, i) => asignadas.push({ u, c: { baseCents: partes[i].baseCents, ivaCents: partes[i].ivaCents, totalCents: totales[i] } }))
     porTratamiento[t] = { baseCents: base, ivaCents: iva, totalCents: totalT }
-    if (ajusteT) ajustePorTratamiento[t] = ajusteT
+    const margen = ajusteT || (us.some(u => u.conFraccion) ? 1 : 0)
+    if (margen) ajustePorTratamiento[t] = margen
   }
   const tasas = Object.values(porTratamiento) as Componentes[]
   if (

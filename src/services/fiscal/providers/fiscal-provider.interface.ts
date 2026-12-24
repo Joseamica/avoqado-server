@@ -112,6 +112,12 @@ export interface CfdiItemInput {
    */
   unitPriceDecimal?: string
   discountCents: number
+  /**
+   * hz:28d26371:D4: el descuento en PESOS con 6 decimales, sólo cuando ningún centavo entero cuadraba la factura con lo cobrado
+   * (`conFraccionDeCentavo`). Si viene, es el que se manda al PAC; `discountCents` es su redondeo. Ausente en todo lo demás: las
+   * entradas viejas y su huella no cambian.
+   */
+  discountDecimal?: string
   objetoImp: string // 01/02/03
   taxes: CfdiItemTax[]
   /** When true, `unitPriceCents` is IVA-included and the PAC must back-compute the base (tax_included). Default false. */
