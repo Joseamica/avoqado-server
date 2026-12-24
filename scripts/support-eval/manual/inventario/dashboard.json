@@ -6723,6 +6723,14 @@
       "paginas": ["dashboard/reportes/revisar-reportes-ventas"]
     },
     {
+      "id": "ruta:venue/reports/class-attendance",
+      "tipo": "pantalla",
+      "nombre": "Asistencia a clases",
+      "origen": "src/pages/Reports/ClassAttendance.tsx:62",
+      "quienLaVe": "Ruta con candado reports:read (src/routes/venueRoutes.tsx:354) y en el menú el mismo permiso (src/components/Sidebar/app-sidebar.tsx:976). Plan Pro: <FeatureGate feature=\"RESERVATIONS\"> (src/pages/Reports/ClassAttendance.tsx:55).",
+      "paginas": ["dashboard/reportes/asistencia-a-clases"]
+    },
+    {
       "id": "ruta:venue/reports/kitchen-history",
       "tipo": "pantalla",
       "nombre": "Historial de cocina",
