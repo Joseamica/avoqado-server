@@ -1,0 +1,237 @@
+/**
+ * hz:a5bfc2b4:D1 · los créditos de paquete que paga un pedido de la tienda en línea: cuáles valen, gastarlos al PEDIR y regresarlos si el
+ * pedido muere sin pagarse. Sin reserva de por medio: el origen de cada movimiento es la cuenta (`orderId`) o el pedido guardado que todavía
+ * no lo es (`guardadoId`).
+ */
+import { CreditPurchaseStatus, Prisma } from '@prisma/client'
+import { BadRequestError } from '@/errors/AppError'
+import { cubreElProducto, OTRAS_IDS, saldosQueCubren } from '@/services/credits/coberturaDelSaldo'
+import { CREDIT_UNLIMITED_LEAVES_OUT, exigirPeriodo } from '@/services/credits/ilimitado'
+import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
+import { bloquearSaldosYComprasPorId, zonaDelNegocio } from '@/services/reservation/creditRedemption.service'
+import type { TxConReintento } from '@/utils/serializableRetry'
+
+export const NOTA_CON_PAQUETE = 'Pagado con paquete'
+
+export type RenglonPorCubrir = { lineIndex: number; productId: string; unidades: number }
+export type SaldoParaPedir = {
+  id: string
+  creditPackPurchaseId: string
+  productId: string
+  alsoCovers: { productId: string }[]
+  remainingQuantity: number
+  expiresAt: Date | null
+  purchasedAt: Date
+}
+export type Gasto = { lineIndex: number; balanceId: string; unidades: number }
+export type OrigenDelGasto = { orderId: string } | { guardadoId: string }
+
+/** Ya no alcanza. NO es AppError: el pedido se deshace y ella ve el precio nuevo, no un 400 cualquiera (diseño §10.2). */
+export class PaqueteNoAlcanza extends Error {}
+
+/**
+ * Qué crédito paga cada unidad. Renglones en su orden; saldos por vencimiento (los que no vencen, al final), compra más vieja e id. Lo que no
+ * alcanza no sale.
+ * ponytail: es voraz. Con saldos «para varias» puede dejar sin cubrir algo que otro acomodo cubriría; ella ve ese precio antes de pedir.
+ */
+export function repartir(renglones: RenglonPorCubrir[], saldos: SaldoParaPedir[]): Gasto[] {
+  const enTurno = saldos
+    .map(s => ({ ...s, vence: s.expiresAt?.getTime() ?? Infinity }))
+    // `Infinity - Infinity` es NaN: dos que no vencen se comparan como iguales.
+    .sort((a, b) => (a.vence === b.vence ? 0 : a.vence - b.vence) || +a.purchasedAt - +b.purchasedAt || (a.id < b.id ? -1 : 1))
+  const gastos: Gasto[] = []
+  for (const { lineIndex, productId, unidades } of renglones) {
+    let faltan = unidades
+    for (const saldo of enTurno) {
+      const toma = cubreElProducto(saldo, productId) ? Math.min(faltan, saldo.remainingQuantity) : 0
+      if (toma <= 0) continue
+      saldo.remainingQuantity -= toma
+      faltan -= toma
+      gastos.push({ lineIndex, balanceId: saldo.id, unidades: toma })
+    }
+  }
+  return gastos
+}
+
+/**
+ * Los saldos que HOY pagan alguno de esos productos en la tienda. Es el único filtro: cotizar, el borrador de tarjeta y gastar preguntan aquí.
+ * `aceptan` = los productos que se pagan con créditos. Un saldo «para varias» sale si paga ALGUNO, así que quien reparte quita antes los
+ * renglones que no estén en `aceptan`.
+ */
+export async function saldosParaPedir(
+  db: Prisma.TransactionClient,
+  { venueId, customerId, productIds, ahora }: { venueId: string; customerId: string; productIds: string[]; ahora: Date },
+): Promise<{ saldos: SaldoParaPedir[]; aceptan: Set<string> }> {
+  const productos = await db.product.findMany({
+    where: { id: { in: productIds }, venueId, allowCreditRedemption: true },
+    select: { id: true },
+    take: productIds.length,
+  })
+  const aceptan = new Set(productos.map(p => p.id))
+  if (aceptan.size === 0) return { saldos: [], aceptan }
+
+  const filas = await db.creditItemBalance.findMany({
+    where: {
+      unlimited: false,
+      remainingQuantity: { gt: 0 },
+      creditPackPurchase: {
+        venueId,
+        customerId,
+        status: CreditPurchaseStatus.ACTIVE,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
+      },
+      ...saldosQueCubren([...aceptan]),
+    },
+    select: {
+      id: true,
+      creditPackPurchaseId: true,
+      productId: true,
+      remainingQuantity: true,
+      ...OTRAS_IDS,
+      creditPackPurchase: { select: { expiresAt: true, purchasedAt: true, daysFromFirstClass: true } },
+    },
+    // El orden de `repartir`: si alguien pasara del tope, quedan los que se gastan primero.
+    orderBy: [
+      { creditPackPurchase: { expiresAt: { sort: 'asc', nulls: 'last' } } },
+      { creditPackPurchase: { purchasedAt: 'asc' } },
+      { id: 'asc' },
+    ],
+    take: 200,
+  })
+
+  // Un paquete con «Ilimitado» que cuenta desde la primera clase no se usa si empezar a contarlo hoy dejaría fuera una clase ya reservada.
+  const desdeLaPrimera = new Set(filas.filter(f => f.creditPackPurchase.daysFromFirstClass).map(f => f.creditPackPurchaseId))
+  if (desdeLaPrimera.size) {
+    const timezone = await zonaDelNegocio(db, venueId)
+    for (const purchaseId of desdeLaPrimera) {
+      const cabe = await exigirPeriodo(db, { purchaseId, startsAt: ahora, timezone }).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof BadRequestError && error.code === CREDIT_UNLIMITED_LEAVES_OUT) return false
+          throw error
+        },
+      )
+      if (cabe) desdeLaPrimera.delete(purchaseId)
+    }
+  }
+
+  return {
+    saldos: filas
+      .filter(f => !desdeLaPrimera.has(f.creditPackPurchaseId))
+      .map(({ creditPackPurchase: { expiresAt, purchasedAt }, ...saldo }) => ({ ...saldo, expiresAt, purchasedAt })),
+    aceptan,
+  }
+}
+
+/**
+ * Gasta TODOS los renglones o ninguno (`PaqueteNoAlcanza`, sin haber escrito nada). Candados: saldos y luego compras, por id, como los demás
+ * canjes; se toman sobre todos los candidatos y se vuelve a preguntar con ellos en la mano, porque otro celular o la caja pudieron gastarlos.
+ */
+export async function gastarPaqueteEnTx(
+  tx: TxConReintento,
+  i: { venueId: string; customerId: string | null; origen: OrigenDelGasto; folio: string; renglones: RenglonPorCubrir[]; ahora: Date },
+): Promise<void> {
+  const { venueId, customerId, renglones, ahora } = i
+  if (renglones.length === 0) return
+  if (!customerId) throw new PaqueteNoAlcanza()
+  const pregunta = { venueId, customerId, productIds: [...new Set(renglones.map(r => r.productId))], ahora }
+
+  const candidatos = (await saldosParaPedir(tx, pregunta)).saldos.map(s => s.id)
+  await bloquearSaldosYComprasPorId(tx, candidatos)
+  const { saldos, aceptan } = await saldosParaPedir(tx, pregunta)
+  // Uno que apareció mientras esperaba no está bajo candado: no se gasta.
+  const bajoCandado = saldos.filter(s => candidatos.includes(s.id))
+  const gastos = repartir(
+    renglones.filter(r => aceptan.has(r.productId)),
+    bajoCandado,
+  )
+  // `repartir` nunca da de más a un renglón: si la suma cuadra, cada uno quedó completo.
+  const suma = (xs: { unidades: number }[]) => xs.reduce((n, x) => n + x.unidades, 0)
+  if (suma(gastos) !== suma(renglones)) throw new PaqueteNoAlcanza()
+
+  const compras = new Set<string>()
+  for (const { id, creditPackPurchaseId } of bajoCandado) {
+    const unidades = suma(gastos.filter(g => g.balanceId === id))
+    if (!unidades) continue
+    compras.add(creditPackPurchaseId)
+    await tx.creditItemBalance.update({ where: { id }, data: { remainingQuantity: { decrement: unidades } } })
+    await tx.creditTransaction.create({
+      data: {
+        venueId,
+        customerId,
+        creditPackPurchaseId,
+        creditItemBalanceId: id,
+        type: 'REDEEM',
+        quantity: -unidades,
+        ...i.origen,
+        reason: `Pedido en línea ${i.folio}`,
+      },
+    })
+  }
+  await tx.creditPackPurchase.updateMany({
+    where: { id: { in: [...compras] }, itemBalances: { none: { remainingQuantity: { gt: 0 } } } },
+    data: { status: CreditPurchaseStatus.EXHAUSTED },
+  })
+  await recalcularVigencia(tx, [...compras])
+}
+
+/**
+ * Regresa lo que gastó ese pedido y todavía no ha regresado; devuelve cuántas unidades. Con `orderId` encuentra también lo que gastó el pedido
+ * guardado del que nació la cuenta. Repetirlo no hace nada: se regresa el NETO, vuelto a leer bajo candado.
+ */
+export async function regresarPaqueteEnTx(
+  tx: Prisma.TransactionClient,
+  i: { venueId: string; folio: string } & OrigenDelGasto,
+): Promise<number> {
+  const { venueId, folio } = i
+  const origen: Prisma.CreditTransactionWhereInput =
+    'orderId' in i ? { OR: [{ orderId: i.orderId }, { guardado: { orderId: i.orderId } }] } : { guardadoId: i.guardadoId }
+  const pendientes = () =>
+    tx.creditTransaction.groupBy({
+      by: ['creditItemBalanceId', 'creditPackPurchaseId', 'orderId', 'guardadoId'],
+      where: { venueId, type: { in: ['REDEEM', 'REFUND'] }, ...origen },
+      _sum: { quantity: true },
+      having: { quantity: { _sum: { lt: 0 } } },
+    })
+
+  const compras = await bloquearSaldosYComprasPorId(
+    tx,
+    (await pendientes()).map(p => p.creditItemBalanceId),
+  )
+  // Lo devuelto nunca vuelve a tener créditos (hz:433063d4:D18): ese dinero ya se le regresó.
+  const viva = new Set(compras.filter(c => c.status !== CreditPurchaseStatus.REFUNDED).map(c => c.id))
+  if (viva.size === 0) return 0
+
+  let regresadas = 0
+  for (const { _sum, creditItemBalanceId, creditPackPurchaseId, orderId, guardadoId } of await pendientes()) {
+    if (!viva.has(creditPackPurchaseId)) continue
+    const unidades = -_sum.quantity!
+    // La clienta se lee de la compra: su ficha pudo juntarse con otra desde que pidió.
+    const { creditPackPurchase } = await tx.creditItemBalance.update({
+      where: { id: creditItemBalanceId },
+      data: { remainingQuantity: { increment: unidades } },
+      select: { creditPackPurchase: { select: { customerId: true } } },
+    })
+    await tx.creditTransaction.create({
+      data: {
+        venueId,
+        customerId: creditPackPurchase.customerId,
+        creditPackPurchaseId,
+        creditItemBalanceId,
+        type: 'REFUND',
+        quantity: unidades,
+        // El MISMO origen de su gasto: así se cancelan entre sí, y un paquete que cuenta desde el primer uso no queda empezado.
+        orderId,
+        guardadoId,
+        reason: `Pedido en línea ${folio}: no se pagó`,
+      },
+    })
+    regresadas += unidades
+  }
+  await tx.creditPackPurchase.updateMany({
+    where: { id: { in: [...viva] }, status: CreditPurchaseStatus.EXHAUSTED },
+    data: { status: CreditPurchaseStatus.ACTIVE },
+  })
+  await recalcularVigencia(tx, [...viva])
+  return regresadas
+}

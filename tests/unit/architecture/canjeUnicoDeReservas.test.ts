@@ -2,7 +2,9 @@
  * D679 · un solo canje de reservas. Bajar el saldo de un paquete de créditos (`remainingQuantity: { decrement`) sólo lo hacen:
  *   · `creditRedemption.service.ts` — el canje de una reserva (clase del widget, cita del widget y clase de la app de clientes);
  *   · `creditPack.dashboard.service.ts` — el canje a mano del DASHBOARD;
- *   · `undoNoShow.service.ts` — «Sí llegó», que vuelve a cobrar lo que devolvió el «No asistió».
+ *   · `undoNoShow.service.ts` — «Sí llegó», que vuelve a cobrar lo que devolvió el «No asistió»;
+ *   · `paqueteDelPedido.ts` — el pedido de la tienda en línea (hz:a5bfc2b4:D1). No pasa por `redeemCreditsForReservation` porque no hay
+ *     reserva ni clase que revisar, y el saldo lo elige el SERVIDOR, no la clienta.
  *
  * Antes había tres copias del canje de una reserva y cada regla nueva (el Ilimitado es personal, un lugar, sólo clases vigentes)
  * había que ponerla tres veces. Un canje nuevo pasa por `redeemCreditsForReservation`, o se agrega aquí A PROPÓSITO, con su razón.
@@ -15,6 +17,7 @@ const PERMITIDOS = new Set([
   'services/reservation/creditRedemption.service.ts',
   'services/dashboard/creditPack.dashboard.service.ts',
   'services/reservation/undoNoShow.service.ts',
+  'services/credits/paqueteDelPedido.ts',
 ])
 
 function archivos(dir: string): string[] {
@@ -26,7 +29,7 @@ function archivos(dir: string): string[] {
 
 const DESCUENTA = /remainingQuantity:\s*\{\s*decrement\b/
 
-describe('D679 · sólo tres lugares bajan el saldo de un paquete', () => {
+describe('D679 · sólo cuatro lugares bajan el saldo de un paquete', () => {
   it('el detector ve el descuento escrito de las dos formas', () => {
     expect(DESCUENTA.test('data: { remainingQuantity: { decrement: 1 } }')).toBe(true)
     expect(DESCUENTA.test('remainingQuantity: {\n  decrement: n,\n}')).toBe(true)
@@ -41,7 +44,7 @@ describe('D679 · sólo tres lugares bajan el saldo de un paquete', () => {
     expect(fuera).toEqual([])
   })
 
-  it('la lista es real: los tres permitidos existen y descuentan', () => {
+  it('la lista es real: los cuatro permitidos existen y descuentan', () => {
     for (const f of PERMITIDOS) {
       expect(DESCUENTA.test(fs.readFileSync(path.join(SRC, f), 'utf8'))).toBe(true)
     }
@@ -59,6 +62,7 @@ const ESCRITORES: Record<string, number> = {
   'services/dashboard/creditPack.dashboard.service.ts': 2, // el canje a mano + el reembolso de la compra entera
   'services/dashboard/creditPack.public.service.ts': 2, // la devolución de una reserva (y la marca de 0 de un Ilimitado)
   'services/creditPacks/puertaDelPaquete.ts': 1, // el retiro del paquete de un folio: la compra entera
+  'services/credits/paqueteDelPedido.ts': 2, // lo que gasta un pedido en línea y lo que regresa si muere sin pagarse
 }
 /** Sólo devuelven la compra ENTERA, que queda `REFUNDED`: `recalcularVigencia` la salta, así que no hay fecha que mover. */
 const DEVUELVEN_LA_COMPRA_ENTERA = new Set(['services/creditPacks/puertaDelPaquete.ts'])
