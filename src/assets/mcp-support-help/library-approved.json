@@ -1223,6 +1223,14 @@
         "billing:subscriptions:manage"
       ]
     },
+    "dashboard/plan/contratar-una-funcion-suelta": {
+      "sha256": "b40aa9077fbef42629b7ceaff00eae07107f34db8524b4c58347ce1aa39f6021",
+      "requiredPermissions": [
+        "billing:read",
+        "billing:subscriptions:read",
+        "billing:subscriptions:manage"
+      ]
+    },
     "dashboard/plan/prueba-gratis-del-plan": {
       "sha256": "65ba5ed828adca9923bc86453dd6c237f13186f59f8510c068ea8b2dc42eed58",
       "requiredPermissions": [

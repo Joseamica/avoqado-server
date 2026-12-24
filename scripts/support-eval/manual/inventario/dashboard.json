@@ -7222,6 +7222,7 @@
       "paginas": [
         "dashboard/configuracion/comprar-addons-suscripciones",
         "dashboard/plan/contratar-un-plan",
+        "dashboard/plan/contratar-una-funcion-suelta",
         "dashboard/plan/tarjeta-del-plan",
         "dashboard/plan/prueba-gratis-del-plan",
         "dashboard/plan/cancelar-o-reanudar-plan"
@@ -8489,6 +8490,22 @@
       "origen": "src/components/AvisoDeImpresoraQueNoImprime.tsx:29",
       "quienLaVe": "Permiso printers:read (src/components/AvisoDeImpresoraQueNoImprime.tsx:38); por omisión MANAGER, ADMIN y OWNER. En todos los planes. Rama feat/impresora-que-no-imprime-gerente (ef000af21).",
       "paginas": ["dashboard/impresoras/aviso-de-impresora-que-no-imprime"]
+    },
+    {
+      "id": "accion:ruta:venue/settings/billing/subscriptions/comprar-funcion-suelta",
+      "tipo": "accion",
+      "nombre": "Ver ofertas y funciones (comprar una función suelta)",
+      "origen": "src/components/billing/HybridBillingPanel.tsx:96",
+      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:96; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:19-20); por omisión ADMIN y OWNER. Sólo con los planes nuevos (Subscriptions.tsx:727). Las líneas son del commit 238d6e58c, posterior a la ref de este inventario.",
+      "paginas": ["dashboard/plan/contratar-una-funcion-suelta"]
+    },
+    {
+      "id": "accion:ruta:venue/settings/billing/subscriptions/cancelar-funcion-suelta",
+      "tipo": "accion",
+      "nombre": "Cancelar renovación (de una función suelta, en «Tus contratos»)",
+      "origen": "src/components/billing/HybridBillingPanel.tsx:184",
+      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:180; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:26); por omisión ADMIN y OWNER. Sólo con los planes nuevos (Subscriptions.tsx:727). Las líneas son del commit 238d6e58c, posterior a la ref de este inventario.",
+      "paginas": ["dashboard/plan/contratar-una-funcion-suelta"]
     }
   ]
 }
