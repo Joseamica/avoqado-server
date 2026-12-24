@@ -27,7 +27,7 @@
  * Una vez, aunque el proceso muera o se pierda la respuesta: la fila `AvisoDelPlan` (única por negocio, tipo y `paraFecha`) se registra,
  * se reclama con un CAS, se vuelve a comprobar que aplica y se manda con la llave `aviso-<id>`, siempre la misma para esa fila (Resend
  * no manda dos veces la misma llave en 24 h), con un tope de 30 s por envío. La fila nunca se borra. `paraFecha` = la fecha local que
- * anuncia, como medianoche UTC; en COBRO_FALLIDO_SUELTA, la hora exacta en que terminó lo pagado.
+ * anuncia, como medianoche UTC; en COBRO_FALLIDO_SUELTA, la hora exacta en que terminó lo pagado, y en GRATIS_CON_FUNCIONES, la de la compra.
  */
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
@@ -70,6 +70,11 @@ export type TipoDeAviso =
   | 'IMPORTE_CAMBIO'
   // La de una función comprada aparte. No es COBRO_FALLIDO: ese tipo es la prueba de que se rechazó el PLAN (`planQueManda.ts`).
   | 'COBRO_FALLIDO_SUELTA'
+  // hz:e5b93316:D6: cambió su plan por funciones. Uno por compra: lo registra su primera entrega (`anotarPasoAGratis`).
+  | 'GRATIS_CON_FUNCIONES'
+
+/** Los que llevan una hora exacta en `paraFecha`, no un día: dos del mismo día son dos avisos. */
+const CON_SU_HORA: TipoDeAviso[] = ['COBRO_FALLIDO_SUELTA', 'GRATIS_CON_FUNCIONES']
 
 const MIN_MS = 60_000
 const DIA_MS = 86_400_000
@@ -293,6 +298,35 @@ async function correoDeLasSueltas(
   }
 }
 
+/** hz:e5b93316:D6: cambió su plan por funciones. Ya no sale si volvió a tener plan o si esas funciones ya terminaron. */
+async function correoDeGratisConFunciones(
+  venueId: string,
+  aceptadaEn: Date,
+  venue: { slug: string | null; zona: string },
+  ahora: Date,
+): Promise<Correo | null> {
+  const [{ manda }, funciones, gratis] = await Promise.all([
+    estadoDelPlan(venueId, new Date(Math.max(ahora.getTime(), Date.now()))),
+    prisma.hybridContract.findMany({
+      where: { venueId, planId: null, endedAt: null, purchase: { acceptedAt: aceptadaEn, status: 'COMPLETED' } },
+      select: { paidThrough: true, publication: { select: { name: true } } },
+      orderBy: { id: 'asc' },
+      take: 8,
+    }),
+    nombreDeGratisHoy(),
+  ])
+  const pagadas = funciones[0]?.paidThrough
+  if (manda.fuente !== 'NINGUNO' || !pagadas) return null
+  return {
+    subject: `Tu negocio pasó a ${gratis} y conserva tus funciones`,
+    lineas: [
+      `Tu plan terminó y tu negocio pasó a ${gratis}. Conservas ${listaDeNombres(funciones.map(c => c.publication.name))}.`,
+      `El siguiente cobro es el ${fechaCorta(pagadas, venue.zona)}. Si te quedó saldo a favor, se usa primero.`,
+    ],
+    botones: [{ label: 'Ver mis contratos', url: billingPageUrl(venue.slug) }],
+  }
+}
+
 /** El correo de ese aviso, o null si ya no aplica (pagó entre medio, el fin se movió, volvió a tener plan). */
 async function armarCorreo(
   venueId: string,
@@ -310,6 +344,7 @@ async function armarCorreo(
   if (compra?.initialInvoiceId) await conciliarLaCompra(venueId, compra.id, ultimoIntento)
 
   if (tipo === 'COBRO_FALLIDO_SUELTA') return correoDeLasSueltas(venueId, dia, venue, ahora, ultimoIntento)
+  if (tipo === 'GRATIS_CON_FUNCIONES') return correoDeGratisConFunciones(venueId, dia, venue, ahora)
 
   if (tipo === 'PASO_A_GRATIS' || tipo === 'GRATIS_7D') {
     // Está comprando un plan: no se le pide que regrese. Antes que el plan: si se entrega entre las dos lecturas, la segunda ya lo ve.
@@ -429,8 +464,7 @@ async function marcarFallido(id: string, venueId: string, tipo: TipoDeAviso, mot
  * para el mismo aviso no chocan (un `upsert` de Prisma aquí no es atómico y la segunda truena con P2002; lo probó la integración).
  */
 export async function registrarAviso(venueId: string, tipo: TipoDeAviso, paraFecha: Date, db: Db = prisma, importeCents?: number) {
-  // Dos compras que terminan el mismo día son dos rechazos: la de una función aparte va con su hora exacta.
-  const llave = { venueId, tipo, paraFecha: tipo === 'COBRO_FALLIDO_SUELTA' ? paraFecha : diaLocal(paraFecha, 'UTC') }
+  const llave = { venueId, tipo, paraFecha: CON_SU_HORA.includes(tipo) ? paraFecha : diaLocal(paraFecha, 'UTC') }
   // E6: IMPORTE_CAMBIO guarda en la fila el importe que ya no era el autorizado, como constancia; el correo no lo dice.
   await db.avisoDelPlan.createMany({ data: [{ ...llave, ...(importeCents === undefined ? {} : { importeCents }) }], skipDuplicates: true })
   return llave

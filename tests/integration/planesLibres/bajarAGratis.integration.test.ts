@@ -8,6 +8,8 @@ import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGr
 import { reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { createHybridQuote, getHybridReplacementOptions } from '@/services/launchCampaigns/hybridPurchase.service'
+import { mandarAviso, type TipoDeAviso } from '@/services/planesLibres/avisosDelPlan.service'
+import { barrerNegocio } from '@/services/planesLibres/barrido.service'
 import { crearContratoLocal, type TipoDeContratoLocal } from '@/services/planesLibres/contratoLocal.service'
 import { entradaV2Valida } from '../../__helpers__/planOfferFixtures'
 import {
@@ -32,9 +34,21 @@ import { cobrar, facturas, stripe, suscripciones } from './conjunta.stripe'
 
 jest.mock('stripe', () => jest.fn(() => jest.requireActual('./conjunta.stripe').stripe))
 jest.mock('@/services/billing/planesLibresListos', () => ({ PLANES_LIBRES_LISTOS: true }))
+const mockCorreos: { venueName: string; subject: string; lineas: string[]; botones: { label: string; url: string }[] }[] = []
 jest.mock('@/services/email.service', () => ({
   __esModule: true,
-  default: new Proxy({}, { get: (_, p) => (p === 'then' ? undefined : async () => true) }),
+  default: new Proxy(
+    {},
+    {
+      get: (_, p) =>
+        p === 'then'
+          ? undefined
+          : async (_para: string, datos: (typeof mockCorreos)[number]) => {
+              if (p === 'sendAvisoDelPlanEmail') mockCorreos.push(datos)
+              return true
+            },
+    },
+  ),
 }))
 jest.setTimeout(120_000)
 
@@ -167,6 +181,65 @@ describe('mientras su plan vive: la compra lo reemplaza', () => {
     expect(suscripciones.get(nueva).status).toBe('active')
     expect(await funcionesDe(quien.venueId)).toEqual([DEL_PLAN])
     expect(await enLaCuadricula(quien.venueId)).toMatchObject({ source: 'CONTRACT' })
+  })
+
+  /** El renglón de la Bitácora y los avisos de haber pasado a Gratis con funciones. */
+  const loQueQuedo = async (venueId: string) => ({
+    bitacora: await prisma.activityLog.findMany({
+      where: { venueId, action: 'PLAN_PASO_A_GRATIS_CON_FUNCIONES' },
+      select: { staffId: true, data: true },
+    }),
+    avisos: await prisma.avisoDelPlan.findMany({
+      where: { venueId, tipo: { in: ['GRATIS_CON_FUNCIONES', 'PASO_A_GRATIS'] } },
+      select: { tipo: true, paraFecha: true, estado: true },
+    }),
+  })
+  const mandar = async (venueId: string) => {
+    mockCorreos.length = 0
+    for (const { tipo, paraFecha } of (await loQueQuedo(venueId)).avisos) await mandarAviso(venueId, tipo as TipoDeAviso, paraFecha)
+    return mockCorreos
+  }
+
+  it('queda en la Bitácora y le llega un correo, uno solo aunque Stripe repita su aviso', async () => {
+    const { quien, sub } = await conPlanPagado(10)
+    const { venueId } = quien
+    const nueva = await pagar(quien, await cambiar(quien, sub))
+    await avisar('invoice.payment_succeeded', facturas.get(suscripciones.get(nueva).latest_invoice))
+    const { bitacora, avisos } = await loQueQuedo(venueId)
+    expect(bitacora).toEqual([{ staffId: quien.duena, data: expect.objectContaining({ funciones: [expect.any(String)] }) }])
+    expect(avisos).toEqual([{ tipo: 'GRATIS_CON_FUNCIONES', paraFecha: expect.any(Date), estado: 'PENDIENTE' }])
+    const [correo, ...mas] = await mandar(venueId)
+    expect(mas).toEqual([])
+    expect(correo.subject).toBe('Tu negocio pasó a Gratis y conserva tus funciones')
+    expect(correo.lineas.join(' ')).toContain((bitacora[0].data as { funciones: string[] }).funciones[0])
+    expect(await mandar(venueId)).toEqual([])
+    // Y al recorrer los vencimientos no sale además el «Tu negocio pasó a Gratis» de quien pierde su plan.
+    await enElMomento(Date.now() + 25 * DIA, () => barrerNegocio(venueId, new Date()))
+    expect((await loQueQuedo(venueId)).avisos.map(a => a.tipo)).toEqual(['GRATIS_CON_FUNCIONES'])
+  })
+
+  it('con una cortesía encima no pasó a Gratis: ni renglón ni correo; y si cancela la función antes de mandarlo, no sale', async () => {
+    const { quien, sub } = await conPlanPagado(10)
+    await prisma.$transaction(tx =>
+      crearContratoLocal(tx, {
+        venueId: quien.venueId,
+        tipo: 'CORTESIA',
+        planId: 'BASICO_2',
+        ofertaNumero: numero,
+        featureCodes: ['LOYALTY_PROGRAM'],
+        seatCap: 3,
+        startsAt: new Date(),
+        endsAt: new Date(Date.now() + 5 * DIA),
+      }),
+    )
+    await pagar(quien, await cotizar(quien, reservas, { replaceSubscriptionIds: [sub], dropFeatureCodes: [] }))
+    expect(await funcionesDe(quien.venueId)).toEqual(['LOYALTY_PROGRAM', DEL_PLAN])
+    expect(await loQueQuedo(quien.venueId)).toEqual({ bitacora: [], avisos: [] })
+
+    const otro = await conPlanPagado(10)
+    await pagar(otro.quien, await cambiar(otro.quien, otro.sub))
+    await prisma.hybridContract.updateMany({ where: { venueId: otro.quien.venueId }, data: { endedAt: new Date() } })
+    expect(await mandar(otro.quien.venueId)).toEqual([])
   })
 
   it('cuando hoy no paga nada le dice a qué tarjeta van sus siguientes cobros; cuando paga, no', async () => {

@@ -17,8 +17,11 @@ import type { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { ConflictError } from '@/errors/AppError'
 import { clasificarEstado } from '@/services/access/obligacionesDeCobro'
+import { PAID_PLAN_TIER_CODES } from '@/services/access/repartoDePlanes'
 import { topeDeUsuarios } from '@/services/access/seatCap.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
+import { BASIC_PLAN_DEFINITION_WHERE } from '@/services/launchCampaigns/basicPlanAccess'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO, stripeAfirmaQueNoExiste } from '@/services/stripe.service'
 import {
   ajustarEquipoEn,
@@ -27,10 +30,52 @@ import {
   sincronizarTierDelNegocio,
   terminarContratoLocal,
 } from './contratoLocal.service'
-import { tomarCandadosDelPlan } from './planQueManda'
+import { registrarAviso } from './avisosDelPlan.service'
+import { planQueManda, tomarCandadosDelPlan } from './planQueManda'
 
 type Tope = number | null
 const baja = (antes: Tope, despues: Tope) => despues !== null && (antes === null || despues < antes)
+
+/**
+ * hz:e5b93316:D6: la compra cambió su plan por funciones. En la transacción de su primera entrega, ya con lo reemplazado terminado: su renglón
+ * de la Bitácora y su correo, uno por compra. Sólo si de verdad quedó en Gratis (con una cortesía encima, no). La lectura del plan degrada:
+ * un renglón nunca detiene la entrega de lo que pagó.
+ */
+export async function anotarPasoAGratis(
+  tx: Prisma.TransactionClient,
+  c: { venueId: string; purchaseId: string; staffId: string | null; aceptadaEn: Date | null; reemplaza: string[] },
+): Promise<void> {
+  const { venueId, purchaseId } = c
+  if (!PLANES_LIBRES_LISTOS || !c.reemplaza.length) return
+  const suya = { venueId, stripeSubscriptionId: { in: c.reemplaza } }
+  const nombre = { publication: { select: { name: true } } }
+  const [clasico, contrato, funciones] = [
+    await tx.venueFeature.findFirst({
+      where: { ...suya, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
+      select: { feature: { select: { name: true } } },
+    }),
+    await tx.hybridContract.findFirst({
+      where: {
+        ...suya,
+        OR: [{ planId: { not: null } }, { planTier: { not: null } }, { publication: { definition: BASIC_PLAN_DEFINITION_WHERE } }],
+      },
+      select: nombre,
+      orderBy: { id: 'desc' },
+    }),
+    await tx.hybridContract.findMany({ where: { venueId, purchaseId }, select: nombre, orderBy: { id: 'asc' }, take: 8 }),
+  ]
+  const plan = clasico?.feature.name ?? contrato?.publication.name
+  if (!plan || (await planQueManda(venueId, new Date(), tx, { degradar: true })).fuente !== 'NINGUNO') return
+  await writeLegacyActivityAuditTx(tx, {
+    staffId: c.staffId,
+    venueId,
+    action: 'PLAN_PASO_A_GRATIS_CON_FUNCIONES',
+    entity: 'HybridPurchase',
+    entityId: purchaseId,
+    data: { plan, funciones: funciones.map(f => f.publication.name) },
+  })
+  if (c.aceptadaEn) await registrarAviso(venueId, 'GRATIS_CON_FUNCIONES', c.aceptadaEn, tx)
+}
 
 /** Los candados del plan (esperando, con su tope de 15 s: vencer es 409 `COBRO_EN_CURSO`) y el tope de usuarios de antes. */
 export async function antesDeEntregarUnPlan(tx: Prisma.TransactionClient, venueId: string): Promise<{ topeAntes: Tope }> {

@@ -32,7 +32,12 @@ import {
   TIMEOUT_CON_ESPERA_DEL_CANDADO_MS,
   tomarCandadosDelPlan,
 } from '@/services/planesLibres/planQueManda'
-import { antesDeEntregarUnPlan, contratosV2DeOrigenTerminados, entregarElCambioDePlan } from '@/services/planesLibres/entregaDePlan'
+import {
+  anotarPasoAGratis,
+  antesDeEntregarUnPlan,
+  contratosV2DeOrigenTerminados,
+  entregarElCambioDePlan,
+} from '@/services/planesLibres/entregaDePlan'
 
 const idOf = (value: string | { id: string } | null | undefined) => (typeof value === 'string' ? value : value?.id)
 const mismatch = () =>
@@ -685,6 +690,14 @@ async function reconcileInvoice(
           cobroAlVencerId: purchase.cobroAlVencerId,
           origenes,
           topeAntes: antes.topeAntes,
+        })
+      if (!hasBasicPlan && !quote.lines.some(line => line.planTier || line.planId))
+        await anotarPasoAGratis(tx, {
+          venueId,
+          purchaseId,
+          staffId: purchase.quotedById,
+          aceptadaEn: purchase.acceptedAt,
+          reemplaza: replaced,
         })
       await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { status: 'COMPLETED', lastIssue: null } })
     }
