@@ -430,6 +430,9 @@ describe('si Meta falla', () => {
     const nueva = await alta({ createdAt: hace(HORA) })
     await prisma.metaConversion.create({ data: { organizationId: nueva, event: 'CompleteRegistration', eventTime: NOW, attempts: 1 } })
     await prisma.$executeRaw`UPDATE "MetaConversion" SET "updatedAt" = "updatedAt" - interval '1 hour' WHERE "organizationId" = ${nueva}`
+    // Si el autovacuum midió estas tablas vacías (entre un archivo y otro), Postgres las cree en 0 filas, cruza todas contra todas y esta vuelta
+    // pasa de 0.2 a más de 60 s. Se miden ya sembradas, como `medirTablasDeVentas` (exchanges/seedExchange.ts).
+    await prisma.$executeRawUnsafe('ANALYZE "Organization", "OnboardingProgress", "Staff", "StaffOrganization", "MetaConversion"')
     const meta = metaFalsa()
     await runMetaConversions({ now: NOW, env, fetchImpl: meta.fetchImpl })
     expect(deLaOrg(meta.enviados, nueva)).toEqual(['CompleteRegistration'])

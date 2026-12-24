@@ -34,3 +34,21 @@ export const markShippedSchema = z.object({
     carrier: z.string().min(1, 'La paquetería es obligatoria'),
   }),
 })
+
+/** El comprobante que la persona tenía en pantalla (`speiProofUploadedAt`): si ya subieron otro, no se decide nada (hz:7ec64f51:D13). */
+const comprobanteSubidoEn = z
+  .string({ required_error: 'Falta la hora del comprobante' })
+  .datetime({ message: 'La hora del comprobante va en formato ISO' })
+
+export const aprobarComprobanteSchema = z.object({ body: z.object({ comprobanteSubidoEn }) })
+
+export const rechazarComprobanteSchema = z.object({
+  body: z.object({
+    comprobanteSubidoEn,
+    reason: z
+      .string({ required_error: 'Escribe el motivo' })
+      .trim()
+      .min(5, 'El motivo debe tener al menos 5 caracteres')
+      .max(500, 'El motivo no puede exceder 500 caracteres'),
+  }),
+})
