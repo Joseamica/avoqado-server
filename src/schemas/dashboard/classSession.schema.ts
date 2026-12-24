@@ -72,6 +72,8 @@ export const addAttendeeSchema = z
     checkInImmediately: z.boolean().default(false),
     // hz:99e19f75:D3: usar su paquete si tiene uno que sirva. Opcional: sin ella (apps viejas, iOS) no se descuenta nada.
     usePackage: z.boolean().optional(),
+    // Ya se le preguntó (409 ALREADY_ENROLLED / ALREADY_REDEEMED) y es otra.
+    addAnother: z.boolean().optional(),
   })
   .refine(d => (d.guestName && d.guestName.trim().length > 0) || d.customerId, {
     message: 'Se requiere guestName o customerId',

@@ -8,13 +8,14 @@
 import type { Prisma } from '@prisma/client'
 import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
-import { venueEndOfDay, venueStartOfDay, zonaValida } from '@/utils/datetime'
+import { ConflictError } from '@/errors/AppError'
+import { zonaValida } from '@/utils/datetime'
 import { saldosQueCubren } from './coberturaDelSaldo'
 import { CREDIT_UNLIMITED_ONE_SEAT, errorDejaFuera, errorIlimitado, errorPaqueteVenceAntes, LUGAR_DEL_PASE } from './ilimitado'
 import { yaMovido } from './llaveDelMovimiento'
 import type { MotivoDelSaldo } from './veredictoDelSaldo'
 
-type Motivo = 'NO_PACKAGE' | 'NOT_ENOUGH' | 'EXPIRES_BEFORE' | 'ONE_SEAT_ONLY' | 'LEAVES_OUT' | 'ALREADY_ENROLLED' | 'ALREADY_REDEEMED'
+type Motivo = 'NO_PACKAGE' | 'NOT_ENOUGH' | 'EXPIRES_BEFORE' | 'ONE_SEAT_ONLY' | 'LEAVES_OUT'
 
 /** Lo que pintan las apps. `message` va tal cual, después de «Ana quedó inscrita.»; un Ilimitado nunca enseña su número interno. */
 export type UsoDelPaquete =
@@ -35,23 +36,54 @@ type Pedido = { venueId: string; customerId: string | null | undefined; clase: C
 const clases = (n: number) => (n === 1 ? '1 clase' : `${n} clases`)
 const no = (reason: Motivo, message: string): UsoDelPaquete => ({ used: false, reason, message })
 
-/** ¿Ya se le contó esta clase? Con la clase bajo candado y ANTES de crear la reserva nueva. */
-async function yaSeLeConto(tx: Prisma.TransactionClient, { venueId, customerId, clase }: Pedido): Promise<UsoDelPaquete | null> {
-  const lugar = await tx.reservation.findFirst({
+/**
+ * ¿Ya se le contó esta clase? Se pregunta ANTES de escribir nada (409): otro lugar suyo que nadie pidió se confunde con el primero al quitar uno, y
+ * cobrarla o descontarla otra vez sería dos veces. Con la clase bajo candado: dos tablets no pasan las dos.
+ */
+async function preguntarSiYaSeConto(tx: Prisma.TransactionClient, { venueId, customerId, clase }: Pedido) {
+  const lugares = await tx.reservation.findMany({
     where: { venueId, customerId, classSessionId: clase.id, status: { in: LUGAR_DEL_PASE } },
-    select: { id: true },
+    select: {
+      status: true,
+      creditTransactions: {
+        where: { type: 'REDEEM' },
+        select: { creditPackPurchase: { select: { creditPack: { select: { name: true } } } } },
+      },
+    },
   })
-  if (lugar) return no('ALREADY_ENROLLED', 'Ya tenía lugar en esta clase: se agregó otro y no se descontó de su paquete.')
+  const vivo = lugares.find(l => l.status !== 'NO_SHOW')
+  if (vivo) {
+    const pagado = vivo.creditTransactions[0]?.creditPackPurchase.creditPack.name
+    throw new ConflictError(`Ya tiene lugar en esta clase${pagado ? `, con su paquete «${pagado}»` : ''}.`, 'ALREADY_ENROLLED')
+  }
+  if (lugares.length) {
+    throw new ConflictError('Quedó en «No se presentó» en esta clase. Si ya llegó, toca «Sí llegó» en la lista.', 'ALREADY_ENROLLED')
+  }
 
-  // Quien ya se la descontó a mano desde la ficha, como se hacía antes de esto. Sólo para una clase de HOY.
-  const { timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
-  const zona = zonaValida(timezone)
-  if (clase.startsAt < venueStartOfDay(zona) || clase.startsAt > venueEndOfDay(zona)) return null
+  // Quien ya se la descontó a mano desde la ficha, como se hacía antes de esto. También para una clase de otro día: preguntar es barato.
   const { productId } = clase
   const suyo = { venueId, customerId: customerId!, creditItemBalance: { OR: [{ productId }, { alsoCovers: { some: { productId } } }] } }
-  const aMano = [await yaMovido(tx, suyo, -1), await yaMovido(tx, suyo, 1)].flatMap(m => m?.aMano ?? [])
-  const neto = aMano.reduce((n, m) => n + m.quantity, 0)
-  return neto < 0 ? no('ALREADY_REDEEMED', `Hace rato ya se le descontó ${-neto} a mano: no se descontó otra.`) : null
+  const [menos, mas] = [await yaMovido(tx, suyo, -1), await yaMovido(tx, suyo, 1)]
+  const neto = [...(menos?.aMano ?? []), ...(mas?.aMano ?? [])].reduce((n, m) => n + m.quantity, 0)
+  if (!menos?.aMano.length || neto >= 0) return
+  const hora = menos.aMano[0].createdAt.toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: menos.zona })
+  throw new ConflictError(
+    `A las ${hora} se ${neto === -1 ? 'le descontó' : 'le descontaron'} ${clases(-neto)} a mano. ¿Fue por esta clase?`,
+    'ALREADY_REDEEMED',
+  )
+}
+
+/** ¿Esta clase se vende con paquetes? Hay uno en venta que la cubre, o uno retirado que alguien todavía tiene. */
+export async function claseConPaquetes(db: Prisma.TransactionClient, venueId: string, productId: string): Promise<boolean> {
+  const paquete = await db.creditPack.findFirst({
+    where: {
+      venueId,
+      items: { some: saldosQueCubren([productId]) as Prisma.CreditPackItemWhereInput },
+      OR: [{ active: true }, { purchases: { some: { status: 'ACTIVE' } } }],
+    },
+    select: { id: true },
+  })
+  return !!paquete
 }
 
 type Saldo = { id: string; packName: string; expiresAt: Date | null; cubre: number; remainingQuantity: number }
@@ -64,13 +96,8 @@ const comoLaPagina = (a: Saldo, b: Saldo) =>
   (a.id < b.id ? -1 : 1)
 
 /** «No tiene paquete» sólo dice algo donde esta clase se vende con paquetes; si no, `null`: la app no lo menciona. */
-async function sinPaquete(tx: Prisma.TransactionClient, venueId: string, clase: Clase): Promise<UsoDelPaquete | null> {
-  const enVenta = await tx.creditPack.findFirst({
-    where: { venueId, active: true, items: { some: saldosQueCubren([clase.productId]) as Prisma.CreditPackItemWhereInput } },
-    select: { id: true },
-  })
-  return enVenta && no('NO_PACKAGE', 'No tiene un paquete vigente para esta clase.')
-}
+const sinPaquete = async (tx: Prisma.TransactionClient, venueId: string, clase: Clase) =>
+  (await claseConPaquetes(tx, venueId, clase.productId)) ? no('NO_PACKAGE', 'No tiene un paquete vigente para esta clase.') : null
 
 /** El saldo que paga, o por qué ninguno sirve (el motivo del que se habría usado primero). */
 async function elegir(
@@ -102,19 +129,22 @@ async function elegir(
       ),
     VENCE_ANTES: () => no('EXPIRES_BEFORE', errorPaqueteVenceAntes(primero.expiresAt!, zona, 'PERSONAL').message),
     PERSONAL: () => no('ONE_SEAT_ONLY', errorIlimitado(CREDIT_UNLIMITED_ONE_SEAT, 'PERSONAL').message),
-    YA_EN_LA_CLASE: () => no('ALREADY_ENROLLED', 'Ya tenía lugar en esta clase con su Ilimitado.'),
+    YA_EN_LA_CLASE: () => no('ONE_SEAT_ONLY', 'Su Ilimitado ya le dio su lugar en esta clase. Este otro se paga aparte.'),
     DEJA_FUERA: () => no('LEAVES_OUT', errorDejaFuera(new Date(primero.noAntesDe!), zona, 'PERSONAL').message),
   }
   return porque[primero.motivo as MotivoDelSaldo]()
 }
 
 /**
+ * `yaPreguntado`: el personal contestó «Agregar otro lugar» o «No, es otra» (`addAnother`).
+ *
  * Decide ANTES de crear la reserva (con la clase ya bajo candado) y contesta cómo descontar DESPUÉS de crearla, en la misma transacción
  * SERIALIZABLE: si otro mueve el saldo en medio, la base repite todo y se vuelve a elegir.
  */
-export async function paqueteAlInscribir(tx: Prisma.TransactionClient, pedido: Pedido) {
+export async function paqueteAlInscribir(tx: Prisma.TransactionClient, pedido: Pedido, yaPreguntado = false) {
   const { venueId, customerId, clase, lugares } = pedido
-  const decidido = customerId ? ((await yaSeLeConto(tx, pedido)) ?? (await elegir(tx, pedido))) : await sinPaquete(tx, venueId, clase)
+  if (customerId && !yaPreguntado) await preguntarSiYaSeConto(tx, pedido)
+  const decidido = customerId ? await elegir(tx, pedido) : await sinPaquete(tx, venueId, clase)
 
   return async (reserva: { id: string; confirmationCode: string }): Promise<UsoDelPaquete | null> => {
     if (typeof decidido !== 'string') return decidido

@@ -185,6 +185,11 @@ function inscribir(claseId: string, cuerpo: object, llave?: string) {
   if (llave) r = r.set('Idempotency-Key', llave)
   return r.send(cuerpo)
 }
+const cancelar = (reservaId: string) =>
+  request(server)
+    .delete(`/api/v1/dashboard/venues/${venueId}/reservations/${reservaId}`)
+    .set('Authorization', `Bearer ${sesion()}`)
+    .send({ reason: 'Me equivoqué de Ana' })
 const quitar = (claseId: string, reservaId: string) =>
   request(server)
     .delete(`/api/v1/dashboard/venues/${venueId}/class-sessions/${claseId}/attendees/${reservaId}`)
@@ -290,6 +295,19 @@ describe('D3 · cuando no se puede, la inscribe igual y dice por qué', () => {
     expect(r.body.packageUse.message).toMatch(/^Este paquete vence el .+, antes de este horario\.$/)
   })
 
+  it('otro lugar cuando su Ilimitado ya le dio el suyo', async () => {
+    const ana = await nuevaClienta()
+    await conPaquete(ana, { nombre: 'Ilimitado', ilimitado: true })
+    const clase = await nuevaClase()
+    await inscribir(clase, { customerId: ana, usePackage: true })
+    const r = await inscribir(clase, { customerId: ana, usePackage: true, addAnother: true })
+    expect(r.body.packageUse).toEqual({
+      used: false,
+      reason: 'ONE_SEAT_ONLY',
+      message: 'Su Ilimitado ya le dio su lugar en esta clase. Este otro se paga aparte.',
+    })
+  })
+
   it('una invitada sin ficha', async () => {
     const r = await inscribir(await nuevaClase(), { guestName: 'Eva', usePackage: true })
     expect(r.status).toBe(201)
@@ -331,7 +349,7 @@ describe('D3 · nunca dos veces por la misma clase', () => {
     expect([await quedan(saldo), (await reservas(ana)).length]).toEqual([4, 1])
   })
 
-  it('dos tablets a la vez: dos lugares como hoy, un solo descuento', async () => {
+  it('dos tablets a la vez: un lugar, un descuento, y a la segunda se le pregunta', async () => {
     const ana = await nuevaClienta()
     const saldo = await conPaquete(ana)
     const clase = await nuevaClase()
@@ -339,33 +357,46 @@ describe('D3 · nunca dos veces por la misma clase', () => {
       tx => tx.$queryRaw`SELECT id FROM "ClassSession" WHERE id = ${clase} FOR UPDATE`,
       [1, 2].map(() => () => inscribir(clase, { customerId: ana, usePackage: true }, randomUUID()).then(r => r)),
     )
-    expect(respuestas.map(r => r.status)).toEqual([201, 201])
-    expect(respuestas.map(r => r.body.packageUse.reason ?? 'USADO').sort()).toEqual(['ALREADY_ENROLLED', 'USADO'])
-    expect(await quedan(saldo)).toBe(4)
+    expect(respuestas.map(r => r.status).sort()).toEqual([201, 409])
+    expect([await quedan(saldo), (await reservas(ana)).length]).toEqual([4, 1])
   })
 
-  it('ya había reservado por la página con su paquete: no se le descuenta otra', async () => {
+  it('ya tiene lugar: se pregunta antes de escribir, aunque ya no le queden clases; «Agregar otro lugar» sí usa su paquete', async () => {
     const ana = await nuevaClienta()
-    const saldo = await conPaquete(ana)
+    const [ultima, otro] = [await conPaquete(ana, { quedan: 1 }), await conPaquete(ana, { nombre: '4 clases', quedan: 0 })]
     const clase = await nuevaClase()
-    await reservadaEnLinea(ana, clase, saldo)
+    await reservadaEnLinea(ana, clase, ultima)
     const r = await inscribir(clase, { customerId: ana, usePackage: true })
-    expect(r.body.packageUse).toEqual({
-      used: false,
-      reason: 'ALREADY_ENROLLED',
-      message: 'Ya tenía lugar en esta clase: se agregó otro y no se descontó de su paquete.',
-    })
-    expect(await quedan(saldo)).toBe(4)
+    expect(r.status).toBe(409)
+    expect(r.body).toMatchObject({ code: 'ALREADY_ENROLLED', message: 'Ya tiene lugar en esta clase, con su paquete «8 clases».' })
+    expect(await reservas(ana)).toHaveLength(1)
+
+    await prisma.creditItemBalance.update({ where: { id: otro }, data: { remainingQuantity: 4 } })
+    const amiga = await inscribir(clase, { customerId: ana, usePackage: true, addAnother: true })
+    expect(amiga.status).toBe(201)
+    expect(amiga.body.packageUse).toMatchObject({ used: true, packName: '4 clases', remaining: 3 })
   })
 
-  it('quedó en «No se presentó» y la vuelven a inscribir: su clase ya se contó', async () => {
+  it('su lugar se pagó de otra forma: la pregunta no inventa un paquete', async () => {
+    const ana = await nuevaClienta()
+    const clase = await nuevaClase()
+    await inscribir(clase, { customerId: ana })
+    expect((await inscribir(clase, { customerId: ana, usePackage: true })).body.message).toBe('Ya tiene lugar en esta clase.')
+  })
+
+  it('quedó en «No se presentó»: manda a «Sí llegó», sin otro lugar ni otro descuento', async () => {
     const ana = await nuevaClienta()
     const saldo = await conPaquete(ana)
     const clase = await nuevaClase()
     const id = await reservadaEnLinea(ana, clase, saldo)
     await prisma.reservation.update({ where: { id }, data: { status: 'NO_SHOW', noShowAt: new Date() } })
-    expect((await inscribir(clase, { customerId: ana, usePackage: true })).body.packageUse.reason).toBe('ALREADY_ENROLLED')
-    expect(await quedan(saldo)).toBe(4)
+    const r = await inscribir(clase, { customerId: ana, usePackage: true })
+    expect(r.status).toBe(409)
+    expect(r.body).toMatchObject({
+      code: 'ALREADY_ENROLLED',
+      message: 'Quedó en «No se presentó» en esta clase. Si ya llegó, toca «Sí llegó» en la lista.',
+    })
+    expect([await quedan(saldo), (await reservas(ana)).length]).toEqual([4, 1])
   })
 
   it('el último crédito y dos clases a la vez: una lo usa y la otra dice que ya no tiene', async () => {
@@ -398,19 +429,30 @@ describe('D3 · nunca dos veces por la misma clase', () => {
     })
   }
 
-  it('ya se le descontó a mano hace rato: para la clase de hoy no se descuenta otra; para la de mañana sí', async () => {
+  it('ya se le descontó a mano hace rato: se pregunta si fue por esta clase, sea hoy o mañana', async () => {
     const ana = await nuevaClienta()
-    const saldo = await conPaquete(ana)
+    const saldo = await conPaquete(ana, { quedan: 2 })
     await aMano(ana, saldo)
-    const hoy = await inscribir(await nuevaClase(hoyA(23)), { customerId: ana, usePackage: true })
-    expect(hoy.body.packageUse).toEqual({
-      used: false,
-      reason: 'ALREADY_REDEEMED',
-      message: 'Hace rato ya se le descontó 1 a mano: no se descontó otra.',
-    })
-    const manana = await inscribir(await nuevaClase(hoyA(34)), { customerId: ana, usePackage: true })
-    expect(manana.body.packageUse.used).toBe(true)
-    expect(await quedan(saldo)).toBe(3)
+    for (const hora of [23, 34]) {
+      const r = await inscribir(await nuevaClase(hoyA(hora)), { customerId: ana, usePackage: true })
+      expect(r.status).toBe(409)
+      expect(r.body.code).toBe('ALREADY_REDEEMED')
+      expect(r.body.message).toMatch(/^A las .+ se le descontó 1 clase a mano\. ¿Fue por esta clase\?$/)
+    }
+    expect([await quedan(saldo), (await reservas(ana)).length]).toEqual([1, 0])
+
+    // «Sí»: sólo su lugar.
+    const si = await inscribir(await nuevaClase(hoyA(23)), { customerId: ana })
+    expect([si.status, await quedan(saldo)]).toEqual([201, 1])
+    // «No, es otra»: usa su paquete.
+    const no = await inscribir(await nuevaClase(hoyA(34)), { customerId: ana, usePackage: true, addAnother: true })
+    expect(no.body.packageUse.message).toBe('Se usó 1 clase de «8 clases»: era la última.')
+  })
+
+  it('la última se la descontaron a mano: pregunta, no dice «No tiene un paquete»', async () => {
+    const ana = await nuevaClienta()
+    await aMano(ana, await conPaquete(ana, { quedan: 1 }))
+    expect((await inscribir(await nuevaClase(), { customerId: ana, usePackage: true })).body.code).toBe('ALREADY_REDEEMED')
   })
 
   it('el descuento a mano ya se corrigió, o fue hace más de 12 horas: sí se usa el paquete', async () => {
@@ -472,6 +514,12 @@ describe('D3 · quitar a quien se inscribió por error', () => {
     expect(await quedan(saldo)).toBe(5)
   })
 
+  it('también si la cancelan desde la ficha de la reserva', async () => {
+    const { saldo, id } = await inscrita()
+    expect((await cancelar(id)).status).toBe(200)
+    expect(await quedan(saldo)).toBe(5)
+  })
+
   it('y se puede volver a inscribir, con otro descuento', async () => {
     const { ana, saldo, clase, id } = await inscrita()
     await quitar(clase, id)
@@ -481,7 +529,7 @@ describe('D3 · quitar a quien se inscribió por error', () => {
 
   it('pasados 15 minutos manda la política del negocio', async () => {
     const { saldo, clase, id } = await inscrita()
-    await prisma.reservation.update({ where: { id }, data: { createdAt: new Date(Date.now() - 16 * 60_000) } })
+    await prisma.reservation.update({ where: { id }, data: { confirmedAt: new Date(Date.now() - 16 * 60_000) } })
     expect((await quitar(clase, id)).status).toBe(204)
     expect(await quedan(saldo)).toBe(4)
   })
@@ -493,6 +541,47 @@ describe('D3 · quitar a quien se inscribió por error', () => {
     const id = await reservadaEnLinea(ana, clase, saldo)
     expect((await quitar(clase, id)).status).toBe(204)
     expect(await quedan(saldo)).toBe(4)
+  })
+})
+
+describe('D3 · lo que la tablet necesita saber', () => {
+  const leer = async (claseId: string) =>
+    (await request(server).get(`/api/v1/dashboard/venues/${venueId}/class-sessions/${claseId}`).set('Authorization', `Bearer ${sesion()}`))
+      .body.acceptsPackages
+
+  it('si la clase se vende con paquetes: en venta, o retirado pero alguien todavía lo tiene', async () => {
+    const claseNueva = async () =>
+      (
+        await prisma.product.create({
+          data: {
+            venueId,
+            sku: `INS-lee-${randomUUID()}`,
+            name: 'Pilates',
+            type: 'CLASS',
+            categoryId: categoriaId,
+            price: new Prisma.Decimal(200),
+            allowCreditRedemption: true,
+          },
+        })
+      ).id
+    const productId = await claseNueva()
+    const clase = await nuevaClase(undefined, { productId })
+    expect(await leer(clase)).toBe(false)
+    const saldo = await conPaquete(await nuevaClienta(), { productId })
+    expect(await leer(clase)).toBe(true)
+    await prisma.creditPack.updateMany({ where: { items: { some: { productId } } }, data: { active: false } })
+    expect(await leer(clase)).toBe(true)
+    await prisma.creditPackPurchase.updateMany({ where: { itemBalances: { some: { id: saldo } } }, data: { status: 'EXHAUSTED' } })
+    expect(await leer(clase)).toBe(false)
+  })
+
+  it('una lista vieja con la ficha que se juntó con otra: inscribe a la que quedó, con su paquete', async () => {
+    const [vieja, queda] = [await nuevaClienta(), await nuevaClienta()]
+    const saldo = await conPaquete(queda)
+    await prisma.customer.update({ where: { id: vieja }, data: { active: false, juntadaConId: queda } })
+    const r = await inscribir(await nuevaClase(), { customerId: vieja, usePackage: true }, randomUUID())
+    expect(r.status).toBe(201)
+    expect([r.body.customer.id, await quedan(saldo)]).toEqual([queda, 4])
   })
 })
 
