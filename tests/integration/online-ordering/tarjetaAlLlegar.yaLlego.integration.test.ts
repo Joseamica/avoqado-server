@@ -277,6 +277,44 @@ describe('hz:be9ff982:D1 · «Ya llegó» de un pedido ya pagado con tarjeta (in
       expect(await claimOnlineOrderPrint(m.venueId, tresDias.orderId, 'caja-itest')).toEqual({ claimed: true })
     })
 
+    it('la hora de su comanda es la de su llegada, no la del pedido ni la del cobro: al momento y si la arma el barrido', async () => {
+      // Se pagó hace 3 h con dos cobros (el de tarjeta y uno que ya traía): la regla «nace con el primer pago» es sólo de la venta de la app.
+      const pagadoAntes = async () => {
+        const p = await pagado({ hace: 3, cuenta: { payLater: false } })
+        await prisma.payment.createMany({
+          data: [150, 50].map(amount => ({
+            venueId: m.venueId,
+            orderId: p.orderId,
+            amount,
+            tipAmount: 0,
+            feePercentage: 0,
+            feeAmount: 0,
+            netAmount: amount,
+            method: 'CREDIT_CARD' as const,
+            status: 'COMPLETED' as const,
+            createdAt: hace(3),
+          })),
+        })
+        return p.orderId
+      }
+      const horas = async (orderId: string) => {
+        const { sentAt } = await prisma.kdsOrder.findFirstOrThrow({ where: { orderId }, select: { sentAt: true } })
+        return { comanda: sentAt, llegada: (await pedidoDe(orderId)).arrivedAt }
+      }
+      const llegada = hace(0.1)
+      const [enSeguida, porElBarrido] = [await pagadoAntes(), await pagadoAntes()]
+
+      await llega(enSeguida, { now: llegada })
+      await asentar()
+      expect(await horas(enSeguida)).toEqual({ comanda: llegada, llegada })
+
+      muereTrasElCommit()
+      await llega(porElBarrido, { now: llegada })
+      expect(await comandas(porElBarrido)).toBe(0)
+      await new KitchenTicketsReconciliationJob({ now: () => new Date(Date.now() + 60_000) }).runNow()
+      expect(await horas(porElBarrido)).toEqual({ comanda: llegada, llegada })
+    })
+
     it('un cierre de antes de que llegara no le quita su comanda', async () => {
       const { orderId } = await pagado({ hace: 5, pedido: { status: 'ACCEPTED', arrivedAt: hace(1), expiredAt: hace(4) } })
       await prisma.order.update({ where: { id: orderId }, data: { kitchenPendingAt: hace(1) } })
