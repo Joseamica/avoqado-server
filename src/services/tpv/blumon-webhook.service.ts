@@ -46,10 +46,8 @@ export const REVERSAL_OPERATION_TYPES = ['DEVOLUCION', 'CANCELACION', 'REVERSO']
 /** Aviso de una venta del motor propio: folio de 32 hex en minúsculas. Sólo lo liga `conciliarAvisosDelMotor`, por folio exacto. */
 export const esVentaDelMotor = (p: BlumonWebhookPayload): boolean =>
   (p.operationType ?? 'VENTA') === 'VENTA' && typeof p.reference === 'string' && /^[0-9a-f]{32}$/.test(p.reference)
-/** Lo mismo sobre una fila `e` de "ProviderEventLog". Puede dar NULL (sin `type` o sin folio): para excluir, `IS NOT TRUE`, nunca `NOT (…)`. */
-export const AVISO_DEL_MOTOR_SQL = `(e."provider" = 'PAYMENT_PROCESSOR' AND e."type" IN ('VENTA', 'UNKNOWN')
-  AND e."eventId" LIKE 'blumon-tpv-%' AND e."eventId" NOT LIKE 'blumon-tpv-reversal-%'
-  AND COALESCE(e."payload"->>'operationType', 'VENTA') = 'VENTA' AND (e."payload"->>'reference') ~ '^[0-9a-f]{32}$')`
+/** Lo mismo en SQL. */
+export { AVISO_DEL_MOTOR_SQL } from './avisoDelMotorSql'
 
 export const BLUMON_WEBHOOK_ERROR_REASONS = {
   /** Blumon's `serialNumber` is not registered as a Terminal in our DB */

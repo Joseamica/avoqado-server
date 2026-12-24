@@ -51,6 +51,7 @@ import {
   sinPagoLigadoSql,
   sinVetoDeDineroSql,
 } from './tpv/evidenciaPositivaSql'
+import { aprobadosDelMotorSql, folioReversadoSql } from './tpv/avisoDelMotorSql'
 import { utcTs, utcTsOrNull } from '../utils/sqlDates'
 import { getContext, runOutsideContext, runWithContext } from '../observability/executionContext'
 import { sondaReportoActiva } from './tpv/sondaActiva'
@@ -4562,7 +4563,8 @@ class TerminalPaymentService {
   /**
    * Veto de la ventana (Codex, Task 0, P3): un webhook APROBADO de cualquier intento vinculado a la solicitud —aunque el
    * registrador no haya creado el Payment (falló, importe distinto, PENDING)— ya es EVIDENCIA de cobro, no ausencia de señal.
-   * Misma clasificación bancaria que el receptor (`estadoBancarioSql`, R14-3). Se consulta con el cliente de la transacción
+   * Misma clasificación bancaria que el receptor (`estadoBancarioSql`, R14-3); de Blumon, el aviso del folio del motor ligado, si no consta
+   * su reverso (`aprobadosDelMotorSql`). Se consulta con el cliente de la transacción
    * que YA tiene el candado de esos intentos (R2, P3): la consulta y la decisión son una sola fotografía frente al ingreso.
    */
   private async aprobacionBancariaConocida(
@@ -4576,11 +4578,13 @@ class TerminalPaymentService {
     // por silencio a los 30 s y el POS decía «puedes volver a cobrar». Sin evento guardado, `eventLogId` es null. Por LA PUERTA.
     if (attemptIds.some(puertaDelDinero)) return { eventLogId: null }
     const [fila] = await db.$queryRaw<{ id: string }[]>`
-      SELECT e."id" FROM "ProviderEventLog" e
-      WHERE e."provider" = 'PAYMENT_PROCESSOR' AND e."venueId" = ${venueId} AND e."type" = 'send_transaction'
-        AND e."attemptId" IN (${Prisma.join(attemptIds)})
-        AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'APROBADO'
-      ORDER BY e."createdAt" ASC, e."id" ASC
+      SELECT a."id" FROM (
+        SELECT e."id", e."attemptId", e."createdAt" FROM "ProviderEventLog" e
+        WHERE e."provider" = 'PAYMENT_PROCESSOR' AND e."venueId" = ${venueId} AND e."type" = 'send_transaction'
+          AND e."attemptId" IN (${Prisma.join(attemptIds)})
+          AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'APROBADO'
+        UNION ALL ${aprobadosDelMotorSql(Prisma.join(attemptIds))}) a
+      ORDER BY a."createdAt" ASC, a."id" ASC
       LIMIT 1`
     return fila ? { eventLogId: fila.id } : null
   }
@@ -8969,12 +8973,24 @@ class TerminalPaymentService {
   /**
    * S1.3 + S1.4 · la red del temporizador (reinicio, publicación) y las filas de antes de S1: el vigía cierra cada 30 s lo vencido.
    * Lotes de 50, a lo más 500 por pasada, keyset por (createdAt, id). Una fila que truena no corta el barrido.
+   *
+   * Antes suelta las que un aprobado de Blumon volvió a apartar y cuyo reverso ya consta (hz:4583764e:D4): sin aprobado que las retenga pasan
+   * a `AUTO_RELEASED`, sin mover `updatedAt`, y el cierre de abajo las decide como a cualquier vencida, en vez de esperar los 20 min.
    */
   async cerrarSinRespuestaVencidas(
     now: Date = new Date(),
   ): Promise<Record<'COMPLETED' | 'BANK_DECLINED' | 'APROBADO_POR_REGISTRAR' | 'NO_COBRADO' | 'NO_APLICA', number>> {
     const corte = new Date(now.getTime() - sinRespuestaMs())
     const cuenta = { COMPLETED: 0, BANK_DECLINED: 0, APROBADO_POR_REGISTRAR: 0, NO_COBRADO: 0, NO_APLICA: 0 }
+    await retry(
+      () => prisma.$executeRaw`
+        UPDATE "TerminalPaymentRequest" t SET "failureCode" = 'AUTO_RELEASED'
+        WHERE t."status" = 'TIMED_OUT' AND t."failureCode" = 'BANK_APPROVED_AWAITING_PAYMENT' AND t."paymentId" IS NULL
+          AND EXISTS (SELECT 1 FROM "TerminalPaymentAttemptLink" l
+            WHERE l."requestId" = t."requestId" AND l."venueId" = t."venueId" AND ${folioReversadoSql(Prisma.sql`l."attemptId"`)})
+          AND NOT EXISTS (${aprobadoVinculadoDeLaFilaSql('t')})`,
+      { retries: 3, shouldRetry: shouldRetryDbConnectionError, context: 'terminal-payment-watchdog:reversadas' },
+    )
     let cursor: { createdAt: Date; id: string } | null = null
     for (let lote = 0; lote < 10; lote++) {
       const desde: { createdAt: Date; id: string } | null = cursor

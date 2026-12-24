@@ -6,7 +6,8 @@
  * lo delata. Por eso el UPDATE condicional que LIBERA una solicitud (la ventana), la DECLARA sin cobro (el cajero) o la cierra
  * con un NEGATIVO acreditado de la terminal (`closeRow`, Codex r2 P1-A) lleva estos `NOT EXISTS` sobre lo durable en ese instante:
  *
- *  · `sinAprobadoVinculadoSql`: ningún `send_transaction` APROBADO (`estadoBancarioSql`) de un intento vinculado a la solicitud —
+ *  · `sinAprobadoVinculadoSql`: ningún `send_transaction` APROBADO (`estadoBancarioSql`), ni aviso aprobado de Blumon sin su reverso
+ *    si el intento es un folio del motor (`aprobadosDelMotorSql`), de un intento vinculado a la solicitud —
  *    por los vínculos ACTUALES (subconsulta sobre `TerminalPaymentAttemptLink`, no una lista en memoria);
  *  · `sinPagoLigadoSql`: ningún cobro con tarjeta COMPLETED (no reembolso, NULL-seguro sobre `type`) del venue ligado a la
  *    solicitud por CUALQUIERA de sus tres identidades: el puntero `terminalPaymentRequestId`, la etiqueta legacy
@@ -22,6 +23,7 @@ import { Prisma } from '@prisma/client'
 import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
 import { estadoBancarioSql } from './estadoBancario'
 import { llaveDeIntento } from './candadoDeIntento'
+import { aprobadosDelMotorSql } from './avisoDelMotorSql'
 
 /** Una cadena como PARÁMETRO ligado (`$n`), para que las envolturas públicas sigan recibiendo `string`. */
 const bind = (valor: string): Prisma.Sql => Prisma.sql`${valor}`
@@ -39,11 +41,15 @@ const columna = (alias: string, nombre: string): Prisma.Sql => {
 const vinculosSql = (requestId: Prisma.Sql, venueId: Prisma.Sql): Prisma.Sql =>
   Prisma.sql`SELECT l."attemptId" FROM "TerminalPaymentAttemptLink" l WHERE l."requestId" = ${requestId} AND l."venueId" = ${venueId}`
 
+/** El aprobado del procesador de un intento ligado: el de AngelPay (por `attemptId`) o el de Blumon de una venta del motor (por folio, sin
+ *  su reverso). El de Blumon no lleva filtro de sucursal —puede llegar sin ella—: el folio es único y el vínculo ya es de la suya. */
 const aprobadoVinculadoSql = (requestId: Prisma.Sql, venueId: Prisma.Sql): Prisma.Sql => Prisma.sql`
-      SELECT e."id", e."attemptId" FROM "ProviderEventLog" e
+      SELECT e."id", e."attemptId", e."createdAt" FROM (
+      SELECT e."id", e."attemptId", e."createdAt" FROM "ProviderEventLog" e
       WHERE e."provider" = 'PAYMENT_PROCESSOR' AND e."venueId" = ${venueId} AND e."type" = 'send_transaction'
         AND e."attemptId" IN (${vinculosSql(requestId, venueId)})
-        AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'APROBADO'`
+        AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'APROBADO'
+      UNION ALL ${aprobadosDelMotorSql(vinculosSql(requestId, venueId))}) e`
 
 /**
  * 🔴 Ronda 3 (P2 de Codex r8): la etiqueta legacy se compara con la EXPRESIÓN DEL ÍNDICE

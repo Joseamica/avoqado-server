@@ -8,7 +8,7 @@
  *    le avisa: el caso lo atiende Avoqado.
  * 3. CERRAR ese caso cuando llega un pago que cuadra o consta el reverso, aunque pasen días; nunca sobre lo que ya cerró una persona.
  *
- * Las definiciones viven sólo en `avisosDelMotorSql`. Pago acreditado: exactamente UN `Payment` COMPLETED, no reembolso, con ese
+ * Las definiciones viven sólo en `avisosDelMotorSql` (la del reverso, en `avisoDelMotorSql.ts`, que también usa el cobro remoto). Pago acreditado: exactamente UN `Payment` COMPLETED, no reembolso, con ese
  * folio y sin otra operación (un `10`, aprobado en parte, nunca lo tiene); con él se liga. La operación del aviso es la que guarda
  * el cobro (medido el 14-dic). Pago que cuadra: el acreditado cuyo importe + propina es, al centavo, lo que cobró Blumon; al abrir
  * y al cerrar sólo ése explica el cobro. Con otro importe, el aviso se liga y su caso queda abierto diciendo los dos. Reverso
@@ -28,12 +28,8 @@ import { getVenueName } from '../../observability/venueNames'
 import { utcTs } from '../../utils/sqlDates'
 import { PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
-import {
-  AVISO_DEL_MOTOR_SQL,
-  BLUMON_WEBHOOK_ERROR_REASONS,
-  escribirEnlaceDelAviso,
-  type BlumonWebhookPayload,
-} from './blumon-webhook.service'
+import { AVISO_DEL_MOTOR_SQL, folioReversadoSql } from './avisoDelMotorSql'
+import { BLUMON_WEBHOOK_ERROR_REASONS, escribirEnlaceDelAviso, type BlumonWebhookPayload } from './blumon-webhook.service'
 import { abrirCasos, type CasoNuevo } from '../moneyCases/abrirCasos'
 import { CATEGORIA_BLUMON_HUERFANO, llaveDeBlumonHuerfano, montoDelAviso } from '../moneyCases/casosDelVigilante'
 
@@ -55,10 +51,7 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   SELECT a0.*, CASE WHEN p.n = 1 THEN p.id END AS "pagoId", COALESCE(p.n, 0) AS pagos, CASE WHEN p.n = 1 THEN p.total END AS registrado,
     COALESCE(CASE WHEN p.n = 1 AND a0.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a0.importe::numeric = p.total END, false) AS cuadra,
     r."venueId" AS "reporteVenueId", COALESCE(NULLIF(btrim(r."payload"->>'codigo'), ''), r."payload"->>'descripcion') AS reporte,
-    (COALESCE(r."payload"->>'estado' = 'reversed', false) OR a0.folio IN (
-      SELECT v."payload"->>'reference' FROM "ProviderEventLog" v
-      WHERE v."provider" = 'PAYMENT_PROCESSOR' AND v."type" = 'REVERSO' AND v."createdAt" >= ${utcTs(new Date(ahora.getTime() - VENTANA_MS - DIA_MS))}
-        AND v."payload"->>'codeResponse' = '00' AND v."payload"->>'reference' IS NOT NULL)) AS reversado
+    ${folioReversadoSql(Prisma.sql`a0.folio`)} AS reversado
   FROM (
     SELECT e."id", e."createdAt", e."venueId" AS estampada, e."paymentId", e."payload",
       e."payload"->>'reference' AS folio, e."payload"->>'operationNumber' AS operacion,
