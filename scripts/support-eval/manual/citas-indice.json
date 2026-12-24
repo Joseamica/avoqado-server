@@ -718,7 +718,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -3432,7 +3432,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
@@ -3588,7 +3588,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
@@ -3610,7 +3610,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -3622,7 +3622,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt": [
@@ -3668,7 +3668,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
@@ -3716,7 +3716,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
@@ -5132,7 +5132,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/ordenes/agregar-productos-a-la-venta",
@@ -5140,7 +5140,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/data/model/Discount.kt": [
@@ -6236,7 +6236,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -6254,7 +6254,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -6266,7 +6266,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/WaitlistApi.kt": [
@@ -6292,7 +6292,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/domain/CreateReservationDraft.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6300,7 +6300,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6336,7 +6336,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -6348,7 +6348,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarViewModel.kt": [
@@ -6357,8 +6357,26 @@
         "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd"
       },
       {
+        "pagina": "android/reservas/crear-cita",
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
+      },
+      {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
         "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd"
+      },
+      {
+        "pagina": "windows/reservas/crear-cita",
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt": [
+      {
+        "pagina": "android/reservas/crear-cita",
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
+      },
+      {
+        "pagina": "windows/reservas/crear-cita",
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt": [
@@ -6388,7 +6406,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6400,7 +6418,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6414,7 +6432,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6426,7 +6444,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6436,21 +6454,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/DateTimeSection.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/sections/DetailsSection.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/detail/CancelReservationSheet.kt": [
@@ -6540,7 +6558,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/atender-una-cita",
@@ -6552,7 +6570,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt": [
@@ -6566,7 +6584,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6582,7 +6600,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6602,7 +6620,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6610,7 +6628,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -6760,7 +6778,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -6908,7 +6926,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -7312,7 +7330,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/cobro/sucursal-que-no-vende",
@@ -7336,7 +7354,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/SalesNoticesContent.kt": [
@@ -8326,7 +8344,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -8354,7 +8372,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -8428,7 +8446,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -8444,7 +8462,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -8664,7 +8682,7 @@
       },
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -8896,7 +8914,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -9594,11 +9612,11 @@
     "avoqado-android:avoqado-server/src/services/reservation/citaIgual.ts": [
       {
         "pagina": "android/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
@@ -9950,7 +9968,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -10014,7 +10032,7 @@
       },
       {
         "pagina": "windows/reservas/crear-cita",
-        "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+        "sourceRef": "80d667281df5c89ceb45e10b349750ac51e98a75"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
