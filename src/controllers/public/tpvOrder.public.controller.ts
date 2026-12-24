@@ -240,9 +240,10 @@ export async function assignSerialsCheckHandler(req: Request, res: Response) {
  * POST /api/v1/public/tpv-orders/:id/assign-serials?token=...
  * Body: { items: [{ orderItemId, units: [{ name, serial }] }] }
  *
- * Sales operator submits PAX serial numbers via the magic-link form. After
- * a successful assignment we null out the token so the link is single-use —
- * a second submit would 401 on the next check.
+ * Sales operator submits PAX serial numbers via the magic-link form. The link
+ * is a JWT and still verifies after use: a second submit with the same serials
+ * answers success without repeating anything, other serials get a 400
+ * (assignSerials, hz:710814b0:D2).
  */
 export async function assignSerialsPublicHandler(req: Request, res: Response, next: NextFunction) {
   try {

@@ -18,7 +18,7 @@ import { signApprovalToken, signSerialAssignmentToken } from './token.service'
 import { buildMagicLinkUrls, buildPaymentActivationUrl, buildSerialAssignmentUrls, buildVenueOrderDetailUrl } from './urls'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import cuid from 'cuid'
-import type { Prisma, TerminalOrder, TerminalOrderItem } from '@prisma/client'
+import type { Prisma, Terminal, TerminalOrder, TerminalOrderItem } from '@prisma/client'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import {
   conCasoSiElImporteNoCuadra,
@@ -154,17 +154,34 @@ function siElPedidoCambio(err: unknown): never {
   throw err
 }
 
+/** ¿Lo que mandan es lo que ya quedó? La misma serie con el mismo nombre y modelo, en cualquier orden. */
+function sonLasMismasTerminales(
+  items: AssignSerialsInput['items'],
+  order: { items: TerminalOrderItem[]; terminals: Pick<Terminal, 'serialNumber' | 'name' | 'brand' | 'model'>[] },
+): boolean {
+  const mandadas = items.flatMap(p => {
+    const item = order.items.find(i => i.id === p.orderItemId)
+    return p.units.map(u => JSON.stringify([u.serial.trim(), u.name.trim(), item?.brand, item?.model]))
+  })
+  const quedaron = order.terminals.map(t => JSON.stringify([t.serialNumber, t.name, t.brand, t.model]))
+  return mandadas.sort().join() === quedaron.sort().join()
+}
+
 export async function assignSerials(input: AssignSerialsInput) {
   const order = await prisma.terminalOrder.findUnique({
     where: { id: input.orderId },
-    include: { items: true },
+    include: { items: true, terminals: true },
   })
   if (!order) throw new Error('Pedido no encontrado')
   if (order.paymentStatus !== 'PAID') {
     throw new Error(`El pedido ${order.orderNumber} no está pagado (estado: ${order.paymentStatus})`)
   }
   if (order.fulfillmentStatus === 'SERIALS_ASSIGNED' || order.fulfillmentStatus === 'SHIPPED' || order.fulfillmentStatus === 'DELIVERED') {
-    throw new Error(`El pedido ${order.orderNumber} ya está asignado`)
+    // Se perdió la respuesta y volvieron a tocar: es el mismo pedido ya hecho, sin otro correo (hz:710814b0:D2).
+    if (sonLasMismasTerminales(input.items, order)) return order
+    throw new Error(
+      `El pedido ${order.orderNumber} ya está asignado con otras series u otros nombres. Lo que mandaste no se guardó: revisa en el pedido cuáles quedaron.`,
+    )
   }
 
   // Validate payloads against order items

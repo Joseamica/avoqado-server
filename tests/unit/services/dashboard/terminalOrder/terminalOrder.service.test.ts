@@ -225,6 +225,7 @@ describe('assignSerials', () => {
     ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue({
       ...orderWithItemsPaid,
       fulfillmentStatus: 'SERIALS_ASSIGNED',
+      terminals: [{ serialNumber: 'S1', name: 'A1', brand: 'PAX', model: 'A910S' }],
     })
     await expect(assignSerials({ orderId: 'ord_paid', assignedBy: 's@a.io', items: [] })).rejects.toThrow(/ya está asignado/i)
   })
