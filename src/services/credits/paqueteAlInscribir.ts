@@ -9,6 +9,7 @@ import type { Prisma } from '@prisma/client'
 import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { venueEndOfDay, venueStartOfDay, zonaValida } from '@/utils/datetime'
+import { saldosQueCubren } from './coberturaDelSaldo'
 import { CREDIT_UNLIMITED_ONE_SEAT, errorDejaFuera, errorIlimitado, errorPaqueteVenceAntes, LUGAR_DEL_PASE } from './ilimitado'
 import { yaMovido } from './llaveDelMovimiento'
 import type { MotivoDelSaldo } from './veredictoDelSaldo'
@@ -62,8 +63,20 @@ const comoLaPagina = (a: Saldo, b: Saldo) =>
   a.remainingQuantity - b.remainingQuantity ||
   (a.id < b.id ? -1 : 1)
 
+/** «No tiene paquete» sólo dice algo donde esta clase se vende con paquetes; si no, `null`: la app no lo menciona. */
+async function sinPaquete(tx: Prisma.TransactionClient, venueId: string, clase: Clase): Promise<UsoDelPaquete | null> {
+  const enVenta = await tx.creditPack.findFirst({
+    where: { venueId, active: true, items: { some: saldosQueCubren([clase.productId]) as Prisma.CreditPackItemWhereInput } },
+    select: { id: true },
+  })
+  return enVenta && no('NO_PACKAGE', 'No tiene un paquete vigente para esta clase.')
+}
+
 /** El saldo que paga, o por qué ninguno sirve (el motivo del que se habría usado primero). */
-async function elegir(tx: Prisma.TransactionClient, { venueId, customerId, clase, lugares }: Pedido): Promise<string | UsoDelPaquete> {
+async function elegir(
+  tx: Prisma.TransactionClient,
+  { venueId, customerId, clase, lugares }: Pedido,
+): Promise<string | UsoDelPaquete | null> {
   const { purchases } = await lookupCustomerCredits(
     venueId,
     customerId!,
@@ -76,7 +89,7 @@ async function elegir(tx: Prisma.TransactionClient, { venueId, customerId, clase
   const elegido = saldos.find(s => 'sirve' in s && s.sirve)
   if (elegido) return elegido.id
   const primero = saldos[0]
-  if (!primero || !('motivo' in primero)) return no('NO_PACKAGE', 'No tiene un paquete vigente para esta clase.')
+  if (!primero || !('motivo' in primero)) return sinPaquete(tx, venueId, clase)
 
   const { timezone } = await tx.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
   const zona = zonaValida(timezone)
@@ -101,11 +114,9 @@ async function elegir(tx: Prisma.TransactionClient, { venueId, customerId, clase
  */
 export async function paqueteAlInscribir(tx: Prisma.TransactionClient, pedido: Pedido) {
   const { venueId, customerId, clase, lugares } = pedido
-  const decidido = customerId
-    ? ((await yaSeLeConto(tx, pedido)) ?? (await elegir(tx, pedido)))
-    : no('NO_PACKAGE', 'No tiene un paquete vigente para esta clase.')
+  const decidido = customerId ? ((await yaSeLeConto(tx, pedido)) ?? (await elegir(tx, pedido))) : await sinPaquete(tx, venueId, clase)
 
-  return async (reserva: { id: string; confirmationCode: string }): Promise<UsoDelPaquete> => {
+  return async (reserva: { id: string; confirmationCode: string }): Promise<UsoDelPaquete | null> => {
     if (typeof decidido !== 'string') return decidido
     const { balances, creditsUsed } = await redeemCreditsForReservation(tx, {
       venueId,
