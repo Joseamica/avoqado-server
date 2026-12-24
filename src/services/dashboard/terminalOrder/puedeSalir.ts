@@ -174,15 +174,17 @@ export async function porQueNoSale(pedido: Pedido): Promise<Freno | null> {
 
 /**
  * Cada 6 horas (`tpv-order-expiry`), con los pedidos pagados que no han salido: registra lo que ya se devolvió y abre un caso de dinero
- * por lo que está en disputa o lleva 14 días sin enviarse (no mandó sus documentos, no se aprobaron o se olvidó): se envía o se devuelve.
+ * por lo que está en disputa o lleva 14 días pagado sin enviarse (no mandó sus documentos, no se aprobaron o se olvidó): se envía o se devuelve.
  * El caso abierto dice siempre el motivo de HOY. Cerrarlo como «Explicado» lo pospone: a los 14 días sin salir nace otro; una disputa que
  * ese caso no conocía no espera.
  */
-export async function revisarPagadosSinEnviar(pedidos: (Pedido & { createdAt: Date })[]): Promise<void> {
+export async function revisarPagadosSinEnviar(pedidos: (Pedido & { createdAt: Date; speiApprovedAt?: Date | null })[]): Promise<void> {
   const dias = (desde: Date) => Math.floor((Date.now() - desde.getTime()) / (24 * 60 * 60 * 1000))
   for (const pedido of pedidos) {
     try {
-      const viejo = dias(pedido.createdAt) >= DIAS_SIN_ENVIAR
+      // Un SPEI se puede aprobar semanas después de pedirse (hz:7ec64f51:D13): cuenta desde que se aprobó.
+      const pagado = pedido.speiApprovedAt ?? pedido.createdAt
+      const viejo = dias(pagado) >= DIAS_SIN_ENVIAR
       const cobro = await frenoDelCobro(pedido).catch((err: Error): Freno => ({ devuelto: false, sinRespuesta: true, motivo: err.message }))
       if (cobro?.devuelto) continue
       const casos = await casosDelPedido(pedido.id)
@@ -200,7 +202,7 @@ export async function revisarPagadosSinEnviar(pedidos: (Pedido & { createdAt: Da
             ? 'Al devolverlo, cierra este caso como «Devuelto»: el pedido se cancela.'
             : 'Si no va a salir, devuelve todo el dinero y cierra este caso como «Devuelto»: el pedido se cancela.'
       const observedState = {
-        texto: `El pedido ${pedido.orderNumber} está pagado y no ha salido (${dias(pedido.createdAt)} días desde que se hizo). ${motivo} ${siNoSale}`,
+        texto: `El pedido ${pedido.orderNumber} está pagado y no ha salido (${dias(pagado)} días desde que se pagó). ${motivo} ${siNoSale}`,
         ...(cobro?.disputa ? { disputa: 'Sí' } : {}),
       }
       if (abierto) {
