@@ -1,0 +1,157 @@
+{
+  "pagina": "android/reservas/inscribir-a-una-clase",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "d67d1f4869099dbd3adedd82fb71c310dffc4005",
+  "version": "2.25.87 + hz:99e19f75:D3 en el SERVIDOR (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 64,
+      "cita": "label = \"Calendario\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 169,
+      "cita": "text = { Text(\"Asistentes (${s.enrolled}/${s.capacity})\") }"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 317,
+      "cita": "text = if (full) \"Sesión llena\" else \"Agregar asistente\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 456,
+      "cita": "Text(\"Lugares\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 445,
+      "cita": "text = { Text(\"Cliente existente\") }"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 479,
+      "cita": "placeholder = \"Buscar cliente\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 446,
+      "cita": "text = { Text(\"Invitado\") }"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 491,
+      "cita": "contentDescription = \"Solo inscribir\","
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 501,
+      "cita": "contentDescription = \"Inscribir y cobrar\","
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
+      "linea": 304,
+      "cita": "No hay nada que cobrar."
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
+      "linea": 398,
+      "cita": "INSCRITA = \"¡Asistente agregado!\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:create",
+      "archivo": "avoqado-server/src/routes/dashboard/classSession.routes.ts",
+      "linea": 36
+    },
+    {
+      "permiso": "reservations:read",
+      "archivo": "avoqado-server/src/routes/dashboard/classSession.routes.ts",
+      "linea": 27
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt",
+      "linea": 41
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "«Sin conexión, intenta de nuevo»: la petición nunca salió",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ClassSessionApi.kt",
+      "linea": 110
+    },
+    {
+      "afirmacion": "«No se pudo confirmar»: repetir no inscribe ni descuenta dos veces (llave por envío)",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/ClassSessionApi.kt",
+      "linea": 182
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Su paquete: el interruptor sólo sale si la clase acepta paquetes",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 469
+    },
+    {
+      "ruta": "Su paquete: «<nombre> ya tiene su lugar» con Cobrar y Ahora no",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
+      "linea": 311
+    },
+    {
+      "ruta": "Su paquete: «No tiene un paquete vigente para esta clase.»",
+      "archivo": "avoqado-server/src/services/credits/paqueteAlInscribir.ts",
+      "linea": 102
+    },
+    {
+      "ruta": "Su paquete: «¿Ya se descontó esta clase?»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
+      "linea": 323
+    },
+    {
+      "ruta": "Problemas: «ya estaba en esta clase» y «Agregar otro lugar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt",
+      "linea": 333
+    },
+    {
+      "ruta": "Problemas: «Quedó en «No se presentó»…»",
+      "archivo": "avoqado-server/src/services/credits/paqueteAlInscribir.ts",
+      "linea": 62
+    },
+    {
+      "ruta": "Problemas: quitar a alguien",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt",
+      "linea": 222
+    },
+    {
+      "ruta": "Problemas: 15 minutos para corregir sin perder la clase",
+      "archivo": "avoqado-server/src/services/dashboard/reservation.dashboard.service.ts",
+      "linea": 1572
+    }
+  ],
+  "aparato": {
+    "estado": "NO PROBADO EN APARATO",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

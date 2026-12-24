@@ -531,6 +531,16 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "android/reservas/inscribir-a-una-clase": {
+      "sha256": "bb6f09270e9f490884f654ad4dd56c0305b8c4a235098397a41710089663e372",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:create",
+        "customers:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "android/reservas/lista-de-espera": {
       "sha256": "a3700e6ebd69ea474c39d9f98b61672a8a4db22deb204a80b6d880af8b55e544",
       "requiredPermissions": [
@@ -2340,6 +2350,16 @@
         "reservations:create",
         "customers:read",
         "menu:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "windows/reservas/inscribir-a-una-clase": {
+      "sha256": "597622cb7b6ac83c349f174652dc81449d21d09a593bd513c532865143cc14c7",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:create",
+        "customers:read"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
