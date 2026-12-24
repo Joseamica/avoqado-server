@@ -634,7 +634,7 @@ describe('🔴 un cargo partido lee TODA su cuenta y nunca cobra de menos por un
       },
     })
     expect(await recalcularCargosPorServicio(con('PERCENTAGE') as any, 'o1', 0)).toBe(12.6)
-    expect(await recalcularCargosPorServicio(con('FIXED_AMOUNT') as any, 'o1', 0)).toBe(3.6) // un monto fijo no crece
+    expect(await recalcularCargosPorServicio(con('FIXED_AMOUNT') as any, 'o1', 0)).toBe(11.7) // un monto fijo no cambia: es de toda la cuenta
     const arg = (findMany.mock.calls[0] as unknown[])[0] as { where: Record<string, unknown>; take: number }
     expect(arg.where).toEqual({ orderId: 'o1', isCortesia: false })
     expect(arg.take).toBe(2001)
