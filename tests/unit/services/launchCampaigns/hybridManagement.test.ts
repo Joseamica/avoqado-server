@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
 const tier = jest.fn()
 jest.mock('@/services/access/basePlan.service', () => ({
@@ -331,7 +332,7 @@ describe('renovacionSinCobrar', () => {
     cancelAt: null as Date | null,
     endedAt: null as Date | null,
     startsAt: new Date('2026-11-24T06:00:00Z'),
-    publication: { name: id, definition: contract.publication.definition as unknown },
+    publication: { name: id, definition: contract.publication.definition as Prisma.JsonValue },
     ...mas,
   })
   /** Una promoción de `meses` que no se renueva al terminar. */

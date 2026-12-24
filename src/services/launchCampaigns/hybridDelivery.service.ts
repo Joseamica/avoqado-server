@@ -174,9 +174,24 @@ export async function quedaOtroCobro(venueId: string, purchaseId: string, suscri
     select: { id: true },
   })
   if (daPlan) return true
+  return quedaAlgoPorCobrar(venueId, purchaseId, suscripcion, vistas)
+}
+
+/**
+ * Lo que quedó abierto en la suscripción se anula y cada factura pagada que nunca se entregó queda en su caso. `true`: Stripe está cobrando
+ * algo ahora, y eso no se anula: se vuelve a preguntar en la siguiente vuelta.
+ */
+async function quedaAlgoPorCobrar(venueId: string, purchaseId: string, suscripcion: string, vistas: string[] = []): Promise<boolean> {
   const { cerrarFacturasSinPagar } = await import('./hybridProvision.service')
   const { abrirCasoDeFacturaSinEntregar } = await import('@/services/planesLibres/barrido.service')
-  const revisadas = new Set(vistas)
+  // Las que ya tienen su periodo, de una vez: sin ellas se vuelve a leer la lista de Stripe por cada mes que pagó.
+  const entregadas = await prisma.hybridPaymentPeriod.findMany({
+    where: { venueId, stripeSubscriptionId: suscripcion },
+    select: { stripeInvoiceId: true },
+    orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
+    take: 100,
+  })
+  const revisadas = new Set([...vistas, ...entregadas.map(p => p.stripeInvoiceId)])
   for (;;) {
     const facturas = await cerrarFacturasSinPagar(suscripcion, revisadas)
     if (facturas === 'CERRADAS') return false
@@ -347,6 +362,17 @@ async function reconcileInvoice(
     if (esV2 && conCredito.gt(0)) return { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
   }
   if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
+    // hz:126035cb:D21: pagar tarde no revive una función suelta, así que su factura abierta se anula ANTES de terminarla: si Stripe falla,
+    // el contrato sigue abierto y la vuelta siguiente lo repite (su acceso se acaba solo, por la fecha de sus concesiones). Lo que paguen
+    // con el contrato ya terminado abre su caso. Un plan nuevo no: pagar tarde sí se lo entrega (R21).
+    if (!esV2) {
+      if (purchase.contracts.some(contract => !contract.endedAt)) {
+        if (await quedaAlgoPorCobrar(venueId, purchaseId, sub.id)) return { status: 'PAYMENT_PENDING' }
+      } else if (invoice.status === 'paid') {
+        const { abrirCasoDeFacturaSinEntregar } = await import('@/services/planesLibres/barrido.service')
+        await abrirCasoDeFacturaSinEntregar(venueId, { purchaseId, stripeSubscriptionId: sub.id }, invoiceId)
+      }
+    }
     await assertLive()
     await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "HybridPurchase" WHERE id = ${purchaseId} FOR UPDATE`
