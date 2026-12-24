@@ -53,7 +53,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     staff: {
-      findUnique: jest.fn(() => Promise.resolve(state.existingStaff)),
+      // Por id: la relectura tras aceptar (`releerCuenta`).
+      findUnique: jest.fn(({ where }: any) => Promise.resolve(where.id ? state.staffAfterCreate : state.existingStaff)),
       findUniqueOrThrow: jest.fn(() => Promise.resolve(state.staffAfterCreate)),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -63,7 +64,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
       findMany: jest.fn(() => Promise.resolve([])),
     },
     venue: { findMany: jest.fn(() => Promise.resolve([])) },
-    $transaction: jest.fn(async (cb: any) => cb(txFalso)),
+    $transaction: jest.fn(async (cb: any) => (Array.isArray(cb) ? Promise.all(cb) : cb(txFalso))),
   },
 }))
 
