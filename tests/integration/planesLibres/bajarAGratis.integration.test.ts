@@ -390,6 +390,29 @@ describe('mientras su plan vive: la compra lo reemplaza', () => {
     expect(await mandar(otro.quien.venueId)).toEqual([])
   })
 
+  it('si su plan no se puede leer completo, no se afirma que pasó a Gratis; lo que compró se entrega igual', async () => {
+    const { quien, sub } = await conPlanPagado(10)
+    const cotizacion = await cambiar(quien, sub)
+    // Una cortesía viva que nombra una versión de la oferta que no existe.
+    await prisma.contratoLocal.create({
+      data: {
+        venueId: quien.venueId,
+        tipo: 'CORTESIA',
+        planId: 'BASICO_2',
+        ofertaNumero: 2_000_000_000,
+        featureCodes: [],
+        startsAt: new Date(),
+        endsAt: new Date(Date.now() + 5 * DIA),
+      },
+    })
+    // Ya entregada, el ajuste del equipo sí espera a poder leer el plan: Stripe lo repite.
+    await expect(pagar(quien, cotizacion)).rejects.toMatchObject({ code: 'LECTURA_INCOMPLETA' })
+    expect(await prisma.hybridPurchase.findUnique({ where: { id: cotizacion.id }, select: { status: true } })).toEqual({
+      status: 'COMPLETED',
+    })
+    expect(await loQueQuedo(quien.venueId)).toEqual({ bitacora: [], avisos: [] })
+  })
+
   it('cuando hoy no paga nada le dice a qué tarjeta van sus siguientes cobros; cuando paga, no', async () => {
     const { quien, sub } = await conPlanPagado(10)
     const sinPagar = await cambiar(quien, sub)

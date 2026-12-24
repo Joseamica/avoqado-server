@@ -31,15 +31,15 @@ import {
   terminarContratoLocal,
 } from './contratoLocal.service'
 import { registrarAviso } from './avisosDelPlan.service'
-import { planQueManda, tomarCandadosDelPlan } from './planQueManda'
+import { LecturaIncompletaError, planQueManda, tomarCandadosDelPlan } from './planQueManda'
 
 type Tope = number | null
 const baja = (antes: Tope, despues: Tope) => despues !== null && (antes === null || despues < antes)
 
 /**
  * hz:e5b93316:D6: la compra cambió su plan por funciones. En la transacción de su primera entrega, ya con lo reemplazado terminado: su renglón
- * de la Bitácora y su correo, uno por compra. Sólo si de verdad quedó en Gratis (con una cortesía encima, no). La lectura del plan degrada:
- * un renglón nunca detiene la entrega de lo que pagó.
+ * de la Bitácora y su correo, uno por compra. Sólo si de verdad quedó en Gratis (con una cortesía encima, no). Si su plan no se puede leer
+ * completo no se afirma nada, y la entrega de lo que pagó sigue.
  */
 export async function anotarPasoAGratis(
   tx: Prisma.TransactionClient,
@@ -65,7 +65,12 @@ export async function anotarPasoAGratis(
     await tx.hybridContract.findMany({ where: { venueId, purchaseId }, select: nombre, orderBy: { id: 'asc' }, take: 8 }),
   ]
   const plan = clasico?.feature.name ?? contrato?.publication.name
-  if (!plan || (await planQueManda(venueId, new Date(), tx, { degradar: true })).fuente !== 'NINGUNO') return
+  if (!plan) return
+  const manda = await planQueManda(venueId, new Date(), tx).catch(error => {
+    if (error instanceof LecturaIncompletaError) return null
+    throw error
+  })
+  if (manda?.fuente !== 'NINGUNO') return
   await writeLegacyActivityAuditTx(tx, {
     staffId: c.staffId,
     venueId,
