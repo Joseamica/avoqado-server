@@ -879,7 +879,14 @@ export async function createProduct(venueId: string, productData: CreateProductD
   }
 
   try {
-    logAction({ venueId, action: 'PRODUCT_CREATED', entity: 'Product', entityId: product.id, data: { name: product.name } })
+    logAction({
+      venueId,
+      staffId: actor.type === 'HUMAN' ? actor.staffId : undefined,
+      action: 'PRODUCT_CREATED',
+      entity: 'Product',
+      entityId: product.id,
+      data: { name: product.name },
+    })
   } catch (logError) {
     logger.warn('Failed to log PRODUCT_CREATED action', {
       venueId,
