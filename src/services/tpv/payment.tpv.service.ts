@@ -448,6 +448,7 @@ import {
   SeSeparoLaCuenta,
 } from '../mobile/separarCuenta/juntarLoQueNoVio'
 import { horaDelIntentoParaGuardar, revisarTarjetaTardia } from '../shared/avisoDeTarjetaTardia'
+import { mesesEnElRecibo } from '../shared/nombreDelPago'
 // El candado del toque repetido en «Efectivo». La regla vive AHÍ, pura y probada aparte.
 import { aplicaCandadoDeEfectivo, cobroEnEfectivoSobreOrdenSaldada } from '../shared/cobroEnEfectivoDuplicado'
 import { resolveTenderForCharge, computeTenderCommission, type ResolvedTenderCharge } from '../dashboard/tenderType.dashboard.service'
@@ -3141,6 +3142,8 @@ interface PaymentCreationData {
    * recuperación de la libreta de la TPV. No cambia el cobro: sólo decide el aviso `LATE_CARD_RECORDED` de Pago rápido.
    */
   edadDelIntentoMs?: number | null
+  /** A cuántos meses sin intereses se cobró la tarjeta; sólo lo guarda Pago rápido (hz:4583764e:D3). */
+  installments?: number | null
   // Detalle del cobro declarado a mano ("Tarjeta (terminal externa)"). Sólo aplica a
   // métodos que NO pasaron por Avoqado; en efectivo va null. iOS manda null explícito.
   externalSource?: string | null
@@ -6326,6 +6329,7 @@ export async function recordFastPayment(
               referenceNumber: paymentData.referenceNumber,
               // D7: la hora del intento de una tarjeta que la TPV registró tarde (sólo tarjeta, legible); la lee el aviso de tarjeta tardía.
               ...horaDelIntentoParaGuardar({ method: paymentData.method, edadDelIntentoMs: paymentData.edadDelIntentoMs }, llegada),
+              ...mesesEnElRecibo(paymentData),
               isInternational: paymentData.isInternational,
               ...(paymentData.isInternationalFromTerminal !== undefined
                 ? { isInternationalFromTerminal: paymentData.isInternationalFromTerminal }

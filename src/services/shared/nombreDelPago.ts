@@ -30,3 +30,9 @@ export function nombreEnElRecibo(p: PagoConNombre): { tenderLabel?: string } {
   const nombre = p.method === 'OTHER' ? nombreDelPago(p) : null
   return nombre ? { tenderLabel: nombre } : {}
 }
+
+/** A cuántos meses sin intereses se cobró la tarjeta (`processorData.installments`, sellado al registrar el cobro); `{}` si fue de contado. */
+export function mesesEnElRecibo(processorData: unknown): { installments?: number } {
+  const meses = (processorData as { installments?: unknown } | null | undefined)?.installments
+  return Number.isInteger(meses) && (meses as number) > 1 ? { installments: meses as number } : {}
+}
