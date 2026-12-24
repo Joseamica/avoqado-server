@@ -1,12 +1,23 @@
 import { performance } from 'node:perf_hooks'
 import cuid from 'cuid'
 import { AlcanceDeHistorial, wherePagosVisibles } from '@/services/shared/alcanceDeHistorial'
-import { Payment, PaymentMethod, SplitType, OrderSource, PaymentSource, Prisma, type DigitalReceipt, type Order } from '@prisma/client'
+import {
+  Payment,
+  PaymentMethod,
+  SplitType,
+  OrderSource,
+  PaymentSource,
+  Prisma,
+  type DigitalReceipt,
+  type Order,
+  type Unit,
+} from '@prisma/client'
 import logger from '../../config/logger'
 import { finalizeCouponsForOrder } from '../shared/cuponDeLaVenta'
 import { cobradoQueCubreEnTx } from '../shared/saldoReabiertoAlReembolsar'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { quantityInUnit } from '../../utils/unitConversion'
 import { generateDigitalReceipt } from './digitalReceipt.tpv.service'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { esRenglonDeVale, esValeRevendido } from '../shared/renglonDeVale'
@@ -1226,7 +1237,7 @@ async function validateOrderInventoryAvailability(
         name: string
         rawMaterialId: string | null
         quantityPerUnit: any // Decimal
-        unit: string | null
+        unit: Unit | null
         inventoryMode: string
       }
     }>
@@ -1327,7 +1338,10 @@ async function validateOrderInventoryAvailability(
           }
 
           // Calculate total quantity needed: quantityPerUnit × orderItem.quantity × modifier.quantity
-          const quantityPerUnit = parseFloat(modifier.quantityPerUnit.toString())
+          // En la unidad del insumo, como lo descuenta la venta (hz:00e03653:D10): 150 g contra 2 kg sí alcanzan. Si la unidad no se
+          // puede convertir no hay nada que comparar: el descuento de después dice que no pudo, con ese motivo.
+          const quantityPerUnit = quantityInUnit(modifier.quantityPerUnit, modifier.unit, rawMaterial.unit)?.toNumber()
+          if (quantityPerUnit === undefined) continue
           const totalNeeded = quantityPerUnit * effectiveQuantity * orderModifier.quantity
           const currentStock = parseFloat(rawMaterial.currentStock.toString())
 

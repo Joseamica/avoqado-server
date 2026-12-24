@@ -6,8 +6,9 @@
  */
 
 import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
-import { Prisma, ModifierInventoryMode } from '@prisma/client'
+import { Prisma, ModifierInventoryMode, Unit } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
+import { quantityInUnit } from '../../utils/unitConversion'
 
 /**
  * Página del recorrido de usos de modificadores (query-guard 2026-09-10).
@@ -196,7 +197,8 @@ export async function getModifierUsageStats(
       // Calculate cost impact if raw material is linked
       let costImpact = 0
       if (mod.rawMaterial && mod.quantityPerUnit) {
-        const qtyPerUnit = parseFloat(mod.quantityPerUnit.toString())
+        // En la unidad del insumo, como la descuenta la venta (hz:00e03653:D10). Si no se puede convertir, no hay costo que sumar.
+        const qtyPerUnit = quantityInUnit(mod.quantityPerUnit, mod.unit, mod.rawMaterial.unit)?.toNumber() ?? 0
         const costPerUnit = parseFloat(mod.rawMaterial.costPerUnit.toString())
         costImpact = totalQtyUsed * qtyPerUnit * costPerUnit
       }
@@ -291,7 +293,8 @@ export async function getModifiersLowStock(venueId: string): Promise<ModifierLow
       groupName: string
       rawMaterialId: string
       rawMaterialName: string
-      unit: string
+      unit: Unit
+      modifierUnit: Unit | null
       currentStock: number
       reorderPoint: number
       quantityPerUnit: number
@@ -306,6 +309,7 @@ export async function getModifiersLowStock(venueId: string): Promise<ModifierLow
       rm.id as "rawMaterialId",
       rm.name as "rawMaterialName",
       rm.unit,
+      m.unit as "modifierUnit",
       rm."currentStock"::float as "currentStock",
       rm."reorderPoint"::float as "reorderPoint",
       COALESCE(m."quantityPerUnit"::float, 0) as "quantityPerUnit",
@@ -319,10 +323,14 @@ export async function getModifiersLowStock(venueId: string): Promise<ModifierLow
     ORDER BY (rm."currentStock" / NULLIF(rm."reorderPoint", 0)) ASC
   `
 
-  return lowStockModifiers.map(mod => ({
-    ...mod,
-    estimatedUsesRemaining: mod.quantityPerUnit > 0 ? Math.floor(mod.currentStock / mod.quantityPerUnit) : 0,
-  }))
+  return lowStockModifiers.map(({ modifierUnit, ...mod }) => {
+    // La existencia va en la unidad del insumo y la cantidad del extra en la suya (hz:00e03653:D10).
+    const porPorcion = quantityInUnit(mod.quantityPerUnit, modifierUnit, mod.unit)
+    return {
+      ...mod,
+      estimatedUsesRemaining: porPorcion?.gt(0) ? new Prisma.Decimal(mod.currentStock).div(porPorcion).floor().toNumber() : 0,
+    }
+  })
 }
 
 /**
