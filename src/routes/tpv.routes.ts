@@ -3732,6 +3732,8 @@ router.get(
  *               codigo: { type: string, nullable: true, example: SIN_RESPUESTA }
  *               operationNumber: { type: integer, nullable: true }
  *               reversadoEn: { type: string, description: 'Hora que observó la terminal, ISO 8601 con zona' }
+ *               operacion: { type: string, enum: [CANCELACION], nullable: true, description: 'Una devolución con tarjeta en duda' }
+ *               folioOriginal: { type: string, nullable: true, description: 'El folio de la venta que se quiso devolver' }
  *     responses:
  *       200:
  *         description: '{ estado, eventLogId, attemptId } en la raíz del JSON'

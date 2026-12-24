@@ -1160,5 +1160,10 @@ export const reportarResultadoDelReversoSchema = z.object({
       .string({ required_error: 'La hora del reverso es requerida.' })
       .min(1, { message: 'La hora del reverso es requerida.' })
       .max(64, { message: 'La hora del reverso es demasiado larga.' }),
+    operacion: z.literal('CANCELACION', { message: 'La operación no es válida.' }).nullish(),
+    folioOriginal: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/, { message: 'El folio de la venta debe ser de 32 hexadecimales en minúsculas.' })
+      .nullish(),
   }),
 })

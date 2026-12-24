@@ -192,12 +192,29 @@ describe('D-5 · un aprobado de Blumon frena el «no se cobró»', () => {
   })
 
   it('la búsqueda por folio usa su índice', async () => {
-    const plan = await prisma.$transaction(async tx => {
-      await tx.$executeRaw`SET LOCAL enable_seqscan = off`
-      return tx.$queryRaw<{ 'QUERY PLAN': string }[]>`EXPLAIN ${aprobadosDelMotorSql(Prisma.sql`${f.folio()}`)}`
-    })
-    const texto = plan.map(l => l['QUERY PLAN']).join('\n')
-    expect(texto.match(/ProviderEventLog_folio_del_motor_idx/g)?.length).toBeGreaterThanOrEqual(2)
+    // Con miles de avisos y estadísticas al día, en una transacción que se deshace: con la tabla casi vacía el plan cambia solo.
+    const DESHACER = new Error('deshacer')
+    let texto = ''
+    await prisma
+      .$transaction(
+        async tx => {
+          await tx.$executeRaw`
+            INSERT INTO "ProviderEventLog" ("id", "provider", "eventId", "type", "payload", "status", "createdAt")
+            SELECT 'indice-' || n, 'PAYMENT_PROCESSOR', 'blumon-tpv-indice-' || n, 'VENTA',
+              jsonb_build_object('reference', md5(n::text), 'codeResponse', '00'), 'PROCESSED', now()
+            FROM generate_series(1, 5000) n`
+          await tx.$executeRaw`ANALYZE "ProviderEventLog"`
+          const plan = await tx.$queryRaw<{ 'QUERY PLAN': string }[]>`EXPLAIN ${aprobadosDelMotorSql(Prisma.sql`${f.folio()}`)}`
+          texto = plan.map(l => l['QUERY PLAN']).join('\n')
+          throw DESHACER
+        },
+        { timeout: 30_000 },
+      )
+      .catch(e => {
+        if (e !== DESHACER) throw e
+      })
+    expect(texto).toContain('ProviderEventLog_folio_del_motor_idx')
+    expect(texto).not.toContain('Seq Scan')
   })
 })
 

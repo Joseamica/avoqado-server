@@ -8,7 +8,7 @@
  * 1. LIGAR cada aviso con el `Payment` de su folio. Sólo se liga aquí: el emparejador del SDK también busca por autorización, importe
  *    y marca, y con eso el aviso de un cobro se llevaba el pago de otro folio (r3-3).
  * 2. ABRIR, a los 30 min, UN caso en «Casos de dinero» por cada aviso que nada explica, con su alarma `🚨 [Motor]`. Al negocio no se
- *    le avisa: el caso lo atiende Avoqado.
+ *    le avisa: el caso lo atiende Avoqado. Los de una DEVOLUCIÓN del motor sin registrar, en `devolucionDelMotor.ts`.
  * 3. CERRAR ese caso cuando llega un pago que cuadra o consta el reverso, aunque pasen días; nunca sobre lo que ya cerró una persona.
  *
  * Las definiciones viven sólo en `avisosDelMotorSql` (la del reverso, en `avisoDelMotorSql.ts`, que también usa el cobro remoto). Pago acreditado: exactamente UN `Payment` COMPLETED, no reembolso, con ese
@@ -38,6 +38,7 @@ import { SOLICITUD_PARA_REGISTRAR, datosDelCobroDeLaSolicitud, ligaDelRecibo } f
 import { hayDineroConLaLlaveSql } from './evidenciaPositivaSql'
 import { getVisibleMerchants } from './merchantRouting.service'
 import { BLUMON_WEBHOOK_ERROR_REASONS, escribirEnlaceDelAviso, type BlumonWebhookPayload } from './blumon-webhook.service'
+import { abrirCasosDeDevolucion, cerrarCasosDeDevolucion } from './devolucionDelMotor'
 import { abrirCasos, type CasoNuevo } from '../moneyCases/abrirCasos'
 import { CATEGORIA_BLUMON_HUERFANO, llaveDeBlumonHuerfano, montoDelAviso } from '../moneyCases/casosDelVigilante'
 
@@ -528,6 +529,12 @@ export async function conciliarAvisosDelMotor(
     resultado.cerrados = await cerrarCasosDelMotor(ahora)
   } catch (err) {
     logger.error('❌ [Motor] falló el paso de cerrar', { error: err instanceof Error ? err.message : String(err) })
+  }
+  try {
+    resultado.abiertos += await abrirCasosDeDevolucion(ahora)
+    resultado.cerrados += await cerrarCasosDeDevolucion(ahora)
+  } catch (err) {
+    logger.error('❌ [Motor] falló el paso de las devoluciones', { error: err instanceof Error ? err.message : String(err) })
   }
   return resultado
 }
