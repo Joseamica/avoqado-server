@@ -101,9 +101,9 @@ describe('runAutoReorderForVenue', () => {
   })
 
   // hz:00e03653:D9 (Codex r1 #2): «Ejecutar ahora» es de quien lo tocó; el que dispara un cobro o la noche, del sistema.
-  it.each([
-    ['«Ejecutar ahora»', ['manual', 'staff-lupita'] as const, 'staff-lupita'],
-    ['un cobro', [] as const, undefined],
+  it.each<[string, ['manual'?, string?], string | undefined]>([
+    ['«Ejecutar ahora»', ['manual', 'staff-lupita'], 'staff-lupita'],
+    ['un cobro', [], undefined],
   ])('la Bitácora firma la corrida de %s', async (_n, origen, firma) => {
     const deps = makeDeps({
       getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 100)] }) as any,
