@@ -617,9 +617,10 @@ export async function approveSpei(input: ApproveSpeiInput) {
     serialAssignmentTokenExpiresAt: tokenExpires,
   })
   // La liga del correo no identifica a nadie y no deja asiento; con sesión, sí.
-  if ('staffId' in input)
+  const staffId = 'staffId' in input ? input.staffId : null
+  if (staffId)
     void logAction({
-      staffId: input.staffId,
+      staffId,
       venueId: order.venueId,
       action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
       entity: 'TerminalOrder',
