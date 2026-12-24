@@ -23,7 +23,7 @@ export interface AddToWaitlistInput {
 
 export async function addToWaitlist(venueId: string, data: AddToWaitlistInput, moduleConfig?: any) {
   if (moduleConfig?.waitlist?.enabled === false) {
-    throw new BadRequestError('La lista de espera no esta habilitada')
+    throw new BadRequestError('La lista de espera no está habilitada')
   }
 
   const maxSize = moduleConfig?.waitlist?.maxSize ?? 50
@@ -33,7 +33,7 @@ export async function addToWaitlist(venueId: string, data: AddToWaitlistInput, m
     where: { venueId, status: 'WAITING' },
   })
   if (currentCount >= maxSize) {
-    throw new ConflictError('La lista de espera esta llena')
+    throw new ConflictError('La lista de espera está llena')
   }
 
   // Calculate position based on priority mode
@@ -172,7 +172,7 @@ export async function promoteWaitlistEntry(venueId: string, entryId: string, res
       where: { id: reservationId, venueId },
       select: { id: true },
     })
-    if (!reservation) throw new NotFoundError('Reservacion no encontrada en este negocio')
+    if (!reservation) throw new NotFoundError('Reservación no encontrada en este negocio')
   }
 
   const promoted = await prisma.reservationWaitlistEntry.update({

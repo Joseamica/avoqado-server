@@ -28,8 +28,12 @@ jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.
 
 import prisma from '@/utils/prismaClient'
 import { createProduct } from '@/controllers/mobile/product.mobile.controller'
+import { conClave } from '@/middlewares/simCustodyIdempotency.middleware'
+import { resolveLegacyCatalogActor } from '@/services/master-catalog/catalogGovernance.service'
+import { logAction } from '@/services/dashboard/activity-log.service'
 
 const db = prisma as any
+const mockLog = logAction as jest.Mock
 
 async function crear(body: Record<string, unknown>) {
   const res: any = {}
@@ -58,6 +62,7 @@ describe('POST /mobile/venues/:venueId/products con un código que ya existe', (
     const { res, next } = await crear({ name: 'Café', price: 25, sku: 'ABC-1', gtin: '750', categoryId: 'c1' })
 
     expect(res.json).not.toHaveBeenCalled()
+    expect(mockLog).not.toHaveBeenCalled()
     const error = next.mock.calls[0][0]
     expect(error.statusCode).toBe(409)
     expect(error.message).toMatch(texto)
@@ -85,6 +90,7 @@ describe('POST /mobile/venues/:venueId/products con un código que ya existe', (
 
     expect(res.status).toHaveBeenCalledWith(400)
     expect(db.product.create).not.toHaveBeenCalled()
+    expect(mockLog).not.toHaveBeenCalled()
   })
 
   it('regresión: otro error se lanza tal cual', async () => {
@@ -94,5 +100,87 @@ describe('POST /mobile/venues/:venueId/products con un código que ya existe', (
     const { next } = await crear({ name: 'Café', price: 25, categoryId: 'c1' })
 
     expect(next).toHaveBeenCalledWith(otro)
+  })
+})
+
+describe('el alta desde el POS queda en la Bitácora (hz:00e03653:D3)', () => {
+  const alta = { name: ' Café ', price: 25, categoryId: 'c1' }
+  const fila = {
+    staffId: 'staff-1',
+    venueId: 'v1',
+    action: 'PRODUCT_CREATED',
+    entity: 'Product',
+    entityId: 'p1',
+    data: { name: 'Café' },
+  }
+  beforeEach(() => {
+    db.product.create = jest.fn(async ({ data }: any) => ({ id: 'p1', ivaTratamiento: 'IVA_16', ...data }))
+  })
+
+  it('una fila, con quién lo hizo y la misma forma que el panel', async () => {
+    const { res } = await crear(alta)
+
+    expect(res.status).toHaveBeenCalledWith(201)
+    expect(mockLog.mock.calls).toEqual([[fila]])
+  })
+
+  it.each([
+    [{ type: 'HUMAN', staffId: 'staff-1', impersonating: true }, 'staff-1', { impersonating: true }],
+    [{ type: 'SERVICE', servicePrincipalId: 'svc-1' }, undefined, { servicePrincipalId: 'svc-1' }],
+  ])('dice si fue una suplantación o un servicio: %j', async (actor, staffId, extra) => {
+    ;(resolveLegacyCatalogActor as jest.Mock).mockReturnValueOnce(actor)
+
+    await crear(alta)
+
+    expect(mockLog.mock.calls).toEqual([[{ ...fila, staffId, data: { name: 'Café', ...extra } }]])
+  })
+
+  it('repetir el alta con la misma llave contesta lo mismo y no escribe otra fila', async () => {
+    let guardada: any = null
+    db.idempotencyRequest = {
+      findUnique: jest.fn(async () => guardada),
+      create: jest.fn(async ({ data }: any) => (guardada = { id: 'i1', ...data })),
+      update: jest.fn(async ({ data }: any) => Object.assign(guardada, data)),
+    }
+    const enviar = () =>
+      new Promise<any>((resolve, reject) => {
+        const req: any = {
+          method: 'POST',
+          baseUrl: '/api/v1/mobile',
+          path: '/venues/v1/products',
+          headers: { 'idempotency-key': 'llave-1' },
+          params: { venueId: 'v1' },
+          body: alta,
+          authContext: { userId: 'staff-1', orgId: 'o1' },
+        }
+        const res: any = { statusCode: 200 }
+        res.status = (codigo: number) => Object.assign(res, { statusCode: codigo })
+        res.json = (cuerpo: unknown) => {
+          resolve({ status: res.statusCode, cuerpo: JSON.parse(JSON.stringify(cuerpo)) })
+          return res
+        }
+        conClave(req, res, () => void createProduct(req, res, reject)).catch(reject)
+      })
+
+    const primera = await enviar()
+    const segunda = await enviar()
+
+    expect(primera.status).toBe(201)
+    expect(segunda).toEqual(primera)
+    expect(db.product.create).toHaveBeenCalledTimes(1)
+    expect(mockLog).toHaveBeenCalledTimes(1)
+  })
+
+  it('si la Bitácora falla, el alta contesta igual', async () => {
+    const { res: normal } = await crear(alta)
+    mockLog.mockImplementationOnce(jest.requireActual('@/services/dashboard/activity-log.service').logAction)
+    db.activityLog.create = jest.fn().mockRejectedValue(new Error('sin conexión con la base'))
+
+    const { res, next } = await crear(alta)
+
+    expect(db.activityLog.create).toHaveBeenCalledTimes(1)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(201)
+    expect({ ...res.json.mock.calls[0][0], sku: '', data: '' }).toEqual({ ...normal.json.mock.calls[0][0], sku: '', data: '' })
   })
 })

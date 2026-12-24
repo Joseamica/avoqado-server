@@ -13,6 +13,18 @@ export const VIDEO = {
   mesas: { url: 'https://youtu.be/r-CvtGLjSXc', titulo: 'Atiende tus mesas', duracion: '1:17' },
   citas: { url: 'https://youtu.be/c_9uTRS8I3A', titulo: 'Abre tus reservas en línea', duracion: '1:36' },
   clases: { url: 'https://youtu.be/OV3V-HD2KxQ', titulo: 'Crea tus clases y véndelas en paquete', duracion: '2:14' },
+  claude: {
+    url: 'https://youtu.be/xYIjY46msiw',
+    titulo: 'Conéctalo con Claude',
+    duracion: '1:05',
+    imagen: 'https://i.ytimg.com/vi/xYIjY46msiw/maxresdefault.jpg',
+  },
+  chatgpt: {
+    url: 'https://youtu.be/86Yc9vJyFas',
+    titulo: 'Conéctalo con ChatGPT',
+    duracion: '1:44',
+    imagen: 'https://i.ytimg.com/vi/86Yc9vJyFas/maxresdefault.jpg',
+  },
 } as const
 
 /** El primer video que le sirve a ese giro. Lo que no es de comida, citas o clases empieza por el mostrador. */
