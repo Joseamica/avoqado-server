@@ -79,7 +79,7 @@ import {
   type CardRefundDestino,
 } from '@/services/online-ordering/card/refund.service'
 import type { EfectoDeDevolucion } from '@/services/online-ordering/constants'
-import { listPagadosEnEspera } from '@/services/online-ordering/inbox.service'
+import { listInbox, listPagadosEnEspera } from '@/services/online-ordering/inbox.service'
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
 import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
@@ -834,6 +834,77 @@ describe('hz:be9ff982:D1 · el panel y un pagado «al llegar» que venció (inte
       const enElPanel = await bandeja()
       expect(enElPanel.orders.map((o: any) => o.orderId)).not.toContain(p.orderId)
       expect(JSON.stringify(enElPanel)).not.toContain('AWAITING_ARRIVAL')
+    })
+  })
+
+  // ── «Últimas 24 horas» ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  describe('«Últimas 24 horas»: el pagado al llegar cuenta desde que se cierra, no desde que se pidió', () => {
+    /** La lista y el conteo de cerrados, como los pide el panel. */
+    const cerrados = async (venueId = m.venueId) => {
+      const { orders, counts } = await listInbox({ venueId, filter: 'done' })
+      return { ids: orders.map(o => o.orderId).sort(), total: counts.done }
+    }
+    const son = (...pedidos: Pedido[]) => ({ ids: pedidos.map(p => p.orderId).sort(), total: pedidos.length })
+    /** Se pidió hace 40 h, venció sin llegada y se cierra hoy. */
+    const deAntier = () => vencido({ hace: 40 })
+    /** Uno que no es de los pagados al llegar, pedido hace 30 h y entregado hoy. */
+    const normal = (pedido: object = {}) =>
+      pagado({ hace: 30, pedido: { status: 'COMPLETED', completedAt: new Date(), pickupDeadlineAt: null, ...pedido } })
+
+    beforeEach(async () => {
+      // Lo de las pruebas anteriores ya es viejo: ni en la lista ni en el conteo.
+      const viejo = hace(72 * HORA)
+      await prisma.onlineOrder.updateMany({ where: { venueId: m.venueId }, data: { createdAt: viejo, completedAt: viejo } })
+      expect(await cerrados()).toEqual(son())
+    })
+
+    it('pedido hace más de 24 h y entregado o devuelto hoy: sale en la lista y en el conteo, también en el panel', async () => {
+      const [entregado, devuelto] = [await deAntier(), await vencido({ hace: 30 * 24 })]
+      expect(await cerrados()).toEqual(son())
+      await entrega(entregado)
+      await devolver(devuelto, 'SIN_LLEGADA')
+      expect(await cerrados()).toEqual(son(entregado, devuelto))
+
+      const r = await con(request(app).get(enPanel('')))
+      expect([r.status, r.body.data.counts.done]).toEqual([200, 2])
+      const enPantalla = Object.fromEntries(r.body.data.orders.map((o: any) => [o.orderId, o]))
+      expect(enPantalla[entregado.orderId]).toMatchObject({ status: 'COMPLETED', refundedAt: null, needsPrint: false })
+      expect(enPantalla[devuelto.orderId]).toMatchObject({ status: 'COMPLETED', refundedAt: expect.any(String), needsPrint: false })
+    })
+
+    it('uno que se cerró hace más de 24 h no sale, aunque algo lo haya tocado hoy', async () => {
+      const p = await deAntier()
+      await entrega(p)
+      await prisma.onlineOrder.update({ where: { id: p.onlineOrderId }, data: { completedAt: hace(25 * HORA) } })
+      expect(+(await pedidoDe(p)).updatedAt).toBeGreaterThan(Date.now() - HORA)
+      expect(await cerrados()).toEqual(son())
+    })
+
+    it('los demás siguen como antes: por la hora en que se pidieron', async () => {
+      await normal()
+      await normal({ requiresAcceptance: true })
+      const reciente = await pagado({ hace: 20, pedido: { status: 'COMPLETED', completedAt: new Date(), pickupDeadlineAt: null } })
+      expect(await cerrados()).toEqual(son(reciente))
+    })
+
+    it('otro negocio no se mezcla', async () => {
+      const otro = await prisma.venue.create({
+        data: { name: `ITEST otra ${m.RUN}`, slug: `itest-otra-panel-${m.RUN}`, organizationId: m.orgId!, timezone: 'America/Mexico_City' },
+      })
+      try {
+        const ajeno = await pagadoEnEspera({ venueId: otro.id, productoP: m.productoP }, comercioId, {
+          hace: 40,
+          pedido: { status: 'COMPLETED', completedAt: new Date() },
+        })
+        const p = await deAntier()
+        await entrega(p)
+        expect(await cerrados()).toEqual(son(p))
+        expect(await cerrados(otro.id)).toEqual({ ids: [ajeno.orderId], total: 1 })
+      } finally {
+        await prisma.order.deleteMany({ where: { venueId: otro.id } })
+        await prisma.venue.delete({ where: { id: otro.id } })
+      }
     })
   })
 })
