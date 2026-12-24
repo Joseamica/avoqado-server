@@ -233,7 +233,13 @@ describe('ingestBookingRequested', () => {
     // 10:00 en CDMX (UTC-6) = 16:00Z
     const suelta = { ...ev, externalOccurrenceId: 'occ-ajena', classTitle: '  hatha FLOW ', classLocalStart: '2030-03-04T10:00:00.000' }
     const producto = (name: string, ligado = true) => ({ name, aggregatorProductLinks: ligado ? [{ id: 'l1' }] : [] })
-    const candidata = (over: Record<string, unknown> = {}) => ({ id: 's1', status: 'SCHEDULED', product: producto('Hatha Flow'), ...over })
+    const candidata = (over: Record<string, unknown> = {}) => ({
+      id: 's1',
+      status: 'SCHEDULED',
+      startsAt: session.startsAt,
+      product: producto('Hatha Flow'),
+      ...over,
+    })
 
     function sinLiga(sesiones: unknown[], over: Parameters<typeof arrange>[0] = {}) {
       arrange(over)
@@ -292,6 +298,12 @@ describe('ingestBookingRequested', () => {
       prismaMock.venue.findUniqueOrThrow.mockReset().mockResolvedValue({ timezone: 'America/Tijuana' } as any)
       await esperaAjena(suelta)
       expect((prismaMock.classSession.findMany.mock.calls[0][0] as any).where.startsAt.gte).toEqual(new Date('2030-03-04T18:00:00Z'))
+    })
+
+    it('la clase cambió de hora entre buscarla y tomar su candado ⇒ no entra; el aviso se reintenta', async () => {
+      sinLiga([candidata({ startsAt: new Date('2030-03-04T15:00:00Z') })])
+      await expect(ingestBookingRequested(conn, suelta, NOW)).rejects.toThrow(/cambió de hora/)
+      expect(prismaMock.aggregatorBooking.create).not.toHaveBeenCalled()
     })
 
     it('🔴 esa misma clase, llena ⇒ DENIED CLASS_FULL', async () => {
