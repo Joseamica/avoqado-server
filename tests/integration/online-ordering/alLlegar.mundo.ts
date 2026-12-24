@@ -538,7 +538,12 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
     // Limpieza acotada: sin venueId NO se borra nada.
     if (!m.venueId) return
     await postingsQuietos()
-    if (o.conLibreta) return
+    if (o.conLibreta) {
+      // Sus cuentas se quedan en la base que comparten todas las pruebas: con «demo» en el slug, el vigilante de dinero no las cuenta y no
+      // le quitan su lugar a lo que busca otra prueba (lista a lo más 30 por regla).
+      await prisma.venue.update({ where: { id: m.venueId }, data: { slug: `demo-itest-yallego-${o.clave}-${RUN}` } })
+      return
+    }
     const v = { venueId: m.venueId }
     await prisma.idempotencyRequest.deleteMany({ where: { organizationId: `venue:${m.venueId}` } })
     await prisma.moneyAnomaly.deleteMany({ where: { expectedState: { path: ['venueId'], equals: m.venueId } } })
