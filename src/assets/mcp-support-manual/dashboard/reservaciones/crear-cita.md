@@ -28,7 +28,7 @@ Reservaciones es para los negocios que tienen incluida esa función. Necesitas p
 
 1. En *Reservaciones* › *Resumen*, toca *Crear* y elige *Cita*.
 2. En *Cliente*, busca al cliente y elígelo. Si no existe, elige *+ Crear cliente* y, al terminar, búscalo y elígelo. Si no lo vas a registrar, escribe su *Nombre del invitado*.
-3. En *Servicios y productos*, busca el servicio y elígelo. Si el servicio tiene duración, la *Duración* se llena sola.
+3. En *Servicios y productos*, busca el servicio y elígelo. La *Duración* se llena con la del servicio; si no tiene, o no eliges servicio, con la *Duración predeterminada* de tus Ajustes.
 4. En *Fecha y hora*, elige el día y la hora. Si salen *Horarios disponibles*, puedes tocar uno; los que dicen «Lleno» ya no tienen lugar.
 5. Toca *Guardar*: sale «Reservación creada exitosamente».
 
