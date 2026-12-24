@@ -2030,6 +2030,20 @@
       "paginas": [
         "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
       ]
+    },
+    {
+      "id": "extra:preparar-ya-la-salida",
+      "tipo": "accion",
+      "nombre": "Preparar ya (Salen solos a su hora)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:671",
+      "quienLaVe": "En «Pedidos por pagar», abajo de «Por entregar», grupo «Salen solos a su hora» (PorPagarScreen.kt:339): los ya pagados que esperan la salida de su clase. Con red se ve siempre; sin `orders:update`, pide el PIN de un gerente.",
+      "equipos": [
+        "PAX",
+        "NEXGO"
+      ],
+      "paginas": [
+        "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase"
+      ]
     }
   ]
 }

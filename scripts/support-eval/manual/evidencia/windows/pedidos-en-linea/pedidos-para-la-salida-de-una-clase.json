@@ -1,0 +1,404 @@
+{
+  "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015",
+  "version": "posterior a 2.25.85-escritorio; sale en 2.25.87 (rama feat/hza5bfc2b4-d1-shake-al-salir de ANDROID, cbf6b96d2)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 7,
+      "cita": "const val MENU = \"Pedidos en línea\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
+      "linea": 463,
+      "cita": "// «Se prepara al llegar» va al final: no suena ni va a cocina; espera a que la clienta llegue. Su número es el conteo del SERVIDOR."
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 258,
+      "cita": "fun seccionAlLlegar(n: Int) = \"Se prepara al llegar · $n\""
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 264,
+      "cita": "fun paraLaSalida(dia: String, hora: String, clase: String?) = \"Para la salida $dia, $hora${clase?.let { \" · $it\" }.orEmpty()}\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 283,
+      "cita": "const val YA_LLEGO = \"Ya llegó\""
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt",
+      "linea": 112,
+      "cita": "onClick = onYaLlego,"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 152,
+      "cita": "const val SECCION_POR_ENTREGAR = \"Por entregar\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 266,
+      "cita": "const val SALEN_SOLOS = \"Salen solos a su hora\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 263,
+      "cita": "fun pagadoSaleSola(cuando: String?) = \"Pagado · sale sola ${cuando ?: \"a su hora\"}\""
+    },
+    {
+      "paso": 4,
+      "archivo": "avoqado-server/src/services/online-ordering/salida/tocaPreparar.ts",
+      "linea": 62,
+      "cita": "? `Para la salida de las ${hora}`"
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
+      "linea": 206,
+      "cita": "// R2-2: sin «Listo» ni «Entregado» en un pedido devuelto, devolviéndose o no recogido; tampoco en el que espera su hora."
+    },
+    {
+      "paso": 4,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 18,
+      "cita": "const val ENTREGADO = \"Entregado\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 267,
+      "cita": "const val PREPARAR_YA = \"Preparar ya\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 271,
+      "cita": "const val SI_PREPARAR = \"Sí, preparar\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 272,
+      "cita": "fun sePrepara(folio: String) = \"$folio se está preparando\""
+    },
+    {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 270,
+      "cita": "fun prepararCuerpo(dia: String, hora: String) = \"Es para la salida $dia, $hora. Si lo mandas ahora, sale su comanda en este momento.\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "payments:create",
+      "archivo": "avoqado-server/src/routes/mobile/onlineOrders.mobile.routes.ts",
+      "linea": 60
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/mobile/onlineOrders.mobile.routes.ts",
+      "linea": 89
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
+      "linea": 323
+    },
+    {
+      "permiso": "payments:create",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
+      "linea": 445
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrdersViewModel.kt",
+      "linea": 451
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "*Ya llegó* va en gris con «Necesita conexión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 285
+    },
+    {
+      "afirmacion": "««Preparar ya» vuelve con la conexión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 279
+    },
+    {
+      "afirmacion": "El efectivo se guarda en el aparato y se sube solo",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 166
+    },
+    {
+      "afirmacion": "«Cobro en efectivo guardado: se sube al volver la conexión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 108
+    },
+    {
+      "afirmacion": "Lo cobrado aquí sin red también espera su hora",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
+      "linea": 162
+    },
+    {
+      "afirmacion": "«Ya es su hora. Si su comanda no ha salido en otra caja…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 277
+    },
+    {
+      "afirmacion": "La franja sale a los 2 minutos y medio de su hora",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 165
+    },
+    {
+      "afirmacion": "Sin poder leer la lista avisa, también las cobradas aquí",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 421
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Más › Pedidos en línea",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 7
+    },
+    {
+      "ruta": "El grupo va abajo de «Por entregar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt",
+      "linea": 426
+    },
+    {
+      "ruta": "El aparato que imprime no se duerme con una salida de hoy",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt",
+      "linea": 284
+    },
+    {
+      "ruta": "Tampoco con la caja bloqueada",
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
+      "linea": 306
+    },
+    {
+      "ruta": "PIN: «Se necesita autorización»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 92
+    },
+    {
+      "ruta": "PIN: «Preparar ya el pedido …»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 336
+    },
+    {
+      "ruta": "«La comanda del pedido … no salió en esta caja…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 88
+    },
+    {
+      "ruta": "Con varias nombra los folios",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 92
+    },
+    {
+      "ruta": "Con más de seis, cinco «y N más»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Lo dice toda caja prendida",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 286
+    },
+    {
+      "ruta": "Cuando el SERVIDOR deja de pedirla, el aviso se va solo",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 395
+    },
+    {
+      "ruta": "*Entendido*",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDeComandaIncompleta.kt",
+      "linea": 97
+    },
+    {
+      "ruta": "«Ya es hora de preparar el pedido …»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 99
+    },
+    {
+      "ruta": "Sólo sin impresora ni pantalla de cocina",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 92
+    },
+    {
+      "ruta": "«El pedido #… no salió en Barra. Revisa la impresora.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 83
+    },
+    {
+      "ruta": "*Reimprimir* saca el pedido completo",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDeComandaIncompleta.kt",
+      "linea": 27
+    },
+    {
+      "ruta": "A una estación sin impresora aquí, la puede sacar otra caja",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 186
+    },
+    {
+      "ruta": "La franja se lee con la caja bloqueada",
+      "archivo": "app/src/main/java/com/avoqado/pos/bloqueo/PantallaDelCandado.kt",
+      "linea": 69
+    },
+    {
+      "ruta": "Se vuelve a intentar cada 3 minutos",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt",
+      "linea": 141
+    },
+    {
+      "ruta": "Papel: «POSIBLE REPETIDA: revisa si ya salió»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 244
+    },
+    {
+      "ruta": "«Devuelto: este pedido ya no se prepara.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 280
+    },
+    {
+      "ruta": "Cuentas: «Su comanda sale sola a su hora»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 282
+    },
+    {
+      "ruta": "Va en lugar de *Reimprimir comanda*",
+      "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
+      "linea": 1054
+    },
+    {
+      "ruta": "Ni la PC ni su pantalla se duermen solas",
+      "archivo": "desktop/plataforma/src/main/java/android/view/View.java",
+      "linea": 36
+    },
+    {
+      "ruta": "Sale unos minutos antes de que termine su clase",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/ventanaDeSalida.ts",
+      "linea": 10
+    },
+    {
+      "ruta": "El panel los llama «Tiempo de preparación»",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 83
+    },
+    {
+      "ruta": "Si la clase cambia de hora, la comanda se mueve: la hora se calcula con su clase de hoy",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/tocaPreparar.ts",
+      "linea": 26
+    },
+    {
+      "ruta": "El papel sale solo hasta 2 horas después de su hora",
+      "archivo": "avoqado-server/src/services/online-ordering/printClaim.service.ts",
+      "linea": 115
+    },
+    {
+      "ruta": "«Clase cancelada: confirma antes de preparar»",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/tocaPreparar.ts",
+      "linea": 15
+    },
+    {
+      "ruta": "«Su clase termina con la barra cerrada: confirma antes de preparar»",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/tocaPreparar.ts",
+      "linea": 16
+    },
+    {
+      "ruta": "«Tiene devolución: revisa qué se prepara»",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/tocaPreparar.ts",
+      "linea": 17
+    },
+    {
+      "ruta": "Devuelto completo ya no se prepara y se cierra solo",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/soltarSalidas.ts",
+      "linea": 13
+    },
+    {
+      "ruta": "Llegó cuando su clase ya había terminado: se prepara al pagarlo",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/tocaPreparar.ts",
+      "linea": 75
+    },
+    {
+      "ruta": "Sin llegar se paga hasta que cierra la barra",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/proyeccion.ts",
+      "linea": 93
+    },
+    {
+      "ruta": "Sin clase en pie y sin pagar, se cancela solo",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/ajustarSalidas.ts",
+      "linea": 99
+    },
+    {
+      "ruta": "«Para la salida de su clase: todavía no se prepara» en una caja sin actualizar",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/enEspera.ts",
+      "linea": 83
+    },
+    {
+      "ruta": "Sólo clases que terminan en las próximas 48 horas",
+      "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
+      "linea": 297
+    },
+    {
+      "ruta": "Con la barra abierta a su salida",
+      "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
+      "linea": 299
+    },
+    {
+      "ruta": "Con una caja actualizada abierta en los últimos 7 días",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/cajaSignal.service.ts",
+      "linea": 146
+    },
+    {
+      "ruta": "«La barra ya está llena para tu salida»",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/oferta.ts",
+      "linea": 105
+    },
+    {
+      "ruta": "«Bebidas por salida» en el panel",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 86
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "Escritorio de Windows del Alien",
+    "version": "2.25.85-escritorio más esta función, compilado desde 400140567 (rama feat/hza5bfc2b4-d1-shake-al-salir), contra el SERVIDOR de QA f5abf3d64 y una impresora de red de prueba; apkSha256 = sha256 de git archive de 400140567. El sourceRef es posterior: cambia qué caja reclama una impresora Bluetooth y trae la unión con develop.",
+    "apkSha256": "86c6521dda49922aefef73acfcccd3f735a4773252eea48bf57f685b4ded6234",
+    "fecha": "2026-12-23",
+    "fotos": [
+      "docs/audit/2026-12-21-shake-desde-la-reserva/capturas/windows-1-sale-sola.png",
+      "docs/audit/2026-12-21-shake-desde-la-reserva/capturas/windows-2-impresora-apagada.png",
+      "docs/audit/2026-12-21-shake-desde-la-reserva/capturas/windows-3-cobro-sin-red.png",
+      "docs/audit/2026-12-21-shake-desde-la-reserva/capturas/windows-4-sin-red-ya-es-su-hora.png",
+      "docs/audit/2026-12-21-shake-desde-la-reserva/capturas/windows-5-sin-red-dos-folios.png",
+      "docs/audit/2026-12-21-shake-desde-la-reserva/capturas/windows-6-preparar-ya.png",
+      "docs/audit/2026-12-21-shake-desde-la-reserva/capturas/windows-7-bloqueada-con-aviso.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Recorrido del 23-dic (recorrido-temprano.md de docs/audit/2026-12-21-shake-desde-la-reserva): cobrar uno para la salida sin que salga papel, el papel solo a su hora con la app minimizada (Windows tenía pedido no dormirse, powercfg /requests), la impresora apagada con dos pedidos, *Preparar ya*, cobrar en efectivo sin internet, la franja con dos folios sin internet y con la caja bloqueada, y que en Ajustes la franja no se ve. NO se vieron en Windows: el PIN de gerente, «Ya es hora de preparar…», «no salió en Barra», «Clase cancelada…», «Su clase termina con la barra cerrada…», «Tiene devolución…» ni «Devuelto: este pedido ya no se prepara.»: salen del código."
+  },
+  "codex": {
+    "lote": 15,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}
