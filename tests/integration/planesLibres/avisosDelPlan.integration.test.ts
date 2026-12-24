@@ -15,6 +15,7 @@ import { corregirFin } from '@/services/planesLibres/cortesia.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { REPARTO_V1 } from '@/services/access/repartoDePlanes'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+import { alas19 } from './reloj.fixture'
 
 jest.mock('@/services/billing/planOffer', () => ({
   ...jest.requireActual('@/services/billing/planOffer'),
@@ -61,7 +62,10 @@ beforeEach(() => {
     .mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(true), 300)) as Promise<boolean>)
 })
 
-afterEach(() => jest.restoreAllMocks())
+afterEach(() => {
+  jest.restoreAllMocks()
+  jest.useRealTimers()
+})
 
 afterAll(async () => {
   if (ids.venues.length) {
@@ -223,19 +227,20 @@ describe('D4 · el correo del plan sale una vez (Postgres de verdad)', () => {
   )
 
   it('(f) corregir el fin fuera de la pasada (p. ej. a las 21:00) para que termine hoy: el VENCE_HOY queda PENDIENTE al momento y el reintento de 5 min lo manda (Codex b1d r5 #2)', async () => {
+    alas19()
     const { venueId, contrato } = await negocioConPlan(30)
     const hasta = new Date(Date.now() + 2 * MIN)
-    // A dos minutos de la medianoche de la zona, «termina hoy» cae mañana: entonces el que toca es el de 1 día.
-    const tipo = diaLocal(hasta, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
 
     await corregirFin(contrato.id, ids.staff, { hasta, revision: contrato.revision, motivo: 'se acordó terminar hoy' })
 
     expect(envio).not.toHaveBeenCalled()
-    expect(await filas(venueId)).toEqual([expect.objectContaining({ tipo, paraFecha: diaLocal(hasta, ZONA), estado: 'PENDIENTE' })])
+    expect(await filas(venueId)).toEqual([
+      expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: diaLocal(hasta, ZONA), estado: 'PENDIENTE' }),
+    ])
 
     expect(await reintentarAvisosPendientes(new Date())).toBeGreaterThanOrEqual(1)
     const [fila] = await filas(venueId)
-    expect(fila).toMatchObject({ tipo, estado: 'ENVIADO' })
+    expect(fila).toMatchObject({ tipo: 'VENCE_HOY', estado: 'ENVIADO' })
     expect(envio).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: `aviso-${fila.id}` }))
   }, 30_000)
 

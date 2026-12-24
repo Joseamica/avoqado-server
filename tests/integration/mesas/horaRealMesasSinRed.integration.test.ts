@@ -35,7 +35,7 @@ const intent = (type: string, payload: Record<string, unknown>, createdAtLocal?:
 })
 
 async function mesa(): Promise<string> {
-  return (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  return (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 }
 const horasDe = async (orderId: string) =>
   prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { createdAt: true, clientCreatedAt: true } })

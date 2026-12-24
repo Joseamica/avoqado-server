@@ -6867,6 +6867,14 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/reservations/calendar/descargar-lista-de-una-clase",
+      "tipo": "accion",
+      "nombre": "Descargar lista (al abrir una clase)",
+      "origen": "src/pages/Reservations/components/EditClassSessionDialog.tsx:538",
+      "quienLaVe": "Todos los que ven el calendario con plan RESERVATIONS: sin candado propio (src/pages/Reservations/components/EditClassSessionDialog.tsx:538).",
+      "paginas": ["dashboard/reservaciones/lista-de-una-clase"]
+    },
+    {
       "id": "accion:ruta:venue/reservations/calendar/editar-disponibilidad",
       "tipo": "accion",
       "nombre": "Editar disponibilidad",
