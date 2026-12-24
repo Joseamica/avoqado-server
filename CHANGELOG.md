@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Cobro remoto con el motor propio de la TPV (hz:4583764e:D4, apagado en todas las terminales): si la terminal se queda muda, el aviso de Blumon
+  decide por el folio que la terminal ligó. Aprobado: la tablet ya no lee «no se cobró» y a los 90 s el cobro se registra solo en su cuenta.
+  Rechazado: la solicitud se cierra con el motivo del banco. Si Blumon lo reversa después de registrarlo, se devuelve solo y se avisa al dueño.
+  Índice nuevo `ProviderEventLog_folio_del_motor_idx`. Con el SDK de Blumon y con la Nexgo nada cambia.
 - Ventas por categoría de un corte de caja (hz:310453f8:D3): `GET /mobile/.../cash-drawer/category-breakdown?sesionId=` suma los cobros de esa
   caja por categoría; su total es el de «Ventas netas» del corte. Con la caja abierta y conteo a ciegas contesta `{ oculto: true }`, sin importes.
   Permiso `payments:read`. El cierre, la foto del corte y `tender-breakdown` no cambian.
