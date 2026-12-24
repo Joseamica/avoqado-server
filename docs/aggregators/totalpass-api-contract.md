@@ -383,7 +383,9 @@ Notas:
 - **No hay campo de tipo de evento** (`type`) en el payload de booking (a diferencia del de check-in). Cómo distinguir
   «reserva nueva» de «cancelación del usuario»: **NO DOCUMENTADO** (inferencia: por `slot.status`).
 - `event.id` es un **UUID**, no el `eventId` numérico. Si es el `occurrenceUuid`: **NO DOCUMENTADO** (inferencia
-  fuerte: sí). `place.place` = `identifier` de la sucursal (UUID), útil para enrutar con una sola URL para todas.
+  fuerte: sí). 🔴 `place.place` = la **`place_api_key`** de la sucursal, no su `identifier`
+  (medido en producción el 24-dic-2026, en reservas y check-ins; antes aquí decía `identifier`). Es un secreto: no se copia a errores ni a logs.
+  Avoqado no la compara: el estudio la cambia cuando quiere. Quién manda lo dice la URL con secreto, que se estrena al desconectar.
 - `slot.date` en UTC ISO-8601. `user.document_type` en MX: valores posibles **NO DOCUMENTADOS** (ejemplos sólo `cpf`;
   la API legacy acepta `curp`, `rfc`, `email`).
 - `confirmation_url` sólo es útil si la sucursal tiene `hasSlotConfirmation = true`.
@@ -476,7 +478,7 @@ https://ayuda.totalpass.com.mx/hc/es-mx/articles/49503716199195 · https://ayuda
 ```
 - `type` = único valor documentado `CHECK_IN_CREATED`. Otros tipos (cancelado/expirado): **NO DOCUMENTADO**.
 - `user.code` = código del beneficiario TotalPass (el mismo `code` que trae el webhook de booking ⇒ sirve para ligar
-  reserva ↔ check-in, inferencia). `place.place` = UUID de la sucursal.
+  reserva ↔ check-in, inferencia). `place.place` = la `place_api_key` de la sucursal (ver §4.1).
 - Fechas con **offset local** (`-03:00`) en este webhook, a diferencia de booking (UTC `Z`).
 - El token del `endpoint` es base64 con `=`: guardar la URL **literal**, no reconstruirla.
 
@@ -524,7 +526,8 @@ DELETE /partner/webhook                                                 → 200 
 ```
 *«Responsible for associating the webhook URL with the logged-in gym's registration … using the session information in
 the JWT»* ⇒ la URL queda en la **sucursal** (`Place.placeWebhookUrl`); hay que suscribir **cada** sucursal con su token.
-Una sola URL por sucursal (no hay `type`). Update = volver a llamar `subscribe` (inferencia; no hay PUT).
+Una sola URL por sucursal (no hay `type`). Update = volver a llamar `subscribe`: reemplaza la anterior (medido el 24-dic-2026 con la sucursal de
+prueba: 201, y el GET devuelve la nueva). En check-in la reemplaza el PUT `update` (medido igual); el GET trae la URL en `url`.
 
 ### 6.2 Check-in — `gym-service-api.totalpass.com`, «create» (con tipo)
 ```
