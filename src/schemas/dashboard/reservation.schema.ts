@@ -674,6 +674,8 @@ export const publicCreateReservationBodySchema = rejectBodyCustomerId(
       // trusted row from its authoritative checks and deletes it best-effort
       // after commit. Atomic consumption arrives with the Release A protocol.
       holdId: z.string().optional(),
+      // hz:a71fa74a:D7: el apartado que la página pidió sin saber si quedó (se perdió la respuesta). Vivo, se usa; si no, se reserva sin él.
+      holdIdSinConfirmar: z.string().max(100).optional(),
       modifierSelections: reservationModifierSelectionsSchema.optional(),
       // Syntax and hostname policy are enforced by the checkout controller.
       // Keep malformed candidates parseable so they can be ignored in favor of
@@ -809,6 +811,11 @@ export const publicCreateHoldBodySchema = z
     classSessionId: z.string().optional(),
     partySize: z.number().int().min(1).max(100).optional(),
     fingerprint: z.string().max(200).optional(),
+    // hz:a71fa74a:D7: el número (cuid v1) que escogió la página, para saber cuál es su apartado aunque no le llegue la respuesta.
+    holdId: z
+      .string({ invalid_type_error: 'holdId debe ser texto' })
+      .regex(/^c[a-z0-9]{24}$/, 'holdId inválido')
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (data.classSessionId) return

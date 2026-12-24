@@ -47,6 +47,8 @@ export interface MintNormalAppointmentHoldInput {
    * "público sin sesión" y sí pasa por el gate, que decide si el venue admite invitados.
    */
   customerId?: string | null
+  /** hz:a71fa74a:D7: el número que escogió la página; sin él lo pone la base. */
+  id?: string
 }
 
 export interface MintedNormalAppointmentHold {
@@ -264,6 +266,26 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
       if (!settings.publicBooking.enabled) {
         throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
       }
+      // hz:a71fa74a:D7: el mismo pedido otra vez (el navegador lo reenvió) recibe el apartado que ya tiene, no un choque consigo mismo.
+      if (input.id) {
+        const previo = await tx.slotHold.findUnique({
+          where: { id: input.id },
+          include: { reservationCheckout: { select: { id: true } } },
+        })
+        if (previo) {
+          const esElMismo =
+            previo.venueId === input.venueId &&
+            previo.expiresAt > checkedAt &&
+            sameDate(previo.startsAt, input.startsAt) &&
+            sameDate(previo.endsAt, heldEndsAt) &&
+            sameOrderedStrings(previo.productIds, productIds) &&
+            (!input.staffId || previo.staffId === input.staffId) &&
+            !previo.heldForReservationId &&
+            !previo.reservationCheckout
+          if (!esElMismo) throw invalidHold()
+          return { id: previo.id, expiresAt: previo.expiresAt, staffId: previo.staffId }
+        }
+      }
       enforceBookingWindow(input.startsAt, settings.scheduling, checkedAt)
 
       if (input.staffId && settings.publicBooking.showStaffPicker !== true) {
@@ -311,6 +333,7 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
       const expiresAt = new Date(checkedAt.getTime() + SLOT_HOLD_TTL_MS)
       return tx.slotHold.create({
         data: {
+          id: input.id,
           venueId: input.venueId,
           startsAt: input.startsAt,
           endsAt: heldEndsAt,

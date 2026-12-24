@@ -1047,8 +1047,15 @@ export async function createReservation(req: Request, res: Response, next: NextF
       if (titular) Object.assign(req.body, titular)
     }
 
-    const incomingHoldId: string | undefined =
-      typeof req.body.holdId === 'string' && req.body.holdId.length > 0 ? req.body.holdId : undefined
+    let incomingHoldId: string | undefined = typeof req.body.holdId === 'string' && req.body.holdId.length > 0 ? req.body.holdId : undefined
+    // hz:a71fa74a:D7: la página no supo si su apartado quedó. Vivo = es el suyo y se usa como cualquiera; si no, sigue sin apartado.
+    if (!incomingHoldId && req.body.holdIdSinConfirmar) {
+      const quedo = await prisma.slotHold.findFirst({
+        where: { id: req.body.holdIdSinConfirmar, venueId: venue.id, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      })
+      incomingHoldId = quedo?.id
+    }
 
     if (!req.body.classSessionId && req.body.staffId && settings.publicBooking.showStaffPicker !== true && !incomingHoldId) {
       throw new BadRequestError('La selección de profesionista no está habilitada para este negocio')
@@ -2980,6 +2987,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
       staffId?: string
       modifierSelections?: { productId: string; modifierId: string; quantity?: number }[]
       windowSemantics?: 'base'
+      holdId?: string
     }
 
     const startsAt = new Date(body.startsAt)
@@ -3063,6 +3071,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
         modifierSelections: body.modifierSelections,
         windowSemantics: body.windowSemantics,
         customerId: holdCustomerId,
+        id: body.holdId,
       })
     } else {
       // Class holds — wrap in a transaction so the
