@@ -15,6 +15,7 @@ import {
   ajustarRepeticionDelGrupo,
 } from '@/services/dashboard/menu.dashboard.service'
 import { MODIFIER_SKU_FORMAT_MESSAGE, MODIFIER_SKU_MAX, SKU_REGEX } from '@/schemas/dashboard/menu.schema'
+import { aceptaPrecioCero } from '@/services/dashboard/quantityInventoryRow'
 import { auditMcpWrite } from '../audit'
 import { AREA_MAX } from '@/services/menus/areaDeReportes'
 import { planGateMessage } from '../planGate'
@@ -65,7 +66,7 @@ async function matchProductsByName(venueWhere: { venueId: { in: string[] } }, na
       deletedAt: null,
       ...(resolvedId ? { id: resolvedId } : { name: { contains: name, mode: 'insensitive' as const } }),
     },
-    select: { id: true, name: true, active: true, price: true, ivaTratamiento: true },
+    select: { id: true, name: true, type: true, active: true, price: true, ivaTratamiento: true },
     take: 10,
   })
 }
@@ -210,7 +211,10 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue that owns the item (must be in your scope)'),
       name: z.string().min(1).describe('Menu item name or part of it, e.g. "Carnitas"'),
-      price: z.number().positive().describe('New price in major units (e.g. 120 for $120.00)'),
+      price: z
+        .number()
+        .nonnegative()
+        .describe('New price in major units (e.g. 120 for $120.00). 0 = free, only for a class or a bookable service'),
       resolvedProductId: z.string().optional().describe('ID exacto devuelto por la vista previa'),
       expectedSourceFingerprint: z.string().optional().describe('Huella exacta devuelta por la vista previa'),
       confirm: z.boolean().optional().describe('Must be true to actually change the price; without it you get a preview'),
@@ -226,6 +230,11 @@ export function registerMenuTools(server: McpServer, scope: McpScope) {
           ambiguous: true,
           error: `"${name}" matches several items — be more specific.`,
           matches: matches.map(m => m.name),
+        })
+      if (price === 0 && !aceptaPrecioCero(matches[0].type))
+        return text({
+          ok: false,
+          error: `"${matches[0].name}" no puede quedar en $0: sólo una clase o un servicio con cita puede ser gratis.`,
         })
       const currentPrice = Number(matches[0].price)
       const product = matches[0]

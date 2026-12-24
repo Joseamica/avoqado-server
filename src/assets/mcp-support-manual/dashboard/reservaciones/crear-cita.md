@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: d2297304d17fdb13d7f8861c8e79afb910a34f11
+sourceRef: 16c55d520abcb0ff9d099c26d91875bc8790dca4
 keywords:
   - agendar cita
   - nueva reservación

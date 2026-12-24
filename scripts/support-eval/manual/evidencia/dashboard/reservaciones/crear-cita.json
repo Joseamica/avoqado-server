@@ -1,19 +1,19 @@
 {
   "pagina": "dashboard/reservaciones/crear-cita",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11",
+  "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1230,
+      "linea": 1239,
       "cita": "title: t('sidebar:routes.reservations'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 180,
+      "linea": 181,
       "cita": "\"reservations\": \"Reservaciones\","
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 251,
+      "linea": 252,
       "cita": "\"overview\": \"Resumen\","
     },
     {
@@ -177,7 +177,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 637
+      "linea": 646
     },
     {
       "permiso": "reservations:create",
@@ -209,7 +209,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1274
+      "linea": 1283
     },
     {
       "featureCode": "RESERVATIONS",
@@ -297,7 +297,7 @@
     {
       "ruta": "T11-10: el panel reintenta solo ante error de red",
       "archivo": "src/api.ts",
-      "linea": 109
+      "linea": 115
     },
     {
       "ruta": "T11-10: reintento",
