@@ -67,6 +67,8 @@ const LECTORES: Inventario = {
   'middlewares/checkTableOwnership.middleware.ts': 'NO-APLICA: cuentas de una mesa',
   'routes/tpv.routes.ts': 'NO-APLICA: ventas de la vertical de artículos con número de serie',
   'services/command-center/commandCenter.service.ts': 'FINANCIERO: ventas de la organización',
+  'services/credits/llaveDelMovimiento.ts':
+    'NO-APLICA: «¿Es otro?» busca los pedidos de hoy de la clienta, por id; cuenta también el que espera',
   'services/crm/clientFacts.ts': 'FINANCIERO: volumen de cada negocio',
   'services/customers/eliminarCliente.ts': 'FINANCIERO: ¿la clienta debe un fiado?',
   'services/dashboard/assistant.dashboard.service.ts': {
