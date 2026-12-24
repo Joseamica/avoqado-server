@@ -410,6 +410,15 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
       expect(result.pendingInvitations).toEqual([expect.objectContaining({ token: 'token-9', venueName: 'Otro negocio' })])
     })
 
+    it('mesera cuya única sucursal cerró: también se entera (la contraseña ya la avisaba)', async () => {
+      const staff = buildStaffAfterCreate(['cerrada'])
+      staff.venues[0].venue.status = 'CLOSED'
+      state.existingStaff = staff
+      state.pendingInvitations = [viva]
+
+      expect((await loginWithGoogle('id-token', false)).pendingInvitations?.[0].token).toBe('token-9')
+    })
+
     it.each([
       ['ya tiene una sucursal abierta', () => buildStaffAfterCreate(['venue-1'], StaffRole.OWNER)],
       ['es empleada de una sucursal que apenas se está dando de alta', () => conSuAltaAMedias(['venue-1'], StaffRole.WAITER)],
