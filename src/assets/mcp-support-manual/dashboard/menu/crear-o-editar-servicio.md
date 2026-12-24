@@ -15,6 +15,9 @@ keywords:
   - editar servicio
   - servicio inactivo
   - no sale en crear cita
+  - citas pegadas
+  - tiempo de limpieza
+  - tiempo entre citas
   - acepta paquetes de créditos
   - el paquete dejó de venderse
 ---
@@ -33,6 +36,7 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 
 ## Problemas frecuentes
 
+- Si te agendan citas pegadas y necesitas un rato para limpiar o preparar, abre ⋯ › *Editar* en ese servicio con cita y escríbelo en *Tiempo de limpieza después (minutos)*, de 0 a 240. Ese rato queda apartado después de cada cita; al cliente se le muestra la hora en que termina su servicio.
 - Si creaste un servicio y no sale en «Crear cita», revisa en *Servicios* que su interruptor esté prendido. Uno creado con *Disponible* apagado no queda elegido en la cita.
 - Debajo del campo sale lo que falta: «El nombre es requerido.», «El precio debe ser mayor que cero.» o «Selecciona una categoría.»
 - Al apagar *Acepta paquetes de créditos* en algo que va solo en su renglón del paquete (o si ninguna otra de ese renglón los acepta), sale «Está en 1 paquete (…): no se vende mientras esto siga apagado.» (o «Está en N paquetes…»): esos paquetes dejan de salir en la caja, en tu página de reservas y en el kiosco mientras siga apagado. Al prenderlo otra vez, revisa en *Paquetes* que ya no diga «No se vende»: si a otro de sus renglones tampoco le queda nada que los acepte, lo sigue frenando. Quien ya compró uno conserva su saldo. El aviso sólo sale si tienes permiso para ver paquetes.
