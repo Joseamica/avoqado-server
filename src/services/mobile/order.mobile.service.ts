@@ -2281,7 +2281,8 @@ export async function prepararVentaDeMostrador(
     if (reservation && !enLaCola && reservaTraeAnticipoPorAplicar(reservation))
       throw await rechazoPorElAnticipo(prisma, { reservationId: reservation.id, venueId })
     if (reservation) {
-      linkedReservationId = reservation.id
+      // El folio del CARRITO, no el de hoy: con él se nombra el caso de dinero de esta venta (uno solo aunque la vuelvan a cambiar).
+      linkedReservationId = input.reservationId
     } else {
       logger.warn(
         `[createOrderWithItems] reservationId ${input.reservationId} not found in venue ${venueId}; order created without reservation link`,
