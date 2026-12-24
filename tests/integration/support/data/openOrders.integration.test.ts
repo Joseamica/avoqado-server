@@ -226,6 +226,7 @@ it('execution plan: with 3,000 orders of the venue over 60 days (and 3,000 of an
     brief = await listOpenOrdersBrief(f.northId, SINCE, 10_000)
   } finally {
     await logged.$disconnect()
+    jest.restoreAllMocks() // el EXPLAIN de abajo va por el cliente de siempre
   }
   // Con muchas abiertas en la ventana, el tope del servidor (50) y el total entero
   expect(brief.orders).toHaveLength(50)
@@ -238,7 +239,12 @@ it('execution plan: with 3,000 orders of the venue over 60 days (and 3,000 of an
       const value = values[Number(n) - 1]
       return typeof value === 'number' ? String(value) : `'${String(value).replace(/'/g, "''")}'`
     })
-    const [{ 'QUERY PLAN': plan }] = await prisma.$queryRawUnsafe<{ 'QUERY PLAN': unknown }[]>(`EXPLAIN (FORMAT JSON) ${literal}`)
+    // Con ~6,000 filas a Postgres a veces le sale más barato leer la tabla entera, aunque el índice exista, y la prueba salía roja a
+    // ratos (hz:6297cec3:D4). Aquí se pregunta si un índice PUEDE acotarla: sin él, el plan sigue siendo `Seq Scan` y falla.
+    const [{ 'QUERY PLAN': plan }] = await prisma.$transaction(async tx => {
+      await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off')
+      return tx.$queryRawUnsafe<{ 'QUERY PLAN': unknown }[]>(`EXPLAIN (FORMAT JSON) ${literal}`)
+    })
     const nodes: PlanNode[] = []
     const walk = (node: PlanNode) => {
       nodes.push(node)
