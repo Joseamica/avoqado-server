@@ -148,6 +148,16 @@ it('el correo llama al puesto por su nombre, no por su clave', async () => {
   expect(nombres['ana@negocio.mx']).toBe('Especialista')
 })
 
+it('si no se pudo leer el nombre del puesto, la invitación se manda igual', async () => {
+  p.venueRoleConfig.findMany.mockRejectedValue(new Error('se cayó la base'))
+  const email = require('@/services/email.service').default
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+  expect(email.sendTeamInvitation.mock.calls.map(([a, d]: [string, any]) => [a, d.role, d.roleDisplayName])).toEqual([
+    ['duena@negocio.mx', 'OWNER', undefined],
+    ['ana@negocio.mx', 'WAITER', undefined],
+  ])
+})
+
 // hz:77148fd2:D1 (Codex r1 #2): con una mayúscula no encontraba la cuenta existente y creaba otra.
 it('🔴 el correo se busca y se guarda en minúsculas', async () => {
   const body = payload('Duena@Negocio.MX')

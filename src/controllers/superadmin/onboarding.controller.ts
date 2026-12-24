@@ -704,7 +704,8 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
               venueName: venue?.name || payload.venue.name,
               organizationName: org?.name || 'Avoqado',
               role: invite.role,
-              roleDisplayName: await getRoleDisplayName(venueId!, invite.role as StaffRole),
+              // Si no se pudo leer el nombre, el correo sale igual, con el del puesto.
+              roleDisplayName: await getRoleDisplayName(venueId!, invite.role as StaffRole).catch(() => undefined),
               inviteLink,
             })
           } catch (emailErr: any) {
