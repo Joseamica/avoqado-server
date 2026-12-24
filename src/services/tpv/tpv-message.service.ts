@@ -189,6 +189,7 @@ export async function getMessages(params: GetMessagesParams) {
             deliveredAt: true,
             acknowledgedAt: true,
             dismissedAt: true,
+            terminal: { select: { id: true, name: true, serialNumber: true } },
           },
         },
         _count: {
