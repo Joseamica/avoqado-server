@@ -6,7 +6,7 @@
  * returns a lighter payload suitable for mobile clients.
  */
 
-import { PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
+import { OrderDiscount, PaymentMethod, Prisma, TransactionStatus } from '@prisma/client'
 import { filtroPorFolio } from '@/services/shared/filtroPorFolio'
 import { nombreDelPago } from '@/services/shared/nombreDelPago'
 import { NotFoundError } from '../../errors/AppError'
@@ -206,6 +206,27 @@ const reimpresionDeSaldo = (s: { customerName: string; amountCents: number } | u
 /** Pesos → centavos enteros (la convención del carril de reembolso). */
 const toCents = (pesos: unknown): number => Math.round(Number(pesos ?? 0) * 100)
 
+type DescuentoDeLaVenta = Pick<
+  OrderDiscount,
+  'type' | 'isManual' | 'discountId' | 'couponCodeId' | 'loyaltyTransactionId' | 'appliedToItemIds'
+>
+
+/**
+ * hz:14c40593:D21: ¿la venta quedó en $0 porque se regaló completa? La «Cortesía» de toda la venta en Cobrar no marca sus renglones: es
+ * un descuento libre de la cuenta. Con puntos, cupón o un descuento del catálogo que no es de cortesía, no se regaló. Sin filas (ventas de
+ * antes de guardarlas), sí, como lo leían las apps. Un descuento libre por todo el total se guarda igual que la cortesía: también dice que sí.
+ */
+function seRegaloCompleta(cobro: { amount: unknown; tipAmount: unknown }, filas: DescuentoDeLaVenta[]): boolean {
+  if (Number(cobro.amount) !== 0 || Number(cobro.tipAmount) < 0) return false
+  if (filas.length === 0) return true
+  return filas.some(f =>
+    f.type === 'COMP'
+      ? // La de unos cuantos productos trae sus ids, y esos ya van marcados.
+        !!f.discountId || !!f.couponCodeId || f.appliedToItemIds.length === 0
+      : f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId && f.appliedToItemIds.length === 0,
+  )
+}
+
 /**
  * Get full transaction detail with order items.
  */
@@ -258,6 +279,17 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
             take: 1,
           },
           orderNumber: true,
+          // hz:14c40593:D21: qué dejó en $0 una venta (`seRegaloCompleta`).
+          orderDiscounts: {
+            select: {
+              type: true,
+              isManual: true,
+              discountId: true,
+              couponCodeId: true,
+              loyaltyTransactionId: true,
+              appliedToItemIds: true,
+            },
+          },
           // D4 (mesas40): la reimpresión dice «Mesa N» / «Para llevar» como el ticket del cobro.
           type: true,
           table: { select: { number: true, isTabSlot: true } },
@@ -271,6 +303,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
               // D41 «C»: para pintar la cortesía en $0 a su bruto en la reimpresión (`totalEnElTicket`).
               isCortesia: true,
               discountAmount: true,
+              // hz:14c40593:D19: la app de reparto retiró el producto después del cobro.
+              removedAt: true,
               orderPromotionId: true,
               weightQuantity: true,
               // «Ventas» del POS (5-dic): en qué tiempo iba cada producto, para agruparlos en el detalle (`tiemposDeLaVenta`).
@@ -304,6 +338,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
   const { fields, itemExtras } = await exchangeDetailFields(prisma, venueId, paymentId)
   const tiempos = await tiemposDeLaVenta(venueId, payment.order?.items ?? [])
   const nombresDeCombos = await nombresDeLosCombos(prisma, payment.order?.items ?? [])
+  const regaladaCompleta = seRegaloCompleta(payment, payment.order?.orderDiscounts ?? [])
   const cobroParaDevolver = { ...payment, tenderSystemKind: payment.tenderType?.systemKind ?? null }
   const saldo = esDevolucionASaldoAFavor(payment) ? (await saldosAFavorDeReembolsos(venueId, [payment.id])).get(payment.id) : undefined
 
@@ -489,6 +524,10 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
             }
           : {}),
         ...(item.weightQuantity != null ? { weightQuantity: Number(item.weightQuantity) } : {}),
+        // Aditivos, sólo para decirlo en la pantalla: los importes no cambian. `regalado` viaja siempre, para que la app distinga «no se
+        // regaló» de un SERVIDOR viejo. No se manda `isCortesia` en todos: cambiaría la reimpresión de las apps publicadas.
+        regalado: item.isCortesia || (regaladaCompleta && Number(item.total) > 0),
+        ...(item.removedAt ? { retirado: true } : {}),
         // Aditivo: sólo si la venta trae tiempos (`courseLabel` «Aperitivos», `courseOrder` su lugar). Sin tiempos, como antes.
         ...tiempos.get(item.id),
       }
