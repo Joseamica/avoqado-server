@@ -87,6 +87,14 @@ describe('B4 T3 · basicOffer con una versión del editor', () => {
     else expect(planState.basicOffer).toBeNull()
   })
 
+  it('el bot sabe si la prueba empezó sin tarjeta con la MISMA llamada a Stripe, sin pedir qué tarjeta cobraría', async () => {
+    mockRetrieve.mockResolvedValue({ ...pruebaSinCobro, cancelAtPeriodEnd: false, sinTarjeta: true })
+    const leido = await planStatus.read({ venueId: 'v1' } as DataScope, {})
+    expect(leido).toMatchObject({ pruebaSinTarjeta: true })
+    expect(mockRetrieve).toHaveBeenCalledTimes(1)
+    expect(mockRetrieve.mock.calls[0][1]).toEqual({ timeoutMs: expect.any(Number), conTarjeta: undefined })
+  })
+
   it('🔴 el bot (getPlanState sin la opción) con la v2: basicOffer null y no dice «podrás contratar el Básico»', async () => {
     pointer.mockResolvedValue(v2())
     const state = await getPlanState('v1')

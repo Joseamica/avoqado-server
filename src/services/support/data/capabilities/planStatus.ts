@@ -1,4 +1,4 @@
-import { getPlanState, nombresDeLosPlanesDeTuPlan, planesLibresPrendidos } from '@/services/dashboard/planState.service'
+import { getPlanStateYSuscripcion, nombresDeLosPlanesDeTuPlan, planesLibresPrendidos } from '@/services/dashboard/planState.service'
 import type { DataCapability } from '../catalog'
 import { renderPlan, type PlanData } from '../planText'
 
@@ -34,20 +34,26 @@ export const planStatus: DataCapability<Record<string, never>, PlanData> = {
     // B4 (final, S3): el estado y los nombres se leen en paralelo (el nombre nunca falla: sin versión, el de hoy).
     // Ola r3 #8: con planes libres, también lo de la tarjeta de «Tu plan» (una renovación que no se pudo cobrar), del mismo lector.
     // Ola r6 (F): lo nuevo, con la puerta de los botones de «Tu plan» (el interruptor y una v2 vigente); si no, la lectura de hoy.
-    const [{ planesLibres, state }, nombres] = await Promise.all([
+    // La misma lectura que `getPlanState`, con lo que ya trajo de la suscripción: si la prueba empezó sin tarjeta.
+    const [{ planesLibres, planState, suscripcion }, nombres] = await Promise.all([
       planesLibresPrendidos().then(async planesLibres => ({
         planesLibres,
-        state: await getPlanState(scope.venueId, {
+        ...(await getPlanStateYSuscripcion(scope.venueId, {
           stripeTimeoutMs: STRIPE_TIMEOUT_MS,
           degradar: true,
           // Apagado o con la v1, `undefined`: la lectura de hoy.
           conBotones: planesLibres || undefined,
-        }),
+        })),
       })),
       nombresDeLosPlanesDeTuPlan(),
     ])
     // Coherencia B1 r1 #4: con planes libres, el plan local que manda se dice por su nombre; si no, el texto de hoy.
-    return { ...state, nombres, ...(planesLibres ? { planesLibres: true as const } : {}) }
+    return {
+      ...planState,
+      nombres,
+      ...(planesLibres ? { planesLibres: true as const } : {}),
+      ...(suscripcion?.sinTarjeta ? { pruebaSinTarjeta: true as const } : {}),
+    }
   },
   render: (scope, _params, state) => renderPlan(scope, state),
 }

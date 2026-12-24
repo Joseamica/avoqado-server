@@ -190,7 +190,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'mcp/tools/features.ts': { usa: { estado: 2 }, porque: ESTADO_COMUN },
   'mcp/tools/hybridBilling.ts': { usa: { contratos: 2 }, porque: 'sólo el nombre de la entidad en la bitácora' },
   'mcp/tools/launchCampaigns.ts': { usa: { planTier: 8 }, porque: CAMPANA },
-  'mcp/tools/planAdmin.ts': { usa: { contratos: 7, estado: 2, planTier: 5 }, porque: ESTADO_COMUN },
+  'mcp/tools/planAdmin.ts': { usa: { contratos: 9, estado: 2, planTier: 5 }, porque: ESTADO_COMUN },
   'mcp/tools/subscriptions.ts': {
     usa: { contratos: 1, planTier: 2, codigos: 1 },
     porque: 'los renglones de superadmin/subscription.service, que ya traen el plan nuevo',
@@ -233,6 +233,11 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   },
   'services/billing/planOfferVersionsReport.ts': { usa: { clasico: 2, contratos: 4, codigos: 8 }, porque: INFORME },
   'services/billing/precioDelPlan.ts': { usa: { codigos: 1 }, porque: EN_VENTA },
+  'services/billing/tarjetaDelPlan.ts': {
+    usa: { contratos: 1, codigos: 3 },
+    porque:
+      'con qué tarjeta se cobra: la suscripción clásica en Stripe y, de un plan nuevo, la obligación del estado común; no dice qué plan tiene',
+  },
   'services/cleanup/liveDemoCleanup.service.ts': { usa: { contratos: 1 }, porque: 'borra los cobros de una demo vencida; no lee el plan' },
   'services/crm/clientFacts.ts': { usa: { foto: 4, clasico: 6, contratos: 3, planTier: 4, codigos: 8 }, porque: LA_FILA },
   'services/crm/clientPage.ts': { usa: { planTier: 1, codigos: 5 }, porque: LA_FILA },
@@ -320,7 +325,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     usa: { contratos: 3 },
     porque: 'dinero: el apunte de la tarjeta guardada o la factura por pagar; qué plan debe lo dice el estado común',
   },
-  'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { usa: { contratos: 24 }, porque: DINERO },
+  'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { usa: { contratos: 25 }, porque: DINERO },
   'services/planesLibres/compraDePlan.service.ts': {
     usa: { contratos: 4, codigos: 1 },
     porque:

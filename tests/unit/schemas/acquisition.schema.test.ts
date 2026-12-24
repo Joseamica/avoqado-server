@@ -1,7 +1,8 @@
 /**
  * S6 — la lista de UTMs es UNA sola para los dos caminos de alta (spec 2026-09-17 § 3.5).
  */
-import { optionalLaunchCampaignCode, UTM_KEYS, utmSchema } from '@/schemas/acquisition.schema'
+import { optionalLaunchCampaignCode, optionalLigaDelPlan, UTM_KEYS, utmSchema } from '@/schemas/acquisition.schema'
+import { SignupSchema } from '@/schemas/onboarding.schema'
 
 describe('utmSchema', () => {
   it('🔴 la lista permitida queda IDÉNTICA a la que tenía la landing', () => {
@@ -58,4 +59,28 @@ describe('optionalLaunchCampaignCode', () => {
     // y un slug largo ya NO se descarta en la puerta: antes moría por el tope de 32 del código
     expect(optionalLaunchCampaignCode.parse('pos-22-verano-monterrey-y-saltillo')).toBe('pos-22-verano-monterrey-y-saltillo')
   })
+})
+
+describe('optionalLigaDelPlan (la clave de un plan oculto, `/signup?plan=`)', () => {
+  const CLAVE = 'Zx_9-aQ4bT7kLm2NpR5sWd' // 22 caracteres base64url, como la genera el SERVIDOR
+  const cuerpo = { email: 'nueva@cafe.mx', password: 'Cl4ve-segura-2026' }
+
+  it('la clave pasa tal cual, y la puerta del correo la acepta como `ligaDelPlan`', () => {
+    expect(optionalLigaDelPlan.parse(CLAVE)).toBe(CLAVE)
+    expect(SignupSchema.parse({ body: { ...cuerpo, ligaDelPlan: CLAVE } }).body.ligaDelPlan).toBe(CLAVE)
+  })
+
+  it('un panel viejo que no la manda sigue igual', () => {
+    expect(SignupSchema.parse({ body: cuerpo }).body).not.toHaveProperty('ligaDelPlan')
+  })
+
+  // `\u0000` y un surrogate suelto: Postgres no los acepta en una columna JSON, y ahí se guarda la clave con la cuenta.
+  it.each([[''], ['x'.repeat(65)], ['con espacio'], ['a\u0000b'], ['\ud800'], [['a']], [{ a: 1 }], [7], [null]])(
+    '🔴 %p no es una clave: se descarta, y el alta no se cae con un 400',
+    mala => {
+      expect(optionalLigaDelPlan.parse(mala)).toBeUndefined()
+      const r = SignupSchema.safeParse({ body: { ...cuerpo, ligaDelPlan: mala } })
+      expect(r.success && r.data.body.ligaDelPlan).toBeUndefined()
+    },
+  )
 })

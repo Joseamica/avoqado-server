@@ -320,12 +320,13 @@ export async function loDeLaTarjeta(
   const tz = (el && (sinHacer || (conApunte && ob?.estado === 'AL_DIA'))) || pagadoSinRenovar ? await zonaDe(venueId) : undefined
   if (el && ob?.hasta && sinHacer) {
     // Las fechas del cobro que no se hizo: las de la obligación (su periodo, aunque una cortesía dé acceso).
+    // `hasta` es el primer instante SIN acceso: se escribe el último día con él; la API lo sigue dando crudo.
     cobroFallido = { el: el.toISOString(), hasta: ob.hasta.toISOString() }
-    mensajeDelCobro = fraseDelCobroSinHacer(sinHacer, fechaCorta(el, tz), fechaCorta(ob.hasta, tz))
+    mensajeDelCobro = fraseDelCobroSinHacer(sinHacer, fechaCorta(el, tz), fechaCorta(new Date(ob.hasta.getTime() - 1), tz))
   } else if (el && conApunte && ob?.estado === 'AL_DIA')
     mensajeDelCobro = `Tu tarjeta${conApunte.tarjetaUltimos4 ? ` ••${conApunte.tarjetaUltimos4}` : ''} se cobrará al terminar tu plan, el ${fechaCorta(el, tz)}`
   else if (pagadoSinRenovar)
-    mensajeDelCobro = `Pagado hasta el ${fechaCorta(pagadoSinRenovar, tz)} · sin cobro automático. Pon tu tarjeta para que se renueve sola`
+    mensajeDelCobro = `Pagado hasta el ${fechaCorta(new Date(pagadoSinRenovar.getTime() - 1), tz)} · sin cobro automático. Pon tu tarjeta para que se renueve sola`
 
   return {
     cobroAlVencer: conApunte

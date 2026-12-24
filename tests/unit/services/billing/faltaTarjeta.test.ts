@@ -17,7 +17,7 @@ jest.mock('stripe', () =>
 )
 
 import type Stripe from 'stripe'
-import { faltaTarjeta } from '@/services/billing/faltaTarjeta'
+import { faltaTarjeta, tarjetaDeLaPrueba } from '@/services/billing/faltaTarjeta'
 
 const tarjeta = (id: string, brand: string, last4: string) => ({ id, object: 'payment_method', type: 'card', card: { brand, last4 } })
 const cliente = (o: Record<string, unknown> = {}) =>
@@ -47,6 +47,7 @@ beforeEach(() => {
   mockPmRetrieve.mockReset().mockImplementation(async (id: string) => {
     if (id === 'pm_oxxo') return { id, object: 'payment_method', type: 'oxxo' }
     if (id === 'pm_de_hoy') return tarjeta(id, 'visa', '1111')
+    if (id === 'pm_borrada') return { ...tarjeta(id, 'visa', '4242'), customer: null }
     throw Object.assign(new Error('No such payment_method'), { code: 'resource_missing', statusCode: 404 })
   })
   mockRetrieveSource.mockReset()
@@ -103,5 +104,16 @@ describe('faltaTarjeta', () => {
     expect(await faltaTarjeta(pruebaSinTarjeta({ status: 'canceled' }), nada)).toBe(false)
     expect(await faltaTarjeta(pruebaSinTarjeta({ status: 'past_due' }), nada)).toBe(false)
     expect(nada).not.toHaveBeenCalled()
+  })
+
+  it('hz:126035cb:D13: si la suya se borró, sólo entonces lee el cliente y decide la predeterminada (lo que dice «Tu plan»)', async () => {
+    const borrada = pruebaSinTarjeta({ default_payment_method: 'pm_borrada' })
+    const conOtra = jest
+      .fn()
+      .mockResolvedValue(cliente({ invoice_settings: { default_payment_method: tarjeta('pm_otra', 'visa', '4444') } }))
+    expect(await tarjetaDeLaPrueba(borrada, conOtra)).toEqual({ faltaTarjeta: false, tarjetaQueCobrara: { brand: 'visa', last4: '4444' } })
+    expect(conOtra).toHaveBeenCalledWith('cus_1')
+    const sinOtra = jest.fn().mockResolvedValue(cliente())
+    expect(await tarjetaDeLaPrueba(borrada, sinOtra)).toEqual({ faltaTarjeta: true, tarjetaQueCobrara: null })
   })
 })

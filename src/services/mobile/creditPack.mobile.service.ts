@@ -10,7 +10,7 @@
 
 import { Prisma, CreditPurchaseStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
+import { esConflictoPersistente, withSerializableRetry, type TxConReintento } from '@/utils/serializableRetry'
 import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
@@ -284,7 +284,9 @@ export async function sellPackInPerson(
 
   let purchase
   try {
-    purchase = await withDeadlockRetry(
+    // Se repite también el choque de serialización (hz:nube0000:na7ffe52): Postgres rechaza a la perdedora mientras la ganadora TERMINA de
+    // guardar, y en ese instante (medido: 1 a 101 ms) su compra todavía no se ve. La espera entre intentos le da tiempo de aparecer.
+    purchase = await withSerializableRetry(
       async tx => {
         const vendedor = await quienVendio(tx, venueId, staffId, opts?.soldByStaffId)
         const entregada = await grantPackInTx(tx, {
@@ -331,14 +333,16 @@ export async function sellPackInPerson(
         }
         return entregada
       },
-      { etiqueta: 'sellPackInPerson', isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { timeoutMs: 5_000, reintentarInterbloqueo: true, etiqueta: 'sellPackInPerson' },
     )
   } catch (err) {
     // Dos a la vez con la misma llave: pasa una sola. La perdedora tropieza con el índice único (P2002), con la serialización
-    // (P2034) o con el tope que ya cuenta a la ganadora; sea cual sea, si la llave ya tiene compra, ésa es la respuesta.
+    // (P2034, ya repetida) o con el tope que ya cuenta a la ganadora; sea cual sea, si la llave ya tiene compra, ésa es la respuesta.
     const ganadora = deliveryKey ? await compraDeLaLlave(venueId, deliveryKey, packId, customerId) : null
     if (ganadora) return ganadora
-    throw err
+    // Agotados los intentos sale el error de la base (5xx), no el 409 del reintento: la tablet reintenta sola un 5xx, pero un 4xx deja
+    // el paquete YA COBRADO en «rechazado», esperando a una persona (`clasificarEntrega`).
+    throw esConflictoPersistente(err) ? (err as { cause?: unknown }).cause : err
   }
 
   logger.info('✅ [CREDIT PACK] In-person sale', { purchaseId: purchase.id, venueId, packId, customerId, staffId })
