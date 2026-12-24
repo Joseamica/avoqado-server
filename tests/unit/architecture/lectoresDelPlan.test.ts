@@ -251,7 +251,8 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     porque: 'acceso: Premium clásico o la concesión AUTO_REORDER, que es la que da un plan nuevo',
   },
   'services/dashboard/planState.service.ts': {
-    usa: { clasico: 2, contratos: 8, estado: 11, planTier: 6, codigos: 4 },
+    // 9: las funciones de la compra de un contrato de campaña, para decir si su renovación no se cobró (hz:126035cb:D19).
+    usa: { clasico: 2, contratos: 9, estado: 11, planTier: 6, codigos: 4 },
     porque: 'aquí vive getPlanState: primero el contrato nuevo que manda, luego lo clásico',
   },
   'services/dashboard/superadmin.service.ts': {
@@ -270,7 +271,8 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/launchCampaigns/basicPlanAccess.ts': { usa: { contratos: 1 }, porque: ACCESO },
   'services/launchCampaigns/hybridBestOffer.ts': { usa: { planTier: 2 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridCampaign.service.ts': { usa: { planTier: 6 }, porque: EN_VENTA },
-  'services/launchCampaigns/hybridCoverage.ts': { usa: { contratos: 2, planTier: 6, codigos: 3 }, porque: YA_COBRA },
+  // 3: la forma de las funciones de UNA compra (`DE_LA_COMPRA`), para saber cuáles se renuevan; no dice qué plan tiene (hz:126035cb:D19).
+  'services/launchCampaigns/hybridCoverage.ts': { usa: { contratos: 3, planTier: 6, codigos: 3 }, porque: YA_COBRA },
   // 18: antes de cerrar una compra sin entregar mira si una renovación suya le sigue dando plan (`hybridPaymentPeriod`); no dice qué plan
   // tiene.
   'services/launchCampaigns/hybridDelivery.service.ts': { usa: { contratos: 18, planTier: 1 }, porque: ESCRITOR },
@@ -281,7 +283,8 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
   'services/launchCampaigns/hybridLifecycle.service.ts': { usa: { contratos: 7 }, porque: ESCRITOR },
   'services/launchCampaigns/hybridListPrice.service.ts': { usa: { planTier: 15, codigos: 1 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridManagement.service.ts': {
-    usa: { contratos: 12, planTier: 8, codigos: 2 },
+    // 21: cierra la compra entera de una función aparte cuya renovación no se cobró (hz:126035cb:D19).
+    usa: { contratos: 21, planTier: 8, codigos: 2 },
     porque: 'los contratos de una compra: verlos, elegir y cancelar; no dice qué plan manda',
   },
   'services/launchCampaigns/hybridOffer.schema.ts': { usa: { planTier: 4 }, porque: EN_VENTA },
