@@ -93,6 +93,13 @@ import * as loyaltyController from '../controllers/dashboard/loyalty.dashboard.c
 import * as loyaltyPromotionController from '../controllers/dashboard/loyaltyPromotion.dashboard.controller'
 import * as discountController from '../controllers/dashboard/discount.dashboard.controller'
 import * as tenderTypeController from '../controllers/dashboard/tenderType.dashboard.controller'
+import * as serviceChargeController from '../controllers/dashboard/serviceCharge.dashboard.controller'
+import {
+  serviceChargeVenueParamsSchema,
+  serviceChargeParamsSchema,
+  createServiceChargeBodySchema,
+  updateServiceChargeBodySchema,
+} from '../schemas/dashboard/serviceCharge.schema'
 import {
   tenderTypeVenueParamsSchema,
   tenderTypeParamsSchema,
@@ -2558,7 +2565,7 @@ router.post(
  *     description: >-
  *       Applies the retention discount to the venue's base-plan Stripe subscription so a
  *       merchant about to cancel stays: a 30%-off-3-months coupon (RETENTION_30_3M).
- *       Requires an active base plan. Anti-abuse: refused (400) if the subscription already
+ *       Requires an active base plan billed monthly. Anti-abuse: refused (400) if the subscription already
  *       carries a discount. 'pause' was retired: it answers 400 PAUSE_OFFER_RETIRED.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
@@ -14087,6 +14094,70 @@ router.patch(
   checkPermission('tender-types:manage'),
   validateRequest(z.object({ params: tenderTypeParamsSchema, body: updateTenderTypeBodySchema })),
   tenderTypeController.updateTenderType,
+)
+
+// ==========================================
+// COBROS POR SERVICIO (hz:bbceb700:D9): el catálogo. Va con Servicio de mesas (founder, 23-dic: «a»).
+// La lista no pide el plan: quien bajó de plan sigue viendo lo suyo.
+// ==========================================
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/service-charges:
+ *   get:
+ *     tags: [ServiceCharges]
+ *     summary: Cobros por servicio de la sucursal, encendidos y apagados
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: Catálogo }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ */
+router.get(
+  '/venues/:venueId/service-charges',
+  authenticateTokenMiddleware,
+  checkPermission('service-charges:read'),
+  validateRequest(z.object({ params: serviceChargeVenueParamsSchema })),
+  serviceChargeController.listServiceCharges,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/service-charges:
+ *   post:
+ *     tags: [ServiceCharges]
+ *     summary: Dar de alta un cobro por servicio
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       201: { description: Creado }
+ *       409: { description: Ya hay uno encendido con ese nombre }
+ */
+router.post(
+  '/venues/:venueId/service-charges',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('TABLE_SERVICE'),
+  checkPermission('service-charges:manage'),
+  validateRequest(z.object({ params: serviceChargeVenueParamsSchema, body: createServiceChargeBodySchema })),
+  serviceChargeController.createServiceCharge,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/service-charges/{serviceChargeId}:
+ *   patch:
+ *     tags: [ServiceCharges]
+ *     summary: Cambiar, encender o apagar un cobro por servicio (409 si alguien más lo cambió)
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: Actualizado }
+ *       409: { description: Alguien más lo cambió, o el nombre ya está en uso }
+ */
+router.patch(
+  '/venues/:venueId/service-charges/:serviceChargeId',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('TABLE_SERVICE'),
+  checkPermission('service-charges:manage'),
+  validateRequest(z.object({ params: serviceChargeParamsSchema, body: updateServiceChargeBodySchema })),
+  serviceChargeController.updateServiceCharge,
 )
 
 export default router

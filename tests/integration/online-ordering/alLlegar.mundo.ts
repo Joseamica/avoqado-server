@@ -22,7 +22,7 @@ import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
 import { escribirGuardadoEnTx } from '@/services/online-ordering/alLlegar/guardado.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import * as cajaSignal from '@/services/online-ordering/alLlegar/cajaSignal.service'
-import { aTiempo, aparcarLaSiguienteTransaccion, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
+import { cruzar } from '@tests/__helpers__/candadosDePostgres'
 
 // El guardia global rechaza `av-db-25` y hosts remotos; estas suites exigen además una base desechable o la propia de la fase.
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
@@ -159,6 +159,7 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
       customerId: g.customerId ?? null,
       valeHasta: g.valeHasta ?? new Date(Date.now() + 60 * 60_000),
       abrimos: null,
+      salidaDeReservaId: null,
     })
   }
   const convertir = (id: string, c: Partial<Parameters<typeof yaLlego>[0]> = {}) =>
@@ -208,33 +209,10 @@ export function mundoYaLlego(o: OpcionesDelMundo) {
       async () => (await prisma.inventoryPosting.count({ where: { venueId: m.venueId, status: { in: ['PENDING', 'APPLYING'] } } })) === 0,
       10_000,
     )
-  /**
-   * Un cruce forzado: `primero` corre hasta dejar su transacción con los candados tomados y sin commit; entonces arranca `segundo` y se
-   * COMPRUEBA en Postgres que espera a la primera en una consulta que case con `espera`. Luego se suelta y se devuelven los dos.
-   * Antes de aparcar, espera a que no quede trabajo en segundo plano: la transacción aparcada tiene que ser la de `primero`.
-   */
+  /** Un cruce forzado (`cruzar`), sin trabajo en segundo plano: la transacción aparcada tiene que ser la de `primero`. */
   const cruce = async <A, B>(primero: () => Promise<A>, segundo: () => Promise<B>, espera: RegExp, antesDelSegundo?: () => void) => {
     await postingsQuietos()
-    const aparcada = aparcarLaSiguienteTransaccion(prisma)
-    const corriendo: Promise<unknown>[] = []
-    let a!: Promise<A>
-    let b!: Promise<B>
-    let bloqueado: unknown = null
-    try {
-      a = primero()
-      corriendo.push(a)
-      const pid = await aTiempo(aparcada.pid, 15_000, 'la primera transacción no llegó a su commit')
-      antesDelSegundo?.()
-      b = segundo()
-      corriendo.push(b)
-      bloqueado = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: espera })
-    } finally {
-      aparcada.soltar()
-      aparcada.restaurar()
-      await Promise.allSettled(corriendo)
-    }
-    expect(bloqueado).not.toBeNull()
-    return [await a, await b] as const
+    return cruzar(prisma, primero, segundo, espera, antesDelSegundo)
   }
   /** Las comandas de la cuenta, armándolas como lo haría el barrido (el armado tras el commit está simulado). */
   const comandas = async (orderId: string) => {

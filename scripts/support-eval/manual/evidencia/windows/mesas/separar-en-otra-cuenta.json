@@ -271,9 +271,9 @@
       "linea": 3842
     },
     {
-      "ruta": "Con cobro por servicio: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "ruta": "Con cobro por servicio: el SERVIDOR nunca lo manda como «automático», así la app siempre deja quitarlo",
       "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
-      "linea": 29
+      "linea": 36
     },
     {
       "ruta": "Problema: uno de los productos ya no está en la cuenta (otra persona lo movió o lo quitó): no se separa nada",

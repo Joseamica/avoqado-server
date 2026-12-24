@@ -168,6 +168,7 @@ describe('separar cheque — el turno se HEREDA del origen, no se resuelve', () 
     prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     prismaMock.couponRedemption.findMany.mockResolvedValue([])
     prismaMock.order.findUnique.mockResolvedValue({ id: 'order-origen' } as any)
+    prismaMock.serviceCharge.findMany.mockResolvedValue([])
     prismaMock.order.findMany.mockResolvedValue([
       { id: 'order-origen', tableId: 'mesa-1', status: 'PENDING', paymentStatus: 'PENDING', createdAt: new Date(0) },
     ] as any)
@@ -202,6 +203,7 @@ describe('separar cheque — el turno se HEREDA del origen, no se resuelve', () 
       items,
       orderDiscounts: [],
       serviceCharges: [],
+      cobrosPorServicioQuitados: [],
     }
   }
 

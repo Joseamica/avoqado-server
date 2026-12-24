@@ -387,7 +387,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mover-o-unir-cuentas": {
-      "sha256": "865a5af7731fa19e8239218893d0a1154a71d451d27ac5d1e3a759219a4aba65",
+      "sha256": "074887b31d94f22d33996b6d0b59da746e8ee37979e856249434eea0aa77542a",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -404,7 +404,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "6bc0fc14b1c1ab7a690da063f4f5e16ebe1e62812ed693af3d2d6130262a79b8",
+      "sha256": "e03186fe2048f34f27cfc15eb84edc333870a3e8f5000072c287c0730d292154",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1149,6 +1149,14 @@
         "menu:create"
       ]
     },
+    "dashboard/mesas/crear-cobro-por-servicio": {
+      "sha256": "0f4778aa592176fbe5efe31c22739db60394d4ac20b6231666420111c0153ebf",
+      "requiredPermissions": [
+        "service-charges:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "dashboard/pagos/enviar-recibo-por-correo": {
       "sha256": "4943e70904d699bded6cda19ca3fa201d542b86d82eac6ad081e9e217d151e4f",
       "requiredPermissions": [
@@ -1691,7 +1699,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "484a5cd21dff73d17e22325a2d81f397d163c0d48e736ad3cab769037b8908cd",
+      "sha256": "4c58cfd7a31fb09f08208eccfd6db7e9bdbbb04002e8b2bfbbe71f78e2bb45aa",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1699,7 +1707,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/fusionar-cuentas": {
-      "sha256": "d068091c4f81406e8d2a7e9bcdd69d83962d9a9a57ae26ba76a5b54da4ac65e6",
+      "sha256": "c82fdda9b1db133399ce259ef38e91eeaedad47921f9520cc38020c82b982f6d",
       "requiredPermissions": [
         "orders:merge"
       ],
@@ -1723,7 +1731,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/separar-cuenta": {
-      "sha256": "c72ad8eb49d332e5209121c8e48eaa45bf463ee465b7e772a48135a120608c28",
+      "sha256": "7efec8906ee7693f146a7f3cbabfef0e6f747a0813c1b491df57c3bb04c2aab6",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1765,7 +1773,7 @@
       ]
     },
     "tpv/reportes/ver-reporte-del-dia": {
-      "sha256": "52737e616cbb48b2b6bb45edbffa65739e35402d9779914d0c6010012c14cdd3",
+      "sha256": "1cc50003b135083526c12975a1ee339b6ec78e74f9abbab9938ed9861d25c543",
       "requiredPermissions": [
         "shifts:read"
       ]
@@ -2168,7 +2176,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mover-o-unir-cuentas": {
-      "sha256": "5cdf098eb6a99f56fdb159bb215a7ab1ee677807a16def788ab66f565489f354",
+      "sha256": "08288657185e6d1bc8deca8f8a55804908aaf9637f54631bee6242c6bf02276d",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -2185,7 +2193,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "1b561e28c29c554e770f9a373091a3869fa6856fbc88f26157809d69344017c0",
+      "sha256": "64693c970bbcdf4b153f1ef430cdd9be3897585b370efd7d1daacbe1294fce4c",
       "requiredPermissions": [
         "orders:update"
       ],

@@ -105,6 +105,19 @@ describe('cierre r1: sin ciclo entre los servicios de turnos', () => {
   })
 })
 
+describe('shake al salir (hz:a5bfc2b4:D1): quien cancela una cuenta puede preguntar si ya toca prepararlo', () => {
+  const CANCELADA = join(RAIZ, 'src/services/shared/cuentaCancelada.ts')
+  const deSalida = (archivo: string) => join(RAIZ, 'src/services/online-ordering/salida', archivo)
+
+  it('🔴 tocaPreparar no alcanza cuentaCancelada: sería un ciclo', () => {
+    expect(caminoHasta(deSalida('tocaPreparar.ts'), CANCELADA)).toBeNull()
+  })
+
+  it('control: lugarEnLaBarra sí la alcanza', () => {
+    expect(caminoHasta(deSalida('lugarEnLaBarra.ts'), CANCELADA)).not.toBeNull()
+  })
+})
+
 describe('planes editables (B1, Task 8): el nombre en Stripe no conoce al publicador', () => {
   const PUBLICADOR = join(RAIZ, 'src/services/billing/planOfferPublisher.ts')
   const ESCRITOR = join(RAIZ, 'src/services/billing/nombreDelPlanEnStripe.ts')

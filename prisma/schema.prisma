@@ -4933,6 +4933,10 @@ model Order {
   // Optimistic concurrency control (prevent concurrent updates)
   version Int @default(1)
 
+  /// `ServiceCharge.id` que ya no se ponen solos en esta cuenta: los que alguien quitó y, si nació de otra (separada, por puesto,
+  /// ronda tardía), los que en aquélla tampoco tocaban. Se pueden volver a poner a mano.
+  cobrosPorServicioQuitados String[] @default([])
+
   // Tags for flexible categorization (e.g., ["portabilidad", "promo-enero"])
   // Future use: any business-specific label without schema changes.
   // Pattern consistent with Product.tags and Customer.tags.
@@ -23009,6 +23013,10 @@ enum OnlineOrderStatus {
   EXPIRED // sin respuesta en 10 minutos
   CANCELLED_BY_CUSTOMER
   CANCELLED_BY_STAFF
+  /// Pagado y sin preparar: nada sale a cocina. Sin `salidaDeReservaId` (hz:be9ff982:D1), pagado con tarjeta al pedir: espera a la clienta
+  /// hasta «Ya llegó». Con ella (hz:a5bfc2b4:D1), pagado en la caja: espera la hora de su salida, o a que alguien toque «Preparar ya».
+  /// Nunca sale así hacia una app: viaja como `ACCEPTED`.
+  AWAITING_ARRIVAL
 }
 
 enum OnlineOrderPaymentMode {
@@ -23094,6 +23102,11 @@ model OnlineOrderingSettings {
   /// Pedir sin caja prendida (fase 1, pagar en caja): en «Nadie», con la tienda cerrada o sin caja viva, el pedido se guarda («pedido
   /// guardado», sin cuenta ni dinero) y se vuelve folio cuando la caja toca «Ya llegó». Apagado de fábrica: lo prende el negocio.
   prepareOnArrival    Boolean   @default(false)
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): piezas que la barra acepta, entre TODAS las clientas, para las clases que terminan en los mismos 15 min (1–100).
+  bebidasPorSalida    Int       @default(6)
+  /// hz:be9ff982:D1: «Cobrar con tarjeta aunque no haya nadie en caja». Apagado de fábrica; sólo con «Nadie», `prepareOnArrival` y
+  /// `cardOnlineNadie` prendidos y una caja capaz de pagados vigente (`OnlineOrderingCajaSignal.ultimaCapazPagadosAt`).
+  cardAlLlegar        Boolean   @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -23158,6 +23171,18 @@ model OnlineOrder {
   refundRequestedAt DateTime?
   /// D661: cerrado como «Devuelto» (`COMPLETED` + esta hora): devuelto el 100 %, nada lo revive.
   refundedAt        DateTime?
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): la reserva de la que salió el pedido. Sin relación de Prisma: la reserva puede
+  /// purgarse y el pedido sigue.
+  salidaDeReservaId String?
+
+  /// hz:be9ff982:D1: hasta cuándo vale un pedido pagado «al llegar» (el `valeHasta` que vio la clienta). Aparte de `acceptDeadlineAt`,
+  /// que en ese pedido es el plazo para cobrar.
+  pickupDeadlineAt DateTime?
+  /// hz:be9ff982:D1: cuándo la caja tocó «Ya llegó» sobre el pedido pagado (evidencia de llegada; nunca se borra). En uno de salida
+  /// (hz:a5bfc2b4:D1), cuándo «aceptar» lo soltó a la barra: a su hora o con «Preparar ya».
+  arrivedAt        DateTime?
+  /// hz:be9ff982:D1: venció pagado sin «Ya llegó»: abre el pendiente del dueño («Pagado · sin llegada registrada»).
+  noArrivalAt      DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -23174,6 +23199,8 @@ model OnlineOrder {
   @@index([venueId, staffAnsweredAt])
   /// Tienda híbrida (T9, R4): `syncPaidClosedFolios` barre los folios cerrados de los últimos 7 días en TODOS los negocios.
   @@index([requiresAcceptance, status, updatedAt])
+  /// hz:be9ff982:D1: el barrido de vencidos sin llegada (migración CONCURRENTLY aparte).
+  @@index([status, pickupDeadlineAt])
 }
 
 /// Cargo con tarjeta de un pedido en línea (fase 2). Nace ANTES que el pedido (al abrir la sesión de pago), por eso
@@ -23283,6 +23310,10 @@ model OnlineOrderGuardado {
   /// otra caja, o la misma que repite, oiga lo mismo. Lo escribe sólo `yaLlego` bajo el candado del guardado, junto con
   /// `status = CANCELADO` y `cerradoAt`; nulo en cualquier otro cierre (cancelar de la caja, el panel, el MCP o la clienta).
   desenlaceDeCierre Json?
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): la reserva de la que salió este pedido. Sin relación de Prisma a propósito: la reserva
+  /// puede purgarse y el pedido sigue. «Mi cuenta» los busca con el índice parcial `(customerId) WHERE "salidaDeReservaId" IS NOT NULL`
+  /// (CONCURRENTLY, sólo en la migración 20261222100100: Prisma no expresa índices parciales).
+  salidaDeReservaId String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -23307,6 +23338,12 @@ model OnlineOrderingCajaSignal {
   ultimaCapazAt      DateTime?
   ultimaSinPermisoAt DateTime?
   ultimaViejaAt      DateTime?
+  /// hz:be9ff982:D1: la pareja, además de CAPAZ, dijo que sabe recibir los pedidos pagados «al llegar»
+  /// (`x-online-orders-pagados-al-llegar: 1`). Sólo avanza (`GREATEST`).
+  ultimaCapazPagadosAt DateTime?
+  /// Shake al salir de clase (hz:a5bfc2b4:D1): la pareja, además de CAPAZ, dijo que sabe mostrar lo ya pagado que espera su hora
+  /// (`x-online-orders-salida: 1`). No depende de la de arriba. Sólo avanza (`GREATEST`).
+  ultimaCapazSalidaAt  DateTime?
   lastSeenAt         DateTime
   terminalId         String?
   appVersion         String?

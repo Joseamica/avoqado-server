@@ -41,6 +41,8 @@ export const createCreditPackSchema = z.object({
       // hz:79185340:D6: «Contar los días desde la primera clase reservada». Sin días se guarda apagado (lo decide el servicio).
       validityStartsOnFirstClass: interruptorDesdeLaPrimera,
       maxPerCustomer: z.number().int().positive('El límite por cliente debe ser mayor a 0').optional(),
+      // Interruptor «Activo» del alta en el POS (hz:00e03653:D11). El panel no lo manda: sin él, nace a la venta.
+      active: z.boolean().optional(),
       displayOrder: z.number().int().min(0).optional(),
       badgeText: badgeTextSchema,
       badgeIcon: badgeIconSchema,

@@ -1,5 +1,12 @@
 import jwt from 'jsonwebtoken'
-import { generateCustomerToken, generateOrderingCustomerToken, verifyCustomerToken, verifyOrderingCustomerToken } from '@/jwt.service'
+import {
+  clientaFirmada,
+  generateCustomerSession,
+  generateCustomerToken,
+  generateOrderingCustomerToken,
+  verifyCustomerToken,
+  verifyOrderingCustomerToken,
+} from '@/jwt.service'
 
 const PHONE = '+525543453965'
 
@@ -38,5 +45,20 @@ describe('token de PEDIDOS (H1): otro tipo de token, no el de cliente', () => {
     expect(() => verifyOrderingCustomerToken(firmar({ sub: 'c1', venueId: 'v1', type: 'consumer', verifiedPhone: PHONE }))).toThrow(
       'Token de pedidos inválido.',
     )
+  })
+})
+
+describe('clientaFirmada (hz:a5bfc2b4:D1): de quién es la cabecera, sólo para contar', () => {
+  it('la de la sesión o la del token de pedidos, los dos que acepta la tienda', () => {
+    const sesion = generateCustomerSession({ sub: 'c1', venueId: 'v1', v: 0, contactos: [] })
+    expect(clientaFirmada(`Bearer ${sesion}`)).toBe('c1')
+    expect(clientaFirmada(`Bearer ${generateOrderingCustomerToken('c2', 'v1', PHONE)}`)).toBe('c2')
+  })
+
+  it('con cualquier otra cosa, null; nunca lanza', () => {
+    const general = generateCustomerToken('c1', 'v1')
+    for (const cabecera of [undefined, '', 'Bearer', 'Bearer ', 'Bearer x.y.z', general, `Basic ${general}`, `Bearer ${general}`]) {
+      expect(clientaFirmada(cabecera)).toBeNull()
+    }
   })
 })

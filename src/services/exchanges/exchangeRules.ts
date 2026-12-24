@@ -3,7 +3,7 @@
  * §6.3): si el cambio está prendido, qué renglón y qué venta se pueden cambiar, por qué medios se devuelve lo de cada cobro y de
  * qué cobro sale cada peso cuando la venta tiene varios. Sin Prisma ni red: quien llama trae los datos y aplica el veredicto.
  */
-import { OnlineOrderPaymentMode, type VenueType } from '@prisma/client'
+import { OnlineOrderPaymentMode, OnlineOrderStatus, type VenueType } from '@prisma/client'
 import { centavosYaDevueltos, centavosDevueltosPorComponente, type FilaDeReembolso } from '../shared/devueltoDeUnCobro'
 import { categoryOfVenueType } from '../../utils/venueTypeCategory'
 import { isGiftCardTenderKind } from '../giftCards/giftCardPredicados'
@@ -61,11 +61,15 @@ export function lineBlockReason(line: {
   return null
 }
 
+/** Shake al salir (hz:a5bfc2b4:D1): a dónde llega el pedido de salida que «aceptar» ya soltó. */
+const YA_SE_PREPARA: readonly string[] = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY, OnlineOrderStatus.COMPLETED]
+
 /**
  * Por qué la venta entera no se puede cambiar, o null (spec §5.1). Un pedido de plataforma se cambia en la plataforma. D661: la venta
  * de un pedido «Nadie» (`requiresAcceptance = false`) pagado con tarjeta en línea tampoco: su dinero sólo regresa por la devolución
  * del pedido, cobrado o no; «Mi equipo» y el folio pagado en caja siguen como hoy. Sólo una venta cobrada (PAID o REFUNDED:
- * `esVentaCerrada`) y viva se cambia; si ya se devolvió todo, lo dicen sus renglones.
+ * `esVentaCerrada`) y viva se cambia; si ya se devolvió todo, lo dicen sus renglones. El pedido de salida que todavía no se prepara
+ * tampoco: lo que quiere se iría en otra venta y a su hora la barra prepararía lo que ya regresó.
  */
 export function saleBlockReason(sale: {
   source: string
@@ -73,12 +77,13 @@ export function saleBlockReason(sale: {
   paymentStatus: string
   paymentSources: string[]
   // D661 (D3): obligatorio (`null` si la venta no es de la tienda en línea): sin él, quitar el `select` apagaría la regla en silencio.
-  onlineOrder: { requiresAcceptance: boolean; paymentMode: string } | null
-}): 'DELIVERY_PLATFORM' | 'ONLINE_CARD' | 'NOT_PAID' | null {
+  onlineOrder: { requiresAcceptance: boolean; paymentMode: string; status: string; salidaDeReservaId: string | null } | null
+}): 'DELIVERY_PLATFORM' | 'ONLINE_CARD' | 'NOT_PAID' | 'EN_ESPERA' | null {
   if (DELIVERY_PLATFORM_ORDER_SOURCES.has(sale.source) || sale.paymentSources.includes('DELIVERY_PLATFORM')) return 'DELIVERY_PLATFORM'
   if (sale.onlineOrder?.requiresAcceptance === false && sale.onlineOrder.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE)
     return 'ONLINE_CARD'
   if (claseDeEstado(sale.status) === 'CANCELADA' || !esVentaCerrada(sale.paymentStatus)) return 'NOT_PAID'
+  if (sale.onlineOrder?.salidaDeReservaId && !YA_SE_PREPARA.includes(sale.onlineOrder.status)) return 'EN_ESPERA'
   return null
 }
 

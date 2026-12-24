@@ -206,6 +206,8 @@
   "serialized-inventory:change-category",
   "serialized-inventory:create",
   "serialized-inventory:sell",
+  "service-charges:manage",
+  "service-charges:read",
   "settings:manage",
   "settings:read",
   "settlements:read",

@@ -113,7 +113,7 @@ const ZERO = new Prisma.Decimal(0)
  * disponible. Tampoco pasa por el caché de 60 s de `getPublicMenu`: un precio o una disponibilidad deben estar vigentes al
  * cotizar dinero.
  */
-async function loadQuotableProducts(venueId: string, ids: string[], now: Date, modoCaja: boolean): Promise<Map<string, VisibleProduct>> {
+async function loadQuotableProducts(venueId: string, ids: string[], now: Date, sinHorario: boolean): Promise<Map<string, VisibleProduct>> {
   const out = new Map<string, VisibleProduct>()
   if (ids.length === 0) return out
   const rows = await prisma.product.findMany({
@@ -133,7 +133,7 @@ async function loadQuotableProducts(venueId: string, ids: string[], now: Date, m
     })
   }
   // F12: sólo el modo caja lleva la opción (la llamada de la tienda queda idéntica).
-  const isVisibleNow = modoCaja
+  const isVisibleNow = sinHorario
     ? await loadCategoryVisibility(venueId, now, [...categories.values()], { modoCaja: true })
     : await loadCategoryVisibility(venueId, now, [...categories.values()])
   for (const row of rows) {
@@ -147,12 +147,13 @@ async function loadQuotableProducts(venueId: string, ids: string[], now: Date, m
  * ÚNICA fuente de verdad de precios para la tienda en línea. Recalcula todo contra los productos VIGENTES del servidor:
  * nunca confía en un total que mande el navegador. Precios con IVA incluido (`contratoDePrecio: IVA_INCLUIDO`).
  * F12 (`modoCaja`, «Ya llegó»): sin el pedido mínimo ni el horario del día (`loadCategoryVisibility`); el producto, sus extras y la
- * vigencia por fecha de su menú se exigen igual.
+ * vigencia por fecha de su menú se exigen igual. Con `conHorario` (hz:a5bfc2b4:D1: se prepara para la salida de una clase), también el
+ * horario del día, a la hora de `now`.
  */
 export async function quoteCart(
   venueId: string,
   items: CartItemInput[],
-  opts: { now?: Date; modoCaja?: boolean; customerId?: string | null } = {},
+  opts: { now?: Date; modoCaja?: boolean; conHorario?: boolean; customerId?: string | null } = {},
 ): Promise<QuoteResult> {
   const issues: QuoteIssue[] = []
   const lines: PricedLine[] = []
@@ -169,7 +170,7 @@ export async function quoteCart(
   const packIds = [...new Set(cart.flatMap(i => (i.creditPackId ? [i.creditPackId] : [])))]
 
   const [products, settings, vendibles] = await Promise.all([
-    loadQuotableProducts(venueId, [...new Set(productIds)], now, opts.modoCaja === true),
+    loadQuotableProducts(venueId, [...new Set(productIds)], now, opts.modoCaja === true && !opts.conHorario),
     getSettings(venueId),
     // Sin paquetes, o sin sesión (ningún paquete se cotiza), no se lee nada más. Si no, paquete y renglones de una sola foto de la base
     // (Prisma los lee en dos consultas).

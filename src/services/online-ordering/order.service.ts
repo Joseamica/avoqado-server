@@ -35,6 +35,7 @@ import {
   MAX_AL_LLEGAR_PER_PHONE,
   MAX_AL_LLEGAR_PER_VENUE,
   OPEN_ORDER_STATUSES,
+  SALIDA_VIGENCIA_HORAS,
   awaitingAcceptanceWhere,
   cargoDeNadie,
   liveCardDraftsWhere,
@@ -51,8 +52,15 @@ import {
   type GuardadoCreado,
   type PedidoGuardadoRequest,
 } from './alLlegar/guardado.service'
-import { guardadoVivoWhere } from './alLlegar/vivo'
-import { CUENTA_SALDADA, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
+import { guardadoNormalVivoWhere, guardadoVivoWhere } from './alLlegar/vivo'
+import { admitirSalida, leerSuSalida, rechazoDeSalida, siYaPidio } from './salida/oferta'
+import { paraElla } from './salida/enEspera'
+import { plazosDeFolios, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from './salida/proyeccion'
+import type { SalidaDeReserva } from './salida/salidaDeLaReserva'
+import { esperasDeSalida } from './salida/tocaPreparar'
+import { tomarReservaDeHoy } from '@/services/reservation/createOrderFromReservation'
+import { CUENTA_SALDADA, FOLIO_CERRADO, MAX_GERENTES_AVISADOS, ROLES_QUE_RECIBEN_EL_AVISO } from '@/services/shared/cuentaCancelada'
+import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { generateOrderNumber } from './orderNumber'
 import { getAcceptingStatus } from './presence.service'
 import { buildVenueContact, getSettings, type VenueContact } from './settings.service'
@@ -61,6 +69,7 @@ import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrde
 import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { traePaquete, versionDelPaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
+import { haciaAfuera } from './transitions.service'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
 import { chargeMerchant, cardOnlineAvailable } from './card/merchant'
 import {
@@ -217,6 +226,12 @@ export interface CreateOnlineOrderInput {
   modalidad?: 'AL_LLEGAR' | 'AHORA'
   abrimosVisto?: string | null
   valeHastaVisto?: string
+  /**
+   * Shake al salir (hz:a5bfc2b4:D1): un guardado para cuando termine su clase. El código de su reserva y la salida que la tienda le enseñó
+   * (ISO). Sólo con `AL_LLEGAR`; sin él, todo como hoy.
+   */
+  salidaCodigo?: string | null
+  salidaVista?: string
   /** Una hora fija (pruebas). Sin ella se lee `reloj` (o el del sistema): al empezar, y otra vez justo antes de escribir (R52). */
   now?: Date
   reloj?: Reloj
@@ -250,6 +265,8 @@ export interface CreateOnlineOrderResult {
  * S11 (E4): la elección de beneficios entra sólo si trae algo (normalizada, al final): una huella sin beneficios es la de hoy.
  * Paquete en el folio (hz:433063d4:D18): un renglón de paquete agrega al final su `creditPackId` y la versión que la clienta confirmó; sin
  * paquetes, la huella es la de hoy, byte por byte (`huellaSinPaquetes.test.ts`).
+ * Shake al salir (hz:a5bfc2b4:D1): el código de la reserva, TAL COMO LO MANDÓ la tienda, al final y sólo si viene. Nunca la reserva a la que
+ * lleva hoy ni la salida que vio: las dos cambian, y el reintento de un pedido ya hecho dejaría de ser el suyo.
  */
 export function onlineOrderRequestHash(r: {
   venueId: string
@@ -260,6 +277,7 @@ export function onlineOrderRequestHash(r: {
   customerName: string
   customerPhone: string
   beneficios?: EleccionDeBeneficios | null
+  salidaCodigo?: string | null
 }): string {
   const beneficios = eleccionNormalizada(r.beneficios)
   const normalized = {
@@ -278,6 +296,7 @@ export function onlineOrderRequestHash(r: {
     })),
     customer: { name: r.customerName, phone: r.customerPhone },
     ...(beneficios ? { beneficios } : {}),
+    ...(r.salidaCodigo ? { salidaCodigo: r.salidaCodigo } : {}),
   }
   return createHash('sha256').update(JSON.stringify(normalized)).digest('hex')
 }
@@ -352,9 +371,16 @@ export const rejectionKey = (venueId: string, customerId: string | null, idempot
   idempotencyKey,
 })
 
-/** El rechazo que la tienda da por definitivo y con el que suelta la llave: todo 4xx salvo 401, 408 y 429 (`isDefinitive`). */
+/**
+ * El rechazo que la tienda da por definitivo y con el que suelta la llave: todo 4xx salvo 401, 408 y 429 (`isDefinitive`). Shake al salir
+ * (hz:a5bfc2b4:D1): «esa reserva no es tuya» tampoco decide la llave (nada de una reserva ajena queda guardado).
+ */
 export const isDefinitiveRejection = (error: unknown): error is AppError =>
-  error instanceof AppError && error.statusCode >= 400 && error.statusCode < 500 && ![401, 408, 429].includes(error.statusCode)
+  error instanceof AppError &&
+  error.statusCode >= 400 &&
+  error.statusCode < 500 &&
+  ![401, 408, 429].includes(error.statusCode) &&
+  error.code !== 'SALIDA_NO_ENCONTRADA'
 
 /**
  * Codex r4: decisión DURABLE sobre la llave (rechazo guardado, o la llave ya es de otro pedido). El controlador la responde con
@@ -389,8 +415,8 @@ export async function loDecididoOEste<T>(leer: (tx: Prisma.TransactionClient) =>
 
 /**
  * Folio corto que no choque (dentro del candado de admisión) con otra cuenta ABIERTA del mismo negocio, con un folio «Por entregar»
- * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta), con uno de «Nadie» ya cobrado que aún
- * espera pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
+ * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta; y el que espera la salida de su clase,
+ * hz:a5bfc2b4:D1), con uno de «Nadie» ya cobrado que aún espera pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
  */
 export async function pickOrderNumber(tx: Prisma.TransactionClient, venueId: string, now: Date = new Date()): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -405,7 +431,7 @@ export async function pickOrderNumber(tx: Prisma.TransactionClient, venueId: str
           venueId,
           order: { orderNumber: candidate },
           OR: [
-            { status: { in: [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY] } },
+            { status: { in: [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY, OnlineOrderStatus.AWAITING_ARRIVAL] } },
             // Codex C1: el folio de «Nadie» ya cobrado que la pasada aún no mueve a «Por entregar» (el criterio de `syncPaidFolios`).
             { requiresAcceptance: false, status: OnlineOrderStatus.PENDING_ACCEPTANCE, order: CUENTA_SALDADA },
           ],
@@ -503,6 +529,8 @@ export async function writeOnlineOrderInTx(
     whatsappConsent: boolean
     requiresAcceptance: boolean
     channel: 'QR' | 'LINK' | null
+    /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
+    salidaDeReservaId?: string | null
     beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null } | null
     validarTotal?: (total: Prisma.Decimal) => void
   },
@@ -532,6 +560,7 @@ export async function writeOnlineOrderInTx(
       whatsappConsent: i.whatsappConsent,
       requiresAcceptance: i.requiresAcceptance,
       channel: i.channel,
+      ...(i.salidaDeReservaId ? { salidaDeReservaId: i.salidaDeReservaId } : {}),
     },
   })
   // S3: `verify` para PEDIR no pone nombre (R7: no activa la cuenta de reservas) y la tienda no lo manda al verificar; sin esto
@@ -744,6 +773,8 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
   // Pedir sin caja prendida (§3.3): «al llegar» es su propio camino de la llave. Exige el teléfono que probó la SESIÓN: el cuerpo del
   // widget de «Nadie» sólo trae el nombre, así que de la sesión salen el número canónico, el tope por teléfono y la huella (Codex r11).
   const alLlegar = input.modalidad === 'AL_LLEGAR'
+  // Shake al salir (hz:a5bfc2b4:D1): sólo existe «al llegar», que exige la sesión: con él, `customerId` nunca es nulo tras el 401 de abajo.
+  const salidaCodigo = alLlegar ? input.salidaCodigo : null
 
   // 1. T7: la identidad sale de la sesión sólo si probó el teléfono del PEDIDO por el OTP de WhatsApp (R6: tenerlo en la ficha no
   //    prueba nada); si no, el pedido es anónimo (cliente y teléfono nulos).
@@ -777,6 +808,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     customerName: input.customer.name,
     customerPhone: phone ?? '',
     beneficios: eleccion,
+    salidaCodigo,
   })
 
   // Pedir sin caja prendida: un guardado sin teléfono probado recibe ESTE mismo 401 (la tienda lo verifica y reenvía la misma llave).
@@ -880,7 +912,10 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     const propio = await guardadoDeLaLlave(tx, input.venueId, input.idempotencyKey)
     if (propio) {
       if (propio.requestHash !== requestHash) throw conflictoDeLlave()
-      return guardadoComoResultado(propio, true)
+      if (!propio.salidaDeReservaId) return guardadoComoResultado(propio, true)
+      // Shake al salir: el cierre de HOY, nunca el techo guardado.
+      const valeHasta = valeHastaDeHoy(propio, (await plazosDeSalida(tx, [propio])).get(propio.id), reloj())
+      return guardadoComoResultado({ ...propio, valeHasta }, true)
     }
     const otro = await decisionDeLaLlave(tx, {
       venueId: input.venueId,
@@ -899,11 +934,38 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
   const mismaVentana = (v: { valeHasta: Date; abrimos: Date | null }) =>
     v.valeHasta.getTime() === Date.parse(input.valeHastaVisto ?? '') &&
     (v.abrimos?.getTime() ?? null) === (input.abrimosVisto ? Date.parse(input.abrimosVisto) : null)
+  /** Shake al salir: ¿este pedido entra a la salida que ella vio? (`admitirSalida`), con los ajustes y la hora de quien pregunta. */
+  const admitir = (db: Prisma.TransactionClient, salida: SalidaDeReserva, ajustes: OnlineOrderingConfig, ahora: Date) =>
+    admitirSalida(db, {
+      venueId: input.venueId,
+      salida,
+      customerId: customerId!,
+      ajustes,
+      timezone: zona,
+      now: ahora,
+      vista: input.salidaVista,
+      piezas: input.items.reduce((suma, i) => suma + i.quantity, 0),
+    })
+  /**
+   * Shake al salir: después de la llave, la admisión y los ajustes, el último candado que se toma a propósito es su reserva de hoy: un
+   * cambio de clase que cruza espera y se lleva el pedido. Con ella tomada se releen la clase y el reloj, y se decide otra vez. Se mira de
+   * quién es ANTES de tomarla: la fila de otra clienta nunca se bloquea.
+   * 🔴 Escribir el guardado toma uno más: `ficha_juntada_OnlineOrderGuardado` lee su ficha con `FOR KEY SHARE`. Juntar dos fichas va al
+   * revés (`juntarFichas.service.ts`: la ficha y luego sus reservas): si se cruzan, Postgres tumba una (40P01) y `withDeadlockRetry` la
+   * repite. No quites ese reintento.
+   */
+  const tomarSalida = async (tx: Prisma.TransactionClient, ajustes: OnlineOrderingConfig) => {
+    const suya = { venueId: input.venueId, customerId: customerId! }
+    const { reservaDeHoyId } = await leerSuSalida(tx, { ...suya, confirmationCode: salidaCodigo! })
+    const reservaId = await tomarReservaDeHoy(tx, { reservationId: reservaDeHoyId, venueId: input.venueId })
+    return admitir(tx, await leerSuSalida(tx, { ...suya, reservaId }), ajustes, reloj())
+  }
   /**
    * Pedir sin caja prendida (§3.3): la rama nocturna, ya con los candados de la llave y de admisión. Reloj y ajustes leídos OTRA vez
    * (la fila con `FOR SHARE`: un `/pause` o un `PUT /settings` confirmado mientras se esperaba el candado se ve aquí y gana), la
    * admisión otra vez, los topes de guardados vivos y un folio libre. Un cambio es un rechazo definitivo: lo guarda quien llama. Lo
    * último es la escritura del guardado (nada definitivo la sigue). Sin cuenta, sin cargo y sin canje: los beneficios se aplican al llegar.
+   * Con `salidaCodigo`, lo mismo con la admisión de la salida (`tomarSalida`), que trae su propio tope: el de la barra.
    */
   const guardarEnTx = async (tx: Prisma.TransactionClient): Promise<GuardadoCreado> => {
     // Paquete en el folio (hz:433063d4:D18): un pedido con paquete nunca se guarda para después (su escritor también lo exige).
@@ -911,23 +973,11 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     const alEscribir = reloj()
     await tx.$queryRaw`SELECT 1 FROM "OnlineOrderingSettings" WHERE "venueId" = ${input.venueId} FOR SHARE`
     const config = await getSettings(input.venueId, tx)
-    // Sin `getAcceptingStatus` aquí: usa el cliente global y la pausa sola, y éste es un cuerpo reintentable (S5b). Con `alCrear` sólo
-    // frenan el apagado y la pausa de verdad, que se leen de la fila releída; caja, horario y saturación no cuentan (Codex r11 R9-01).
-    const pausada = config.manualPause || (!!config.pausedUntil && new Date(config.pausedUntil) > alEscribir)
-    const estado: AcceptingState = !config.enabled
-      ? { status: 'DISABLED', reason: 'NOT_ENABLED', config }
-      : pausada
-        ? { status: 'PAUSED', reason: 'MANUAL_PAUSE', config }
-        : { ...estadoAlCotizar!, config }
-    const admision = await admisionAlLlegar(estado, input.venueId, zona, alEscribir, tx, { alCrear: true })
-    if (!admision.permitido || !mismaVentana(admision)) throw modalidadCambio(estado, admision)
-    const vivos = guardadoVivoWhere(input.venueId, alEscribir)
-    if ((await tx.onlineOrderGuardado.count({ where: { ...vivos, verifiedPhone: phone! } })) >= MAX_AL_LLEGAR_PER_PHONE) {
-      throw new ConflictError('Ya tienes pedidos guardados en este negocio.', 'TOO_MANY_PENDING_ORDERS')
-    }
-    if ((await tx.onlineOrderGuardado.count({ where: vivos })) >= MAX_AL_LLEGAR_PER_VENUE) {
-      throw new ConflictError('Hay muchos pedidos esperando en este negocio. Pide directo en caja.', 'TOO_MANY_UNPAID_FOLIOS')
-    }
+    const salida = salidaCodigo ? await tomarSalida(tx, config) : null
+    // El techo de lo apuntado; antes lo cierra el trabajo periódico, con la clase de hoy.
+    const ventana = salida
+      ? { valeHasta: new Date(salida.salida.getTime() + SALIDA_VIGENCIA_HORAS * 3_600_000), abrimos: null }
+      : await admitirDeHoy(tx, config, alEscribir)
     const request: PedidoGuardadoRequest = {
       items: input.items,
       expectedTotal: input.expectedTotal,
@@ -947,10 +997,32 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       total: expectedTotal,
       verifiedPhone: phone!,
       customerId,
-      valeHasta: admision.valeHasta,
-      abrimos: admision.abrimos,
+      valeHasta: ventana.valeHasta,
+      abrimos: ventana.abrimos,
+      salidaDeReservaId: salida?.reservaDeHoyId ?? null,
     })
-    return guardadoComoResultado(guardado, false)
+    return guardadoComoResultado(salida ? { ...guardado, valeHasta: salida.cierre } : guardado, false)
+  }
+  /** Un guardado normal: la ventana que vio y los topes de guardados vivos. */
+  const admitirDeHoy = async (tx: Prisma.TransactionClient, config: OnlineOrderingConfig, alEscribir: Date) => {
+    // Sin `getAcceptingStatus` aquí: usa el cliente global y la pausa sola, y éste es un cuerpo reintentable (S5b). Con `alCrear` sólo
+    // frenan el apagado y la pausa de verdad, que se leen de la fila releída; caja, horario y saturación no cuentan (Codex r11 R9-01).
+    const pausada = config.manualPause || (!!config.pausedUntil && new Date(config.pausedUntil) > alEscribir)
+    const estado: AcceptingState = !config.enabled
+      ? { status: 'DISABLED', reason: 'NOT_ENABLED', config }
+      : pausada
+        ? { status: 'PAUSED', reason: 'MANUAL_PAUSE', config }
+        : { ...estadoAlCotizar!, config }
+    const admision = await admisionAlLlegar(estado, input.venueId, zona, alEscribir, tx, { alCrear: true })
+    if (!admision.permitido || !mismaVentana(admision)) throw modalidadCambio(estado, admision)
+    const vivos = guardadoNormalVivoWhere(input.venueId, alEscribir)
+    if ((await tx.onlineOrderGuardado.count({ where: { ...vivos, verifiedPhone: phone! } })) >= MAX_AL_LLEGAR_PER_PHONE) {
+      throw new ConflictError('Ya tienes pedidos guardados en este negocio.', 'TOO_MANY_PENDING_ORDERS')
+    }
+    if ((await tx.onlineOrderGuardado.count({ where: vivos })) >= MAX_AL_LLEGAR_PER_VENUE) {
+      throw new ConflictError('Hay muchos pedidos esperando en este negocio. Pide directo en caja.', 'TOO_MANY_UNPAID_FOLIOS')
+    }
+    return { valeHasta: admision.valeHasta, abrimos: admision.abrimos }
   }
   /** Codex r3: el rechazo definitivo se guarda y la transacción CONFIRMA devolviéndolo; se lanza después del commit. */
   const saveRejection = async (tx: Prisma.TransactionClient, error: AppError) => {
@@ -985,6 +1057,15 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
   /** S11: con sesión en «Nadie», lo que pide cerrar un folio que el canje deje en $0 (leído fuera de la transacción). */
   let cierreEnCero: { marcarCocina: boolean; minutes: number } | null = null
   try {
+    // Shake al salir: antes que el plan y la tienda, de quién es la reserva y si ya pidió para ella (siempre vuelve a su pedido).
+    let salida: SalidaDeReserva | null = null
+    if (salidaCodigo) {
+      const suya = { venueId: input.venueId, customerId: customerId! }
+      salida = await leerSuSalida(prisma, { ...suya, confirmationCode: salidaCodigo })
+      const yaPidio = await siYaPidio(prisma, { ...suya, salida, now })
+      if (yaPidio) throw rechazoDeSalida(yaPidio)
+    }
+
     // 2. P1-06: lo que exige un pedido NUEVO (negocio operativo y plan).
     await opts.assertCanCreate()
 
@@ -1006,9 +1087,12 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     if (alLlegar || (input.modalidad === 'AHORA' && state.status !== 'OPEN')) {
       const venue = await prisma.venue.findUnique({ where: { id: input.venueId }, select: { timezone: true } })
       zona = venue?.timezone || 'America/Mexico_City'
-      estadoAlCotizar = state
-      const admision = await admisionAlLlegar(state, input.venueId, zona, now, undefined, { alCrear: alLlegar })
-      if (alLlegar ? !admision.permitido || !mismaVentana(admision) : admision.permitido) throw modalidadCambio(state, admision)
+      if (salida) await admitir(prisma, salida, state.config, now)
+      else {
+        estadoAlCotizar = state
+        const admision = await admisionAlLlegar(state, input.venueId, zona, now, undefined, { alCrear: alLlegar })
+        if (alLlegar ? !admision.permitido || !mismaVentana(admision) : admision.permitido) throw modalidadCambio(state, admision)
+      }
     }
     if (!alLlegar && state.status !== 'OPEN') {
       throw new ConflictError('La tienda no está recibiendo pedidos en este momento.', `ORDERING_${state.status}`, {
@@ -1033,7 +1117,8 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     }
 
     // 4. Cotizar en el servidor (única fuente de verdad) y exigir el total que vio el comensal (R5).
-    quote = await prepararPedido({ venueId: input.venueId, items: input.items, now, customerId })
+    //    Lo que se pide para la salida, a la hora de la salida: el desayuno se puede pedir desde la noche anterior.
+    quote = await prepararPedido({ venueId: input.venueId, items: input.items, now: salida?.salida ?? now, customerId })
     // Paquete en el folio (hz:433063d4:D18): lo que va a recibir tiene que ser lo que confirmó. Va antes que el total: menos clases al mismo
     // precio, o un paquete que sube lo que otro renglón baja, no cambian el total. La versión sale de la foto que guarda la cuenta.
     if (quote.packs?.some(p => input.items[p.lineIndex].packVersion !== versionDelPaquete(p.snapshot))) {
@@ -1233,19 +1318,22 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
 /**
  * F12 (pedir sin caja prendida): cotizar el pedido FUERA de candados, la mitad que comparten la tienda en línea y la caja («Ya llegó»).
  * Un carrito que ya no se puede cotizar es CART_INVALID con sus avisos. Con `modoCaja` la cotización no exige el pedido mínimo ni el
- * horario del día (de la categoría y de sus menús); la vigencia por fecha de un menú, el producto a la venta y sus extras, sí. Lo
+ * horario del día (de la categoría y de sus menús); la vigencia por fecha de un menú, el producto a la venta y sus extras, sí. Con
+ * `conHorario` (hz:a5bfc2b4:D1: se prepara para la salida de una clase), ese horario también, a la hora de `now`. Lo
  * demás que la tienda revisa antes de crear (caja viva, horario y R56, «sólo tarjeta», pausa y apagado, topes de «Mi equipo»,
  * `admitFolio`) vive sólo en `createOnlineOrder`: quien llama en modo caja no lo salta, simplemente no lo pide.
  * `customerId` = la clienta de la sesión (o la del pedido guardado): un paquete sin ella sale `PACK_NEEDS_SESSION`.
  */
 export async function prepararPedido(
   i: { venueId: string; items: CartItemInput[]; now: Date; customerId: string | null },
-  opciones: { modoCaja?: boolean } = {},
+  opciones: { modoCaja?: boolean; conHorario?: boolean } = {},
 ): Promise<QuoteResult> {
   const quote = await quoteCart(
     i.venueId,
     i.items,
-    opciones.modoCaja ? { now: i.now, modoCaja: true, customerId: i.customerId } : { now: i.now, customerId: i.customerId },
+    opciones.modoCaja
+      ? { now: i.now, modoCaja: true, ...(opciones.conHorario ? { conHorario: true } : {}), customerId: i.customerId }
+      : { now: i.now, customerId: i.customerId },
   )
   if (!quote.ok) {
     throw new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {
@@ -1378,14 +1466,28 @@ export interface PublicTracking {
   beneficiosTotal?: number
   /** S14 (P2-5): `true` = lo que la clienta usó en este folio ya regresó a su cuenta (el folio se anuló). */
   beneficioRegresado?: boolean
-  /** S14 (P2-8): lo que sumó con esta cuenta ya pagada (sello y puntos), sólo con clienta y la función prendida; `null` si nada. */
+  /**
+   * S14 (P2-8): lo que sumó con esta cuenta ya pagada (sello y puntos), sólo con clienta y la función prendida; `null` si nada, y en uno de
+   * salida devuelto completo (hz:a5bfc2b4:D1).
+   */
   lealtad?: LealtadDeLaCuenta | null
   /** D661 (Task 4): ISO de cuando el cierre del día lo dio por «No lo recogió» (pagado con tarjeta en «Nadie», sin entregar); o `null`. */
   notPickedUpAt?: string | null
-  /** D661 (Task 4): ISO de cuando se cerró como «Devuelto» (devuelto el 100 %); o `null`. */
+  /**
+   * D661 (Task 4): ISO de cuando se cerró como «Devuelto» (devuelto el 100 %); o `null`. Uno de salida (hz:a5bfc2b4:D1) sale así desde que se
+   * devuelve, espere su hora o ya haya salido a la barra, con la hora de su última devolución.
+   */
   refundedAt?: string | null
   /** D661 (Task 4): la devolución del pago con tarjeta, leída de sus filas reales; sin devolución, no viene. */
   refund?: DevolucionPublica
+  /**
+   * Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase y la cuenta no se ligó a otra clienta; la hora y la clase de
+   * HOY. Con `sale`, ya está pagado y espera su hora, o salió y la barra lo confirma con ella: entonces viene aunque la clase se haya
+   * cancelado (`motivo`), con la hora que tenía.
+   */
+  salida?: SalidaALaVista
+  /** Shake al salir (hz:a5bfc2b4:D1): ya está pagado y todavía no se prepara, venga o no `salida`. Si no espera, no viene. */
+  enEspera?: true
 }
 
 const VENUE_PUBLIC_SELECT = {
@@ -1402,8 +1504,8 @@ const VENUE_PUBLIC_SELECT = {
 const DRAFT_CONFIRM_AFTER_MS = 5_000
 
 /** Estado para la página de seguimiento (el canal garantizado de avisos, R18). Nunca devuelve teléfono ni correo. */
-export async function getTrackingByToken(token: string): Promise<PublicTracking | null> {
-  const order = await orderTracking(token)
+export async function getTrackingByToken(token: string, now?: Date): Promise<PublicTracking | null> {
+  const order = await orderTracking(token, now)
   if (order) return order
   const charge = await prisma.onlineOrderCharge.findUnique({
     where: { trackingToken: token },
@@ -1550,10 +1652,12 @@ async function precioNuevoDelBorrador(c: { id: string; status: OnlineOrderCharge
 /** Un cobro real: COMPLETED y `type` nulo o distinto de REFUND (`<> 'REFUND'` descartaría NULL; `orderBalance` cuenta NULL como cobro). */
 const CHARGE_FILTER = { status: 'COMPLETED', OR: [{ type: null }, { type: { not: 'REFUND' } }] } satisfies Prisma.PaymentWhereInput
 
-async function orderTracking(token: string): Promise<PublicTracking | null> {
+async function orderTracking(token: string, ahora = new Date()): Promise<PublicTracking | null> {
   const row = await prisma.onlineOrder.findUnique({
     where: { trackingToken: token },
     select: {
+      id: true,
+      salidaDeReservaId: true,
       orderId: true,
       status: true,
       paymentMode: true,
@@ -1564,6 +1668,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
       rejectReason: true,
       createdAt: true,
       venueId: true,
+      arrivedAt: true,
       notPickedUpAt: true,
       refundedAt: true,
       // D661 (Task 4): la devolución, leída igual que en «Mi cuenta» (`card/estadoPublico.ts`).
@@ -1609,7 +1714,8 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
   const paid = row.order.paymentStatus === PaymentStatus.PAID
   // S14: «Sumaste» sólo cuando ya se pagó (antes no hay nada que sumar, y el seguimiento se consulta seguido).
   const renglonesDePaquete = row.order.items.filter(i => i.creditPackId).map(i => i.id)
-  const [regresado, lealtad, entregados] = await Promise.all([
+  const cerrado = FOLIO_CERRADO.includes(row.status)
+  const [regresado, lealtad, entregados, plazo, espera] = await Promise.all([
     beneficioRegresado(row.orderId, row.order),
     paid ? lealtadDeLaCuenta({ venueId: row.venueId, orderId: row.orderId, customerId: clientaIdDeLaCuenta(row.order) }) : null,
     // Un pedido sin paquete no lee nada más.
@@ -1620,12 +1726,26 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
           take: renglonesDePaquete.length,
         })
       : [],
+    // Shake al salir (hz:a5bfc2b4:D1): la hora es la de su clase de HOY y, sólo mientras se puede pagar, también el plazo (como la caja).
+    // Uno que no es de salida no lee nada.
+    row.status === OnlineOrderStatus.PENDING_ACCEPTANCE
+      ? plazosDeFolios(prisma, [row]).then(p => p.get(row.id))
+      : cerrado
+        ? plazosDeSalida(prisma, [row]).then(p => ({ hoy: p.get(row.id), pagarAntesDe: row.acceptDeadlineAt }))
+        : undefined,
+    // Y ya pagado, hasta después de entregado: a qué hora sale, qué hay que revisar y si se devolvió.
+    cerrado || (row.status === OnlineOrderStatus.PENDING_ACCEPTANCE && !esVentaCerrada(row.order.paymentStatus))
+      ? undefined
+      : esperasDeSalida(prisma, [row]).then(e => e.get(row.id)),
   ])
   const tarjeta = row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
   const refund = devolucionPublica(row.charge?.cardRefunds ?? [])
+  const deElla = paraElla({ ...row, paymentStatus: row.order.paymentStatus }, espera, ahora)
+  const hoy = (espera ?? plazo)?.hoy
+  const salida = deElla.salida ?? (plazo?.hoy && salidaALaVista(plazo.hoy))
   return {
     orderNumber: row.order.orderNumber,
-    status: row.status,
+    status: haciaAfuera(deElla.estado),
     paymentMode: row.paymentMode,
     cardStatus: row.charge ? (PUBLIC_CARD_STATUS[row.charge.status] ?? null) : null,
     venueId: row.venueId,
@@ -1649,7 +1769,7 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
     customerName: row.order.customerName ?? null,
     paidAt: horaDelPago(row.order, row.createdAt),
     estimatedReadyAt: row.estimatedReadyAt ? row.estimatedReadyAt.toISOString() : null,
-    acceptDeadlineAt: row.acceptDeadlineAt.toISOString(),
+    acceptDeadlineAt: (plazo?.pagarAntesDe ?? row.acceptDeadlineAt).toISOString(),
     rejectReason: row.rejectReason ?? null,
     createdAt: row.createdAt.toISOString(),
     // R1: con dinero encima el comensal ya no cancela desde aquí (respondería HAS_PAYMENTS). Fase 2: con tarjeta, sólo apartada.
@@ -1659,9 +1779,14 @@ async function orderTracking(token: string): Promise<PublicTracking | null> {
     channel: (row.channel as 'QR' | 'LINK' | null) ?? null,
     ...beneficiosDeLaCuenta(row.order, nombreParaElCliente),
     beneficioRegresado: regresado,
-    lealtad,
+    lealtad: row.salidaDeReservaId && deElla.refundedAt ? null : lealtad,
     notPickedUpAt: row.notPickedUpAt?.toISOString() ?? null,
-    refundedAt: row.refundedAt?.toISOString() ?? null,
+    refundedAt: deElla.refundedAt?.toISOString() ?? null,
     ...(refund ? { refund } : {}),
+    // La clase es de quien tiene la reserva: si una de las dos fichas de la cuenta (la primaria o la de «Mis pedidos») es de otra, no va.
+    ...(salida && [row.order.orderCustomers[0]?.customerId, row.order.customerId].every(id => !id || id === hoy?.customerId)
+      ? { salida }
+      : {}),
+    ...(deElla.enEspera ? { enEspera: true } : {}),
   }
 }

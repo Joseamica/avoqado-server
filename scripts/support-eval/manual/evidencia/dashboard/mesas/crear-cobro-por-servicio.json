@@ -1,0 +1,184 @@
+{
+  "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339",
+  "version": "develop",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/pages/Settings/SettingsLayout.tsx",
+      "linea": 136,
+      "cita": "label: t('hub.items.serviceCharges'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 27,
+      "cita": "\"serviceCharges\": \"Cobros por servicio\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 4,
+      "cita": "\"newButton\": \"Nuevo cobro\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 22,
+      "cita": "\"name\": \"Nombre\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 26,
+      "cita": "\"type\": \"Tipo\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 28,
+      "cita": "\"PERCENTAGE\": \"Porcentaje de la cuenta\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 29,
+      "cita": "\"FIXED_AMOUNT\": \"Monto fijo en pesos\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 37,
+      "cita": "\"auto\": \"Se pone solo\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 39,
+      "cita": "\"covers\": \"Desde cuántas personas\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 45,
+      "cita": "\"save\": \"Guardar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 49,
+      "cita": "\"created\": \"Cobro por servicio creado\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 16,
+      "cita": "\"edit\": \"Editar {{name}}\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 17,
+      "cita": "\"toggle\": \"Encender o apagar {{name}}\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "service-charges:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1001
+    },
+    {
+      "permiso": "service-charges:manage",
+      "archivo": "src/pages/Settings/ServiceCharges.tsx",
+      "linea": 51
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "TABLE_SERVICE",
+      "archivo": "src/pages/Settings/ServiceCharges.tsx",
+      "linea": 189
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: sólo cuenta para las cuentas que se abren después",
+      "archivo": "avoqado-server/src/services/mobile/service-charge.mobile.service.ts",
+      "linea": 397
+    },
+    {
+      "ruta": "Problema: quitado, ya no vuelve solo a esa cuenta",
+      "archivo": "avoqado-server/src/services/mobile/service-charge.mobile.service.ts",
+      "linea": 288
+    },
+    {
+      "ruta": "Problema: el porcentaje es entero de 1 a 100",
+      "archivo": "avoqado-server/src/schemas/dashboard/serviceCharge.schema.ts",
+      "linea": 12
+    },
+    {
+      "ruta": "Problema: el nombre repetido",
+      "archivo": "avoqado-server/src/services/dashboard/serviceCharge.dashboard.service.ts",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: alguien más lo cambió",
+      "archivo": "avoqado-server/src/services/dashboard/serviceCharge.dashboard.service.ts",
+      "linea": 136
+    },
+    {
+      "ruta": "Problema: no se pudo confirmar si se guardó",
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: la cuenta no se puede facturar",
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 36
+    },
+    {
+      "ruta": "Problema: dos que se ponen solos se suman",
+      "archivo": "src/pages/Settings/ServiceCharges.tsx",
+      "linea": 316
+    },
+    {
+      "ruta": "Problema: el nombre dice «propina»",
+      "archivo": "src/pages/Settings/ServiceCharges.tsx",
+      "linea": 118
+    },
+    {
+      "ruta": "Sin internet: no se pone solo; se revisa al volver la conexión",
+      "archivo": "src/locales/es/serviceCharges.json",
+      "linea": 42
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "http://localhost:3087 (rama)",
+    "fecha": "2026-12-23",
+    "fotos": [
+      "docs/audit/2026-12-23-cobros-por-servicio/recorrido/1-lista.png",
+      "docs/audit/2026-12-23-cobros-por-servicio/recorrido/2-nuevo.png",
+      "docs/audit/2026-12-23-cobros-por-servicio/recorrido/3-respuesta-perdida.png",
+      "docs/audit/2026-12-23-cobros-por-servicio/recorrido/4-telefono.png",
+      "docs/audit/2026-12-23-cobros-por-servicio/recorrido/5-telefono-editar.png",
+      "docs/audit/2026-12-23-cobros-por-servicio/recorrido/6-gerente.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Copia desechable de la base local: alta, valores malos, nombre repetido, edición, apagar y prender, choque de dos personas, 3 s de demora, respuesta perdida y gerente en sólo lectura."
+  },
+  "codex": {
+    "lote": 6,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

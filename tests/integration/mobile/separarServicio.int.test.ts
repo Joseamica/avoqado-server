@@ -103,7 +103,10 @@ async function diezSeparados(precio: number, servicio: number, descuento?: numbe
   const diez: string[] = []
   for (let i = 1; i <= 10; i += 1) diez.push(await renglon(orderId, `Taco ${i}`, precio, 0, i))
   const cargo = { name: 'Servicio', type: 'PERCENTAGE' as const, value: servicio, taxable: true }
-  const regla = await prisma.serviceCharge.create({ data: { ...cargo, venueId, autoApplyMinCovers: 6 }, select: { id: true } })
+  const regla = await prisma.serviceCharge.create({
+    data: { ...cargo, venueId, autoApplyMinCovers: 6, updatedAt: new Date(0) },
+    select: { id: true },
+  })
   await prisma.orderServiceCharge.create({ data: { ...cargo, orderId, serviceChargeId: regla.id, amount: 0, isAutomatic: true } })
   if (descuento) {
     const reparto = nuevoRepartoDeCuenta({ conPromociones: false }) as unknown as Prisma.InputJsonValue
@@ -191,9 +194,9 @@ describe('Quitar el servicio automático de una cuenta separada', () => {
     return [pos, tpv].map(r => r.serviceCharges.map(c => c.isAutomatic))
   }
 
-  it('sin separar, las dos respuestas dicen que es automático; ya separada, que no (la base conserva que lo puso la regla)', async () => {
+  it('separada o no, las dos respuestas dejan quitarlo (la base conserva que lo puso la regla)', async () => {
     const m = await mesa4()
-    expect(await segunLasApps(m, m.orderId)).toEqual([[true], [true]])
+    expect(await segunLasApps(m, m.orderId)).toEqual([[false], [false]])
     const nueva = await separarRefrescoYPozole(m)
     for (const id of [m.orderId, nueva]) {
       expect(await segunLasApps(m, id)).toEqual([[false], [false]])
@@ -310,16 +313,18 @@ describe('«Dividir por puesto» una cuenta que ya se separó', () => {
     expect((await porAsiento(m, nueva)).totales).toEqual([40, 90])
   })
 
-  it.each(['nunca se separó', 'se separó y se deshizo'])('%s: se divide, y el servicio sigue a cada cuenta como siempre', async caso => {
+  it.each(['nunca se separó', 'se separó y se deshizo'])('%s, con su servicio puesto: se rechaza y nada cambia', async caso => {
     const m = await mesaDesdeUno()
     if (caso === 'se separó y se deshizo') {
       const nueva = await separarRefrescoYPozole(m)
       await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
     }
     await sentar(m.tacos, m.refresco, m.pozole)
-    const { totales, cuentas } = await porAsiento(m, m.orderId)
-    expect(totales).toEqual([132, 40, 90])
-    await cerveza(m.venueId, cuentas[1])
-    expect(await total(cuentas[1])).toBe(209)
+    const antes = await laMesa(m)
+    await expect(splitOrderBySeat(m.venueId, m.orderId, m.staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Esta cuenta trae un cobro por servicio: para dividirla, separa los productos en otra cuenta.',
+    })
+    expect(await laMesa(m)).toEqual(antes)
   })
 })
