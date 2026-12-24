@@ -9,7 +9,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { adapterFor } from './core/adapterRegistry'
 import { encryptCredential, newWebhookToken } from './core/credentials'
-import { ctxOf } from './core/outbox.service'
+import { ctxOf, KEY_REJECTED } from './core/outbox.service'
 import { ActionResult, ConnectionCtx } from './core/types'
 import { autoConfirmVisit } from './core/visit.service'
 import { countLiveFutureSessions, enqueueHorizonSessionsSync, enqueueLiveSessionsSync } from './passSessionSync'
@@ -320,12 +320,12 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
     : await reservePlace(venueId, placeId, key, existing?.webhookToken ?? newWebhookToken())
 
   // 4) Suscribir webhooks y activar.
-  const urls = {
-    booking: `${baseUrl}/api/v1/webhooks/aggregators/totalpass/${conn.webhookToken}/booking`,
-    checkin: `${baseUrl}/api/v1/webhooks/aggregators/totalpass/${conn.webhookToken}/checkin`,
-  }
+  const urlsOf = (token: string) => ({
+    booking: `${baseUrl}/api/v1/webhooks/aggregators/totalpass/${token}/booking`,
+    checkin: `${baseUrl}/api/v1/webhooks/aggregators/totalpass/${token}/checkin`,
+  })
   const ctx: ConnectionCtx = { id: conn.id, venueId, provider: 'TOTALPASS', externalPlaceId: placeId, credential: key, config: {} }
-  const r = await adapter.setup(ctx, urls)
+  const r = await adapter.setup(ctx, urlsOf(conn.webhookToken))
   // Al refrescar no se anota el fallo en la conexión: sigue sana con la credencial anterior.
   if (!r.ok) return failConnect(venueId, refresh ? null : conn.id, r, [conn.webhookToken, key])
 
@@ -365,8 +365,16 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
   })
   if (!activated) {
     // Un Desconectar ganó mientras corría `setup`, que prende la confirmación al final: ya no queda llave guardada con qué
-    // apagarla, sólo la que se acaba de pegar. Si en cambio la activó otra ventana, sigue viva y no se le toca.
-    if (await disconnectedMeanwhile(conn.id)) await teardownProvider({ id: conn.id, provider: 'TOTALPASS' }, () => ctx)
+    // apagarla, sólo la que se acaba de pegar. Si en cambio otra ventana ya la reconectó, tiene URL nueva y `setup` pudo dejar encima
+    // la vieja (suscribir reemplaza): se vuelve a suscribir la que vale. Con la misma URL no se toca nada.
+    const live = await prisma.aggregatorConnection.findUnique({ where: { id: conn.id } })
+    if (live && isDisconnected(live)) await teardownProvider({ id: conn.id, provider: 'TOTALPASS' }, () => ctx)
+    else if (live && live.webhookToken !== conn.webhookToken) {
+      const again = await (async () => adapter.setup(ctxOf(live), urlsOf(live.webhookToken)))().catch(() => null)
+      logger.warn(
+        `[PASES] conexión ${conn.id}: otra ventana la reconectó; su URL ${again?.ok ? 'se volvió a suscribir' : 'NO se pudo volver a suscribir'}`,
+      )
+    }
     throw new ConflictError('La conexión cambió mientras se conectaba. Recarga y vuelve a intentar.', 'PASS_CONNECT_INTERRUPTED')
   }
   trail(venueId, staffId, 'PASS_INTEGRATION_CONNECTED', { provider: 'TOTALPASS', externalPlaceName: r.externalPlaceName ?? null })
@@ -733,6 +741,18 @@ export async function disconnectPassProvider(
     const off = await teardown()
     if (off && !off.ok) {
       if (await disconnectedMeanwhile(row.id)) return
+      if (off.code === 'UNAUTHORIZED') {
+        // Con esa llave nunca se va a poder. Queda como la deja el worker con un 401, y así la siguiente vez sí se desconecta.
+        const { count } = await prisma.aggregatorConnection.updateMany({
+          where: { id: row.id, status: 'ACTIVE', credentialCiphertext: row.credentialCiphertext },
+          data: KEY_REJECTED,
+        })
+        if (count === 0) return lostRace()
+        throw new ConflictError(
+          `${label(provider)} ya no acepta la llave guardada. Pega la llave nueva y vuelve a presionar Desconectar. Si lo presionas sin pegarla, se desconecta, pero ${label(provider)} puede seguir negando las reservas de tu sucursal.`,
+          'PASS_DISCONNECT_BLOCKED',
+        )
+      }
       throw new ConflictError(
         `No le pudimos avisar a ${label(provider)}, así que la conexión sigue activa. Vuelve a presionar Desconectar en unos minutos; si sigue, avísanos a soporte.`,
         'PASS_DISCONNECT_BLOCKED',

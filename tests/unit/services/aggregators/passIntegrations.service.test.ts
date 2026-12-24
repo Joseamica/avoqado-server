@@ -222,12 +222,38 @@ describe('connectTotalPass', () => {
   it('otra ventana la conectó primero (sigue viva) ⇒ 409 SIN apagarle la confirmación', async () => {
     const a = fakeAdapter()
     jest.spyOn(registry, 'adapterFor').mockReturnValue(a)
-    prismaMock.aggregatorConnection.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ status: 'ACTIVE', credentialCiphertext: Buffer.from('x'), externalPlaceId: 'place-1' } as any)
+    prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      status: 'ACTIVE',
+      credentialCiphertext: Buffer.from('x'),
+      externalPlaceId: 'place-1',
+      webhookToken: 'tok',
+    } as any)
     prismaMock.aggregatorConnection.upsert.mockResolvedValueOnce({ id: 'c1', webhookToken: 'tok' } as any)
     prismaMock.aggregatorConnection.updateMany.mockResolvedValueOnce({ count: 0 })
     await expect(connectTotalPass('v1', 'llave-ok-0000', 's1')).rejects.toMatchObject({ code: 'PASS_CONNECT_INTERRUPTED' })
+    expect(a.teardown).not.toHaveBeenCalled()
+    expect(a.setup).toHaveBeenCalledTimes(1)
+  })
+  // hz:a9278bba:D14 — suscribir reemplaza la URL anterior: la ventana vieja dejaría a TotalPass avisando a una que ya da 404.
+  it('🔴 la desconectaron y otra ventana la reconectó con URL nueva ⇒ 409 y se vuelve a suscribir la URL nueva, con su llave', async () => {
+    const a = fakeAdapter()
+    jest.spyOn(registry, 'adapterFor').mockReturnValue(a)
+    prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: 'c1',
+      venueId: 'v1',
+      provider: 'TOTALPASS',
+      status: 'ACTIVE',
+      credentialCiphertext: encryptCredential('llave-de-la-otra'),
+      externalPlaceId: 'place-1',
+      webhookToken: 'tok-nuevo',
+      config: {},
+    } as any)
+    prismaMock.aggregatorConnection.upsert.mockResolvedValueOnce({ id: 'c1', webhookToken: 'tok' } as any)
+    prismaMock.aggregatorConnection.updateMany.mockResolvedValueOnce({ count: 0 })
+    await expect(connectTotalPass('v1', 'llave-ok-0000', 's1')).rejects.toMatchObject({ code: 'PASS_CONNECT_INTERRUPTED' })
+    expect(a.setup).toHaveBeenCalledTimes(2)
+    expect(a.setup.mock.calls[1][0]).toMatchObject({ credential: 'llave-de-la-otra' })
+    expect(a.setup.mock.calls[1][1].booking).toContain('/tok-nuevo/')
     expect(a.teardown).not.toHaveBeenCalled()
   })
   // nuevo — P1-2: un reintento del mismo venue no rota el secreto
@@ -1153,7 +1179,6 @@ describe('disconnectPassProvider', () => {
     it.each([
       ['caído', async () => ({ ok: false, retryable: true, code: 'HTTP_503', message: 'caído' })],
       ['no contesta', async () => ({ ok: false, retryable: true, code: 'TIMEOUT', message: 'no respondió' })],
-      ['llave rechazada', async () => ({ ok: false, retryable: false, code: 'UNAUTHORIZED', message: '401' })],
       [
         'truena',
         async () => {
@@ -1171,6 +1196,34 @@ describe('disconnectPassProvider', () => {
       expect(prismaMock.aggregatorConnection.updateMany).not.toHaveBeenCalled()
       expect(prismaMock.aggregatorConnection.update).not.toHaveBeenCalled()
       expect(logAction).not.toHaveBeenCalled()
+    })
+
+    // Reintentar no la arregla: sin esto el estudio leería «vuelve a presionar en unos minutos» para siempre.
+    it('🔴 ACTIVE con la llave que TotalPass ya no acepta ⇒ queda como llave rechazada y dice qué hacer; la siguiente vez sí desconecta', async () => {
+      adapter.teardown.mockResolvedValue({ ok: false, retryable: false, code: 'UNAUTHORIZED', message: '401' })
+      activeConnection()
+      await expect(disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'PASS_DISCONNECT_BLOCKED',
+        message: expect.stringMatching(/ya no acepta la llave guardada.*Pega la llave nueva/),
+      })
+      expect(prismaMock.aggregatorConnection.updateMany.mock.calls).toEqual([
+        [
+          {
+            where: { id: 'c1', status: 'ACTIVE', credentialCiphertext: expect.anything() },
+            data: { status: 'REVOKED', lastError: expect.stringContaining('401') },
+          },
+        ],
+      ])
+      expect(logAction).not.toHaveBeenCalled()
+    })
+    it('esa llave cambió mientras tanto ⇒ no se marca nada y pide recargar', async () => {
+      adapter.teardown.mockResolvedValue({ ok: false, retryable: false, code: 'UNAUTHORIZED', message: '401' })
+      activeConnection()
+      prismaMock.aggregatorConnection.updateMany.mockResolvedValueOnce({ count: 0 })
+      await expect(disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)).rejects.toMatchObject({
+        message: expect.stringMatching(/cambió mientras se desconectaba/),
+      })
     })
 
     it('ACTIVE con una llave que no se puede descifrar ⇒ 409, sin llamar a TotalPass', async () => {

@@ -193,9 +193,8 @@ describe('Conector de pases — desconectar con bajas fallidas (integration, rea
         await expect(connectTotalPass(venueId!, 'llave-vieja', null)).rejects.toMatchObject({ code: 'PASS_CONNECT_INTERRUPTED' })
         const c = await prisma.aggregatorConnection.findUniqueOrThrow({ where: { id: connId } })
         expect(c.status).toBe(termina ? 'ACTIVE' : 'PENDING')
-        expect(suscritas).toHaveLength(2)
-        expect(suscritas[0]).toContain(`/${c.webhookToken}/`) // la de la ventana nueva
-        expect(suscritas[1]).not.toContain(`/${c.webhookToken}/`)
+        // Suscribir reemplaza la anterior: la vieja llegó de última, así que al final se vuelve a dejar la que vale.
+        expect(suscritas.map(u => u.includes(`/${c.webhookToken}/`))).toEqual([true, false, true])
       } finally {
         spy.mockRestore()
         ;(env as { BASE_URL?: string }).BASE_URL = baseUrl
