@@ -9,7 +9,7 @@ import '../../__helpers__/integration-setup'
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import {
   gastarPaqueteEnTx,
@@ -137,7 +137,8 @@ describe('hz:a5bfc2b4:D1 · los créditos de un pedido en línea (base real)', (
     withDeadlockRetry(tx => gastarPaqueteEnTx(tx, { venueId, customerId, origen, folio: 'AB123', renglones, ahora: new Date() }), {
       etiqueta: 'itest.gastar',
     })
-  const regresar = (origen: OrigenDelGasto) => prisma.$transaction(tx => regresarPaqueteEnTx(tx, { venueId, folio: 'AB123', ...origen }))
+  const regresar = (origen: OrigenDelGasto, porque?: 'se devolvió') =>
+    prisma.$transaction(tx => regresarPaqueteEnTx(tx, { venueId, folio: 'AB123', porque, ...origen }))
   /** Lo que lanzó, con la transacción CONFIRMADA. */
   const queLanza = (origen: OrigenDelGasto, renglones: RenglonPorCubrir[], customerId: string | null = ana) =>
     withDeadlockRetry(
@@ -305,6 +306,15 @@ describe('hz:a5bfc2b4:D1 · los créditos de un pedido en línea (base real)', (
       expect([(await laCompra(pronto.purchaseId)).status, (await laCompra(tarde.purchaseId)).status]).toEqual(['EXHAUSTED', 'ACTIVE'])
     })
 
+    it('si a la compra le queda otro saldo, sigue activa', async () => {
+      const { balanceId, purchaseId } = await compra()
+      await prisma.creditItemBalance.create({
+        data: { creditPackPurchaseId: purchaseId, productId: agua, originalQuantity: 1, remainingQuantity: 1 },
+      })
+      await gastar({ orderId: await cuenta() }, [r(shake, 1)])
+      expect([await saldo(balanceId), (await laCompra(purchaseId)).status]).toEqual([0, 'ACTIVE'])
+    })
+
     it('si no alcanza para TODO, lanza sin haber escrito nada', async () => {
       const { balanceId, purchaseId } = await compra({ cantidad: 2 })
       const error = await queLanza({ orderId: await cuenta() }, [r(shake, 2, 0), r(shake, 1, 1)])
@@ -371,6 +381,52 @@ describe('hz:a5bfc2b4:D1 · los créditos de un pedido en línea (base real)', (
       expect([await saldo(balanceId), (await laCompra(purchaseId)).status]).toEqual([2, 'REFUNDED'])
       expect(await movimientos(balanceId)).toHaveLength(1)
     })
+
+    it('de dos compras, una ya devuelta: sólo regresa la otra', async () => {
+      const devuelta = await compra({ expiresAt: enDias(5) })
+      const buena = await compra({ expiresAt: enDias(60) })
+      const orderId = await cuenta()
+      await gastar({ orderId }, [r(shake, 2)])
+      await prisma.creditPackPurchase.update({ where: { id: devuelta.purchaseId }, data: { status: 'REFUNDED' } })
+      expect(await regresar({ orderId })).toBe(1)
+      expect([await saldo(devuelta.balanceId), (await laCompra(devuelta.purchaseId)).status]).toEqual([0, 'REFUNDED'])
+      expect([await saldo(buena.balanceId), (await laCompra(buena.purchaseId)).status]).toEqual([1, 'ACTIVE'])
+      expect((await movimientos(devuelta.balanceId)).map(m => m.quantity)).toEqual([-1])
+    })
+
+    it('si la compra venció mientras el pedido esperaba, regresa igual, como con las reservas, y su fecha no se mueve', async () => {
+      const { balanceId, purchaseId } = await compra({ expiresAt: enDias(5) })
+      const orderId = await cuenta()
+      await gastar({ orderId }, [r(shake, 1)])
+      const expiresAt = enDias(-1)
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { expiresAt } })
+      expect(await regresar({ orderId })).toBe(1)
+      expect(await saldo(balanceId)).toBe(1)
+      expect(await laCompra(purchaseId)).toEqual({ status: 'ACTIVE', expiresAt, daysFromFirstClass: null })
+    })
+
+    it('el REFUND sale a nombre de quien tiene HOY la compra (su ficha pudo juntarse con otra)', async () => {
+      const { balanceId, purchaseId } = await compra()
+      const orderId = await cuenta()
+      await gastar({ orderId }, [r(shake, 1)])
+      const { id: customerId } = await prisma.customer.create({ data: { venueId, firstName: 'Ana' }, select: { id: true } })
+      await prisma.creditPackPurchase.update({ where: { id: purchaseId }, data: { customerId } })
+      await regresar({ orderId })
+      expect(
+        await prisma.creditTransaction.findFirst({
+          where: { creditItemBalanceId: balanceId, type: 'REFUND' },
+          select: { customerId: true },
+        }),
+      ).toEqual({ customerId })
+    })
+
+    it('uno ya pagado que se devolvió completo lo dice en su motivo', async () => {
+      const { balanceId } = await compra()
+      const orderId = await cuenta()
+      await gastar({ orderId }, [r(shake, 1)])
+      expect(await regresar({ orderId }, 'se devolvió')).toBe(1)
+      expect((await movimientos(balanceId))[1].reason).toBe('Pedido en línea AB123: se devolvió')
+    })
   })
 
   describe('dos a la vez (dos transacciones que se cruzan)', () => {
@@ -380,11 +436,19 @@ describe('hz:a5bfc2b4:D1 · los créditos de un pedido en línea (base real)', (
         llamadas.map(f => () => Promise.allSettled([f()]).then(([x]) => x)),
       ) as Promise<PromiseSettledResult<unknown>[]>
 
-    it('dos pedidos con el último crédito: uno pasa y el otro no alcanza', async () => {
+    const gastarEnSerializable: typeof gastar = (origen, renglones, customerId = ana) =>
+      withSerializableRetry(tx => gastarPaqueteEnTx(tx, { venueId, customerId, origen, folio: 'AB123', renglones, ahora: new Date() }), {
+        reintentarInterbloqueo: true,
+      })
+
+    it.each([
+      ['READ COMMITTED', gastar],
+      ['SERIALIZABLE', gastarEnSerializable],
+    ])('dos pedidos con el último crédito, en %s: uno pasa y el otro no alcanza', async (_nivel, pedir) => {
       const { balanceId, purchaseId } = await compra()
       const [uno, dos] = [await cuenta(), await cuenta()]
       const [a, b] = await resultados(
-        [() => gastar({ orderId: uno }, [r(shake, 1)]), () => gastar({ orderId: dos }, [r(shake, 1)])],
+        [() => pedir({ orderId: uno }, [r(shake, 1)]), () => pedir({ orderId: dos }, [r(shake, 1)])],
         elSaldo(balanceId),
       )
       const rechazos = [a, b].flatMap(x => (x.status === 'rejected' ? [x.reason] : []))
@@ -436,6 +500,22 @@ describe('hz:a5bfc2b4:D1 · los créditos de un pedido en línea (base real)', (
       expect(regresos.sort()).toEqual([0, 1])
       expect(await saldo(balanceId)).toBe(2)
       expect((await movimientos(balanceId)).map(m => m.quantity)).toEqual([-1, 1])
+    })
+
+    it('si otra cancelación ya lo regresó y la caja lo canjeó mientras ésta esperaba, la compra sigue agotada', async () => {
+      const { balanceId, purchaseId } = await compra()
+      const orderId = await cuenta()
+      await gastar({ orderId }, [r(shake, 1)])
+      const regresos = await enFila(
+        async tx => {
+          await regresarPaqueteEnTx(tx, { venueId, folio: 'AB123', orderId })
+          await tx.creditItemBalance.update({ where: { id: balanceId }, data: { remainingQuantity: { decrement: 1 } } })
+          await tx.creditPackPurchase.update({ where: { id: purchaseId }, data: { status: 'EXHAUSTED' } })
+        },
+        [() => regresar({ orderId })],
+      )
+      expect(regresos).toEqual([0])
+      expect([await saldo(balanceId), (await laCompra(purchaseId)).status]).toEqual([0, 'EXHAUSTED'])
     })
   })
 })

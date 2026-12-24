@@ -2,7 +2,8 @@
  * hz:a5bfc2b4:D1 · qué crédito paga cada renglón de un pedido en línea: la cuenta pura. Qué saldos cuentan, gastarlos y regresarlos se prueba en
  * `paqueteDelPedido.integration.test.ts`.
  */
-import { repartir, type SaldoParaPedir } from '@/services/credits/paqueteDelPedido'
+import AppError from '@/errors/AppError'
+import { PaqueteNoAlcanza, repartir, type SaldoParaPedir } from '@/services/credits/paqueteDelPedido'
 
 const ANTES = new Date('2027-01-10T12:00:00Z')
 const DESPUES = new Date('2027-02-10T12:00:00Z')
@@ -17,6 +18,12 @@ const s = (id: string, n: number, x: Partial<SaldoParaPedir> = {}): SaldoParaPed
   ...x,
 })
 const r = (lineIndex: number, productId: string, unidades: number) => ({ lineIndex, productId, unidades })
+
+it('PaqueteNoAlcanza se reconoce en el registro, y no es un AppError: nadie la contesta como un 400 cualquiera', () => {
+  const error = new PaqueteNoAlcanza()
+  expect(String(error)).toBe('PaqueteNoAlcanza: El paquete ya no alcanza para este pedido.')
+  expect(error).not.toBeInstanceOf(AppError)
+})
 
 describe('repartir', () => {
   it('un crédito y dos renglones del mismo producto: cubre el primero, no los dos', () =>

@@ -27,7 +27,12 @@ export type Gasto = { lineIndex: number; balanceId: string; unidades: number }
 export type OrigenDelGasto = { orderId: string } | { guardadoId: string }
 
 /** Ya no alcanza. NO es AppError: el pedido se deshace y ella ve el precio nuevo, no un 400 cualquiera (diseño §10.2). */
-export class PaqueteNoAlcanza extends Error {}
+export class PaqueteNoAlcanza extends Error {
+  name = 'PaqueteNoAlcanza'
+  constructor() {
+    super('El paquete ya no alcanza para este pedido.')
+  }
+}
 
 /**
  * Qué crédito paga cada unidad. Renglones en su orden; saldos por vencimiento (los que no vencen, al final), compra más vieja e id. Lo que no
@@ -177,13 +182,14 @@ export async function gastarPaqueteEnTx(
 
 /**
  * Regresa lo que gastó ese pedido y todavía no ha regresado; devuelve cuántas unidades. Con `orderId` encuentra también lo que gastó el pedido
- * guardado del que nació la cuenta. Repetirlo no hace nada: se regresa el NETO, vuelto a leer bajo candado.
+ * guardado del que nació la cuenta. Repetirlo no hace nada: se regresa el NETO, vuelto a leer bajo candado. `porque` termina el motivo del
+ * historial: uno ya pagado que no se entregó y se devolvió completo también regresa su crédito.
  */
 export async function regresarPaqueteEnTx(
   tx: Prisma.TransactionClient,
-  i: { venueId: string; folio: string } & OrigenDelGasto,
+  i: { venueId: string; folio: string; porque?: 'no se pagó' | 'se devolvió' } & OrigenDelGasto,
 ): Promise<number> {
-  const { venueId, folio } = i
+  const { venueId, folio, porque = 'no se pagó' } = i
   const origen: Prisma.CreditTransactionWhereInput =
     'orderId' in i ? { OR: [{ orderId: i.orderId }, { guardado: { orderId: i.orderId } }] } : { guardadoId: i.guardadoId }
   const pendientes = () =>
@@ -203,6 +209,7 @@ export async function regresarPaqueteEnTx(
   if (viva.size === 0) return 0
 
   let regresadas = 0
+  const recibieron = new Set<string>()
   for (const { _sum, creditItemBalanceId, creditPackPurchaseId, orderId, guardadoId } of await pendientes()) {
     if (!viva.has(creditPackPurchaseId)) continue
     const unidades = -_sum.quantity!
@@ -223,15 +230,17 @@ export async function regresarPaqueteEnTx(
         // El MISMO origen de su gasto: así se cancelan entre sí, y un paquete que cuenta desde el primer uso no queda empezado.
         orderId,
         guardadoId,
-        reason: `Pedido en línea ${folio}: no se pagó`,
+        reason: `Pedido en línea ${folio}: ${porque}`,
       },
     })
     regresadas += unidades
+    recibieron.add(creditPackPurchaseId)
   }
+  // Sólo las que recibieron: si otra cancelación ya lo regresó y la caja lo canjeó mientras ésta esperaba, esa compra sigue agotada.
   await tx.creditPackPurchase.updateMany({
-    where: { id: { in: [...viva] }, status: CreditPurchaseStatus.EXHAUSTED },
+    where: { id: { in: [...recibieron] }, status: CreditPurchaseStatus.EXHAUSTED },
     data: { status: CreditPurchaseStatus.ACTIVE },
   })
-  await recalcularVigencia(tx, [...viva])
+  await recalcularVigencia(tx, [...recibieron])
   return regresadas
 }
