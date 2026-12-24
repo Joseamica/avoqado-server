@@ -90,6 +90,7 @@ export const COLUMNAS_QUE_NO_CUENTAN = {
     'splitType',
     'version',
     'tags',
+    'cobrosPorServicioQuitados',
     'scheduledFor',
     'externalId',
     'originSystem',

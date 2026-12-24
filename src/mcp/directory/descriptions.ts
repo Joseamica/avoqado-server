@@ -218,7 +218,7 @@ export const DIRECTORY_DESCRIPTIONS: Record<string, string> = {
   export_sales_summary:
     'Sales summary export of a branch: totals and selected sections (summary mode) or per-transaction rows (detailed mode, up to 200 rows), with the same date, payment method, card type and merchant filters as the dashboard report. Requires analytics:read and the Pro plan (advanced reports); detailed mode also requires the transaction export feature.',
   service_charges:
-    'Service charges configured in a branch (automatic large-party gratuity, corkage, delivery fee, etc.): percentage or fixed amount, value, whether it is taxable and the party size that triggers it automatically. Requires the table service feature.',
+    'Service charges configured in a branch (large-party service charge, corkage, delivery fee, etc.): percentage or fixed amount, value, whether it is taxable and the party size that triggers it automatically. Requires the table service feature.',
   list_shifts:
     'Cash register shifts of a branch: who opened and who closed each shift, start time, sales, tips, orders, cash vs card collected, starting and ending cash, cash declared at close, difference and status. Open shifts by default. Requires shifts:read.',
   get_cash_drawer_status:
@@ -309,7 +309,7 @@ export const DIRECTORY_DESCRIPTIONS: Record<string, string> = {
   split_table_check:
     'Splits the open check of one table into a second check on the same table by moving the given item ids; at least one item stays on the original check. A percentage or fixed-amount discount on the whole check and the automatic service charge are divided between both checks with the items. Refused when the check has a payment, a loyalty reward, a courtesy recorded as a discount, a discount on only some items, a service charge added by hand, or a promotion that would be split. Applies immediately. Requires orders:update.',
   split_table_check_by_seat:
-    "Splits the open check of one table into one check per seat: items tagged with a seat move to that seat's new check and untagged items stay; the lowest seat keeps the original check. Needs items on at least two seats and is refused when the check has discounts or manual service charges. Applies immediately. Requires orders:update.",
+    "Splits the open check of one table into one check per seat: items tagged with a seat move to that seat's new check and untagged items stay; the lowest seat keeps the original check. Needs items on at least two seats and is refused when the check has discounts or any service charge. Applies immediately. Requires orders:update.",
   merge_table_check:
     'Merges the open check of a source table into the open check of a target table: the items move to the target check and the source check is cancelled; the source table is released when it has no other open check. The shares of a discount or service charge left by an earlier split move with their items. Refused when either check has a payment, when the source check has any other discount or a service charge added by hand, when those shares conflict with a discount or service charge of the target check, or while a card-terminal charge on the source check is still unresolved. Applies immediately. Requires orders:merge.',
 }

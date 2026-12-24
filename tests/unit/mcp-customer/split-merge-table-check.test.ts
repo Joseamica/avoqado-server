@@ -353,10 +353,12 @@ describe('las descripciones dicen qué pasa con los descuentos', () => {
     expect(descriptions.get('merge_table_check')).toContain('undo_table_check_split')
   })
 
-  it('split_table_check_by_seat: dividir por puesto sigue rechazando descuentos, y una cuenta que ya se separó con su servicio', () => {
-    expect(descriptions.get('split_table_check_by_seat')).toContain('Blocked if the check already has discounts or manual service charges')
+  it('split_table_check_by_seat: dividir por puesto sigue rechazando descuentos y cobros por servicio, y una cuenta que ya se separó con su servicio', () => {
+    expect(descriptions.get('split_table_check_by_seat')).toContain(
+      'Blocked if the check already has discounts or any service charge, automatic ones included',
+    )
     expect(descriptions.get('split_table_check_by_seat')).toContain('or if it was already split with its automatic service charge')
-    expect(certificado('split_table_check_by_seat')).toContain('is refused when the check has discounts or manual service charges')
+    expect(certificado('split_table_check_by_seat')).toContain('is refused when the check has discounts or any service charge')
   })
 
   it('undo_table_check_split: si no son la pareja de una separación, también se juntan sólo con el sí del operador', () => {

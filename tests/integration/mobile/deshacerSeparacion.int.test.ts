@@ -946,9 +946,9 @@ describe('sin el campo, lo de siempre', () => {
     await expect(juntar(conDescuento, limpia.id, conDescuento.orderId)).rejects.toMatchObject({
       message: 'Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.',
     })
-    // Un servicio automático sin partir de la origen no estorba, como hoy (7-d): se va y el destino pone el suyo si le toca.
+    // Un servicio automático sin partir de la origen no estorba (7-d) y pasa con su grupo de 6 al destino (hz:bbceb700:D9): $350 + 10 %.
     const c = await tercera(m, 100)
-    expect((await juntar(m, c.id, m.orderId)).target.total).toBe(350)
+    expect((await juntar(m, c.id, m.orderId)).target.total).toBe(385)
     // Un cargo puesto a mano, sí.
     await prisma.orderServiceCharge.create({
       data: { orderId: a.id, name: 'Descorche', type: 'FIXED_AMOUNT', value: 50, amount: 50, taxable: true, isAutomatic: false },
