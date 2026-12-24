@@ -29,6 +29,7 @@ import { EventStatus, Prisma, TerminalType } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { getVenueName } from '../../observability/venueNames'
+import { conNegocio } from '../demo/candadoDemo'
 import { utcTs } from '../../utils/sqlDates'
 import { normalizeTerminalSerialNumber, PATRON_SQL_TRIM_COMO_JS } from '../../utils/terminalSerial'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
@@ -128,7 +129,7 @@ async function registrarAprobadosDelMotor(ahora: Date): Promise<number> {
   let registrados = 0
   for (const a of porRegistrar) {
     try {
-      if (await registrarAprobado(a)) registrados++
+      if (await conNegocio(a.venueId, () => registrarAprobado(a))) registrados++
     } catch (err) {
       logger.error('❌ [Motor] no se pudo registrar un aprobado sin su terminal: la siguiente vuelta lo intenta otra vez', {
         eventLogId: a.id,
@@ -224,9 +225,9 @@ async function registrarAprobado(a: AprobadoDeUnaSolicitud): Promise<boolean> {
 async function deshacerReversadosDelMotor(ahora: Date): Promise<number> {
   const porDeshacer =
     (await retry(
-      () => prisma.$queryRaw<{ id: string; folio: string; pagoId: string }[]>`
+      () => prisma.$queryRaw<CobroReversado[]>`
         WITH ${avisosDelMotorSql(ahora)}
-        SELECT a."id", a.folio, a."pagoId" FROM avisos a JOIN "Payment" c ON c."id" = a."pagoId"
+        SELECT a."id", a.folio, a."pagoId", c."venueId" FROM avisos a JOIN "Payment" c ON c."id" = a."pagoId"
         WHERE a.cancelado AND c."processorData"->>'registradoVia' = 'webhook' AND c."processorData"->>'methodProvisional' = 'true'
           AND NOT EXISTS (SELECT 1 FROM avisos otro WHERE otro.folio = a.folio AND otro.repetido)
         ORDER BY a."createdAt", a."id" LIMIT 50`,
@@ -235,53 +236,8 @@ async function deshacerReversadosDelMotor(ahora: Date): Promise<number> {
   let deshechos = 0
   for (const a of porDeshacer) {
     try {
-      const pago = await prisma.payment.findUniqueOrThrow({
-        where: { id: a.pagoId },
-        select: {
-          venueId: true,
-          orderId: true,
-          amount: true,
-          tipAmount: true,
-          authorizationNumber: true,
-          processedById: true,
-          order: { select: { orderNumber: true } },
-        },
-      })
-      const { avisarCobroCancelado, duenosYGerentes } = await import('./avisoDeCobroTardio')
-      const aNombreDe = pago.processedById ?? (await duenosYGerentes(pago.venueId))[0]?.staffId
-      if (!aNombreDe) throw new Error('la sucursal no tiene a nombre de quién registrar la devolución')
-      const total = pago.amount.add(pago.tipAmount)
-      const { recordRefund } = await import('./refund.tpv.service')
-      await recordRefund(
-        pago.venueId,
-        {
-          venueId: pago.venueId,
-          originalPaymentId: a.pagoId,
-          amount: total.mul(100).toNumber(),
-          reason: 'REVERSO_DE_BLUMON',
-          authorizationNumber: pago.authorizationNumber ?? '',
-          referenceNumber: a.folio,
-          isPartialRefund: false,
-          currency: 'MXN',
-          idempotencyKey: `motor-reverso-${a.folio}`,
-        },
-        aNombreDe,
-      )
+      await conNegocio(a.venueId, () => deshacerReversado(a))
       deshechos++
-      logger.warn('↩️ [Motor] cobro devuelto: su reverso llegó después de registrarlo con el aviso de Blumon', {
-        eventLogId: a.id,
-        reference: cola(a.folio),
-        paymentId: a.pagoId,
-        venueId: pago.venueId,
-        venueName: getVenueName(pago.venueId),
-      })
-      await avisarCobroCancelado({
-        venueId: pago.venueId,
-        orderId: pago.orderId,
-        orderNumber: pago.order?.orderNumber,
-        paymentId: a.pagoId,
-        montoPesos: total.toNumber(),
-      })
     } catch (err) {
       logger.error('❌ [Motor] no se pudo devolver un cobro que Blumon canceló: queda en su caso', {
         eventLogId: a.id,
@@ -292,6 +248,56 @@ async function deshacerReversadosDelMotor(ahora: Date): Promise<number> {
     }
   }
   return deshechos
+}
+
+type CobroReversado = { id: string; folio: string; pagoId: string; venueId: string }
+
+async function deshacerReversado(a: CobroReversado): Promise<void> {
+  const pago = await prisma.payment.findUniqueOrThrow({
+    where: { id: a.pagoId },
+    select: {
+      orderId: true,
+      amount: true,
+      tipAmount: true,
+      authorizationNumber: true,
+      processedById: true,
+      order: { select: { orderNumber: true } },
+    },
+  })
+  const { avisarCobroCancelado, duenosYGerentes } = await import('./avisoDeCobroTardio')
+  const aNombreDe = pago.processedById ?? (await duenosYGerentes(a.venueId))[0]?.staffId
+  if (!aNombreDe) throw new Error('la sucursal no tiene a nombre de quién registrar la devolución')
+  const total = pago.amount.add(pago.tipAmount)
+  const { recordRefund } = await import('./refund.tpv.service')
+  await recordRefund(
+    a.venueId,
+    {
+      venueId: a.venueId,
+      originalPaymentId: a.pagoId,
+      amount: total.mul(100).toNumber(),
+      reason: 'REVERSO_DE_BLUMON',
+      authorizationNumber: pago.authorizationNumber ?? '',
+      referenceNumber: a.folio,
+      isPartialRefund: false,
+      currency: 'MXN',
+      idempotencyKey: `motor-reverso-${a.folio}`,
+    },
+    aNombreDe,
+  )
+  logger.warn('↩️ [Motor] cobro devuelto: su reverso llegó después de registrarlo con el aviso de Blumon', {
+    eventLogId: a.id,
+    reference: cola(a.folio),
+    paymentId: a.pagoId,
+    venueId: a.venueId,
+    venueName: getVenueName(a.venueId),
+  })
+  await avisarCobroCancelado({
+    venueId: a.venueId,
+    orderId: pago.orderId,
+    orderNumber: pago.order?.orderNumber,
+    paymentId: a.pagoId,
+    montoPesos: total.toNumber(),
+  })
 }
 
 /** Liga cada aviso, en el estado que esté, con el pago de su folio: sello del pago y enlace del aviso, en UNA transacción por aviso.

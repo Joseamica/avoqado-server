@@ -1037,6 +1037,11 @@
       "loops": 0,
       "reason": "Una venta por efecto, o reentrada de las Orders ya tomadas por el escritor financiero; no amplía el conjunto entre porciones."
     },
+    "src/services/tpv/avisoDelMotor.ts#deshacerReversado#recordRefund": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:4583764e:D4 (el reverso de Blumon que llega tarde): recordRefund abre y cierra su propia transacción por cobro (Order → Payment, como en su controlador); la vuelta del job los hace de uno en uno y no conserva candados entre cobros. PostgreSQL real: reversoDelMotor.integration.test.ts."
+    },
     "src/services/tpv/refund.tpv.service.ts#recordRefund#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
