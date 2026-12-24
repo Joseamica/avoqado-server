@@ -2918,7 +2918,7 @@ Avoqado Dashboard
     return this.sendEmail({ to: order.contactEmail, subject, html, text })
   }
 
-  /** «Tu terminal va en camino», con paquetería y guía, al marcar enviado el pedido (hz:7ec64f51:D8). `false` = no salió. */
+  /** «Tu pedido va en camino», con paquetería y guía, al marcar enviado el pedido (hz:7ec64f51:D8). `false` = no salió. */
   async sendTerminalOrderOnItsWay(data: TerminalOrderOnItsWayEmailData): Promise<boolean> {
     const h = escaparTextos(data) // la paquetería y la guía las teclea una persona; el texto plano usa `data`
     const { order, orderDetailUrl } = data
@@ -2926,7 +2926,7 @@ Avoqado Dashboard
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Tu terminal va en camino</title></head>
+<html><head><meta charset="utf-8"><title>Tu pedido va en camino</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -2934,7 +2934,7 @@ Avoqado Dashboard
       <span style="font-size: 18px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
     </div>
     <div style="padding-bottom: 24px;">
-      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400;">🚚 Tu terminal va en camino</h1>
+      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400;">🚚 Tu pedido va en camino</h1>
       <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber}</p>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
@@ -2955,12 +2955,12 @@ Avoqado Dashboard
 </body></html>`
 
     const text =
-      `Tu terminal va en camino (${order.orderNumber})\n\n` +
+      `Tu pedido va en camino (${order.orderNumber})\n\n` +
       `Paquetería: ${order.carrier}\nNúmero de guía: ${order.trackingNumber}\n` +
       `Con ese número puedes seguir tu paquete en la página de la paquetería.\n\n` +
       `Ver mi pedido: ${orderDetailUrl}\n\nAvoqado`
 
-    return this.sendEmail({ to: order.contactEmail, subject: `🚚 Tu terminal va en camino (${order.orderNumber})`, html, text })
+    return this.sendEmail({ to: order.contactEmail, subject: `🚚 Tu pedido va en camino (${order.orderNumber})`, html, text })
   }
 
   /**

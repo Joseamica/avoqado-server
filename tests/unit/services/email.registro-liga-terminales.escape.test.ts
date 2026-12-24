@@ -210,7 +210,7 @@ describe('pedido de terminal: preparada no es enviada', () => {
     ).resolves.toBe(true)
     const { to, subject, html, text } = envio.mock.calls[0][0]
     expect(to).toBe('dueno@correo.mx')
-    expect(subject).toContain('Tu terminal va en camino')
+    expect(subject).toContain('Tu pedido va en camino')
     for (const parte of [html, text]) {
       expect(parte).toContain('DHL')
       expect(parte).toContain('GUIA-77')

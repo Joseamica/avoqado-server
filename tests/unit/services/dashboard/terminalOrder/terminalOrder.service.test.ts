@@ -328,7 +328,7 @@ describe('markShipped', () => {
   })
 
   // hz:7ec64f51:D8 — el dueño recibe la guía, y quien lo marca sabe si el correo salió.
-  describe('correo «Tu terminal va en camino»', () => {
+  describe('correo «Tu pedido va en camino»', () => {
     const enviado = { id: 'o', venueId: 'v1', orderNumber: 'TPV-1', fulfillmentStatus: 'SHIPPED', trackingNumber: 'T1', carrier: 'DHL' }
     const marcar = () => markShipped({ orderId: 'o', trackingNumber: 'T1', carrier: 'DHL' })
 
