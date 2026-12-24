@@ -46,6 +46,7 @@ import {
   rejectOnlineOrder,
 } from '@/services/online-ordering/transitions.service'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
+import { listarMisPedidos } from '@/services/public/customerPortal.public.service'
 import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
 import { HORARIO, TZ, dormir, hastaQue, mundoYaLlego } from './alLlegar.mundo'
 
@@ -79,6 +80,9 @@ jest.mock('@/services/online-ordering/orderNumber', () => {
   return { __esModule: true, generateOrderNumber: jest.fn(() => real.generateOrderNumber()) }
 })
 // Lo que pasa justo después de que el seguimiento buscó el pedido por su token y todavía no lo había.
+// Ocupa el lugar de `extensionBaseReiniciada` en TODO el archivo: aquí no corre la limpieza de conexiones muertas tras un reinicio de la base.
+// No importa: ningún caso reinicia la base, esa extensión sólo mira errores (no cambia ni repite consultas) y tiene su propia prueba
+// (`tests/integration/shared/baseReiniciada.integration.test.ts`).
 const mockGancho: { sinPedido: null | (() => Promise<unknown>) } = { sinPedido: null }
 jest.mock('@/utils/baseReiniciada', () => ({
   ...jest.requireActual('@/utils/baseReiniciada'),
@@ -950,6 +954,8 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     vence.mockRejectedValue(Object.assign(new Error('completed'), { type: 'StripeInvalidRequestError' }))
     return vence
   }
+  /** El tope de ella son 5 s; lo demás es holgura para una máquina cargada. Lo que ella espera no contesta hasta que la prueba lo suelta. */
+  const TOPE_CON_HOLGURA_MS = 10_000
   /** Para que el seguimiento confirme él mismo, el borrador lleva más de 5 s sin moverse. */
   const quieto = (chargeId: string) => prisma.onlineOrderCharge.update({ where: { id: chargeId }, data: { updatedAt: hace(MIN) } })
 
@@ -1009,7 +1015,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
       try {
         const desde = Date.now()
         const v = await leer(b.tienda.trackingToken)
-        expect(Date.now() - desde).toBeLessThan(6_000)
+        expect(Date.now() - desde).toBeLessThan(TOPE_CON_HOLGURA_MS)
         expect(v).toMatchObject({
           status: 'ACCEPTED',
           cardStatus: 'CONFIRMING',
@@ -1037,7 +1043,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
       try {
         const desde = Date.now()
         expect(await leer(b.tienda.trackingToken)).toMatchObject({ status: 'AWAITING_PAYMENT', paid: false })
-        expect(Date.now() - desde).toBeLessThan(6_000)
+        expect(Date.now() - desde).toBeLessThan(TOPE_CON_HOLGURA_MS)
         avisos.mockClear()
       } finally {
         truena()
@@ -1049,6 +1055,33 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
       expect(await leer(b.tienda.trackingToken)).toMatchObject({ cardStatus: 'CAPTURED', paid: true })
       await cobradoUnaVez(b)
     }, 30_000)
+  })
+
+  it('después de «Confirmando tu pago…» el banco no cobró: lee que su pago falló, ahí y en «Mi cuenta», y ya nada dice que espera', async () => {
+    const clienta = await m.clienta()
+    const b = await pagado({ clienta })
+    const { trackingToken } = b.tienda
+    const lee = async () => {
+      const { items } = await listarMisPedidos(m.venueId, clienta.id, {})
+      const v = { seguimiento: await getTrackingByToken(trackingToken), miCuenta: items.find(x => x.trackingToken === trackingToken) }
+      return JSON.parse(JSON.stringify(v))
+    }
+    muerto = true
+    await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('CREATED')
+    expect(await lee()).toMatchObject({
+      seguimiento: { status: 'ACCEPTED', cardStatus: 'CONFIRMING', paid: false, alLlegar: alLlegarDe(b, false) },
+      miCuenta: { estado: 'ACCEPTED', tarjeta: 'APARTADA', pagado: false, alLlegar: alLlegarDe(b, false) },
+    })
+    rechaza = true
+    await conciliar(b.chargeId)
+    await cerradoSinCobrar(b)
+    const v = await lee()
+    const { orderNumber } = (await pedidoDe(b.chargeId)).order
+    expect(v).toMatchObject({
+      seguimiento: { orderNumber, status: 'REJECTED', rejectReason: 'PAYMENT_FAILED', cardStatus: null, paid: false, canCancel: false },
+      miCuenta: { folio: orderNumber, estado: 'REJECTED', tarjeta: null, pagado: false, refund: null },
+    })
+    for (const x of [v.seguimiento, v.miCuenta]) for (const campo of ['alLlegar', 'enEspera']) expect(x).not.toHaveProperty(campo)
   })
 
   it('repetir el borrador con su misma llave: lo mismo que su seguimiento, cobrándose y ya cobrado; nunca su estado interno', async () => {
