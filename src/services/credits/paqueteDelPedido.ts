@@ -202,6 +202,18 @@ export async function gastarPaqueteEnTx(
 }
 
 /**
+ * Los movimientos de una cuenta: los suyos y los del pedido guardado del que nació. El guardado se lee aparte y no con un `OR` a través de la
+ * relación: ése no usa índices y recorría todos los guardados en cada folio que se cancela, o que la caja mueve con la cuenta bloqueada.
+ */
+export async function movimientosDeLaCuenta(
+  db: Pick<Prisma.TransactionClient, 'onlineOrderGuardado'>,
+  orderId: string,
+): Promise<Prisma.CreditTransactionWhereInput> {
+  const guardado = await db.onlineOrderGuardado.findUnique({ where: { orderId }, select: { id: true } })
+  return guardado ? { OR: [{ orderId }, { guardadoId: guardado.id }] } : { orderId }
+}
+
+/**
  * Regresa lo que gastó ese pedido y todavía no ha regresado; devuelve cuántas unidades. Con `orderId` encuentra también lo que gastó el pedido
  * guardado del que nació la cuenta. Repetirlo no hace nada: se regresa el NETO, vuelto a leer bajo candado. `porque` termina el motivo del
  * historial: uno ya pagado que no se entregó y se devolvió completo también regresa su crédito. El folio de una cuenta, si no viene, se lee
@@ -215,12 +227,7 @@ export async function regresarPaqueteEnTx(
   ),
 ): Promise<number> {
   const { venueId, porque = 'no se pagó' } = i
-  let origen: Prisma.CreditTransactionWhereInput
-  if ('orderId' in i) {
-    // Aparte y no con un `OR` a través de la relación: ése no usa índices y recorría todos los guardados en cada folio que se cancela.
-    const guardado = await tx.onlineOrderGuardado.findUnique({ where: { orderId: i.orderId }, select: { id: true } })
-    origen = guardado ? { OR: [{ orderId: i.orderId }, { guardadoId: guardado.id }] } : { orderId: i.orderId }
-  } else origen = { guardadoId: i.guardadoId }
+  const origen = 'orderId' in i ? await movimientosDeLaCuenta(tx, i.orderId) : { guardadoId: i.guardadoId }
   const pendientes = () =>
     tx.creditTransaction.groupBy({
       by: ['creditItemBalanceId', 'creditPackPurchaseId', 'orderId', 'guardadoId'],

@@ -84,6 +84,7 @@ describe('lineBlockReason', () => {
     soldByWeight: false,
     remainingQtyOrder: 1,
     serialized: false,
+    pagadoConPaquete: false,
     ...over,
   })
 
@@ -106,6 +107,9 @@ describe('lineBlockReason', () => {
   })
 
   it('blocks a sold-by-weight line as SOLD_BY_WEIGHT', () => expect(lineBlockReason(line({ soldByWeight: true }))).toBe('SOLD_BY_WEIGHT'))
+
+  it('🔴 hz:a5bfc2b4:D1: blocks what a credit pack paid for as NOTHING_LEFT_TO_REFUND', () =>
+    expect(lineBlockReason(line({ pagadoConPaquete: true }))).toBe('NOTHING_LEFT_TO_REFUND'))
 
   it('blocks a line with nothing left by order as ALREADY_RETURNED', () =>
     expect(lineBlockReason(line({ remainingQtyOrder: 0 }))).toBe('ALREADY_RETURNED'))

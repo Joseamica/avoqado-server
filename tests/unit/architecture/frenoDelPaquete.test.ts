@@ -2,12 +2,15 @@
  * hz:a5bfc2b4:D1, regla 12: un pedido en línea con algo pagado con el paquete se cobra o se cancela completo. El freno vive dentro de
  * `assertCardOrderMoneyFrozenInTx`, que ya llaman todos los que cambian una cuenta; quien sólo rebaja o sube el total lo dice con
  * `soloRebaja`. Aquí está escrito a mano quién lo dice y por qué: una llamada nueva, o una que cambie de lado, se decide y se anota.
+ * Y también quién cambia una cuenta SIN llamarla (`NO_LA_LLAMAN`): un escritor nuevo que la olvide no puede pasar callado. Quiénes son los
+ * escritores lo dice `cuentaAnuladaNoSeEdita.reviewed.json`, y su propia guardia obliga a anotar ahí al nuevo.
  *
  * `soloRebaja` sólo si no toca renglones, cantidades ni a qué cuenta pertenecen. Una cortesía se queda frenada. En la duda, frenada.
  */
 import fs from 'fs'
 import path from 'path'
 import ts from 'typescript'
+import escritores from './cuentaAnuladaNoSeEdita.reviewed.json'
 
 const SRC = path.join(__dirname, '../../../src')
 const GUARDA = 'assertCardOrderMoneyFrozenInTx'
@@ -61,6 +64,38 @@ const FRENADAS: Record<string, number> = {
   'services/mobile/order.mobile.service.ts#mergeOrdersInTransaction': 2,
 }
 
+/** Cambian una cuenta y no llaman a la guarda: función → por qué no hace falta. Si toca renglones, no va aquí: llama a la guarda. */
+const NO_LA_LLAMAN: Record<string, string> = {
+  // La llama quien les toma la cuenta.
+  'services/dashboard/discountEngine.service.ts#applyAutomaticDiscounts': 'pasa por `lockDiscountOrder`',
+  'services/dashboard/discountEngine.service.ts#removeDiscountFromOrder': 'pasa por `lockDiscountOrder`',
+  'services/mobile/service-charge.mobile.service.ts#applyServiceChargeInTransaction': 'pasa por `requireOpenOrder`',
+  'services/mobile/service-charge.mobile.service.ts#removeServiceChargeInTransaction': 'pasa por `requireOpenOrder`',
+  'services/wallet/redeemStampReward.service.ts#canjearPremioEnTx': 'pasa por `leerElCanjeEnTx`',
+  'services/wallet/redeemStampReward.service.ts#calcularElCanjeEnTx': 'pasa por `leerElCanjeEnTx`',
+  'services/wallet/redeemStampReward.service.ts#simularCanjeEnTx': 'pasa por `leerElCanjeEnTx`, y deshace lo que escribe',
+  // Sólo el cliente o los datos de la cuenta.
+  'services/mobile/order.mobile.service.ts#attachCustomerToOrder': 'liga un cliente; a lo más quita el descuento del anterior',
+  'services/tpv/fastPaymentCustomer.ts#linkCustomerToExistingOrder': 'liga un cliente',
+  'services/tpv/order.tpv.service.ts#leerVentaBajoCandado': 'sólo lee la venta, para ligar o quitar un cliente',
+  'services/tpv/order.tpv.service.ts#addCustomerToOrder': 'liga un cliente; a lo más quita el descuento del anterior',
+  'services/tpv/order.tpv.service.ts#createAndAddCustomerToOrder': 'liga un cliente; a lo más quita el descuento del anterior',
+  'services/tpv/order.tpv.service.ts#removeCustomerFromOrder': 'quita un cliente y, a lo más, su descuento',
+  'services/tpv/order.tpv.service.ts#updateGuestInfo': 'comensales, nombre y notas',
+  'services/dashboard/order.dashboard.service.ts#updateOrder':
+    'la ficha del panel: estado, cliente, mesero, fecha, folio y tipo; el dinero que le manden lo ignora',
+  'services/fiscal/confirmarContratoDePrecio.service.ts#confirmarContratoIvaIncluido': 'dice que los precios ya traían el IVA',
+  // Sólo el total, o ni eso.
+  'services/mobile/service-charge.mobile.service.ts#syncAutomaticServiceCharges': 'el cobro por servicio que se pone solo',
+  'services/dashboard/coupon.dashboard.service.ts#recordCouponRedemption': 'anota el uso de un cupón; no escribe la cuenta',
+  // Nunca es la cuenta de un pedido en línea, o la regresa como está.
+  'services/tpv/table.tpv.service.ts#assignTable': 'abre una cuenta nueva, o regresa la que ya está en la mesa sin tocarla',
+  'services/mobile/areaTicket.mobile.service.ts#addAreaTicketItems':
+    'un vale de área: se busca por su código, que un pedido en línea no tiene',
+  'services/mobile/areaTicket.mobile.service.ts#claimAreaTicket':
+    'un vale de área: se busca por su código, que un pedido en línea no tiene',
+}
+
 function archivosTs(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
     const p = path.join(dir, e.name)
@@ -97,6 +132,13 @@ describe('Guardia: quién mueve una cuenta con algo pagado con paquete', () => {
 
   it('🔴 todas las demás se quedan frenadas', () => {
     expect(cuenta(todas.filter(l => !l.opciones.includes('soloRebaja: true')).map(l => l.donde))).toEqual(FRENADAS)
+  })
+
+  it('🔴 quien cambia una cuenta la llama, o está anotado por qué no', () => {
+    const editores = Object.entries(escritores)
+      .filter(([, { clase }]) => clase === 'EDITOR' || clase === 'EDITOR_TOPOLOGICO')
+      .map(([quien]) => quien)
+    expect(editores.filter(quien => !SOLO_REBAJAN[quien] && !FRENADAS[quien]).sort()).toEqual(Object.keys(NO_LA_LLAMAN).sort())
   })
 
   it('el lector distingue las dos formas y dice en qué función están', () => {

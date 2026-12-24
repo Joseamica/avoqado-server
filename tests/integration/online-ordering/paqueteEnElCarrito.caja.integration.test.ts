@@ -62,6 +62,8 @@ import { moduleService } from '@/services/modules/module.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { assertCardOrderMoneyFrozenInTx } from '@/services/online-ordering/card/guards'
+import { createExchange } from '@/services/exchanges/exchange.service'
+import { exchangeDetailFields } from '@/services/exchanges/exchangeDetail'
 import { applyPromotionToOrder, removePromotionFromOrder } from '@/services/promotions/promotion.service'
 import {
   applyAutomaticDiscounts,
@@ -200,7 +202,7 @@ describe('Créditos en el carrito: en la caja (integración, base real)', () => 
       r => (typeof r === 'string' ? r : 'OK'),
       (e: { statusCode?: number; code?: string; message: string }) => `${e.statusCode} ${e.code}: ${e.message}`,
     )
-  const RECHAZO = `409 ${CODIGO}: ${TEXTO}`
+  const RECHAZO = `400 ${CODIGO}: ${TEXTO}`
   const enLaCola = async (type: SyncIntentInput['type'], payload: Record<string, unknown>, id: string = randomUUID()) => {
     const [ack] = await processIntents({
       venueId: m.venueId,
@@ -213,7 +215,7 @@ describe('Créditos en el carrito: en la caja (integración, base real)', () => 
   }
   const porLaCola = async (type: SyncIntentInput['type'], payload: Record<string, unknown>) => {
     const ack = await enLaCola(type, payload)
-    return ack.status === 'REJECTED' ? `409 ${ack.errorCode}: ${ack.message}` : ack.status
+    return ack.status === 'REJECTED' ? `400 ${ack.errorCode}: ${ack.message}` : ack.status
   }
   /** Todo lo que cualquiera de esos caminos podría mover en el negocio. */
   const foto = async () => {
@@ -451,7 +453,7 @@ describe('Créditos en el carrito: en la caja (integración, base real)', () => 
   ]
 
   describe.each(FRENADOS)('%s', (_nombre, corre) => {
-    it('🔴 con algo del paquete: 409 con su texto y nada cambia', async () => {
+    it('🔴 con algo del paquete: 400 con su texto y nada cambia', async () => {
       const c = await cubierto()
       const antes = await foto()
       expect(await desenlace(corre(c))).toBe(RECHAZO)
@@ -626,6 +628,59 @@ describe('Créditos en el carrito: en la caja (integración, base real)', () => 
     const primero = await enLaCola('ADD_ITEMS', payload, id)
     expect(primero).toMatchObject({ status: 'REJECTED', errorCode: CODIGO, message: TEXTO })
     expect(await enLaCola('ADD_ITEMS', payload, id)).toMatchObject({ status: 'REJECTED', errorCode: CODIGO, message: TEXTO })
+  })
+
+  it('🔴 «Cambio» en la venta ya cobrada: lo del paquete no se cambia; lo demás, como siempre', async () => {
+    await prisma.venueSettings.upsert({
+      where: { venueId: m.venueId },
+      create: { venueId: m.venueId, exchangesEnabled: true },
+      update: { exchangesEnabled: true },
+    })
+    // Dos shakes iguales, uno con el paquete: son dos renglones del mismo producto y sólo uno se cambia.
+    await compra(10)
+    await pedir([{ productId: shake, quantity: 2, conPaquete: 1 }, unJugo()], '175.00')
+    const { orderId, jugo: elJugo } = await suCaso()
+    await payCashOrder(m.venueId, orderId, { amount: 17_500, tip: 0, staffId: m.staffId, idempotencyKey: randomUUID() })
+    const { items } = await cuenta(orderId)
+    const elCubierto = items.find(i => i.productId === shake && Number(i.unitPrice) === 0)!.id
+    const elPagado = items.find(i => i.productId === shake && Number(i.unitPrice) === 95)!.id
+    const { id: originalPaymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId }, select: { id: true } })
+
+    const { fields, itemExtras } = await exchangeDetailFields(prisma, m.venueId, originalPaymentId)
+    expect(fields).toMatchObject({ exchangeable: true, notExchangeableReason: null })
+    expect([elCubierto, elPagado, elJugo!].map(id => itemExtras.get(id)!.notExchangeableReason)).toEqual([
+      'NOTHING_LEFT_TO_REFUND',
+      null,
+      null,
+    ])
+
+    /** Por otro del mismo producto: parejo, así que hoy entraría sin cobrar nada. */
+    const cambia = async (...renglones: string[]) => {
+      const { items: suyos } = await cuenta(orderId)
+      return createExchange({
+        venueId: m.venueId,
+        actorStaffId: m.staffId!,
+        body: {
+          idempotencyKey: randomUUID(),
+          originalPaymentId,
+          returned: renglones.map(orderItemId => ({ orderItemId, quantity: 1, restock: false, reason: 'TASTE' as const })),
+          taken: renglones.map(id => ({ productId: suyos.find(i => i.id === id)!.productId!, quantity: 1 })),
+          settlement: { kind: 'EVEN', method: null, expectedDifferenceCents: 0 },
+          staffId: m.staffId!,
+          deviceId: 'caja-itest',
+          createdAtLocal: new Date().toISOString(),
+        },
+      })
+    }
+    const antes = [await foto(), await prisma.exchange.count({ where: { venueId: m.venueId } })]
+    for (const renglones of [[elCubierto], [elJugo!, elCubierto]])
+      await expect(cambia(...renglones)).rejects.toMatchObject({
+        statusCode: 422,
+        code: 'EXCHANGE_ITEM_NOT_RETURNABLE',
+        details: { orderItemId: elCubierto, reason: 'NOTHING_LEFT_TO_REFUND' },
+      })
+    expect([await foto(), await prisma.exchange.count({ where: { venueId: m.venueId } })]).toEqual(antes)
+    expect((await cambia(elPagado, elJugo!)).exchange.status).toBe('COMPLETED')
   })
 
   it('🔴 una cuenta normal de la caja no hace ninguna consulta más: sólo la de siempre', async () => {

@@ -7,7 +7,9 @@
  */
 import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, type Prisma } from '@prisma/client'
 import logger from '@/config/logger'
-import { ConflictError } from '@/errors/AppError'
+import { BadRequestError, ConflictError } from '@/errors/AppError'
+import { movimientosDeLaCuenta } from '@/services/credits/paqueteDelPedido'
+import { esVentaCerrada } from '@/services/shared/orderBalance'
 
 type Db = Pick<Prisma.TransactionClient, 'onlineOrder' | 'payment'>
 
@@ -68,7 +70,7 @@ export const MENSAJE_PAGADO_CON_PAQUETE = 'Este pedido trae algo pagado con paqu
  * Cambiar el dinero de la cuenta (renglones, descuentos, cortesías, cargos, dividir, juntar) de un pedido de tarjeta sin cobrar ⇒
  * 409: el cargo apartado es por un total fijo. Ya cobrado (`CAPTURED`) la cuenta está PAID y mandan las reglas de hoy.
  *
- * hz:a5bfc2b4:D1: y mover los renglones (o regalarlos) de un pedido sin pagar que trae algo pagado con el paquete ⇒ 409: el crédito ya
+ * hz:a5bfc2b4:D1: y mover los renglones (o regalarlos) de un pedido sin pagar que trae algo pagado con el paquete ⇒ 400: el crédito ya
  * se gastó por ESE pedido. `soloRebaja` = quien llama sólo mueve el total (descuento, puntos, premio, cobro por servicio, mesa); cada
  * uno está anotado con su razón en `frenoDelPaquete.test.ts`.
  *
@@ -76,7 +78,7 @@ export const MENSAJE_PAGADO_CON_PAQUETE = 'Este pedido trae algo pagado con paqu
  * las cuentas de la caja, que aquí sólo hacen una lectura.
  */
 export async function assertCardOrderMoneyFrozenInTx(
-  db: Pick<Prisma.TransactionClient, 'onlineOrder' | 'creditTransaction'>,
+  db: Pick<Prisma.TransactionClient, 'onlineOrder' | 'onlineOrderGuardado' | 'creditTransaction'>,
   { venueId, orderId }: { venueId: string; orderId: string },
   opciones: { soloRebaja?: true } = {},
 ): Promise<boolean> {
@@ -88,17 +90,18 @@ export async function assertCardOrderMoneyFrozenInTx(
   if (pedido.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE && pedido.charge?.status !== OnlineOrderChargeStatus.CAPTURED) {
     throw new ConflictError('Este pedido se pagó con tarjeta en línea por un total fijo; no se puede modificar.', ONLINE_ORDER_PAID_BY_CARD)
   }
-  if (opciones.soloRebaja || pedido.order.paymentStatus === 'PAID') return true
+  if (opciones.soloRebaja || esVentaCerrada(pedido.order.paymentStatus)) return true
   // Lo gastado menos lo que ya regresó, por la cuenta o por el pedido que esperó guardado. Un `REFUND` en negativo no es de aquí: es la
   // devolución de un paquete COMPRADO en este pedido.
   const { _sum } = await db.creditTransaction.aggregate({
     _sum: { quantity: true },
     where: {
       venueId,
-      AND: [{ OR: [{ orderId }, { guardado: { orderId } }] }, { OR: [{ type: 'REDEEM' }, { type: 'REFUND', quantity: { gt: 0 } }] }],
+      AND: [await movimientosDeLaCuenta(db, orderId), { OR: [{ type: 'REDEEM' }, { type: 'REFUND', quantity: { gt: 0 } }] }],
     },
   })
-  if ((_sum.quantity ?? 0) < 0) throw new ConflictError(MENSAJE_PAGADO_CON_PAQUETE, ONLINE_ORDER_PAID_WITH_PACK)
+  // 400 y no 409: la TPV cambia el texto de todo 409 por «La cuenta fue modificada por otra terminal.», y el mesero reintentaría en vano.
+  if ((_sum.quantity ?? 0) < 0) throw new BadRequestError(MENSAJE_PAGADO_CON_PAQUETE, ONLINE_ORDER_PAID_WITH_PACK)
   return true
 }
 
