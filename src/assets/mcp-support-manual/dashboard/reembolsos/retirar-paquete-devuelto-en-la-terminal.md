@@ -9,7 +9,7 @@ requiredPermissions:
   - orders:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
+sourceRef: 0171663fb58189c1e215345361e27713fc1a869d
 browserTested: 2026-12-15
 keywords:
   - paquete sin respaldo
@@ -38,7 +38,7 @@ Para abrir la venta hace falta «Ver pedidos»; si no ves *Historial de ventas*,
 
 1. En la terminal, devuelve el cobro con la tarjeta de la clienta presente (el panel no puede mover ese dinero).
 2. En el panel, abre la venta en *Ventas* › *Historial de ventas*. Arriba sale «Paquete sin respaldo · folio …» o el aviso «Se devolvieron $… en la terminal en un folio con paquete: si fue del paquete, retíralo».
-3. Junto al paquete toca *Retirar el paquete* (también está en su renglón) y confirma: «Se retiran las N clases de «…» y no se devuelve dinero».
+3. Junto al paquete toca *Retirar el paquete* (también está en su renglón) y confirma: «Se retiran las N clases de «…» y no se devuelve dinero» (dice «créditos» si el paquete trae algo que no es clase, como citas).
 4. Si sale «Se retiró el paquete», ya quedó; el caso se cierra solo. Si fue un aviso, toca *Entendido* para quitarlo.
 5. Si el negocio decide dejarle sus clases a la clienta, en el caso toca *El negocio absorbe $…* y confirma «El paquete se queda con sus N clases».
 
@@ -54,7 +54,7 @@ Para abrir la venta hace falta «Ver pedidos»; si no ves *Historial de ventas*,
 
 - «El faltante cambió: revisa los números.»: otra persona o una devolución tardía cambió el caso. Mira los números nuevos antes de tocar otra vez. Por lo mismo, si el caso cambia mientras confirmas, la ventana se cierra sola y no se hace nada.
 - «Este folio ya no tiene faltante»: al tocar desde el caso, no se retiró ni se absorbió nada, porque el folio ya recuperó el dinero u otra persona ya lo resolvió. Si había clases sin entregar por falta de dinero, se entregan en ese mismo toque. Lo mismo pasa con otro paquete retenido si al retirar éste ya alcanza el dinero.
-- «La clienta acaba de usar una clase: revisa el importe.»: sus clases cambiaron; revisa cuántas le quedan y vuelve a intentar.
+- «La clienta acaba de usar el paquete: revisa el importe.»: sus clases cambiaron; revisa cuántas le quedan y vuelve a intentar.
 - Si Soporte de Avoqado te dice «Este caso se resuelve en el folio del negocio», es aquí: el caso no se cierra desde otro lado, lo resuelve el negocio en esta venta.
 - Si la terminal ya no deja devolver (pasó el corte), devuélvelo a saldo a favor desde *Devolver paquete* o pide la devolución a Soporte del procesador y anótala con la guía de registrar una devolución hecha por fuera.
 - Si ya anotaste la devolución con *Ya se devolvió por fuera*, no la repitas: el paquete ya quedó retirado.

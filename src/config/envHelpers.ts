@@ -25,3 +25,10 @@
  */
 export const dropEmptyValues = (source: Record<string, string | undefined>): Record<string, string | undefined> =>
   Object.fromEntries(Object.entries(source).filter(([, value]) => value !== ''))
+
+/** `YYYY-MM-DD` de un día que existe, o `null` («2027-02-30» no existe). Pura: quien la usa decide qué hacer con el `null`. */
+export function fechaDeCalendario(valor: string): string | null {
+  const v = valor.trim()
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00.000Z`) : null
+  return fecha && !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === v ? v : null
+}
