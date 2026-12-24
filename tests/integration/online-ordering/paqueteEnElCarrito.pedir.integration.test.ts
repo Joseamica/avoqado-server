@@ -41,6 +41,10 @@ import { Prisma } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.routes'
+import { BadRequestError } from '@/errors/AppError'
+import * as gasto from '@/services/credits/paqueteDelPedido'
+import * as cocina from '@/services/kds/kitchenDisplayStations'
+import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
 import { yaLlego } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
@@ -199,8 +203,14 @@ describe('Créditos en el carrito: pedir (integración, base real)', () => {
     salidaVista: a(SALE).toISOString(),
   })
   const suGuardado = () => prisma.onlineOrderGuardado.findFirstOrThrow({ where: { venueId: m.venueId, customerId: ana.id } })
-  const llega = async () =>
-    yaLlego({ venueId: m.venueId, guardadoId: (await suGuardado()).id, staffId: m.staffId!, now: new Date(a(SALE).getTime() - 5 * 60_000) })
+  const llega = async (acepta: Pick<Parameters<typeof yaLlego>[0], 'totalAceptado' | 'quitarBeneficios'> = {}) =>
+    yaLlego({
+      venueId: m.venueId,
+      guardadoId: (await suGuardado()).id,
+      staffId: m.staffId!,
+      now: new Date(a(SALE).getTime() - 5 * 60_000),
+      ...acepta,
+    })
 
   beforeAll(async () => {
     await m.ponerTienda()
@@ -334,7 +344,9 @@ describe('Créditos en el carrito: pedir (integración, base real)', () => {
 
     it('todo cubierto y sin extras en «Nadie»: nace pagado y por entregar, sin nada por cobrar', async () => {
       const { balanceId } = await compra(1)
+      const marca = jest.spyOn(cocina, 'debeMarcarCocina').mockResolvedValueOnce(true)
       const r = await entro(pedir([{ productId: shake, quantity: 1, conPaquete: 1 }], '0.00'))
+      marca.mockRestore()
       expect(r).toMatchObject({ total: '0.00', status: 'ACCEPTED' })
       expect(await suCuenta()).toMatchObject({
         total: 0,
@@ -343,6 +355,12 @@ describe('Créditos en el carrito: pedir (integración, base real)', () => {
         onlineOrder: { status: 'ACCEPTED' },
       })
       expect(await saldo(balanceId)).toBe(0)
+      // Pagado sin cobro, pero se prepara y descuenta su inventario como cualquier venta.
+      const { id } = await suCuenta()
+      expect(await prisma.payment.count({ where: { orderId: id } })).toBe(0)
+      expect(await prisma.inventoryPosting.count({ where: { venueId: m.venueId, sourceId: id, effectKind: 'SALE' } })).toBe(1)
+      expect((await prisma.order.findUniqueOrThrow({ where: { id }, select: { kitchenPendingAt: true } })).kitchenPendingAt).not.toBeNull()
+      expect(armarComandasTrasCommit).toHaveBeenCalledWith(m.venueId, id, 'ROUND')
     })
 
     it('🔴 una tienda sólo de tarjeta: en $0 entra y espera a que lo acepten; con algo por pagar, el rechazo de siempre y nada gastado', async () => {
@@ -390,7 +408,7 @@ describe('Créditos en el carrito: pedir (integración, base real)', () => {
       expect(await prisma.stampReward.findUnique({ where: { id: premioId } })).toMatchObject({ status: 'REDEEMED' })
     })
 
-    it('🔴 dos pedidos suyos a la vez con el mismo premio: ninguno se traba, uno entra y el otro no gasta nada', async () => {
+    it('🔴 dos pedidos suyos a la vez con el mismo premio: el segundo no gasta su crédito', async () => {
       const { balanceId } = await compra(10)
       const premioId = await premio()
       const items = [conProteina(2, { conPaquete: 1 })]
@@ -575,6 +593,16 @@ describe('Créditos en el carrito: pedir (integración, base real)', () => {
       }
     })
 
+    it('🔴 un rechazo definitivo en el gasto no deja un guardado sin pagar: «Ya llegó» lo entregaría gratis', async () => {
+      const { balanceId } = await compra(1)
+      const falla = jest.spyOn(gasto, 'gastarPaqueteEnTx').mockRejectedValueOnce(new BadRequestError('Definitivo'))
+      const no = await pedir([conProteina(1, { conPaquete: 1 })], '20.00', await paraSuSalida())
+      expect(falla).toHaveBeenCalledTimes(1)
+      falla.mockRestore()
+      expect(no.status).toBe(400)
+      expect([await rastro(), await saldo(balanceId)]).toEqual([[0, 0, 0], 1])
+    })
+
     it.each<[string, (c: { purchaseId: string; balanceId: string }) => Promise<unknown>]>([
       [
         'vencido',
@@ -614,6 +642,26 @@ describe('Créditos en el carrito: pedir (integración, base real)', () => {
       expect(r.orderId).toBeTruthy()
       expect(await cuenta(r.orderId!)).toMatchObject({ total: 0, status: 'COMPLETED', paymentStatus: 'PAID' })
       expect(await rastro()).toEqual([1, 1, 1])
+    })
+
+    it('🔴 perdió su premio antes de llegar: la caja avisa y, al aceptar, nace con lo del paquete en $0 y sin otro gasto', async () => {
+      const { balanceId } = await compra(10)
+      const premioId = await premio()
+      await entro(pedir([conProteina(2, { conPaquete: 1 })], '40.00', { ...(await paraSuSalida()), beneficios: { premioId } }))
+      await prisma.stampReward.update({ where: { id: premioId }, data: { status: 'REDEEMED', redeemedAt: new Date() } })
+      expect(await llega()).toMatchObject({ outcome: 'CAMBIO_DE_TOTAL', antes: '40.00', ahora: '135.00', quitar: ['PREMIO'] })
+      expect(await rastro()).toEqual([0, 1, 1])
+
+      const r = await llega({ quitarBeneficios: ['PREMIO'], totalAceptado: '135.00' })
+      expect(r).toMatchObject({ outcome: 'OK' })
+      const { total, items } = await cuenta(r.orderId!)
+      expect(total).toBe(135)
+      expect(items).toEqual([
+        { sequence: 0, quantity: 1, unitPrice: 95, total: 115, notes: null },
+        { sequence: 0, quantity: 1, unitPrice: 0, total: 20, notes: 'Pagado con paquete' },
+      ])
+      expect((await movimientos()).map(x => x.type)).toEqual(['REDEEM'])
+      expect(await saldo(balanceId)).toBe(9)
     })
 
     it('🔴 subió el extra: la caja pide confirmar $25, no el precio completo', async () => {

@@ -529,7 +529,7 @@ export interface CuentaDelPedido {
 }
 
 /** Lo que su paquete paga de cada renglón: lo que se gasta. */
-const porCubrir = (lines: Array<{ lineIndex?: number; productId: string; conPaquete?: number }>): RenglonPorCubrir[] =>
+export const porCubrir = (lines: Array<{ lineIndex?: number; productId: string; conPaquete?: number }>): RenglonPorCubrir[] =>
   lines.flatMap((l, i) => (l.conPaquete ? [{ lineIndex: l.lineIndex ?? i, productId: l.productId, unidades: l.conPaquete }] : []))
 
 /**
@@ -1024,11 +1024,12 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
    * Pedir sin caja prendida (§3.3): la rama nocturna, ya con los candados de la llave y de admisión. Reloj y ajustes leídos OTRA vez
    * (la fila con `FOR SHARE`: un `/pause` o un `PUT /settings` confirmado mientras se esperaba el candado se ve aquí y gana), la
    * admisión otra vez, los topes de guardados vivos y un folio libre. Un cambio es un rechazo definitivo: lo guarda quien llama. Lo
-   * último es la escritura del guardado (nada definitivo la sigue). Sin cuenta, sin cargo y sin canje: los beneficios se aplican al llegar.
-   * Lo cubierto con su paquete sí se gasta aquí (hz:a5bfc2b4:D1): si ya no alcanza, `PaqueteNoAlcanza` se lleva también el guardado.
+   * último es la escritura del guardado: aquí nada la sigue, porque un rechazo después de ella se confirmaría con el guardado vivo. Sin
+   * cuenta, sin cargo y sin canje: los beneficios se aplican al llegar. Lo cubierto con su paquete lo gasta quien llama, ya fuera de ese
+   * `try` (hz:a5bfc2b4:D1).
    * Con `salidaCodigo`, lo mismo con la admisión de la salida (`tomarSalida`), que trae su propio tope: el de la barra.
    */
-  const guardarEnTx = async (tx: TxConReintento): Promise<GuardadoCreado> => {
+  const guardarEnTx = async (tx: TxConReintento): Promise<{ id: string; ahora: Date; creado: GuardadoCreado }> => {
     // Paquete en el folio (hz:433063d4:D18): un pedido con paquete nunca se guarda para después (su escritor también lo exige).
     if (traePaquete(input.items)) throw errorDePaquete('PACK_NOT_FOR_LATER')
     const alEscribir = reloj()
@@ -1062,15 +1063,8 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       abrimos: ventana.abrimos,
       salidaDeReservaId: salida?.reservaDeHoyId ?? null,
     })
-    await gastarPaqueteEnTx(tx, {
-      venueId: input.venueId,
-      customerId,
-      origen: { guardadoId: guardado.id },
-      folio: guardado.folio,
-      renglones: porCubrir(quote.lines),
-      ahora: alEscribir,
-    })
-    return guardadoComoResultado(salida ? { ...guardado, valeHasta: salida.cierre } : guardado, false)
+    const creado = guardadoComoResultado(salida ? { ...guardado, valeHasta: salida.cierre } : guardado, false)
+    return { id: guardado.id, ahora: alEscribir, creado }
   }
   /** Un guardado normal: la ventana que vio y el tope «al llegar», que comparte con la tarjeta (`alLlegar/tope.ts`). */
   const admitirDeHoy = async (tx: Prisma.TransactionClient, config: OnlineOrderingConfig, alEscribir: Date) => {
@@ -1225,17 +1219,35 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
         const before = await decidedBefore(tx)
         if (before) return { r: before }
 
+        // 6. R4: la admisión se serializa por negocio. Dentro del candado se repiten la repetición, los topes y el folio:
+        //    dos pedidos simultáneos no pasan juntos un tope ni toman el mismo folio. Sin Redis ni tabla de candados.
+        await lockAdmission(tx, input.venueId)
+        // Pedir sin caja prendida: la rama nocturna se separa AQUÍ, donde hoy siguen los topes de «Mi equipo», `admitFolio`, la segunda
+        // revisión de horario y el escritor de la cuenta (Codex r9 R9-01, r10): en su lugar guarda el pedido tal como llegó.
+        if (alLlegar) {
+          let guardado: Awaited<ReturnType<typeof guardarEnTx>>
+          try {
+            guardado = await guardarEnTx(tx)
+          } catch (error) {
+            if (!isDefinitiveRejection(error)) throw error
+            return saveRejection(tx, error)
+          }
+          // El gasto, fuera del `try` como en la cuenta normal (hz:a5bfc2b4:D1): cualquier error suyo revierte también el guardado.
+          await gastarPaqueteEnTx(tx, {
+            venueId: input.venueId,
+            customerId,
+            origen: { guardadoId: guardado.id },
+            folio: guardado.creado.orderNumber,
+            renglones: porCubrir(quote.lines),
+            ahora: guardado.ahora,
+          })
+          return { r: guardado.creado }
+        }
+
         let orderNumber: string
         try {
           // Sólo lecturas y candados. La primera escritura (la cuenta) va fuera de este bloque: un rechazo guardado nunca confirma
           // un pedido a medias.
-          // 6. R4: la admisión se serializa por negocio. Dentro del candado se repiten la repetición, los topes y el folio:
-          //    dos pedidos simultáneos no pasan juntos un tope ni toman el mismo folio. Sin Redis ni tabla de candados.
-          await lockAdmission(tx, input.venueId)
-          // Pedir sin caja prendida: la rama nocturna se separa AQUÍ, donde hoy siguen los topes de «Mi equipo», `admitFolio`, la segunda
-          // revisión de horario y el escritor de la cuenta (Codex r9 R9-01, r10): en su lugar guarda el pedido tal como llegó.
-          if (alLlegar) return { r: await guardarEnTx(tx) }
-
           const again = await findReplay(tx, input.venueId, externalId, requestHash)
           if (again) return { r: again }
 
