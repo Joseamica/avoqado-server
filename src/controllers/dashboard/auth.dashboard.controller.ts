@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express'
+import { ipDelCliente } from '@/utils/clientIp'
 import { confirmarCambioDeCorreo, solicitarCambioDeCorreo } from '../../services/dashboard/cambioDeCorreo.service'
 import jwt from 'jsonwebtoken'
 import { esTokenDeLaApi } from '../../utils/tokenDeLaApi'
@@ -905,7 +906,7 @@ export async function dashboardLoginController(req: Request, res: Response, next
 
     // Llamar al servicio
     const result = await authService.loginStaff(loginData, {
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
     const { accessToken, refreshToken, staff } = result
@@ -1046,7 +1047,7 @@ export const dashboardLogoutController = async (req: Request, res: Response) => 
                 entity: 'Staff',
                 entityId: payload.sub,
                 data: { source: 'dashboard', reason: 'logout_all_devices' },
-                ipAddress: req.ip,
+                ipAddress: ipDelCliente(req),
                 userAgent: req.get?.('user-agent'),
               })
             } catch (revokeError) {
@@ -1072,7 +1073,7 @@ export const dashboardLogoutController = async (req: Request, res: Response) => 
             entity: 'Staff',
             entityId: payload.sub,
             data: { source: 'dashboard', allDevices: revokedEverywhere },
-            ipAddress: req.ip,
+            ipAddress: ipDelCliente(req),
             userAgent: req.get?.('user-agent'),
           })
         }
@@ -1269,7 +1270,7 @@ export async function updateAccountController(req: Request, res: Response, next:
         entity: 'Staff',
         entityId: staffId,
         data: { via: 'perfil', sesionesCerradas: true },
-        ipAddress: req.ip,
+        ipAddress: ipDelCliente(req),
         userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
       })
       const orgIdActual = req.authContext?.orgId

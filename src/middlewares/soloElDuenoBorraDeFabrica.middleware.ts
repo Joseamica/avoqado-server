@@ -34,6 +34,7 @@ import { logAction } from '../services/dashboard/activity-log.service'
 import { esDuenoDeEstaOrganizacionOSuperadmin } from '../services/access/duenoDeEstaOrganizacion'
 import prisma from '../utils/prismaClient'
 import { tienePermisoEnElVenue } from './permissionFlag.middleware'
+import { ipDelCliente } from '@/utils/clientIp'
 
 export const PERMISO_BORRADO_DE_FABRICA = 'tpv-factory-reset:execute'
 export const CODIGO_SOLO_EL_DUENO = 'FACTORY_RESET_OWNER_ONLY'
@@ -73,7 +74,7 @@ export async function exigirPermisoDeBorradoDeFabrica(req: Request, venueId: str
       method: req.method,
       path: req.originalUrl,
     },
-    ipAddress: req.ip,
+    ipAddress: ipDelCliente(req),
     userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
   })
   throw new ForbiddenError(MENSAJE_SOLO_EL_DUENO, CODIGO_SOLO_EL_DUENO)
@@ -147,7 +148,7 @@ export async function soloElDuenoDeLaOrgEnComandosCriticos(req: Request, _res: R
         method: req.method,
         path: req.originalUrl,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
     })
     throw new ForbiddenError(mensaje, CODIGO_SOLO_DUENO_DE_LA_ORG)

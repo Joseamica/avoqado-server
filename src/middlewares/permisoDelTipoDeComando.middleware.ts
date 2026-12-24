@@ -16,6 +16,7 @@ import { logAction } from '../services/dashboard/activity-log.service'
 import { esSuperadminReal } from '../services/access/rolVigente'
 import { checkPermission } from './checkPermission.middleware'
 import { permisosEnElVenue } from './permissionFlag.middleware'
+import { ipDelCliente } from '@/utils/clientIp'
 
 const MANDO_GENERAL = 'tpv:command'
 
@@ -59,7 +60,7 @@ function denegar(req: Request, venueId: string, tipo: string, requerido: string,
       entity: 'permission',
       entityId: requerido,
       data: { permission: requerido, command: tipo.slice(0, 40), method: req.method, path: req.originalUrl?.split('?')[0] },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
     })
   } catch {

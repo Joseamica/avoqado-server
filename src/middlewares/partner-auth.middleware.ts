@@ -20,6 +20,7 @@ import prisma from '@/utils/prismaClient'
 import { UnauthorizedError, BadRequestError } from '@/errors/AppError'
 import crypto from 'crypto'
 import logger from '@/config/logger'
+import { ipDelCliente } from '@/utils/clientIp'
 
 function hashKey(key: string): string {
   return crypto.createHash('sha256').update(key).digest('hex')
@@ -87,7 +88,7 @@ export function authenticatePartner() {
           where: { id: partner.id },
           data: {
             lastUsedAt: new Date(),
-            lastUsedIp: req.ip || req.socket.remoteAddress,
+            lastUsedIp: ipDelCliente(req),
           },
         })
         .catch(() => {}) // Non-blocking

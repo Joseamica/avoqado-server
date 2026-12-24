@@ -34,6 +34,7 @@ import { assertCanAddSeatsBulk, lockSeatCap } from '../../services/access/seatCa
 import { StaffRole } from '@prisma/client'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { ROLE_HIERARCHY } from '../../lib/permissions'
+import { ipDelCliente } from '@/utils/clientIp'
 
 // mergeParams: true allows access to :venueId from parent route
 const router = Router({ mergeParams: true })
@@ -76,7 +77,7 @@ async function soloSupervisorOMas(req: Request, res: Response, next: NextFunctio
       entity: 'stores-analysis',
       entityId: req.route?.path ?? req.originalUrl,
       data: { required: 'supervisor', method: req.method, path: req.originalUrl },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
     })
     return res.status(403).json({ success: false, error: 'insufficient_role', message: MENSAJE_SE_REQUIERE_SUPERVISOR })
@@ -523,7 +524,7 @@ router.post('/sales-export-audit', whiteLabelAccess, async (req: Request, res: R
         filterVenueId: filterVenueId ?? null,
         rowCount,
       },
-      ipAddress: req.ip,
+      ipAddress: ipDelCliente(req),
       userAgent: req.get('user-agent'),
     })
 
