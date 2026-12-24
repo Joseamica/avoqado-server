@@ -55,6 +55,18 @@ async function lasDeEseAparato(venueId: string, llaves: string[], aparato: strin
   return new Set(intentos.filter(i => terminalIdentityKey(i.deviceId) === terminalIdentityKey(aparato)).map(i => i.localRefCreado))
 }
 
+/** Las últimas rondas que le rechazaron a ese aparato desde [desde]: su pantalla las sumó y la cuenta no las tiene. */
+async function rondasRechazadasDe(venueId: string, aparato: string | null | undefined, desde: Date | undefined): Promise<Date[]> {
+  if (!aparato || !desde) return []
+  const rondas = await prisma.posSyncIntent.findMany({
+    where: { venueId, type: 'ADD_ITEMS', status: 'REJECTED', createdAt: { gt: desde } },
+    select: { deviceId: true, createdAt: true },
+    orderBy: { createdAt: 'desc' },
+    take: SEPARACIONES_MAX * 5,
+  })
+  return rondas.filter(r => terminalIdentityKey(r.deviceId) === terminalIdentityKey(aparato)).map(r => r.createdAt)
+}
+
 /**
  * De la última a la primera, junta las que no conocía hasta que el dinero quepa. Nunca impide registrarlo: si una no se puede juntar (ya
  * está cobrada, la está cobrando la terminal…), ahí se detiene y el vigilante abre el caso. Devuelve cuántas quedan sin deshacer.
@@ -95,6 +107,10 @@ export async function juntarLoQueNoVioElCobro(
   })
   const pidieronAlgoDespues = (s: (typeof separaciones)[number]) => hoy.items.some(i => i.createdAt > s.createdAt)
   const vio = (cents: number) => Math.abs(cents - loQueVio.cents) <= 1
+  // Una separada con internet no dice de qué aparato es. Con una ronda rechazada en medio, que el importe sea justo el de antes puede ser
+  // casualidad ($60 separados y $60 rechazados): no se toca nada y queda con su caso.
+  const rechazadas = await rondasRechazadasDe(venueId, loQueVio.aparato, separaciones.at(-1)?.createdAt)
+  const leRechazaronAlgoDespues = (s: (typeof separaciones)[number]) => rechazadas.some(cuando => cuando > s.createdAt)
 
   // Hasta cuál no conocía (quien conoce una conoce las de antes). Sin la versión sólo se sabe si lo que vio es, al centavo, la cuenta de
   // antes de separar o la de hoy más lo que se llevaron las ajenas, y sólo si pidieron algo después (pudo pedirlo sin saberlo). Si no es
@@ -109,7 +125,8 @@ export async function juntarLoQueNoVioElCobro(
     const noLaConocia =
       loQueVio.version !== undefined
         ? loQueVio.version < sourceTotals.version
-        : vio(aCentavos(loDeAntes(s).cuenta.total) - quitoEse) || (pidieronAlgoDespues(s) && vio(conLasAjenas))
+        : !leRechazaronAlgoDespues(s) &&
+          (vio(aCentavos(loDeAntes(s).cuenta.total) - quitoEse) || (pidieronAlgoDespues(s) && vio(conLasAjenas)))
     if (noLaConocia) cuantas = i + 1
   })
 
