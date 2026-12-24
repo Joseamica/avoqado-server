@@ -54,8 +54,17 @@ beforeAll(async () => {
   await prisma.staffVenue.create({ data: { venueId, staffId, role: 'HOST' } })
   const cat = await prisma.menuCategory.create({ data: { venueId, name: 'Cocina', slug: fixture } })
   productId = (await prisma.product.create({ data: { venueId, categoryId: cat.id, name: 'Ensalada', sku: fixture, price: 120 } })).id
+  // Guardada hace una hora, como en un negocio: las cuentas de abajo dicen que se abrieron hace unos segundos (hz:bbceb700:D9).
   await prisma.serviceCharge.create({
-    data: { venueId, name: 'Servicio de grupo', type: 'PERCENTAGE', value: 15, autoApplyMinCovers: 12, active: true },
+    data: {
+      venueId,
+      name: 'Servicio de grupo',
+      type: 'PERCENTAGE',
+      value: 15,
+      autoApplyMinCovers: 12,
+      active: true,
+      updatedAt: new Date(Date.now() - 60 * 60 * 1000),
+    },
   })
 })
 afterAll(async () => {
