@@ -7,7 +7,7 @@
  */
 import { LoyaltyTransactionType, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { pagadoConPaquete } from '@/services/credits/paqueteDelPedido'
+import { movimientosDeLaCuenta, pagadoConPaquete } from '@/services/credits/paqueteDelPedido'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import { NOMBRE_DEL_DESCUENTO_SELECT } from '@/services/shared/ticketTotals'
 import { MOTIVO_BENEFICIO_REGRESADO } from './cortesiaDeFolio'
@@ -142,10 +142,7 @@ export async function beneficioRegresado(
     })
     if (fila) return true
   }
-  if (!o.items.some(i => pagadoConPaquete(o, i))) return false
-  // El guardado del que nació se lee aparte: buscarlo por la relación recorre la tabla completa.
-  const guardado = await prisma.onlineOrderGuardado.findUnique({ where: { orderId }, select: { id: true } })
-  return creditoRegresado(guardado ? { OR: [{ orderId }, { guardadoId: guardado.id }] } : { orderId })
+  return o.items.some(i => pagadoConPaquete(o, i)) && creditoRegresado(await movimientosDeLaCuenta(prisma, orderId))
 }
 
 /** hz:a5bfc2b4:D1: ¿ya regresó a su paquete algún crédito de ese pedido, sea cuenta o todavía guardado? */
