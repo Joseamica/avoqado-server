@@ -1164,7 +1164,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "cc985533cc26eec48ac505184cebb1fe7f358dd37454c513a23647ef2390d9e4",
+      "sha256": "3a0bde0d865943f7da383172da3c2ce531bf66b63e23badc2c77c25a2f9756c2",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1406,7 +1406,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "59542b7249f1e322165837837d83fb8073493f6c479c77d0c51d7096ba954bf8",
+      "sha256": "d0e490941e1dbb53de10778593eab2aa3e6ed7c6db2e6c39c877836fb232b1eb",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1422,7 +1422,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "c2a22142e19d9624572f6b28a695899612b815a8468d5d307802d19c7e5897af",
+      "sha256": "0f76e572be263006f0971cb54e7b101470a847697d17bfb0b2f5b1680f23f89d",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"
