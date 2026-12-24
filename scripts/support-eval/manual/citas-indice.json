@@ -3451,6 +3451,10 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
+      },
+      {
         "pagina": "windows/ayuda/actualizar-la-app",
         "sourceRef": "9b1e32d42021c096a7e2eb593816150ad3a3342d"
       },
@@ -3605,6 +3609,10 @@
       {
         "pagina": "windows/reservas/lista-de-espera",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/navigation/MainTabHostViewModel.kt": [
@@ -3683,6 +3691,10 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
+      },
+      {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
       },
@@ -3729,6 +3741,10 @@
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt": [
@@ -6249,6 +6265,16 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/model/ClassSession.kt": [
+      {
+        "pagina": "android/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
+      },
+      {
+        "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/domain/CreateReservationDraft.kt": [
       {
         "pagina": "android/reservas/crear-cita",
@@ -6345,8 +6371,16 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
+      },
+      {
         "pagina": "windows/reservas/inscribir-a-una-clase",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt": [
@@ -6355,8 +6389,16 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
+      },
+      {
         "pagina": "windows/reservas/inscribir-a-una-clase",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt": [
@@ -8345,8 +8387,16 @@
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       },
       {
+        "pagina": "android/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
+      },
+      {
         "pagina": "windows/reservas/inscribir-a-una-clase",
         "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/ver-quien-llego-a-una-clase",
+        "sourceRef": "cbd44b201daf4bf94a71a3c795022669ba6bbaa7"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
