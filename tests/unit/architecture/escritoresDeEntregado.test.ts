@@ -7,6 +7,7 @@
  * quedar pagado por sus tres entradas (aceptar, el barrido de folios cerrados, la reapertura dentro del cobro). Ese estado viaja en una
  * variable (`estadoDeFolioPagado(items)`), así que el detector de abajo (`lineasQueEscribenPorPaquete`) reconoce LA FUNCIÓN: quien la
  * llame para escribir el estado de un folio entra a `PAQUETE_PERMITIDAS` a propósito.
+ * hz:be9ff982:D1: y otra persona, el dueño desde el panel (`DELIVER_LATE`, «Ya se entregó»), con uno pagado con tarjeta que venció sin llegada.
  * hz:a5bfc2b4:D1: y el quinto, «aceptar» un pedido de salida cuya venta se devolvió completa: queda «Devuelto», sin prepararse.
  *
  * Inventario cerrado: lee `src/` y falla si aparece otra escritura de `COMPLETED` sobre un pedido en línea, o si una de las
@@ -112,8 +113,9 @@ const ANTES = 14 // líneas hacia atrás donde debe estar el filtro del `where`
 /** Archivo (relativo a `src/`) → cuántas escrituras tiene y qué filtro debe verse justo antes de cada una. */
 const PERMITIDAS: Record<string, { veces: number; filtro: RegExp }> = {
   // Una persona: `DELIVER` (`to: COMPLETED`) pasa por `casTransitionInTx`; los folios entran porque una persona lo pidió.
+  // `DELIVER_LATE` (hz:be9ff982:D1) también es una persona: el dueño, con «Ya se entregó».
   // Y ahí mismo `ACCEPT` (hz:a5bfc2b4:D1): devuelta completa la venta de uno de salida, y sólo de salida, ya no hay qué preparar.
-  'services/online-ordering/transitions.service.ts': { veces: 2, filtro: /DELIVER: \{|\bdeSalida &&/ },
+  'services/online-ordering/transitions.service.ts': { veces: 3, filtro: /DELIVER: \{|DELIVER_LATE: \{|\bdeSalida &&/ },
   // El fin del día del negocio: sólo folios.
   'services/online-ordering/folios.service.ts': { veces: 1, filtro: /requiresAcceptance: false/ },
   // D661 (Task 5): el cierre «Devuelto» (diseño aprobado por el founder: `COMPLETED` + `refundedAt`, sin cancelar nada; lo comparten

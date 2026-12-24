@@ -1193,6 +1193,11 @@
       "cantidad": 1,
       "nota": "hz:be9ff982:D1: «Ya llegó» de un pedido ya pagado con tarjeta. El primer candado es el de la orden (casTransitionInTx, como aceptar y entregar); bajo él escribe el pedido y la marca de cocina, gasta el PIN del gerente si vino, y crea el vale de inventario y su ActivityLog con el mismo tx. Aplicar el vale, la comanda y el aviso salen de su retorno, después del commit. No cobra ni toca lealtad: ninguna tabla protegida."
     },
+    "src/services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada": {
+      "etiqueta": "entregadoSinLlegada",
+      "cantidad": 1,
+      "nota": "hz:be9ff982:D1: «Ya se entregó» del panel, de un pedido pagado con tarjeta que venció sin llegada. El primer candado es el de la orden (casTransitionInTx, el mismo de «Ya llegó» y de «Devolver»); bajo él cierra el pedido y crea el vale de inventario y su ActivityLog con el mismo tx. Aplicar el vale y el aviso salen de su retorno, después del commit. No cobra ni toca lealtad: ninguna tabla protegida."
+    },
     "src/services/online-ordering/alLlegar/yaLlego.service.ts#convertir": {
       "etiqueta": "yaLlego",
       "cantidad": 1,

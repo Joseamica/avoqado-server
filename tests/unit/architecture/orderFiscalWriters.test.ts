@@ -1613,6 +1613,8 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
   'src/services/online-ordering/alLlegar/yaLlego.service.ts#cambioDeTotal': 1,
   // hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta: el CAS de siempre (`casTransitionInTx`), el vale y la marca de cocina.
   'src/services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado': 1,
+  // hz:be9ff982:D1: «Ya se entregó» del panel, de ese mismo pedido ya vencido: el mismo CAS y el vale, sin marca de cocina.
+  'src/services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada': 1,
   'src/services/online-ordering/card/confirm.service.ts#confirmCardAuthorization': 1,
   // D661 (3C): decide con el reloj real, bajo el candado de la cuenta, si un cobro en duda de «Nadie» se vuelve a mandar.
   'src/services/online-ordering/card/reconcile.service.ts#captureRetryStep': 1,

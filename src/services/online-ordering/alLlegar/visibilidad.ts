@@ -32,10 +32,13 @@ export const sqlFilaEsperaLlegada = (oo: 'oo' | 'al_oo') => `(${oo}.status = 'AW
 export const sqlNoEsperaLlegada = (columna: ColumnaDeOrden): Prisma.Sql =>
   Prisma.raw(`NOT EXISTS (SELECT 1 FROM "OnlineOrder" al_oo WHERE al_oo."orderId" = ${columna} AND ${sqlFilaEsperaLlegada('al_oo')})`)
 
-/** ¿Su mercancía ya debió salir del inventario? No mientras espera, ni en la devuelta que nunca llegó; sí en «Ya se entregó». */
+/**
+ * ¿Su mercancía ya debió salir del inventario? No mientras espera, ni en la devuelta que nunca llegó. Ésta se cierra SIEMPRE desde su reserva
+ * (`refundRequestedAt`); la de «Ya se entregó» que se devuelve después no la tiene (ya estaba entregada), y sí debe su vale.
+ */
 export const sqlDebeSuVale = (columna: ColumnaDeOrden): Prisma.Sql =>
   Prisma.raw(
-    `NOT EXISTS (SELECT 1 FROM "OnlineOrder" al_oo WHERE al_oo."orderId" = ${columna} AND (${sqlFilaEsperaLlegada('al_oo')} OR (al_oo."pickupDeadlineAt" IS NOT NULL AND al_oo."arrivedAt" IS NULL AND al_oo."salidaDeReservaId" IS NULL AND al_oo."refundedAt" IS NOT NULL)))`,
+    `NOT EXISTS (SELECT 1 FROM "OnlineOrder" al_oo WHERE al_oo."orderId" = ${columna} AND (${sqlFilaEsperaLlegada('al_oo')} OR (al_oo."pickupDeadlineAt" IS NOT NULL AND al_oo."arrivedAt" IS NULL AND al_oo."salidaDeReservaId" IS NULL AND al_oo."refundRequestedAt" IS NOT NULL AND al_oo."refundedAt" IS NOT NULL)))`,
   )
 
 /**

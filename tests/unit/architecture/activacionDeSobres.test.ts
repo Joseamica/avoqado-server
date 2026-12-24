@@ -74,10 +74,12 @@ const NO_APLICAN: Record<string, string> = {
 
 /**
  * hz:be9ff982:D1: el vale de una venta que quedó pagada ANTES, en otra transacción. Los sobres se activaron ahí, con el cobro (el sitio de
- * la derecha, que está en SITIOS); este vale sólo descuenta la mercancía cuando la clienta llega.
+ * la derecha, que está en SITIOS); este vale sólo descuenta la mercancía cuando la clienta llega o el dueño dice que ya se entregó.
  */
 const COBRADA_ANTES: Record<string, string> = {
   'services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado':
+    'services/online-ordering/card/capture.service.ts#finishCapture',
+  'services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada':
     'services/online-ordering/card/capture.service.ts#finishCapture',
 }
 

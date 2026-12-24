@@ -17,6 +17,9 @@ type Escritura = { texto: string; campos: Set<string> }
 // Fragmentos revisados R9: los cuerpos reales sólo aportan cliente o fechas de operación, nunca paymentStatus.
 // Una modificación de cuerpo/binding/import o un proveedor orderExtra nuevo vuelve a fallar cerrado.
 const ORDER_EXTRA = {
+  // hz:be9ff982:D1: «Ya se entregó» del panel: el mismo cuerpo revisado de «Entregado» (sólo completedAt).
+  'services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada':
+    'bdbc94690bb1489b7c3a76c3b240d30163fc5d609107533683394ab0b7d746fd',
   // hz:be9ff982:D1: «Ya llegó» de un pagado con tarjeta: el mismo cuerpo revisado (sólo kitchenPendingAt).
   'services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado':
     'cc89539c8ab07f50fa23da72755a4178b2dc306a362d327f6696ad5f9723c974',
@@ -28,6 +31,9 @@ const ORDER_EXTRA = {
     'bdbc94690bb1489b7c3a76c3b240d30163fc5d609107533683394ab0b7d746fd',
 }
 const CALLERS_EXTRA = {
+  // hz:be9ff982:D1: DELIVER_LATE exige la cuenta YA pagada y nunca escribe paymentStatus; la obligación de lealtad quedó al cobrarse.
+  'services/online-ordering/alLlegar/entregadoSinLlegada.ts#entregadoSinLlegada:casTransitionInTx':
+    'a1d4c41b5070439d6a1d5105316511a5fac6e949d7a4759fe8f1f3ccf96f7299',
   // hz:be9ff982:D1: la transición ARRIVE exige la cuenta YA pagada y nunca escribe paymentStatus; la obligación de lealtad quedó al cobrarse.
   'services/online-ordering/alLlegar/yaLlegoPagado.service.ts#yaLlegoPagado:casTransitionInTx':
     '27e52c9fe79e0d8e11e42f2341115dff60356a72d3bd386b436c1483de2bfab4',
@@ -557,12 +563,13 @@ describe('probe del escáner REAL de escritores', () => {
       /contrato opaco cambiado services\/shared\/horaRealDelAparato/,
     )
   })
-  it('orderExtra comprueba los cinco cuerpos y no admite un caller opaco nuevo', () => {
+  it('orderExtra comprueba los seis cuerpos y no admite un caller opaco nuevo', () => {
     const fuentes = [
       'services/online-ordering/transitions.service.ts',
       'services/online-ordering/card/capture.service.ts',
       'services/online-ordering/folios.service.ts',
       'services/online-ordering/alLlegar/yaLlegoPagado.service.ts',
+      'services/online-ordering/alLlegar/entregadoSinLlegada.ts',
     ].map(p => ({ file: path.join(SRC, p), source: fs.readFileSync(path.join(SRC, p), 'utf8') }))
     expect(() => escritores(fuentes)).not.toThrow()
     const cambiado = fuentes.map((f, i) =>

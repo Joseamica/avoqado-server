@@ -360,10 +360,15 @@ describe('hz:be9ff982:D1 · quién ve un pedido pagado que se prepara al llegar 
       const SIN_VALE = ['ORDEN SIN VALE DE INVENTARIO']
       it.each<[string, Pedido | null, string[]]>([
         ['espera la llegada', EN_ESPERA, []],
-        ['devuelta sin llegada', { status: 'COMPLETED', pickupDeadlineAt: PLAZO, refundedAt: H('10:00') }, []],
+        [
+          'devuelta sin llegada: se cerró desde su reserva',
+          { status: 'COMPLETED', pickupDeadlineAt: PLAZO, refundRequestedAt: H('10:00'), refundedAt: H('10:00') },
+          [],
+        ],
         ['llegó', LLEGO, SIN_VALE],
         ['llegó y luego se devolvió', { ...LLEGO, status: 'COMPLETED', refundedAt: H('11:00') }, SIN_VALE],
         ['«Ya se entregó» sin llegada: la mercancía salió', { status: 'COMPLETED', pickupDeadlineAt: PLAZO }, SIN_VALE],
+        ['«Ya se entregó» y luego se devolvió', { status: 'COMPLETED', pickupDeadlineAt: PLAZO, refundedAt: H('11:00') }, SIN_VALE],
         ['de salida en espera: su vale nació al cobrarse', { status: 'AWAITING_ARRIVAL', salidaDeReservaId: SALIDA }, SIN_VALE],
         ['de salida devuelta', { status: 'COMPLETED', salidaDeReservaId: SALIDA, refundedAt: H('10:00') }, SIN_VALE],
         ['venta normal', null, SIN_VALE],
