@@ -181,6 +181,9 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
     await m.ajustar({ minOrderAmount: 100 })
     try {
       expect(await cotizar([conProteina()])).toMatchObject({ ok: true, total: 20, issues: [] })
+      // Si no llega, el carrito enseña lo cubierto igual: no cambia de precio al agregar lo que falta.
+      await m.ajustar({ minOrderAmount: 200 })
+      expect(await cotizar([conProteina()])).toMatchObject({ ok: false, total: 20, issues: [{ code: 'BELOW_MINIMUM' }] })
     } finally {
       await m.ajustar({ minOrderAmount: 0 })
     }
