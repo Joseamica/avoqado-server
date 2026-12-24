@@ -328,7 +328,8 @@ export async function getModifiersLowStock(venueId: string): Promise<ModifierLow
     const porPorcion = quantityInUnit(mod.quantityPerUnit, modifierUnit, mod.unit)
     return {
       ...mod,
-      estimatedUsesRemaining: porPorcion?.gt(0) ? new Prisma.Decimal(mod.currentStock).div(porPorcion).floor().toNumber() : 0,
+      // Con la existencia en negativo no quedan «-67 usos»: quedan 0.
+      estimatedUsesRemaining: porPorcion?.gt(0) ? Math.max(0, new Prisma.Decimal(mod.currentStock).div(porPorcion).floor().toNumber()) : 0,
     }
   })
 }

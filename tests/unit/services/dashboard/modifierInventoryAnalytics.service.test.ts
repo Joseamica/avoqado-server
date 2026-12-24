@@ -265,7 +265,7 @@ describe('Modifier Inventory Analytics Service', () => {
 
     // hz:00e03653:D10: quedan 2 kg y cada porción usa 30 g: alcanza para 66, no para 0.
     it('los usos restantes convierten la cantidad del extra a la unidad del insumo', async () => {
-      const fila = (modifierId: string, modifierUnit: string | null, quantityPerUnit: number) => ({
+      const fila = (modifierId: string, modifierUnit: string | null, quantityPerUnit: number, currentStock = 2) => ({
         modifierId,
         modifierName: modifierId,
         groupId: 'group-1',
@@ -274,7 +274,7 @@ describe('Modifier Inventory Analytics Service', () => {
         rawMaterialName: 'Queso',
         unit: 'KILOGRAM',
         modifierUnit,
-        currentStock: 2,
+        currentStock,
         reorderPoint: 5,
         quantityPerUnit,
         inventoryMode: 'ADDITION' as ModifierInventoryMode,
@@ -284,6 +284,7 @@ describe('Modifier Inventory Analytics Service', () => {
         fila('en-gramos', 'GRAM', 30),
         fila('sin-unidad', null, 0.05),
         fila('no-se-puede', 'MILLILITER', 30),
+        fila('en-negativo', 'GRAM', 30, -2),
       ])
 
       const filas = await getModifiersLowStock(mockVenueId)
@@ -291,6 +292,7 @@ describe('Modifier Inventory Analytics Service', () => {
         ['en-gramos', 66],
         ['sin-unidad', 40],
         ['no-se-puede', 0],
+        ['en-negativo', 0], // decía «-67 usos restantes»
       ])
       expect(String((prisma.$queryRaw as jest.Mock).mock.calls[0][0])).toContain('m.unit as "modifierUnit"')
     })

@@ -442,7 +442,7 @@ describe('recordOrderPayment — el inventario no puede desmentir un cobro ya re
             productName: 'Hamburguesa',
             requested: 5,
             available: 1,
-            reason: expect.stringMatching(/insufficient stock/i),
+            reason: 'No alcanza la existencia',
           }),
         ]),
       )
@@ -808,6 +808,8 @@ describe('recordOrderPayment — el inventario no puede desmentir un cobro ya re
       ['gramos contra kilos y no alcanza', 'GRAM', 30, 0.1, 0.15],
       ['sin unidad propia va en la del insumo', null, 0.03, 0.1, 0.15],
       ['una unidad que no se puede convertir no inventa un faltante', 'MILLILITER', 30, 2, undefined],
+      // 0.07 × 5 en coma flotante da 0.35000000000000003 y avisaba que faltaba teniendo justo lo necesario.
+      ['justo lo que hay, con decimales', 'GRAM', 70, 0.35, undefined],
     ])('el insumo de un extra se compara en su unidad: %s', async (_caso, unit, quantityPerUnit, currentStock, requested) => {
       const order = makeOrder({
         items: [
@@ -845,7 +847,11 @@ describe('recordOrderPayment — el inventario no puede desmentir un cobro ya re
 
       const pedido = result.inventoryWarning?.issues.map((i: any) => i.requested)
       if (requested === undefined) expect(pedido).toBeUndefined()
-      else expect(pedido[0]).toBeCloseTo(requested as number, 6)
+      else {
+        expect(pedido).toEqual([requested])
+        // Lo lee la CAJERA al terminar de cobrar: en español y con la unidad como se escribe.
+        expect(result.inventoryWarning.message).toContain('+ Extra queso (se pidieron 0.15, disponibles 0.1 kg — No alcanza Queso)')
+      }
     })
 
     it('con stock suficiente NO hay warning, NI alerta 🚨, NI ActivityLog de inventario', async () => {
