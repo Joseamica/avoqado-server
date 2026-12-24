@@ -24,8 +24,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Facturas de Avoqado (SUPERADMIN): `GET /superadmin/billing/invoices/:id/zip` baja el PDF y el XML en un solo .zip (`<serie><folio>.zip`); `GET /superadmin/billing/sat-catalog?type=product|unit&q=` busca en el catálogo del SAT con la llave de organización del emisor de Avoqado (sin llave guardada, la de pruebas; un fallo de Facturapi sale como 502); `GET /superadmin/billing/invoices` acepta `billingTaxProfileId` opcional (las facturas de un receptor suelto). Todo con `platform-billing:view`.
 - «ZIP del mes» (SUPERADMIN): `GET /superadmin/billing/invoices/month-zip?month=AAAA-MM` baja las facturas timbradas ese mes en hora de México (ingresos y complementos de pago) con su PDF y su XML, en `vigentes/` y `canceladas/`. Hasta 200 por descarga (más: 422 con el motivo). Una que Facturapi no entregue va listada en `NO-SE-PUDIERON-BAJAR.txt` y se cuenta en el encabezado `X-Cfdi-Faltantes` (expuesto en CORS); si no llega ninguna, 502.
 
+- Reportes de la terminal (hz:3f3a16d1:D6): `GET /tpv/venues/:venueId/shifts-summary` acepta `soloCompletadasAlCorte=true`, opcional: «Órdenes»
+  (`summary.ordersCount`) deja fuera las que se terminaron de cobrar después de `endTime`, para comparar hoy con ayer hasta la misma hora. Sin él,
+  o sin `endTime`, contesta lo de siempre.
+
 ### Fixed
 
+- Historial de la terminal (hz:3f3a16d1:D6): en `GET /tpv/venues/:venueId/reports/historical`, el periodo en curso (en la zona del negocio) va con
+  `salesChange` y `ordersChange` en `null`: comparaba medio día contra un día completo. Los periodos cerrados no cambian.
 - Reportes de la terminal (hz:3f3a16d1:D3): en `GET /tpv/venues/:venueId/shifts-summary`, `staffSales[].totalOrders` contaba cobros; ahora
   cuenta órdenes con la regla de `contarOrdenesCobradas` (una cuenta dividida en 3 pagos es una; un reembolso o una venta de tarjeta de regalo
   no suma). Mismo campo y mismo tipo: las terminales viejas ven el número correcto sin actualizarse.

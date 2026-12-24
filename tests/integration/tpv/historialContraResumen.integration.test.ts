@@ -306,3 +306,152 @@ describe('lo cobrado sin internet antes de la medianoche, que llega al día sigu
     expect(summary).toMatchObject({ totalSales: 700, totalTips: 60, ordersCount: 4 })
   })
 })
+
+/** Comparar «hoy hasta ahora» con «ayer hasta la misma hora» (hz:3f3a16d1:D6). Octubre de 2025; el corte es el 7 a las 12:00. */
+describe('soloCompletadasAlCorte: las órdenes que ya estaban cobradas a la hora del corte', () => {
+  const h = (hora: number, minuto = 0) => new Date(Date.UTC(2025, 9, 7, hora + 6, minuto))
+  const corte = (hasta: Date, soloCompletadasAlCorte?: boolean) =>
+    getShiftsSummary(n.venueId, { startTime: h(0).toISOString(), endTime: hasta.toISOString(), soloCompletadasAlCorte })
+
+  type Cobro = { monto: number; a: Date; llega?: Date; type?: 'REFUND' }
+  /** Una orden COMPLETED abierta `abre`, con esos cobros. `completa: null` es lo que deja la tablet al cobrar en efectivo. */
+  async function orden(abre: Date, completa: Date | null, cobros: Cobro[], llega?: Date) {
+    const { id } = await prisma.order.create({
+      data: {
+        venueId: n.venueId,
+        orderNumber: `HCR-${++seq}-${n.venueId}`,
+        createdAt: llega ?? abre,
+        clientCreatedAt: llega ? abre : null,
+        completedAt: completa,
+        subtotal: 1,
+        taxAmount: 0,
+        total: 1,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+      },
+      select: { id: true },
+    })
+    for (const c of cobros)
+      await prisma.payment.create({
+        data: {
+          venueId: n.venueId,
+          orderId: id,
+          amount: c.monto,
+          tipAmount: 0,
+          method: 'CASH',
+          status: 'COMPLETED',
+          type: c.type ?? 'REGULAR',
+          processedById: n.staffId,
+          feePercentage: 0,
+          feeAmount: 0,
+          netAmount: c.monto,
+          createdAt: c.llega ?? c.a,
+          clientCreatedAt: c.llega ? c.a : null,
+        },
+      })
+    return id
+  }
+  const borrar = async (orderId: string) => {
+    await prisma.payment.deleteMany({ where: { orderId } })
+    await prisma.order.delete({ where: { id: orderId } })
+  }
+
+  // La que siempre cuenta: abierta y cobrada antes del corte.
+  beforeAll(async () => void (await orden(h(10), h(10, 30), [{ monto: 100, a: h(10, 30) }])))
+
+  it.each<[string, () => Promise<string>, { sin: number; con: number; ventas: number }]>([
+    [
+      'cobrada en la terminal después del corte: no',
+      () => orden(h(11, 55), h(12, 10), [{ monto: 50, a: h(12, 10) }]),
+      { sin: 2, con: 1, ventas: 100 },
+    ],
+    [
+      'cobrada en la tablet después del corte, que no guarda hora de cierre: no',
+      () => orden(h(11, 55), null, [{ monto: 50, a: h(12, 10) }]),
+      { sin: 2, con: 1, ventas: 100 },
+    ],
+    [
+      'con un abono antes y el resto después: no, aunque el abono sí es venta',
+      () => orden(h(11), null, [{ monto: 20, a: h(11, 30) }, { monto: 30, a: h(12, 10) }]), // prettier-ignore
+      { sin: 2, con: 1, ventas: 120 },
+    ],
+    ['cerrada en $0 después del corte: no', () => orden(h(11, 55), h(12, 10), []), { sin: 2, con: 1, ventas: 100 }],
+    [
+      'pagada en línea antes y entregada después: no, a esa hora seguía abierta',
+      () => orden(h(11), h(12, 30), [{ monto: 50, a: h(11) }]),
+      { sin: 2, con: 1, ventas: 150 },
+    ],
+    ['cerrada justo a la hora del corte: sí', () => orden(h(11, 55), h(12), [{ monto: 50, a: h(12) }]), { sin: 2, con: 2, ventas: 150 }],
+    ['sin hora de cierre y cobrada antes: sí', () => orden(h(11), null, [{ monto: 50, a: h(11, 30) }]), { sin: 2, con: 2, ventas: 150 }],
+    [
+      'cobrada sin internet antes del corte y recibida después: sí, igual que su dinero',
+      () => orden(h(11, 50), h(12, 20), [{ monto: 50, a: h(11, 50), llega: h(12, 20) }], h(12, 20)),
+      { sin: 2, con: 2, ventas: 150 },
+    ],
+    [
+      'cobrada antes y devuelta después: sí, y la devolución no baja la venta de esa hora',
+      () => orden(h(11), h(11, 30), [{ monto: 50, a: h(11, 30) }, { monto: -50, a: h(13), type: 'REFUND' }]), // prettier-ignore
+      { sin: 2, con: 2, ventas: 150 },
+    ],
+  ])('%s', async (_, crear, esperado) => {
+    const id = await crear()
+    try {
+      const sin = (await corte(h(12))).summary
+      const con = (await corte(h(12), true)).summary
+      expect({ sin: sin.ordersCount, con: con.ordersCount, ventas: con.totalSales }).toEqual(esperado)
+      expect({ ...con, ordersCount: 0 }).toEqual({ ...sin, ordersCount: 0 }) // sólo cambia «Órdenes»
+    } finally {
+      await borrar(id)
+    }
+  })
+
+  it('por persona ya cuadra sin el corte: hoy cuenta la cuenta con un abono, y ayer a esa hora también', async () => {
+    const abonada = await orden(h(11), null, [{ monto: 20, a: h(11, 30) }, { monto: 30, a: h(12, 10) }]) // prettier-ignore
+    const despues = await orden(h(11, 55), h(12, 10), [{ monto: 50, a: h(12, 10) }])
+    try {
+      const ayer = (await corte(h(12), true)).staffSales
+      // Lo mismo, leído a las 12:00 de ese día: la abonada seguía abierta y las dos no tenían el cobro de las 12:10.
+      await prisma.payment.deleteMany({ where: { orderId: { in: [abonada, despues] }, createdAt: h(12, 10) } })
+      await prisma.order.updateMany({ where: { id: { in: [abonada, despues] } }, data: { status: 'CONFIRMED', completedAt: null } })
+      expect(ayer).toMatchObject([{ staffId: n.staffId, totalOrders: 2, totalSales: 120 }])
+      expect(ayer).toEqual((await corte(h(12), true)).staffSales)
+    } finally {
+      await borrar(abonada)
+      await borrar(despues)
+    }
+  })
+})
+
+describe('Historial: el periodo en curso no lleva porcentaje, el cerrado sí', () => {
+  afterEach(() => jest.useRealTimers())
+  /** Sólo la fecha: los temporizadores siguen siendo los de verdad, que Prisma los usa. */
+  const alas = (now: Date) =>
+    jest.useFakeTimers({
+      now,
+      doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'], // prettier-ignore
+    })
+  const cambios = async (g: HistoricalGrouping) =>
+    (await historial(g, 11, 11)).periods.map(p => [p.salesChange !== null, p.ordersChange !== null])
+
+  // 11-nov-2026 a las 23:30 en el negocio: en UTC ya es el 12, y ahí el 11 parecería cerrado.
+  it.each([
+    [HistoricalGrouping.DAILY, a(11, 23, 30), a(12, 0)],
+    [HistoricalGrouping.WEEKLY, a(15, 23, 30), a(16, 0)],
+    [HistoricalGrouping.MONTHLY, new Date('2026-12-01T05:30:00Z'), new Date('2026-12-01T06:00:00Z')],
+    [HistoricalGrouping.YEARLY, new Date('2027-01-01T05:30:00Z'), new Date('2027-01-01T06:00:00Z')],
+  ])('%s', async (g, enCurso, yaCerro) => {
+    alas(enCurso)
+    expect(await cambios(g)).toEqual([[false, false]])
+    alas(yaCerro)
+    expect(await cambios(g)).toEqual([[true, true]])
+  })
+
+  it('en la misma lista, sólo se queda sin porcentaje la fila de hoy', async () => {
+    alas(a(12, 9))
+    const { periods } = await historial(HistoricalGrouping.DAILY, 11, 12)
+    expect(periods.map(p => [dia(p.periodStart), p.totalSales, p.salesChange === null])).toEqual([
+      ['2026-11-12', -30, true],
+      ['2026-11-11', 330, false],
+    ])
+  })
+})

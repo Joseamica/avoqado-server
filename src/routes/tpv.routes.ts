@@ -1773,6 +1773,14 @@ router.get(
  *           type: string
  *           format: date-time
  *         description: Filter shifts to this date
+ *       - in: query
+ *         name: soloCompletadasAlCorte
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: |
+ *           With `true`, `summary.ordersCount` leaves out the orders that were finished after `endTime` (to compare "today so far" with
+ *           "yesterday at this time"). Everything else in the response is unchanged. Ignored without `endTime`.
  *     responses:
  *       200:
  *         description: Shift summary retrieved successfully
@@ -1938,7 +1946,7 @@ router.get(
  *                           salesChange:
  *                             type: number
  *                             nullable: true
- *                             description: Percentage change vs previous period
+ *                             description: Percentage change vs previous period. Null while the period is still in progress, or without a positive base
  *                           ordersChange:
  *                             type: number
  *                             nullable: true

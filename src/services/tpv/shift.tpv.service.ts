@@ -49,6 +49,8 @@ interface ShiftFilters {
   staffId?: string
   startTime?: string
   endTime?: string
+  /** Sólo `getShiftsSummary`: «Órdenes» sin las que se terminaron de cobrar después de `endTime`. */
+  soloCompletadasAlCorte?: boolean
 }
 
 interface PaginationResponse<T> {
@@ -725,6 +727,26 @@ export async function getShifts(
 }
 
 /**
+ * Las órdenes que a la hora del `corte` ya estaban terminadas, para comparar «hoy hasta ahora» con «ayer hasta esta hora»: una cuenta
+ * abierta a las 11:55 y cobrada a las 12:10 no era una orden a las 12:00 (hz:3f3a16d1:D6).
+ *
+ * 🔴 `completedAt` solo no alcanza: el cobro en efectivo de la tablet cierra la orden sin escribirlo, y lo cobrado sin internet lo lleva
+ * con la hora en que LLEGÓ. Por eso manda la hora real de sus cobros: ninguno después del corte.
+ */
+function yaTerminadasAl(venueId: string, corte: Date): Prisma.OrderWhereInput {
+  const despues = new Date(corte.getTime() + 1)
+  const cobro = { venueId, status: 'COMPLETED' as const, OR: [{ type: null }, { type: { not: PaymentType.REFUND } }] }
+  return {
+    payments: { none: dondeHoraRealEntre(cobro, despues, null) },
+    OR: [
+      { completedAt: null },
+      { completedAt: { lte: corte } },
+      { payments: { some: { ...cobro, createdAt: { gte: despues }, clientCreatedAt: { lte: corte } } } }, // sin internet: llegó tarde
+    ],
+  }
+}
+
+/**
  * Get shift summary with totals and waiter breakdown
  * @param orgId Organization ID (for future authorization)
  * @param venueId Venue ID
@@ -732,7 +754,7 @@ export async function getShifts(
  * @returns Shift summary data
  */
 export async function getShiftsSummary(venueId: string, filters: ShiftFilters = {}, _orgId?: string): Promise<ShiftSummaryResponse> {
-  const { staffId, startTime, endTime } = filters
+  const { staffId, startTime, endTime, soloCompletadasAlCorte } = filters
 
   // Parse date filters once for reuse
   let parsedStartTime: Date | undefined
@@ -881,8 +903,14 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
   // Las órdenes COMPLETADAS de la sucursal en la misma ventana, tengan turno o no: la cuenta del «Historial». No se cuentan turno por turno:
   // una mesa abierta sin internet lleva su hora real de ayer y el turno de hoy, y si ese turno no toca el periodo la orden no salía ningún
   // día (hz:3f3a16d1:D7, auditoría r1). S0.2 (tarjetas 1b): la cuenta de tarjetas no es una orden.
+  // Con el corte cambia sólo este número: «por persona» cuenta las cuentas con un cobro suyo en la ventana, que ya es lo de esa hora.
   const totalOrders = await prisma.order.count({
-    where: enLaVentana({ venueId, status: 'COMPLETED' as const, ...WHERE_ORDEN_SIN_TARJETAS }),
+    where: enLaVentana({
+      venueId,
+      status: 'COMPLETED' as const,
+      ...WHERE_ORDEN_SIN_TARJETAS,
+      ...(soloCompletadasAlCorte && effectiveEndTime ? { AND: yaTerminadasAl(venueId, effectiveEndTime) } : {}),
+    }),
   })
 
   // Calculate summary data
