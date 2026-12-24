@@ -451,7 +451,8 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
           'cambia los comensales y eso mete un cargo automático',
           async id => {
             const regla = await prisma.serviceCharge.create({
-              data: { venueId, name: 'Grupo', type: 'PERCENTAGE', value: 15, autoApplyMinCovers: 6 },
+              // hz:bbceb700:D9: sólo toca la cuenta una regla de antes de que la abrieran.
+              data: { venueId, name: 'Grupo', type: 'PERCENTAGE', value: 15, autoApplyMinCovers: 6, updatedAt: new Date(0) },
             })
             try {
               await updateOrderDetails(venueId, id, { covers: 8 })
@@ -1301,11 +1302,12 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
       it.each<[string, (id: string, cargoId: string) => Promise<unknown>]>([
         ['', async () => undefined],
         [
-          ' y la regla de comensales lo puso sola',
-          (id, cargoId) =>
-            prisma.orderServiceCharge.create({
-              data: { orderId: id, serviceChargeId: cargoId, name: 'Cargo', type: 'PERCENTAGE', value: 10, amount: 45, isAutomatic: true },
-            }),
+          ' (y no vuelve solo aunque sea automático y suban los comensales, hz:bbceb700:D9)',
+          async (id, cargoId) => {
+            await cambiar(cargoId, { autoApplyMinCovers: 6, updatedAt: new Date(0) })
+            await updateOrderDetails(venueId, id, { covers: 8 })
+            await cambiar(cargoId, { active: false })
+          },
         ],
       ])('puesto, otra persona lo quita%s y se repite: 400 con su texto y no se vuelve a poner', async (_que, despues) => {
         const { id, cargo, pedido, fila } = await yaPuesto()
