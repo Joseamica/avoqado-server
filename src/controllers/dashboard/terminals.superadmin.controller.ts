@@ -385,7 +385,7 @@ export const cambiarSdkPropio = async (req: Request, res: Response, next: NextFu
       reason,
       procedencia: 'superadmin-rest',
     })
-    res.json({ data: { enabled: resultado.enabled, changed: resultado.changed } })
+    res.json({ data: { enabled: resultado.enabled, changed: resultado.changed, reinicia: resultado.reinicia } })
   } catch (error) {
     next(error)
   }

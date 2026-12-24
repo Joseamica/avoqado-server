@@ -21,6 +21,7 @@ import prisma from '../../utils/prismaClient'
 import { Prisma, ProviderType, EventStatus, VenueStatus } from '@prisma/client'
 import logger from '../../config/logger'
 import { isVenueOperational } from '@/lib/venueStatus.constants'
+import { esFolioDelMotor } from './avisoDelMotorSql'
 
 /**
  * Helper function for async delay
@@ -45,11 +46,9 @@ export const REVERSAL_OPERATION_TYPES = ['DEVOLUCION', 'CANCELACION', 'REVERSO']
 
 /** Aviso de una venta del motor propio: folio de 32 hex en minúsculas. Sólo lo liga `conciliarAvisosDelMotor`, por folio exacto. */
 export const esVentaDelMotor = (p: BlumonWebhookPayload): boolean =>
-  (p.operationType ?? 'VENTA') === 'VENTA' && typeof p.reference === 'string' && /^[0-9a-f]{32}$/.test(p.reference)
-/** Lo mismo sobre una fila `e` de "ProviderEventLog". Puede dar NULL (sin `type` o sin folio): para excluir, `IS NOT TRUE`, nunca `NOT (…)`. */
-export const AVISO_DEL_MOTOR_SQL = `(e."provider" = 'PAYMENT_PROCESSOR' AND e."type" IN ('VENTA', 'UNKNOWN')
-  AND e."eventId" LIKE 'blumon-tpv-%' AND e."eventId" NOT LIKE 'blumon-tpv-reversal-%'
-  AND COALESCE(e."payload"->>'operationType', 'VENTA') = 'VENTA' AND (e."payload"->>'reference') ~ '^[0-9a-f]{32}$')`
+  (p.operationType ?? 'VENTA') === 'VENTA' && esFolioDelMotor(p.reference)
+/** Lo mismo en SQL. */
+export { AVISO_DEL_MOTOR_SQL } from './avisoDelMotorSql'
 
 export const BLUMON_WEBHOOK_ERROR_REASONS = {
   /** Blumon's `serialNumber` is not registered as a Terminal in our DB */
@@ -511,6 +510,9 @@ export async function processBlumonPaymentWebhook(payload: BlumonWebhookPayload)
       // Atribuir automáticamente con esa tasa es el camino al cobro doble — exactamente lo que la cerca existe
       // para impedir. (Codex gpt-6-astra lo señaló como P1: «el índice garantiza exclusividad ACTUAL, no
       // pertenencia histórica del webhook».)
+      //
+      // Una venta del motor propio sí trae NUESTRO folio en `reference`: su rechazo cierra la solicitud de la tablet, leído de este
+      // mismo evento (`rechazosDelMotorSql`), y el freno de lo falsificado es la lista de IPs de Blumon.
       //
       // 🔑 Lo que sí sabe el cajero y el servidor no: CUÁL de esos cobros es el suyo. Por eso aquí el rechazo se
       // queda como EVIDENCIA consultable (`ProviderEventLog` ya lo guarda con su terminal, importe y hora), y el
