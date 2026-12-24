@@ -27,6 +27,15 @@ keywords:
   - cita duplicada
   - ya hay una cita
   - crear otra
+  - el calendario sale vacío
+  - el calendario sale en blanco
+  - no me salen las citas en el calendario
+  - no tienes permiso para ver el calendario
+  - pedir pin de gerente en el calendario
+  - no se pudo cargar el calendario
+  - no se pudieron cargar las clases
+  - sin actualizar desde
+  - no aparece una cita nueva en el calendario
   - no encuentro a un cliente
   - no me sale la alumna al buscar
   - buscar cliente no lo encuentra
@@ -52,7 +61,13 @@ keywords:
 - Si *Crear* no se prende, arriba dice qué falta, por ejemplo «Elige el cliente y el servicio para crear la cita».
 - Si sale «Horario lleno», *Sobre-agendar* la agenda de todos modos.
 - Si aparece «Este servicio no tiene profesionistas configurados…», asígnalos desde el panel antes de crear la cita.
-- Desde la versión 2.25.76, si esa persona (el mismo cliente, o el mismo teléfono aunque esté escrito con espacios) ya tiene una cita pendiente, confirmada o en curso a esa misma hora y con ese mismo servicio, sale «Puede que esta cita ya exista» con «Ya hay una cita de <nombre> el <día> a las <hora> (<folio>).» y no se crea otra. *Ver la cita* abre la que ya existe; si venías de *Promover* en la lista de espera, esa entrada se queda «Esperando»: si es la misma persona, toca *Quitar* en su fila. *Crear otra* la crea de todos modos (por ejemplo, para otra persona que usa la misma ficha).
+- Desde la versión 2.25.76, si esa persona (el mismo cliente, o el mismo teléfono aunque esté escrito con espacios) ya tiene una cita pendiente, confirmada o con la llegada ya marcada a esa misma hora y con ese mismo servicio, sale «Puede que esta cita ya exista» con «Ya hay una cita de <nombre> el <día> a las <hora> (<folio>).» y no se crea otra. *Ver la cita* abre la que ya existe; si venías de *Promover* en la lista de espera, esa entrada se queda «Esperando»: si es la misma persona, toca *Quitar* en su fila. *Crear otra* la crea de todos modos (por ejemplo, para otra persona que usa la misma ficha).
+- Desde la versión 2.25.88, si el *Calendario* no se pudo leer, lo dice en lugar de salir vacío. En una versión anterior sale en blanco, como si no hubiera citas: actualiza la app.
+  - «No tienes permiso para ver el calendario»: a tu puesto le falta la casilla *Ver reservaciones*. Si dice «Pide a un gerente su PIN para verlo.», toca *Pedir PIN de gerente* y que un gerente ponga el suyo: ves lo que está en pantalla, y al cambiar de día o de semana lo vuelve a pedir. Si dice «Pídeselo a tu gerente.», este negocio no usa el PIN de gerente. Para verlo siempre, un administrador marca *Ver reservaciones* en tu puesto, en el panel, en *Configuración*, *Roles y permisos*.
+  - «Sin conexión»: se carga solo cuando vuelve el internet, o toca *Reintentar*. El día que ya habías visto se queda en pantalla.
+  - «No se pudo cargar el calendario»: toca *Reintentar* en un momento.
+  - «No se pudieron cargar las clases.»: las citas que ves sí están completas; toca *Reintentar* para ver también las clases.
+  - «Sin actualizar desde las 09:02»: lo que ves es de esa hora y puede faltar una cita nueva. Toca *Actualizar*. Si entraste con el PIN de un gerente, sale siempre a los pocos segundos, porque ese PIN sirve para una sola lectura: al tocar *Actualizar* lo vuelve a pedir. Sin internet, la hora sale junto a «Sin conexión».
 
 ## Sin internet
 

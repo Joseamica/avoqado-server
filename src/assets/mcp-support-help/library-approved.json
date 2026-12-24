@@ -521,7 +521,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/crear-cita": {
-      "sha256": "a1b27ad5ab1b3a97036364e5adab5876721d075251b2810858009a48f8ab9695",
+      "sha256": "7b2bf273983acbc72ae5bb88c0d5324dad14f505a1187a5943aeca579396900a",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -2357,7 +2357,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/crear-cita": {
-      "sha256": "7d71261a4dd7dafa76ac6c0f4c44d2b735d6eef141f6f3670d7e5800b3c60111",
+      "sha256": "0b3c1ef4bf6edc9d605534a5d8b3f107c81c9f17c24a8835df5188568ebd93b0",
       "requiredPermissions": [
         "reservations:create",
         "customers:read",

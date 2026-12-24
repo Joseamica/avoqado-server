@@ -6317,8 +6317,26 @@
         "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd"
       },
       {
+        "pagina": "android/reservas/crear-cita",
+        "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
         "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd"
+      },
+      {
+        "pagina": "windows/reservas/crear-cita",
+        "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt": [
+      {
+        "pagina": "android/reservas/crear-cita",
+        "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
+      },
+      {
+        "pagina": "windows/reservas/crear-cita",
+        "sourceRef": "34d9921851d12555a99acfda83eb5f9a06d0850f"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt": [

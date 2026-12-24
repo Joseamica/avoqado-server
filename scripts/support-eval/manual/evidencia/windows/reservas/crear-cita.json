@@ -185,7 +185,7 @@
     {
       "afirmacion": "Versión anterior, cita nueva: «Era para <nombre> · <día/mes hora>»",
       "archivo": "app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineViewModel.kt",
-      "linea": 644
+      "linea": 643
     }
   ],
   "rutas": [
@@ -293,6 +293,56 @@
       "ruta": "Problema: el SERVIDOR busca la misma ficha o teléfono, a la misma hora y con el mismo servicio",
       "archivo": "avoqado-server/src/services/reservation/citaIgual.ts",
       "linea": 74
+    },
+    {
+      "ruta": "Problema: «No tienes permiso para ver el calendario» · «Pídeselo a tu gerente.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 46
+    },
+    {
+      "ruta": "Problema: «Pide a un gerente su PIN para verlo.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 48
+    },
+    {
+      "ruta": "Problema: *Pedir PIN de gerente* y *Reintentar*",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 37
+    },
+    {
+      "ruta": "Problema: «Sin conexión» en el Calendario",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "Problema: «No se pudo cargar el calendario»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: «No se pudieron cargar las clases.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 160
+    },
+    {
+      "ruta": "Problema: «Sin actualizar desde las 09:02»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarioSinLeer.kt",
+      "linea": 58
+    },
+    {
+      "ruta": "Problema: *Actualizar* junto a la hora",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 168
+    },
+    {
+      "ruta": "Problema: sin internet, la hora va junto a «Sin conexión»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarTabHost.kt",
+      "linea": 144
+    },
+    {
+      "ruta": "Problema: el Calendario se pone al día solo cada 30 segundos, y con el PIN la recarga vuelve a dar «no»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/calendar/CalendarViewModel.kt",
+      "linea": 106
     },
     {
       "ruta": "Problema: con internet la búsqueda es de todo el negocio, y dice si hay más («… escribe más para afinar»)",
