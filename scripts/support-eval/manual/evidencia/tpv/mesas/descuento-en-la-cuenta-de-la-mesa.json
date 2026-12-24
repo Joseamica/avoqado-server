@@ -179,9 +179,9 @@
       "linea": 833
     },
     {
-      "ruta": "El cargo por servicio automático: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "ruta": "El cargo por servicio automático: el SERVIDOR nunca lo manda como «automático», así la app siempre deja quitarlo",
       "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
-      "linea": 29
+      "linea": 36
     }
   ],
   "aparato": {

@@ -1150,7 +1150,7 @@
       ]
     },
     "dashboard/mesas/crear-cobro-por-servicio": {
-      "sha256": "3534a660b4c3b80effe3d197aaef6cb10f09d9b788972ed03c2633426096bc9c",
+      "sha256": "93b5034701b564ebe1962f8fb54d03bf5effae84cc94091d348bef25380904e6",
       "requiredPermissions": [
         "service-charges:read"
       ],
@@ -1699,7 +1699,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "484a5cd21dff73d17e22325a2d81f397d163c0d48e736ad3cab769037b8908cd",
+      "sha256": "4c58cfd7a31fb09f08208eccfd6db7e9bdbbb04002e8b2bfbbe71f78e2bb45aa",
       "requiredPermissions": [
         "discounts:apply"
       ],

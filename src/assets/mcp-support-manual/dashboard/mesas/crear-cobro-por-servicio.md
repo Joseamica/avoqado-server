@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa
+sourceRef: 6263eceb121d385b988a85a3891d6a3df887e63a
 browserTested: 2026-12-23
 keywords:
   - cobro por servicio
@@ -41,6 +41,7 @@ Es para los negocios que tienen incluido el servicio de mesas. Para verlos neces
 
 - No se puso solo: sólo cuenta para las cuentas que se abren después de guardarlo, con el número de personas que pusiste o más. Revisa cuántas personas tiene la mesa. También puede ser que alguien lo quitó: en esa cuenta ya no vuelve solo, pero se puede agregar a mano.
 - Lo cambiaste o lo apagaste y una mesa sigue igual: las cuentas que ya están abiertas no cambian. Si hace falta, quítalo ahí mismo.
+- Dos cobros que se ponen solos se suman: con uno desde 6 personas y otro desde 12, una mesa de 12 lleva los dos. Si quieres uno solo, apaga el otro.
 - El porcentaje es un número entero entre 1 y 100, sin decimales.
 - «Ya tienes un cobro por servicio encendido que se llama …»: usa otro nombre, o cambia el que ya tienes.
 - «Alguien más cambió este cobro mientras lo editabas. …»: revisa cómo quedó y vuelve a intentarlo.
@@ -49,4 +50,4 @@ Es para los negocios que tienen incluido el servicio de mesas. Para verlos neces
 
 ## Sin internet
 
-- En la mesa no se pone solo mientras no hay internet: el mesero lo agrega a mano.
+- Mientras no hay internet no se pone solo. Cuando vuelva la conexión, el mesero revisa la cuenta antes de cobrar y, si falta, lo agrega. Si la mesa se cobra antes de que vuelva, sale sin ese cobro.

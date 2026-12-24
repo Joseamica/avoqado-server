@@ -24,6 +24,7 @@ import {
   syncAutomaticServiceCharges,
 } from '@/services/mobile/service-charge.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
+import { cobrosQueNoVuelvenEnTx } from '@/services/shared/cargoPorRenglones'
 import { addItemsToOrder, getOrder as cuentaDeLaTerminal } from '@/services/tpv/order.tpv.service'
 import { cuentaAparteParaRondaTardia } from '@/services/tpv/table.tpv.service'
 import { updateServiceCharge } from '@/services/dashboard/serviceCharge.dashboard.service'
@@ -64,6 +65,26 @@ describe('«Quitar» se respeta', () => {
     expect((await cuentaDelPos(m.venueId, m.orderId)).serviceCharges).toMatchObject([{ isAutomatic: false }])
     expect(await cuentaDeLaTerminal(m.venueId, m.orderId)).toMatchObject({ serviceCharges: [{ isAutomatic: false }] })
     expect(await listOrderServiceCharges(m.venueId, m.orderId)).toMatchObject([{ isAutomatic: false }])
+  })
+
+  it('una mesa abierta sin red antes de crear la regla no la recibe, ni la cuenta que sale de ella', async () => {
+    const m = await mesa()
+    const r = await reglaDe(m)
+    await prisma.orderServiceCharge.deleteMany({ where: { orderId: m.orderId } })
+    // La cuenta llegó al SERVIDOR después de la regla, pero en el aparato se abrió antes.
+    await prisma.order.update({
+      where: { id: m.orderId },
+      data: { createdAt: new Date(r.updatedAt.getTime() + 60_000), clientCreatedAt: new Date(r.updatedAt.getTime() - 60_000) },
+    })
+    await revisar(m)
+    expect(await cargos(m.orderId)).toEqual([])
+    const cuenta = await prisma.order.findUniqueOrThrow({ where: { id: m.orderId } })
+    expect(await cobrosQueNoVuelvenEnTx(prisma, m.venueId, cuenta)).toEqual([r.id])
+
+    // Control: sin la hora del aparato, sí le toca.
+    await prisma.order.update({ where: { id: m.orderId }, data: { clientCreatedAt: null } })
+    await revisar(m)
+    expect(await cargos(m.orderId)).toHaveLength(1)
   })
 
   it('quitado, no vuelve con la siguiente ronda ni al corregir las personas', async () => {

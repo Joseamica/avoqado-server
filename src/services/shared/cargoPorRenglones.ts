@@ -82,6 +82,9 @@ export async function guardarCargoPorRenglonesEnTx(
 /** Cuántos cobros por servicio caben en el catálogo de una sucursal (lo hace cumplir `serviceCharge.dashboard.service.ts`). */
 export const TOPE_POR_SUCURSAL = 50
 
+/** Cuándo se abrió la cuenta de verdad: la hora del aparato si nació sin red (`createdAt` es la de llegada). Decide qué reglas le tocan. */
+export const horaDeApertura = (o: { createdAt: Date; clientCreatedAt?: Date | null }): Date => o.clientCreatedAt ?? o.createdAt
+
 /**
  * Lo que hereda una cuenta que sale de otra (separar, por puesto, ronda tardía) en `cobrosPorServicioQuitados`: lo que ya le quitaron a la
  * de origen y las reglas que a ésa no le tocan por ser posteriores (la nueva nace ahora y, si no, parecería abierta después de ellas).
@@ -89,10 +92,10 @@ export const TOPE_POR_SUCURSAL = 50
 export async function cobrosQueNoVuelvenEnTx(
   tx: Prisma.TransactionClient,
   venueId: string,
-  origen: { createdAt: Date; cobrosPorServicioQuitados: string[] },
+  origen: { createdAt: Date; clientCreatedAt: Date | null; cobrosPorServicioQuitados: string[] },
 ): Promise<string[]> {
   const posteriores = await tx.serviceCharge.findMany({
-    where: { venueId, autoApplyMinCovers: { not: null }, updatedAt: { gt: origen.createdAt } },
+    where: { venueId, autoApplyMinCovers: { not: null }, updatedAt: { gt: horaDeApertura(origen) } },
     select: { id: true },
     take: TOPE_POR_SUCURSAL,
   })

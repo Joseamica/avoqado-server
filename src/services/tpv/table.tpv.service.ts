@@ -720,7 +720,7 @@ export async function cuentaAparteParaRondaTardia(p: {
     const origen = ultima?.id ?? p.cuentaPedida
     const cuentaDeOrigen = await tx.order.findFirst({
       where: { id: origen, venueId },
-      select: { customerName: true, createdAt: true, cobrosPorServicioQuitados: true },
+      select: { customerName: true, createdAt: true, clientCreatedAt: true, cobrosPorServicioQuitados: true },
     })
     const customerName = table.isTabSlot ? cuentaDeOrigen?.customerName : null
 

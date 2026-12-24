@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/mesas/crear-cobro-por-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa",
+  "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a",
   "version": "develop",
   "pasos": [
     {
@@ -61,13 +61,13 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 43,
+      "linea": 44,
       "cita": "\"save\": \"Guardar\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 47,
+      "linea": 48,
       "cita": "\"created\": \"Cobro por servicio creado\","
     },
     {
@@ -99,7 +99,7 @@
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "src/pages/Settings/ServiceCharges.tsx",
-      "linea": 185
+      "linea": 186
     }
   ],
   "sinInternet": [],
@@ -107,7 +107,7 @@
     {
       "ruta": "Problema: sólo cuenta para las cuentas que se abren después",
       "archivo": "avoqado-server/src/services/mobile/service-charge.mobile.service.ts",
-      "linea": 396
+      "linea": 397
     },
     {
       "ruta": "Problema: quitado, ya no vuelve solo a esa cuenta",
@@ -132,7 +132,7 @@
     {
       "ruta": "Problema: no se pudo confirmar si se guardó",
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 50
+      "linea": 51
     },
     {
       "ruta": "Problema: la cuenta no se puede facturar",
@@ -140,7 +140,12 @@
       "linea": 35
     },
     {
-      "ruta": "Sin internet: se agrega a mano",
+      "ruta": "Problema: dos que se ponen solos se suman",
+      "archivo": "src/pages/Settings/ServiceCharges.tsx",
+      "linea": 313
+    },
+    {
+      "ruta": "Sin internet: no se pone solo; se revisa al volver la conexión",
       "archivo": "src/locales/es/serviceCharges.json",
       "linea": 41
     }

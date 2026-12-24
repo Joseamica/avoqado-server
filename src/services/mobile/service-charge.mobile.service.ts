@@ -31,7 +31,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
-import { SE_LEE_COMO_AUTOMATICO, seRetiraSolo } from '../shared/cargoPorRenglones'
+import { horaDeApertura, SE_LEE_COMO_AUTOMATICO, seRetiraSolo } from '../shared/cargoPorRenglones'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { DomainRejected, executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
 import { reglasDeSusSeparacionesEnTx } from './separarCuenta/unirPartes'
@@ -370,6 +370,7 @@ export async function syncAutomaticServiceChargesInTransaction(
     select: {
       id: true,
       createdAt: true,
+      clientCreatedAt: true,
       subtotal: true,
       discountAmount: true,
       paymentStatus: true,
@@ -393,7 +394,7 @@ export async function syncAutomaticServiceChargesInTransaction(
 
   const covers = order.covers ?? 0
   const rules = await tx.serviceCharge.findMany({
-    where: { venueId, active: true, autoApplyMinCovers: { not: null }, updatedAt: { lte: order.createdAt } },
+    where: { venueId, active: true, autoApplyMinCovers: { not: null }, updatedAt: { lte: horaDeApertura(order) } },
   })
   const applied = await tx.orderServiceCharge.findMany({ where: { orderId } })
   const base = baseDeCargos(order.subtotal, order.discountAmount)
