@@ -487,6 +487,17 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
       expect(await saldo(balanceId)).toBe(1)
     })
 
+    it('🔴 lo que falta no llega al mínimo de la tarjeta ($5): se dice, y no se abre nada', async () => {
+      const balanceId = await compra(1)
+      await conPrecio(5, async () => {
+        const no = await pagar([conProteina(1, { conPaquete: 1 })], '5.00')
+        expect([no.status, no.body.code]).toEqual([400, 'CARD_AMOUNT_OUT_OF_RANGE'])
+      })
+      expect(checkoutSpy).not.toHaveBeenCalled()
+      expect(await prisma.onlineOrderCharge.count({ where: { venueId: m.venueId, status: 'PENDING_AUTH' } })).toBe(0)
+      expect([await saldo(balanceId), await movimientos()]).toEqual([1, []])
+    })
+
     it('🔴 la tienda de hoy, tenga créditos o no: la misma respuesta de siempre, paga completo y no gasta', async () => {
       const balanceId = await compra(10)
       const items = [conProteina()]
@@ -611,6 +622,21 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
       expect((await movimientos()).map(x => [x.type, x.quantity])).toEqual([['REDEEM', -1]])
       expect(await saldo(balanceId)).toBe(9)
       expect(voidSpy).not.toHaveBeenCalled()
+    })
+
+    it('🔴 perdió su premio, no su crédito: tampoco nace, y el precio nuevo conserva lo cubierto ($135)', async () => {
+      const balanceId = await compra(1)
+      const premioId = await premio()
+      const cargo = await abrio(pagar([conProteina(2, { conPaquete: 1 })], '40.00', { beneficios: { premioId } }))
+      await prisma.stampReward.update({ where: { id: premioId }, data: { status: 'REDEEMED', redeemedAt: new Date() } })
+      const pi = autoriza(cargo)
+      await aviso(cargo)
+      await soltada(cargo.id, pi)
+      expect(await saldo(balanceId)).toBe(1)
+      expect(await getTrackingByToken(cargo.trackingToken)).toMatchObject({
+        status: 'PAYMENT_NOT_COMPLETED',
+        precioNuevo: { motivo: 'BENEFIT_GONE', total: 135, descartados: ['PREMIO'] },
+      })
     })
 
     it('se gastó el que vio, pero tiene otro paquete: alcanza y pasa', async () => {

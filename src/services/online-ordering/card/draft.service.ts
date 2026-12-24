@@ -278,8 +278,9 @@ const findCharge = (db: Prisma.TransactionClient, venueId: string, idempotencyKe
 
 /**
  * hz:a5bfc2b4:D1: el `PRICE_CHANGED` de una tienda que conoce los créditos: la cotización de hoy, con lo que su paquete cubre por renglón,
- * y confirmar lo que trae abre el cobro. `sim` es el total ESTRICTO de lo que ella vio (`null` = sus créditos ya no alcanzan): sólo viaja si
- * la cotización cubre lo mismo. Si cubre otra cosa, manda el total de la cotización: los dos juntos la dejarían sin poder confirmar.
+ * y confirmar lo que trae abre el cobro (si salió sin beneficios por falta de lugar, antes hay otro 409; nunca se cobra otra cantidad).
+ * `sim` es el total ESTRICTO de lo que ella vio (`null` = sus créditos ya no alcanzan): sólo viaja si la cotización cubre lo mismo. Si
+ * cubre otra cosa, manda el total de la cotización: los dos juntos la dejarían sin poder confirmar.
  */
 async function precioConCreditos(
   { venueId, items }: CreateCardDraftInput,
