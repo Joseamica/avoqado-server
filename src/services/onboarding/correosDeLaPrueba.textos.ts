@@ -229,6 +229,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
           },
           'Si algo no sale como esperabas, escríbenos y lo vemos contigo en ese momento.',
         ],
+        videos: [VIDEO.primerCobro],
         boton: whatsapp,
         nota: '¿Tu terminal sólo muestra la app del banco? Sigue la guía: avoqado.io/help/guias/activar-avoqado-en-la-terminal',
       }
