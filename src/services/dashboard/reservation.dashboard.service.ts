@@ -2877,6 +2877,9 @@ const CAMPOS_DEL_DEPOSITO = [
   'depositProcessorRef',
   'depositPaidAt',
   'depositExpiresAt',
+  'depositRequestedAt',
+  'depositLinkSentAt',
+  'depositSettledAt',
   'checkoutSessionId',
   'ecommerceMerchantId',
 ] as const

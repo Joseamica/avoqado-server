@@ -34,7 +34,7 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     expect(getProvider).not.toHaveBeenCalled()
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledTimes(1)
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
-      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, status: { not: 'CANCELLED' } },
+      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, depositRequestedAt: null, status: { not: 'CANCELLED' } },
       data: expect.objectContaining({
         status: 'CANCELLED',
         cancelledBy: 'SYSTEM',
@@ -51,7 +51,7 @@ describe('recuperación de ligas de depósito · sin tiempo para una liga nueva'
     await recuperar()
 
     expect(prismaMock.reservation.updateMany).toHaveBeenLastCalledWith({
-      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, status: 'CANCELLED' },
+      where: { id: 'res-1', depositStatus: 'PENDING', checkoutSessionId: null, depositRequestedAt: null, status: 'CANCELLED' },
       data: { depositStatus: 'EXPIRED' },
     })
   })

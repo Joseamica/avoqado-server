@@ -1,0 +1,369 @@
+/**
+ * Integration (REAL DB) — hz:0e9fdf20:D1 · el anticipo que pidió el personal (`depositRequestedAt`) nunca cancela la cita solo.
+ * Cuando la liga vence sin pago, la cita sigue como estaba, el anticipo sigue pendiente y sólo se suelta la liga. Sin esa fecha todo
+ * sigue como siempre. Aquí la fecha se siembra a mano: quien la escribe son otros caminos.
+ * Stripe no se toca: el proveedor va simulado; la base es real.
+ */
+process.env.NODE_ENV = process.env.NODE_ENV || 'test'
+
+const merchant: { id: string; platformFeeBps: number } = { id: '', platformFeeBps: 0 }
+const provider = {
+  getPaymentStatus: jest.fn(),
+  createCheckoutSession: jest.fn(),
+  expireAuthorizationCheckout: jest.fn(),
+  refund: jest.fn(),
+  listRefunds: jest.fn(async () => [] as unknown[]),
+}
+jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
+jest.mock('@/services/payments/ecommerceCapability', () => ({
+  __esModule: true,
+  resolveChargeableStripeMerchant: jest.fn(async () => merchant),
+}))
+jest.mock('@/services/superadmin/platformSettings.service', () => ({ __esModule: true, getVatRateBps: jest.fn(async () => 1600) }))
+
+import '../../__helpers__/integration-setup'
+import { Prisma, ReservationStatus } from '@prisma/client'
+import prisma from '@/utils/prismaClient'
+import { reservationDepositReconciliationJob as tarea } from '@/jobs/reservation-deposit-reconciliation.job'
+import { createDepositCheckoutForConsumer } from '@/services/consumer/reservation.consumer.service'
+import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
+import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
+
+const RUN = Date.now()
+const MIN = 60_000
+const HORA = 60 * MIN
+const alAzar = () => Math.random().toString(36).slice(2, 9)
+
+describe('D1 · el anticipo que pidió el personal no cancela la cita (integration, real DB)', () => {
+  let orgId: string | undefined
+  let venueId: string | undefined
+  let consumerId: string | undefined
+  let customerId: string
+  const venueSlug = `itest-d1nc-${RUN}`
+
+  /** Cita Confirmada con un anticipo por pagar y su liga abierta. Con `depositRequestedAt`, la pidió el personal. */
+  const cita = (extra: Partial<Prisma.ReservationUncheckedCreateInput>) =>
+    prisma.reservation.create({
+      data: {
+        venueId: venueId!,
+        customerId,
+        confirmationCode: `ITEST-D1NC-${RUN}-${alAzar().toUpperCase()}`,
+        startsAt: new Date(Date.now() + 48 * HORA),
+        endsAt: new Date(Date.now() + 49 * HORA),
+        blockedEndsAt: new Date(Date.now() + 49 * HORA),
+        duration: 60,
+        status: 'CONFIRMED',
+        channel: 'DASHBOARD',
+        guestName: 'Ana',
+        ecommerceMerchantId: merchant.id,
+        depositAmount: new Prisma.Decimal(200),
+        depositStatus: 'PENDING',
+        checkoutSessionId: `cs_d1nc_${RUN}_${alAzar()}`,
+        ...extra,
+      },
+    })
+  const pedida = (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) => cita({ depositRequestedAt: new Date(), ...extra })
+  const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
+  const avisoVencida = (sessionId: string, id = `evt_d1nc_${alAzar()}`) => ({
+    id,
+    type: 'checkout.session.expired',
+    account: `acct_d1nc_${RUN}`,
+    livemode: false,
+    data: { id: sessionId, metadata: { type: 'reservation_deposit' } },
+  })
+  /** Stripe dice «vencida» sólo de estas ligas; de cualquier otra, que sigue abierta. */
+  const venceEnStripe = (...ligas: Array<string | null>) =>
+    provider.getPaymentStatus.mockImplementation(async (_m: unknown, id: string) => ({
+      status: ligas.includes(id) ? 'EXPIRED' : 'PENDING',
+    }))
+
+  const sigueEnPie = async (id: string, status: ReservationStatus = 'CONFIRMED') => {
+    const fila = await leer(id)
+    expect(fila).toMatchObject({ status, depositStatus: 'PENDING', checkoutSessionId: null, cancelledAt: null, cancelledBy: null })
+    expect(Number(fila.depositAmount)).toBe(200)
+  }
+
+  beforeAll(async () => {
+    const org = await prisma.organization.create({
+      data: { name: 'ITEST D1NC Org', email: `itest-d1nc-${RUN}@test.com`, phone: '5550000000' },
+    })
+    orgId = org.id
+    const venue = await prisma.venue.create({
+      data: {
+        name: 'ITEST D1NC Venue',
+        slug: venueSlug,
+        organizationId: org.id,
+        address: 'X',
+        city: 'X',
+        state: 'X',
+        country: 'MX',
+        zipCode: '00000',
+        timezone: 'America/Mexico_City',
+      },
+    })
+    venueId = venue.id
+    await prisma.reservationSettings.create({ data: { venueId: venue.id } })
+    consumerId = (await prisma.consumer.create({ data: { email: `ana-d1nc-${RUN}@test.com` }, select: { id: true } })).id
+    customerId = (await prisma.customer.create({ data: { venueId: venue.id, consumerId, firstName: 'Ana' }, select: { id: true } })).id
+    const providerId = (
+      await prisma.paymentProvider.upsert({
+        where: { code: 'STRIPE_CONNECT' },
+        create: { code: 'STRIPE_CONNECT', name: 'Stripe Connect', type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] },
+        update: {},
+      })
+    ).id
+    merchant.id = (
+      await prisma.ecommerceMerchant.create({
+        data: {
+          venueId: venue.id,
+          businessName: 'Pagos en línea de prueba',
+          contactEmail: `itest-d1nc-${RUN}@example.test`,
+          publicKey: `pk_test_d1nc_${RUN}`,
+          secretKeyHash: `hash-d1nc-${RUN}`,
+          providerId,
+          providerCredentials: {},
+        },
+      })
+    ).id
+  })
+
+  beforeEach(() => {
+    provider.getPaymentStatus.mockReset().mockResolvedValue({ status: 'PENDING' })
+    provider.createCheckoutSession.mockReset().mockImplementation(async () => ({
+      id: `cs_nueva_${alAzar()}`,
+      url: 'https://pago.simulado/nueva',
+      expiresAt: new Date(Date.now() + HORA),
+    }))
+    provider.expireAuthorizationCheckout.mockReset().mockResolvedValue(undefined)
+  })
+
+  afterEach(() => prisma.reservation.deleteMany({ where: { venueId: venueId ?? 'ninguno' } }))
+
+  afterAll(async () => {
+    const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    await step(() => prisma.processedStripeEvent.deleteMany({ where: { account: `acct_d1nc_${RUN}` } }))
+    await step(() => prisma.processedStripeEvent.deleteMany({ where: { stripeEventId: { startsWith: `reconciliation:cs_d1nc_${RUN}` } } }))
+    if (venueId) {
+      await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
+      await step(() => prisma.classSession.deleteMany({ where: { venueId } }))
+      await step(() => prisma.product.deleteMany({ where: { venueId } }))
+      await step(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
+      await step(() => prisma.reservationSettings.deleteMany({ where: { venueId } }))
+      await step(() => prisma.customer.deleteMany({ where: { venueId } }))
+      await step(() => prisma.ecommerceMerchant.deleteMany({ where: { venueId } }))
+      await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
+    }
+    if (consumerId) await step(() => prisma.consumer.deleteMany({ where: { id: consumerId } }))
+    if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
+  })
+
+  describe('la liga vence sin pago', () => {
+    it.each<ReservationStatus>(['PENDING', 'CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'NO_SHOW'])(
+      'por el aviso, dos veces: la cita %s sigue igual, el anticipo sigue pendiente y sólo se suelta la liga',
+      async status => {
+        const r = await pedida({ status })
+        const aviso = avisoVencida(r.checkoutSessionId!)
+
+        await processStripeConnectWebhookEvent(aviso) // el mismo aviso entregado dos veces…
+        await processStripeConnectWebhookEvent(aviso)
+        await sigueEnPie(r.id, status)
+        await processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!)) // …y otro distinto de la misma liga
+        await sigueEnPie(r.id, status)
+      },
+    )
+
+    it('por la tarea completa, dos veces: la cita sigue Confirmada y pendiente', async () => {
+      const r = await pedida()
+      venceEnStripe(r.checkoutSessionId)
+
+      await tarea.reconcileNow()
+      await sigueEnPie(r.id)
+      await tarea.reconcileNow()
+      await sigueEnPie(r.id)
+    })
+
+    it('el aviso de una liga anterior no suelta la nueva', async () => {
+      const r = await pedida()
+      await processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!))
+      const nueva = `cs_d1nc_${RUN}_nueva`
+      await prisma.reservation.update({ where: { id: r.id }, data: { checkoutSessionId: nueva } })
+
+      await processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!))
+
+      expect(await leer(r.id)).toMatchObject({ status: 'CONFIRMED', depositStatus: 'PENDING', checkoutSessionId: nueva })
+    })
+
+    it('ya pagado: un «vencida» que llega tarde no le quita su liga', async () => {
+      const r = await pedida({ depositStatus: 'PAID', depositPaidAt: new Date() })
+
+      await processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!))
+
+      expect(await leer(r.id)).toMatchObject({ status: 'CONFIRMED', depositStatus: 'PAID', checkoutSessionId: r.checkoutSessionId })
+    })
+
+    it('cancelada por una persona con la liga viva: al vencer queda EXPIRED y conserva quién la canceló', async () => {
+      const cancelledAt = new Date(Date.now() - HORA)
+      const r = await pedida({ status: 'CANCELLED', cancelledBy: 'recepcion-1', cancelledAt, cancellationReason: 'Ya no viene' })
+
+      await processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!))
+
+      expect(await leer(r.id)).toMatchObject({
+        status: 'CANCELLED',
+        depositStatus: 'EXPIRED',
+        cancelledBy: 'recepcion-1',
+        cancelledAt,
+        cancellationReason: 'Ya no viene',
+      })
+    })
+  })
+
+  describe('aunque alguien le ponga un plazo, la tarea no la toca', () => {
+    it('plazo vencido: no cancela la cita', async () => {
+      const r = await pedida({ checkoutSessionId: null, depositExpiresAt: new Date(Date.now() - HORA) })
+
+      await tarea.reconcileNow()
+
+      await sigueEnPie(r.id)
+    })
+
+    it('plazo vencido y cancelada por una persona: el anticipo lo vence su liga, no el plazo', async () => {
+      const r = await pedida({ status: 'CANCELLED', cancelledBy: 'recepcion-1', depositExpiresAt: new Date(Date.now() - HORA) })
+
+      await tarea.reconcileNow()
+
+      expect(await leer(r.id)).toMatchObject({
+        depositStatus: 'PENDING',
+        checkoutSessionId: r.checkoutSessionId,
+        cancelledBy: 'recepcion-1',
+      })
+    })
+
+    it('sin liga y con plazo por delante (cita de la página): no le abre otra liga por su cuenta', async () => {
+      const r = await pedida({
+        channel: 'WEB',
+        checkoutSessionId: null,
+        idempotencyKey: `d1nc-${RUN}-${alAzar()}`,
+        createdAt: new Date(Date.now() - HORA),
+        depositExpiresAt: new Date(Date.now() + 2 * HORA),
+      })
+
+      await tarea.reconcileNow()
+
+      expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+      await sigueEnPie(r.id)
+    })
+
+    // La tarea leyó la cita como huérfana y RECEPCIÓN pidió el anticipo antes de que la venciera.
+    it.each<ReservationStatus>(['CONFIRMED', 'CANCELLED'])(
+      'pedido mientras la tarea la vencía por no tener liga (%s): no se vence',
+      async status => {
+        const r = await pedida({ status, channel: 'WEB', checkoutSessionId: null })
+
+        await (tarea as unknown as { vencerSinLiga(id: string): Promise<void> }).vencerSinLiga(r.id)
+
+        expect(await leer(r.id)).toMatchObject({ status, depositStatus: 'PENDING', cancelledBy: null })
+      },
+    )
+  })
+
+  describe('la app de clientes vieja', () => {
+    it('no abre su propia liga ni le pone plazo', async () => {
+      const r = await pedida()
+
+      await expect(createDepositCheckoutForConsumer(consumerId!, venueSlug, r.cancelSecret)).rejects.toMatchObject({
+        statusCode: 400,
+        message: expect.stringContaining('no desde la app'),
+      })
+
+      expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+      expect(await leer(r.id)).toMatchObject({ checkoutSessionId: r.checkoutSessionId, depositExpiresAt: null, depositStatus: 'PENDING' })
+    })
+
+    it('si el personal lo pide mientras la app prepara su liga, la de la app se vence y no se guarda', async () => {
+      const r = await cita({ depositStatus: null, checkoutSessionId: null })
+      provider.createCheckoutSession.mockImplementation(async () => {
+        await prisma.reservation.update({ where: { id: r.id }, data: { depositStatus: 'PENDING', depositRequestedAt: new Date() } })
+        return { id: 'cs_de_la_app', url: 'https://pago.simulado/app', expiresAt: new Date(Date.now() + HORA) }
+      })
+
+      await expect(createDepositCheckoutForConsumer(consumerId!, venueSlug, r.cancelSecret)).rejects.toMatchObject({ statusCode: 409 })
+
+      expect(provider.expireAuthorizationCheckout).toHaveBeenCalledWith(expect.anything(), 'cs_de_la_app')
+      expect(await leer(r.id)).toMatchObject({ checkoutSessionId: null, depositExpiresAt: null, depositStatus: 'PENDING' })
+    })
+  })
+
+  it('al cambiar de clase, las tres fechas del anticipo pasan a la reserva nueva y salen de la vieja', async () => {
+    const categoria = await prisma.menuCategory.create({
+      data: { venueId: venueId!, name: `D1NC-${RUN}`, slug: `d1nc-${RUN}`, availableDays: [] },
+    })
+    const producto = await prisma.product.create({
+      data: {
+        venueId: venueId!,
+        sku: `D1NC-${RUN}`,
+        name: 'Yoga',
+        categoryId: categoria.id,
+        price: new Prisma.Decimal(200),
+        type: 'CLASS',
+      },
+    })
+    const clase = (dias: number) =>
+      prisma.classSession.create({
+        data: {
+          venueId: venueId!,
+          productId: producto.id,
+          startsAt: new Date(Date.now() + dias * 24 * HORA),
+          endsAt: new Date(Date.now() + (dias * 24 + 1) * HORA),
+          duration: 60,
+          capacity: 10,
+        },
+      })
+    const [una, otra] = [await clase(2), await clase(3)]
+    const fechas = {
+      depositRequestedAt: new Date('2026-12-20T10:00:00.000Z'),
+      depositLinkSentAt: new Date('2026-12-20T10:01:00.000Z'),
+      depositSettledAt: new Date('2026-12-20T10:02:00.000Z'),
+    }
+    const vieja = await cita({
+      ...fechas,
+      classSessionId: una.id,
+      productId: producto.id,
+      depositStatus: 'PAID',
+      depositPaidAt: new Date(),
+    })
+
+    await rescheduleClassReservation({
+      venueId: venueId!,
+      reservationId: vieja.id,
+      newClassSessionId: otra.id,
+      rescheduledBy: 'CUSTOMER',
+    })
+
+    const { changedToReservationId, ...antes } = await leer(vieja.id)
+    expect(antes).toMatchObject({ depositRequestedAt: null, depositLinkSentAt: null, depositSettledAt: null })
+    expect(await leer(changedToReservationId!)).toMatchObject({ ...fechas, depositStatus: 'PAID', classSessionId: otra.id })
+  })
+
+  describe('regresión: sin la fecha del personal todo sigue como hoy', () => {
+    const canceladaPorElSistema = { status: 'CANCELLED', cancelledBy: 'SYSTEM', depositStatus: 'EXPIRED' }
+
+    it('por el aviso: se cancela', async () => {
+      const r = await cita({})
+      await processStripeConnectWebhookEvent(avisoVencida(r.checkoutSessionId!))
+      expect(await leer(r.id)).toMatchObject(canceladaPorElSistema)
+    })
+
+    it('por la tarea, con la liga vencida en Stripe: se cancela', async () => {
+      const r = await cita({})
+      venceEnStripe(r.checkoutSessionId)
+      await tarea.reconcileNow()
+      expect(await leer(r.id)).toMatchObject(canceladaPorElSistema)
+    })
+
+    it('por la tarea, con el plazo vencido: se cancela', async () => {
+      const r = await cita({ depositExpiresAt: new Date(Date.now() - HORA) })
+      await tarea.reconcileNow()
+      expect(await leer(r.id)).toMatchObject(canceladaPorElSistema)
+    })
+  })
+})

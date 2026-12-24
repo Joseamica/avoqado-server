@@ -16366,6 +16366,13 @@ model Reservation {
   depositRefundedAt   DateTime?
   checkoutSessionId   String?
   depositExpiresAt    DateTime?
+  /// Cuándo pidió el anticipo una persona del negocio, en una cita ya agendada. Con fecha, el sistema nunca cancela la cita por
+  /// falta de pago (hz:0e9fdf20:D1). Nulo = el depósito de siempre, que se paga al reservar en línea.
+  depositRequestedAt  DateTime?
+  /// Cuándo aceptó WhatsApp el envío de la liga de ese anticipo. Nulo = sin enviar.
+  depositLinkSentAt   DateTime?
+  /// Cuándo dijo el personal que ese anticipo ya se descontó en la caja. Nulo = no se ha dicho.
+  depositSettledAt    DateTime?
   idempotencyKey      String?        @unique
   /// Lo que la clienta aceptó al reservar una cita en línea: { v, total, hoy, enLaCita, precioVariable } en pesos (texto
   /// exacto). El correo y «Tu Reservación» lo leen tal cual, sin recalcular con precios que cambiaron después
