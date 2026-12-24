@@ -137,9 +137,6 @@ export async function claimPassOutbox(limit: number, now: Date): Promise<Array<{
 
 type OutboxRowWithConnection = Prisma.AggregatorOutboxGetPayload<{ include: { connection: true } }>
 
-/** Cómo queda una conexión cuya llave rechazó el proveedor (401): la conserva y sigue recibiendo avisos (`receivesEvents`). */
-export const KEY_REJECTED = { status: 'REVOKED', lastError: 'El proveedor rechazó las llaves (401): hay que volver a conectar.' } as const
-
 /** Lo que recibe el adaptador, con la llave ya descifrada (lanza si no se puede descifrar). */
 export function ctxOf(
   conn: Pick<AggregatorConnection, 'id' | 'venueId' | 'provider' | 'externalPlaceId' | 'credentialCiphertext' | 'config'>,
@@ -206,7 +203,7 @@ export async function runPassOutboxRow(id: string, claimToken: string, now: Date
     // salió esta llamada: si el estudio pegó una llave nueva mientras volaba, el 401 es de la vieja y no apaga la conexión.
     const revoked = await prisma.aggregatorConnection.updateMany({
       where: { id: row.connectionId, status: 'ACTIVE', credentialCiphertext: row.connection.credentialCiphertext },
-      data: KEY_REJECTED,
+      data: { status: 'REVOKED', lastError: 'El proveedor rechazó las llaves (401): hay que volver a conectar.' },
     })
     if (revoked.count === 0) {
       logger.warn(`[PASES] ${row.operation} ${id}: 401 de una credencial que ya cambió o de una conexión no activa; se reintenta`)

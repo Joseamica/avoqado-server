@@ -9,7 +9,7 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { adapterFor } from './core/adapterRegistry'
 import { encryptCredential, newWebhookToken } from './core/credentials'
-import { ctxOf, KEY_REJECTED } from './core/outbox.service'
+import { ctxOf } from './core/outbox.service'
 import { ActionResult, ConnectionCtx } from './core/types'
 import { autoConfirmVisit } from './core/visit.service'
 import { countLiveFutureSessions, enqueueHorizonSessionsSync, enqueueLiveSessionsSync } from './passSessionSync'
@@ -326,8 +326,13 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
   })
   const ctx: ConnectionCtx = { id: conn.id, venueId, provider: 'TOTALPASS', externalPlaceId: placeId, credential: key, config: {} }
   const r = await adapter.setup(ctx, urlsOf(conn.webhookToken))
-  // Al refrescar no se anota el fallo en la conexión: sigue sana con la credencial anterior.
-  if (!r.ok) return failConnect(venueId, refresh ? null : conn.id, r, [conn.webhookToken, key])
+  if (!r.ok) {
+    // El último paso pudo aplicarse allá sin contestar a tiempo: si mientras la desconectaron, se apaga con la llave recién pegada.
+    const gone = await disconnectedMeanwhile(conn.id)
+    if (gone) await teardownProvider({ id: conn.id, provider: 'TOTALPASS' }, () => ctx)
+    // Al refrescar no se anota el fallo en la conexión: sigue sana con la credencial anterior. Ni en una ya desconectada.
+    return failConnect(venueId, refresh || gone ? null : conn.id, r, [conn.webhookToken, key])
+  }
 
   const activated = await prisma.$transaction(async tx => {
     const data = {
@@ -368,8 +373,14 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
     // apagarla, sólo la que se acaba de pegar. Si en cambio otra ventana ya la reconectó, tiene URL nueva y `setup` pudo dejar encima
     // la vieja (suscribir reemplaza): se vuelve a suscribir la que vale. Con la misma URL no se toca nada.
     const live = await prisma.aggregatorConnection.findUnique({ where: { id: conn.id } })
-    if (live && isDisconnected(live)) await teardownProvider({ id: conn.id, provider: 'TOTALPASS' }, () => ctx)
-    else if (live && live.webhookToken !== conn.webhookToken) {
+    if (live && isDisconnected(live)) {
+      const off = await teardownProvider({ id: conn.id, provider: 'TOTALPASS' }, () => ctx)
+      if (!off.ok)
+        throw new ConflictError(
+          'Desconectaron TotalPass desde otra ventana mientras se conectaba, y no le pudimos avisar. Conéctalo y desconéctalo otra vez; si no, TotalPass va a negar las reservas de tu sucursal.',
+          'PASS_CONNECT_INTERRUPTED',
+        )
+    } else if (live && live.webhookToken !== conn.webhookToken) {
       const again = await (async () => adapter.setup(ctxOf(live), urlsOf(live.webhookToken)))().catch(() => null)
       logger.warn(
         `[PASES] conexión ${conn.id}: otra ventana la reconectó; su URL ${again?.ok ? 'se volvió a suscribir' : 'NO se pudo volver a suscribir'}`,
@@ -605,8 +616,8 @@ async function countAbandonedUnpublish(tx: Prisma.TransactionClient, connectionI
  *
  * Antes de borrar la llave apaga la confirmación de reservas en el proveedor: prendida y sin nadie que conteste, niega TODAS
  * las reservas de la sucursal, también de clases que no publicó Avoqado (hz:a9278bba:D14). Una ACTIVE que no lo logra NO se
- * desconecta, porque esa llave es lo único con que se puede apagar; una que no está ACTIVE lo intenta y sigue. Si se apagó y al
- * final no se revocó, se intenta volver a prender.
+ * desconecta, porque esa llave es lo único con que se puede apagar. Si esperar no lo arregla (llave rechazada, o la conexión ya no
+ * estaba ACTIVE), avisa una vez y al siguiente clic sí se desconecta. Si se apagó y al final no se revocó, se vuelve a prender.
  */
 export async function disconnectPassProvider(
   venueId: string,
@@ -616,7 +627,16 @@ export async function disconnectPassProvider(
 ): Promise<void> {
   const row = await prisma.aggregatorConnection.findUnique({
     where: { venueId_provider: { venueId, provider } },
-    select: { id: true, venueId: true, provider: true, status: true, credentialCiphertext: true, externalPlaceId: true, config: true },
+    select: {
+      id: true,
+      venueId: true,
+      provider: true,
+      status: true,
+      credentialCiphertext: true,
+      externalPlaceId: true,
+      config: true,
+      lastError: true,
+    },
   })
   // Nada que limpiar: nunca conectado, o ya desconectado. (Una conexión REVOKED por un 401 SÍ se limpia.)
   if (!row || isDisconnected(row)) return
@@ -648,11 +668,29 @@ export async function disconnectPassProvider(
    *  la llave que tenga ahora. Una que ya desconectó otra petición se queda apagada. No tapa el error que trajo hasta aquí. */
   const undoTeardown = async () => {
     const live = await prisma.aggregatorConnection.findUnique({ where: { id: row.id } }).catch(() => null)
-    if (live?.status === 'ACTIVE') await teardownProvider(live, () => ctxOf(live), true)
+    if (live?.status !== 'ACTIVE') return
+    await teardownProvider(live, () => ctxOf(live), true)
+    // Prender tarda segundos: si otra ventana terminó de desconectarla mientras tanto, esta llave en memoria es la última que queda.
+    if (await disconnectedMeanwhile(row.id)) await teardownProvider(live, () => ctxOf(live))
+  }
+  /** No se pudo apagar y esperar no lo arregla. Desconectar así deja negadas las reservas de la sucursal: la primera vez no se
+   *  desconecta y queda dicho en `lastError`, que la tarjeta enseña; la siguiente sí, ya avisado. `true` = ya la desconectó otro clic. */
+  const warnFirst = async (off: ActionResult | null): Promise<boolean> => {
+    const p = label(provider)
+    const warning = `No pudimos avisarle a ${p} que ya no espere a Avoqado. Antes de desconectar, pega tu llave nueva y vuelve a conectar; si no la tienes, avísanos a soporte. Si presionas Desconectar otra vez así, ${p} va a negar las reservas de tu sucursal.`
+    if (!off || off.ok || row.lastError === warning) return false
+    const { count } = await prisma.aggregatorConnection.updateMany({
+      where: { id: row.id, status: row.status, credentialCiphertext: row.credentialCiphertext },
+      data: { status: row.status === 'ACTIVE' ? 'REVOKED' : row.status, lastError: warning },
+    })
+    if (count > 0) throw new ConflictError(warning, 'PASS_DISCONNECT_BLOCKED')
+    await lostRace()
+    return true
   }
 
   if (row.status !== 'ACTIVE') {
     const off = await teardown()
+    if (await warnFirst(off)) return
     // R41: sin una llave que funcione no se puede dar de baja nada allá, así que bloquear sólo dejaría al estudio atado a la
     // sucursal. Se desliga todo aquí; lo que quedó publicado allá lo quita el estudio desde el portal del proveedor. Las
     // ocurrencias quedan sin vida: al reconectar este registro (aun a otra sucursal) el worker no las toma por suyas.
@@ -741,22 +779,13 @@ export async function disconnectPassProvider(
     const off = await teardown()
     if (off && !off.ok) {
       if (await disconnectedMeanwhile(row.id)) return
-      if (off.code === 'UNAUTHORIZED') {
-        // Con esa llave nunca se va a poder. Queda como la deja el worker con un 401, y así la siguiente vez sí se desconecta.
-        const { count } = await prisma.aggregatorConnection.updateMany({
-          where: { id: row.id, status: 'ACTIVE', credentialCiphertext: row.credentialCiphertext },
-          data: KEY_REJECTED,
-        })
-        if (count === 0) return lostRace()
+      if (off.retryable)
         throw new ConflictError(
-          `${label(provider)} ya no acepta la llave guardada. Pega la llave nueva y vuelve a presionar Desconectar. Si lo presionas sin pegarla, se desconecta, pero ${label(provider)} puede seguir negando las reservas de tu sucursal.`,
+          `No le pudimos avisar a ${label(provider)}, así que la conexión sigue activa. Vuelve a presionar Desconectar en unos minutos; si sigue, avísanos a soporte.`,
           'PASS_DISCONNECT_BLOCKED',
         )
-      }
-      throw new ConflictError(
-        `No le pudimos avisar a ${label(provider)}, así que la conexión sigue activa. Vuelve a presionar Desconectar en unos minutos; si sigue, avísanos a soporte.`,
-        'PASS_DISCONNECT_BLOCKED',
-      )
+      // Llave rechazada o sucursal que ya no existe: esperar no lo arregla.
+      if (await warnFirst(off)) return
     }
     let revoked = false
     try {
