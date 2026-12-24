@@ -14,7 +14,7 @@ import bcrypt from 'bcrypt'
 import { DEFAULT_PERMISSIONS } from '../../lib/permissions'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
-import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
+import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
 import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
@@ -457,17 +457,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     const isOwner = staff.venues.some(sv => sv.role === StaffRole.OWNER)
     let allVenues: VenueWithFeatures[] = []
 
-    // Batch-fetch role display names for all direct venues (one query per venue)
-    const uniqueDirectRoles = [...new Set(staff.venues.map(sv => sv.role))] as StaffRole[]
-    const roleDisplayNamesByVenue = new Map<string, Map<StaffRole, string>>()
-    await Promise.all(
-      staff.venues.map(async sv => {
-        if (!roleDisplayNamesByVenue.has(sv.venue.id)) {
-          const displayNames = await getRoleDisplayNames(sv.venue.id, uniqueDirectRoles)
-          roleDisplayNamesByVenue.set(sv.venue.id, displayNames)
-        }
-      }),
-    )
+    const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venue.id, role: sv.role })))
 
     const directVenues: VenueWithFeatures[] = staff.venues.map(sv => ({
       id: sv.venue.id,
@@ -478,7 +468,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       timezone: zonaValida(sv.venue.timezone), // sin ella todo el panel usaba la hora de CDMX en cualquier sucursal (D4)
       type: sv.venue.type, // Business type for sector-aware UI
       role: sv.role,
-      roleDisplayName: roleDisplayNamesByVenue.get(sv.venue.id)?.get(sv.role) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role as StaffRole],
+      roleDisplayName: roleDisplayNames.get(`${sv.venue.id}:${sv.role}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role as StaffRole],
       status: sv.venue.status, // Single source of truth
       kycStatus: sv.venue.kycStatus, // Include KYC status
       features: sv.venue.features, // Incluir las features

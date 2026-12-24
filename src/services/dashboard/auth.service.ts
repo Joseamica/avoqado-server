@@ -11,7 +11,7 @@ import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
 import { OPERATIONAL_VENUE_STATUSES, ROLES_THAT_OPEN_A_SUSPENDED_VENUE, SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
-import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from './venueRoleConfig.dashboard.service'
+import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from './venueRoleConfig.dashboard.service'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { issueGrant } from '@/services/auth/refreshGrant.service'
 import { refreshGrantExpiry } from '@/services/mobile/auth.mobile.service'
@@ -528,16 +528,8 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     select: { venueId: true, role: true, ...SELECT_FILA_DE_ROL },
   })
 
-  // 7. Fetch role display names for all venues (batch for efficiency)
-  const uniqueRoles = [...new Set(staff.venues.map(sv => sv.role))]
-  // Use first venue's ID for batch lookup (all venues may have different configs, so fetch per-venue)
-  const roleDisplayNamesByVenue = new Map<string, Map<StaffRole, string>>()
-  await Promise.all(
-    venueIds.map(async vid => {
-      const displayNames = await getRoleDisplayNames(vid, uniqueRoles)
-      roleDisplayNamesByVenue.set(vid, displayNames)
-    }),
-  )
+  // 7. Nombre del puesto en cada sucursal
+  const roleDisplayNames = await getRoleDisplayNamesForVenues(staff.venues.map(sv => ({ venueId: sv.venueId, role: sv.role })))
 
   // 8. Formatear respuesta with merged permissions
   const sanitizedStaff = {
@@ -563,8 +555,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
         permissions = efectivosDeFilaParaLaSesionDelPanel(sv.role, customPerms)
       }
 
-      const venueDisplayNames = roleDisplayNamesByVenue.get(sv.venueId)
-      const roleDisplayName = venueDisplayNames?.get(sv.role) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role]
+      const roleDisplayName = roleDisplayNames.get(`${sv.venueId}:${sv.role}`) ?? DEFAULT_ROLE_DISPLAY_NAMES[sv.role]
 
       return {
         id: sv.venue.id,
