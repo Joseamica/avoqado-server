@@ -1331,6 +1331,19 @@ describe('la venta del motor por `/fast` y su aviso por el webhook', () => {
   })
 
   it.each([
+    ['la terminal reportó el reverso', (folio: string) => f.reporte(folio, { descripcion: 'REVERSADA' })],
+    ['Blumon avisó el reverso', (folio: string) => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7_654_321 })],
+  ])('a las 24 h no suena por una venta que ya se reversó: %s', async (_, reversar) => {
+    const folio = f.folio()
+    await f.avisoDeVenta({ reference: folio, haceMs: 25 * HORA })
+    await reversar(folio)
+
+    await vuelta()
+
+    expect(huerfanos(folio)).toEqual([])
+  })
+
+  it.each([
     ['con operación', true],
     ['sin operación, que sí alcanza el relleno de /fast', false],
   ])('el aviso llega MIENTRAS se registra (%s): espera su vuelta y queda UN enlace', async (_, conOperacion) => {

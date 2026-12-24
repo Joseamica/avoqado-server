@@ -17,6 +17,14 @@ import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
 import { conciliarAvisosDelMotor } from '../services/tpv/avisoDelMotor'
+import { esFolioDelMotor, folioReversadoSql } from '../services/tpv/avisoDelMotorSql'
+
+/** Una venta del motor propio cuyo reverso ya consta: el banco regresó ese dinero, no es un cargo sin cobro. */
+async function ventaDelMotorReversada(folio: unknown): Promise<boolean> {
+  if (!esFolioDelMotor(folio)) return false
+  const [fila] = await prisma.$queryRaw<{ reversada: boolean }[]>`SELECT ${folioReversadoSql(Prisma.sql`${folio}`)} AS reversada`
+  return fila.reversada
+}
 
 /**
  * Blumon TPV webhook async reconciliation job
@@ -201,6 +209,7 @@ export class BlumonWebhookReconciliationJob {
 
     for (const row of toOrphan) {
       const p = row.payload as unknown as BlumonWebhookPayload
+      if (await ventaDelMotorReversada(p?.reference)) continue
       logger.error('🚨 [Blumon recon] ORPHANED webhook — Blumon charge with NO Avoqado payment', {
         eventLogId: row.id,
         venueId: row.venueId,
