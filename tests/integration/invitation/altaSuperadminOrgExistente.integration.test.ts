@@ -129,6 +129,8 @@ describe('la dueña con su alta a medias acepta la sucursal que le creó el equi
     expect(user.venues.map(v => v.status)).toEqual(sucursalPropia ? ['ONBOARDING', 'ONBOARDING'] : ['ONBOARDING'])
     expect(user.venues.map(v => v.id)).toContain(equipo.venueId)
     expect(user.onboardingCompleted).toBe(true)
+    // La sesión nueva es la de la sucursal del equipo, no la de la provisional.
+    expect(user.sucursalNueva).toBe(equipo.venueId)
 
     expect(await marcas(duena.orgId)).toEqual(antes)
   })
