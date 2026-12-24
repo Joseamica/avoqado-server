@@ -546,11 +546,19 @@ describe('prepareExchangeInTx (S10, I1): lo que cambia entre el envío y el reen
       await expect(preparar(cuerpo({ method: 'CASH', customerId: undefined }))).rejects.toMatchObject(PASA)
     })
 
-    it('🔴 lo que ya se cobró fuera de Avoqado (otra terminal, transferencia) o sin red se registra', async () => {
+    it('🔴 lo que ya se cobró fuera de Avoqado (otra terminal, transferencia) se registra', async () => {
       conEstado('SUSPENDED')
       await expect(preparar(cobra('TENDER'))).rejects.toMatchObject(PASA)
       await expect(preparar(cobra('BANK_TRANSFER'))).rejects.toMatchObject(PASA)
-      await expect(preparar({ ...cobra('CASH'), isOfflineReplay: true })).rejects.toMatchObject(PASA)
+    })
+
+    it('un Cambio «sin red» no se salta la puerta: la ruta ya rechaza el efectivo y la tarjeta sin red nunca se registra', async () => {
+      conEstado('SUSPENDED')
+      for (const method of ['CASH', 'CARD_TERMINAL'] as const)
+        await expect(preparar({ ...cobra(method), isOfflineReplay: true })).rejects.toMatchObject({
+          statusCode: 422,
+          details: { reason: 'VENUE_NOT_OPERATIONAL' },
+        })
     })
 
     it('en una sucursal que opera no cambia nada', async () => {

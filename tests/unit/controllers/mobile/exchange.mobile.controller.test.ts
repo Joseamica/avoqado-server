@@ -228,6 +228,10 @@ describe('exchange mobile endpoint', () => {
     ['fractional cents', { settlement: { kind: 'COLLECT', method: 'CASH', expectedDifferenceCents: 1.5 } }],
     ['unsafe cents', { settlement: { kind: 'COLLECT', method: 'CASH', expectedDifferenceCents: Number.MAX_SAFE_INTEGER + 1 } }],
     ['offline replay', { isOfflineReplay: true }],
+    [
+      'offline replay of collected cash',
+      { isOfflineReplay: true, settlement: { kind: 'COLLECT', method: 'CASH', expectedDifferenceCents: 100 } },
+    ],
     ['unknown reason', { returned: [{ orderItemId: itemId, quantity: 1, restock: true, reason: 'COLOR' }] }],
     ['zero quantity', { taken: [{ productId, quantity: 0 }] }],
     ['fractional quantity', { returned: [{ orderItemId: itemId, quantity: 1.5, restock: true, reason: 'SIZE' }] }],

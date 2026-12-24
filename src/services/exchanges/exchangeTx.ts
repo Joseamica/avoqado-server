@@ -158,7 +158,7 @@ export async function chainRefundSemanticsInTx(
 async function puertasTrasLaLlaveEnTx(
   tx: Prisma.TransactionClient,
   p: { venueId: string; actorStaffId: string; originalOrderId: string },
-  body: Pick<ExchangeTxInput['body'], 'settlement' | 'isOfflineReplay'>,
+  body: Pick<ExchangeTxInput['body'], 'settlement'>,
 ): Promise<void> {
   const aSaldo = body.settlement.method === 'STORE_CREDIT'
   const venue = await tx.venue.findUnique({
@@ -173,10 +173,10 @@ async function puertasTrasLaLlaveEnTx(
       422,
     )
   // hz:77a30fe8:D8: suspendida o cerrada, no se COBRA una diferencia nueva: el efectivo se regresa y la terminal todavía no cobra. Lo
-  // demás sigue: el parejo, el que devuelve, y lo ya cobrado fuera de Avoqado o sin red, que negado se perdería. La tarjeta que la
+  // demás sigue: el parejo, el que devuelve, y lo ya cobrado fuera de Avoqado, que negado se perdería. La tarjeta que la
   // terminal ya cobró no pasa por aquí (`prepareCardSettlementInTx`). El código es uno que las apps publicadas toman como definitivo.
   const { kind, method } = body.settlement
-  const porCobrar = kind === 'COLLECT' && (method === 'CASH' || method === 'CARD_TERMINAL') && !body.isOfflineReplay
+  const porCobrar = kind === 'COLLECT' && (method === 'CASH' || method === 'CARD_TERMINAL')
   if (porCobrar && NON_OPERATIONAL_VENUE_STATUSES.includes(venue.status))
     throw new ExchangeError('EXCHANGE_SETTLEMENT_UNAVAILABLE', venueStatusMessage(venue.status), 422, { reason: 'VENUE_NOT_OPERATIONAL' })
   await assertVenueSalesEnabled(p.venueId, tx)
