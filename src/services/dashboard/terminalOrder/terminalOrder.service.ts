@@ -3,6 +3,7 @@ import { TPV_CATALOG, TAX_RATE } from '@/config/tpvCatalog'
 import type {
   ApproveSpeiInput,
   AssignSerialsInput,
+  ComprobanteRevisado,
   CreateOrderInput,
   CreateOrderItemInput,
   OrderTotals,
@@ -17,7 +18,7 @@ import { signApprovalToken, signSerialAssignmentToken } from './token.service'
 import { buildMagicLinkUrls, buildPaymentActivationUrl, buildSerialAssignmentUrls, buildVenueOrderDetailUrl } from './urls'
 import { cajaPorDefectoDelNegocio } from '@/services/shared/cajaPorDefecto'
 import cuid from 'cuid'
-import type { TerminalOrder, TerminalOrderItem } from '@prisma/client'
+import type { Prisma, Terminal, TerminalOrder, TerminalOrderItem } from '@prisma/client'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
 import {
   conCasoSiElImporteNoCuadra,
@@ -153,17 +154,34 @@ function siElPedidoCambio(err: unknown): never {
   throw err
 }
 
+/** ¿Lo que mandan es lo que ya quedó? La misma serie con el mismo nombre y modelo, en cualquier orden. */
+function sonLasMismasTerminales(
+  items: AssignSerialsInput['items'],
+  order: { items: TerminalOrderItem[]; terminals: Pick<Terminal, 'serialNumber' | 'name' | 'brand' | 'model'>[] },
+): boolean {
+  const mandadas = items.flatMap(p => {
+    const item = order.items.find(i => i.id === p.orderItemId)
+    return p.units.map(u => JSON.stringify([u.serial.trim(), u.name.trim(), item?.brand, item?.model]))
+  })
+  const quedaron = order.terminals.map(t => JSON.stringify([t.serialNumber, t.name, t.brand, t.model]))
+  return mandadas.sort().join() === quedaron.sort().join()
+}
+
 export async function assignSerials(input: AssignSerialsInput) {
   const order = await prisma.terminalOrder.findUnique({
     where: { id: input.orderId },
-    include: { items: true },
+    include: { items: true, terminals: true },
   })
   if (!order) throw new Error('Pedido no encontrado')
   if (order.paymentStatus !== 'PAID') {
     throw new Error(`El pedido ${order.orderNumber} no está pagado (estado: ${order.paymentStatus})`)
   }
   if (order.fulfillmentStatus === 'SERIALS_ASSIGNED' || order.fulfillmentStatus === 'SHIPPED' || order.fulfillmentStatus === 'DELIVERED') {
-    throw new Error(`El pedido ${order.orderNumber} ya está asignado`)
+    // Se perdió la respuesta y volvieron a tocar: es el mismo pedido ya hecho, sin otro correo (hz:710814b0:D2).
+    if (sonLasMismasTerminales(input.items, order)) return order
+    throw new Error(
+      `El pedido ${order.orderNumber} ya está asignado con otras series u otros nombres. Lo que mandaste no se guardó: revisa en el pedido cuáles quedaron.`,
+    )
   }
 
   // Validate payloads against order items
@@ -415,10 +433,11 @@ export async function uploadSpeiProof(input: UploadSpeiProofInput) {
     'image/webp': 'webp',
   }
   const ext = extByMime[input.file.mimetype]
-  // LIGA (todo pedido de antes del estreno): exactamente como B, `proof.<ext>` (la URL de los correos ya enviados) y `where { id }`.
-  // CON_DEPOSITO: un archivo por subida y la escritura condicionada al estado; un rechazo no pisa el archivo de nadie.
+  // Un archivo por subida (hz:7ec64f51:D13): los archivos públicos se guardan una hora en caché, y con el mismo nombre el navegador y el
+  // correo podían enseñar el comprobante que ya se rechazó. Los correos ya enviados siguen abriendo el suyo.
+  const nombre = `proof-${cuid()}.${ext}`
+  // LIGA (todo pedido de antes del estreno) escribe como B, `where { id }`; CON_DEPOSITO, condicionado al estado.
   const conDeposito = order.aprobacionSpei === 'CON_DEPOSITO'
-  const nombre = conDeposito ? `proof-${cuid()}.${ext}` : `proof.${ext}`
   const path = buildStoragePath(`venues/${order.venueId}/tpv-orders/${order.id}/${nombre}`)
   const proofUrl = await uploadFileToStorage(input.file.buffer, path, input.file.mimetype)
 
@@ -495,30 +514,87 @@ export async function uploadSpeiProof(input: UploadSpeiProofInput) {
 /**
  * La firma sola no basta: rechazar borra la llave y cada subida firma otra, así que sólo vale la del ÚLTIMO correo a
  * ventas. Sin esto, una llave vieja (filtrada al comprador antes del 1-nov) aprobaba el comprobante nuevo (D1, Codex r1).
+ * Con sesión (hz:7ec64f51:D13) no hay liga que venza: vale la hora del comprobante que la persona tenía en pantalla.
  * Va DESPUÉS de revisar el estado: un segundo clic sobre un pedido ya aprobado sigue siendo un «ya avanzó» inofensivo.
  */
-const LIGA_VIEJA = 'Esta liga ya no es la vigente: usa la del correo más reciente'
-
-function exigirLigaVigente(vigente: string | null, presentada: string) {
-  if (!vigente || vigente !== presentada) throw new Error(LIGA_VIEJA)
+function exigirComprobanteVigente(
+  order: Pick<TerminalOrder, 'paymentStatus' | 'speiApprovalToken' | 'speiProofUploadedAt'>,
+  i: ComprobanteRevisado,
+) {
+  if (order.paymentStatus !== 'PROOF_UPLOADED') throw sinComprobante(order.paymentStatus)
+  const vigente =
+    'token' in i ? order.speiApprovalToken === i.token : order.speiProofUploadedAt?.getTime() === i.comprobanteSubidoEn.getTime()
+  if (!vigente) throw comprobanteCambio(i)
 }
 
+const sinComprobante = (estado: string) =>
+  new ConflictError(`El pedido no tiene comprobante por revisar (estado actual: ${estado})`, 'SIN_COMPROBANTE')
+
+const comprobanteCambio = (i: ComprobanteRevisado) =>
+  new ConflictError(
+    'token' in i ? 'Esta liga ya no es la vigente: usa la del correo más reciente' : 'Subieron otro comprobante: revísalo',
+    'COMPROBANTE_CAMBIO',
+  )
+
 /**
- * Lo de arriba es la vía rápida; la garantía es la ESCRITURA, que filtra por estado y llave (Codex r2 P1): una
+ * Lo de arriba es la vía rápida; la garantía es la ESCRITURA, que filtra por estado y comprobante (Codex r2 P1): una
  * aprobación demorada no escribe encima de un rechazo y una nueva subida. Si no casó, se dice por qué: «ya avanzó»
- * (un segundo clic, inofensivo) o liga vieja.
+ * (un segundo clic, inofensivo) o hay otro comprobante.
  */
-async function conLigaVigente<T>(orderId: string, escribir: () => Promise<T>): Promise<T> {
+async function decidirComprobante(orderId: string, i: ComprobanteRevisado, data: Prisma.TerminalOrderUpdateInput) {
   try {
-    return await escribir()
+    return await prisma.terminalOrder.update({
+      where: {
+        id: orderId,
+        paymentStatus: 'PROOF_UPLOADED',
+        ...('token' in i ? { speiApprovalToken: i.token } : { speiProofUploadedAt: i.comprobanteSubidoEn }),
+      },
+      data: { ...data, speiApprovalToken: null, speiTokenExpiresAt: null },
+      include: { items: true },
+    })
   } catch (err) {
     if ((err as { code?: string } | null)?.code !== 'P2025') throw err
     const ahora = await prisma.terminalOrder.findUnique({ where: { id: orderId }, select: { paymentStatus: true } })
-    if (ahora && ahora.paymentStatus !== 'PROOF_UPLOADED') {
-      throw new Error(`El pedido no tiene comprobante por revisar (estado actual: ${ahora.paymentStatus})`)
-    }
-    throw new Error(LIGA_VIEJA)
+    throw ahora && ahora.paymentStatus !== 'PROOF_UPLOADED' ? sinComprobante(ahora.paymentStatus) : comprobanteCambio(i)
   }
+}
+
+/**
+ * Quien repitió su pedido, aunque sea desde otra sucursal, pudo mandar el MISMO depósito en los dos: quien aprueba ve los otros por
+ * ese monto. `total` cuenta también los que no caben, para que la pantalla no calle ninguno (hz:7ec64f51:D13).
+ */
+export async function buscarOtrosPedidosSpei(order: {
+  id: string
+  totalCents: number
+  currency: string
+  venue: { organizationId: string }
+}) {
+  const where: Prisma.TerminalOrderWhereInput = {
+    venue: { organizationId: order.venue.organizationId },
+    id: { not: order.id },
+    paymentMethod: 'SPEI',
+    paymentStatus: { in: ['PROOF_UPLOADED', 'PAID', 'REFUNDED'] },
+    totalCents: order.totalCents,
+    currency: order.currency,
+  }
+  const [pedidos, total] = await Promise.all([
+    prisma.terminalOrder.findMany({
+      where,
+      select: {
+        id: true,
+        orderNumber: true,
+        paymentStatus: true,
+        totalCents: true,
+        currency: true,
+        createdAt: true,
+        venue: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+    prisma.terminalOrder.count({ where }),
+  ])
+  return { pedidos, total }
 }
 
 export async function approveSpei(input: ApproveSpeiInput) {
@@ -526,31 +602,30 @@ export async function approveSpei(input: ApproveSpeiInput) {
     where: { id: input.orderId },
     include: { items: true },
   })
-  if (!order) throw new Error('Pedido no encontrado')
-  if (order.paymentStatus !== 'PROOF_UPLOADED') {
-    throw new Error(`El pedido no tiene comprobante por revisar (estado actual: ${order.paymentStatus})`)
-  }
-  exigirLigaVigente(order.speiApprovalToken, input.token)
+  if (!order) throw new NotFoundError('Pedido no encontrado')
+  exigirComprobanteVigente(order, input)
 
   const serialToken = signSerialAssignmentToken(order.id)
   const tokenExpires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
 
-  const updated = await conLigaVigente(order.id, () =>
-    prisma.terminalOrder.update({
-      where: { id: order.id, paymentStatus: 'PROOF_UPLOADED', speiApprovalToken: input.token },
-      data: {
-        paymentStatus: 'PAID',
-        fulfillmentStatus: 'AWAITING_SERIALS',
-        speiApprovedAt: new Date(),
-        speiApprovedBy: input.approvedBy,
-        speiApprovalToken: null,
-        speiTokenExpiresAt: null,
-        serialAssignmentToken: serialToken,
-        serialAssignmentTokenExpiresAt: tokenExpires,
-      },
-      include: { items: true },
-    }),
-  )
+  const updated = await decidirComprobante(order.id, input, {
+    paymentStatus: 'PAID',
+    fulfillmentStatus: 'AWAITING_SERIALS',
+    speiApprovedAt: new Date(),
+    speiApprovedBy: input.approvedBy,
+    serialAssignmentToken: serialToken,
+    serialAssignmentTokenExpiresAt: tokenExpires,
+  })
+  // La liga del correo no identifica a nadie y no deja asiento; con sesión, sí.
+  if ('staffId' in input)
+    void logAction({
+      staffId: input.staffId,
+      venueId: order.venueId,
+      action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
+      entity: 'TerminalOrder',
+      entityId: order.id,
+      data: { orderNumber: order.orderNumber, totalCents: order.totalCents, aprobadoPor: input.approvedBy },
+    })
 
   await avisarPagoAprobado(updated, order.items, serialToken)
   return updated
@@ -735,35 +810,25 @@ export async function aprobarSpeiConDeposito(
 export async function rejectSpei(input: RejectSpeiInput) {
   // La forma del pedido viaja en la misma consulta (Codex C r6 #2), como en la subida.
   const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId }, omit: { aprobacionSpei: false } })
-  if (!order) throw new Error('Pedido no encontrado')
-  if (order.paymentStatus !== 'PROOF_UPLOADED') {
-    throw new Error(`El pedido no tiene comprobante por revisar (estado actual: ${order.paymentStatus})`)
-  }
-  exigirLigaVigente(order.speiApprovalToken, input.token)
+  if (!order) throw new NotFoundError('Pedido no encontrado')
+  exigirComprobanteVigente(order, input)
 
-  const updated = await conLigaVigente(order.id, () =>
-    prisma.terminalOrder.update({
-      where: { id: order.id, paymentStatus: 'PROOF_UPLOADED', speiApprovalToken: input.token },
-      data: {
-        paymentStatus: 'REJECTED',
-        speiRejectionReason: input.reason,
-        speiApprovedBy: input.rejectedBy,
-        speiApprovalToken: null,
-        speiTokenExpiresAt: null,
-      },
-      include: { items: true },
-    }),
-  )
+  const updated = await decidirComprobante(order.id, input, {
+    paymentStatus: 'REJECTED',
+    speiRejectionReason: input.reason,
+    speiApprovedBy: input.rejectedBy,
+  })
   // Codex C r6 #2: el rechazo de un comprobante CON_DEPOSITO deja su asiento, como la subida (`logAction` sin esperar, nunca tumba el
-  // rechazo). Hoy sólo llega por la liga del correo, que no identifica a una persona. LIGA queda exactamente como en develop.
-  if (order.aprobacionSpei === 'CON_DEPOSITO')
+  // rechazo). La liga del correo no identifica a una persona y, en un pedido LIGA, no deja asiento; con sesión, siempre.
+  const staffId = 'staffId' in input ? input.staffId : null
+  if (staffId || order.aprobacionSpei === 'CON_DEPOSITO')
     void logAction({
-      staffId: null,
+      staffId,
       venueId: order.venueId,
       action: 'PEDIDO_TERMINAL_COMPROBANTE_RECHAZADO',
       entity: 'TerminalOrder',
       entityId: order.id,
-      data: { orderNumber: order.orderNumber, motivo: input.reason, via: 'liga' },
+      data: { orderNumber: order.orderNumber, motivo: input.reason, via: staffId ? 'superadmin' : 'liga' },
     })
 
   // Fire customer rejection email — don't fail the rejection if email fails
