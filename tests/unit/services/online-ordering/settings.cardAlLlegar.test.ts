@@ -129,6 +129,8 @@ describe('cardAlLlegar: las cuatro condiciones para PRENDERLA (409 CARD_AL_LLEGA
       statusCode: 409,
       code: 'CARD_AL_LLEGAR_REQUIRES',
       details: { falta: 'CAJA' },
+      message:
+        'Ninguna caja puede recibir pedidos pagados todavía: actualiza la terminal o el POS y ábrelo una vez con alguien que pueda cobrar.',
     })
     expect(tx.onlineOrderingSettings.upsert).not.toHaveBeenCalled()
     expect(hayPagados).toHaveBeenCalledTimes(1)

@@ -51,12 +51,20 @@ router.get('/:orderId', validateRequest(orderActionSchema), checkPermission('ord
 router.post('/:orderId/accept', validateRequest(acceptSchema), checkPermission('orders:update'), ctrl.accept)
 // 4d-2: «Listo», «Entregado» y «Cancelar folio» (y «Preparar ya», hz:a5bfc2b4:D1), con el permiso o con el PIN de un gerente atado a ESE
 // folio y ESA acción.
-const folio = (accion: 'preparar' | 'listo' | 'entregado' | 'cancelar') => (req: Request) => llaveDeFolio(accion, req.params.orderId)
+const folio = (accion: 'preparar' | 'listo' | 'entregado' | 'cancelar' | 'ya-llego') => (req: Request) =>
+  llaveDeFolio(accion, req.params.orderId)
 router.post(
   '/:orderId/preparar-ya',
   validateRequest(accionConPinSchema),
   conAutorizacionAtada(['orders:update'], folio('preparar')),
   ctrl.prepararYa,
+)
+// hz:be9ff982:D1: «Ya llegó» de un pedido que ya se pagó con tarjeta: lo suelta sin cobrar nada (el que se cobra al llegar, arriba).
+router.post(
+  '/:orderId/ya-llego',
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('ya-llego')),
+  ctrl.yaLlegoDePagado,
 )
 router.post('/:orderId/ready', validateRequest(accionConPinSchema), conAutorizacionAtada(['orders:update'], folio('listo')), ctrl.ready)
 router.post(

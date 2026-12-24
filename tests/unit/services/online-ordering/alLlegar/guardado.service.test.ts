@@ -261,18 +261,27 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
     expect(res).toMatchObject({ guardado: { valeHasta: VALE_HOY, abrimos: null }, replay: false })
   })
 
+  /** Los folios, los de «Mi equipo» y los borradores de ahora llenan SUS cupos; de «al llegar» no hay ninguno. */
+  const otrosCupos = (pedidos: number, borradores: number) => {
+    const ajenos = (n: number) => ((a: any) => Promise.resolve(/AWAITING_ARRIVAL|alLlegar/.test(JSON.stringify(a.where)) ? 0 : n)) as any
+    prismaMock.onlineOrder.count.mockImplementation(ajenos(pedidos))
+    prismaMock.onlineOrderCharge.count.mockImplementation(ajenos(borradores))
+  }
+
   it('vio AL_LLEGAR y la caja volvió con 30 de «Mi equipo» por aceptar (TOO_BUSY), misma ventana: entra', async () => {
     ;(getAcceptingStatus as jest.Mock).mockResolvedValue(estado('PAUSED', 'TOO_BUSY'))
-    prismaMock.onlineOrder.count.mockResolvedValue(30)
+    otrosCupos(30, 0)
     const res = await createOnlineOrder(noche({ now: MEDIODIA, abrimosVisto: null, valeHastaVisto: VALE_HOY }), PUEDE_CREAR)
     expect(res).toMatchObject({ orderNumber: 'WAAA1', replay: false })
   })
 
   it('a las 22:00 con 60 folios sin pagar y pedidos de «Mi equipo» por aceptar: entra (no pasa por OPEN, horario ni admitFolio)', async () => {
-    prismaMock.onlineOrder.count.mockResolvedValue(60)
-    prismaMock.onlineOrderCharge.count.mockResolvedValue(30)
+    otrosCupos(60, 30)
     await expect(createOnlineOrder(noche(), PUEDE_CREAR)).resolves.toMatchObject({ replay: false })
-    expect(prismaMock.onlineOrder.count).not.toHaveBeenCalled()
+    // Sólo pregunta por los pagados «al llegar» de su propio tope (hz:be9ff982:D1), nunca por folios ni por lo de «Mi equipo».
+    const preguntas = prismaMock.onlineOrder.count.mock.calls.map(([a]: any[]) => a.where)
+    expect(preguntas).toHaveLength(2)
+    for (const where of preguntas) expect(where).toMatchObject({ status: 'AWAITING_ARRIVAL', salidaDeReservaId: null })
     expect(prismaMock.activityLog.create).not.toHaveBeenCalled()
   })
 
@@ -411,18 +420,25 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
   })
 
   it('topes con guardados VIVOS: 60 por sucursal y 3 por teléfono canónico (los vencidos no cuentan: `valeHasta > ahora`)', async () => {
-    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.verifiedPhone ? 3 : 0))
+    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.OR ? 3 : 0))
     const porTelefono = await rechazo(createOnlineOrder(noche(), PUEDE_CREAR))
     expect(porTelefono).toMatchObject({ statusCode: 409, code: 'TOO_MANY_PENDING_ORDERS', final: true })
-    const where = (prismaMock.onlineOrderGuardado.count.mock.calls[0][0] as any).where
+    const where = (prismaMock.onlineOrderGuardado.count.mock.calls as any[][]).map(c => c[0].where).find(w => w.OR)
     // Los pedidos para la salida de una clase (hz:a5bfc2b4:D1) no cuentan aquí: su tope es el de la barra.
-    expect(where).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: NOCHE }, verifiedPhone: TEL, salidaDeReservaId: null })
+    expect(where).toEqual({
+      venueId: 'v1',
+      status: 'GUARDADO',
+      valeHasta: { gt: NOCHE },
+      salidaDeReservaId: null,
+      // hz:be9ff982:D1: la clienta es su ficha o su teléfono probado, igual para el guardado y para la tarjeta.
+      OR: [{ customerId: 'cust1' }, { verifiedPhone: TEL }],
+    })
 
-    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.verifiedPhone ? 2 : 60))
+    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.OR ? 2 : 60))
     const porSucursal = await rechazo(createOnlineOrder(noche({ idempotencyKey: 'i'.repeat(32) }), PUEDE_CREAR))
     expect(porSucursal).toMatchObject({ statusCode: 409, code: 'TOO_MANY_UNPAID_FOLIOS', final: true })
 
-    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.verifiedPhone ? 2 : 59))
+    prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.OR ? 2 : 59))
     await expect(createOnlineOrder(noche({ idempotencyKey: 'j'.repeat(32) }), PUEDE_CREAR)).resolves.toMatchObject({ replay: false })
   })
 

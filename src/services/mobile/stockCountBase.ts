@@ -16,6 +16,7 @@
 import { Prisma } from '@prisma/client'
 
 import { utcTs } from '../../utils/sqlDates'
+import { sqlLlegadaDeLaVenta } from '../online-ordering/alLlegar/visibilidad'
 
 type Tx = Prisma.TransactionClient
 
@@ -79,18 +80,20 @@ export function contadoHaceMsInvalido(valor: unknown): boolean {
  *   hz:e9a77248:D7) y su PRIMER pago (`Payment.clientCreatedAt` de un cobro sin red, o su llegada). El primero y no el
  *   último: un reembolso parcial es otro pago de la misma cuenta y no debe mover la venta (Codex r2-R2). Es la hora del
  *   PRODUCTO y no la de la cuenta: una ronda que entra después de contar a una mesa abierta antes sí es «después»;
+ * - si esa venta se pagó en línea y se prepara AL LLEGAR (hz:be9ff982:D1), nada sale del anaquel al pedir ni al pagar: en vez de
+ *   esas tres, cuenta la hora de «Ya llegó». «Ya se entregó» sin llegada no la tiene y se queda como cualquier venta;
  * - si es una merma, la hora del aparato (`clientOccurredAt`). Un reloj atrasado la saca de la cuenta: eso es lo de antes,
  *   y es mejor que restarla dos veces (Codex r2-B2).
  * Así el filtro por `createdAt` (con índice) no pierde nada: todas son ≤ `createdAt`.
  */
-const HORA_EFECTIVA = Prisma.sql`LEAST(
+const HORA_EFECTIVA = Prisma.sql`CASE WHEN llegada.t IS NOT NULL THEN LEAST(m."createdAt", p."createdAt", llegada.t) ELSE LEAST(
     m."createdAt",
     COALESCE(p."createdAt", m."createdAt"),
     COALESCE(o."clientCreatedAt", m."createdAt"),
     COALESCE(oi."createdAt", m."createdAt"),
     COALESCE(pago.t, m."createdAt"),
     COALESCE(w."clientOccurredAt", m."createdAt")
-  )`
+  ) END`
 
 /** Lo que dice el kardex que cambió el saldo. `quantity` no sirve: hay renglones informativos (un traspaso interno, la merma de un
  *  vale cancelado) cuyo saldo no cambia, y un ajuste que el saldo redondea a cero. */
@@ -113,7 +116,8 @@ const PAGO_DE_LA_VENTA = Prisma.sql`LEFT JOIN "Order" o ON p."effectKind" = 'SAL
           FROM "Payment" pay
          WHERE o.id IS NOT NULL AND pay."orderId" = o.id
            AND pay.status IN ('COMPLETED', 'REFUNDED') AND pay.amount > 0
-      ) pago ON true`
+      ) pago ON true
+      LEFT JOIN LATERAL (SELECT ${sqlLlegadaDeLaVenta('o.id')} AS t) llegada ON true`
 
 export interface LoDeDespues {
   /** Σ de las cantidades (con signo) de lo que se movió después de contar. */

@@ -3,12 +3,13 @@
  * Integration (REAL DB) — pedir sin caja prendida, pedazo 6b: la sección «al llegar» de «Por pagar» (spec §3.6). Por las rutas reales
  * del POS (`/m`) y del panel, con las cabeceras de las apps: la caja nueva (`x-online-orders-al-llegar: 1`) recibe los guardados con
  * cursor, conteos y búsqueda en el servidor; la vieja, exactamente lo de hoy; el panel, la misma sección sin anotar señal.
+ * hz:be9ff982:D1: al final, los ya pagados con tarjeta que esperan su llegada, junto a los guardados y sólo para la caja que los pide.
  * El negocio de prueba y los ayudantes: `alLlegar.mundo.ts`.
  */
 import express from 'express'
 import request from 'supertest'
 import cuid from 'cuid'
-import { Prisma } from '@prisma/client'
+import { Prisma, type OnlineOrderChargeStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { listFolios } from '@/services/online-ordering/folios.service'
 import { INBOX_PAGE_SIZE } from '@/services/online-ordering/constants'
@@ -298,5 +299,326 @@ describe('pedir sin caja prendida · la lista de guardados en la caja y en el pa
     expect(sinHora(despues)).toEqual(sinHora(antes))
     // Y la nueva, en el mismo momento, sí los ve (la prueba no pasa por una lista vacía).
     expect(ids(await porPagar(POS_NUEVO))).toEqual([vivo.id, cancelado.id])
+  })
+
+  describe('hz:be9ff982:D1 · los ya pagados, sólo para la caja que manda `x-online-orders-pagados-al-llegar`', () => {
+    const CON_PAGADOS = { ...POS_NUEVO, 'x-online-orders-pagados-al-llegar': '1' }
+    const HORA = 3_600_000
+    /** Una hora fija para sembrar en orden: `T(n)` es `n` segundos después. */
+    const T0 = Math.floor(Date.now() / 1000) * 1000 - HORA
+    const T = (n: number) => new Date(T0 + n * 1000)
+    let comercioId = ''
+    let proveedorId = ''
+    let otroId = ''
+
+    beforeAll(async () => {
+      // El folio por pagar que dejó la prueba del LLEGO encendería el mosaico y el sondeo él solo.
+      await prisma.order.deleteMany({ where: { venueId: m.venueId } })
+      const codigo = `ITEST_LISTA_${m.RUN}`
+      proveedorId = (await prisma.paymentProvider.create({ data: { code: codigo, name: codigo, type: 'PAYMENT_PROCESSOR' } })).id
+      comercioId = (
+        await prisma.ecommerceMerchant.create({
+          data: {
+            venueId: m.venueId,
+            businessName: codigo,
+            contactEmail: 'itest-lista@example.test',
+            publicKey: cuid(),
+            secretKeyHash: cuid(),
+            providerId: proveedorId,
+            providerCredentials: {},
+          },
+        })
+      ).id
+      otroId = (
+        await prisma.venue.create({
+          data: {
+            name: `ITEST ajena ${m.RUN}`,
+            slug: `itest-ajena-lista-${m.RUN}`,
+            organizationId: m.orgId!,
+            timezone: 'America/Mexico_City',
+          },
+        })
+      ).id
+    })
+    afterAll(async () => {
+      await prisma.onlineOrderCharge.deleteMany({ where: { ecommerceMerchantId: comercioId } })
+      await prisma.ecommerceMerchant.deleteMany({ where: { id: comercioId } })
+      await prisma.paymentProvider.deleteMany({ where: { id: proveedorId } })
+      await prisma.venue.deleteMany({ where: { id: otroId } })
+    })
+    afterEach(async () => {
+      const mios = { venueId: { in: [m.venueId, otroId] } }
+      await prisma.onlineOrderCharge.deleteMany({ where: mios })
+      await prisma.order.deleteMany({ where: { ...mios, externalId: { startsWith: 'itest-pagado-' } } })
+    })
+
+    let n = 0
+    /** Un pedido pagado con tarjeta que espera su llegada, como lo deja el cobro: 2 × Flautas con un extra, $210. */
+    const pagado = async (
+      o: {
+        cargo?: OnlineOrderChargeStatus
+        nombre?: string
+        telefono?: string | null
+        createdAt?: Date
+        venueId?: string
+        abrimos?: string | null
+        pedido?: Partial<Prisma.OnlineOrderUncheckedCreateWithoutOrderInput>
+      } = {},
+    ) => {
+      const venueId = o.venueId ?? m.venueId
+      const cargo = o.cargo ?? 'CAPTURED'
+      const pickupDeadlineAt = new Date(Date.now() + HORA)
+      const cobrado = cargo === 'CAPTURED'
+      const orden = await prisma.order.create({
+        data: {
+          venueId,
+          orderNumber: `P${String(++n).padStart(3, '0')}${cuid().slice(-4).toUpperCase()}`,
+          externalId: `itest-pagado-${cuid()}`,
+          source: 'WEB',
+          type: 'PICKUP',
+          subtotal: 210,
+          taxAmount: 0,
+          total: 210,
+          status: cobrado ? 'COMPLETED' : 'PENDING',
+          paymentStatus: cobrado ? 'PAID' : 'PENDING',
+          remainingBalance: cobrado ? 0 : 210,
+          customerName: o.nombre ?? 'Clienta PAGADA',
+          customerPhone: o.telefono === undefined ? '+525512345678' : o.telefono,
+          items: {
+            create: {
+              productName: 'Flautas',
+              quantity: 2,
+              unitPrice: 100,
+              taxAmount: 0,
+              total: 210,
+              notes: 'sin crema',
+              modifiers: { create: { name: 'Verde', quantity: 1, price: 5 } },
+            },
+          },
+          onlineOrder: {
+            create: {
+              venueId,
+              trackingToken: cuid(),
+              acceptDeadlineAt: pickupDeadlineAt,
+              paymentMode: 'CARD_ONLINE',
+              requiresAcceptance: false,
+              status: 'AWAITING_ARRIVAL',
+              pickupDeadlineAt,
+              ...(o.createdAt ? { createdAt: o.createdAt } : {}),
+              ...o.pedido,
+            },
+          },
+        },
+        select: { id: true, orderNumber: true, onlineOrder: { select: { id: true, createdAt: true, pickupDeadlineAt: true } } },
+      })
+      await prisma.onlineOrderCharge.create({
+        data: {
+          venueId,
+          onlineOrderId: orden.onlineOrder!.id,
+          ecommerceMerchantId: comercioId,
+          idempotencyKey: cuid(),
+          trackingToken: cuid(),
+          customerPhone: '',
+          request: { alLlegar: { valeHasta: pickupDeadlineAt.toISOString(), abrimos: o.abrimos ?? null } },
+          requestHash: cuid(),
+          checkoutExpiresAt: pickupDeadlineAt,
+          platformFeeBps: 0,
+          applicationFeeCents: 0,
+          amount: 210,
+          status: cargo,
+          merchantSnapshot: {},
+        },
+      })
+      return { orderId: orden.id, folio: orden.orderNumber, ...orden.onlineOrder! }
+    }
+    const guardadoEl = async (createdAt: Date, g: Parameters<typeof m.guardado>[0] = {}) => {
+      const fila = await m.guardado(g)
+      return prisma.onlineOrderGuardado.update({ where: { id: fila.id }, data: { createdAt } })
+    }
+    const claves = (r: request.Response) => (r.body.data.alLlegar as Array<{ clave: string }>).map(x => x.clave)
+    const p = (x: { orderId: string }) => `p:${x.orderId}`
+    const g = (x: { id: string }) => `g:${x.id}`
+
+    it('🔴 sin la cabecera nueva: la lista y los conteos son idénticos a hoy con un pagado en espera en la base', async () => {
+      await apagarTienda()
+      const vivo = await m.guardado({ nombre: 'Clienta PAGADA' })
+      const pedir = async () => [
+        sinHora(await porPagar(POS_NUEVO)),
+        sinHora(await porPagar(POS_NUEVO, { section: 'alLlegar', q: 'pagada' })),
+        sinHora(await porPagar(POS_VIEJO)),
+        // La cabecera nueva sola no basta; y el panel no la manda: aunque llegara, no es una caja.
+        sinHora(await porPagar({ ...POS_VIEJO, 'x-online-orders-pagados-al-llegar': '1' })),
+        sinHora(await panel().set(CON_PAGADOS)),
+      ]
+      const antes = await pedir()
+      await pagado()
+      expect(await pedir()).toEqual(antes)
+      expect(Object.keys(antes[0].alLlegar[0]).sort()).toEqual(
+        ['abrimos', 'createdAt', 'customerName', 'desenlace', 'folio', 'guardadoId', 'lines', 'total', 'valeHasta'].sort(),
+      )
+      // Y con un solo pagado, la caja que no lo pide sigue durmiendo.
+      await prisma.onlineOrderGuardado.delete({ where: { id: vivo.id } })
+      const sola = await porPagar(POS_NUEVO)
+      expect(sola.body.data).toMatchObject({ alLlegar: [], counts: { alLlegar: 0 } })
+    })
+
+    it('🔴 con la cabecera: el pagado sale con pagado:true y su orderId, junto con los guardados y en orden de llegada del pedido', async () => {
+      const g1 = await guardadoEl(T(1))
+      const p2 = await pagado({ createdAt: T(2), abrimos: T(5000).toISOString() })
+      const g3 = await guardadoEl(T(3))
+      const p4 = await pagado({ createdAt: T(4), cargo: 'CAPTURING' })
+      const r = await porPagar(CON_PAGADOS)
+      expect(r.status).toBe(200)
+      expect(claves(r)).toEqual([g(g1), p(p2), g(g3), p(p4)])
+      expect(r.body.data.alLlegar[1]).toEqual({
+        clave: p(p2),
+        guardadoId: null,
+        orderId: p2.orderId,
+        folio: p2.folio,
+        customerName: 'Clienta PAGADA',
+        total: 210,
+        lines: [{ name: 'Flautas', quantity: 2, note: 'sin crema', modifiers: [{ name: 'Verde', quantity: 1 }] }],
+        valeHasta: p2.pickupDeadlineAt!.toISOString(),
+        abrimos: T(5000).toISOString(),
+        createdAt: T(2).toISOString(),
+        desenlace: null,
+        pagado: true,
+        vencido: false,
+      })
+      expect(r.body.data.alLlegar[0]).toMatchObject({
+        clave: g(g1),
+        guardadoId: g1.id,
+        orderId: null,
+        total: 200,
+        pagado: false,
+        vencido: false,
+      })
+      // Mientras el banco confirma sale, pero todavía no dice «Pagado».
+      expect(r.body.data.alLlegar[3]).toMatchObject({ orderId: p4.orderId, pagado: false })
+      // Ninguna otra lista los enseña, y el estado interno no sale nunca.
+      const otras = { ...r.body.data, alLlegar: [] }
+      for (const { orderId } of [p2, p4]) expect(JSON.stringify(otras)).not.toContain(orderId)
+      expect(JSON.stringify(r.body)).not.toContain('AWAITING_ARRIVAL')
+    })
+
+    it('70 guardados + 40 pagados: dos páginas, ninguno repetido ni perdido; cada conteo es el mismo en las dos', async () => {
+      const esperados: string[] = []
+      for (let i = 0; i < 110; i++) {
+        esperados.push(
+          i % 11 < 7 ? g(await guardadoEl(T(i), { nombre: 'Dos Páginas' })) : p(await pagado({ createdAt: T(i), nombre: 'Dos Páginas' })),
+        )
+      }
+      for (const query of [{}, { q: 'páginas' }] as Array<Record<string, string>>) {
+        const p1 = await porPagar(CON_PAGADOS, { ...query })
+        const p2 = await porPagar(CON_PAGADOS, { ...query, section: 'alLlegar', cursor: p1.body.data.nextCursors.alLlegar })
+        expect(claves(p1)).toEqual(esperados.slice(0, INBOX_PAGE_SIZE))
+        expect(claves(p2)).toEqual(esperados.slice(INBOX_PAGE_SIZE))
+        expect(p2.body.data.nextCursors.alLlegar).toBeNull()
+        for (const r of [p1, p2]) {
+          expect(r.body.data.counts).toMatchObject({ alLlegar: 110, alLlegarCoincidencias: query.q ? 110 : null })
+        }
+      }
+    })
+
+    it.each(['guardado', 'pagado'])(
+      '🔴 dos con el mismo createdAt en el corte de página (el último es un %s): ninguno se repite ni se pierde',
+      async ultimo => {
+        const antes = []
+        for (let i = 0; i < INBOX_PAGE_SIZE - 1; i++) antes.push(g(await guardadoEl(T(i))))
+        const corte = T(5000)
+        const id = (letra: string) => `c${letra}${cuid().slice(2)}`
+        const [a, z] = [id('a'), id('z')]
+        const fila = await m.guardado()
+        const gd = await prisma.onlineOrderGuardado.update({
+          where: { id: fila.id },
+          data: { id: ultimo === 'guardado' ? a : z, createdAt: corte },
+        })
+        const pg = await pagado({ createdAt: corte, pedido: { id: ultimo === 'guardado' ? z : a } })
+        const p1 = await porPagar(CON_PAGADOS)
+        const p2 = await porPagar(CON_PAGADOS, { section: 'alLlegar', cursor: p1.body.data.nextCursors.alLlegar })
+        const enElCorte = ultimo === 'guardado' ? [g(gd), p(pg)] : [p(pg), g(gd)]
+        expect(claves(p1)).toEqual([...antes, enElCorte[0]])
+        expect(claves(p2)).toEqual([enElCorte[1]])
+      },
+    )
+
+    it('búsqueda por folio, nombre y últimos 4 del teléfono encuentra al pagado, y el teléfono también al guardado', async () => {
+      const suyo = await pagado({ nombre: 'Zoila Tarjeta', telefono: '+525598761234' })
+      const otro = await pagado({ nombre: 'Rosa 100% Lista', telefono: null })
+      const enCaja = await m.guardado({ nombre: 'Ana Caja', telefono: '+525533331234' })
+      const busca = async (q: string) => {
+        const r = await porPagar(CON_PAGADOS, { q })
+        expect(r.body.data.counts).toMatchObject({ alLlegar: 3, alLlegarCoincidencias: r.body.data.alLlegar.length })
+        return claves(r).sort()
+      }
+      expect(await busca(suyo.folio.toLowerCase())).toEqual([p(suyo)])
+      expect(await busca('zoILA')).toEqual([p(suyo)])
+      expect(await busca('100%')).toEqual([p(otro)])
+      expect(await busca('%')).toEqual([p(otro)])
+      expect(await busca('1234')).toEqual([p(suyo), g(enCaja)].sort())
+      expect(await busca('55 9876-1234')).toEqual([p(suyo)])
+      // Sólo el FINAL del teléfono, y nunca con menos de 4 dígitos ni mezclado con letras.
+      expect(await busca('9876')).toEqual([])
+      expect(await busca('234')).toEqual([])
+      expect(await busca('+')).toEqual([])
+      expect(await busca('a1234')).toEqual([])
+      // La caja que no pide los pagados busca como hoy: por folio o nombre.
+      expect((await porPagar(POS_NUEVO, { q: '1234' })).body.data.alLlegar).toEqual([])
+    })
+
+    it('vencido: sale 2 h con vencido:true, igual que los guardados cerrados, y ya no cuenta como vivo', async () => {
+      const ahora = new Date(T0 + HORA)
+      const hace2h = new Date(ahora.getTime() - 2 * HORA)
+      const con = (pickupDeadlineAt: Date, createdAt: Date) => pagado({ createdAt, pedido: { pickupDeadlineAt } })
+      const justo = await con(hace2h, T(1))
+      await con(new Date(hace2h.getTime() - 1), T(2))
+      const enEsteInstante = await con(ahora, T(3))
+      const vivo = await con(new Date(ahora.getTime() + 1), T(4))
+      const gVencido = await guardadoEl(T(5), { valeHasta: hace2h })
+      const gCancelado = await guardadoEl(T(6))
+      await prisma.onlineOrderGuardado.update({ where: { id: gCancelado.id }, data: { status: 'CANCELADO', cerradoAt: ahora } })
+      const r = await listFolios({ venueId: m.venueId, now: ahora, alLlegar: { pagados: true, q: 'clienta' } })
+      expect(r.alLlegar!.map(x => [x.clave, x.vencido, x.desenlace, x.pagado])).toEqual([
+        [p(justo), true, 'VENCIDO', true],
+        [p(enEsteInstante), true, 'VENCIDO', true],
+        [p(vivo), false, null, true],
+        [g(gVencido), true, 'VENCIDO', false],
+        [g(gCancelado), false, 'CANCELADO', false],
+      ])
+      expect(r.counts).toMatchObject({ alLlegar: 1, alLlegarCoincidencias: 5 })
+    })
+
+    it('pollSeconds rápido mientras haya un pagado en espera, sin encender el mosaico de folios', async () => {
+      await apagarTienda()
+      const quieta = { showTile: false, pollSeconds: 600 }
+      expect((await porPagar(CON_PAGADOS)).body.data).toMatchObject(quieta)
+      const { orderId } = await pagado()
+      for (const query of [{}, { section: 'toPay' }, { q: 'nadie se llama así' }] as Array<Record<string, string>>) {
+        const r = await porPagar(CON_PAGADOS, query)
+        expect(r.body.data).toMatchObject({ showTile: false, pollSeconds: 30, counts: { alLlegar: 1 } })
+      }
+      expect((await porPagar(POS_NUEVO)).body.data).toMatchObject(quieta)
+      await prisma.onlineOrder.update({ where: { orderId }, data: { status: 'COMPLETED' } })
+      expect((await porPagar(CON_PAGADOS)).body.data).toMatchObject(quieta)
+    })
+
+    it('🔴 no salen ni cuentan: el de otra sucursal, el que ya llegó, el devuelto, el que se está devolviendo, el que no se cobró y el de la salida de una clase', async () => {
+      const ajeno = await pagado({ venueId: otroId })
+      const deSalida = { salidaDeReservaId: 'reserva-itest' }
+      await pagado({ pedido: { status: 'ACCEPTED', arrivedAt: new Date() } })
+      await pagado({ pedido: { status: 'COMPLETED', refundedAt: new Date() } })
+      await pagado({ pedido: { refundRequestedAt: new Date() } })
+      await pagado({ cargo: 'CAPTURE_FAILED' })
+      await pagado({ cargo: 'RELEASED' })
+      await pagado({ pedido: deSalida })
+      // El guardado de salida sí sale, como hoy, con su clave.
+      const gDeSalida = await m.guardado()
+      await prisma.onlineOrderGuardado.update({ where: { id: gDeSalida.id }, data: deSalida })
+      const r = await porPagar(CON_PAGADOS, { q: 'clienta' })
+      expect(claves(r)).toEqual([g(gDeSalida)])
+      expect(r.body.data.counts).toMatchObject({ alLlegar: 1, alLlegarCoincidencias: 1 })
+      const delOtro = await listFolios({ venueId: otroId, alLlegar: { pagados: true } })
+      expect(delOtro.alLlegar!.map(x => x.clave)).toEqual([p(ajeno)])
+    })
   })
 })

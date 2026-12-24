@@ -50,7 +50,17 @@ import { guardadoVivo } from './vivo'
 type EstadoFolio = 'POR_PAGAR' | 'POR_ENTREGAR' | 'ENTREGADO' | 'CANCELADO' | 'EN_ESPERA'
 
 export interface YaLlegoResultado {
-  outcome: 'OK' | 'YA_LLEGO' | 'VENCIDO' | 'CANCELADO' | 'CAMBIO_DE_TOTAL' | 'PRODUCTO_NO_DISPONIBLE' | 'NO_SE_PUEDE_CONVERTIR'
+  outcome:
+    | 'OK'
+    | 'YA_LLEGO'
+    | 'VENCIDO'
+    | 'CANCELADO'
+    | 'CAMBIO_DE_TOTAL'
+    | 'PRODUCTO_NO_DISPONIBLE'
+    | 'NO_SE_PUEDE_CONVERTIR'
+    /** hz:be9ff982:D1: sólo de un pedido que ya se pagó con tarjeta (`yaLlegoPagado`). */
+    | 'VENCIDO_PAGADO'
+    | 'CONFIRMANDO_PAGO'
   orderId?: string
   folio?: string
   pagado?: boolean
@@ -529,7 +539,7 @@ const PEDIDO_CANCELADO = new Set<OnlineOrderStatus>([
  * pedido en línea, no la cuenta: el cobro y el cierre en $0 también dejan la cuenta COMPLETED. Uno de salida (hz:a5bfc2b4:D1) ya pagado
  * dice además si espera su hora, y devuelto completo ya no hay nada que entregar.
  */
-async function estadoDelFolio(
+export async function estadoDelFolio(
   db: Prisma.TransactionClient,
   venueId: string,
   orderId: string | null,

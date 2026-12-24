@@ -11,7 +11,7 @@ import prisma from '@/utils/prismaClient'
 import { CARD_RECONCILE_BATCH, PLAZO_DE_LA_PASADA } from '../constants'
 import type { ReadCandidates } from '../types'
 import { OnlineOrderCardRefundStatus, OnlineOrderPaymentMode } from '@prisma/client'
-import { DEVOLUCION_ANOTADA, ENTREGABLE, YA_ENTREGADO } from './devuelto'
+import { DEVOLUCION_ANOTADA, ENTREGABLE, EN_ESPERA_WHERE, YA_ENTREGADO } from './devuelto'
 import { SWEPT_CARD_REFUND_STATUSES, advanceCardRefundForSweep, cerrarComoDevuelto } from './refund.service'
 
 const SEALED_STATUSES = [OnlineOrderCardRefundStatus.REVERSED, OnlineOrderCardRefundStatus.RESOLVED]
@@ -102,7 +102,11 @@ export async function cerrarDevueltosPendientes(
             requiresAcceptance: false,
             paymentMode: OnlineOrderPaymentMode.CARD_ONLINE,
             refundedAt: null,
-            OR: [{ status: { in: ENTREGABLE }, refundRequestedAt: { not: null } }, { status: { in: YA_ENTREGADO } }],
+            OR: [
+              { status: { in: ENTREGABLE }, refundRequestedAt: { not: null } },
+              { ...EN_ESPERA_WHERE, refundRequestedAt: { not: null } },
+              { status: { in: YA_ENTREGADO } },
+            ],
           },
         },
       },

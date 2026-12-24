@@ -1240,6 +1240,18 @@ describe('D661 · tarea 5: «Cancelar y devolver» a la tarjeta en «Nadie» (in
     await expect(claimOnlineOrderPrint(venueId!, p.orderId, 'caja-2')).resolves.toEqual({ claimed: true })
   })
 
+  it('hz:be9ff982:D1: si llegó y el corte lo cerró, el aviso de que Stripe no devolvió dice «Llegó · nadie marcó Entregado»', async () => {
+    const p = await noLoRecogio()
+    await prisma.onlineOrder.update({ where: { id: p.onlineOrderId }, data: { arrivedAt: new Date(Date.now() - 60 * MIN) } })
+    estadoNuevo = 'PENDING'
+    const r = await devolver(p.orderId)
+    stripeDice(r.cardRefundId, 'FAILED')
+    await expect(advanceCardRefund(r.cardRefundId)).resolves.toBe('FAILED')
+    const [, aviso] = (sendVenueNotification as jest.Mock).mock.calls.find(([, a]) => a.entityId === r.cardRefundId)!
+    expect(aviso.message).toContain('sigue como «Llegó · nadie marcó Entregado»')
+    expect(aviso.message).not.toContain('No lo recogió')
+  })
+
   it('D661 · B3: un «No lo recogió» ya fuera de la ventana del papel (o con el papel ya impreso) se devuelve como antes: sin reserva y cerrado «Devuelto»', async () => {
     const p = await noLoRecogio()
     await prisma.onlineOrder.update({

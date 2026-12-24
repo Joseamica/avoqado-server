@@ -32,8 +32,6 @@ import {
   MAX_PENDING_PER_PHONE,
   MAX_PENDING_PER_VENUE,
   MAX_UNPAID_FOLIOS_PER_VENUE,
-  MAX_AL_LLEGAR_PER_PHONE,
-  MAX_AL_LLEGAR_PER_VENUE,
   OPEN_ORDER_STATUSES,
   SALIDA_VIGENCIA_HORAS,
   awaitingAcceptanceWhere,
@@ -43,7 +41,7 @@ import {
 } from './constants'
 import { closesAt, isWithinHours } from './hours'
 import type { AcceptingState, OnlineOrderingConfig, Reloj } from './types'
-import { admisionAlLlegar, type AdmisionAlLlegar } from './alLlegar/admision'
+import { admisionAlLlegar, estadoAlEscribir, mismaVentana, type AdmisionAlLlegar } from './alLlegar/admision'
 import { decisionDeLaLlave } from './alLlegar/decisionDeLaLlave'
 import {
   escribirGuardadoEnTx,
@@ -52,7 +50,8 @@ import {
   type GuardadoCreado,
   type PedidoGuardadoRequest,
 } from './alLlegar/guardado.service'
-import { guardadoNormalVivoWhere, guardadoVivoWhere } from './alLlegar/vivo'
+import { exigirLugarAlLlegar } from './alLlegar/tope'
+import { guardadoVivoWhere } from './alLlegar/vivo'
 import { admitirSalida, leerSuSalida, rechazoDeSalida, siYaPidio } from './salida/oferta'
 import { paraElla } from './salida/enEspera'
 import { plazosDeFolios, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from './salida/proyeccion'
@@ -69,13 +68,16 @@ import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrde
 import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import { traePaquete, versionDelPaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
-import { haciaAfuera } from './transitions.service'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
 import { chargeMerchant, cardOnlineAvailable } from './card/merchant'
 import {
   DEVOLUCIONES_PUBLICAS,
+  ESTADO_PUBLICO_SELECT,
   PUBLIC_CARD_STATUS,
   devolucionPublica,
+  estadoPublicoDeAlLlegar,
+  sigueEnEspera,
+  type AlLlegarPublico,
   type DevolucionPublica,
   type PublicCardStatus,
 } from './card/estadoPublico'
@@ -256,6 +258,8 @@ export interface CreateOnlineOrderResult {
   total: string
   acceptDeadlineAt: string
   replay: boolean
+  /** hz:be9ff982:D1: sólo al repetir uno pagado con tarjeta que espera a que llegue, como en el seguimiento. Opcional. */
+  alLlegar?: AlLlegarPublico
 }
 
 /**
@@ -319,7 +323,7 @@ async function findReplay(
       id: true,
       orderNumber: true,
       total: true,
-      onlineOrder: { select: { id: true, status: true, trackingToken: true, acceptDeadlineAt: true, requestHash: true } },
+      onlineOrder: { select: { ...ESTADO_PUBLICO_SELECT, id: true, trackingToken: true, acceptDeadlineAt: true, requestHash: true } },
     },
   })
   if (!existing?.onlineOrder) return null
@@ -335,7 +339,7 @@ async function findReplay(
     orderId: existing.id,
     onlineOrderId: existing.onlineOrder.id,
     trackingToken: existing.onlineOrder.trackingToken,
-    status: existing.onlineOrder.status,
+    ...estadoPublicoDeAlLlegar(existing.onlineOrder, new Date()),
     orderNumber: existing.orderNumber,
     total: new Prisma.Decimal(existing.total).toFixed(2),
     acceptDeadlineAt: existing.onlineOrder.acceptDeadlineAt.toISOString(),
@@ -415,8 +419,9 @@ export async function loDecididoOEste<T>(leer: (tx: Prisma.TransactionClient) =>
 
 /**
  * Folio corto que no choque (dentro del candado de admisión) con otra cuenta ABIERTA del mismo negocio, con un folio «Por entregar»
- * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta; y el que espera la salida de su clase,
- * hz:a5bfc2b4:D1), con uno de «Nadie» ya cobrado que aún espera pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
+ * (pagado y sin entregar, también el cerrado en $0: lo dice su pedido en línea, no la cuenta; el que espera la salida de su clase,
+ * hz:a5bfc2b4:D1; y el pagado con tarjeta que espera a que ella llegue, hz:be9ff982:D1), con uno de «Nadie» ya cobrado que aún espera
+ * pasar a «Por entregar», ni con un pedido guardado vivo (§3.3).
  */
 export async function pickOrderNumber(tx: Prisma.TransactionClient, venueId: string, now: Date = new Date()): Promise<string> {
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -529,6 +534,9 @@ export async function writeOnlineOrderInTx(
     whatsappConsent: boolean
     requiresAcceptance: boolean
     channel: 'QR' | 'LINK' | null
+    /** hz:be9ff982:D1: `AWAITING_ARRIVAL` = nace pagado en espera de la llegada, y vale hasta `pickupDeadlineAt`. Sin ellos, por aceptar. */
+    status?: OnlineOrderStatus
+    pickupDeadlineAt?: Date
     /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
     salidaDeReservaId?: string | null
     beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null } | null
@@ -552,7 +560,8 @@ export async function writeOnlineOrderInTx(
     data: {
       orderId: order.orderId,
       venueId: i.venueId,
-      status: OnlineOrderStatus.PENDING_ACCEPTANCE,
+      status: i.status ?? OnlineOrderStatus.PENDING_ACCEPTANCE,
+      pickupDeadlineAt: i.pickupDeadlineAt,
       paymentMode: i.paymentMode,
       trackingToken: i.trackingToken,
       requestHash: i.requestHash,
@@ -930,10 +939,6 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
   /** La zona del negocio y el estado de la tienda al cotizar (los lee la admisión «al llegar»; la rama nocturna los reusa). */
   let zona = 'America/Mexico_City'
   let estadoAlCotizar: AcceptingState | null = null
-  /** ¿La ventana de hoy es la que vio la clienta? Sin `valeHastaVisto`, no. */
-  const mismaVentana = (v: { valeHasta: Date; abrimos: Date | null }) =>
-    v.valeHasta.getTime() === Date.parse(input.valeHastaVisto ?? '') &&
-    (v.abrimos?.getTime() ?? null) === (input.abrimosVisto ? Date.parse(input.abrimosVisto) : null)
   /** Shake al salir: ¿este pedido entra a la salida que ella vio? (`admitirSalida`), con los ajustes y la hora de quien pregunta. */
   const admitir = (db: Prisma.TransactionClient, salida: SalidaDeReserva, ajustes: OnlineOrderingConfig, ahora: Date) =>
     admitirSalida(db, {
@@ -1003,25 +1008,12 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     })
     return guardadoComoResultado(salida ? { ...guardado, valeHasta: salida.cierre } : guardado, false)
   }
-  /** Un guardado normal: la ventana que vio y los topes de guardados vivos. */
+  /** Un guardado normal: la ventana que vio y el tope «al llegar», que comparte con la tarjeta (`alLlegar/tope.ts`). */
   const admitirDeHoy = async (tx: Prisma.TransactionClient, config: OnlineOrderingConfig, alEscribir: Date) => {
-    // Sin `getAcceptingStatus` aquí: usa el cliente global y la pausa sola, y éste es un cuerpo reintentable (S5b). Con `alCrear` sólo
-    // frenan el apagado y la pausa de verdad, que se leen de la fila releída; caja, horario y saturación no cuentan (Codex r11 R9-01).
-    const pausada = config.manualPause || (!!config.pausedUntil && new Date(config.pausedUntil) > alEscribir)
-    const estado: AcceptingState = !config.enabled
-      ? { status: 'DISABLED', reason: 'NOT_ENABLED', config }
-      : pausada
-        ? { status: 'PAUSED', reason: 'MANUAL_PAUSE', config }
-        : { ...estadoAlCotizar!, config }
+    const estado = estadoAlEscribir(estadoAlCotizar!, config, alEscribir)
     const admision = await admisionAlLlegar(estado, input.venueId, zona, alEscribir, tx, { alCrear: true })
-    if (!admision.permitido || !mismaVentana(admision)) throw modalidadCambio(estado, admision)
-    const vivos = guardadoNormalVivoWhere(input.venueId, alEscribir)
-    if ((await tx.onlineOrderGuardado.count({ where: { ...vivos, verifiedPhone: phone! } })) >= MAX_AL_LLEGAR_PER_PHONE) {
-      throw new ConflictError('Ya tienes pedidos guardados en este negocio.', 'TOO_MANY_PENDING_ORDERS')
-    }
-    if ((await tx.onlineOrderGuardado.count({ where: vivos })) >= MAX_AL_LLEGAR_PER_VENUE) {
-      throw new ConflictError('Hay muchos pedidos esperando en este negocio. Pide directo en caja.', 'TOO_MANY_UNPAID_FOLIOS')
-    }
+    if (!admision.permitido || !mismaVentana(admision, input)) throw modalidadCambio(estado, admision)
+    await exigirLugarAlLlegar(tx, input.venueId, { customerId, telefono: phone }, alEscribir)
     return { valeHasta: admision.valeHasta, abrimos: admision.abrimos }
   }
   /** Codex r3: el rechazo definitivo se guarda y la transacción CONFIRMA devolviéndolo; se lanza después del commit. */
@@ -1091,7 +1083,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       else {
         estadoAlCotizar = state
         const admision = await admisionAlLlegar(state, input.venueId, zona, now, undefined, { alCrear: alLlegar })
-        if (alLlegar ? !admision.permitido || !mismaVentana(admision) : admision.permitido) throw modalidadCambio(state, admision)
+        if (alLlegar ? !admision.permitido || !mismaVentana(admision, input) : admision.permitido) throw modalidadCambio(state, admision)
       }
     }
     if (!alLlegar && state.status !== 'OPEN') {
@@ -1488,6 +1480,11 @@ export interface PublicTracking {
   salida?: SalidaALaVista
   /** Shake al salir (hz:a5bfc2b4:D1): ya está pagado y todavía no se prepara, venga o no `salida`. Si no espera, no viene. */
   enEspera?: true
+  /**
+   * hz:be9ff982:D1: se pagó con tarjeta al pedirlo y se prepara cuando ella llegue (`status` dice `ACCEPTED`). Sólo mientras espera; con él,
+   * `enEspera` viene nada más si está pagado, vale todavía y no se está devolviendo. Opcional: una tienda vieja no lo lee.
+   */
+  alLlegar?: AlLlegarPublico
 }
 
 const VENUE_PUBLIC_SELECT = {
@@ -1502,6 +1499,29 @@ const VENUE_PUBLIC_SELECT = {
 } as const
 /** Fase 2: la página de regreso de Stripe confirma sola si el aviso no llegó en estos ms (sin martillar a Stripe en cada consulta). */
 const DRAFT_CONFIRM_AFTER_MS = 5_000
+/** hz:be9ff982:D1: confirmar también cobra, y Stripe puede tardar ~2 min en contestar: la clienta espera a lo más esto en TOTAL. */
+const ESPERA_DE_LA_CLIENTA_MS = 5_000
+
+/**
+ * Confirma la tarjeta sin hacerla esperar de más: pasado el tope se le contesta con lo que haya en la base («Confirmando tu pago…») y la
+ * confirmación sigue sola. Un error, antes o después del tope, se registra y no tumba nada: el conciliador la retoma.
+ */
+async function confirmarMientrasElla(
+  chargeId: string,
+  quien: 'seguimiento' | 'abandono',
+  plazoMs = ESPERA_DE_LA_CLIENTA_MS,
+): Promise<void> {
+  let reloj: NodeJS.Timeout | undefined
+  await Promise.race([
+    confirmCardAuthorization(chargeId).catch(error =>
+      logger.warn(`[OnlineOrdering] el ${quien} no pudo confirmar la tarjeta (sigue esperando)`, { chargeId, error }),
+    ),
+    new Promise(resolve => {
+      reloj = setTimeout(resolve, plazoMs)
+    }),
+  ])
+  clearTimeout(reloj)
+}
 
 /** Estado para la página de seguimiento (el canal garantizado de avisos, R18). Nunca devuelve teléfono ni correo. */
 export async function getTrackingByToken(token: string, now?: Date): Promise<PublicTracking | null> {
@@ -1519,17 +1539,11 @@ export async function getTrackingByToken(token: string, now?: Date): Promise<Pub
       where: { id: charge.id, status: OnlineOrderChargeStatus.PENDING_AUTH, updatedAt: charge.updatedAt },
       data: { updatedAt: new Date() },
     })
-    if (claimed.count === 1) {
-      try {
-        await confirmCardAuthorization(charge.id)
-      } catch (error) {
-        logger.warn('[OnlineOrdering] el seguimiento no pudo confirmar la tarjeta (sigue esperando)', { chargeId: charge.id, error })
-      }
-    }
-    const confirmed = await orderTracking(token)
+    if (claimed.count === 1) await confirmarMientrasElla(charge.id, 'seguimiento')
+    const confirmed = await orderTracking(token, now)
     if (confirmed) return confirmed
   }
-  return draftTracking(token)
+  return draftTracking(token, now)
 }
 
 /**
@@ -1546,8 +1560,13 @@ export async function abandonCardPayment(i: { venueId: string; trackingToken: st
   if (charge?.checkoutSessionId && cardDraftTrackingStatus(charge) === 'AWAITING_PAYMENT') {
     const merchant = chargeMerchant(charge)
     let expiredByUs = false
+    const desde = Date.now()
     try {
-      await getProvider(merchant).expireAuthorizationCheckout(merchant, charge.checkoutSessionId)
+      // Ella mira un «Cargando…»: a los 5 s se contesta lo mismo que sin respuesta, y al reintentar decide la confirmación.
+      await getProvider(merchant).expireAuthorizationCheckout(merchant, charge.checkoutSessionId, {
+        timeoutMs: ESPERA_DE_LA_CLIENTA_MS,
+        plazoMs: ESPERA_DE_LA_CLIENTA_MS,
+      })
       expiredByUs = true
     } catch (error: any) {
       // Stripe contestó que ya no se puede (vencida o completada): la confirmación decide. Sin respuesta, la página puede seguir
@@ -1565,19 +1584,15 @@ export async function abandonCardPayment(i: { venueId: string; trackingToken: st
         data: { checkoutExpiresAt: new Date() },
       })
     }
-    try {
-      await confirmCardAuthorization(charge.id)
-    } catch (error) {
-      // Igual que el seguimiento: si la confirmación truena, el borrador sigue esperando y el conciliador lo retoma.
-      logger.warn('[OnlineOrdering] el abandono no pudo confirmar la tarjeta (sigue esperando)', { chargeId: charge.id, error })
-    }
+    // Cerrar la página y confirmar comparten el plazo: sin resto se contesta con lo que haya y la confirmación sigue sola.
+    await confirmarMientrasElla(charge.id, 'abandono', Math.max(0, ESPERA_DE_LA_CLIENTA_MS - (Date.now() - desde)))
   }
   const tracking = (await orderTracking(i.trackingToken)) ?? (await draftTracking(i.trackingToken))
   return tracking?.venueId === i.venueId ? tracking : null
 }
 
 /** El borrador de tarjeta (sin pedido todavía): renglones y total del carrito guardado, sin folio. */
-async function draftTracking(token: string): Promise<PublicTracking | null> {
+async function draftTracking(token: string, now?: Date): Promise<PublicTracking | null> {
   const c = await prisma.onlineOrderCharge.findUnique({
     where: { trackingToken: token },
     select: {
@@ -1590,10 +1605,14 @@ async function draftTracking(token: string): Promise<PublicTracking | null> {
       createdAt: true,
       customerPhone: true,
       venueId: true,
+      onlineOrderId: true,
       venue: { select: VENUE_PUBLIC_SELECT },
     },
   })
   if (!c) return null
+  // hz:be9ff982:D1: el pago entró después de buscar el pedido. El cargo se liga a su pedido en la misma transacción: ya hay seguimiento, y
+  // como borrador diría «no se completó tu pago» de uno que se está cobrando.
+  if (c.onlineOrderId) return orderTracking(token, now)
   const quote = (c.request as unknown as { quote: QuoteSnapshot }).quote
   const precioNuevo = await precioNuevoDelBorrador(c)
   return {
@@ -1658,6 +1677,7 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
     select: {
       id: true,
       salidaDeReservaId: true,
+      pickupDeadlineAt: true,
       orderId: true,
       status: true,
       paymentMode: true,
@@ -1670,6 +1690,7 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
       venueId: true,
       arrivedAt: true,
       notPickedUpAt: true,
+      refundRequestedAt: true,
       refundedAt: true,
       // D661 (Task 4): la devolución, leída igual que en «Mi cuenta» (`card/estadoPublico.ts`).
       charge: { select: { status: true, cardRefunds: DEVOLUCIONES_PUBLICAS } },
@@ -1741,11 +1762,12 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
   const tarjeta = row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
   const refund = devolucionPublica(row.charge?.cardRefunds ?? [])
   const deElla = paraElla({ ...row, paymentStatus: row.order.paymentStatus }, espera, ahora)
+  const publico = estadoPublicoDeAlLlegar({ ...row, status: deElla.estado }, ahora)
   const hoy = (espera ?? plazo)?.hoy
   const salida = deElla.salida ?? (plazo?.hoy && salidaALaVista(plazo.hoy))
   return {
     orderNumber: row.order.orderNumber,
-    status: haciaAfuera(deElla.estado),
+    ...publico,
     paymentMode: row.paymentMode,
     cardStatus: row.charge ? (PUBLIC_CARD_STATUS[row.charge.status] ?? null) : null,
     venueId: row.venueId,
@@ -1787,6 +1809,6 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
     ...(salida && [row.order.orderCustomers[0]?.customerId, row.order.customerId].every(id => !id || id === hoy?.customerId)
       ? { salida }
       : {}),
-    ...(deElla.enEspera ? { enEspera: true } : {}),
+    ...(deElla.enEspera && sigueEnEspera(publico.alLlegar, row) ? { enEspera: true } : {}),
   }
 }
