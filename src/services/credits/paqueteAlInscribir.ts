@@ -33,40 +33,59 @@ export type UsoDelPaquete =
 type Clase = { id: string; productId: string; startsAt: Date }
 type Pedido = { venueId: string; customerId: string | null | undefined; clase: Clase; lugares: number }
 
+const UN_PASE = '(TotalPass/Wellhub)'
 const clases = (n: number) => (n === 1 ? '1 clase' : `${n} clases`)
 const no = (reason: Motivo, message: string): UsoDelPaquete => ({ used: false, reason, message })
 
 /**
- * ¿Ya se le contó esta clase? Se pregunta ANTES de escribir nada (409): otro lugar suyo que nadie pidió se confunde con el primero al quitar uno, y
- * cobrarla o descontarla otra vez sería dos veces. Con la clase bajo candado: dos tablets no pasan las dos.
+ * ¿Ya se le contó esta clase? Estas dos preguntas van ANTES de escribir nada (409): otro lugar suyo que nadie pidió se confunde con el primero al
+ * quitar uno, y cobrarla o descontarla otra vez sería dos veces. Con la clase bajo candado: dos tablets no pasan las dos.
  */
-async function preguntarSiYaSeConto(tx: Prisma.TransactionClient, { venueId, customerId, clase }: Pedido) {
+async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, customerId, clase }: Pedido) {
   const lugares = await tx.reservation.findMany({
     where: { venueId, customerId, classSessionId: clase.id, status: { in: LUGAR_DEL_PASE } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 50, // los lugares de UNA persona en UNA clase
     select: {
       status: true,
+      depositStatus: true,
+      aggregatorBooking: { select: { id: true } },
       creditTransactions: {
         where: { type: 'REDEEM' },
         select: { creditPackPurchase: { select: { creditPack: { select: { name: true } } } } },
       },
     },
   })
-  const vivo = lugares.find(l => l.status !== 'NO_SHOW')
+  const yaEsta = (message: string) => new ConflictError(message, 'ALREADY_ENROLLED')
+  const vivos = lugares.filter(l => l.status !== 'NO_SHOW')
+  const vivo = vivos.find(l => l.depositStatus !== 'PENDING')
   if (vivo) {
-    const pagado = vivo.creditTransactions[0]?.creditPackPurchase.creditPack.name
-    throw new ConflictError(`Ya tiene lugar en esta clase${pagado ? `, con su paquete «${pagado}»` : ''}.`, 'ALREADY_ENROLLED')
+    const paquete = vivo.creditTransactions[0]?.creditPackPurchase.creditPack.name
+    const con = paquete ? `, con su paquete «${paquete}»` : vivo.aggregatorBooking ? `, con su pase ${UN_PASE}` : ''
+    throw yaEsta(`Ya tiene lugar en esta clase${con}.`)
   }
-  if (lugares.length) {
-    throw new ConflictError('Quedó en «No se presentó» en esta clase. Si ya llegó, toca «Sí llegó» en la lista.', 'ALREADY_ENROLLED')
+  if (vivos.length) {
+    throw yaEsta(
+      'Apartó su lugar en línea y no lo ha pagado; si no paga, se libera solo. Para darle lugar desde aquí, toca «Agregar otro lugar».',
+    )
   }
+  if (!lugares.length) return
+  // «Sí llegó» no sale en la reserva de un pase (`assertNotPassBooking`).
+  const salida = lugares[0].aggregatorBooking
+    ? `Vino de un pase ${UN_PASE}: corrígelo desde su app.`
+    : 'Si ya llegó, toca «Sí llegó» en la lista.'
+  throw yaEsta(`Quedó en «No se presentó» en esta clase. ${salida}`)
+}
 
+async function preguntarSiYaSeDesconto(tx: Prisma.TransactionClient, { venueId, customerId, clase }: Pedido) {
   // Quien ya se la descontó a mano desde la ficha, como se hacía antes de esto. También para una clase de otro día: preguntar es barato.
   const { productId } = clase
   const suyo = { venueId, customerId: customerId!, creditItemBalance: { OR: [{ productId }, { alsoCovers: { some: { productId } } }] } }
   const [menos, mas] = [await yaMovido(tx, suyo, -1), await yaMovido(tx, suyo, 1)]
-  const neto = [...(menos?.aMano ?? []), ...(mas?.aMano ?? [])].reduce((n, m) => n + m.quantity, 0)
+  // En orden: lo que se le agregó corrige un descuento de ANTES, no tapa uno que vino después.
+  const neto = [...(menos?.aMano ?? []), ...(mas?.aMano ?? [])]
+    .sort((a, b) => +a.createdAt - +b.createdAt)
+    .reduce((n, m) => Math.min(0, n + m.quantity), 0)
   if (!menos?.aMano.length || neto >= 0) return
   const hora = menos.aMano[0].createdAt.toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: menos.zona })
   throw new ConflictError(
@@ -75,17 +94,29 @@ async function preguntarSiYaSeConto(tx: Prisma.TransactionClient, { venueId, cus
   )
 }
 
-/** ¿Esta clase se vende con paquetes? Hay uno en venta que la cubre, o uno retirado que alguien todavía tiene. */
+/** Una clase gratis no gasta su paquete, salvo la que es «sólo con paquete»: como la página de reservas (`usaPaquetes` del WIDGET). */
+async function noGastaPaquete(db: Prisma.TransactionClient, venueId: string, productId: string): Promise<boolean> {
+  return !!(await db.product.findFirst({
+    where: { id: productId, venueId, price: { lte: 0 }, requireCreditForBooking: false },
+    select: { id: true },
+  }))
+}
+
+/** ¿Esta clase se vende con paquetes? Hay uno en venta que la cubre, o alguien trae todavía uno vigente (retirado, o que ya no la incluye). */
 export async function claseConPaquetes(db: Prisma.TransactionClient, venueId: string, productId: string): Promise<boolean> {
-  const paquete = await db.creditPack.findFirst({
-    where: {
-      venueId,
-      items: { some: saldosQueCubren([productId]) as Prisma.CreditPackItemWhereInput },
-      OR: [{ active: true }, { purchases: { some: { status: 'ACTIVE' } } }],
-    },
+  if (await noGastaPaquete(db, venueId, productId)) return false
+  const cubre = saldosQueCubren([productId])
+  const enVenta = await db.creditPack.findFirst({
+    where: { venueId, active: true, items: { some: cubre as Prisma.CreditPackItemWhereInput } },
     select: { id: true },
   })
-  return !!paquete
+  if (enVenta) return true
+  // Una compra vencida se queda ACTIVE en la base: decide su fecha.
+  const vigente = { venueId, status: 'ACTIVE' as const, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }
+  return !!(await db.creditItemBalance.findFirst({
+    where: { ...cubre, remainingQuantity: { gt: 0 }, creditPackPurchase: vigente },
+    select: { id: true },
+  }))
 }
 
 type Saldo = { id: string; packName: string; expiresAt: Date | null; cubre: number; remainingQuantity: number }
@@ -145,8 +176,12 @@ async function elegir(
  */
 export async function paqueteAlInscribir(tx: Prisma.TransactionClient, pedido: Pedido, yaPreguntado = false) {
   const { venueId, customerId, clase, lugares } = pedido
-  if (customerId && !yaPreguntado) await preguntarSiYaSeConto(tx, pedido)
-  const decidido = customerId ? await elegir(tx, pedido) : await sinPaquete(tx, venueId, clase)
+  const gratis = await noGastaPaquete(tx, venueId, clase.productId)
+  if (customerId && !yaPreguntado) {
+    await preguntarSiYaTieneLugar(tx, pedido)
+    if (!gratis) await preguntarSiYaSeDesconto(tx, pedido)
+  }
+  const decidido = customerId && !gratis ? await elegir(tx, pedido) : await sinPaquete(tx, venueId, clase)
 
   return async (reserva: { id: string; confirmationCode: string }): Promise<UsoDelPaquete | null> => {
     if (typeof decidido !== 'string') return decidido
