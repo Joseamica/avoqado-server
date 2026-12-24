@@ -12580,7 +12580,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -12648,7 +12648,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -12720,7 +12720,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -12798,7 +12798,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -12894,7 +12894,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
@@ -12916,7 +12916,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/saldosDeLaCompra.ts": [
@@ -12974,7 +12974,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/customer.dashboard.service.ts": [
@@ -13098,7 +13098,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts": [
@@ -13750,7 +13750,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -13778,7 +13778,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -13962,7 +13962,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14046,7 +14046,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -14150,7 +14150,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14362,7 +14362,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14408,7 +14408,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -14556,7 +14556,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14722,7 +14722,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -15020,7 +15020,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -15274,7 +15274,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/PurchaseOrigin.tsx": [
@@ -15346,7 +15346,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/components/ImportCustomersDialog.tsx": [
@@ -15762,7 +15762,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceFormDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15772,13 +15772,13 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceTypeSelectorDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Services/Services.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/OnlineOrderingPage.tsx": [
@@ -16058,7 +16058,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/CreateReservation.tsx": [
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
@@ -16106,7 +16106,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -16602,7 +16602,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -16670,7 +16670,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -16738,7 +16738,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:src/services/permissionSet.service.ts": [
@@ -16770,7 +16770,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "d2297304d17fdb13d7f8861c8e79afb910a34f11"
       }
     ],
     "avoqado-web-dashboard:src/types/creditPack.ts": [
