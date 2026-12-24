@@ -432,6 +432,17 @@ describe('Reservation Availability Service', () => {
         const result = await getSlots({ ignoreMinNotice: true }, conAviso)
         expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T09:00:00.000Z`)
       })
+
+      it('«Crear cita» del panel: con `includePast`, la hora que ya empezó sale con las mesas libres de ese momento', async () => {
+        jest.setSystemTime(new Date(`${TEST_DATE}T11:02:00.000Z`))
+        const once = `${TEST_DATE}T11:00:00.000Z`
+        const horas = (slots: { startsAt: Date }[]) => slots.map(slot => slot.startsAt.toISOString())
+        expect(horas(await getSlots({ ignoreMinNotice: true }, conAviso))).not.toContain(once)
+
+        const result = await getSlots({ ignoreMinNotice: true, includePast: true }, conAviso)
+        expect(result[0].startsAt.toISOString()).toBe(`${TEST_DATE}T08:00:00.000Z`)
+        expect(result.find(slot => slot.startsAt.toISOString() === once)?.availableTables).toHaveLength(1)
+      })
     })
 
     it('should use custom slot interval from module config', async () => {
