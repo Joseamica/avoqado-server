@@ -60,6 +60,7 @@ En **Ventas por categoría** y en **Ventas por producto** toca **Horas de los in
 - El reporte corta en el minuto que escribes, y el último minuto cuenta completo: de 06:00 a 14:18 trae las ventas hasta las 14:18 con 59 segundos.
 - Para partir el día en dos turnos sin contar nada dos veces, empieza el segundo un minuto después: 06:00 a 14:18 y 14:19 a 23:59.
 - Cada venta cuenta a la hora en que se abrió, no a la hora en que se cobró. Una cuenta abierta a las 14:10 y cobrada a las 14:40 sale en el primer turno.
+- También cuentan las cuentas abiertas que todavía no se cobran, así que el número de un turno puede subir si a una de esas cuentas le agregan productos.
 - Estos dos reportes suman lo vendido con cualquier forma de pago. El efectivo esperado del corte de caja también cuenta el fondo, las entradas y los retiros, así que pueden ser distintos.
 - La hora de inicio debe ser menor que la de fin. Un horario que pasa de medianoche, como 20:00 a 02:00, sale en ceros: consulta por separado 20:00 a 23:59 y 00:00 a 02:00, con la misma fecha, porque el día del reporte va de 4:00 a. m. a 4:00 a. m. del día siguiente.
 
