@@ -300,13 +300,17 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
       lastError: null,
     }
     // Con candado de estado: un desconectar mientras corría `setup` la dejó REVOKED sin llave ni sucursal, y revivirla
-    // como ACTIVE (o ponerle la llave nueva) mentiría («Conectado») y dejaría la bandeja fallando con un 401 que no pasó.
+    // como ACTIVE (o ponerle la llave nueva) mentiría («Conectado») y dejaría la bandeja fallando con un 401 que no pasó. Y con el
+    // token: si además ya la volvieron a conectar, la URL que se suscribió aquí es la vieja y no puede ser la que quede activa.
     const activated = refresh
       ? await tx.aggregatorConnection.updateMany({
-          where: { id: conn.id, status: 'ACTIVE', externalPlaceId: placeId },
+          where: { id: conn.id, status: 'ACTIVE', externalPlaceId: placeId, webhookToken: conn.webhookToken },
           data: { ...data, credentialCiphertext: encryptCredential(key) },
         })
-      : await tx.aggregatorConnection.updateMany({ where: { id: conn.id, status: 'PENDING' }, data: { ...data, status: 'ACTIVE' } })
+      : await tx.aggregatorConnection.updateMany({
+          where: { id: conn.id, status: 'PENDING', webhookToken: conn.webhookToken },
+          data: { ...data, status: 'ACTIVE' },
+        })
     if (activated.count === 0) {
       throw new ConflictError('La conexión cambió mientras se conectaba. Recarga y vuelve a intentar.', 'PASS_CONNECT_INTERRUPTED')
     }
@@ -569,7 +573,15 @@ export async function disconnectPassProvider(
     decision: 'ACCEPTED' as const,
     reservation: { status: { in: [...LIVE_RESERVATION] }, endsAt: { gt: now } },
   }
-  const revoke = { status: 'REVOKED' as const, credentialCiphertext: null, externalPlaceId: null, lastError: null }
+  // La URL identifica a la sucursal, y TotalPass sigue mandando a la vieja lo suyo: al desconectar se estrena otra. Así, si después se
+  // conecta otra sucursal, los avisos de la anterior dan 404 en vez de entrar como suyos.
+  const revoke = {
+    status: 'REVOKED' as const,
+    credentialCiphertext: null,
+    externalPlaceId: null,
+    webhookToken: newWebhookToken(),
+    lastError: null,
+  }
 
   if (row.status !== 'ACTIVE') {
     // R41: sin una llave que funcione no se puede dar de baja nada allá, así que bloquear sólo dejaría al estudio atado a la
