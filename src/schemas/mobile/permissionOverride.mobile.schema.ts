@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { FORMA_DE_LLAVE_DE_CUENTA } from '@/lib/llavesDeCuenta'
+import { FORMA_DE_LLAVE_DE_MESA } from '@/lib/llavesDeMesa'
 import { FORMA_DE_LLAVE_DE_TARJETAS } from '@/lib/llavesDeTarjetas'
 import { FORMA_DE_LLAVE_DE_PEDIDO } from '@/services/online-ordering/llavesDeAutorizacion'
 import { FORMA_DE_LLAVE_DE_MERMA } from '@/services/shared/wasteKey'
@@ -39,12 +40,15 @@ export const createPermissionOverrideSchema = z.object({
             '^(pay-out:[^:\\s]{1,64}:\\d{1,12}|descuento-cliente:c[^\\s:-]{8,}:c[^\\s:-]{8,}(:\\d{1,12})?|descuento-cuenta:(c[^\\s:-]{8,}|manual)' +
               '|descuento-venta:(c[^\\s:-]{8,}|manual|cupon):[A-Za-z0-9-]{8,64}:(p\\d{1,7}|m\\d{1,12})' +
               `|${FORMA_DE_LLAVE_DE_PEDIDO}` +
-              // Permisos 4e-2 (hz:1c2e2347:D7): «Cancelar cuenta» y «Regresar el saldo» del POS, `llavesDeCuenta.ts`.
+              // Permisos 4e-2 (hz:1c2e2347:D7): «Cancelar cuenta» y «Regresar el saldo» del POS, `llavesDeCuenta.ts`; 4e-5: cobrar la de
+              // otro mesero, «Cortesía en la cuenta» y un cobro por servicio.
               `|${FORMA_DE_LLAVE_DE_CUENTA}` +
               // Permisos 4e-3 (hz:1c2e2347:D7): vender, cancelar una venta y liberar su cancelación de tarjetas de regalo, `llavesDeTarjetas.ts`.
               `|${FORMA_DE_LLAVE_DE_TARJETAS}` +
               // Permisos 4e-4 (hz:1c2e2347:D7): registrar una merma, atada a su folio, `wasteKey.ts`.
               `|${FORMA_DE_LLAVE_DE_MERMA}` +
+              // Permisos 4e-5 (hz:1c2e2347:D7): abrir una cuenta en una mesa, atada a su id local, `llavesDeMesa.ts`.
+              `|${FORMA_DE_LLAVE_DE_MESA}` +
               '|cierre-caja:c[a-z0-9]{24}:c[a-z0-9]{24})$',
           ),
           {
