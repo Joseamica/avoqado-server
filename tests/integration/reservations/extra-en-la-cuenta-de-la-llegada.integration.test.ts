@@ -35,7 +35,6 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
   let staffId: string
   let corteId: string
   let shampooId: string
-  let valoracionId: string
   let customerId: string
   let mesaId: string
   let k = 0
@@ -58,9 +57,37 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
       },
     })
 
+  /** Ese corte ya lo pagó un crédito de su paquete. */
+  const pagarConPaquete = async (reservationId: string) => {
+    const purchase = await prisma.creditPackPurchase.create({
+      data: {
+        venue: { connect: { id: venueId! } },
+        customer: { connect: { id: customerId } },
+        creditPack: {
+          create: { venueId: venueId!, name: '5 cortes', price: 900, items: { create: [{ productId: corteId, quantity: 5 }] } },
+        },
+        amountPaid: 900,
+        itemBalances: { create: [{ productId: corteId, originalQuantity: 5, remainingQuantity: 4 }] },
+      },
+      select: { id: true, itemBalances: { select: { id: true } } },
+    })
+    await prisma.creditTransaction.create({
+      data: {
+        venueId: venueId!,
+        customerId,
+        creditPackPurchaseId: purchase.id,
+        creditItemBalanceId: purchase.itemBalances[0].id,
+        type: 'REDEEM',
+        quantity: -1,
+        reservationId,
+      },
+    })
+  }
+
   /** La clienta llega: nace su cuenta RES-… por el corte de $200. */
-  const cuentaDeUnaLlegada = async (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) => {
+  const cuentaDeUnaLlegada = async (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}, conPaquete = false) => {
     const r = await cita(extra)
+    if (conPaquete) await pagarConPaquete(r.id)
     const actor = { type: 'HUMAN' as const, staffId }
     const { orderId } = await checkInReservationAndOpenOrder({
       reservationId: r.id,
@@ -143,7 +170,6 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
       ).id
     corteId = await producto('Corte', 200)
     shampooId = await producto('Shampoo', 150)
-    valoracionId = await producto('Valoración', 0)
     customerId = (await prisma.customer.create({ data: { venueId, firstName: 'Ana' }, select: { id: true } })).id
     mesaId = (await prisma.table.create({ data: { venueId, number: '1', capacity: 4, qrCode: `ext-${RUN}` }, select: { id: true } })).id
   })
@@ -159,6 +185,9 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
     await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
     await step(() => prisma.order.deleteMany({ where: { venueId } }))
     await step(() => prisma.activityLog.deleteMany({ where: { venueId } }))
+    await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
+    await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
+    await step(() => prisma.creditPack.deleteMany({ where: { venueId } }))
     await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
     await step(() => prisma.table.deleteMany({ where: { venueId } }))
     await step(() => prisma.customer.deleteMany({ where: { venueId } }))
@@ -180,8 +209,8 @@ describe('hz:nube0000:na59c6c6 — agregar a la cuenta que abrió la llegada (in
       expect(await getOrder(venueId!, orderId)).toMatchObject({ aceptaProductos: true, paymentStatus: 'PARTIAL' })
     })
 
-    it('la que nace en $0 también, y con lo agregado ya debe', async () => {
-      const orderId = await cuentaDeUnaLlegada({ productId: valoracionId })
+    it('la que nace en $0 por un paquete también, y con lo agregado ya debe', async () => {
+      const orderId = await cuentaDeUnaLlegada({}, true)
       const enCero = await getOrder(venueId!, orderId)
       expect(enCero).toMatchObject({ aceptaProductos: true, total: 0 })
       await agregarShampoo(orderId, enCero.version)
