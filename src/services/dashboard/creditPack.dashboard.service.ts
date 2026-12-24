@@ -217,6 +217,7 @@ export async function createCreditPack(
     validityStartsOnFirstClass?: boolean
     maxPerCustomer?: number
     displayOrder?: number
+    active?: boolean
     badgeText?: string | null
     badgeIcon?: string | null
     items: RenglonPedido[]
@@ -278,6 +279,7 @@ export async function createCreditPack(
       validityStartsOnFirstClass: data.validityStartsOnFirstClass === true && !!data.validityDays,
       maxPerCustomer: data.maxPerCustomer,
       displayOrder: data.displayOrder || 0,
+      active: data.active, // sin él, el default de la base: a la venta
       badgeText: data.badgeText || null,
       // Un ícono sin etiqueta no se guarda.
       badgeIcon: data.badgeText ? (data.badgeIcon ?? null) : null,
