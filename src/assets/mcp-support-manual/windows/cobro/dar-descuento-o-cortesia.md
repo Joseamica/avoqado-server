@@ -67,7 +67,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 3. Para quitarlo, en esa misma pantalla toca la X junto a «… aplicado».
 4. Para dar de cortesía un producto del carrito, tócalo y toca *Cortesía*: debajo sale «Cortesía del administrador». Toca *Cortesía* otra vez para quitarla.
 5. Al agregar un producto con opciones, antes de *Agregar al carrito* puedes tocar *Descuentos* (los que aplican a ese producto) o *Cortesía*: elige el motivo y toca *Aplicar cortesía*.
-6. Para dar de cortesía toda la venta, en *Atajos* toca *Cortesía*, luego *Aplicar cortesia* y *Confirmar*: es un descuento del 100% de la venta.
+6. Para dar de cortesía toda la venta, en *Atajos* toca *Cortesía*, luego *Aplicar cortesía* y *Confirmar*: es un descuento del 100% de la venta.
 
 ## Problemas frecuentes
 
