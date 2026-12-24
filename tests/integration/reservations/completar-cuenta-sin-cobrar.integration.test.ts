@@ -48,15 +48,17 @@ describe('hz:97e5caff:D1 — completar una cita dice si su cuenta sigue sin cobr
         ...extra,
       },
     })
-  const llegar = async (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) => {
-    const r = await cita(extra)
-    const { orderId } = await checkInReservationAndOpenOrder({
-      reservationId: r.id,
+  const marcarLlegada = (reservationId: string) =>
+    checkInReservationAndOpenOrder({
+      reservationId,
       venueId: venueId!,
       actor: { type: 'HUMAN', staffId: staffId! },
       source: 'DASHBOARD',
       now: new Date(),
     })
+  const llegar = async (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) => {
+    const r = await cita(extra)
+    const { orderId } = await marcarLlegada(r.id)
     const orden = await prisma.order.findUniqueOrThrow({ where: { id: orderId! }, select: { id: true, orderNumber: true } })
     return { id: r.id, orden }
   }
@@ -171,8 +173,9 @@ describe('hz:97e5caff:D1 — completar una cita dice si su cuenta sigue sin cobr
     expect((await completar(todo.id)).unpaidOrder).toBeNull()
   })
 
-  it('un servicio de $0 no está «sin cobrar»', async () => {
-    const { id } = await llegar({ productId: gratisId })
+  it('un servicio de $0 no está «sin cobrar»: ni siquiera abre cuenta (hz:99e19f75:D2)', async () => {
+    const { id } = await cita({ productId: gratisId })
+    expect((await marcarLlegada(id)).orderId).toBeNull()
     expect((await completar(id)).unpaidOrder).toBeNull()
   })
 

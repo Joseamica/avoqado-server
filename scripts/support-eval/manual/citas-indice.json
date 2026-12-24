@@ -12580,7 +12580,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -12720,7 +12720,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -12900,7 +12900,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
@@ -12922,7 +12922,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/saldosDeLaCompra.ts": [
@@ -12980,7 +12980,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/customer.dashboard.service.ts": [
@@ -13104,7 +13104,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts": [
@@ -13541,6 +13541,10 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
       {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
       },
@@ -13786,7 +13790,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -13998,7 +14002,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14186,7 +14190,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14398,7 +14402,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14444,7 +14448,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -14592,7 +14596,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -15320,7 +15324,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/PurchaseOrigin.tsx": [
@@ -15808,7 +15812,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceFormDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15818,13 +15822,13 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceTypeSelectorDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Services/Services.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/OnlineOrderingPage.tsx": [
@@ -16660,7 +16664,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9"
       },
       {
         "pagina": "dashboard/menu/crear-producto",

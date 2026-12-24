@@ -553,6 +553,11 @@
       "ruta": "Problema (hz:b7281909:D1): sólo salen los botones que aplican a como va la cita y al permiso",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt",
       "linea": 318
+    },
+    {
+      "ruta": "Problema (hz:99e19f75:D2): si todo es gratis, la llegada no abre cuenta",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 433
     }
   ],
   "aparato": {
