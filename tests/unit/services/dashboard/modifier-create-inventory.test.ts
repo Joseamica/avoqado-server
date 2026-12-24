@@ -31,7 +31,11 @@ describe('Extras: inventario y duración al crear y editar (CFG-01)', () => {
     prismaMock.modifier.findFirst.mockResolvedValue({ id: params.modifierId, rawMaterialId: null, quantityPerUnit: null } as any)
     prismaMock.modifier.create.mockImplementation((args: any) => Promise.resolve({ id: 'nuevo', ...args.data }) as any)
     prismaMock.modifier.update.mockImplementation((args: any) => Promise.resolve({ id: params.modifierId, ...args.data }) as any)
-    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RAW_MATERIAL_ID, avgCostPerUnit: new Prisma.Decimal('10') } as any)
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({
+      id: RAW_MATERIAL_ID,
+      unit: 'GRAM',
+      avgCostPerUnit: new Prisma.Decimal('10'),
+    } as any)
   })
 
   it('el schema del alta conserva materia prima, cantidad, unidad, modo y duración', () => {
@@ -74,6 +78,75 @@ describe('Extras: inventario y duración al crear y editar (CFG-01)', () => {
       createModifier(params.venueId, params.modifierGroupId, parseAlta({ ...altaDelDashboard, quantityPerUnit: 200000 })),
     ).rejects.toMatchObject({ statusCode: 400, code: 'MODIFIER_COST_TOO_LARGE' })
     expect(prismaMock.modifier.create).not.toHaveBeenCalled()
+  })
+
+  // hz:00e03653:D10: el insumo cuesta $100 por KILO y el extra usa 30 GRAMOS: $3, no $3,000. Al vender ya se descontaban 0.03 kg.
+  describe('el costo convierte la cantidad a la unidad del insumo', () => {
+    const quesoEnKilos = { id: RAW_MATERIAL_ID, unit: 'KILOGRAM', avgCostPerUnit: new Prisma.Decimal('100') } as any
+    const guardado = {
+      id: params.modifierId,
+      rawMaterialId: RAW_MATERIAL_ID,
+      quantityPerUnit: new Prisma.Decimal('30'),
+      unit: 'GRAM',
+    } as any
+    const costoAlEditar = async (cambio: any) => {
+      await updateModifier(params.venueId, params.modifierGroupId, params.modifierId, parseEdicion(cambio))
+      return (prismaMock.modifier.update.mock.calls[0][0] as any).data
+    }
+    beforeEach(() => {
+      prismaMock.rawMaterial.findFirst.mockResolvedValue(quesoEnKilos)
+      prismaMock.rawMaterial.findUnique.mockResolvedValue(quesoEnKilos)
+      prismaMock.modifier.findFirst.mockResolvedValue(guardado)
+    })
+
+    it('al crear', async () => {
+      await createModifier(params.venueId, params.modifierGroupId, parseAlta({ ...altaDelDashboard, quantityPerUnit: 30 }))
+      expect((prismaMock.modifier.create.mock.calls[0][0] as any).data.cost.toString()).toBe('3')
+    })
+
+    it('al crear sin unidad propia, la cantidad va en la del insumo', async () => {
+      await createModifier(params.venueId, params.modifierGroupId, parseAlta({ ...altaDelDashboard, quantityPerUnit: 0.03, unit: null }))
+      expect((prismaMock.modifier.create.mock.calls[0][0] as any).data.cost.toString()).toBe('3')
+    })
+
+    it('200,000 g de un insumo en kilos sí caben: son 200 kg, no 200,000', async () => {
+      await createModifier(params.venueId, params.modifierGroupId, parseAlta({ ...altaDelDashboard, quantityPerUnit: 200000 }))
+      expect((prismaMock.modifier.create.mock.calls[0][0] as any).data.cost.toString()).toBe('20000')
+    })
+
+    it('con una unidad que no se puede convertir (30 ml de algo en kilos) queda sin costo, no con uno inventado', async () => {
+      await createModifier(
+        params.venueId,
+        params.modifierGroupId,
+        parseAlta({ ...altaDelDashboard, quantityPerUnit: 30, unit: 'MILLILITER' }),
+      )
+      expect((prismaMock.modifier.create.mock.calls[0][0] as any).data.cost).toBeNull()
+    })
+
+    it('al editar todo junto, como lo manda el panel', async () => {
+      const data = await costoAlEditar({ rawMaterialId: RAW_MATERIAL_ID, quantityPerUnit: 60, unit: 'GRAM', inventoryMode: 'ADDITION' })
+      expect(data.cost.toString()).toBe('6')
+    })
+
+    it('al editar sólo la cantidad, usa la unidad guardada', async () => {
+      expect((await costoAlEditar({ quantityPerUnit: 60 })).cost.toString()).toBe('6')
+    })
+
+    it('al editar sólo la unidad, el costo se recalcula', async () => {
+      expect((await costoAlEditar({ unit: 'KILOGRAM' })).cost.toString()).toBe('3000')
+    })
+
+    it('al pasar a una unidad que no se puede convertir, no deja el costo viejo', async () => {
+      expect((await costoAlEditar({ unit: 'MILLILITER' })).cost).toBeNull()
+    })
+
+    it('quitar el insumo deja el extra sin costo aunque la cantidad y la unidad sigan viajando', async () => {
+      expect((await costoAlEditar({ rawMaterialId: null, quantityPerUnit: 30, unit: 'GRAM' })).cost).toBeNull()
+    })
+
+    it('cambiar sólo el precio no toca el costo', async () => {
+      expect('cost' in (await costoAlEditar({ price: 25 }))).toBe(false)
+    })
   })
 
   it('regresión: un alta sin inventario ni duración queda como antes', async () => {

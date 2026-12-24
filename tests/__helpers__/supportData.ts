@@ -135,8 +135,20 @@ export async function esperarElCambioDeDia(): Promise<void> {
   while (cambiaElDiaEn(20_000)) await new Promise(resolve => setTimeout(resolve, 1_000))
 }
 
+/**
+ * Las transacciones de esta prueba esperan hasta 30 s, no los 5 s de fábrica de Prisma: la base del CI a veces se queda parada ~8 s
+ * y una prueba buena salía roja (hz:6297cec3:D4). Producción no cambia. La que trae su propio tope, lo conserva.
+ * No es una espía de jest: el `restoreAllMocks` de cada archivo la quitaría tras la primera prueba.
+ */
+function aguantarUnaBaseParada() {
+  const original = prisma.$transaction.bind(prisma) as (arg: unknown, options?: object) => Promise<unknown>
+  prisma.$transaction = ((arg: unknown, options?: object) =>
+    original(arg, typeof arg === 'function' ? { maxWait: 30_000, timeout: 30_000, ...options } : options)) as never
+}
+
 /** Persona MANAGER en sus tres sucursales, con su StaffOrganization MEMBER activa y vínculo vigente; prende soporte, híbrido y B. */
 export async function seedDataFixture(tag: string): Promise<DataFixture> {
+  aguantarUnaBaseParada()
   const suffix = `${tag}-${Date.now()}`
   const digits = String(parseInt(crypto.createHash('sha256').update(suffix).digest('hex').slice(0, 12), 16) % 100_000_000)
   const phone = `+5255${digits.padStart(8, '0')}`
