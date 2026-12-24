@@ -27,7 +27,8 @@ jest.mock('@/services/shared/tableOrderLock', () => ({
 
 const V = 'venue-1'
 const PERSONA = 'staff-lupita'
-const como = <T>(userId: string | undefined, fn: () => Promise<T>) => runWithContext({ correlationId: 'c', source: 'http', userId }, fn)
+const como = <T>(userId: string | undefined, fn: () => Promise<T>) =>
+  runWithContext({ correlationId: 'c', source: 'http', entrypoint: 'prueba', userId }, fn)
 const firmas = () => (logAction as jest.Mock).mock.calls.map(([a]) => [a.action, a.staffId])
 
 const cobro = {
