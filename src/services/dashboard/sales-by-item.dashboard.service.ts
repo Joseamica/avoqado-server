@@ -341,6 +341,21 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
 }
 
 /**
+ * «Horas de los informes diarios», al MINUTO y con los dos extremos completos: de 06:00 a 14:18 llega hasta las 14:18:59, y de 00:00 a
+ * 23:59 es el día entero. Antes comparaba sólo la hora: «hasta las 14:18» contaba hasta las 14:59 y no cuadraba con el corte de caja.
+ * `reloj` es la hora de la venta en la zona del negocio. Sólo números llegan al SQL; si una hora no se entiende, no filtra.
+ */
+function sqlFiltroDeHoras(reloj: string, startHour?: string, endHour?: string): string {
+  if (!startHour || !endHour) return ''
+  const [desde, hasta] = [startHour, endHour].map(hhmm => {
+    const [hora, minuto = 0] = hhmm.split(':').map(Number)
+    return hora * 60 + minuto
+  })
+  if (!isFinite(desde) || !isFinite(hasta)) return ''
+  return `AND EXTRACT(HOUR FROM ${reloj}) * 60 + EXTRACT(MINUTE FROM ${reloj}) BETWEEN ${desde} AND ${hasta}`
+}
+
+/**
  * Las órdenes y renglones que cuentan en este reporte: UNA definición para artículos, promociones, «Dentro de paquete» y barras,
  * para que ninguna consulta cuente órdenes distintas. Usa `o` (Order) y `oi` (OrderItem), y los parámetros $1 venue, $2/$3 rango.
  */
@@ -422,22 +437,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   // para que las demás vistas lean exactamente lo de siempre.
   const brandJoin = groupBy === 'brand' ? 'LEFT JOIN "Product" pb ON pb.id = oi."productId" AND pb."venueId" = o."venueId"' : ''
 
-  // Build hour filter clause if custom hours are provided
-  // Filter by hour of day in the venue's timezone
-  let hourFilterClause = ''
-  if (startHour && endHour) {
-    // Parse hours from "HH:mm" format
-    const [startH] = startHour.split(':').map(Number)
-    const [endH] = endHour.split(':').map(Number)
-
-    if (!isNaN(startH) && !isNaN(endH)) {
-      // Filter by hour of day (0-23)
-      hourFilterClause = `
-        AND EXTRACT(HOUR FROM ${localWallClockRaw(timezone, sqlHoraReal('o'))}) >= ${startH}
-        AND EXTRACT(HOUR FROM ${localWallClockRaw(timezone, sqlHoraReal('o'))}) <= ${endH}
-      `
-    }
-  }
+  const hourFilterClause = sqlFiltroDeHoras(localWallClockRaw(timezone, sqlHoraReal('o')), startHour, endHour)
 
   // Main query: aggregate sales by product or grouped dimension
   // Uses denormalized fields (productName, productSku, categoryName) for reliability
@@ -940,18 +940,7 @@ async function calculateTimePeriodItemMetrics(
       return []
   }
 
-  // Build hour filter clause if custom hours are provided
-  let hourFilterClause = ''
-  if (startHour && endHour) {
-    const [startH] = startHour.split(':').map(Number)
-    const [endH] = endHour.split(':').map(Number)
-    if (!isNaN(startH) && !isNaN(endH)) {
-      hourFilterClause = `
-        AND EXTRACT(HOUR FROM ${wall}) >= ${startH}
-        AND EXTRACT(HOUR FROM ${wall}) <= ${endH}
-      `
-    }
-  }
+  const hourFilterClause = sqlFiltroDeHoras(wall, startHour, endHour)
 
   // Query item sales grouped by period
   const periodMetricsQuery = `

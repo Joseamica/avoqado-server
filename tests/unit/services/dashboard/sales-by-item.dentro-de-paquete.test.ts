@@ -252,8 +252,7 @@ describe('sales-by-item — «Dentro de paquete»', () => {
       'oi."removedAt" IS NULL',
       `COALESCE(o."clientCreatedAt", o."createdAt") >= ($2 AT TIME ZONE 'UTC')`,
       `COALESCE(o."clientCreatedAt", o."createdAt") <= ($3 AT TIME ZONE 'UTC')`,
-      '>= 12',
-      '<= 16',
+      'BETWEEN 720 AND 960',
     ]
     for (const f of filtros) {
       expect(articulos).toContain(f)
