@@ -526,7 +526,8 @@ DELETE /partner/webhook                                                 → 200 
 ```
 *«Responsible for associating the webhook URL with the logged-in gym's registration … using the session information in
 the JWT»* ⇒ la URL queda en la **sucursal** (`Place.placeWebhookUrl`); hay que suscribir **cada** sucursal con su token.
-Una sola URL por sucursal (no hay `type`). Update = volver a llamar `subscribe` (inferencia; no hay PUT).
+Una sola URL por sucursal (no hay `type`). Update = volver a llamar `subscribe`: reemplaza la anterior (medido el 24-dic-2026 con la sucursal de
+prueba: 201, y el GET devuelve la nueva). En check-in la reemplaza el PUT `update` (medido igual); el GET trae la URL en `url`.
 
 ### 6.2 Check-in — `gym-service-api.totalpass.com`, «create» (con tipo)
 ```
