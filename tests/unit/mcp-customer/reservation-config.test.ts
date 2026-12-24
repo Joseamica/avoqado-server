@@ -8,6 +8,7 @@
  * Tests: the PRO gate fires, the read returns the config, the write only forwards the
  * fields the operator set (undefined omitted, null kept), confirm-gating, and the audit.
  */
+import { z } from 'zod'
 import { registerReservationTools } from '../../../src/mcp/tools/reservations'
 import type { McpScope } from '../../../src/mcp/scope'
 
@@ -67,6 +68,7 @@ declare global {
 }
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
+const formas = new Map<string, z.ZodRawShape>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
@@ -78,7 +80,15 @@ const fakeConfig = {
 }
 
 beforeAll(() => {
-  registerReservationTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
+  registerReservationTools(
+    {
+      tool: (...a: unknown[]) => {
+        handlers.set(a[0] as string, a[a.length - 1] as never)
+        formas.set(a[0] as string, a[2] as never)
+      },
+    } as never,
+    scope,
+  )
 })
 beforeEach(() => {
   jest.clearAllMocks()
@@ -137,6 +147,14 @@ describe('configure_reservations (write)', () => {
     })
 
     expect(mockUpdate).toHaveBeenCalledWith('v1', { capacityMode: 'per_staff', showStaffPicker: true })
+  })
+
+  it('la duración y el intervalo llevan los topes del panel: fuera de ellos «Crear cita» no podría guardar', () => {
+    const acepta = (campo: string, v: number) =>
+      z.object(formas.get('configure_reservations')!).safeParse({ venueId: 'v1', [campo]: v }).success
+    for (const campo of ['defaultDurationMin', 'slotIntervalMin']) {
+      expect([4, 5, 480, 600].map(v => acepta(campo, v))).toEqual([false, true, true, false])
+    }
   })
 
   it('without confirm → human-readable preview (label + current→new), the service is NOT called', async () => {

@@ -1136,8 +1136,8 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
     {
       venueId: z.string().describe('Venue to configure (must be in your scope)'),
       // Scheduling
-      slotIntervalMin: z.number().int().positive().optional().describe('Minutes between bookable slots (e.g. 15, 30)'),
-      defaultDurationMin: z.number().int().positive().optional().describe('Default reservation/appointment length in minutes'),
+      slotIntervalMin: z.number().int().min(5).max(480).optional().describe('Minutes between bookable slots (e.g. 15, 30)'),
+      defaultDurationMin: z.number().int().min(5).max(480).optional().describe('Default reservation/appointment length in minutes'),
       autoConfirm: z.boolean().optional().describe('Auto-confirm new bookings instead of leaving them PENDING'),
       maxAdvanceDays: z.number().int().positive().optional().describe('How many days ahead guests can book'),
       minNoticeMin: z.number().int().min(0).optional().describe('Minimum minutes of notice before a booking start'),
