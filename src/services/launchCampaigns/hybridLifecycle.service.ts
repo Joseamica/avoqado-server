@@ -221,7 +221,19 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
     const unfinished = await bajaAMedias(prisma, purchaseId)
     if (unfinished) {
       const [, contractId, revision] = unfinished.step.split(':')
-      await cancelHybridContract(venueId, contractId, purchase.quotedById, { expectedRevision: Number(revision) })
+      const baja = cancelHybridContract(venueId, contractId, purchase.quotedById, { expectedRevision: Number(revision) })
+      // hz:126035cb:D19: una función comprada aparte cuya baja no se pudo terminar no se queda sin el mes que el banco sí cobró: se
+      // entrega y la vuelta siguiente repite la baja. La de un plan nuevo frena la vuelta, como siempre.
+      if (llevaPlanNuevo(purchase.quote)) await baja
+      else
+        await baja.catch(error =>
+          logger.warn('Conciliador híbrido: no se pudo terminar una cancelación a medias; la siguiente vuelta la repite', {
+            venueId,
+            purchaseId,
+            contractId,
+            error,
+          }),
+        )
     }
     const sub = await stripe.subscriptions.retrieve(purchase.stripeSubscriptionId, {}, options)
     invoiceId = idOf(sub.latest_invoice) ?? invoiceId

@@ -413,6 +413,18 @@ describe('una baja normal que se quedó a medias antes del corte', () => {
     expect(await c.pasos()).toEqual([])
   })
 
+  it('una de dos, y el banco cobró el mes con su aviso perdido: el mes se entrega y la vuelta siguiente termina la baja', async () => {
+    const c = await aMedias([COMISIONES, LEALTAD], false)
+    const factura = c.renueva('paid')
+    await expect(reconcileHybridPurchase(c.venueId, c.purchaseId)).resolves.toMatchObject({ status: 'ACTIVE' })
+    for (const k of await c.contratos()) expect(k).toMatchObject({ paidThrough: c.finSiguiente, cancelAt: null, endedAt: null })
+    await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    expect((await c.contratos()).map(k => k.cancelAt)).toEqual([c.finSiguiente, null])
+    expect(c.cobroSiguiente()).toEqual([c.sub.items.data[1].price.id])
+    expect(factura.status).toBe('paid')
+    expect(await c.bajas()).toHaveLength(1)
+  })
+
   it('una de dos, luego cancela las dos y el banco cobró: se dan de baja las dos, primero la que ya iba', async () => {
     const c = await aMedias([COMISIONES, LEALTAD], false, 1)
     const factura = c.renueva('paid')
