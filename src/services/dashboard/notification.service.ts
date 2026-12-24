@@ -8,7 +8,6 @@ import prisma from '../../utils/prismaClient'
 import AppError from '../../errors/AppError'
 import { canalesAlCrear } from '../notifications/avisosSinCobro'
 import logger from '../../config/logger'
-import { filterDeliverableRecipients } from '../../utils/undeliverableEmail'
 
 /**
  * Template variables interface
@@ -287,69 +286,6 @@ function ligaCompleta(actionUrl?: string | null): string | undefined {
  */
 async function sendEmailNotification(notification: any): Promise<boolean> {
   try {
-    // Handle KYC submission notifications specially (send to admin team)
-    if (notification.type === NotificationType.NEW_KYC_SUBMISSION) {
-      const venueName = notification.metadata?.venueName || 'Unknown Venue'
-      const venueId = notification.entityId || notification.metadata?.venueId || ''
-      const actionUrl = notification.actionUrl || ''
-
-      logger.info(`📧 Preparing KYC notification email for venue: ${venueName}`)
-
-      // Get all SUPERADMINs (role is stored in StaffVenue, not Staff)
-      const superadminAssignments = await prisma.staffVenue.findMany({
-        where: {
-          role: 'SUPERADMIN',
-        },
-        include: {
-          staff: {
-            select: { email: true },
-          },
-        },
-      })
-
-      // Collect all recipient emails
-      const recipients: string[] = []
-
-      // Always CC the onboarding alias so the team has a permanent record
-      // even if the SUPERADMIN role assignments change.
-      const onboardingAlias = process.env.ONBOARDING_NOTIFICATIONS_EMAIL || 'onboarding@avoqado.io'
-      recipients.push(onboardingAlias)
-
-      // Add all superadmin emails (extract unique emails from assignments)
-      const superadminEmails = [...new Set(superadminAssignments.map(sv => sv.staff.email))]
-      recipients.push(...superadminEmails)
-
-      // El dueño NO va aquí (hz:7ec64f51:D1): éste es el correo interno («asignar procesador de pagos»). El suyo es
-      // «Recibimos tus documentos», de `notifyVenueOwnerKycSubmitted`.
-      // Sin repetidos, y sin las direcciones que se sabe que no existen (cuentas de demo).
-      const uniqueRecipients = filterDeliverableRecipients([...new Set(recipients)], 'kycSubmissionNotification')
-
-      if (uniqueRecipients.length === 0) {
-        logger.warn('📧 No deliverable recipients for KYC submission notification', { venueId })
-        return false
-      }
-
-      logger.info(`📧 Found ${uniqueRecipients.length} recipients for KYC notification:`)
-      logger.info(`   - ${onboardingAlias} (onboarding alias)`)
-      logger.info(`   - ${superadminEmails.length} SUPERADMIN(s)`)
-
-      // Una PAX sólo cobra con Blumon y una NexGo sólo con AngelPay: quien aprueba elige el procesador de la que ya pagó.
-      const pagados = await prisma.terminalOrder
-        .findMany({
-          where: { venueId, paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
-          select: { items: { select: { productName: true, quantity: true } } },
-        })
-        .catch(() => []) // un dato de más no puede dejar al equipo sin su aviso
-
-      return await resendService.sendKycSubmissionNotification({
-        venueName,
-        venueId,
-        actionUrl,
-        recipients: uniqueRecipients,
-        terminalPagada: pagados.flatMap(p => p.items.map(i => `${i.productName} × ${i.quantity}`)).join(', ') || undefined,
-      })
-    }
-
     // Generic notification email (send to recipient)
     if (!notification.recipient?.email) {
       logger.warn(`No email address for recipient ${notification.recipientId}`)

@@ -559,6 +559,11 @@ export interface TerminalOrderShippedEmailData extends TerminalOrderEmailData {
   }>
 }
 
+export interface TerminalOrderOnItsWayEmailData {
+  order: Pick<TerminalOrderEmailData['order'], 'orderNumber' | 'contactEmail'> & { carrier: string | null; trackingNumber: string | null }
+  orderDetailUrl: string
+}
+
 export interface SpeiInstructionsEmailData extends TerminalOrderEmailData {
   speiRecipient: {
     beneficiary: string
@@ -586,6 +591,8 @@ export interface SpeiRejectedEmailData extends TerminalOrderEmailData {
 export interface SpeiReminderEmailData extends TerminalOrderEmailData {
   daysSinceCreation: number // 3 or 7
   daysRemaining: number // 11 or 7 (14-day SPEI expiry minus daysSinceCreation)
+  /** La misma para las dos corridas que alcanzan al pedido: Resend manda sólo una. */
+  idempotencyKey?: string
   orderDetailUrl: string
   speiRecipient: {
     beneficiary: string
@@ -2842,13 +2849,15 @@ Avoqado Dashboard
   }
 
   /**
-   * Notify the customer that their terminals have been assigned and are shipping.
-   * Sent to order.contactEmail after sales assigns serial numbers + activation codes.
+   * Le avisa al cliente que su terminal ya está preparada, con serie y código de activación, al asignarle la serie.
+   * Todavía no sale: «en camino» lo dice `sendTerminalOrderOnItsWay`, que lleva la guía (hz:7ec64f51:D8).
    */
   async sendTerminalOrderTerminalsShipped(data: TerminalOrderShippedEmailData): Promise<boolean> {
     const h = escaparTextos(data) // lo que va al HTML, escapado (hz:9274cfdc:D1); el texto plano usa `data`
     const { order, terminals } = data
-    const subject = `📦 Tu pedido ${order.orderNumber} está en camino`
+    const titulo = terminals.length === 1 ? 'Ya preparamos tu terminal' : 'Ya preparamos tus terminales'
+    const queSigue = 'Cuando salga el paquete te mandamos otro correo con la paquetería y el número de guía.'
+    const subject = `📦 ${titulo} (${order.orderNumber})`
     const logoUrl = 'https://avoqado.io/isotipo.svg'
 
     const termRows = h.terminals
@@ -2864,7 +2873,7 @@ Avoqado Dashboard
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Tu pedido está en camino</title></head>
+<html><head><meta charset="utf-8"><title>${titulo}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -2872,28 +2881,74 @@ Avoqado Dashboard
       <span style="font-size: 18px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
     </div>
     <div style="padding-bottom: 24px;">
-      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400;">📦 Tu pedido está en camino</h1>
+      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400;">📦 ${titulo}</h1>
       <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber}</p>
     </div>
     <div style="background: #ecfdf5; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
-      <p style="font-size: 14px; color: #065f46; margin: 0;">Tus terminales fueron asignados y se enviarán pronto. Cuando los recibas, usa los códigos de activación para encenderlos.</p>
+      <p style="font-size: 14px; color: #065f46; margin: 0;">${queSigue} Guarda este correo: trae los códigos de activación que vas a usar cuando lo recibas.</p>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Terminales asignados</h3>
+      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Terminales asignadas</h3>
       <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse;">
         <thead><tr><th style="padding: 8px; text-align: left; font-size: 12px; color: #666; text-transform: uppercase;">Nombre / Modelo</th><th style="padding: 8px; text-align: left; font-size: 12px; color: #666; text-transform: uppercase;">Serial</th><th style="padding: 8px; text-align: center; font-size: 12px; color: #666; text-transform: uppercase;">Código activación</th></tr></thead>
         <tbody>${termRows}</tbody>
       </table>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Cómo activarlos</h3>
+      <h3 style="margin: 0 0 16px 0; font-size: 16px; font-weight: 600;">Cómo activarlas</h3>
       <ol style="font-size: 14px; margin: 0; padding-left: 20px; color: #000;">
         <li style="margin-bottom: 8px;">Enciende el dispositivo físico (PAX A910S, NexGo N62 o N86).</li>
         <li style="margin-bottom: 8px;">Abre la app Avoqado TPV.</li>
         <li style="margin-bottom: 8px;">Ingresa el código de activación de 6 caracteres correspondiente.</li>
-        <li>El terminal queda listo para procesar pagos.</li>
+        <li>La terminal queda lista para cobrar.</li>
       </ol>
       <p style="font-size: 13px; color: #92400e; background: #fef3c7; padding: 12px; border-radius: 6px; margin: 16px 0 0 0;">⚠️ Los códigos de activación expiran a los 30 días. Activa cuanto antes.</p>
+    </div>
+    <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
+    <div style="padding-top: 24px;">
+      <p style="margin: 0; font-size: 14px; color: #666;">Avoqado · Terminal preparada</p>
+    </div>
+  </div>
+</body></html>`
+
+    const text =
+      `${titulo} (${order.orderNumber})\n\n${queSigue}\n\n` +
+      terminals
+        .map(t => `${t.name} (${t.brand} ${t.model}) — Serial: ${t.serialNumber ?? '—'} — Código activación: ${t.activationCode ?? '—'}`)
+        .join('\n') +
+      `\n\nLos códigos expiran a los 30 días.\n\nAvoqado`
+
+    return this.sendEmail({ to: order.contactEmail, subject, html, text })
+  }
+
+  /** «Tu pedido va en camino», con paquetería y guía, al marcar enviado el pedido (hz:7ec64f51:D8). `false` = no salió. */
+  async sendTerminalOrderOnItsWay(data: TerminalOrderOnItsWayEmailData): Promise<boolean> {
+    const h = escaparTextos(data) // la paquetería y la guía las teclea una persona; el texto plano usa `data`
+    const { order, orderDetailUrl } = data
+    const logoUrl = 'https://avoqado.io/isotipo.svg'
+
+    const html = `
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Tu pedido va en camino</title></head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
+  <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
+    <div style="padding-bottom: 32px;">
+      <img src="${logoUrl}" alt="Avoqado" width="32" height="32" style="display: inline-block; vertical-align: middle;">
+      <span style="font-size: 18px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
+    </div>
+    <div style="padding-bottom: 24px;">
+      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400;">🚚 Tu pedido va en camino</h1>
+      <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber}</p>
+    </div>
+    <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
+      <p style="font-size: 14px; margin: 0;">
+        Paquetería: <strong>${h.order.carrier}</strong><br>
+        Número de guía: <strong style="font-family: monospace;">${h.order.trackingNumber}</strong>
+      </p>
+      <p style="font-size: 14px; color: #666; margin: 16px 0 0 0;">Con ese número puedes seguir tu paquete en la página de la paquetería.</p>
+    </div>
+    <div style="text-align: center; margin-bottom: 32px;">
+      <a href="${h.orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Ver mi pedido</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
@@ -2903,13 +2958,12 @@ Avoqado Dashboard
 </body></html>`
 
     const text =
-      `Tu pedido ${order.orderNumber} está en camino\n\n` +
-      terminals
-        .map(t => `${t.name} (${t.brand} ${t.model}) — Serial: ${t.serialNumber ?? '—'} — Código activación: ${t.activationCode ?? '—'}`)
-        .join('\n') +
-      `\n\nLos códigos expiran a los 30 días.\n\nAvoqado`
+      `Tu pedido va en camino (${order.orderNumber})\n\n` +
+      `Paquetería: ${order.carrier}\nNúmero de guía: ${order.trackingNumber}\n` +
+      `Con ese número puedes seguir tu paquete en la página de la paquetería.\n\n` +
+      `Ver mi pedido: ${orderDetailUrl}\n\nAvoqado`
 
-    return this.sendEmail({ to: order.contactEmail, subject, html, text })
+    return this.sendEmail({ to: order.contactEmail, subject: `🚚 Tu pedido va en camino (${order.orderNumber})`, html, text })
   }
 
   /**
@@ -3221,7 +3275,7 @@ Avoqado Dashboard
       `Concepto: ${order.orderNumber}\n\n` +
       `Sube tu comprobante en: ${orderDetailUrl}\n\nAvoqado`
 
-    return this.sendEmail({ to: order.contactEmail, subject, html, text })
+    return this.sendEmail({ to: order.contactEmail, subject, html, text, idempotencyKey: data.idempotencyKey })
   }
 
   /**
