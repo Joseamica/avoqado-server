@@ -92,10 +92,18 @@ export async function getClassSessions(venueId: string, query: ListClassSessions
 
   // Una sola llamada para todo el calendario (sin N+1). `null` = sin conexión; fuera del mapa = la sesión no se ofrece a pases.
   const passes = await passesForSessions(venueId, sessions, tz)
+  // hz:2d212ea6:D4: los lugares «Completada» van aparte, como en el detalle: `enrolled` y `available` son el cupo y no cambian.
+  const completadas = await prisma.reservation.groupBy({
+    by: ['classSessionId'],
+    where: { venueId, classSessionId: { in: sessions.map(s => s.id) }, status: 'COMPLETED' },
+    _sum: { partySize: true },
+  })
+  const completedSeats = new Map(completadas.map(c => [c.classSessionId, c._sum.partySize ?? 0]))
   return sessions.map(s => ({
     ...s,
     enrolled: s.reservations.reduce((sum, r) => sum + r.partySize, 0),
     available: s.capacity - s.reservations.reduce((sum, r) => sum + r.partySize, 0),
+    completedSeats: completedSeats.get(s.id) ?? 0,
     passes: passes?.get(s.id) ?? null,
   }))
 }
