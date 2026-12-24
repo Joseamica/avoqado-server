@@ -33,6 +33,10 @@ const mockBcryptCompare = jest.fn()
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    // Antes de la transacción se comprueba la contraseña de quien ya tiene cuenta (hz:99e19f75:D13).
+    invitation: { findFirst: jest.fn().mockResolvedValue(INVITATION) },
+    staff: { findUnique: jest.fn().mockImplementation(async () => mockExistingStaff) },
+    $queryRaw: jest.fn().mockResolvedValue([{ fallos: 0 }]),
     $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
       const tx = {
         // La sucursal de la invitación, retenida y aún de su organización (hz:f5c19a81:D1).
@@ -55,10 +59,8 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   },
 }))
 
-jest.mock('bcrypt', () => ({
-  hash: jest.fn().mockResolvedValue('hashed-password'),
-  compare: (...a: unknown[]) => mockBcryptCompare(...a),
-}))
+jest.mock('bcrypt', () => ({ hash: jest.fn().mockResolvedValue('hashed-password') }))
+jest.mock('bcryptjs', () => ({ compare: (...a: unknown[]) => mockBcryptCompare(...a) }))
 jest.mock('../../../src/jwt.service', () => ({
   generateAccessToken: jest.fn().mockReturnValue('mock-access-token'),
   generateRefreshToken: jest.fn().mockReturnValue('mock-refresh-token'),

@@ -782,6 +782,9 @@ export async function resetPassword(staffId: string, newPassword: string, perfor
       // compromised — was the only reset that left every stolen session alive,
       // for up to 90 days on a "remember me" refresh token.
       lastPasswordReset: new Date(),
+      // Como el restablecimiento por correo: si estaba bloqueada, con la contraseña nueva ya puede entrar (hz:99e19f75:D13).
+      failedLoginAttempts: 0,
+      lockedUntil: null,
     },
   })
 
