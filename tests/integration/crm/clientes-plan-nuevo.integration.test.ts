@@ -140,11 +140,10 @@ const QUINCE: Caso[] = [
     esperado: { nivel: 'PRO', condicion: 'PAGADO', mensualidad: 'PRO', cliente: true, publico: ['PRO'] },
   },
   {
-    // La prueba clásica cuenta como Gratis en las campañas: la regla de hoy (r5 C1).
     nombre: '02 sin marca, Pro clásico en prueba',
     sembrar: v => clasico(v, 'PRO', { endDate: dentroDe(3 * DIA) }),
     sinFila: true,
-    esperado: { nivel: 'PRO', condicion: 'PRUEBA_SIN_TARJETA', mensualidad: null, cliente: false, publico: ['GRATIS'] },
+    esperado: { nivel: 'PRO', condicion: 'PRUEBA_SIN_TARJETA', mensualidad: null, cliente: false, publico: ['PRO'] },
   },
   {
     nombre: '03 sin marca y sin plan, con una venta real',
@@ -290,6 +289,14 @@ const QUINCE: Caso[] = [
       await conFoto(v, NADA)
     },
     esperado: { nivel: 'PREMIUM', condicion: 'PAGADO', mensualidad: 'PREMIUM', cliente: true, publico: ['PREMIUM'] },
+  },
+  {
+    nombre: '15a marcado, y le manda su Pro clásico en prueba',
+    sembrar: async v => {
+      await clasico(v, 'PRO', { endDate: dentroDe(3 * DIA) })
+      await conFoto(v, NADA)
+    },
+    esperado: { nivel: 'PRO', condicion: 'PRUEBA_SIN_TARJETA', mensualidad: null, cliente: false, publico: ['PRO'] },
   },
   {
     // Su clásico se sigue cobrando, pero sin foto vigente no se sabe si manda: ni al público de Pro ni a ninguno.

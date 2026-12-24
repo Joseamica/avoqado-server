@@ -1871,14 +1871,14 @@ router.get(
  *         schema:
  *           type: string
  *           format: date-time
- *         description: Start date for historical range (ISO 8601)
+ *         description: Start date for historical range (ISO 8601). Widened to the start of its period on the venue clock
  *       - in: query
  *         name: endDate
  *         required: true
  *         schema:
  *           type: string
  *           format: date-time
- *         description: End date for historical range (ISO 8601)
+ *         description: End date for historical range (ISO 8601). Widened to the end of its period on the venue clock
  *       - in: query
  *         name: cursor
  *         required: false
@@ -1927,8 +1927,10 @@ router.get(
  *                             example: "Martes"
  *                           totalSales:
  *                             type: number
+ *                             description: Collected in the period, without tips and net of refunds. Same basis as `/shifts-summary`; negative if there were only refunds.
  *                           totalOrders:
  *                             type: integer
+ *                             description: Completed orders opened in the period
  *                           totalProducts:
  *                             type: integer
  *                           averageOrderValue:

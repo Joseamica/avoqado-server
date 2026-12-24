@@ -93,8 +93,8 @@ function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[] {
     const n = plan.creditToReconsume
     lines.push(
       plan.packName
-        ? `Se le ${done ? 'volvió' : 'vuelve'} a descontar ${n} de «${plan.packName}» (la clase que se le devolvió al marcar el «No se presentó»).`
-        : `Se ${done ? 'volvió' : 'vuelve'} a descontar ${n} clase${n === 1 ? '' : 's'} del paquete del cliente (la que se le devolvió al marcar el «No se presentó»).`,
+        ? `Se le ${done ? 'volvió' : 'vuelve'} a descontar ${n} de «${plan.packName}» (lo que se le devolvió al marcar el «No se presentó»).`
+        : `Se ${done ? 'volvió' : 'vuelve'} a descontar ${n} crédito${n === 1 ? '' : 's'} del paquete del cliente (lo que se le devolvió al marcar el «No se presentó»).`,
     )
   }
   if (plan.clearFee) {
@@ -114,8 +114,8 @@ function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[] {
   if (lines.length === 0) {
     lines.push(
       done
-        ? 'No había clase, multa ni depósito que revertir: sólo cambió el estado de la reserva.'
-        : 'No hay clase, multa ni depósito que revertir: sólo cambia el estado de la reserva.',
+        ? 'No había crédito, multa ni depósito que revertir: sólo cambió el estado de la reserva.'
+        : 'No hay crédito, multa ni depósito que revertir: sólo cambia el estado de la reserva.',
     )
   }
   for (const p of plan.pending) lines.push(`Queda pendiente para una persona: ${PENDING_TEXT[p] ?? p}.`)

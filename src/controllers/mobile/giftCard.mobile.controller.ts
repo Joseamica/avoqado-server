@@ -8,6 +8,7 @@
  * va al POS y NUNCA a la bitácora ni al log.
  */
 import type { Request, Response } from 'express'
+import { calificacionDelCobro } from '../../services/shared/calificacionDelCobro'
 import { marcarCobroDelCuerpo } from '../../services/shared/cajaDelCobro'
 import { Prisma } from '@prisma/client'
 import { createGiftCardOrder } from '@/services/giftCards/giftCardOrder.service'
@@ -134,6 +135,7 @@ export async function payWithBalance(req: Request, res: Response) {
     tip: tip ?? new Prisma.Decimal(0),
     staffId,
     deviceId: aparatoDe(req),
+    reviewRating: calificacionDelCobro(req.body.reviewRating),
   })
   // F9: «nuevo o reintento» lo decide A8 bajo candado (`replay`), nunca una lectura previa aquí.
   if (data.replay !== true)
@@ -191,6 +193,7 @@ export async function payNewOrder(req: Request, res: Response) {
       tip: tip ?? new Prisma.Decimal(0),
       deviceId: aparatoDe(req),
       procesadoPor: staffId,
+      reviewRating: calificacionDelCobro(req.body.reviewRating),
     }),
   )
   if (data === undefined) return

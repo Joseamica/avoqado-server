@@ -466,7 +466,7 @@ describe('Públicos de las campañas del CRM contra Postgres', () => {
       expect(pro.filas).toEqual([])
     })
 
-    it('planes_GRATIS_excluye_a_los_que_pagan_y_cuenta_un_plan_suspendido_o_en_prueba_como_GRATIS', async () => {
+    it('planes_GRATIS_excluye_a_los_que_usan_un_plan_aunque_sea_en_prueba_y_cuenta_uno_suspendido_como_GRATIS', async () => {
       const ciudad = `Planes ${suffix}`
       const conPro = await venue(await organizacion(), { email: correo('pro'), city: ciudad })
       await planPagado(conPro, 'PRO')
@@ -479,20 +479,24 @@ describe('Públicos de las campañas del CRM contra Postgres', () => {
       const suspendido = await organizacion()
       await planPagado(await venue(suspendido, { email: correo('suspendido'), city: ciudad }), 'PRO', { suspendedAt: new Date() })
       await ganada(suspendido)
-      // En prueba (tiene fecha de fin): tampoco paga todavía.
+      // En prueba o con cortesía con fecha: ya usa Pro, como en su celda de «Clientes» y en los planes nuevos (hz:126035cb:D12).
       const enPrueba = await organizacion()
       await planPagado(await venue(enPrueba, { email: correo('prueba'), city: ciudad }), 'PRO', {
         endDate: new Date(Date.now() + 86_400_000),
       })
       await ganada(enPrueba)
+      // Paga Pro y prueba Premium: usa Premium, y entra sólo a ése.
+      const subiendo = await venue(await organizacion(), { email: correo('subiendo'), city: ciudad })
+      await planPagado(subiendo, 'PRO')
+      await planPagado(subiendo, 'PREMIUM', { endDate: new Date(Date.now() + 86_400_000) })
 
       const de = async (planes?: Array<'GRATIS' | 'PRO' | 'PREMIUM'>) => correos((await recorrer(clientes({ planes }, ciudad))).filas)
-      expect(await de(['GRATIS'])).toEqual([correo('gratis'), correo('prueba'), correo('suspendido')])
-      expect(await de(['PRO'])).toEqual([correo('pro')])
-      expect(await de(['PREMIUM'])).toEqual([correo('premium')])
+      expect(await de(['GRATIS'])).toEqual([correo('gratis'), correo('suspendido')])
+      expect(await de(['PRO'])).toEqual([correo('pro'), correo('prueba')])
+      expect(await de(['PREMIUM'])).toEqual([correo('premium'), correo('subiendo')])
       expect(await de(['PRO', 'GRATIS'])).toEqual([correo('gratis'), correo('pro'), correo('prueba'), correo('suspendido')])
       // Sin filtro de plan salen todos los clientes de la ciudad.
-      expect(await de()).toEqual([correo('gratis'), correo('premium'), correo('pro'), correo('prueba'), correo('suspendido')])
+      expect(await de()).toEqual(['gratis', 'premium', 'pro', 'prueba', 'subiendo', 'suspendido'].map(correo))
     })
 
     it('el_correo_del_cliente_sigue_la_cadena_del_negocio_el_dueno_el_admin_y_la_organizacion', async () => {
