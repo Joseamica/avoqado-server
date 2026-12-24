@@ -1,7 +1,7 @@
 {
   "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83",
+  "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05",
   "version": "2.25.87",
   "pasos": [
     {
@@ -13,31 +13,31 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2677,
+      "linea": 2699,
       "cita": "ACCIONES(\"Acciones\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 838,
+      "linea": 853,
       "cita": "text = \"Ver cuenta\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2892,
+      "linea": 2923,
       "cita": "label = \"Cortesía en la cuenta\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3331,
+      "linea": 3371,
       "cita": "Text(\"Motivo\", fontWeight = FontWeight.SemiBold)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3322,
+      "linea": 3362,
       "cita": "text = \"Dar de cortesía\","
     },
     {
@@ -55,55 +55,55 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2484,
+      "linea": 2714,
       "cita": "hecho = \"Cuenta de cortesía — $reason\", siNo = \"No se pudo dar la cortesía\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2093,
+      "linea": 2131,
       "cita": "else -> \"Pagar\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3029,
+      "linea": 3069,
       "cita": "label = \"Cobros por servicio\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4004,
+      "linea": 4062,
       "cita": "Text(\"Disponibles\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4026,
+      "linea": 4084,
       "cita": "Text(if (enCurso == op.id) \"Aplicando…\" else \"Aplicar\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2947,
+      "linea": 3204,
       "cita": "hecho = \"Cobro por servicio aplicado\", siNo = \"No se pudo aplicar el cobro\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3968,
+      "linea": 4007,
       "cita": "Text(\"Aplicados\", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3644,
+      "linea": 3684,
       "cita": "else -> \"Quitar\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3894,
+      "linea": 3927,
       "cita": "PrimaryButton(text = \"Listo\", onClick = onDismiss, fullWidth = true)"
     }
   ],
@@ -145,24 +145,54 @@
     {
       "afirmacion": "Sin conexión, la cortesía cubre sólo los renglones que se veían al tocarla",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2471
+      "linea": 2701
     },
     {
       "afirmacion": "El PIN necesita conexión: «Necesitas conexión para pedir autorización»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 276
+      "linea": 328
     },
     {
-      "afirmacion": "Quitar un cobro por servicio necesita internet",
+      "afirmacion": "Mesa abierta sin internet aquí: el cobro por servicio de la cola entra al saldo y se cobra en efectivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 162
+    },
+    {
+      "afirmacion": "En la ventana sale «Por sincronizar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4046
+    },
+    {
+      "afirmacion": "«Se está sincronizando: quítalo cuando vuelva la conexión.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2970
+      "linea": 3260
+    },
+    {
+      "afirmacion": "Con un efectivo por subir: «No se pudo quitar el cobro» y «Esperando que suba el pago anterior»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 36
+    },
+    {
+      "afirmacion": "Sin lista guardada: «No se pudieron cargar los cobros por servicio…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
+      "linea": 4096
+    },
+    {
+      "afirmacion": "Mesa del SERVIDOR con cambios por subir: no se cobra",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/SaldoSinRed.kt",
+      "linea": 15
+    },
+    {
+      "afirmacion": "Quitar uno que ya subió necesita internet",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 3227
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: con el permiso o el PIN apagado, lo de siempre; si no, el PIN de un gerente",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2522
+      "linea": 2752
     },
     {
       "ruta": "Antes: el teclado dice «Dar de cortesía la cuenta: $…»",
@@ -177,7 +207,7 @@
     {
       "ruta": "Problema: gris hasta enviar la ronda",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2895
+      "linea": 2926
     },
     {
       "ruta": "Problema: «La cuenta cambió mientras se autorizaba…»",
@@ -197,7 +227,7 @@
     {
       "ruta": "Problema: «No se pudo confirmar. Revisa la cuenta»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/domain/EtiquetaDeMesa.kt",
-      "linea": 53
+      "linea": 58
     },
     {
       "ruta": "Problema: con un pago cobrado no se regala",
@@ -217,12 +247,12 @@
     {
       "ruta": "Problema: «No tienes permiso para hacer esto…»",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt",
-      "linea": 221
+      "linea": 232
     },
     {
       "ruta": "Problema: un cobro automático no tiene «Quitar»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3984
+      "linea": 4023
     },
     {
       "ruta": "Problema: el automático se quita solo al bajar los comensales",
@@ -232,12 +262,12 @@
     {
       "ruta": "Problema: «No hay más cobros configurados para esta sucursal.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4007
+      "linea": 4094
     },
     {
       "ruta": "Problema: «Mesa de … — solo lectura»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 509
+      "linea": 518
     }
   ],
   "aparato": {

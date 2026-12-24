@@ -28,11 +28,14 @@ const INVITATION = {
 // null = cuenta nueva; un objeto = alguien que ya existe en la misma organización.
 let mockExistingStaff: unknown = null
 const mockStaffCreate = jest.fn()
-const mockBcryptCompare = jest.fn()
+const mockBuscarCuenta = jest.fn()
 
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    // hz:99e19f75:D13: a un usuario demo ni se le compara la contraseña: contar fallos bloquearía la cuenta que usan los prospectos.
+    invitation: { findFirst: jest.fn().mockResolvedValue(INVITATION) },
+    staff: { findUnique: (...a: unknown[]) => mockBuscarCuenta(...a) },
     $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
       const tx = {
         // La sucursal de la invitación, retenida y aún de su organización (hz:f5c19a81:D1).
@@ -55,10 +58,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   },
 }))
 
-jest.mock('bcrypt', () => ({
-  hash: jest.fn().mockResolvedValue('hashed-password'),
-  compare: (...a: unknown[]) => mockBcryptCompare(...a),
-}))
+jest.mock('bcrypt', () => ({ hash: jest.fn().mockResolvedValue('hashed-password') }))
 jest.mock('../../../src/jwt.service', () => ({
   generateAccessToken: jest.fn().mockReturnValue('mock-access-token'),
   generateRefreshToken: jest.fn().mockReturnValue('mock-refresh-token'),
@@ -105,6 +105,6 @@ it('🔴 tampoco si el usuario demo ya existe y da la contraseña correcta (la p
     venues: [],
     organizations: [{ organizationId: 'org-demo-bloom' }],
   }
-  mockBcryptCompare.mockResolvedValue(true)
   await expect(acceptInvitation('test-token', { password: 'abcdefgh' })).rejects.toMatchObject({ statusCode: 403 })
+  expect(mockBuscarCuenta).not.toHaveBeenCalled()
 })

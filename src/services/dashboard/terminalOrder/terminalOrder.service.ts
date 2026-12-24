@@ -30,6 +30,7 @@ import {
 } from '@/services/depositos/depositos.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { conPlazo } from '@/utils/conPlazo'
+import { formasGuardadasDeLaSerie, normalizeTerminalSerialNumber, terminalIdentityKey } from '@/utils/terminalSerial'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { cerrarCasoDelPedido, faltanDocumentos, porQueNoSale } from './puedeSalir'
@@ -154,6 +155,12 @@ function siElPedidoCambio(err: unknown): never {
   throw err
 }
 
+/**
+ * Como la guarda el alta normal y como la manda el aparato: «AVQD-…». Con PIN se entra buscando la serie EXACTA: guardada como viene en la
+ * etiqueta, la terminal se activaba y nadie podía entrar (hz:710814b0:D6).
+ */
+const serieDe = (unit: { serial: string }) => normalizeTerminalSerialNumber(unit.serial, 'TPV_ANDROID')
+
 /** ¿Lo que mandan es lo que ya quedó? La misma serie con el mismo nombre y modelo, en cualquier orden. */
 function sonLasMismasTerminales(
   items: AssignSerialsInput['items'],
@@ -161,7 +168,7 @@ function sonLasMismasTerminales(
 ): boolean {
   const mandadas = items.flatMap(p => {
     const item = order.items.find(i => i.id === p.orderItemId)
-    return p.units.map(u => JSON.stringify([u.serial.trim(), u.name.trim(), item?.brand, item?.model]))
+    return p.units.map(u => JSON.stringify([serieDe(u), u.name.trim(), item?.brand, item?.model]))
   })
   const quedaron = order.terminals.map(t => JSON.stringify([t.serialNumber, t.name, t.brand, t.model]))
   return mandadas.sort().join() === quedaron.sort().join()
@@ -193,7 +200,7 @@ export async function assignSerials(input: AssignSerialsInput) {
       throw new Error(`Para ${item.productName} se esperaban ${item.quantity} unidades y llegaron ${payload.units.length}`)
     }
     for (const unit of payload.units) {
-      if (!unit.serial || unit.serial.trim() === '') {
+      if (!unit.serial || terminalIdentityKey(unit.serial) === '') {
         throw new Error('Cada número de serie es obligatorio')
       }
       if (!unit.name || unit.name.trim() === '') {
@@ -207,14 +214,16 @@ export async function assignSerials(input: AssignSerialsInput) {
       throw new Error(`Faltan unidades de ${item.productName}`)
     }
   }
+  const series = input.items.flatMap(p => p.units.map(serieDe))
+  const repetida = series.find((s, i) => series.indexOf(s) !== i)
+  if (repetida) throw new Error(`Pusiste la misma serie dos veces: ${repetida}`)
   const freno = await porQueNoSale(order)
   if (freno) throw new Error(freno.motivo)
 
   const updatedOrder = await prisma
     .$transaction(async tx => {
-      const allSerials = input.items.flatMap(p => p.units.map(u => u.serial.trim()))
       const existing = await tx.terminal.findFirst({
-        where: { serialNumber: { in: allSerials } },
+        where: { serialNumber: { in: series.flatMap(formasGuardadasDeLaSerie) } },
       })
       if (existing) {
         throw new Error(`Ese número de serie ya está en uso: ${existing.serialNumber}`)
@@ -229,7 +238,7 @@ export async function assignSerials(input: AssignSerialsInput) {
           brand: item.brand,
           model: item.model,
           name: unit.name.trim(),
-          serialNumber: unit.serial.trim(),
+          serialNumber: serieDe(unit),
           type: 'TPV_ANDROID' as const,
           sinCaja,
           status: 'PENDING_ACTIVATION' as const,
@@ -252,38 +261,62 @@ export async function assignSerials(input: AssignSerialsInput) {
       })
     })
     .catch(siElPedidoCambio)
+  const porLiga = input.assignedBy === 'magic-link'
+  void logAction({
+    staffId: porLiga ? null : input.assignedBy,
+    venueId: order.venueId,
+    action: 'PEDIDO_TERMINAL_SERIES_ASIGNADAS',
+    entity: 'TerminalOrder',
+    entityId: order.id,
+    data: {
+      orderNumber: order.orderNumber,
+      series,
+      ...(porLiga && { via: 'liga' }),
+    },
+  })
 
-  // Avisa que ya se preparó (la guía va en el correo del envío); si falla, la asignación queda.
+  return { ...updatedOrder, clienteAvisado: await avisarCodigos(updatedOrder) }
+}
+
+/**
+ * Le manda al cliente los códigos de activación cuando las series YA quedaron (la guía va en el correo del envío). Dice si salió, con las
+ * mismas reglas que `avisarQueVaEnCamino`: un correo que falla o tarda no tumba la asignación (hz:710814b0:D5).
+ */
+async function avisarCodigos(order: TerminalOrder & { items: TerminalOrderItem[]; terminals: Terminal[] }): Promise<boolean> {
   try {
-    await emailService.sendTerminalOrderTerminalsShipped({
-      order: updatedOrder as any,
-      items: updatedOrder.items as any,
-      terminals: updatedOrder.terminals as any,
-    })
+    return await conPlazo(
+      emailService.sendTerminalOrderTerminalsShipped({ order, items: order.items as any, terminals: order.terminals as any }),
+      10_000,
+    )
   } catch (err) {
-    logger.error('Failed to send terminals-prepared email', {
-      orderId: updatedOrder.id,
+    logger.error('No se confirmó el correo con los códigos de activación', {
+      orderId: order.id,
       error: err instanceof Error ? err.message : String(err),
     })
+    return false
   }
-
-  return updatedOrder
 }
 
 interface MarkShippedInput {
   orderId: string
   trackingNumber: string
   carrier: string
+  /** Quién lo hizo, para la bitácora. */
+  staffId?: string
 }
 
 /**
  * Le manda la guía al cliente cuando el envío YA quedó guardado (hz:7ec64f51:D8). Dice si el correo salió: `sendEmail` contesta `false`
  * sin lanzar. Un correo que falla o tarda no tumba el envío; el plazo es menor que los 20 s que espera el SUPERADMIN.
  */
-async function avisarQueVaEnCamino(order: TerminalOrder): Promise<boolean> {
+async function avisarQueVaEnCamino(order: TerminalOrder, corrige?: true): Promise<boolean> {
   const mandar = async () => {
     const venue = await prisma.venue.findUniqueOrThrow({ where: { id: order.venueId }, select: { slug: true } })
-    return emailService.sendTerminalOrderOnItsWay({ order, orderDetailUrl: buildVenueOrderDetailUrl(venue.slug, order.id) })
+    return emailService.sendTerminalOrderOnItsWay({
+      order,
+      orderDetailUrl: buildVenueOrderDetailUrl(venue.slug, order.id),
+      ...(corrige && { corrige }),
+    })
   }
   try {
     return await conPlazo(mandar(), 10_000)
@@ -326,7 +359,43 @@ export async function markShipped(input: MarkShippedInput) {
       return enviado
     })
     .catch(siElPedidoCambio)
+  void logAction({
+    staffId: input.staffId,
+    venueId: enviado.venueId,
+    action: 'PEDIDO_TERMINAL_ENVIADO',
+    entity: 'TerminalOrder',
+    entityId: order.id,
+    data: { orderNumber: enviado.orderNumber, carrier: input.carrier, trackingNumber: input.trackingNumber },
+  })
   return { ...enviado, clienteAvisado: await avisarQueVaEnCamino(enviado) }
+}
+
+/**
+ * La guía se tecleó mal al marcar enviado: se corrige mientras va en camino y al cliente le llega la buena (hz:7ec64f51:D15). La misma guía otra
+ * vez no hace nada: es un reintento, y el primero ya avisó.
+ */
+export async function corregirGuia(input: MarkShippedInput) {
+  const ahora = { carrier: input.carrier.trim(), trackingNumber: input.trackingNumber.trim() }
+  if (!ahora.carrier || !ahora.trackingNumber) throw new Error('Escribe la paquetería y el número de guía')
+  const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId } })
+  if (!order) throw new Error('Pedido no encontrado')
+  if (order.fulfillmentStatus !== 'SHIPPED') throw new Error('La guía sólo se corrige mientras el pedido va en camino')
+  const antes = { carrier: order.carrier, trackingNumber: order.trackingNumber }
+  if (antes.carrier === ahora.carrier && antes.trackingNumber === ahora.trackingNumber) return order
+
+  // Dos a la vez dejan una. Quien traía la pantalla abierta desde antes sí pisa la corrección ajena: las dos quedan en la bitácora.
+  const corregido = await prisma.terminalOrder
+    .update({ where: { id: order.id, fulfillmentStatus: 'SHIPPED', ...antes }, data: ahora })
+    .catch(siElPedidoCambio)
+  void logAction({
+    staffId: input.staffId,
+    venueId: order.venueId,
+    action: 'PEDIDO_TERMINAL_GUIA_CORREGIDA',
+    entity: 'TerminalOrder',
+    entityId: order.id,
+    data: { orderNumber: order.orderNumber, antes, despues: ahora },
+  })
+  return { ...corregido, clienteAvisado: await avisarQueVaEnCamino(corregido, true) }
 }
 
 interface MarkDeliveredInput {
