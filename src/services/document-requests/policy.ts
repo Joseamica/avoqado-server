@@ -107,8 +107,9 @@ export function validateFile(file: { originalname: string; mimetype: string; buf
   const ext = file.originalname.split('.').pop()?.toLowerCase()
   const b = file.buffer
   const pdf = b.subarray(0, 5).toString() === '%PDF-'
-  const jpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff && b[b.length - 2] === 0xff && b[b.length - 1] === 0xd9
-  const png = b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && b.subarray(-8, -4).toString() === 'IEND'
+  // Sin exigir que terminen en FF D9 o IEND: Samsung (fotos y capturas) y las fotos con movimiento guardan datos después de la imagen.
+  const jpeg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff
+  const png = b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && b.includes('IEND')
   if (
     !(
       (pdf && ext === 'pdf' && file.mimetype === 'application/pdf') ||

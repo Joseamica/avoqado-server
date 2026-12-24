@@ -79,6 +79,38 @@ describe('document requests security policy', () => {
       expect(performance.now() - start).toBeLessThan(1000)
     })
   })
+  describe('foto o captura con datos después de la imagen (Samsung, foto con movimiento)', () => {
+    const check = (content: Buffer, name = 'foto.jpg', mime = 'image/jpeg') => {
+      return () => validateFile({ originalname: name, mimetype: mime, buffer: content, size: content.length })
+    }
+    const photo = Buffer.from('ffd8ffe000104a46494600ffd9', 'hex')
+    const seft = Buffer.from('\0\0\x01\n\x0e\0\0\0Image_UTC_Data1500000000000SEFHj\0\0\0\x01\0\0\0$\0\0\0SEFT', 'latin1')
+    const samsung = Buffer.concat([photo, seft])
+    const screenshot = Buffer.from('89504e470d0a1a0a0000000049454e44ae426082', 'hex')
+    test.each([
+      ['que termina en su FF D9', photo],
+      ['con la cola SEFT de Samsung', samsung],
+      ['con ceros al final', Buffer.concat([photo, Buffer.alloc(64)])],
+    ])('acepta la foto %s', (_, content) => {
+      expect(check(content)).not.toThrow()
+    })
+    test('acepta la captura PNG con la cola SEFT de Samsung y rechaza la que llega cortada', () => {
+      const png = (content: Buffer) => check(content, 'captura.png', 'image/png')
+      expect(png(screenshot)).not.toThrow()
+      expect(png(Buffer.concat([screenshot, seft]))).not.toThrow()
+      expect(png(screenshot.subarray(0, 12))).toThrow('Sólo se aceptan archivos PDF, JPEG y PNG válidos')
+    })
+    test.each([
+      ['HTML con nombre .jpg', check(Buffer.from('<html><script>alert(1)</script></html>'))],
+      ['PDF con nombre .jpg', check(Buffer.from('%PDF-1.7\n%%EOF'))],
+      ['HTML que sólo termina en FF D9', check(Buffer.concat([Buffer.from('<html></html>'), photo.subarray(-2)]))],
+      ['JPG con extensión .png', check(samsung, 'foto.png', 'image/png')],
+      ['JPG que dice ser PNG', check(samsung, 'foto.jpg', 'image/png')],
+      ['JPG con extensión .html', check(samsung, 'foto.html')],
+    ])('rechaza %s', (_, run) => {
+      expect(run).toThrow('Sólo se aceptan archivos PDF, JPEG y PNG válidos')
+    })
+  })
   test('AngelPay INE requires both sides unless a PDF; passport requires one', () => {
     const rows = getRequirements('ANGELPAY', 'PERSONA_FISICA').map(r => ({ key: r.key, mimeType: 'application/pdf' }))
     const images = rows.map(r => (r.key === 'identification' ? { ...r, mimeType: 'image/jpeg' } : r))
