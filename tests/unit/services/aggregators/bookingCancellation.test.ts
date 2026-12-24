@@ -272,6 +272,7 @@ describe('socios que reservaron en una copia de la clase', () => {
   beforeEach(() => {
     prismaMock.aggregatorBooking.findMany.mockReset().mockResolvedValue([reserva('ligada', 'occ-1'), reserva('copia', 'occ-x')] as any)
     prismaMock.aggregatorSessionLink.findMany.mockReset().mockResolvedValue([{ connectionId: 'c1', externalOccurrenceId: 'occ-1' }] as any)
+    prismaMock.$queryRaw.mockReset().mockResolvedValue([])
     prismaMock.aggregatorConnection.findMany
       .mockReset()
       .mockResolvedValue([{ id: 'c1', status: 'ACTIVE', credentialCiphertext: null }] as any)
@@ -330,6 +331,15 @@ describe('socios que reservaron en una copia de la clase', () => {
       data: { status: 'CANCELLED', cancelledBy: 'SYSTEM' },
     })
     expect(bajas()).toEqual(['b-copia'])
+    // Primero todas las reservas de la clase, en orden: cancelar una sola aparta la reserva y luego la bandeja, y al revés se cruzan.
+    const [candado] = prismaMock.$queryRaw.mock.calls.map((c: any) => c[0].join('?'))
+    expect(candado).toMatch(/FROM "Reservation"[\s\S]*ORDER BY id\s+FOR UPDATE/)
+    expect(prismaMock.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prismaMock.aggregatorOutbox.create.mock.invocationCallOrder[0])
+  })
+  it('la clase cambia de hora sin nadie en una copia ⇒ no aparta nada de más', async () => {
+    prismaMock.aggregatorBooking.findMany.mockReset().mockResolvedValue([])
+    await expect(cancelCopiesOfMovedClass(prismaMock as any, 'v1', 's1', NOW)).resolves.toEqual([])
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled()
   })
   it('la clase cambia de hora y el de la copia ya había llegado ⇒ no se cancela ni aquí ni allá', async () => {
     prismaMock.reservation.findFirst.mockResolvedValueOnce({ id: 'copia', status: 'CHECKED_IN', statusLog: [] } as any)

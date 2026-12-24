@@ -617,6 +617,10 @@ Con `id` ⇒ devuelve un **arreglo** de planes. 400 `{"message":"No plan found w
 400: `"hasSlotConfirmation must be a boolean value"`, `"Body cannot be empty"`.
 **La ayuda «recomienda fuertemente» activarla en todas las sucursales autenticadas.** GET para leer el valor actual:
 **NO DOCUMENTADO**.
+**Medido el 24-dic-2026 con la sucursal de prueba:** contesta `200` (no 201) con la ficha de la sucursal, que incluye el valor ya cambiado (y
+su `placeApiKey`: no se guarda ni se escribe en logs); mandar `false` dos veces no falla.
+**Cómo la usa Avoqado:** `true` al conectar, de último, ya suscritos los webhooks; `false` al desconectar, antes de borrar la llave. Prendida y sin
+nadie que conteste, TotalPass niega a los 15 min TODAS las reservas de la sucursal (medido en producción el 24-dic-2026).
 
 **Lo que el ERP NO puede configurar por API** (NO DOCUMENTADO como endpoint): activar el booking en el perfil del
 gimnasio, ventana de reserva por defecto de la sucursal, política de cancelación por defecto, límites mensuales. La
@@ -736,7 +740,8 @@ Fuentes: https://dev.totalpass.com/docs/getting-started · https://ayuda.totalpa
 4. Reintentos de TotalPass si nuestro webhook responde error o no responde; timeout; qué código esperan; orden; duplicados.
 5. Payload de la **cancelación de reserva por el usuario** y cómo distinguirlo de una reserva nueva (no hay `type` en booking).
 6. Lista completa de `slot.status`.
-7. Qué pasa si no confirmamos/negamos una reserva en los 5 minutos con `hasSlotConfirmation: true`.
+7. ~~Qué pasa si no confirmamos/negamos una reserva con `hasSlotConfirmation: true`~~: la niega a los 15 min (medido, §7.2). Sin comprobar con una
+   reserva real: que con `false` deje de negarla (es su valor de fábrica).
 8. `isCancelled` en `PUT /partner/event-occurrence/{uuid}`: la ayuda lo usa, el schema no lo tiene. Efecto y notificación.
 9. ¿`INACTIVE` (status) notifica al usuario igual que borrar?
 10. A qué zona IANA mapea `timezone: "es-MX"`; cómo publicar clases de sucursales fuera de la zona centro.
