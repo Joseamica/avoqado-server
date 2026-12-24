@@ -42,11 +42,15 @@ export type CentavosDelCargo = Record<string, { cents: number; base: number | nu
 export const sigueSiendoLoSuyo = (cargo: { type: unknown }, suyo: { base: number | null }, hoy: number): boolean =>
   cargo.type !== 'PERCENTAGE' || suyo.base === null || suyo.base === hoy
 
-/** El importe de un cargo partido: lo guardado que sigue valiendo más, si es un %, el % de los demás, con un solo redondeo. */
+/**
+ * El importe de un cargo partido. Un % : lo guardado que sigue valiendo más el % de los demás, con un solo redondeo. Un monto fijo: todo lo
+ * guardado, cobre o no su renglón; es de toda la cuenta, así que no baja si cancelan o regalan un producto, igual que sin separar.
+ */
 export function centavosDelCargoPartido(
   cargo: { type: unknown; value: unknown; renglones: Record<string, unknown> },
   base: Record<string, number>,
 ): number {
+  if (cargo.type !== 'PERCENTAGE') return Object.values(cargo.renglones as CentavosDelCargo).reduce((s, x) => s + x.cents, 0)
   let guardado = 0
   let agregado = 0
   for (const [id, hoy] of Object.entries(base)) {
@@ -54,16 +58,16 @@ export function centavosDelCargoPartido(
     if (suyo === undefined || !sigueSiendoLoSuyo(cargo, suyo, hoy)) agregado += hoy
     else guardado += suyo.cents
   }
-  return guardado + (cargo.type === 'PERCENTAGE' ? porcentajeEnCentavos(agregado, cargo.value) : 0)
+  return guardado + porcentajeEnCentavos(agregado, cargo.value)
 }
 
 /**
  * El importe de un cargo por servicio que ya guarda sus centavos por renglón (`centavosDelCargoPartido`). Si cambió, se escribe en la fila,
  * para que quien lee `amount` (el IVA del cargo en la factura, las comisiones) vea lo mismo que el total. Un cargo sin renglones (los de
  * siempre) no se toca: se devuelve su importe. `renglones` no se reescribe aquí: si le quitan el descuento que había cambiado un renglón,
- * sus centavos guardados vuelven a valer, exactos. Los de un renglón nunca pasan a otro; los de uno en cortesía se quedan guardados y
- * vuelven si le quitan la cortesía; uno anulado o movido ya no está en la cuenta, así que no cobra (y al separar otra vez, sólo viaja lo de
- * los renglones de cada cuenta). `base`: `baseDelCargo` de TODA la cuenta. Corre en la transacción y bajo el candado de la cuenta de quien
+ * sus centavos guardados vuelven a valer, exactos. En un %, los de un renglón nunca pasan a otro; los de uno en cortesía se quedan guardados
+ * y vuelven si le quitan la cortesía; uno anulado o movido ya no está en la cuenta, así que no cobra (y al separar otra vez, sólo viaja lo
+ * de los renglones de cada cuenta). `base`: `baseDelCargo` de TODA la cuenta. Corre en la transacción y bajo el candado de la cuenta de quien
  * llama.
  */
 export async function guardarCargoPorRenglonesEnTx(

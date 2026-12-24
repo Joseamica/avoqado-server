@@ -12,8 +12,8 @@ export const TOPE_DE_FILAS_AL_SEPARAR = 2001
 /**
  * La invariante de separar (plan, «Global Constraints»): las dos cuentas juntas son la de antes al centavo (total, descuento y cargos),
  * cada renglón cobra lo mismo que antes, el IVA aparte de cada una es el de sus renglones menos lo que sus descuentos restaron, y cada
- * cargo partido es la suma de lo que se acaba de guardar para sus renglones vivos (después, un % también cobra lo agregado y lo que cambie
- * de precio). Si no, la transacción se deshace: nunca se deja dinero partido mal.
+ * cargo partido es la suma de lo que se acaba de guardar: en un %, para sus renglones vivos (después también cobra lo agregado y lo que
+ * cambie de precio); en uno fijo, para todos. Si no, la transacción se deshace: nunca se deja dinero partido mal.
  */
 export async function exigirQueLaSeparacionCuadre(
   tx: Prisma.TransactionClient,
@@ -46,7 +46,7 @@ export async function exigirQueLaSeparacionCuadre(
   })
   const cargos = await tx.orderServiceCharge.findMany({
     where: { orderId: { in: ids } },
-    select: { id: true, orderId: true, amount: true, renglones: true },
+    select: { id: true, orderId: true, type: true, amount: true, renglones: true },
     take: TOPE_DE_FILAS_AL_SEPARAR,
   })
   const fallas: string[] = []
@@ -72,9 +72,12 @@ export async function exigirQueLaSeparacionCuadre(
   }
   for (const sc of cargos) {
     if (sc.renglones == null) continue
-    // Fix round 1: cobran los renglones de esa cuenta que no están en cortesía (los de una cortesía se guardan y no cobran).
+    // En un %, cobran los renglones de esa cuenta que no están en cortesía (los de una cortesía se guardan y no cobran).
     const vivos = new Set(renglones.filter(r => r.orderId === sc.orderId && cobraElCargo(r)).map(r => r.id))
-    const suyos = Object.entries(sc.renglones as CentavosDelCargo).reduce((s, [id, x]) => (vivos.has(id) ? s + x.cents : s), 0)
+    const suyos = Object.entries(sc.renglones as CentavosDelCargo).reduce(
+      (s, [id, x]) => (sc.type !== 'PERCENTAGE' || vivos.has(id) ? s + x.cents : s),
+      0,
+    )
     if (suyos !== aCentavos(sc.amount)) fallas.push(`cargo ${sc.id}`)
   }
   if (fallas.length > 0) {
