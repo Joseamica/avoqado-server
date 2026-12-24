@@ -644,6 +644,17 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         expect((await leer(id)).depositLinkSentAt).toBeNull()
       })
 
+      it('le ligan su ficha, con otro teléfono, mientras Meta contesta: no guarda que salió', async () => {
+        const { id } = await pedida({ customerId: null, guestPhone: telefono() })
+        const suFicha = await ficha()
+        meta.mockImplementation(async () => {
+          await prisma.reservation.update({ where: { id }, data: { customerId: suFicha } })
+          return aceptada()
+        })
+        await panel('post', `${id}/deposit-request/send`).expect(200)
+        expect((await leer(id)).depositLinkSentAt).toBeNull()
+      })
+
       it.each<[string, (id: string, numero: string) => Promise<unknown>, boolean]>([
         ['otro teléfono en la cita', id => conOtroTelefono(id, telefono()), false],
         ['el mismo escrito distinto', (id, numero) => conOtroTelefono(id, `+52 1 ${numero}`), true],
@@ -887,6 +898,21 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         expect(rastros(id, 'RESERVATION_DEPOSIT_REQUEST_REMOVED')).toEqual([
           expect.objectContaining({ data: expect.objectContaining({ amount: '200.00' }) }),
         ])
+      })
+
+      it('sin liga, y otra persona pide otro importe justo antes de escribir: en la bitácora queda el que se quitó', async () => {
+        const { id } = await pedida()
+        const escribir = prisma.reservation.updateMany
+        const espia = jest.spyOn(prisma.reservation, 'updateMany').mockImplementationOnce((async (
+          args: Prisma.ReservationUpdateManyArgs,
+        ) => {
+          await otroImporte(id)
+          return escribir(args)
+        }) as any)
+        const r = await quitar(id)
+        espia.mockRestore()
+        expect(r.status).toBe(200)
+        expect(rastros(id, 'RESERVATION_DEPOSIT_REQUEST_REMOVED').map(x => x.data.amount)).toEqual(['200.00'])
       })
 
       it('«Cancelar» mientras se vence la liga: contesta que ya está cancelada', async () => {
