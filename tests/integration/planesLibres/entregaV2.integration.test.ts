@@ -24,6 +24,7 @@ let mockSiguiente: string | undefined
 const mockConfirmadas = new Map<string, any>()
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
+    products: { create: jest.fn(async (producto: { id: string }) => producto) },
     subscriptions: {
       retrieve: jest.fn(async (id: string) => {
         const sub = subscriptions.get(id)

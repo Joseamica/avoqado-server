@@ -242,6 +242,7 @@ export const stripe = {
       return verSuscripcion(id)
     },
   },
+  products: { create: async (producto: any) => copia(producto) },
   invoices: {
     retrieve: async (id: string) => copia(leer(facturas, id)),
     // De la más nueva a la más vieja, como las da Stripe.
