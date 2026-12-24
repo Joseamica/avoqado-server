@@ -655,6 +655,36 @@ describe('SharedQueryService', () => {
     })
   })
 
+  // hz:cf6cbc51:D5: el nombre junto ya viene del servicio; aquí es UN renglón, con su total contado una vez.
+  it('un paquete para varias clases: el asistente lista el nombre junto y un solo total', async () => {
+    const product = { id: 'prod-1', name: 'Ashtanga, Hatha y 4 más', type: 'CLASS' }
+    const covers = ['Ashtanga', 'Hatha', 'Prenatal', 'Restaurativo', 'Vinyasa', 'Yin'].map((name, i) => ({ id: `prod-${i}`, name }))
+    ;(creditPackDashboardService.getCreditPacks as jest.Mock).mockResolvedValue([
+      { name: '8 clases', active: true, price: 1200, items: [{ quantity: 8, unlimited: false, product, covers }] },
+    ])
+    ;(creditPackDashboardService.getCustomerPurchases as jest.Mock).mockResolvedValue({
+      purchases: [
+        {
+          status: 'ACTIVE',
+          customer: { firstName: 'Ana', lastName: 'Perez' },
+          creditPack: { name: '8 clases' },
+          itemBalances: [{ id: 'b-1', unlimited: false, originalQuantity: 8, remainingQuantity: 5, product, covers }],
+        },
+      ],
+      total: 1,
+    })
+
+    const { packs } = await SharedQueryService.getCreditPacks('venue-test')
+    expect(packs[0].items).toEqual([{ productName: 'Ashtanga, Hatha y 4 más', productType: 'CLASS', quantity: 8 }])
+
+    const saldo = await SharedQueryService.getCreditPackBalance('venue-test', 'cust-1')
+    expect(saldo.totalRemainingCredits).toBe(5)
+    expect(saldo.balances).toEqual([
+      expect.objectContaining({ productName: 'Ashtanga, Hatha y 4 más', initialQuantity: 8, remainingQuantity: 5 }),
+    ])
+    expect(JSON.stringify(saldo)).not.toContain('prod-')
+  })
+
   // hz:79185340:D6: el asistente lee lo mismo que el panel: «desde la primera clase» y «sin estrenar».
   describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
     it('getCreditPacks: el paquete con el interruptor lo dice; uno normal no trae el campo', async () => {

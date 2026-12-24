@@ -1,12 +1,24 @@
 import { performance } from 'node:perf_hooks'
 import cuid from 'cuid'
 import { AlcanceDeHistorial, wherePagosVisibles } from '@/services/shared/alcanceDeHistorial'
-import { Payment, PaymentMethod, SplitType, OrderSource, PaymentSource, Prisma, type DigitalReceipt, type Order } from '@prisma/client'
+import {
+  Payment,
+  PaymentMethod,
+  SplitType,
+  OrderSource,
+  PaymentSource,
+  Prisma,
+  type DigitalReceipt,
+  type Order,
+  type Unit,
+} from '@prisma/client'
 import logger from '../../config/logger'
 import { finalizeCouponsForOrder } from '../shared/cuponDeLaVenta'
 import { cobradoQueCubreEnTx } from '../shared/saldoReabiertoAlReembolsar'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { quantityInUnit } from '../../utils/unitConversion'
+import { getUnitAbbreviation } from '../labels/labelPdfRenderer'
 import { generateDigitalReceipt } from './digitalReceipt.tpv.service'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { esRenglonDeVale, esValeRevendido } from '../shared/renglonDeVale'
@@ -428,6 +440,13 @@ import {
   renovarRecuperacionDeFolioEnTx,
   salirSiLaLlaveYaTienePago,
 } from '../shared/cuentaCancelada'
+import { anotarCobroEnCuentaJuntada, cuentaDeLoQueYaPaso, SeJuntoLaCuenta } from '../shared/cuentaUnida'
+import {
+  enteroQueVio,
+  exigirSeparacionesRevisadasEnTx,
+  juntarLoQueNoVioElCobro,
+  SeSeparoLaCuenta,
+} from '../mobile/separarCuenta/juntarLoQueNoVio'
 import { horaDelIntentoParaGuardar, revisarTarjetaTardia } from '../shared/avisoDeTarjetaTardia'
 // El candado del toque repetido en «Efectivo». La regla vive AHÍ, pura y probada aparte.
 import { aplicaCandadoDeEfectivo, cobroEnEfectivoSobreOrdenSaldada } from '../shared/cobroEnEfectivoDuplicado'
@@ -461,6 +480,7 @@ import type { CustomerAttributionActor } from '../shared/customerAttributionPoli
 import { alQuedarPagadaEnTx } from '../creditPacks/entregaDelFolio'
 import { debeMarcarCocina } from '../kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '../kds/kitchenTicketAuthoring.service'
+import { seCocinaConElPrimerPago } from '../shared/porCobrar'
 import { horaDeLaVenta } from '../mobile/precioQueVioElCliente'
 import { conHoraRealDelAparato, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
 import { prepararCajaDelCobro } from '../shared/cajaDelCobro'
@@ -1218,16 +1238,16 @@ async function validateOrderInventoryAvailability(
         name: string
         rawMaterialId: string | null
         quantityPerUnit: any // Decimal
-        unit: string | null
+        unit: Unit | null
         inventoryMode: string
       }
     }>
   }>,
 ): Promise<{
   available: boolean
-  issues?: Array<{ productId: string; productName: string; requested: number; available: number | string; reason: string }>
+  issues?: Array<{ productId: string; productName: string; requested: number; available: number | string | null; reason: string }>
 }> {
-  const issues: Array<{ productId: string; productName: string; requested: number; available: number | string; reason: string }> = []
+  const issues: Array<{ productId: string; productName: string; requested: number; available: number | string | null; reason: string }> = []
 
   // Validate each product
   for (const item of orderItems) {
@@ -1245,7 +1265,7 @@ async function validateOrderInventoryAvailability(
             productName: item.product.name,
             requested: effectiveQuantity,
             available: currentStock,
-            reason: 'Insufficient stock for product',
+            reason: 'No alcanza la existencia',
           })
         }
       }
@@ -1258,15 +1278,18 @@ async function validateOrderInventoryAvailability(
           // Gather missing ingredient details
           const missingIngredients =
             inventoryStatus.insufficientIngredients
-              ?.map(ing => `${ing.name} (need ${ing.required} ${ing.unit}, have ${ing.available} ${ing.unit})`)
-              .join(', ') || 'Unknown ingredients'
+              ?.map(
+                ing =>
+                  `${ing.name}: pide ${ing.required} ${getUnitAbbreviation(ing.unit)} y hay ${ing.available} ${getUnitAbbreviation(ing.unit)}`,
+              )
+              .join(', ') || 'algún ingrediente'
 
           issues.push({
             productId: item.productId,
             productName: item.product.name,
             requested: effectiveQuantity,
-            available: `${maxPortions} portions (missing: ${missingIngredients})`,
-            reason: 'Insufficient ingredients for recipe',
+            available: `${maxPortions} porciones`,
+            reason: `No alcanza ${missingIngredients}`,
           })
         }
       }
@@ -1282,8 +1305,8 @@ async function validateOrderInventoryAvailability(
         productId: item.productId,
         productName: item.product.name,
         requested: item.quantity,
-        available: 'Unknown',
-        reason: `Validation error: ${error.message}`,
+        available: null,
+        reason: 'No se pudo revisar su existencia',
       })
     }
 
@@ -1312,24 +1335,27 @@ async function validateOrderInventoryAvailability(
               productId: item.productId,
               productName: `${item.product.name} + ${modifier.name}`,
               requested: orderModifier.quantity,
-              available: 'Unknown',
-              reason: `Raw material not found for modifier ${modifier.name}`,
+              available: null,
+              reason: `No se encontró el insumo del extra ${modifier.name}`,
             })
             continue
           }
 
           // Calculate total quantity needed: quantityPerUnit × orderItem.quantity × modifier.quantity
-          const quantityPerUnit = parseFloat(modifier.quantityPerUnit.toString())
-          const totalNeeded = quantityPerUnit * effectiveQuantity * orderModifier.quantity
-          const currentStock = parseFloat(rawMaterial.currentStock.toString())
+          // En la unidad del insumo, como lo descuenta la venta (hz:00e03653:D10): 150 g contra 2 kg sí alcanzan. Si la unidad no se
+          // puede convertir no hay nada que comparar: el descuento de después dice que no pudo, con ese motivo.
+          // Se multiplica en Decimal: 0.07 × 5 en coma flotante da un pelo más de 0.35 y avisaba que faltaba.
+          const porPorcion = quantityInUnit(modifier.quantityPerUnit, modifier.unit, rawMaterial.unit)
+          if (!porPorcion) continue
+          const totalNeeded = porPorcion.mul(effectiveQuantity).mul(orderModifier.quantity)
 
-          if (currentStock < totalNeeded) {
+          if (totalNeeded.gt(rawMaterial.currentStock)) {
             issues.push({
               productId: item.productId,
               productName: `${item.product.name} + ${modifier.name}`,
-              requested: totalNeeded,
-              available: `${currentStock} ${rawMaterial.unit}`,
-              reason: `Insufficient ${rawMaterial.name} for modifier`,
+              requested: totalNeeded.toDecimalPlaces(3).toNumber(),
+              available: `${rawMaterial.currentStock} ${getUnitAbbreviation(rawMaterial.unit)}`,
+              reason: `No alcanza ${rawMaterial.name}`,
             })
           }
         } catch (modifierError: any) {
@@ -1451,6 +1477,8 @@ type CommittedStandaloneSettlement = {
   postingId: string | null
   ventaCerrada: boolean
   reabiertaDeCancelada: boolean
+  /** hz:fb02e3e1:D7: la app mandó la comanda con este pago aunque no salde ⇒ el post-commit la arma. */
+  comandaConElAbono?: true
   /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado; se publica tras el commit (`publicarFolioCambiado`). */
   folioCambiado?: FolioCambiado
 }
@@ -1487,7 +1515,7 @@ export async function settleStandalonePaymentInTx(
   /** `id` (Tarea 6a): la bitácora de la reapertura nombra el cobro; `newPayment` ya lo trae. */
   payment: { id?: string; amount: Prisma.Decimal; tipAmount: Prisma.Decimal },
   staffId?: string,
-  /** Etapa 3 del KDS: el negocio tiene pantalla ⇒ marca durable en la MISMA escritura que salda. */
+  /** Etapa 3 del KDS: el negocio tiene pantalla ⇒ marca durable en la MISMA escritura que salda (o que trae el primer pago de la app). */
   marcarCocina = false,
   /** Codex r10 #6: `false` ⇒ sólo los totales, sin los efectos de saldar (lealtad, marca de cocina, vale de inventario). */
   efectosDeCierre = true,
@@ -1550,6 +1578,9 @@ export async function settleStandalonePaymentInTx(
   // Codex r10 #6: la reasignación guarda así los totales del ORIGEN dentro de su transacción (`efectosDeCierre = false`): ni
   // lealtad, ni marca de cocina, ni vale de inventario — el origen ya los tuvo cuando se saldó.
   const firstSettlement = efectosDeCierre && saldada && !cobro.cerrada && !(paid.cobros > 1 && previous.isFullyPaid)
+  // hz:fb02e3e1:D7: la venta de «Cobrar» de la app que se paga en partes en la terminal: la caja ya mandó la comanda con ésta.
+  const comandaConElAbono =
+    marcarCocina && efectosDeCierre && entraDinero && !cobro.cerrada && !reabiertaDeCancelada && seCocinaConElPrimerPago(order)
   await tx.order.update({
     where: { id: orderId, venueId },
     data: {
@@ -1562,7 +1593,7 @@ export async function settleStandalonePaymentInTx(
       ...(!order.servedById && staffId && { servedById: staffId, createdById: order.createdById ?? staffId }),
       ...(firstSettlement && { loyaltyEligibleAt: new Date(), loyaltyStaffId: staffId }),
       ...(firstSettlement && horaCapturada && { loyaltySaleAt: horaCapturada }),
-      ...(firstSettlement && marcarCocina && !reabiertaDeCancelada && { kitchenPendingAt: new Date() }),
+      ...(((firstSettlement && marcarCocina && !reabiertaDeCancelada) || comandaConElAbono) && { kitchenPendingAt: new Date() }),
     },
   })
   // 🔴 S9 v5 (B2, B3): con dinero que entra, la nota (aviso una vez a un folio «Nadie» anulado y su recuperación); sin dinero (el
@@ -1595,6 +1626,7 @@ export async function settleStandalonePaymentInTx(
     postingId: posting?.id ?? null,
     ventaCerrada: cobro.cerrada,
     reabiertaDeCancelada,
+    ...(comandaConElAbono ? { comandaConElAbono } : {}),
     ...(folioCambiado.estado ? { folioCambiado } : {}),
   }
 }
@@ -1675,7 +1707,7 @@ async function updateOrderTotalsForStandalonePayment(
     /** Set to `written: true` once this call (or its one rerun) wrote the totals; `reconcileOrderFromPayments` reports it. */
     outcome?: { written: boolean }
     /**
-     * Etapa 3 del KDS: arma tras el commit. La marca la pone quien salda: `settleStandalonePaymentInTx`, la
+     * Etapa 3 del KDS: arma tras el commit. La marca la pone quien salda o trae el primer pago: `settleStandalonePaymentInTx`, la
      * finalización del vale, o —cuenta con vale sin sesión— la escritura de esta misma función.
      */
     marcarCocina?: boolean
@@ -2714,6 +2746,8 @@ async function updateOrderTotalsForStandalonePayment(
     if (options?.marcarCocina && !options.committedSettlement?.reabiertaDeCancelada && !reabiertaEnEstaPasada) {
       await armarComandasTrasCommit(updatedOrder.venueId, orderId, 'PAID')
     }
+  } else if (options?.committedSettlement?.comandaConElAbono) {
+    await armarComandasTrasCommit(updatedOrder.venueId, orderId, 'PAID')
   }
 
   // 🪑 Liberar la mesa si ésta era su última cuenta viva.
@@ -3187,6 +3221,8 @@ interface PaymentCreationData {
    * puede decidirlo. Es el que arbitra a qué solicitud POS→terminal pertenece este registro.
    */
   authenticatedTerminalSerial?: string | null
+  /** S11: la versión de la cuenta que leyó la terminal antes de cobrar (`recordOrderPayment`; sin revisar: `enteroQueVio`). */
+  versionVista?: unknown
   /** D8: la marca de `checkPermission` (tarjeta ya aprobada registrada desde una sesión sin «Cobrar»). La pone el controlador. */
   cobroSinPermiso?: { staffId: string | null; rol: string | null; permiso: string; terminalSerial: string | null } | null
   /**
@@ -3849,6 +3885,8 @@ export async function recordOrderPayment(
   _orgId?: string,
   /** Cuándo ENTRÓ la petición (cota de `loyaltySaleAt`): la pasa el controlador; `recordFastPayment`, la suya al delegar. */
   llegada: Date = new Date(),
+  /** S11: cuántas separaciones de la cuenta ya se revisaron para este cobro. Marca interna. */
+  separacionesRevisadas?: number,
 ) {
   const timing = paymentStepTimer(venueId, paymentData.terminalPaymentRequestId)
   logger.info('Recording order payment', { venueId, orderId, splitType: paymentData.splitType })
@@ -3877,6 +3915,15 @@ export async function recordOrderPayment(
   // Codex R7-2: la identidad de afiliación que mandó el APK viaja con el entrante (consolidación y huella la contrastan como conjunto).
   ;(paymentData as RegistroEntrante).merchantAccountIdDelApk = afiliacion.merchantAccountIdDelApk ?? null
   fijarInternacionalidadDefinitiva(paymentData)
+
+  // S7 (hz:14c40593:D4): la cuenta se juntó mientras el cobro viajaba ⇒ se registra donde quedaron sus productos. Va antes de buscar por
+  // llave y por referencia, para que las dos huellas nombren la misma cuenta. El efectivo todavía por cobrar (`cobroNuevo`), como hoy.
+  const cuentaPedida = orderId
+  const yaCobrado = paymentData.status === 'COMPLETED' && paymentData.cobroNuevo !== true
+  if (yaCobrado) {
+    const pedida = await prisma.order.findUnique({ where: { id: orderId, venueId }, select: { id: true, mergedIntoOrderId: true } })
+    orderId = (pedida && (await cuentaDeLoQueYaPaso(prisma, venueId, pedida, paymentData.idempotencyKey)))?.id ?? orderId
+  }
 
   // 🛡️ IDEMPOTENCY CHECK - Layered defense (Stripe/Square/Toast pattern)
   // See recordFastPayment for full explanation. Both checks run in sequence to
@@ -4118,6 +4165,16 @@ export async function recordOrderPayment(
   const shiftTip = new Prisma.Decimal(tipAmount)
   // Etapa 3 del KDS: FUERA de la transacción del dinero (nunca tumba un cobro).
   const marcarCocina = await debeMarcarCocina(venueId)
+  // S11: la terminal que cobra sola no dice qué saldo vio; lo que cobró, sí.
+  const loQueVio = {
+    cents: paymentData.amount,
+    // La versión es de la cuenta que pidió: con la de otra no se compara.
+    version:
+      orderId === cuentaPedida
+        ? enteroQueVio('recordOrderPayment: versionVista', paymentData.versionVista, { venueId, orderId })
+        : undefined,
+    aparato: paymentData.authenticatedTerminalSerial,
+  }
   try {
     payment = await timing.time('financial_commit', () =>
       prisma.$transaction(async tx => {
@@ -4161,6 +4218,14 @@ export async function recordOrderPayment(
             'PAYMENT_ORDER_AUTHORITY_UNAVAILABLE',
           )
         }
+        if (yaCobrado) {
+          const suya = await tx.order.findUniqueOrThrow({
+            where: { id: activeOrder.id, venueId },
+            select: { id: true, mergedIntoOrderId: true, remainingBalance: true },
+          })
+          if (suya.mergedIntoOrderId && !activeOrder.mergedIntoOrderId) throw new SeJuntoLaCuenta()
+          await exigirSeparacionesRevisadasEnTx(tx, venueId, suya, loQueVio, separacionesRevisadas)
+        }
 
         await tx.$executeRawUnsafe('SAVEPOINT exchange_sale_policy')
         try {
@@ -4192,7 +4257,15 @@ export async function recordOrderPayment(
         // S0 (Codex, 13-sep): UN ganador por solicitud POS→terminal, decidido AQUÍ — bajo el candado de la fila, antes
         // de reclamar turno y antes de crear cualquier Payment. Ver `arbitrarRegistroDeSolicitud`.
         let ligarSolicitud = false
+        let solicitudGanada: string | undefined
         if (paymentData.terminalPaymentRequestId) {
+          if (activeOrder.id !== cuentaPedida) {
+            // S7: la solicitud de ESTE cobro sigue a su dinero. Las demás de esa cuenta ya dijeron «no se cobró» (si no, no se juntaba).
+            await tx.terminalPaymentRequest.updateMany({
+              where: { requestId: paymentData.terminalPaymentRequestId, venueId, orderId: cuentaPedida },
+              data: { orderId: activeOrder.id },
+            })
+          }
           const arbitraje = await arbitrarSinPerderElCobro(tx, {
             requestId: paymentData.terminalPaymentRequestId,
             venueId,
@@ -4221,6 +4294,8 @@ export async function recordOrderPayment(
             })
           }
           ligarSolicitud = arbitraje.kind === 'WINNER'
+          // El efectivo no puede ligarse a la solicitud: con su llave taparía el caso de la tarjeta que sí llegue después.
+          if (arbitraje.kind === 'WINNER' && classicMethod !== 'CASH') solicitudGanada = arbitraje.row.id
         }
         // Codex R4-6: la colisión de referencia (decidida ANTES de la transacción, bajo el candado del candidato) se
         // guarda como evidencia PENDING sobre ESTA venta — nunca como una segunda venta ni como el existente.
@@ -4243,9 +4318,12 @@ export async function recordOrderPayment(
         // antes de crear nada. La TPV todavía no lo manda (plan de registro de cobros, B1-B2): hasta entonces todo lo que registra
         // es dinero ya capturado y reabre en los cierres. La tarjeta nunca: la aprobó el banco.
         if (esCobroNuevo({ enVivo: paymentData.cobroNuevo === true, efectivoDeCajon: classicMethod === 'CASH' && !merchantAccountId })) {
-          const { status } = await tx.order.findUniqueOrThrow({ where: { id: activeOrder.id, venueId }, select: { status: true } })
+          const { status, mergedIntoOrderId } = await tx.order.findUniqueOrThrow({
+            where: { id: activeOrder.id, venueId },
+            select: { status: true, mergedIntoOrderId: true },
+          })
           // (Codex r13 #2 / R8: una llave que ya tiene su Payment salió arriba, en el punto de la llave, antes de llegar aquí.)
-          if (claseDeEstado(status) === 'CANCELADA') rechazarCobroNuevoSobreCancelada(status)
+          if (claseDeEstado(status) === 'CANCELADA') rechazarCobroNuevoSobreCancelada(status, mergedIntoOrderId)
         }
 
         // La PREPARACIÓN del intento de vales va después del arbitraje y sólo para quien sigue (ganador, cobro sin
@@ -4260,6 +4338,7 @@ export async function recordOrderPayment(
             // 🔴 R11-8: lo que registra la TPV ya se capturó (el banco lo aprobó o el efectivo ya entró): una sesión cerrada por otro
             // canal, en conciliación o con otro intento vivo lo recibe igual (nunca 409). Sólo el cobro NUEVO se rechaza.
             dineroCapturado: paymentData.cobroNuevo !== true,
+            paraElCaso: { cobrado: new Prisma.Decimal(totalAmount).plus(tipAmount), solicitud: solicitudGanada },
           })
         }
 
@@ -4635,6 +4714,16 @@ export async function recordOrderPayment(
         }
 
         if (newPayment.status === 'COMPLETED') {
+          if (activeOrder.id !== cuentaPedida) {
+            await anotarCobroEnCuentaJuntada(tx, {
+              venueId,
+              staffId: validatedStaffId,
+              cuentaPedida,
+              orderId: activeOrder.id,
+              paymentId: newPayment.id,
+              importe: totalAmount,
+            })
+          }
           const paidOrder = await tx.order.findUniqueOrThrow({ where: { id: activeOrder.id, venueId } })
           // D36 (founder «B»): la venta ya cerrada, leída bajo el candado. Si ESTE cobro la reabrió, el aviso y el acuse dicen esto.
           if (committedStandaloneSettlement?.reabiertaDeCancelada) {
@@ -4680,6 +4769,13 @@ export async function recordOrderPayment(
       }, OPCIONES_DE_TRANSACCION_DEL_INTENTO),
     )
   } catch (error) {
+    if (error instanceof SeJuntoLaCuenta || error instanceof SeSeparoLaCuenta) {
+      const revisadas =
+        error instanceof SeSeparoLaCuenta ? await juntarLoQueNoVioElCobro(venueId, activeOrder.id, validatedStaffId, loQueVio) : undefined
+      // Se vuelve a resolver desde la cuenta pedida, con la afiliación como la mandó el aparato (arriba se reemplazó por la definitiva).
+      const comoLlego = { ...paymentData, merchantAccountId: afiliacion.merchantAccountIdDelApk ?? undefined }
+      return recordOrderPayment(venueId, cuentaPedida, comoLlego, userId, _orgId, llegada, revisadas)
+    }
     if (error instanceof RegistroYaExistentePorReferencia) return devolverExistentePorReferencia(error.registro)
     if (error instanceof CobroDuplicadoEnEfectivo) {
       const existente = await prisma.payment.findUnique({ where: { id: error.existingPaymentId }, include: { receipts: RECIBO_CANONICO } })

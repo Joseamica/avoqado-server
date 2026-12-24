@@ -82,6 +82,7 @@ function db() {
       q?.raw?.join('').includes('"OrderDiscount"') || q?.raw?.join('').includes('"KdsOrderItem"') ? [] : [{ id: 'order' }],
     ),
     order: {
+      findFirst: jest.fn(async () => null), // ninguna nació al llegar a una cita (`esperaAlCobroEnLaCita`)
       findUnique: jest.fn(async () => order()),
       findUniqueOrThrow: jest.fn(async () => order()),
       update: jest.fn(async () => order()),
@@ -110,7 +111,7 @@ function db() {
     },
     // B2c T4 (P5): la cortesía de la terminal crea su fila espejo con quien la otorga (StaffVenue) y el recorte puede retirar filas.
     staffVenue: { findFirst: jest.fn(async () => null) },
-    orderServiceCharge: { findMany: jest.fn(async () => []), update: jest.fn() },
+    orderServiceCharge: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null), update: jest.fn() },
     // «Anular producto» (Codex r1 #1): la ronda lee las lápidas de lo anulado (`OrderAction` VOID con `externalIds`).
     orderAction: { create: jest.fn(async () => ({})), findMany: jest.fn(async () => []) },
     // Codex r2 #7: `ITEM_VOIDED` (bitácora del dueño) va dentro de la transacción de la anulación.

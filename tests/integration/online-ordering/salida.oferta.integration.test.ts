@@ -29,6 +29,7 @@ import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.ro
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { getSettings } from '@/services/online-ordering/settings.service'
+import { settingsView } from '@/services/online-ordering/settingsView.service'
 import { pedidoVivoDeLaSalida, piezasEnLaVentana } from '@/services/online-ordering/salida/lugarEnLaBarra'
 import { admitirSalida, ofertaDeSalida, ofertaPublicaDeSalida } from '@/services/online-ordering/salida/oferta'
 import { leerSalida } from '@/services/online-ordering/salida/salidaDeLaReserva'
@@ -258,6 +259,21 @@ describe('Shake al salir: la oferta y el lugar en la barra (integración, base r
       const faltando = (horas: number) => new Date(a('09:00', 2).getTime() - horas * H)
       expect(await preguntar(r.confirmationCode, { now: faltando(49) })).toEqual({ permitido: false, motivo: 'LEJOS' })
       expect(await preguntar(r.confirmationCode, { now: faltando(47) })).toMatchObject({ permitido: true })
+    })
+
+    it('los ajustes dicen si ESE negocio tiene clases: una activa y sin borrar; otra cosa que venda no cuenta', async () => {
+      const hayClases = async (venueId = m.venueId) => (await settingsView(venueId)).salidas.hayClases
+      const queda = (data: Prisma.ProductUpdateInput) => prisma.product.update({ where: { id: m.yogaId }, data })
+      await m.bebida('Shake')
+      expect([await hayClases(), await hayClases(m.otroVenueId)]).toEqual([true, false])
+      try {
+        await queda({ active: false })
+        expect(await hayClases()).toBe(false)
+        await queda({ active: true, deletedAt: new Date() })
+        expect(await hayClases()).toBe(false)
+      } finally {
+        await queda({ active: true, deletedAt: null })
+      }
     })
   })
 

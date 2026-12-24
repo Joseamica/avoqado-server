@@ -1,85 +1,85 @@
 {
   "pagina": "dashboard/reembolsos/registrar-devolucion-de-paquete-hecha-por-fuera",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
-  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar) y hz:05efe1a4:D3",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/orders.json",
-      "linea": 350,
+      "linea": 357,
       "cita": "\"external\": \"Ya se devolvió por fuera\""
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/orders.json",
-      "linea": 429,
+      "linea": 443,
       "cita": "\"choosePayment\": \"¿De qué cobro con tarjeta?\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 430,
+      "linea": 444,
       "cita": "\"previous\": \"Este cobro ya tiene devoluciones anotadas:\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 432,
+      "linea": 446,
       "cita": "\"goToFolio\": \"Ir al folio\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 433,
+      "linea": 447,
       "cita": "\"itIsAnother\": \"Es otra: seguir\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 434,
+      "linea": 448,
       "cita": "\"receiptNumber\": \"Número de la devolución\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 436,
+      "linea": 450,
       "cita": "\"noNumber\": \"Este comprobante no trae número\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 437,
+      "linea": 451,
       "cita": "\"descriptionLabel\": \"¿Quién la hizo y cuándo?\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 438,
+      "linea": 452,
       "cita": "\"whatWasRefunded\": \"¿Qué se devolvió?\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 439,
+      "linea": 453,
       "cita": "\"rest\": \"Lo demás\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 444,
+      "linea": 458,
       "cita": "\"review\": \"Revisar\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 448,
+      "linea": 462,
       "cita": "\"confirmButton\": \"Sí, ya se devolvió\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 450,
+      "linea": 464,
       "cita": "\"success\": \"Se registró la devolución\""
     }
   ],
@@ -87,17 +87,17 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 335
+      "linea": 347
     },
     {
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 336
+      "linea": 348
     },
     {
       "permiso": "orders:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 283
+      "linea": 285
     }
   ],
   "plan": [],
@@ -111,12 +111,12 @@
     {
       "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
-      "linea": 468
+      "linea": 478
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 487
+      "linea": 493
     },
     {
       "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",

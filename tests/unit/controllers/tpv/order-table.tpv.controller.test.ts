@@ -39,6 +39,8 @@ const splitOrderItemsMock = orderMobileService.splitOrderItems as jest.Mock
 const splitOrderBySeatMock = orderMobileService.splitOrderBySeat as jest.Mock
 const mergeOrdersMock = orderMobileService.mergeOrdersInTransaction as jest.Mock
 const cancelOrderMock = orderMobileService.cancelOrderInTransaction as jest.Mock
+// hz:14c40593:D4: la que ya se juntó con otra no contesta «cancelada».
+const DE_UNA_PERSONA = { rechazarJuntada: true }
 const applyServiceChargeMock = serviceChargeMobileService.applyServiceCharge as jest.Mock
 const publishMergedOrdersMock = orderMobileService.publishMergedOrders as jest.Mock
 const publishCancelledOrderMock = orderMobileService.publishCancelledOrder as jest.Mock
@@ -71,7 +73,7 @@ describe('order-table.tpv.controller — splitOrder', () => {
 
     await controller.splitOrder(req, mockRes())
 
-    expect(splitOrderItemsMock).toHaveBeenCalledWith('venue-a', 'orden-1', ['item-1'], 'staff-real')
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('venue-a', 'orden-1', ['item-1'], 'staff-real', { newLocalOrderId: undefined })
   })
 
   it('delega los argumentos en el orden exacto (venueId, orderId, itemIds, staffId)', async () => {
@@ -85,7 +87,13 @@ describe('order-table.tpv.controller — splitOrder', () => {
     await controller.splitOrder(req, mockRes())
 
     expect(splitOrderItemsMock).toHaveBeenCalledTimes(1)
-    expect(splitOrderItemsMock.mock.calls[0]).toEqual(['venue-a', 'orden-1', ['item-1', 'item-2'], 'staff-real'])
+    expect(splitOrderItemsMock.mock.calls[0]).toEqual([
+      'venue-a',
+      'orden-1',
+      ['item-1', 'item-2'],
+      'staff-real',
+      { newLocalOrderId: undefined },
+    ])
   })
 
   it('responde 200 con la data del servicio', async () => {
@@ -117,7 +125,25 @@ describe('order-table.tpv.controller — splitOrder', () => {
 
     await controller.splitOrder(req, mockRes())
 
-    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], undefined)
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], undefined, { newLocalOrderId: undefined })
+  })
+
+  // T-S (hz:cf2c4372:D4): la llave del aparato llega al servicio; una llave mal formada se rechaza en español antes de separar.
+  it('pasa la llave del aparato (newLocalOrderId) y rechaza una mal formada', async () => {
+    splitOrderItemsMock.mockResolvedValue({})
+    const req: any = {
+      params: { venueId: 'v', orderId: 'o' },
+      body: { itemIds: ['i'], newLocalOrderId: 'llave-12345' },
+      authContext: { userId: 's' },
+    }
+    await controller.splitOrder(req, mockRes())
+    expect(splitOrderItemsMock).toHaveBeenCalledWith('v', 'o', ['i'], 's', { newLocalOrderId: 'llave-12345' })
+
+    splitOrderItemsMock.mockClear()
+    const res = mockRes()
+    await controller.splitOrder({ ...req, body: { itemIds: ['i'], newLocalOrderId: 'corta' } }, res)
+    expect(splitOrderItemsMock).not.toHaveBeenCalled()
+    expect(res.status).toHaveBeenCalledWith(400)
   })
 })
 
@@ -294,6 +320,21 @@ describe('order-table.tpv.controller — mergeOrders · porCuenta (fichas de bar
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_PAYLOAD' }))
     expect(mergeOrdersMock).not.toHaveBeenCalled()
   })
+
+  // «Deshacer separación» (hz:cf2c4372:D4): sólo `true`; otra cosa nunca se vuelve un «Juntar» que nadie pidió.
+  it('con deshacerSeparacion: true ⇒ la fusión lo recibe', async () => {
+    mergeOrdersMock.mockResolvedValue({ data: {}, tpvTableFreed: false })
+    await controller.mergeOrders(req({ deshacerSeparacion: true }), mockRes())
+    expect(mergeOrdersMock.mock.calls[0][5]).toEqual({ porCuenta: false, deshacerSeparacion: true })
+  })
+
+  it.each([['true'], [false], [null], [1]])('con deshacerSeparacion: %p ⇒ 400 INVALID_PAYLOAD y no une', async deshacerSeparacion => {
+    const res = mockRes()
+    await controller.mergeOrders(req({ deshacerSeparacion }), res)
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_PAYLOAD' }))
+    expect(mergeOrdersMock).not.toHaveBeenCalled()
+  })
 })
 
 describe('order-table.tpv.controller — cancelOrder', () => {
@@ -307,7 +348,15 @@ describe('order-table.tpv.controller — cancelOrder', () => {
 
     await controller.cancelOrder(req, mockRes())
 
-    expect(cancelOrderMock).toHaveBeenCalledWith(prismaMock, 'venue-a', 'orden-1', 'Cliente se fue', 'staff-real')
+    expect(cancelOrderMock).toHaveBeenCalledWith(
+      prismaMock,
+      'venue-a',
+      'orden-1',
+      'Cliente se fue',
+      'staff-real',
+      undefined,
+      DE_UNA_PERSONA,
+    )
   })
 
   it('delega los argumentos en el orden exacto (venueId, orderId, reason, staffId)', async () => {
@@ -320,7 +369,15 @@ describe('order-table.tpv.controller — cancelOrder', () => {
 
     await controller.cancelOrder(req, mockRes())
 
-    expect(cancelOrderMock.mock.calls[0]).toEqual([prismaMock, 'venue-a', 'orden-1', 'Cliente se fue', 'staff-real'])
+    expect(cancelOrderMock.mock.calls[0]).toEqual([
+      prismaMock,
+      'venue-a',
+      'orden-1',
+      'Cliente se fue',
+      'staff-real',
+      undefined,
+      DE_UNA_PERSONA,
+    ])
   })
 
   it('pasa reason undefined (no un string vacío ni null) cuando el body no trae reason', async () => {
@@ -329,7 +386,7 @@ describe('order-table.tpv.controller — cancelOrder', () => {
 
     await controller.cancelOrder(req, mockRes())
 
-    expect(cancelOrderMock).toHaveBeenCalledWith(prismaMock, 'v', 'o', undefined, 's')
+    expect(cancelOrderMock).toHaveBeenCalledWith(prismaMock, 'v', 'o', undefined, 's', undefined, DE_UNA_PERSONA)
   })
 
   it('responde 400 en español cuando el servicio rechaza (p.ej. cuenta ya pagada)', async () => {

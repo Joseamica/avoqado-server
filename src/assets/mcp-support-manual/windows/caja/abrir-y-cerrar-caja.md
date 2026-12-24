@@ -10,7 +10,7 @@ requiredPermissions:
   - payments:read
 money: true
 sourceRepo: avoqado-android
-sourceRef: 7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8
+sourceRef: 0fe67812367dcdd34c9267c70aa0f4a9a82d34a2
 deviceTested: 2026-12-05
 keywords:
   - abrir caja
@@ -26,6 +26,8 @@ keywords:
   - fondo para mañana
   - turno en curso
   - caja actual
+  - cobré antes de abrir la caja
+  - guardando el cierre
 ---
 
 ## Antes de empezar
@@ -35,11 +37,19 @@ keywords:
 ## Pasos
 
 1. En *Más*, toca *Caja*. Si la ventana está angosta, toca luego *Caja actual*.
-2. Para abrir, toca *Abrir caja*, escribe el *Monto inicial ($)* y toca *Abrir caja*. Cuenta lo que hay en el cajón: el monto no se llena solo.
+2. Para abrir, toca *Abrir caja*, escribe el *Monto inicial ($)* y toca *Abrir caja*. El monto no se llena solo: cuenta el fondo del cajón, sin el efectivo que hoy ya cobraste con la caja cerrada, porque ése se suma solo.
 3. Para ver cómo va la caja sin cerrarla, toca *Corte parcial*.
 4. Para cerrar, toca *Cerrar caja* y escribe en *Conteo real ($)* todo el efectivo del cajón, con el fondo inicial y la venta del día. Si dejas fondo, prende *Dejar fondo para mañana* (desde la versión 2.25.71).
 5. Toca *Cerrar caja*. Si pregunta «¿Contaste lo que quedó dentro del cajón?», toca *Volver a contar* o *Cerrar con este conteo*.
 6. Sale el *Corte de caja* con el resultado. Toca *Imprimir corte* para sacarlo en papel.
+
+## Si dice «Guardando el cierre…»
+
+Desde la versión 2.25.85, mientras dice *Guardando el cierre…* la ventana no se quita, ni con la tecla Esc. Con internet malo puede tardar hasta medio minuto: espera a que salga el *Corte de caja*. En una versión anterior, no la cierres mientras guarda; si ya la cerraste y no salió el corte, mira *Caja actual*: si la caja sigue abierta, ciérrala otra vez; si ya no, el corte está en *Historial*.
+
+## Si ya cobraste en efectivo antes de abrir
+
+Desde la versión 2.25.84, la hoja lo avisa: «Hoy ya se cobraron $… en efectivo en esta caja antes de abrir…». El campo cambia a *Fondo (sin los $…)* y debajo dice con cuánto empieza la caja. Si el botón dice *Revisando…*, espera unos segundos. Mientras cuentas el cajón el importe se pone al día solo, y entre paréntesis dice hasta qué hora cuenta («de 9:11 a 16:40»): si alguien cobró en efectivo después de esa hora, resta también ese cobro. En una versión anterior, o sin internet desde el principio, no avisa: réstalo tú. Si lo cuentas también en el monto inicial, el corte sale con un *Faltante* por esa cantidad que no es real.
 
 ## El desglose por forma de pago
 

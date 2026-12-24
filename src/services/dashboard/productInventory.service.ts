@@ -433,11 +433,13 @@ function renglonDeProducto(m: ProductMovementRow) {
 
 /**
  * El costo unitario de un movimiento de insumo: el suyo (costImpact ÷ cantidad, a los decimales del costo guardado), porque el
- * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre.
+ * costo del insumo se mueve con cada compra (promedio, hz:a66e7173:D10). Sin costImpact, el costo de hoy, como siempre. Una corrección
+ * de costo (cantidad 0 con pesos, hz:bda06625:D1) no tiene precio por unidad: 0, y no el de hoy, que cambiaría con la siguiente compra.
  */
 function costoUnitarioDelMovimiento(m: RawMovementRow): number {
   const impacto = m.costImpact?.toNumber()
   const cantidad = m.quantity.toNumber()
+  if (impacto && cantidad === 0) return 0
   if (impacto == null || cantidad === 0) return m.rawMaterial.costPerUnit.toNumber()
   // En decimal, no en punto flotante: $600.40 ÷ 128,000 = 0.004690625 justo y en flotante bajaba a 0.00469062 (Codex D1 código r12 #4).
   return new Prisma.Decimal(impacto).div(cantidad).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD, Prisma.Decimal.ROUND_HALF_UP).toNumber()
@@ -479,6 +481,32 @@ function masNuevoPrimero(a: { createdAt: Date; id: string }, b: { createdAt: Dat
   const dt = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
   if (dt !== 0) return dt
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
+}
+
+/** Agrega quién hizo cada movimiento: `createdBy` es un id suelto sin relación, así que sale de UNA consulta, acotada al negocio. */
+async function conResponsable<R extends { createdBy: string | null }>(
+  venueId: string,
+  pagina: R[],
+): Promise<Array<R & { staffName: string | null }>> {
+  const staffIds = Array.from(new Set(pagina.map(r => r.createdBy).filter((id): id is string => Boolean(id))))
+  const staff =
+    staffIds.length > 0
+      ? await prisma.staff.findMany({
+          // El dueño de la organización entra a todas sus sucursales sin estar dado de alta en cada una.
+          where: {
+            id: { in: staffIds },
+            OR: [
+              { venues: { some: { venueId } } },
+              { organizations: { some: { role: 'OWNER', organization: { venues: { some: { id: venueId } } } } } },
+            ],
+          },
+          select: { id: true, firstName: true, lastName: true },
+          take: staffIds.length,
+        })
+      : []
+  const nombres = new Map(staff.map(s => [s.id, `${s.firstName ?? ''} ${s.lastName ?? ''}`.trim()]))
+
+  return pagina.map(r => ({ ...r, staffName: r.createdBy ? (nombres.get(r.createdBy) ?? null) : null }))
 }
 
 /**
@@ -540,7 +568,7 @@ export async function getGlobalMovements(
   const paginated = combined.slice(startIndex, startIndex + limit)
 
   return {
-    data: paginated,
+    data: await conResponsable(venueId, paginated),
     meta: {
       total: productCount + rawMaterialCount,
       page,
@@ -572,8 +600,7 @@ export async function countGlobalMovementsForExportHasta(venueId: string, f: Fil
  * del Historial y se cortan en `limite`. Lo que sobra de una tabla vuelve a salir en la página
  * siguiente, porque queda después del nuevo cursor: nada se repite ni se pierde.
  *
- * Por renglón agrega `staffName` (quién hizo el movimiento): `createdBy` es un id suelto sin
- * relación, así que los nombres salen de UNA consulta por página, acotada al negocio.
+ * Por renglón agrega `staffName`, quién hizo el movimiento (`conResponsable`).
  */
 export async function fetchGlobalMovementsExportPage(
   venueId: string,
@@ -603,18 +630,7 @@ export async function fetchGlobalMovementsExportPage(
 
   const pagina = [...productos.map(renglonDeProducto), ...insumos.map(renglonDeInsumo)].sort(masNuevoPrimero).slice(0, limite)
 
-  const staffIds = Array.from(new Set(pagina.map(r => r.createdBy).filter((id): id is string => Boolean(id))))
-  const staff =
-    staffIds.length > 0
-      ? await prisma.staff.findMany({
-          where: { id: { in: staffIds }, venues: { some: { venueId } } },
-          select: { id: true, firstName: true, lastName: true },
-          take: staffIds.length,
-        })
-      : []
-  const nombres = new Map(staff.map(s => [s.id, `${s.firstName ?? ''} ${s.lastName ?? ''}`.trim()]))
-
-  return pagina.map(r => ({ ...r, staffName: r.createdBy ? (nombres.get(r.createdBy) ?? null) : null }))
+  return conResponsable(venueId, pagina)
 }
 
 /**

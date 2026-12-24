@@ -250,6 +250,14 @@ describe('publish_plan_offer', () => {
     expect(auditMcpWrite).not.toHaveBeenCalled()
   })
 
+  it('B4: dice cuántos negocios quedaron por confirmar en «conservan su precio», y sin ninguno no trae el campo', async () => {
+    const preview = async () => read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4 })).preview
+    expect(await preview()).toMatchObject({ negociosQueConservanSuPrecio: vistaPrevia.conservanSuPrecio })
+    expect(await preview()).not.toHaveProperty('negociosPorConfirmar')
+    ;(vistaPreviaDeLaOferta as jest.Mock).mockResolvedValue({ ...vistaPrevia, negociosPorConfirmar: 2 })
+    expect(await preview()).toMatchObject({ negociosPorConfirmar: 2 })
+  })
+
   it('con confirm publica exactamente la entrada y la revisión, y audita', async () => {
     const r = read(await call('publish_plan_offer', { entrada: entradaNueva, expectedRevision: 4, confirm: true }))
     expect(publicarVersion).toHaveBeenCalledWith(entradaNueva, 4, 'staff-1')
@@ -602,7 +610,7 @@ describe('plan_offer_versions (B3)', () => {
     expect(versionesConResultados).toHaveBeenCalledWith({ page: 1 })
     expect(r).toMatchObject({ ok: true, total: 2, page: 1, pageSize: 10 })
     expect(r.comoSeCuenta).toMatch(/con las reglas del CRM/)
-    expect(r.comoSeCuenta).toMatch(/cobro rechazado que no se ha pagado van aparte/)
+    expect(r.comoSeCuenta).toMatch(/cobro fallido que no se ha pagado van aparte/) // Codex código r5: no siempre lo rechazó el banco
     const v = r.versiones[0]
     expect(v).toMatchObject({
       number: 2,
@@ -663,6 +671,12 @@ describe('plan_offer_versions (B3)', () => {
     const d = toolsFor().descriptions.get('plan_offer_versions')!
     expect(d).toMatch(/Sólo lectura/)
     expect(d).not.toMatch(/centavos/)
+  })
+
+  it('B4 (Codex código r6 H8): su descripción dice «cobro fallido», no «rechazado»: no siempre lo rechazó el banco', () => {
+    const d = toolsFor().descriptions.get('plan_offer_versions')!
+    expect(d).toMatch(/con un cobro fallido/)
+    expect(d).not.toMatch(/rechazad/)
   })
 })
 
@@ -842,13 +856,15 @@ describe('las funciones de cada plan (F2 Task 14)', () => {
 
 describe('A7: el MCP lee y publica una oferta v2 (planes libres)', () => {
   const LIGA = 'liga_del_basico_aaaaaa'
+  const LIGA_DEL_ALTA = `https://panel.example/signup?plan=${LIGA}`
   const estadoV2 = () => {
     const d = definicionV2DePrueba()
     d.planes[1].estado = 'OCULTO'
     d.planes[1].ligaToken = LIGA
     const entradaV2 = entradaV2Valida()
     entradaV2.planes[1].estado = 'OCULTO'
-    return estado({ vigente: { ...estado().vigente, definition: d, entradaV2, ligasDeOcultos: { BASICO_2: LIGA } } })
+    const ligas = { ligasDeOcultos: { BASICO_2: LIGA }, ligasDelAlta: { BASICO_2: LIGA_DEL_ALTA } }
+    return estado({ vigente: { ...estado().vigente, definition: d, entradaV2, ...ligas } })
   }
   /** La v2 que se quiere publicar: Básico de vuelta a la venta a $599 + IVA y un plan nuevo «Plus» de $1,199 + IVA. */
   const nuevaV2 = () => {
@@ -875,6 +891,7 @@ describe('A7: el MCP lee y publica una oferta v2 (planes libres)', () => {
     expect(r.entradaV2.schemaVersion).toBe(2)
     expect(r.entradaV2.planes.map((p: { id: string }) => p.id)).toEqual(['FREE', 'BASICO_2', 'PRO', 'PREMIUM'])
     expect(r.ligasDeOcultos).toEqual({ BASICO_2: LIGA })
+    expect(r.ligasDelAlta).toEqual({ BASICO_2: LIGA_DEL_ALTA })
     expect(r.vigente.planes.BASICO_2).toMatchObject({ estado: 'OCULTO', usuarios: 3, mensual: { sinIva: 499, conIva: 578.84 } })
   })
 

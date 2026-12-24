@@ -34,6 +34,9 @@ import logger from '../../config/logger'
 import AppError, { ConflictError } from '../../errors/AppError'
 import { createHash } from 'crypto'
 import { esErrorTransitorio } from '../shared/erroresTransitorios'
+import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
+import { withDeadlockRetry } from '../../utils/serializableRetry'
+import { cuentaDeLoQueYaPaso } from '../shared/cuentaUnida'
 import { hayDineroQueSeGuarda } from '../shared/orderBalance'
 import {
   esAjusteConForma,
@@ -42,6 +45,7 @@ import {
   MENSAJE_IMPORTES_CON_FRACCION,
   type CashRoundingModeTS,
 } from '../shared/redondeoDeEfectivo'
+import { calificacionDelCobro } from '../shared/calificacionDelCobro'
 import { MAX_TERMINAL_PAYMENT_CENTS } from '../shared/inputCaps'
 import { esCobroCompletadoDeLaOrden } from '../shared/cuentaCancelada'
 import { ESTADOS_FUERA_DE_LA_MESA } from '../shared/cuentaEnLaMesa'
@@ -55,6 +59,24 @@ import {
 import * as tableService from '../tpv/table.tpv.service'
 import { nombreDeCuentaDe } from '../tpv/fichas.service'
 import { esperadoDeAnular, exigirQueNombreAlOrigen, formaDeEsperadoDeUnir } from '../shared/lugarEsperado'
+import { leerDeshacerSeparacion, permisoDeUnir } from './separarCuenta/unirPartes'
+import { desenlaceDeLaLlave, leerLlaveDeSeparar, PRODUCTOS_PEDIDOS } from './separarCuenta/desenlaceDeLaLlave'
+import { enteroQueVio } from './separarCuenta/juntarLoQueNoVio'
+import { TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
+import {
+  ackDeSeparar,
+  dondeEstanJuntos,
+  itemsSinResolver,
+  leerReferencias,
+  llaveConOtrosProductos,
+  llaveDeLaCola,
+  renglonesDelNegocio,
+  respuestaGuardada,
+  resultadoDeSeparar,
+  separacionYaHecha,
+  tomarLlaveDeSeparar,
+  type CerrarRechazo,
+} from './separarCuenta/separarEnLaCola'
 import type { OperationReply } from './http-operation.mobile.service'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
@@ -62,13 +84,19 @@ import { logAction } from '../dashboard/activity-log.service'
 import { writeLegacyActivityAuditTx } from '../activityAudit.service'
 import { markKitchenTicket } from '../kds/kitchenTicketAuthoring.service'
 import { FOLIO_VALIDO } from '../kds/kitchenTicketPlanning'
-import { applyKitchenPreparation, preparationActionSchema, preparationCommandSchema } from '../kds/kitchenPreparation.service'
+import {
+  applyKitchenPreparation,
+  preparationActionSchema,
+  preparationCommandSchema,
+  TEXTO_COMANDA_VENCIDA,
+} from '../kds/kitchenPreparation.service'
 import { preparationPermissions } from '../kds/kitchenPreparation'
 import { motivoDelDescuento } from '../shared/motivoDelDescuento'
-import { DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
+import { DESCUENTO_SIN_PENDIENTE, DESCUENTO_YA_APLICADO } from '../shared/llaveDelDescuentoDeMesa'
 import { descuentoManualDeMesaSchema } from '../../schemas/mobile/manualOrderDiscount.mobile.schema'
 import { TIPO_CIERRE_DE_LLAVE } from '../giftCards/giftCardPayKey'
-import { horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { horaDelToque, horaRealDelAparato, llegadaDeLaPeticion } from '../shared/horaRealDelAparato'
+import { cambiosDeOrdenExistente, horaDeLaVenta, renglonesPorLlave } from './precioQueVioElCliente'
 import { esLlaveDeRonda, llavesDeLaRonda, rondaDeLaLlave, rondaSegura } from './llaveDeRonda'
 import {
   CARGO_CON_ABONO_REPETIDO,
@@ -111,6 +139,16 @@ export interface SyncIntentInput {
   staffId?: string
   /** Epoch ms del reloj local al crear el intent (informativo, NUNCA ordena). */
   createdAtLocal?: number
+  /** TPV: quién hizo la operación, firmado por este SERVIDOR (`firmarAutorTpv`). La resuelve el controller. */
+  firmaDeAutor?: unknown
+}
+
+/** De quién es una operación de la cola: su permiso y su autor. */
+export interface ActorDelIntent {
+  staffId: string
+  authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** La entregó la sesión de otra persona: quién la hizo y si quedó a su nombre. Al aplicarse deja UNA nota en la bitácora. */
+  entregadaPorOtra?: { hizoId: string; quedoASuNombre: boolean }
 }
 
 export interface SyncIntentAck {
@@ -186,8 +224,16 @@ export class ReservaPerdida extends Error {
   }
 }
 
+/**
+ * hz:a3cf9914:D23: el descuento del catálogo con la lista de lo que veía la caja (`baseItemIds`) lleva recibo por toque, como el cargo por
+ * servicio: se retoma tras un reinicio y revisa la mesa dentro de su recibo. El manual tiene su propia llave; sin lista, como siempre.
+ */
+const llevaReciboPorToque = (intent: SyncIntentInput): boolean =>
+  intent.type === 'APPLY_DISCOUNT' && intent.payload?.manual === undefined && Array.isArray(intent.payload?.baseItemIds)
+
 function marcaInicial(intent: SyncIntentInput): MarcaDeReserva | null {
-  if (!RETOMABLES.has(intent.type)) return null
+  // hz:cf2c4372:D4: separar la cuenta sólo se retoma con su llave (la cuenta nueva que nombró el aparato); sin ella, como siempre.
+  if (!RETOMABLES.has(intent.type) && !llaveDeLaCola(intent) && !llevaReciboPorToque(intent)) return null
   return { protocolo: PROTOCOLO_HUELLA, retomable: true }
 }
 
@@ -212,6 +258,21 @@ export function dejarHuellaCon(venueId: string, intentId: string, reclamo: Date,
   }
 }
 
+/**
+ * Cierra la reserva con el rechazo de su separación DENTRO de su transacción (`conRechazoEnSuReserva`), si sigue siendo su turno.
+ * Exportada para su prueba de integración; en producción sólo la usa processIntents.
+ */
+export function cerrarRechazoCon(venueId: string, intentId: string, reclamo: Date, itemRefs?: unknown): CerrarRechazo {
+  return async (tx, error) => {
+    const ack = ackDelRechazo(intentId, error)
+    const { count } = await tx.posSyncIntent.updateMany({
+      where: { venueId, idempotencyKey: intentId, status: 'PROCESSING', createdAt: reclamo },
+      data: { status: ack.status, errorCode: ack.errorCode ?? null, resultJson: resultadoGuardado(ack, itemRefs) },
+    })
+    if (count !== 1) throw new ReservaPerdida(intentId)
+  }
+}
+
 const enCurso = (intentId: string): SyncIntentAck => ({
   id: intentId,
   status: 'RETRY',
@@ -224,6 +285,76 @@ async function contestarVigente(venueId: string, intentId: string): Promise<Sync
   const vigente = await prisma.posSyncIntent.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey: intentId } } })
   if (!vigente || vigente.status === 'PROCESSING') return enCurso(intentId)
   return ackDeFilaCerrada(vigente, intentId)
+}
+
+/** Marca interna en `PosSyncIntent`: desde cuándo espera un avance de cocina. No es una operación del aparato (sin `seq`). */
+const TIPO_ESPERA_DE_COCINA = 'KDS_WAIT_V1'
+const ESPERA_MAXIMA_DE_COCINA_MS = 7 * 24 * 60 * 60 * 1000
+/** Lo que un avance puede esperar: que llegue su comanda, o el avance anterior del mismo producto. */
+const ESPERAS_DE_COCINA: ReadonlySet<string> = new Set(['PREPARATION_DEPENDENCY_PENDING', 'PREPARATION_REVISION_PENDING'])
+const llaveDeEspera = (intentId: string) => `espera:${createHash('sha256').update(intentId).digest('hex').slice(0, 40)}`
+
+/** Desde cuándo espera aquí este avance; `null` si nunca ha esperado. */
+async function esperaDesde(venueId: string, intentId: string): Promise<Date | null> {
+  const fila = await prisma.posSyncIntent.findUnique({
+    where: { venueId_idempotencyKey: { venueId, idempotencyKey: llaveDeEspera(intentId) } },
+    select: { createdAt: true },
+  })
+  return fila?.createdAt ?? null
+}
+
+/**
+ * hz:f9598584:D1 (auditorías r3 y r4): un avance de cocina que espera su comanda, o el avance anterior de su producto, espera SOLO. Antes
+ * detenía a todos los de atrás, de cualquier mesa, y por eso había que adivinar cuándo rendirse. No hace falta el orden entre productos: el
+ * del mismo producto lo cuida su revisión (`expectedRevision`), así que el siguiente también espera.
+ *
+ * La espera se anota porque los de atrás ya pasaron con una `seq` mayor: al volver, la nota prueba que no es una secuencia repetida. Si no
+ * se pudo anotar, el carril se detiene como siempre. El tope (7 días, contados aquí y no con el reloj del aparato) sólo limpia lo que ya no
+ * va a llegar.
+ */
+async function anotarEspera(venueId: string, deviceId: string, intentId: string): Promise<'ANOTADA' | 'VENCIDA' | 'SIN_ANOTAR'> {
+  try {
+    const desde = await esperaDesde(venueId, intentId)
+    if (desde) return Date.now() - desde.getTime() > ESPERA_MAXIMA_DE_COCINA_MS ? 'VENCIDA' : 'ANOTADA'
+    await prisma.posSyncIntent.createMany({
+      data: [
+        { venueId, deviceId, type: TIPO_ESPERA_DE_COCINA, idempotencyKey: llaveDeEspera(intentId), status: 'ACKED', createdAt: new Date() },
+      ],
+      skipDuplicates: true,
+    })
+    return 'ANOTADA'
+  } catch (error) {
+    logger.warn(`⚠️ [POS SYNC] No se pudo anotar la espera de ${intentId}: detiene su carril`, error)
+    return 'SIN_ANOTAR'
+  }
+}
+
+/**
+ * ¿`posterior` se tocó contando con `anterior` (mismo producto, revisión mayor)? Rechazado el anterior, la revisión que espera el posterior
+ * no va a llegar por este aparato: se rechaza con él. Dejarlo esperando descomponía el tablero de esa pantalla (auditoría r5 #3). Salvo que
+ * el rechazo diga que la fila ya iba más adelante: otro aparato hizo ese paso y lo que falta viene de otro lado; espera (r6 #1).
+ */
+function dependeDe(posterior: SyncIntentInput, anterior: SyncIntentInput, rechazo: SyncIntentAck): boolean {
+  if (anterior.type !== 'KDS_ITEM_PROGRESS') return false
+  const renglones = (i: SyncIntentInput): any[] => (Array.isArray(i.payload?.items) ? (i.payload.items as any[]) : [])
+  const mismo = (a: any, b: any) =>
+    a.id && b.id ? a.id === b.id : !!a.externalId && a.externalId === b.externalId && a.sourceKey === b.sourceKey
+  const vaEn = (rechazo.details as { preparationRevision?: number } | undefined)?.preparationRevision ?? 0
+  return renglones(posterior).some(p =>
+    renglones(anterior).some(a => mismo(p, a) && a.expectedRevision < p.expectedRevision && a.expectedRevision >= vaEn),
+  )
+}
+
+const TEXTO_AVANCE_VENCIDO = 'Esta marca de cocina esperó su pedido más de una semana y ya no se aplicó. Revisa el producto con cocina.'
+
+/**
+ * Lo mismo, para quien traía su propio desenlace y no pudo cerrar: ya no es su turno (otro la retomó) o un servicio la cerró en su
+ * transacción. Manda la fila; si es su mismo rechazo, se contesta el suyo, que sí trae su texto (la fila sólo guarda el código).
+ */
+async function contestarLoQueQuedo(venueId: string, ack: SyncIntentAck): Promise<SyncIntentAck> {
+  const vigente = await contestarVigente(venueId, ack.id)
+  const esElNuestro = ack.status === 'REJECTED' && vigente.status === 'REJECTED' && vigente.errorCode === ack.errorCode
+  return esElNuestro ? ack : vigente
 }
 
 /**
@@ -241,6 +372,12 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
       return 'No se pudo confirmar si la operación terminó. Revisa la cuenta antes de repetirla.'
     case 'UNKNOWN_INTENT_TYPE':
       return `Tipo de intent desconocido: ${tipo ?? ''}`.trimEnd()
+    case 'PREPARATION_ROUND_REJECTED':
+      return 'El pedido de este producto no entró a la cuenta: ya no se prepara. Avisa a cocina.'
+    case 'PREPARATION_TICKET_TOO_OLD':
+      return TEXTO_COMANDA_VENCIDA
+    case 'PREPARATION_DEPENDENCY_EXPIRED':
+      return TEXTO_AVANCE_VENCIDO
     case 'ORDER_MOVED':
       return 'Esa cuenta cambió de lugar; vuelve a elegirla.'
     // D1 (Codex r3 #7, r8 #1): el texto original no se guardó y hay dos (abono vivo, o pago ya devuelto que sigue aplicado): uno que
@@ -267,13 +404,18 @@ function ackDeFilaCerrada(
   intentId: string,
 ): SyncIntentAck {
   const status = fila.status as 'ACKED' | 'REJECTED'
-  const { [DETALLES_DEL_RECHAZO]: details, ...result } = (fila.resultJson as Record<string, unknown> | null) ?? {}
+  const {
+    [DETALLES_DEL_RECHAZO]: details,
+    [PRODUCTOS_PEDIDOS]: pedidos,
+    ...result
+  } = (fila.resultJson as Record<string, unknown> | null) ?? {}
+  const soloLoInterno = (details !== undefined || pedidos !== undefined) && Object.keys(result).length === 0
   return {
     id: intentId,
     status,
     errorCode: fila.errorCode ?? undefined,
     ...(status === 'REJECTED' ? { message: textoDelRechazoRepetido(fila.errorCode, fila.type) } : {}),
-    result: fila.resultJson == null || (details !== undefined && Object.keys(result).length === 0) ? undefined : result,
+    result: fila.resultJson == null || soloLoInterno ? undefined : result,
     // Ola 5 (r9 #5): el rechazo repetido trae los mismos `details` (p. ej. los `orderIds` de ORDER_MOVED).
     ...(status === 'REJECTED' && details !== undefined ? { details } : {}),
   }
@@ -282,10 +424,16 @@ function ackDeFilaCerrada(
 /** Dónde guarda la fila de un rechazo sus `details` (la tabla no tiene columna; `resultJson` se devuelve sin ella). */
 const DETALLES_DEL_RECHAZO = '__detallesDelRechazo'
 
-/** Lo que se guarda en `resultJson` al cerrar la reserva: el `result`, y en un rechazo también sus `details`. */
-function resultadoGuardado(ack: SyncIntentAck): Prisma.InputJsonValue | typeof Prisma.DbNull {
-  if (ack.status === 'REJECTED' && ack.details !== undefined)
-    return { ...(ack.result ?? {}), [DETALLES_DEL_RECHAZO]: ack.details } as Prisma.InputJsonValue
+/**
+ * Lo que se guarda en `resultJson` al cerrar la reserva: el `result`, y en un rechazo también sus `details` y, si es de una separación con
+ * llave, los productos que pedía (`itemRefs`, S13).
+ */
+function resultadoGuardado(ack: SyncIntentAck, itemRefs?: unknown): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  const pedidos = Array.isArray(itemRefs) && itemRefs.length < TOPE_DE_FILAS_AL_SEPARAR ? itemRefs : undefined
+  if (ack.status === 'REJECTED' && (ack.details !== undefined || pedidos)) {
+    const interno = { [DETALLES_DEL_RECHAZO]: ack.details, [PRODUCTOS_PEDIDOS]: pedidos }
+    return { ...(ack.result ?? {}), ...interno } as Prisma.InputJsonValue
+  }
   return ack.result ? (ack.result as Prisma.InputJsonValue) : Prisma.DbNull
 }
 
@@ -422,6 +570,7 @@ export function requiredPermissionsForIntent(intent: SyncIntentInput): string[] 
     const action = preparationActionSchema.safeParse(intent.payload?.action)
     return action.success ? preparationPermissions(action.data) : permissions
   }
+  if (intent.type === 'MERGE_ORDERS') return [permisoDeUnir(intent.payload?.deshacerSeparacion)]
 
   if (intent.type === 'ADD_ITEMS') {
     const items = Array.isArray(intent.payload?.items) ? (intent.payload.items as any[]) : []
@@ -573,25 +722,36 @@ export async function processIntents(params: {
   /** Terminal serial from the authenticated session, never deviceId or payload. */
   terminalSerialNumber?: string
   authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** hz:14c40593:D7: quién la hizo, si no fue la sesión que sube (TPV). `null` = la sesión, como siempre. */
+  actorDe?: (intent: SyncIntentInput) => ActorDelIntent | null
 }): Promise<SyncIntentAck[]> {
-  const { venueId, staffId, deviceId, authorizeIntent } = params
+  const { venueId, deviceId } = params
   const acks: SyncIntentAck[] = []
   /** localRef (UUID del dispositivo) → orderId de server, dentro del batch. */
   const localRefMap = new Map<string, string>()
   // Preparation revisions are independent of financial versions. A retry pauses
   // only its own lane; the financial lane still preserves its original FIFO.
   const blockedLanes = new Set<'preparation' | 'financial'>()
+  // Se contestan AL FINAL: las apps dejan de leer los acuses en el primer RETRY, y los demás avances de este lote sí se aplicaron.
+  const enEspera: SyncIntentAck[] = []
 
   // 🛡️ Orden FIFO defensivo por seq: el cliente ya manda en orden, pero el
   // server NO debe confiar 100% en eso (cliente viejo/buggy, request a mano).
   // Sin esto, un ADD_ITEMS que llegara antes que su OPEN_TABLE se rechazaría.
   const intents = [...params.intents].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
 
-  logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${staffId}`)
+  logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${params.staffId}`)
 
   for (const intent of intents) {
+    // hz:14c40593:D7 (founder, 22-dic: docs/audit/2026-12-22-efectivo-espera-permiso): la operación entera es de quien la hizo, como si
+    // esa persona la hubiera subido. Ni quien entró después le presta su permiso, ni se lo quita.
+    const { staffId, authorizeIntent, entregadaPorOtra }: ActorDelIntent = params.actorDe?.(intent) ?? params
     // Varias cajas (vc-r1 #8): la caja del cobro sale del payload de ESTE intento, nunca del lote; todo lo de la cola es «de la cola».
-    marcarCobroDeLaPeticion({ cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id), deLaCola: true })
+    marcarCobroDeLaPeticion({
+      cajaDelCobro: cajaDelCobroDelPayload(intent.payload?.cajaDelCobro, intent.id),
+      deLaCola: true,
+      createdAtLocal: intent.createdAtLocal,
+    })
     const lane = intent.type === 'KDS_ITEM_PROGRESS' ? 'preparation' : 'financial'
     if (blockedLanes.has(lane)) continue
     if (intent.id.startsWith('http:v1:') || String(intent.type) === 'HTTP_OP_V1') {
@@ -619,6 +779,7 @@ export async function processIntents(params: {
         staffId,
         deviceId,
         authorizeIntent,
+        localRefMap,
         terminalSerialNumber: params.terminalSerialNumber,
       })
       if (retoma.tipo === 'contestar') {
@@ -652,7 +813,10 @@ export async function processIntents(params: {
           orderBy: { seq: 'desc' },
           select: { seq: true },
         })
-        if (typeof latestForDevice?.seq === 'number' && latestForDevice.seq >= intent.seq) {
+        const repetida = typeof latestForDevice?.seq === 'number' && latestForDevice.seq >= intent.seq
+        // Un avance que estuvo esperando vuelve con una `seq` menor que la de los que pasaron delante: no es una secuencia reutilizada.
+        const estuvoEsperando = repetida && lane === 'preparation' && (await esperaDesde(venueId, intent.id)) !== null
+        if (repetida && !estuvoEsperando) {
           // The same UUID may have been reserved after the first lookup; its result wins over the sequence fence.
           const concurrent = await prisma.posSyncIntent.findUnique({
             where: { venueId_idempotencyKey: { venueId, idempotencyKey: intent.id } },
@@ -669,7 +833,7 @@ export async function processIntents(params: {
             status: 'REJECTED',
             errorCode: 'STALE_DEVICE_SEQUENCE',
             message: 'La secuencia del dispositivo ya fue utilizada. Requiere revisión antes de repetir la operación.',
-            details: { latestSeq: latestForDevice.seq },
+            details: { latestSeq: latestForDevice!.seq },
           })
           continue
         }
@@ -689,6 +853,13 @@ export async function processIntents(params: {
             type: intent.type,
             idempotencyKey: intent.id,
             localRef: typeof intent.payload?.localOrderId === 'string' ? (intent.payload.localOrderId as string) : null,
+            // hz:cf2c4372:D4: de qué cuenta sale y cuál nace, para encontrar la separación por su llave aunque se rechace.
+            ...(intent.type === 'SPLIT_ORDER'
+              ? {
+                  origenOrderId: typeof intent.payload?.orderId === 'string' && intent.payload.orderId ? intent.payload.orderId : null,
+                  localRefCreado: llaveDeLaCola(intent),
+                }
+              : {}),
             status: 'PROCESSING',
             createdAt: nuevoReclamo,
             ...(marca ? { resultJson: marca as unknown as Prisma.InputJsonValue } : {}),
@@ -746,7 +917,7 @@ export async function processIntents(params: {
     let ack: SyncIntentAck
     // KDS_TICKET_MARK queda exento: la tablet de cocina cambia de persona cada turno y la marca no mueve dinero.
     if (intent.staffId && intent.staffId !== staffId && intent.type !== 'KDS_TICKET_MARK') {
-      ack = (await ackDeLaUnionYaHecha(venueId, deviceId, intent)) ?? {
+      ack = (await ackDeLoYaHecho(venueId, deviceId, intent, localRefMap)) ?? {
         id: intent.id,
         status: 'REJECTED',
         errorCode: 'ACTOR_MISMATCH',
@@ -755,9 +926,9 @@ export async function processIntents(params: {
     } else {
       const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
       const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
-      const yaUnida = missingPermission ? await ackDeLaUnionYaHecha(venueId, deviceId, intent) : null
-      if (yaUnida) {
-        ack = yaUnida
+      const yaHecho = missingPermission ? await ackDeLoYaHecho(venueId, deviceId, intent, localRefMap) : null
+      if (yaHecho) {
+        ack = yaHecho
       } else if (missingPermission) {
         ack = {
           id: intent.id,
@@ -784,6 +955,7 @@ export async function processIntents(params: {
           intent,
           localRefMap,
           dejarHuella,
+          cerrarRechazo: cerrarRechazoCon(venueId, intent.id, turno, intent.payload?.itemRefs),
           authorizeIntent,
           terminalSerialNumber: params.terminalSerialNumber,
         })
@@ -797,6 +969,32 @@ export async function processIntents(params: {
       if (vigente.status === 'RETRY') blockedLanes.add(lane)
       continue
     }
+
+    if (
+      ack.errorCode === 'PREPARATION_REVISION_PENDING' &&
+      acks.some(a => a.status === 'REJECTED' && intents.some(previo => previo.id === a.id && dependeDe(intent, previo, a)))
+    ) {
+      ack = {
+        id: intent.id,
+        status: 'REJECTED',
+        errorCode: 'PREPARATION_CONFLICT',
+        message: 'Otro compañero cambió este producto. Revisa su estado.',
+      }
+    }
+
+    let esperaSolo = false
+    if (ack.status === 'RETRY' && lane === 'preparation' && ESPERAS_DE_COCINA.has(ack.errorCode ?? '')) {
+      const espera = await anotarEspera(venueId, deviceId, intent.id)
+      esperaSolo = espera === 'ANOTADA'
+      if (espera === 'VENCIDA') {
+        logger.warn(`⚠️ [POS SYNC] ${intent.id} esperó más de 7 días (${ack.errorCode}) — rechazado`)
+        ack = { id: intent.id, status: 'REJECTED', errorCode: 'PREPARATION_DEPENDENCY_EXPIRED', message: TEXTO_AVANCE_VENCIDO }
+      }
+    }
+
+    // hz:cf2c4372:D4: el rechazo de una separación con llave se cierra con la llave tomada (el paso 4 ya encuentra la fila cerrada).
+    const llave = ack.status === 'REJECTED' ? llaveDeLaCola(intent) : null
+    if (llave) ack = await cerrarReservaDeSeparar({ venueId, intent, llave, turno, localRefMap }, ack)
 
     // RETRY (transitorio): NO se persiste (para que un próximo replay lo
     // re-drive) y se DETIENE su carril. Los posteriores de ese mismo carril
@@ -813,11 +1011,18 @@ export async function processIntents(params: {
           })
           .catch(error => logger.error(`❌ [POS SYNC] No se pudo liberar reserva RETRY ${intent.id}`, error))
       }
+      if (esperaSolo) {
+        // `waitsAlone`: la app puede mandar el lote siguiente aunque éste espere. Sin la marca (servidor viejo, o nota que no se guardó), se detiene.
+        enEspera.push({ ...ack, details: { waitsAlone: true } })
+        continue
+      }
       acks.push(ack)
       logger.info(`🔁 [POS SYNC] Intent ${intent.id} en RETRY — pauso ${lane} para preservar su FIFO`)
       blockedLanes.add(lane)
       continue
     }
+
+    ack = await conCambiosDePrecio(venueId, intent, ack)
 
     // 4. Cerrar la reserva con el ACK terminal. Si esta escritura cae después
     // del efecto, PROCESSING impide una segunda ejecución y fuerza revisión.
@@ -831,8 +1036,7 @@ export async function processIntents(params: {
         },
       })
       if (count !== 1) {
-        // Ya no es su turno (otro la retomó) o un servicio la cerró en su transacción: manda la fila.
-        const vigente = await contestarVigente(venueId, intent.id)
+        const vigente = await contestarLoQueQuedo(venueId, ack)
         acks.push(vigente)
         if (vigente.status === 'RETRY') blockedLanes.add(lane)
         continue
@@ -845,11 +1049,38 @@ export async function processIntents(params: {
     }
 
     acks.push(ack)
+    if (entregadaPorOtra && ack.status === 'ACKED') void anotarQuienLaEntrego(venueId, params.staffId, deviceId, intent, entregadaPorOtra)
   }
 
+  acks.push(...enEspera)
   const rejected = acks.filter(a => a.status === 'REJECTED').length
   logger.info(`🔁 [POS SYNC] Batch listo: ${acks.length - rejected} ACKED, ${rejected} REJECTED`)
   return acks
+}
+
+/** hz:14c40593:D7: la operación quedó a nombre de quien la hizo; la bitácora guarda además con la sesión de quién llegó. */
+async function anotarQuienLaEntrego(
+  venueId: string,
+  entrega: string,
+  deviceId: string,
+  intent: SyncIntentInput,
+  { hizoId, quedoASuNombre }: NonNullable<ActorDelIntent['entregadaPorOtra']>,
+): Promise<void> {
+  const quien = await prisma.staff.findUnique({ where: { id: hizoId }, select: { firstName: true, lastName: true } }).catch(() => null)
+  await logAction({
+    staffId: entrega,
+    venueId,
+    action: 'POS_SYNC_DELIVERED_BY_OTHER',
+    entity: 'pos-sync-intent',
+    entityId: intent.id,
+    data: {
+      hizo: quien ? `${quien.firstName} ${quien.lastName}`.trim() : null,
+      hizoId,
+      quedoASuNombre,
+      intentType: intent.type,
+      deviceId,
+    },
+  })
 }
 
 // ─── Retoma de una reserva huérfana ─────────────────────────────────────────
@@ -860,6 +1091,7 @@ type Retoma = { tipo: 'contestar'; ack: SyncIntentAck } | { tipo: 'retomar'; rec
  * Decide qué hacer con una reserva que ya existe. Sólo se retoma una fila con huella transaccional (`huella-v1`,
  * retomable), del mismo tipo, con ≥ RETOMA_MS y de SU dueño (mismo aparato, persona y secuencia) con permiso vigente.
  * Una petición ajena o sin permiso NUNCA toca la fila: se le contesta sin persistir y la reserva queda para su dueño.
+ * La única excepción es una separación con llave del mismo aparato (`cerrarReservaDeSeparar`).
  */
 async function intentarRetomar(p: {
   existing: any
@@ -868,6 +1100,7 @@ async function intentarRetomar(p: {
   staffId: string
   deviceId: string
   authorizeIntent: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  localRefMap: Map<string, string>
   terminalSerialNumber?: string
 }): Promise<Retoma> {
   const { existing, intent } = p
@@ -887,30 +1120,21 @@ async function intentarRetomar(p: {
     : undefined
   if (!mismoDueño || sinPermiso) {
     // D20: antes de rechazar, ¿la huella ya prueba el cobro? Entonces el dinero está registrado y se contesta con él.
-    const yaHecho = (await ackDelCobroYaRegistrado({ ...p, marca })) ?? (await ackDeLaUnionYaHecha(p.venueId, p.deviceId, intent))
-    if (yaHecho) return { tipo: 'contestar', ack: yaHecho }
-  }
-  if (!mismoDueño) {
-    return {
-      tipo: 'contestar',
-      ack: {
+    const ack = (await ackDelCobroYaRegistrado({ ...p, marca })) ??
+      (await ackDeLoYaHecho(p.venueId, p.deviceId, intent, p.localRefMap)) ?? {
         id: intent.id,
         status: 'REJECTED',
-        errorCode: 'ACTOR_MISMATCH',
-        message: 'La operación quedó apartada por otra sesión o aparato. Requiere revisión del gerente.',
-      },
-    }
-  }
-  if (sinPermiso) {
-    return {
-      tipo: 'contestar',
-      ack: {
-        id: intent.id,
-        status: 'REJECTED',
-        errorCode: 'PERMISSION_DENIED',
-        message: `No tienes permiso para reproducir ${intent.type}.`,
-      },
-    }
+        ...(mismoDueño
+          ? { errorCode: 'PERMISSION_DENIED', message: `No tienes permiso para reproducir ${intent.type}.` }
+          : {
+              errorCode: 'ACTOR_MISMATCH',
+              message: 'La operación quedó apartada por otra sesión o aparato. Requiere revisión del gerente.',
+            }),
+      }
+    // Una separación con llave de ESTE aparato no se queda abierta: él aparta el rechazo y no la vuelve a mandar, y el efectivo de esa
+    // llave esperaría para siempre. La de otro aparato no se toca: su dueño la retoma.
+    const llave: string | null = existing.type === 'SPLIT_ORDER' && existing.deviceId === p.deviceId ? existing.localRefCreado : null
+    return { tipo: 'contestar', ack: llave ? await cerrarReservaDeSeparar({ ...p, llave, turno: existing.createdAt }, ack) : ack }
   }
   const reclamo = new Date()
   const { count } = await prisma.posSyncIntent.updateMany({
@@ -925,6 +1149,55 @@ async function intentarRetomar(p: {
   })
   if (count !== 1) return { tipo: 'contestar', ack: await contestarVigente(p.venueId, intent.id) }
   return { tipo: 'retomar', reclamo, marca }
+}
+
+/**
+ * hz:cf2c4372:D4: el ÚNICO cierre de la reserva de una separación con llave que no pasó por su escritor (se rechazó antes de su transacción,
+ * o se interrumpió). Con la llave tomada: si ya se separó con ella —la llamada directa pudo terminar en medio—, se cierra y se contesta con
+ * esa separación; si no, con `ack`. Sin el candado quedaría separada y REJECTED a la vez.
+ */
+async function cerrarReservaDeSeparar(
+  {
+    venueId,
+    intent,
+    llave,
+    turno,
+    localRefMap,
+  }: { venueId: string; intent: SyncIntentInput; llave: string; turno: Date; localRefMap: Map<string, string> },
+  ack: SyncIntentAck,
+): Promise<SyncIntentAck> {
+  try {
+    const { hecha, cerrada } = await withDeadlockRetry(
+      async tx => {
+        await tomarLlaveDeSeparar(tx, venueId, llave)
+        const previa = await separacionYaHecha(tx, venueId, llave, intent.payload?.itemRefs)
+        const hecha = previa?.esLaMisma ? previa.resultado : null
+        // El mapa del lote se escribe al confirmar; aquí, uno desechable.
+        const final = hecha ? ackDeSeparar(intent.id, hecha, llave, new Map()) : ack
+        const { count } = await tx.posSyncIntent.updateMany({
+          where: { venueId, idempotencyKey: intent.id, status: 'PROCESSING', createdAt: turno },
+          data: {
+            status: final.status,
+            errorCode: final.errorCode ?? null,
+            resultJson: resultadoGuardado(final, intent.payload?.itemRefs),
+          },
+        })
+        return { hecha, cerrada: count === 1 }
+      },
+      { etiqueta: 'cerrarReservaDeSeparar', ...ORDER_LOCK_WAIT_BUDGET },
+    )
+    if (hecha) return ackDeSeparar(intent.id, hecha, llave, localRefMap)
+    return cerrada ? ack : await contestarLoQueQuedo(venueId, ack)
+  } catch (error) {
+    // No quedó nada escrito: se vuelve a intentar, sin tumbar el lote.
+    logger.error(`❌ [POS SYNC] No se pudo cerrar la separación ${intent.id}`, error)
+    return {
+      id: intent.id,
+      status: 'RETRY',
+      errorCode: 'INTENT_RECOVERING',
+      message: 'La operación se interrumpió; se retoma en el siguiente intento.',
+    }
+  }
 }
 
 /**
@@ -1021,7 +1294,11 @@ async function ackDesdeHuella(
   localRefMap: Map<string, string>,
 ): Promise<SyncIntentAck> {
   const orderId = typeof huella.orderId === 'string' ? huella.orderId : null
-  if (intent.type === 'CANCEL_ORDER' || !orderId) {
+  if (intent.type === 'SPLIT_ORDER' && typeof huella.separacionId === 'string') {
+    const hecha = await prisma.separacionDeCuenta.findFirst({ where: { id: huella.separacionId, venueId } })
+    if (hecha) return ackDeSeparar(intent.id, resultadoDeSeparar(respuestaGuardada(hecha)), hecha.newLocalOrderId, localRefMap)
+  }
+  if (intent.type === 'CANCEL_ORDER' || intent.type === 'SPLIT_ORDER' || !orderId) {
     // La cancelación commiteó (y liberó la mesa), pero sus avisos, bitácora y reversa de referidos corren después y
     // pudieron faltar: se deja visible para revisión en vez de inventar que terminó todo.
     return {
@@ -1070,6 +1347,32 @@ async function ackDesdeHuella(
   return { id: intent.id, status: 'ACKED', result: { orderId, version: orden?.version ?? undefined, total: Number(orden?.total ?? 0) } }
 }
 
+/**
+ * «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): el acuse de una ronda dice lo que se cobró distinto de lo que mostró la
+ * tableta (`priceChanges`; ausente si nada). Va en UN punto, antes de guardar el acuse, para que lo digan todas las puertas que confirman
+ * una ronda (Codex código r1 #3). La que la acaba de escribir ya lo trae calculado, aunque sea vacío: no se vuelve a leer, así que una base
+ * que deja de contestar justo ahí no lo borra (Codex código r2 #2). Las que la RECONOCEN (con combo, en una cuenta cobrada, juntada o
+ * cancelada, por su huella) lo leen de lo GUARDADO, en la cuenta que esté. Es sólo un aviso: si esa lectura falla, el acuse sale sin él,
+ * porque detener la cola detendría también los cobros que vienen detrás; la cuenta que se relee trae el precio cobrado.
+ */
+async function conCambiosDePrecio(venueId: string, intent: SyncIntentInput, ack: SyncIntentAck): Promise<SyncIntentAck> {
+  if (intent.type !== 'ADD_ITEMS' || ack.status !== 'ACKED') return ack
+  const { priceChanges: deLaEscritura, ...result } = ack.result ?? {}
+  if (Array.isArray(deLaEscritura)) return deLaEscritura.length > 0 ? ack : { ...ack, result }
+  try {
+    const productos = (intent.payload.items as any[]).filter(it => !it.promotionRef)
+    const vistos = llavesDeLaRonda(productos, intent.id).filter(it => it.displayedUnitPrice != null)
+    if (vistos.length === 0) return ack
+    const llaves = vistos.map(it => it.externalId)
+    const guardados = await renglonesPorLlave(venueId, llaves)
+    const priceChanges = cambiosDeOrdenExistente(vistos, guardados)
+    return priceChanges.length > 0 ? { ...ack, result: { ...ack.result, priceChanges } } : ack
+  } catch (error) {
+    logger.warn(`[POS SYNC] La ronda ${intent.id} se confirma sin decir sus cambios de precio`, { venueId, error })
+    return ack
+  }
+}
+
 // ─── Reducers por tipo ───────────────────────────────────────────────────────
 
 async function applyIntent(ctx: {
@@ -1080,6 +1383,7 @@ async function applyIntent(ctx: {
   intent: SyncIntentInput
   localRefMap: Map<string, string>
   dejarHuella?: DejarHuella
+  cerrarRechazo: CerrarRechazo
   /** El del lote: lo pide UPDATE_DETAILS para saber si quien encoló puede cambiar el cliente de una venta cobrada (R4-2). */
   authorizeIntent?: (intent: SyncIntentInput, requiredPermission: string) => boolean
 }): Promise<SyncIntentAck> {
@@ -1110,7 +1414,7 @@ async function applyIntent(ctx: {
       case 'CLEAR_TABLE':
         return await applyClearTable(venueId, staffId, intent, localRefMap, ctx.deviceId)
       case 'SPLIT_ORDER':
-        return await applySplitOrder(venueId, staffId, intent, localRefMap)
+        return await applySplitOrder(venueId, staffId, intent, localRefMap, ctx.cerrarRechazo, dejarHuella)
       case 'SPLIT_BY_SEAT':
         return await applySplitBySeat(venueId, staffId, intent, localRefMap)
       case 'MERGE_ORDERS':
@@ -1160,33 +1464,36 @@ async function applyIntent(ctx: {
       }
     }
   } catch (error: any) {
-    const errorCode =
-      error instanceof OrderTableTopologyChanged ? 'ORDER_TABLE_TOPOLOGY_CHANGED' : (error?.errorCode ?? error?.code ?? 'BUSINESS_RULE')
-    // Sólo los errores de dominio (`AppError`) llevan `details` de contrato; el de Prisma no es contrato.
-    const details = error instanceof AppError && error.details !== undefined ? { details: error.details } : {}
+    const rechazo = ackDelRechazo(intent.id, error)
+    const { errorCode } = rechazo
     // TRANSITORIO (conflicto de versión, etc.) → RETRY: el cliente lo deja
     // PENDING y reintenta; NUNCA se pierde. PERMANENTE (regla de negocio) →
     // REJECTED terminal → cuarentena visible.
-    const preparationDependency =
-      intent.type === 'KDS_ITEM_PROGRESS' &&
-      (errorCode === 'PREPARATION_DEPENDENCY_PENDING' || errorCode === 'PREPARATION_REVISION_PENDING')
+    const preparationDependency = intent.type === 'KDS_ITEM_PROGRESS' && ESPERAS_DE_COCINA.has(errorCode ?? '')
     if (
       error instanceof OrderTableTopologyChanged ||
       esErrorTransitorio(error) ||
       preparationDependency ||
-      (await esperaAlCobroDeLaTerminal(intent.type, venueId, error))
+      (await esperaAlCobroDeLaTerminal(intent, venueId, error))
     ) {
       logger.info(`🔁 [POS SYNC] Intent ${intent.type} ${intent.id} transitorio (${errorCode}) — reintentar`)
-      return { id: intent.id, status: 'RETRY', errorCode, message: error?.message ?? 'Condición transitoria — reintentar', ...details }
+      return { ...rechazo, status: 'RETRY', message: error?.message ?? 'Condición transitoria — reintentar' }
     }
     logger.warn(`⚠️ [POS SYNC] Intent ${intent.type} ${intent.id} rechazado: ${error?.message}`)
-    return {
-      id: intent.id,
-      status: 'REJECTED',
-      errorCode,
-      message: error?.message ?? 'Regla de negocio rechazó el intent',
-      ...details,
-    }
+    return rechazo
+  }
+}
+
+/** El acuse de un rechazo de negocio: el que contesta `applyIntent` y el que una separación guarda en su transacción. */
+function ackDelRechazo(intentId: string, error: any): SyncIntentAck {
+  return {
+    id: intentId,
+    status: 'REJECTED',
+    errorCode:
+      error instanceof OrderTableTopologyChanged ? 'ORDER_TABLE_TOPOLOGY_CHANGED' : (error?.errorCode ?? error?.code ?? 'BUSINESS_RULE'),
+    message: error?.message ?? 'Regla de negocio rechazó el intent',
+    // Sólo los errores de dominio (`AppError`) llevan `details` de contrato; el de Prisma no es contrato.
+    ...(error instanceof AppError && error.details !== undefined ? { details: error.details } : {}),
   }
 }
 
@@ -1209,8 +1516,10 @@ const TIPOS_QUE_ESPERAN_A_LA_TERMINAL: ReadonlySet<string> = new Set([
 ])
 const ESPERA_MAXIMA_A_LA_TERMINAL_MS = 5 * 60_000
 
-async function esperaAlCobroDeLaTerminal(tipo: string, venueId: string, error: unknown): Promise<boolean> {
-  if (!TIPOS_QUE_ESPERAN_A_LA_TERMINAL.has(tipo) || !(error instanceof AppError)) return false
+async function esperaAlCobroDeLaTerminal({ type, payload }: SyncIntentInput, venueId: string, error: unknown): Promise<boolean> {
+  if (!TIPOS_QUE_ESPERAN_A_LA_TERMINAL.has(type) || !(error instanceof AppError)) return false
+  // hz:14c40593:D4: la app ya le dijo al mesero «No se pudo separar»; si se queda esperando, después se separaría sola.
+  if (type === 'SPLIT_ORDER' && payload.rechazarSiCobraLaTerminal === true) return false
   if (error.code !== 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE') return false
   const requestId = (error.details as { requestId?: unknown } | undefined)?.requestId
   if (typeof requestId !== 'string') return false
@@ -1530,7 +1839,8 @@ const ID_DEL_SERVIDOR = /^c[a-z0-9]{24}$/
  */
 async function traducirIdDirecto(venueId: string, id: string, localRefMap: Map<string, string>): Promise<string> {
   const mapeado = localRefMap.get(id)
-  if (mapeado) return mapeado
+  // 9-j.2: el acuse repetido del efectivo de una separación rechazada apunta su llave a la original; no es otro nombre de ella.
+  if (mapeado && !(await esLlaveCerrada(venueId, id))) return mapeado
   if (ID_DEL_SERVIDOR.test(id)) return id
   const prior = await prisma.posSyncIntent.findFirst({
     where: { venueId, localRef: id, status: 'ACKED', type: 'OPEN_TABLE' },
@@ -1567,6 +1877,10 @@ async function resolveOrderId(venueId: string, payload: Record<string, unknown>,
   const localRef = typeof payload.localOrderId === 'string' && payload.localOrderId.length > 0 ? payload.localOrderId : null
   if (direct && !localRef) return direct
   if (localRef) {
+    // 9-j.2: la llave de una separación nombra la cuenta que nació con ella, o ninguna: nunca la original, aunque su efectivo haya caído
+    // ahí. Va antes del mapa y de los acuses, que sí guardan ese alias.
+    const desenlace = await desenlaceDeLaLlave(prisma, venueId, localRef)
+    if (desenlace) return 'aplicada' in desenlace ? desenlace.aplicada.newOrderId : null
     const mapped = localRefMap.get(localRef)
     if (mapped) return mapped
     // Replay en request separado: buscar el OPEN_TABLE ya ackeado. D75: desde ANDROID D75 un CLEAR_TABLE también lleva la cuenta
@@ -1635,6 +1949,75 @@ async function resolveFromSplitResult(venueId: string, localRef: string): Promis
   return typeof match?.orderId === 'string' ? match.orderId : null
 }
 
+/** Cuántas separaciones rechazadas seguidas se recorren para llegar a la cuenta original. Sólo evita un ciclo: cada una es un toque. */
+const SEPARACIONES_SEGUIDAS_MAX = 50
+
+/**
+ * hz:cf2c4372:D4 (R6-8): de qué cuenta es el efectivo (o la ronda) que sólo sabe la llave de una separación. Ya separada ⇒ la nueva;
+ * separándose ⇒ se espera; rechazada ⇒ donde estén hoy juntos los productos que pedía (S13: otro aparato pudo separarlos con otra llave)
+ * o, si no lo están, la original: el dinero que ya está en el cajón nunca se descarta, y el de más lo abre el vigilante.
+ * Si la original también iba a nacer de una separación rechazada, se sigue con la suya, hasta `SEPARACIONES_SEGUIDAS_MAX`. null = no
+ * viene de separar, o la cadena no llega a una cuenta: el rechazo visible de siempre.
+ *
+ * Con la llave tomada: si la llamada directa va a media transacción, se espera su resultado en vez de rechazar un cobro ya hecho.
+ */
+async function cuentaDeLaLlave(
+  venueId: string,
+  llaveDelCobro: string,
+  localRefMap: Map<string, string>,
+): Promise<{ orderId: string } | { enCurso: true } | null> {
+  let llave = llaveDelCobro
+  let itemRefs: unknown
+  for (let salto = 0; salto < SEPARACIONES_SEGUIDAS_MAX; salto += 1) {
+    const desenlace = await withDeadlockRetry(
+      async tx => {
+        await tomarLlaveDeSeparar(tx, venueId, llave)
+        return desenlaceDeLaLlave(tx, venueId, llave)
+      },
+      { etiqueta: 'cuentaDeLaLlave', ...ORDER_LOCK_WAIT_BUDGET },
+    )
+    if (!desenlace || 'enCurso' in desenlace) return desenlace
+    if ('aplicada' in desenlace) return { orderId: desenlace.aplicada.newOrderId }
+    const { origenOrderId, origenLocalRef } = desenlace.cerrada
+    if (salto === 0) itemRefs = desenlace.cerrada.itemRefs // los de SU separación, no los de la que iba antes
+    const original = await resolveOrderId(venueId, { orderId: origenOrderId, localOrderId: origenLocalRef }, localRefMap)
+    if (original) return { orderId: (await dondeEstanJuntos(prisma, venueId, itemRefs, original)) ?? original }
+    if (!origenLocalRef) return null
+    llave = origenLocalRef
+  }
+  return null
+}
+
+/**
+ * La cuenta de un efectivo o de una ronda: la que nombra o, si sólo trae la llave de una separación, la de `cuentaDeLaLlave`. Sólo esos
+ * dos caen en la original de una separación rechazada (9-j.1); las demás operaciones se rechazan (9-k). `quedoEn` (S7): si esa cuenta
+ * se juntó con otra mientras viajaban, dónde están hoy sus productos.
+ */
+async function cuentaDelCobroODeLaRonda(
+  venueId: string,
+  intent: SyncIntentInput,
+  localRefMap: Map<string, string>,
+): Promise<{ orderId: string | null; quedoEn: Awaited<ReturnType<typeof cuentaDeLoQueYaPaso>> } | { espera: SyncIntentAck }> {
+  let orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
+  if (!orderId && typeof intent.payload.localOrderId === 'string') {
+    const deLaLlave = await cuentaDeLaLlave(venueId, intent.payload.localOrderId, localRefMap)
+    if (deLaLlave && 'enCurso' in deLaLlave) {
+      return {
+        espera: {
+          id: intent.id,
+          status: 'RETRY',
+          errorCode: 'SEPARACION_EN_CURSO',
+          message: 'La cuenta todavía se está separando. Se registra en unos segundos.',
+        },
+      }
+    }
+    orderId = deLaLlave?.orderId ?? null
+  }
+  const cuenta =
+    orderId && (await prisma.order.findUnique({ where: { id: orderId, venueId }, select: { id: true, mergedIntoOrderId: true } }))
+  return { orderId, quedoEn: cuenta ? await cuentaDeLoQueYaPaso(prisma, venueId, cuenta, intent.id) : null }
+}
+
 const OFFLINE_GRACE_MS = 24 * 60 * 60 * 1000
 
 /**
@@ -1677,7 +2060,9 @@ async function applyAddItems(
   deviceId?: string,
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
-  const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
+  const cuenta = await cuentaDelCobroODeLaRonda(venueId, intent, localRefMap)
+  if ('espera' in cuenta) return cuenta.espera
+  const { orderId } = cuenta
   const items = Array.isArray(intent.payload.items) ? (intent.payload.items as any[]) : []
   if (!orderId || items.length === 0) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: 'ADD_ITEMS requiere orderId/localOrderId e items' }
@@ -1695,6 +2080,25 @@ async function applyAddItems(
   const invalidPromoReason = invalidPromotionLinesReason(items.filter(it => it.promotionRef))
   if (invalidPromoReason) {
     return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: invalidPromoReason }
+  }
+  if (cuenta.quedoEn) {
+    // S7: la cuenta se juntó mientras la ronda viajaba. Si ya estaba guardada, el acuse de siempre; si no, entra donde están sus
+    // productos con las reglas de ESA cuenta (dueño de la mesa, ya cobrada…). La respuesta nombra la que pidió el aparato, como D7.
+    const yaEstaba = await ackSiLaRondaYaEstaba({ code: 'ORDER_CANCELLED_NO_EDIT' }, venueId, orderId, intent.id, items)
+    if (yaEstaba) return yaEstaba
+    const { id, orderNumber } = cuenta.quedoEn
+    const alla = await applyAddItems(
+      venueId,
+      staffId,
+      { ...intent, payload: { ...intent.payload, orderId: id, localOrderId: undefined } },
+      localRefMap,
+      dejarHuella && ((tx, ronda) => dejarHuella(tx, { ...ronda, cuentaOriginal: orderId })),
+      deviceId,
+    )
+    if (alla.status !== 'ACKED') return alla
+    const { version, total, cuentaAparte = { orderId: id, orderNumber, version, total }, ...resto } = alla.result ?? {}
+    const pedida = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true, total: true } })
+    return { ...alla, result: { ...resto, orderId, version: pedida?.version, total: Number(pedida?.total ?? 0), cuentaAparte } }
   }
   try {
     await assertOwnership(venueId, staffId, orderId)
@@ -1719,7 +2123,11 @@ async function applyAddItems(
   const conPromocion = items.filter(it => it.promotionRef)
   const normales = items.filter(it => !it.promotionRef)
 
-  const soldAt = clampSoldAt(intent.createdAtLocal ?? (intent.payload.createdAtLocal as string | number | undefined), new Date())
+  const createdAtLocal = intent.createdAtLocal ?? (intent.payload.createdAtLocal as string | number | undefined)
+  const soldAt = clampSoldAt(createdAtLocal, new Date())
+  // «Se cobra el precio que vio el cliente» (hz:nube0000:na04be1d): con la hora en que se tomó la ronda, no la de su llegada.
+  const llegada = llegadaDeLaPeticion()
+  const precioMostrado = { horaDeLaVenta: horaDeLaVenta({ isOfflineReplay: true, createdAtLocal }, llegada), llegada, staffId }
   if (conPromocion.length > 0) {
     // Mismo candado que la ruta online del catálogo: el reducer gatea POR
     // INTENT, igual que el resto (regla offline-first del repo).
@@ -1778,6 +2186,7 @@ async function applyAddItems(
       itemsWithKey,
       combos,
       soldAt,
+      precioMostrado,
       dejarHuella,
     })
   }
@@ -1803,17 +2212,28 @@ async function applyAddItems(
       // productos; agregarlo al reproducir dejaba «Por pagar» en una mesa ya cobrada (como Square: lo cobrado sin red manda). El
       // cargo viejo que esto conserva en una ronda durante un cobro queda como en develop (deuda conocida del cargo automático).
       // La réplica que no trae nada nuevo la reconoce el escritor, con la cuenta bloqueada (Codex r13).
+      { precioMostrado },
     )
   } catch (error) {
     // La cuenta se canceló o se juntó en otra (también entre la lectura de arriba y la transacción): hz:ad478f92:D2.
     const yaEstaba = await ackSiLaRondaYaEstaba(error, venueId, orderId, intent.id, items)
     if (yaEstaba) return yaEstaba
+    // S7: se juntó justo entre las dos: la segunda vuelta ya la lee juntada y sigue a sus productos.
+    if ((error as any)?.code === 'ORDER_CANCELLED_NO_EDIT') {
+      const ahora = await cuentaDelCobroODeLaRonda(venueId, intent, localRefMap)
+      if ('quedoEn' in ahora && ahora.quedoEn) return applyAddItems(venueId, staffId, intent, localRefMap, dejarHuella, deviceId)
+    }
     throw error
   }
   return {
     id: intent.id,
     status: 'ACKED',
-    result: { orderId, version: (updated as any).version ?? current.version + 1, total: Number((updated as any).total ?? 0) },
+    result: {
+      orderId,
+      version: (updated as any).version ?? current.version + 1,
+      total: Number((updated as any).total ?? 0),
+      priceChanges: updated.priceChanges ?? [],
+    },
   }
 }
 
@@ -2063,6 +2483,7 @@ async function aplicarRondaTardia(p: {
   itemsWithKey: any[]
   combos: any[]
   soldAt: Date
+  precioMostrado: { horaDeLaVenta: Date; llegada: Date; staffId: string }
   dejarHuella?: DejarHuella
 }): Promise<SyncIntentAck> {
   const { venueId, staffId, intent, original } = p
@@ -2123,6 +2544,7 @@ async function aplicarRondaTardia(p: {
     true,
     p.dejarHuella ? (tx, ronda) => p.dejarHuella!(tx, { ...ronda, cuentaOriginal: original.id }) : undefined,
     p.combos.length > 0 ? p.soldAt : undefined,
+    { precioMostrado: p.precioMostrado },
   )
   return {
     id: intent.id,
@@ -2135,6 +2557,7 @@ async function aplicarRondaTardia(p: {
         version: (updated as any).version ?? aparte.version + 1,
         total: Number((updated as any).total ?? 0),
       },
+      priceChanges: updated.priceChanges ?? [],
     },
   }
 }
@@ -2144,8 +2567,8 @@ async function aplicarRondaTardia(p: {
  * la ÚLTIMA de su cadena (lo que la mesera cobró incluye esa ronda; si ya quedó saldada, lo de más se marca como sobrepago ahí, nunca
  * vuelve a la cobrada). Si el cobro de esta llave ya está en una cuenta de la cadena (reintento), ésa: el destino no depende de lo que
  * pasó después (Codex r0 #2, r1 #2). Sin cadena, o de otro aparato, null: el cobro de hoy (S1).
- * Si mientras viajaba la caja reorganizó la cuenta aparte con internet (la separó o la juntó), el cobro se comporta como el de
- * cualquier cuenta hoy: cae en la cuenta que nombra (Codex r3: misma familia que una cuenta normal; ver la promesa).
+ * Si mientras viajaba la caja reorganizó la cuenta aparte con internet, el cobro se comporta como el de cualquier cuenta: si la separó,
+ * cae en la que nombra (Codex r3); si la juntó, `payCashOrder` lo lleva a donde quedaron sus productos (S7).
  */
 async function cuentaAparteDelCobroTardio(venueId: string, orderId: string, aparato: string, intentId: string): Promise<string | null> {
   const cuenta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { paymentStatus: true } })
@@ -2157,9 +2580,9 @@ async function cuentaAparteDelCobroTardio(venueId: string, orderId: string, apar
     select: { orderId: true },
   })
   if (pagoDeLaLlave && cadena.some(c => c.id === pagoDeLaLlave.orderId)) return pagoDeLaLlave.orderId
-  // Aunque esté anulada (Codex r3 #1: la caja la juntó con otra cuenta que ya traía su propio vínculo): es lo que hoy pasa con el
-  // cobro sin red de CUALQUIER cuenta que la caja anuló o juntó mientras viajaba (`reabrirSiRecibeDinero`, founder 3-oct, «como Square
-  // y Toast»): el dinero queda en la cuenta que el aparato cobró, con su aviso. Nunca vuelve a la cobrada.
+  // Aunque esté anulada: es lo que hoy pasa con el cobro sin red de CUALQUIER cuenta que la caja anuló mientras viajaba
+  // (`reabrirSiRecibeDinero`, founder 3-oct, «como Square y Toast»): el dinero queda en la cuenta que el aparato cobró, con su aviso. Si
+  // la juntó con otra que ya traía su propio vínculo (Codex r3 #1), sigue a sus productos (S7). Nunca vuelve a la cobrada.
   return cadena.at(-1)?.id ?? null
 }
 
@@ -2270,14 +2693,16 @@ async function applyPayCash(
       }
     shiftIdDeLaVenta = shift.id
   }
-  const cuentaPedida = await resolveOrderId(venueId, intent.payload, localRefMap)
-  // D7: si una ronda tardía de este aparato ya cayó en una cuenta aparte de esta cuenta cobrada, su cobro va con ella.
-  const cuentaAparte = cuentaPedida
-    ? await cuentaAparteDelCobroTardio(venueId, cuentaPedida, aparatoDeLaRonda(deviceId, staffId), intent.id)
-    : null
-  const orderId = cuentaAparte ?? cuentaPedida
+  const cuenta = await cuentaDelCobroODeLaRonda(venueId, intent, localRefMap)
+  if ('espera' in cuenta) return cuenta.espera
+  const cuentaPedida = cuenta.orderId
   const amountCents = Number(intent.payload.amountCents ?? NaN)
   const tipCents = Number(intent.payload.tipCents ?? 0)
+  // S7: si se juntó mientras viajaba, el dinero va a donde quedaron sus productos (un $0 no es dinero: como hoy).
+  const quedoEn = hayDineroQueSeGuarda(amountCents, tipCents) ? cuenta.quedoEn : null
+  const hoy = quedoEn?.id ?? cuentaPedida
+  // D7: si una ronda tardía de este aparato ya cayó en una cuenta aparte de esta cuenta cobrada, su cobro va con ella.
+  const orderId = (hoy && (await cuentaAparteDelCobroTardio(venueId, hoy, aparatoDeLaRonda(deviceId, staffId), intent.id))) ?? hoy
   const method = intent.payload.method as PayCashMethod | undefined
   if (method !== undefined && !MANUAL_PAY_METHODS.includes(method)) {
     return {
@@ -2425,6 +2850,7 @@ async function applyPayCash(
     tenderRevision: Number.isInteger(intent.payload.tenderRevision) ? (intent.payload.tenderRevision as number) : undefined,
     ...(cashRoundingCents != null ? { cashRoundingCents: cashRoundingCents as number } : {}),
     ...(cashRoundingMode != null ? { cashRoundingMode: cashRoundingMode as CashRoundingModeTS } : {}),
+    reviewRating: calificacionDelCobro(intent.payload.reviewRating),
     // La venta YA ocurrió: se honra su revisión aunque el catálogo haya cambiado
     // mientras el dispositivo estaba sin red.
     isOfflineReplay: true,
@@ -2438,21 +2864,32 @@ async function applyPayCash(
     ...(shiftIdDeLaVenta ? { shiftIdDeLaVenta } : {}),
     ...(terminalSerialNumber ? { terminalSerialNumber } : {}),
     ...(antesCents !== undefined ? { saldoEsperadoSinRed: { antesCents, deviceId: deviceId ?? null } } : {}),
+    loQueVio: {
+      saldoCents: antesCents,
+      // La versión es de la cuenta que pidió: con la de otra no se compara.
+      version:
+        orderId === cuentaPedida
+          ? enteroQueVio('PAY_CASH: versionVista', intent.payload.versionVista, { venueId, intentId: intent.id })
+          : undefined,
+      aparato: deviceId ?? null,
+    },
     ...marcaDeMesaAjena,
     ...propiedadDeMesa,
+    ...(quedoEn && cuentaPedida ? { cuentaPedida } : {}),
     ...(dejarHuella
       ? {
           dentroDeLaTx: (tx: Prisma.TransactionClient, cobro: { orderId: string; paymentId: string }) =>
-            dejarHuella(tx, cuentaAparte ? { ...cobro, cuentaOriginal: cuentaPedida } : cobro),
+            dejarHuella(tx, cobro.orderId === cuentaPedida ? cobro : { ...cobro, cuentaOriginal: cuentaPedida }),
         }
       : {}),
   })
-  return ackDelCobro(intent.id, cuentaAparte ? (cuentaPedida as string) : orderId, cuentaAparte, payment)
+  const dondeQuedo = payment.cuentaAparte?.orderId ?? orderId
+  return ackDelCobro(intent.id, cuentaPedida ?? orderId, dondeQuedo === cuentaPedida ? null : dondeQuedo, payment)
 }
 
 /**
  * El acuse de un cobro: la MISMA forma para el que se acaba de registrar y para el que ya estaba en la base (D20). `cuentaPedida` es la
- * cuenta que nombró el aparato; `cuentaAparte`, la de D7 cuando el cobro cayó ahí.
+ * cuenta que nombró el aparato; `cuentaAparte`, la de D7 o de S7 cuando el cobro cayó ahí.
  */
 function ackDelCobro(
   intentId: string,
@@ -2466,7 +2903,7 @@ function ackDelCobro(
     result: {
       // D7: el aparato conoce la cuenta que pidió; la aparte va nombrada y el saldo de abajo es el de ella.
       orderId: cuentaPedida,
-      ...(cuentaAparte ? { cuentaAparte: { orderId: cuentaAparte } } : {}),
+      ...(cuentaAparte ? { cuentaAparte: { orderId: cuentaAparte, orderNumber: payment.orderNumber } } : {}),
       paymentId: payment.paymentId,
       orderNumber: payment.orderNumber,
       digitalReceipt: payment.digitalReceipt ?? null,
@@ -2528,9 +2965,7 @@ async function applyOrderMutation(
       : { id: await resolveOrderId(venueId, intent.payload, localRefMap), choque: false }
   if (cuenta.choque) return invalid(intent, `${intent.type}: el id directo y el local nombran cuentas distintas`)
   const orderId = cuenta.id
-  if (!orderId) {
-    return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message: `${intent.type} requiere orderId/localOrderId` }
-  }
+  if (!orderId) return sinCuenta(venueId, intent, `${intent.type} requiere orderId/localOrderId`)
   // hz:95925cb6:D16 (Codex r2 #4): la cuenta ya es de quien pide el intent (el POST entró y se perdió la respuesta). No se escribe nada y
   // va ANTES de la propiedad: quien pasó su mesa a otra persona ya no es su dueña y la repetición chocaba con su propio cambio.
   if (intent.type === 'ASSIGN_ORDER') {
@@ -2546,7 +2981,8 @@ async function applyOrderMutation(
       return { id: intent.id, status: 'ACKED', result: { orderId, version: cuentaHoy.version } }
   }
   // El cargo revisa la mesa con la cuenta apartada, dentro de su recibo (`aplicarCargoConRecibo`, Codex r6 #2).
-  if (intent.type !== 'APPLY_SERVICE_CHARGE') await assertOwnership(venueId, staffId, orderId)
+  // También el descuento con recibo (`aplicarDescuentoConRecibo`, hz:a3cf9914:D23).
+  if (intent.type !== 'APPLY_SERVICE_CHARGE' && !llevaReciboPorToque(intent)) await assertOwnership(venueId, staffId, orderId)
   const p = intent.payload
 
   switch (intent.type) {
@@ -2572,6 +3008,10 @@ async function applyOrderMutation(
       }
       const discountId = typeof p.discountId === 'string' ? p.discountId : null
       if (!discountId) return invalid(intent, 'APPLY_DISCOUNT requiere discountId')
+      // hz:a3cf9914:D15: los renglones que la caja VEÍA al tocar «Aplicar» (id o `externalId` de lo enviado sin red). Opcional: una app
+      // vieja no lo manda y la cortesía queda como en línea. Mal formado ⇒ REJECTED (ignorarlo regalaría lo que otra caja agregó).
+      const base = baseDeLaCola(p.baseItemIds)
+      if (base === 'INVALIDO') return invalid(intent, 'APPLY_DISCOUNT: baseItemIds inválido')
       // D17 (hz:a3cf9914:D17): el vencimiento se mide a la hora en que la mesa lo dio, si es creíble (últimas 24 h); si no, a la LLEGADA
       // de la petición (Codex r1 #2: no al procesarla, que puede ser después de esperar un candado).
       const llegada = llegadaDeLaPeticion()
@@ -2581,16 +3021,53 @@ async function applyOrderMutation(
       // `requiredPermissionsForIntent`.
       // D4 (hz:f34960c5:D4): lo mismo para un % o fijo con «Requiere aprobación»: entra si la sesión que lo sube tiene
       // `tpv-orders:discount`; si no, 403 PERMISSION_DENIED ⇒ REJECTED visible (sin red no hay PIN). Una caída de base sigue en RETRY.
+      const puedeRegalar = authorizeIntent?.(intent, 'orders:comp') === true
+      const aprobacion = authorizeIntent?.(intent, 'tpv-orders:discount') === true ? {} : undefined
+      // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
+      const motivo = motivoDelDescuento(p.reason, p.reasonComment)
+      // 🔴 hz:a3cf9914:D23 · un registro por toque: la app que manda la lista de lo que veía mandó en su POST la llave de ESE toque (el id
+      // de este intent). Quien llega primero decide y guarda; el otro recibe lo mismo: ni revive lo que quitaron ni regala lo que llegó
+      // después. Un descuento que ya no existe no puede probar su recibo (RETRY para siempre): se rechaza antes de apartar nada, salvo
+      // que ese toque ya haya entrado.
+      if (base) {
+        if (!(await prisma.discount.findFirst({ where: { id: discountId, venueId }, select: { id: true } })))
+          return (
+            (await ackDelToqueYaHecho(venueId, deviceId, intent)) ?? {
+              id: intent.id,
+              status: 'REJECTED',
+              errorCode: 'BUSINESS_RULE',
+              message: 'Descuento no encontrado',
+            }
+          )
+        const { aplicarDescuentoConRecibo } = await import('./descuentoConRecibo.mobile.service')
+        const reply = await aplicarDescuentoConRecibo({
+          venueId,
+          orderId,
+          discountId,
+          staffId,
+          operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
+          puedeRegalar,
+          aprobacion,
+          motivo,
+          opciones: { enLaCola: true, horaDelToque, baseDeLaCola: base },
+          cola: { soloSusMesas: await soloPuedeTocarSusMesas(venueId, staffId) },
+        })
+        // 🔴 Un «no» se dice siempre, también el que contestó su POST y cuya respuesta se perdió: en línea el mesero lo habría leído. Lo
+        // único que es «hecho» sin escribir es que no quedaba nada pendiente, y eso ya lo decidió la cola con la cuenta apartada. Aquí no
+        // se vuelve a juzgar nada: hacerlo con lecturas sueltas mezclaba dos momentos de la cuenta (Codex r4 #1, r5 #1 y #3, r6 #2 y #3).
+        const noAplicado = ackDelReciboNoAplicado(intent, reply)
+        if (noAplicado && noAplicado.errorCode !== DESCUENTO_SIN_PENDIENTE) return noAplicado
+        break
+      }
       try {
         await orderMobileService.applyOrderDiscount(
           venueId,
           orderId,
           discountId,
           staffId,
-          authorizeIntent?.(intent, 'orders:comp') === true,
-          authorizeIntent?.(intent, 'tpv-orders:discount') === true ? {} : undefined,
-          // Encargo f998c8: el motivo viaja en el payload (opcional; uno viejo no lo trae y entra «Sin motivo», nunca REJECTED).
-          motivoDelDescuento(p.reason, p.reasonComment),
+          puedeRegalar,
+          aprobacion,
+          motivo,
           // D19 (encargo 01765a): la mesa ya dio el descuento sin red; si el tope se llenó mientras tanto, no se rechaza (el uso cuenta).
           { enLaCola: true, horaDelToque },
         )
@@ -2600,8 +3077,7 @@ async function applyOrderMutation(
         // 🔴 hz:a3cf9914:D18 (publicación, apps viejas #2): al reproducirse no había nada que descontar (un % sobre puros combos). Es un
         // desenlace, no un error: el servicio ya deshizo su transacción (sin fila ni uso) y la app relee la cuenta con el ACK. REJECTED
         // trababa «Pagar» en ANDROID 2.25.32+, WINDOWS 2.25.39+ e iOS 1.15.12. En línea sigue el 400 con su texto.
-        const code = (error as { code?: unknown })?.code
-        if (code !== DESCUENTO_YA_APLICADO && code !== 'DESCUENTO_SIN_IMPORTE') throw error
+        if (!DESCUENTO_QUE_YA_ESTA.has(String((error as { code?: unknown })?.code))) throw error
       }
       break
     }
@@ -2727,6 +3203,11 @@ async function applyClearTable(
   if (!tableId) return invalid(intent, 'CLEAR_TABLE requiere tableId')
 
   const suCuenta = await cuentaQueQuisoSoltar(venueId, intent.payload, localRefMap)
+  // 9-j.2: la cuenta que nombra iba a nacer de una separación que se rechazó: no hay nada suyo que liberar, y la mesa sigue con la original.
+  if (!suCuenta && (await esLlaveCerrada(venueId, intent.payload.localOrderId || intent.payload.orderId))) {
+    logger.info(`🪑 [POS SYNC] CLEAR_TABLE ${intent.id}: la cuenta separada que nombra no se pudo crear — sin cambios`)
+    return { id: intent.id, status: 'ACKED', result: { tableId, mesaSinCambios: true } }
+  }
   // naf9f31c: ¿la cuenta que nombra es de la sucursal? Si sí, sólo se libera la mesa si sigue en ella (se vuelve a comprobar
   // bajo el candado al liberar, Codex r1 #1). Si no es de nadie, como hoy.
   const cuentaConocida = suCuenta ? await cuentaDeLaSucursal(venueId, suCuenta) : null
@@ -2880,6 +3361,27 @@ async function cuentaAparteDelAparatoSaldada(venueId: string, tableId: string, d
   return (await nadaSuyoQueLiberar(venueId, tableId, nota.entityId)) ? nota.entityId : null
 }
 
+/** Lo que pedía el toque ya es cierto (o no había nada que rebajar) y no se escribió nada: la cola lo contesta hecho, sin «por revisar». */
+const DESCUENTO_QUE_YA_ESTA: ReadonlySet<string> = new Set([DESCUENTO_YA_APLICADO, 'DESCUENTO_SIN_IMPORTE'])
+
+/** Tope de renglones de `baseItemIds` (una cuenta real trae decenas; esto sólo acota un payload hostil). */
+export const TOPE_BASE_DE_LA_COLA = 500
+
+/**
+ * hz:a3cf9914:D15: `baseItemIds` del intent `APPLY_DISCOUNT` = los renglones que la caja veía al aplicar la cortesía sin red, cada uno
+ * con su id del SERVIDOR o, si lo envió sin red, con su llave EXACTA de renglón: `sync:<ronda>:<n>`, y la de cada pieza de un combo,
+ * `sync:<ronda>:<n>:g:<grupo>` (la que ya estampa la tablet; `sync:<ronda>:<n>` a secas no nombra sus piezas: Codex r5 #2). Ausente o
+ * null ⇒ sin lista (como hoy). Presente pero mal formado (no lista, un renglón vacío o que no es texto, más del tope) ⇒ `'INVALIDO'`.
+ * `[]` vale: la caja no veía nada.
+ */
+export function baseDeLaCola(raw: unknown): string[] | null | 'INVALIDO' {
+  if (raw === undefined || raw === null) return null
+  // Codex r1 #1: una lista VACÍA vale (la caja no veía productos ⇒ la cortesía no regala nada), distinta de «sin lista».
+  if (!Array.isArray(raw) || raw.length > TOPE_BASE_DE_LA_COLA) return 'INVALIDO'
+  if (!raw.every(x => typeof x === 'string' && x.trim().length > 0 && x.length <= 256)) return 'INVALIDO'
+  return [...new Set(raw as string[])]
+}
+
 /**
  * Resuelve items del cheque cuando el cliente estaba offline.
  *
@@ -2895,23 +3397,10 @@ async function cuentaAparteDelAparatoSaldada(venueId: string, tableId: string, d
  * partido a medias cobra de menos a un cliente y de más al otro, y el mesero
  * no tiene forma de notarlo. Mejor un rechazo visible en cuarentena.
  */
-async function resolveItemIds(orderId: string, refs: unknown): Promise<{ ids: string[]; missing: number } | null> {
-  if (!Array.isArray(refs) || refs.length === 0) return null
-
-  const directIds: string[] = []
-  const externalIds: string[] = []
-  for (const raw of refs) {
-    if (typeof raw === 'string') {
-      directIds.push(raw) // forma corta: itemRefs: ["id1", "id2"]
-      continue
-    }
-    if (raw && typeof raw === 'object') {
-      const r = raw as Record<string, unknown>
-      if (typeof r.id === 'string' && r.id.length > 0) directIds.push(r.id)
-      else if (typeof r.externalId === 'string' && r.externalId.length > 0) externalIds.push(r.externalId)
-    }
-  }
-  if (directIds.length === 0 && externalIds.length === 0) return null
+async function resolveItemIds(orderId: string, refs: unknown): Promise<{ ids: string[]; sinResolver: number } | null> {
+  const leidas = leerReferencias(refs)
+  if (!leidas) return null
+  const { directIds, externalIds } = leidas
 
   const rows = await prisma.orderItem.findMany({
     where: {
@@ -2921,14 +3410,15 @@ async function resolveItemIds(orderId: string, refs: unknown): Promise<{ ids: st
     select: { id: true },
   })
   const ids = [...new Set(rows.map(r => r.id))]
-  return { ids, missing: directIds.length + externalIds.length - ids.length }
+  return { ids, sinResolver: directIds.length + externalIds.length - ids.length }
 }
 
 /**
  * SPLIT_ORDER — payload: {
  *   orderId | localOrderId,                              // cheque origen
  *   itemRefs: [{ id? } | { externalId? } | "itemId"],    // qué se separa
- *   newLocalOrderId?                                     // id local del cheque nuevo
+ *   newLocalOrderId?,                                    // id local del cheque nuevo
+ *   rechazarSiCobraLaTerminal?: true                     // con la terminal cobrándola se rechaza, no espera (`esperaAlCobroDeLaTerminal`)
  * }
  *
  * Delega en el MISMO splitOrderItems que la ruta online, así que hereda sus
@@ -2938,47 +3428,42 @@ async function resolveItemIds(orderId: string, refs: unknown): Promise<{ ids: st
  * El id del cheque NUEVO se mapea a newLocalOrderId: así un PAY_CASH posterior
  * sobre el cheque separado resuelve sin que el dispositivo haya visto jamás el
  * id real (mismo mecanismo que OPEN_TABLE).
+ *
+ * hz:cf2c4372:D4: con `newLocalOrderId` (la llave) hay UN desenlace: si ya se separó con ella se contesta con eso, antes de mirar la mesa,
+ * que pudo cambiar después; si no, la separación deja su huella y su rechazo cierra la reserva en su misma transacción. Sin llave, como
+ * siempre.
  */
 async function applySplitOrder(
   venueId: string,
   staffId: string,
   intent: SyncIntentInput,
   localRefMap: Map<string, string>,
+  cerrarRechazo: CerrarRechazo,
+  dejarHuella?: DejarHuella,
 ): Promise<SyncIntentAck> {
+  const { itemRefs } = intent.payload
+  const llave = leerLlaveDeSeparar(intent.payload.newLocalOrderId)
+  const hecha = llave ? await separacionYaHecha(prisma, venueId, llave, itemRefs) : null
+  if (hecha && !hecha.esLaMisma) throw llaveConOtrosProductos(hecha.resultado.created.id)
+  if (hecha) return ackDeSeparar(intent.id, hecha.resultado, llave, localRefMap)
+
   await assertTableService(venueId)
   const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
-  if (!orderId) return invalid(intent, 'SPLIT_ORDER requiere orderId/localOrderId')
+  if (!orderId) return sinCuenta(venueId, intent, 'SPLIT_ORDER requiere orderId/localOrderId')
   await assertOwnership(venueId, staffId, orderId)
 
-  const resolved = await resolveItemIds(orderId, intent.payload.itemRefs)
+  // Con llave, un renglón que ya no está en la cuenta también se resuelve: quizá se lo llevó la llamada directa de este mismo toque.
+  const resolved = llave
+    ? await renglonesDelNegocio(prisma, venueId, itemRefs, fila => fila.orderId === orderId)
+    : await resolveItemIds(orderId, itemRefs)
   if (!resolved) return invalid(intent, 'SPLIT_ORDER requiere itemRefs')
-  if (resolved.missing > 0 || resolved.ids.length === 0) {
-    return {
-      id: intent.id,
-      status: 'REJECTED',
-      errorCode: 'ITEMS_NOT_RESOLVED',
-      message:
-        'No se pudieron identificar todos los productos a separar (pudieron eliminarse o moverse). ' +
-        'Revisa la cuenta y vuelve a separarla manualmente.',
-    }
-  }
+  if (resolved.sinResolver > 0 || resolved.ids.length === 0) throw itemsSinResolver()
 
-  const newLocalOrderId = typeof intent.payload.newLocalOrderId === 'string' ? intent.payload.newLocalOrderId : null
-  const result = await orderMobileService.splitOrderItems(venueId, orderId, resolved.ids, staffId)
-  if (newLocalOrderId) localRefMap.set(newLocalOrderId, result.created.id)
-
-  return {
-    id: intent.id,
-    status: 'ACKED',
-    result: {
-      orderId,
-      sourceVersion: result.source.version,
-      createdOrderId: result.created.id,
-      createdOrderNumber: result.created.orderNumber,
-      createdVersion: result.created.version,
-      ...(newLocalOrderId ? { newLocalOrderId } : {}),
-    },
-  }
+  const opciones: [orderMobileService.OpcionesDeSeparar?] = llave
+    ? [{ newLocalOrderId: llave, dejarHuella, cola: { reserva: intent.id, cerrarRechazo } }]
+    : []
+  const result = await orderMobileService.splitOrderItems(venueId, orderId, resolved.ids, staffId, ...opciones)
+  return ackDeSeparar(intent.id, result, llave, localRefMap)
 }
 
 /**
@@ -3005,7 +3490,7 @@ async function applySplitBySeat(
 ): Promise<SyncIntentAck> {
   await assertTableService(venueId)
   const orderId = await resolveOrderId(venueId, intent.payload, localRefMap)
-  if (!orderId) return invalid(intent, 'SPLIT_BY_SEAT requiere orderId/localOrderId')
+  if (!orderId) return sinCuenta(venueId, intent, 'SPLIT_BY_SEAT requiere orderId/localOrderId')
   await assertOwnership(venueId, staffId, orderId)
 
   const seatMapRaw = intent.payload.seatLocalOrderIds
@@ -3038,6 +3523,7 @@ async function applySplitBySeat(
  *   sourceOrderId | sourceLocalOrderId,        // cheque ORIGEN (se absorbe)
  *   porCuenta?,                                // true: el POS nuevo une cuenta por cuenta (fichas de barra)
  *   esperado?: { destino: { tableId }, origenes: [{ orderId | id local del origen, tableId }] }, // Ola 4 (409 ORDER_MOVED)
+ *   deshacerSeparacion?: true,                 // «Deshacer separación» de esa pareja (T-S); otra cosa ⇒ REJECTED INVALID_PAYLOAD
  * }
  *
  * Ambos lados aceptan id local porque offline se pueden fusionar dos cheques
@@ -3062,7 +3548,7 @@ async function applyMergeOrders(
   const targetOrderId = destino.id
   const sourceOrderId = origen.id
   if (!targetOrderId || !sourceOrderId) {
-    return invalid(intent, 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)')
+    return sinCuenta(venueId, intent, 'MERGE_ORDERS requiere el cheque destino y el origen (orderId/localOrderId)')
   }
   // Ola 4/5: `esperado` (dónde los vio el POS). Su origen se traduce igual (id del servidor o local) y debe ser la MISMA cuenta que el
   // origen; mal formado u otra cuenta ⇒ REJECTED INVALID_PAYLOAD. ORDER_MOVED también es definitivo.
@@ -3100,7 +3586,7 @@ async function applyMergeOrders(
     orderId: targetOrderId,
     sourceOrderId,
     staffId,
-    unir: { porCuenta: p.porCuenta === true, esperado },
+    unir: { porCuenta: p.porCuenta === true, esperado, deshacerSeparacion: leerDeshacerSeparacion(p.deshacerSeparacion) },
     operation: { version: 1, id: llaveDelIntent(intent.id), deviceId: aparatoDeLaLlave(deviceId) },
     cola: { soloSusMesas: await soloPuedeTocarSusMesas(venueId, staffId) },
   })
@@ -3118,9 +3604,10 @@ async function ackDeUnion(venueId: string, intent: SyncIntentInput, orderId: str
  * hz:b7db38c8:D1 (Codex r3 #4): la unión entró por su POST, se perdió la respuesta y la cola la reenvía con otra persona en sesión o
  * sin el permiso de hoy. Rechazarla decía «1 operación necesita revisión» de algo que sí pasó. Si el recibo de ESE toque, del mismo
  * aparato, dice APLICADA, se contesta con él: no une nada. Sin recibo aplicado, null: el rechazo de siempre.
+ * hz:a3cf9914:D23: igual con un descuento del catálogo que ya entró: no se aplica otra vez.
  */
-async function ackDeLaUnionYaHecha(venueId: string, deviceId: string, intent: SyncIntentInput): Promise<SyncIntentAck | null> {
-  if (intent.type !== 'MERGE_ORDERS') return null
+async function ackDelToqueYaHecho(venueId: string, deviceId: string, intent: SyncIntentInput): Promise<SyncIntentAck | null> {
+  if (intent.type !== 'MERGE_ORDERS' && intent.type !== 'APPLY_DISCOUNT') return null
   const { envelopeSchema, HTTP_PREFIX } = await import('./http-operation.mobile.service')
   const recibo = await prisma.posSyncIntent.findUnique({
     where: { venueId_idempotencyKey: { venueId, idempotencyKey: HTTP_PREFIX + llaveDelIntent(intent.id) } },
@@ -3128,13 +3615,48 @@ async function ackDeLaUnionYaHecha(venueId: string, deviceId: string, intent: Sy
   })
   if (recibo?.deviceId !== aparatoDeLaLlave(deviceId)) return null
   const sobre = envelopeSchema.safeParse(recibo.resultJson)
-  if (!sobre.success || sobre.data.action !== 'mergeOrders' || sobre.data.outcome !== 'APPLIED') return null
-  const { orderId, sourceOrderId } = sobre.data.request.refs
-  return ackDeUnion(venueId, intent, orderId, sourceOrderId)
+  if (!sobre.success || sobre.data.outcome !== 'APPLIED') return null
+  if (intent.type === 'MERGE_ORDERS' && sobre.data.action === 'mergeOrders')
+    return ackDeUnion(venueId, intent, sobre.data.request.refs.orderId, sobre.data.request.refs.sourceOrderId)
+  if (intent.type === 'APPLY_DISCOUNT' && sobre.data.action === 'applyOrderDiscount') {
+    const { orderId } = sobre.data.request.refs
+    const cuenta = await prisma.order.findFirst({ where: { id: orderId, venueId }, select: { version: true } })
+    return { id: intent.id, status: 'ACKED', result: { orderId, version: cuenta?.version ?? undefined } }
+  }
+  return null
+}
+
+/**
+ * Lo que YA pasó, para quien hoy no puede reproducirlo (otra persona o sin permiso): la unión y el descuento del catálogo por su recibo,
+ * la separación por su llave.
+ */
+async function ackDeLoYaHecho(
+  venueId: string,
+  deviceId: string,
+  intent: SyncIntentInput,
+  localRefMap: Map<string, string>,
+): Promise<SyncIntentAck | null> {
+  const llave = llaveDeLaCola(intent)
+  if (!llave) return ackDelToqueYaHecho(venueId, deviceId, intent)
+  const hecha = await separacionYaHecha(prisma, venueId, llave, intent.payload.itemRefs)
+  return hecha?.esLaMisma ? ackDeSeparar(intent.id, hecha.resultado, llave, localRefMap) : null
 }
 
 function invalid(intent: SyncIntentInput, message: string): SyncIntentAck {
   return { id: intent.id, status: 'REJECTED', errorCode: 'INVALID_PAYLOAD', message }
+}
+
+/** ¿Es la llave de una separación que se rechazó? Esa cuenta nunca nació. */
+async function esLlaveCerrada(venueId: string, llave: unknown): Promise<boolean> {
+  const desenlace = typeof llave === 'string' && llave ? await desenlaceDeLaLlave(prisma, venueId, llave) : null
+  return !!desenlace && 'cerrada' in desenlace
+}
+
+/** La operación no encontró su cuenta: si iba a nacer de una separación rechazada, dice qué revisar. */
+async function sinCuenta(venueId: string, intent: SyncIntentInput, message: string): Promise<SyncIntentAck> {
+  const { localOrderId, sourceLocalOrderId } = intent.payload
+  const cerrada = (await esLlaveCerrada(venueId, localOrderId)) || (await esLlaveCerrada(venueId, sourceLocalOrderId))
+  return invalid(intent, cerrada ? 'La cuenta separada no se pudo crear. Revisa la cuenta original.' : message)
 }
 
 /**
@@ -3162,7 +3684,7 @@ async function applyKdsTicketMark(venueId: string, intent: SyncIntentInput): Pro
       stationId: typeof p.stationId === 'string' && p.stationId ? p.stationId : null,
       action,
       label: typeof p.label === 'string' ? p.label : null,
-      at: horaDeLaMarca(intent),
+      at: horaDelToque(intent.createdAtLocal) ?? llegadaDeLaPeticion(),
     })
     return { id: intent.id, status: 'ACKED', result: { sourceKey, action } }
   } catch (error: any) {
@@ -3173,20 +3695,13 @@ async function applyKdsTicketMark(venueId: string, intent: SyncIntentInput): Pro
   }
 }
 
-/** El reloj del aparato es informativo: se usa sólo si es razonable (no futuro, no más de 24 h atrás). */
-function horaDeLaMarca(intent: SyncIntentInput): Date {
-  const ahora = Date.now()
-  const t = typeof intent.createdAtLocal === 'number' ? intent.createdAtLocal : Number.NaN
-  return Number.isFinite(t) && t <= ahora && t >= ahora - 24 * 60 * 60 * 1000 ? new Date(t) : new Date(ahora)
-}
-
 // ─── Estado de sync (dashboard/MCP) ─────────────────────────────────────────
 
 /** Últimos intents procesados del venue — visibilidad de replays y rechazos. */
 export async function getRecentIntents(venueId: string, limit = 50) {
   return prisma.posSyncIntent.findMany({
     // Ni las operaciones HTTP ni el cierre de un cobro con saldo (hz:a029cb6b:D26) son ventas de la cola sin red.
-    where: { venueId, type: { notIn: ['HTTP_OP_V1', TIPO_CIERRE_DE_LLAVE] } },
+    where: { venueId, type: { notIn: ['HTTP_OP_V1', TIPO_CIERRE_DE_LLAVE, TIPO_ESPERA_DE_COCINA] } },
     orderBy: { createdAt: 'desc' },
     take: Math.min(limit, 200),
     select: {

@@ -50,4 +50,16 @@ describe('Unir del POS: porCuenta', () => {
     expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, code: 'INVALID_PAYLOAD' }))
     expect(mergeMock).not.toHaveBeenCalled()
   })
+
+  // «Deshacer separación» (hz:cf2c4372:D4): sólo `true`; otra cosa nunca se vuelve un «Juntar» que nadie pidió.
+  it('con deshacerSeparacion: true ⇒ la fusión lo recibe', async () => {
+    await mergeOrders(req({ sourceOrderId: 'origen', deshacerSeparacion: true }), res(), next)
+    expect(mergeMock).toHaveBeenCalledWith('venue-1', 'destino', 'origen', 's', { porCuenta: false, deshacerSeparacion: true })
+  })
+
+  it.each([['true'], [false], [null], [1]])('con deshacerSeparacion: %p ⇒ 400 INVALID_PAYLOAD y no une', async deshacerSeparacion => {
+    await mergeOrders(req({ sourceOrderId: 'origen', deshacerSeparacion }), res(), next)
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 400, code: 'INVALID_PAYLOAD' }))
+    expect(mergeMock).not.toHaveBeenCalled()
+  })
 })

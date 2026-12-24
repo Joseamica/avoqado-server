@@ -68,7 +68,8 @@ describe('Fase 5 · deshacer el check-in', () => {
   })
 
   it('🔴 NO deshace si la orden del check-in ya se cobró', async () => {
-    tx.order.findMany.mockResolvedValue([{ id: 'ord-1', payments: [{ id: 'pay-1', status: 'COMPLETED' }] }])
+    const suya = { id: 'ord-1', items: [], payments: [{ id: 'pay-1', status: 'COMPLETED' }] }
+    tx.order.findMany.mockImplementation(async ({ where }: any) => (where.items ? [] : [suya]))
     const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
 
     await expect(undoCheckIn(tx, cmd())).rejects.toThrow(/cobr/i)
@@ -87,6 +88,14 @@ describe('Fase 5 · deshacer el check-in', () => {
     )
     const log = tx.reservation.updateMany.mock.calls[0][0].data.statusLog
     expect(log[log.length - 1]).toEqual(expect.objectContaining({ reason: 'se tocó el nombre equivocado' }))
+  })
+
+  it('sin motivo, el historial de la reserva dice que se deshizo la llegada (no sólo «Confirmada» otra vez)', async () => {
+    const { undoCheckIn } = await import('@/services/reservation/checkIn.service')
+
+    await undoCheckIn(tx, cmd())
+
+    expect(tx.reservation.updateMany.mock.calls[0][0].data.statusLog.at(-1)).toMatchObject({ reason: 'Se deshizo la llegada' })
   })
 
   it('🔴 repetirlo no truena: ya estaba deshecho', async () => {
@@ -128,7 +137,7 @@ describe('Fase 5 · deshacer el check-in', () => {
 
     expect(err).toBeInstanceOf(ConflictError)
     expect(err.code).toBe(CHECK_IN_UNDO_NOT_APPLICABLE)
-    expect(err.message).toBe('Esta llegada corrigió un “No asistió”; no se puede deshacer el check-in.')
+    expect(err.message).toBe('Esta llegada corrigió un “No se presentó”: no se puede deshacer.')
     expect(tx.reservationNoShowCorrection.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { reservationId: 'res-1' } }))
     expect(tx.reservation.updateMany).not.toHaveBeenCalled()
     expect(tx.activityLog.create).not.toHaveBeenCalled()

@@ -101,6 +101,8 @@ import type { CartItemInput } from '@/services/online-ordering/quote.service'
 import { soltarSalidas } from '@/services/online-ordering/salida/soltarSalidas'
 import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
 import { prepararYaMismo } from '@/services/online-ordering/transitions.service'
+import { formatInTimeZone } from 'date-fns-tz'
+import { es } from 'date-fns/locale'
 import { ADMITE_SALIDAS, H, TZ, a, mundoDeSalida } from './salida.mundo'
 
 jest.setTimeout(120_000)
@@ -460,15 +462,15 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
 
   describe('lo que dicen el papel y la pantalla', () => {
     it.each<[string, (sesion: Sesion, orderId: string) => Promise<unknown>, Date, string, string]>([
-      ['le cancelaron la clase', s => cancelClassSession(m.venueId, s.id), a('08:45'), CANCELADA, '09:00'],
+      ['le cancelaron la clase', s => cancelClassSession(m.venueId, s.id), a('08:45'), CANCELADA, 'de las 09:00'],
       [
         'su clase quedó con la barra cerrada',
         s => mover(s, a('22:00')),
         a('07:00', 1),
         'Su clase termina con la barra cerrada: confirma antes de preparar',
-        '23:00',
+        `del ${formatInTimeZone(a('22:00'), TZ, 'EEEE d', { locale: es })} a las 23:00`, // sale al abrir, al otro día
       ],
-      ['le devolvieron una parte', (_s, orderId) => devolver(orderId, CIEN / 2), a('08:45'), CON_DEVOLUCION, '09:00'],
+      ['le devolvieron una parte', (_s, orderId) => devolver(orderId, CIEN / 2), a('08:45'), CON_DEVOLUCION, 'de las 09:00'],
     ])('🔴 %s: el aviso va delante de la nota de ella, y en su cuenta no se guarda', async (_caso, pasa, hora, aviso, salida) => {
       const sesion = await clase(a('08:00'))
       const orderId = await esperando(sesion)
@@ -479,7 +481,7 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
         needsPrint: false,
       })
       await pasada(hora)
-      const delante = `${aviso} · Para la salida de las ${salida}`
+      const delante = `${aviso} · Para la salida ${salida}`
       expect(await papel(hora)).toEqual([orderId])
       expect(await enLasCajas(orderId, hora)).toEqual([`${delante} · Sin nuez`, true])
       expect(await enLaPantalla(orderId)).toEqual([{ Shake: `${delante} · Sin hielo` }])
@@ -506,6 +508,9 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
       expect(await enLaPantalla(yaMismo)).toEqual([{ Shake: 'Sin hielo' }])
       expect(await enLasCajas(aSuHora, a('08:45'))).toEqual(['Para la salida de las 10:00 · Sin nuez', true])
       expect(await enLaPantalla(aSuHora)).toEqual([{ Shake: 'Para la salida de las 10:00 · Sin hielo' }])
+      // El historial de cocina mide desde que se soltó, no desde que se cobró (hz:nube0000:na45839e).
+      const { sentAt } = await prisma.kdsOrder.findFirstOrThrow({ where: { orderId: aSuHora } })
+      expect(sentAt).toEqual((await pedidoDe(aSuHora)).arrivedAt)
     })
 
     it('dos estaciones: el primer renglón de cada comanda; los demás, como los pidió', async () => {
@@ -611,7 +616,7 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
         })) {
           mockCrudas.length = mockOperaciones.length = 0
           await lee()
-          cuantas[quien] = [/WITH RECURSIVE cadena/, /"conDevolucion"/].map(q => mockCrudas.filter(s => q.test(s)).length)
+          cuantas[quien] = [/WITH RECURSIVE cadena/, /"ultimaDevolucion"/].map(q => mockCrudas.filter(s => q.test(s)).length)
           enTotal[quien] = mockOperaciones.length
         }
         return { cuantas, enTotal }
@@ -621,7 +626,7 @@ describe('Shake al salir: el papel, la cocina y sus avisos (integración, base r
       await asentar() // lo que corre tras aceptarlo no cuenta aquí
       expect(await leidas(deHoy)).toEqual({
         cuantas: todas([0, 0]),
-        enTotal: { lista: 11, conSalidas: 12, detalle: 1, bandeja: 9, cocina: 12, reclamo: 2 },
+        enTotal: { lista: 11, conSalidas: 12, detalle: 1, bandeja: 9, cocina: 14, reclamo: 2 },
       })
       const [orderId] = [await esperando(), await esperando()]
       await pasada(a('08:45'))

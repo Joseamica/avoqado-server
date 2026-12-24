@@ -216,7 +216,7 @@ const recordPaymentBodyFields = z.object({
   // D7 (encargo a25cd7): cuántos ms pasaron, con el reloj del aparato, desde que se abrió el intento de tarjeta; lo manda la
   // recuperación de la libreta de la TPV (el «Aprobado» que se registra tarde). Sólo decide el aviso de Pago rápido
   // `LATE_CARD_RECORDED`. Sin declararlo, `validateRequest` lo borraría. El dinero ya se cobró: un valor ilegible se descarta
-  // (no hay aviso), nunca un 400.
+  // (no hay aviso), nunca un 400. La hora de la comanda (hz:nube0000:na45839e) la lee antes `cajaDelCobroDelCuerpo`, sin validar.
   edadDelIntentoMs: z.number().int().nonnegative().max(31_536_000_000).nullish().catch(undefined),
   // Detalle legible del cobro declarado a mano ("Tarjeta (terminal externa)").
   // nullable() NO es cosmético: iOS manda `externalSource: null` explícito en los
@@ -377,6 +377,9 @@ const recordPaymentBodyFields = z.object({
   // correlation key's length. (idempotencyKey above KEEPS min(8): we generate
   // it and its length protects the double-charge dedup.)
   terminalPaymentRequestId: z.string().min(1).max(64).optional(),
+  // S11: la versión de la cuenta que leyó la terminal antes de cobrar. La revisa el servicio (`enteroQueVio`): el dinero ya se cobró y una
+  // mal formada se ignora, nunca lo rechaza.
+  versionVista: z.unknown().optional(),
 })
 
 /**

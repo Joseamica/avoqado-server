@@ -11,11 +11,12 @@
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
-import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento } from './reglasDeDescuento'
+import { CAMBIO_CRUZADO, dondeEscribir, esCambioCruzado, validarCambioDeDescuento, valorAlEditar } from './reglasDeDescuento'
 import logger from '@/config/logger'
 import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client'
 import { logAction } from './activity-log.service'
 import { esCompatibleConLigas } from './paymentLinkDiscount'
+import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -318,13 +319,16 @@ export async function getDiscountById(venueId: string, discountId: string) {
     throw new NotFoundError('El descuento no existe')
   }
 
-  // Uso: dos conteos acotados (nunca se cargan filas). `pos` = todo lo que no vino de una liga de pago. hz:b0c28cec:D17 v2: sin las
+  // Uso: un agregado acotado (nunca se cargan filas). `pos` = todo lo que no vino de una liga de pago. hz:b0c28cec:D17 v2: sin las
   // cuentas anuladas o borradas (no se usó el descuento), como el reporte «Descuentos» y el tope por clienta.
-  const vivas = { notIn: ['CANCELLED', 'DELETED'] as OrderStatus[] }
-  const [total, ligasPagadas] = await Promise.all([
-    prisma.orderDiscount.count({ where: { discountId, order: { venueId, status: vivas } } }),
-    prisma.orderDiscount.count({ where: { discountId, order: { venueId, status: vivas, source: 'PAYMENT_LINK' } } }),
-  ])
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una cuenta separada en dos es UN uso, no dos.
+  const [uso] = await prisma.$queryRaw<Array<{ total: number; ligasPagadas: number }>>`
+    SELECT ${cuantasAplicaciones()} AS total, ${cuantasAplicaciones(Prisma.sql`o.source::text = 'PAYMENT_LINK'`)} AS "ligasPagadas"
+    FROM "OrderDiscount" od
+    JOIN "Order" o ON o.id = od."orderId"
+    WHERE od."discountId" = ${discountId} AND o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA}`
+  const { total, ligasPagadas } = uso
 
   return {
     ...discount,
@@ -492,6 +496,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
   // Validate value based on type
   const type = data.type ?? existing.type
   const value = data.value ?? Number(existing.value)
+  const valor = valorAlEditar(existing.type, data)
 
   if (type === 'PERCENTAGE') {
     if (value < 0 || value > 100) {
@@ -511,7 +516,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
           ...(data.name !== undefined && { name: data.name }),
           ...(data.description !== undefined && { description: data.description }),
           ...(data.type !== undefined && { type: data.type }),
-          ...(data.value !== undefined && { value: data.value }),
+          ...(valor !== undefined && { value: valor }),
           ...(data.scope !== undefined && { scope: data.scope }),
           ...(data.targetItemIds !== undefined && { targetItemIds: data.targetItemIds }),
           ...(data.targetCategoryIds !== undefined && { targetCategoryIds: data.targetCategoryIds }),
@@ -719,23 +724,29 @@ export async function getDiscountStats(venueId: string): Promise<DiscountStatsRe
   // fila COMP y ya cuenta). Mismo regalo, dos cifras: lo regalado en Mesas se suma al ahorro. Los canjes siguen siendo filas
   // (acciones): una fila COMP puede llevar uno o varios renglones y Mesas no deja fila, así que no hay una unidad común (Codex p2 #2).
   const cortesiaEnCero = { isCortesia: true, total: 0, discountAmount: { gt: 0 } } satisfies Prisma.OrderItemWhereInput
-  const [totalDiscounts, activeDiscounts, automaticDiscounts, totales, top, regaladoEnMesas] = await Promise.all([
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Los canjes cuentan aplicaciones (una cuenta separada en dos es UNO) y el ahorro suma sus partes.
+  const [totalDiscounts, activeDiscounts, automaticDiscounts, [totales], top, regaladoEnMesas] = await Promise.all([
     prisma.discount.count({ where: { venueId } }),
     prisma.discount.count({ where: { venueId, active: true } }),
     prisma.discount.count({ where: { venueId, isAutomatic: true, active: true } }),
-    prisma.orderDiscount.aggregate({ where: vivas, _count: { _all: true }, _sum: { amount: true } }),
-    prisma.orderDiscount.groupBy({
-      by: ['discountId'],
-      where: { ...vivas, discountId: { not: null } },
-      _count: { _all: true },
-      _sum: { amount: true },
-      orderBy: [{ _count: { discountId: 'desc' } }, { discountId: 'asc' }],
-      take: 5,
-    }),
+    prisma.$queryRaw<Array<{ canjes: number; ahorro: Prisma.Decimal | null }>>`
+      SELECT ${cuantasAplicaciones()} AS canjes, SUM(od.amount) AS ahorro
+      FROM "OrderDiscount" od
+      JOIN "Order" o ON o.id = od."orderId"
+      WHERE o."venueId" = ${venueId} AND ${PARTE_QUE_CUENTA}`,
+    prisma.$queryRaw<Array<{ discountId: string; canjes: number; ahorro: Prisma.Decimal }>>`
+      SELECT od."discountId", ${cuantasAplicaciones()} AS canjes, SUM(od.amount) AS ahorro
+      FROM "OrderDiscount" od
+      JOIN "Order" o ON o.id = od."orderId"
+      WHERE o."venueId" = ${venueId} AND od."discountId" IS NOT NULL AND ${PARTE_QUE_CUENTA}
+      GROUP BY od."discountId"
+      ORDER BY canjes DESC, od."discountId" ASC
+      LIMIT 5`,
     prisma.orderItem.aggregate({ where: { ...cortesiaEnCero, order: vivas.order }, _sum: { discountAmount: true } }),
   ])
 
-  const ids = top.map(t => t.discountId).filter((id): id is string => id !== null)
+  const ids = top.map(t => t.discountId)
   const catalogo = ids.length
     ? await prisma.discount.findMany({
         where: { venueId, id: { in: ids } },
@@ -745,11 +756,11 @@ export async function getDiscountStats(venueId: string): Promise<DiscountStatsRe
     : []
   const porId = new Map(catalogo.map(d => [d.id, d]))
   const topDiscounts = top.flatMap(t => {
-    const d = t.discountId ? porId.get(t.discountId) : undefined
-    return d ? [{ id: d.id, name: d.name, type: d.type, redemptions: t._count._all, totalSaved: Number(t._sum.amount ?? 0) }] : []
+    const d = porId.get(t.discountId)
+    return d ? [{ id: d.id, name: d.name, type: d.type, redemptions: t.canjes, totalSaved: Number(t.ahorro) }] : []
   })
-  const totalRedemptions = totales._count._all
-  const totalSaved = Number((Number(totales._sum.amount ?? 0) + Number(regaladoEnMesas?._sum?.discountAmount ?? 0)).toFixed(2))
+  const totalRedemptions = totales.canjes
+  const totalSaved = Number((Number(totales.ahorro ?? 0) + Number(regaladoEnMesas?._sum?.discountAmount ?? 0)).toFixed(2))
 
   return {
     totalDiscounts,

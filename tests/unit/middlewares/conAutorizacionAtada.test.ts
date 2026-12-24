@@ -125,6 +125,74 @@ describe('conAutorizacionAtada', () => {
     expect(await correr(conAutorizacionAtada(['orders:update'], llave), req({ autorizacion: TOKEN }), res())).toHaveBeenCalledWith()
   })
 
+  it('Permisos 4e-3 (hz:1c2e2347:D7) · llave asíncrona: se revisa y se marca con la llave ya leída; sin autorizacion ni se calcula', async () => {
+    ;(permisosEnElVenue as jest.Mock).mockResolvedValue({ 'orders:update': false })
+    ;(autorizacionValeParaLeer as jest.Mock).mockResolvedValue({ vale: true, aplicada: true })
+    const deLaBase = jest.fn(async (r: any) => llave(r))
+    const mw = conAutorizacionAtada(['orders:update'], deLaBase, { soloAplicada: true })
+    expect(await correr(mw, req(), res())).toHaveBeenCalledWith()
+    expect(cadena).toEqual(['orders:update'])
+    expect(deLaBase).not.toHaveBeenCalled()
+
+    const rq = req({ autorizacion: TOKEN })
+    expect(await correr(mw, rq, res())).toHaveBeenCalledWith()
+    const marcada = autorizacionDelRequest(rq)
+    expect(marcada).toMatchObject({ llave: 'pedido-en-linea:listo:cmn3a6xr8000kn227eg8zeh50', requerido: true })
+    expect((autorizacionValeParaLeer as jest.Mock).mock.calls[0][2]).toBe(marcada)
+  })
+
+  it('Permisos 4e-3 · llave asíncrona que falla (la orden no existe): ese error va al manejador, sin revisar el PIN', async () => {
+    ;(permisosEnElVenue as jest.Mock).mockResolvedValue({ 'orders:update': false })
+    const noExiste = new Error('No encontramos esa venta')
+    const rq = req({ autorizacion: TOKEN })
+    const next = await correr(
+      conAutorizacionAtada(['orders:update'], () => Promise.reject(noExiste)),
+      rq,
+      res(),
+    )
+    expect(next.mock.calls).toEqual([[noExiste]])
+    expect(autorizacionValeParaLeer).not.toHaveBeenCalled()
+    expect(autorizacionDelRequest(rq)).toBeUndefined()
+  })
+
+  describe('Permisos 4e-4 (hz:1c2e2347:D7) · cada ruta lee SÓLO su fuente: el encabezado (una lectura) o el cuerpo', () => {
+    const enEncabezado = (token: string) => ({ get: (n: string) => (n.toLowerCase() === 'x-autorizacion-atada' ? token : undefined) })
+
+    beforeEach(() => {
+      ;(permisosEnElVenue as jest.Mock).mockResolvedValue({ 'orders:update': false })
+      ;(autorizacionValeParaLeer as jest.Mock).mockResolvedValue({ vale: true, aplicada: false })
+    })
+
+    it('con enEncabezado lee sólo el encabezado', async () => {
+      const mw = conAutorizacionAtada(['orders:update'], llave, { enEncabezado: true })
+      const enElCuerpo = { ...req({ autorizacion: TOKEN }), get: () => undefined }
+      await correr(mw, enElCuerpo, res())
+      expect(cadena).toEqual(['orders:update'])
+      expect(autorizacionValeParaLeer).not.toHaveBeenCalled()
+      expect(autorizacionDelRequest(enElCuerpo)).toBeUndefined()
+
+      const rq = { ...req(), ...enEncabezado(TOKEN) }
+      expect(await correr(mw, rq, res())).toHaveBeenCalledWith()
+      expect(cadena).toEqual(['orders:update'])
+      expect(autorizacionDelRequest(rq)).toMatchObject({ token: TOKEN, requerido: true })
+      // Lo que se lee es de hoy: el PIN tiene que seguir vigente aunque ya se haya gastado.
+      expect((autorizacionValeParaLeer as jest.Mock).mock.calls[0][4]).toEqual({ vigente: true })
+    })
+
+    it('sin enEncabezado, el encabezado no autoriza nada', async () => {
+      const mw = conAutorizacionAtada(['orders:update'], llave)
+      const rq = { ...req(), ...enEncabezado(TOKEN) }
+      await correr(mw, rq, res())
+      expect(cadena).toEqual(['orders:update'])
+      expect(autorizacionValeParaLeer).not.toHaveBeenCalled()
+      expect(autorizacionDelRequest(rq)).toBeUndefined()
+
+      // Y la del cuerpo se revisa como hoy: ya gastada, sirve aunque después venza.
+      await correr(mw, req({ autorizacion: TOKEN }), res())
+      expect((autorizacionValeParaLeer as jest.Mock).mock.calls[0][4]?.vigente).toBeFalsy()
+    })
+  })
+
   it('sesión sin membresía en el negocio: cae a la cadena de hoy (su 403 de membresía)', async () => {
     prismaMock.staffVenue.findUnique.mockResolvedValue(null)
     ;(globalThis as any).__niega = true

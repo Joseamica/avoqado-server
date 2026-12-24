@@ -36,6 +36,7 @@ import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { importesDeLasFilas } from '../shared/repartoDescuento'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
+import { baseDelCargo, guardarCargoPorRenglonesEnTx } from '../shared/cargoPorRenglones'
 import {
   RENGLON_PARA_REPARTO_SELECT,
   conservarDescuentoHistorico,
@@ -118,6 +119,7 @@ export async function compOrderItemInTransaction(
     venueId,
     staffId,
     captureBenefits: params.captureBenefits,
+    seQuedanEnLaCuenta: true, // T-S: el renglón regalado sigue en la cuenta
   })
 
   // The line stays on the check (kitchen + audit) but costs 0.
@@ -176,9 +178,21 @@ export async function compOrderItem(params: { venueId: string; orderId: string; 
  */
 export async function compWholeOrderInTransaction(
   tx: TxConReintento,
-  params: { venueId: string; orderId: string; reason: string; staffId?: string; captureBenefits?: boolean },
+  params: {
+    venueId: string
+    orderId: string
+    reason: string
+    staffId?: string
+    captureBenefits?: boolean
+    /**
+     * hz:a3cf9914:D15: la cortesía que llega por la cola sin red regala SÓLO los renglones que la caja veía al darla (id del SERVIDOR o
+     * `externalId` de lo enviado sin red), si siguen en la cuenta y sin cortesía; lo que otra caja agregó mientras tanto se cobra.
+     * Sin la lista, todo lo que hay (botón, COMP_ORDER, MCP y la ruta en línea).
+     */
+    soloRenglones?: string[]
+  },
 ) {
-  const { venueId, orderId, reason, staffId } = params
+  const { venueId, orderId, reason, staffId, soloRenglones } = params
 
   if (!reason?.trim()) {
     throw new BadRequestError('reason es requerido para dar de cortesía')
@@ -206,9 +220,16 @@ export async function compWholeOrderInTransaction(
 
   // hz:433063d4:D18: «Cortesía en la cuenta» salta el renglón del paquete (se cobra a su precio): el folio sigue debiéndolo.
   const items = await tx.orderItem.findMany({
-    where: { orderId, isCortesia: false, creditPackId: null },
+    where: {
+      orderId,
+      isCortesia: false,
+      creditPackId: null,
+      ...(soloRenglones ? { OR: [{ id: { in: soloRenglones } }, { externalId: { in: soloRenglones } }] } : {}),
+    },
     select: { id: true, total: true },
   })
+  // hz:a3cf9914:D15: con la lista, «ninguno» = lo que veía la caja se quitó o ya se regaló. Sin código, para que la cola lo deje a la vista.
+  if (items.length === 0 && soloRenglones) throw new BadRequestError('Los productos de la cortesía ya no están en la cuenta')
   if (items.length === 0) {
     // hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo
     // distingue para la cola. La prueba es el motivo que la cortesía dejó en sus renglones, en su misma transacción (POS y TPV). No basta
@@ -229,6 +250,7 @@ export async function compWholeOrderInTransaction(
     venueId,
     staffId,
     captureBenefits: params.captureBenefits,
+    seQuedanEnLaCuenta: true, // T-S: el renglón regalado sigue en la cuenta
   })
 
   const compedAmount = items.reduce((sum, i) => sum + Number(i.total), 0)
@@ -329,7 +351,7 @@ export async function recalculateOrderTotals(
   // hoy; % dirigido con ámbito dentro de su ámbito (P1, Codex r2 N1). Repartos sincronizados en esta misma tx.
   const { montosRederivados, descuento } = importesDeLasFilas(items, orderDiscounts)
   let newDiscountAmount = descuento
-  await sincronizarRepartos(db, orderId, { renglones: items, filas: orderDiscounts, montosRederivados })
+  const sincronizado = await sincronizarRepartos(db, orderId, { renglones: items, filas: orderDiscounts, montosRederivados })
   if (orderDiscounts.length === 0 && fallbackDiscount > 0) {
     newDiscountAmount = fallbackDiscount
   }
@@ -341,12 +363,17 @@ export async function recalculateOrderTotals(
   // (Codex r3 #2 de «Anular producto»: quitar otro cargo bajaba el % un centavo sin cambiar la mercancía).
   const baseDec = baseDeCargos(newSubtotal, newDiscountAmount)
   const serviceCharges = await db.orderServiceCharge.findMany({ where: { orderId } })
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Una parte de un cargo separado (trae `renglones`) cobra lo guardado de sus renglones (sin anulados ni cortesías) y, si es un %, lo de
+  // los que llegaron después o ya no valen lo mismo; y lo guarda.
+  const basePorRenglon = serviceCharges.some(sc => sc.renglones != null) ? baseDelCargo(items, sincronizado.repartos.values()) : {}
   let cargosDec = new Prisma.Decimal(0)
   for (const sc of serviceCharges) {
-    const amountDec = sc.type === 'PERCENTAGE' ? importeDeCargo(sc.type, sc.value, baseDec) : new Prisma.Decimal(sc.amount)
+    const deCuenta = sc.type === 'PERCENTAGE' && sc.renglones == null
+    const amountDec = deCuenta ? importeDeCargo(sc.type, sc.value, baseDec) : await guardarCargoPorRenglonesEnTx(db, sc, basePorRenglon)
     const amount = amountDec.toNumber()
     // Un % se re-calcula cuando cambia la cuenta; un monto fijo se respeta.
-    if (sc.type === 'PERCENTAGE' && !amountDec.equals(sc.amount)) {
+    if (deCuenta && !amountDec.equals(sc.amount)) {
       await db.orderServiceCharge.update({ where: { id: sc.id }, data: { amount } })
     }
     cargosDec = cargosDec.plus(amountDec)

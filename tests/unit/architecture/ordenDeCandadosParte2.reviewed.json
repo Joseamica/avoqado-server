@@ -139,11 +139,6 @@
       "clase": "SENTENCIA",
       "etiqueta": "deleteCouponCode"
     },
-    "src/services/dashboard/coupon.dashboard.service.ts#recordCouponRedemption": {
-      "clase": "EN_TX",
-      "etiqueta": "recordCouponRedemption",
-      "nota": "R13: conserva esta raíz/transacción/retry; Order ATRIBUCION FOR NO KEY UPDATE primero, guard/duplicado y después canje/CouponCode/Discount. No espera Order con lock fuerte ni reordena los otros escritores."
-    },
     "src/services/dashboard/coupon.dashboard.service.ts#updateCouponCode": {
       "clase": "SENTENCIA",
       "etiqueta": "updateCouponCode"
@@ -320,6 +315,16 @@
     "src/services/mobile/order.mobile.service.ts#crearVentaDeMostradorEnTx": {
       "clase": "EN_TX",
       "etiqueta": "crearVentaDeMostradorEnTx"
+    },
+    "src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction": {
+      "clase": "EN_TX",
+      "etiqueta": "splitOrderItemsInTransaction",
+      "nota": "hz:cf2c4372:D4 (T-S): sólo le escribe aplicacionId al canje que la original ya tenía de su cupón (CouponRedemption), dentro de la transacción de separar (withDeadlockRetry), con la llave de la separación, la mesa y las filas Discount ya tomadas."
+    },
+    "src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx": {
+      "clase": "EN_TX",
+      "etiqueta": "mergeOrders",
+      "nota": "hz:cf2c4372:D4 (T-S), «Deshacer separación»: sólo le quita al canje del cupón (CouponRedemption) la aplicación que ESTA separación le puso, dentro de la transacción de juntar (withDeadlockRetry), con las dos cuentas, la mesa y las filas Discount ya tomadas."
     },
     "src/services/onboarding/demoCleanup.service.ts#cleanDemoData": {
       "clase": "EN_TX",
@@ -547,6 +552,10 @@
     "src/services/customers/clienteVivo.ts#exigirClienteVivo": {
       "clase": "EN_TX",
       "etiqueta": "exigirClienteVivo"
+    },
+    "src/services/customers/importar/importarClientas.ts#crearFicha": {
+      "clase": "EN_TX",
+      "etiqueta": "importarClientas"
     }
   },
   "aperturas": {
@@ -616,11 +625,6 @@
       "etiqueta": "generateCustomerCodeHandler",
       "cantidad": 1,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
-    },
-    "src/controllers/dashboard/reservation.dashboard.controller.ts#undoReservationCheckIn": {
-      "etiqueta": "undoCheckIn",
-      "cantidad": 1,
-      "nota": "hz:ca384958:D4 (sellos al llegar): deshacer la llegada quita su sello en la misma transacción; candado del cliente, fila de la reserva y núcleo de reversa, sin efectos de afuera."
     },
     "src/controllers/mobile/coupon.mobile.controller.ts#createCoupon": {
       "etiqueta": "createCoupon",
@@ -707,10 +711,10 @@
       "cantidad": 2,
       "nota": "SENTENCIA: cada sentencia en su propio withDeadlockRetry, sin juntarlas."
     },
-    "src/mcp/tools/reservations.ts#registerReservationTools": {
+    "src/services/reservation/checkIn.service.ts#deshacerLlegada": {
       "etiqueta": "undoCheckIn",
       "cantidad": 1,
-      "nota": "hz:ca384958:D4 (sellos al llegar): la tool undo_check_in, igual que el panel; el aviso de la tarjeta va por la bandeja."
+      "nota": "hz:nube0000:na59c6c6 (antes hz:ca384958:D4, una en el panel y otra en el MCP): deshacer la llegada quita su sello y cancela su cuenta en la misma transacción; candado del cliente, fila de la reserva, cuenta y núcleo de reversa. El aviso a las cajas sale después del commit."
     },
     "src/services/aggregators/core/bookingIngestion.service.ts#ingestBookingRequested": {
       "etiqueta": "ingestBookingRequested",
@@ -908,7 +912,7 @@
     "src/services/dashboard/printStation.dashboard.service.ts#deleteStation": {
       "etiqueta": "deleteStation",
       "cantidad": 1,
-      "nota": "hz:e82938e1:D40 (Codex d40-r4 #2): el SET NULL de la estación se cruza con el folio de cocina que copia esa estación al anular una cuenta separada; el cuerpo sólo borra (logAction va después del commit)."
+      "nota": "hz:e82938e1:D40 (Codex d40-r4 #2): el SET NULL de la estación se cruza con el folio de cocina que copia esa estación al anular una cuenta separada; el cuerpo sólo deja su nombre en sus comandas y la borra (logAction va después del commit)."
     },
     "src/services/dashboard/paymentLink.service.ts#completeCharge": {
       "etiqueta": "completeCharge",
@@ -1136,6 +1140,16 @@
     "src/services/mobile/order.mobile.service.ts#splitOrderItems": {
       "etiqueta": "splitOrderItems",
       "cantidad": 1
+    },
+    "src/services/mobile/sync.mobile.service.ts#cerrarReservaDeSeparar": {
+      "etiqueta": "cerrarReservaDeSeparar",
+      "cantidad": 1,
+      "nota": "hz:cf2c4372:D4: cierra la reserva de una separación con llave que no pasó por su escritor (rechazada antes, o interrumpida). Sólo toma la llave de la separación (el primer candado de separar) y su reserva; dentro usa un mapa desechable y el acuse que se contesta se arma después del commit."
+    },
+    "src/services/mobile/sync.mobile.service.ts#cuentaDeLaLlave": {
+      "etiqueta": "cuentaDeLaLlave",
+      "cantidad": 1,
+      "nota": "hz:cf2c4372:D4: el efectivo tardío pregunta cómo terminó una separación. Sólo toma su llave (el primer candado de separar) y LEE; no escribe nada y la suelta antes de cobrar."
     },
     "src/services/mobile/order.mobile.service.ts#terminarVentaDeMostrador": {
       "etiqueta": "terminarVentaDeMostrador",
@@ -1451,6 +1465,11 @@
       "serializable": true,
       "nota": "hz:a66e7173:D1 «A» (candados de inventario, 3-dic): toda transacción que mueve inventario repite sola el 40P01. La venta por receta; la traza nace en el intento y sale en su retorno."
     },
+    "src/services/dashboard/rawMaterial.service.ts#updateRawMaterial": {
+      "etiqueta": "updateRawMaterial",
+      "cantidad": 1,
+      "nota": "hz:bda06625:D1: recetas, insumo y, al final, sus lotes sin esperar; una venta en curso la puede cruzar. repetirNoDuplica: sólo escribe en la base; la bitácora y las recetas recalculadas salen del retorno, después del commit."
+    },
     "src/services/dashboard/supplierInvoiceInventory.service.ts#confirmSupplierInvoiceInventory": {
       "etiqueta": "confirmSupplierInvoiceInventory",
       "cantidad": 1,
@@ -1512,6 +1531,12 @@
       "cantidad": 1,
       "nota": "hz:575c6f3a:D1: la baja, su freno y su bitácora en una sola transacción."
     },
+    "src/services/credits/cambiarVencimiento.ts#cambiarVencimiento": {
+      "etiqueta": "cambiarVencimiento",
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:c222f6db:D2: ficha (FOR SHARE) → saldos → compra; el cuerpo sólo toca la base y su bitácora va en la misma transacción."
+    },
     "src/services/dashboard/reservationWaitlist.service.ts#addToWaitlist": {
       "etiqueta": "addToWaitlist",
       "cantidad": 1
@@ -1535,6 +1560,10 @@
       "etiqueta": "forceOverrideReferral",
       "cantidad": 1,
       "nota": "hz:95925cb6:D13 (Codex r11): el referido que fuerza el gerente toma el candado de la clienta (candadoDeFichaEnTx, el mismo de la junta), decide «es ella misma» con la ficha que quedó y guarda el referido y su bitácora con el tx. Sólo toca la base."
+    },
+    "src/services/customers/importar/importarClientas.ts#importarClientas": {
+      "etiqueta": "importarClientas",
+      "cantidad": 1
     }
   },
   "efectosRevisados": {

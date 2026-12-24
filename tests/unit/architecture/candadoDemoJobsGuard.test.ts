@@ -26,11 +26,11 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'giftCardDelivery.job.ts': 'cada entrega corre con conNegocio(e.venueId) en giftCardDelivery.service (la prueba de abajo lo exige)',
   'announcementEmail.job.ts':
     'cada correo de anuncio se manda con conNegocio(d.venueId) en announcementEmail.service y salta DEMO antes de reservar (la prueba de abajo lo exige)',
+  'correos-de-la-prueba.job.ts':
+    'su consulta deja fuera los demos y cada correo sale con conNegocio(venueId) en correosDeLaPrueba.service (la prueba de abajo lo exige)',
   'altas-a-medio-pago.job.ts': 'altas de la landing a medio pagar; un negocio demo no pasa por el alta',
   'altas-a-medias.job.ts':
     'sólo le escribe al equipo de Avoqado (los destinatarios guardados del alta, o el buzón de prueba) quién se quedó a medias; nunca a personas de un negocio',
-  'blumon-webhook-reconciliation.job.ts':
-    'avisos de Blumon TPV: el demo no tiene terminal ni cuenta de cobro (capa 1), y el aviso del motor (avisoDelMotor) exige la cuenta que la sucursal le entrega a su terminal; sólo avisa por socket y push, nunca por correo',
   'campaign-sender.job.ts': 'sólo manda lo que se publicó (bloqueado en el demo, capa 1) o encoló cumpleaños (sólo negocios ACTIVE)',
   'cash-drawer-reconciler.job.ts':
     'los avisos de caja se entregan con conNegocio(fila.venueId) en avisosDeCaja.entregar (la prueba de abajo lo exige)',
@@ -69,6 +69,7 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'stripe-webhook-reconciliation.job.ts':
     'eventos de Stripe de suscripciones; el demo no puede contratar (capa 1). El correo del cobro al vencer (Planes libres E5) sale por mandarAviso, con conNegocio(venueId)',
   'subscription-cancellation.job.ts': 'planes de Stripe; el demo no puede contratar (capa 1)',
+  'cobro-de-suspendidas.job.ts': 'pausa el cobro en Stripe de sucursales suspendidas; el demo no puede contratar (capa 1)',
   'terminal-payment-watchdog.job.ts': 'cobros en terminal; el demo no tiene terminales (la TPV queda fuera)',
   'tpv-order-expiry.job.ts': 'compras de terminales; el demo no puede comprar (capa 1)',
   'venue-commission-settlement.job.ts': 'reporte interno a Avoqado de comisiones de agregador; los demos no tienen agregador',
@@ -150,6 +151,11 @@ it('los correos de anuncios se mandan con el negocio de cada fila en el contexto
 it('los avisos de soporte salen con el negocio de origen de cada aviso en el contexto', () => {
   const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/support/notices.service.ts'), 'utf8'))
   expect(servicio).toMatch(/conNegocio\(row\.venueId \?\? null, \(\) => sendOne\(row,/)
+})
+
+it('los correos de los 30 días de prueba se mandan con el negocio de cada uno en el contexto', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/onboarding/correosDeLaPrueba.service.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(venueId, \(\) =>\s*emailService\.sendEmailWithResult\(/)
 })
 
 it('los avisos del plan (planes libres) se mandan con el negocio de cada aviso en el contexto', () => {

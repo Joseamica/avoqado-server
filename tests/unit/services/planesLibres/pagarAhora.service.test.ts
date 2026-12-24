@@ -440,6 +440,35 @@ describe('«Pagar ahora» en los 3 días (E8)', () => {
     expect(mockQuote).not.toHaveBeenCalled()
   })
 
+  // B4 H3 (prueba de caracterización, freno 1): un aviso de cobro rechazado ya viejo (la obligación sigue en FALLO) NO manda a cobrar
+  // algo que Stripe ya tiene pagado: «Pagar ahora» pide la factura abierta de verdad y, sin ella ni apunte del ciclo, no hay cobro.
+  describe('B4 H3: el FALLO de un aviso viejo no cobra lo que ya se pagó', () => {
+    const avisoViejo = () => {
+      apuntes = []
+      compras = []
+      renovando() // el aviso dice FALLO
+      contratos = [{ purchaseId: 'hp_ren', stripeSubscriptionId: 'sub_ren' }]
+    }
+
+    it('el conciliador dice que la renovación ya no está pendiente (se pagó) → 409 SIN_COBRO_PENDIENTE, sin cotizar ni comprar', async () => {
+      avisoViejo()
+      mockReconcile.mockResolvedValue({ status: 'ACTIVE' })
+      await expect(pagarAhora(VENUE, STAFF, 'llave-h3-a')).rejects.toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })
+      expect(mockQuote).not.toHaveBeenCalled()
+      expect(mockAccept).not.toHaveBeenCalled()
+      expect(s.subRetrieve).not.toHaveBeenCalled()
+    })
+
+    it('el conciliador aún dice pendiente pero su última factura ya está pagada → 409 SIN_COBRO_PENDIENTE, sin cotizar ni comprar', async () => {
+      avisoViejo()
+      mockReconcile.mockResolvedValue({ status: 'RENEWAL_PENDING' })
+      s.subRetrieve.mockResolvedValue({ id: 'sub_ren', latest_invoice: factura('in_ren', { status: 'paid' }) })
+      await expect(pagarAhora(VENUE, STAFF, 'llave-h3-b')).rejects.toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })
+      expect(mockQuote).not.toHaveBeenCalled()
+      expect(mockAccept).not.toHaveBeenCalled()
+    })
+  })
+
   it('con el plan todavía cubierto no hay nada que pagar → 409 SIN_COBRO_PENDIENTE', async () => {
     mockFin.mockResolvedValue(new Date(Date.now() + 5 * DIA))
     await expect(pagarAhora(VENUE, STAFF, 'llave-cubierto')).rejects.toMatchObject({ statusCode: 409, code: 'SIN_COBRO_PENDIENTE' })

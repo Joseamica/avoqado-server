@@ -1,0 +1,182 @@
+{
+  "pagina": "dashboard/aparatos/comprar-una-terminal",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c",
+  "version": "sin publicar; sale con el PR de hz:7ec64f51:D2 a develop",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1034,
+      "cita": "\"button\": \"Agregar dispositivo\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1035,
+      "cita": "\"buy\": \"Comprar una terminal\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Tpv/Tpvs.tsx",
+      "linea": 890,
+      "cita": "tTpv('list.add.buy')"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 665,
+      "cita": "\"add\": \"Agregar\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 1050,
+      "cita": "\"next\": \"Siguiente\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 667,
+      "cita": "\"perUnitTaxNote\": \"+ IVA (16%) por unidad\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 717,
+      "cita": "\"title\": \"Información de Envío\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 770,
+      "cita": "\"label\": \"Tarjeta de crédito\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 774,
+      "cita": "\"label\": \"Transferencia SPEI\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 823,
+      "cita": "\"acceptTerms\": \"Acepto los términos y condiciones del pedido\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 824,
+      "cita": "\"placeOrder\": \"Confirmar pedido\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 911,
+      "cita": "\"bankDetailsTitle\": \"Datos para tu transferencia SPEI\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 917,
+      "cita": "\"uploadTitle\": \"Sube tu comprobante\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "tpv:create",
+      "archivo": "src/pages/Tpv/Tpvs.tsx",
+      "linea": 873
+    },
+    {
+      "permiso": "tpv:create",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 5718
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: se paga desde el primer día y se envía al aprobar los documentos",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 658
+    },
+    {
+      "ruta": "Antes: no se envía sin documentos aprobados",
+      "archivo": "avoqado-server/src/services/dashboard/terminalOrder/puedeSalir.ts",
+      "linea": 171
+    },
+    {
+      "ruta": "Problema: pagado y faltan documentos",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 894
+    },
+    {
+      "ruta": "Problema: estamos revisando tus documentos",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 893
+    },
+    {
+      "ruta": "Problema: comprobante recibido",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 877
+    },
+    {
+      "ruta": "Problema: con el comprobante arriba ya no pide la transferencia",
+      "archivo": "src/pages/Tpv/TerminalOrderDetail.tsx",
+      "linea": 366
+    },
+    {
+      "ruta": "Problema: volver a tu pedido",
+      "archivo": "src/pages/Tpv/Tpvs.tsx",
+      "linea": 925
+    },
+    {
+      "ruta": "Problema: reembolsado",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 881
+    },
+    {
+      "ruta": "Problema: pedírselo al dueño",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 897
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "SERVIDOR de esta rama con una base desechable y Stripe de mentira",
+    "fecha": "2026-12-23",
+    "fotos": [
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/01-asistente-aviso-paso-1.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/02-aviso-antes-de-pagar.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/03-inicio-ya-pagada.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/04-pedido-esperando-documentos-antes-de-corregir.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/05-pedido-reembolsado.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/06-pedido-enviado.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/07-correo-bienvenida.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/08-correo-pago-confirmado.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/09-correo-equipo-no-la-envies.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/10-correo-aprobados.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/11-pedido-faltan-documentos-telefono.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/12-asistente-telefono-red-lenta.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/13-campana.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/14-doble-toque-un-solo-pedido.jpg",
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/15-pedido-gerente-sin-boton.jpg"
+    ],
+    "filasCreadas": [],
+    "nota": "Con el navegador integrado de Claude. Compra por SPEI y con tarjeta sin documentos, freno al enviar, documentos enviados, rechazados y aprobados, y devolución."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

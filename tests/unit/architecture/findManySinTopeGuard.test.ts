@@ -204,7 +204,8 @@ const INVENTARIO: Record<string, number> = {
   // es un findMany que el barrido no miraba). Registrado para que no crezca; su arreglo va aparte.
   'src/services/dashboard/cost-management.service.ts': 2,
   'src/services/dashboard/costRecalculationTrigger.service.ts': 2,
-  'src/services/dashboard/creditPack.dashboard.service.ts': 4,
+  // 4 → 2 (hz:cf6cbc51:D5): crear y editar comparten una sola lectura de sus clases, con `take` = ids pedidos.
+  'src/services/dashboard/creditPack.dashboard.service.ts': 2,
   // 4 → 3 (2026-11-30, kiosco r2 #16): los nombres de la foto del recibo se leen en la entrega con `take` = ids pedidos.
   // 3 → 2 (hz:433063d4:D18): NO es que la lectura quedara acotada. `getAvailablePacks` lleva `take` sólo cuando recibe `ids` (la carta de la
   // tienda), y esta guardia deja de contarla al ver ese `take`. Sin `ids` (la ruta pública, el kiosco y la app) sigue SIN tope, como siempre.
@@ -409,7 +410,6 @@ const INVENTARIO: Record<string, number> = {
   // así a propósito — truncar la lista de reembolsos haría que una orden ya reembolsada por
   // completo se leyera como parcial. Lo que la acota es su `where` por orden y venue.
   'src/services/referrals/referralReversalPolicy.service.ts': 1,
-  'src/services/reservation/checkIn.service.ts': 1,
   'src/services/reservation/createOrderFromReservation.ts': 1,
   'src/services/reservation/customerApprovalOutbox.service.ts': 2,
   'src/services/reservation/kioskCheckIn.service.ts': 1,

@@ -1,0 +1,182 @@
+{
+  "pagina": "dashboard/reservaciones/deshacer-llegada",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910",
+  "version": "develop + rama feat/deshacer-llegada (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1230,
+      "cita": "title: t('sidebar:routes.reservations'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 180,
+      "cita": "\"reservations\": \"Reservaciones\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 250,
+      "cita": "\"overview\": \"Resumen\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reservations/Reservations.tsx",
+      "linea": 354,
+      "cita": "clickableRow={row => ({ to: row.id })}"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 671,
+      "cita": "{ path: ':reservationId', element: <ReservationDetail /> },"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 849,
+      "cita": "\"button\": \"Deshacer llegada\","
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 483,
+      "cita": "{t('undoCheckIn.button')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reservations/ReservationDetail.tsx",
+      "linea": 915,
+      "cita": "<AlertDialogTitle>{t('undoCheckIn.title', { name: guestName })}</AlertDialogTitle>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 851,
+      "cita": "\"title\": \"¿Deshacer la llegada de {{name}}?\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 855,
+      "cita": "\"success\": \"Llegada deshecha\","
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reservations:read",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 645
+    },
+    {
+      "permiso": "reservations:update",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 212
+    },
+    {
+      "permiso": "orders:cancel-unpaid",
+      "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
+      "linea": 213
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1225
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 4821
+    }
+  ],
+  "sinInternet": [
+    {
+      "afirmacion": "«Deshacer llegada» sin respuesta: la reservación se vuelve a cargar; si ya es otra llegada, lo dice",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 855
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Llegada deshecha»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 853
+    },
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Se canceló su cuenta RES-….»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 857
+    },
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): la pregunta dice que el anticipo se conserva",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 852
+    },
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «No se deshizo la llegada»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 856
+    },
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con un cobro no se deshace",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 858
+    },
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): con algo más en la cuenta tampoco",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 859
+    },
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): ni si su cuenta se separó o se juntó con otra (texto del SERVIDOR)",
+      "archivo": "avoqado-server/src/services/reservation/checkIn.service.ts",
+      "linea": 669
+    },
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): la que marcó otra persona pide el permiso «Cancelar cuentas sin cobrar»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 860
+    },
+    {
+      "ruta": "Problema (hz:nube0000:na59c6c6, deshacer): «Ver cuenta» abre la cuenta",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 861
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "codex": {
+    "lote": 1,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "SERVIDOR (d05c877e4) y panel (546d31247) de la rama de hz:nube0000:na59c6c6, con Vite en el 5921, sobre una base desechable",
+    "fecha": "2026-12-22",
+    "fotos": [
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/01-llego.png",
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/02-confirmar.png",
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/03-deshecha.png",
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/04-con-cobro.png",
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/05-ver-cuenta.png",
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/06-anticipo.png",
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/07-con-otros-productos.png",
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/07b-separaron-un-servicio.png",
+      "docs/audit/2026-12-22-deshacer-llegada/recorrido/fotos/08-otra-persona.png"
+    ],
+    "filasCreadas": [
+      "Un negocio de prueba con clientas ficticias en la base desechable avoqado_deshacer_test_20261222; ninguna fila en la base compartida"
+    ],
+    "nota": "Paso 1: la reservación con su llegada (01). Pasos 2 y 3: «Deshacer llegada» y su ventana con el nombre y la hora (02) → «Llegada deshecha · Se canceló su cuenta RES-….» (03). Problemas: con un cobro (04), «Ver cuenta» (05), con anticipo (06), con otros productos (07), separada (07b), la que marcó otra persona (08)."
+  }
+}

@@ -393,9 +393,10 @@ describe('el traslado: recepción (E12) y diferencia resuelta (E13)', () => {
   })
   it('prendido, repetir la recepción de 1.0004 que ya tiene su constancia (misma llave y cuerpo): la repetición, no 400', async () => {
     prender()
-    const { tx, devolvio } = conConstancia({ requestHash: huella([{ itemId: 'i-1', quantity: '1.0004' }]) })
+    const constancia = { requestHash: huella([{ itemId: 'i-1', quantity: '1.0004' }]) }
+    const { tx, devolvio } = conConstancia(constancia)
     await expect(recibir('1.0004')).rejects.toThrow('FIN')
-    expect(devolvio()).toBeNull()
+    expect(devolvio()).toEqual({ recibo: constancia, insumosRecibidos: null })
     expect(tx.interVenueTransferReceipt.create).not.toHaveBeenCalled()
   })
   it('prendido, la misma llave con otro cuerpo: el 409 de siempre, antes que la precisión', async () => {

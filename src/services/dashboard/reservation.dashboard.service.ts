@@ -3,7 +3,11 @@ import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCance
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
-import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from '@/services/reservation/createOrderFromReservation'
+import {
+  ALIVE_ORDER_EXCLUDED_STATUSES,
+  cuentaSinCobrarDeLaReserva,
+  cuentaUnidaDeLaLlegada,
+} from '@/services/reservation/createOrderFromReservation'
 import { CHOQUE_DE_ESPECIALISTA, MENSAJE_CHOQUE_DE_ESPECIALISTA } from '@/services/reservation/choqueDeEspecialista'
 import { Prisma, ReservationStatus, ReservationChannel, type Reservation } from '@prisma/client'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
@@ -70,6 +74,7 @@ import { es as esLocale } from 'date-fns/locale'
 import { type Audiencia, errorIlimitado } from '@/services/credits/ilimitado'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { phonesMatch } from '@/utils/phone'
+import { lockOrdersOfReservation } from '@/services/shared/tableOrderLock'
 
 export { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 // creditPack.public.service is imported lazily inside cancelReservation/markNoShow.
@@ -99,7 +104,12 @@ const VALID_TRANSITIONS: Record<ReservationStatus, ReservationStatus[]> = {
 function validateTransition(current: ReservationStatus, target: ReservationStatus): void {
   const allowed = VALID_TRANSITIONS[current]
   if (!allowed || !allowed.includes(target)) {
-    throw new BadRequestError(`No se puede cambiar de ${current} a ${target}. Transiciones validas: ${allowed?.join(', ') || 'ninguna'}`)
+    // El texto no se toca: las apps ya instaladas lo leen. El código es para que el panel lo diga en llano.
+    throw new BadRequestError(
+      `No se puede cambiar de ${current} a ${target}. Transiciones validas: ${allowed?.join(', ') || 'ninguna'}`,
+      'RESERVATION_INVALID_TRANSITION',
+      { status: current },
+    )
   }
 }
 
@@ -1088,7 +1098,11 @@ export async function getReservationById(venueId: string, reservationId: string)
     },
   })
   if (!reservation) throw new NotFoundError('Reservacion no encontrada')
-  const withServices = await conNombresEnElHistorial(await attachServices(reservation))
+  const withServices = {
+    ...(await conNombresEnElHistorial(await attachServices(reservation))),
+    // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
+    unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }),
+  }
   if (!withServices.noShowCorrection) return { ...withServices, noShowCorrection: null }
   // La corrección no tiene relación con Staff: UNA lectura acotada (el detalle es de una sola reserva). El kiosco no tiene autor.
   const { actorStaffId, ...correction } = withServices.noShowCorrection
@@ -1292,7 +1306,7 @@ async function transitionReservation(
       const inicio = filas?.[0]?.startsAt
       const cambio = startsAtVisto ? inicio?.getTime() !== startsAtVisto.getTime() : !!inicio && inicio.getTime() > Date.now()
       if (inicio && cambio) {
-        throw new ConflictError('La reserva cambió de horario: todavía no le toca «No asistió».', 'NO_SHOW_NOT_DUE')
+        throw new ConflictError('La reserva cambió de horario: todavía no le toca «No se presentó».', 'NO_SHOW_NOT_DUE')
       }
       const llegadaPorConfirmar = await tx.aggregatorVisit.count({
         where: { reservationId, status: 'PENDING', deadlineAt: { gt: new Date() } },
@@ -1438,7 +1452,14 @@ export async function confirmReservation(venueId: string, reservationId: string,
 // y el fallo de la orden se tragaba sin rastro.
 
 export async function completeReservation(venueId: string, reservationId: string) {
-  return transitionReservation(venueId, reservationId, 'COMPLETED', null)
+  const completada = await transitionReservation(venueId, reservationId, 'COMPLETED', null)
+  // hz:97e5caff:D1: ya quedó completada. Si leer su cuenta falla, va sin el campo («no se sabe»), nunca null («no debe nada»).
+  try {
+    return { ...completada, unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }) }
+  } catch (error) {
+    logger.error('[RESERVATION] Se completó, pero no se pudo leer si su cuenta sigue sin cobrar', { venueId, reservationId, error })
+    return completada
+  }
 }
 
 /** La devolución de la clase de un «No asistió» empieza con esto; «Sí llegó» (`undoNoShow.service.ts`) la busca por aquí. */
@@ -1769,6 +1790,9 @@ function cambiaElContacto(
   )
 }
 
+/** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
+const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateReservation' } as const
+
 export async function updateReservation(
   venueId: string,
   reservationId: string,
@@ -1790,7 +1814,7 @@ export async function updateReservation(
       throw new BadRequestError(`No se puede cambiar: ${laCitaEsta(reservation.status)}.`)
     }
 
-    // hz:62375354:D3: su cuenta ya nació (venta del POS ligada, o una llegada que se deshizo) y la llegada la reutiliza tal cual: con otras
+    // hz:62375354:D3: su cuenta ya nació (una venta del POS ligada) y la llegada la reutiliza tal cual: con otras
     // personas o servicio se cobraba lo de antes sin avisar. No se recalcula sola (puede traer más cosas, descuentos o pagos). Cuenta como
     // la base (`Order_reservationId_alive_or_merged_key`): viva, o unida a otra aunque esa ya se haya cancelado, porque ya no nace otra.
     // Va primero: los frenos de abajo mandan a cancelar la reserva y dejarían su cuenta suelta (Codex r1 y r2).
@@ -1811,6 +1835,9 @@ export async function updateReservation(
           'RESERVATION_HAS_ORDER_EDIT_LOCKED',
         )
       }
+      // hz:nube0000:na59c6c6 (Codex código r1 #1): sólo le quedan canceladas, y el efectivo cobrado sin red puede revivir una ahora mismo. Se
+      // toman: el cobro espera y compara con las personas nuevas, o esta edición se repite y ya la ve viva.
+      await lockOrdersOfReservation(tx, { venueId, reservationId })
     }
 
     // hz:ea4f509b:D2: una reserva de CLASE no cambia de hora sola: se mueve a otra clase (rescheduleClassReservation). Aquí la hora
@@ -2234,7 +2261,7 @@ export async function updateReservation(
     }
 
     return { updated, pushRowIds, overCapacity }
-  })
+  }, SI_SE_TRABA_SE_REPITE)
 
   logger.info(`✅ [RESERVATION] Updated ${updated.updated.confirmationCode} by=${updatedById} origin=${context.writeOrigin}`)
 

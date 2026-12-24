@@ -12,13 +12,14 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: a724a82c13715068b5370f16a46dd11a1fdd2df9
+sourceRef: 2be5686e1983ad1413de6ad94fa9f4782b631910
 browserTested: 2026-12-07
 keywords:
   - cambiar de clase
   - mover a otra clase
   - reagendar clase
   - cambiar el horario de la clase
+  - cambiar a otro tipo de clase
   - la reserva cambió
   - revisa y vuelve a intentarlo
   - no supimos si el cambio quedó
@@ -46,11 +47,17 @@ _Reagendar_ sale mientras la reservación está pendiente o confirmada.
   nuevos. Su liga de antes también abre la reservación nueva.
 - Si sale «La reserva cambió: ahora es … Revisa y vuelve a intentarlo.», la clienta u otra persona ya la cambió o la canceló mientras la
   tenías abierta, y no se hizo nada: el panel abre la reservación de hoy. Revísala ahí y, si todavía hace falta, vuelve a hacerlo. Lo mismo
-  pasa con _Confirmar_, _Check-in_, _Completar_, _Marcar No Show_ y _Cancelar_.
+  pasa con _Confirmar_, _Marcar llegada_, _Completar_, _No se presentó_ y _Cancelar_.
 - Si se va el internet al tocar _Cambiar de clase_, la ventana se cierra, la reservación se vuelve a cargar y sale «No supimos si el
   cambio quedó; puede tardar unos segundos en verse. Revisa la reserva antes de repetirlo.». Espera unos segundos y vuelve a abrir la
   reservación: si dice «Esta reserva se cambió a otra clase.», el cambio sí quedó: toca _Ver la reserva nueva_. Si sigue igual, vuelve
   a hacerlo. Nunca se cambia dos veces.
 - Si sale «Ese cambio ya se mandó con otros datos. Vuelve a elegir la clase y confirma.», se repitió un cambio con otra clase, hora o
   lugares y no se hizo nada nuevo: vuelve a elegir la clase y los lugares y toca _Cambiar de clase_.
+- Si quiere pasar a otro tipo de clase (por ejemplo, de Hatha a Yin), no sale en la lista aunque su paquete sirva para las dos:
+  _Reagendar_ sólo ofrece clases del mismo servicio. Primero revisa que la otra clase salga en tu página de reservas y tenga lugar. Luego
+  cancela la reservación y pídele que reserve la otra ahí, con su cuenta: gasta del mismo total. Si la anotas tú desde el panel, su paquete
+  no se descuenta y al llegar sale por cobrar. Al cancelar se aplican tus reglas de _Reembolso de créditos al cancelar_ (en
+  _Reservaciones_ › _Ajustes_ › _General_): si ya pasó el plazo (de fábrica, 12 horas antes de la clase), la clase no regresa a su
+  paquete; si decides regresársela, súmale 1 por cada lugar con _Ajustar Balance_ en _Paquetes de Créditos_ › _Compras_.
 - Si sale «No hay otras clases de … en los próximos 30 días. Créalas en el horario de clases.», primero crea la clase en el horario.

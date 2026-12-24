@@ -44,7 +44,8 @@ export const HISTORIAL_INVENTARIO_COLUMNAS: ExportColumnDef<FilaHistorial>[] = [
   { id: 'unit', label: 'Unidad', value: r => r.unit ?? '' },
   { id: 'previousStock', label: 'Existencia anterior', value: r => Number(r.previousStock) || 0 },
   { id: 'newStock', label: 'Existencia nueva', value: r => Number(r.newStock) || 0 },
-  { id: 'cost', label: 'Coste unitario', value: r => Number(r.cost) || 0 },
+  // Una corrección de costo (cantidad 0 con pesos, hz:bda06625:D1) no tiene precio por unidad.
+  { id: 'cost', label: 'Coste unitario', value: r => (Number(r.quantity) === 0 && r.totalCost ? '' : Number(r.cost) || 0) },
   // Igual que la pantalla y el kardex: una merma con folio sin costo no vale $0, nadie la valoró.
   // El texto no suma en una hoja de cálculo, igual que una celda vacía.
   { id: 'totalCost', label: 'Coste total', value: r => (r.totalCost === null ? 'Sin valorar' : Number(r.totalCost) || 0) },

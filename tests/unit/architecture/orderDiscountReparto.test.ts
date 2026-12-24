@@ -140,6 +140,21 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'ESCRIBE',
     marcas: [HISTORICO, 'nuevoRepartoDeCuenta(', 'recalculateOrderTotals('],
   },
+  // T-S (hz:cf2c4372:D4): separar parte cada descuento de cuenta por producto; la parte que se va nace como copia de la fila.
+  'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction': {
+    clase: 'ESCRIBE',
+    marcas: ['partirDescuento(', 'recalculateOrderTotals('],
+  },
+  // hz:cf2c4372:D4 (T-S): «Juntar» funde las partes de una misma aplicación (Σ por renglón, sin volver a repartir); recalcula mergeOrders.
+  'src/services/mobile/separarCuenta/unirPartes.ts#fundirPartesEnTx': {
+    clase: 'ESCRIBE',
+    marcas: ['guardadoPorRenglon: {', 'esParteDePorcentaje(', 'comoJson('],
+  },
+  // hz:cf2c4372:D4 (T-S): «Deshacer separación» repone cada fila tal como estaba antes de separar (`antes`): nada se recalcula.
+  'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
+    clase: 'ESCRIBE',
+    marcas: ['loDeAntes(separacion)', 'reparto: d.reparto ??', 'deshechaAt: new Date()'],
+  },
   // B2c T3 (R7-1): conserva el resto histórico de la cabecera antes de quitar la fila (el recálculo es Σ filas).
   'src/services/mobile/order.mobile.service.ts#removeOrderDiscountInTransaction': {
     clase: 'QUITA',
@@ -249,6 +264,11 @@ const ESCRITORES_DE_FILAS: Record<string, Fila> = {
     clase: 'SOLO_MARCA',
     marcas: ['data: { usoContado: false, usoDevueltoAlAnular: true }'],
   },
+  // hz:cf2c4372:D4 (T-S): la parte de una aplicación separada que sale sólo mueve la marca del uso (ni importe, ni IVA, ni reparto).
+  'src/services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx': {
+    clase: 'SOLO_MARCA',
+    marcas: ['data: { usoContado: true }', 'data: { usoContado: false, usoDevueltoAlAnular: true }'],
+  },
   // hz:b0c28cec:D17: la fila del importe libre sólo recibe el id de su descuento del catálogo (ni importe, ni IVA, ni reparto cambian).
   'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
     clase: 'SOLO_MARCA',
@@ -277,6 +297,8 @@ const RECALCULADORES = [
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode',
   // hz:f0b1dac7:D3: el % manual de la ruta vieja de la TPV recalcula igual que el cupón: con combos guardaba lo que la ronda no.
   'src/services/dashboard/discountEngine.service.ts#applyManualDiscount',
+  // hz:cf2c4372:D4: sólo en una cuenta separada; en una sin separar sigue sumando lo suyo a la cabecera.
+  'src/services/tpv/order.tpv.service.ts#applyDiscount',
   // B2c T4b (ruling de la revisión de T4): la cortesía de la terminal re-deriva los % sin lo regalado, como la del móvil.
   'src/services/tpv/order.tpv.service.ts#compItems',
   'src/services/tpv/order.tpv.service.ts#removeOrderItem',
@@ -304,7 +326,7 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
   },
   'src/services/tpv/order.tpv.service.ts#applyDiscount': {
     origen: 'FILAS',
-    nota: 'P2: el descuento heredado de la terminal ya tiene fila',
+    nota: 'P2: el descuento heredado de la terminal ya tiene fila; en una cuenta separada, importesDeLasFilas (hz:cf2c4372:D4)',
   },
   'src/services/tpv/discount.tpv.service.ts#applyCouponCode': {
     origen: 'RECALCULO',
@@ -388,7 +410,11 @@ const ORIGEN_DE_LA_CABECERA: Record<string, Origen> = {
   },
   'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction': {
     origen: 'CERO',
-    nota: 'la cuenta origen fusionada queda en 0; el destino lo recalcula recalculateOrderTotals',
+    nota: 'la cuenta origen fusionada queda en 0; el destino lo recalcula recalculateOrderTotals (o lo repone reponerLoDeAntesEnTx)',
+  },
+  'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
+    origen: 'FILAS',
+    nota: 'T-S, «Deshacer»: la cabecera guardada antes de separar vuelve junto con sus filas, sólo si ninguna de las dos cuentas cambió',
   },
   'src/services/tpv/order.tpv.service.ts#compItems': {
     origen: 'RECALCULO',
@@ -584,13 +610,14 @@ const MUTADORES_DE_RENGLONES: Record<string, Mutador> = {
   },
   'src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction': {
     clase: 'SINCRONIZA',
-    marcas: [GUARDA, RECALC, 'Quita los descuentos'],
-    nota: 'la cuenta origen no puede traer descuentos; su IVA pasa al destino (B2b v6) y el destino se recalcula',
+    marcas: [GUARDA, RECALC, 'Quita los descuentos', 'fundirPartesEnTx(', 'reponerLoDeAntesEnTx('],
+    nota: 'la cuenta origen no puede traer descuentos, salvo las partes de una separación (T-S: se funden o se deshace); su IVA pasa al destino (B2b v6) y el destino se recalcula',
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderItemsInTransaction': {
     clase: 'SINCRONIZA',
-    marcas: [GUARDA, RECALC, 'Quita los descuentos'],
-    nota: 'la guarda exige una cuenta sin descuentos; las dos se recalculan',
+    // hz:14c40593:D4: GUARDA y QUITA_LOS_DESCUENTOS viven en la regla que llama (`exigirQueSePuedaSeparar`; su prueba, al final).
+    marcas: ['exigirQueSePuedaSeparar(', RECALC, 'partirDescuento(', 'exigirQueLaSeparacionCuadre('],
+    nota: 'T-S: los descuentos de cuenta se parten por producto (lo demás se rechaza); las dos se recalculan y la invariante cuadra',
   },
   'src/services/mobile/order.mobile.service.ts#splitOrderBySeatInTransaction': {
     clase: 'SINCRONIZA',
@@ -737,5 +764,9 @@ describe('B2c: quien escribe renglones declara qué pasa con los descuentos repa
     if (m.clase === 'SINCRONIZA') expect((m.marcas ?? []).length).toBeGreaterThan(0)
     for (const marca of m.marcas ?? [])
       expect({ llave, marca, presente: (codigo.get(llave) ?? '').includes(marca) }).toEqual({ llave, marca, presente: true })
+  })
+  it('separar: la regla que llama rechaza las importadas y los descuentos que no se parten por producto', () => {
+    const regla = codigo.get('src/services/mobile/separarCuenta/noSePuedeSeparar.ts#exigirQueSePuedaSeparar') ?? ''
+    expect([GUARDA, 'QUITA_LOS_DESCUENTOS_PARA_SEPARAR'].filter(marca => !regla.includes(marca))).toEqual([])
   })
 })

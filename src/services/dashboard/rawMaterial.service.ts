@@ -4,6 +4,8 @@ import prisma from '../../utils/prismaClient'
 import AppError, { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { COSTO_MAYOR_A_CERO, CreateRawMaterialDto, UpdateRawMaterialDto, AdjustStockDto } from '../../schemas/dashboard/inventory.schema'
 import {
+  corregirLoQueHayEnTx,
+  CorreccionDeLoQueHay,
   crearLoteEnTx,
   createStockBatch,
   deductStockFIFO,
@@ -394,7 +396,7 @@ export async function updateRawMaterial(
   data: UpdateRawMaterialDto,
   staffId?: string,
   expectedUpdatedAt?: string,
-): Promise<RawMaterial> {
+): Promise<RawMaterial & { stockCostCorrection?: CorreccionDeLoQueHay }> {
   // Strip currentStock from update — stock changes must go through adjustStock()
   // to maintain StockBatch consistency
   // La unidad tampoco se escribe: sólo se compara con la guardada (D40, MENSAJE_UNIDAD_FIJA).
@@ -402,74 +404,81 @@ export async function updateRawMaterial(
 
   const updateData: any = { ...safeData }
 
-  const mutation = await prisma.$transaction(async tx => {
-    let lockedRecipeIds: string[] = []
-    let recomputedRecipes: Array<{ productName: string; oldTotal: number; newTotal: number }> = []
-    if (data.costPerUnit !== undefined) {
-      await acquireRecipeCostGraphVenueLockV1(tx, venueId)
-      const candidates = await tx.recipe.findMany({
-        where: { lines: { some: { rawMaterialId } }, product: { venueId } },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-      })
-      lockedRecipeIds = await lockRecipeCostGraphsForRawMaterialUpdateV1(
-        tx,
-        venueId,
-        candidates.map(recipe => recipe.id),
-        rawMaterialId,
-      )
-    } else if (data.producedInHouse !== undefined || data.ivaCompra !== undefined) {
-      // Codex código r1 #7 (hz:ddfcd1d0:D4): quitar «Lo hacemos aquí» decide con el costo guardado; sin el candado de la fila, un
-      // $0 que otra edición escribía al mismo tiempo pasaba con la casilla ya apagada. Con él, las dos se ordenan en la misma fila.
-      // D8 (S3): el IVA de compra también: la versión que pide el MCP y el «antes» de la bitácora se leen con la fila tomada.
-      await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR UPDATE`
-    }
-
-    // WHY: This live read follows the target RM UPDATE lock whenever a cost is
-    // supplied, so the cost decision never uses a stale snapshot.
-    const existing = await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId, deletedAt: null } })
-    if (!existing) throw new AppError(INSUMO_NO_ENCONTRADO, 404)
-    if (expectedUpdatedAt && existing.updatedAt.toISOString() !== expectedUpdatedAt)
-      throw new AppError('El insumo cambió. Solicita una nueva vista previa antes de editarlo.', 409)
-    if (data.unit !== undefined && data.unit !== existing.unit) {
-      throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
-    }
-    // Costo $0 sólo con «Lo hacemos aquí» (hz:ddfcd1d0:D4), decidido con lo guardado. Sólo si la petición toca el costo o la
-    // casilla: un insumo viejo que ya estaba en $0 se sigue pudiendo renombrar.
-    if (data.costPerUnit !== undefined || data.producedInHouse !== undefined) {
-      const costoFinal = data.costPerUnit !== undefined ? new Decimal(data.costPerUnit) : new Decimal(existing.costPerUnit)
-      if (costoFinal.lessThanOrEqualTo(0) && !(data.producedInHouse ?? existing.producedInHouse)) {
-        throw new AppError(COSTO_MAYOR_A_CERO, 400, true, 'COST_REQUIRED')
+  // Un cruce con una venta del mismo insumo (40P01) repite la transacción completa, que sólo escribe en la base.
+  const mutation = await withDeadlockRetry(
+    async tx => {
+      let lockedRecipeIds: string[] = []
+      let recomputedRecipes: Array<{ productName: string; oldTotal: number; newTotal: number }> = []
+      if (data.costPerUnit !== undefined) {
+        await acquireRecipeCostGraphVenueLockV1(tx, venueId)
+        const candidates = await tx.recipe.findMany({
+          where: { lines: { some: { rawMaterialId } }, product: { venueId } },
+          select: { id: true },
+          orderBy: { id: 'asc' },
+        })
+        lockedRecipeIds = await lockRecipeCostGraphsForRawMaterialUpdateV1(
+          tx,
+          venueId,
+          candidates.map(recipe => recipe.id),
+          rawMaterialId,
+        )
+      } else if (data.producedInHouse !== undefined || data.ivaCompra !== undefined) {
+        // Codex código r1 #7 (hz:ddfcd1d0:D4): quitar «Lo hacemos aquí» decide con el costo guardado; sin el candado de la fila, un
+        // $0 que otra edición escribía al mismo tiempo pasaba con la casilla ya apagada. Con él, las dos se ordenan en la misma fila.
+        // D8 (S3): el IVA de compra también: la versión que pide el MCP y el «antes» de la bitácora se leen con la fila tomada.
+        await tx.$queryRaw`SELECT id FROM "RawMaterial" WHERE id = ${rawMaterialId} AND "venueId" = ${venueId} FOR UPDATE`
       }
-    }
-    // Con los decimales que se guardan: 0.123456789 queda 0.12345679 y, si eso ya tiene, el costo no cambia.
-    const costChanging =
-      data.costPerUnit !== undefined &&
-      !new Decimal(data.costPerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).equals(existing.costPerUnit)
-    const updated = await tx.rawMaterial.update({
-      where: { id: rawMaterialId, venueId, deletedAt: null, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) },
-      // El promedio es el espejo del costo vigente (D10): una edición a mano también lo mueve (Codex D1 código r2 #7), pero sólo si
-      // el costo cambia de verdad (r3 #6): un panel abierto antes de una compra manda el costo que traía y regresaba el promedio.
-      data: costChanging ? { ...updateData, avgCostPerUnit: data.costPerUnit } : updateData,
-    })
 
-    if (costChanging) {
-      recomputedRecipes = await recomputeRecipesUsingRawMaterial(tx, venueId, rawMaterialId, lockedRecipeIds)
-    }
+      // WHY: This live read follows the target RM UPDATE lock whenever a cost is
+      // supplied, so the cost decision never uses a stale snapshot.
+      const existing = await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId, deletedAt: null } })
+      if (!existing) throw new AppError(INSUMO_NO_ENCONTRADO, 404)
+      if (expectedUpdatedAt && existing.updatedAt.toISOString() !== expectedUpdatedAt)
+        throw new AppError('El insumo cambió. Solicita una nueva vista previa antes de editarlo.', 409)
+      if (data.unit !== undefined && data.unit !== existing.unit) {
+        throw new AppError(MENSAJE_UNIDAD_FIJA, 409, true, 'UNIDAD_FIJA', { unidad: existing.unit })
+      }
+      // Costo $0 sólo con «Lo hacemos aquí» (hz:ddfcd1d0:D4), decidido con lo guardado. Sólo si la petición toca el costo o la
+      // casilla: un insumo viejo que ya estaba en $0 se sigue pudiendo renombrar.
+      if (data.costPerUnit !== undefined || data.producedInHouse !== undefined) {
+        const costoFinal = data.costPerUnit !== undefined ? new Decimal(data.costPerUnit) : new Decimal(existing.costPerUnit)
+        if (costoFinal.lessThanOrEqualTo(0) && !(data.producedInHouse ?? existing.producedInHouse)) {
+          throw new AppError(COSTO_MAYOR_A_CERO, 400, true, 'COST_REQUIRED')
+        }
+      }
+      // Con los decimales que se guardan: 0.123456789 queda 0.12345679 y, si eso ya tiene, el costo no cambia.
+      const costChanging =
+        data.costPerUnit !== undefined &&
+        !new Decimal(data.costPerUnit).toDecimalPlaces(DECIMALES_DEL_COSTO_POR_UNIDAD).equals(existing.costPerUnit)
+      const updated = await tx.rawMaterial.update({
+        where: { id: rawMaterialId, venueId, deletedAt: null, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) },
+        // El promedio es el espejo del costo vigente (D10): una edición a mano también lo mueve (Codex D1 código r2 #7), pero sólo si
+        // el costo cambia de verdad (r3 #6): un panel abierto antes de una compra manda el costo que traía y regresaba el promedio.
+        data: costChanging ? { ...updateData, avgCostPerUnit: data.costPerUnit } : updateData,
+      })
 
-    // D8: el IVA de compra sólo cuenta como cambio si el valor es otro; las órdenes ya guardadas no se tocan (cada renglón
-    // guarda el suyo).
-    const ivaCompraChanging = data.ivaCompra !== undefined && data.ivaCompra !== existing.ivaCompra
-    return {
-      rawMaterial: updated,
-      costChanging,
-      oldCost: existing.costPerUnit,
-      recomputedRecipes,
-      ivaCompraChanging,
-      oldIvaCompra: existing.ivaCompra,
-    }
-  })
-  const { rawMaterial, costChanging, oldCost, recomputedRecipes, ivaCompraChanging, oldIvaCompra } = mutation
+      if (costChanging) {
+        recomputedRecipes = await recomputeRecipesUsingRawMaterial(tx, venueId, rawMaterialId, lockedRecipeIds)
+      }
+
+      // D8: el IVA de compra sólo cuenta como cambio si el valor es otro; las órdenes ya guardadas no se tocan (cada renglón
+      // guarda el suyo).
+      const ivaCompraChanging = data.ivaCompra !== undefined && data.ivaCompra !== existing.ivaCompra
+      // Al final: los lotes se toman lo menos posible, para no estorbarle a una venta (hz:bda06625:D1).
+      const stockCostCorrection = costChanging ? await corregirLoQueHayEnTx(tx, updated, staffId) : undefined
+      return {
+        rawMaterial: updated,
+        stockCostCorrection,
+        costChanging,
+        oldCost: existing.costPerUnit,
+        recomputedRecipes,
+        ivaCompraChanging,
+        oldIvaCompra: existing.ivaCompra,
+      }
+    },
+    { etiqueta: 'updateRawMaterial' },
+  )
+  const { rawMaterial, stockCostCorrection, costChanging, oldCost, recomputedRecipes, ivaCompraChanging, oldIvaCompra } = mutation
 
   if (recomputedRecipes.length > 0) {
     // WHY: The operational activity log uses the global best-effort logger, so
@@ -501,13 +510,14 @@ export async function updateRawMaterial(
       costChanged: costChanging,
       oldCostPerUnit: costChanging ? oldCost.toNumber() : undefined,
       newCostPerUnit: costChanging ? rawMaterial.costPerUnit.toNumber() : undefined,
+      stockCostCorrection,
       ivaCompraChanged: ivaCompraChanging,
       oldIvaCompra: ivaCompraChanging ? oldIvaCompra : undefined,
       newIvaCompra: ivaCompraChanging ? rawMaterial.ivaCompra : undefined,
     },
   })
 
-  return rawMaterial
+  return { ...rawMaterial, ...(stockCostCorrection && { stockCostCorrection }) }
 }
 
 /**
@@ -829,10 +839,13 @@ async function ajustarUnaVez(
     // projection matches the movement's costImpact exactly.)
     // Un regreso no entra al costo de hoy (D33): su tope lo pone la columna dentro de la transacción (Codex D33 código r1 #8).
     // Prendido el importe nace a centavos: desde $999,999.995 ya es $1,000,000.00 y no cabe (T10, Codex plan r3 #8).
-    const projectedCostImpact = rawMaterial.costPerUnit.mul(data.quantity).abs()
-    if (!regreso && projectedCostImpact.greaterThanOrEqualTo(revisar ? TOPE_DEL_IMPORTE_A_CENTAVOS : 1_000_000)) {
-      throw new AppError(textoDelTopeDelImporte(data.quantity, projectedCostImpact), 400)
+    const rechazarSiNoCabeElImporte = (costo: Decimal) => {
+      const projectedCostImpact = costo.mul(data.quantity).abs()
+      if (projectedCostImpact.greaterThanOrEqualTo(revisar ? TOPE_DEL_IMPORTE_A_CENTAVOS : 1_000_000)) {
+        throw new AppError(textoDelTopeDelImporte(data.quantity, projectedCostImpact), 400)
+      }
     }
+    if (!regreso) rechazarSiNoCabeElImporte(rawMaterial.costPerUnit)
 
     // Create the batch, update currentStock and record the movement atomically.
     // Previously createStockBatch ran OUTSIDE this transaction, so any later
@@ -849,12 +862,18 @@ async function ajustarUnaVez(
             : null
         // Un regreso se valúa con el insumo ya bloqueado (el candado de D14, el mismo que toma el lote): dos reembolsos del mismo
         // renglón no acreditan dos veces (D33), ni dos regresos de la misma venta pasan de su fondo (E15/E16).
-        if (regreso || ventaDelRegreso) await leerSaldoConCandado(tx, venueId, rawMaterialId)
+        // Y toda entrada, para leer abajo la ficha vigente.
+        await leerSaldoConCandado(tx, venueId, rawMaterialId)
         // La venta nueva tiene una sola autoridad, su fondo; la de antes de la carga sigue con la regla de hoy.
         const credito =
           ventaDelRegreso && loadedAt && (await claseDeLaVenta(tx, { venueId, orderId: ventaDelRegreso, loadedAt })) === 'NUEVA'
             ? await creditoDeVentaNueva(tx, { venueId, orderId: ventaDelRegreso, rawMaterialId, cantidad: data.quantity })
             : null
+        // La ficha se lee otra vez con el insumo tomado: si alguien la edita mientras esta entrada iba en camino, el lote nace con su
+        // costo y su caducidad de ahora, no con los que se leyeron antes (hz:bda06625:D1). El tope se revisa otra vez, con ese costo.
+        const ficha = (await tx.rawMaterial.findFirst({ where: { id: rawMaterialId, venueId } })) ?? rawMaterial
+        const costoVigente = new Decimal(ficha.costPerUnit)
+        if (!regreso) rechazarSiNoCabeElImporte(costoVigente)
         const costoDelRegreso =
           regreso && !credito
             ? await valorDelRegreso(tx, {
@@ -870,7 +889,7 @@ async function ajustarUnaVez(
         const importe = credito
           ? credito.importe
           : prendido
-            ? centavos(costoDelRegreso ? costoDelRegreso.valor : rawMaterial.costPerUnit.mul(data.quantity))
+            ? centavos(costoDelRegreso ? costoDelRegreso.valor : costoVigente.mul(data.quantity))
             : undefined
         const created = await crearLoteEnTx(
           venueId,
@@ -878,12 +897,10 @@ async function ajustarUnaVez(
           {
             quantity: data.quantity,
             unit: rawMaterial.unit,
-            costPerUnit: costoDelRegreso ? costoDelRegreso.porUnidad.toNumber() : rawMaterial.costPerUnit.toNumber(), // Use current cost
+            costPerUnit: costoDelRegreso ? costoDelRegreso.porUnidad.toNumber() : costoVigente.toNumber(), // Use current cost
             receivedDate: new Date(),
             expirationDate:
-              rawMaterial.perishable && rawMaterial.shelfLifeDays
-                ? new Date(Date.now() + rawMaterial.shelfLifeDays * 24 * 60 * 60 * 1000)
-                : undefined,
+              ficha.perishable && ficha.shelfLifeDays ? new Date(Date.now() + ficha.shelfLifeDays * 24 * 60 * 60 * 1000) : undefined,
             prendido,
             importe,
           },
@@ -901,7 +918,7 @@ async function ajustarUnaVez(
           where: { id: rawMaterialId },
           data: {
             currentStock: { increment: data.quantity },
-            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : rawMaterial.lastCountAt,
+            lastCountAt: data.type === RawMaterialMovementType.COUNT ? new Date() : ficha.lastCountAt,
           },
         })
 

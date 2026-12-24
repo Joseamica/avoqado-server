@@ -23,12 +23,21 @@ describe('Venta en persona con llave de entrega', () => {
     maxPerCustomer: null as number | null,
     items: [{ id: 'item-1', productId: 'prod-1', quantity: 10 }],
   }
-  const compra = { id: 'purchase-1', venueId: 'venue-1', creditPackId: 'pack-1', customerId: 'cust-1', deliveryKey: 'llave-1' }
+  const compra = {
+    id: 'purchase-1',
+    venueId: 'venue-1',
+    creditPackId: 'pack-1',
+    customerId: 'cust-1',
+    deliveryKey: 'llave-1',
+    itemBalances: [],
+  }
 
   function makeTx() {
     return {
       // hz:95925cb6:D13: la entrega lee la ficha que quedó (aquí la clienta no está juntada con nadie).
       $queryRaw: jest.fn().mockResolvedValue([{ active: true, juntadaConId: null }]),
+      // hz:cf6cbc51:D5: el paquete se lee dentro de su propia transacción (una sola foto de la base).
+      creditPack: { findUnique: prismaMock.creditPack.findUnique },
       creditPackPurchase: { count: jest.fn().mockResolvedValue(0), create: jest.fn().mockResolvedValue({ id: 'purchase-1' }) },
       creditItemBalance: { create: jest.fn().mockResolvedValue({ id: 'bal-1' }) },
       // `renglonesVivos`: qué renglones del paquete siguen existiendo al entregar (aquí no importa el enlace).
@@ -52,6 +61,10 @@ describe('Venta en persona con llave de entrega', () => {
     prismaMock.creditPackPurchase.findUnique.mockResolvedValue(null as any)
     prismaMock.product.findMany.mockResolvedValue([{ id: 'prod-1' }] as any)
   })
+
+  /** La primera transacción sólo lee el paquete; la que se rechaza es la de la entrega. */
+  const rechazarLaEntrega = (error: Error) =>
+    (prismaMock.$transaction as jest.Mock).mockImplementationOnce(async (fn: any) => fn(tx)).mockRejectedValue(error)
 
   const vender = async (opts?: Record<string, unknown>) => {
     const { sellPackInPerson } = await import('@/services/mobile/creditPack.mobile.service')
@@ -108,9 +121,7 @@ describe('Venta en persona con llave de entrega', () => {
 
   it('🔴 dos a la vez: la perdedora contesta la compra de la ganadora (P2002)', async () => {
     const { Prisma } = await import('@prisma/client')
-    ;(prismaMock.$transaction as jest.Mock).mockRejectedValue(
-      new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' }),
-    )
+    rechazarLaEntrega(new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' }))
     prismaMock.creditPackPurchase.findUnique.mockResolvedValueOnce(null as any).mockResolvedValueOnce(compra as any)
 
     await expect(vender({ deliveryKey: 'llave-1' })).resolves.toMatchObject({ id: 'purchase-1' })
@@ -118,7 +129,7 @@ describe('Venta en persona con llave de entrega', () => {
 
   it('🔴 dos a la vez: también si la perdedora tropieza con el tope que ya cuenta a la ganadora', async () => {
     const { BadRequestError } = await import('@/errors/AppError')
-    ;(prismaMock.$transaction as jest.Mock).mockRejectedValue(new BadRequestError('tope'))
+    rechazarLaEntrega(new BadRequestError('tope'))
     prismaMock.creditPackPurchase.findUnique.mockResolvedValueOnce(null as any).mockResolvedValueOnce(compra as any)
 
     await expect(vender({ deliveryKey: 'llave-1' })).resolves.toMatchObject({ id: 'purchase-1' })
@@ -126,7 +137,7 @@ describe('Venta en persona con llave de entrega', () => {
 
   it('un error real sin compra de la llave sube tal cual: la app lo enseña a una persona', async () => {
     const { BadRequestError } = await import('@/errors/AppError')
-    ;(prismaMock.$transaction as jest.Mock).mockRejectedValue(new BadRequestError('tope'))
+    rechazarLaEntrega(new BadRequestError('tope'))
 
     await expect(vender({ deliveryKey: 'llave-1' })).rejects.toMatchObject({ statusCode: 400 })
   })
@@ -141,6 +152,16 @@ describe('Venta en persona con llave de entrega', () => {
     prismaMock.customer.findFirst.mockResolvedValue(null as any)
 
     await expect(vender({ deliveryKey: 'llave-1' })).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  // hz:cf6cbc51:D5: el renglón y sus otras clases salen de tablas distintas; si la DUEÑA edita a la mitad, se mezclarían.
+  it('la venta lee el paquete en una sola foto de la base (REPEATABLE READ)', async () => {
+    tx.creditPack.findUnique = jest.fn().mockResolvedValue({ ...pack }) as any
+    await vender()
+
+    expect(prismaMock.$transaction).toHaveBeenNthCalledWith(1, expect.any(Function), { isolationLevel: 'RepeatableRead' })
+    expect(tx.creditPack.findUnique).toHaveBeenCalledTimes(1)
+    expect(prismaMock.creditPack.findUnique).not.toHaveBeenCalled()
   })
 
   describe('apps viejas (sin llave): como hoy', () => {
@@ -355,6 +376,34 @@ describe('Venta en persona con llave de entrega', () => {
           },
         }),
       )
+    })
+
+    // hz:05efe1a4:D3: la app dice «empieza en la primera clase» o «… cita» con esto; con fecha o sin días no viaja.
+    it('una compra sin estrenar manda los tipos de todo lo que trae, y las demás no', async () => {
+      const { getCustomerCreditsById } = await import('@/services/mobile/creditPack.mobile.service')
+      const saldo = (type: string, otros: string[] = []) => ({
+        id: 'b',
+        productId: 'p',
+        product: { id: 'p', name: 'P', type },
+        alsoCovers: otros.map((t, i) => ({ productId: `o${i}`, product: { name: 'O', type: t } })),
+      })
+      const masaje = [saldo('APPOINTMENTS_SERVICE')]
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([
+        { id: 'citas', expiresAt: null, daysFromFirstClass: 30, itemBalances: masaje },
+        { id: 'mixta', expiresAt: null, daysFromFirstClass: 30, itemBalances: [saldo('CLASS', ['APPOINTMENTS_SERVICE'])] },
+        { id: 'estrenada', expiresAt: new Date('2030-01-01'), daysFromFirstClass: 30, itemBalances: masaje },
+        { id: 'normal', expiresAt: null, daysFromFirstClass: null, itemBalances: masaje },
+      ] as any)
+      prismaMock.creditPack.findMany.mockResolvedValue([] as any)
+
+      const { purchases } = await getCustomerCreditsById('venue-1', 'cust-1')
+
+      expect(purchases.map(p => (p as { productTypes?: unknown }).productTypes)).toEqual([
+        ['APPOINTMENTS_SERVICE'],
+        ['CLASS', 'APPOINTMENTS_SERVICE'],
+        undefined,
+        undefined,
+      ])
     })
 
     it('sin paquetes con máximo no cuenta compras', async () => {

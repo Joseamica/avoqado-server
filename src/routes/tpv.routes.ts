@@ -60,6 +60,7 @@ import { noInstrumentPinRateLimiter, pinLoginRateLimiter, pinMasterRateLimiter }
 import { touchTerminalHeartbeatMiddleware } from '../middlewares/touchTerminalHeartbeat.middleware'
 import { requireVenueMembership, validateVenueAccess } from '../middlewares/validateVenueAccess.middleware'
 import { permisoDeLiberacion } from '../middlewares/permisoDeLiberacion.middleware'
+import { permisoDeUnirCuentas } from '../middlewares/permisoDeUnirCuentas.middleware'
 import { checkTableOwnership } from '../middlewares/checkTableOwnership.middleware'
 import { validateRequest } from '../middlewares/validation'
 import { activateTerminalSchema } from '../schemas/activation.schema'
@@ -133,6 +134,7 @@ import emailService from '../services/email.service'
 import { moduleService } from '../services/modules/module.service'
 import { serializedInventoryService } from '../services/serialized-inventory/serializedInventory.service'
 import { simRegistrationService } from '../services/serialized-inventory/simRegistration.service'
+import { abrioLaCajaQuienPuede } from '../services/tpv/firmaDeAutor.service'
 import * as orderTpvService from '../services/tpv/order.tpv.service'
 import prisma from '../utils/prismaClient'
 import {
@@ -235,6 +237,10 @@ router.use(touchTerminalHeartbeatMiddleware)
  *           items:
  *             type: object
  *             properties:
+ *               pin:
+ *                 type: string
+ *                 nullable: true
+ *                 description: Siempre null. El PIN del personal no sale de esta ruta (hz:b18b3ed3:D2)
  *               staff:
  *                 type: object
  *                 properties:
@@ -244,9 +250,6 @@ router.use(touchTerminalHeartbeatMiddleware)
  *                     type: string
  *                   lastName:
  *                     type: string
- *                   pin:
- *                     type: string
- *                     nullable: true
  */
 
 /**
@@ -1431,7 +1434,13 @@ router.get(
 // WAITER no podían abrirlo —y con turnos activos el POS deja Cobrar/Órdenes/Mesas
 // apagados—, así que un gerente tenía que venir físicamente. MANAGER+ no pierde nada:
 // `shifts:create` implica `tpv-shifts:create` (puente en PERMISSION_DEPENDENCIES).
-router.post('/venues/:venueId/shifts/open', authenticateTokenMiddleware, checkPermission('tpv-shifts:create'), shiftController.openShift)
+// hz:14c40593:D7: la caja abierta sin red la sube quien está adentro; si no puede abrir caja, vale el permiso de quien la abrió (su firma).
+router.post(
+  '/venues/:venueId/shifts/open',
+  authenticateTokenMiddleware,
+  checkPermission('tpv-shifts:create', { loHizoQuienPuede: abrioLaCajaQuienPuede }),
+  shiftController.openShift,
+)
 
 /**
  * @openapi
@@ -1862,14 +1871,14 @@ router.get(
  *         schema:
  *           type: string
  *           format: date-time
- *         description: Start date for historical range (ISO 8601)
+ *         description: Start date for historical range (ISO 8601). Widened to the start of its period on the venue clock
  *       - in: query
  *         name: endDate
  *         required: true
  *         schema:
  *           type: string
  *           format: date-time
- *         description: End date for historical range (ISO 8601)
+ *         description: End date for historical range (ISO 8601). Widened to the end of its period on the venue clock
  *       - in: query
  *         name: cursor
  *         required: false
@@ -1918,8 +1927,10 @@ router.get(
  *                             example: "Martes"
  *                           totalSales:
  *                             type: number
+ *                             description: Collected in the period, without tips and net of refunds. Same basis as `/shifts-summary`; negative if there were only refunds.
  *                           totalOrders:
  *                             type: integer
+ *                             description: Completed orders opened in the period
  *                           totalProducts:
  *                             type: integer
  *                           averageOrderValue:
@@ -3751,10 +3762,11 @@ router.post(
  *       terminal puede quedar sin intento correlacionado: entonces nada la alcanza —toda la recuperación pregunta
  *       por intento— y el aviso de «cobro sin confirmar» se queda para siempre, aunque el servidor ya lo haya
  *       resuelto. Sólo lectura, con la misma pertenencia que la consulta por intento: venue del token y terminal
- *       del JWT. Devuelve `{ success, requestId, request: {…la proyección de siempre…, closedVia}, resuelta }`.
+ *       del JWT. Devuelve `{ success, requestId, request: {…la proyección de siempre…, closedVia}, resuelta, ejecutable }`.
  *       🔴 `resuelta` dice que el servidor ya NO cuenta esa solicitud como desenlace pendiente — se calcula con el
  *       MISMO predicado que retiene la ranura. NUNCA acredita por sí sola ausencia de cobro: eso lo dicen `outcome`
- *       y `outcomeEvidence`.
+ *       y `outcomeEvidence`. `ejecutable` dice si la terminal todavía puede abrir el lector para ella (la misma regla que
+ *       `executionAuthorized` del vínculo); la pregunta la PAX antes de pedir la tarjeta.
  *     parameters:
  *       - in: path
  *         name: venueId
@@ -3768,7 +3780,7 @@ router.post(
  *           type: string
  *     responses:
  *       200:
- *         description: "{ success, requestId, request: { …, closedVia }, resuelta }"
+ *         description: "{ success, requestId, request: { …, closedVia }, resuelta, ejecutable }"
  *       403:
  *         description: El token no lleva identidad de terminal (TERMINAL_IDENTITY_REQUIRED) o el venue no es el del token
  *       404:
@@ -4551,13 +4563,14 @@ router.post(
 // aplicado en 2 de las 3 superficies POS — el mesero bloqueado en la tablet
 // caminaba a la PAX y fusionaba sin PIN. La TPV no sabe presentar el teclado de
 // autorización, así que aquí el "no" es definitivo: quien necesite fusionar en
-// la terminal necesita el permiso en su rol.
+// la terminal necesita el permiso en su rol. «Deshacer separación»
+// (`deshacerSeparacion: true`) pide el de separar: `permisoDeUnirCuentas`.
 router.post(
   '/venues/:venueId/orders/:orderId/merge',
   authenticateTokenMiddleware,
   validateVenueAccess,
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:merge'),
+  permisoDeUnirCuentas,
   orderTableController.mergeOrders,
 )
 
@@ -6784,6 +6797,14 @@ export async function createTpvQuickAddProductHandler(req: Request, res: Respons
       return created
     })
 
+    void logAction({
+      staffId: req.authContext?.userId,
+      venueId,
+      action: 'PRODUCT_CREATED',
+      entity: 'Product',
+      entityId: product.id,
+      data: { name: product.name },
+    })
     if (categoriaCreada) {
       void logAction({
         staffId: req.authContext?.userId,

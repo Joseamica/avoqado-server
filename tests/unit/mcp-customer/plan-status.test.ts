@@ -265,6 +265,7 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
         estado: 'FALLO',
         seCobraEl: FIN,
         hasta: HASTA,
+        sigueHasta: null,
       },
     })
     expect(parse(await call('v1')).obligacion).toEqual({
@@ -280,7 +281,11 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       estado: 'FALLO',
       seCobraEl: '2027-01-04 23:59',
       hasta: '2027-01-07 23:59',
+      sigueHasta: null,
     })
+    // B4 P6: hasta cuándo llega lo que ya pagó de ese plan, también en la hora del negocio.
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: { tipo: 'SUSCRIPCION', seCobraEl: FIN, sigueHasta: FIN } })
+    expect(parse(await call('v1')).obligacion).toMatchObject({ sigueHasta: '2027-01-04 23:59' })
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: null })
     expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
   })
@@ -405,7 +410,7 @@ describe('get_venue_plan_status · coherencia #4 (plan v2 con tarjeta)', () => {
 // cliente conectado). Las frases de planes libres sólo salen prendido.
 describe('get_venue_plan_status · la descripción con el interruptor', () => {
   const DE_DEVELOP =
-    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt), con más planes que Gratis, Pro y Premium el plan por su id y su nombre (planId, planName), y si hoy se le puede ofrecer pausar el plan en vez de cancelarlo (pauseOfferEligible). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.'
+    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt) y, con más planes que Gratis, Pro y Premium, el plan por su id y su nombre (planId, planName). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.'
   const registrar = () => {
     const m = new Map<string, { desc: string }>()
     registerPlanAdminTools({ tool: (...a: any[]) => m.set(a[0], { desc: a[1] }) } as never, scope)
@@ -427,6 +432,9 @@ describe('get_venue_plan_status · la descripción con el interruptor', () => {
     // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
     expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
     expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)
+    expect(desc).toMatch(/lo que ya pagó \(o su prueba\) de ese plan \(sigueHasta;/)
+    // B4 P6 (founder, 22-dic): suspendida no se cobra, y esa fecha viene null.
+    expect(desc).toMatch(/seCobraEl es null [^;]*sucursal está suspendida/)
     expect(desc.endsWith('Sólo lectura: no cambia el plan, la exención ni la prueba.')).toBe(true)
   })
 })

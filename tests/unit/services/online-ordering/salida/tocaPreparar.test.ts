@@ -31,12 +31,20 @@ const clase = (extra: Record<string, unknown> = {}) => ({
   empieza: a('08:00'),
   salida: a('09:00'),
   enPie: true,
+  canceladaEn: null,
   timezone: TZ,
   hours: barra('07:00', '21:00'),
   prepMinutes: 15,
   ...extra,
 })
-const venta = (extra: Record<string, unknown> = {}) => ({ orderId: 'o1', devuelta: false, conDevolucion: false, ...extra })
+const venta = (extra: Record<string, unknown> = {}) => ({
+  orderId: 'o1',
+  devuelta: false,
+  conCambio: false,
+  ultimaDevolucion: null,
+  pagadaEn: null,
+  ...extra,
+})
 const fila = (n = 1) => ({ id: `f${n}`, venueId: `v${n}`, orderId: `o${n}`, salidaDeReservaId: `r${n}` })
 const base = (clases: unknown[], ventas: unknown[] = [venta()]) => {
   const $queryRaw = jest.fn().mockResolvedValueOnce(clases).mockResolvedValueOnce(ventas)
@@ -46,6 +54,7 @@ const espera = async (c: Record<string, unknown>, v: Record<string, unknown> = {
   (await esperasDeSalida(base([clase(c)], [venta(v)]).db, [fila()])).get('f1')!
 
 const de = (empieza: string, salida: string) => ({ empieza: a(empieza), salida: a(salida) })
+const SE_DEVOLVIO = a('07:50')
 const HORARIO_ROTO = semana({ enabled: true, ranges: [{ open: 'x', close: '21:00' }] })
 
 describe('esperasDeSalida', () => {
@@ -143,7 +152,16 @@ describe('esperasDeSalida', () => {
 
   it('la reserva o su clase ya no existen: toca ya', async () => {
     const e = (await esperasDeSalida(base([]).db, [fila()])).get('f1')!
-    expect(e).toEqual({ sale: null, hoy: undefined, avisos: [], devuelta: false, cancelada: false })
+    expect(e).toEqual({
+      sale: null,
+      hoy: undefined,
+      avisos: [],
+      devuelta: false,
+      conCambio: false,
+      cancelada: false,
+      pagoAntes: false,
+      ultimaDevolucion: null,
+    })
     expect([tocaPreparar(e, a('07:55')), tocaAlPagar(e, a('07:55'))]).toEqual([true, true])
   })
 
@@ -160,14 +178,31 @@ describe('esperasDeSalida', () => {
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>, boolean]>([
     ['cancelada', { enPie: false }, {}, true],
-    ['cancelada, y su venta tiene una devolución', { enPie: false }, { conDevolucion: true }, true],
-    ['cancelada, y su venta se devolvió completa', { enPie: false }, { conDevolucion: true, devuelta: true }, false],
+    ['cancelada, y su venta tiene una devolución', { enPie: false }, { ultimaDevolucion: SE_DEVOLVIO }, true],
+    ['cancelada, y su venta se devolvió completa', { enPie: false }, { ultimaDevolucion: SE_DEVOLVIO, devuelta: true }, false],
     ['en pie', {}, {}, false],
-    ['en pie, y su venta tiene una devolución', {}, { conDevolucion: true }, false],
+    ['en pie, y su venta tiene una devolución', {}, { ultimaDevolucion: SE_DEVOLVIO }, false],
   ])('paga antes de su hora con su clase %s: ¿toca ya? Si pagó antes, siempre a la hora que tenía', async (_caso, c, v, toca) => {
     const e = await espera(c, v)
     expect(tocaAlPagar(e, a('07:55'))).toBe(toca)
     expect([a('08:44'), a('08:45')].map(t => tocaPreparar(e, t))).toEqual([false, true])
+  })
+
+  it.each<[string, Date | null, Date | null, boolean]>([
+    ['pagó antes de que se cancelara', a('07:55'), a('08:05'), false],
+    ['pagó cuando ya se había cancelado', a('08:10'), a('08:05'), true],
+    ['pagó en ese mismo instante', a('08:05'), a('08:05'), true],
+    ['no quedó a qué hora pagó', null, a('08:05'), true],
+    ['no quedó a qué hora se canceló', a('07:55'), null, true],
+  ])('cancelada y %s; el cobro sube a las 8:20: ¿toca ya?', async (_caso, pagadaEn, canceladaEn, toca) => {
+    const e = await espera({ enPie: false, canceladaEn }, { pagadaEn })
+    expect([a('08:20'), a('08:44'), a('08:45')].map(t => tocaAlPagar(e, t))).toEqual([toca, toca, true])
+    expect(tocaPreparar(e, a('08:20'))).toBe(false)
+  })
+
+  it('pagó antes de que se cancelara, con la barra cerrada a su salida: en cuanto su clase habría terminado, toca ya', async () => {
+    const e = await espera({ ...de('22:00', '23:00'), enPie: false, canceladaEn: a('08:05') }, { pagadaEn: a('07:55') })
+    expect([a('22:59'), a('23:00')].map(t => tocaAlPagar(e, t))).toEqual([false, true])
   })
 
   it('la hora mira si se canceló, no los avisos', async () => {
@@ -183,17 +218,23 @@ describe('esperasDeSalida', () => {
   })
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>, AvisoDeSalida[]]>([
-    ['devolución en parte', {}, { conDevolucion: true }, ['CON_DEVOLUCION']],
-    ['devuelta completa: ya no se prepara, nada que revisar', {}, { conDevolucion: true, devuelta: true }, []],
-    ['cancelada y devuelta completa: tampoco', { enPie: false }, { conDevolucion: true, devuelta: true }, []],
+    ['devolución en parte', {}, { ultimaDevolucion: SE_DEVOLVIO }, ['CON_DEVOLUCION']],
+    ['devuelta completa: ya no se prepara, nada que revisar', {}, { ultimaDevolucion: SE_DEVOLVIO, devuelta: true }, []],
+    ['cancelada y devuelta completa: tampoco', { enPie: false }, { ultimaDevolucion: SE_DEVOLVIO, devuelta: true }, []],
     [
       'cancelada y con devolución: los dos, primero su clase',
       { enPie: false },
-      { conDevolucion: true },
+      { ultimaDevolucion: SE_DEVOLVIO },
       ['CLASE_CANCELADA', 'CON_DEVOLUCION'],
     ],
   ])('avisos · %s', async (_caso, c, v, avisos) => {
-    expect(await espera(c, v)).toMatchObject({ sale: a('08:45'), avisos, devuelta: v.devuelta ?? false, cancelada: c.enPie === false })
+    expect(await espera(c, v)).toMatchObject({
+      sale: a('08:45'),
+      avisos,
+      devuelta: v.devuelta ?? false,
+      cancelada: c.enPie === false,
+      ultimaDevolucion: SE_DEVOLVIO,
+    })
   })
 
   it('dos negocios en la misma página: cada uno con su zona y su preparación, en dos lecturas', async () => {
@@ -203,7 +244,7 @@ describe('esperasDeSalida', () => {
         clase({ empieza: a('20:00'), salida: a('21:00') }),
         clase({ id: 'f2', empieza: a('20:00'), salida: a('21:00'), timezone: 'America/Tijuana', prepMinutes: 5 }),
       ],
-      [venta(), venta({ orderId: 'o2', conDevolucion: true })],
+      [venta(), venta({ orderId: 'o2', ultimaDevolucion: SE_DEVOLVIO })],
     )
     const esperas = await esperasDeSalida(db, [fila(1), fila(2)])
     expect(Object.fromEntries(esperas)).toMatchObject({
@@ -284,7 +325,7 @@ describe('notaDeSalida', () => {
     [
       'cancelada y con devolución: los dos avisos antes que la hora',
       { enPie: false },
-      { conDevolucion: true },
+      { ultimaDevolucion: SE_DEVOLVIO },
       `${CANCELADA} · ${EN_PARTE} · Para la salida de las 09:00`,
     ],
     ['en otra zona: la hora del negocio', { timezone: 'America/Cancun' }, {}, 'Para la salida de las 10:00'],
@@ -306,12 +347,28 @@ describe('notaDeSalida', () => {
   })
 
   it('devuelta completa: si ya se había soltado, el aviso como en la parcial; mientras espera no se prepara y no hay nada que revisar', async () => {
-    const e = await espera({}, { conDevolucion: true, devuelta: true })
+    const e = await espera({}, { ultimaDevolucion: SE_DEVOLVIO, devuelta: true })
     expect([a('08:45'), a('07:55'), null].map(solto => notaDeSalida(e, solto, NOTA))).toEqual([
       `${EN_PARTE} · Para la salida de las 09:00 · ${NOTA}`,
       `${EN_PARTE} · ${NOTA}`,
       NOTA,
     ])
+  })
+
+  it.each<[string, Record<string, unknown>, Date, string]>([
+    ['el mismo día', de('19:00', '20:00'), a('19:45'), 'Para la salida de las 20:00'],
+    ['sube a la mañana siguiente', de('19:00', '20:00'), a('07:00', 23), 'Para la salida del martes 22 a las 20:00'],
+    // 17:55 aquí ya son las 23:55 en UTC, y su salida de las 18:10 cae en el día siguiente de allá.
+    ['otro día en UTC, el mismo en el negocio', de('17:00', '18:10'), a('17:55'), 'Para la salida de las 18:10'],
+  ])('si sale otro día, el papel dice de qué día es · %s', async (_caso, c, solto, texto) => {
+    expect(notaDeSalida(await espera(c), solto, null)).toBe(texto)
+  })
+
+  it('con la barra cerrada a su salida, sale al abrir al otro día y dice de cuál es', async () => {
+    const e = await espera(de('22:00', '23:00'))
+    expect(notaDeSalida(e, e.sale, null)).toBe(
+      'Su clase termina con la barra cerrada: confirma antes de preparar · Para la salida del martes 22 a las 23:00',
+    )
   })
 
   it('su reserva ya no existe, o no es de salida: la nota tal cual', async () => {

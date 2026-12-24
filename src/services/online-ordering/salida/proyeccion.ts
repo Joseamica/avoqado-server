@@ -24,9 +24,14 @@ export interface PlazosDeSalida {
 export interface SalidaALaVista {
   hora: string
   clase: string
-  /** ISO: a qué hora sale solo a la barra. Sólo mientras espera, ya pagado: es lo que dice que espera. */
+  /** ISO: a qué hora sale solo a la barra. Sólo mientras espera, ya pagado: es lo que dice que espera. A ella, también con `motivo`. */
   sale?: string
-  /** Sólo para la clienta y sólo mientras espera: por qué conviene que hable con la barra. */
+  /**
+   * ISO, sólo a la caja y sólo sin pagar: a qué hora se prepararía. No es `sale`: todavía no espera nada. La caja que lo cobra sin internet es
+   * la única que sabe que ya está pagado, y con esto dice que ya toca.
+   */
+  prepararA?: string
+  /** Sólo para la clienta y sólo mientras espera, o si ya salió y la barra lo confirma con ella: por qué conviene que hable con la barra. */
   motivo?: 'CLASE_CANCELADA' | 'BARRA_CERRADA'
 }
 export const salidaALaVista = (hoy: PlazosDeSalida): SalidaALaVista => ({ hora: hoy.salida.toISOString(), clase: hoy.clase })
@@ -46,6 +51,8 @@ export interface ClaseDeSalida {
   salida: Date
   /** Lo mismo que `claseEnPie`. */
   enPie: boolean
+  /** Cuándo se canceló: su lugar o, si no, la clase. */
+  canceladaEn: Date | null
   timezone: string
   hours: HorarioSemanal | null
   prepMinutes: number
@@ -56,21 +63,24 @@ export interface ClaseDeSalida {
  * la clase; la de una reserva cancelada, la que la reserva tenía: si el estudio mueve después esa clase, ya no la mueve a ella. No está
  * quien ya no tiene reserva.
  */
-export function clasesDeSalida(db: Pick<Prisma.TransactionClient, '$queryRaw'>, filas: FilaDeSalida[]): Promise<ClaseDeSalida[]> {
+export function clasesDeSalida(db: Prisma.TransactionClient, filas: FilaDeSalida[]): Promise<ClaseDeSalida[]> {
   return db.$queryRaw<ClaseDeSalida[]>(Prisma.sql`
     WITH RECURSIVE cadena AS (
-      SELECT f.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId", r."startsAt", r."endsAt"
+      SELECT f.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId", r."startsAt", r."endsAt",
+        r."cancelledAt"
       FROM unnest(${filas.map(f => f.id)}::text[], ${filas.map(f => f.venueId)}::text[],
         ${filas.map(f => f.salidaDeReservaId)}::text[]) AS f(id, "venueId", "reservaId")
       JOIN "Reservation" r ON r.id = f."reservaId" AND r."venueId" = f."venueId"
       UNION
-      SELECT c.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId", r."startsAt", r."endsAt"
+      SELECT c.id, r."venueId", r."changedToReservationId", r.status, r."classSessionId", r."customerId", r."startsAt", r."endsAt",
+        r."cancelledAt"
       FROM cadena c JOIN "Reservation" r ON r.id = c."changedToReservationId" AND r."venueId" = c."venueId"
     )
     SELECT c.id, c."customerId", p.name AS clase,
       CASE WHEN c.status = 'CANCELLED' THEN c."startsAt" ELSE s."startsAt" END AS empieza,
       CASE WHEN c.status = 'CANCELLED' THEN c."endsAt" ELSE s."endsAt" END AS salida,
       c.status <> 'CANCELLED' AND s.status = 'SCHEDULED' AS "enPie",
+      CASE WHEN c.status = 'CANCELLED' THEN c."cancelledAt" ELSE s."cancelledAt" END AS "canceladaEn",
       COALESCE(NULLIF(v.timezone, ''), 'America/Mexico_City') AS timezone, o.hours, o."defaultPrepMinutes" AS "prepMinutes"
     FROM cadena c
     JOIN "ClassSession" s ON s.id = c."classSessionId" AND s."venueId" = c."venueId"

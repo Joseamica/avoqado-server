@@ -1,7 +1,7 @@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { BadRequestError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
-import { generateAccessToken, generateRefreshToken, verifyToken, StaffRole } from '../../security'
+import { generateAccessToken, generateRefreshToken, firmarAutorTpv, verifyToken, StaffRole } from '../../security'
 import { v4 as uuidv4 } from 'uuid'
 import { OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '@/lib/venueStatus.constants'
 import { logAction } from '../dashboard/activity-log.service'
@@ -218,6 +218,8 @@ export async function staffSignIn(venueId: string, pin: string, serialNumber: st
     refreshToken,
     expiresIn: TPV_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
     tokenType: 'Bearer',
+    // hz:14c40593:D7: la terminal la guarda en cada operación de Mesas sin red; dice quién la hizo aunque la suba otra persona.
+    firmaDeAutor: firmarAutorTpv({ staffId: staffVenue.staffId, venueId: staffVenue.venueId, terminalSerialNumber: serialNumber }),
 
     // Metadata
     correlationId,

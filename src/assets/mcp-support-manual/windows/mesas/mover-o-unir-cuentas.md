@@ -16,6 +16,7 @@ keywords:
   - unir mesas
   - juntar cuentas
   - pasar la cuenta a otra mesa
+  - ya se juntó con otra
 ---
 
 ## Antes de empezar
@@ -34,6 +35,9 @@ keywords:
 - *Mover* sólo se prende con una mesa marcada, y *Unir* con dos o más.
 - Si al mover sale «No hay mesas libres.», primero libera una mesa.
 - Para salir sin hacer nada, toca *Listo*.
+- «Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.»: otro aparato la juntó mientras la tenías abierta. Regresa a *Mesas* y abre la mesa: ahí siguen sus productos.
+- «Las dos cuentas tienen descuentos o cargos distintos: quita uno o cóbralas por separado.»: abre la mesa que se va a liberar y toca *Quitar* en *Acciones* › *Descuentos* (o *Cobros por servicio*); junta las cuentas. Revisa el total: lo que pasó toma el % y el servicio de la cuenta que se queda; vuelve a poner sólo lo que falte. Si el aviso sale otra vez, quítalo también en la otra. Un cobro por servicio automático no trae *Quitar*, salvo en una cuenta que ya se separó: si no lo trae, cobra esas cuentas por separado.
+- «Quita los descuentos (o la recompensa) de la cuenta origen antes de fusionarla: su monto se calculó sobre esa cuenta.»: la cuenta origen es la de la mesa que se libera. Ábrela, quítalo en *Acciones* › *Descuentos*, junta las cuentas y vuelve a ponerlo.
 
 ## Sin internet
 

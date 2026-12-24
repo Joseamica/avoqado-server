@@ -162,8 +162,33 @@ describe('filtro de respuestas del catálogo de directorio', () => {
       ok: true,
       name: 'Huevo',
     })
+    // hz:bda06625:D1: corregir el costo cambia lo que vale lo que hay; ese dato nace en el MCP libre.
+    const correccion = { before: 2500, after: 25, keptOwnPrice: false }
+    expect(
+      parsed(redactDirectoryResult(asText({ ok: true, costPerUnit: 2.5, stockCostCorrection: correccion }), 'update_raw_material')),
+    ).toEqual({
+      ok: true,
+      costPerUnit: 2.5,
+    })
+    expect(parsed(redactDirectoryResult(asText({ lotes: [{ lote: 'B1', costoUnitario: 250, valeHoy: 25 }] }), 'stock_batches'))).toEqual({
+      lotes: [{ lote: 'B1', costoUnitario: 250 }],
+    })
     // Otra herramienta con una llave del mismo nombre no pierde nada.
     expect(parsed(redactDirectoryResult(asText({ amount: 5 }), 'list_payments'))).toEqual({ amount: 5 })
+  })
+
+  // hz:cf6cbc51:D5: para cuáles clases sirve un paquete con un solo total nació después de la revisión.
+  it('🔴 paquetes certificados: sin `goodFor`; el nombre junto y las cantidades, intactos', () => {
+    const deHoy = { product: 'Ashtanga, Hatha y 4 más', remaining: 5, original: 8 }
+    const nuevo = { ...deHoy, goodFor: ['Ashtanga', 'Hatha', 'Prenatal', 'Restaurativo', 'Vinyasa', 'Yin'] }
+    expect(parsed(redactDirectoryResult(asText({ purchases: [{ pack: '8 CLASES', items: [nuevo] }] }), 'customer_credit_balance'))).toEqual(
+      {
+        purchases: [{ pack: '8 CLASES', items: [deHoy] }],
+      },
+    )
+    expect(parsed(redactDirectoryResult(asText({ packs: [{ name: '8 CLASES', includes: [nuevo] }] }), 'list_credit_packs'))).toEqual({
+      packs: [{ name: '8 CLASES', includes: [deHoy] }],
+    })
   })
 
   // hz:de3ca3e4:D1 (v12.3 B11): lo que agregó «Caja que no falla» a cada sesión vive sólo en el MCP libre; el certificado responde lo

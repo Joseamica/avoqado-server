@@ -1981,33 +1981,6 @@ export async function applySubscriptionCoupon(subscriptionId: string, coupon: st
 }
 
 /**
- * Pause collection on a subscription (the retention "pause" offer): Stripe stops generating
- * payable invoices while the subscription stays alive, so the venue keeps its data/config.
- * Uses behavior 'mark_uncollectible' (invoices are still created but immediately marked
- * uncollectible — no charge, no dunning). `resumesAt` is a unix-seconds resume timestamp;
- * Stripe auto-resumes collection then. Does NOT touch the VenueFeature row.
- *
- * @param subscriptionId - Stripe subscription ID
- * @param resumesAt - Date when collection auto-resumes
- * @returns the updated Stripe subscription
- */
-export async function pauseSubscriptionCollection(subscriptionId: string, resumesAt: Date): Promise<Stripe.Subscription> {
-  const updated = await retry(
-    () =>
-      stripe.subscriptions.update(subscriptionId, {
-        pause_collection: { behavior: 'mark_uncollectible', resumes_at: Math.floor(resumesAt.getTime() / 1000) },
-      }),
-    {
-      retries: 3,
-      shouldRetry: shouldRetryStripeError,
-      context: 'stripe.pauseSubscriptionCollection',
-    },
-  )
-  logger.info(`✅ Paused collection on subscription ${subscriptionId} until ${resumesAt.toISOString()}`)
-  return updated
-}
-
-/**
  * Retrieve a subscription and return the typed summary the plan endpoint needs.
  * The period end comes from `subscriptionPeriod`: the pinned API (2025-09-30.clover) carries it
  * only on the item, never on the subscription.
@@ -2647,11 +2620,13 @@ export async function setDefaultPaymentMethod(customerId: string, paymentMethodI
 /**
  * La dueña marcó «Predeterminado» en el panel: el plan pasa a cobrarse con esa tarjeta, como hace el portal de Stripe (medido
  * 21-dic-2026). Sin esto «Reintentar Pago» y la renovación seguían cobrando la anterior, que la suscripción trae como propia.
+ * Contesta si la movió, para el renglón de bitácora.
  */
-export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<void> {
+export async function cobrarConLaPredeterminada(subscriptionId: string): Promise<boolean> {
   // La fila conserva el id de una suscripción ya terminada, y a ésa Stripe no le deja cambiar la tarjeta.
-  if ((await suscripcionPuedeCobrar(subscriptionId)) === 'NO') return
+  if ((await suscripcionPuedeCobrar(subscriptionId)) === 'NO') return false
   await stripe.subscriptions.update(subscriptionId, { default_payment_method: '' })
+  return true
 }
 
 /**
@@ -2843,24 +2818,48 @@ async function escribirPlanDeCobranzaConCas(
 
 /**
  * Con un cobro fallido, la tarjeta con la que la dueña pague (la página de la factura de Stripe) queda como la del plan. Sin esto la
- * suscripción guardaba la vieja y el mes siguiente volvía a fallar (medido en Stripe de prueba, 21-dic-2026). Las que creamos nosotros ya
- * nacen así; las de Checkout, no. Se pide al fallar el cobro y otra vez al abrir la página de pagos, por si aquella no alcanzó a
- * guardarse. Nunca detiene la cobranza ni la página.
+ * suscripción guardaba la vieja y el mes siguiente volvía a fallar (medido en Stripe de prueba, 21 y 23-dic-2026). Se pide en dos lados:
+ * - en la suscripción (`on_subscription`): las que creamos nosotros ya nacen así; las de Checkout, no;
+ * - en el cobro de su factura abierta (`setup_future_usage`): si su cuenta ya tiene una predeterminada, sin esto Stripe no la guarda.
+ * Se pide al fallar el cobro, al abrir la página de pagos y en «Pagar ahora», por si antes no alcanzó a guardarse. Nunca detiene la
+ * cobranza ni la página: una suscripción que falle tampoco deja a las demás sin pedirlo. `opciones` son las de cada llamada a Stripe.
  */
-async function guardarLaTarjetaConQuePague(de: { subscriptionId: string } | { customer: string }): Promise<void> {
-  try {
-    const ids =
-      'subscriptionId' in de
-        ? [de.subscriptionId]
-        : (await stripe.subscriptions.list({ customer: de.customer, status: 'past_due', limit: 100 })).data
-            .filter(sub => sub.payment_settings?.save_default_payment_method !== 'on_subscription')
-            .map(sub => sub.id)
-    for (const id of ids) await stripe.subscriptions.update(id, { payment_settings: { save_default_payment_method: 'on_subscription' } })
-  } catch (error) {
+export async function guardarLaTarjetaConQuePague(
+  de: { subscriptionId: string } | { customer: string },
+  ...opciones: [Stripe.RequestOptions?]
+): Promise<void> {
+  const noSePudo = (error: unknown) =>
     logger.warn('⚠️ Cobranza: no se pudo pedir a Stripe que guarde la tarjeta con la que pague', {
       ...de,
       error: error instanceof Error ? error.message : 'Unknown error',
     })
+  let deben: Stripe.Subscription[]
+  try {
+    deben =
+      'subscriptionId' in de
+        ? [await stripe.subscriptions.retrieve(de.subscriptionId, { expand: ['latest_invoice.confirmation_secret'] }, ...opciones)]
+        : (
+            await stripe.subscriptions.list(
+              { customer: de.customer, status: 'past_due', limit: 100, expand: ['data.latest_invoice.confirmation_secret'] },
+              ...opciones,
+            )
+          ).data
+  } catch (error) {
+    noSePudo(error)
+    return
+  }
+  for (const sub of deben) {
+    try {
+      if (sub.payment_settings?.save_default_payment_method !== 'on_subscription')
+        await stripe.subscriptions.update(sub.id, { payment_settings: { save_default_payment_method: 'on_subscription' } }, ...opciones)
+      const factura = sub.latest_invoice
+      const secreto =
+        factura && typeof factura === 'object' && factura.status === 'open' ? factura.confirmation_secret?.client_secret : undefined
+      // El id del cobro es lo que va antes de `_secret`.
+      if (secreto) await stripe.paymentIntents.update(secreto.split('_secret')[0], { setup_future_usage: 'off_session' }, ...opciones)
+    } catch (error) {
+      noSePudo(error)
+    }
   }
 }
 
@@ -3274,5 +3273,4 @@ export default {
   retrievePlanSubscription,
   subscriptionHasActiveDiscount,
   applySubscriptionCoupon,
-  pauseSubscriptionCollection,
 }

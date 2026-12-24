@@ -7,7 +7,12 @@
  * 5. Carrera de persistencia (P2002) → devuelve el ack del ganador.
  */
 
-import { processIntents, requiredPermissionForIntent, uuidDeLaTpv } from '@/services/mobile/sync.mobile.service'
+import {
+  processIntents,
+  requiredPermissionForIntent,
+  requiredPermissionsForIntent,
+  uuidDeLaTpv,
+} from '@/services/mobile/sync.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError } from '@/errors/AppError'
 import { cardOnlineOrderError } from '@/services/online-ordering/card/guards'
@@ -29,6 +34,7 @@ jest.mock('@/utils/prismaClient', () => ({
       findUnique: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
+      createMany: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
       delete: jest.fn(),
@@ -37,6 +43,7 @@ jest.mock('@/utils/prismaClient', () => ({
     // findMany: ¿existen las dos cuentas de una unión? (aquí, siempre)
     order: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))),
     },
@@ -46,10 +53,14 @@ jest.mock('@/utils/prismaClient', () => ({
     shift: { findFirst: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
+    // hz:cf2c4372:D4: lo que ya pasó con la llave de una separación (aquí, nada). La cola completa se prueba en `separarEnLaCola.int`.
+    separacionDeCuenta: { findUnique: jest.fn(async () => null) },
     orderPromotion: { count: jest.fn() },
     kdsOrder: { findFirst: jest.fn() },
     // hz:6d7988af:D4: el cargo existe en el negocio antes de ir a su recibo (sin él, rechazo como en develop).
     serviceCharge: { findFirst: jest.fn(async () => ({ id: 'sc-1' })) },
+    // hz:a3cf9914:D23: el descuento con la lista de lo que veía la caja, igual que el cargo.
+    discount: { findFirst: jest.fn(async () => ({ id: 'cortesia-1' })) },
     terminalPaymentRequest: { findFirst: jest.fn() },
   },
 }))
@@ -79,6 +90,7 @@ jest.mock('@/services/mobile/comp-item.mobile.service', () => ({
   CUENTA_YA_DE_CORTESIA: 'CUENTA_YA_DE_CORTESIA',
 }))
 jest.mock('@/services/mobile/service-charge.mobile.service', () => ({ applyServiceCharge: jest.fn(), aplicarCargoConRecibo: jest.fn() }))
+jest.mock('@/services/mobile/descuentoConRecibo.mobile.service', () => ({ aplicarDescuentoConRecibo: jest.fn() }))
 jest.mock('@/services/mobile/unirCuentas.mobile.service', () => jest.requireActual('../../__helpers__/unionSinRecibo'))
 jest.mock('@/services/promotions/promotion.service', () => ({ applyPromotionToOrder: jest.fn() }))
 jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({ hasFeatureAccess: jest.fn() }))
@@ -116,7 +128,15 @@ beforeEach(() => {
 
 const VENUE = 'venue-1'
 const STAFF = 'staff-juan'
+/** Lo que la cola le agrega a cada ronda para cobrar el precio que vio el cliente (hz:nube0000:na04be1d). */
+const PRECIO_MOSTRADO = { precioMostrado: { horaDeLaVenta: expect.any(Date), llegada: expect.any(Date), staffId: STAFF } }
 const DEVICE = 'device-a'
+
+/** Lo que la cola ya contestó, por id local. Ninguno es la llave de una separación: esa consulta (`localRefCreado`) no encuentra nada. */
+const yaContestado = (cuentas: Record<string, string>) =>
+  (prisma.posSyncIntent.findFirst as jest.Mock).mockImplementation(async ({ where }: any) =>
+    where.localRef in cuentas ? { resultJson: { orderId: cuentas[where.localRef] } } : null,
+  )
 
 const baseParams = (intents: any[]) => ({
   venueId: VENUE,
@@ -370,6 +390,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
+      PRECIO_MOSTRADO,
     )
   })
 
@@ -535,6 +556,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
+      PRECIO_MOSTRADO,
     )
     expect(acks[1]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-2', version: 8 } })
   })
@@ -621,7 +643,7 @@ describe('sync.mobile.service processIntents', () => {
   })
 
   it('ADD_ITEMS en request separado resuelve localOrderId desde PosSyncIntent', async () => {
-    ;(prisma.posSyncIntent.findFirst as jest.Mock).mockResolvedValue({ resultJson: { orderId: 'order-3' } })
+    yaContestado({ 'local-C': 'order-3' })
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, status: 'PENDING' })
     ;(orderTpvService.addItemsToOrder as jest.Mock).mockResolvedValue({ version: 3, total: 80 })
 
@@ -864,6 +886,7 @@ describe('sync.mobile.service processIntents', () => {
       true,
       expect.any(Function),
       undefined,
+      PRECIO_MOSTRADO,
     )
   })
 
@@ -1164,7 +1187,7 @@ describe('sync.mobile.service processIntents', () => {
   })
 
   it('APPLY_DISCOUNT delega con orderId resuelto y devuelve versión fresca', async () => {
-    ;(prisma.posSyncIntent.findFirst as jest.Mock).mockResolvedValue({ resultJson: { orderId: 'order-10' } })
+    yaContestado({ 'local-D': 'order-10' })
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 4 })
     const acks = await processIntents(
       baseParams([{ id: 'i12', type: 'APPLY_DISCOUNT', payload: { localOrderId: 'local-D', discountId: 'disc-1' } }]),
@@ -1180,6 +1203,133 @@ describe('sync.mobile.service processIntents', () => {
       { enLaCola: true, horaDelToque: expect.any(Date) },
     )
     expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-10', version: 4 } })
+  })
+
+  // ─── hz:a3cf9914:D15 y D23 · con la lista de lo que veía la caja, el descuento pasa por el recibo de SU toque ───
+  // El recibo, los cruces con el POST y «otro toque» los prueba la integración con base real (mobileWriters.atomic, «una cortesía por
+  // toque»); aquí, lo que la cola le pide al recibo y cómo traduce su desenlace.
+  const TABLETA = '3F2C9A10-7B4D-4E5F-8A61-0C1D2E3F4A5B'
+  const reciboDelDescuento = () =>
+    jest.requireMock('@/services/mobile/descuentoConRecibo.mobile.service').aplicarDescuentoConRecibo as jest.Mock
+  const cortesiaEncolada = (id: string, baseItemIds: string[] = ['item-a']) =>
+    processIntents({
+      ...baseParams([{ id, type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'cortesia-1', baseItemIds } }]),
+      deviceId: TABLETA,
+    })
+  const reciboNo = (rejection: Record<string, unknown>) => ({
+    kind: 'TERMINAL',
+    appliedNow: false,
+    envelope: { outcome: 'REJECTED', rejection },
+  })
+
+  it.each([
+    ['los renglones que veía, sin repetidos', ['item-a', 'sync:i-ronda:0', 'item-a'], ['item-a', 'sync:i-ronda:0']],
+    // Codex r1 #1: vacía = la caja no veía productos (no regala nada), no «sin lista».
+    ['una lista VACÍA', [], []],
+  ])('🔴 D15 + D23: le pide a su recibo %s, con la llave de SU toque', async (_caso, baseItemIds, baseDeLaCola) => {
+    reciboDelDescuento().mockResolvedValueOnce({ kind: 'TERMINAL', appliedNow: true, envelope: { outcome: 'APPLIED' } })
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 6 })
+    const acks = await cortesiaEncolada('9B1D2C3E-4F50-4A61-8B72-9C0D1E2F3A4B', baseItemIds)
+    expect(reciboDelDescuento()).toHaveBeenCalledWith({
+      venueId: VENUE,
+      orderId: 'order-10',
+      discountId: 'cortesia-1',
+      staffId: STAFF,
+      operation: { version: 1, id: '9b1d2c3e-4f50-4a61-8b72-9c0d1e2f3a4b', deviceId: TABLETA.toLowerCase() },
+      puedeRegalar: true,
+      aprobacion: {},
+      motivo: {},
+      opciones: { enLaCola: true, horaDelToque: expect.any(Date), baseDeLaCola },
+      cola: { soloSusMesas: false },
+    })
+    expect(orderMobileService.applyOrderDiscount).not.toHaveBeenCalled()
+    expect(acks[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'order-10', version: 6 } })
+  })
+
+  it('D15: la cortesía encolada cuyos renglones ya no están ⇒ REJECTED visible (negocio), nunca RETRY', async () => {
+    const message = 'Los productos de la cortesía ya no están en la cuenta'
+    reciboDelDescuento().mockResolvedValueOnce(reciboNo({ status: 400, code: 'BUSINESS_RULE', message }))
+    expect((await cortesiaEncolada('i-d15-r'))[0]).toMatchObject({ id: 'i-d15-r', status: 'REJECTED', message })
+  })
+
+  it('🔴 D23: la cola decidió que no quedaba nada pendiente ⇒ ACKED, sin «por revisar»: es lo único que da por hecho sin escribir', async () => {
+    reciboDelDescuento().mockResolvedValueOnce(reciboNo({ status: 400, code: 'DESCUENTO_SIN_PENDIENTE', message: 'x' }))
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5 })
+    expect((await cortesiaEncolada('i-d23-ya'))[0]).toEqual({
+      id: 'i-d23-ya',
+      status: 'ACKED',
+      result: { orderId: 'order-10', version: 5 },
+    })
+  })
+
+  it.each(['DESCUENTO_YA_APLICADO', 'DESCUENTO_SIN_IMPORTE', 'CUENTA_YA_DE_CORTESIA', 'CUENTA_CON_ABONO', 'DESCUENTO_COMPRA_MINIMA'])(
+    '🔴 D23 (Codex r6 #2): el «no» que contestó su POST (%s) y se perdió ⇒ se dice tal cual, sin volver a mirar la cuenta',
+    async code => {
+      reciboDelDescuento().mockResolvedValueOnce(reciboNo({ status: 400, code, message: 'lo que dijo el POST' }))
+      expect((await cortesiaEncolada('i-d23-no'))[0]).toEqual({
+        id: 'i-d23-no',
+        status: 'REJECTED',
+        errorCode: code,
+        message: 'lo que dijo el POST',
+      })
+      expect(prisma.order.findFirst).not.toHaveBeenCalled()
+    },
+  )
+
+  it('🔴 D23: el recibo no puede decir todavía (sigue en curso o la base falló) ⇒ RETRY, nunca a revisión', async () => {
+    reciboDelDescuento().mockResolvedValueOnce({ kind: 'RETRY', code: 'OPERATION_OUTCOME_PENDING' })
+    expect((await cortesiaEncolada('i-d23-rt'))[0]).toMatchObject({ status: 'RETRY', errorCode: 'OPERATION_OUTCOME_PENDING' })
+  })
+
+  it('🔴 D23: un descuento que ya no existe ⇒ REJECTED antes de llamar al recibo (su RETRY frenaría la cola)', async () => {
+    ;(prisma.discount.findFirst as jest.Mock).mockResolvedValueOnce(null)
+    expect((await cortesiaEncolada('i-d23-nx'))[0]).toEqual({
+      id: 'i-d23-nx',
+      status: 'REJECTED',
+      errorCode: 'BUSINESS_RULE',
+      message: 'Descuento no encontrado',
+    })
+    expect(prisma.discount.findFirst).toHaveBeenCalledWith({ where: { id: 'cortesia-1', venueId: VENUE }, select: { id: true } })
+    expect(reciboDelDescuento()).not.toHaveBeenCalled()
+  })
+
+  it('🔴 D23: con lista, la mesa la revisa el recibo con la cuenta apartada (soloSusMesas), no antes', async () => {
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(true)
+    ;(tableOwnership.staffCanManageAllTables as jest.Mock).mockResolvedValue(false)
+    reciboDelDescuento().mockResolvedValueOnce({ kind: 'TERMINAL', appliedNow: true, envelope: { outcome: 'APPLIED' } })
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 1 })
+    await cortesiaEncolada('i-d23-ms')
+    expect(reciboDelDescuento()).toHaveBeenCalledWith(expect.objectContaining({ cola: { soloSusMesas: true } }))
+    const llamada = reciboDelDescuento().mock.invocationCallOrder[0]
+    expect((prisma.order.findFirst as jest.Mock).mock.invocationCallOrder.every(o => o > llamada)).toBe(true)
+  })
+
+  it.each([
+    ['sin el campo', {}],
+    ['con null', { baseItemIds: null }],
+  ])('D15 (Codex código r1 #4): «sin lista» (%s) es lo de siempre: el servicio no recibe baseDeLaCola', async (_caso, extra) => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 6 })
+    const acks = await processIntents(
+      baseParams([{ id: 'i-d15-n', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'cortesia-1', ...extra } }]),
+    )
+    expect((orderMobileService.applyOrderDiscount as jest.Mock).mock.calls[0][7]).toEqual({
+      enLaCola: true,
+      horaDelToque: expect.any(Date),
+    })
+    expect(acks[0]).toMatchObject({ status: 'ACKED' })
+  })
+
+  it.each([
+    ['no es lista', 'item-a'],
+    ['un renglón vacío', ['item-a', '  ']],
+    ['un renglón que no es texto', ['item-a', 7]],
+    ['más del tope', Array.from({ length: 501 }, (_, k) => `item-${k}`)],
+  ])('D15: APPLY_DISCOUNT con baseItemIds mal formado (%s) queda REJECTED sin tocar la cuenta', async (_caso, baseItemIds) => {
+    const acks = await processIntents(
+      baseParams([{ id: 'i-d15-x', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'cortesia-1', baseItemIds } }]),
+    )
+    expect(orderMobileService.applyOrderDiscount).not.toHaveBeenCalled()
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'INVALID_PAYLOAD' })
   })
 
   it('🔴 hz:6d7988af:D3: APPLY_DISCOUNT de un descuento que YA está en la cuenta (el POST entró y se perdió la respuesta) → ACKED, sin franja', async () => {
@@ -1202,6 +1352,16 @@ describe('sync.mobile.service processIntents', () => {
       baseParams([{ id: 'i12-d18', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'disc-1' } }]),
     )
     expect(acks[0]).toEqual({ id: 'i12-d18', status: 'ACKED', result: { orderId: 'order-10', version: 5 } })
+  })
+
+  it('🔴 Codex r4 #6: SIN lista (apps de hoy), «todo ya era cortesía» sigue REJECTED como siempre: el descuento del catálogo no entró', async () => {
+    ;(orderMobileService.applyOrderDiscount as jest.Mock).mockRejectedValueOnce(
+      new BadRequestError('La cuenta no tiene productos por dar de cortesía', 'CUENTA_YA_DE_CORTESIA'),
+    )
+    const acks = await processIntents(
+      baseParams([{ id: 'i12-r46', type: 'APPLY_DISCOUNT', payload: { orderId: 'order-10', discountId: 'cortesia-1' } }]),
+    )
+    expect(acks[0]).toMatchObject({ status: 'REJECTED', message: 'La cuenta no tiene productos por dar de cortesía' })
   })
 
   it('hz:6d7988af:D3 (control): cualquier otro 400 del descuento de la cola sigue REJECTED', async () => {
@@ -1893,7 +2053,10 @@ describe('sync.mobile.service processIntents', () => {
 
   it('SPLIT_ORDER resuelve items por externalId (offline) y mapea el cheque nuevo a newLocalOrderId', async () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 3, tableId: 't1', servedById: STAFF })
-    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-real-1' }, { id: 'item-real-2' }])
+    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([
+      { id: 'item-real-1', externalId: 'sync:i19:0', orderId: 'order-20' },
+      { id: 'item-real-2', externalId: 'sync:i19:1', orderId: 'order-20' },
+    ])
     ;(orderMobileService.splitOrderItems as jest.Mock).mockResolvedValue({
       source: { id: 'order-20', orderNumber: 'A-1', total: 100, version: 4 },
       created: { id: 'order-21', orderNumber: 'A-2', total: 60, version: 1 },
@@ -1916,7 +2079,12 @@ describe('sync.mobile.service processIntents', () => {
       ]),
     )
 
-    expect(orderMobileService.splitOrderItems).toHaveBeenCalledWith(VENUE, 'order-20', ['item-real-1', 'item-real-2'], STAFF)
+    // Con llave va con lo de la cola: su huella, su reserva y cómo cerrar el rechazo (hz:cf2c4372:D4).
+    expect(orderMobileService.splitOrderItems).toHaveBeenCalledWith(VENUE, 'order-20', ['item-real-1', 'item-real-2'], STAFF, {
+      newLocalOrderId: 'local-split-B',
+      dejarHuella: expect.any(Function),
+      cola: { reserva: 'i20', cerrarRechazo: expect.any(Function) },
+    })
     expect(acks[0]).toMatchObject({
       status: 'ACKED',
       result: { createdOrderId: 'order-21', createdOrderNumber: 'A-2', newLocalOrderId: 'local-split-B' },
@@ -1952,7 +2120,7 @@ describe('sync.mobile.service processIntents', () => {
       isNewOrder: true,
     })
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't1', servedById: STAFF })
-    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-1' }])
+    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-1', externalId: 'sync:i30b:0', orderId: 'order-30' }])
     ;(orderMobileService.splitOrderItems as jest.Mock).mockResolvedValue({
       source: { id: 'order-30', orderNumber: 'A-9', total: 80, version: 3 },
       created: { id: 'order-31', orderNumber: 'A-10', total: 40, version: 1 },
@@ -1984,9 +2152,7 @@ describe('sync.mobile.service processIntents', () => {
 
   it('MERGE_ORDERS resuelve destino y origen (ambos pueden ser ids locales)', async () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 5, tableId: 't1', servedById: STAFF })
-    ;(prisma.posSyncIntent.findFirst as jest.Mock)
-      .mockResolvedValueOnce({ resultJson: { orderId: 'order-40' } }) // destino
-      .mockResolvedValueOnce({ resultJson: { orderId: 'order-41' } }) // origen
+    yaContestado({ 'local-T': 'order-40', 'local-S': 'order-41' }) // destino y origen
 
     const acks = await processIntents(
       baseParams([{ id: 'i40', type: 'MERGE_ORDERS', payload: { localOrderId: 'local-T', sourceLocalOrderId: 'local-S' } }]),
@@ -2078,7 +2244,7 @@ describe('sync.mobile.service processIntents', () => {
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ version: 2, tableId: 't9', servedById: STAFF })
     // El reducer inyectó `sync:i61:0` y `sync:i61:1` al aplicar el ADD_ITEMS;
     // el dispositivo los conoce porque son deterministas.
-    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-real-A' }])
+    ;(prisma.orderItem.findMany as jest.Mock).mockResolvedValue([{ id: 'item-real-A', externalId: 'sync:i61:0', orderId: 'order-80' }])
     ;(orderMobileService.splitOrderItems as jest.Mock).mockResolvedValue({
       source: { id: 'order-80', orderNumber: 'A-20', total: 60, version: 3 },
       created: { id: 'order-81', orderNumber: 'A-21', total: 40, version: 1 },
@@ -2100,11 +2266,16 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks.map(a => a.status)).toEqual(['ACKED', 'ACKED', 'ACKED'])
     // El split resolvió el cheque por su id LOCAL (nunca existió un id de server
     // en el dispositivo) y los items por su externalId.
-    expect(orderMobileService.splitOrderItems).toHaveBeenCalledWith(VENUE, 'order-80', ['item-real-A'], STAFF)
+    expect(orderMobileService.splitOrderItems).toHaveBeenCalledWith(
+      VENUE,
+      'order-80',
+      ['item-real-A'],
+      STAFF,
+      expect.objectContaining({ newLocalOrderId: 'local-Z-split' }),
+    )
+    // Con llave se busca en el negocio, no sólo en la cuenta: la llamada directa del mismo toque pudo llevárselo ya (8-c, 8-l).
     expect(prisma.orderItem.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ orderId: 'order-80', OR: [{ externalId: { in: ['sync:i61:0'] } }] }),
-      }),
+      expect.objectContaining({ where: { externalId: { in: ['sync:i61:0'] }, order: { venueId: VENUE } } }),
     )
   })
 
@@ -2150,6 +2321,17 @@ describe('sync.mobile.service processIntents', () => {
       ['MERGE_ORDERS', 'orders:merge'],
     ])('%s → %s', (type, permission) => {
       expect(requiredPermissionForIntent(type)).toBe(permission)
+    })
+
+    // «Deshacer separación» lo hace quien puede separar (founder, 22-dic-2026: hz:14c40593:D4), pero sólo con el `true` exacto.
+    it.each([
+      [true, 'orders:update'],
+      ['true', 'orders:merge'],
+      [1, 'orders:merge'],
+      [null, 'orders:merge'],
+      [undefined, 'orders:merge'],
+    ])('MERGE_ORDERS con deshacerSeparacion %p → %s', (deshacerSeparacion, permission) => {
+      expect(requiredPermissionsForIntent({ id: 'i-1', type: 'MERGE_ORDERS', payload: { deshacerSeparacion } })).toEqual([permission])
     })
 
     it('COMP_ORDER sin orders:comp → REJECTED PERMISSION_DENIED sin aplicar cortesía', async () => {
@@ -2270,6 +2452,7 @@ describe('ADD_ITEMS — la cortesía y las cantidades no se cuelan por el replay
       true,
       expect.any(Function),
       expect.any(Date),
+      PRECIO_MOSTRADO,
     )
   })
 
@@ -2790,6 +2973,65 @@ describe('preparation replay and financial FIFO', () => {
       expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
     },
   )
+  // hz:f9598584:D1 (auditorías r3 y r4): lo que espera su comanda ya no detiene a las demás mesas del aparato. Se contesta al final porque
+  // las apps dejan de leer en el primer RETRY. El tope sólo limpia, y cuenta desde que el SERVIDOR lo vio (el toque fue hace 60 h).
+  it.each([
+    ['PREPARATION_DEPENDENCY_PENDING', null, ['prep-2:ACKED', 'prep-1:RETRY']],
+    ['PREPARATION_DEPENDENCY_PENDING', 6, ['prep-2:ACKED', 'prep-1:RETRY']],
+    ['PREPARATION_REVISION_PENDING', 6, ['prep-2:ACKED', 'prep-1:RETRY']],
+    ['PREPARATION_DEPENDENCY_PENDING', 8, ['prep-1:REJECTED', 'prep-2:ACKED']],
+    ['P2024', 8, ['prep-1:RETRY']], // la base ocupada sí detiene su carril
+  ])('%s esperando aquí desde hace %s días → %j', async (code, dias, esperado) => {
+    ;(prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(async ({ where }) =>
+      dias !== null && where.venueId_idempotencyKey.idempotencyKey.startsWith('espera:')
+        ? { createdAt: new Date(Date.now() - dias * 86_400_000) }
+        : null,
+    )
+    preparation.mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code }))
+    const viejo = { ...progress('prep-1', 1), createdAtLocal: Date.now() - 60 * 3_600_000 }
+    const acks = await processIntents(baseParams([viejo, progress('prep-2', 2)] as any))
+    expect(acks.map(a => `${a.id}:${a.status}`)).toEqual(esperado)
+    // La app sólo sigue con el lote siguiente si TODO lo que espera trae esta marca.
+    const espera = acks.find(a => a.status === 'RETRY')
+    if (espera) expect(espera.details).toEqual(code === 'P2024' ? undefined : { waitsAlone: true })
+  })
+  // Auditoría r5 #3: la que contaba con una marca rechazada del mismo producto se rechaza con ella; la de otro producto sigue esperando.
+  it('una marca que dependía de otra ya rechazada se rechaza; la de otro producto espera', async () => {
+    const de = (id: string, seq: number, producto: string, expectedRevision: number) => ({
+      ...progress(id, seq),
+      payload: { orderId: 'o1', action: 'READY', items: [{ id: producto, quantity: 1, expectedRevision }] },
+    })
+    const falla = (code: string) => Object.assign(new Error(code), { code })
+    preparation
+      .mockRejectedValueOnce(falla('PREPARATION_CONFLICT'))
+      .mockRejectedValueOnce(falla('PREPARATION_REVISION_PENDING'))
+      .mockRejectedValueOnce(falla('PREPARATION_REVISION_PENDING'))
+    const acks = await processIntents(baseParams([de('a', 1, 'flan', 0), de('b', 2, 'flan', 2), de('c', 3, 'café', 2)] as any))
+    expect(acks.map(a => [a.id, a.status, a.errorCode])).toEqual([
+      ['a', 'REJECTED', 'PREPARATION_CONFLICT'],
+      ['b', 'REJECTED', 'PREPARATION_CONFLICT'],
+      ['c', 'RETRY', 'PREPARATION_REVISION_PENDING'],
+    ])
+  })
+  // Auditoría r6 #1: otra caja ya hizo ese «Liberar» (la fila va más adelante); lo que falta viene de otro aparato: «Entregar» espera.
+  it('si la marca rechazada ya la había hecho otro aparato, la siguiente espera en vez de rechazarse', async () => {
+    const de = (id: string, seq: number, expectedRevision: number) => ({
+      ...progress(id, seq),
+      payload: { orderId: 'o1', action: 'READY', items: [{ id: 'flan', quantity: 1, expectedRevision }] },
+    })
+    preparation
+      .mockRejectedValueOnce(new ConflictError('Otro compañero', 'PREPARATION_CONFLICT', { id: 'flan', preparationRevision: 3 }))
+      .mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code: 'PREPARATION_REVISION_PENDING' }))
+    const acks = await processIntents(baseParams([de('liberar', 1, 0), de('entregar', 2, 5)] as any))
+    expect(acks.map(a => `${a.id}:${a.status}`)).toEqual(['liberar:REJECTED', 'entregar:RETRY'])
+  })
+  it('si no se pudo anotar la espera, detiene su carril como siempre', async () => {
+    ;(prisma.posSyncIntent.createMany as jest.Mock).mockRejectedValueOnce(new Error('sin base'))
+    preparation.mockRejectedValueOnce(Object.assign(new Error('Esperando'), { code: 'PREPARATION_DEPENDENCY_PENDING' }))
+    const acks = await processIntents(baseParams([progress('prep-1', 1), progress('prep-2', 2)]))
+    expect(acks.map(a => `${a.id}:${a.status}`)).toEqual(['prep-1:RETRY'])
+    expect(acks[0].details).toBeUndefined()
+  })
   it('preparation retry pauses later preparation while both later cash payments still replay', async () => {
     preparation.mockRejectedValue(Object.assign(new Error('Pool ocupado'), { code: 'P2024' }))
     const acks = await processIntents(baseParams([progress('prep-1', 1), cash('cash-2', 2), progress('prep-3', 3), cash('cash-4', 4)]))
@@ -2910,6 +3152,17 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     expect(prisma.posSyncIntent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ status: 'PROCESSING', createdAt: expect.any(Date), resultJson: MARCA }),
     })
+  })
+
+  // hz:a3cf9914:D23: con la lista de lo que veía la caja lleva recibo por toque, así que se puede retomar; sin lista, como siempre.
+  it.each([
+    ['con lista de lo que veía la caja', { baseItemIds: [] }, MARCA],
+    ['sin lista', {}, undefined],
+  ])('APPLY_DISCOUNT %s: su reserva nace con marca sólo si lleva recibo por toque', async (_caso, extra, marca) => {
+    await processIntents(
+      baseParams([{ id: 'i-desc', seq: 9, type: 'APPLY_DISCOUNT', payload: { orderId: 'order-9', discountId: 'cortesia-1', ...extra } }]),
+    )
+    expect((prisma.posSyncIntent.create as jest.Mock).mock.calls[0][0].data.resultJson).toEqual(marca)
   })
 
   // hz:5bda0b30:D3: la ronda con combos es UNA transacción (como la normal) y deja su huella adentro: se retoma igual.
@@ -3133,6 +3386,79 @@ describe('Retoma con huella transaccional tras una caída del servidor (plan 202
     expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
     expect(prisma.posSyncIntent.deleteMany).not.toHaveBeenCalled()
     expect(orderMobileService.payCashOrder).not.toHaveBeenCalled()
+  })
+
+  // La unión o el descuento entró por su POST, se perdió la respuesta y la cola lo reenvía con OTRA persona en sesión: manda su recibo.
+  describe.each([
+    {
+      type: 'MERGE_ORDERS',
+      payload: { orderId: 'order-9', sourceOrderId: 'order-8', porCuenta: true },
+      recibo: {
+        action: 'mergeOrders',
+        refs: { orderId: 'order-9', sourceOrderId: 'order-8' },
+        data: {
+          target: { id: 'order-9', orderNumber: 'ORD-9', total: 120, version: 3 },
+          merged: { id: 'order-8', orderNumber: 'ORD-8', items: 1 },
+          tableFreed: false,
+        },
+      },
+      result: { orderId: 'order-9', mergedFromOrderId: 'order-8', version: 3 },
+    },
+    {
+      type: 'APPLY_DISCOUNT',
+      payload: { orderId: 'order-9', discountId: 'cortesia-1', baseItemIds: ['item-a'] },
+      recibo: {
+        action: 'applyOrderDiscount',
+        refs: { orderId: 'order-9', discountId: 'cortesia-1' },
+        data: {
+          subtotal: 120,
+          discountAmount: 12,
+          serviceChargeAmount: 0,
+          total: 108,
+          version: 3,
+          orderDiscountId: 'od-1',
+          name: 'Cortesía',
+          amount: 12,
+        },
+      },
+      result: { orderId: 'order-9', version: 3 },
+    },
+  ])('$type con recibo por toque, reservado por otra persona', ({ type, payload, recibo, result }) => {
+    const TABLETA = '3f2c9a10-7b4d-4e5f-8a61-0c1d2e3f4a5b'
+    const TOQUE = '9b1d2c3e-4f50-4a61-8b72-9c0d1e2f3a4b'
+    const reenviar = async (conRecibo: boolean) => {
+      const filas: Record<string, unknown> = {
+        [TOQUE]: reserva(type, TOQUE, 90_000, MARCA, { deviceId: TABLETA, staffId: 'staff-ana' }),
+        ...(conRecibo && {
+          [`http:v1:${TOQUE}`]: {
+            deviceId: TABLETA,
+            resultJson: {
+              protocol: 'HTTP_OP_V1',
+              action: recibo.action,
+              outcome: 'APPLIED',
+              request: { originalActorId: 'staff-ana', deviceId: TABLETA, refs: recibo.refs, payloadHash: 'a'.repeat(64) },
+              affectedRefs: [],
+              originalResponse: { status: 200, body: { success: true, data: recibo.data } },
+            },
+          },
+        }),
+      }
+      ;(prisma.posSyncIntent.findUnique as jest.Mock).mockImplementation(
+        async ({ where }: any) => filas[where.venueId_idempotencyKey.idempotencyKey] ?? null,
+      )
+      const [ack] = await processIntents({ ...baseParams([{ id: TOQUE, seq: 9, type, payload }]), deviceId: TABLETA })
+      // Con recibo o sin él, la reserva queda para su dueño: ni se toma ni se vuelve a ejecutar.
+      expect(prisma.posSyncIntent.updateMany).not.toHaveBeenCalled()
+      return ack
+    }
+
+    it('si su recibo dice «aplicada», se contesta con él: nunca «necesita revisión»', async () => {
+      expect(await reenviar(true)).toEqual({ id: TOQUE, status: 'ACKED', result })
+    })
+
+    it('control: sin recibo aplicado, REJECTED ACTOR_MISMATCH como siempre', async () => {
+      expect(await reenviar(false)).toMatchObject({ status: 'REJECTED', errorCode: 'ACTOR_MISMATCH' })
+    })
   })
 
   it('sin permiso vigente NO se toca la fila: REJECTED sin persistir', async () => {

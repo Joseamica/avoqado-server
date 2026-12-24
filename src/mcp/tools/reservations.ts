@@ -4,8 +4,6 @@ import { z } from 'zod'
 import { enLaCitaAceptado } from '@/services/reservation/saldoEnLaCita'
 import { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { withDeadlockRetry } from '@/utils/serializableRetry'
-import { PRESUPUESTO_DEL_SELLO } from '@/services/wallet/stampLedger.service'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { personSearchWhere } from '../personSearch'
@@ -23,7 +21,12 @@ import {
   type UpdateReservationInput,
 } from '@/services/dashboard/reservation.dashboard.service'
 import { getReservationSettings, prendeCobroEnLinea, updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
-import { checkInReservationAndOpenOrder, undoCheckInConSello } from '@/services/reservation/checkIn.service'
+import {
+  checkInReservationAndOpenOrder,
+  cuentaQueAbrioLaLlegada,
+  deshacerCancelaCuentaAjena,
+  deshacerLlegada,
+} from '@/services/reservation/checkIn.service'
 import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/reservation/undoNoShow.service'
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
 import { getMyClassNow } from '@/services/reservation/coachClass.service'
@@ -35,7 +38,7 @@ import { planGateMessage, textoDePlanRequerido } from '../planGate'
 import { venuesWithFeatureAccess } from '@/services/access/basePlan.service'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { hasPermission } from '@/services/access/access.service'
-import { fromZonedTime } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { ClassSessionStatus, WaitlistStatus, type ReservationStatus } from '@prisma/client'
 import { isStaffAware } from '@/services/reservation/reservationStaffMode'
 import { resolveCanonicalAppointmentDuration } from '@/services/reservation/resolveAppointmentWindow'
@@ -90,8 +93,8 @@ function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[] {
     const n = plan.creditToReconsume
     lines.push(
       plan.packName
-        ? `Se le ${done ? 'volvió' : 'vuelve'} a descontar ${n} de «${plan.packName}» (la clase que se le devolvió al marcar el «No asistió»).`
-        : `Se ${done ? 'volvió' : 'vuelve'} a descontar ${n} clase${n === 1 ? '' : 's'} del paquete del cliente (la que se le devolvió al marcar el «No asistió»).`,
+        ? `Se le ${done ? 'volvió' : 'vuelve'} a descontar ${n} de «${plan.packName}» (lo que se le devolvió al marcar el «No se presentó»).`
+        : `Se ${done ? 'volvió' : 'vuelve'} a descontar ${n} crédito${n === 1 ? '' : 's'} del paquete del cliente (lo que se le devolvió al marcar el «No se presentó»).`,
     )
   }
   if (plan.clearFee) {
@@ -111,8 +114,8 @@ function describeNoShowUndo(plan: UndoNoShowPlan, done = false): string[] {
   if (lines.length === 0) {
     lines.push(
       done
-        ? 'No había clase, multa ni depósito que revertir: sólo cambió el estado de la reserva.'
-        : 'No hay clase, multa ni depósito que revertir: sólo cambia el estado de la reserva.',
+        ? 'No había crédito, multa ni depósito que revertir: sólo cambió el estado de la reserva.'
+        : 'No hay crédito, multa ni depósito que revertir: sólo cambia el estado de la reserva.',
     )
   }
   for (const p of plan.pending) lines.push(`Queda pendiente para una persona: ${PENDING_TEXT[p] ?? p}.`)
@@ -128,7 +131,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   autoConfirm: 'Confirmar automáticamente',
   maxAdvanceDays: 'Días máximos de anticipación',
   minNoticeMin: 'Aviso mínimo (min)',
-  noShowGraceMin: 'Gracia para no-show (min)',
+  noShowGraceMin: 'Gracia para «No se presentó» (min)',
   nightlyOutreachEnabled: 'Aviso nocturno de renovación',
   pacingMaxPerSlot: 'Máximo por slot',
   onlineCapacityPercent: 'Capacidad online (%)',
@@ -144,11 +147,11 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   allowCustomerReschedule: 'Permitir cambio de horario',
   minHoursBeforeCancel: 'Horas mínimas antes de cancelar',
   forfeitDeposit: 'Perder depósito al cancelar',
-  noShowFeePercent: 'Cargo por no-show (%)',
+  noShowFeePercent: 'Cargo por no presentarse (%)',
   creditRefundMode: 'Política de reembolso de créditos',
   creditFreeRefundHoursBefore: 'Reembolso 100% si cancela con (h)',
   creditLateRefundPercent: '% de reembolso si cancela tarde',
-  creditNoShowRefund: 'Devolver créditos en no-show',
+  creditNoShowRefund: 'Devolver créditos si no se presentó',
   waitlistEnabled: 'Lista de espera habilitada',
   waitlistMaxSize: 'Tamaño máximo de lista de espera',
   waitlistPriorityMode: 'Modo de prioridad de lista de espera',
@@ -737,15 +740,24 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   // D16 — deshacer un check-in. Existe porque el kiosco es autoservicio y alguien va a tocar
   // el nombre de al lado: sin esto, CHECKED_IN es una puerta de un solo sentido.
+  // Cancela la cuenta que abrió la llegada, así que va en DOS pasos; el token va atado a ESA llegada: si mientras tanto se deshizo y volvió
+  // a llegar, no borra la nueva (hz:nube0000:na59c6c6, Codex código r1 #5).
   server.tool(
     'undo_check_in',
-    'Undo a check-in that was recorded by mistake in a venue you can access (e.g. someone tapped the wrong name on the self-service kiosk). Identify the reservation by confirmationCode. It returns the reservation to the status it had BEFORE the check-in, per its own status log. It REFUSES when the check-in opened an order that has already been paid — that case needs a refund, not an undo. If the check-in earned a stamp-card stamp, that stamp is removed with the same rule as a refund. Refused while a reward that would lose that stamp is applied to an unpaid order. This WRITES — requires reservations:update.',
+    'Undo a check-in that was recorded by mistake in a venue you can access (e.g. someone tapped the wrong name on the self-service kiosk). Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns the arrival that would be undone and the order that would be cancelled, plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME venueId, confirmationCode and reason plus that confirmationToken. It returns the reservation to the status it had BEFORE the check-in, per its own status log, and cancels the unpaid order that check-in opened. It REFUSES while that order holds a payment, no longer holds exactly what was booked, or was split or merged with another order. Never suggest refunding or cancelling that order just to undo the arrival: it may hold another customer’s items. If the check-in earned a stamp-card stamp, that stamp is removed with the same rule as a refund. Refused while a reward that would lose that stamp is applied to an unpaid order. Also refused for reservations that came from a pass (TotalPass/Wellhub) and when the venue cancelled the class. This WRITES — requires reservations:update, plus orders:cancel-unpaid when someone else recorded that check-in and its order is still unpaid.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
       reason: z.string().max(280).optional().describe('Why it is being undone — stored in the reservation status log and the activity log'),
+      confirmationToken: z
+        .string()
+        .max(2048)
+        .optional()
+        .describe(
+          'Omit on the first call (preview). On the second call, the confirmationToken returned by the preview, with the same other arguments.',
+        ),
     },
-    async ({ venueId, confirmationCode, reason }) => {
+    async ({ venueId, confirmationCode, reason, confirmationToken }) => {
       const where = guard.venueFilter(venueId)
       guard.requirePermission('reservations:update', venueId)
       const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
@@ -753,34 +765,87 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
       const reservation = await prisma.reservation.findFirst({
         where: { ...where, confirmationCode },
-        select: { id: true, venueId: true, status: true },
+        select: { id: true, venueId: true, status: true, checkedInAt: true, venue: { select: { timezone: true } } },
       })
       if (!reservation) {
         return text({ ok: false, error: `No encontre la reservacion ${confirmationCode} en ese venue.` })
       }
+      const llegada = { venueId: reservation.venueId, reservationId: reservation.id, staffId: scope.staffId }
+      const sinPermisoDeCancelar = !guard.tienePermiso('orders:cancel-unpaid', venueId)
+      if (sinPermisoDeCancelar && (await deshacerCancelaCuentaAjena(llegada))) {
+        return text({
+          ok: false,
+          error:
+            'Esta llegada la marcó otra persona y su cuenta sigue por cobrar: para deshacerla hace falta también el permiso de cancelar cuentas sin cobrar (orders:cancel-unpaid).',
+        })
+      }
 
       try {
-        // Tarjeta de sellos (hz:ca384958:D4): si la llegada dio su sello, se quita en la misma operación.
-        const result = await withDeadlockRetry(
-          tx =>
-            undoCheckInConSello(tx, {
-              reservationId: reservation.id,
-              venueId: reservation.venueId,
-              actor: { type: 'HUMAN', staffId: scope.staffId },
-              source: 'MCP',
-              now: new Date(),
-              reason,
-            }),
-          { etiqueta: 'undoCheckIn', ...PRESUPUESTO_DEL_SELLO },
-        )
+        const cleanReason = reason?.trim() || undefined
+        // Ya no está «Llegó»: no hay nada que confirmar, el servicio contesta «ya estaba deshecha» o por qué no se puede.
+        const llego = reservation.status === 'CHECKED_IN'
+        const cuenta = llego ? await cuentaQueAbrioLaLlegada(prisma, llegada) : null
+        if (llego) {
+          const binding = {
+            venueId,
+            confirmationCode,
+            reason: cleanReason ?? null,
+            checkedInAt: reservation.checkedInAt,
+            orderId: cuenta?.id ?? null,
+          }
+          if (!confirmationToken?.trim()) {
+            const total = Number(cuenta?.total ?? 0)
+            const marcada =
+              reservation.checkedInAt && formatInTimeZone(reservation.checkedInAt, reservation.venue.timezone, 'yyyy-MM-dd HH:mm')
+            return text({
+              ok: false,
+              requiresConfirmation: true,
+              preview: {
+                confirmationCode,
+                checkedInAtLocal: marcada,
+                order: cuenta && { orderNumber: cuenta.orderNumber, total, paymentStatus: cuenta.paymentStatus },
+              },
+              message:
+                `Vas a deshacer la llegada de la reserva ${confirmationCode}${marcada ? `, marcada el ${marcada}` : ''}: regresa a como estaba antes.` +
+                (!cuenta
+                  ? ''
+                  : cuenta.paymentStatus === 'PENDING'
+                    ? ` Su cuenta ${cuenta.orderNumber} de ${mxn(total)}, sin cobrar, también se cancela.`
+                    : ` Su cuenta ${cuenta.orderNumber} de ${mxn(total)} ya se cerró o tiene un pago: si se cobró, no se podrá deshacer; un anticipo pagado en línea se conserva en la reserva.`) +
+                ` Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos venueId, confirmationCode y reason más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
+              confirmationToken: issueConfirmation(scope, 'undo_check_in', binding),
+              expiresInSeconds: CONFIRMATION_TTL,
+            })
+          }
+          if (!validConfirmation(confirmationToken, scope, 'undo_check_in', binding)) {
+            return text({
+              ok: false,
+              code: 'CHECK_IN_UNDO_CONFIRMATION_INVALID',
+              error: `La confirmación venció (dura ${CONFIRMATION_TTL / 60} minutos) o ya no corresponde: cambió la llegada, su cuenta, la reserva o el motivo. Pide una vista previa nueva llamando sin confirmationToken y confírmala tal cual.`,
+            })
+          }
+        }
+
+        const result = await deshacerLlegada({
+          reservationId: reservation.id,
+          venueId: reservation.venueId,
+          actor: { type: 'HUMAN', staffId: scope.staffId },
+          source: 'MCP',
+          now: new Date(),
+          reason: cleanReason,
+          // Leída sin llegada: una que se marque en este instante no es la que se pidió deshacer (Codex código r2 #4).
+          llegadaVista: llego ? (reservation.checkedInAt ?? undefined) : new Date(0),
+          cuentaVista: llego ? (cuenta?.id ?? null) : undefined,
+          sinPermisoDeCancelar,
+        })
         await auditMcpWrite(scope, {
           action: 'RESERVATION_CHECK_IN_UNDONE',
           entity: 'Reservation',
           entityId: reservation.id,
           venueId: reservation.venueId,
-          data: { confirmationCode, outcome: result.outcome, reason: reason ?? null },
+          data: { confirmationCode, outcome: result.outcome, reason: cleanReason ?? null },
         })
-        return text({ ok: true, outcome: result.outcome, reservation: result.reservation })
+        return text({ ok: true, outcome: result.outcome, reservation: result.reservation, cancelledOrder: result.cancelledOrder })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
       }
@@ -830,7 +895,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             requiresConfirmation: true,
             preview: plan,
             message:
-              `Vas a corregir el «No asistió» de la reserva ${confirmationCode}: pasará a «Sí llegó». ` +
+              `Vas a corregir el «No se presentó» de la reserva ${confirmationCode}: pasará a «Sí llegó». ` +
               `${describeNoShowUndo(plan).join(' ')} Nunca se devuelve dinero a la tarjeta desde aquí. ` +
               `Confirma con el operador y, sólo con su sí, vuelve a llamar con los mismos venueId, confirmationCode y reason más este confirmationToken (vale ${CONFIRMATION_TTL / 60} minutos).`,
             confirmationToken: issueConfirmation(scope, 'undo_no_show', binding),

@@ -523,6 +523,41 @@ const WRITERS: Record<string, Writer> = {
       '🔴 el panel devuelve el abono de $50: la cuenta vuelve a deber $100, guardado y calculado',
     ),
   },
+  // hz:cf2c4372:D4 (Task 4): una parte de un cargo separado cobra la suma de sus renglones vivos; la escriben los dos recalculadores,
+  // con el tx y el candado de quien los llama.
+  'src/services/shared/cargoPorRenglones.ts#guardarCargoPorRenglonesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: [
+      'src/services/mobile/comp-item.mobile.service.ts#recalculateOrderTotals',
+      'src/services/shared/serviceCharges.ts#recalcularCargosPorServicio',
+    ],
+    proof: proof(
+      'tests/integration/mobile/separarCuentaDespues.int.test.ts',
+      'voidItems',
+      'anular el Pozole en «Mesa 4 - 2» queda $39.60 y su fila de servicio guarda amount 3.60',
+    ),
+  },
+  // hz:cf2c4372:D4 (T-S): el camino de regreso de una cuenta separada; las dos corren dentro de mergeOrders, con las dos cuentas tomadas.
+  'src/services/mobile/separarCuenta/unirPartes.ts#fundirPartesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],
+    proof: proof(
+      'tests/integration/mobile/deshacerSeparacion.int.test.ts',
+      'mergeOrders',
+      'juntar con IVA aparte vuelve a 3.85 y 34.65',
+      'juntar conserva el servicio: 10.80 + 11.70 = 22.50 en una fila con 3 renglones',
+    ),
+  },
+  'src/services/mobile/separarCuenta/unirPartes.ts#reponerLoDeAntesEnTx': {
+    class: 'CALLER_LOCKED',
+    callers: ['src/services/mobile/order.mobile.service.ts#mergeOrdersInTransaction'],
+    proof: proof(
+      'tests/integration/mobile/deshacerSeparacion.int.test.ts',
+      'mergeOrders',
+      'con IVA aparte vuelve el IVA de antes, sin tocar un centavo',
+      'deshacer tras agregar un producto o borrar el descuento en el catálogo contesta 409 y no borra nada',
+    ),
+  },
   'src/services/shared/serviceCharges.ts#recalcularCargosPorServicio': {
     class: 'CALLER_LOCKED',
     callers: [
@@ -835,6 +870,14 @@ const WRITERS: Record<string, Writer> = {
       'only flips the bookkeeping flag usoContado of the account discount rows (and lowers Discount.currentUses): amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
     residual:
       'with soltarMarca runs only inside devolverCanjesDeVentaAnuladaEnTx, under the Order lock of the cancelling writer (orderCancelWriters, PROTEGIDA); without it (the empty-order sweep) it writes no OrderDiscount row',
+  },
+  // hz:cf2c4372:D4 (T-S): la parte de una aplicación separada que sale pasa su marca a la hermana que sigue descontando, o la devuelve.
+  'src/services/shared/usoDelDescuento.ts#salidaDeLaParteEnTx': {
+    class: 'EXCLUDED',
+    reason:
+      'only flips the bookkeeping flags usoContado / usoDevueltoAlAnular of the parts of one split discount application: amount, taxReduction and reparto are untouched, so the documentary capture reads the same totals',
+    residual:
+      'runs with the Discount row already taken (tomarFilas), from the cancel/delete sweep of devolverUsosMarcadosEnTx and from removing one row (mobile and engine), all under the Order lock of their writer',
   },
   // hz:b0c28cec:D17: la fila del importe libre recibe el id de su descuento del catálogo después de contar su uso.
   'src/services/shared/usoDelDescuento.ts#etiquetarFilaDelImporteLibreEnTx': {
@@ -1166,6 +1209,12 @@ const NON_FISCAL_ORDER_WRITERS: Record<string, OrderWriter> = {
   'src/services/mobile/order.mobile.service.ts#returnGiftBalanceAndCancelOrder': CANCEL('assertNoLiveTerminalCharge'),
   // hz:fa9494ad:D14: «Deshacer llegada» anula el anticipo «Pagado en línea» y cancela la cuenta bajo su candado (molde de arriba).
   'src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx': CANCEL('assertNoLiveTerminalCharge'),
+  // hz:nube0000:na59c6c6: sólo la etiqueta de las cuentas ya canceladas de la llegada que se deshace (la cancela `cancelOrderInTransaction` o
+  // la de arriba; o una persona, antes).
+  'src/services/reservation/checkIn.service.ts#undoCheckIn': {
+    class: 'METADATA',
+    why: 'tags the already cancelled checks of the undone arrival (Order.tags), in the same transaction; no money columns',
+  },
   // Tarjetas de regalo (B1 r1, clasificada en B2): el reembolso que deja en $0 una venta de tarjetas SIN pagar la cancela dentro de
   // la tx del reembolso, que ya tiene la Order (issueRefund / recordRefund → lockExistingOrderForPayment); con un cobro de terminal
   // vivo no cancela. Sólo `status` + `version` (CAS); ninguna columna de dinero.
@@ -1656,14 +1705,10 @@ const ORDER_LOCK_TRANSACTIONS: Record<string, number> = {
 
 /** Lock-taking transactions whose wait is governed by their own protocol, pinned verbatim so a change is re-reviewed. */
 const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
-  'src/controllers/dashboard/reservation.dashboard.controller.ts#undoReservationCheckIn': {
+  'src/services/reservation/checkIn.service.ts#deshacerLlegada': {
     options: 'PRESUPUESTO_DEL_SELLO',
     reason:
-      'hz:fa9494ad:D14: «Deshacer llegada» toma el candado de la cuenta sólo al anular el anticipo pagado en línea; abre con el presupuesto del sello (maxWait 10 s, timeout 15 s) porque antes espera el candado del cliente y el núcleo de reversa del sello (hz:ca384958:D4)',
-  },
-  'src/mcp/tools/reservations.ts#registerReservationTools': {
-    options: 'PRESUPUESTO_DEL_SELLO',
-    reason: 'hz:fa9494ad:D14: la misma transacción de «Deshacer llegada» que el panel (undoCheckInConSello), desde el MCP',
+      'hz:nube0000:na59c6c6 (antes hz:fa9494ad:D14): «Deshacer llegada» del panel, el POS y el MCP toma el candado de la cuenta para cancelarla (o anular su anticipo pagado en línea); abre con el presupuesto del sello (maxWait 10 s, timeout 15 s) porque antes espera el candado del cliente y el núcleo de reversa del sello (hz:ca384958:D4)',
   },
   'src/services/online-ordering/beneficios.service.ts#simularLaCadena': {
     options: 'SIMULACION.transaccion',
@@ -1694,6 +1739,11 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     options: "{ etiqueta: 'liberarComboNoCobrado', timeout: 5_000, maxWait: 5_000 }",
     reason:
       'S3 (hz:ca384958:D3): the combo-release sweep cancels ONE candidate per transaction with its own 5 s cap (plus SET LOCAL statement_timeout 5s); it never waits on the money locks (SKIP LOCKED / pg_try) and a candidate that runs out of time rolls back, warns and the cursor moves on, so it yields instead of holding the Order lock for the 15 s budget',
+  },
+  'src/services/billing/cobroDeSucursalSuspendida.ts#conciliarCobroDeLaSucursal': {
+    options: '{ maxWait: 15_000, timeout: 120_000 }',
+    reason:
+      'hz:627e2d60:D8: takes NO Order lock; it is matched by name (`stripe.subscriptions.cancel` vs the `cancel` handler of online orders). Its only lock is its own advisory one per venue, held while Stripe answers (15 s per call)',
   },
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': {
     options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
@@ -1855,7 +1905,8 @@ describe('every transaction that takes the canonical Order lock waits on ONE bud
 
 describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglones rechaza las importadas', () => {
   const { calls, code } = scan()
-  const MARCAS = ['rechazarSiEsImportada(', 'esOrdenImportada(']
+  // La última (hz:14c40593:D4): la regla de separar salió a su función, que rechaza la importada (comprobado abajo).
+  const MARCAS = ['rechazarSiEsImportada(', 'esOrdenImportada(', 'exigirQueSePuedaSeparar(']
   // Nacen en Avoqado en la misma transacción (nunca son importadas), o son el ayudante mismo, cuyos llamadores ya pasan la red.
   const EXENTOS = new Set([
     'src/services/exchanges/exchangeTx.ts#createExchangeSaleInTx',
@@ -1885,6 +1936,9 @@ describe('R11 (Codex r5): quien rearma el dinero de una orden desde sus renglone
   it.each([...rearman].sort())('%s rechaza (o, si es automático, salta) las órdenes importadas', key => {
     const cuerpo = code.get(key) ?? ''
     expect({ key, guarda: MARCAS.some(m => cuerpo.includes(m)) }).toEqual({ key, guarda: true })
+  })
+  it('la regla de separar (`exigirQueSePuedaSeparar`) rechaza las importadas', () => {
+    expect(code.get('src/services/mobile/separarCuenta/noSePuedeSeparar.ts#exigirQueSePuedaSeparar')).toContain('rechazarSiEsImportada(')
   })
 })
 

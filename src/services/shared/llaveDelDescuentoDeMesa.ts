@@ -1,6 +1,8 @@
 import { createHash } from 'crypto'
-import type { Prisma } from '@prisma/client'
-import { ConflictError } from '../../errors/AppError'
+import { Prisma, type Discount } from '@prisma/client'
+import { BadRequestError, ConflictError } from '../../errors/AppError'
+import { aCentavos, aportacionCents, esFilaDeValeV7, leerReparto, seRecalculaComoPorcentajeDeCuenta } from './repartoDescuento'
+import { filasDeLaOrden } from './repartoDescuentoTx'
 
 /**
  * Encargo 7133e3 (hz:0555ee15:D2): llave por envío del DESCUENTO MANUAL de una cuenta de MESAS (POS de ANDROID y WINDOWS).
@@ -21,6 +23,18 @@ import { ConflictError } from '../../errors/AppError'
 
 /** El rechazo «Ese descuento ya está aplicado a la cuenta» (catálogo): la cola lo toma como hecho (hz:6d7988af:D3). */
 export const DESCUENTO_YA_APLICADO = 'DESCUENTO_YA_APLICADO'
+
+/** hz:a3cf9914:D23: lo que lee quien revisa una cortesía sin red que chocó con otra igual y dejó algo de lo que veía sin regalar. */
+export const CORTESIA_NO_CUBRE_LO_VISTO =
+  'Esa cortesía ya estaba en la cuenta y no cubre todo lo que veías. Revisa la cuenta antes de cobrar.'
+/** hz:a3cf9914:D23: otra caja separó la cuenta mientras tanto: no se regala una parte en silencio. */
+export const CORTESIA_EN_OTRA_CUENTA = 'Una parte de los productos de la cortesía pasó a otra cuenta. Revisa las dos antes de cobrar.'
+/**
+ * hz:a3cf9914:D23: de ese toque ya no queda nada por hacer. SÓLO lo contesta la cola con la lista de lo que veía la caja, con la cuenta
+ * apartada, y es lo único que da por hecho sin escribir. Un «no» de la ruta en línea lleva otro código y se dice siempre.
+ */
+export const DESCUENTO_SIN_PENDIENTE = 'DESCUENTO_SIN_PENDIENTE'
+export const nadaPendiente = () => new BadRequestError('No queda nada pendiente de ese descuento en la cuenta', DESCUENTO_SIN_PENDIENTE)
 
 /**
  * Un año (Codex r1 #3 y r2 #3): la cola sin red de una mesa puede subir días o semanas después, y una constancia vencida volvería a
@@ -124,12 +138,11 @@ export async function anotarEnvioEnTx(
  * otro uso. Esta constancia (una por descuento y cuenta, en la misma tabla y con el mismo actor que la llave del manual) dice que esa
  * cortesía ya regaló esta cuenta; la cola la lee y contesta «ya está» (ACKED).
  *
- * 🔴 Límite aceptado: ningún POS manda una llave por toque en el POST de un descuento del catálogo (ANDROID y WINDOWS 2.25.58 a
- * `develop`, TPV, iOS); el intent de la cola nace DESPUÉS del intento en línea. Por eso la constancia es por descuento + cuenta: si el
- * GERENTE da la misma cortesía sin tope dos veces en una cuenta (llega una ronda en medio) y la SEGUNDA vez no hay red, ese segundo
- * toque sale ACKED sin regalar la ronda nueva; la ronda se ve cobrada en la cuenta y se puede volver a dar con red. Extremadamente raro
- * (estimado: la misma cortesía sin tope dos veces en una cuenta y la segunda justo sin red); el mismo límite que tenía la fila de
- * descuento antes de #857. Lo cierra el recibo por toque (hz:a3cf9914:D23).
+ * 🔴 Es la salida de las apps SIN llave por toque (ANDROID y WINDOWS hasta la versión que manda `baseItemIds`, TPV, iOS): con ellas un
+ * reenvío y otro toque se ven iguales. Límite aceptado para ellas: si la misma cortesía sin tope se da dos veces en una cuenta (llega una
+ * ronda en medio) y la SEGUNDA vez no hay red, ese toque sale ACKED sin regalar la ronda; se ve cobrada en la cuenta y se puede volver a
+ * dar con red. La app que manda la lista de lo que veía (hz:a3cf9914:D15) manda también la llave de su toque (hz:a3cf9914:D23): el
+ * reenvío lo contesta su recibo (`aplicarDescuentoConRecibo`) y otro toque lo decide `exigirAlgoPendienteEnTx`.
  */
 // 🔴 `customerPortal.public.service.ts` (`cteDeDescuentos`) arma este mismo texto en SQL: si cambia aquí, cambia allá.
 export const endpointDeLaCortesiaDeMesa = (discountId: string) => `POST /mobile/discounts/${discountId}/cortesia-de-mesa`
@@ -195,4 +208,66 @@ export async function anotarCortesiaEnTx(
     },
     update: { expiresAt },
   })
+}
+
+/**
+ * 🔴 hz:a3cf9914:D23 · la ÚNICA decisión de la cola sobre un toque que trae los renglones que veía su caja, con la cuenta y el descuento ya
+ * apartados. El reenvío de un toque que SÍ entró no llega aquí: lo contesta su recibo. Regresa si hay que dar el descuento; si no, lanza:
+ *  - `nadaPendiente()` ⇒ hecho: nada de lo que pedía se sigue debiendo, o esta rebaja ya les dio su tope a los productos que veía;
+ *  - cualquier otro ⇒ «por revisar», con lo que la mesa tiene que mirar.
+ * `noSePuede` = la cuenta ya no admite descuentos (cancelada, pagada o con un abono): se dice sólo si algo quedó pendiente.
+ */
+export async function exigirAlgoPendienteEnTx(
+  tx: Prisma.TransactionClient,
+  p: {
+    venueId: string
+    orderId: string
+    discount: Pick<Discount, 'id' | 'type' | 'maxDiscountAmount'>
+    vistos: string[]
+    noSePuede?: Error
+  },
+): Promise<void> {
+  const { venueId, orderId, discount, vistos, noSePuede } = p
+  // Las rebajas de ESTA cuenta y lo que cada una le puso a cada renglón. Fuera la marca de reporte de un cobro de vales V7. Una espejo no
+  // suma: duplica el descuento propio del renglón, que `aportacionCents` ya restó.
+  const filas = (await filasDeLaOrden(tx, orderId))
+    .filter(f => !esFilaDeValeV7(f.reparto))
+    .map(f => {
+      const reparto = leerReparto(f.reparto)
+      return { ...f, partes: reparto && !reparto.espejo ? reparto.renglones : {} }
+    })
+  const suyas = filas.filter(f => f.discountId === discount.id)
+
+  if (discount.type !== 'COMP') {
+    // Un % de cuenta en $0 sigue puesto y se recalcula solo; un fijo en $0 ya no rebaja: se dice, como siempre.
+    if (suyas.some(f => aCentavos(f.amount) > 0 || seRecalculaComoPorcentajeDeCuenta(f))) throw nadaPendiente()
+    if (suyas.length > 0) throw new BadRequestError('Ese descuento ya está aplicado a la cuenta')
+    if (noSePuede) throw noSePuede
+    return
+  }
+
+  const renglones = await tx.orderItem.findMany({
+    where: {
+      creditPackId: null, // hz:433063d4:D18: un paquete nunca es cortesía
+      order: { venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
+      OR: [{ id: { in: vistos } }, { externalId: { in: vistos } }],
+    },
+    select: { id: true, orderId: true, total: true, discountAmount: true, orderPromotionId: true, isCortesia: true },
+    take: 2_000, // la lista trae ≤ 500 y un `externalId` es único por cuenta
+  })
+  if (renglones.length === 0) throw noSePuede ?? new BadRequestError('Los productos de la cortesía ya no están en la cuenta')
+  const tope = discount.maxDiscountAmount
+  const dado = suyas.reduce((suma, f) => suma + renglones.reduce((s, r) => s + (f.partes[r.id] ?? 0), 0), 0)
+  if (tope != null && dado >= aCentavos(tope)) throw nadaPendiente()
+  // Lo que pasó a otra cuenta no se mide allá (Codex r6 #1): si no es cortesía, la mesa revisa las dos.
+  if (renglones.some(r => r.orderId !== orderId && aportacionCents(r) > 0)) throw new BadRequestError(CORTESIA_EN_OTRA_CUENTA)
+  const aqui = renglones.filter(r => r.orderId === orderId)
+  const seDebe = aqui.some(r => aportacionCents(r) > filas.reduce((suma, f) => suma + (f.partes[r.id] ?? 0), 0))
+  // Va una rebaja de ese descuento por cuenta, como en línea.
+  if (seDebe && suyas.length > 0) throw new BadRequestError(CORTESIA_NO_CUBRE_LO_VISTO)
+  // Sin tope y sin deberse nada, todavía marca los platillos que hoy cubre otro descuento, como en línea: si lo quitan, siguen regalados.
+  // Uno de $0 no cuenta: gastaría un uso para regalar nada.
+  const marcaAlgo = tope == null && suyas.length === 0 && !noSePuede && aqui.some(r => !r.isCortesia && aCentavos(r.total) > 0)
+  if (!seDebe && !marcaAlgo) throw nadaPendiente()
+  if (noSePuede) throw noSePuede
 }

@@ -376,6 +376,7 @@ beforeEach(() => {
       paymentAllocation: { create: prisma.paymentAllocation.create },
       venueTransaction: { create: prisma.venueTransaction.create },
       order: { ...(prisma as any).order, update: prisma.order.update },
+      separacionDeCuenta: { count: jest.fn(async () => 0) }, // ninguna de estas cuentas se separó
       shift: { findFirst: prisma.shift.findFirst, updateMany: prisma.shift.updateMany, update: prisma.shift.update },
       activityLog: { create: prisma.activityLog.create },
       // El claim del turno pregunta si la orden es una cuenta de tarjetas de regalo: aquí es mercancía.
@@ -441,7 +442,7 @@ describe('recordOrderPayment — el inventario no puede desmentir un cobro ya re
             productName: 'Hamburguesa',
             requested: 5,
             available: 1,
-            reason: expect.stringMatching(/insufficient stock/i),
+            reason: 'No alcanza la existencia',
           }),
         ]),
       )
@@ -799,6 +800,58 @@ describe('recordOrderPayment — el inventario no puede desmentir un cobro ya re
       expect(prisma.payment.create).toHaveBeenCalled()
       expect(result.inventoryWarning).toEqual(expect.objectContaining({ code: 'INSUFFICIENT_INVENTORY', inventoryDeducted: true }))
       expect(result.inventoryWarning.issues).toEqual(expect.arrayContaining([expect.objectContaining({ productId: 'prod-1' })]))
+    })
+
+    // hz:00e03653:D10: 30 g por porción × 5 = 150 g contra 2 kg en el almacén. Se comparaba 150 contra 2 y avisaba «no alcanza».
+    it.each([
+      ['gramos contra kilos y sí alcanza', 'GRAM', 30, 2, undefined],
+      ['gramos contra kilos y no alcanza', 'GRAM', 30, 0.1, 0.15],
+      ['sin unidad propia va en la del insumo', null, 0.03, 0.1, 0.15],
+      ['una unidad que no se puede convertir no inventa un faltante', 'MILLILITER', 30, 2, undefined],
+      // 0.07 × 5 en coma flotante da 0.35000000000000003 y avisaba que faltaba teniendo justo lo necesario.
+      ['justo lo que hay, con decimales', 'GRAM', 70, 0.35, undefined],
+    ])('el insumo de un extra se compara en su unidad: %s', async (_caso, unit, quantityPerUnit, currentStock, requested) => {
+      const order = makeOrder({
+        items: [
+          {
+            ...makeOrder().items[0],
+            modifiers: [
+              {
+                quantity: 1,
+                modifier: {
+                  id: 'mod-queso',
+                  name: 'Extra queso',
+                  groupId: 'g-1',
+                  rawMaterialId: 'rm-queso',
+                  quantityPerUnit: new Decimal(quantityPerUnit as number),
+                  unit,
+                  inventoryMode: 'ADDITION',
+                  linkedProductId: null,
+                },
+              },
+            ],
+          },
+        ],
+      })
+      ;(prisma.order.findUnique as jest.Mock).mockResolvedValue(order)
+      ;(prisma.order.update as jest.Mock).mockResolvedValue({ ...order, items: order.items })
+      ;(productInventoryService.getProductInventoryStatus as jest.Mock).mockResolvedValue(STOCK_OK)
+      ;(prisma.rawMaterial.findUnique as jest.Mock).mockResolvedValue({
+        id: 'rm-queso',
+        name: 'Queso',
+        currentStock: new Decimal(currentStock as number),
+        unit: 'KILOGRAM',
+      })
+
+      const result: any = await (paymentService as any).recordOrderPayment(VENUE_ID, ORDER_ID, paymentData, 'user-1')
+
+      const pedido = result.inventoryWarning?.issues.map((i: any) => i.requested)
+      if (requested === undefined) expect(pedido).toBeUndefined()
+      else {
+        expect(pedido).toEqual([requested])
+        // Lo lee la CAJERA al terminar de cobrar: en español y con la unidad como se escribe.
+        expect(result.inventoryWarning.message).toContain('+ Extra queso (se pidieron 0.15, disponibles 0.1 kg — No alcanza Queso)')
+      }
     })
 
     it('con stock suficiente NO hay warning, NI alerta 🚨, NI ActivityLog de inventario', async () => {

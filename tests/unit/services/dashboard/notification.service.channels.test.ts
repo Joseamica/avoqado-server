@@ -43,6 +43,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
     notification: { create: jest.fn(), update: jest.fn() },
     staffVenue: { findMany: jest.fn(), findFirst: jest.fn() },
     staff: { findUnique: jest.fn() },
+    terminalOrder: { findMany: jest.fn() },
   },
 }))
 
@@ -57,6 +58,7 @@ const resendMock = resendService as jest.Mocked<typeof resendService>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  prismaMock.terminalOrder.findMany.mockResolvedValue([])
   // Echo the supplied `data` back so `notification.type` and `notification.channels`
   // reflect what `sendNotification` decided to persist — that's what the EMAIL
   // branch (and the test assertions) read downstream.
@@ -169,7 +171,7 @@ describe('sendNotification channel resolution', () => {
 // NEW_KYC_SUBMISSION email recipients — item B
 // ---------------------------------------------------------------------------
 describe('NEW_KYC_SUBMISSION email recipients', () => {
-  it('always includes onboarding@avoqado.io alongside superadmins and venue owner', async () => {
+  it('va al alias y a los superadmins, y NUNCA al dueño: es el correo interno (hz:7ec64f51:D1)', async () => {
     prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
     prismaMock.staffVenue.findMany.mockResolvedValue([{ staff: { email: 'super@avoqado.io' } }])
     prismaMock.staffVenue.findFirst.mockResolvedValue({ staff: { email: 'owner@negocio.mx' } })
@@ -189,7 +191,24 @@ describe('NEW_KYC_SUBMISSION email recipients', () => {
     const passed = resendMock.sendKycSubmissionNotification.mock.calls[0][0]
     expect(passed.recipients).toContain('onboarding@avoqado.io')
     expect(passed.recipients).toContain('super@avoqado.io')
-    expect(passed.recipients).toContain('owner@negocio.mx')
+    expect(passed.recipients).not.toContain('owner@negocio.mx')
+    expect(passed.terminalPagada).toBeUndefined()
+  })
+
+  it('dice qué terminal ya pagó, para elegir el procesador de esa marca (hz:7ec64f51:D2)', async () => {
+    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
+    prismaMock.staffVenue.findMany.mockResolvedValue([])
+    prismaMock.terminalOrder.findMany.mockResolvedValue([{ items: [{ productName: 'PAX A910S', quantity: 2 }] }])
+    await sendNotification({
+      recipientId: 'staff-1',
+      venueId: 'venue-1',
+      type: NotificationType.NEW_KYC_SUBMISSION,
+      title: 'x',
+      message: 'x',
+      entityId: 'venue-1',
+      channels: [NotificationChannel.EMAIL],
+    })
+    expect(resendMock.sendKycSubmissionNotification.mock.calls[0][0].terminalPagada).toBe('PAX A910S × 2')
   })
 
   it('still emails onboarding@avoqado.io when no SUPERADMIN exists and there is no owner', async () => {
@@ -237,6 +256,37 @@ describe('NEW_KYC_SUBMISSION email recipients', () => {
       // Restore so we don't leak state into sibling tests.
       if (prev === undefined) delete process.env.ONBOARDING_NOTIFICATIONS_EMAIL
       else process.env.ONBOARDING_NOTIFICATIONS_EMAIL = prev
+    }
+  })
+})
+
+describe('el botón del correo', () => {
+  it.each([
+    ['/venues/x/home', 'https://panel.test/venues/x/home'],
+    ['https://youtu.be/abc', 'https://youtu.be/abc'],
+    ['exports/1', 'exports/1'],
+    [undefined, undefined],
+  ])('«%s» llega como «%s»: sin dominio no abre nada desde un correo (hz:7ec64f51:D1)', async (actionUrl, esperado) => {
+    const antes = process.env.FRONTEND_URL
+    process.env.FRONTEND_URL = 'https://panel.test'
+    try {
+      prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
+      await sendNotification({
+        recipientId: 'staff-1',
+        venueId: 'venue-1',
+        type: NotificationType.KYC_APPROVED,
+        title: 't',
+        message: 'm',
+        actionUrl,
+        actionLabel: 'Abrir',
+        channels: [NotificationChannel.EMAIL],
+      })
+      expect(resendMock.sendNotificationEmail.mock.calls[0][4]).toBe(esperado)
+      // La campana sigue recibiendo la relativa: el panel la resuelve sola.
+      expect(prismaMock.notification.create.mock.calls[0][0].data.actionUrl).toBe(actionUrl)
+    } finally {
+      if (antes === undefined) delete process.env.FRONTEND_URL
+      else process.env.FRONTEND_URL = antes
     }
   })
 })

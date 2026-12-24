@@ -29,11 +29,25 @@ const TOPE_ABIERTOS = 100
  * Los códigos que el negocio paga aparte (una suelta, o un contrato híbrido sin plan cuya lista lo trae) y que su plan PAGADO ya le da
  * por la regla del acceso (`elPlanIncluye`, con la entrada de cada fila). Sólo cuenta el plan que se paga: con una cortesía o una prueba
  * sin Stripe la suelta no se cobra dos veces (y al terminar la cortesía es lo único que queda).
+ * Planes libres (B4): el plan nuevo que cobra Stripe (contrato con `planId`) cuenta con su lista congelada, no con la de un nivel. Lo
+ * pagado por transferencia que se encima con un cobro de Stripe es de `conciliarPrepagos`.
  * Por suscripción: un conflicto `DUPLICATE_FEATURE` (el `subscriptionId` es único), `featureCode` = el primero en orden y la alerta
  * con todos; sólo la primera vez avisa.
  */
 export async function detectarPagadaAparte(venueId: string, detectedBy = 'detectarPagadaAparte'): Promise<string[]> {
   const { plan, repartos } = await planDelNegocio(venueId)
+  // Las suscripciones de un plan nuevo con concesión vigente (con la factura pendiente no la hay, como en `planDelNegocio`).
+  const now = new Date()
+  const contratosNuevos = await prisma.hybridContract.groupBy({
+    by: ['stripeSubscriptionId'],
+    where: {
+      venueId,
+      endedAt: null,
+      planId: { not: null },
+      grants: { some: { revokedAt: null, startsAt: { lte: now }, endsAt: { gt: now } } },
+    },
+  })
+  const nuevas = new Set(contratosNuevos.map(c => c.stripeSubscriptionId))
   // Los que ya marcamos y siguen abiertos: hay que revisarlos aunque el plan ya no se pague, para cerrarlos.
   const abiertos = await prisma.billingObligationConflict.findMany({
     where: { venueId, status: 'PENDING', kind: 'DUPLICATE_FEATURE' },
@@ -41,7 +55,7 @@ export async function detectarPagadaAparte(venueId: string, detectedBy = 'detect
     orderBy: { createdAt: 'asc' },
     take: TOPE_ABIERTOS,
   })
-  if (!plan.pagadas.length && !abiertos.length) return [] // antes de Stripe: el trabajo diario visita negocios cuyo plan ya terminó
+  if (!plan.pagadas.length && !nuevas.size && !abiertos.length) return [] // antes de Stripe: el trabajo diario visita negocios cuyo plan ya terminó
   const pagado = { legacy: [], campana: [], pagadas: plan.pagadas }
 
   // Import perezoso: el inventario importa stripe.service, que llama a este detector; estático, el ciclo deja a las pruebas que
@@ -53,7 +67,14 @@ export async function detectarPagadaAparte(venueId: string, detectedBy = 'detect
   const cobra = (id: string) => COBRA.has(detalle[id]?.status ?? '') && !detalle[id]?.pausaDeCobranza
   const tienePlan = (v: ObligacionViva) => v.proyecciones.some(p => p.tipo === 'PLAN')
   // Lo que choca: las obligaciones de plan que cobran. Sin ninguna, nadie cobra el plan y no hay cobro doble.
-  const planes = plan.pagadas.length ? vivas.filter(v => tienePlan(v) && cobra(v.subscriptionId)).map(v => v.subscriptionId) : []
+  const cobranPlan = vivas.filter(v => tienePlan(v) && cobra(v.subscriptionId) && (plan.pagadas.length || nuevas.has(v.subscriptionId)))
+  const planes = cobranPlan.map(v => v.subscriptionId)
+  const congelados = new Set(
+    cobranPlan
+      .filter(v => nuevas.has(v.subscriptionId))
+      .flatMap(v => v.proyecciones.flatMap(p => (p.tipo === 'PLAN' && p.tier === null ? p.featureCodes : []))),
+  )
+  const yaLoDa = (code: string) => congelados.has(code) || (plan.pagadas.length > 0 && elPlanIncluye(pagado, code, repartos))
 
   const hallados = new Set<string>()
   const encimadas = new Set<string>()
@@ -65,7 +86,7 @@ export async function detectarPagadaAparte(venueId: string, detectedBy = 'detect
     // La suelta que ya tiene fin programado, o que no cobra, deja de cobrar sola: no hay nada que quitar.
     if (!cobra(v.subscriptionId) || detalle[v.subscriptionId]?.terminaEn) continue
     const aparte = v.proyecciones.flatMap(p => (p.tipo === 'FUNCION' ? [p.featureCode] : p.tipo === 'PAQUETE' ? p.featureCodes : []))
-    const codigos = [...new Set(aparte.filter(code => elPlanIncluye(pagado, code, repartos)))].sort()
+    const codigos = [...new Set(aparte.filter(yaLoDa))].sort()
     if (!codigos.length) continue
     codigos.forEach(code => hallados.add(code))
     encimadas.add(v.subscriptionId)

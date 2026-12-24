@@ -94,6 +94,7 @@ import {
   whereElegibleComoCobroDeSolicitud,
   type PagoConProcedencia,
 } from './shared/procedenciaDelPagoDeSolicitud'
+import { textoDeCuentaAnulada } from './shared/cuentaCancelada'
 
 export interface TerminalPaymentRequest {
   terminalId: string
@@ -952,6 +953,9 @@ export function desenlaceCanonico(row: FilaDeDesenlace): TerminalPaymentDesenlac
   }
 }
 
+/** Lo único que deja a la terminal ejecutar el cobro de una solicitud: que siga en vuelo de verdad. Lo contestan S1 y la consulta por solicitud. */
+const AUTORIZA_EJECUCION: TerminalPaymentRequestStatus[] = [TerminalPaymentRequestStatus.PENDING, TerminalPaymentRequestStatus.SENT]
+
 /**
  * `cancelDisposition` tal como lo ve el cliente. Android 2.18.x e iOS 1.10.x evalúan `ACTIVE` ANTES que `status`, así
  * que una fila cerrada por otra vía con un `ACTIVE` viejo encima les dice «el cobro sigue activo» PARA SIEMPRE y su
@@ -1538,6 +1542,7 @@ function detallesDelCliente(idDelCliente: string | null): { requestId: string } 
 
 /** S0 (Codex, 13-sep-2026): el veredicto del ARBITRAJE de un registro que dice pertenecer a una solicitud POS→terminal. */
 export type FilaArbitrada = {
+  id: string
   requestId: string
   status: TerminalPaymentRequestStatus
   orderId: string | null
@@ -1986,6 +1991,7 @@ class TerminalPaymentService {
             orderNumber: true,
             status: true,
             thirdPartyCashDue: true,
+            mergedIntoOrderId: true,
             // D7: lo que falta, con la misma cuenta que el saldo que ven las apps (`computeOrderBalance`).
             subtotal: true,
             discountAmount: true,
@@ -2010,9 +2016,13 @@ class TerminalPaymentService {
           return rechazar(
             'REJECTED_ORDER_CANCELLED',
             new BadRequestError(
-              `La cuenta ${order.orderNumber ?? request.orderId} está cancelada: no se puede cobrar. Actualiza la lista de órdenes.`,
+              textoDeCuentaAnulada(
+                order.mergedIntoOrderId,
+                `La cuenta ${order.orderNumber ?? request.orderId} está cancelada: no se puede cobrar. Actualiza la lista de órdenes.`,
+              ),
               'ORDER_CANCELLED_NO_NEW_CHARGE',
-              detalles,
+              // hz:14c40593:D4: con la marca, el POS enseña este texto en vez del suyo («abre una nueva»).
+              order.mergedIntoOrderId ? { ...detalles, juntada: true } : detalles,
             ),
           )
         }
@@ -2462,9 +2472,13 @@ class TerminalPaymentService {
                 // 🔴 Cobro simple · S1: sin acuse en 5 s (o acuse que no acepta) ⇒ «sin respuesta» (`ACK_TIMEOUT`): se le manda el
                 // cancel a la terminal y a los 10 s queda «no cobrado · el cobro no llegó a la terminal». El POS SIGUE esperando en
                 // el long-poll (lo despierta el cierre con un 422 `failed`), en vez del 504 de antes que lo dejaba «sin confirmar».
+                // hz:a001a134:D14: sólo si nadie acusó y éste sigue siendo el ÚLTIMO envío registrado. Socket.IO vence este acuse aunque la
+                // conexión ya haya muerto; si después se le reentregó por otra, decide el acuse de esa reentrega.
                 void this.entrarSinRespuestaYProgramar(requestId, venueId, 'ACK_TIMEOUT', {
                   terminalId,
                   failureCode: error ? 'ACK_TIMEOUT' : 'ACK_REJECTED',
+                  soloDesde: 'PENDING',
+                  ultimoEnvioPor: socketId,
                   sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
                 })
                   // No entró: otro camino ya la movió (un resultado llegó antes que el error del acuse). Si ya es final, se contesta.
@@ -2691,11 +2705,15 @@ class TerminalPaymentService {
    * Cobro simple · S1: la entrega no se pudo hacer o no consta (socket perdido, procedencia sin grabar, emisión abortada) ⇒
    * «sin respuesta» con causa `ACK_TIMEOUT` («el cobro no llegó a la terminal»). Antes quedaba UNKNOWN reteniendo la terminal hasta
    * que una persona declarara (un caso duró 5.6 días). El sobre se FUNDE: una afirmación de cobro ya guardada se conserva.
+   *
+   * hz:a001a134:D14: sólo si NADIE lo ha entregado. Con una entrega registrada (la terminal volvió por otra conexión, o la
+   * transacción falló después de emitir) el cobro pudo llegar: decide el acuse de esa entrega.
    */
   private async failUndelivered(requestId: string, venueId: string, failureCode: string, terminalId?: string): Promise<void> {
     const entro = await this.entrarSinRespuestaYProgramar(requestId, venueId, 'ACK_TIMEOUT', {
       terminalId,
       failureCode,
+      entregasLeidas: 0,
       sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
     })
     // Codex S1 r2 (R2-4): no entró porque otro camino ya la movió; si ya es final, el POS que espera recibe ese final ahora.
@@ -2772,10 +2790,12 @@ class TerminalPaymentService {
             if (error || response?.accepted !== true || response.requestId !== row.requestId) {
               // Codex S1 r3 (R3-10): la reentrega sin acuse de una fila que nunca acusó entra a «sin respuesta» como el primer envío.
               // Sólo desde PENDING: una SENT ya acusó y la gobierna la sonda (su reentrega no prueba nada nuevo).
+              // hz:a001a134:D14: y sólo si es el ÚLTIMO envío; si la terminal volvió otra vez, decide el acuse del que siguió.
               void this.entrarSinRespuestaYProgramar(row.requestId, venueId, 'ACK_TIMEOUT', {
                 terminalId,
                 failureCode: error ? 'ACK_TIMEOUT' : 'ACK_REJECTED',
                 soloDesde: 'PENDING',
+                ultimoEnvioPor: socketId,
                 sobre: { errorMessage: 'El cobro no llegó a la terminal. Confirmando…', origin: 'SERVER' },
               })
                 .then(entro => (entro ? false : this.resolverEsperaDelPos(row.requestId, venueId)))
@@ -3496,7 +3516,16 @@ class TerminalPaymentService {
     await tx.$queryRaw`SELECT "id" FROM "TerminalPaymentRequest" /* arbitraje */ WHERE "requestId" = ${input.requestId} AND "venueId" = ${input.venueId} FOR UPDATE`
     const row = await tx.terminalPaymentRequest.findFirst({
       where: { requestId: input.requestId, venueId: input.venueId },
-      select: { requestId: true, status: true, orderId: true, terminalId: true, paymentId: true, amountCents: true, tipCents: true },
+      select: {
+        id: true,
+        requestId: true,
+        status: true,
+        orderId: true,
+        terminalId: true,
+        paymentId: true,
+        amountCents: true,
+        tipCents: true,
+      },
     })
     if (!row) return { kind: 'NO_REQUEST' }
     const rechazo = (reason: Extract<ArbitrajeDeRegistro, { kind: 'INVALID_ASSOCIATION' }>['reason']): ArbitrajeDeRegistro => {
@@ -3523,6 +3552,7 @@ class TerminalPaymentService {
       if (link && link.requestId !== row.requestId) return rechazo('ATTEMPT_LINKED_ELSEWHERE')
     }
     const fila: FilaArbitrada = {
+      id: row.id,
       requestId: row.requestId,
       status: row.status,
       orderId: row.orderId,
@@ -6963,8 +6993,10 @@ class TerminalPaymentService {
     // confirmación entre la lectura y la escritura no puede colarse como «autorizado»), y sólo lo da una solicitud en
     // vuelo de verdad (PENDING/SENT): CANCEL_REQUESTED y UNKNOWN retienen la ranura y conservan la evidencia, pero no
     // autorizan otra ejecución.
-    const AUTORIZA_EJECUCION: TerminalPaymentRequestStatus[] = [TerminalPaymentRequestStatus.PENDING, TerminalPaymentRequestStatus.SENT]
     const veredicto = async (outcome: 'LINKED' | 'ALREADY_LINKED' | 'LATE_EVIDENCE'): Promise<AttemptLinkAck> => {
+      // hz:a001a134:D14: abrir un intento PRUEBA que el cobro llegó, aunque su acuse se haya perdido: una PENDING pasa a SENT como si
+      // hubiera acusado. Va ANTES de leer el permiso: o el acuse vencido ya ganó (UNKNOWN: no se autoriza), o ya no puede cerrarla.
+      await this.markDelivered(requestId, terminal.venueId)
       const vigente = await prisma.terminalPaymentRequest.findFirst({
         where: { requestId, venueId: terminal.venueId },
         select: { status: true },
@@ -7157,7 +7189,7 @@ class TerminalPaymentService {
     requestId: string
     venueId: string
     terminalSerial: string
-  }): Promise<{ request: TerminalPaymentStatus & { closedVia: string | null }; resuelta: boolean } | null> {
+  }): Promise<{ request: TerminalPaymentStatus & { closedVia: string | null }; resuelta: boolean; ejecutable: boolean } | null> {
     const terminalKey = typeof input.terminalSerial === 'string' ? normalizeTerminalId(input.terminalSerial) : ''
     const requestId = typeof input.requestId === 'string' ? input.requestId.trim() : ''
     if (!requestId || !terminalKey || !input.venueId) return null
@@ -7191,6 +7223,9 @@ class TerminalPaymentService {
     return {
       request: { ...proyectarEstado(row), closedVia: row.closedVia ?? null },
       resuelta: sinDesenlace === 0 && evidencia?.hay !== true,
+      // hz:29b088b2:D1: con el estado GUARDADO, no con el proyectado: en los 10 s de «sin respuesta» la fila se enseña SENT aunque ya
+      // se va a soltar. La PAX no anuncia su intento (S1) y lo pregunta aquí antes de abrir el lector.
+      ejecutable: AUTORIZA_EJECUCION.includes(row.status),
     }
   }
 
@@ -8545,8 +8580,9 @@ class TerminalPaymentService {
   /**
    * requestId → cuándo el vigía le preguntó a la terminal por esa solicitud SENT sin final y qué `probeActiveAt` tenía la fila al
    * preguntar. Codex S1 r3 (R3-9): «contestó ACTIVE» = el sello guardado CAMBIÓ desde entonces (base contra base, sin relojes).
+   * `socketId`: la conexión por la que salió la pregunta (hz:a001a134:D14).
    */
-  private preguntasSinFinal = new Map<string, { at: number; probeActiveAt: number | null }>()
+  private preguntasSinFinal = new Map<string, { at: number; probeActiveAt: number | null; socketId: string }>()
   /**
    * terminal (llave) → la primera pasada del vigía que la vio SIN conexión (tras un reinicio las terminales tardan en volver). Se
    * borra cuando la terminal reconecta a este proceso (`alConectarseLaTerminal`, R3-9): una segunda caída empieza de cero.
@@ -8573,6 +8609,7 @@ class TerminalPaymentService {
       soloDesde?: 'SENT' | 'PENDING'
       probeActiveAtLeido?: Date | null
       entregasLeidas?: number
+      ultimoEnvioPor?: string
     } = {},
   ): Promise<boolean> {
     const entro = await entrarSinRespuesta(prisma, {
@@ -8586,6 +8623,7 @@ class TerminalPaymentService {
       soloDesde: opciones.soloDesde,
       probeActiveAtLeido: opciones.probeActiveAtLeido,
       entregasLeidas: opciones.entregasLeidas,
+      ultimoEnvioPor: opciones.ultimoEnvioPor,
     })
     if (!entro) return false
     logger.warn('⏳ [TerminalPayment] Sin respuesta: se espera el aviso del banco a lo más 10 s y luego queda «no cobrado»', {
@@ -9023,9 +9061,10 @@ class TerminalPaymentService {
           terminalId: f.terminalId,
           emitirCancel: true,
           soloDesde: 'SENT',
-          // Publicación del 25-nov (Codex): «se fue» sólo si no hubo otra entrega desde la lectura de esta pasada. Es el candado de
-          // R4-B y del seguimiento de la desconexión: una terminal que reconectó y volvió a recibir su cobro no se da por ida.
-          ...(causa === 'TERMINAL_GONE' ? { entregasLeidas: f.deliveryAttempts } : {}),
+          // Publicación del 25-nov (Codex): sólo si no hubo otra entrega desde la lectura de esta pasada. Es el candado de R4-B y del
+          // seguimiento de la desconexión: una terminal que reconectó y volvió a recibir su cobro no se da por ida, ni por callada
+          // (hz:a001a134:D14: la pregunta sin contestar era de la conexión anterior). La siguiente pasada la vuelve a mirar.
+          entregasLeidas: f.deliveryAttempts,
           ...(probeActiveAtLeido !== undefined ? { probeActiveAtLeido } : {}),
         })
       ) {
@@ -9049,7 +9088,9 @@ class TerminalPaymentService {
           continue
         }
         if (!entry.identityVerified || (entry.terminalPaymentProbeVersion ?? 0) < 1) continue
-        const preguntada = this.preguntasSinFinal.get(f.requestId)
+        // hz:a001a134:D14: una pregunta que salió por otra conexión no cuenta como silencio; se vuelve a preguntar por ésta.
+        const ultima = this.preguntasSinFinal.get(f.requestId)
+        const preguntada = ultima?.socketId === entry.socketId ? ultima : undefined
         const selloLeido = f.probeActiveAt?.getTime() ?? null
         const contestoActiva = preguntada !== undefined && selloLeido !== preguntada.probeActiveAt
         if (preguntada !== undefined && now.getTime() - preguntada.at >= 20_000 && !contestoActiva) {
@@ -9072,7 +9113,7 @@ class TerminalPaymentService {
               },
               () => undefined,
             )
-          this.preguntasSinFinal.set(f.requestId, { at: now.getTime(), probeActiveAt: selloLeido })
+          this.preguntasSinFinal.set(f.requestId, { at: now.getTime(), probeActiveAt: selloLeido, socketId: entry.socketId })
           preguntas += 1
         }
       } catch (err) {

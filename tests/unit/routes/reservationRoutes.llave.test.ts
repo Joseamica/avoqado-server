@@ -1,7 +1,8 @@
 /**
- * hz:ea4f509b:D6 (dirección B, 7-dic): las 8 rutas que escriben una reserva aceptan `Idempotency-Key` (la `conClave` de
+ * hz:ea4f509b:D6 (dirección B, 7-dic): las rutas que escriben una reserva aceptan `Idempotency-Key` (la `conClave` de
  * Comisiones, opcional). El POS manda una llave por toque y, si la respuesta se pierde, reintenta con la MISMA: el SERVIDOR
  * devuelve la respuesta del primer intento en vez de aplicar dos veces. Sin llave, como siempre (apps viejas y panel).
+ * La de «Llegó» no pasa por ella: la guarda la propia reserva (hz:nube0000:na59c6c6).
  */
 import express from 'express'
 import request from 'supertest'
@@ -22,11 +23,7 @@ jest.mock('@/middlewares/simCustodyIdempotency.middleware', () => ({
 }))
 jest.mock(
   '@/controllers/dashboard/reservation.dashboard.controller',
-  () =>
-    new Proxy(
-      {},
-      { get: (_t, p) => (p === '__esModule' ? true : (_req: any, res: any) => res.json({ handler: String(p) })) },
-    ),
+  () => new Proxy({}, { get: (_t, p) => (p === '__esModule' ? true : (_req: any, res: any) => res.json({ handler: String(p) })) }),
 )
 jest.mock('@/services/dashboard/reservationWaitlist.service', () => new Proxy({}, { get: () => jest.fn() }))
 jest.mock('@/services/dashboard/reservationSettings.service', () => new Proxy({}, { get: () => jest.fn() }))
@@ -50,7 +47,6 @@ describe('D6 · B — las rutas que escriben una reserva pasan por la llave', ()
     ['put', '/r1', 'updateReservation'],
     ['delete', '/r1', 'deleteReservation'],
     ['post', '/r1/confirm', 'confirmReservation'],
-    ['post', '/r1/check-in', 'checkInReservation'],
     ['post', '/r1/complete', 'completeReservation'],
     ['post', '/r1/no-show', 'markNoShow'],
     ['post', '/r1/reschedule', 'rescheduleReservation'],
@@ -59,6 +55,12 @@ describe('D6 · B — las rutas que escriben una reserva pasan por la llave', ()
     expect(r.status).toBe(200)
     expect(r.body.handler).toBe(handler)
     expect(mockLlaves).toEqual([`${method.toUpperCase()} ${path} k-1`])
+  })
+
+  it('🔴 «Llegó» no: una respuesta guardada seguiría diciendo «registrada» de una llegada que ya se deshizo', async () => {
+    const r = await request(app()).post('/venues/v1/reservations/r1/check-in').set('Idempotency-Key', 'k-1').send({})
+    expect(r.body.handler).toBe('checkInReservation')
+    expect(mockLlaves).toEqual([])
   })
 
   it('una lectura no pasa por la llave', async () => {

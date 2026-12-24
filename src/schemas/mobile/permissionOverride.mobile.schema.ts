@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { FORMA_DE_LLAVE_DE_CUENTA } from '@/lib/llavesDeCuenta'
+import { FORMA_DE_LLAVE_DE_TARJETAS } from '@/lib/llavesDeTarjetas'
 import { FORMA_DE_LLAVE_DE_PEDIDO } from '@/services/online-ordering/llavesDeAutorizacion'
+import { FORMA_DE_LLAVE_DE_MERMA } from '@/services/shared/wasteKey'
 import { PIN_REGEX } from '../common/pin.schema'
 import { SIN_REVISION_DE_LA_HUELLA, camposDeLaHuella, revisionConLaPersona } from './switchUser.mobile.schema'
 
@@ -39,6 +41,10 @@ export const createPermissionOverrideSchema = z.object({
               `|${FORMA_DE_LLAVE_DE_PEDIDO}` +
               // Permisos 4e-2 (hz:1c2e2347:D7): «Cancelar cuenta» y «Regresar el saldo» del POS, `llavesDeCuenta.ts`.
               `|${FORMA_DE_LLAVE_DE_CUENTA}` +
+              // Permisos 4e-3 (hz:1c2e2347:D7): vender, cancelar una venta y liberar su cancelación de tarjetas de regalo, `llavesDeTarjetas.ts`.
+              `|${FORMA_DE_LLAVE_DE_TARJETAS}` +
+              // Permisos 4e-4 (hz:1c2e2347:D7): registrar una merma, atada a su folio, `wasteKey.ts`.
+              `|${FORMA_DE_LLAVE_DE_MERMA}` +
               '|cierre-caja:c[a-z0-9]{24}:c[a-z0-9]{24})$',
           ),
           {

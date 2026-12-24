@@ -1,4 +1,4 @@
-import { MENSAJE_CUENTA_CANCELADA, bloquearCuentaParaEditar } from '../shared/cuentaCancelada'
+import { bloquearCuentaParaEditar, textoDeCuentaAnulada } from '../shared/cuentaCancelada'
 import cuid from 'cuid'
 import prisma from '../../utils/prismaClient'
 import { Prisma, StampRewardStatus, StampRewardType, type StampReward } from '@prisma/client'
@@ -16,6 +16,7 @@ import {
   aCentavos,
   capacidadRestante,
   comoJson,
+  esParteDePorcentaje,
   leerReparto,
   nuevoRepartoDeCuenta,
   nuevoRepartoDirigido,
@@ -156,8 +157,11 @@ async function leerCuentaDelPremio(db: Prisma.TransactionClient, orderId: string
   // D1 (Codex r1 #1): tampoco un % dirigido que se re-deriva dentro de su ámbito (10 % al café): sin la pieza regalada vuelve a lo suyo.
   const filas = await filasDeLaOrden(db, orderId)
   const seRederiva = (f: (typeof filas)[number]) => seRecalculaComoPorcentajeDeCuenta(f) || seRecalculaDentroDeSuAmbito(f)
-  const dirigidas = filas.filter(f => leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
-  const rederivables = filas.filter(seRederiva).reduce((s, f) => s + aCentavos(f.amount), 0)
+  // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
+  // Ni las partes de una cuenta separada: van después de lo dirigido, como cuando la fila era de cuenta. La de un % se vuelve a calcular sin
+  // la pieza regalada; la de un fijo conserva su importe y sigue contando en el tope.
+  const dirigidas = filas.filter(f => !f.aplicacionId && leerReparto(f.reparto)?.alcance === 'DIRIGIDO')
+  const rederivables = filas.filter(f => seRederiva(f) || esParteDePorcentaje(f)).reduce((s, f) => s + aCentavos(f.amount), 0)
   return {
     renglones,
     capacidad: capacidadRestante(
@@ -519,7 +523,8 @@ async function escribirLaFilaDelPremioEnTx(
         renglonPremiadoId
           ? // S3: el combo, UNA fila a todos sus renglones; `discountAmount` ya viene topado por la base y se reparte en proporción.
             nuevoRepartoDirigido(discountAmount, pesos ?? { [renglonPremiadoId]: discountAmount }, { espejo: false, regalo: true })
-          : nuevoRepartoDeCuenta({ conPromociones: true }),
+          : // hz:39c8d06e:D4: un premio en % es un % de la cuenta guardado en pesos: los % que vengan después van sobre lo que dejó.
+            nuevoRepartoDeCuenta({ conPromociones: true, naceDePorcentaje: reward.rewardType === 'PERCENTAGE' }),
       ),
     },
   })
@@ -678,11 +683,11 @@ export async function valorarComboEnTx(
 
 /** 🔴 LEALTAD (hz:a8104ac8:D1, Codex r1 #2): anular una venta le devuelve al cliente su premio; repetir la creación de esa venta (misma
  * `externalId`) no puede volver a quemarlo. Una venta anulada es final (founder 3-oct, «como Square y Toast»). */
-function rechazarSiCuentaCancelada(order: { status: string }): void {
+function rechazarSiCuentaCancelada(order: { status: string; mergedIntoOrderId?: string | null }): void {
   // Codex código r2 · R6: el MISMO texto y código que la guarda del candado (`rechazarSiCuentaAnuladaEnTx`): la vista previa y el canje
   // dicen lo mismo.
   if (order.status === 'CANCELLED' || order.status === 'DELETED') {
-    throw new BadRequestError(MENSAJE_CUENTA_CANCELADA, 'ORDER_CANCELLED_NO_EDIT')
+    throw new BadRequestError(textoDeCuentaAnulada(order.mergedIntoOrderId), 'ORDER_CANCELLED_NO_EDIT')
   }
 }
 
@@ -783,6 +788,7 @@ export async function vistaPreviaDelCanjeEnTx(
         paymentStatus: true,
         originSystem: true,
         status: true,
+        mergedIntoOrderId: true,
         _count: CON_PAQUETE,
       },
     })

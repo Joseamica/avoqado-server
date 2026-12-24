@@ -20,7 +20,7 @@ import { DeliveryConnectIntent } from '@prisma/client'
 import { Request, Response } from 'express'
 
 import logger from '@/config/logger'
-import { casEstado, fallar } from '@/services/delivery-channels/core/deliveryConnectIntent.service'
+import { casEstado, fallar, mensajeDeliverySinPlan } from '@/services/delivery-channels/core/deliveryConnectIntent.service'
 import { rappiAdapter } from '@/services/delivery-channels/providers/rappi/rappi.adapter'
 import {
   cifrarIdToken,
@@ -79,11 +79,12 @@ const MOTIVOS: Record<string, string> = {
   CLIENT_ID_CHANGED: `La configuración de Rappi en Avoqado cambió mientras conectabas. ${PIDE_OTRO}`,
   STAFF_NOT_AUTHORIZED:
     'Quien generó este enlace ya no tiene permiso para conectar canales en este negocio. Pide a un administrador que genere uno nuevo.',
-  PLAN_REQUIRED: 'El envío a domicilio requiere el plan PREMIUM. Actívalo en el dashboard (Configuración → Plan) y genera un enlace nuevo.',
   RAPPI_TOKEN_ILEGIBLE: `No pudimos leer la autorización de Rappi que guardamos. ${PIDE_OTRO}`,
 }
-const textoMotivo = (m: string) => MOTIVOS[m] ?? `No se pudo conectar (${m}). ${PIDE_OTRO}`
-const paginaFallo = (motivo: string) => page('No se pudo conectar', `<p class="bad">${esc(textoMotivo(motivo))}</p>`)
+const textoMotivo = async (m: string, venueId: string): Promise<string> =>
+  m === 'PLAN_REQUIRED' ? mensajeDeliverySinPlan(venueId) : (MOTIVOS[m] ?? `No se pudo conectar (${m}). ${PIDE_OTRO}`)
+const paginaFallo = async (motivo: string, venueId: string) =>
+  page('No se pudo conectar', `<p class="bad">${esc(await textoMotivo(motivo, venueId))}</p>`)
 
 /** Error público: texto fijo + el código de la petición para soporte; los registros tampoco reciben el error crudo. */
 function paginaError(res: Response, titulo: string): string {
@@ -136,7 +137,7 @@ async function abrir(res: Response, deps: ConnectDeps, firmado: unknown, p: Prop
 /** Lo que autorizó la emisión sigue siendo cierto (vigencia, app, permiso, plan). Si no, FAILED y la página lo dice. */
 async function vigente(res: Response, deps: ConnectDeps, intent: DeliveryConnectIntent): Promise<boolean> {
   const motivo = await revalidarRappi(deps, intent)
-  if (motivo) res.status(403).send(paginaFallo(motivo))
+  if (motivo) res.status(403).send(await paginaFallo(motivo, intent.venueId))
   return !motivo
 }
 
@@ -336,7 +337,7 @@ export const activarRappiOAuth = publica('Falló la conexión', async (req, res,
   const idToken = descifrarIdToken(deps, fresco)
   if (!idToken) {
     await fallar(intent.id, 'RAPPI_TOKEN_ILEGIBLE') // sin token no sale nada a Rappi
-    res.status(403).send(paginaFallo('RAPPI_TOKEN_ILEGIBLE'))
+    res.status(403).send(await paginaFallo('RAPPI_TOKEN_ILEGIBLE', intent.venueId))
     return
   }
   const c = await cliente()
@@ -442,9 +443,9 @@ function textoResultado(r: ResultadoRappi | undefined, activando: boolean): stri
   return TEXTO[r.outcome] ?? esc(r.outcome)
 }
 
-function paginaResultado(i: DeliveryConnectIntent, negocio: string): string {
+async function paginaResultado(i: DeliveryConnectIntent, negocio: string): Promise<string> {
   const seleccion = ids(i.selectionJson)
-  if (!seleccion.length) return paginaFallo(i.failureReason ?? 'EXPIRED')
+  if (!seleccion.length) return paginaFallo(i.failureReason ?? 'EXPIRED', i.venueId)
   const nombres = new Map(((i.storesJson as TiendaRappi[] | null) ?? []).map(t => [t.storeId, t.name]))
   const resultados = objeto(i.resultsJson)
   const activando = i.state === 'ACTIVATING'
@@ -455,7 +456,7 @@ function paginaResultado(i: DeliveryConnectIntent, negocio: string): string {
         `${textoResultado(resultados[s] as ResultadoRappi | undefined, activando)}</li>`,
     )
     .join('')
-  const pie = i.state === 'FAILED' && i.failureReason ? `<p class="bad">${esc(textoMotivo(i.failureReason))}</p>` : ''
+  const pie = i.state === 'FAILED' && i.failureReason ? `<p class="bad">${esc(await textoMotivo(i.failureReason, i.venueId))}</p>` : ''
   return page(
     activando ? 'Conectando con Rappi' : 'Resultado de la conexión',
     `<p>Tiendas de Rappi para <strong>${esc(negocio)}</strong> en Avoqado:</p><ul>${filas}</ul>${pie}`,
@@ -471,5 +472,5 @@ export const resultadoRappiOAuth = publica('No se pudo mostrar el resultado', as
   if (intent.state === 'ACTIVATING') await reChequearFrenado(deps, intent)
   // Se relee: el re-chequeo (o un webhook) pudo haber avanzado los resultados.
   const actual = (await prisma.deliveryConnectIntent.findUnique({ where: { id: intent.id } })) ?? intent
-  res.status(200).send(paginaResultado(actual, await nombreDelNegocio(intent.venueId)))
+  res.status(200).send(await paginaResultado(actual, await nombreDelNegocio(intent.venueId)))
 })

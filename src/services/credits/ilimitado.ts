@@ -24,18 +24,20 @@ export const CREDIT_UNLIMITED_AFTER_EXPIRY = 'CREDIT_UNLIMITED_AFTER_EXPIRY'
 export const CREDIT_UNLIMITED_TITULAR = 'CREDIT_UNLIMITED_TITULAR'
 export const CREDIT_UNLIMITED_NAME_LOCKED = 'CREDIT_UNLIMITED_NAME_LOCKED'
 export const CREDIT_UNLIMITED_NO_ADJUST = 'CREDIT_UNLIMITED_NO_ADJUST'
+export const CREDIT_UNLIMITED_ONE_AT_A_TIME = 'CREDIT_UNLIMITED_ONE_AT_A_TIME'
 export const CREDIT_UNLIMITED_NEEDS_VALIDITY = 'CREDIT_UNLIMITED_NEEDS_VALIDITY'
 export const CREDIT_UNLIMITED_EDIT_IN_PANEL = 'CREDIT_UNLIMITED_EDIT_IN_PANEL'
 export const CREDIT_RESERVATION_NOT_ALIVE = 'CREDIT_RESERVATION_NOT_ALIVE'
 export const CREDIT_UNLIMITED_LEAVES_OUT = 'CREDIT_UNLIMITED_LEAVES_OUT'
 
 const TEXTOS = {
-  [CREDIT_UNLIMITED_ONE_SEAT]: 'Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.',
+  [CREDIT_UNLIMITED_ONE_SEAT]: 'Tu Ilimitado es personal: cubre 1 lugar por reserva a tu nombre. Los demás lugares se pagan aparte.',
   [CREDIT_UNLIMITED_SAME_CLASS]: 'Ya tienes un lugar en esta clase con tu Ilimitado.',
   [CREDIT_UNLIMITED_TITULAR]:
     'Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.',
   [CREDIT_UNLIMITED_NAME_LOCKED]: 'Tu nombre está ligado a tu Ilimitado. Para corregirlo, pídeselo al estudio.',
   [CREDIT_UNLIMITED_NO_ADJUST]: 'Un paquete Ilimitado no tiene saldo que ajustar.',
+  [CREDIT_UNLIMITED_ONE_AT_A_TIME]: 'Un paquete Ilimitado se canjea de uno en uno.',
   [CREDIT_UNLIMITED_NEEDS_VALIDITY]: 'Un paquete Ilimitado necesita días de vigencia.',
   [CREDIT_UNLIMITED_EDIT_IN_PANEL]: 'Este paquete tiene un renglón Ilimitado: cambia sus productos desde el panel actualizado.',
   [CREDIT_RESERVATION_NOT_ALIVE]: 'La reserva ya no está activa.',
@@ -50,7 +52,7 @@ export type Audiencia = 'CLIENTA' | 'PERSONAL'
 /** Sólo los textos que le hablan de «tu» a quien lo compró y le pueden salir al personal; los demás ya son neutros. */
 const TEXTOS_PERSONAL: Partial<Record<keyof typeof TEXTOS, string>> = {
   [CREDIT_UNLIMITED_ONE_SEAT]:
-    'El Ilimitado es personal: cubre 1 lugar por clase, a nombre de quien lo compró. Los demás lugares se pagan aparte.',
+    'El Ilimitado es personal: cubre 1 lugar por reserva, a nombre de quien lo compró. Los demás lugares se pagan aparte.',
 }
 
 /** El 400 con su texto y su código. */
@@ -72,15 +74,15 @@ export function errorVenceAntes(expiresAt: Date, timezone: string, audiencia: Au
 }
 
 /**
- * hz:79185340:D6 · «Con lo que ya reservaste, tu Ilimitado cubre clases desde el 13 de enero…» (al personal: «Con lo ya reservado, este
+ * hz:79185340:D6 · «Con lo que ya reservaste, tu Ilimitado cubre reservas desde el 13 de enero…» (al personal: «Con lo ya reservado, este
  * Ilimitado…»), con la fecha en la zona del negocio.
  */
 export function errorDejaFuera(desde: Date, timezone: string, audiencia: Audiencia = 'CLIENTA'): BadRequestError {
   const fecha = formatInTimeZone(desde, timezone, "d 'de' MMMM", { locale: es })
   return new BadRequestError(
     audiencia === 'PERSONAL'
-      ? `Con lo ya reservado, este Ilimitado cubre clases desde el ${fecha}. Elige otra fecha o cancela la última reserva.`
-      : `Con lo que ya reservaste, tu Ilimitado cubre clases desde el ${fecha}. Elige otra fecha o cancela tu última reserva.`,
+      ? `Con lo ya reservado, este Ilimitado cubre reservas desde el ${fecha}. Elige otra fecha o cancela la última reserva.`
+      : `Con lo que ya reservaste, tu Ilimitado cubre reservas desde el ${fecha}. Elige otra fecha o cancela tu última reserva.`,
     CREDIT_UNLIMITED_LEAVES_OUT,
   )
 }
@@ -126,10 +128,10 @@ export function marcaDelRenglon(pedido: { unlimited?: boolean }, actual: { unlim
 }
 
 /**
- * La vigencia con la que se entrega una venta (Codex código r1 #3). La venta lee el paquete fuera del candado de la edición y en
- * dos consultas: puede ver la vigencia vieja (vacía) y los renglones ya Ilimitados. La edición escribe las dos cosas juntas, así
- * que ante un renglón Ilimitado sin vigencia se relee la vigente DENTRO de la transacción de la entrega. Si aun así no tiene, no se
- * entrega un Ilimitado eterno. Un paquete normal no se toca.
+ * La vigencia con la que se entrega una venta (Codex código r1 #3). La entrega en línea sin foto lee el paquete fuera del candado de
+ * la edición y en varias consultas: puede ver la vigencia vieja (vacía) y los renglones ya Ilimitados (la caja lo lee en una sola foto
+ * de la base). La edición escribe las dos cosas juntas, así que ante un renglón Ilimitado sin vigencia se relee la vigente DENTRO de la
+ * transacción de la entrega. Si aun así no tiene, no se entrega un Ilimitado eterno. Un paquete normal no se toca.
  *
  * hz:79185340:D6: devuelve la fecha y no el número. Con «desde la primera clase» la compra nace sin estrenar: sin fecha y con sus
  * días (`daysFromFirstClass`); la fecha la pone su primera clase. La relectura trae los dos campos juntos.

@@ -6,7 +6,11 @@
  * Correr: TEST_DATABASE_URL=<base desechable> npx jest --selectProjects integration --runInBand \
  *   --runTestsByPath tests/integration/dashboard/ligaPorPrenda.cobro.integration.test.ts --ci
  */
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+}))
 jest.mock('@/services/superadmin/platformSettings.service', () => ({
   ...jest.requireActual('@/services/superadmin/platformSettings.service'),
   getVatRateBps: jest.fn().mockResolvedValue(1600),

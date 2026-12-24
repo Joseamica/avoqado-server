@@ -17,6 +17,23 @@ async function readCardAlertBeats(venueId: string): Promise<CardAlertBeats> {
 }
 
 /**
+ * Shake al salir (hz:a5bfc2b4:D1): ¿el negocio tiene clases? Basta una activa y sin borrar. Sin clases no hay salida para la que pedir, y avisar
+ * que falta la caja sobra. Si la lectura falla, la vista sigue y es `true`: como si las tuviera.
+ */
+async function tieneClases(venueId: string): Promise<boolean> {
+  try {
+    const where = { venueId, type: 'CLASS' as const, active: true, deletedAt: null }
+    return !!(await prisma.product.findFirst({ where, select: { id: true } }))
+  } catch (error) {
+    logger.warn('[OnlineOrdering] no se pudo leer si el negocio tiene clases; la vista de ajustes sigue', {
+      venueId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return true
+  }
+}
+
+/**
  * La vista de ajustes de la tienda en línea: ajustes + estado de la tienda (el mismo cálculo que `/info`) + qué falta para
  * encenderla (R18). Es UN solo armado para `GET` y `PUT /settings` del panel y para el MCP: el panel mete la respuesta del PUT en la
  * caché del GET, así que las dos tienen que verse igual (ronda final, C1).
@@ -36,6 +53,7 @@ export async function settingsView(
   const read = preloaded ? null : await getSettingsWithSaved(venueId)
   const settings = preloaded ?? read!.settings
   const saved = preloaded ? true : read!.saved
+  const clases = tieneClases(venueId) // junto con las demás lecturas
   const [state, requirements, merchantStatus, venue, siguiente, beats, offeredAtRead, cajas, dePagados, deSalidas] = await Promise.all([
     getAcceptingStatus(venueId, leidoEn, settings),
     storeRequirements(venueId),
@@ -153,9 +171,9 @@ export async function settingsView(
     },
     /**
      * Campo nuevo y opcional (hz:a5bfc2b4:D1): si alguna caja muestra lo ya pagado que espera la salida de una clase (en 7 días). Sin una, la
-     * tienda no ofrece pedir para la salida, aunque `bebidasPorSalida` ya tenga su número.
+     * tienda no ofrece pedir para la salida, aunque `bebidasPorSalida` ya tenga su número. `hayClases`: si el negocio tiene alguna clase.
      */
-    salidas: { cajaCapaz: deSalidas },
+    salidas: { cajaCapaz: deSalidas, hayClases: await clases },
     /** Campo nuevo y opcional (§3.9): por qué no se puede PRENDER «al llegar» (sin caja capaz en 7 días), o `null`. */
     alLlegarBloqueo: cajas.hayCapaz ? null : ('NO_AL_LLEGAR_DEVICE' as const),
     /** Campo nuevo y opcional (§3.9, F11): las cajas que cobran folios con la app vieja y cómo se actualiza cada una. */

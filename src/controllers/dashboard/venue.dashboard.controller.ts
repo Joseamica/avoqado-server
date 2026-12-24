@@ -699,20 +699,18 @@ export async function reactivateVenuePlan(req: Request<{ venueId: string }>, res
 }
 
 /**
- * Apply a cancellation-retention offer to the venue's base plan: a 30%-off-3-months
- * discount ('discount', default) or a ~2-month collection pause ('pause'). Allowed once
+ * Apply the cancellation-retention discount (30% off, 3 months) to the venue's base plan. Allowed once
  * while no discount is active (anti-abuse), and only with an active base plan.
  * POST /api/v1/dashboard/venues/:venueId/plan/retention-offer
  */
 export async function applyVenueRetentionOffer(
-  req: Request<{ venueId: string }, any, { offer?: 'discount' | 'pause' }>,
+  req: Request<{ venueId: string }, any, { offer?: 'discount' }>,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
     const { venueId } = req.params
-    const offer = req.body.offer ?? 'discount'
-    const planState = await planStateService.applyRetentionOffer(venueId, offer, req.authContext?.userId)
+    const planState = await planStateService.applyRetentionOffer(venueId, req.authContext?.userId)
     res.status(200).json({ success: true, data: planState })
   } catch (error) {
     logger.error('Error applying venue retention offer', {
@@ -872,7 +870,10 @@ export async function setVenueDefaultPaymentMethod(
     const { paymentMethodId } = req.body
     const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
-    await venueDashboardService.setVenueDefaultPaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
+    await venueDashboardService.setVenueDefaultPaymentMethod(orgId, venueId, paymentMethodId, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId,
+    })
 
     res.status(200).json({
       success: true,

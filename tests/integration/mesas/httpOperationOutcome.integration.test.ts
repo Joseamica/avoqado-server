@@ -2280,10 +2280,11 @@ describe('Task7 complete native split receipts', () => {
       table: await tx.table.findUniqueOrThrow({ where: { id: f.table.id } }),
       promotions: await tx.orderPromotion.findMany({ where: { order: { venueId, tableId: f.table.id } }, orderBy: { id: 'asc' }, take: 3 }),
       discounts: await tx.orderDiscount.findMany({ where: { order: { venueId, tableId: f.table.id } }, orderBy: { id: 'asc' }, take: 3 }),
+      // T-S (hz:cf2c4372:D4): separar parte cada cargo en dos filas (la de la original y la de la nueva).
       charges: await tx.orderServiceCharge.findMany({
         where: { order: { venueId, tableId: f.table.id } },
         orderBy: { id: 'asc' },
-        take: 3,
+        take: 10,
       }),
       modifiers: await tx.orderItemModifier.findMany({
         where: { orderItem: { order: { venueId, tableId: f.table.id } } },
@@ -2302,7 +2303,6 @@ describe('Task7 complete native split receipts', () => {
         m.refs.orderId,
         m.payload.itemIds,
         i.actorId,
-        true,
       )
       return {
         response: {
@@ -2366,7 +2366,8 @@ describe('Task7 complete native split receipts', () => {
   }
   test.each(actions)('Task7 %s legacy HTTP has the exact original body and no receipt', async action => {
     const f = await splitFixture(action)
-    const inputBody = action === 'splitOrder' ? { itemIds: [f.itemIds[0], randomUUID()], ignored: true } : { ignored: true }
+    // Sin un id ajeno: antes se ignoraba y ahora rechaza la separación completa, venga por donde venga (hz:cf2c4372:D4).
+    const inputBody = action === 'splitOrder' ? { itemIds: [f.itemIds[0]], ignored: true } : { ignored: true }
     const r = await request(httpApp)
       .post(`/api/v1/mobile/venues/${venueId}${path(f.input)}`)
       .set('x-test-actor', authorId)
@@ -2430,7 +2431,10 @@ describe('Task7 complete native split receipts', () => {
         customerId: null,
       })
       expect(child.customerName).toBe(action === 'splitOrder' ? null : `Asiento ${after.items.find(x => x.orderId === child.id)!.seat}`)
-      expect(Number(child.serviceChargeAmount)).toBe(0)
+      // T-S (hz:cf2c4372:D4): separar parte cada cargo automático por producto y la cuenta nueva lleva su parte; por asiento, todavía no.
+      const suyos = after.charges.filter(x => x.orderId === child.id).reduce((s, x) => s + Number(x.amount), 0)
+      expect(Number(child.serviceChargeAmount)).toBeCloseTo(action === 'splitOrder' ? suyos : 0, 2)
+      if (action === 'splitOrder') expect(suyos).toBeGreaterThan(0)
       expect(refs).toContainEqual({ kind: 'Order', id: child.id })
     }
     for (const original of before.items) {
@@ -2443,9 +2447,23 @@ describe('Task7 complete native split receipts', () => {
     }
     expect(after.modifiers).toEqual(before.modifiers)
     expect(after.table).toEqual(before.table)
-    expect(after.charges.map(x => [x.id, x.orderId, x.type, Number(x.amount)])).toEqual(
-      before.charges.map(x => [x.id, f.order.id, x.type, x.type === 'PERCENTAGE' ? (action === 'splitOrder' ? 4 : 6) : 7]),
-    )
+    if (action === 'splitOrder') {
+      // T-S: cada cargo queda en dos partes de la misma aplicación y del mismo tipo (la de la original conserva su fila) que suman lo de antes.
+      expect(after.charges).toHaveLength(2 * before.charges.length)
+      for (const original of before.charges) {
+        const partes = after.charges.filter(x => x.aplicacionId === original.id)
+        expect(partes.map(x => [x.orderId === f.order.id, x.type, x.serviceChargeId]).sort()).toEqual([
+          [false, original.type, original.serviceChargeId],
+          [true, original.type, original.serviceChargeId],
+        ])
+        expect(partes.find(x => x.orderId === f.order.id)!.id).toBe(original.id)
+        expect(partes.reduce((s, x) => s + Math.round(Number(x.amount) * 100), 0)).toBe(Math.round(Number(original.amount) * 100))
+      }
+    } else {
+      expect(after.charges.map(x => [x.id, x.orderId, x.type, Number(x.amount)])).toEqual(
+        before.charges.map(x => [x.id, f.order.id, x.type, x.type === 'PERCENTAGE' ? 6 : 7]),
+      )
+    }
     expect(refs.some(x => x.kind === 'OrderServiceCharge')).toBe(false)
     const saved = (await stored(f.input))!.resultJson
     await prisma.orderItem.deleteMany({ where: { orderId: { in: children.map(x => x.id) } } })
@@ -2486,7 +2504,7 @@ describe('Task7 complete native split receipts', () => {
       i = operationInput<SplitAction>({ action: 'splitOrder', refs: { orderId: f.order.id }, payload: { itemIds: ids } })
     const r = await callHttp(i, 'post', path(i), { itemIds: ids })
     expect(r.status).toBe(400)
-    expect(r.body.message).toMatch(/completa/)
+    expect(r.body.message).toMatch(/promoción se mueve completa/i)
     expect(await snapshot(f)).toEqual(before)
   })
   test.each(actions)(
@@ -2506,7 +2524,10 @@ describe('Task7 complete native split receipts', () => {
           observedIds.push(...children.map(x => x.id))
           for (const child of children) expect(inside.items.some(x => x.orderId === child.id)).toBe(true)
           for (const id of f.itemIds) expect(inside.items.find(x => x.id === id)!.orderId).not.toBe(f.order.id)
-          expect(Number(inside.charges.find(x => x.type === 'PERCENTAGE')!.amount)).toBe(action === 'splitOrder' ? 10 : 4)
+          // T-S (hz:cf2c4372:D4): separar deja cada cargo en dos partes de su mismo tipo; por asiento, el % se recalcula como antes.
+          if (action === 'splitOrder')
+            expect(inside.charges.map(x => x.type).sort()).toEqual(['FIXED_AMOUNT', 'FIXED_AMOUNT', 'PERCENTAGE', 'PERCENTAGE'])
+          else expect(Number(inside.charges.find(x => x.type === 'PERCENTAGE')!.amount)).toBe(4)
         },
       )
       expect(observedIds.length).toBe(action === 'splitOrder' ? 1 : 2)
@@ -2596,6 +2617,9 @@ describe('Task7 complete native split receipts', () => {
         seat: 2,
       }))
     await prisma.orderItem.createMany({ data: added })
+    // T-S (hz:cf2c4372:D4): la cabecera al día, como la deja cualquier escritor real; separar exige que lo de antes cuadre al centavo.
+    const { recalculateOrderTotals } = await import('@/services/mobile/comp-item.mobile.service')
+    await prisma.$transaction(tx => recalculateOrderTotals(f.order.id, 0, 0, tx))
     const ids = [...f.itemIds, ...added.map(x => x.id)],
       i = operationInput<SplitAction>({ action: 'splitOrder', refs: { orderId: f.order.id }, payload: { itemIds: ids } })
     const r = await callHttp(i, 'post', path(i), { itemIds: ids })
@@ -5171,8 +5195,8 @@ describe('Task8 native guard controls and observed rollback TDD', () => {
                   row.updatedAt.getTime(),
                 )
               }
-              // Baseline algorithm retains the historical parent; item associations move, snapshots do not.
-              expect(after.promotions).toEqual(before.promotions)
+              // hz:cf2c4372:D4: la instancia del combo sigue a sus productos (antes se quedaba en la cuenta cancelada); nada más cambia.
+              expect(after.promotions).toEqual(before.promotions.map(row => ({ ...row, orderId: target.id })))
               expect(after.charges.filter(row => row.id !== newCharge.id)).toEqual(
                 expectedSurvivors.sort((a, b) => a.id.localeCompare(b.id)),
               )
@@ -6159,7 +6183,10 @@ test('Task8 real PIN override preserves auth actor in merge receipt; resolve con
   const f = await task8Route('mergeOrders'),
     access = await staffAccess(readerId),
     prior = await prisma.venueSettings.findUnique({ where: { venueId } }),
-    manager = await prisma.staffVenue.findUniqueOrThrow({ where: { staffId_venueId: { staffId: managerId, venueId } } })
+    manager = await prisma.staffVenue.findUniqueOrThrow({
+      where: { staffId_venueId: { staffId: managerId, venueId } },
+      select: { pin: true },
+    })
   const set = await prisma.permissionSet.create({ data: { venueId, name: randomUUID(), permissions: ['orders:read', 'tables:read'] } })
   const { createPermissionOverride } = await import('@/services/mobile/permission-override.mobile.service')
   try {
@@ -6381,7 +6408,8 @@ test.each(task9UniqueCells)('Task9 I1 $action $ordering: real callback behind ob
         )
         expect(after.items.filter(row => row.orderId === source.id)).toHaveLength(0)
         expect(after.items.filter(row => row.orderId === target.id)).toHaveLength(6)
-        expect(after.promotions).toEqual(before.promotions)
+        // hz:cf2c4372:D4: la instancia del combo sigue a sus productos; nada más cambia.
+        expect(after.promotions).toEqual(before.promotions.map(row => ({ ...row, orderId: target.id })))
         const created = after.charges.find(row => row.serviceChargeId === mergeFixture.createdRule.id)!
         expect(after.charges.filter(row => row.orderId === source.id || row.id === removed.id)).toHaveLength(0)
         expect(after.charges).toHaveLength(expectedSurvivors.length + 1)

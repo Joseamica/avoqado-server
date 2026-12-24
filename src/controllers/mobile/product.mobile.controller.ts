@@ -35,6 +35,7 @@ import {
   resolveLegacyCatalogActor,
   writeLegacyServiceProductCreationAuditForVenue,
 } from '../../services/master-catalog/catalogGovernance.service'
+import type { CatalogActor } from '../../types/master-catalog'
 import { normalizarIvaDeProducto, traducirErrorDeIva } from '../../services/fiscal/normalizarIvaDeProducto'
 import { bloquearParaCambiarIva } from '../../services/fiscal/exclusionContable'
 import { registrarCambioDeIva } from '../../services/fiscal/encendidoIva.service'
@@ -50,6 +51,12 @@ import {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * hz:00e03653:D5: el catálogo sólo guarda un precio fijo. Las apps ya instaladas ofrecen «Precio variable» y lo mandan aquí: antes el
+ * alta quedaba en $0 y la edición lo ignoraba, diciendo que se guardó.
+ */
+const PRECIO_VARIABLE_NO_EXISTE = 'Todavía no se puede guardar un producto con precio variable: elige precio fijo y escribe el precio.'
 
 /**
  * Shared Prisma include for product queries (matches dashboard shape).
@@ -81,6 +88,30 @@ const productInclude = {
       },
     },
   },
+}
+
+/**
+ * hz:00e03653:D3: el alta y la edición desde el POS dejan el MISMO renglón de la Bitácora que el panel
+ * (product.dashboard.service.ts). Se llama DESPUÉS del commit; `logAction` nunca lanza, así que no cambia la respuesta.
+ */
+function registrarEnBitacora(
+  action: 'PRODUCT_CREATED' | 'PRODUCT_UPDATED',
+  venueId: string,
+  productId: string,
+  actor: CatalogActor,
+  data: Prisma.InputJsonObject,
+) {
+  void logAction({
+    venueId,
+    staffId: actor.type === 'HUMAN' ? actor.staffId : undefined,
+    action,
+    entity: 'Product',
+    entityId: productId,
+    data: {
+      ...data,
+      ...(actor.type === 'SERVICE' ? { servicePrincipalId: actor.servicePrincipalId } : actor.impersonating ? { impersonating: true } : {}),
+    },
+  })
 }
 
 /** The only product types avoqado-android knows (ArticlesModels.kt `productType`); anything else it reads as REGULAR. */
@@ -155,6 +186,36 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
 // ---------------------------------------------------------------------------
 
 /**
+ * hz:310453f8:D14: el SKU o el código de barras ya es de otro producto (lo más común: el alta anterior, cuya respuesta se
+ * perdió). Antes era un 500. Dice cuál es y si se ve: «eliminar» sólo archiva y el código sigue ocupado. Se pregunta DESPUÉS
+ * de la transacción: la que chocó ya no contesta consultas. Al editar (hz:8241b8ca:D9) `salida` cambia: ahí no hay «recién guardado».
+ */
+async function explicarCodigoRepetido(
+  error: unknown,
+  venueId: string,
+  sku: string,
+  gtin: string | undefined,
+  salida = 'Si lo acabas de guardar, búscalo en tu Catálogo.',
+): Promise<never> {
+  const { code, meta } = error as { code?: string; meta?: { target?: unknown } }
+  const columnas = code === 'P2002' ? String(meta?.target) : ''
+  const porGtin = columnas.includes('gtin')
+  if (!porGtin && !columnas.includes('sku')) throw error
+
+  const otro = await prisma.product.findFirst({
+    where: porGtin ? { venueId, gtin } : { venueId, sku },
+    select: { name: true, active: true, deletedAt: true },
+  })
+  const codigo = porGtin ? `El código de barras «${gtin}»` : `El SKU «${sku}»`
+  if (otro?.deletedAt) throw new AppError(`${codigo} es de «${otro.name}», que está eliminado. Usa otro.`, 409)
+  if (otro && !otro.active) {
+    throw new AppError(`${codigo} es de «${otro.name}», que está apagado y no sale en la caja. Actívalo en el panel o usa otro.`, 409)
+  }
+  const dueno = otro ? `«${otro.name}»` : 'otro producto'
+  throw new AppError(`${codigo} ya lo tiene ${dueno}. ${salida}`, 409)
+}
+
+/**
  * Create a new product.
  * Requires `name`. Generates SKU if not provided.
  * Defaults: type FOOD_AND_BEV, taxRate 0.16.
@@ -165,6 +226,8 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     const {
       name,
       price,
+      cost,
+      active,
       sku,
       gtin,
       categoryId,
@@ -185,9 +248,23 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'name es requerido' })
     }
+    if (req.body.priceType === 'VARIABLE') {
+      return res.status(400).json({ success: false, message: PRECIO_VARIABLE_NO_EXISTE })
+    }
     // Misma regla que el dashboard: una clase o una cita no llevan existencias (la venta les descontaba).
     if (isNonInventoriable(type ?? 'FOOD_AND_BEV', trackInventory)) {
       return res.status(400).json({ success: false, message: NON_INVENTORIABLE_MESSAGE })
+    }
+
+    // Un precio que no cabe en la base contestaba 500, y la caja lo leería como «no sé si se guardó».
+    if (price && !(Math.abs(parseFloat(price)) < 100_000_000)) {
+      return res.status(400).json({ success: false, message: 'El precio no es válido: el máximo es $99,999,999.99' })
+    }
+    // hz:8241b8ca:D2: el costo se tiraba sin avisar. Misma lectura que `updateProduct`; vacío o ausente = sin costo.
+    const textoDelCosto = String(cost ?? '').trim()
+    const costo = textoDelCosto ? parseFloat(textoDelCosto) : null
+    if (costo !== null && !(costo >= 0 && costo <= 99_999_999.99)) {
+      return res.status(400).json({ success: false, message: 'El costo no es válido: va de $0 a $99,999,999.99' })
     }
 
     // Generate SKU if not provided
@@ -199,7 +276,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
 
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
     let categoriaCreada: string | null = null
-    const product = await prisma.$transaction(async tx => {
+    const alta = prisma.$transaction(async tx => {
       // Plan 4: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo), antes del cerco del negocio.
       if ([ivaTratamiento, taxRate].some(v => v !== undefined && v !== null)) await bloquearParaCambiarIva(tx, { venueId })
       await assertLegacyCatalogGovernanceForVenue(tx, {
@@ -229,6 +306,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
             categoryId: finalCategoryId,
             type: type || 'FOOD_AND_BEV',
             price: price ? parseFloat(price) : 0,
+            cost: costo,
+            // Sólo nace apagado si se pidió: quien no manda `active` (Cobrar, iOS, apps viejas) sigue creando activo.
+            active: active !== false,
             trackInventory: trackInventory ?? false,
             // Android e iOS mandan el método al crear; antes se tiraba y el producto nacía sin él.
             inventoryMethod: inventoryMethodForNewProduct(trackInventory, inventoryMethod),
@@ -272,7 +352,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       }
       return created
     })
+    const product = await alta.catch((e: unknown) => explicarCodigoRepetido(e, venueId, finalSku, gtin?.trim()))
 
+    registrarEnBitacora('PRODUCT_CREATED', venueId, product.id, actor, { name: product.name })
     if (categoriaCreada) {
       void logAction({
         staffId: req.authContext?.userId,
@@ -312,6 +394,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
 export async function updateProduct(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, productId } = req.params
+    if (req.body?.priceType === 'VARIABLE') {
+      return res.status(400).json({ success: false, message: PRECIO_VARIABLE_NO_EXISTE })
+    }
 
     // Verify the product belongs to this venue and is not deleted
     const existing = await prisma.product.findFirst({
@@ -336,7 +421,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     }
 
     // Whitelist: only these fields may be updated via the mobile endpoint.
-    // Anything else in req.body (e.g. `priceType`, `id`, relations) is ignored.
+    // Anything else in req.body (e.g. `id`, relations) is ignored.
     // `taxRate` NO está en esta lista: el IVA se escribe SÓLO como `ivaTratamiento`
     // (ver normalizarIvaDeProducto más abajo) — el trigger de Product deriva la tupla.
     const allowed = [
@@ -391,7 +476,8 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     await assertNoGroupOwnedChanges(prisma, existing, { ...data, ivaTratamiento: req.body?.ivaTratamiento, taxRate: req.body?.taxRate })
 
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
-    const product = await prisma.$transaction(async tx => {
+    const cambios: Record<string, Prisma.InputJsonValue> = {} // hz:00e03653:D3: para la Bitácora
+    const edicion = prisma.$transaction(async tx => {
       // Plan 4: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo), antes del cerco negocio → producto.
       if ([req.body?.ivaTratamiento, req.body?.taxRate].some(v => v !== undefined && v !== null)) {
         await bloquearParaCambiarIva(tx, { venueId })
@@ -410,7 +496,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // directo) — el trigger de Product deriva la tupla desde ese único valor.
       const actual = await tx.product.findFirstOrThrow({
         where: { id: productId, venueId },
-        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, soldByWeight: true, cost: true },
+        select: { ivaTratamiento: true, taxRate: true, objetoImp: true, price: true, soldByWeight: true, cost: true },
       })
       const encendido = (await tx.venueIvaPorProducto.count({ where: { venueId } })) > 0
       Object.assign(
@@ -445,6 +531,11 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       // la ficha). Un costo ilegible («abc» → NaN) no es un costo escrito: `null` sí (vaciarlo a propósito).
       if (costoViejoNoAplica(actual, updated, data.cost === null || Number.isFinite(data.cost))) {
         updated = await tx.product.update({ where: { id: productId }, data: { cost: null }, include: productInclude })
+        cambios.costCleared = { from: Number(actual.cost), reason: 'SOLD_BY_WEIGHT_CHANGED' }
+      }
+      // Desde el precio vigente bajo el candado, y sólo si ESTA petición lo cambió (igual que el panel).
+      if (data.price !== undefined && Number(actual.price) !== Number(updated.price)) {
+        cambios.price = { from: Number(actual.price), to: Number(updated.price) }
       }
       // P1-2 (Shopify): pasar a kilo o «por peso», a receta o sin control de existencias suspende la pareja; volver a pieza
       // pide el cuadre. Después del Product y ANTES de Inventory (orden de candados del conector).
@@ -459,7 +550,12 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       }
       return updated
     })
+    const product = await edicion.catch((e: unknown) =>
+      explicarCodigoRepetido(e, venueId, data.sku as string, data.gtin as string | undefined, 'Usa otro.'),
+    )
 
+    // Con el nombre, para que el dueño sepa cuál: la Bitácora sólo pinta la clave del producto.
+    registrarEnBitacora('PRODUCT_UPDATED', venueId, productId, actor, { name: product.name, changes: Object.keys(data), ...cambios })
     return res.json({ success: true, data: withAvailableQuantity(product) })
   } catch (error) {
     const meta = {
@@ -502,7 +598,10 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
     // variante viva, el padre se archiva con ella (decisión 3c).
     const staffId = req.authContext?.userId || null
     const padresArchivados: string[] = []
-    await prisma.$transaction(tx => archivarProductos(tx, { venueId, id: productId }, staffId, padresArchivados))
+    const archivados = await prisma.$transaction(tx => archivarProductos(tx, { venueId, id: productId }, staffId, padresArchivados))
+    if (archivados) {
+      void logAction({ staffId, venueId, action: 'PRODUCT_DELETED', entity: 'Product', entityId: productId, data: { name: existing.name } })
+    }
     // Ronda 1 (N2): el padre archivado con su última variante deja su renglón (después del commit).
     for (const groupId of padresArchivados) {
       void logAction({

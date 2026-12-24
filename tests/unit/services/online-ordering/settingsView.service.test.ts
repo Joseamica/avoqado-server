@@ -405,10 +405,11 @@ describe('settingsView: cardAlLlegar y cardLlegada (hz:be9ff982:D1)', () => {
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): sin una caja que muestre lo ya pagado que espera su hora, la tienda no ofrece pedir para la salida aunque
- * el dueño haya puesto el número. El panel lee esto para decirle por qué.
+ * el dueño haya puesto el número. El panel lee esto para decirle por qué, y sólo si su negocio tiene clases.
  */
-describe('settingsView: salidas.cajaCapaz', () => {
+describe('settingsView: salidas', () => {
   beforeEach(() => {
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'clase' } as any)
     prismaMock.ecommerceMerchant.findMany.mockResolvedValue([])
     prismaMock.$queryRaw.mockResolvedValue([{ hay: true }] as any)
     ;(hayCajaCapazDePagados as jest.Mock).mockReset().mockResolvedValue(false)
@@ -417,14 +418,30 @@ describe('settingsView: salidas.cajaCapaz', () => {
   it.each([true, false])('dice si hay una caja que los muestre (%s), aparte de la de los pagados con tarjeta', async hay => {
     ;(hayCajaCapazDeSalidas as jest.Mock).mockReset().mockResolvedValue(hay)
     const v = await settingsView('v1')
-    expect(v.salidas).toEqual({ cajaCapaz: hay })
+    expect(v.salidas).toEqual({ cajaCapaz: hay, hayClases: true })
     expect(v.cardLlegada.cajaCapaz).toBe(false)
     expect(hayCajaCapazDeSalidas).toHaveBeenCalledWith('v1', expect.any(Date), expect.anything())
   })
 
   it('🔴 si la lectura falla, `true`: un aviso falso confunde más que ninguno; la vista no se cae y queda en el log', async () => {
     ;(hayCajaCapazDeSalidas as jest.Mock).mockReset().mockRejectedValue(new Error('conexión perdida'))
-    expect((await settingsView('v1')).salidas).toEqual({ cajaCapaz: true })
+    expect((await settingsView('v1')).salidas).toEqual({ cajaCapaz: true, hayClases: true })
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('salida de una clase'), expect.objectContaining({ venueId: 'v1' }))
+  })
+
+  it('dice si el negocio tiene clases: basta una activa y sin borrar', async () => {
+    expect((await settingsView('v1')).salidas.hayClases).toBe(true)
+    prismaMock.product.findFirst.mockResolvedValue(null)
+    expect((await settingsView('v1')).salidas.hayClases).toBe(false)
+    expect(prismaMock.product.findFirst).toHaveBeenCalledWith({
+      where: { venueId: 'v1', type: 'CLASS', active: true, deletedAt: null },
+      select: { id: true },
+    })
+  })
+
+  it('🔴 si no se pudo leer si tiene clases, `true`: la vista no se cae, el aviso se queda como estaba y queda en el log', async () => {
+    prismaMock.product.findFirst.mockRejectedValue(new Error('conexión perdida'))
+    expect((await settingsView('v1')).salidas.hayClases).toBe(true)
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('tiene clases'), expect.objectContaining({ venueId: 'v1' }))
   })
 })

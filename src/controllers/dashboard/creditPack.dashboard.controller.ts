@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express'
 import * as creditPackService from '../../services/dashboard/creditPack.dashboard.service'
 import { firmarFotoDelPaquete } from '../../services/shared/creditPacksOnPaidOrder'
+import { cambiarVencimiento } from '../../services/credits/cambiarVencimiento'
+import { llaveDeLaPeticion } from '../../services/credits/llaveDelMovimiento'
 import { clasesQueNoAceptanPaquetes } from '../../services/credits/paqueteVendible'
 import { BadRequestError, ForbiddenError } from '../../errors/AppError'
 import { tienePermisoEnElVenue } from '../../middlewares/permissionFlag.middleware'
@@ -128,12 +130,20 @@ export async function redeemItem(req: Request, res: Response, next: NextFunction
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { balanceId } = req.params
-    const { reason } = req.body || {}
+    const { reason, quantity, lastSeenTransactionId } = req.body || {}
 
     // Get staffVenueId for createdBy
     const staffVenueId = await getStaffVenueId(venueId, userId)
 
-    const result = await creditPackService.redeemItemManually(venueId, balanceId, staffVenueId, reason)
+    const result = await creditPackService.redeemItemManually(
+      venueId,
+      balanceId,
+      staffVenueId,
+      reason,
+      llaveDeLaPeticion(req),
+      quantity,
+      lastSeenTransactionId,
+    )
     res.json(result)
   } catch (error) {
     next(error)
@@ -145,11 +155,19 @@ export async function adjustBalance(req: Request, res: Response, next: NextFunct
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     const { balanceId } = req.params
-    const { quantity, reason } = req.body
+    const { quantity, reason, lastSeenTransactionId } = req.body
 
     const staffVenueId = await getStaffVenueId(venueId, userId)
 
-    const result = await creditPackService.adjustItemBalance(venueId, balanceId, quantity, reason, staffVenueId)
+    const result = await creditPackService.adjustItemBalance(
+      venueId,
+      balanceId,
+      quantity,
+      reason,
+      staffVenueId,
+      llaveDeLaPeticion(req),
+      lastSeenTransactionId,
+    )
     res.json(result)
   } catch (error) {
     next(error)
@@ -167,6 +185,16 @@ export async function refundPurchase(req: Request, res: Response, next: NextFunc
 
     const result = await creditPackService.refundPurchase(venueId, purchaseId, staffVenueId, reason)
     res.json(result)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function changeExpiration(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId } = (req as any).authContext
+    // Su único rastro es la bitácora, que firma con la persona: el dueño sin ficha en esta sucursal también puede.
+    res.json(await cambiarVencimiento(resolveVenueId(req), req.params.purchaseId, req.body, userId))
   } catch (error) {
     next(error)
   }

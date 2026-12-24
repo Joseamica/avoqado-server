@@ -231,7 +231,8 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         ['devuelta completa mientras espera', [cobra, aLas('07:56'), devuelve], '07:57', ENTREGADO],
         ['devuelta completa cuando ya había salido', [cobra, aLas('08:45'), devuelve], '08:46', ENTREGADO],
         ['pagado, sin aceptar y ya le toca → como hoy', [cobra], '08:45', POR_ENTREGAR],
-        ['pagado, sin aceptar y con la clase cancelada → como hoy: ella está ahí', [cobra, cancela], '07:57', POR_ENTREGAR],
+        ['pagado, sin aceptar, y le cancelaron la clase después → conserva la hora que tenía', [cobra, cancela], '07:57', EN_ESPERA],
+        ['pagó con la clase ya cancelada, sin aceptar → como hoy: ella está ahí', [cancela, cobra], '07:57', POR_ENTREGAR],
         ['ya salió a la barra → como hoy', [cobra, aLas('08:45')], '08:46', POR_ENTREGAR],
         ['sin pagar → como hoy', [], '07:56', POR_PAGAR],
       ])('🔴 %s', async (_caso, pasos, hora, estado) => {
@@ -368,6 +369,25 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect(await guardadoEn(hoy, otro.id)).not.toHaveProperty('salida')
       const { orderId } = await llega(otro.id, hoy)
       expect(await porPagar(hoy, orderId)).not.toHaveProperty('salida')
+    })
+
+    it('🔴 por pagar dice a qué hora se prepararía: la caja que lo cobra sin internet es la única que lo sabe', async () => {
+      const sesion = await clase(a('08:00'))
+      const [g, otro] = [await pedido(sesion), await normal()]
+      const [orderId, deHoy] = [(await llega(g.id)).orderId!, (await llega(otro.id)).orderId!]
+      const suya = { hora: a('09:00').toISOString(), clase: 'Yoga', prepararA: a('08:45').toISOString() }
+      expect((await porPagar(a('08:00'), orderId))?.salida).toEqual(suya)
+      expect((await getInboxOrder({ venueId: m.venueId, orderId, now: a('08:00') }))?.salida).toEqual(suya)
+      // Ya pasó esa hora y sigue sin pagar: se dice igual, para que esa caja sepa que ya toca.
+      expect((await porPagar(a('08:50'), orderId))?.salida).toEqual(suya)
+      expect(await porPagar(a('08:00'), deHoy)).not.toHaveProperty('salida')
+      // Pagado ya no: su hora la dice `sale`.
+      await cobrar(orderId)
+      expect((await getInboxOrder({ venueId: m.venueId, orderId, now: a('08:00') }))?.salida).toEqual({
+        hora: suya.hora,
+        clase: 'Yoga',
+        sale: a('08:45').toISOString(),
+      })
     })
 
     it('🔴 nadie ve el techo de 72 h: con la clase cancelada, o ya cerrado, no vale después de ahora', async () => {
@@ -526,7 +546,8 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
 
     it('🔴 pagado y todavía sin aceptar, por su id: su estado de hoy, con la hora a la que sale; si ya le toca o se devolvió, sin ella', async () => {
       const sesion = await clase(a('08:00'))
-      const [orderId, enLaBarra] = [await pagado(sesion), await pagado(sesion)]
+      const [orderId, yaHabiaPagado] = [await pagado(sesion), await pagado(sesion)]
+      const enLaBarra = (await llega((await pedido(sesion)).id)).orderId!
       const ve = async (id: string, hora: string) => {
         const o = (await porId(id, a(hora)))!
         return [o.status, o.esDeSalida, o.salida, o.refundedAt]
@@ -535,8 +556,10 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
       expect(await ve(orderId, '08:45')).toEqual(['PENDING_ACCEPTANCE', true, SU_CLASE, null])
       await devolver(orderId)
       expect(await ve(orderId, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, SU_CLASE, a('07:57').toISOString()])
-      // Cancelada y sin aceptar: ella está en la barra y sale ya.
+      // Se cancela: quien ya había pagado conserva su hora; quien paga después está en la barra y sale ya.
       await cancelClassSession(m.venueId, sesion.id)
+      await cobrar(enLaBarra)
+      expect(await ve(yaHabiaPagado, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, ESPERA, null])
       expect(await ve(enLaBarra, '07:57')).toEqual(['PENDING_ACCEPTANCE', true, undefined, null])
     })
 
@@ -681,14 +704,16 @@ describe('Shake al salir: en la caja (integración, base real)', () => {
         }
         const sesion = await clase(a('08:00'))
         const [orderId, devuelta] = [await esperando(), await esperando()]
-        const [reciente, cancelada] = [await pagado(), await pagado(sesion)]
-        await cancelClassSession(m.venueId, sesion.id) // la que pagó y ya no va a entrar a nada: sale en cuanto se acepte
+        const [reciente, yaHabiaPagado] = [await pagado(), await pagado(sesion)]
+        const cancelada = (await llega((await pedido(sesion)).id)).orderId!
+        await cancelClassSession(m.venueId, sesion.id)
+        await cobrar(cancelada) // pagó cuando ya no iba a entrar a nada: sale en cuanto se acepte
         const porCobrar = (await llega((await pedido()).id)).orderId!
         const deHoy = await normalPagado()
         const conTarjeta = await normalPagado()
         await prisma.onlineOrder.update({ where: { orderId: conTarjeta }, data: { status: 'AWAITING_ARRIVAL' } }) // hz:be9ff982:D1
         await devolver(devuelta)
-        for (const id of [orderId, devuelta, reciente]) {
+        for (const id of [orderId, devuelta, reciente, yaHabiaPagado]) {
           expect([id, await retenida(id)]).toEqual([id, true])
           const marcas = await enLasDemas(id)
           expect(marcas).toEqual(marcas.map(() => true))

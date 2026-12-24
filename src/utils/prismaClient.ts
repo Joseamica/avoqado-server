@@ -56,12 +56,16 @@ const serverOnlyOmit = {
     ...SIN_DOCUMENTOS_KYC,
   },
   terminal: { deviceDiagnostics: true },
+  // El PIN del personal (hz:d4e88578:D2): sólo sale para quien lo pide por su nombre (`select: { pin: true }` u `omit: { pin: false }`).
+  staffVenue: { pin: true },
   // Huella en lugar del PIN (hz:45c542ef:D1): la plantilla cifrada sólo la lee quien la pide por nombre (el reparto a las cajas).
   plantillaDactilar: { plantillasCifradas: true },
   stockBatch: { remainingValue: true },
   interVenueTransferAllocation: { valueDispatched: true },
   rawMaterialMovement: { cogsCredit: true, cogsCreditQuantity: true, cogsCreditAfterReversal: true },
   purchaseOrderItem: { valuedAtLineRate: true },
+  // Historial de cocina (hz:nube0000:na45839e): a qué hora se mandó en el aparato; sólo quien arma la comanda la pide con select.
+  orderItem: { sentAt: true },
   // Planes libres C2: la forma de aprobar un pedido SPEI no sale en ninguna respuesta de hoy; sólo la piden por nombre la subida y la
   // aprobación con depósito (`omit: { aprobacionSpei: false }`).
   terminalOrder: { aprobacionSpei: true },

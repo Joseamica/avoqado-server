@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: ONLINE_ORDERING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
+sourceRef: 0171663fb58189c1e215345361e27713fc1a869d
 browserTested: 2026-12-15
 keywords:
   - vender paquetes en la tienda en línea
@@ -23,6 +23,7 @@ keywords:
   - la clienta pagó el paquete y no tiene sus clases
   - no le llegaron las clases
   - clases sin entregar
+  - paquete sin entregar
   - no puedo pagar el paquete con tarjeta en línea
   - un pedido con paquete no se guarda para después
   - pedir y pagar al llegar con paquete
@@ -39,8 +40,8 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 
 1. En *Ventas* › *Pedidos en línea* › *Configuración*, elige *No, entran solos* y toca *Guardar*: sólo en ese modo se venden paquetes.
 2. En *Paquetes de Créditos*, deja el paquete activo, con precio mayor a $0 y sin *Máximo por Cliente*; si trae un producto *Ilimitado*, ponle *Días de Validez*.
-3. Revisa que todos los productos del paquete tengan el mismo IVA (16 %, 0 %, exento o no objeto; el 8 % no sirve). Las claves del SAT no hay que ponerlas.
-4. Revisa que todo lo que trae tenga prendido *Acepta paquetes de créditos* en su ficha, y sus clases, servicios y eventos, también *Disponible* (en su ficha o en la columna de la lista).
+3. Revisa que todo lo que trae el paquete tenga el mismo IVA (16 %, 0 %, exento o no objeto; el 8 % no sirve), también lo que hoy no se pueda usar. Las claves del SAT no hay que ponerlas.
+4. Revisa que en cada renglón haya al menos una clase, servicio o producto con *Acepta paquetes de créditos* prendido en su ficha; si es clase, servicio o evento, también *Disponible* (en su ficha o en la lista).
 5. Abre la tienda: al final de la carta sale «Paquetes» con tu paquete, su precio y, si aplica, «$… por sesión».
 6. La clienta paga en la caja con su nombre. Terminal: *Pedidos por pagar* en el inicio, su folio, *Cobrar $…*. POS: *Más* › *Pedidos en línea* › «Por pagar» › *Cobrar*. Al quedar pagado, entran sus clases.
 
@@ -48,20 +49,20 @@ Un paquete se paga siempre en la caja: la clienta pide en la tienda y paga en la
 
 - Toca el paquete para agregarlo: sale «En tu pedido». Si no ha entrado a su cuenta, la tienda la lleva a «Entrar» y vuelve a su pedido con el paquete adentro.
 - En su pedido sale «Este pedido trae un paquete: se paga en la caja.». Toca *Pedir* y lleva su folio a la caja.
-- Cuando ya se le entregaron sus clases, su pedido dice «Se agregaron tus sesiones a «Mi cuenta».». Si ya está pagado y no lo dice, es que siguen sin entregarse (lo de «Clases sin entregar», abajo) o que el paquete ya se devolvió.
+- Cuando ya se le entregaron sus clases, su pedido dice «Se agregaron tus sesiones a «Mi cuenta».». Si ya está pagado y no lo dice, es que siguen sin entregarse (lo de «Paquete sin entregar», abajo) o que el paquete ya se devolvió.
 - Un mismo paquete entra una sola vez en el pedido («Este paquete ya está en tu carrito.»).
 - La tienda le dice «Pagas en caja: tarjeta o efectivo.» y «Con tu nombre te encuentran en caja y te entregan tu pedido.».
 - Si no paga a los 30 minutos o al cierre del horario, lo que pase primero, el pedido se cancela solo y no recibe clases. Si ya pagó una parte (y no se la devolvieron), no se cancela solo.
 
 ## Problemas frecuentes
 
-- «Mi paquete no sale en la tienda»: revisa los pasos 1 a 4. Es lo más común cuando el paquete tiene *Máximo por Cliente* o sus productos traen distinto IVA; esos paquetes se siguen vendiendo en la cuenta de la clienta. Las claves del SAT sólo estorban si alguien puso unas distintas: sin clave propia se usa la de su categoría o la de tu giro, igual que en la factura; si a un producto (o a su categoría) le pusieron una clave o una unidad distinta de la de los demás del paquete, ponles la misma a todos. Tampoco sale si algo de lo que trae tiene apagado *Acepta paquetes de créditos* o fue eliminado, ni si una de sus clases, servicios o eventos tiene apagado *Disponible*: la clienta pagaría algo que después no puede usar. Prende el que esté apagado, o quítalo del paquete. Un producto común que hoy está agotado no saca su paquete. Lo que ya se pidió se entrega igual.
+- «Mi paquete no sale en la tienda»: revisa los pasos 1 a 4. Es lo más común cuando el paquete tiene *Máximo por Cliente* o sus productos traen distinto IVA; esos paquetes se siguen vendiendo en la cuenta de la clienta. Las claves del SAT sólo estorban si alguien puso unas distintas: sin clave propia se usa la de su categoría o la de tu giro, igual que en la factura; si a un producto (o a su categoría) le pusieron una clave o una unidad distinta de la de los demás del paquete, ponles la misma a todos. Tampoco sale si un renglón se queda sin nada que se pueda usar: todo lo suyo tiene apagado *Acepta paquetes de créditos*, fue eliminado o, si son clases, servicios o eventos, tiene apagado *Disponible*. La clienta pagaría algo que después no puede usar. Prende alguno, o quita ese renglón del paquete. Un producto común que hoy está agotado no saca su paquete. Lo que ya se pidió se entrega igual.
 - «Para comprar un paquete, entra a tu cuenta.»: la clienta tiene que entrar a su cuenta antes de pedirlo.
 - «Un pedido con paquete no se guarda para después: pídelo ahora y paga en la caja.»: con la tienda en «Pedir y pagar al llegar» el paquete no se agrega. Que lo pida con la tienda abierta o lo compre en la caja.
 - «Este paquete ya no está a la venta.»: lo desactivaron, o cambió algo de su ficha o de lo que trae; revisa los pasos 2 a 4.
 - «El paquete de tu pedido cambió. Revísalo antes de confirmar.»: mientras pedía, alguien del negocio cambió el precio, las clases o la vigencia del paquete. No se creó ningún pedido: la tienda le enseña cómo quedó y la clienta toca *Confirmar* si lo quiere así.
 - «Compré un paquete en la tienda y no me aparecen mis clases»: primero revisa que su pedido esté pagado completo en la caja; las clases entran cuando queda pagado, y con un abono parcial no entran todavía. En *Paquetes de Créditos* › *Compras* ya debe salir su compra.
-- Si el pedido ya está pagado completo y en su venta el renglón del paquete dice «Clases sin entregar» («Este paquete ya se pagó, pero algo del folio no cuadra (un descuento o dinero devuelto). Se vuelve a revisar solo cada noche. Si ya no se va a entregar, usa «Devolver paquete» o «Retirar el paquete».»), se revisa cada noche y las clases se entregan sólo si desaparece la causa. Según la causa:
+- Si el pedido ya está pagado completo y en su venta el renglón del paquete dice «Paquete sin entregar» («Este paquete ya se pagó, pero algo del folio no cuadra (un descuento o dinero devuelto). Se vuelve a revisar solo cada noche. Si ya no se va a entregar, usa «Devolver paquete» o «Retirar el paquete».»), se revisa cada noche y las clases se entregan sólo si desaparece la causa. Según la causa:
   - Se devolvió dinero del folio: la venta también dice «Paquete sin respaldo · folio …». Si el negocio quiere que la clienta se quede con sus clases, toca *El negocio absorbe $…*: las clases que estaban sin entregar por falta de dinero se le entregan en ese toque (no si el renglón trae descuento). Si el panel contesta «Este folio ya no tiene faltante», es porque el folio ya recuperó el dinero u otra persona ya lo resolvió; si esas clases seguían sin entregarse por falta de dinero, se entregan en ese mismo toque. *Retirar el paquete* se las quita para siempre, pero si con eso otro paquete retenido ya alcanza, ése se entrega en el mismo toque.
   - Descuento en el renglón del paquete: no se arregla solo y *El negocio absorbe* tampoco las entrega. Devuelve el paquete y véndelo otra vez en el mostrador.
 - *Devolver paquete* (devuelve el dinero) y *Retirar el paquete* (no devuelve nada) terminan ese caso sin dar clases: úsalos sólo si la clienta ya no quiere el paquete. *Devolver paquete* no sirve si el dinero ya salió de la venta ni con una tarjeta cobrada en la terminal: ahí se devuelve en la terminal y luego se toca *Retirar el paquete*.

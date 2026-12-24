@@ -35,17 +35,18 @@ const ordenLeida = (status = 'CONFIRMED') => ({
 })
 
 const esCandadoDeFila = (c: any[]) => Array.isArray(c[0]) && /FROM\s+"Order"[\s\S]*FOR UPDATE/.test(c[0].join('?'))
+/** Lo que salió de la cocina: los valores de cada paso a la lista de canceladas. */
+const archivadas = () =>
+  (prisma.$queryRaw as jest.Mock).mock.calls.filter(([sql]) => String(sql).includes('"KdsCancelledOrder"')).map(([, ...valores]) => valores)
 
 describe('cancelDeliveryOrder', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (fn: any) => fn(prisma))
-    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'ord1' }])
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{ id: 'ord1', items: [] }])
     ;(prisma.order.findFirst as jest.Mock).mockResolvedValue(ordenLeida())
     ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({ status: 'CONFIRMED' })
     ;(prisma.order.update as jest.Mock).mockResolvedValue({ id: 'ord1' })
-    ;(prisma.kdsOrderItem.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
-    ;(prisma.kdsOrder.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
     // Rappi 2b: sin cobros en la caja (el caso con efectivo cobrado se prueba contra Postgres en rappiEfectivoCobro.test.ts).
     ;(prisma.payment.aggregate as jest.Mock).mockResolvedValue({ _count: { _all: 0 }, _sum: {} })
     mockCobroVivo.mockResolvedValue(null)
@@ -58,7 +59,7 @@ describe('cancelDeliveryOrder', () => {
   it('🔴 si falla la búsqueda de la factura, el pedido igual se cancela y sale de la cocina', async () => {
     ;(prisma.cfdi.findFirst as jest.Mock).mockRejectedValue(new Error('la base no contesta'))
     await expect(cancelDeliveryOrder('392625', 'RAPPI' as never, 'qa')).resolves.toEqual({ outcome: 'CANCELLED', orderId: 'ord1' })
-    expect(prisma.kdsOrder.deleteMany).toHaveBeenCalled()
+    expect(archivadas()).toHaveLength(1)
     expect(mockReverse).toHaveBeenCalledTimes(1)
   })
 
@@ -90,7 +91,7 @@ describe('cancelDeliveryOrder', () => {
     expect(prisma.order.findUnique).toHaveBeenCalledWith({ where: { id: 'ord1' }, select: { status: true } })
     // Nada se escribe dos veces: ni el estado, ni la cocina, ni la bitácora.
     expect(prisma.order.update).not.toHaveBeenCalled()
-    expect(prisma.kdsOrder.deleteMany).not.toHaveBeenCalled()
+    expect(archivadas()).toEqual([])
     expect(mockLog).not.toHaveBeenCalled()
     // La devolución del stock SÍ se vuelve a pedir (hz:a66e7173:D1): es idempotente (su UNIQUE y el vale ya cancelado no
     // devuelven dos veces) y es lo que cancela el vale de la venta si la primera murió entre la orden y la devolución.
@@ -110,7 +111,7 @@ describe('cancelDeliveryOrder', () => {
     expect(t.candado).toBeLessThan(t.relectura)
     expect(t.relectura).toBeLessThan(t.escritura)
     expect(prisma.order.update).toHaveBeenCalledWith({ where: { id: 'ord1' }, data: { status: 'CANCELLED' } })
-    expect(prisma.kdsOrder.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord1' } })
+    expect(archivadas()).toEqual([['v1', 'ord1', false]]) // todas, también las terminadas
     expect(mockReverse).toHaveBeenCalledTimes(1)
     const cancelaciones = mockLog.mock.calls.filter(([a]) => a.action === 'DELIVERY_ORDER_CANCELLED')
     expect(cancelaciones).toHaveLength(1)

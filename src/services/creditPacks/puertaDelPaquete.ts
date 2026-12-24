@@ -8,6 +8,9 @@ import {
   reglaDelPaquete,
   type EstadoDelPaquete,
 } from '@/services/creditPacks/paqueteEnElFolio'
+import { conNombreJunto, OTRAS_NOMBRES } from '@/services/credits/coberturaDelSaldo'
+import { tiposDe } from '@/services/credits/palabrasDelPaquete'
+import { clasesAEntregar, datosDelSaldo } from '@/services/credits/saldosDeLaCompra'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { bloquearCobroParaReembolso, devolucionesDeLaCuentaEnTx } from '@/services/dashboard/refund.dashboard.service'
 import { isExchangeCreditTenderKind } from '@/services/exchanges/exchangePredicates'
@@ -109,6 +112,8 @@ export type EstadoDelPaqueteEnElFolio = {
       id: string
       status: CreditPurchaseStatus
       clases: Array<{ productId: string; nombre: string; total: number | null; restantes: number | null }>
+      /** hz:05efe1a4:D3: los tipos de lo que trae el paquete, para contar en «clases» o en «créditos». Un panel viejo lo ignora. */
+      productTypes: ReturnType<typeof tiposDe>
       ilimitado: boolean
       vencido: boolean
       /** Cuántos `CreditTransaction` tiene: sube con cada uso, también de un ilimitado. El panel lo regresa como `movimientosVistos`. */
@@ -182,7 +187,14 @@ const SELECT_COMPRA = {
   refundDecision: true,
   itemBalances: {
     orderBy: { id: 'asc' },
-    select: { productId: true, originalQuantity: true, remainingQuantity: true, unlimited: true, product: { select: { name: true } } },
+    select: {
+      productId: true,
+      originalQuantity: true,
+      remainingQuantity: true,
+      unlimited: true,
+      product: { select: { name: true, type: true } },
+      ...OTRAS_NOMBRES,
+    },
   },
   _count: { select: { transactions: true } },
 } satisfies Prisma.CreditPackPurchaseSelect
@@ -428,10 +440,11 @@ export async function estadoDelPaqueteEnElFolio(p: {
                   status: compra.status,
                   clases: compra.itemBalances.map(b => ({
                     productId: b.productId,
-                    nombre: b.product.name,
+                    nombre: conNombreJunto(b).product.name,
                     total: b.unlimited ? null : b.originalQuantity,
                     restantes: b.unlimited ? null : b.remainingQuantity,
                   })),
+                  productTypes: tiposDe(compra.itemBalances),
                   ilimitado: compra.itemBalances.some(b => b.unlimited),
                   vencido: estaVencida(compra),
                   movimientos: compra._count.transactions,
@@ -618,14 +631,13 @@ export async function retirarPaqueteEnTx(
     const titular = await titularDelRenglonEnTx(tx, { orderItemId: p.orderItemId, orderCustomerId: renglon.order.customerId })
     if (!titular) throw errorDePaquete('PACK_NO_TITULAR')
     customerId = titular
-    // Sólo para enseñar «0 de 10»: si la foto no se lee o un producto ya no existe (por eso se retuvo), el dinero se devuelve igual.
+    // Sólo para enseñar «0 de 10»: si la foto no se lee o a un renglón ya no le queda ninguna clase (por eso se retuvo), el dinero se
+    // devuelve igual.
     const foto = CreditPackSnapshotSchema.safeParse(renglon.creditPackSnapshot)
     const vendidas = foto.success ? foto.data.items : []
-    const productos = await tx.product.findMany({
-      where: { venueId: p.venueId, id: { in: vendidas.map(i => i.productId) } },
-      select: { id: true },
-      take: vendidas.length,
-    })
+    const ids = vendidas.flatMap(i => [i.productId, ...(i.alsoProductIds ?? [])])
+    const productos = await tx.product.findMany({ where: { venueId: p.venueId, id: { in: ids } }, select: { id: true }, take: ids.length })
+    const existe = (id: string) => productos.some(x => x.id === id)
     ;({ id: compraId } = await tx.creditPackPurchase.create({
       data: {
         venueId: p.venueId,
@@ -636,14 +648,10 @@ export async function retirarPaqueteEnTx(
         status: 'REFUNDED',
         refundDecision,
         itemBalances: {
-          create: vendidas
-            .filter(i => productos.some(x => x.id === i.productId))
-            .map(i => ({
-              productId: i.productId,
-              originalQuantity: i.quantity,
-              remainingQuantity: 0,
-              unlimited: i.unlimited === true,
-            })),
+          create: vendidas.flatMap(i => {
+            const clases = clasesAEntregar(i, existe)
+            return clases ? [datosDelSaldo({ ...clases, quantity: i.quantity, unlimited: i.unlimited, quedan: 0 })] : []
+          }),
         },
       },
       select: { id: true },

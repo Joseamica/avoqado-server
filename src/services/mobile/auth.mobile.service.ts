@@ -269,6 +269,7 @@ export async function verifyPasskeyAssertion(
   }
 
   // 6. Check venue access
+  staff.venues = await ordenarSucursalesParaEntrar(staff.id, staff.venues, deviceId)
   const selectedVenue = pickOperationalVenueForLogin(staff.venues)
 
   // 6.1. Crear la Session ANTES de los tokens — su id viaja como `sid` en ambos. El passkey
@@ -622,7 +623,7 @@ export type StaffDelLoginPos = Prisma.StaffGetPayload<{ select: typeof STAFF_DEL
  * @param rememberMe - Whether to extend token expiration (30 days vs 24 hours)
  * @returns Login result with tokens and user data
  */
-export async function loginWithEmail(email: string, password: string, rememberMe?: boolean, deviceId?: string) {
+export async function loginWithEmail(email: string, password: string, rememberMe?: boolean, deviceId?: string, puedeElegir = false) {
   logger.info(`🔐 [MOBILE AUTH] Login attempt for: ${email}`)
 
   // 1. Find staff with all active venues
@@ -674,21 +675,29 @@ export async function loginWithEmail(email: string, password: string, rememberMe
     throw new ForbiddenError('Por favor verifica tu correo electrónico antes de iniciar sesión.')
   }
 
-  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId)
+  return emitirSesionDelPos(staff, 'password', rememberMe, deviceId, puedeElegir)
 }
 
 /**
  * Pasos 5–9 del login del POS: venue operativo, Session, tokens, primer RefreshGrant, última entrada,
  * bitácora y respuesta. `metodo` decide AuthMethod y lo que se limpia (hz:6bfcd3a1:D1).
+ *
+ * [puedeElegir]: la app sabe preguntar a qué sucursal entrar (hz:23ae0a89:D3). Con dos o más y un aparato donde nadie ha entrado a
+ * ninguna de ellas, la respuesta trae `elegirSucursalEntre` (la sugerida primero) y la entrada queda a medias: ni se anota el aparato ni
+ * va a la bitácora hasta que la app renueve con la elegida (`refreshAccessToken`, `entrando`).
  */
 export async function emitirSesionDelPos(
-  staff: StaffDelLoginPos,
+  cuenta: StaffDelLoginPos,
   metodo: 'password' | 'google',
   rememberMe: boolean | undefined,
   deviceId: string | undefined,
+  puedeElegir = false,
 ) {
   // 5. Check venue access
+  const staff = { ...cuenta, venues: await ordenarSucursalesParaEntrar(cuenta.id, cuenta.venues, deviceId) }
   const selectedVenue = pickOperationalVenueForLogin(staff.venues, 'NO_VENUE_ACCESS')
+  const operativas = staff.venues.filter(sv => puedeEntrarALaApp(sv.venue)).map(sv => sv.venueId)
+  const preguntar = puedeElegir && operativas.length > 1 && !(await ultimaSucursalDelAparato(deviceId, operativas))
 
   // 5.1. Crear la Session ANTES de los tokens — su id viaja como `sid` en ambos, que es lo
   // que hace que revocarla (cerrar sesión desde otro lado) signifique algo de verdad.
@@ -728,14 +737,16 @@ export async function emitirSesionDelPos(
   })
 
   // 7.1. Owner-facing access log — see the note on the passkey sign-in above.
-  void logAction({
-    staffId: staff.id,
-    venueId: selectedVenue.venueId,
-    action: 'STAFF_LOGIN',
-    entity: 'Staff',
-    entityId: staff.id,
-    data: { source: 'mobile', method: metodo, role: selectedVenue.role },
-  })
+  if (!preguntar) {
+    void logAction({
+      staffId: staff.id,
+      venueId: selectedVenue.venueId,
+      action: 'STAFF_LOGIN',
+      entity: 'Staff',
+      entityId: staff.id,
+      data: { source: 'mobile', method: metodo, role: selectedVenue.role },
+    })
+  }
 
   // 8. Fetch custom role permissions
   const venueIds = staff.venues.map(sv => sv.venueId)
@@ -792,11 +803,62 @@ export async function emitirSesionDelPos(
     // La sucursal a la que quedó atada la sesión — la MISMA variable que ya eligió el
     // token, nunca recalculada. Aditivo: `staff.venues[]` sigue completo salvo los negocios a medio alta (D7).
     selectedVenueId: selectedVenue.venueId,
+    ...(preguntar && { elegirSucursalEntre: operativas }),
   }
 }
 
 function puedeEntrarALaApp(venue: VenueConAlta): boolean {
   return OPERATIONAL_VENUE_STATUSES.includes(venue.status) && !altaSinTerminar(venue)
+}
+
+/**
+ * Las sucursales de la persona con la que le toca al entrar en primer lugar (hz:23ae0a89:D1). La base las devolvía sin orden y
+ * quien tiene dos negocios caía en uno u otro. Le toca, en este orden: la última que usó ESTE aparato; en un aparato nuevo, la
+ * de la entrada más reciente de la persona; y sin historial, la primera que le dieron.
+ *
+ * 🔴 La elegida va primero también en la respuesta: iOS y ANDROID anterior al 26-nov abren `user.venues[0]`, no `selectedVenueId`;
+ * en otro lugar, la app abriría una sucursal con la llave de otra. Por eso las que no operan van siempre al final.
+ */
+export async function ordenarSucursalesParaEntrar<T extends { venueId: string; startDate: Date; venue: VenueConAlta }>(
+  staffId: string,
+  venues: T[],
+  deviceId: string | undefined,
+): Promise<T[]> {
+  const operativas = venues.filter(sv => puedeEntrarALaApp(sv.venue))
+  const demas = venues.filter(sv => !puedeEntrarALaApp(sv.venue))
+  if (operativas.length < 2) return [...operativas, ...demas]
+
+  operativas.sort((a, b) => a.startDate.getTime() - b.startDate.getTime() || a.venueId.localeCompare(b.venueId))
+  const ids = operativas.map(sv => sv.venueId)
+  const ultima = (await ultimaSucursalDelAparato(deviceId, ids)) ?? (await ultimaSucursalDeLaPersona(staffId, ids))
+  return [...operativas.filter(sv => sv.venueId === ultima), ...operativas.filter(sv => sv.venueId !== ultima), ...demas]
+}
+
+/** Donde alguien entró o se cambió por última vez con este aparato (`asegurarAparatoAlEntrar`), aunque el panel lo haya retirado. */
+async function ultimaSucursalDelAparato(deviceId: string | undefined, venueIds: string[]): Promise<string | undefined> {
+  const deviceUid = deviceId?.trim()
+  if (!deviceUid) return undefined
+  const aparato = await prisma.terminal.findFirst({
+    where: { deviceUid, venueId: { in: venueIds }, lastPosEntryAt: { not: null } },
+    orderBy: { lastPosEntryAt: 'desc' },
+    select: { venueId: true },
+  })
+  return aparato?.venueId
+}
+
+/**
+ * `Session.venueId` es donde ENTRÓ y nunca se mueve; a dónde se cambió después queda, en orden, en `venuesConLlave`. Un relevo por
+ * PIN que nunca se usó (`pendienteDeUso`) no cuenta.
+ * ponytail: dónde ENTRÓ la última vez, no dónde trabajó al último (una sesión más vieja que sigue abierta en otro aparato no cuenta);
+ * sólo es la sugerencia para la PRIMERA entrada en un aparato: ahí la app nueva pregunta (hz:23ae0a89:D3) y la vieja entra a ésta.
+ */
+async function ultimaSucursalDeLaPersona(staffId: string, venueIds: string[]): Promise<string | undefined> {
+  const sesion = await prisma.session.findFirst({
+    where: { staffId, pendienteDeUso: false, OR: [{ venueId: { in: venueIds } }, { venuesConLlave: { hasSome: venueIds } }] },
+    orderBy: { createdAt: 'desc' },
+    select: { venueId: true, venuesConLlave: true },
+  })
+  return sesion ? [sesion.venueId, ...sesion.venuesConLlave].filter(id => venueIds.includes(id)).at(-1) : undefined
 }
 
 /**
@@ -851,7 +913,7 @@ export function pickOperationalVenueForLogin<T extends { venue: VenueConAlta }>(
  *   traía el refresh token.
  * @returns New access token and optionally new refresh token
  */
-export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string) {
+export async function refreshAccessToken(refreshToken: string, requestedVenueId?: string, entrando = false) {
   logger.info('🔐 [MOBILE AUTH] Token refresh attempt')
 
   // 1. Verify refresh token
@@ -1077,6 +1139,18 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   }
 
   logger.info(`🔐 [MOBILE AUTH] Token refreshed for: ${staff.email}`)
+
+  // hz:23ae0a89:D3: aquí termina la entrada de quien eligió sucursal; en la bitácora va la elegida, no la sugerida.
+  if (entrando && requested) {
+    void logAction({
+      staffId: staff.id,
+      venueId: requested.venueId,
+      action: 'STAFF_LOGIN',
+      entity: 'Staff',
+      entityId: staff.id,
+      data: { source: 'mobile', method: session?.authMethod.toLowerCase() ?? 'password', role: requested.role },
+    })
+  }
 
   return {
     accessToken: newAccessToken,

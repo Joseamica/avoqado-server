@@ -130,6 +130,11 @@
       "loops": 0,
       "reason": "Varias Orders en UNA sentencia, createdAt DESC/id DESC; fiscal no toma sesiones después de Orders."
     },
+    "src/services/shared/tableOrderLock.ts#lockOrdersOfReservation": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: las Orders de UNA reserva ya tomada, en UNA sentencia, createdAt DESC/id DESC."
+    },
     "src/services/terminal-payment.service.ts#TerminalPaymentService.sendPaymentToTerminal": {
       "count": 1,
       "loops": 0,
@@ -150,10 +155,10 @@
       "loops": 0,
       "reason": "Unión completa de Payments o GiftCards por id ASC antes del primer candado; los reingresos no amplían el conjunto (R6)."
     },
-    "src/services/tpv/blumon-webhook.service.ts#attemptPaymentMatch": {
+    "src/services/tpv/blumon-webhook.service.ts#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Una sola sentencia fuera de transacción que aparta UN Payment (FOR NO KEY UPDATE, el mismo nivel que su propio UPDATE) para leer y parchar su processorData; no retiene ni espera otra fila, así que no hay cruce posible (hz:485ef8e6:D1)."
+      "reason": "Una sentencia aparta UN Payment (FOR NO KEY UPDATE, el mismo nivel que su propio UPDATE) para leer y parchar su processorData. Suelta (attemptPaymentMatch, hz:485ef8e6:D1): lo libera al terminar la sentencia. Dentro de la transacción de ligarAvisosDelMotor (hz:4583764e:D3): retiene ese Payment hasta el commit y después sólo aparta la fila de su propio aviso; nadie retiene ese aviso esperando ese Payment, así que no hay cruce posible."
     },
     "src/services/tpv/digitalReceipt.tpv.service.ts#generateDigitalReceipt": {
       "count": 1,
@@ -747,6 +752,16 @@
       "loops": 0,
       "reason": "Unión completa de sobres por id ASC; si reentra después del turno son sobres ya poseídos (R6)."
     },
+    "src/services/dashboard/reservation.dashboard.service.ts#updateReservation#lockOrdersOfReservation": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: reserva → cuentas, y sólo si ninguna sigue viva; después no toma Payments, sobres ni sesiones. El cobro que revive una toma la reserva al guardar (FK): ese cruce se repite (reintentarInterbloqueo) y está probado en deshacer-llegada-cuenta.integration.test.ts."
+    },
+    "src/services/reservation/checkIn.service.ts#tomarCuentaDeLaLlegadaEnTx#lockOrdersForUpdate": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:nube0000:na59c6c6: una sola Order (la de la llegada) tras sus comandas y con la reserva ya tomada, antes de leer sus cobros; lo que la cancela después la reentra (lockTableOrderScope). Cruces con el cobro en deshacer-llegada-cuenta.integration.test.ts."
+    },
     "src/services/reservation/checkIn.service.ts#anularAnticipoDeLaLlegadaEnTx#lockTableOrderScope": {
       "count": 1,
       "loops": 0,
@@ -917,20 +932,15 @@
       "loops": 0,
       "reason": "Un Payment exacto por solicitud; reentrada del registrado en esa misma transacción, o transacción propia por fila."
     },
-    "src/services/tpv/angelpay-webhook.service.ts#reconciliarEventoPendiente#attemptPaymentMatch": {
+    "src/services/tpv/blumon-webhook.service.ts#attemptPaymentMatch#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Homónimo: es el attemptPaymentMatch de AngelPay (mismo nombre que el de Blumon), que no aparta filas; se llama fuera de transacción."
+      "reason": "Fuera de transacción; aparta un solo Payment."
     },
-    "src/services/tpv/blumon-webhook.service.ts#processBlumonPaymentWebhook#attemptPaymentMatch": {
+    "src/services/tpv/avisoDelMotor.ts#ligarAvisosDelMotor#escribirEnlaceDelAviso": {
       "count": 1,
       "loops": 0,
-      "reason": "Fuera de transacción: el llamador no retiene ninguna fila al llamar; attemptPaymentMatch aparta un solo Payment en una sentencia propia (hz:485ef8e6:D1)."
-    },
-    "src/services/tpv/blumon-webhook.service.ts#reconcileBlumonEvent#attemptPaymentMatch": {
-      "count": 1,
-      "loops": 0,
-      "reason": "Fuera de transacción: el llamador no retiene ninguna fila al llamar; attemptPaymentMatch aparta un solo Payment en una sentencia propia (hz:485ef8e6:D1)."
+      "reason": "Cada aviso abre y termina su propia transacción; el bucle externo no conserva filas de avisos anteriores."
     },
     "src/services/tpv/angelpay-webhook.service.ts#recuperarEventosDebilesPorVinculo#reabrirEventosDebiles": {
       "count": 2,
@@ -1471,6 +1481,11 @@
       "count": 1,
       "loops": 0,
       "reason": "hz:6d7988af:D4 (un registro por toque): sólo el reenvío de la cola, dentro de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyServiceChargeInTransaction por requireOpenOrder. Una venta, nunca bucle de Orders nuevas. S2 conserva COBRO (fence y ancestros); no amplía el conjunto después de topología."
+    },
+    "src/services/mobile/descuentoConRecibo.mobile.service.ts#aplicarDescuentoConRecibo#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:a3cf9914:D23 (un registro por toque): sólo el reenvío de la cola de quien nada más toca sus mesas, al inicio de la transacción del recibo (executeHttpOperation); aparta la MISMA venta que luego reentra applyOrderDiscountInTransaction por bloquearCuentaParaEditar (mismo helper), antes de Discount y de los renglones. Una venta, nunca bucle ni Orders nuevas. PostgreSQL real: mobileWriters.atomic «una cortesía por toque» (POST y cola a la vez)."
     }
   }
 }

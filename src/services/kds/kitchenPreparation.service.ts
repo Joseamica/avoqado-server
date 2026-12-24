@@ -6,9 +6,12 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { tomarCandadoDeComandas } from './kitchenTicketAuthoring.service'
+import { horaDeLaMarca } from '../shared/horaRealDelAparato'
+import { KITCHEN_STALENESS_MS, LLAVE_DE_RONDA } from './kitchenTicketPlanning'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import {
   accionYaCumplida,
+  horasDelProducto,
   pasosParaTerminar,
   type PasoDeTerminar,
   parsePreparation,
@@ -22,6 +25,7 @@ import {
   PREPARATION_VERSION,
   PREPARATION_STATES,
 } from './kitchenPreparation'
+import { textoDeCuentaAnulada } from '@/services/shared/cuentaCancelada'
 
 export const preparationActionSchema = z.enum(
   ['RELEASE', 'START', 'READY', 'DELIVER', 'CANCEL', 'REOPEN', 'URGENT', 'ACK_URGENT', 'CLEAR_URGENT'],
@@ -111,7 +115,7 @@ async function yaLaHizoOtroAparato(
   tx: Prisma.TransactionClient,
   a: {
     venueId: string
-    orderId: string
+    cuentas: string[]
     row: { id: string; quantity: number; preparation: Prisma.JsonValue; preparationRevision: number }
     action: PreparationAction
     item: { quantity: number; expectedRevision: number; from?: PreparationState }
@@ -133,7 +137,7 @@ async function yaLaHizoOtroAparato(
     where: {
       venueId: a.venueId,
       entity: 'KdsOrderItem',
-      entityId: a.orderId,
+      entityId: { in: a.cuentas },
       action: `KITCHEN_${action}`,
       data: { path: ['items'], array_contains: [{ id: row.id, revision: row.preparationRevision }] },
     },
@@ -147,6 +151,62 @@ async function yaLaHizoOtroAparato(
   if (!anterior?.before || !anterior.after) return false
   const misma = sinError(() => transitionPreparation(anterior.before, action, item.quantity, item.from))
   return misma != null && PREPARATION_STATES.every(s => misma[s] === anterior.after[s])
+}
+
+export const TEXTO_COMANDA_VENCIDA =
+  'Este producto llegó más de 12 horas después de pedirse: ya no salió en la pantalla de cocina y su marca no se aplicó.'
+const CUENTA_POR_SINCRONIZAR = 'La cuenta y su comanda todavía están por sincronizar. La preparación sigue pendiente.'
+
+/**
+ * hz:f9598584:D1: lo pedido todavía no tiene comanda. Casi siempre su ronda viene en camino («reintenta»). Pero si la cola ya RECHAZÓ esa
+ * ronda y su renglón no está en ninguna cuenta (la ruta con red guarda la venta antes que la comanda), esa comanda nunca va a existir: el
+ * «reintenta» detenía para siempre los avances de cocina de las demás mesas del aparato. Basta un producto así: la acción va entera o no va.
+ */
+async function esperarSuComanda(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  faltantes: ReadonlyArray<{ externalId?: string; sourceKey?: string }>,
+  mensaje: string,
+): Promise<never> {
+  const porRonda = new Map<string, string[]>()
+  for (const { externalId, sourceKey } of faltantes) {
+    const ronda = externalId ? LLAVE_DE_RONDA.exec(externalId)?.[1] : undefined
+    if (ronda && sourceKey?.startsWith(`round:${ronda}:`)) porRonda.set(ronda, [...(porRonda.get(ronda) ?? []), externalId!])
+  }
+  const rechazadas = porRonda.size
+    ? await db.posSyncIntent.findMany({
+        where: { venueId, idempotencyKey: { in: [...porRonda.keys()] }, type: 'ADD_ITEMS', status: 'REJECTED' },
+        select: { idempotencyKey: true },
+        take: porRonda.size,
+      })
+    : []
+  if (rechazadas.length > 0) {
+    const renglones = [...new Set(rechazadas.flatMap(r => porRonda.get(r.idempotencyKey) ?? []))]
+    const guardados = await db.orderItem.findMany({
+      where: { externalId: { in: renglones }, order: { venueId } },
+      select: { externalId: true },
+      take: renglones.length,
+    })
+    if (new Set(guardados.map(g => g.externalId)).size < renglones.length) {
+      throw new ConflictError(
+        'El pedido de este producto no entró a la cuenta: ya no se prepara. Avisa a cocina y vuelve a mandarlo si todavía lo quieren.',
+        'PREPARATION_ROUND_REJECTED',
+      )
+    }
+  }
+  // Auditoría r3 #2: a lo que se vendió hace más de 12 h no se le arma comanda (`planKitchenTickets`, misma hora): ésa tampoco va a existir.
+  const limite = new Date(Date.now() - KITCHEN_STALENESS_MS)
+  const pedidos = faltantes.flatMap(f => (f.externalId ? [f.externalId] : []))
+  const vencido = await db.orderItem.findFirst({
+    where: {
+      externalId: { in: pedidos },
+      order: { venueId },
+      OR: [{ sentToKitchenAt: { lt: limite } }, { sentToKitchenAt: null, createdAt: { lt: limite } }],
+    },
+    select: { id: true },
+  })
+  if (vencido) throw new ConflictError(TEXTO_COMANDA_VENCIDA, 'PREPARATION_TICKET_TOO_OLD')
+  throw new ConflictError(mensaje, 'PREPARATION_DEPENDENCY_PENDING')
 }
 
 /** Same reducer for every client. Exact selections, revision CAS, and audit are one atomic operation. */
@@ -165,10 +225,7 @@ export async function applyKitchenPreparation(
   await assertEnabled(venueId)
   if (!orderId) {
     if (intentId && command.items.every(item => !item.id && item.externalId && item.sourceKey)) {
-      throw new ConflictError(
-        'La cuenta y su comanda todavía están por sincronizar. La preparación sigue pendiente.',
-        'PREPARATION_DEPENDENCY_PENDING',
-      )
+      await esperarSuComanda(prisma, venueId, command.items, CUENTA_POR_SINCRONIZAR)
     }
     throw new NotFoundError('No encontramos esta cuenta')
   }
@@ -182,20 +239,6 @@ export async function applyKitchenPreparation(
         throw new ForbiddenError('Este negocio ya no deja liberar tiempos desde la cocina. Lo libera la caja.', 'KITCHEN_RELEASE_DISABLED')
       }
     }
-    await tomarCandadoDeComandas(tx, orderId)
-    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, status: true } })
-    if (!order) {
-      if (intentId && command.items.every(item => !item.id && item.externalId && item.sourceKey)) {
-        throw new ConflictError(
-          'La cuenta y su comanda todavía están por sincronizar. La preparación sigue pendiente.',
-          'PREPARATION_DEPENDENCY_PENDING',
-        )
-      }
-      throw new NotFoundError('No encontramos esta cuenta')
-    }
-    if (order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
-    }
     const selectors = command.items.map(i =>
       i.id
         ? { id: i.id }
@@ -204,12 +247,66 @@ export async function applyKitchenPreparation(
             kdsOrder: { sourceKey: i.sourceKey!, ...(i.stationId !== undefined ? { printStationId: i.stationId } : {}) },
           },
     )
+    // hz:9a3fa1e1:D3: tras separar la cuenta, el producto vive en una y su comanda sigue siendo de la otra. Se toman los candados de las
+    // dos, en orden (como al unir y anular); si la comanda cambió de cuenta mientras se esperaba, la cola lo reintenta.
+    // Por llaves de sin internet, `sourceKey` también va arriba: así entra por su índice y no recorre las comandas del negocio.
+    const llaves = command.items.flatMap(i => (i.id ? [] : i.sourceKey!))
+    const delNegocio = { venueId, ...(llaves.length === command.items.length ? { sourceKey: { in: llaves } } : {}) }
+    const pedidas = await tx.kdsOrderItem.findMany({
+      where: { kdsOrder: delNegocio, OR: selectors },
+      select: { orderItemId: true, kdsOrder: { select: { orderId: true } } },
+      take: 101,
+    })
+    const conCandado = new Set([orderId, ...pedidas.flatMap(p => p.kdsOrder.orderId ?? [])])
+    for (const id of [...conCandado].sort()) await tomarCandadoDeComandas(tx, id)
+    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { id: true, status: true, mergedIntoOrderId: true } })
+    if (!order) {
+      if (intentId && command.items.every(item => !item.id && item.externalId && item.sourceKey)) {
+        await esperarSuComanda(tx, venueId, command.items, CUENTA_POR_SINCRONIZAR)
+      }
+      throw new NotFoundError('No encontramos esta cuenta')
+    }
+    if (order.status === 'CANCELLED' || order.status === 'DELETED') {
+      throw new ConflictError(
+        textoDeCuentaAnulada(order.mergedIntoOrderId, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
+    }
+    // Vale la cuenta donde vive hoy el producto (la hoja de la caja) y la de su comanda (la pantalla de cocina, y lo que se guardó sin
+    // internet antes de separar). Ninguna otra.
+    const renglones = await tx.orderItem.findMany({
+      where: { id: { in: pedidas.flatMap(p => p.orderItemId ?? []) }, order: { venueId } },
+      select: { id: true, orderId: true },
+      take: 101,
+    })
+    const vivenAqui = renglones.filter(r => r.orderId === orderId).map(r => r.id)
+    const deLaCuenta: Prisma.KdsOrderItemWhereInput = {
+      OR: [{ kdsOrder: { orderId } }, { orderItemId: { in: vivenAqui } }],
+    }
     const selected = await tx.kdsOrderItem.findMany({
-      where: { kdsOrder: { venueId, orderId }, OR: selectors },
+      where: { kdsOrder: delNegocio, OR: selectors, AND: [deLaCuenta] },
       include: { kdsOrder: true },
       orderBy: { id: 'asc' },
       take: 101,
     })
+    if (selected.some(r => r.kdsOrder.orderId && !conCandado.has(r.kdsOrder.orderId))) {
+      throw new ConflictError('La comanda de cocina cambió de cuenta. Vuelve a intentar.', 'KDS_ORDER_OWNER_CHANGED')
+    }
+    // Lo pendiente de una cuenta que se unió o se anuló ya se mudó; lo terminado se queda con ella. Reabrirlo desde la cuenta nueva lo
+    // regresaba a la cocina, que manda la cuenta de la comanda (cancelada) y ya no lo podía avanzar (auditoría r1 #1).
+    const deOtraCuenta = [...new Set(selected.flatMap(r => r.kdsOrder.orderId ?? []))].filter(id => id !== orderId)
+    const anulada =
+      deOtraCuenta.length > 0 &&
+      (await tx.order.findFirst({
+        where: { id: { in: deOtraCuenta }, venueId, status: { in: ['CANCELLED', 'DELETED'] } },
+        select: { mergedIntoOrderId: true },
+      }))
+    if (anulada) {
+      throw new ConflictError(
+        textoDeCuentaAnulada(anulada.mergedIntoOrderId, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
+    }
     const matches = command.items.map(i =>
       selected.filter(r =>
         i.id
@@ -234,9 +331,11 @@ export async function applyKitchenPreparation(
           where: { externalLineId: { in: missingExternalIds }, kdsOrder: { venueId, orderId } },
         })
         if (alreadyAuthored === 0) {
-          throw new ConflictError(
+          await esperarSuComanda(
+            tx,
+            venueId,
+            command.items.filter((_, index) => matches[index].length === 0),
             'La comanda todavía está por sincronizar. La acción de preparación sigue pendiente.',
-            'PREPARATION_DEPENDENCY_PENDING',
           )
         }
       }
@@ -273,7 +372,11 @@ export async function applyKitchenPreparation(
       const sourceIds = [...new Set(selected.map(r => r.orderItemId).filter((id): id is string => Boolean(id)))]
       // Bounded exact-id batch, max 100 products × 50 stations. No venue-wide preload.
       const related = await tx.kdsOrderItem.findMany({
-        where: { orderItemId: { in: sourceIds }, kdsOrder: { venueId, orderId, preparationVersion: PREPARATION_VERSION } },
+        where: {
+          orderItemId: { in: sourceIds },
+          kdsOrder: { venueId, preparationVersion: PREPARATION_VERSION },
+          AND: [deLaCuenta],
+        },
         select: { id: true },
         orderBy: { id: 'asc' },
         take: 5001,
@@ -286,6 +389,8 @@ export async function applyKitchenPreparation(
         )
       }
     }
+    // La bitácora queda con la cuenta desde la que se hizo: la del producto o la de su comanda.
+    const cuentas = [...new Set([...conCandado, ...renglones.map(r => r.orderId)])]
     // Validate the ENTIRE selection before the first write. Future rounds never enter this set.
     const urgencyRequestId = command.action === 'URGENT' ? (intentId ?? randomUUID()) : undefined
     // Las filas donde otro aparato ya hizo exactamente lo mismo (`accionYaCumplida`): no se escriben y se contestan como están.
@@ -297,7 +402,7 @@ export async function applyKitchenPreparation(
         if (intentId && row.preparationRevision < item.expectedRevision) {
           throw new ConflictError('Una acción anterior de este producto todavía está por sincronizar.', 'PREPARATION_REVISION_PENDING')
         }
-        if (await yaLaHizoOtroAparato(tx, { venueId, orderId, row, action: command.action, item })) {
+        if (await yaLaHizoOtroAparato(tx, { venueId, cuentas, row, action: command.action, item })) {
           yaCumplidas.push(row)
           continue
         }
@@ -314,18 +419,27 @@ export async function applyKitchenPreparation(
         after: transitionPreparation(before, command.action, item.quantity, item.from, command.reason, urgencyRequestId),
       })
     }
-    for (const { row, after } of updates) {
+    for (const { row, before, after } of updates) {
       const cas = await tx.kdsOrderItem.updateMany({
         // D15: `removedAt: null` también aquí (además de la guarda de arriba): lo anulado nunca vuelve a cocina.
-        where: { id: row.id, preparationRevision: row.preparationRevision, removedAt: null, kdsOrder: { venueId, orderId } },
-        data: { preparation: after as Prisma.InputJsonValue, preparationRevision: { increment: 1 } },
+        where: {
+          id: row.id,
+          preparationRevision: row.preparationRevision,
+          removedAt: null,
+          kdsOrder: { venueId, orderId: row.kdsOrder.orderId },
+        },
+        data: {
+          preparation: after as Prisma.InputJsonValue,
+          preparationRevision: { increment: 1 },
+          ...horasDelProducto(row, before, after, horaDeLaMarca(row.kdsOrder.sentAt)),
+        },
       })
       if (cas.count !== 1) throw new ConflictError('Otro compañero cambió el producto. Revisa su estado.', 'PREPARATION_CONFLICT')
     }
     // Sólo las comandas que de verdad cambiaron se recalculan y van a la bitácora.
     const ticketIds = [...new Set(updates.map(u => u.row.kdsOrderId))]
     const current = await tx.kdsOrderItem.findMany({
-      where: { kdsOrderId: { in: ticketIds }, kdsOrder: { venueId, orderId } },
+      where: { kdsOrderId: { in: ticketIds }, kdsOrder: { venueId } },
       select: { id: true, kdsOrderId: true, quantity: true, preparation: true },
       orderBy: { id: 'asc' },
       take: 5001,
@@ -428,7 +542,7 @@ export async function recallPreparationTicket(
     await tomarCandadoDeComandas(tx, orderId)
     const ticket = await tx.kdsOrder.findFirst({
       where: { id: kdsOrderId, venueId, orderId, preparationVersion: PREPARATION_VERSION },
-      select: { id: true, status: true, kitchenDoneAt: true, archivedAt: true },
+      select: { id: true, status: true, kitchenDoneAt: true, archivedAt: true, sentAt: true },
     })
     if (!ticket || ticket.archivedAt) throw new NotFoundError('No hay una comanda terminada con ese id para regresar')
     if (ticket.status !== 'READY' && ticket.status !== 'COMPLETED') {
@@ -444,13 +558,24 @@ export async function recallPreparationTicket(
         'KDS_RECALL_EXPIRED',
       )
     }
-    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true } })
+    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, mergedIntoOrderId: true } })
     if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue cancelada. Ya no hay nada que regresar a la cocina.', 'PREPARATION_ORDER_CANCELLED')
+      throw new ConflictError(
+        textoDeCuentaAnulada(order?.mergedIntoOrderId, 'La cuenta fue cancelada. Ya no hay nada que regresar a la cocina.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
     }
     const rows = await tx.kdsOrderItem.findMany({
       where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },
-      select: { id: true, orderItemId: true, quantity: true, preparation: true, preparationRevision: true },
+      select: {
+        id: true,
+        orderItemId: true,
+        quantity: true,
+        preparation: true,
+        preparationRevision: true,
+        releasedTimes: true,
+        readyTimes: true,
+      },
       orderBy: { id: 'asc' },
       take: 5001,
     })
@@ -463,10 +588,14 @@ export async function recallPreparationTicket(
         'KDS_RECALL_NOTHING_READY',
       )
     }
-    for (const { row, after } of cambios) {
+    for (const { row, before, after } of cambios) {
       const cas = await tx.kdsOrderItem.updateMany({
         where: { id: row.id, preparationRevision: row.preparationRevision, kdsOrder: { venueId, orderId } },
-        data: { preparation: after as Prisma.InputJsonValue, preparationRevision: { increment: 1 } },
+        data: {
+          preparation: after as Prisma.InputJsonValue,
+          preparationRevision: { increment: 1 },
+          ...horasDelProducto(row, before, after, horaDeLaMarca(ticket.sentAt)),
+        },
       })
       if (cas.count !== 1) throw new ConflictError('Otro compañero cambió el producto. Revisa su estado.', 'PREPARATION_CONFLICT')
     }
@@ -539,12 +668,15 @@ export async function finishPreparationTicket(
     await tomarCandadoDeComandas(tx, orderId)
     const ticket = await tx.kdsOrder.findFirst({
       where: { id: kdsOrderId, venueId, orderId, preparationVersion: PREPARATION_VERSION },
-      select: { id: true, kitchenDoneAt: true, printStationId: true },
+      select: { id: true, kitchenDoneAt: true, printStationId: true, sentAt: true },
     })
     if (!ticket) throw new NotFoundError('No hay una comanda con tiempos con ese id')
-    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true } })
+    const order = await tx.order.findFirst({ where: { id: orderId, venueId }, select: { status: true, mergedIntoOrderId: true } })
     if (!order || order.status === 'CANCELLED' || order.status === 'DELETED') {
-      throw new ConflictError('La cuenta fue cancelada. Revisa la reposición antes de continuar.', 'PREPARATION_ORDER_CANCELLED')
+      throw new ConflictError(
+        textoDeCuentaAnulada(order?.mergedIntoOrderId, 'La cuenta fue cancelada. Revisa la reposición antes de continuar.'),
+        'PREPARATION_ORDER_CANCELLED',
+      )
     }
     const rows = await tx.kdsOrderItem.findMany({
       where: { kdsOrderId: ticket.id, kdsOrder: { venueId, orderId } },
@@ -556,6 +688,8 @@ export async function finishPreparationTicket(
         preparation: true,
         preparationRevision: true,
         removedAt: true,
+        releasedTimes: true,
+        readyTimes: true,
       },
       orderBy: { id: 'asc' },
       take: 5001,
@@ -596,10 +730,14 @@ export async function finishPreparationTicket(
       throw new ConflictError('La comanda cambió. Revisa el tablero.', 'KDS_FINISH_STALE')
     }
     // Una escritura por fila con el estado final; la revisión sube un paso por cada botón (lo intermedio vive en la bitácora).
-    for (const { row, after, pasos } of cambios) {
+    for (const { row, before, after, pasos } of cambios) {
       const cas = await tx.kdsOrderItem.updateMany({
         where: { id: row.id, preparationRevision: row.preparationRevision, removedAt: null, kdsOrder: { venueId, orderId } },
-        data: { preparation: after as Prisma.InputJsonValue, preparationRevision: { increment: pasos.length } },
+        data: {
+          preparation: after as Prisma.InputJsonValue,
+          preparationRevision: { increment: pasos.length },
+          ...horasDelProducto(row, before, after, horaDeLaMarca(ticket.sentAt)),
+        },
       })
       if (cas.count !== 1) throw new ConflictError('Otro compañero cambió el producto. Revisa su estado.', 'PREPARATION_CONFLICT')
     }
@@ -653,6 +791,33 @@ function modifierNames(value: string | null): string[] | null {
   throw new ConflictError('Los modificadores de esta comanda requieren revisión.', 'PREPARATION_MODIFIERS_INVALID')
 }
 
+/**
+ * hz:9a3fa1e1:D3: separar la cuenta mueve el producto y deja su comanda como está (la cocina no pierde su folio). La hoja de `orderId`
+ * lleva los renglones de sus comandas, menos los que viven hoy en otra cuenta, más los que viven en ella con la comanda de otra. Sólo
+ * cuenta una cuenta que sigue abierta: si ya se pagó con algo sin liberar, ese renglón regresa a la hoja de su comanda, donde el mesero
+ * todavía lo puede liberar. Lo terminado de una cuenta que se unió o se anuló no sale: ya no se puede operar (`applyKitchenPreparation`).
+ */
+async function renglonesDeLaHoja(venueId: string, orderId: string): Promise<string[]> {
+  const filas = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT ki.id
+        FROM "KdsOrder" k
+        JOIN "KdsOrderItem" ki ON ki."kdsOrderId" = k.id
+       WHERE k."orderId" = ${orderId} AND k."venueId" = ${venueId} AND k."preparationVersion" = ${PREPARATION_VERSION}
+         AND NOT EXISTS (SELECT 1 FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId"
+                          WHERE oi.id = ki."orderItemId" AND o.id <> ${orderId} AND ${SIGUE_ABIERTA})
+      UNION ALL
+      SELECT ki.id
+        FROM "Order" o
+        JOIN "OrderItem" oi ON oi."orderId" = o.id
+        JOIN "KdsOrderItem" ki ON ki."orderItemId" = oi.id
+        JOIN "KdsOrder" k ON k.id = ki."kdsOrderId"
+        LEFT JOIN "Order" duena ON duena.id = k."orderId"
+       WHERE o.id = ${orderId} AND ${SIGUE_ABIERTA} AND k."venueId" = ${venueId} AND k."preparationVersion" = ${PREPARATION_VERSION}
+         AND k."orderId" IS DISTINCT FROM ${orderId} AND (duena.id IS NULL OR duena.status NOT IN ('CANCELLED', 'DELETED'))`
+  return filas.map(f => f.id)
+}
+const SIGUE_ABIERTA = Prisma.sql`o.status NOT IN ('COMPLETED', 'CANCELLED', 'DELETED') AND o."paymentStatus" NOT IN ('PAID', 'REFUNDED')`
+
 export async function listKitchenPreparation(
   venueId: string,
   options: { orderId?: string; limit?: number; cursor?: string; history?: boolean } = {},
@@ -660,10 +825,11 @@ export async function listKitchenPreparation(
   await assertEnabled(venueId)
   const limit = Math.min(100, Math.max(1, Number.isFinite(options.limit) ? Math.floor(options.limit!) : 50))
   const where: Prisma.KdsOrderItemWhereInput = {
+    ...(options.orderId ? { id: { in: await renglonesDeLaHoja(venueId, options.orderId) } } : {}),
     kdsOrder: {
       venueId,
       preparationVersion: PREPARATION_VERSION,
-      ...(options.orderId ? { orderId: options.orderId } : { status: options.history ? 'COMPLETED' : { not: 'COMPLETED' } }),
+      ...(options.orderId ? {} : { status: options.history ? 'COMPLETED' : { not: 'COMPLETED' } }),
     },
   }
   const [rows, total] = await Promise.all([
@@ -694,9 +860,19 @@ export async function listKitchenPreparation(
       })
     : []
   const stationCounts = new Map(stations.map(r => [r.orderItemId, r._count._all]))
+  // En la lista de toda la sucursal, cada renglón dice la cuenta donde vive hoy, con la misma regla que la hoja de una cuenta.
+  const cuentaDeHoy = new Map(
+    options.orderId || productIds.length === 0
+      ? []
+      : (
+          await prisma.$queryRaw<Array<{ id: string; orderId: string }>>`
+            SELECT oi.id, o.id AS "orderId" FROM "OrderItem" oi JOIN "Order" o ON o.id = oi."orderId"
+             WHERE oi.id IN (${Prisma.join(productIds)}) AND o."venueId" = ${venueId} AND ${SIGUE_ABIERTA}`
+        ).map(r => [r.id, r.orderId] as const),
+  )
   const items = rows.slice(0, limit).map(r => ({
     id: r.id,
-    orderId: r.kdsOrder.orderId,
+    orderId: options.orderId ?? cuentaDeHoy.get(r.orderItemId ?? '') ?? r.kdsOrder.orderId,
     orderItemId: r.orderItemId,
     externalId: r.externalLineId,
     sourceKey: r.kdsOrder.sourceKey,

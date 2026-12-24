@@ -1,8 +1,8 @@
 {
   "pagina": "android/inventario/registrar-merma",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "276b0b523210fe37c2e6826390cc6693dc5b0cb4",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
+  "version": "2.25.85",
   "pasos": [
     {
       "paso": 1,
@@ -13,20 +13,20 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 781,
+      "linea": 815,
       "cita": "label = TextosMerma.TITULO,"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 786,
+      "linea": 820,
       "cita": "onClick = { showLogWaste = true },"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/presentation/InventoryScreen.kt",
-      "linea": 655,
-      "cita": "onRegistrarMerma = if (viewModel.canLogWaste) ({ viewModel.abrirMerma(null) }) else null,"
+      "linea": 660,
+      "cita": "onRegistrarMerma = if (muestraRegistrarMerma(viewModel)) ({ viewModel.abrirMerma(null) }) else null,"
     },
     {
       "paso": 2,
@@ -37,7 +37,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 147,
+      "linea": 153,
       "cita": "placeholder = TextosMerma.BUSCAR,"
     },
     {
@@ -49,13 +49,13 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 159,
+      "linea": 165,
       "cita": "Seccion(TextosMerma.CANTIDAD)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 175,
+      "linea": 181,
       "cita": "Seccion(TextosMerma.MOTIVO)"
     },
     {
@@ -85,37 +85,37 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 54,
+      "linea": 58,
       "cita": "const val CONFIRMAR_TITULO = \"¿Registrar merma?\""
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 56,
+      "linea": 60,
       "cita": "const val CONFIRMAR = \"Confirmar\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 58,
+      "linea": 62,
       "cita": "const val REGISTRADA = \"¡Merma registrada!\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteViewModel.kt",
-      "linea": 393,
+      "linea": 503,
       "cita": "SubidaDeMerma.SUBIO -> AvisoDeMerma(TextosMerma.REGISTRADA) to true"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 113,
+      "linea": 118,
       "cita": "const val IMPRIMIR_COMPROBANTE = \"Imprimir comprobante\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 136,
+      "linea": 142,
       "cita": "Text(TextosMerma.IMPRIMIR_COMPROBANTE)"
     }
   ],
@@ -123,12 +123,17 @@
     {
       "permiso": "inventory:log-waste",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 105
+      "linea": 84
     },
     {
       "permiso": "inventory:log-waste",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 3096
+    },
+    {
+      "permiso": "inventory:log-waste",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteViewModel.kt",
+      "linea": 234
     }
   ],
   "plan": [],
@@ -136,115 +141,170 @@
     {
       "afirmacion": "Si aparece «Sin conexión: la merma se guarda en este aparato y se sube sola.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 43
+      "linea": 47
     },
     {
       "afirmacion": "Si aparece: sin red el aviso es «Merma guardada · Se subirá al recuperar la conexión.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteViewModel.kt",
-      "linea": 381
+      "linea": 491
     },
     {
       "afirmacion": "Si aparece: la fila queda en disco antes de subir",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteViewModel.kt",
-      "linea": 420
+      "linea": 545
     },
     {
       "afirmacion": "Si aparece: sin catálogo guardado no hay qué buscar",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 42
+      "linea": 46
+    },
+    {
+      "afirmacion": "El PIN necesita conexión: «Necesitas conexión para pedir autorización»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 276
     }
   ],
   "rutas": [
     {
       "ruta": "Antes: sin permiso sale apagada con «Pídele acceso a tu gerente»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 15
+      "linea": 19
     },
     {
       "ruta": "Si aparece: plan: se guarda y sube cuando se active",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 47
+      "linea": 55
     },
     {
       "ruta": "Si aparece: plan: «Merma guardada · Se subirá cuando tu negocio active el Plan Premium.»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 57
+      "linea": 65
     },
     {
       "ruta": "Si aparece: productos que no aparecen",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 30
+      "linea": 34
     },
     {
       "ruta": "Si aparece: rechazo → «Mermas por subir»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 69
+      "linea": 77
     },
     {
       "ruta": "Si aparece: «Mermas por subir» en Más cuando hay algo",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 748
+      "linea": 746
     },
     {
       "ruta": "Si aparece: Descartar desde «Mermas por subir»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 82
+      "linea": 91
     },
     {
       "ruta": "Si aparece: «Se está subiendo»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 68
+      "linea": 76
     },
     {
       "ruta": "Si aparece: «Merma guardada»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 55
+      "linea": 63
     },
     {
       "ruta": "Si aparece: el aviso «Se está subiendo» sigue hasta el desenlace",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteViewModel.kt",
-      "linea": 386
+      "linea": 496
     },
     {
       "ruta": "Si aparece: «Incluido en el Plan Premium»",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
-      "linea": 16
+      "linea": 21
     },
     {
       "ruta": "Si aparece: con el plan bloqueado se guarda y no sube",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteViewModel.kt",
-      "linea": 380
+      "linea": 372
     },
     {
       "ruta": "Si aparece: debajo dice qué hacer con cada producto",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/LogWasteScreen.kt",
-      "linea": 345
+      "linea": 365
     },
     {
       "ruta": "Problema: la cola sólo toma las filas de la sesión actual (staffId)",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/data/PendingWasteDao.kt",
-      "linea": 96
+      "linea": 112
     },
     {
       "ruta": "Problema: con otra sesión la fila vuelve a esperar a su dueño",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/data/WasteSyncCoordinator.kt",
-      "linea": 325
+      "linea": 337
     },
     {
       "ruta": "Problema: el relevo intenta subir lo suyo antes, sin esperar",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 333
+      "linea": 348
     },
     {
       "ruta": "Problema: «Mermas por subir» marca las de otra persona",
       "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/presentation/PendingWasteScreen.kt",
       "linea": 129
+    },
+    {
+      "ruta": "Antes: sin el permiso y con el PIN de gerente apagado, «Registrar merma» sale apagada",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 808
+    },
+    {
+      "ruta": "Antes: el teclado dice «Registrar una merma»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
+      "linea": 52
+    },
+    {
+      "ruta": "Problema: «La autorización del gerente ya no sirve…»",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/domain/TextosMerma.kt",
+      "linea": 88
+    },
+    {
+      "ruta": "Problema: el código del gerente vale 7 días para esa merma",
+      "archivo": "avoqado-server/src/services/mobile/permission-override.mobile.service.ts",
+      "linea": 35
+    },
+    {
+      "ruta": "Problema: cada quien sube lo suyo, con su sesión",
+      "archivo": "app/src/main/java/com/avoqado/pos/inventory/waste/data/PendingWasteDao.kt",
+      "linea": 112
+    },
+    {
+      "ruta": "Problema: «Ese PIN no autoriza «…»»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 128
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
-    "filasCreadas": []
+    "estado": "PROBADO",
+    "aparato": "SAMSUNG, CPAD y D3 del laboratorio del Alien (Android, por USB)",
+    "version": "2.25.84-dev, copia de QA com.avoqado.pos.p4e3 compilada en feab1d46c (rama feat/hz1c2e2347-d7-4e4-merma), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "2ad195fb8ee243347a3f79c855eb1bd9f096035bdde8f6559a14350585a5a269",
+    "fotos": [
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t01-pide-el-pin-al-abrir.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t02-codigo-del-mesero-no-autoriza.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t04-confirmar.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t05-registrada.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t06-la-segunda-pide-otro-pin.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t13-sin-wifi-al-abrir.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t15-el-gerente-ya-no-sirve.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t16-mermas-por-subir.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t17-descartada.jpg",
+      "docs/audit/2026-12-20-permisos-4e/full-testing-4e4/screenshots/t22-pin-de-gerente-apagado.jpg"
+    ],
+    "filasCreadas": [
+      "InventoryWasteReport APPLIED, una por folio, a nombre de quien la capturó",
+      "PermissionOverride atado merma:<folio>, gastado una vez",
+      "RawMaterial: la existencia baja una sola vez por merma"
+    ],
+    "nota": "Prueba completa: docs/audit/2026-12-20-permisos-4e/full-testing-4e4/report.md. Actualizar la app con una merma en la cola: docs/audit/2026-12-20-permisos-4e/recorrido-temprano.md",
+    "fecha": "2026-12-22"
   },
   "codex": {
     "lote": 7,

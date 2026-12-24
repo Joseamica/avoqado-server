@@ -95,10 +95,12 @@ import {
 import { tienePermisoEnVenue } from '@/middlewares/permissionFlag.middleware'
 import { entregarTarjetas } from '@/services/giftCards/giftCardDelivery.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getContext, runWithContext } from '@/observability/executionContext'
 
 const m = (f: unknown) => f as jest.Mock
 const app = express()
 app.use(express.json())
+app.use((_req, _res, next) => runWithContext({ correlationId: 'c1', source: 'http', entrypoint: 'prueba' }, next))
 app.use((req, _res, next) => {
   ;(req as any).authContext = { userId: 'staff-1', venueId: 'v1', role: 'CASHIER' }
   // El PIN de gerente: lo pone `checkPermission` al consumir el `x-permission-override` (aquí, el encabezado de la prueba).
@@ -207,7 +209,12 @@ describe('vender (cuenta propia de tarjetas)', () => {
     const r = await request(app).post(`${B}/gift-cards/orders`).set('X-Device-Id', 'caja-1').send(VENTA)
     expect(r.status).toBe(201)
     expect(r.body.data).toEqual(CUENTA)
-    expect(createGiftCardOrder).toHaveBeenCalledWith('v1', 'staff-1', VENTA)
+    // Permisos 4e-3 (hz:1c2e2347:D7): sin `autorizacion`, el servicio recibe el PIN vacío y corre como hoy.
+    expect(createGiftCardOrder).toHaveBeenCalledWith('v1', 'staff-1', VENTA, undefined, {
+      autorizacion: undefined,
+      origen: expect.any(Object),
+      aparato: {},
+    })
     expect(audit).toHaveBeenCalledTimes(1)
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -515,7 +522,13 @@ describe('cancelar la venta de una tarjeta (en tienda, el mismo día)', () => {
     m(iniciarCancelacionDeVenta).mockResolvedValue({ giftCardIds: ['g1', 'g2'], bloqueadas: ['g1'] })
     const r = await request(app).post(`${B}/gift-cards/orders/o1/cancel-sale`).send({ operationKey: 'cancela-0001-abc' })
     expect(r.body).toEqual({ success: true, data: { giftCardIds: ['g1', 'g2'] } })
-    expect(iniciarCancelacionDeVenta).toHaveBeenCalledWith('v1', 'o1', { staffId: 'staff-1', operationKey: 'cancela-0001-abc' })
+    // Permisos 4e-3 (hz:1c2e2347:D7): sin `autorizacion`, cancelar corre como hoy.
+    expect(iniciarCancelacionDeVenta).toHaveBeenCalledWith('v1', 'o1', {
+      staffId: 'staff-1',
+      operationKey: 'cancela-0001-abc',
+      autorizacion: undefined,
+      origen: expect.any(Object),
+    })
     expect(audit).not.toHaveBeenCalled()
   })
 
@@ -534,10 +547,14 @@ describe('cancelar la venta de una tarjeta (en tienda, el mismo día)', () => {
       .post(`${B}/gift-cards/orders/o1/release-cancel`)
       .send({ operationKey: 'libera-0001-abc', confirmacionNoDevuelto: true })
     expect(r.body).toEqual({ success: true, data: { released: true } })
+    // Permisos 4e-3 (hz:1c2e2347:D7): sin `autorizacion` ni `cancelacionDesde`, liberar corre como hoy.
     expect(liberarCancelacionDeVenta).toHaveBeenCalledWith('v1', 'o1', {
       staffId: 'staff-1',
       operationKey: 'libera-0001-abc',
       confirmacionNoDevuelto: true,
+      cancelacionDesde: undefined,
+      autorizacion: undefined,
+      origen: expect.any(Object),
     })
     expect(audit).not.toHaveBeenCalled()
   })
@@ -599,6 +616,36 @@ describe('cobrar con saldo una venta nueva (pay-new-order)', () => {
   const ANA = 'cl9ana0000000000000000000'
   const VENTA = { items: [{ name: 'Blusa', quantity: 1, unitPrice: 80000 }], discount: 500, ...COBRO }
   const entrada = () => m(payGiftCardOnNewOrder).mock.calls[0][1]
+
+  it.each([
+    ['una cuenta', '/orders/o9/pay-gift-card', payGiftCardBalanceOnOrder, COBRO],
+    ['una venta nueva', '/gift-cards/pay-new-order', payGiftCardOnNewOrder, VENTA],
+  ])('varias cajas: el cobro de %s queda en la caja que dijo el aparato', async (_que, ruta, servicio, cuerpo) => {
+    let pedida
+    m(servicio).mockImplementationOnce(async () => {
+      pedida = getContext()?.cajaDelCobroPedida
+      return RESULTADO
+    })
+    const { status } = await request(app)
+      .post(B + ruta)
+      .send({ ...cuerpo, cajaDelCobro: 'NINGUNA' })
+    expect([status, pedida]).toEqual([200, 'NINGUNA'])
+  })
+
+  // hz:e37ffebf:D4: también con saldo. Lo que no se entiende se ignora: nunca impide el cobro.
+  it.each([
+    ['una cuenta', '/orders/o9/pay-gift-card', payGiftCardBalanceOnOrder, COBRO, 2],
+    ['una venta nueva', '/gift-cards/pay-new-order', payGiftCardOnNewOrder, VENTA, 1],
+  ])('la calificación del cliente llega al cobro de %s', async (_que, ruta, servicio, cuerpo, posicion) => {
+    m(servicio).mockResolvedValue(RESULTADO)
+    for (const reviewRating of ['4', 5, 'mala', undefined]) {
+      const { status } = await request(app)
+        .post(B + ruta)
+        .send({ ...cuerpo, reviewRating })
+      expect(status).toBe(200)
+    }
+    expect(m(servicio).mock.calls.map(c => c[posicion].reviewRating)).toEqual([4, 5, undefined, undefined])
+  })
 
   it('la venta llega como en POST /orders (vendedor = la sesión, TAKEOUT); el cobro, aparte; `tip` es la propina DEL COBRO', async () => {
     m(payGiftCardOnNewOrder).mockResolvedValue(RESULTADO)
@@ -812,6 +859,16 @@ describe('Q36: repetir la venta y el código', () => {
     m(createGiftCardOrder).mockResolvedValue({ ...conEstado(['ACTIVE', 'ACTIVE']), replay: false })
     await request(app).post(`${B}/gift-cards/orders`).send(VENTA)
     expect(salida.mock.calls.flatMap(c => c[1])).toEqual([])
+  })
+
+  // Permisos 4e-3 (hz:1c2e2347:D7): la venta nueva con el PIN (bitácora ya escrita en su transacción) no es un reenvío.
+  it('la creación con el PIN (`bitacoraEnLaTx`) no escribe salidas ni otra bitácora, responde 201 sin ese campo', async () => {
+    m(createGiftCardOrder).mockResolvedValue({ ...conEstado(['ACTIVE', 'ACTIVE']), replay: false, bitacoraEnLaTx: true })
+    const r = await request(app).post(`${B}/gift-cards/orders`).send(VENTA)
+    expect(r.status).toBe(201)
+    expect(r.body.data).not.toHaveProperty('bitacoraEnLaTx')
+    expect(salida).not.toHaveBeenCalled()
+    expect(audit).not.toHaveBeenCalled()
   })
 
   it('🔴 Q110: la venta es de la sesión y la bitácora lleva «según el aparato» (no entra a la huella: el servicio recibe el cuerpo)', async () => {

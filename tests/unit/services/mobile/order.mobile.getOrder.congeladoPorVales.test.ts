@@ -57,7 +57,7 @@ describe('getOrder del POS — D15: la rebaja fija del cobro de vales', () => {
     expect(prismaMock.order.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         include: expect.objectContaining({
-          orderDiscounts: { select: { id: true, amount: true, reparto: true, ...NOMBRE_DEL_DESCUENTO_SELECT } },
+          orderDiscounts: { select: expect.objectContaining({ id: true, amount: true, reparto: true, ...NOMBRE_DEL_DESCUENTO_SELECT }) },
         }),
       }),
     )

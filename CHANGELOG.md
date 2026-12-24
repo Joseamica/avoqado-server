@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Ventas por categoría de un corte de caja (hz:310453f8:D3): `GET /mobile/.../cash-drawer/category-breakdown?sesionId=` suma los cobros de esa
+  caja por categoría; su total es el de «Ventas netas» del corte. Con la caja abierta y conteo a ciegas contesta `{ oculto: true }`, sin importes.
+  Permiso `payments:read`. El cierre, la foto del corte y `tender-breakdown` no cambian.
 - Surtir entre sucursales en caja, cono o kilo (hz:5e629f81:D4): `POST .../inventory/inter-venue-transfers` acepta por renglón, opcionales,
   `presentationName`, `presentationQuantity`, `presentationFactor`, `presentationPrice` y `destinationArea`; el mismo insumo puede repetirse si
   cambia la presentación o el área. Despachar y recibir aceptan `presentationQuantity` en lugar de `quantity`. El inventario y el costo siguen en
@@ -23,6 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Reportes de la terminal (hz:3f3a16d1:D3): en `GET /tpv/venues/:venueId/shifts-summary`, `staffSales[].totalOrders` contaba cobros; ahora
+  cuenta órdenes con la regla de `contarOrdenesCobradas` (una cuenta dividida en 3 pagos es una; un reembolso o una venta de tarjeta de regalo
+  no suma). Mismo campo y mismo tipo: las terminales viejas ven el número correcto sin actualizarse.
 - Mesas (D2): poner o quitar un descuento o un cargo por servicio en una cuenta avisa por el socket (`order_updated` con `orderId`,
   como una ronda) en cuanto queda guardado: rutas de la TPV y del POS (con y sin llave de operación), la cola sin red y el MCP;
   también las cortesías del POS, la revisión de una cortesía pendiente, el cargo automático por comensales (al cambiarlos, tras una

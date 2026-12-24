@@ -79,11 +79,35 @@ function flattenOrderModifiers(order: any): any {
           item.modifiers?.map((om: any) => ({
             id: om.modifier?.id || om.id,
             name: om.modifier?.name || om.name,
-            price: om.modifier?.price || om.price,
+            // Lo COBRADO (guardado en la línea), no el precio vivo del extra: pudo cambiar, o cobrarse el que vio el cliente.
+            price: om.price ?? om.modifier?.price,
           })) || [],
       })) || [],
   }
 }
+
+/**
+ * La clienta de la CABECERA (`Order.customerId`): ahí la guarda la mesa del POS, con la lista `orderCustomers` vacía (hz:77a5490e:D1).
+ * Aditivo: quién manda cuando están las dos lo decide `beneficiarioDeLaVenta`, y el panel la espeja en `clienteDeLaVenta.ts`.
+ * Sólo su nombre, como en el POS (hz:d8f737a3:D6, 9-dic): la venta la lee quien tiene `orders:read` sin `customers:read`.
+ */
+const CLIENTA_DE_LA_CABECERA = { select: { id: true, firstName: true, lastName: true } } satisfies Prisma.Order$customerArgs
+
+/** La primaria primero; sin primaria, siempre la misma, para que el listado, el detalle y el exporte digan a la misma persona. */
+const ORDEN_DE_CLIENTES = [{ isPrimary: 'desc' }, { id: 'asc' }] satisfies Prisma.OrderCustomerOrderByWithRelationInput[]
+
+/** De quién es la venta en el exporte: lo que `nombreParaExportar` necesita. */
+const CLIENTA_DEL_EXPORTE = {
+  customer: { select: { firstName: true, lastName: true } },
+  orderCustomers: {
+    orderBy: ORDEN_DE_CLIENTES,
+    take: 1,
+    select: { isPrimary: true, customer: { select: { firstName: true, lastName: true } } },
+  },
+} satisfies Prisma.OrderInclude
+
+/** Una búsqueda por cliente mira la lista de clientes de la venta y su cabecera. Espejado en `ordersSqlScope`. */
+const porCliente = (customer: Prisma.CustomerWhereInput) => [{ orderCustomers: { some: { customer } } }, { customer }]
 
 /** Lo que el buscador de «Nueva factura» lee de cada venta. */
 function filaConFactura(
@@ -144,8 +168,10 @@ export async function getOrders(
         createdBy: { select: STAFF_PUBLIC_SELECT }, // Quien creó la orden (equivale al mesero)
         servedBy: { select: STAFF_PUBLIC_SELECT }, // Quien atendió la orden
         table: true, // Para obtener el número de la mesa
+        customer: CLIENTA_DE_LA_CABECERA,
         orderCustomers: {
           // Para identificar órdenes pay-later
+          orderBy: ORDEN_DE_CLIENTES,
           include: {
             customer: {
               select: {
@@ -267,34 +293,24 @@ export function buildOrdersWhereClause(venueId: string, filters?: OrderFilters):
     whereClause.OR = [
       { orderNumber: { contains: searchTerm, mode: 'insensitive' } },
       ...(isNaN(searchNumber) ? [] : [{ total: { gte: searchNumber, lt: searchNumber + 1 } }]),
-      {
-        orderCustomers: {
-          some: {
-            customer: {
-              OR: [
-                { firstName: { contains: searchTerm, mode: 'insensitive' } },
-                { lastName: { contains: searchTerm, mode: 'insensitive' } },
-                { phone: { contains: searchTerm, mode: 'insensitive' } },
-              ],
-            },
-          },
-        },
-      },
+      ...porCliente({
+        OR: [
+          { firstName: { contains: searchTerm, mode: 'insensitive' } },
+          { lastName: { contains: searchTerm, mode: 'insensitive' } },
+          { phone: { contains: searchTerm, mode: 'insensitive' } },
+        ],
+      }),
     ]
     // «Ana López» no cabe entero ni en el nombre ni en el apellido: con dos o más palabras, cada una debe estar en el nombre o en
     // el apellido del MISMO cliente (D2). Espejado en `ordersSqlScope` (orderSummary.dashboard.service.ts).
     if (palabras.length > 1) {
-      whereClause.OR.push({
-        orderCustomers: {
-          some: {
-            customer: {
-              AND: palabras.map(p => ({
-                OR: [{ firstName: { contains: p, mode: 'insensitive' } }, { lastName: { contains: p, mode: 'insensitive' } }],
-              })),
-            },
-          },
-        },
-      })
+      whereClause.OR.push(
+        ...porCliente({
+          AND: palabras.map(p => ({
+            OR: [{ firstName: { contains: p, mode: 'insensitive' } }, { lastName: { contains: p, mode: 'insensitive' } }],
+          })),
+        }),
+      )
     }
   }
   return whereClause
@@ -318,6 +334,7 @@ export async function fetchOrdersForExport(venueId: string, filters: OrderFilter
       servedBy: { select: { firstName: true, lastName: true } },
       table: { select: { number: true } },
       _count: { select: { items: true } },
+      ...CLIENTA_DEL_EXPORTE,
     },
     orderBy: { createdAt: 'desc' },
     take: limit,
@@ -344,6 +361,7 @@ export async function fetchOrdersExportPage(
       servedBy: { select: { firstName: true, lastName: true } },
       table: { select: { number: true } },
       _count: { select: { items: true } },
+      ...CLIENTA_DEL_EXPORTE,
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit,
@@ -502,6 +520,7 @@ export async function getOrderById(venueId: string, orderId: string) {
         },
         orderBy: { createdAt: 'asc' },
       },
+      customer: CLIENTA_DE_LA_CABECERA,
       orderCustomers: {
         include: {
           customer: {
@@ -510,9 +529,7 @@ export async function getOrderById(venueId: string, orderId: string) {
             },
           },
         },
-        orderBy: {
-          isPrimary: 'desc', // Primary customer first
-        },
+        orderBy: ORDEN_DE_CLIENTES,
       },
     },
   })
@@ -1048,6 +1065,7 @@ export async function cancelarCuentaSinCobrar(
       }
       return cancelOrderInTransaction(tx, venueId, orderId, undefined, staffId, undefined, {
         contarPagosRegistrados: true,
+        rechazarJuntada: true,
         rechazarYaCancelada: true,
         rechazarCuentaDeMesa: true,
         mensajeConDinero:
@@ -1156,6 +1174,7 @@ export async function settleOrder(
             version: true,
             status: true,
             thirdPartyCashDue: true,
+            mergedIntoOrderId: true,
           },
         })
         if (!fresh) return null
@@ -1166,7 +1185,7 @@ export async function settleOrder(
         // 🔴 Founder 3-oct / Codex r13 #3: «liquidar» crea en este momento un efectivo a nombre del negocio: es un cobro NUEVO. Sobre una
         // cancelada o borrada ⇒ 400 con el texto del founder, dentro de la transacción y bajo el candado: nada se escribe. (No hay llave
         // que resolver: la liquidación no la recibe.)
-        rechazarCobroNuevoSobreCancelada(fresh.status)
+        rechazarCobroNuevoSobreCancelada(fresh.status, fresh.mergedIntoOrderId)
         const freshRemaining = Number(fresh.remainingBalance)
         if (freshRemaining <= 0 || fresh.paymentStatus === 'PAID') return null
 

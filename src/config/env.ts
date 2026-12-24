@@ -2,7 +2,7 @@ import { z } from 'zod'
 import dotenv from 'dotenv'
 import logger from './logger'
 import { revisarConfiguracionCritica } from './configCheck'
-import { dropEmptyValues } from './envHelpers'
+import { dropEmptyValues, fechaDeCalendario } from './envHelpers'
 
 // Load .env file FIRST (before any validation)
 dotenv.config()
@@ -98,6 +98,16 @@ const envSchema = z.object({
 
   // Resend (Email)
   RESEND_API_KEY: z.string().optional(),
+  // Correos de los 30 días de prueba (hz:7ec64f51:D3): sólo a los negocios dados de alta desde este día (`YYYY-MM-DD`, en la zona de cada
+  // uno). Sin ella, o mal escrita, no sale ninguno; mal escrita además lo grita en el log, sin tumbar el arranque.
+  CORREOS_DE_LA_PRUEBA_DESDE: z
+    .string()
+    .optional()
+    .transform(valor => {
+      const fecha = valor ? fechaDeCalendario(valor) : null
+      if (valor && !fecha) logger.error(`🔴 CORREOS_DE_LA_PRUEBA_DESDE=«${valor}» no es una fecha YYYY-MM-DD: esos correos quedan apagados`)
+      return fecha ?? undefined
+    }),
   EMAIL_FROM: z.string().optional(),
   // Carril de campañas de correo a clientes (Fase 1A): dirección FIJA del subdominio de
   // marketing. Vive separada de OTP/recibos (EMAIL_FROM) a propósito — un venue que abusa del

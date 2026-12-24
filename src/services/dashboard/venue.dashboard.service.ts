@@ -107,6 +107,7 @@ import { TIMEOUT_DE_LA_LIMPIEZA_DEMO_MS, cleanDemoData } from '../onboarding/dem
 import { deleteOnboardingProgress } from '../onboarding/onboardingProgress.service'
 import { OPERATIONAL_VENUE_STATUSES, canDeleteVenue, isDemoVenue, isTrialVenue } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
+import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
 import { asegurarCuentasDeCobroDelAlta } from './cuentasDeCobroDelAlta'
 
 export async function createVenueForOrganization(orgId: string, venueData: CreateVenueDto): Promise<Venue> {
@@ -1814,6 +1815,8 @@ async function guardarEstadoSiNoCambio(
       entityId: venueId,
       data: { previousStatus: estadoLeido, newStatus: data.status, reason: data.suspensionReason },
     })
+    // hz:627e2d60:D8: suspender o cerrar detiene la renovación del plan; reactivar la regresa. Sin esperarla: lo que falle, el barrido.
+    void conciliarSinFrenar(venueId)
     return guardada
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
@@ -2736,7 +2739,7 @@ async function exigirSinAceptacionPendiente(venueId: string, customerId: string)
   if (!viva) return null
   let pendiente: { id: string; tier: string; interval: string } | null
   try {
-    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId, { skipPauseOffer: true })
+    const { planState, suscripcion } = await getPlanStateYSuscripcion(venueId)
     pendiente = await aceptacionSinUsar(venueId, planState, suscripcion, customerId, ahora, {})
   } catch (error) {
     logger.warn('plan-checkout: no se pudo saber si la aceptación de la demo ya se usó; se trata como sin usar', {
@@ -2887,7 +2890,7 @@ export async function setVenueDefaultPaymentMethod(
   orgId: string,
   venueId: string,
   paymentMethodId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; staffId?: string } = {},
 ) {
   const venue = await prisma.venue.findFirst({
     where: {
@@ -2897,6 +2900,7 @@ export async function setVenueDefaultPaymentMethod(
     select: {
       id: true,
       stripeCustomerId: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -2909,18 +2913,39 @@ export async function setVenueDefaultPaymentMethod(
   }
 
   await setDefaultPaymentMethod(venue.stripeCustomerId, paymentMethodId)
-  // Sólo la suscripción del plan clásico: las sueltas y los contratos conservan la tarjeta que se eligió para cada uno.
+  // La suscripción de su plan, el de hoy o uno nuevo (con `planId`), pasa a cobrarse con ella. Las funciones sueltas y las campañas (sin
+  // `planId`) conservan la tarjeta que se eligió para cada una.
   const plan = await prisma.venueFeature.findMany({
     where: { venueId, stripeSubscriptionId: { not: null }, feature: { code: { in: [...PAID_PLAN_TIER_CODES] } } },
     select: { stripeSubscriptionId: true },
     take: PAID_PLAN_TIER_CODES.length,
   })
-  for (const { stripeSubscriptionId } of plan) await cobrarConLaPredeterminada(stripeSubscriptionId!)
+  const nuevos = venue.conContratosNuevos
+    ? await prisma.hybridContract.findMany({
+        where: { venueId, planId: { not: null }, endedAt: null },
+        select: { stripeSubscriptionId: true },
+        orderBy: { id: 'desc' },
+        take: 20,
+      })
+    : []
+  const stripeSubscriptionIds: string[] = []
+  for (const id of new Set([...plan, ...nuevos].map(p => p.stripeSubscriptionId!)))
+    if (await cobrarConLaPredeterminada(id)) stripeSubscriptionIds.push(id)
 
   // Update venue record with the default payment method ID
   await prisma.venue.update({
     where: { id: venueId },
     data: { stripePaymentMethodId: paymentMethodId },
+  })
+
+  // B4 P6: ante un cargo reclamado, quién la cambió, cuándo y qué se cobra con ella desde entonces.
+  await logAction({
+    staffId: options.staffId,
+    venueId,
+    action: 'TARJETA_PREDETERMINADA_CAMBIADA',
+    entity: 'Venue',
+    entityId: venueId,
+    data: { stripePaymentMethodId: paymentMethodId, stripeSubscriptionIds },
   })
 
   logger.info('✅ Default payment method set for venue', { venueId, paymentMethodId })

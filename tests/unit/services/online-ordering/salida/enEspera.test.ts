@@ -12,7 +12,10 @@ const espera = (extra: Partial<EsperaDeSalida> = {}): EsperaDeSalida => ({
   hora: '09:00',
   avisos: [],
   devuelta: false,
+  conCambio: false,
   cancelada: false,
+  pagoAntes: false,
+  ultimaDevolucion: null,
   ...extra,
 })
 const pedido = (status: OnlineOrderStatus, extra: { arrivedAt?: Date; paymentStatus?: PaymentStatus } = {}) => ({
@@ -63,6 +66,13 @@ describe('enEspera', () => {
       espera({ cancelada: true }),
       '07:55',
       {},
+    ],
+    [
+      'pagado y sin aceptar, y la clase se canceló después de que pagó: la hora que tenía',
+      pedido('PENDING_ACCEPTANCE'),
+      espera({ cancelada: true, pagoAntes: true }),
+      '07:55',
+      { salida: SALIDA },
     ],
     [
       'pagado, devuelto completo y sin aceptar',
@@ -182,6 +192,75 @@ describe('paraElla: lo que lee la clienta', () => {
   ])('%s', (_caso, f, e, ve) => {
     expect(paraElla({ refundedAt: null, ...f }, e, a('08:00'))).toEqual(ve)
   })
+
+  const SE_DEVOLVIO = a('08:52')
+  it.each<[OnlineOrderStatus, Date | undefined]>([
+    ['PENDING_ACCEPTANCE', undefined],
+    ['AWAITING_ARRIVAL', undefined],
+    ['ACCEPTED', a('08:45')],
+    ['READY', a('08:45')],
+    ['COMPLETED', a('08:45')],
+  ])('devuelto completo (%s): lo mismo mientras espera que ya soltado, con la hora de esa devolución', (status, arrivedAt) => {
+    const f = { ...pedido(status, { arrivedAt }), refundedAt: null }
+    const e = { devuelta: true, ultimaDevolucion: SE_DEVOLVIO }
+    const DEVUELTO = { estado: 'COMPLETED', refundedAt: SE_DEVOLVIO }
+    expect(paraElla(f, espera(e), a('09:10'))).toEqual({ ...DEVUELTO, salida: SU_CLASE })
+    expect(paraElla(f, espera({ ...e, cancelada: true }), a('09:10'))).toEqual(DEVUELTO)
+    expect(paraElla(f, espera({ devuelta: true }), a('09:10'))).toEqual({ estado: 'COMPLETED', refundedAt: a('09:10'), salida: SU_CLASE })
+    expect(paraElla({ ...f, refundedAt: CERRADO }, espera({ devuelta: true }), a('09:10'))).toMatchObject({ refundedAt: CERRADO })
+  })
+
+  it.each<OnlineOrderStatus>(['EXPIRED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF', 'REJECTED'])(
+    'ya cerrado (%s): aunque se haya devuelto o haya algo que revisar, como siempre',
+    status => {
+      const f = { ...pedido(status, { arrivedAt: a('08:45') }), refundedAt: null }
+      for (const extra of [{ devuelta: true, ultimaDevolucion: SE_DEVOLVIO }, { avisos: ['BARRA_CERRADA' as const] }])
+        expect(paraElla(f, espera(extra), a('09:10'))).toEqual({ estado: status, refundedAt: null, salida: SU_CLASE })
+    },
+  )
+
+  describe.each([
+    ['su clase se canceló', { cancelada: true, avisos: ['CLASE_CANCELADA', 'CON_DEVOLUCION'] }, 'CLASE_CANCELADA', {}],
+    ['termina con la barra cerrada', { avisos: ['BARRA_CERRADA'] }, 'BARRA_CERRADA', { salida: SU_CLASE }],
+  ] as Array<[string, Partial<EsperaDeSalida>, string, object]>)('ya soltado, y %s', (_caso, extra, motivo, deSiempre) => {
+    const ve = (status: OnlineOrderStatus, arrivedAt: Date | null, paymentStatus: PaymentStatus = 'PAID') =>
+      paraElla({ status, arrivedAt, paymentStatus, refundedAt: null }, espera(extra), a('09:10'))
+
+    it('a su hora o después: la barra lo confirma con ella antes de prepararlo, así que sigue leyendo su aviso y que espera', () => {
+      const SU_AVISO = { estado: 'ACCEPTED', refundedAt: null, salida: { ...SALIDA, motivo } }
+      for (const hora of ['08:45', '09:05']) expect(ve('ACCEPTED', a(hora))).toEqual({ ...SU_AVISO, enEspera: true })
+      expect(ve('ACCEPTED', a('08:45'), 'PARTIAL')).toEqual(SU_AVISO) // se volvió a abrir: ya no está pagada
+    })
+
+    it('antes de su hora (ella está ahí), ya listo o ya entregado: como siempre', () => {
+      const unSegundoAntes = new Date(a('08:45').getTime() - 1000)
+      expect(ve('ACCEPTED', unSegundoAntes)).toEqual({ estado: 'ACCEPTED', refundedAt: null, ...deSiempre })
+      for (const status of ['READY', 'COMPLETED'] as const)
+        expect(ve(status, a('08:45'))).toEqual({ estado: status, refundedAt: null, ...deSiempre })
+    })
+  })
+
+  it.each<[string, Partial<EsperaDeSalida>, object]>([
+    ['nada que revisar', {}, { salida: SU_CLASE }],
+    ['devuelto en parte', { avisos: ['CON_DEVOLUCION'], ultimaDevolucion: SE_DEVOLVIO }, { salida: SU_CLASE }],
+    ['su reserva ya no existe', { sale: null, hoy: undefined }, {}],
+  ])('ya soltado a su hora, %s: como siempre', (_caso, extra, ve) => {
+    for (const status of ['ACCEPTED', 'READY', 'COMPLETED'] as const) {
+      const f = { ...pedido(status, { arrivedAt: a('08:45') }), refundedAt: null }
+      expect(paraElla(f, espera(extra), a('09:10'))).toEqual({ estado: status, refundedAt: null, ...ve })
+    }
+  })
+
+  // La venta original de un «Cambio» queda en cero sin que le hayan regresado dinero: se llevó otra bebida.
+  it.each<OnlineOrderStatus>(['ACCEPTED', 'READY', 'COMPLETED'])(
+    'ya soltado (%s) y con un «Cambio»: como siempre, no «Devuelto»',
+    status => {
+      const f = { ...pedido(status, { arrivedAt: a('08:45') }), refundedAt: null }
+      const e = espera({ devuelta: true, conCambio: true, ultimaDevolucion: SE_DEVOLVIO })
+      expect(paraElla(f, e, a('09:10'))).toEqual({ estado: status, refundedAt: null, salida: SU_CLASE })
+    },
+  )
+
   it('lo ya cerrado conserva la hora en que se cerró', () => {
     const f = { ...pedido('COMPLETED'), refundedAt: CERRADO }
     expect(paraElla(f, undefined, a('08:00'))).toEqual({ estado: 'COMPLETED', refundedAt: CERRADO })

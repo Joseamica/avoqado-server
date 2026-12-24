@@ -1,11 +1,13 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus, PaymentStatus } from '@prisma/client'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
+import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
+import { PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
 import { turnoAbiertoDeLaCaja } from '@/services/shared/turnoDeCaja'
 import { cajaDeLaPeticion } from '@/services/shared/cajaDelAparato'
 import type { TxConReintento } from '@/utils/serializableRetry'
 import { creditosDeLaReserva, NOTA_PAGADA_CON_PAQUETE, productIdsDeLaReserva, tramosPorCreditos } from './loYaPagadoDeLaReserva'
-import { reservaTraeAnticipoPorAplicar, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
+import { marcaDeLoReservado, reservaTraeAnticipoPorAplicar, whereCuentaNoAnuladaPorElDeshacer } from './reservationPrepaymentPredicates'
 import { resolveReservationPrepaymentTenderInTx } from './reservationPrepaymentTender'
 
 /** Statuses that do NOT count as "the reservation already has an order". Mirrors the partial unique index. */
@@ -66,7 +68,7 @@ export async function tomarReservaDeHoy(
 
 /** hz:ca62cbc2:D1 · La misma reserva de hoy, sólo leída: para decir en qué cuenta está cuando la venta ya falló. */
 export async function leerReservaDeHoy(
-  tx: Prisma.TransactionClient,
+  tx: Pick<Prisma.TransactionClient, 'reservation'>,
   { reservationId, venueId }: { reservationId: string; venueId: string },
 ): Promise<string> {
   let id = reservationId
@@ -96,19 +98,7 @@ export async function cuentaUnidaDeLaLlegada(
     select: { mergedIntoOrderId: true },
   })
   if (!unida?.mergedIntoOrderId) return null
-  let id = unida.mergedIntoOrderId
-  // ponytail: tope de 10 uniones encadenadas (en la vida real son 1 o 2); más allá se trata como destino perdido.
-  for (let salto = 0; salto < 10; salto++) {
-    const fila = await tx.order.findFirst({
-      where: { id, venueId },
-      select: { id: true, orderNumber: true, status: true, paymentStatus: true, mergedIntoOrderId: true },
-    })
-    if (!fila) return { destino: null }
-    if (!fila.mergedIntoOrderId)
-      return { destino: { id: fila.id, orderNumber: fila.orderNumber, status: fila.status, paymentStatus: fila.paymentStatus } }
-    id = fila.mergedIntoOrderId
-  }
-  return { destino: null }
+  return { destino: await cuentaDondeQuedo(tx, venueId, unida.mergedIntoOrderId) }
 }
 
 /** hz:e1c9f36f:D3 · La cuenta viva de la llegada: la suya o, si se juntó con otra, la que la recibió (null si ninguna sigue viva). */
@@ -123,6 +113,48 @@ export async function cuentaVivaDeLaLlegada(
     select: { id: true },
   })
   return propia?.id ?? null
+}
+
+/** La cuenta de una cita que todavía debe. `isTableOrder`: está en una mesa y se cobra ahí. */
+export interface CuentaSinCobrar {
+  id: string
+  orderNumber: string
+  amountDueCents: number
+  isTableOrder: boolean
+}
+
+/**
+ * hz:97e5caff:D1 · La cuenta de la cita, si sigue sin cobrar, con lo que falta (el mismo saldo que «Cuentas» del POS y la terminal);
+ * null si no tiene, ya se pagó, se reembolsó o se canceló. Sólo informa: nunca frena «Completar».
+ */
+export async function cuentaSinCobrarDeLaReserva(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<CuentaSinCobrar | null> {
+  const id = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
+  if (!id) return null
+  const cuenta = await tx.order.findFirst({
+    where: { id, venueId },
+    select: {
+      id: true,
+      orderNumber: true,
+      status: true,
+      paymentStatus: true,
+      subtotal: true,
+      discountAmount: true,
+      serviceChargeAmount: true,
+      taxAmount: true,
+      contratoDePrecio: true,
+      thirdPartyCashDue: true,
+      cashTipDue: true,
+      tableId: true,
+      payments: { where: { status: 'COMPLETED' }, select: { ...PAGO_PARA_SALDO_SELECT, thirdPartyCashAmount: true } },
+    },
+  })
+  if (!cuenta || cuenta.status === 'COMPLETED' || cuenta.paymentStatus === 'PAID' || cuenta.paymentStatus === 'REFUNDED') return null
+  const amountDueCents = saldoPorCobrar(cuenta, cuenta.payments).times(100).round().toNumber()
+  if (amountDueCents <= 0) return null
+  return { id: cuenta.id, orderNumber: cuenta.orderNumber, amountDueCents, isTableOrder: cuenta.tableId != null }
 }
 
 /** hz:e1c9f36f:D3 · Código del 409 de una venta ligada a una cita cuya cuenta ya se juntó con otra. */
@@ -219,7 +251,7 @@ export async function createOrderFromReservation(
   // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior y no frena la de la vigente.
   if (
     input.noReabrirAnulada &&
-    (await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer(venueId) }, select: { id: true } }))
+    (await tx.order.findFirst({ where: { reservationId, venueId, ...whereCuentaNoAnuladaPorElDeshacer }, select: { id: true } }))
   )
     return null
 
@@ -448,6 +480,7 @@ export async function createOrderFromReservation(
     const item = await tx.orderItem.create({
       data: {
         orderId: created.id,
+        externalId: marcaDeLoReservado(reservationId, i),
         productId: line.productId,
         productName: line.productName,
         productSku: line.productSku,

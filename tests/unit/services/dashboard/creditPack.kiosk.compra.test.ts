@@ -17,7 +17,11 @@ jest.mock('stripe', () =>
 import { prismaMock } from '../../../__helpers__/setup'
 
 // El candado de ventas por sucursal (hz:ddfcd1d0:D5) no es el objeto de esta suite: se prueba en cedisSinVentas.guardias.test.ts.
-jest.mock('@/services/venueSalesGuard', () => ({ __esModule: true, assertVenueSalesEnabled: jest.fn() }))
+jest.mock('@/services/venueSalesGuard', () => ({
+  __esModule: true,
+  assertVenueSalesEnabled: jest.fn(),
+  assertVenueTakesOnlinePayments: jest.fn(),
+}))
 jest.mock('@/utils/serializableRetry', () => ({
   withSerializableRetry: jest.fn((fn: any) => fn(prismaMock)),
   withDeadlockRetry: jest.fn((fn: any) => fn(prismaMock)),
@@ -283,9 +287,15 @@ describe('fulfillPurchase · foto del recibo (código r1 #16 y r2 #16)', () => {
       select: {
         id: true,
         name: true,
+        type: true,
         active: true,
         deletedAt: true,
-        _count: { select: { creditPackItems: { where: { creditPackId: PACK.id } } } },
+        _count: {
+          select: {
+            creditPackItems: { where: { creditPackId: PACK.id } },
+            alsoInCreditPackItems: { where: { creditPackItem: { creditPackId: PACK.id } } },
+          },
+        },
       },
       take: 1,
     })
@@ -300,6 +310,25 @@ describe('fulfillPurchase · foto del recibo (código r1 #16 y r2 #16)', () => {
     expect(sendEmail).toHaveBeenCalledWith('mama@x.mx', expect.objectContaining({ timeZone: 'America/Tijuana' }))
   })
 
+  // hz:05efe1a4:D2: «Empieza en tu primera …» con la palabra de lo que trae el paquete; un renglón para varias cuenta todas.
+  it.each([
+    ['puras clases', 'CLASS', [], 'clase'],
+    ['puras citas', 'APPOINTMENTS_SERVICE', [], 'cita'],
+    ['una cita que también sirve para una clase', 'APPOINTMENTS_SERVICE', [{ productId: 'yoga' }], 'clase o cita'],
+  ])('el correo de %s', async (_caso, type, alsoCovers, reserva) => {
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+    prismaMock.creditPack.findFirst.mockResolvedValue({ ...PACK, items: [{ ...PACK.items[0], alsoCovers }] } as any)
+    prismaMock.product.findMany.mockResolvedValue([
+      { id: 'prod-1', name: 'Uno', type },
+      { id: 'yoga', name: 'Yoga', type: 'CLASS' },
+    ] as any)
+
+    await fulfillPurchase(SESSION, 'acct_1')
+
+    expect(sendEmail).toHaveBeenCalledWith('mama@x.mx', expect.objectContaining({ reserva }))
+  })
+
   it('🔴 guarda al entregar el nombre del paquete y de cada clase tal como se vendieron', async () => {
     mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
     prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
@@ -311,6 +340,40 @@ describe('fulfillPurchase · foto del recibo (código r1 #16 y r2 #16)', () => {
         receiptSnapshot: { packName: 'Paquete 20', items: [{ name: 'Clase de yoga', qty: 20, unlimited: false }] },
       }),
     })
+  })
+
+  // hz:cf6cbc51:D5: el renglón para varias clases las nombra a todas y dice «clases» sólo si todas lo son; el de una sale como siempre.
+  it.each([
+    ['vinyasa', 8, false, 'Hatha, Vinyasa o Yin', 'clases', '8 clases para usar en Hatha, Vinyasa o Yin'],
+    ['vinyasa', 1, false, 'Hatha, Vinyasa o Yin', 'clases', '1 clase para usar en Hatha, Vinyasa o Yin'],
+    ['masaje', 8, false, 'Hatha, Masaje o Yin', 'créditos', '8 créditos para usar en Hatha, Masaje o Yin'],
+    ['masaje', 1, false, 'Hatha, Masaje o Yin', 'créditos', '1 crédito para usar en Hatha, Masaje o Yin'],
+    ['vinyasa', 99_999, true, 'Hatha, Vinyasa o Yin', 'clases', 'Ilimitado en Hatha, Vinyasa o Yin'],
+  ])('recibo y correo nombran todas: yin, hatha y %s · %i · Ilimitado %s', async (otra, qty, unlimited, name, unidad, linea) => {
+    const compartido = {
+      id: 'item-s',
+      productId: 'yin',
+      quantity: qty,
+      unlimited,
+      alsoCovers: [{ productId: otra }, { productId: 'hatha' }],
+    }
+    const enElNegocio = [
+      ...['Yin', 'Vinyasa', 'Hatha'].map(n => ({ id: n.toLowerCase(), name: n, type: 'CLASS' })),
+      { id: 'masaje', name: 'Masaje', type: 'APPOINTMENTS_SERVICE' },
+      { id: 'prod-1', name: 'Clase de yoga', type: 'CLASS' },
+    ]
+    mockStripeCheckoutRetrieve.mockResolvedValue(sesionPagada({ source: 'kiosk', customerId: HIJA, customerPhone: '+525512345678' }))
+    prismaMock.customer.findFirst.mockResolvedValue({ id: HIJA, firstName: 'Ana' } as any)
+    prismaMock.creditPack.findFirst.mockResolvedValue({ ...PACK, items: [compartido, ...PACK.items] } as any)
+    prismaMock.product.findMany.mockImplementation((async ({ where }: any) => enElNegocio.filter(p => where.id.in.includes(p.id))) as any)
+
+    await fulfillPurchase(SESSION, 'acct_1')
+
+    expect(prismaMock.creditPackPurchase.create.mock.calls[0][0].data.receiptSnapshot.items).toEqual([
+      { name, qty, unlimited, unidad },
+      { name: 'Clase de yoga', qty: 20, unlimited: false },
+    ])
+    expect(sendEmail.mock.calls[0][1].itemLines).toEqual([linea, '20 sesiones de Clase de yoga'])
   })
 })
 
@@ -329,7 +392,7 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3 + correcci
     creditPack: { name: 'Paquete 20', currency: 'MXN' },
     venue: { name: 'Un negocio', timezone: 'America/Tijuana' },
     customer: { firstName: 'Ana' },
-    itemBalances: [{ originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga' } }],
+    itemBalances: [{ originalQuantity: 20, unlimited: false, product: { name: 'Clase de yoga', type: 'CLASS' } }],
     ...extra,
   })
   const sesion = (extra: Record<string, unknown> = {}, metadata: Record<string, string> = {}) => ({
@@ -371,6 +434,7 @@ describe('getKioskPurchaseForPhone (página del celular, contrato §3 + correcci
         amountPaidCents: 125000,
         currency: 'MXN',
         expiresAt: null,
+        productTypes: ['CLASS'],
         purchasedAt: hace(5).toISOString(),
         venueName: 'Un negocio',
         timeZone: 'America/Tijuana',

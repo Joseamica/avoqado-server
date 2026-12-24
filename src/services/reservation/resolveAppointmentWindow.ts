@@ -8,7 +8,7 @@ import {
   type ResolvedModifierRow,
 } from '@/services/reservation/resolveModifierSelections'
 
-const MAX_BOOKED_PRODUCTS = 20
+export const MAX_BOOKED_PRODUCTS = 20
 const MAX_FINAL_DURATION_MIN = 1_440
 const BASE_WINDOW_TOLERANCE_MS = 60_000
 /** Tope del buffer post-servicio. Cuatro horas ya es un turno completo. */

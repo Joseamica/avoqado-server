@@ -162,7 +162,7 @@
     {
       "id": "accion:nav:\"reservations/{reservationId}\"/hacer-check-in",
       "tipo": "accion",
-      "nombre": "Check-in",
+      "nombre": "Marcar llegada",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailScreen.kt:211",
       "quienLaVe": "Quien abre la reserva, con reservations:update (app/src/main/java/com/avoqado/pos/reservations/presentation/detail/ReservationDetailUiState.kt:40; la app lee los permisos reservations:* de la sesión (app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:12-22)) y según el estado.",
       "paginas": ["windows/reservas/atender-una-cita"]
@@ -336,7 +336,7 @@
       "nombre": "Separar en otra cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2437",
       "quienLaVe": "Quien ve Mesas: rol WAITER, CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canAccessPOS, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:55-56), aparato en modo Restaurante (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:38) y plan TABLE_SERVICE (Pro) (app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143). Quien abre la mesa, cuando se puede separar (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2438); confirma con «Separar (N)» (:3536).",
-      "paginas": []
+      "paginas": ["windows/mesas/separar-en-otra-cuenta"]
     },
     {
       "id": "accion:nav:\"table-order\"/fusionar-cuentas",
@@ -876,7 +876,7 @@
       "nombre": "Canjear",
       "origen": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt:119",
       "quienLaVe": "Quien ve Cobrar con un cliente elegido que tiene «Membresías» (app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt:81); los créditos se leen sólo con el permiso creditPacks:read (RoleManager.canReadCreditPacks, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:390; app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt:103).",
-      "paginas": []
+      "paginas": ["windows/clientes/canjear-credito"]
     },
     {
       "id": "accion:nav:MainTab.CHECKOUT.route/agregar-paquete-de-clases",
@@ -1737,7 +1737,7 @@
       "nombre": "Canjear",
       "origen": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt:179",
       "quienLaVe": "En la ficha de un cliente con «Membresías» activas; confirma en «Canjear crédito» (app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt:137, :141). Los créditos se leen con creditPacks:read (app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt:103).",
-      "paginas": []
+      "paginas": ["windows/clientes/canjear-credito"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ajustar-sellos",
@@ -1793,7 +1793,7 @@
       "nombre": "Cerrar caja",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:173",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), con el turno abierto (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:1080); pide «Conteo real ($)» (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CloseDrawerSheet.kt:134).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte", "windows/caja/ventas-por-categoria-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/imprimir-corte",
@@ -1801,7 +1801,7 @@
       "nombre": "Imprimir corte",
       "origen": "app/src/main/java/com/avoqado/pos/cashdrawer/presentation/DailyReportView.kt:465",
       "quienLaVe": "En «Caja» (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:699): rol CASHIER, MANAGER, ADMIN, OWNER o SUPERADMIN (RoleManager.canManageCashDrawer, app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt:328; app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:695) y la entrada no se escondió en «Personalizar menú» (PreferenciasDelMenu.visible, app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:270), en el reporte del turno (app/src/main/java/com/avoqado/pos/cashdrawer/presentation/CashDrawerScreen.kt:135). En Windows imprime por las impresoras de Windows (desktop/pos/src/main/kotlin/com/avoqado/pos/escritorio/impresion/ImpresorasDeWindows.kt).",
-      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte"]
+      "paginas": ["windows/caja/abrir-y-cerrar-caja", "windows/caja/faltante-o-sobrante-del-corte", "windows/caja/llego-despues-del-corte", "windows/caja/ventas-por-categoria-del-corte"]
     },
     {
       "id": "accion:nav:MainTab.MORE.route/ver-corte-de-un-turno-cerrado",

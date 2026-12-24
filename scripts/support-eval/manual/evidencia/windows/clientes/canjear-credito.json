@@ -1,0 +1,279 @@
+{
+  "pagina": "windows/clientes/canjear-credito",
+  "sourceRepo": "avoqado-android",
+  "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3",
+  "version": "2.25.83 + rama fix/hz16b4e757-d3-creditos-una-vez y hz:cf6cbc51:D5 en el SERVIDOR (sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/navigation/MainTab.kt",
+      "linea": 57,
+      "cita": "label = \"Más\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
+      "linea": 706,
+      "cita": "label = \"Clientes\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomersScreen.kt",
+      "linea": 360,
+      "cita": "onClick = { selectedCustomer = customer },"
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 634,
+      "cita": "text = customerName ?: \"Agregar cliente\","
+    },
+    {
+      "paso": 1,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
+      "linea": 214,
+      "cita": "CartCreditsCard(customerId = customerId)"
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 76,
+      "cita": "text = \"Membresías\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 256,
+      "cita": "text = \"Canjear\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt",
+      "linea": 111,
+      "cita": "text = \"Membresías\","
+    },
+    {
+      "paso": 2,
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt",
+      "linea": 153,
+      "cita": "text = \"Canjear\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 203,
+      "cita": "title = \"Canjear crédito\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 208,
+      "cita": "else -> \"Se descontará 1 de ${item.productName}. Esta acción no se puede deshacer.\""
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 213,
+      "cita": "text = \"Canjear\","
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt",
+      "linea": 262,
+      "cita": "if (r == ResultadoDeCanje.Hecho) onHecho()"
+    },
+    {
+      "paso": 3,
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 207,
+      "cita": "item.unlimited -> \"Se registrará 1 uso del Ilimitado de ${item.productName}. Esta acción no se puede deshacer.\""
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "creditPacks:read",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2132
+    },
+    {
+      "permiso": "creditPacks:read",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 550
+    },
+    {
+      "permiso": "creditPacks:redeem",
+      "archivo": "avoqado-server/src/routes/mobile.routes.ts",
+      "linea": 2151
+    },
+    {
+      "permiso": "creditPacks:redeem",
+      "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
+      "linea": 224
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "«Sin conexión: para canjear necesitas internet.»: su texto",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt",
+      "linea": 272
+    },
+    {
+      "afirmacion": "No se descontó nada: la petición nunca salió del aparato",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
+      "linea": 1279
+    },
+    {
+      "afirmacion": "«No supimos si quedó…»: su texto, con «no se descuenta otra vez»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsViewModel.kt",
+      "linea": 271
+    },
+    {
+      "afirmacion": "Canjear otra vez en la misma ventana va con la misma llave: el SERVIDOR no descuenta dos veces",
+      "archivo": "app/src/main/java/com/avoqado/pos/articles/data/ArticlesRepository.kt",
+      "linea": 1277
+    },
+    {
+      "afirmacion": "Si la ventana ya se cerró: entrar otra vez a la ficha vuelve a pedir el saldo al SERVIDOR (igual en la 2.25.58 y en la 2.25.84)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 68
+    },
+    {
+      "afirmacion": "En versiones anteriores la ventana se cierra al tocar «Canjear» y si falla no lo dice ni vuelve a pedir el saldo (etiqueta v2.25.84-154; tampoco manda llave, así que el SERVIDOR no pregunta «¿Es otro?»)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 158
+    },
+    {
+      "afirmacion": "Si era el último crédito, el SERVIDOR ya no manda ese servicio: no sale en «Membresías»",
+      "archivo": "avoqado-server/src/services/mobile/creditPack.mobile.service.ts",
+      "linea": 370
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: «Clientes» se puede esconder en «Personalizar menú»",
+      "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
+      "linea": 212
+    },
+    {
+      "ruta": "Problema: «Canjear» en gris sin permiso, sin créditos o con otro canje en camino (ficha)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 141
+    },
+    {
+      "ruta": "Problema: lo mismo en el carrito",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt",
+      "linea": 134
+    },
+    {
+      "ruta": "Problema: sin permiso para ver las membresías",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 50
+    },
+    {
+      "ruta": "Problema: «Sin paquetes activos»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 103
+    },
+    {
+      "ruta": "Problema: «¿Es otro?» sale en lugar de la ventana (hz:16b4e757:D3)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 184
+    },
+    {
+      "ruta": "Problema: «Sí, canjear otro»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 190
+    },
+    {
+      "ruta": "Problema: «No, ya quedó»",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 194
+    },
+    {
+      "ruta": "Problema: quién, cuántos y a qué hora lo escribe el SERVIDOR",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 208
+    },
+    {
+      "ruta": "Problema: «Fue en otro de sus paquetes.»",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 214
+    },
+    {
+      "ruta": "Problema: cuántos quedan",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 249
+    },
+    {
+      "ruta": "Problema: las últimas 12 horas",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 83
+    },
+    {
+      "ruta": "Problema: «Su reserva de … de hoy … ya descontó 1.»",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 213
+    },
+    {
+      "ruta": "Problema: «Antes ya se habían descontado … más.»",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 209
+    },
+    {
+      "ruta": "Problema: el panel también corrige el último crédito mientras no haya vencido",
+      "archivo": "avoqado-web-dashboard/src/pages/CreditPacks/CreditPackPurchases.tsx",
+      "linea": 282
+    },
+    {
+      "ruta": "Problema: un paquete para varias clases sale en un solo renglón, en la ficha (hz:cf6cbc51:D5)",
+      "archivo": "app/src/main/java/com/avoqado/pos/customers/presentation/CustomerCreditsSection.kt",
+      "linea": 130
+    },
+    {
+      "ruta": "Problema: lo mismo en el carrito",
+      "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartCreditsCard.kt",
+      "linea": 122
+    },
+    {
+      "ruta": "Problema: el nombre con todas sus clases lo manda el SERVIDOR",
+      "archivo": "avoqado-server/src/services/mobile/creditPack.mobile.service.ts",
+      "linea": 387
+    },
+    {
+      "ruta": "Problema: el renglón dice «Hatha o Yin»",
+      "archivo": "avoqado-server/src/services/credits/coberturaDelSaldo.ts",
+      "linea": 70
+    },
+    {
+      "ruta": "Problema: canjear gasta de ese total, sea para la clase que sea",
+      "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
+      "linea": 877
+    }
+  ],
+  "aparato": {
+    "estado": "PROBADO",
+    "aparato": "POS de WINDOWS en el escritorio del Alien (Windows 11, 1920×1080), manejado por el agente de la puerta",
+    "version": "código 6dd5d3fcc (rama fix/hz16b4e757-d3-creditos-una-vez; de ahí a 3084d8d1a sólo cambia una prueba), contra el SERVIDOR a6a9bc893 con la base aislada av-db-25-d3creditos, por un proxy que pierde, cuelga o demora la respuesta o contesta en su lugar",
+    "apkSha256": "7e53a75863926ed4bd000fc780dd5d5c45a6211a223c710f614aeaa5bbc76f23",
+    "fecha": "2026-12-22",
+    "fotos": [
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w01-normal.jpg",
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w02-duda.jpg",
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w04-pregunta.jpg",
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w05-si.jpg",
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w08-colgado.jpg",
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w09-tras-cerrar.jpg",
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w10-carrito.jpg",
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w11-sin-conexion.jpg",
+      "docs/audit/2026-12-21-canje-de-creditos-una-vez/full-testing/capturas/w12-termina.jpg"
+    ],
+    "filasCreadas": ["CreditTransaction REDEEM (uno por toque) sobre los saldos de prueba FTD3, en la base aislada"],
+    "nota": "15 casos en carrito y ficha, con mouse y con Enter. «Sin conexión: para canjear necesitas internet.» se vio en la CPAD y no aquí: apagar el WiFi de esa PC corta su control; con el SERVIDOR cortado salió «No supimos si quedó…», porque el envío sí salió. El renglón de un paquete para varias clases (hz:cf6cbc51:D5) se comprobó en el código, no en el aparato."
+  },
+  "codex": {
+    "lote": 4,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

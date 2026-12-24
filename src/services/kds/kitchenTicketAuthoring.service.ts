@@ -9,19 +9,24 @@
 import { createHash, randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import logger from '../../config/logger'
+import { getContext } from '../../observability/executionContext'
 import prisma from '../../utils/prismaClient'
+import { utcTs } from '../../utils/sqlDates'
 import { lockExistingOrderForPayment, ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
 import { toKdsModifierLabels } from './kdsModifierLabels'
-import { estacionesDelNegocio } from './kitchenDisplayStations'
+import { cocinaEnPantalla, estacionesDelNegocio } from './kitchenDisplayStations'
 import { nombreEnCocina } from './nombreEnCocina'
 import { origenDeLaDiferencia, planKitchenTickets, type KitchenLine } from './kitchenTicketPlanning'
-import { initialPreparation, parsePreparation, PREPARATION_VERSION, recalculoDeComanda } from './kitchenPreparation'
+import { horaPorPieza, initialPreparation, parsePreparation, PREPARATION_VERSION, recalculoDeComanda } from './kitchenPreparation'
 import { ConflictError } from '../../errors/AppError'
 import { parseServiceCourseSnapshot } from '../service-courses/serviceCourseContract'
+import { marcaCreible } from '../shared/horaRealDelAparato'
+import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredicates'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
+import { seCocinaConElPrimerPago } from '../shared/porCobrar'
 import { FOLIO_CERRADO, cobradoATiempoEnTx } from '../shared/cuentaCancelada'
 import { retenidaHastaLlegada } from '../online-ordering/alLlegar/visibilidad'
-import { esperaSuHora, esperasDeSalida, notaDeSalida } from '../online-ordering/salida/tocaPreparar'
+import { esperasDeSalida, notaDeSalida } from '../online-ordering/salida/tocaPreparar'
 
 export type KitchenTrigger = 'PAID' | 'ROUND' | 'LEGACY_POST' | 'SWEEP'
 export type KitchenMarkAction = 'BUMP' | 'FALLBACK_PRINTED'
@@ -43,6 +48,9 @@ export async function authorKitchenTickets(params: {
 }): Promise<{ ticketIds: string[] }> {
   const { venueId, orderId, trigger } = params
   const startedAt = new Date()
+  // Antes de cualquier `await`: a veces nadie espera este armado y el siguiente intento de la cola estrena el suyo. Sólo el de un cobro:
+  // lo de una ronda ya trae su hora en cada renglón, y lo que aquí no la traiga es de otro aparato.
+  const cobradoEn = trigger === 'PAID' ? getContext()?.toque?.hora : null
 
   const { routing, screens, sinComanda } = await estacionesDelNegocio(venueId)
   const preparationLine = await prisma.orderItem.findFirst({
@@ -71,6 +79,15 @@ export async function authorKitchenTickets(params: {
       status: true,
       originSystem: true,
       deliveryChannelLinkId: true,
+      reservationId: true,
+      payLater: true,
+      // Los mismos que cuentan en `PAGO_DE_LA_VENTA` (`stockCountBase.ts`).
+      payments: {
+        where: { status: { in: ['COMPLETED', 'REFUNDED'] }, amount: { gt: 0 } },
+        select: { clientCreatedAt: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+        take: 2,
+      },
     },
   })
   if (!order) return { ticketIds: [] }
@@ -87,6 +104,11 @@ export async function authorKitchenTickets(params: {
     await limpiarMarca(venueId, orderId, startedAt)
     return { ticketIds: [] }
   }
+  const hadDisplay = await cocinaEnPantalla(venueId)
+  // Si su armado falló y la arma otro pago, su hora sigue siendo la del primero. Con un solo pago no se mira: trae la hora del toque o, si la
+  // rescata el barrido, la de su marca (cuándo llegó al servidor); la que guarda el pago es la del reloj del aparato, que puede ir corrido.
+  const enPartes = seCocinaConElPrimerPago(order) && order.payments.length === 2
+  const primerPago = enPartes ? (order.payments[0].clientCreatedAt ?? order.payments[0].createdAt) : null
 
   const ticketIds = await prisma.$transaction(async tx => {
     const venue = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Venue" WHERE id=${venueId} FOR KEY SHARE`
@@ -100,6 +122,8 @@ export async function authorKitchenTickets(params: {
     const vigente = await tx.order.findFirst({
       where: { id: orderId, venueId },
       select: {
+        table: { select: { number: true } },
+        kitchenPendingAt: true,
         status: true,
         loyaltySaleAt: true,
         onlineOrder: {
@@ -124,16 +148,14 @@ export async function authorKitchenTickets(params: {
     if (!vigente || vigente.status === 'CANCELLED' || vigente.status === 'DELETED') return [] as string[]
     // D661 (Task 5): con la devolución reservada («Devolviendo…») o hecha («Devuelto») no se arma comanda NUEVA; la marca se limpia con
     // la guarda de siempre. Si la devolución falla, la transacción que retira la reserva vuelve a dejar la marca y la cocina retoma.
-    // Shake al salir (hz:a5bfc2b4:D1): uno de salida todavía sin soltar tampoco, aunque ya se haya pagado: lo suelta «aceptar», a su hora.
-    // Ni el que se cerró antes de su hora: si un cobro tardío lo salda, también lo suelta «aceptar».
+    // Shake al salir (hz:a5bfc2b4:D1): uno de salida todavía sin soltar tampoco, aunque ya se haya pagado y ya toque: lo suelta «aceptar».
+    // Ni el que se cerró sin soltarse: si un cobro tardío lo salda, también lo suelta «aceptar».
     // hz:be9ff982:D1: ni NINGÚN `AWAITING_ARRIVAL`, sea de salida o pagado con tarjeta al llegar, aunque alguien haya puesto la marca. Ni el
     // pagado que nunca llegó y el dueño cerró con «Ya se entregó» (`retenidaHastaLlegada`).
     const oo = vigente.onlineOrder
     const sinSoltar =
       oo?.status === 'AWAITING_ARRIVAL' ||
-      (!!oo?.salidaDeReservaId &&
-        (oo.status === 'PENDING_ACCEPTANCE' ||
-          (FOLIO_CERRADO.includes(oo.status) && (await esperaSuHora(tx, { ...oo, venueId, orderId }, startedAt)))))
+      (!!oo?.salidaDeReservaId && !oo.arrivedAt && (oo.status === 'PENDING_ACCEPTANCE' || FOLIO_CERRADO.includes(oo.status)))
     if (oo?.refundRequestedAt || oo?.refundedAt || sinSoltar || retenidaHastaLlegada(oo)) {
       await tx.order.updateMany({
         where: { id: orderId, venueId, kitchenPendingAt: { lte: startedAt } },
@@ -191,6 +213,7 @@ export async function authorKitchenTickets(params: {
           notes: true,
           externalId: true,
           sentToKitchenAt: true,
+          sentAt: true,
           createdAt: true,
           serviceCourse: true,
           orderPromotionId: true,
@@ -256,12 +279,15 @@ export async function authorKitchenTickets(params: {
         notes: r.notes,
         externalId: r.externalId,
         sentToKitchenAt: r.sentToKitchenAt,
+        sentAt: r.sentAt,
         createdAt: r.createdAt,
         serviceCourse: r.serviceCourse,
         orderPromotionId: r.orderPromotionId,
       }))
 
-      const soloSinEnviar = trigger === 'PAID' || trigger === 'LEGACY_POST'
+      // hz:nube0000:na59c6c6: en la cuenta de una cita el sello dice «va en papel» (`esperaAlCobroEnLaCita`): ni el barrido lo repite.
+      const deCita = esCuentaDeUnaLlegada(order)
+      const soloSinEnviar = deCita || trigger === 'PAID' || trigger === 'LEGACY_POST'
       const entrada = {
         order: { id: order.id, externalId: order.externalId, tableId: order.tableId },
         lines,
@@ -277,6 +303,7 @@ export async function authorKitchenTickets(params: {
       // El pago no arma rondas ya enviadas, pero si una se quedó sin comanda (su gancho falló) la marca se queda:
       // sin ella el barrido ya no la ve nunca (Codex 3.6).
       rondaSinComanda ||=
+        !deCita &&
         soloSinEnviar &&
         planKitchenTickets({ ...entrada, soloSinEnviar: false }).some(p => p.lines.some(l => l.sentToKitchenAt && !sentUnits.has(l.id)))
 
@@ -286,6 +313,15 @@ export async function authorKitchenTickets(params: {
         )
           ? PREPARATION_VERSION
           : 0
+        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro: el primero, si se pagó en partes y
+        // nada había salido (lo que sale después de la primera comanda se agregó después). A lo sumado a un renglón que ya tenía comanda no le
+        // toca ninguna de las dos: las cantidades sólo se suben en línea.
+        const [l] = plan.lines
+        const alLlegar = vigente.kitchenPendingAt ?? startedAt
+        const alCobrar = cobradoEn ?? alLlegar
+        const sentAt = sentUnits.has(l.id)
+          ? alLlegar
+          : (l.sentAt ?? l.sentToKitchenAt ?? (primerPago && !sentUnits.size && primerPago < alCobrar ? primerPago : alCobrar))
         const cabecera = {
           venueId,
           stationId: plan.stationId,
@@ -293,18 +329,38 @@ export async function authorKitchenTickets(params: {
           orderNumber: order.orderNumber,
           orderType: order.type,
           preparationVersion,
+          sentAt,
+          tableNumber: vigente.table?.number ?? null,
+          hadDisplay,
         }
         // 🔴 hz:dcc49fe5:D1 · Codex r4 B10/B13 y r5: una comanda que YA existía (de un armado anterior o de una marca que llegó antes)
         // nunca recibe platillos nuevos. Pudo terminarse o salir en papel, y una marca (LISTO sin red, «salió en papel») la cierra sin
         // este candado y sin decir qué cubría: lo agregado quedaría escondido. Lo de este armado sale en una comanda nueva y visible
         // (el folio de su diferencia), aunque repita algo que la marca ya cubría («en duda, manda»). Así es cada envío en Square.
         let kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: plan.sourceKey }, creadas)
+        let lista: Date | null = null
         if (!creadas.has(kdsOrderId)) {
-          const folioNuevo = `${origenDeLaDiferencia(order, startedAt)}:${plan.stationId ?? 'none'}`
-          kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey: folioNuevo }, creadas)
+          // La que no tiene platillos la dejó una marca que subió antes que esta venta (hz:nube0000:na45839e): el historial ya sabe a qué hora
+          // quedó lista o salió en papel; se lee antes de quitarla. Con platillos no se sabe si cubría lo nuevo. En mostrador todo comparte
+          // folio: lo que se agrega después no hereda una hora anterior a la suya (`marcaCreible`).
+          const marca = await tx.kdsOrder.findFirst({
+            where: { id: kdsOrderId, venueId, items: { none: {} } },
+            select: { completedAt: true, paperAt: true },
+          })
+          if (!preparationVersion) lista = marcaCreible(marca?.completedAt, sentAt)
+          const paperAt = marcaCreible(marca?.paperAt, sentAt)
+          // hz:74e85c6b:D2: salvo la cabecera VACÍA que dejó un «salió en papel» que llegó antes que su venta, si ésta se prepara por
+          // producto: ahí la marca ya no esconde nada (sólo toca `preparationVersion: 0`) y la pantalla ya tiene la comanda por el WiFi
+          // del local. Se quita y la comanda nace con SU folio; con otro, la cocina la veía dos veces y perdía lo que ya había marcado.
+          const { count: vacia } = preparationVersion
+            ? await tx.kdsOrder.deleteMany({ where: { id: kdsOrderId, venueId, status: 'NEW', items: { none: {} } } })
+            : { count: 0 }
+          const sourceKey = vacia ? plan.sourceKey : `${origenDeLaDiferencia(order, startedAt)}:${plan.stationId ?? 'none'}`
+          kdsOrderId = await cabeceraPorFolio(tx, { ...cabecera, sourceKey, paperAt }, creadas)
           // Sólo si ese folio ya existía de otro armado en el mismo milisegundo: se revierte todo y el barrido reintenta con otro sello.
           if (!creadas.has(kdsOrderId)) throw new ConflictError('La comanda nueva ya existía.', 'KDS_FOLIO_CONFLICT')
         }
+        const alNacer = (l: KitchenLine) => initialPreparation(l.quantity, parseServiceCourseSnapshot(l.serviceCourse)?.kind ?? 'IMMEDIATE')
         await tx.kdsOrderItem.createMany({
           data: plan.lines.map((l, i) => ({
             kdsOrderId,
@@ -318,9 +374,10 @@ export async function authorKitchenTickets(params: {
             externalLineId: l.externalId,
             serviceCourse: l.serviceCourse == null ? Prisma.DbNull : (l.serviceCourse as Prisma.InputJsonValue),
             orderPromotionId: l.orderPromotionId ?? null,
-            preparation: preparationVersion
-              ? (initialPreparation(l.quantity, parseServiceCourseSnapshot(l.serviceCourse)?.kind ?? 'IMMEDIATE') as Prisma.InputJsonValue)
-              : Prisma.DbNull,
+            preparation: preparationVersion ? (alNacer(l) as Prisma.InputJsonValue) : Prisma.DbNull,
+            // Lo que no nace retenido está suelto desde que entró.
+            releasedTimes: preparationVersion ? horaPorPieza(sentAt, l.quantity - alNacer(l).HELD) : [],
+            readyTimes: lista ? horaPorPieza(lista, l.quantity) : [],
           })),
         })
         ids.add(kdsOrderId)
@@ -369,7 +426,7 @@ export async function armarComandasTrasCommit(venueId: string, orderId: string, 
 /**
  * Una marca que llega sin red: la pantalla marcó LISTO, o la caja imprimió la comanda en papel de respaldo.
  * Funciona ANTES o DESPUÉS de que el servidor arme la comanda: si no existe, deja la cabecera con el folio y la
- * marca; el armado le pondrá sus platillos después sin tocar la marca.
+ * marca. Esa cabecera nunca recibe platillos: el armado los manda en otra comanda, que hereda la hora.
  */
 export async function markKitchenTicket(a: {
   venueId: string
@@ -391,6 +448,9 @@ export async function markKitchenTicket(a: {
         orderNumber: a.label?.trim().slice(0, 40) || '—',
         orderType: 'DINE_IN',
         status: 'NEW',
+        // Con su hora desde que nace: la venta se puede armar antes de las sentencias de abajo.
+        completedAt: a.action === 'BUMP' ? a.at : undefined,
+        paperAt: a.action === 'FALLBACK_PRINTED' ? a.at : undefined,
       },
     ],
     skipDuplicates: true,
@@ -408,6 +468,10 @@ export async function markKitchenTicket(a: {
     where: { venueId: a.venueId, sourceKey: a.sourceKey, preparationVersion: 0, status: 'NEW', fallbackPrintedAt: null },
     data: { fallbackPrintedAt: a.at },
   })
+  // Y siempre, también con tiempos, para el historial (hz:nube0000:na45839e). SQL crudo: no mueve `updatedAt`, el último cambio para el
+  // archivo de la madrugada; una marca que sube tarde dejaría la comanda otro día en la pantalla.
+  await prisma.$executeRaw`UPDATE "KdsOrder" SET "paperAt" = ${utcTs(a.at)}
+    WHERE "venueId" = ${a.venueId} AND "sourceKey" = ${a.sourceKey} AND "paperAt" IS NULL`
 }
 
 async function cabeceraPorFolio(
@@ -420,6 +484,10 @@ async function cabeceraPorFolio(
     orderNumber: string
     orderType: string
     preparationVersion: number
+    sentAt: Date
+    tableNumber: string | null
+    hadDisplay: boolean
+    paperAt?: Date | null
   },
   creadas: Set<string>,
 ): Promise<string> {
@@ -434,6 +502,10 @@ async function cabeceraPorFolio(
         orderType: a.orderType,
         status: 'NEW',
         preparationVersion: a.preparationVersion,
+        sentAt: a.sentAt,
+        tableNumber: a.tableNumber,
+        hadDisplay: a.hadDisplay,
+        paperAt: a.paperAt,
       },
     ],
     skipDuplicates: true,
@@ -505,6 +577,37 @@ export async function apartarActorDeLaAnulacion(
 }
 
 /**
+ * Saca de la cocina las comandas de una venta cancelada y las deja en `KdsCancelledOrder`, que sólo lee el historial (hz:nube0000:na45839e).
+ * Es una sola sentencia para que, si la cocina la marca en ese momento, cancelar y marcar se esperen y la comanda quede en un solo lugar,
+ * con sus productos como estaban. Del cliente no se guarda nada. `soloPendientes`: sin tiempos y sin terminar. Devuelve lo que sacó.
+ */
+export async function archivarComandasCanceladas(
+  tx: Prisma.TransactionClient,
+  { venueId, orderId, soloPendientes }: { venueId: string; orderId: string; soloPendientes: boolean },
+): Promise<{ kdsOrderIds: string[]; kdsOrderItemIds: string[] }> {
+  const canceladas = await tx.$queryRaw<Array<{ id: string; items: Array<{ id: string }> }>>`
+    WITH borradas AS (
+      DELETE FROM "KdsOrder"
+       WHERE "venueId" = ${venueId} AND "orderId" = ${orderId}
+         AND (NOT ${soloPendientes} OR (status <> 'COMPLETED' AND "preparationVersion" = 0))
+      RETURNING *
+    )
+    INSERT INTO "KdsCancelledOrder" (id, "venueId", "orderId", "orderNumber", "orderType", "sourceKey", "sentAt", "completedAt", "cancelledAt",
+                                     "printStationId", "stationName", "tableNumber", "hadDisplay", items)
+    SELECT b.id, b."venueId", b."orderId", b."orderNumber", b."orderType", b."sourceKey", b."sentAt",
+           -- La ruta de siempre la regresa de «Listo» sin borrarle la hora.
+           CASE WHEN b.status = 'COMPLETED' THEN b."completedAt" END, NOW() AT TIME ZONE 'UTC',
+           b."printStationId", b."stationName", b."tableNumber", b."hadDisplay",
+           COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM "KdsOrderItem" i WHERE i."kdsOrderId" = b.id), '[]')
+      FROM borradas b
+    RETURNING id, items`
+  return {
+    kdsOrderIds: canceladas.map(k => k.id).sort(),
+    kdsOrderItemIds: canceladas.flatMap(k => k.items.map(i => i.id)).sort(),
+  }
+}
+
+/**
  * Anular la cuenta retira de la pantalla de cocina sus comandas NO terminadas: antes la cocina seguía viendo como
  * pendiente una cuenta que ya no existe (Codex 3.6). Toma el candado del armado, así que va AL INICIO de la transacción
  * de la anulación (mismo orden que el armado: candado de comandas → orden). NO va en la fusión de cuentas: ahí los
@@ -521,40 +624,12 @@ export async function retirarComandasDeVentaAnulada(
   // (anular, «Anular todo») los vuelve a pedir sin esperar.
   for (const id of (await cuentasDeSusComandas(tx, venueId, orderId)).sort()) await tomarCandadoDeComandas(tx, id)
   // D25: antes de retirar, cada platillo pendiente queda con la cuenta donde vive hoy su renglón (dividir y unir no lo mueven).
-  const kdsOrderIds: string[] = await ponerComandasConSuCuenta(tx, venueId, orderId),
-    kdsOrderItemIds: string[] = []
-  const pendientes = { venueId, orderId, status: { not: 'COMPLETED' as const }, preparationVersion: 0 }
-  let cursor: string | undefined
-  for (;;) {
-    const page = await tx.kdsOrder.findMany({
-      where: pendientes,
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take: 100,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    })
-    kdsOrderIds.push(...page.map(row => row.id))
-    if (page.length < 100) break
-    cursor = page[page.length - 1].id
-  }
-  cursor = undefined
-  for (;;) {
-    const page: { id: string }[] = await tx.kdsOrderItem.findMany({
-      where: { kdsOrder: pendientes },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take: 100,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    })
-    kdsOrderItemIds.push(...page.map(row => row.id))
-    if (page.length < 100) break
-    cursor = page[page.length - 1].id
-  }
-  await tx.kdsOrderItem.deleteMany({ where: { kdsOrder: pendientes } })
-  await tx.kdsOrder.deleteMany({ where: pendientes })
+  const kdsOrderIds = await ponerComandasConSuCuenta(tx, venueId, orderId)
+  const { kdsOrderIds: canceladas, kdsOrderItemIds } = await archivarComandasCanceladas(tx, { venueId, orderId, soloPendientes: true })
+  kdsOrderIds.push(...canceladas)
   // New tickets remain a durable history. Cancelling the sale only cancels work still outstanding.
   const tracked = { venueId, orderId, preparationVersion: PREPARATION_VERSION, status: { not: 'COMPLETED' as const } }
-  cursor = undefined
+  let cursor: string | undefined
   for (;;) {
     const page: Pick<Prisma.KdsOrderItemGetPayload<{}>, 'id' | 'kdsOrderId' | 'quantity' | 'preparation' | 'preparationRevision'>[] =
       await tx.kdsOrderItem.findMany({
@@ -799,8 +874,8 @@ export async function cuentasDeSusComandas(tx: Prisma.TransactionClient, venueId
  *
  * Pone bajo su cuenta cada fila pendiente que toca a `orderId`: la de una comanda de `orderId` cuyo renglón vive en OTRA cuenta viva
  * pasa a esa cuenta, y la de un renglón de `orderId` que está en la comanda de otra pasa a `orderId`. Lo último que queda de una
- * comanda se la lleva entera (mismo folio, mismo lugar en la pantalla); lo demás sale en un folio nuevo (`order:<cuenta>:de:<comanda>:<n>`)
- * con la estación, el estado y la hora de la original. Una fila sin renglón, o de un renglón de una cuenta anulada, se queda. Lo
+ * comanda se la lleva entera (mismo folio, mismo lugar en la pantalla); lo demás sale en un folio nuevo (`order:<cuenta>:de:<primera>:<n>`)
+ * con la estación, el estado, la mesa y las horas de la original. Una fila sin renglón, o de un renglón de una cuenta anulada, se queda. Lo
  * terminado no se toca. Una «LISTO» sin red sobre el folio original no alcanza a lo que salió en uno nuevo: vuelve a verse pendiente
  * (en duda, manda).
  *
@@ -859,6 +934,13 @@ export async function ponerComandasConSuCuenta(tx: Prisma.TransactionClient, ven
         createdAt: true,
         // D17 (Codex r4 C2): la parte que se muda a un folio nuevo conserva cuándo la cocina la terminó (no estrena «Recientes»).
         kitchenDoneAt: true,
+        // Y lo que guarda el historial (hz:nube0000:na45839e).
+        sentAt: true,
+        tableNumber: true,
+        hadDisplay: true,
+        stationName: true,
+        paperAt: true,
+        sourceKey: true,
         _count: { select: { items: true } },
       },
       take: porComanda.size,
@@ -879,9 +961,11 @@ export async function ponerComandasConSuCuenta(tx: Prisma.TransactionClient, ven
           })
           movidasAqui = cambio.count ? ids.length : 0
         } else {
-          // Folio nuevo en cada movimiento (Codex r1 #2): reusar uno viejo podía caer en la comanda de otra cuenta anulada.
-          const { _count, id, ...igual } = c
-          const sourceKey = `order:${dueno}:de:${id}:${randomUUID().slice(0, 8)}`
+          // Folio nuevo en cada movimiento (Codex r1 #2): reusar uno viejo podía caer en la comanda de otra cuenta anulada. Nombra a la
+          // primera comanda aunque ésta ya sea una parte: para el historial son un solo envío.
+          const { _count, id, sourceKey: folio, ...igual } = c
+          const primera = folio?.split(':de:')[1]?.split(':')[0] || id
+          const sourceKey = `order:${dueno}:de:${primera}:${randomUUID().slice(0, 8)}`
           destino = (
             await tx.kdsOrder.create({ data: { ...igual, venueId, sourceKey, orderId: dueno, orderNumber }, select: { id: true } })
           ).id

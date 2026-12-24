@@ -10,6 +10,8 @@ import prisma from '@/utils/prismaClient'
 import { openShift } from '@/controllers/tpv/shift.tpv.controller'
 import { checkPermission } from '@/middlewares/checkPermission.middleware'
 import { abrirTurnoDeCaja } from '@/services/shared/turnoDeCaja'
+import { abrioLaCajaQuienPuede } from '@/services/tpv/firmaDeAutor.service'
+import { firmarAutorTpv } from '@/security'
 
 const database = new URL(process.env.TEST_DATABASE_URL ?? '')
 if (!['localhost', '127.0.0.1'].includes(database.hostname) || !/^\/avoqado_[a-z0-9]+_test_/.test(database.pathname)) {
@@ -31,7 +33,7 @@ app.post(
     }
     next()
   },
-  checkPermission('tpv-shifts:create'),
+  checkPermission('tpv-shifts:create', { loHizoQuienPuede: abrioLaCajaQuienPuede }),
   openShift,
 )
 app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
@@ -174,6 +176,40 @@ describe('TPV durable opening — real Postgres and HTTP boundary', () => {
     expect(replay.status).toBe(201)
     expect(replay.body.data).toMatchObject({ id: r.body.data.id, staffId: quien, reintento: true })
     expect(await counts(n.venueId)).toEqual({ shifts: 1, drawers: 1, events: 1, operations: 1 })
+  })
+
+  // hz:14c40593:D7 — la abrió la mesera sin red y, al volver, está adentro Cocina, que no puede abrir caja.
+  it('offline opening delivered by a session that cannot open a drawer: accepted only with the signature of who opened it', async () => {
+    const n = await fixture()
+    const persona = async (firstName: string, role: StaffRole) => {
+      const staff = await prisma.staff.create({ data: { firstName, lastName: 'Prueba', email: `${cuid()}@staff.test`, active: true } })
+      await prisma.staffVenue.create({ data: { venueId: n.venueId, staffId: staff.id, role } })
+      return staff.id
+    }
+    const mesera = await persona('Mesera', StaffRole.WAITER)
+    const cocina = await persona('Cocina', StaffRole.KITCHEN)
+    const firmaDeAutor = firmarAutorTpv({ staffId: mesera, venueId: n.venueId, terminalSerialNumber: n.serial })
+    const apertura = body(n, { staffId: mesera })
+    const sube = (extra: object) => open({ ...n, staffId: cocina }, { ...apertura, ...extra })
+
+    expect((await sube({})).status).toBe(403)
+    const deOtra = firmarAutorTpv({ staffId: n.staffId, venueId: n.venueId, terminalSerialNumber: n.serial })
+    expect((await sube({ firmaDeAutor: deOtra })).status).toBe(403)
+    expect(await counts(n.venueId)).toEqual({ shifts: 0, drawers: 0, events: 0, operations: 0 })
+
+    const r = await sube({ firmaDeAutor })
+    expect(r.status).toBe(201)
+    expect(r.body.data).toMatchObject({ staffId: mesera, openingDisposition: 'OWN', localId: n.operationId })
+    const durable = await prisma.tpvShiftOperation.findFirstOrThrow({ where: { id: n.operationId, venueId: n.venueId } })
+    expect(durable.actorStaffId).toBe(cocina)
+    expect(JSON.stringify(durable.requestJson)).not.toContain(firmaDeAutor)
+    // Se perdió la respuesta: la misma llave contesta lo mismo, sin otra caja.
+    expect((await sube({ firmaDeAutor })).body.data).toMatchObject({ id: r.body.data.id, reintento: true })
+    expect(await counts(n.venueId)).toEqual({ shifts: 1, drawers: 1, events: 1, operations: 1 })
+
+    await prisma.staffVenue.updateMany({ where: { staffId: mesera, venueId: n.venueId }, data: { active: false } })
+    const b = cuid()
+    expect((await sube({ firmaDeAutor, operationId: b, localId: b })).status).toBe(403)
   })
 
   it('changed money or another authenticated terminal cannot reuse an operation', async () => {

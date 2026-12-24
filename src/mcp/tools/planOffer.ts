@@ -215,7 +215,7 @@ function planesEnPesos(definition: CualquierDefinicion) {
 }
 
 const COMO_SE_CUENTA =
-  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad de un plan hoy en alguna sucursal (pagan.porPlan dice cuántos por plan, también los planes nuevos; un prepago por transferencia cuenta, una cortesía no; con varios planes pagados en sus sucursales cuenta el de rango más alto); una pausa de retención o un cobro rechazado que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
+  'Cuenta a quienes se registraron mientras regía cada versión y dónde están HOY, con las reglas del CRM. Pagan = cobra mensualidad de un plan hoy en alguna sucursal (pagan.porPlan dice cuántos por plan, también los planes nuevos; un prepago por transferencia cuenta, una cortesía no; con varios planes pagados en sus sucursales cuenta el de rango más alto); una pausa de retención o un cobro fallido que no se ha pagado van aparte. No dice por qué se fue quien ya no tiene plan. Una versión pasada que no se pudo leer sale con su oferta vacía (null) y sus conteos.'
 
 const planVistoEnPesos = (p: PlanVisto) => ({
   nombre: p.displayName,
@@ -287,6 +287,7 @@ function estadoEnPesos(estado: EstadoDeLaOferta) {
     // A7: lo que acepta publish_plan_offer para planes libres (centavos sin IVA) y la liga de cada plan oculto, por su id.
     ...(estado.vigente.entradaV2 ? { entradaV2: estado.vigente.entradaV2 } : {}),
     ...(estado.vigente.ligasDeOcultos ? { ligasDeOcultos: estado.vigente.ligasDeOcultos } : {}),
+    ...(estado.vigente.ligasDelAlta ? { ligasDelAlta: estado.vigente.ligasDelAlta } : {}),
     reparto: estado.vigente.reparto,
     funcionesEditables: estado.funcionesEditables,
     funcionesEditablesListas: estado.funcionesEditablesListas,
@@ -311,7 +312,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'get_plan_offer',
-    'Lee la oferta de los planes: por plan, nombre, si está en venta, si la prueba pide tarjeta, días de prueba y precio mensual y anual sin y con IVA, en pesos MXN, y las funciones que trae (código y nombre). Trae la revisión vigente (hay que pasarla al publicar), la entrada con la forma que acepta publish_plan_offer (esa sí en centavos sin IVA), la versión pendiente con su motivo si una publicación quedó a medias, el estado del interruptor con lo que le falta para prenderse y el renombre pendiente en Stripe y las funciones que el editor puede mover (funcionesEditables). Con planes libres trae también entradaV2 (todos los planes, la forma que acepta publish_plan_offer, en centavos sin IVA) y la liga de cada plan oculto (ligasDeOcultos). Sólo lectura. Sólo para Avoqado.',
+    'Lee la oferta de los planes: por plan, nombre, si está en venta, si la prueba pide tarjeta, días de prueba y precio mensual y anual sin y con IVA, en pesos MXN, y las funciones que trae (código y nombre). Trae la revisión vigente (hay que pasarla al publicar), la entrada con la forma que acepta publish_plan_offer (esa sí en centavos sin IVA), la versión pendiente con su motivo si una publicación quedó a medias, el estado del interruptor con lo que le falta para prenderse y el renombre pendiente en Stripe y las funciones que el editor puede mover (funcionesEditables). Con planes libres trae también entradaV2 (todos los planes, la forma que acepta publish_plan_offer, en centavos sin IVA) y la liga de cada plan oculto (ligasDeOcultos; ligasDelAlta es la dirección completa para compartir). Sólo lectura. Sólo para Avoqado.',
     {},
     async () => {
       if (!scope.isSuperAdmin) return forbidden()
@@ -321,7 +322,7 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
 
   server.tool(
     'plan_offer_versions',
-    'Las versiones publicadas de la oferta de los planes, 10 por página (la 1 trae las más nuevas): cuándo rigió cada una, quién la publicó, lo que ofrecía (por plan: nombre, si estaba en venta, si la prueba pedía tarjeta, días de prueba y mensual sin y con IVA, en pesos MXN) y, de quienes se registraron mientras regía, cuántos están hoy en prueba, pagan Pro o Premium, en pausa, con un cobro rechazado, se quedaron en el alta, y cuántos pagan de cada 100. La primera versión cuenta sólo sus últimos 30 días. Sólo lectura. Sólo para Avoqado.',
+    'Las versiones publicadas de la oferta de los planes, 10 por página (la 1 trae las más nuevas): cuándo rigió cada una, quién la publicó, lo que ofrecía (por plan: nombre, si estaba en venta, si la prueba pedía tarjeta, días de prueba y mensual sin y con IVA, en pesos MXN) y, de quienes se registraron mientras regía, cuántos están hoy en prueba, pagan Pro o Premium, en pausa, con un cobro fallido, se quedaron en el alta, y cuántos pagan de cada 100. La primera versión cuenta sólo sus últimos 30 días. Sólo lectura. Sólo para Avoqado.',
     { page: z.number().int().min(1).max(100_000).optional().describe('Página de 10 versiones; la 1 (default) trae las más nuevas') },
     async ({ page }) => {
       if (!scope.isSuperAdmin) return forbidden()
@@ -404,6 +405,8 @@ export function registerPlanOfferTools(server: McpServer, scope: McpScope): void
               preciosNuevosEnStripe: vista.preciosNuevos,
               bloqueos: enPesos(vista.bloqueos),
               negociosQueConservanSuPrecio: vista.conservanSuPrecio,
+              // B4: con contratos nuevos cuyo plan no se pudo confirmar; pueden faltar en la cuenta de arriba.
+              ...(vista.negociosPorConfirmar ? { negociosPorConfirmar: vista.negociosPorConfirmar } : {}),
               ...(vista.funciones ? { funciones: vista.funciones } : {}),
               ...(vista.listasQueSeRecompilan ? { listasQueSeRecompilan: vista.listasQueSeRecompilan } : {}),
               ...(avisoDeRevision ? { aviso: avisoDeRevision, revisionVigente: estado.revision } : {}),

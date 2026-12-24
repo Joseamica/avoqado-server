@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/equipo/invitar-persona",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83",
+  "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1263,
+      "linea": 1268,
       "cita": "title: t('rh:menu.title', { defaultValue: 'RH' }),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 697,
+      "linea": 702,
       "cita": "title: t('rh:menu.people', { defaultValue: 'Personas' }),"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 925,
+      "linea": 960,
       "cita": "{t('header.inviteButton')}"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 640,
+      "linea": 641,
       "cita": "<Label htmlFor=\"firstName\">{t('invite.firstNameLabel')} *</Label>"
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 646,
+      "linea": 647,
       "cita": "<Label htmlFor=\"lastName\">{t('invite.lastNameLabel')} *</Label>"
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 654,
+      "linea": 655,
       "cita": "<Label>{t('invite.roleLabel')} *</Label>"
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 752,
+      "linea": 753,
       "cita": "<Label htmlFor=\"pin\">{t('invite.una.pinLabel')}</Label>"
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 768,
+      "linea": 769,
       "cita": "<Label htmlFor=\"email\">{t('invite.una.emailLabel')}</Label>"
     },
     {
@@ -133,7 +133,7 @@
     {
       "paso": 5,
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 794,
+      "linea": 795,
       "cita": "<p className=\"text-sm\">{t('invite.una.ambos')}</p>"
     },
     {
@@ -183,17 +183,17 @@
     {
       "permiso": "teams:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 571
+      "linea": 573
     },
     {
       "permiso": "teams:invite",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 903
+      "linea": 953
     },
     {
       "permiso": "teams:invite",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 8180
+      "linea": 8416
     }
   ],
   "plan": [],
@@ -202,12 +202,12 @@
     {
       "ruta": "Antes: el menú se llama RH (antes Equipo)",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1259
+      "linea": 1264
     },
     {
       "ruta": "Problema: con el tope, Agregar al equipo abre el aviso",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 907
+      "linea": 957
     },
     {
       "ruta": "Problema: título del aviso",
@@ -220,19 +220,34 @@
       "linea": 136
     },
     {
+      "ruta": "Problema: si la llena es otra sucursal, el SERVIDOR dice cuál",
+      "archivo": "avoqado-server/src/services/access/seatCap.service.ts",
+      "linea": 144
+    },
+    {
+      "ruta": "Problema: con PIN a todas, entra sucursal por sucursal y lo ya hecho no se deshace",
+      "archivo": "avoqado-server/src/services/dashboard/team.dashboard.service.ts",
+      "linea": 763
+    },
+    {
+      "ruta": "Problema: el panel enseña el mensaje del SERVIDOR en el aviso",
+      "archivo": "src/pages/Team/Teams.tsx",
+      "linea": 975
+    },
+    {
       "ruta": "Problema: el SERVIDOR contesta éxito aunque el correo no salga (emailSent)",
       "archivo": "avoqado-server/src/services/dashboard/team.dashboard.service.ts",
-      "linea": 813
+      "linea": 958
     },
     {
       "ruta": "Problema: el envío devuelve false si falla",
       "archivo": "avoqado-server/src/services/email.service.ts",
-      "linea": 637
+      "linea": 700
     },
     {
       "ruta": "Problema: el panel muestra éxito sin mirar emailSent",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 438
+      "linea": 439
     },
     {
       "ruta": "Problema: texto Invitación enviada",
@@ -242,17 +257,17 @@
     {
       "ruta": "Problema: invitación pendiente ofrece reenviar",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 488
+      "linea": 489
     },
     {
       "ruta": "Problema: el SERVIDOR dice pending invitation",
       "archivo": "avoqado-server/src/services/dashboard/team.dashboard.service.ts",
-      "linea": 566
+      "linea": 674
     },
     {
       "ruta": "Problema: el error trae la razón del SERVIDOR",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 474
+      "linea": 475
     },
     {
       "ruta": "Problema: texto por omisión",
@@ -267,7 +282,7 @@
     {
       "ruta": "Problema: con correo, «Pedirle PIN al aceptar» pide crear el PIN al aceptar",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 828
+      "linea": 829
     },
     {
       "ruta": "Problema: texto Pedirle PIN al aceptar",
@@ -287,37 +302,37 @@
     {
       "ruta": "Problema: la cuenta nueva ve el PIN como opcional al aceptar",
       "archivo": "src/pages/InviteAccept.tsx",
-      "linea": 704
+      "linea": 732
     },
     {
       "ruta": "Problema: después se pone con Editar",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 737
+      "linea": 772
     },
     {
       "ruta": "Problema: texto Editar",
       "archivo": "src/locales/es/team.json",
-      "linea": 166
+      "linea": 203
     },
     {
       "ruta": "Problema: al aceptar, el PIN nuevo se escribe sólo en la sucursal de la invitación",
       "archivo": "avoqado-server/src/services/invitation.service.ts",
-      "linea": 465
+      "linea": 571
     },
     {
       "ruta": "Problema: en las otras sucursales nace sin PIN",
       "archivo": "avoqado-server/src/services/invitation.service.ts",
-      "linea": 502
+      "linea": 571
     },
     {
       "ruta": "Problema: al reinvitar, sólo la asignación activa conserva su PIN; la inactiva (baja o suspendida por el plan) vuelve sin PIN",
       "archivo": "avoqado-server/src/services/invitation.service.ts",
-      "linea": 464
+      "linea": 534
     },
     {
       "ruta": "Problema: el resumen con correo dice qué pasa con los PINs que ya tenía",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 852
+      "linea": 853
     },
     {
       "ruta": "Problema: texto de los PINs que ya tenía",
@@ -332,12 +347,12 @@
     {
       "ruta": "Problema: Propietario y «todos» sólo para el dueño de la organización",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 240
+      "linea": 241
     },
     {
       "ruta": "Problema: el aviso sale en el formulario",
       "archivo": "src/pages/Team/components/InviteTeamMemberForm.tsx",
-      "linea": 678
+      "linea": 679
     }
   ],
   "aparato": {

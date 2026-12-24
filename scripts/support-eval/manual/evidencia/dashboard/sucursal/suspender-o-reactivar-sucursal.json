@@ -1,0 +1,176 @@
+{
+  "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc",
+  "version": "sin publicar; sale con el PR de hz:627e2d60:D8 a develop",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/settings.json",
+      "linea": 15,
+      "cita": "\"venueInfo\": \"Información de la sucursal\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 722,
+      "cita": "\"title\": \"Zona de Peligro\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 727,
+      "cita": "\"suspendButton\": \"Suspender sucursal\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
+      "linea": 1456,
+      "cita": "onClick={() => setShowSuspendDialog(true)}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 793,
+      "cita": "\"active\": \"Tu plan está pagado hasta el {{date}}"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
+      "linea": 803,
+      "cita": "<SuspendedPlanNote venueId={venueId} />"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 735,
+      "cita": "\"reasonLabel\": \"Motivo de la suspensión\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 734,
+      "cita": "\"reasonPlaceholder\": \"Razón de la suspensión (mínimo 10 caracteres)\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
+      "linea": 822,
+      "cita": "onClick={() => suspendVenue.mutate(suspendReason)}"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 801,
+      "cita": "\"title\": \"Sucursal suspendida\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 809,
+      "cita": "\"reactivate\": \"Reactivar sucursal\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/dashboard.tsx",
+      "linea": 314,
+      "cita": "/reactivate`)"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "venues:manage",
+      "archivo": "src/pages/Venue/Edit/BasicInfo.tsx",
+      "linea": 175
+    },
+    {
+      "permiso": "venues:manage",
+      "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
+      "linea": 2116
+    }
+  ],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Antes: el plan no se renueva y se conserva lo pagado",
+      "archivo": "src/locales/es/venue.json",
+      "linea": 796
+    },
+    {
+      "ruta": "Problema: ya cancelado",
+      "archivo": "src/locales/es/venue.json",
+      "linea": 795
+    },
+    {
+      "ruta": "Problema: pago pendiente o sin fecha",
+      "archivo": "src/locales/es/venue.json",
+      "linea": 796
+    },
+    {
+      "ruta": "Problema: el panel abre la última que usaste",
+      "archivo": "src/context/AuthContext.tsx",
+      "linea": 364
+    },
+    {
+      "ruta": "Problema: seleccionar otra sucursal",
+      "archivo": "src/dashboard.tsx",
+      "linea": 358
+    },
+    {
+      "ruta": "Antes: las ligas, el cobro en su página y los paquetes en línea dejan de cobrar y vuelven al reactivar",
+      "archivo": "avoqado-server/src/services/venueSalesGuard.ts",
+      "linea": 48
+    },
+    {
+      "ruta": "Problema: lo que ve el cliente al abrir la liga",
+      "archivo": "avoqado-server/src/services/venueSalesGuard.ts",
+      "linea": 37
+    },
+    {
+      "ruta": "Problema: una liga ya pagada sigue enseñando su pago",
+      "archivo": "avoqado-server/src/services/dashboard/paymentLink.service.ts",
+      "linea": 1696
+    },
+    {
+      "ruta": "Problema: un pago ya empezado termina y se registra",
+      "archivo": "avoqado-server/src/services/dashboard/paymentLink.service.ts",
+      "linea": 2815
+    },
+    {
+      "ruta": "Problema: no se pudo reactivar",
+      "archivo": "src/locales/es/venue.json",
+      "linea": 799
+    },
+    {
+      "ruta": "Problema: suspendida por el administrador, sin botón",
+      "archivo": "src/dashboard.tsx",
+      "linea": 346
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3091 (SERVIDOR fix/suspender-detiene-renovacion, copia de la base local, Stripe de prueba)",
+    "fecha": "2026-12-22",
+    "fotos": [
+      "docs/audit/2026-12-22-suspender-sucursal-y-cobro-del-plan/fotos/03-ventana-con-fecha.png",
+      "docs/audit/2026-12-22-suspender-sucursal-y-cobro-del-plan/fotos/06-entra-suspendida.png",
+      "docs/audit/2026-12-22-suspender-sucursal-y-cobro-del-plan/fotos/07-reactivar-falla.png",
+      "docs/audit/2026-12-22-suspender-sucursal-y-cobro-del-plan/fotos/10-selector.png",
+      "docs/audit/2026-12-22-suspender-sucursal-y-cobro-del-plan/fotos/14-otra-sucursal.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Con el dueño de una y de dos sucursales: suspender, salir, entrar con contraseña, reactivar con falla y reactivar bien; en Stripe, en pausa y otra vez renovándose."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

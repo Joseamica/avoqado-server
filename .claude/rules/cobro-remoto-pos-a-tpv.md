@@ -23,9 +23,13 @@ probar en hardware, con los tres lados leídos (servidor, terminal, POS).
   cierre no DECIDE, el GET la proyecta EN VUELO (`SENT`, sin `cancelDisposition`), por ESTADO y no por edad (R3-8). Todos los
   sellos que se comparan con esos plazos (`noResponseAt`, `cancelRequestedAt`) son del reloj del SERVIDOR (R3-11); «contestó
   ACTIVE» se decide con el sello guardado `probeActiveAt` contra sí mismo, y el CAS de entrada lo exige igual (R3-9).
+  🔴 **El silencio de un envío sólo habla de ESE envío** (hz:a001a134:D14): el acuse vencido sólo decide si salió por la conexión del
+  último envío registrado y ninguno acusó (un intento abierto cuenta como acuse, y se marca antes de autorizarlo); la pregunta del
+  vigía, sólo si salió por la conexión de ahora.
 - **Aprobado tardío** ⇒ el cierre común reabre a `COMPLETED` con 🚨 y avisa al DUEÑO y a los gerentes (`avisarAprobadoTardio`).
   Su caso en la bandeja de casos de dinero (`cobro-tras-liberar:<solicitud>`, cobro + propina; hz:cf0cb7d8:D1) NO se escribe en esa
   transacción: lo abre el vigilante cada 6 h desde la bitácora `TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW` (`abrirCasosDeAprobadosTardios`).
+  Excepción (hz:310453f8:D2): si la venta era de vales y ya se canceló, el caso nace con el cobro, con esa misma llave (queda uno).
   Si la señal de cobro llega y NO se puede registrar (re-retención: importe distinto, cobro sin ligar, referencia repetida, la
   terminal dice que cobró; o evidencia sin identidad), el caso es el MISMO: misma llave por solicitud y misma categoría, con el
   monto pedido (`abrirCasosDeSenalesSinRegistrar`, hz:7bebcbb5:D1). La llave única de la base deja uno solo por el mismo dinero.

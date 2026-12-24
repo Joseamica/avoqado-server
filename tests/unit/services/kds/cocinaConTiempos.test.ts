@@ -210,6 +210,8 @@ describe('D17 · «Deshacer» de una comanda con tiempos', () => {
     quantity: Object.values(prep).reduce((n: number, v) => n + (typeof v === 'number' ? v : 0), 0),
     preparation: prep,
     preparationRevision: revision,
+    releasedTimes: [],
+    readyTimes: [],
   })
   beforeEach(() => {
     jest.clearAllMocks()
@@ -300,6 +302,16 @@ describe('D17 · «Deshacer» de una comanda con tiempos', () => {
     prismaMock.order.findFirst.mockResolvedValue({ status: 'CANCELLED' })
     await expect(recallPreparationTicket('venue-a', 'ticket-a', null, hecho.toISOString())).rejects.toMatchObject({
       code: 'PREPARATION_ORDER_CANCELLED',
+      message: 'La cuenta fue cancelada. Ya no hay nada que regresar a la cocina.',
+    })
+    // La que se juntó sigue en la otra cuenta: ahí se busca.
+    prismaMock.kdsOrder.findFirst
+      .mockResolvedValueOnce({ orderId: 'order-a' })
+      .mockResolvedValueOnce({ id: 'ticket-a', status: 'READY', kitchenDoneAt: hecho, archivedAt: null })
+    prismaMock.order.findFirst.mockResolvedValue({ status: 'CANCELLED', mergedIntoOrderId: 'order-b' })
+    await expect(recallPreparationTicket('venue-a', 'ticket-a', null, hecho.toISOString())).rejects.toMatchObject({
+      code: 'PREPARATION_ORDER_CANCELLED',
+      message: 'Esta cuenta ya se juntó con otra. Búscala en el plano de mesas y sigue ahí.',
     })
     expect(prismaMock.kdsOrderItem.updateMany).not.toHaveBeenCalled()
   })
@@ -395,6 +407,8 @@ describe('D17 · liberar desde la cocina (permiso al reproducir)', () => {
       quantity: 1,
       preparation: c({ PREPARING: 1 }),
       preparationRevision: 2,
+      releasedTimes: [],
+      readyTimes: [],
       kdsOrder: { id: 'ticket-a', printStationId: null, preparationVersion: 1, kitchenDoneAt: null, archivedAt: null },
     }
     prismaMock.kdsOrderItem.findMany.mockResolvedValue([line])
@@ -427,6 +441,8 @@ describe('D17 · una comanda archivada vuelve sólo si la cocina tiene trabajo n
     quantity: 2,
     preparation,
     preparationRevision: 4,
+    releasedTimes: [],
+    readyTimes: [],
     kdsOrder: ticket,
   })
   beforeEach(() => {
@@ -526,6 +542,8 @@ describe('hz:6ee38407:D2 · «Terminar comanda» sale del tablero, entra a «Rec
     preparation: prep,
     preparationRevision: revision,
     removedAt: null,
+    releasedTimes: [],
+    readyTimes: [],
   })
   beforeEach(() => {
     jest.clearAllMocks()

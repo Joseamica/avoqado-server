@@ -1,8 +1,8 @@
 {
   "pagina": "android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "248d4bbe5df1a8dd23741e29f92993460f671250",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
+  "version": "2.25.85",
   "pasos": [
     {
       "paso": 1,
@@ -67,14 +67,14 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 95,
+      "linea": 97,
       "cita": "const val OBLIGATORIO_CON_ENTREGA = \"Obligatorio con WhatsApp o correo\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaScreen.kt",
       "linea": 68,
-      "cita": "primaryActionText = if (viewModel.bloqueado) TextosDeTarjetas.REINTENTAR else TextosDeTarjetas.cobrar("
+      "cita": "primaryActionText = if (viewModel.reintenta) TextosDeTarjetas.REINTENTAR else TextosDeTarjetas.cobrar("
     },
     {
       "paso": 3,
@@ -115,19 +115,19 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 848,
+      "linea": 884,
       "cita": "Text(com.avoqado.pos.giftcards.domain.TextosDeTarjetas.FILA_COBRO"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 560,
+      "linea": 565,
       "cita": "IdentificarTarjetaSheet(venue, viewModel.ajustesDelSaldo(),"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt",
-      "linea": 570,
+      "linea": 575,
       "cita": "} else MontoConSaldoSheet(tarjeta"
     },
     {
@@ -146,49 +146,49 @@
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
       "linea": 30,
-      "cita": "cents in 1..oferta.montoCents),"
+      "cita": "cents != null && montoValido(cents, oferta)),"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/CobroDeCuentaScreen.kt",
-      "linea": 969,
-      "cita": "AvoqadoFullscreenHeader(title = \"Cuenta abierta\", onNav = { salir() }, showDivider = true)"
+      "linea": 1091,
+      "cita": "AvoqadoDialogCard(title = \"Cuenta abierta\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 162,
+      "linea": 177,
       "cita": "\"Ya pagó ${formatMoneyFromCents(montoCents)} con saldo\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 159,
+      "linea": 174,
       "cita": "fun cobrar(totalCents: Int) = \"Cobrar ${formatMoneyFromCents(totalCents)}\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 167,
+      "linea": 182,
       "cita": "La cuenta sigue abierta con saldo por cobrar. También la encuentras en Más › Cuentas."
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1464,
+      "linea": 1548,
       "cita": "primaryLabel = \"Ver cuenta\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 137,
+      "linea": 149,
       "cita": "La venta quedó pagada. Si falta su ticket o su comanda, reimprímelos en Más › Cuentas."
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/orders/presentation/OrdersScreen.kt",
-      "linea": 1002,
-      "cita": "text = \"Reimprimir comanda\","
+      "linea": 1043,
+      "cita": "else \"Reimprimir comanda\","
     }
   ],
   "permisos": [
@@ -216,6 +216,11 @@
       "permiso": "giftCards:redeem",
       "archivo": "avoqado-server/src/lib/permissions.ts",
       "linea": 1146
+    },
+    {
+      "permiso": "giftCards:sell",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/VenderTarjetaViewModel.kt",
+      "linea": 147
     }
   ],
   "plan": [],
@@ -243,7 +248,12 @@
     {
       "afirmacion": "Si aparece: sin red, Pagar con saldo se apaga",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
-      "linea": 66
+      "linea": 70
+    },
+    {
+      "afirmacion": "El PIN necesita conexión: «Necesitas conexión para pedir autorización»",
+      "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
+      "linea": 276
     }
   ],
   "rutas": [
@@ -265,7 +275,7 @@
     {
       "ruta": "Si aparece «Comprobando el cobro con saldo…» (desenlace incierto)",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/presentation/MontoConSaldoSheet.kt",
-      "linea": 58
+      "linea": 62
     },
     {
       "ruta": "Si aparece «Teléfono» (sólo con la capacidad porTelefono)",
@@ -300,47 +310,79 @@
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo, la venta necesita artículos del catálogo.»: el texto, letra por letra",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
-      "linea": 119
+      "linea": 131
     },
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo…»: «hay cuenta o artículos» = una cuenta ya creada o algún producto del catálogo (un monto tecleado no cuenta)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 4391
+      "linea": 4722
     },
     {
       "ruta": "Si aparece «Para pagar con tarjeta de regalo…»: el motivo sale debajo de la fila «Tarjeta de regalo» apagada",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 850
+      "linea": 886
+    },
+    {
+      "ruta": "Si aparece «Cobro con saldo recuperado» (le sale a quien esté en la sucursal hasta *Entendido*)",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 147
+    },
+    {
+      "ruta": "Si la franja dice «Pide a alguien con permiso de tarjetas de regalo que entre para revisarlo.»: el texto, letra por letra",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 165
+    },
+    {
+      "ruta": "Antes: sin el permiso y con el PIN de gerente apagado, «Vender tarjeta» sale apagado con su motivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/EntradaDeTarjetas.kt",
+      "linea": 40
+    },
+    {
+      "ruta": "Problema: «Esta venta la empezó …: que la retome con su sesión.»",
+      "archivo": "app/src/main/java/com/avoqado/pos/giftcards/domain/TextosDeTarjetas.kt",
+      "linea": 173
+    },
+    {
+      "ruta": "Problema: «La autorización ya no sirve para esta venta de tarjetas de regalo…»",
+      "archivo": "avoqado-server/src/services/mobile/permission-override.mobile.service.ts",
+      "linea": 554
+    },
+    {
+      "ruta": "Problema: «Ese PIN no autoriza «…»»",
+      "archivo": "app/src/main/java/com/avoqado/pos/designsystem/components/ManagerOverrideSheet.kt",
+      "linea": 128
     }
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "Sunmi D3 del laboratorio del Alien (serial D40625BRJ0469)",
-    "version": "2.25.42-dev (70), copia de QA com.avoqado.pos.soportewa compilada en v2.25.42 (843c15ae), contra el segundo SERVIDOR de QA en http://localhost:3005 (copia soporte-whatsapp-20261116, Postgres propio y desechable avoqado_jornada_vuelta2 con el seed, DEMO_MODE, sin .env, llaves GIFT_CARD_* de prueba generadas con openssl)",
-    "apkSha256": "c109312a1a4e02448e2c7ab10a8a2c7a5b57920868f2190b3b969a6ed19e5d34",
-    "fecha": "2026-11-18",
+    "aparato": "SAMSUNG del laboratorio del Alien (Android, por USB)",
+    "version": "2.25.83-dev, copia de QA com.avoqado.pos.p4e3 compilada en 9bb37b69f (rama feat/hz1c2e2347-d7-4e3-tarjetas-de-regalo), contra el SERVIDOR de la misma rama en una copia local de la base",
+    "apkSha256": "988658a73554b926e0ba864bc43428f1d8ef491071da24fe5b6cf3f11bc02f6e",
     "fotos": [
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/1-atajos-tarjeta-de-regalo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/10-teclear-codigo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/11-saldo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/12-pantalla-de-cobro-tarjeta-de-regalo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/13-monto-a-pagar-con-saldo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/14-pagado-con-saldo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/2-vender-tarjeta.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/3-monto-y-entrega.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/4-cobrar-cuenta-de-la-tarjeta.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/5-pantalla-de-cobro.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/6-tarjeta-vendida.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/7-entregar-tarjeta-codigo.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/8-mostrar-qr.png",
-      "docs/audit/2026-11-11-soporte-whatsapp-ampliar/jornada-aparatos/android/tarjetas-de-regalo/vender-y-cobrar-tarjeta-de-regalo/9-consultar-saldo.png"
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-01-cajera-ve-vender.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-02-vender-pide-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-03-pin-de-la-cajera-no-autoriza.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-04-cancelar-pide-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-05-cancelacion-en-curso.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-06-liberar-pide-pin.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-07-liberada.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-08-vender-respuesta-perdida.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-09-cancelar-respuesta-perdida.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-10-liberar-respuesta-perdida.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-11-venta-de-otra-persona.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-12-respuesta-del-pin-perdida.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-13-sin-red.png",
+      "docs/audit/2026-12-20-permisos-4e/recorrido-temprano/4e3-15-cancelar-pasada-la-medianoche.png"
     ],
     "filasCreadas": [
-      "(base desechable, ya apagada) venta ORD-1795044051893: tarjeta •••• 8ZEV de $100 cobrada en efectivo",
-      "(base desechable) venta ORD-1795044585741: tarjeta •••• 5R43 de $100 en efectivo (sin usar)",
-      "(base desechable) venta de $20 (Agua Mineral) pagada con saldo de 8ZEV"
+      "Order giftcard:<llave> por venta, una sola aunque se perdió la respuesta",
+      "PermissionOverride atado tarjetas:vender:<llave>:<centavos>, gastado una vez",
+      "PermissionOverride atado tarjetas:cancelar-venta:<cuenta>:<intento>, gastado una vez",
+      "PermissionOverride atado tarjetas:liberar-cancelacion:<cuenta>:<intento>, gastado una vez",
+      "ActivityLog GIFT_CARD_SALE_CREATED, GIFT_CARD_SALE_CANCEL_STARTED, GIFT_CARD_SALE_CANCEL_RELEASED y GIFT_CARD_CODE_REVEALED con quién autorizó"
     ],
-    "nota": "Vuelta 2, contra el segundo servidor de QA (Avoqado Full del seed, admin@admin.com). *Atajos* → *Tarjeta de regalo* → *Vender tarjeta* → *Otro monto* 100 → «¿Cómo la entregas?» *Entregar al comprador* (también salen *Imprimir*, *WhatsApp*, *Correo*) → *Cobrar $100.00* → pantalla «Tarjetas de regalo» con *Cobrar $100.00* → cobro en efectivo → *Entregar tarjeta de regalo* (•••• 8ZEV, *Mostrar QR* con el código). *Consultar saldo* → *Teclear código* → *Verificar* → «Saldo disponible $100.00». Venta de $20 → en la pantalla del cobro *Tarjeta de regalo* → *Teclear código* → *Verificar* → *Monto a pagar con saldo* (20.00) → *Pagar con saldo* → «Saldo disponible: $80.00». No se probó *Teléfono* (manda WhatsApp) ni *Escanear*."
+    "nota": "Vender, mostrar códigos, cancelar y liberar con el PIN de un gerente; PIN equivocado, respuesta perdida en las tres y en el PIN, otra persona en la tablet, pasada la medianoche y sin WiFi de verdad: docs/audit/2026-12-20-permisos-4e/recorrido-temprano.md",
+    "fecha": "2026-12-22"
   },
   "codex": {
     "lote": 9,
