@@ -26,6 +26,7 @@ import { getAcceptingStatus } from '@/services/online-ordering/presence.service'
 import { quoteCart, toPublicQuote } from '@/services/online-ordering/quote.service'
 import { onlineOrderRequestHash } from '@/services/online-ordering/order.service'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
+import { ESTADO_PUBLICO_SELECT } from '@/services/online-ordering/card/estadoPublico'
 import { cedeLaSimulacion, simularBeneficios } from '@/services/online-ordering/beneficios.service'
 import { decisionDePrecio } from '@/services/online-ordering/order.service'
 import { borradoresNadieWhere, cargoDeNadie, unpaidFoliosWhere } from '@/services/online-ordering/constants'
@@ -241,7 +242,7 @@ describe('createCardOnlineDraft — borrador + sesión de Stripe', () => {
       trackingToken: 'T'.repeat(32),
       status: 'PENDING_ACCEPTANCE',
     })
-    expect(prismaMock.onlineOrder.findUnique).toHaveBeenCalledWith({ where: { id: 'oo1' }, select: { status: true } })
+    expect(prismaMock.onlineOrder.findUnique).toHaveBeenCalledWith({ where: { id: 'oo1' }, select: ESTADO_PUBLICO_SELECT })
   })
 
   it('misma llave con otra solicitud → 409 IDEMPOTENCY_KEY_CONFLICT (final)', async () => {

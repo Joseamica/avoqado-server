@@ -23,7 +23,7 @@ import { decryptGiftCardCode, formatGiftCardCode } from '@/services/giftCards/gi
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
 import { revalidarSesionEnTx } from '@/services/giftCards/giftCardClaim.service'
 import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
-import { OPEN_ONLINE_STATUSES, haciaAfuera } from '@/services/online-ordering/constants'
+import { OPEN_ONLINE_STATUSES } from '@/services/online-ordering/constants'
 import { fromActiveCursor, toActiveCursor } from '@/services/online-ordering/inbox.service'
 import { paraElla } from '@/services/online-ordering/salida/enEspera'
 import { estadoDeHoy, plazosDeSalida, salidaALaVista, type SalidaALaVista } from '@/services/online-ordering/salida/proyeccion'
@@ -32,6 +32,9 @@ import {
   DEVOLUCIONES_PUBLICAS,
   PUBLIC_CARD_STATUS,
   devolucionPublica,
+  estadoPublicoDeAlLlegar,
+  sigueEnEspera,
+  type AlLlegarPublico,
   type DevolucionPublica,
   type PublicCardStatus,
 } from '@/services/online-ordering/card/estadoPublico'
@@ -577,6 +580,8 @@ export interface MiPedido {
   salida?: SalidaALaVista
   /** Ya está pagado y todavía no se prepara, como en el seguimiento: también si la reserva es de otra ficha. */
   enEspera?: true
+  /** hz:be9ff982:D1: se pagó con tarjeta al pedirlo y se prepara cuando ella llegue, como en el seguimiento. Sólo mientras espera. */
+  alLlegar?: AlLlegarPublico
 }
 
 /**
@@ -592,6 +597,7 @@ async function tarjetasDeLaPagina(venueId: string, ids: string[]) {
       id: true,
       orderId: true,
       salidaDeReservaId: true,
+      pickupDeadlineAt: true,
       arrivedAt: true,
       paymentMode: true,
       notPickedUpAt: true,
@@ -641,9 +647,18 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
       const estado = o?.charge ? PUBLIC_CARD_STATUS[o.charge.status] : undefined
       const espera = esperas.get(f.id)
       const suyo = paraElla({ ...f, arrivedAt: o?.arrivedAt ?? null, refundedAt: o?.refundedAt ?? null }, espera, ahora)
+      const publico = estadoPublicoDeAlLlegar(
+        {
+          status: suyo.estado,
+          salidaDeReservaId: o?.salidaDeReservaId ?? null,
+          pickupDeadlineAt: o?.pickupDeadlineAt ?? null,
+          charge: o?.charge ?? null,
+        },
+        ahora,
+      )
       return {
         folio: f.orderNumber,
-        estado: haciaAfuera(suyo.estado),
+        estado: publico.status,
         pagado: esVentaCerrada(f.paymentStatus),
         total: pesos(f.total),
         trackingToken: f.trackingToken,
@@ -657,7 +672,8 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
         ...(suyo.salida && OPEN_ONLINE_STATUSES.includes(suyo.estado) && espera?.hoy?.customerId === customerId
           ? { salida: suyo.salida }
           : {}),
-        ...(suyo.enEspera ? { enEspera: true } : {}),
+        ...(suyo.enEspera && sigueEnEspera(publico.alLlegar, o) ? { enEspera: true } : {}),
+        ...(publico.alLlegar ? { alLlegar: publico.alLlegar } : {}),
       }
     }),
     total: cuenta?.total ?? 0,

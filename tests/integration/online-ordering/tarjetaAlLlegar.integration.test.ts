@@ -10,6 +10,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -31,7 +32,7 @@ import {
 import { ventanaAlLlegar } from '@/services/online-ordering/hours'
 import { listInbox } from '@/services/online-ordering/inbox.service'
 import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
-import { lockAdmission } from '@/services/online-ordering/order.service'
+import { abandonCardPayment, getTrackingByToken, lockAdmission } from '@/services/online-ordering/order.service'
 import { generateOrderNumber } from '@/services/online-ordering/orderNumber'
 import { generateTrackingToken } from '@/services/online-ordering/trackingToken'
 import { emitOnlineOrderUpdated } from '@/services/online-ordering/traySocket'
@@ -46,7 +47,7 @@ import {
 } from '@/services/online-ordering/transitions.service'
 import { buildCreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
-import { HORARIO, TZ, dormir, mundoYaLlego } from './alLlegar.mundo'
+import { HORARIO, TZ, dormir, hastaQue, mundoYaLlego } from './alLlegar.mundo'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
   const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn(), broadcastToUser: jest.fn() }
@@ -77,6 +78,26 @@ jest.mock('@/services/online-ordering/orderNumber', () => {
   const real = jest.requireActual('@/services/online-ordering/orderNumber')
   return { __esModule: true, generateOrderNumber: jest.fn(() => real.generateOrderNumber()) }
 })
+// Lo que pasa justo después de que el seguimiento buscó el pedido por su token y todavía no lo había.
+const mockGancho: { sinPedido: null | (() => Promise<unknown>) } = { sinPedido: null }
+jest.mock('@/utils/baseReiniciada', () => ({
+  ...jest.requireActual('@/utils/baseReiniciada'),
+  extensionBaseReiniciada: {
+    name: 'gancho-sin-pedido',
+    query: {
+      onlineOrder: {
+        findUnique: async ({ args, query }: any) => {
+          const fila = await query(args)
+          const luego = mockGancho.sinPedido
+          if (fila || !args.where.trackingToken || !luego) return fila
+          mockGancho.sinPedido = null
+          await luego()
+          return fila
+        },
+      },
+    },
+  },
+}))
 
 jest.setTimeout(120_000)
 
@@ -97,6 +118,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
   let muereTrasCobrar = false
   /** Stripe no cobra: el banco anula la tarjeta apartada. */
   let rechaza = false
+  let authSpy: jest.SpyInstance
   let captureSpy: jest.SpyInstance
   let voidSpy: jest.SpyInstance
   const espias: jest.SpyInstance[] = []
@@ -132,7 +154,9 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
 
   type Clienta = { id: string; phone: string }
   /** El borrador que deja la tienda con `modalidad: 'AL_LLEGAR'` (o, sin `alLlegar`, la tarjeta de ahora), por su servicio real. */
-  const borrador = async (o: { clienta?: Clienta; now?: Date; deAhora?: boolean; premioId?: string; total?: string } = {}) => {
+  const borrador = async (
+    o: { clienta?: Clienta; now?: Date; deAhora?: boolean; premioId?: string; total?: string; llave?: string } = {},
+  ) => {
     const now = o.now ?? new Date()
     const c = o.clienta ?? (await m.clienta())
     const v = ventanaAlLlegar(HORARIO, now, TZ)!
@@ -140,7 +164,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
       {
         venueId: m.venueId,
         venueSlug: `itest-yallego-tarjeta-${m.RUN}`,
-        idempotencyKey: `alllegar-tarjeta-${m.RUN}-${++seq}-`.padEnd(40, 'x'),
+        idempotencyKey: o.llave ?? `alllegar-tarjeta-${m.RUN}-${++seq}-`.padEnd(40, 'x'),
         items: [{ productId: m.productoP, quantity: 2 }],
         expectedTotal: o.total ?? '200.00',
         ...(o.premioId ? { beneficios: { premioId: o.premioId } } : {}),
@@ -155,7 +179,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
       { assertCanCreate: async () => {} },
     )
     const fila = await prisma.onlineOrderCharge.findUniqueOrThrow({ where: { trackingToken: d.trackingToken } })
-    return { chargeId: fila.id, valeHasta: v.valeHasta }
+    return { chargeId: fila.id, valeHasta: v.valeHasta, tienda: d }
   }
   /** La clienta paga su sesión: Stripe aparta la tarjeta a la hora `autorizado`. */
   const pagar = async (chargeId: string, autorizado = new Date()) => {
@@ -290,8 +314,8 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
       url: `https://checkout.stripe.test/${m.RUN}`,
       expiresAt: x.expiresAt,
     }))
-    const auth = jest.spyOn(p, 'getAuthorization')
-    auth.mockImplementation((async (_m: any, ref: any) => {
+    authSpy = jest.spyOn(p, 'getAuthorization')
+    authSpy.mockImplementation((async (_m: any, ref: any) => {
       if (ref.paymentIntentId) {
         if (muerto) throw murio()
         return leerPi(ref.paymentIntentId)
@@ -301,7 +325,7 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     }) as any)
     captureSpy = jest.spyOn(p, 'capture')
     voidSpy = jest.spyOn(p, 'voidAuthorization')
-    espias.push(sesion, auth, captureSpy, voidSpy)
+    espias.push(sesion, authSpy, captureSpy, voidSpy)
   })
 
   beforeEach(async () => {
@@ -910,6 +934,139 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     await lleno()
     await prisma.onlineOrderCharge.update({ where: { id: a.chargeId }, data: { status: 'CAPTURED' } })
     await expect(borrador({ clienta })).resolves.toMatchObject({ chargeId: expect.any(String) })
+  })
+
+  // ── Lo que lee la clienta mientras tanto ────────────────────────────────────────────────────────────────────────────────────
+
+  /** Los dos caminos de ella que confirman su pago: la página de su pedido, y volver de Stripe con «cancelar». */
+  const CAMINOS: Array<[string, (token: string) => ReturnType<typeof getTrackingByToken>]> = [
+    ['el seguimiento', token => getTrackingByToken(token)],
+    ['volver de Stripe sin pagar', token => abandonCardPayment({ venueId: m.venueId, trackingToken: token })],
+  ]
+  const alLlegarDe = (b: { valeHasta: Date }, pagado: boolean) => ({ pagado, valeHasta: b.valeHasta.toISOString(), vencido: false })
+  /** Stripe ya no deja vencer esa página: se completó. */
+  const paginaCompletada = () => {
+    const vence = jest.spyOn(StripeConnectProvider.prototype, 'expireAuthorizationCheckout')
+    vence.mockRejectedValue(Object.assign(new Error('completed'), { type: 'StripeInvalidRequestError' }))
+    return vence
+  }
+  /** Para que el seguimiento confirme él mismo, el borrador lleva más de 5 s sin moverse. */
+  const quieto = (chargeId: string) => prisma.onlineOrderCharge.update({ where: { id: chargeId }, data: { updatedAt: hace(MIN) } })
+
+  describe.each(CAMINOS)('%s', (_camino, leer) => {
+    let vence: jest.SpyInstance
+    beforeEach(() => {
+      vence = paginaCompletada()
+    })
+    afterEach(() => {
+      mockGancho.sinPedido = null
+      vence.mockRestore()
+    })
+
+    it.each<[string, 'CAPTURED' | 'CAPTURING' | 'AUTHORIZED']>([
+      ['ya cobrado', 'CAPTURED'],
+      ['cobrándose', 'CAPTURING'],
+      ['apartado, de los que abre una caja', 'AUTHORIZED'],
+    ])('🔴 el pago entra entre que busca el pedido y lee el borrador (%s): nunca «no se completó»', async (_caso, queda) => {
+      const deAhora = queda === 'AUTHORIZED'
+      if (deAhora) {
+        await cajaDespierta()
+        await prisma.onlineOrderingSettings.update({ where: { venueId: m.venueId }, data: { hours: Prisma.DbNull } })
+      }
+      const b = await borrador({ deAhora })
+      const { trackingToken } = b.tienda
+      let pi = ''
+      mockGancho.sinPedido = async () => {
+        pi = await pagar(b.chargeId)
+        muerto = queda === 'CAPTURING' // la captura sigue sin contestar
+        await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('CREATED')
+      }
+      const v = await leer(trackingToken)
+      expect(mockGancho.sinPedido).toBeNull() // sí entró a la mitad
+      expect((await cargo(b.chargeId)).status).toBe(queda)
+      const { order } = await pedidoDe(b.chargeId)
+      expect(v).toMatchObject({
+        orderNumber: order.orderNumber,
+        status: deAhora ? 'PENDING_ACCEPTANCE' : 'ACCEPTED',
+        cardStatus: queda === 'CAPTURING' ? 'CONFIRMING' : queda,
+        paid: queda === 'CAPTURED',
+        ...(deAhora ? {} : { canCancel: false, alLlegar: alLlegarDe(b, queda === 'CAPTURED') }),
+      })
+      if (deAhora) expect(v).not.toHaveProperty('alLlegar')
+      if (queda === 'CAPTURED') await cobradoUnaVez({ ...b, pi })
+    })
+
+    it('🔴 Stripe no contesta la captura: ella lee «Confirmando tu pago…» en segundos; al contestar se cobra una sola vez', async () => {
+      const b = await pagado()
+      await quieto(b.chargeId)
+      const deSiempre = captureSpy.getMockImplementation()!
+      let contesta = () => {}
+      const silencio = new Promise<void>(r => (contesta = r))
+      captureSpy.mockImplementationOnce(async (...a: unknown[]) => {
+        await silencio
+        return deSiempre(...a)
+      })
+      try {
+        const desde = Date.now()
+        const v = await leer(b.tienda.trackingToken)
+        expect(Date.now() - desde).toBeLessThan(6_000)
+        expect(v).toMatchObject({
+          status: 'ACCEPTED',
+          cardStatus: 'CONFIRMING',
+          paid: false,
+          canCancel: false,
+          alLlegar: alLlegarDe(b, false),
+        })
+        expect(v).not.toHaveProperty('enEspera')
+        expect((await cargo(b.chargeId)).status).toBe('CAPTURING')
+      } finally {
+        contesta()
+      }
+      await hastaQue(async () => (await cargo(b.chargeId)).status === 'CAPTURED', 10_000)
+      await cobradoUnaVez(b)
+      expect(await leer(b.tienda.trackingToken)).toMatchObject({ cardStatus: 'CAPTURED', paid: true, alLlegar: alLlegarDe(b, true) })
+    }, 30_000)
+
+    it('Stripe no contesta ni si se pagó: sigue esperando el pago; el error que llega después se registra y no tumba nada', async () => {
+      const b = await pagado()
+      await quieto(b.chargeId)
+      let truena = () => {}
+      const silencio = new Promise<never>((_, no) => (truena = () => no(murio())))
+      authSpy.mockImplementationOnce(() => silencio)
+      const avisos = jest.mocked(logger.warn)
+      try {
+        const desde = Date.now()
+        expect(await leer(b.tienda.trackingToken)).toMatchObject({ status: 'AWAITING_PAYMENT', paid: false })
+        expect(Date.now() - desde).toBeLessThan(6_000)
+        avisos.mockClear()
+      } finally {
+        truena()
+      }
+      await hastaQue(async () => avisos.mock.calls.length > 0)
+      expect(avisos.mock.calls[0]).toEqual([expect.stringContaining('sigue esperando'), { chargeId: b.chargeId, error: expect.any(Error) }])
+      expect(await cargo(b.chargeId)).toMatchObject({ status: 'PENDING_AUTH', onlineOrderId: null })
+      await quieto(b.chargeId)
+      expect(await leer(b.tienda.trackingToken)).toMatchObject({ cardStatus: 'CAPTURED', paid: true })
+      await cobradoUnaVez(b)
+    }, 30_000)
+  })
+
+  it('repetir el borrador con su misma llave: lo mismo que su seguimiento, cobrándose y ya cobrado; nunca su estado interno', async () => {
+    const llave = `alllegar-repite-${m.RUN}`.padEnd(40, 'x')
+    const o = { clienta: await m.clienta(), llave }
+    const b = await pagado(o)
+    const repite = async () => (await borrador(o)).tienda
+    expect(await repite()).toEqual({ ...b.tienda, status: 'AWAITING_PAYMENT', replay: true })
+    muerto = true
+    await expect(confirmCardAuthorization(b.chargeId)).resolves.toBe('CREATED')
+    expect(await repite()).toEqual({ ...b.tienda, status: 'ACCEPTED', alLlegar: alLlegarDe(b, false), replay: true })
+    await conciliar(b.chargeId)
+    await registrado(b)
+    expect(await repite()).toEqual({ ...b.tienda, status: 'ACCEPTED', alLlegar: alLlegarDe(b, true), replay: true })
+    // El mismo estado en uno de salida de una clase, que no trae `alLlegar`.
+    const id = (await cargo(b.chargeId)).onlineOrderId!
+    await prisma.onlineOrder.update({ where: { id }, data: { salidaDeReservaId: 'r-itest-repite' } })
+    expect(await repite()).toEqual({ ...b.tienda, status: 'ACCEPTED', replay: true })
   })
 
   // ── La tarjeta de ahora, igual que siempre ──────────────────────────────────────────────────────────────────────────────────

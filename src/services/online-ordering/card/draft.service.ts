@@ -61,6 +61,7 @@ import { rechazarSiTraePaquete } from '../paqueteDeLaTienda'
 import { getSettings } from '../settings.service'
 import { generateTrackingToken } from '../trackingToken'
 import type { AcceptingState } from '../types'
+import { ESTADO_PUBLICO_SELECT, estadoPublicoDeAlLlegar, type AlLlegarPublico } from './estadoPublico'
 import { cardOnlineAvailable, chargeMerchant, findCardMerchant, type MerchantSnapshot } from './merchant'
 
 export interface CreateCardDraftInput {
@@ -97,6 +98,8 @@ export interface CardDraftResult {
   status: PublicTracking['status']
   total: string
   replay: boolean
+  /** hz:be9ff982:D1: sólo al repetir uno que ya se pagó y espera a que llegue, como en el seguimiento. Opcional. */
+  alLlegar?: AlLlegarPublico
 }
 
 /** Lo que el borrador guarda en `request`: con esto la tarea 5 arma la cuenta y la sesión se repite con los mismos datos. */
@@ -242,11 +245,14 @@ export async function requestCardCheckout(charge: OnlineOrderCharge, now: Date, 
   return { ...charge, checkoutSessionId: session.id, checkoutUrl: session.url }
 }
 
+type EstadoPublico = Pick<PublicTracking, 'status' | 'alLlegar'>
+
 /** El estado que daría el seguimiento: el del pedido si ya nació, si no el del borrador. */
-async function trackingStatus(charge: OnlineOrderCharge): Promise<PublicTracking['status']> {
-  if (!charge.onlineOrderId) return cardDraftTrackingStatus(charge)
-  const order = await prisma.onlineOrder.findUnique({ where: { id: charge.onlineOrderId }, select: { status: true } })
-  return order?.status ?? cardDraftTrackingStatus(charge)
+async function trackingStatus(charge: OnlineOrderCharge, now: Date): Promise<EstadoPublico> {
+  const order = charge.onlineOrderId
+    ? await prisma.onlineOrder.findUnique({ where: { id: charge.onlineOrderId }, select: ESTADO_PUBLICO_SELECT })
+    : null
+  return order ? estadoPublicoDeAlLlegar(order, now) : { status: cardDraftTrackingStatus(charge) }
 }
 
 /**
@@ -256,11 +262,11 @@ async function trackingStatus(charge: OnlineOrderCharge): Promise<PublicTracking
 const checkoutExpired = (charge: OnlineOrderCharge, now: Date) =>
   charge.status === OnlineOrderChargeStatus.PENDING_AUTH && charge.checkoutExpiresAt.getTime() <= now.getTime()
 
-const toResult = (charge: OnlineOrderCharge, replay: boolean, status: PublicTracking['status'], now: Date): CardDraftResult => ({
+const toResult = (charge: OnlineOrderCharge, replay: boolean, estado: EstadoPublico, now: Date): CardDraftResult => ({
   trackingToken: charge.trackingToken,
   // ponytail: un borrador que el conciliador cerró sin sesión responde sin liga; la tienda sigue el seguimiento.
   checkoutUrl: checkoutExpired(charge, now) ? '' : (charge.checkoutUrl ?? ''),
-  status,
+  ...estado,
   total: new Prisma.Decimal(charge.amount).toFixed(2),
   replay,
 })
@@ -592,5 +598,5 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
   const { charge, replay } = decided
   const ready =
     charge.checkoutUrl || charge.status !== OnlineOrderChargeStatus.PENDING_AUTH ? charge : await requestCardCheckout(charge, now)
-  return toResult(ready, replay, replay ? await trackingStatus(ready) : 'AWAITING_PAYMENT', now)
+  return toResult(ready, replay, replay ? await trackingStatus(ready, now) : { status: 'AWAITING_PAYMENT' }, now)
 }
