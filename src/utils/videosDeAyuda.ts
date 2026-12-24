@@ -15,7 +15,7 @@ export const VIDEO = {
   clases: { url: 'https://youtu.be/OV3V-HD2KxQ', titulo: 'Crea tus clases y véndelas en paquete', duracion: '2:14' },
   documentos: {
     url: 'https://youtu.be/wngzJOtP1zw',
-    titulo: 'Sube tus documentos para cobrar con tarjeta',
+    titulo: 'Sube tus documentos desde la computadora',
     duracion: '1:09',
     imagen: 'https://i.ytimg.com/vi/wngzJOtP1zw/maxresdefault.jpg',
   },
