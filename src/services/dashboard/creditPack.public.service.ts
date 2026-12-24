@@ -222,6 +222,8 @@ export async function lookupCustomerCredits(
     /** En una clase: su id (la hora ya resuelta va en `startsAt`); suma el motivo YA_EN_LA_CLASE del Ilimitado. */
     classSessionId?: string
   },
+  /** La transacción de quien va a canjear lo que lea (hz:99e19f75:D3). */
+  db: Prisma.TransactionClient = prisma,
 ) {
   if (!customerId) {
     throw new UnauthorizedError('Inicia sesión para consultar tus créditos', 'CUSTOMER_AUTH_REQUIRED')
@@ -231,14 +233,14 @@ export async function lookupCustomerCredits(
   const productIds = opts?.productIds && opts.productIds.length > 0 ? opts.productIds : undefined
   const productId = productIds ? undefined : opts?.productId
 
-  const customer = await prisma.customer.findFirst({ where: { id: customerId, venueId } })
+  const customer = await db.customer.findFirst({ where: { id: customerId, venueId } })
 
   if (!customer) {
     return { customer: null, purchases: [], requestedSeats: seats ?? null }
   }
 
   // Get active purchases with balances
-  const purchases = await prisma.creditPackPurchase.findMany({
+  const purchases = await db.creditPackPurchase.findMany({
     where: {
       venueId,
       customerId: customer.id,
@@ -262,7 +264,7 @@ export async function lookupCustomerCredits(
   const startsAt = opts?.startsAt
   const paseYaEnLaClase =
     startsAt && opts?.classSessionId && purchases.some(p => p.itemBalances.some(b => b.unlimited))
-      ? !!(await prisma.creditTransaction.findFirst({
+      ? !!(await db.creditTransaction.findFirst({
           where: {
             venueId,
             type: 'REDEEM',
@@ -280,17 +282,17 @@ export async function lookupCustomerCredits(
   const desdeDe = new Map<string, Date | null>()
   if (conPeriodo.length > 0) {
     const usos = await usosVivos(
-      prisma,
+      db,
       conPeriodo.map(p => p.id),
     )
-    const timezone = (await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone ?? DEFAULT_TIMEZONE
+    const timezone = (await db.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone ?? DEFAULT_TIMEZONE
     for (const p of conPeriodo) desdeDe.set(p.id, noAntesDe(usos.get(p.id) ?? [], p.expiresAt, p.daysFromFirstClass!, timezone))
   }
 
   // hz:05efe1a4:D2: «Empieza en tu primera clase/cita» habla de TODO lo que trae la compra, no sólo de los saldos que dejó pasar el filtro.
   const sinEstrenar = purchases.filter(p => p.daysFromFirstClass != null && !p.expiresAt).map(p => p.id)
   const renglonesDe = sinEstrenar.length
-    ? await prisma.creditItemBalance.findMany({
+    ? await db.creditItemBalance.findMany({
         where: { creditPackPurchaseId: { in: sinEstrenar } },
         select: { creditPackPurchaseId: true, product: { select: { type: true } }, ...OTRAS_NOMBRES },
         orderBy: { id: 'asc' },
