@@ -116,7 +116,7 @@
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "48852b5476d18e20c25ced5f4f209953dbcc928588989f1c1d64ee00c3082079",
+      "sha256": "3be04537a74c2b96e3eb504ffb9597f9cd8d10067c2785a39e31211e45d9c8d0",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -165,7 +165,7 @@
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "a629cf8a2611751c90064dcc7f8d2f15c894413de4a1c184cb482ea0078b75bf",
+      "sha256": "bf6e6565651c37f6dadb54420b16c262131efcc43e84cc326ed8270d0c76a4d8",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -440,7 +440,7 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "a0bbcb10d990d7cdb194406a380c5602411781586e5a0e6a2d42dbd579f3f786",
+      "sha256": "258cab73a6f7b1c39ad53d215fb842988a036ca038fcd0753cd6fc9158b8074b",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1186,13 +1186,13 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "9b87424cca1762549863b3f8842b2c9145eade89879fd8657f1823c01fb268a5",
+      "sha256": "e58dbd43e3459652ab18fdca7953b95211f707e2a362974ce7152f1e53e574ca",
       "requiredPermissions": [
         "payments:refund"
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "5a16e3befca20396469e27822c05cf06b14541ea4500a32c294356f0c4194514",
+      "sha256": "4861e71026649d6bf7f1e0bd6ed413ca8537acecfb231c9cf889f3711e29d5a1",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1755,14 +1755,14 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "43316e0e5b8d2ae21a486ca00ca8046af4fb1b1989da781f615c00c9d8103624",
+      "sha256": "e900732d619fb167634e14457c3ffad9dde78e13a8fc5591b15e9b0ccec54492",
       "requiredPermissions": [
         "orders:update",
         "payments:create"
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "042b06a8504f1b7778c5903be91b8ae15f73de88d4aed53bc7c5df41b8b1280e",
+      "sha256": "bfb3751da61507cb8f935c315c0eebb3d186d869a00a0ecfb2cb417dedb9d4b3",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1931,7 +1931,7 @@
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "2cf89301900f23ee892d7a214b6b9c930d317fd7e8eec0b1b9976c3efc477d03",
+      "sha256": "ed75363d95be5a91c871a6fc2cd40db3b756c28d54428edf862fd27c8476bf0a",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1980,7 +1980,7 @@
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "f41f171451d55d4713c0ec96f2d34dba28a065e3d1e8da1654f48ac0e41cf8d0",
+      "sha256": "75f45942228855c0ea7e4cd68255bd296a7c12e91ba5893e25c18c56ba721dbb",
       "requiredPermissions": [
         "payments:create"
       ]

@@ -248,6 +248,7 @@ const LECTORES: Record<string, Decision> = {
   // El saldo de UNA cuenta lo cuenta igual; en el detalle del POS viaja en `pagadoEnLineaCents`, fuera de `payments` (la caja instalada
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
+  'services/moneyCases/pagadosSinLlegada.ts': 'IGUAL: neto de la cuenta de un pedido en línea; una llegada nunca es folio',
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
   'services/online-ordering/salida/tocaPreparar.ts': 'NO-SUMA: ¿la venta de un folio en línea trae el crédito de un Cambio?',
   'services/online-ordering/salida/ventaDevuelta.ts':
@@ -290,6 +291,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/avisoDeCobroTardio.ts': 'IGUAL: importe por id; repetidos sólo con tarjeta',
   'services/tpv/avisoDelBancoComprobado.ts': 'IGUAL: sólo cobros con tarjeta del comercio',
   'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
+  'services/tpv/devolucionDelMotor.ts': 'IGUAL: busca la venta con tarjeta del motor por su folio o su autorización',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',
   'services/tpv/historical-reports.service.ts': 'IGUAL: lo que se vendió, igual que el Resumen de la terminal (shift.tpv.service.ts)',

@@ -123,11 +123,16 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
     },
   )
 
-  it('sellado con hora de llegada pero sin ser de salida (tarjeta en línea): la supresión sigue', async () => {
+  // hz:be9ff982:D1: `arrivedAt` lo escriben sólo «aceptar» (uno de salida) y «Ya llegó» (uno pagado con tarjeta): en los dos, un cierre de
+  // antes de soltarlo ya no cuenta, y el de después suprime como en cualquier folio.
+  it.each([
+    ['antes de que llegara: se arma', '2026-11-10T12:10:00.000Z', true],
+    ['después de que llegó: la supresión sigue', '2026-11-10T11:50:00.000Z', false],
+  ])('pagado con tarjeta que esperó su llegada y se cerró %s', async (_caso, arrivedAt, arma) => {
     prismaMock.orderItem.findFirst.mockReset()
-    base({ folio: { requiresAcceptance: false, expiredAt: T, arrivedAt: new Date('2026-11-10T12:10:00.000Z') } })
-    await expect(authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'ROUND' })).resolves.toEqual({ ticketIds: [] })
-    expect(planKitchenTickets).not.toHaveBeenCalled()
+    base({ folio: { requiresAcceptance: false, expiredAt: T, arrivedAt: new Date(arrivedAt) } })
+    await authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'ROUND' })
+    expect((planKitchenTickets as jest.Mock).mock.calls.length > 0).toBe(arma)
   })
 
   const DE_SALIDA = { requiresAcceptance: false, salidaDeReservaId: 'creserva0000000000000001a' }
@@ -252,6 +257,8 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
           status: true,
           salidaDeReservaId: true,
           arrivedAt: true,
+          // hz:be9ff982:D1: con esto se reconoce al pagado con tarjeta que nunca llegó.
+          pickupDeadlineAt: true,
           requiresAcceptance: true,
           createdAt: true,
           expiredAt: true,

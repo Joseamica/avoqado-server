@@ -329,6 +329,11 @@
       "ruta": "Su comanda sale unos minutos antes de que termine su clase",
       "archivo": "avoqado-server/src/services/online-ordering/salida/ventanaDeSalida.ts",
       "linea": 10
+    },
+    {
+      "ruta": "Problema: ya pagó con tarjeta y no sale aquí: la caja que no pide los pagados no los recibe",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts",
+      "linea": 12
     }
   ],
   "codex": {

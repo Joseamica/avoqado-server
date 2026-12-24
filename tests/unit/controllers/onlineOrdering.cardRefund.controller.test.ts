@@ -6,14 +6,17 @@ import { validateRequest } from '@/middlewares/validation'
 import { cardRefundSchema } from '@/schemas/online-ordering.schema'
 
 const mockRefund = jest.fn()
+const mockLista = jest.fn()
+const mockEfecto = jest.fn()
 jest.mock('@/services/online-ordering/card/refund.service', () => ({
   __esModule: true,
   refundCardOnlineOrder: (...a: unknown[]) => mockRefund(...a),
-  listCardRefunds: jest.fn(),
+  listCardRefunds: (...a: unknown[]) => mockLista(...a),
+  efectoDeDevolverUnPedido: (...a: unknown[]) => mockEfecto(...a),
   resolveReversedCardRefund: jest.fn(),
 }))
 
-import { refundCardHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
+import { listCardRefundsHandler, refundCardHandler } from '@/controllers/dashboard/onlineOrdering.dashboard.controller'
 
 const app = express()
 app.use(express.json())
@@ -22,6 +25,7 @@ app.use((req: any, _res, next) => {
   next()
 })
 app.post('/venues/:venueId/online-ordering/orders/:orderId/card-refund', validateRequest(cardRefundSchema), refundCardHandler)
+app.get('/venues/:venueId/online-ordering/orders/:orderId/card-refunds', listCardRefundsHandler)
 app.use((err: any, _req: any, res: any, _next: any) => res.status(err.statusCode ?? 500).json({ message: err.message, code: err.code }))
 
 const URL_ = '/venues/cvenue000000000000000001/online-ordering/orders/corder000000000000000001/card-refund'
@@ -146,5 +150,36 @@ describe('POST …/card-refund: el destino (D661, Task 5)', () => {
     const b = await request(app).post(URL_).set('Idempotency-Key', KEY).send(body())
     expect(b.status).toBe(409)
     expect(b.body).toMatchObject({ code: 'PRINT_IN_FLIGHT', message: 'Se está imprimiendo la comanda; intenta en un momento' })
+  })
+})
+
+describe('hz:be9ff982:D1 · el efecto de la devolución', () => {
+  it('GET …/card-refunds: viaja junto a `data`; sin efecto («Mi equipo»), la respuesta de siempre', async () => {
+    mockLista.mockResolvedValue([{ id: 'cr1' }])
+    mockEfecto.mockResolvedValueOnce('EN_ESPERA').mockResolvedValueOnce(null)
+    const con = await request(app).get(`${URL_}s`)
+    expect(con.body).toEqual({ success: true, data: [{ id: 'cr1' }], efecto: 'EN_ESPERA' })
+    expect(mockEfecto).toHaveBeenCalledWith('cvenue000000000000000001', 'corder000000000000000001')
+    expect((await request(app).get(`${URL_}s`)).body).toEqual({ success: true, data: [{ id: 'cr1' }] })
+  })
+
+  it('POST …/card-refund: llega al servicio como lo que se vio; sin él (panel viejo) no se inventa', async () => {
+    await request(app)
+      .post(URL_)
+      .set('Idempotency-Key', KEY)
+      .send(body({ efecto: 'SIN_LLEGADA' }))
+    expect(mockRefund.mock.calls[0][0].efectoEsperado).toEqual({ efecto: 'SIN_LLEGADA' })
+    await request(app).post(URL_).set('Idempotency-Key', KEY).send(body())
+    expect(mockRefund.mock.calls[1][0]).not.toHaveProperty('efectoEsperado')
+  })
+
+  it('un efecto desconocido → 400 en español sin llamar al servicio', async () => {
+    const r = await request(app)
+      .post(URL_)
+      .set('Idempotency-Key', KEY)
+      .send(body({ efecto: 'CANCELADO' }))
+    expect(r.status).toBe(400)
+    expect(r.body.message).toContain('El efecto del reembolso')
+    expect(mockRefund).not.toHaveBeenCalled()
   })
 })

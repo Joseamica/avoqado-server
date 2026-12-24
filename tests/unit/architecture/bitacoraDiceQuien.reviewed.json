@@ -129,6 +129,7 @@
       "src/services/document-requests/documentRequests.service.ts#audit",
       "src/services/document-requests/documentRequests.service.ts#audit",
       "src/services/document-requests/documentRequests.service.ts#audit",
+      "src/services/online-ordering/card/confirm.service.ts#captureCharge",
       "src/services/reservation/citaPagada.service.ts#createReservation",
       "src/services/reservation/citaPorPagar.service.ts#createReservation"
     ],
@@ -144,6 +145,7 @@
       "src/jobs/ventas-cobrar-abandonadas.job.ts#cancelOrderInTransaction",
       "src/jobs/ventas-cobrar-abandonadas.job.ts#publishCancelledOrder",
       "src/services/liveDemo.service.ts#createDashboardReservation",
+      "src/services/online-ordering/alLlegar/sinLlegada.ts#rejectOnlineOrder",
       "src/services/online-ordering/card/reconcile.service.ts#failCapture",
       "src/services/online-ordering/card/reconcile.service.ts#failCapture",
       "src/services/planesLibres/barrido.service.ts#crearContratoLocal",
@@ -177,6 +179,8 @@
       "src/services/tpv/payment.tpv.service.ts#runAutoReorderForVenue"
     ],
     "Pedido en línea: aceptar, preparar y entregar no regresan canjes; si vence o cancela la clienta, no es del negocio": [
+      "src/services/online-ordering/alLlegar/entregadoSinLlegada.ts#casTransitionInTx",
+      "src/services/online-ordering/alLlegar/yaLlegoPagado.service.ts#casTransitionInTx",
       "src/services/online-ordering/card/capture.service.ts#casTransitionInTx",
       "src/services/online-ordering/folios.service.ts#casTransitionInTx",
       "src/services/online-ordering/folios.service.ts#prepararFolioPagado",

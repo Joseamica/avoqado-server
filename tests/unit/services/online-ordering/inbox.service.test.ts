@@ -506,11 +506,13 @@ describe('fase 2: cardStatus en la bandeja', () => {
         'notPickedUpAt',
         'refundRequestedAt',
         'refundedAt',
+        // hz:be9ff982:D1: cuándo llegó quien pagó «al llegar» (aditivo; null si no aplica).
+        'arrivedAt',
         // D661 (Ruling 60): la devolución real (aditivo; null sin devolución).
         'refund',
       ].sort(),
     )
-    expect(o).toMatchObject({ notPickedUpAt: null, refundRequestedAt: null, refundedAt: null, refund: null })
+    expect(o).toMatchObject({ notPickedUpAt: null, arrivedAt: null, refundRequestedAt: null, refundedAt: null, refund: null })
     expect(o.cardStatus).toBeNull()
     expect(o.rejectReason).toBeNull()
     expect(o.card).toBeNull()

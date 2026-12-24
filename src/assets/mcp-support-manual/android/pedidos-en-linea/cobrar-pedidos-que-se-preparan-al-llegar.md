@@ -57,6 +57,7 @@ Desde la versión 2.25.87, un pedido que dice «Para la salida de hoy, 09:00 · 
 
 ## Problemas frecuentes
 
+- Si la clienta dice que ya pagó con tarjeta y su pedido no sale aquí, no la cobres todavía: búscalo en el panel, en *Ventas* › *Pedidos en línea* › *Bandeja*. Si ahí dice «No se cobró la tarjeta», no se le cobró: cóbralo como venta nueva. Si sale pagado, ya está cobrado: actualiza este POS para verlo. Si no sale en el panel, que lo revise un gerente antes de cobrar.
 - «Este pedido venció: cóbralo como venta nueva»: pasó la hora de «Vale hasta las …». Cobra lo que pida la clienta como una venta normal. En la tarjeta sale «Venció».
 - «Ya no hay … : cóbralo como venta nueva»: un producto del pedido ya no se vende. El pedido se cierra solo; cobra lo que sí quiera como venta normal. Si no se sabe cuál, sale «Uno de los productos ya no está disponible».
 - «Cambió desde la noche: ahora $42.00 (era $35.00; cambió un precio). ¿Cobrar $42.00?»: el total cambió desde que pidió (un precio, o «sus puntos ya se usaron en otra compra», «su premio ya se usó», «su cupón ya no aplica»). Dile a la clienta el total nuevo y toca *Cobrar $42.00*, o *No cobrar*.

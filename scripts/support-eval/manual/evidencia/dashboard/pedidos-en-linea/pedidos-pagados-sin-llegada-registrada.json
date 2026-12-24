@@ -1,0 +1,299 @@
+{
+  "pagina": "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "430c92545ce1ef99b1fef42c98b5b78c23c17e04",
+  "version": "feat/hzbe9ff982-d1-tarjeta-al-llegar (sobre develop, sin publicar)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 47,
+      "cita": "\"title\": \"Ventas\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 57,
+      "cita": "\"onlineOrdering\": \"Pedidos en línea\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 8,
+      "cita": "\"tray\": \"Bandeja\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 360,
+      "cita": "\"title\": \"Pagados en espera\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
+      "linea": 514,
+      "cita": "{t('inbox.enEspera.title')} <span className=\"text-muted-foreground\">({totalEnEspera})</span>"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 366,
+      "cita": "\"notice_one\": \"{{count}} pedido pagado venció sin llegada registrada. Revísalo en «Pagados en espera»: si la clienta sí se lo llevó, márcalo como entregado; si no, reembólsalo.\","
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
+      "linea": 490,
+      "cita": "<AlertDescription>{t('inbox.enEspera.notice', { count: sinLlegada })}</AlertDescription>"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 325,
+      "cita": "\"noArrival\": \"Pagado · sin llegada registrada\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/OnlineOrdering/lib/marcaDelPedido.ts",
+      "linea": 29,
+      "cita": "if (o.noArrivalAt) return 'noArrival'"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/OnlineOrdering/components/OrderCard.tsx",
+      "linea": 186,
+      "cita": "<MarcaDelPedido order={order} />"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 364,
+      "cita": "\"delivered\": \"Ya se entregó\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
+      "linea": 544,
+      "cita": "{t(enCamino ? 'inbox.enEspera.delivering' : 'inbox.enEspera.delivered')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 371,
+      "cita": "\"yes\": \"Sí, ya se entregó\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
+      "linea": 362,
+      "cita": "{t('inbox.enEspera.confirm.yes')}"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 370,
+      "cita": "\"description\": \"Se descuenta del inventario. No se manda a cocina ni se mueve dinero.\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 436,
+      "cita": "\"open\": \"Reembolsar\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
+      "linea": 547,
+      "cita": "{puede.reembolsar && canRefund && ("
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 450,
+      "cita": "\"storeCredit\": \"Saldo a favor en {{negocio}}\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 451,
+      "cita": "\"card\": \"A su tarjeta\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 410,
+      "cita": "\"reason\": \"Motivo\","
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
+      "linea": 824,
+      "cita": ": 'cardRefund.nadie.submit',"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 442,
+      "cita": "\"nothingLeft\": \"Ya no queda nada por reembolsar.\","
+    },
+    {
+      "paso": 5,
+      "archivo": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx",
+      "linea": 708,
+      "cita": ": t('cardRefund.nadie.nothingLeft')}"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "orders:update",
+      "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
+      "linea": 67
+    },
+    {
+      "permiso": "orders:update",
+      "archivo": "src/hooks/use-online-ordering-status.ts",
+      "linea": 12
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
+      "linea": 86
+    },
+    {
+      "permiso": "payments:refund",
+      "archivo": "src/hooks/use-online-ordering-status.ts",
+      "linea": 21
+    }
+  ],
+  "plan": [],
+  "sinInternet": [
+    {
+      "afirmacion": "«Reintenta cuando vuelva la conexión» al confirmar *Sí, ya se entregó* sin red",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 378
+    },
+    {
+      "afirmacion": "Repetir la entrega no descuenta dos veces: el segundo contesta que ya está entregado",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts",
+      "linea": 7
+    },
+    {
+      "afirmacion": "«No hubo respuesta. Vuelve a intentarlo: no se reembolsa dos veces.»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 414
+    }
+  ],
+  "rutas": [
+    {
+      "ruta": "Antes: la clienta paga al pedir y su pedido espera a que llegue",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 205
+    },
+    {
+      "ruta": "Antes: la sección no sale si no hay ninguno",
+      "archivo": "src/pages/OnlineOrdering/components/InboxTab.tsx",
+      "linea": 511
+    },
+    {
+      "ruta": "Antes: «Pagado · se prepara al llegar»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 324
+    },
+    {
+      "ruta": "Antes: «Vale hasta …»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 362
+    },
+    {
+      "ruta": "Antes: «Venció …»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 363
+    },
+    {
+      "ruta": "Antes: qué se puede hacer con cada uno",
+      "archivo": "src/pages/OnlineOrdering/lib/marcaDelPedido.ts",
+      "linea": 36
+    },
+    {
+      "ruta": "Antes: no se devuelve solo; sólo se marca",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/sinLlegada.ts",
+      "linea": 10
+    },
+    {
+      "ruta": "Problema: al entregarlo tarde no sale comanda",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts",
+      "linea": 6
+    },
+    {
+      "ruta": "Problema (WIDGET db027524b): «Pagado · se prepara cuando llegues»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 479
+    },
+    {
+      "ruta": "Problema (WIDGET db027524b): «Valía hasta …. Si todavía no lo recoges, revísalo con…»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 485
+    },
+    {
+      "ruta": "Problema (WIDGET db027524b): «Tu pedido venció sin que lo recogieras»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 494
+    },
+    {
+      "ruta": "Problema (WIDGET db027524b): «Pide tu devolución a … con tu folio.»",
+      "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
+      "linea": 495
+    },
+    {
+      "ruta": "Problema: «El pedido cambió desde que abriste esta ventana…»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 398
+    },
+    {
+      "ruta": "Problema: «La cuenta de este pedido ya no está pagada completa…»",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts",
+      "linea": 20
+    },
+    {
+      "ruta": "Problema: «Actualiza la página para devolver este pedido»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
+      "linea": 1032
+    },
+    {
+      "ruta": "Problema: «Reembolsando…»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 320
+    },
+    {
+      "ruta": "Problema: ya entregado, «Sólo se reembolsa el dinero: el pedido se queda como está.»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 403
+    },
+    {
+      "ruta": "Problema: el botón de reembolsar también sale en la venta, desde su historial",
+      "archivo": "src/pages/Order/OrderDrawerContent.tsx",
+      "linea": 184
+    },
+    {
+      "ruta": "Problema: la comisión de Stripe no regresa",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 453
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "NO PROBADO EN NAVEGADOR",
+    "fotos": [],
+    "filasCreadas": [],
+    "nota": "hz:be9ff982:D1 (24-dic-2026): escrita con el código del sourceRef (DASHBOARD 430c92545, WIDGET db027524b). Ese día se recorrió en el navegador (docs/audit/2026-12-19-tarjeta-sin-caja/recorrido-temprano.md, «Navegador · tienda y panel»; capturas en recorrido/capturas/): la sección, el aviso y las dos marcas = caso 12, nav-61, y nav-87 y 100; *Ya se entregó* › *Sí, ya se entregó* = caso 12, nav-63 y 64; *Reembolsar* a la tarjeta y «Ya no queda nada por reembolsar.» = caso 12, nav-65 a 74; «El pedido cambió desde que abriste esta ventana…» = caso 13, nav-75 y 79; reembolso después de *Ya se entregó* («Sólo se reembolsa el dinero…») = nav-79, 106 y 108; quién ve cada botón = caso 15, nav-86 y 87; lo que ve la clienta = casos 2 y 5, nav-17, 27 y 28. NO se vieron: «La cuenta de este pedido ya no está pagada completa…», «Actualiza la página para devolver este pedido», «Reintenta cuando vuelva la conexión» ni un saldo a favor que sí se haga. Lo de la caja («Venció: el dueño lo devuelve…», «Ya está pagado: entrégalo») es de la TPV y ANDROID, sin aparato todavía. No entra a la lista hasta anclar el cierre del panel, que cambia la ventana sin nada por reembolsar y el aviso a quien no puede reembolsar."
+  },
+  "codex": {
+    "lote": 15,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

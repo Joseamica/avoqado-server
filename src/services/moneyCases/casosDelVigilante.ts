@@ -5,7 +5,13 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { abrirCasos, CATEGORIA_APROBADO_TARDIO, llaveDeCobroTrasLiberar } from './abrirCasos'
+import {
+  abrirCasos,
+  CATEGORIA_APROBADO_TARDIO,
+  CATEGORIA_BLUMON_HUERFANO,
+  llaveDeBlumonHuerfano,
+  llaveDeCobroTrasLiberar,
+} from './abrirCasos'
 import { AVISO_DEL_MOTOR_SQL, BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
 import {
   ACCION_TARJETA_CONFIRMADA_TARDE,
@@ -20,6 +26,7 @@ import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/p
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { abrirCasosDeAnticiposSinAplicar } from './anticiposSinAplicar'
 import { abrirCasosDeAbonosSinAplicar } from './abonosSinAplicar'
+import { abrirCasosDePagadosSinLlegada } from './pagadosSinLlegada'
 import { abrirCasosDeClientesEliminadosConDinero } from './clientesEliminadosConDinero'
 import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 
@@ -623,8 +630,7 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
  * Los de una venta del MOTOR no entran (hz:4583764e:D3): su caso lo abre `conciliarAvisosDelMotor` (`avisoDelMotor.ts`) a los
  * 30 min, con la misma llave y categoría.
  */
-export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'
-export const llaveDeBlumonHuerfano = (eventLogId: string) => `blumon-huerfano:${eventLogId}`
+export { CATEGORIA_BLUMON_HUERFANO, llaveDeBlumonHuerfano }
 
 /** Importe del aviso en pesos, si cabe en `Decimal(12,2)`; si no (texto raro, lista, notación científica), nulo. */
 export function montoDelAviso(valor: unknown): string | null {
@@ -715,6 +721,8 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['abonosSinAplicar', 'abonos SPEI sin aplicar', () => abrirCasosDeAbonosSinAplicar()],
   // hz:575c6f3a:D1: dinero, clases o una cuenta por cobrar que llegó a una ficha ya eliminada (clientesEliminadosConDinero.ts).
   ['clientesEliminadosConDinero', 'clientes eliminados con dinero', () => abrirCasosDeClientesEliminadosConDinero()],
+  // hz:be9ff982:D1: el pedido pagado «al llegar» que venció sin llegada y nadie resolvió (su transacción corta, en pagadosSinLlegada.ts).
+  ['pagadosSinLlegada', 'pagados sin llegada', () => abrirCasosDePagadosSinLlegada()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))

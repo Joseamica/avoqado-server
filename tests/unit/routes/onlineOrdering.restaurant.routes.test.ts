@@ -57,6 +57,7 @@ jest.mock('@/controllers/mobile/onlineOrders.mobile.controller', () => {
   return {
     __esModule: true,
     inbox: respond,
+    inboxPanel: respond,
     toPay: respond,
     toPayPanel: respond,
     deliveryCash: respond,
@@ -67,10 +68,12 @@ jest.mock('@/controllers/mobile/onlineOrders.mobile.controller', () => {
     reject: respond,
     ready: respond,
     delivered: respond,
+    entregadoSinLlegadaPanel: respond,
     cancel: respond,
     printClaim: respond,
     printConfirm: respond,
     yaLlego: respond,
+    yaLlegoDePagado: respond,
     // Pedir sin caja prendida: la caja y el panel cancelan un guardado con manejadores distintos (la bitácora dice la puerta).
     cancelarGuardado: (req: any, res: any) => respond(req, { json: (b: object) => res.json({ ...b, puerta: 'CAJA' }) }),
     cancelarGuardadoPanel: (req: any, res: any) => respond(req, { json: (b: object) => res.json({ ...b, puerta: 'PANEL' }) }),
@@ -127,6 +130,8 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
       ['ord1/reject', 'rejectConPinSchema'],
       // Shake al salir (hz:a5bfc2b4:D1): «Preparar ya» un pedido de salida que espera.
       ['ord1/preparar-ya', 'accionConPinSchema'],
+      // hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta: no cobra, así que no pide `payments:create`.
+      ['ord1/ya-llego', 'accionConPinSchema'],
       ['ord1/ready', 'accionConPinSchema'],
       ['ord1/delivered', 'accionConPinSchema'],
       ['ord1/print/claim', 'accionConPinSchema'],
@@ -196,6 +201,7 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
       ['post', 'ord1/accept', 'orders:update', 'acceptSchema'],
       // 4d-2: los tres (y «Preparar ya», hz:a5bfc2b4:D1) aceptan el PIN de un gerente (`autorizacion`); sin él, los mismos permisos.
       ['post', 'ord1/preparar-ya', 'orders:update', 'accionConPinSchema'],
+      ['post', 'ord1/ya-llego', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/ready', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/delivered', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/cancel', 'orders:cancel-unpaid', 'accionConPinSchema'],
@@ -314,6 +320,7 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
       ['post', 'orders/ord1/reject', 'orders:update', 'rejectSchema'],
       ['post', 'orders/ord1/ready', 'orders:update', 'orderActionSchema'],
       ['post', 'orders/ord1/delivered', 'orders:update', 'orderActionSchema'],
+      ['post', 'orders/ord1/entregado-sin-llegada', 'orders:update', 'orderActionSchema'],
       ['post', 'orders/ord1/cancel', 'orders:cancel-unpaid', 'orderActionSchema'],
     ]
     for (const [method, path, perm, schema] of casos) {
@@ -329,6 +336,12 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
 
   it('«Preparar ya» (hz:a5bfc2b4:D1) es de la caja: el panel no lo lleva', async () => {
     expect((await request(app).post(`${P}/orders/ord1/preparar-ya`)).status).toBe(404)
+  })
+
+  it('«Ya se entregó» (hz:be9ff982:D1) es del panel: ni el POS ni la TPV lo llevan', async () => {
+    for (const base of [M, '/t/venues/v1/online-orders']) {
+      expect((await request(app).post(`${base}/ord1/entregado-sin-llegada`)).status).toBe(404)
+    }
   })
 
   it('no existe «soltar la impresión» (R20)', async () => {

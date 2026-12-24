@@ -11,6 +11,8 @@
  *    `reverse_unconfirmed`; otro código ⇒ `reverse_failed`; ninguno ⇒ 400.
  *  · Se decide bajo `pg_advisory_xact_lock(hashtext('motor-reverso:' || folio))`: dos reportes a la vez del mismo folio se forman.
  *  · 🔴 Lo ajeno contesta 404, nunca 403: la terminal toma el 403 como final y el 404 como «sigue pendiente».
+ *  · Con `operacion: 'CANCELACION'` es una DEVOLUCIÓN con tarjeta que quedó en duda: su fila es `motor-cancelacion-<folio>`, tipo
+ *    `CANCELACION_TERMINAL`, y la lee `devolucionDelMotor.ts`.
  *  · Las respuestas van en la raíz del JSON y con las llaves EXACTAS que lee la terminal: 200 `{estado, eventLogId, attemptId}` y
  *    409 `{code: 'REVERSAL_RESULT_CONFLICT', estado}`.
  *  · Sin tool del MCP: es plomería interna de la terminal (con él se decide si su caso de dinero nace o se cierra).
@@ -26,6 +28,10 @@ export interface CuerpoDelReporte {
   codigo?: string | null
   operationNumber?: number | null
   reversadoEn: string
+  /** «CANCELACION» = una devolución con tarjeta que quedó en duda, no el reverso de una venta. Una app vieja no lo manda. */
+  operacion?: 'CANCELACION' | null
+  /** El folio de la venta que se quiso devolver. */
+  folioOriginal?: string | null
 }
 
 /** `ResultadoDelReverso.deLaFila` de la terminal, al revés. Un texto en blanco cuenta como ausente. */
@@ -86,13 +92,16 @@ export async function guardarResultadoDelReverso(e: {
   })
   if (!terminal) return NO_ENCONTRADO
 
-  const eventId = `motor-reverso-${e.folio}`
+  // Con otra llave y otro tipo: `folioReversadoSql` no debe contar una devolución en duda como una venta reversada.
+  const devolucion = e.cuerpo.operacion === 'CANCELACION'
+  const eventId = `${devolucion ? 'motor-cancelacion' : 'motor-reverso'}-${e.folio}`
   const payload = {
     descripcion: e.cuerpo.descripcion ?? null,
     codigo: e.cuerpo.codigo ?? null,
     operationNumber: e.cuerpo.operationNumber ?? null,
     reversadoEn: e.cuerpo.reversadoEn,
     estado,
+    ...(devolucion ? { operacion: 'CANCELACION', folioOriginal: e.cuerpo.folioOriginal ?? null } : {}),
   }
   const guardadoBien = (id: string): Respuesta => ({ http: 200, body: { estado, eventLogId: id, attemptId: e.folio } })
 
@@ -114,7 +123,7 @@ export async function guardarResultadoDelReverso(e: {
           data: {
             provider: ProviderType.PAYMENT_PROCESSOR,
             eventId,
-            type: 'REVERSO_TERMINAL',
+            type: devolucion ? 'CANCELACION_TERMINAL' : 'REVERSO_TERMINAL',
             attemptId: e.folio,
             venueId: e.venueId,
             terminalId: terminal.id,
@@ -148,7 +157,7 @@ export async function guardarResultadoDelReverso(e: {
       action: 'MOTOR_REVERSAL_REPORTED',
       entity: 'ProviderEventLog',
       entityId: cambio,
-      data: { estado, terminalId: terminal.id },
+      data: { estado, terminalId: terminal.id, ...(devolucion ? { operacion: 'CANCELACION' } : {}) },
     })
   }
   return respuesta

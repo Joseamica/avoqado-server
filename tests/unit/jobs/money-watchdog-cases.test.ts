@@ -15,6 +15,7 @@ import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim
 import { recalcularCasoDelPaqueteEnTx } from '@/services/creditPacks/paqueteEnElFolio'
 import { LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS } from '@/services/moneyCases/anticiposSinAplicar'
 import { ABONOS_POR_CORRIDA, LIMITE_DE_ABONOS_SIN_APLICAR_MS } from '@/services/moneyCases/abonosSinAplicar'
+import { LIMITE_DE_PAGADOS_SIN_LLEGADA_MS, PAGADOS_SIN_LLEGADA_POR_CORRIDA } from '@/services/moneyCases/pagadosSinLlegada'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from '@/services/reservation/createOrderFromReservation'
 
 jest.mock('@/utils/prismaClient', () => {
@@ -65,6 +66,7 @@ const FUENTES_EN_CERO = {
   anticiposSinAplicar: 0,
   abonosSinAplicar: 0,
   clientesEliminadosConDinero: 0,
+  pagadosSinLlegada: 0,
 }
 const error = logger.error as jest.Mock
 const NOW = new Date('2026-12-09T18:17:00Z')
@@ -152,6 +154,7 @@ function responder(r: {
   escaladoDelPaquete?: unknown
   anticipos?: unknown
   abonos?: unknown
+  sinLlegada?: unknown
 }) {
   const valor = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v ?? []))
   db.$queryRawUnsafe.mockImplementation((sql: string, ...params: unknown[]) => {
@@ -162,6 +165,7 @@ function responder(r: {
     if (sql.includes("'sucursal-sin-ventas:'")) return valor(r.sucursal)
     if (sql.includes('JOIN "Reservation" res')) return valor(r.anticipos)
     if (sql.includes('FROM "DepositoRecibido" d')) return valor(r.abonos)
+    if (sql.includes('FROM "OnlineOrder" oo')) return valor(r.sinLlegada)
     if (sql.includes('FROM "ActivityLog" a'))
       return valor(params.includes('TERMINAL_PAYMENT_LATE_APPROVAL_AFTER_WINDOW') ? r.aprobados : r.tardias)
     if (sql.includes('FROM "ProviderEventLog" e') && sql.includes('errorReason')) return valor(r.huerfanos)
@@ -621,6 +625,7 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       anticiposSinAplicar: 0,
       abonosSinAplicar: 0,
       clientesEliminadosConDinero: 0,
+      pagadosSinLlegada: 0,
     })
     expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] tarjetas tardías', expect.objectContaining({ error: 'bitácora lenta' }))
     expect(escalo()).toBe(true)
@@ -824,6 +829,35 @@ describe('detector de tarjetas tardías (hz:cf0cb7d8:D2)', () => {
       orden.findIndex(q => q.includes('JOIN "Reservation" res')),
     )
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_ANTICIPOS_SIN_APLICAR_MS}`)
+  })
+
+  it('hz:be9ff982:D1: el de pagados sin llegada va en su transacción con tope; si falla se reporta, y si llena el tope lo dice con 🚨', async () => {
+    responder({ sinLlegada: new Error('pedidos lentos') })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toEqual({ vigilante: 0, ...FUENTES_EN_CERO, pagadosSinLlegada: undefined })
+    expect(error).toHaveBeenCalledWith('❌ [Casos de dinero] pagados sin llegada', expect.objectContaining({ error: 'pedidos lentos' }))
+    expect(db.$executeRawUnsafe).toHaveBeenCalledWith(`SET LOCAL statement_timeout = ${LIMITE_DE_PAGADOS_SIN_LLEGADA_MS}`)
+
+    const fila = {
+      venue_id: 'venue',
+      folio: 'F-1',
+      total: '200.00',
+      pagado: '200.00',
+      cargo: 'CAPTURED',
+      importe_del_cargo: '200.00',
+      cuenta: 'PAID',
+      vencio: NOW,
+      sin_llegada: NOW,
+    }
+    responder({
+      sinLlegada: Array.from({ length: PAGADOS_SIN_LLEGADA_POR_CORRIDA }, (_, i) => ({
+        ...fila,
+        order_id: `o${i}`,
+        devolucion_pedida: null,
+      })),
+    })
+    db.moneyAnomaly.createMany.mockResolvedValue({ count: PAGADOS_SIN_LLEGADA_POR_CORRIDA })
+    await expect(casos.abrirCasosPorDetectores([])).resolves.toMatchObject({ pagadosSinLlegada: PAGADOS_SIN_LLEGADA_POR_CORRIDA })
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('🚨 [Casos de dinero] pagados sin llegada: llenó el tope'))
   })
 
   it('la consulta: cuenta viva (la misma lista de la llegada), anticipo por aplicar de la misma sucursal, sin anticipo neto, una de las dos causas, ventana y tope', async () => {

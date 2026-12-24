@@ -792,6 +792,11 @@
       "loops": 0,
       "reason": "Tienda híbrida T9 y R13 (S9 v5): el bucle (≤ 10 páginas de SYNC_BATCH_SIZE folios, con cursor por id) abre una transacción POR folio; dentro toma la Order de ese folio y sólo escribe su OnlineOrder (CAS), sin retener ventas previas."
     },
+    "src/services/online-ordering/alLlegar/sinLlegada.ts#marcarSinLlegada#lockExistingOrderForPayment": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:be9ff982:D1: el bucle (≤ SYNC_BATCH_SIZE pedidos) abre una transacción POR pedido; dentro toma la Order de ese pedido y sólo escribe su OnlineOrder (CAS) y la bitácora, sin retener ventas previas."
+    },
     "src/services/online-ordering/cancelledOrderSync.ts#cerrarCanceladasReleyendo#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
@@ -1036,6 +1041,11 @@
       "count": 1,
       "loops": 0,
       "reason": "Una venta por efecto, o reentrada de las Orders ya tomadas por el escritor financiero; no amplía el conjunto entre porciones."
+    },
+    "src/services/tpv/avisoDelMotor.ts#deshacerReversado#recordRefund": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:4583764e:D4 (el reverso de Blumon que llega tarde): recordRefund abre y cierra su propia transacción por cobro (Order → Payment, como en su controlador); la vuelta del job los hace de uno en uno y no conserva candados entre cobros. PostgreSQL real: reversoDelMotor.integration.test.ts."
     },
     "src/services/tpv/refund.tpv.service.ts#recordRefund#lockExistingOrderForPayment": {
       "count": 1,
