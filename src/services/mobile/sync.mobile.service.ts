@@ -108,6 +108,7 @@ import {
 } from '../shared/cuentaConAbono'
 import { CAMBIO_DE_CLIENTA_CON_ABONO, TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO } from '../shared/descuentoDelCliente.service'
 import { idVigente } from '@/services/customer/fichaVigente'
+import { MENSAJE_PAGADO_CON_PAQUETE, ONLINE_ORDER_PAID_WITH_PACK } from '../online-ordering/card/guards'
 
 // ─── Contrato (espejo EXACTO por nombre en iOS/Android) ─────────────────────
 
@@ -412,6 +413,9 @@ function textoDelRechazoRepetido(errorCode: string | null | undefined, tipo: str
     // hz:1b1ff063:D1 (Codex r2 #1): su texto es fijo, el mismo de la primera vez.
     case CAMBIO_DE_CLIENTA_CON_ABONO:
       return TEXTO_CAMBIO_DE_CLIENTA_CON_ABONO
+    // hz:a5bfc2b4:D1: también es fijo.
+    case ONLINE_ORDER_PAID_WITH_PACK:
+      return MENSAJE_PAGADO_CON_PAQUETE
     // D1 (Codex r4 #5): la primera vez dijo que esperara al cobro de la terminal; al repetirse, lo mismo en llano.
     case 'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE':
       return 'Había un cobro con tarjeta en curso en la terminal para esa cuenta. Revisa la cuenta antes de repetirlo.'
