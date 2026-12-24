@@ -898,7 +898,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
@@ -910,7 +910,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -1820,7 +1820,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -1864,7 +1864,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -3356,7 +3356,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3504,7 +3504,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3906,7 +3906,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -3950,7 +3950,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -7298,7 +7298,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -7306,17 +7306,17 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/LlavesDeMesa.kt": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/TextosDeMesaConPin.kt": [
@@ -7326,7 +7326,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -7338,7 +7338,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -7419,12 +7419,20 @@
         "sourceRef": "eae03a684d6b06530c6bc188fce4acfc5a286202"
       },
       {
+        "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
         "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+      },
+      {
+        "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -7470,7 +7478,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -7522,7 +7530,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -7580,7 +7588,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -7624,7 +7632,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -8464,7 +8472,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -8692,7 +8700,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -9218,11 +9226,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/service-charge.mobile.service.ts": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/transaction.mobile.service.ts": [
@@ -9482,7 +9490,7 @@
     "avoqado-android:avoqado-server/src/services/shared/cuentaConAbono.ts": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -9490,7 +9498,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
