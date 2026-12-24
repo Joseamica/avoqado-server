@@ -106,12 +106,11 @@ describe('handlePassWebhook', () => {
     expect(r.status).toHaveBeenCalledWith(200)
     expect(prismaMock.aggregatorInboundEvent.create).not.toHaveBeenCalled()
   })
-  it('🔴 el proveedor rechazó la llave (REVOKED con llave) ⇒ se guarda y se procesa: no se pierde', async () => {
-    prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce({
-      ...conn,
-      status: 'REVOKED',
-      credentialCiphertext: Buffer.from('x'),
-    } as any)
+  it.each([
+    ['el proveedor rechazó la llave (REVOKED con llave)', 'REVOKED'],
+    ['se está conectando (PENDING)', 'PENDING'],
+  ])('🔴 %s ⇒ se guarda y se procesa: no se pierde', async (_caso, status) => {
+    prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce({ ...conn, status, credentialCiphertext: Buffer.from('x') } as any)
     prismaMock.aggregatorInboundEvent.create.mockResolvedValueOnce({ id: 'e1' } as any)
     const r = res()
     await handlePassWebhook({ params: { provider: 'totalpass', token: 'tok-ok', kind: 'booking' }, body: Buffer.from('{"a":1}') } as any, r)
