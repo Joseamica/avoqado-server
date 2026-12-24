@@ -41,7 +41,7 @@ Necesitas permiso para ver las reservaciones, que vienen en el plan Pro.
 - *Sin pago registrado* no quiere decir que deba: su reserva no tiene un paquete ni un cobro ligado. Si le descontaste la clase a mano desde su paquete, aquí no se ve; revísalo en su paquete.
 - *cubre 1 de 2 lugares*: apartó para dos y su paquete sólo pagó uno. Antes de cobrar el otro, revisa en su reservación si ya se pagó.
 - *Pago devuelto*: se le regresó lo que había pagado de esa clase.
-- *Cortesía o descuento: $0*: su cuenta de la clase se cerró en $0. La clase sí tiene precio; a esa persona no se le cobró.
+- *Cortesía o descuento: $0*: en su cuenta la clase quedó en $0 por una cortesía, un descuento, un premio o puntos. A esa persona no se le cobró la clase, aunque haya pagado otra cosa.
 - *Llegó* sin hora: se marcó después, con *Sí llegó* o con la clase ya terminada, y no sabemos a qué hora llegó de verdad.
 - Quien canceló no sale en la lista.
 - Para sumar varias clases (cuántas llegaron y cuántas no), está el reporte *Asistencia a clases*, en *Reportes*.

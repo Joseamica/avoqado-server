@@ -1421,7 +1421,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/lista-de-una-clase": {
-      "sha256": "54f651a508d3f24ba0ac5b4fddbc89a39f7a3cd7f29a78729e29f430aad0d861",
+      "sha256": "84072814ee5d3674f9bc0f46f0e9b492e84eed32e2b27bc161c91f4f09dec4b5",
       "requiredPermissions": [
         "reservations:read"
       ],

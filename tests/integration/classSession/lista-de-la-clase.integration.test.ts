@@ -9,12 +9,13 @@ import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { rescheduleClassReservation } from '@/services/dashboard/reservation.dashboard.service'
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
-import { mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { createOrderWithItems, mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
-import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
+import { addItemsToOrder, compItems } from '@/services/tpv/order.tpv.service'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/communication/sockets/managers/socketManager', () => {
@@ -65,21 +66,40 @@ const llega = async (reservationId: string) => {
   const { orderId } = await checkInReservationAndOpenOrder({ reservationId, venueId, actor, source: 'DASHBOARD', now: LLEGO })
   return orderId!
 }
-const cobra = (orderId: string, pesos: number) =>
-  payCashOrder(venueId, orderId, { amount: pesos * 100, tip: 0, staffId, idempotencyKey: randomUUID() } as any)
+const cobra = (orderId: string, pesos: number, propina = 0) =>
+  payCashOrder(venueId, orderId, { amount: pesos * 100, tip: propina * 100, staffId, idempotencyKey: randomUUID() } as any)
+/** Por importe (sin tocar la propina) o por artículo. */
 const devuelve = async (orderId: string, que: { pesos: number } | { items: string[] }) => {
   const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId, type: { not: 'REFUND' } } })
-  const parte = 'pesos' in que ? { amount: que.pesos * 100 } : { items: que.items.map(orderItemId => ({ orderItemId })) }
+  const parte = 'pesos' in que ? { amount: que.pesos * 100, tipRefundCents: 0 } : { items: que.items.map(orderItemId => ({ orderItemId })) }
   await issueRefund({ venueId, paymentId, ...parte, reason: 'RETURNED_GOODS', staffId })
 }
+const version = async (orderId: string) => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).version
 const renglon = async (orderId: string, productId: string) =>
   (await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId }, select: { id: true } })).id
 /** Su cuenta de la llegada con la clase ($250) y además un agua ($50). */
 const llegaYPideAgua = async (guestName: string) => {
   const orderId = await llega(await persona(guestName))
-  const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
-  await addItemsToOrder(venueId, orderId, [{ productId: agua, quantity: 1 }] as any, version, true)
+  await addItemsToOrder(venueId, orderId, [{ productId: agua, quantity: 1 }] as any, await version(orderId), true)
   return orderId
+}
+/** «Inscribir y cobrar» en la caja: la venta nace ligada a la reserva, con su clase y un agua. */
+const inscribeYCobra = async (guestName: string, clase: object, reserva: object = {}) => {
+  const items = [
+    { productId: yoga, quantity: 1, ...clase },
+    { productId: agua, quantity: 1 },
+  ]
+  const venta = {
+    staffId,
+    performedBy: staffId,
+    canCompItems: true,
+    source: 'AVOQADO_ANDROID',
+    orderType: 'TAKEOUT',
+    items,
+    externalId: randomUUID(),
+    reservationId: await persona(guestName, reserva),
+  }
+  return (await createOrderWithItems(venueId, venta as any)).id
 }
 const enLinea = {
   depositAmount: 250,
@@ -168,12 +188,41 @@ beforeAll(async () => {
   await compOrderItem({ venueId, orderId: cortesiaDeLaClase, itemId: await renglon(cortesiaDeLaClase, yoga), reason: 'Cortesía', staffId })
   await cobra(cortesiaDeLaClase, 50)
 
+  await cobra(await inscribeYCobra('Cortesía de la clase desde la caja, pagó el agua', { isCortesia: true, cortesiaReason: 'Prueba' }), 50)
+  await cobra(await inscribeYCobra('Clase y agua cobradas en la caja', {}), 300)
+  const enTerminal = await llegaYPideAgua('Cortesía de la clase desde la terminal, pagó el agua')
+  await compItems(venueId, enTerminal, {
+    itemIds: [await renglon(enTerminal, yoga)],
+    reason: 'Prueba',
+    staffId,
+    expectedVersion: await version(enTerminal),
+  } as any)
+  await cobra(enTerminal, 50)
+
+  const conPropina = await llega(await persona('Se le devolvió la clase, no la propina'))
+  await cobra(conPropina, 250, 25)
+  await devuelve(conPropina, { pesos: 250 })
+  const porImporte = await llegaYPideAgua('Se le devolvió la clase por importe, no el agua')
+  await cobra(porImporte, 300)
+  await devuelve(porImporte, { pesos: 250 })
+  const aguaPorImporte = await llegaYPideAgua('Se le devolvió el agua por importe, no la clase')
+  await cobra(aguaPorImporte, 300)
+  await devuelve(aguaPorImporte, { pesos: 50 })
+
   const separada = await llegaYPideAgua('La clase se pasó a otra cuenta sin cobrar')
   await splitOrderItems(venueId, separada, [await renglon(separada, yoga)], staffId)
   await cobra(separada, 50)
-  const [juntada, destino] = [await llega(await persona('Cuenta juntada con otra')), await llega(await persona('La que la recibió'))]
+  const separadaYPagada = await llegaYPideAgua('La clase se pasó a otra cuenta y ahí se pagó')
+  const { created } = await splitOrderItems(venueId, separadaYPagada, [await renglon(separadaYPagada, yoga)], staffId)
+  await cobra(created.id, 250)
+  const [juntada, destino] = [
+    await llega(await persona('Cuenta juntada con otra')),
+    await llega(await persona('La que la recibió, de cortesía')),
+  ]
+  const regalada = await renglon(destino, yoga)
   await mergeOrders(venueId, destino, juntada, staffId)
-  await cobra(destino, 500)
+  await compOrderItem({ venueId, orderId: destino, itemId: regalada, reason: 'Cortesía', staffId })
+  await cobra(destino, 250)
 
   await persona('Pagó en línea', enLinea)
   await llega(await persona('Pagó en línea y ya llegó', enLinea))
@@ -252,9 +301,16 @@ describe('la lista de una clase', () => {
       'Se le devolvió el agua, no la clase': { kind: 'PAID_ORDER' },
       'Cortesía en toda la cuenta': { kind: 'NO_CHARGE' },
       'Cortesía sólo en la clase, pagó el agua': { kind: 'NO_CHARGE' },
+      'Cortesía de la clase desde la caja, pagó el agua': { kind: 'NO_CHARGE' },
+      'Clase y agua cobradas en la caja': { kind: 'PAID_ORDER' },
+      'Cortesía de la clase desde la terminal, pagó el agua': { kind: 'NO_CHARGE' },
+      'Se le devolvió la clase, no la propina': { kind: 'REFUNDED' },
+      'Se le devolvió la clase por importe, no el agua': { kind: 'REFUNDED' },
+      'Se le devolvió el agua por importe, no la clase': { kind: 'PAID_ORDER' },
       'La clase se pasó a otra cuenta sin cobrar': { kind: 'NONE' },
+      'La clase se pasó a otra cuenta y ahí se pagó': { kind: 'PAID_ORDER' },
       'Cuenta juntada con otra': { kind: 'PAID_ORDER' },
-      'La que la recibió': { kind: 'PAID_ORDER' },
+      'La que la recibió, de cortesía': { kind: 'NO_CHARGE' },
       'Pagó en línea': { kind: 'ONLINE_PAYMENT', amount: 250 },
       'Pagó en línea y ya llegó': { kind: 'ONLINE_PAYMENT', amount: 250 },
       'Anticipo que cubre una parte': { kind: 'ONLINE_PAYMENT', amount: 100 },
@@ -316,6 +372,32 @@ describe('la lista de una clase', () => {
     }
     expect(await enCero(false)).toEqual({ kind: 'FREE' })
     expect(await enCero(true)).toEqual({ kind: 'NONE' })
+  })
+
+  it('quien ya pagó y se cambia de clase sigue pagada en la nueva', async () => {
+    const otraClase = async (dias: number) => {
+      const startsAt = new Date(Date.now() + dias * 86_400_000)
+      const endsAt = new Date(+startsAt + 3_600_000)
+      return prisma.classSession.create({ data: { venueId, productId: yoga, startsAt, endsAt, duration: 60, capacity: 5 } })
+    }
+    const [vieja, nueva] = [await otraClase(1), await otraClase(2)]
+    const orderId = await inscribeYCobra(
+      'Se cambió de clase',
+      {},
+      { classSessionId: vieja.id, startsAt: vieja.startsAt, endsAt: vieja.endsAt },
+    )
+    await cobra(orderId, 300)
+    const { reservationId } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+    await rescheduleClassReservation({
+      venueId,
+      reservationId: reservationId!,
+      newClassSessionId: nueva.id,
+      rescheduledBy: staffId,
+      audiencia: 'PERSONAL',
+    })
+    const { reservations } = await getClassSession(venueId, nueva.id)
+    expect(reservations.map(r => [r.guestName, r.access])).toEqual([['Se cambió de clase', { kind: 'PAID_ORDER' }]])
+    expect((await getClassSession(venueId, vieja.id)).reservations).toEqual([])
   })
 
   it('una falta dice qué perdió', async () => {

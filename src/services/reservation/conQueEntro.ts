@@ -3,22 +3,28 @@
  * dice lo que quedó LIGADO a la reserva. Un descuento hecho a mano desde la ficha del paquete no trae la reserva: aquí sale `NONE`, que
  * quiere decir «no hay pago registrado», nunca «debe».
  *
- * La cuenta es la viva de la reserva o, si se juntó con otra, la que la recibió. 🔴 Se lee su DINERO, no su etiqueta: una devolución no
- * cambia `paymentStatus`, y una cortesía cierra la cuenta como PAID. Los créditos, el NETO de los movimientos de esta reserva: nunca los
- * saldos (un Ilimitado vale 99,999 por dentro).
+ * 🔴 No lo deduce de la etiqueta de la cuenta: una devolución no cambia `paymentStatus` y una cortesía la cierra como PAID. Pregunta dónde
+ * está HOY el renglón de su clase (su marca lo sigue al separar, juntar o cambiar de clase) y cuánto cobró ese renglón, con cortesías,
+ * descuentos y premios (`leerCobradoDeLasOrdenes`, lo mismo que usan las devoluciones). Los créditos, el NETO de los movimientos de esta
+ * reserva: nunca los saldos (un Ilimitado vale 99,999 por dentro).
  */
 import type { AggregatorProvider, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { refundedItemsOfOrder } from '@/services/dashboard/refund.dashboard.service'
-import { PAGO_PARA_SALDO_SELECT, summarizeRefunds } from '@/services/shared/orderBalance'
-import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
-import { isReservationPrepaymentTenderKind, sinReversoDelAnticipo } from './reservationPrepaymentPredicates'
+import { leerCobradoDeLasOrdenes } from '@/services/fiscal/cobradoDeLaOrden'
+import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
+import {
+  isReservationPrepaymentTenderKind,
+  marcasDeLaLlegada,
+  reservaDeSuMarca,
+  sinReversoDelAnticipo,
+} from './reservationPrepaymentPredicates'
 
 export type ConQueEntro =
   | { kind: 'PASS'; provider: AggregatorProvider }
   /** `coveredSeats` = lugares que pagó el paquete; menos que `partySize` = los demás no. */
   | { kind: 'CREDIT_PACK'; packName: string; coveredSeats: number }
-  /** `NO_CHARGE` = su cuenta se cerró en $0 (cortesía, descuento o puntos): nadie pagó, y la clase no era gratis. */
+  /** `NO_CHARGE` = en su cuenta la clase quedó en $0 (cortesía, descuento, premio o puntos): nadie la pagó, y no era gratis. */
   | { kind: 'PAID_ORDER' | 'PARTIAL_ORDER' | 'REFUNDED' | 'NO_CHARGE' | 'FREE' | 'NONE' }
   | { kind: 'ONLINE_PAYMENT'; amount: number }
 
@@ -58,18 +64,10 @@ export async function conQueEntraron(
 ): Promise<Map<string, ConQueEntro>> {
   if (personas.length === 0) return new Map()
   const ids = personas.map(p => p.id)
-  const CUENTA = {
-    id: true,
-    paymentStatus: true,
-    total: true,
-    payments: { where: { status: 'COMPLETED' }, select: { ...PAGO_PARA_SALDO_SELECT, tenderType: { select: { systemKind: true } } } },
-    // El renglón de la clase. Por tipo y no sólo por producto: al cambiarla de clase, su cuenta conserva el renglón de la anterior.
-    items: {
-      where: { OR: [{ productId: clase.id }, { product: { type: 'CLASS' } }] },
-      select: { id: true, quantity: true, total: true },
-    },
-  } satisfies Prisma.OrderSelect
-  const [movimientos, cuentas] = await Promise.all([
+  const viva = { venueId, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } } satisfies Prisma.OrderWhereInput
+  // Una clase es un solo servicio: a lo más dos renglones, lo de paquete y lo demás.
+  const marcas = ids.flatMap(id => marcasDeLaLlegada(id).slice(0, 2))
+  const [movimientos, marcados] = await Promise.all([
     prisma.creditTransaction.findMany({
       where: { venueId, reservationId: { in: ids }, type: { in: ['REDEEM', 'REFUND'] } },
       select: {
@@ -81,17 +79,38 @@ export async function conQueEntraron(
       orderBy: { createdAt: 'asc' },
       take: ids.length * MOVIMIENTOS_POR_RESERVA,
     }),
-    // A lo más una por reserva: índice `Order_reservationId_alive_or_merged_key`.
-    prisma.order.findMany({
-      where: {
-        venueId,
-        reservationId: { in: ids },
-        OR: [{ status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } }, { mergedIntoOrderId: { not: null } }],
-      },
-      select: { ...CUENTA, reservationId: true, mergedIntoOrderId: true },
-      take: ids.length,
+    prisma.orderItem.findMany({
+      where: { externalId: { in: marcas }, order: viva },
+      select: { orderId: true, externalId: true },
+      take: marcas.length,
     }),
   ])
+  const cuentaDeSuMarca = new Map(marcados.map(m => [reservaDeSuMarca(m.externalId)!, m.orderId]))
+  // Donde está su renglón o, si no nació con la llegada («Inscribir y cobrar» en la caja), la cuenta viva de la reserva.
+  const cuentas = await prisma.order.findMany({
+    where: { ...viva, OR: [{ reservationId: { in: ids } }, { id: { in: [...cuentaDeSuMarca.values()] } }] },
+    select: {
+      id: true,
+      reservationId: true,
+      paymentStatus: true,
+      payments: {
+        where: { status: 'COMPLETED' },
+        select: { amount: true, type: true, tenderType: { select: { systemKind: true } } },
+      },
+      // Por tipo y no sólo por producto: al cambiarla de clase, su cuenta conserva el renglón de la anterior.
+      items: {
+        where: { OR: [{ productId: clase.id }, { product: { type: 'CLASS' } }] },
+        select: { id: true, externalId: true, quantity: true },
+      },
+    },
+    take: ids.length * 2, // a lo más la suya y la que recibió su renglón
+  })
+  const conPago = cuentas.filter(c => c.paymentStatus === 'PAID' || c.paymentStatus === 'PARTIAL')
+  const cobrado = await leerCobradoDeLasOrdenes(
+    prisma,
+    venueId,
+    conPago.map(c => c.id),
+  )
 
   const paquetes = new Map<string, { nombres: Set<string>; lugares: number }>()
   for (const m of movimientos) {
@@ -102,37 +121,38 @@ export async function conQueEntraron(
     paquetes.set(m.reservationId!, p)
   }
 
-  /** Lo que el dinero de una cuenta dice de la CLASE, o `null` si nada: sin cobrar, o la clase ya no está ahí (se separó o se quitó). */
-  const loQueDice = async (c: Prisma.OrderGetPayload<{ select: typeof CUENTA }>): Promise<ConQueEntro | null> => {
-    if ((c.paymentStatus !== 'PAID' && c.paymentStatus !== 'PARTIAL') || c.items.length === 0) return null
+  /** Lo que el dinero dice de la clase de ESA reserva, o `null` si nada: sin cobrar, o su clase ya no está en ninguna cuenta. */
+  const loQueDice = async (reservationId: string): Promise<ConQueEntro | null> => {
+    const suya = cuentaDeSuMarca.get(reservationId)
+    const c = conPago.find(o => (suya ? o.id === suya : o.reservationId === reservationId))
+    if (!c) return null
+    // Con marca, sólo SU renglón (la cuenta puede traer la clase de alguien más). Sin ella (venta de la caja, o cambió de clase), los que haya.
+    const renglones = suya ? c.items.filter(i => reservaDeSuMarca(i.externalId) === reservationId) : c.items
+    if (renglones.length === 0) return null
+
+    const { atribuible, cobradoCents } = cobrado.get(c.id)!
+    const cents = (pagos: typeof c.payments) => pagos.reduce((suma, p) => suma + Math.round(Math.abs(Number(p.amount)) * 100), 0)
     const cobros = c.payments.filter(p => p.type !== 'REFUND' && Number(p.amount) > 0)
-    if (c.items.every(i => Number(i.total) <= 0) || (cobros.length === 0 && Number(c.total) <= 0)) return { kind: 'NO_CHARGE' }
-    const { refundState } = summarizeRefunds(sinReversoDelAnticipo(c.payments))
-    if (refundState === 'FULL') return { kind: 'REFUNDED' }
-    if (refundState === 'PARTIAL') {
-      // Devolver un artículo es raro: se pregunta cuenta por cuenta si lo devuelto fue la clase.
-      const devueltos = await refundedItemsOfOrder(prisma, venueId, c.id)
-      if (c.items.every(i => (devueltos.get(i.id)?.quantity ?? 0) >= i.quantity)) return { kind: 'REFUNDED' }
+    const devuelto = cents(sinReversoDelAnticipo(c.payments).filter(p => p.type === 'REFUND'))
+    const venta = cents(cobros)
+    // Si no se puede saber cuánto cobró cada renglón, se toma la cuenta entera.
+    const deLaClase = atribuible ? renglones.reduce((suma, i) => suma + (cobradoCents.get(i.id) ?? 0), 0) : venta
+    if (deLaClase <= 0) return { kind: 'NO_CHARGE' }
+    if (devuelto > 0) {
+      // Por importe no se guarda qué se devolvió: lo que queda (sin propina) ya no alcanza para la clase y cabe en lo demás.
+      const queda = venta - devuelto
+      if (queda < deLaClase && queda <= Math.max(0, venta - deLaClase)) return { kind: 'REFUNDED' }
+      // Devolver es raro: se pregunta cuenta por cuenta si fue por artículo y fue la clase.
+      const articulos = await refundedItemsOfOrder(prisma, venueId, c.id)
+      if (renglones.every(i => (articulos.get(i.id)?.quantity ?? 0) >= i.quantity)) return { kind: 'REFUNDED' }
     }
     if (c.paymentStatus === 'PARTIAL') return { kind: 'PARTIAL_ORDER' }
     // La llegada aplica en la cuenta lo que ya había pagado en línea: si no hay otro cobro, sigue siendo eso.
     return cobros.length > 0 && cobros.every(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
-      ? { kind: 'ONLINE_PAYMENT', amount: cobros.reduce((suma, p) => suma + Number(p.amount), 0) }
+      ? { kind: 'ONLINE_PAYMENT', amount: venta / 100 }
       : { kind: 'PAID_ORDER' }
   }
-  const pago = new Map<string, ConQueEntro | null>()
-  for (const c of cuentas) {
-    let cuenta: Prisma.OrderGetPayload<{ select: typeof CUENTA }> | null = c
-    if (c.mergedIntoOrderId) {
-      // Juntar la cuenta de una llegada con otra es raro: se sigue una por una.
-      const destino = (await cuentaUnidaDeLaLlegada(prisma, { reservationId: c.reservationId!, venueId }))?.destino
-      cuenta =
-        destino && !ALIVE_ORDER_EXCLUDED_STATUSES.includes(destino.status)
-          ? await prisma.order.findFirst({ where: { id: destino.id, venueId }, select: CUENTA })
-          : null
-    }
-    pago.set(c.reservationId!, cuenta && (await loQueDice(cuenta)))
-  }
+  const pago = new Map(await Promise.all(ids.map(async id => [id, await loQueDice(id)] as const)))
 
   const deEsta = (p: Persona): ConQueEntro => {
     if (p.aggregatorBooking) return { kind: 'PASS', provider: p.aggregatorBooking.provider }
@@ -140,13 +160,14 @@ export async function conQueEntraron(
     if (paquete && paquete.lugares > 0) {
       return { kind: 'CREDIT_PACK', packName: [...paquete.nombres].join(' + '), coveredSeats: Math.min(paquete.lugares, p.partySize) }
     }
-    const cuenta = pago.get(p.id)
-    if (cuenta) return cuenta
-    if (p.depositStatus === 'PAID' || p.depositStatus === 'FORFEITED')
-      return { kind: 'ONLINE_PAYMENT', amount: Number(p.depositAmount ?? 0) }
     // ponytail: sin monto guardado, el precio de HOY es la única señal (misma nota que «Sí llegó»).
     // Una clase en $0 «sólo con paquete» no es gratis: quien entra sin paquete no trae nada.
-    return { kind: !clase.requireCreditForBooking && Number(p.depositAmount ?? clase.price) <= 0 ? 'FREE' : 'NONE' }
+    const gratis = !clase.requireCreditForBooking && Number(p.depositAmount ?? clase.price) <= 0
+    const cuenta = pago.get(p.id)
+    if (cuenta && !(gratis && cuenta.kind === 'NO_CHARGE')) return cuenta
+    if (p.depositStatus === 'PAID' || p.depositStatus === 'FORFEITED')
+      return { kind: 'ONLINE_PAYMENT', amount: Number(p.depositAmount ?? 0) }
+    return { kind: gratis ? 'FREE' : 'NONE' }
   }
   return new Map(personas.map(p => [p.id, deEsta(p)]))
 }
