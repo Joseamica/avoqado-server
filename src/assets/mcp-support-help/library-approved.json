@@ -189,7 +189,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "30f763411921200840f1dfe8c67f4a3d30df83a9043b024330ad1671baa573f8",
+      "sha256": "935e39a9a97bbd2969f2a9241f1961101ad76a7ec7980f82001922fa56f4d3ad",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -516,7 +516,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/lista-de-espera": {
-      "sha256": "3b05bdc53ef06481a5e1bfc0920c816b4d0877fda6c7501d95e627ea8b7a8320",
+      "sha256": "a3700e6ebd69ea474c39d9f98b61672a8a4db22deb204a80b6d880af8b55e544",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1981,7 +1981,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "0d7dff70f41b7c9af7826ef24d7b951b6e781699200532241cc15e68f21a595f",
+      "sha256": "08b60cbb0e6bc23f56aec07f322022060f103f208c4cbb63728d634ae87d97d7",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -2306,7 +2306,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/lista-de-espera": {
-      "sha256": "6bde00327e08d9b6cf818ba96e578d998466c628581222db4fde408c00e49f2a",
+      "sha256": "c5ad8f18abd9420f6bbcc6d36540629d74616d151224435e07c0a2a5a6220bfd",
       "requiredPermissions": [
         "reservations:read"
       ],

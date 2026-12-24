@@ -21405,7 +21405,7 @@ model PosSyncIntent {
   /// SPLIT_ORDER: la llave del aparato de la cuenta que ESTE intento creó (`newLocalOrderId`). Sirve para que un intento posterior
   /// resuelva esa referencia. Null en los demás tipos y en los intentos de antes.
   localRefCreado String? @db.VarChar(64)
-  /// SPLIT_ORDER: la cuenta de la que se separó (id del servidor). Sin FK a propósito, como el resto de esta tabla.
+  /// SPLIT_ORDER: la cuenta de la que se separó; ADD_ITEMS: la que nombró la ronda (id del servidor). Sin FK a propósito, como el resto.
   origenOrderId  String?
 
   @@unique([venueId, idempotencyKey])
