@@ -164,6 +164,53 @@ describe('Venta en persona con llave de entrega (integración, base real)', () =
     expect(await compras(`tope-${n}`)).toHaveLength(1)
   })
 
+  // hz:nube0000:na7ffe52 · hz:develop0:b553e3a6: Postgres rechaza a la perdedora mientras la ganadora TERMINA de guardar, y en ese
+  // instante su compra todavía no se ve. El peso extra alarga el guardado y las demás llegan escalonadas: sin el arreglo falla
+  // cerca de la mitad de las vueltas (medido: 345 de 750).
+  it.each([
+    ['sin tope', null],
+    ['con tope 1', 1],
+  ])(
+    '🔴 llegan mientras la primera termina de guardar (%s): una sola compra, y todas contestan esa',
+    async (_caso, maxPerCustomer) => {
+      await prisma.creditPack.update({ where: { id: pack.id }, data: { maxPerCustomer } })
+      const real = prisma.$transaction.bind(prisma) as (...a: any[]) => Promise<any>
+      let choques = 0
+      const espia = jest.spyOn(prisma, '$transaction').mockImplementation(((fn: any, opciones?: any) =>
+        real(async (tx: any) => {
+          const r = await fn(tx)
+          if (opciones?.isolationLevel === 'Serializable')
+            await tx.$executeRaw`SELECT pg_logical_emit_message(true, 'itest', repeat('x', 6291456))`
+          return r
+        }, opciones).catch(e => {
+          if (e.code === 'P2034') choques += 1
+          throw e
+        })) as any)
+      try {
+        for (let vuelta = 0; vuelta < 15; vuelta += 1) {
+          const key = `guardando-${n}-${vuelta}`
+          const antes = await gastado()
+          const r = await Promise.all(
+            Array.from({ length: 5 }, async (_x, i) => {
+              await new Promise(listo => setTimeout(listo, i * (5 + vuelta)))
+              return vender(key)
+            }),
+          )
+
+          expect(new Set(r.map(c => c.id)).size).toBe(1)
+          expect(await compras(key)).toHaveLength(1)
+          expect(Number(await gastado()) - Number(antes)).toBe(1500)
+          // Devuelta, no cuenta para el tope de la siguiente vuelta.
+          await prisma.creditPackPurchase.updateMany({ where: { venueId, deliveryKey: key }, data: { status: 'REFUNDED' } })
+        }
+        expect(choques).toBeGreaterThan(0) // sin choques, esta prueba no estaría probando nada
+      } finally {
+        espia.mockRestore()
+      }
+    },
+    60_000,
+  )
+
   it('🔴 el reintento gana aunque la dueña ya apagó el paquete', async () => {
     const primera = await vender(`apagado-${n}`)
     await deactivateCreditPack(venueId, pack.id)
