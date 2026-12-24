@@ -1748,7 +1748,10 @@ export async function assignPermissionSet(
     if (callerRole) {
       const ungrantable = ungrantablePermissions(callerRole, permissionSet.permissions as string[])
       if (ungrantable.length > 0) {
-        throw new ForbiddenError(`No puedes asignar un conjunto con permisos que tu rol no tiene: ${ungrantable.join(', ')}`)
+        throw new ForbiddenError(
+          `No puedes asignar un conjunto con permisos que tu rol no tiene: ${ungrantable.join(', ')}`,
+          'TECHO_DE_PERMISOS',
+        )
       }
     }
   }

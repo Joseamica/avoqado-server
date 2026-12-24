@@ -58,6 +58,22 @@ describe('PERMISSION_SET_ASSIGNED / _REMOVED: darle o quitarle un conjunto a un 
     })
   })
 
+  it('🔒 el administrador no pone uno con algo sólo del dueño: 403 TECHO_DE_PERMISOS y nada se escribe (hz:76b83345:D1)', async () => {
+    objetivoCon(null, MASIVOS)
+    prismaMock.permissionSet.findFirst.mockResolvedValue({
+      ...MASIVOS,
+      venueId: VENUE,
+      permissions: ['orders:read', 'staffpay:close'],
+    } as any)
+    await expect(assignPermissionSet(VENUE, OBJETIVO, MASIVOS.id, StaffRole.ADMIN, QUIEN_CAMBIA)).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'TECHO_DE_PERMISOS',
+      message: expect.stringMatching(/: staffpay:close$/),
+    })
+    expect(prismaMock.staffVenue.update).not.toHaveBeenCalled()
+    expect(logAction).not.toHaveBeenCalled()
+  })
+
   it('cambiarle de «Caja» a «Masivos» dice también cuál tenía antes', async () => {
     objetivoCon(CAJA, MASIVOS)
     await assignPermissionSet(VENUE, OBJETIVO, MASIVOS.id, StaffRole.OWNER, QUIEN_CAMBIA)
