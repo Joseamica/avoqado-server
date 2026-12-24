@@ -94,10 +94,10 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
 
 /** Todo motivo termina con lo que sigue. */
 const LO_QUE_SIGUE = '; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.'
-/** Sin pago, el aprobado no deja volver a cobrar su cuenta (D-5) y «Explicado» no la suelta. Pero si la terminal dijo antes que no se cobró, ya
- *  se podía cobrar otra vez. */
+/** Sin pago, el aprobado no deja volver a cobrar su cuenta (D-5) y «Explicado» no la suelta. Pero si la terminal dijo que no se cobró ANTES del
+ *  aviso, ya se podía cobrar otra vez; si lo dijo después, sigue apartada. */
 const SU_CUENTA =
-  ' Si fue de la tablet y su cuenta sigue apartada, se suelta al registrarse o al cerrar esto como «Devuelto». Si la terminal ya había dicho que no se cobró, está libre: revisa que no se haya cobrado otra vez.'
+  ' Si fue de la tablet y su cuenta sigue apartada, se suelta al registrarse o al cerrar esto como «Devuelto». Si ya no está apartada, revisa que no se haya cobrado otra vez.'
 /** El pago de su folio está por otro importe: los dos, el de Blumon tal como vino. */
 const porOtroImporte = (deBlumon: unknown, registrado: Prisma.Decimal) =>
   `Blumon cobró $${deBlumon ?? '?'} y en Avoqado quedó registrado por $${registrado.toFixed(2)}`

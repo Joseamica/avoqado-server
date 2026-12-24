@@ -10,7 +10,7 @@ const FOLIO = '0123456789abcdef0123456789abcdef'
 const PIDE = '; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.'
 /** Sin pago registrado, además dice qué pasa con la cuenta de la tablet. */
 const APARTADA =
-  ' Si fue de la tablet y su cuenta sigue apartada, se suelta al registrarse o al cerrar esto como «Devuelto». Si la terminal ya había dicho que no se cobró, está libre: revisa que no se haya cobrado otra vez.'
+  ' Si fue de la tablet y su cuenta sigue apartada, se suelta al registrarse o al cerrar esto como «Devuelto». Si ya no está apartada, revisa que no se haya cobrado otra vez.'
 
 const aviso = ({ importe = '20.00', ...cambios }: Partial<AvisoSinCaso> & { importe?: string | null } = {}): AvisoSinCaso => ({
   id: 'aviso1',
