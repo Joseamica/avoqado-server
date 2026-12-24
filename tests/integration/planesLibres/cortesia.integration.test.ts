@@ -411,15 +411,29 @@ describe('autorreorden con una cortesía que trae AUTO_REORDER (sin cambiar auto
 // confirmar (lo manda el reintento de 5 min); si la transacción se deshace, no queda ni el cambio ni el aviso.
 describe('ola 6 · el aviso del día va en la MISMA transacción del cambio (Codex b1d r6 #3)', () => {
   const ZONA = 'America/Mexico_City'
+  // Siempre las 21:00 de la zona, y sólo `Date` (los temporizadores siguen de verdad): «terminó ayer» y «termina hoy» son días de
+  // calendario, y entre las 23:58 y las 24:00 «hace un día más dos minutos» ya es hoy (corrida 51254303281, hz:develop0:8209a1e9). A
+  // las 21:00 en UTC ya es mañana: un aviso que cuente el día en UTC sale rojo a cualquier hora que corra la prueba.
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: diaLocal(new Date(), ZONA).getTime() + 27 * 60 * MIN, // 21:00 en UTC−6
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    })
+  })
+  afterEach(() => jest.useRealTimers())
   const avisos = (venueId: string) => prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })
-  /** A dos minutos de la medianoche de la zona, «termina hoy» cae mañana: entonces el que toca es el de 1 día. */
-  const pendiente = (fin: Date) => [
-    expect.objectContaining({
-      tipo: diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D',
-      paraFecha: diaLocal(fin, ZONA),
-      estado: 'PENDIENTE',
-    }),
-  ]
+  const pendiente = (fin: Date) => [expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })]
   const fallaLaAuditoria = (action: string) => {
     const real = auditoria.writeLegacyActivityAuditTx
     return jest.spyOn(auditoria, 'writeLegacyActivityAuditTx').mockImplementation(async (tx, input) => {

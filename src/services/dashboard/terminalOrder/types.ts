@@ -54,17 +54,19 @@ export interface UploadSpeiProofInput {
   }
 }
 
-export interface ApproveSpeiInput {
+/**
+ * Qué comprobante revisó quien decide (hz:7ec64f51:D13): la llave de la liga del correo, que tiene que ser la VIGENTE del pedido (D1,
+ * 1-nov), o, con sesión en el SUPERADMIN, la hora en que se subió el que tenía en pantalla.
+ */
+export type ComprobanteRevisado = { token: string } | { comprobanteSubidoEn: Date; staffId: string }
+
+export type ApproveSpeiInput = ComprobanteRevisado & {
   orderId: string
   approvedBy: string // email or "system" or "magic-link"
-  /** La llave de la liga que se usó: tiene que ser la VIGENTE del pedido (D1, 1-nov). */
-  token: string
 }
 
-export interface RejectSpeiInput {
+export type RejectSpeiInput = ComprobanteRevisado & {
   orderId: string
   reason: string
   rejectedBy: string
-  /** La llave de la liga que se usó: tiene que ser la VIGENTE del pedido (D1, 1-nov). */
-  token: string
 }

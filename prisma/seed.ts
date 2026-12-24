@@ -5410,7 +5410,7 @@ async function main() {
         create: { venueId: venue.id },
       })
 
-      // ReservationSettings: appointments optional upfront, classes require prepay + deposit fixed
+      // ReservationSettings: appointments pay at venue (plus the deposit), classes require prepay + deposit fixed
       await prisma.reservationSettings.upsert({
         where: { venueId: venue.id },
         update: {},
@@ -5423,7 +5423,7 @@ async function main() {
           depositMode: 'deposit',
           depositFixedAmount: 200,
           depositPaymentWindow: 30,
-          appointmentUpfrontDefault: 'optional',
+          appointmentUpfrontDefault: 'at_venue',
           classUpfrontDefault: 'required',
           publicBookingEnabled: true,
           requirePhone: true,
