@@ -143,6 +143,10 @@ interface KycDocumentUploadedData {
   fileBuffer: Buffer
   mimeType: string
   downloadUrl: string
+  /** Llegó por la liga privada del correo, que cualquiera con ella puede usar: quien revisa lo debe saber (hz:7ec64f51:D4). */
+  porLiga?: boolean
+  /** Ya había uno guardado y éste lo cambia. */
+  reemplaza?: boolean
 }
 
 /** Resend rejects oversized payloads; past that, the email carries the link instead. */
@@ -233,6 +237,8 @@ export async function sendKycDocumentUploadedNotification(data: KycDocumentUploa
         ${row('Documento', escapeHtml(data.documentLabel))}
         ${row('Archivo', escapeHtml(data.fileName))}
         ${row('Estado del KYC', escapeHtml(data.kycStatus))}
+        ${data.porLiga ? row('Llegó por', 'La liga del correo, sin entrar al panel') : ''}
+        ${data.reemplaza ? row('Ojo', 'Cambia uno que ya estaba guardado: revisa que sea del mismo titular') : ''}
         ${row('Enlace', `<a href="${escapeHtml(data.downloadUrl)}" style="color: #000; text-decoration: underline;">Abrir documento</a>`)}
       </tbody>
     </table>
@@ -277,7 +283,7 @@ ${attachable ? 'El documento va adjunto en este correo.' : 'El documento pesa de
 Negocio: ${data.venueName}
 Documento: ${data.documentLabel}
 Archivo: ${data.fileName}
-Estado del KYC: ${data.kycStatus}
+Estado del KYC: ${data.kycStatus}${data.porLiga ? '\nLlego por: la liga del correo, sin entrar al panel' : ''}${data.reemplaza ? '\nOjo: cambia uno que ya estaba guardado' : ''}
 Enlace: ${data.downloadUrl}
 ${isOnboarding ? '' : `\nRevisar el KYC: ${dashboardUrl}\n`}
 ---

@@ -11,6 +11,7 @@
 import crypto from 'crypto'
 import { ACCESS_TOKEN_SECRET, FRONTEND_URL } from '@/config/env'
 import { GoneError, NotFoundError } from '@/errors/AppError'
+import { mismoCorreo } from '@/utils/mismoNombre'
 import prisma from '@/utils/prismaClient'
 
 const DIAS = 30
@@ -33,7 +34,7 @@ export function ligaDeDocumentos(venueId: string, staffId: string, ahora = new D
 /** La liga para ese correo, sólo si es el de un dueño activo del negocio; el de contacto del negocio puede ser de cualquiera. */
 export async function ligaParaElCorreo(venueId: string, correo: string): Promise<string | null> {
   const dueno = await prisma.staffVenue.findFirst({
-    where: { venueId, role: 'OWNER', active: true, staff: { active: true, email: { equals: correo, mode: 'insensitive' } } },
+    where: { venueId, role: 'OWNER', active: true, staff: { active: true, email: mismoCorreo(correo) } },
     select: { staffId: true },
   })
   return dueno && ligaDeDocumentos(venueId, dueno.staffId)

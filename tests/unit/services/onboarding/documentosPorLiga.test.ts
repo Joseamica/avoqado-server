@@ -17,6 +17,7 @@ jest.mock('@/services/resend.service', () => ({ sendKycDocumentUploadedNotificat
 import router from '@/routes/public/documentRequests.routes'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { leerLiga, ligaDeDocumentos, ligaParaElCorreo } from '@/services/onboarding/ligaDeDocumentos'
+import { sendKycDocumentUploadedNotification } from '@/services/resend.service'
 import { uploadFileToStorage } from '@/services/storage.service'
 import { notifySuperadminsNewKycSubmission } from '@/services/superadmin/kycReview.service'
 import prisma from '@/utils/prismaClient'
@@ -39,6 +40,11 @@ const negocio = (extra = {}) => ({
   caratulaBancariaUrl: null,
   actaDocumentUrl: null,
   poderLegalUrl: null,
+  address: 'Calle 1',
+  city: 'CDMX',
+  state: 'CDMX',
+  zipCode: '04000',
+  documentRequestLinks: [],
   staff: [{ id: 'sv1' }],
   ...extra,
 })
@@ -145,6 +151,27 @@ describe('qué enseña', () => {
     db.venue.findUnique.mockResolvedValue(negocio({ ...CUATRO, entityType: 'PERSONA_FISICA' }))
     body = (await ver()).body
     expect(body.documentos).toHaveLength(4)
+    // Subió uno de los dos papeles de empresa: le falta el otro, como lo cuentan los recordatorios.
+    db.venue.findUnique.mockResolvedValue(negocio({ ...CUATRO, actaDocumentUrl: 'u5' }))
+    body = (await ver()).body
+    expect(estadoDe(body, 'poderLegalUrl')).toMatchObject({ estado: 'FALTA', opcional: false })
+    expect(body.puedeEnviar).toBe(false)
+  })
+
+  it('si ya mandó todo por la liga que le dio el equipo, no se lo pide otra vez', async () => {
+    db.venue.findUnique.mockResolvedValue(negocio({ documentRequestLinks: [{ id: 'l1' }] }))
+    expect((await ver()).body).toMatchObject({ estado: 'ENVIADO', documentos: [] })
+    expect((await subir('ineUrl')).status).toBe(410)
+    // Pero si el equipo los rechazó después, sí se piden.
+    db.venue.findUnique.mockResolvedValue(negocio({ documentRequestLinks: [{ id: 'l1' }], kycStatus: 'REJECTED' }))
+    expect((await ver()).body.estado).toBe('RECHAZADO')
+  })
+
+  it('al terminar dice si falta la dirección del local y a dónde ir a ponerla', async () => {
+    db.venue.findUnique.mockResolvedValue(negocio({ kycStatus: 'PENDING_REVIEW', zipCode: null }))
+    expect((await ver()).body.faltaDireccion).toBe('/venues/estetica-luna/activar-cobros')
+    db.venue.findUnique.mockResolvedValue(negocio({ kycStatus: 'PENDING_REVIEW' }))
+    expect((await ver()).body).not.toHaveProperty('faltaDireccion')
   })
 
   it.each([
@@ -194,6 +221,18 @@ describe('subir', () => {
     expect(r.body.code).toBe('DOCUMENTOS_YA_ENVIADOS')
     expect(uploadFileToStorage).not.toHaveBeenCalled()
     expect(db.venue.update).not.toHaveBeenCalled()
+  })
+
+  it('acepta un PDF con algo antes de su encabezado, como los de algunos escáneres', async () => {
+    expect((await subir('ineUrl', Buffer.concat([Buffer.from('\r\n@PJL basura\r\n'), PDF]))).status).toBe(201)
+  })
+
+  it('al equipo le dice que llegó por la liga y si cambia uno que ya estaba', async () => {
+    await subir('caratulaBancariaUrl')
+    expect(sendKycDocumentUploadedNotification).toHaveBeenLastCalledWith(expect.objectContaining({ porLiga: true, reemplaza: false }))
+    db.venue.findUnique.mockResolvedValue(negocio(CUATRO))
+    await subir('caratulaBancariaUrl')
+    expect(sendKycDocumentUploadedNotification).toHaveBeenLastCalledWith(expect.objectContaining({ porLiga: true, reemplaza: true }))
   })
 
   it('no acepta un documento que no se pide', async () => {

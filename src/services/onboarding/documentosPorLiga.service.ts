@@ -3,6 +3,7 @@
  * descargar uno, ni tocar algo ya enviado o aprobado. Escribe donde escribe el panel (`venueKyc.service.ts`): una sola verdad, así que el
  * panel, los recordatorios y la revisión del SUPERADMIN se enteran solos.
  */
+import type { Venue } from '@prisma/client'
 import { BadRequestError, GoneError } from '@/errors/AppError'
 import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { enrichContext } from '@/observability/executionContext'
@@ -32,7 +33,7 @@ type Documento = (typeof DOCUMENTOS)[number]
 const columna = (d: Documento) => DOCUMENT_KEY_TO_PRISMA[d] as keyof Pick<NegocioConDocumentos, 'idDocumentUrl'>
 
 export interface LigaAbierta {
-  venue: NegocioConDocumentos & { kycRejectionReason: string | null }
+  venue: NegocioConDocumentos & Pick<Venue, 'kycRejectionReason' | 'address' | 'city' | 'state' | 'zipCode'>
   quien: QuienLoManda
 }
 
@@ -56,6 +57,11 @@ export async function abrirLiga(liga: string, token: string): Promise<LigaAbiert
       caratulaBancariaUrl: true,
       actaDocumentUrl: true,
       poderLegalUrl: true,
+      address: true,
+      city: true,
+      state: true,
+      zipCode: true,
+      documentRequestLinks: { select: { id: true }, take: 1 },
       staff: { where: { staffId, role: 'OWNER', active: true, staff: { active: true } }, select: { id: true }, take: 1 },
     },
   })
@@ -63,6 +69,8 @@ export async function abrirLiga(liga: string, token: string): Promise<LigaAbiert
     throw new GoneError('Esta liga ya no está disponible')
   // Los logs y el candado de los negocios demo saben de qué negocio es, como en las demás rutas públicas.
   enrichContext({ venueId, venueName: encontrado.name })
+  // Mandó todo por la liga que le dio el equipo: ya los tenemos, como lo cuentan los recordatorios (`leerHechos`).
+  if (encontrado.kycStatus === 'NOT_SUBMITTED' && encontrado.documentRequestLinks.length) encontrado.kycStatus = 'PENDING_REVIEW'
   return { venue: encontrado, quien: { staffId, porLiga: true } }
 }
 
@@ -94,12 +102,16 @@ export async function verLiga({ venue }: LigaAbierta) {
       estado: venue.kycStatus === 'VERIFIED' ? ('APROBADO' as const) : ('ENVIADO' as const),
       documentos: [],
       puedeEnviar: false,
+      // Es lo otro que pide «Activar cobros» (`paymentActivation.service.ts`), y aquí no se captura.
+      ...(!(venue.address && venue.city && venue.state && venue.zipCode) && { faltaDireccion: `/venues/${venue.slug}/activar-cobros` }),
     }
 
   const rechazado = venue.kycStatus === 'REJECTED'
   const nuevos = rechazado ? await subidosTrasElRechazo(venue.id) : new Set()
   const senalados = rechazado ? venue.kycRejectedDocuments : []
-  const obligatorios = documentosObligatorios(venue.entityType)
+  // Subió uno de los dos papeles de empresa: es una empresa y le falta el otro. La misma regla de los recordatorios.
+  const entityType = venue.entityType ?? (venue.actaDocumentUrl || venue.poderLegalUrl ? 'PERSONA_MORAL' : null)
+  const obligatorios = documentosObligatorios(entityType)
 
   const documentos = DOCUMENTOS.map(key => {
     const guardado = Boolean(venue[columna(key)])
@@ -127,7 +139,8 @@ export async function verLiga({ venue }: LigaAbierta) {
 
 /** Por sus primeros bytes, no por lo que diga el teléfono: decide el tipo con que se guarda. */
 function tipoReal(b: Buffer): { extension: string; mimetype: string } {
-  if (b.subarray(0, 5).toString('latin1') === '%PDF-') return { extension: 'pdf', mimetype: 'application/pdf' }
+  // Algunos escáneres escriben algo antes del encabezado; los lectores lo aceptan en el primer KB.
+  if (b.subarray(0, 1024).includes('%PDF-')) return { extension: 'pdf', mimetype: 'application/pdf' }
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { extension: 'jpg', mimetype: 'image/jpeg' }
   if (b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return { extension: 'png', mimetype: 'image/png' }
   throw new BadRequestError('Ese archivo no es un PDF, JPG o PNG. Elige otro.')

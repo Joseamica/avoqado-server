@@ -221,7 +221,7 @@ export async function guardarDocumento(venue: NegocioConDocumentos, documentKey:
     !rejectedDocs.includes(documentKey) &&
     venue[prismaField as 'idDocumentUrl']
   ) {
-    throw new BadRequestError(`Cannot modify approved document: ${documentKey}. Only rejected documents can be re-uploaded.`)
+    throw new BadRequestError('Ese documento ya está bien. Sólo cambia los que te pedimos otra vez.')
   }
 
   logger.info(`📄 Uploading single KYC document for venue: ${venue.name} (${venueId}) - ${documentKey}`)
@@ -271,6 +271,8 @@ export async function guardarDocumento(venue: NegocioConDocumentos, documentKey:
     fileBuffer: file.buffer,
     mimeType: file.mimetype,
     downloadUrl,
+    porLiga: quien.porLiga,
+    reemplaza: Boolean(venue[prismaField as 'idDocumentUrl']),
   }).catch(error => logger.error('KYC document notification failed', { venueId, documentKey, error }))
 
   return {

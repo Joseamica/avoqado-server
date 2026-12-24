@@ -16,13 +16,14 @@ let enCurso = 0
 const abrir = (req: Request) => service.abrirLiga(req.params.liga, req.get('X-Document-Token') || '')
 const abierta = (res: Response): service.LigaAbierta => res.locals.liga
 
+// Cada archivo guardado le manda un correo al equipo, y el cupo diario de correos es de todo el SERVIDOR: por eso el tope es al día.
 const porNegocio = rateLimit({
-  windowMs: 3_600_000,
+  windowMs: 86_400_000,
   max: 40,
   keyGenerator: (_req, res) => abierta(res as Response).venue.id,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { message: 'Van muchos archivos seguidos. Espera una hora e intenta de nuevo.' },
+  message: { message: 'Van muchos archivos por hoy. Sigue mañana o desde tu panel.' },
 })
 const unArchivo = preserveContext(
   multer({ storage: multer.memoryStorage(), limits: { fileSize: service.MAX_BYTES, files: 1, fields: 0, parts: 2 } }).single('file'),
