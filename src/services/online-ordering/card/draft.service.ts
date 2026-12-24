@@ -16,6 +16,7 @@ import {
   fromStripeAmount,
   toStripeAmount,
 } from '@/services/payments/providers/money'
+import { repartir, saldosParaPedir } from '@/services/credits/paqueteDelPedido'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { canonicalPhoneE164, phonesMatch } from '@/utils/phone'
 import {
@@ -45,18 +46,19 @@ import {
   lockKey,
   modalidadCambio,
   onlineOrderRequestHash,
+  porCubrir,
   sinSesion,
   toQuoteSnapshot,
   type CreateOnlineOrderOptions,
   type PublicTracking,
 } from '../order.service'
-import { cedeLaSimulacion, simularBeneficios, type EleccionDeBeneficios } from '../beneficios.service'
+import { cedeLaSimulacion, cotizarConBeneficios, simularBeneficios, type EleccionDeBeneficios } from '../beneficios.service'
 import { admisionAlLlegar, estadoAlEscribir, mismaVentana } from '../alLlegar/admision'
 import { decisionDeLaLlave as decisionComunDeLaLlave } from '../alLlegar/decisionDeLaLlave'
 import { tarjetaAlLlegar } from '../alLlegar/tarjetaAlLlegar'
 import { exigirLugarAlLlegar } from '../alLlegar/tope'
 import { getAcceptingStatus } from '../presence.service'
-import { quoteCart, toPublicQuote, type CartItemInput } from '../quote.service'
+import { cubrir, loQueVio, quoteCart, toPublicQuote, type CartItemInput } from '../quote.service'
 import { rechazarSiTraePaquete } from '../paqueteDeLaTienda'
 import { getSettings } from '../settings.service'
 import { generateTrackingToken } from '../trackingToken'
@@ -274,6 +276,28 @@ const toResult = (charge: OnlineOrderCharge, replay: boolean, estado: EstadoPubl
 const findCharge = (db: Prisma.TransactionClient, venueId: string, idempotencyKey: string) =>
   db.onlineOrderCharge.findUnique({ where: { venueId_idempotencyKey: { venueId, idempotencyKey } } })
 
+/**
+ * hz:a5bfc2b4:D1: el `PRICE_CHANGED` de una tienda que conoce los créditos: la cotización de hoy, con lo que su paquete cubre por renglón,
+ * y confirmar lo que trae abre el cobro. `sim` es el total ESTRICTO de lo que ella vio (`null` = sus créditos ya no alcanzan): sólo viaja si
+ * la cotización cubre lo mismo. Si cubre otra cosa, manda el total de la cotización: los dos juntos la dejarían sin poder confirmar.
+ */
+async function precioConCreditos(
+  { venueId, items }: CreateCardDraftInput,
+  customerId: string,
+  eleccion: EleccionDeBeneficios | null,
+  now: Date,
+  sim: Awaited<ReturnType<typeof simularBeneficios>>,
+): Promise<ConflictError> {
+  const quote = await cotizarConBeneficios(venueId, items, { customerId, eleccion, now, usarPaquetes: true })
+  const visto = loQueVio(items)
+  const estricto = sim && quote.lines.every((l, i) => (l.conPaquete ?? 0) === (visto.get(l.lineIndex ?? i) ?? 0)) ? sim : null
+  return new ConflictError('El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.', 'PRICE_CHANGED', {
+    quote: toPublicQuote(quote),
+    totalEstricto: estricto && Number(estricto.total.toFixed(2)),
+    descartados: estricto?.descartados ?? quote.descartados ?? sim?.descartados ?? [],
+  })
+}
+
 export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: CreateOnlineOrderOptions): Promise<CardDraftResult> {
   // Paquete en el folio (hz:433063d4:D18): con paquete se paga en la caja, en los dos modos («Mi equipo» y «Pagar en línea» de
   // «Nadie»). Depende sólo de la solicitud: antes de la llave y de leer nada, y nada se escribe.
@@ -421,14 +445,33 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
       const connectAccountId = (merchant?.providerCredentials as { connectAccountId?: unknown } | null)?.connectAccountId
       if (!merchant || typeof connectAccountId !== 'string' || !connectAccountId) throw notAccepted()
 
-      const quote = await quoteCart(venueId, input.items, { now })
+      let quote = await quoteCart(venueId, input.items, { now })
       if (!quote.ok) {
         throw new BadRequestError('Tu pedido tiene productos que ya no están disponibles o datos incompletos.', 'CART_INVALID', {
           issues: quote.issues,
         })
       }
+      const visto = loQueVio(input.items)
       let amount = quote.total
       if (clienta) {
+        if (visto.size > 0) {
+          // hz:a5bfc2b4:D1: se cobra EXACTAMENTE lo que ella vio. El crédito no se aparta mientras paga: se gasta al confirmarse la
+          // tarjeta, con la cuenta. Aquí sólo se comprueba que hoy alcanza, para no abrirle una página que ya nació perdida.
+          quote = cubrir(quote, visto)
+          const renglones = porCubrir(quote.lines)
+          const { saldos, aceptan } = await saldosParaPedir(prisma, {
+            venueId,
+            customerId: clienta,
+            productIds: [...new Set(renglones.map(r => r.productId))],
+            ahora: now,
+          })
+          const alcanza = repartir(
+            renglones.filter(r => aceptan.has(r.productId)),
+            saldos,
+          )
+          const suma = (xs: Array<{ unidades: number }>) => xs.reduce((n, x) => n + x.unidades, 0)
+          if (suma(alcanza) < suma(renglones)) throw await precioConCreditos(input, clienta, eleccion, now, null)
+        }
         // R2'' (S11): con sesión, el total que se autoriza es el ESTRICTO de la MISMA cadena, simulado y deshecho (R9), con su lugar
         // del semáforo de S10 (R2''') y sin su degradación. Termina antes de abrir la transacción del borrador.
         let sim: Awaited<ReturnType<typeof simularBeneficios>>
@@ -440,6 +483,8 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
         }
         if (!sim) throw beneficiosOcupados()
         if (!sim.total.equals(expectedTotal) || sim.descartados.length > 0) {
+          // La tienda que conoce los créditos recibe el 409 con ellos; la de antes, el de siempre.
+          if (input.items.some(i => i.conPaquete || i.aparte)) throw await precioConCreditos(input, clienta, eleccion, now, sim)
           const conBeneficios = {
             ...quote,
             totalConBeneficios: sim.total,
@@ -459,7 +504,7 @@ export async function createCardOnlineDraft(input: CreateCardDraftInput, opts: C
         }
         amount = sim.total
       } else {
-        if (eleccion) throw sinSesion(quote)
+        if (eleccion || visto.size > 0) throw sinSesion(quote)
         if (!quote.total.equals(expectedTotal)) {
           throw new ConflictError('El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.', 'PRICE_CHANGED', {
             quote: toPublicQuote(quote),

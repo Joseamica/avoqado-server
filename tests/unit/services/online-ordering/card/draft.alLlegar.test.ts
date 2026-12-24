@@ -10,6 +10,7 @@ import { contar } from '@tests/__helpers__/baseEnMemoria'
 jest.mock('@/services/online-ordering/presence.service', () => ({ __esModule: true, getAcceptingStatus: jest.fn() }))
 jest.mock('@/services/online-ordering/quote.service', () => ({
   __esModule: true,
+  loQueVio: jest.requireActual('@/services/online-ordering/quote.service').loQueVio,
   quoteCart: jest.fn(),
   toPublicQuote: jest.fn((q: any) => ({ total: Number(q.total.toFixed(2)) })),
 }))
