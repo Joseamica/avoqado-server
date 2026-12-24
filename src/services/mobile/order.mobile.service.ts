@@ -28,11 +28,11 @@ import { lockTableOrderScope, OrderTableTopologyChanged } from '@/services/share
 import {
   ALIVE_ORDER_EXCLUDED_STATUSES,
   cuentaUnidaDeLaLlegada,
+  errorDeCitaUnida,
   leerReservaDeHoy,
+  rechazoPorLaCuentaDeLaCita,
   RESERVATION_ORDER_EXISTS,
   RESERVATION_ORDER_MERGED,
-  textoDeCitaConCuenta,
-  textoDeCuentaUnida,
   tomarReservaDeHoy,
   UNICO_CUENTA_DE_LA_RESERVA,
 } from '@/services/reservation/createOrderFromReservation'
@@ -2376,14 +2376,6 @@ function firmasDelDescuentoLibre(
   }
 }
 
-/** hz:e1c9f36f:D3 · El 409 de la venta ligada a una cita cuya cuenta ya se juntó con otra. */
-function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): ConflictError {
-  return new ConflictError(
-    textoDeCuentaUnida(destino, { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }),
-    RESERVATION_ORDER_MERGED,
-  )
-}
-
 /** hz:539f3754:D1 · El carrito de la cita se armó para otras personas que las que dice HOY su reserva. */
 export const RESERVATION_PARTY_SIZE_CHANGED = 'RESERVATION_PARTY_SIZE_CHANGED'
 
@@ -2419,23 +2411,6 @@ const lugaresDelCarrito = (items: CreateOrderItemInput[], productId: string | nu
 const RECHAZOS_DE_LA_CITA = [RESERVATION_ORDER_MERGED, RESERVATION_ORDER_EXISTS, RESERVATION_PREPAYMENT_NEEDS_CHECK_IN]
 const esRechazoDeLaCita = (error: unknown): error is ConflictError =>
   error instanceof ConflictError && RECHAZOS_DE_LA_CITA.includes(error.code ?? '')
-
-/**
- * El rechazo por la otra cuenta de la cita: la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId` es la de
- * hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
- */
-async function rechazoPorLaCuentaDeLaCita(
-  tx: Prisma.TransactionClient,
-  { reservationId, venueId }: { reservationId: string; venueId: string },
-): Promise<ConflictError | null> {
-  const propia = await tx.order.findFirst({
-    where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
-    select: { orderNumber: true, status: true, paymentStatus: true },
-  })
-  if (propia) return new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
-  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
-  return unida && errorDeCitaUnida(unida.destino)
-}
 
 /**
  * El rechazo de una cita con anticipo pagado en línea. Si su llegada ya abrió la cuenta, el anticipo está aplicado ahí y `depositStatus`

@@ -1,5 +1,6 @@
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
 import { Prisma, OrderType, OrderSource, OrderStatus, PaymentStatus } from '@prisma/client'
+import { ConflictError } from '@/errors/AppError'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { cuentaDondeQuedo } from '@/services/shared/cuentaUnida'
 import { PAGO_PARA_SALDO_SELECT, saldoPorCobrar } from '@/services/shared/orderBalance'
@@ -188,6 +189,31 @@ export function textoDeCitaConCuenta(cuenta: DestinoDeLaUnion): string {
   if (cuenta.paymentStatus === 'PAID' || cuenta.status === 'COMPLETED')
     return `Esta cita ya se pagó en la cuenta ${cuenta.orderNumber}: no se cobra otra vez. Si vendes algo más, hazlo en una venta nueva.`
   return `Esta cita ya tiene su cuenta ${cuenta.orderNumber}: cóbrala ahí.`
+}
+
+/** hz:e1c9f36f:D3 · El 409 de la venta ligada a una cita cuya cuenta ya se juntó con otra. */
+export function errorDeCitaUnida(destino: Parameters<typeof textoDeCuentaUnida>[0]): ConflictError {
+  return new ConflictError(
+    textoDeCuentaUnida(destino, { siSeCobraAhi: 'cóbrala ahí', siNo: 'no se puede cobrar aquí' }),
+    RESERVATION_ORDER_MERGED,
+  )
+}
+
+/**
+ * El rechazo por la otra cuenta de la cita: la propia, abierta o pagada, o la que la recibió; null si no hay. `reservationId` es la de
+ * hoy. Se lee PRIMERO la propia: una cuenta viva puede unirse entre las dos lecturas, una unida nunca vuelve a estar sola (hz:e1c9f36f:D3).
+ */
+export async function rechazoPorLaCuentaDeLaCita(
+  tx: Prisma.TransactionClient,
+  { reservationId, venueId }: { reservationId: string; venueId: string },
+): Promise<ConflictError | null> {
+  const propia = await tx.order.findFirst({
+    where: { reservationId, venueId, mergedIntoOrderId: null, status: { notIn: ALIVE_ORDER_EXCLUDED_STATUSES } },
+    select: { orderNumber: true, status: true, paymentStatus: true },
+  })
+  if (propia) return new ConflictError(textoDeCitaConCuenta(propia), RESERVATION_ORDER_EXISTS)
+  const unida = await cuentaUnidaDeLaLlegada(tx, { reservationId, venueId })
+  return unida && errorDeCitaUnida(unida.destino)
 }
 
 /**
