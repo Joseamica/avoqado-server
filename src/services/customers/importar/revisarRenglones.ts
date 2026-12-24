@@ -277,7 +277,7 @@ function buscarPaquete(l: Limpio, paquetes: Paquete[]): Paquete {
   const iguales = paquetes.filter(p => normal(p.name) === normal(l.paquete!))
   if (iguales.length === 0) mal(`No existe el paquete «${l.paquete}». Escríbelo igual que en Paquetes`)
   if (iguales.length > 1) mal(`Hay dos paquetes llamados «${l.paquete}»: cámbiale el nombre a uno`)
-  if (iguales[0].items.length === 0) mal(`El paquete «${l.paquete}» no incluye ninguna clase`)
+  if (iguales[0].items.length === 0) mal(`El paquete «${l.paquete}» no incluye clases ni citas`)
   return iguales[0]
 }
 

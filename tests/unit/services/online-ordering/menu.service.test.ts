@@ -552,6 +552,17 @@ describe('getPublicMenu', () => {
     expect(prismaMock.menuCategory.findMany).toHaveBeenCalledTimes(2)
   })
 
+  it('Shake al salir (hz:a5bfc2b4:D1): la carta a otra hora ni lee ni escribe el caché, y va sin paquetes (no se piden para después)', async () => {
+    carta([category('cat1', [product('p1')])])
+    const ahora = await getPublicMenu('v1', NOW)
+    prismaMock.onlineOrderingSettings.findUnique.mockClear()
+    const salida = await getPublicMenu('v1', NOW, { aLas: new Date(NOW.getTime() + 3_600_000) })
+    expect(salida).not.toBe(ahora)
+    expect(prismaMock.menuCategory.findMany).toHaveBeenCalledTimes(2)
+    expect(prismaMock.onlineOrderingSettings.findUnique).not.toHaveBeenCalled()
+    expect(await getPublicMenu('v1', NOW)).toBe(ahora)
+  })
+
   it('P1-09: 10 peticiones simultáneas con la caché fría comparten UNA lectura', async () => {
     carta([category('cat1', [product('p1')])])
     const menus = await Promise.all(Array.from({ length: 10 }, () => getPublicMenu('v1', NOW)))

@@ -63,6 +63,7 @@ jest.mock('@/controllers/mobile/onlineOrders.mobile.controller', () => {
     accept: respond,
     // D661: el panel acepta con su propio manejador (nunca abre un pedido pagado con tarjeta en «Nadie»).
     acceptPanel: respond,
+    prepararYa: respond,
     reject: respond,
     ready: respond,
     delivered: respond,
@@ -124,6 +125,8 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     const casos: Array<[string, string]> = [
       ['ord1/accept', 'acceptConPinSchema'],
       ['ord1/reject', 'rejectConPinSchema'],
+      // Shake al salir (hz:a5bfc2b4:D1): «Preparar ya» un pedido de salida que espera.
+      ['ord1/preparar-ya', 'accionConPinSchema'],
       ['ord1/ready', 'accionConPinSchema'],
       ['ord1/delivered', 'accionConPinSchema'],
       ['ord1/print/claim', 'accionConPinSchema'],
@@ -191,7 +194,8 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
     const casos: Array<['get' | 'post', string, string, string]> = [
       ['get', 'to-pay', 'orders:read', 'toPaySchema'],
       ['post', 'ord1/accept', 'orders:update', 'acceptSchema'],
-      // 4d-2: los tres aceptan el PIN de un gerente (`autorizacion`); sin él, los mismos permisos.
+      // 4d-2: los tres (y «Preparar ya», hz:a5bfc2b4:D1) aceptan el PIN de un gerente (`autorizacion`); sin él, los mismos permisos.
+      ['post', 'ord1/preparar-ya', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/ready', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/delivered', 'orders:update', 'accionConPinSchema'],
       ['post', 'ord1/cancel', 'orders:cancel-unpaid', 'accionConPinSchema'],
@@ -321,6 +325,10 @@ describe('API del restaurante: permiso, candado de plan y esquema por ruta', () 
   it('S3 (clientes): el panel lee UN pedido por su cuenta con orders:read y su esquema, sin plan (devolver después de 24 h)', async () => {
     const r = await request(app).get(`${P}/orders/ord1`)
     expect(r.body).toEqual({ perms: ['orders:read'], plans: [], schemas: ['orderActionSchema'] })
+  })
+
+  it('«Preparar ya» (hz:a5bfc2b4:D1) es de la caja: el panel no lo lleva', async () => {
+    expect((await request(app).post(`${P}/orders/ord1/preparar-ya`)).status).toBe(404)
   })
 
   it('no existe «soltar la impresión» (R20)', async () => {

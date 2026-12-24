@@ -378,6 +378,34 @@ describe('Venta en persona con llave de entrega', () => {
       )
     })
 
+    // hz:05efe1a4:D3: la app dice «empieza en la primera clase» o «… cita» con esto; con fecha o sin días no viaja.
+    it('una compra sin estrenar manda los tipos de todo lo que trae, y las demás no', async () => {
+      const { getCustomerCreditsById } = await import('@/services/mobile/creditPack.mobile.service')
+      const saldo = (type: string, otros: string[] = []) => ({
+        id: 'b',
+        productId: 'p',
+        product: { id: 'p', name: 'P', type },
+        alsoCovers: otros.map((t, i) => ({ productId: `o${i}`, product: { name: 'O', type: t } })),
+      })
+      const masaje = [saldo('APPOINTMENTS_SERVICE')]
+      prismaMock.creditPackPurchase.findMany.mockResolvedValue([
+        { id: 'citas', expiresAt: null, daysFromFirstClass: 30, itemBalances: masaje },
+        { id: 'mixta', expiresAt: null, daysFromFirstClass: 30, itemBalances: [saldo('CLASS', ['APPOINTMENTS_SERVICE'])] },
+        { id: 'estrenada', expiresAt: new Date('2030-01-01'), daysFromFirstClass: 30, itemBalances: masaje },
+        { id: 'normal', expiresAt: null, daysFromFirstClass: null, itemBalances: masaje },
+      ] as any)
+      prismaMock.creditPack.findMany.mockResolvedValue([] as any)
+
+      const { purchases } = await getCustomerCreditsById('venue-1', 'cust-1')
+
+      expect(purchases.map(p => (p as { productTypes?: unknown }).productTypes)).toEqual([
+        ['APPOINTMENTS_SERVICE'],
+        ['CLASS', 'APPOINTMENTS_SERVICE'],
+        undefined,
+        undefined,
+      ])
+    })
+
     it('sin paquetes con máximo no cuenta compras', async () => {
       const { getCustomerCreditsById } = await import('@/services/mobile/creditPack.mobile.service')
       prismaMock.creditPackPurchase.findMany.mockResolvedValue([] as any)

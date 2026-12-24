@@ -49,3 +49,4 @@ export type LineBlockReason =
   | 'NOTHING_LEFT_TO_REFUND'
   | 'SERIALIZED_ITEM'
   | 'ONLINE_CARD'
+  | 'EN_ESPERA'
