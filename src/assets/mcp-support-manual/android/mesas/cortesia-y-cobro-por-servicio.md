@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-android
-sourceRef: 62fa489e14ede6bbaf8f8be2de3533dd87c7df83
+sourceRef: 7b41bec2d547558fe972e81730d576a7d7212f05
 deviceTested: 2026-12-23
 keywords:
   - cortesía en la cuenta

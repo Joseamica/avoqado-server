@@ -387,7 +387,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "0e674c57f8b2b775ba465b37cbc203ecb4191612faff3bbcab1db8912b74ab89",
+      "sha256": "4d9e1e36340264739a3dd2de2cafe68b0e343b6035e3d57501cf8fdafb2be801",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
@@ -2199,7 +2199,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "bc65d648b80ef3d166c7582a1ba24435cfcf4902bb876ea9c7fcd3399f83b02a",
+      "sha256": "bd92e4cb6877339b74dc008ad1a32fad923e6146807838ebf9ecddea58508c96",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
