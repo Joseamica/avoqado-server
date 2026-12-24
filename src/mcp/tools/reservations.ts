@@ -31,6 +31,7 @@ import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/r
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
 import { getMyClassNow } from '@/services/reservation/coachClass.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
+import { leerAsistenciaAClases } from '@/services/dashboard/asistenciaAClases.service'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { getWaitlist, addToWaitlist } from '@/services/dashboard/reservationWaitlist.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
@@ -1534,6 +1535,52 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         })
       } catch {
         return text({ found: false, error: `No encontré la sesión "${sessionId}" en este local.` })
+      }
+    },
+  )
+
+  server.tool(
+    'class_attendance_report',
+    'Class ATTENDANCE history of a venue you can access: for every class session that already started in the period, how many people were enrolled (inscritos), arrived (llegaron), did not show up (noLlegaron) or were never marked either way (sinMarcar), its capacity (cupo) and instructor, newest first, plus exact totals for the whole period. Enrolled is not the same as attended: use llegaron for "¿cuántas alumnas asistieron?". It counts people, not bookings; cancelled bookings are left out, and cancelled classes are listed but their capacity does not add up. sinMarcar means nobody marked the arrival, so it is unknown whether they came: say so instead of counting them as absent. Answers "¿cuántas asistieron a cada clase este mes?" / "¿cuántas llegaron a las clases de Luz?". For who was in one class use class_session_detail. Pass venueId.',
+    {
+      venueId: z.string().describe('Venue (must be in your scope)'),
+      from: z
+        .string()
+        .optional()
+        .describe('First day, YYYY-MM-DD (venue business day). Send together with "to"; without both, the last 7 days'),
+      to: z.string().optional().describe('Last day, YYYY-MM-DD (venue business day). Send together with "from"; max range 366 days'),
+      productId: z.string().optional().describe('Only this class (ids come in "clases")'),
+      staffId: z.string().optional().describe('Only this instructor (ids come in "instructores")'),
+      page: z.number().int().min(1).optional().describe('Page of the list (default 1)'),
+      pageSize: z.number().int().min(1).max(100).optional().describe('Classes per page (default 50, max 100)'),
+    },
+    async ({ venueId, ...filtros }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('reports:read', venueId) // los mismos candados que la ruta del DASHBOARD: permiso y plan
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      try {
+        // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+        const r = await leerAsistenciaAClases(venueId, { ...filtros, diaDeNegocio: true })
+        if (!r.conClases) {
+          return text({
+            ok: true,
+            conClases: false,
+            mensaje: 'Este negocio todavía no ha tenido clases, así que no hay asistencia que contar.',
+          })
+        }
+        const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+        const hora = (d: Date) => formatInTimeZone(d, timezone, 'yyyy-MM-dd HH:mm')
+        const { from, to, rows, ...lo } = r
+        return text({
+          ok: true,
+          timezone,
+          periodo: { from: hora(from), to: hora(to) },
+          ...lo,
+          rows: rows.map(c => ({ ...c, empieza: hora(c.empieza) })),
+        })
+      } catch (error) {
+        return text(reservationToolError(error))
       }
     },
   )
