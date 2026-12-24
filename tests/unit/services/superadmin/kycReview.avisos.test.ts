@@ -63,6 +63,7 @@ describe('aprobados', () => {
     expect(n.title).toBe('Tus documentos quedaron aprobados')
     expect(n.message).not.toMatch(/ya puedes cobrar/i)
     expect(n).toMatchObject({ actionLabel: 'Comprar mi terminal', actionUrl: '/venues/estetica-luna/devices?action=buy' })
+    expect(n.message).toContain('https://youtu.be/d00_qdepldY')
     expect(porEnviar).toHaveBeenCalledWith('v1')
   })
 
