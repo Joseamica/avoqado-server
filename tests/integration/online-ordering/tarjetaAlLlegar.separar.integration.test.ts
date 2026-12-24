@@ -6,7 +6,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import prisma from '@/utils/prismaClient'
-import { mergeOrders, splitOrderBySeat, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { mergeOrders, splitOrderBySeat, splitOrderItems, updateOrderDetails } from '@/services/mobile/order.mobile.service'
 import { processIntents, type SyncIntentInput } from '@/services/mobile/sync.mobile.service'
 import { unirCuentasConRecibo } from '@/services/mobile/unirCuentas.mobile.service'
 import { moduleService } from '@/services/modules/module.service'
@@ -35,6 +35,13 @@ async function mesa(): Promise<Caso> {
   await prisma.orderItem.update({ where: { id: m.tacos }, data: { seat: 1 } })
   await prisma.orderItem.updateMany({ where: { id: { in: [m.refresco, m.pozole] } }, data: { seat: 2 } })
   return { m, cuenta: m.orderId, renglones: [m.refresco], otra: (await tercera(m, 20)).id }
+}
+
+/** La misma mesa con 2 comensales, sin el servicio «desde 6»: con cobro por servicio no se divide por asiento (hz:bbceb700:D9). */
+async function mesaSinServicio(): Promise<Caso> {
+  const c = await mesa()
+  await updateOrderDetails(c.m.venueId, c.cuenta, { covers: 2 })
+  return c
 }
 
 /** Un pedido con tarjeta que espera a que ella llegue (como lo deje `o`), en el negocio de una mesa normal. */
@@ -118,14 +125,15 @@ const rondaConCombo = async (c: Caso) => {
 }
 
 const PAGADA = 'Cannot add items to a paid order'
-const CAMINOS: Array<[nombre: string, corre: (c: Caso) => Promise<unknown>, rechazo: string]> = [
+/** `normal`: la mesa con la que ese camino sí entra; sin ella, la Mesa 4 de siempre. */
+const CAMINOS: Array<[nombre: string, corre: (c: Caso) => Promise<unknown>, rechazo: string, normal?: () => Promise<Caso>]> = [
   ['separar por producto', c => splitOrderItems(c.m.venueId, c.cuenta, c.renglones, c.m.staffId), NO_SE_JUNTA],
   [
     'separar por producto con la llave de la app',
     c => splitOrderItems(c.m.venueId, c.cuenta, c.renglones, c.m.staffId, { newLocalOrderId: randomUUID() }),
     NO_SE_JUNTA,
   ],
-  ['separar por asiento', c => splitOrderBySeat(c.m.venueId, c.cuenta, c.m.staffId), NO_SE_JUNTA],
+  ['separar por asiento', c => splitOrderBySeat(c.m.venueId, c.cuenta, c.m.staffId), NO_SE_JUNTA, mesaSinServicio],
   ['juntar otra cuenta en ésta', c => mergeOrders(c.m.venueId, c.cuenta, c.otra, c.m.staffId), NO_SE_JUNTA],
   ['juntar ésta en otra cuenta', c => mergeOrders(c.m.venueId, c.otra, c.cuenta, c.m.staffId), NO_SE_JUNTA],
   ['juntar otra en ésta, con recibo', c => conRecibo(c, c.cuenta, c.otra), NO_SE_JUNTA],
@@ -135,7 +143,7 @@ const CAMINOS: Array<[nombre: string, corre: (c: Caso) => Promise<unknown>, rech
     c => porLaCola(c, 'SPLIT_ORDER', { orderId: c.cuenta, itemRefs: c.renglones.map(id => ({ id })), newLocalOrderId: randomUUID() }),
     `REJECTED ${NO_SE_JUNTA}`,
   ],
-  ['la cola: separar por asiento', c => porLaCola(c, 'SPLIT_BY_SEAT', { orderId: c.cuenta }), `REJECTED ${NO_SE_JUNTA}`],
+  ['la cola: separar por asiento', c => porLaCola(c, 'SPLIT_BY_SEAT', { orderId: c.cuenta }), `REJECTED ${NO_SE_JUNTA}`, mesaSinServicio],
   [
     'la cola: juntar otra en ésta',
     c => porLaCola(c, 'MERGE_ORDERS', { orderId: c.cuenta, sourceOrderId: c.otra, porCuenta: true }),
@@ -182,7 +190,7 @@ afterAll(async () => {
   await borrarLasMesas()
 })
 
-describe.each(CAMINOS)('hz:be9ff982:D1 · %s (integration, real DB)', (_nombre, corre, rechazo) => {
+describe.each(CAMINOS)('hz:be9ff982:D1 · %s (integration, real DB)', (_nombre, corre, rechazo, normal = mesa) => {
   it.each([
     ['pagado con tarjeta que no ha llegado', {}, rechazo],
     // La cuenta todavía no está pagada ni cerrada: aquí sólo la protege la guarda de la tarjeta.
@@ -200,7 +208,7 @@ describe.each(CAMINOS)('hz:be9ff982:D1 · %s (integration, real DB)', (_nombre, 
   })
 
   it('una mesa normal: entra, como siempre', async () => {
-    expect(await desenlace(corre(await mesa()))).toBe('OK')
+    expect(await desenlace(corre(await normal()))).toBe('OK')
   })
 })
 
