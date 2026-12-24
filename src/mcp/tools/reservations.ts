@@ -138,7 +138,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   autoConfirm: 'Confirmar automáticamente',
   maxAdvanceDays: 'Días máximos de anticipación',
   minNoticeMin: 'Aviso mínimo (min)',
-  noShowGraceMin: 'Gracia para «No se presentó» (min)',
+  noShowGraceMin: 'Gracia para «No se presentó» (min; 0 = no se marca automáticamente)',
   nightlyOutreachEnabled: 'Aviso nocturno de renovación',
   pacingMaxPerSlot: 'Máximo por slot',
   onlineCapacityPercent: 'Capacidad online (%)',
@@ -1142,7 +1142,14 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       autoConfirm: z.boolean().optional().describe('Auto-confirm new bookings instead of leaving them PENDING'),
       maxAdvanceDays: z.number().int().positive().optional().describe('How many days ahead guests can book'),
       minNoticeMin: z.number().int().min(0).optional().describe('Minimum minutes of notice before a booking start'),
-      noShowGraceMin: z.number().int().min(0).optional().describe('Grace minutes before a booking counts as a no-show'),
+      noShowGraceMin: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          'Grace minutes before a booking is marked as a no-show automatically. 0 = never marked automatically (the staff marks it by hand), and the kiosk accepts arrivals only until the start time',
+        ),
       nightlyOutreachEnabled: z
         .boolean()
         .optional()
