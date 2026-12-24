@@ -1518,6 +1518,7 @@ describe('Stripe Webhook Service - Critical Tests', () => {
         id: 'vf_1',
         venueId: 'venue_1',
         renewalReminderSentAt: sello,
+        feature: { code: 'PLAN_PRO' },
         venue: { slug: 'test-venue', status: 'ACTIVE' },
       }))
       // El sello se aparta antes de mandar y se suelta (vuelve al valor anterior) si el envío falla.
