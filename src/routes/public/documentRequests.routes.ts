@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit'
 import * as service from '../../services/document-requests/documentRequests.service'
 import { LIMITS } from '../../services/document-requests/policy'
 import { BadRequestError, TooManyRequestsError } from '../../errors/AppError'
+import { ipDelCliente } from '../../utils/clientIp'
 import documentosDelNegocioRoutes from './documentosDelNegocio.routes'
 
 const router = Router()
@@ -21,7 +22,8 @@ const token = (req: Request) => req.get('X-Document-Token') || ''
 const limiter = rateLimit({
   windowMs: 60000,
   max: 180,
-  keyGenerator: req => req.socket.remoteAddress || 'unknown',
+  // Detrás de Render, `remoteAddress` es su proxy: con eso el tope era de todos los visitantes juntos.
+  keyGenerator: req => ipDelCliente(req) || 'unknown',
   standardHeaders: true,
   legacyHeaders: false,
   validate: { ip: false, xForwardedForHeader: false },

@@ -3,6 +3,8 @@
  * nunca. Las carreras contra Postgres de verdad: tests/integration/onboarding/documentosPorLiga.integration.test.ts.
  */
 import 'express-async-errors'
+import http from 'http'
+import type { AddressInfo } from 'net'
 import express from 'express'
 import request from 'supertest'
 
@@ -151,11 +153,13 @@ describe('qué enseña', () => {
     db.venue.findUnique.mockResolvedValue(negocio({ ...CUATRO, entityType: 'PERSONA_FISICA' }))
     body = (await ver()).body
     expect(body.documentos).toHaveLength(4)
-    // Subió uno de los dos papeles de empresa: le falta el otro, como lo cuentan los recordatorios.
+    // Subió uno de los dos papeles de empresa: se le pide el otro, como en los recordatorios, pero puede enviar sin él. Quizá fue por error o
+    // su poder viene en el acta, y aquí no se puede quitar un archivo; el envío del panel tampoco se lo exige.
     db.venue.findUnique.mockResolvedValue(negocio({ ...CUATRO, actaDocumentUrl: 'u5' }))
     body = (await ver()).body
     expect(estadoDe(body, 'poderLegalUrl')).toMatchObject({ estado: 'FALTA', opcional: false })
-    expect(body.puedeEnviar).toBe(false)
+    expect(body.puedeEnviar).toBe(true)
+    expect((await enviar()).body).toEqual({ estado: 'ENVIADO' })
   })
 
   it('si ya mandó todo por la liga que le dio el equipo, no se lo pide otra vez', async () => {
@@ -309,5 +313,47 @@ describe('enviar', () => {
     expect((await enviar()).body).toEqual({ estado: 'ENVIADO' })
     expect(db.venue.update).not.toHaveBeenCalled()
     expect(notifySuperadminsNewKycSubmission).not.toHaveBeenCalled()
+  })
+})
+
+describe('límites', () => {
+  /** Manda el encabezado de una carga y corta la conexión mientras se revisa la clave. */
+  const cortarDuranteLaClave = async (puerto: number) => {
+    let revisando!: () => void, seguir!: (v: unknown) => void
+    const llego = new Promise<void>(r => (revisando = r))
+    db.venue.findUnique.mockImplementationOnce(() => (revisando(), new Promise(r => (seguir = r))))
+    const carga = http.request({
+      port: puerto,
+      method: 'POST',
+      path: ruta('/documents/ineUrl'),
+      headers: { 'X-Document-Token': token, 'Content-Type': 'multipart/form-data; boundary=x', 'Content-Length': 1000 },
+    })
+    carga.on('error', () => undefined)
+    carga.flushHeaders()
+    await llego
+    const cerrada = new Promise(r => servidor.once('corte', r))
+    carga.destroy()
+    await cerrada
+    seguir(negocio())
+    await new Promise(r => setImmediate(r))
+  }
+  let servidor: http.Server
+  beforeAll(async () => {
+    servidor = app.listen(0)
+    servidor.on('request', (_req, res) => res.once('close', () => servidor.emit('corte')))
+    await new Promise(r => servidor.once('listening', r))
+  })
+  afterAll(() => new Promise(r => servidor.close(r)))
+
+  it('las cargas que se cortan mientras se revisa la clave no dejan su lugar ocupado', async () => {
+    for (let i = 0; i < 4; i++) await cortarDuranteLaClave((servidor.address() as AddressInfo).port)
+    expect((await subir('ineUrl')).status).toBe(201)
+  })
+
+  it('el tope por minuto es de cada visitante, no de todos juntos', async () => {
+    const quedan = async (ip: string) => Number((await ver().set('CF-Connecting-IP', ip)).headers['ratelimit-remaining'])
+    const antes = await quedan('203.0.113.7')
+    expect(await quedan('203.0.113.8')).toBe(antes)
+    expect(await quedan('203.0.113.7')).toBe(antes - 1)
   })
 })

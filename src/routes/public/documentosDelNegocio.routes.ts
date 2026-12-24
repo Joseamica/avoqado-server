@@ -42,9 +42,16 @@ router.post(
   porNegocio,
   (req, res, next) => {
     if (enCurso >= CARGAS_A_LA_VEZ) throw new TooManyRequestsError('Hay varias cargas en curso. Intenta en un momento.')
+    // Se cortó mientras se revisaba la clave: ya no habrá `close` que devuelva su lugar.
+    if (res.destroyed) return
     enCurso++
-    res.once('close', () => enCurso--)
-    req.setTimeout(120_000, () => req.destroy())
+    // De principio a fin, no por silencio: quien mande el archivo a gotas también suelta su lugar.
+    const tope = setTimeout(() => req.destroy(), 120_000)
+    tope.unref()
+    res.once('close', () => {
+      clearTimeout(tope)
+      enCurso--
+    })
     unArchivo(req, res, (error?: unknown) => {
       if (!error) return next()
       const muyGrande = (error as { code?: string }).code === 'LIMIT_FILE_SIZE'

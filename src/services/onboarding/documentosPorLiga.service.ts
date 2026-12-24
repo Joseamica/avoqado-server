@@ -112,6 +112,8 @@ export async function verLiga({ venue }: LigaAbierta) {
   // Subió uno de los dos papeles de empresa: es una empresa y le falta el otro. La misma regla de los recordatorios.
   const entityType = venue.entityType ?? (venue.actaDocumentUrl || venue.poderLegalUrl ? 'PERSONA_MORAL' : null)
   const obligatorios = documentosObligatorios(entityType)
+  // Lo que exige el envío (`enviarARevision`): lo que se pide sólo por haber subido un papel de empresa no lo traba.
+  const paraEnviar = documentosObligatorios(venue.entityType)
 
   const documentos = DOCUMENTOS.map(key => {
     const guardado = Boolean(venue[columna(key)])
@@ -131,7 +133,7 @@ export async function verLiga({ venue }: LigaAbierta) {
     ...(rechazado && { motivo: venue.kycRejectionReason }),
     documentos,
     puedeEnviar:
-      documentos.every(d => d.opcional || d.estado === 'GUARDADO') &&
+      documentos.every(d => d.estado === 'GUARDADO' || (d.estado === 'FALTA' && !paraEnviar.includes(columna(d.key)))) &&
       // Un rechazo que no dice cuáles: al menos uno tiene que ser nuevo.
       (!rechazado || senalados.length > 0 || nuevos.size > 0),
   }
