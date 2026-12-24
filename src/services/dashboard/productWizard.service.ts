@@ -608,6 +608,7 @@ export async function createProductWithInventory(
 
     logAction({
       venueId,
+      staffId: actor.type === 'HUMAN' ? actor.staffId : undefined,
       action: 'PRODUCT_CREATED',
       entity: 'Product',
       entityId: productId,

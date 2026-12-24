@@ -139,6 +139,8 @@ export interface SyncIntentInput {
   staffId?: string
   /** Epoch ms del reloj local al crear el intent (informativo, NUNCA ordena). */
   createdAtLocal?: number
+  /** Cuánto llevaba guardada en el aparato al mandarla, medido con su propio reloj. Sólo la manda la TPV al abrir una cuenta. */
+  edadMs?: number
   /** TPV: quién hizo la operación, firmado por este SERVIDOR (`firmarAutorTpv`). La resuelve el controller. */
   firmaDeAutor?: unknown
 }
@@ -739,6 +741,8 @@ export async function processIntents(params: {
   // server NO debe confiar 100% en eso (cliente viejo/buggy, request a mano).
   // Sin esto, un ADD_ITEMS que llegara antes que su OPEN_TABLE se rechazaría.
   const intents = [...params.intents].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+  // hz:9a3fa1e1:D4: si su cobro viene en este mismo envío, el cliente ya pagó lo que vio: no es una cuenta «recién abierta».
+  const yaCobradas = new Set(intents.filter(i => i.type === 'PAY_CASH').map(i => i.payload?.localOrderId))
 
   logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${params.staffId}`)
 
@@ -854,12 +858,11 @@ export async function processIntents(params: {
             idempotencyKey: intent.id,
             localRef: typeof intent.payload?.localOrderId === 'string' ? (intent.payload.localOrderId as string) : null,
             // hz:cf2c4372:D4: de qué cuenta sale y cuál nace, para encontrar la separación por su llave aunque se rechace.
-            ...(intent.type === 'SPLIT_ORDER'
-              ? {
-                  origenOrderId: typeof intent.payload?.orderId === 'string' && intent.payload.orderId ? intent.payload.orderId : null,
-                  localRefCreado: llaveDeLaCola(intent),
-                }
+            // hz:14c40593:D4: y qué cuenta nombró una ronda: si se rechaza, sólo cuenta para ésa (`juntarLoQueNoVioElCobro`).
+            ...(intent.type === 'SPLIT_ORDER' || intent.type === 'ADD_ITEMS'
+              ? { origenOrderId: typeof intent.payload?.orderId === 'string' && intent.payload.orderId ? intent.payload.orderId : null }
               : {}),
+            ...(intent.type === 'SPLIT_ORDER' ? { localRefCreado: llaveDeLaCola(intent) } : {}),
             status: 'PROCESSING',
             createdAt: nuevoReclamo,
             ...(marca ? { resultJson: marca as unknown as Prisma.InputJsonValue } : {}),
@@ -952,7 +955,7 @@ export async function processIntents(params: {
           venueId,
           staffId,
           deviceId,
-          intent,
+          intent: intent.type === 'OPEN_TABLE' && yaCobradas.has(intent.payload?.localOrderId) ? { ...intent, edadMs: undefined } : intent,
           localRefMap,
           dejarHuella,
           cerrarRechazo: cerrarRechazoCon(venueId, intent.id, turno, intent.payload?.itemRefs),
@@ -1660,6 +1663,31 @@ async function assertPromotionsFeature(venueId: string): Promise<void> {
   }
 }
 
+/** Una cuenta que llegó en menos de esto desde que la abrieron nadie la ha cobrado sin red: la terminal espera su acuse hasta 10 s. */
+const RECIEN_ABIERTA_MS = 15_000
+
+/**
+ * hz:9a3fa1e1:D4: la TPV abre la barra por la cola también con red, y la cola no pone el cargo automático por comensales, porque puede traer
+ * algo ya cobrado sin él (Codex r6). Si acaba de abrirse, lo lleva como una mesa abierta con red (`openTable` del controller): sin tumbar
+ * la apertura si falla. Devuelve la versión con la que queda la cuenta.
+ */
+async function cargoDeUnaCuentaRecienAbierta(
+  venueId: string,
+  order: { id: string; version?: number | null },
+  edadMs: unknown,
+): Promise<number> {
+  const version = order.version ?? 1
+  if (typeof edadMs !== 'number' || !(edadMs >= 0 && edadMs < RECIEN_ABIERTA_MS)) return version
+  try {
+    const { syncAutomaticServiceCharges } = await import('./service-charge.mobile.service')
+    if (!(await syncAutomaticServiceCharges(venueId, order.id))) return version
+    return (await prisma.order.findUnique({ where: { id: order.id, venueId }, select: { version: true } }))?.version ?? version
+  } catch (error: any) {
+    logger.warn(`[SYNC] La cuenta ${order.id} quedó abierta sin revisar su cargo por grupo: ${error.message}`)
+    return version
+  }
+}
+
 /**
  * OPEN_TABLE — payload: { tableId, covers?, localOrderId, customerName?, visitaNueva?, cashDrawerSessionId? }
  * Reutiliza assignTable (misma función que la ruta online): reusa la orden
@@ -1810,13 +1838,14 @@ async function applyOpenTable(
         ]),
       )
   if (localOrderId) localRefMap.set(localOrderId, order.id)
+  const version = isNewOrder ? await cargoDeUnaCuentaRecienAbierta(venueId, order, intent.edadMs) : ((order as any).version ?? 1)
   return {
     id: intent.id,
     status: 'ACKED',
     result: {
       orderId: order.id,
       orderNumber: (order as any).orderNumber ?? null,
-      version: (order as any).version ?? 1,
+      version,
       isNewOrder,
       ...(localOrderId ? { localOrderId } : {}),
     },

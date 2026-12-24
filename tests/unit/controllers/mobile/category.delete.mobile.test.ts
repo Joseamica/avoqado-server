@@ -85,6 +85,23 @@ describe('DELETE /mobile/.../categories/:id', () => {
     })
   })
 
+  // hz:d5513640:D1: la app nueva pide el porqué. Contando ella con su lista (sólo activos), una categoría de puros pausados se apagaba.
+  it('con `explain` la rechaza la regla del panel, con su porqué, y no la apaga', async () => {
+    prismaMock.product.count.mockResolvedValue(3 as never)
+    const rechazo = new BadRequestError(
+      'No se puede eliminar «Navidad»: todavía tiene 3 productos (todos pausados)',
+      'CATEGORY_HAS_PRODUCTS',
+    )
+    deleteMenuCategory.mockRejectedValue(rechazo)
+    const res = respuesta()
+    const next = jest.fn()
+    await deleteCategory({ ...req, query: { explain: 'true' } }, res, next)
+
+    expect(next).toHaveBeenCalledWith(rechazo)
+    expect(res.json).not.toHaveBeenCalled()
+    expect(prismaMock.menuCategory.updateMany).not.toHaveBeenCalled()
+  })
+
   it('una eliminada (o de otro negocio) da 404', async () => {
     prismaMock.menuCategory.findFirst.mockResolvedValue(null as never)
     const res = respuesta()

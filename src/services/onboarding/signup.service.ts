@@ -26,6 +26,7 @@ import { motivoDeConcesionInvalidada } from '@/utils/passwordChangeGuard'
 
 export interface SignupInput {
   hybridOfferSlug?: string
+  ligaDelPlan?: string
   email: string
   password: string
   firstName?: string
@@ -161,7 +162,7 @@ export async function tokensDeDuenoSinSucursal(staffId: string): Promise<{ acces
  */
 export async function signupUser(input: SignupInput): Promise<SignupResult> {
   const { email, password, firstName = '', lastName = '', organizationName = '', wizardVersion } = input
-  const { legalVersion, launchCampaignCode, hybridOfferSlug, utm, referrer, ipAddress } = input
+  const { legalVersion, launchCampaignCode, hybridOfferSlug, ligaDelPlan, utm, referrer, ipAddress } = input
 
   // 1. Check if email already exists
   const existingStaff = await prisma.staff.findUnique({
@@ -185,7 +186,7 @@ export async function signupUser(input: SignupInput): Promise<SignupResult> {
   // 🔴 Una versión legal DESCONOCIDA se ignora en silencio: el asistente vuelve a pedir la
   // casilla. Guardarla dejaría un consentimiento firmado contra un texto que nadie puede
   // identificar, que es peor que no tenerlo.
-  const atribucion = await resolverAtribucionDelAlta({ legalVersion, launchCampaignCode, hybridOfferSlug, utm, referrer })
+  const atribucion = await resolverAtribucionDelAlta({ legalVersion, launchCampaignCode, hybridOfferSlug, ligaDelPlan, utm, referrer })
 
   // 4. Create organization and staff in a transaction — la MISMA función que el alta con Google.
   const result = await prisma.$transaction(tx =>

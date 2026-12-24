@@ -573,7 +573,10 @@ export async function detachVenuePaymentMethod(
     const paymentMethodId: string = req.params.paymentMethodId
     const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
-    await venueDashboardService.detachVenuePaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
+    await venueDashboardService.detachVenuePaymentMethod(orgId, venueId, paymentMethodId, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId,
+    })
 
     res.status(200).json({
       success: true,

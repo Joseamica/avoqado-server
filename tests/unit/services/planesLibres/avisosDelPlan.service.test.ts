@@ -1203,6 +1203,12 @@ describe.each([
     mockObligacion = apunteSinCobrar(estado)
   })
 
+  it('un plazo que acaba a las 0:00 del 8 se escribe «hasta el 7»', async () => {
+    mockObligacion = apuntePendiente({ estado, hasta: new Date('2027-01-08T06:00:00.000Z') })
+    expect(await avisar(tipo, PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
+    expect(enviado().lineas).toEqual([linea])
+  })
+
   it('dice qué día fue y hasta cuándo tiene, con «Ver mi plan» a «Tu plan»; no pide el importe ni busca el último apunte', async () => {
     expect(await avisar(tipo, PARA_EL_4_ENE, TRAS_EL_FIN)).toBe(true)
     expect(enviado().subject).toBe(asunto)
