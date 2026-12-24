@@ -13,7 +13,7 @@ import { auditMcpWrite, mcpProvenance } from '../audit'
 import { CONFIRMATION_TTL, issueConfirmation, validConfirmation } from '../confirmation'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { planGateMessage } from '../planGate'
-import { getInboxOrder, listInbox, type InboxOrder } from '@/services/online-ordering/inbox.service'
+import { getInboxOrder, listInbox, listPagadosEnEspera, type InboxOrder } from '@/services/online-ordering/inbox.service'
 import { formatoPesos } from '@/services/giftCards/giftCardLimits'
 import { listFolios } from '@/services/online-ordering/folios.service'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
@@ -36,6 +36,8 @@ import { settingsView } from '@/services/online-ordering/settingsView.service'
 import { cancelarGuardado, type CancelarGuardadoResultado } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { estadoDeCajas, MENSAJE_NO_AL_LLEGAR_DEVICE } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { GUARDADO_EN_LISTA_SELECT, guardadosParaCaja } from '@/services/online-ordering/alLlegar/listaDeLaCaja'
+import { entregadoSinLlegada } from '@/services/online-ordering/alLlegar/entregadoSinLlegada'
+import { esperaLlegada } from '@/services/online-ordering/alLlegar/visibilidad'
 import { ajustesAdmitenSalidas } from '@/services/online-ordering/salida/oferta'
 import prisma from '@/utils/prismaClient'
 import { zonaDelCalculo } from '@/utils/sanitizeTimezone'
@@ -63,7 +65,7 @@ import {
 
 const GATE_LABEL = 'Los pedidos en línea'
 
-type Action = 'ACCEPT' | 'REJECT' | 'READY' | 'DELIVERED' | 'CANCEL' | 'PREPARE_NOW'
+type Action = 'ACCEPT' | 'REJECT' | 'READY' | 'DELIVERED' | 'CANCEL' | 'PREPARE_NOW' | 'DELIVERED_NO_ARRIVAL'
 /** R15: cancelar pide el permiso de la terminal; lo demás, el que ya usa la bandeja. */
 const PERMISSION: Record<Action, string> = {
   ACCEPT: 'orders:update',
@@ -72,6 +74,7 @@ const PERMISSION: Record<Action, string> = {
   DELIVERED: 'orders:update',
   CANCEL: 'orders:cancel-unpaid',
   PREPARE_NOW: 'orders:update',
+  DELIVERED_NO_ARRIVAL: 'orders:update',
 }
 const LABEL: Record<Action, string> = {
   ACCEPT: 'ACEPTAR',
@@ -80,9 +83,10 @@ const LABEL: Record<Action, string> = {
   DELIVERED: 'ENTREGADO',
   CANCEL: 'CANCELAR',
   PREPARE_NOW: 'PREPARAR YA',
+  DELIVERED_NO_ARRIVAL: 'YA SE ENTREGÓ',
 }
-/** ACEPTAR arma su efecto con los minutos (M-13); PREPARAR YA, con las horas de su clase. */
-const EFFECT: Record<Exclude<Action, 'ACCEPT' | 'PREPARE_NOW'>, string> = {
+/** ACEPTAR arma su efecto con los minutos (M-13); PREPARAR YA, con las horas de su clase; YA SE ENTREGÓ, con lo cobrado y cuándo venció. */
+const EFFECT: Record<Exclude<Action, 'ACCEPT' | 'PREPARE_NOW' | 'DELIVERED_NO_ARRIVAL'>, string> = {
   REJECT: 'El pedido se cancela y se le avisa al comensal que no se le cobró nada.',
   READY: 'Se le avisa al comensal que su pedido está listo para recoger.',
   DELIVERED: 'El pedido queda entregado. Debe estar cobrado antes.',
@@ -101,6 +105,7 @@ const AUDIT: Record<Action, string> = {
   CANCEL: 'ONLINE_ORDER_CANCELLED_VIA_MCP',
   // Es aceptar sin esperar su hora: la misma acción, con `yaMismo` en los datos, como en la caja.
   PREPARE_NOW: 'ONLINE_ORDER_ACCEPTED_VIA_MCP',
+  DELIVERED_NO_ARRIVAL: 'ONLINE_ORDER_DELIVERED_LATE_VIA_MCP',
 }
 
 /** El mismo texto de la API (`accept` del controlador móvil): un folio no se prepara sin pago. */
@@ -113,6 +118,15 @@ const TARJETA_YA_PAGADA =
   'Este pedido ya está pagado y no se rechaza. Para regresarle el dinero a la clienta usa la devolución del pedido. No se aplicó nada.'
 /** D661 (Task 5): con la devolución ya en curso, el dinero ya va de regreso: no hay otra devolución que pedir. */
 const TARJETA_DEVOLVIENDOSE = 'Este pedido ya se está devolviendo a la clienta: no se rechaza. No se aplicó nada.'
+/** hz:be9ff982:D1: lo que no se hace con uno ya pagado que espera a que llegue la clienta, dicho antes de prometerlo en la vista previa. */
+const NO_ES_SIN_LLEGADA =
+  'Sólo sirve con un pedido pagado con tarjeta que venció sin que se registrara la llegada (online_orders_list con status=sin_llegada). No se aplicó nada.'
+const TODAVIA_NO_LLEGA =
+  'Este pedido ya se pagó y espera a que llegue la clienta: todavía no se prepara. Cuando llegue, la cajera toca «Ya llegó». No se aplicó nada.'
+const VENCIO_SIN_LLEGADA =
+  'Este pedido ya se pagó y venció sin que se registrara la llegada. Si la clienta sí se lo llevó, usa DELIVERED_NO_ARRIVAL; si no, devuélvelo con online_order_card_refund. No se aplicó nada.'
+const EN_ESPERA_NO_SE_CANCELA =
+  'Este pedido con tarjeta no se cancela: para regresarle el dinero a la clienta usa online_order_card_refund, que también lo cierra. No se aplicó nada.'
 /** R46: un folio no se rechaza; se quita con CANCELAR. Nunca promete «no se le cobró nada» (§5: un efectivo sin red puede subir después). */
 const FOLIO_NO_SE_RECHAZA =
   'Este pedido se paga en caja y no se rechaza; no se aplicó nada. Para quitarlo usa CANCELAR (pide el permiso de cancelar cuentas sin cobro).'
@@ -124,6 +138,7 @@ const AJUSTES_RECHAZADOS = new Set([
   'NO_FOLIO_DEVICE',
   'NO_CARD_ALERT_DEVICE',
   'NO_AL_LLEGAR_DEVICE',
+  'CARD_AL_LLEGAR_REQUIRES',
 ])
 
 /** T7#5: «al llegar» sin caja capaz, en la vista previa y al confirmar: dice además que no se aplicó NINGÚN cambio del pedido. */
@@ -221,11 +236,20 @@ async function enHoraDelNegocio(venueId: string, ...horas: string[]): Promise<st
 }
 // hz:433063d4:D18: el renglón de un paquete del folio sale marcado `esPaquete: true` (campo nuevo y opcional; un producto no lo trae).
 const conPaquete = (items: InboxOrder['items'] | undefined) => items?.map(i => (i.creditPackId ? { ...i, esPaquete: true as const } : i))
-const conCuenta = (o: InboxOrder) => ({ ...o, ...(o.items ? { items: conPaquete(o.items) } : {}), cuenta: lineaDeLaCuenta(o) })
+const conCuenta = <T extends InboxOrder>(o: T) => ({ ...o, ...(o.items ? { items: conPaquete(o.items) } : {}), cuenta: lineaDeLaCuenta(o) })
+
+/** Un cursor mal formado se dice en texto; lo demás sigue siendo un error. */
+function cursorInvalido(e: unknown) {
+  if (e instanceof AppError && e.code === 'INVALID_CURSOR') return text({ ok: false, code: 'INVALID_CURSOR', error: e.message })
+  throw e
+}
 
 /** Fase 2: el switch del pago con tarjeta se muestra como lo dice el panel: «Aceptar pago con tarjeta: no → sí». */
 const sino = (v: unknown) => (v ? 'sí' : 'no')
 const CARD_TOGGLE_LABEL = 'Aceptar pago con tarjeta'
+/** hz:be9ff982:D1: la casilla de la tarjeta con la caja apagada, y qué cambia para la clienta al prenderla. */
+const CARD_AL_LLEGAR_LABEL = 'Tarjeta con la caja apagada'
+const CARD_AL_LLEGAR_EFECTO = 'Con la caja apagada, a la clienta se le cobra su tarjeta AL PEDIR y su pedido se prepara cuando llegue.'
 /** D661: el interruptor de la tarjeta en «No, entran solos» («Nadie»). */
 const CARD_NADIE_LABEL = 'Pagar con tarjeta al pedir con «No, entran solos»'
 
@@ -253,19 +277,19 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
   server.tool(
     'online_orders_list',
-    'Pedidos en línea del negocio (los que el comensal hace desde la página del restaurante): por aceptar, en preparación, listos y los de las últimas 24 horas. Muestra cliente, platillos, total en pesos y si ya se cobró. Cada pedido dice en «cuenta» de quién es (sólo el nombre de pila y la inicial) y qué beneficios trae, por ejemplo «Con cuenta: Ana L. · Premio −$45.00», o «Sin cuenta». Los que el comensal pagó con tarjeta al pedir traen el cobro (estado, monto apartado y monto cobrado, en pesos). Con status=to_pay salen los pedidos de pedir y pagar en caja que aún no se cobran, y con to_deliver los ya cobrados por entregar (cada uno por páginas con cursor); los dos traen también los pagados con tarjeta en «No, entran solos» que esperan que una caja los abra (se cobran al abrirlos). Cada pedido dice además desde cuándo quedó «No lo recogió» (pagado con tarjeta en «No, entran solos» y sin entregar al terminar el día), «Devolviendo…» o «Devuelto». Con status=al_llegar salen los pedidos guardados de «pedir con la caja apagada» (la clienta pidió con la tienda cerrada o sin caja y se preparan cuando llega): los vivos y, con su desenlace (VENCIDO o CANCELADO), los que se cerraron en las últimas 2 horas; por páginas con cursor, con q para buscar por folio o nombre, y counts.alLlegar = los vivos. Se cobran desde la caja con «Ya llegó»; se cancelan con online_saved_order_cancel. Los que la clienta pidió para cuando termine su clase traen «salida» (también al pasar a to_pay): hora a la que sale y nombre de la clase, siempre los de hoy aunque la hayan movido; su valeHasta es el cierre de la barra ese día o, si a esa hora no hay barra, la hora de la salida. Ya pagados salen en to_deliver, y ahí el que trae «salida» todavía espera su hora: no se está preparando ni se marca listo o entregado; salida.sale es la hora a la que sale solo a prepararse (sin ella, ya se devolvió completo) y counts.enEspera dice cuántos esperan. Cuando sale a prepararse ya no trae «salida».',
+    'Pedidos en línea del negocio (los que el comensal hace desde la página del restaurante): por aceptar, en preparación, listos y los de las últimas 24 horas. Muestra cliente, platillos, total en pesos y si ya se cobró. Cada pedido dice en «cuenta» de quién es (sólo el nombre de pila y la inicial) y qué beneficios trae, por ejemplo «Con cuenta: Ana L. · Premio −$45.00», o «Sin cuenta». Los que el comensal pagó con tarjeta al pedir traen el cobro (estado, monto apartado y monto cobrado, en pesos). Con status=to_pay salen los pedidos de pedir y pagar en caja que aún no se cobran, y con to_deliver los ya cobrados por entregar (cada uno por páginas con cursor); los dos traen también los pagados con tarjeta en «No, entran solos» que esperan que una caja los abra (se cobran al abrirlos). Cada pedido dice además desde cuándo quedó «No lo recogió» (pagado con tarjeta en «No, entran solos» y sin entregar al terminar el día), «Devolviendo…» o «Devuelto». Con status=al_llegar salen los pedidos guardados de «pedir con la caja apagada» (la clienta pidió con la tienda cerrada o sin caja y se preparan cuando llega): los vivos y, con su desenlace (VENCIDO o CANCELADO), los que se cerraron en las últimas 2 horas; por páginas con cursor, con q para buscar por folio o nombre, y counts.alLlegar = los vivos. Los que traen guardadoId se cobran desde la caja con «Ya llegó» y se cancelan con online_saved_order_cancel. Los que traen orderId y pagado: true ya se pagaron con tarjeta al pedir: no se cobran otra vez ni se cancelan; la cajera los manda a preparar con «Ya llegó» y, si la clienta ya no los quiere, se devuelven con online_order_card_refund; el que trae vencido: true se resuelve como los de status=sin_llegada. Con orderId y pagado: false, el banco todavía está confirmando su pago. Con status=sin_llegada salen los ya pagados con tarjeta que vencieron sin que nadie registrara la llegada de la clienta, con su total, hasta que se resuelvan (por páginas con cursor; total los cuenta todos): si no llegó, se devuelven con online_order_card_refund; si sí se lo llevó, se cierran con online_order_respond y DELIVERED_NO_ARRIVAL («Ya se entregó»). Los que la clienta pidió para cuando termine su clase traen «salida» (también al pasar a to_pay): hora a la que sale y nombre de la clase, siempre los de hoy aunque la hayan movido; su valeHasta es el cierre de la barra ese día o, si a esa hora no hay barra, la hora de la salida. Ya pagados salen en to_deliver, y ahí el que trae «salida» todavía espera su hora: no se está preparando ni se marca listo o entregado; salida.sale es la hora a la que sale solo a prepararse (sin ella, ya se devolvió completo) y counts.enEspera dice cuántos esperan. Cuando sale a prepararse ya no trae «salida».',
     {
       venueId: z.string().describe('Venue a consultar (debe estar en tu scope)'),
       status: z
-        .enum(['pending', 'active', 'done', 'all', 'to_pay', 'to_deliver', 'al_llegar'])
+        .enum(['pending', 'active', 'done', 'all', 'to_pay', 'to_deliver', 'al_llegar', 'sin_llegada'])
         .optional()
         .describe(
-          'pending = por aceptar · active = en preparación o listos · done = cerrados · all (default) · to_pay = por pagar en caja · to_deliver = cobrados por entregar · al_llegar = pedidos guardados que se preparan cuando la clienta llega',
+          'pending = por aceptar · active = en preparación o listos · done = cerrados · all (default) · to_pay = por pagar en caja · to_deliver = cobrados por entregar · al_llegar = pedidos guardados o ya pagados que se preparan cuando la clienta llega · sin_llegada = pagados que vencieron sin que se registrara la llegada',
         ),
       cursor: activeCursor
         .optional()
         .describe(
-          'Sólo con status=active, to_pay, to_deliver o al_llegar: el nextCursor (o nextCursors de esa sección) de la respuesta anterior, para ver los siguientes',
+          'Sólo con status=active, to_pay, to_deliver, al_llegar o sin_llegada: el nextCursor (o nextCursors de esa sección) de la respuesta anterior, para ver los siguientes',
         ),
       // El MISMO Zod de la lista de la caja (recorta; vacío = no buscar; hasta 60).
       q: busquedaAlLlegar.describe('Sólo con status=al_llegar: busca por folio o por nombre de la clienta'),
@@ -286,19 +310,28 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             section,
             salidas: true,
             ...(cursor ? { cursor } : {}),
-            ...(section === 'alLlegar' ? { alLlegar: q ? { q } : {} } : {}),
+            // hz:be9ff982:D1: también los ya pagados con tarjeta, que la caja sólo pide cuando sabe mostrarlos.
+            ...(section === 'alLlegar' ? { alLlegar: { pagados: true, ...(q ? { q } : {}) } } : {}),
           })
           return text({ ok: true, ...folios, toPay: folios.toPay.map(conCuenta), toDeliver: folios.toDeliver.map(conCuenta) })
         } catch (e) {
-          if (e instanceof AppError && e.code === 'INVALID_CURSOR') return text({ ok: false, code: 'INVALID_CURSOR', error: e.message })
-          throw e
+          return cursorInvalido(e)
+        }
+      }
+      // hz:be9ff982:D1: la misma lista del panel, sólo con los que ya vencieron.
+      if (status === 'sin_llegada') {
+        try {
+          const lista = await listPagadosEnEspera({ venueId, sinLlegada: true, ...(cursor ? { cursor } : {}) })
+          return text({ ok: true, ...lista, orders: lista.orders.map(conCuenta) })
+        } catch (e) {
+          return cursorInvalido(e)
         }
       }
       // A8: los activos siguen por llave estable; el cursor no aplica a las demás listas.
       if (cursor && status !== 'active') {
         return text({
           ok: false,
-          error: 'El cursor sólo sirve para los pedidos activos, por pagar o por entregar (status=active, to_pay o to_deliver).',
+          error: 'El cursor sólo sirve con status=active, to_pay, to_deliver, al_llegar o sin_llegada.',
         })
       }
       const inbox = await listInbox({ venueId, filter: status ?? 'all', ...(cursor ? { activeCursor: cursor } : {}) })
@@ -308,11 +341,11 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
   server.tool(
     'online_order_respond',
-    'Atiende un pedido en línea: aceptarlo (con minutos estimados), rechazarlo (con motivo: OUT_OF_ITEMS, CLOSED, TOO_BUSY u OTHER), marcarlo listo, entregado o cancelarlo. Salvo al entregar, se le avisa al comensal. PREPARE_NOW («Preparar ya») es para uno ya pagado que espera la hora en que termina la clase de la clienta (trae salida.sale en to_deliver): lo manda a preparar en este momento; mientras espera no se puede marcar listo ni entregado. Sin confirm:true sólo muestra qué pasaría.',
+    'Atiende un pedido en línea: aceptarlo (con minutos estimados), rechazarlo (con motivo: OUT_OF_ITEMS, CLOSED, TOO_BUSY u OTHER), marcarlo listo, entregado o cancelarlo. Salvo al entregar, se le avisa al comensal. PREPARE_NOW («Preparar ya») es para uno ya pagado que espera la hora en que termina la clase de la clienta (trae salida.sale en to_deliver): lo manda a preparar en este momento; mientras espera no se puede marcar listo ni entregado. DELIVERED_NO_ARRIVAL («Ya se entregó») es para uno pagado con tarjeta que venció sin que se registrara la llegada (los de online_orders_list con status=sin_llegada) y que la clienta SÍ se llevó: lo cierra como entregado y descuenta su inventario; no manda comanda a la cocina, no mueve dinero y no se le avisa a la clienta. Uno ya pagado que todavía espera a que llegue no se marca listo ni entregado ni se cancela: «Ya llegó» sólo se toca en la caja, con la clienta enfrente. Sin confirm:true sólo muestra qué pasaría.',
     {
       venueId: z.string().describe('Venue del pedido (debe estar en tu scope)'),
       orderId: z.string().describe('Id del pedido (orderId de la lista de pedidos en línea)'),
-      action: z.enum(['ACCEPT', 'REJECT', 'READY', 'DELIVERED', 'CANCEL', 'PREPARE_NOW']),
+      action: z.enum(['ACCEPT', 'REJECT', 'READY', 'DELIVERED', 'CANCEL', 'PREPARE_NOW', 'DELIVERED_NO_ARRIVAL']),
       // M-13: el MISMO Zod de la API (trim y mensajes en español).
       estimatedMinutes: acceptSchema.shape.body.shape.estimatedMinutes.describe('Sólo al aceptar: minutos para tenerlo listo'),
       reason: rejectSchema.shape.body.shape.reason.optional().describe('Obligatorio al rechazar'),
@@ -322,7 +355,12 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
     async ({ venueId, orderId, action, estimatedMinutes, reason, note, confirm }) => {
       guard.venueFilter(venueId)
       guard.requirePermission(PERMISSION[action], venueId)
-      requireWriteScopeAlways(scope, PERMISSION[action], 'atiende un pedido en línea y le avisa al comensal')
+      const yaSeEntrego = action === 'DELIVERED_NO_ARRIVAL'
+      requireWriteScopeAlways(
+        scope,
+        PERMISSION[action],
+        yaSeEntrego ? 'cierra como entregado un pedido ya pagado' : 'atiende un pedido en línea y le avisa al comensal',
+      )
 
       if (action === 'REJECT' && !reason) {
         return text({ ok: false, error: 'Para rechazar indica el motivo: OUT_OF_ITEMS, CLOSED, TOO_BUSY u OTHER.' })
@@ -335,7 +373,9 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
       // D661 (Task 4 y 5): «No lo recogió», «Devolviendo…» o «Devuelto» no se entregan ni se marcan «Listo»: su estado real, antes de
       // la vista previa.
       const noSeEntrega =
-        action === 'DELIVERED' || action === 'READY' ? mensajeNoSeEntrega(order, action === 'READY' ? 'listo' : 'entregado') : null
+        action === 'DELIVERED' || action === 'READY' || yaSeEntrego
+          ? mensajeNoSeEntrega(order, action === 'READY' ? 'listo' : 'entregado')
+          : null
       if (noSeEntrega) {
         const { notPickedUpAt, arrivedAt, refundRequestedAt, refundedAt } = order
         return text({
@@ -348,8 +388,42 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         })
       }
       // A12: entregar lo que ya está entregado es éxito; no se ejecuta ni se audita nada.
-      if (action === 'DELIVERED' && order.status === 'COMPLETED') {
+      if ((action === 'DELIVERED' || yaSeEntrego) && order.status === 'COMPLETED') {
         return text({ ok: true, status: order.status, estimatedReadyAt: null, sinCambios: true, mensaje: 'El pedido ya estaba entregado.' })
+      }
+      // hz:be9ff982:D1: el que ya se pagó y espera a que llegue la clienta también dice ACCEPTED; el servicio rechazaría estas acciones al
+      // confirmar, así que se dice antes de la vista previa.
+      const fila =
+        order.status === 'ACCEPTED'
+          ? await prisma.onlineOrder.findFirst({
+              where: { orderId, venueId },
+              select: { status: true, salidaDeReservaId: true, pickupDeadlineAt: true, noArrivalAt: true },
+            })
+          : null
+      const enEspera = esperaLlegada(fila) ? fila : null
+      const vencido = !!enEspera?.pickupDeadlineAt && enEspera.pickupDeadlineAt <= new Date()
+      if (enEspera && order.cardStatus === 'CONFIRMING') return text(fallo({ outcome: 'CONFIRMING_PAYMENT' }))
+      const niega = (error: string) => text({ ok: false, status: order.status, error })
+      if (enEspera && (action === 'READY' || action === 'DELIVERED')) {
+        return niega(vencido ? VENCIO_SIN_LLEGADA : TODAVIA_NO_LLEGA)
+      }
+      if (enEspera && action === 'CANCEL') {
+        return niega(
+          order.refundRequestedAt ? 'Este pedido ya se está devolviendo a la clienta. No se aplicó nada.' : EN_ESPERA_NO_SE_CANCELA,
+        )
+      }
+      let vencio = ''
+      if (yaSeEntrego) {
+        if (!enEspera?.pickupDeadlineAt) return niega(NO_ES_SIN_LLEGADA)
+        if (order.paymentStatus !== 'PAID') return text(fallo({ outcome: 'PAYMENT_REQUIRED' }))
+        ;[vencio] = await enHoraDelNegocio(venueId, enEspera.pickupDeadlineAt.toISOString())
+        if (!enEspera.noArrivalAt) {
+          return niega(
+            vencido
+              ? 'Este pedido acaba de vencer y todavía se está marcando: vuelve a intentarlo en un minuto. No se aplicó nada.'
+              : `Este pedido ya pagado todavía puede recogerse (vence ${vencio}): cuando llegue la clienta, la cajera toca «Ya llegó». No se aplicó nada.`,
+          )
+        }
       }
       // Shake al salir (hz:a5bfc2b4:D1): ya pagado y esperando la salida de su clase. Su estado ya dice «en preparación»; lo distingue `sale`.
       const [sale, termina] = order.salida?.sale ? await enHoraDelNegocio(venueId, order.salida.sale, order.salida.hora) : []
@@ -436,7 +510,9 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
                     : `El pedido pasa a preparación y se le avisa al comensal que estará listo en unos ${minutos} minutos.`
                 : action === 'PREPARE_NOW'
                   ? `Su clase termina ${termina}. El pedido se manda a preparar en este momento, no ${sale}, y se le avisa al comensal.`
-                  : EFFECT[action]) +
+                  : action === 'DELIVERED_NO_ARRIVAL'
+                    ? `Ya se cobraron ${formatoPesos(order.total)} con tarjeta y venció ${vencio} sin que nadie registrara la llegada de la clienta. Al confirmar dices que SÍ se lo llevó: queda como entregado y se descuenta del inventario. No manda comanda a la cocina, no mueve dinero y no se le avisa a la clienta.`
+                    : EFFECT[action]) +
               // Fase 2: aceptar mueve dinero (se cobra lo apartado) y rechazar lo libera: la vista previa lo dice.
               (tarjeta && action === 'ACCEPT'
                 ? ` Se cobra la tarjeta apartada${order.card ? ` ($${order.card.amount.toFixed(2)})` : ''}.`
@@ -463,7 +539,9 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
                 ? await markOnlineOrderDelivered({ venueId, orderId, staffId })
                 : action === 'PREPARE_NOW'
                   ? await prepararYaMismo({ venueId, orderId, staffId })
-                  : await cancelOnlineOrderByStaff({ venueId, orderId, staffId })
+                  : action === 'DELIVERED_NO_ARRIVAL'
+                    ? await entregadoSinLlegada({ venueId, orderId, staffId })
+                    : await cancelOnlineOrderByStaff({ venueId, orderId, staffId })
 
       // Fase 2: aceptar un pedido con tarjeta que no se pudo cobrar lo deja RECHAZADO (y libera lo apartado): el servicio lo
       // contesta como STALE + REJECTED y aquí se dice con todas sus letras.
@@ -517,7 +595,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
   server.tool(
     'online_saved_order_cancel',
-    'Cancela un pedido guardado de «pedir con la caja apagada» (los de online_orders_list con status=al_llegar) que la clienta todavía no recoge. La clienta lo ve cancelado en su página de seguimiento; no se le cobró nada (se paga en caja al llegar) y no se puede deshacer. Si ya llegó, ya es una cuenta por pagar y se cancela con online_order_respond. Dos pasos: sin confirm:true sólo muestra qué pasaría y un confirmationToken (vale 10 minutos); para cancelarlo, repite el mismo venueId y guardadoId con confirm:true y ese confirmationToken. Sin un token válido para ese mismo pedido no cancela y vuelve a dar la vista previa. Repetir la confirmación con el mismo token no hace nada de más. Pide el permiso de cancelar cuentas sin cobro.',
+    'Cancela un pedido guardado de «pedir con la caja apagada» (los de online_orders_list con status=al_llegar que traen guardadoId; los ya pagados con tarjeta no se cancelan: se devuelven con online_order_card_refund) que la clienta todavía no recoge. La clienta lo ve cancelado en su página de seguimiento; no se le cobró nada (se paga en caja al llegar) y no se puede deshacer. Si ya llegó, ya es una cuenta por pagar y se cancela con online_order_respond. Dos pasos: sin confirm:true sólo muestra qué pasaría y un confirmationToken (vale 10 minutos); para cancelarlo, repite el mismo venueId y guardadoId con confirm:true y ese confirmationToken. Sin un token válido para ese mismo pedido no cancela y vuelve a dar la vista previa. Repetir la confirmación con el mismo token no hace nada de más. Pide el permiso de cancelar cuentas sin cobro.',
     {
       venueId: z.string().describe('Venue del pedido (debe estar en tu scope)'),
       // El MISMO Zod de la ruta de la caja y del panel.
@@ -582,7 +660,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
   server.tool(
     'online_ordering_settings',
-    'Ajustes de la tienda en línea del negocio, sólo lectura: si está encendida, horario, pedido mínimo en pesos, minutos de preparación, pausas (store.autoPausedAt: la tienda se pausó sola porque 2 pedidos seguidos llegaron a su hora límite sin que nadie los aceptara o rechazara; sólo reanudar la abre), cuándo consultó un aparato por última vez, si la tienda está abierta ahora (y por qué no) y qué le falta para poder encenderla (domicilio, teléfono, aviso de privacidad publicado). hasSavedSettings indica si el negocio ya guardó sus ajustes alguna vez (false = siguen los de fábrica). También si acepta pago con tarjeta al pedir y si su cuenta de Stripe está lista para cobrar. cardOnlineNadie dice si, con «No, entran solos» (nadie acepta los pedidos), la clienta puede pagar con tarjeta al pedir: es un interruptor aparte, apagado de fábrica. cardNadie dice si esa tarjeta se ofrece AHORA (offeredNow): sólo mientras una caja actualizada esté avisando los pedidos pagados en línea; lastAlertAt y fastAlertAt son la última vez que una caja avisó y la última que lo hizo a tiempo. Si está prendida y no se ofrece, trae un aviso en español. prepareOnArrival dice si está prendido «pedir con la caja apagada» (pedidos al llegar: la clienta deja su pedido guardado y se prepara cuando llega); alLlegarBloqueo = NO_AL_LLEGAR_DEVICE si todavía no se puede prender (ninguna caja actualizada se vio en 7 días con alguien que cobre y abra pedidos), y alLlegarCajasViejas son las cajas que siguen con la app vieja y no ven esos pedidos (sólo es aviso, no bloquea), cada una con cómo se actualiza: AVISO_TPV (el aviso de nueva versión de la terminal), TMS (la actualización remota de la terminal Nexgo), ACTUALIZADOR_POS (el aviso de actualización del POS) o ABRIR_APP_NUEVA (abrir la app actualizada en esa caja). bebidasPorSalida es cuántas piezas acepta la barra, entre todas las clientas, para clases que terminan en los mismos 15 minutos cuando ellas piden al reservar algo para su salida (6 de fábrica); al llenarse, la tienda ya no lo ofrece para esa salida. salidas.cajaCapaz dice si alguna terminal o POS actualizado, visto en los últimos 7 días, muestra esos pedidos ya pagados mientras esperan su hora: sin uno, la tienda no lo ofrece y viene un aviso en español. salidas.hayClases dice si el negocio tiene alguna clase activa: sin clases no hay salida para la que pedir y el aviso no viene.',
+    'Ajustes de la tienda en línea del negocio, sólo lectura: si está encendida, horario, pedido mínimo en pesos, minutos de preparación, pausas (store.autoPausedAt: la tienda se pausó sola porque 2 pedidos seguidos llegaron a su hora límite sin que nadie los aceptara o rechazara; sólo reanudar la abre), cuándo consultó un aparato por última vez, si la tienda está abierta ahora (y por qué no) y qué le falta para poder encenderla (domicilio, teléfono, aviso de privacidad publicado). hasSavedSettings indica si el negocio ya guardó sus ajustes alguna vez (false = siguen los de fábrica). También si acepta pago con tarjeta al pedir y si su cuenta de Stripe está lista para cobrar. cardOnlineNadie dice si, con «No, entran solos» (nadie acepta los pedidos), la clienta puede pagar con tarjeta al pedir: es un interruptor aparte, apagado de fábrica. cardNadie dice si esa tarjeta se ofrece AHORA (offeredNow): sólo mientras una caja actualizada esté avisando los pedidos pagados en línea; lastAlertAt y fastAlertAt son la última vez que una caja avisó y la última que lo hizo a tiempo. Si está prendida y no se ofrece, trae un aviso en español. prepareOnArrival dice si está prendido «pedir con la caja apagada» (pedidos al llegar: la clienta deja su pedido guardado y se prepara cuando llega); alLlegarBloqueo = NO_AL_LLEGAR_DEVICE si todavía no se puede prender (ninguna caja actualizada se vio en 7 días con alguien que cobre y abra pedidos), y alLlegarCajasViejas son las cajas que siguen con la app vieja y no ven esos pedidos (sólo es aviso, no bloquea), cada una con cómo se actualiza: AVISO_TPV (el aviso de nueva versión de la terminal), TMS (la actualización remota de la terminal Nexgo), ACTUALIZADOR_POS (el aviso de actualización del POS) o ABRIR_APP_NUEVA (abrir la app actualizada en esa caja). cardAlLlegar dice si está prendida «Tarjeta con la caja apagada»: en esos pedidos la clienta paga con tarjeta, se le cobra al pedir y su pedido se prepara cuando llegue; viene apagada. cardLlegada.cajaCapaz dice si alguna terminal o POS actualizado puede recibirlos ya pagados, y cardLlegada.offeredNow, si la tienda la ofrece en este momento. bebidasPorSalida es cuántas piezas acepta la barra, entre todas las clientas, para clases que terminan en los mismos 15 minutos cuando ellas piden al reservar algo para su salida (6 de fábrica); al llenarse, la tienda ya no lo ofrece para esa salida. salidas.cajaCapaz dice si alguna terminal o POS actualizado, visto en los últimos 7 días, muestra esos pedidos ya pagados mientras esperan su hora: sin uno, la tienda no lo ofrece y viene un aviso en español. salidas.hayClases dice si el negocio tiene alguna clase activa: sin clases no hay salida para la que pedir y el aviso no viene.',
     { venueId: z.string().describe('Venue (debe estar en tu scope)') },
     async ({ venueId }) => {
       guard.venueFilter(venueId)
@@ -638,7 +716,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
 
   server.tool(
     'online_ordering_configure',
-    'Cambia la tienda en línea del negocio: encendido, horario, pedido mínimo en pesos, minutos de preparación, pausa del gerente, aceptar pago con tarjeta al pedir (acceptsCardOnline; viene prendido y la tienda lo ofrece sólo con la cuenta de Stripe conectada y lista), pagar con tarjeta al pedir con «No, entran solos» (cardOnlineNadie; viene apagado y prenderlo exige una terminal o un POS actualizado que avise los pedidos pagados), pedir con la caja apagada (prepareOnArrival; viene apagado y prenderlo exige una caja actualizada vista en 7 días: si no la hay contesta NO_AL_LLEGAR_DEVICE; las cajas con la app vieja sólo se avisan), cuántas bebidas acepta la barra para la salida de una clase (bebidasPorSalida, de 1 a 100; lo ya pedido se respeta aunque se baje) y qué platillos se ofrecen en línea. Muestra «de → a» y exige confirm:true.',
+    'Cambia la tienda en línea del negocio: encendido, horario, pedido mínimo en pesos, minutos de preparación, pausa del gerente, aceptar pago con tarjeta al pedir (acceptsCardOnline; viene prendido y la tienda lo ofrece sólo con la cuenta de Stripe conectada y lista), pagar con tarjeta al pedir con «No, entran solos» (cardOnlineNadie; viene apagado y prenderlo exige una terminal o un POS actualizado que avise los pedidos pagados), pedir con la caja apagada (prepareOnArrival; viene apagado y prenderlo exige una caja actualizada vista en 7 días: si no la hay contesta NO_AL_LLEGAR_DEVICE; las cajas con la app vieja sólo se avisan), cobrar con tarjeta también con la caja apagada (cardAlLlegar; viene apagado: a la clienta se le cobra al pedir y su pedido se prepara cuando llegue; prenderlo exige «No, entran solos», prepareOnArrival, cardOnlineNadie y una caja actualizada: si falta algo contesta CARD_AL_LLEGAR_REQUIRES y dice qué), cuántas bebidas acepta la barra para la salida de una clase (bebidasPorSalida, de 1 a 100; lo ya pedido se respeta aunque se baje) y qué platillos se ofrecen en línea. Muestra «de → a» y exige confirm:true.',
     {
       venueId: z.string().describe('Venue (debe estar en tu scope)'),
       changes: settingsPatchBody.optional().describe('Ajustes a cambiar, con las mismas reglas que el panel'),
@@ -673,6 +751,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           ...(campo === 'acceptsCardOnline' ? { resumen: `${CARD_TOGGLE_LABEL}: ${sino(actual[campo])} → ${sino(a)}` } : {}),
           ...(campo === 'cardOnlineNadie' ? { resumen: `${CARD_NADIE_LABEL}: ${sino(actual[campo])} → ${sino(a)}` } : {}),
           ...(campo === 'prepareOnArrival' ? { resumen: `${AL_LLEGAR_LABEL}: ${sino(actual[campo])} → ${sino(a)}` } : {}),
+          ...(campo === 'cardAlLlegar' ? { resumen: `${CARD_AL_LLEGAR_LABEL}: ${sino(actual[campo])} → ${sino(a)}` } : {}),
           ...(campo === 'bebidasPorSalida' ? { resumen: `${BEBIDAS_LABEL}: ${actual[campo]} → ${a}` } : {}),
         }))
       if (diff.length === 0 && !availability) return text({ ok: true, sinCambios: true, ajustes: current })
@@ -690,6 +769,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             negocio: venueId,
             cambios: diff,
             platillosEnLinea: availability ?? null,
+            ...(diff.some(d => d.campo === 'cardAlLlegar' && d.a === true) ? { efecto: CARD_AL_LLEGAR_EFECTO } : {}),
             ...(cajas && cajas.viejas.length > 0
               ? {
                   avisoCajasViejas: `${cajas.viejas.length} caja${cajas.viejas.length === 1 ? '' : 's'} con la app vieja no verá${cajas.viejas.length === 1 ? '' : 'n'} los pedidos guardados hasta actualizarse; no impide prenderlo.`,

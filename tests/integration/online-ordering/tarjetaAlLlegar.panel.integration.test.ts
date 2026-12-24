@@ -3,7 +3,7 @@
  * Integración (base REAL desechable) — hz:be9ff982:D1: lo que el dueño hace desde el panel con un pedido pagado con tarjeta que venció sin
  * que nadie marcara la llegada. «Ya se entregó» lo cierra y descuenta su mercancía una sola vez, sin comanda y sin tocar el dinero; contra
  * «Devolver» gana uno; y su vale se sigue debiendo aunque después se devuelva. También la sección «pagados en espera» de su Bandeja, que
- * las cajas nunca reciben. El pedido se siembra como lo deja el cobro; «Devolver» es `refundCardOnlineOrder` de verdad, con Stripe de doble.
+ * las cajas nunca reciben, y lo mismo por el MCP. El pedido se siembra como lo deja el cobro; «Devolver» es `refundCardOnlineOrder` de verdad, con Stripe de doble.
  * La libreta del saldo a favor no se puede borrar (trigger): el negocio se queda en la base desechable.
  */
 // La sesión (el JWT) la dan las cabeceras de la prueba; el puesto y el permiso se resuelven de verdad en la base.
@@ -61,6 +61,8 @@ import cuid from 'cuid'
 import express from 'express'
 import request from 'supertest'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
+import type { McpScope } from '@/mcp/scope'
+import { registerOnlineOrderingTools } from '@/mcp/tools/onlineOrdering'
 import { InventoryPostingSweeperJob } from '@/jobs/inventory-posting-sweeper.job'
 import { buildWatchdogSql } from '@/jobs/money-integrity-watchdog.job'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
@@ -78,6 +80,7 @@ import {
 } from '@/services/online-ordering/card/refund.service'
 import type { EfectoDeDevolucion } from '@/services/online-ordering/constants'
 import { listPagadosEnEspera } from '@/services/online-ordering/inbox.service'
+import { notifyOrderEvent } from '@/services/online-ordering/notifications.service'
 import { claimOnlineOrderPrint } from '@/services/online-ordering/printClaim.service'
 import { StripeConnectProvider } from '@/services/payments/providers/stripe-connect.provider'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
@@ -549,6 +552,141 @@ describe('hz:be9ff982:D1 · el panel y un pagado «al llegar» que venció (inte
       expect(sockets()).not.toContain('AWAITING_ARRIVAL')
     })
   })
+
+  // ── Por el MCP ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  describe('por el MCP', () => {
+    /** Las herramientas de verdad, con los guardias de verdad: quien se conecta tiene el permiso en estas dos sucursales. */
+    const herramienta = (nombre: string, args: Record<string, unknown>) => {
+      const handlers = new Map<string, (args: unknown, extra: unknown) => Promise<any>>()
+      const acceso = (venueId: string) => ({
+        userId: m.cajeraA,
+        venueId,
+        organizationId: 'org-itest',
+        role: 'MANAGER',
+        corePermissions: ['orders:read', 'orders:update', 'orders:cancel-unpaid'],
+        whiteLabelEnabled: false,
+        enabledFeatures: [],
+        featureAccess: {},
+        featureMetadata: {},
+      })
+      const suyas = [m.venueId, 'otra-sucursal']
+      registerOnlineOrderingTools(
+        { tool: (...a: any[]) => handlers.set(a[0], a[a.length - 1]) } as never,
+        {
+          staffId: m.cajeraA,
+          activeOrg: 'org-itest',
+          allowedVenueIds: suyas,
+          scopes: ['mcp:read', 'mcp:write'],
+          perVenueAccess: new Map(suyas.map(v => [v, acceso(v)])),
+        } as unknown as McpScope,
+      )
+      return handlers.get(nombre)!({ venueId: m.venueId, ...args }, {}).then(x => {
+        expect(x.content[0].text).not.toContain('AWAITING_ARRIVAL')
+        return JSON.parse(x.content[0].text)
+      })
+    }
+    const responde = (p: Pedido, action: string, mas: Record<string, unknown> = {}) =>
+      herramienta('online_order_respond', { orderId: p.orderId, action, ...mas })
+    const deSalida = () =>
+      pagado({
+        pedido: { salidaDeReservaId: 'reserva-itest', paymentMode: 'PAY_AT_PICKUP', pickupDeadlineAt: hace(MIN), noArrivalAt: hace(MIN) },
+      })
+    /** Con y sin `confirm` contesta lo mismo, y no se mueve nada. */
+    const seNiega = async (p: Pedido, action: string, error: RegExp | string) => {
+      const antes = await foto(p)
+      for (const confirm of [undefined, true]) {
+        const r = await responde(p, action, { confirm })
+        expect([action, r]).toEqual([
+          action,
+          { ok: false, status: 'ACCEPTED', error: typeof error === 'string' ? error : expect.stringMatching(error) },
+        ])
+      }
+      await asentar()
+      expect(await foto(p)).toEqual(antes)
+    }
+
+    it('al_llegar trae el pagado vigente y el recién vencido, que lo dice; sin_llegada, sólo el vencido; ninguna, el de la salida de una clase', async () => {
+      const elVencido = await vencido()
+      const vigente = await pagado()
+      const salida = await deSalida()
+      const espera = await herramienta('online_orders_list', { status: 'al_llegar' })
+      // Como en la caja, el recién vencido sigue 2 horas en la lista, con su desenlace.
+      expect(espera.alLlegar).toEqual([
+        expect.objectContaining({ orderId: elVencido.orderId, guardadoId: null, pagado: true, vencido: true, desenlace: 'VENCIDO' }),
+        expect.objectContaining({ orderId: vigente.orderId, guardadoId: null, pagado: true, vencido: false, desenlace: null }),
+      ])
+      const buscado = await herramienta('online_orders_list', { status: 'al_llegar', q: vigente.folio })
+      expect(buscado.alLlegar.map((x: any) => x.orderId)).toEqual([vigente.orderId])
+
+      const sinLlegada = await herramienta('online_orders_list', { status: 'sin_llegada' })
+      expect(sinLlegada).toMatchObject({ ok: true, total: 1, sinLlegada: 1, nextCursor: null })
+      expect(sinLlegada.orders).toEqual([
+        expect.objectContaining({
+          orderId: elVencido.orderId,
+          orderNumber: elVencido.folio,
+          status: 'ACCEPTED',
+          total: 200,
+          noArrivalAt: expect.any(String),
+        }),
+      ])
+      for (const lista of [espera, sinLlegada]) expect(JSON.stringify(lista)).not.toContain(salida.orderId)
+
+      const ajena = { venueId: 'otra-sucursal' }
+      expect(await herramienta('online_orders_list', { ...ajena, status: 'sin_llegada' })).toMatchObject({ orders: [], total: 0 })
+      expect((await herramienta('online_orders_list', { ...ajena, status: 'al_llegar' })).alLlegar).toEqual([])
+    })
+
+    it('«Ya se entregó»: la vista previa no mueve nada; al confirmar, entregado y con su vale, sin comanda, sin dinero y sin aviso', async () => {
+      const p = await vencido()
+      const antes = await foto(p)
+      const previa = await responde(p, 'DELIVERED_NO_ARRIVAL')
+      expect(previa).toMatchObject({ ok: false, requiresConfirmation: true, preview: { pedido: p.folio, total: 200 } })
+      expect(previa.preview.efecto).toMatch(
+        /^Ya se cobraron \$200\.00 con tarjeta y venció .* No manda comanda .*, no mueve dinero y no se le avisa/,
+      )
+      await asentar()
+      expect(await foto(p)).toEqual(antes)
+
+      jest.mocked(notifyOrderEvent).mockClear()
+      expect(await responde(p, 'DELIVERED_NO_ARRIVAL', { confirm: true })).toMatchObject({ ok: true, status: 'COMPLETED' })
+      await asentar()
+      expect(await pedidoDe(p)).toMatchObject({ status: 'COMPLETED', completedAt: expect.any(Date), arrivedAt: null, refundedAt: null })
+      expect([await valesDe(p), await existencia()]).toEqual([[{ effectKind: 'SALE', status: 'APPLIED' }], antes.existencia - 2])
+      expect(await cuentaDe(p)).toEqual(antes.cuenta)
+      expect(await prisma.payment.count({ where: { orderId: p.orderId } })).toBe(1)
+      expect((await bitacoraDe(p)).map(b => b.staffId)).toEqual([m.cajeraA])
+      expect(notifyOrderEvent).not.toHaveBeenCalled()
+
+      // Repetirlo (respuesta perdida) no mueve nada más.
+      const despues = await foto(p)
+      expect(await responde(p, 'DELIVERED_NO_ARRIVAL', { confirm: true })).toMatchObject({ ok: true, sinCambios: true })
+      await asentar()
+      expect(await foto(p)).toEqual(despues)
+      await sinComanda(p)
+    })
+
+    it('Listo, Entregado y Cancelar no prometen nada que al confirmar se rechace: contestan lo mismo antes y después', async () => {
+      const [elVencido, vigente] = [await vencido(), await pagado()]
+      for (const accion of ['READY', 'DELIVERED']) {
+        await seNiega(elVencido, accion, /venció sin que se registrara la llegada.*DELIVERED_NO_ARRIVAL.*online_order_card_refund/)
+        await seNiega(vigente, accion, /espera a que llegue la clienta.*«Ya llegó»/)
+      }
+      for (const p of [elVencido, vigente]) await seNiega(p, 'CANCEL', /no se cancela.*online_order_card_refund/)
+      await seNiega(vigente, 'DELIVERED_NO_ARRIVAL', /todavía puede recogerse \(vence .*\)/)
+    })
+
+    it('el de la salida de una clase usa el mismo estado y no es de aquí; el de otra sucursal, no existe', async () => {
+      await seNiega(await deSalida(), 'DELIVERED_NO_ARRIVAL', /^Sólo sirve con un pedido pagado con tarjeta que venció/)
+      const p = await vencido()
+      expect(await responde(p, 'DELIVERED_NO_ARRIVAL', { venueId: 'otra-sucursal', confirm: true })).toEqual({
+        ok: false,
+        error: 'Ese pedido no existe en este negocio.',
+      })
+      expect((await pedidoDe(p)).status).toBe('AWAITING_ARRIVAL')
+    })
+  })
+
   // ── La Bandeja del panel ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
   describe('la sección «pagados en espera»', () => {

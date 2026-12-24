@@ -340,10 +340,11 @@ export type PagadoEnEspera = InboxOrder & { pickupDeadlineAt: string | null; noA
 
 /**
  * hz:be9ff982:D1 — lo pagado con tarjeta que espera a que llegue la clienta, hasta que se resuelva (llega, se entrega o se devuelve). Es
- * del panel: va aparte de `listInbox`, que también leen las cajas, y ellas no lo reciben. Primero el que vence antes; `total` y
+ * del panel y del MCP: va aparte de `listInbox`, que también leen las cajas, y ellas no lo reciben. Primero el que vence antes; `total` y
  * `sinLlegada` (los que ya vencieron sin «Ya llegó») cuentan todos, no la página. El cursor es el de los activos, con `pickupDeadlineAt`.
+ * Con `sinLlegada: true`, sólo ésos.
  */
-export async function listPagadosEnEspera(p: { venueId: string; cursor?: string; now?: Date }) {
+export async function listPagadosEnEspera(p: { venueId: string; cursor?: string; sinLlegada?: boolean; now?: Date }) {
   const despuesDe = p.cursor ? fromActiveCursor(p.cursor) : null
   const where = {
     venueId: p.venueId,
@@ -351,6 +352,7 @@ export async function listPagadosEnEspera(p: { venueId: string; cursor?: string;
     // El de la salida de una clase usa el mismo estado: se cobró en caja y ya está en «Por entregar».
     salidaDeReservaId: null,
     charge: { is: { status: OnlineOrderChargeStatus.CAPTURED } },
+    ...(p.sinLlegada ? { noArrivalAt: { not: null } } : {}),
   } satisfies Prisma.OnlineOrderWhereInput
   const [filas, cuantos] = await Promise.all([
     prisma.onlineOrder.findMany({
