@@ -77,7 +77,7 @@ describe('Stripe no contesta', () => {
     expect(pedido.llamadas).toHaveLength(LLAMADAS)
   })
 
-  it.each(Array.from({ length: LLAMADAS }, (_, i) => [i + 1, false] as const).concat([[LLAMADAS, true]]))(
+  it.each([...Array.from({ length: LLAMADAS }, (_, i): [number, boolean] => [i + 1, false]), [LLAMADAS, true]] as [number, boolean][])(
     'se cae en la llamada %i (hecha en Stripe: %s): el acceso ya se acabó solo y la vuelta siguiente termina',
     async (en, hecha) => {
       const c = await agotada()
