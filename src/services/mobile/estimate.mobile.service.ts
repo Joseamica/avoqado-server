@@ -50,6 +50,18 @@ interface CreateEstimateParams {
 // ============================================================================
 
 /**
+ * hz:0ee8cafa:D4: un importe escrito como sale en la pantalla («1500», «1,500», «$1,500.00»). Sin centavos encuentra también los
+ * suyos (mismo criterio que «Buscar» en Ventas); con centavos, ése. Lo que no es un importe contesta `null`.
+ */
+function rangoDelImporte(texto: string): { gte: number; lt: number } | null {
+  const numero = /^\$?\s*(\d{1,10}|\d{1,3}(?:,\d{3}){1,3})(\.\d{1,2})?$/.exec(texto)
+  if (!numero) return null
+  const gte = Number(numero[1].replace(/,/g, '') + (numero[2] ?? ''))
+  const decimales = numero[2] ? numero[2].length - 1 : 0
+  return { gte, lt: Number((gte + 10 ** -decimales).toFixed(2)) }
+}
+
+/**
  * List estimates for a venue with optional filters.
  */
 export async function listEstimates(venueId: string, page: number, pageSize: number, filters?: ListEstimateFilters) {
@@ -67,13 +79,15 @@ export async function listEstimates(venueId: string, page: number, pageSize: num
     if (filters?.dateTo) where.createdAt.lte = new Date(filters.dateTo + 'T23:59:59.999Z')
   }
 
-  if (filters?.search) {
-    const term = filters.search.trim()
+  const term = filters?.search?.trim()
+  if (term) {
+    const total = rangoDelImporte(term)
     where.OR = [
       { estimateNumber: { contains: term, mode: 'insensitive' } },
       { customerName: { contains: term, mode: 'insensitive' } },
       { customerEmail: { contains: term, mode: 'insensitive' } },
       { notes: { contains: term, mode: 'insensitive' } },
+      ...(total ? [{ total }] : []),
     ]
   }
 
