@@ -119,6 +119,11 @@ const hace = (ms: number) => new Date(Date.now() - ms)
 const enDiezS = () => new Date(Date.now() + DIEZ_S + 50)
 const asientos = (action: string) => prisma.activityLog.findMany({ where: { venueId: f.venueId, action } })
 const esperar = (ms: number) => new Promise(r => setTimeout(r, ms))
+/** Espera al HECHO, no al reloj: con el CI cargado el temporizador más su escritura tardan más que una espera fija (hz:fb02e3e1:D11). */
+const hasta = async (requestId: string, paso: (f: Awaited<ReturnType<typeof fila>>) => boolean) => {
+  for (let i = 0; i < 250 && !paso(await fila(requestId)); i++) await esperar(20)
+}
+const entroSinRespuesta = (f: { noResponseAt: Date | null }) => f.noResponseAt !== null
 /** Un intento que la terminal abrió y ligó a la solicitud (Nexgo/AngelPay). */
 const intento = async (requestId: string) => {
   const attemptId = randomUUID()
@@ -286,9 +291,9 @@ describe('S1.2 · entrar a «sin respuesta» y cerrar a los 10 s', () => {
     const s = await f.solicitud({ acknowledgedAt: new Date() })
     conectada = false
     terminalPaymentService.alDesconectarseLaTerminal(f.serial, f.venueId)
-    await esperar(500)
+    await hasta(s.requestId, entroSinRespuesta)
     expect((await fila(s.requestId)).resultJson).toMatchObject({ noChargeCause: 'TERMINAL_GONE' })
-    await esperar(400)
+    await hasta(s.requestId, f => f.status === 'FAILED')
     expect(await terminalPaymentService.getPaymentStatus(s.requestId, f.venueId)).toMatchObject({ ...NO_COBRADO, noChargeCause: 'TERMINAL_GONE' })
   })
 
@@ -476,8 +481,9 @@ describe('Codex S1 r1 · el cancel sin respuesta y el «sigo cobrando»', () => 
     const s = await f.solicitud({ status: 'SENT', acknowledgedAt: new Date() })
     await terminalPaymentService.cancelPayment(f.serial, s.requestId, 'prueba', f.venueId)
     expect(await fila(s.requestId)).toMatchObject({ status: 'CANCEL_REQUESTED' })
-    await esperar(600)
-    expect(await fila(s.requestId)).toMatchObject({ status: 'UNKNOWN' })
+    await hasta(s.requestId, entroSinRespuesta)
+    // El sello no se borra; el estado sí avanza solo (UNKNOWN → FAILED) si esta máquina tarda en volver a mirar.
+    expect((await fila(s.requestId)).noResponseAt).not.toBeNull()
   })
 
   it('#7 · un «sigo cobrando» (ACTIVE) dentro de los 30 s del cancel no deja entrar a «sin respuesta» aunque el barrido la haya leído antes', async () => {

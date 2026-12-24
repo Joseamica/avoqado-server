@@ -504,7 +504,14 @@ describe('Paquete en el folio: qué paquete se vende en la tienda y cómo se cot
     await prisma.creditPack.update({ where: { id: packId }, data: { validityStartsOnFirstClass: true } })
     try {
       const r = await cotizarPorLaRuta([{ creditPackId: packId, quantity: 1 }])
-      expect(r.body.data.packs[0].packContents).toEqual({ sessions: 20, unlimited: false, validityDays: 30, startsOnFirstClass: true })
+      expect(r.body.data.packs[0].packContents).toEqual({
+        sessions: 20,
+        unlimited: false,
+        validityDays: 30,
+        startsOnFirstClass: true,
+        // hz:05efe1a4:D2: con esto el carrito dice «desde tu primera clase» o «desde tu primera cita».
+        productTypes: ['CLASS'],
+      })
       expect(r.body.data.packs[0].packVersion).not.toBe(normal.packVersion)
       const q = await quoteCart(venueId!, [{ creditPackId: packId, quantity: 1 }], { customerId })
       expect(q.packs[0].snapshot).toMatchObject({ validityDays: 30, validityStartsOnFirstClass: true })

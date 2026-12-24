@@ -26,6 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Reportes de la terminal (hz:3f3a16d1:D3): en `GET /tpv/venues/:venueId/shifts-summary`, `staffSales[].totalOrders` contaba cobros; ahora
+  cuenta órdenes con la regla de `contarOrdenesCobradas` (una cuenta dividida en 3 pagos es una; un reembolso o una venta de tarjeta de regalo
+  no suma). Mismo campo y mismo tipo: las terminales viejas ven el número correcto sin actualizarse.
 - Mesas (D2): poner o quitar un descuento o un cargo por servicio en una cuenta avisa por el socket (`order_updated` con `orderId`,
   como una ronda) en cuanto queda guardado: rutas de la TPV y del POS (con y sin llave de operación), la cola sin red y el MCP;
   también las cortesías del POS, la revisión de una cortesía pendiente, el cargo automático por comensales (al cambiarlos, tras una

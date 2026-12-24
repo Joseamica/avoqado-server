@@ -23,6 +23,7 @@ import { parseServiceCourseSnapshot } from '../service-courses/serviceCourseCont
 import { marcaCreible } from '../shared/horaRealDelAparato'
 import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredicates'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
+import { seCocinaConElPrimerPago } from '../shared/porCobrar'
 import { FOLIO_CERRADO, cobradoATiempoEnTx } from '../shared/cuentaCancelada'
 import { esperasDeSalida, notaDeSalida } from '../online-ordering/salida/tocaPreparar'
 
@@ -103,14 +104,9 @@ export async function authorKitchenTickets(params: {
     return { ticketIds: [] }
   }
   const hadDisplay = await cocinaEnPantalla(venueId)
-  // La app manda a cocina la venta de «Cobrar» con su PRIMER pago, aunque sea una parte: ésa es su hora, no la del que la liquida. En las
-  // demás (terminal, «Pagar después», la nacida de un abono con saldo) la cocina la recibe al liquidar. Con un solo pago no se mira: ya
-  // trae la hora del toque, y la que guarda el pago es la del reloj del aparato, que puede ir corrido.
-  const enPartes =
-    order.payLater === false &&
-    (order.source === 'AVOQADO_ANDROID' || order.source === 'AVOQADO_IOS') &&
-    !order.externalId?.startsWith('giftpay:') &&
-    order.payments.length === 2
+  // Si su armado falló y la arma otro pago, su hora sigue siendo la del primero. Con un solo pago no se mira: trae la hora del toque o, si la
+  // rescata el barrido, la de su marca (cuándo llegó al servidor); la que guarda el pago es la del reloj del aparato, que puede ir corrido.
+  const enPartes = seCocinaConElPrimerPago(order) && order.payments.length === 2
   const primerPago = enPartes ? (order.payments[0].clientCreatedAt ?? order.payments[0].createdAt) : null
 
   const ticketIds = await prisma.$transaction(async tx => {
@@ -313,14 +309,15 @@ export async function authorKitchenTickets(params: {
         )
           ? PREPARATION_VERSION
           : 0
-        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro: el primero, si se pagó en partes. A
-        // lo sumado a un renglón que ya tenía comanda no le toca ninguna de las dos: las cantidades sólo se suben en línea.
+        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro: el primero, si se pagó en partes y
+        // nada había salido (lo que sale después de la primera comanda se agregó después). A lo sumado a un renglón que ya tenía comanda no le
+        // toca ninguna de las dos: las cantidades sólo se suben en línea.
         const [l] = plan.lines
         const alLlegar = vigente.kitchenPendingAt ?? startedAt
         const alCobrar = cobradoEn ?? alLlegar
         const sentAt = sentUnits.has(l.id)
           ? alLlegar
-          : (l.sentAt ?? l.sentToKitchenAt ?? (primerPago && primerPago < alCobrar ? primerPago : alCobrar))
+          : (l.sentAt ?? l.sentToKitchenAt ?? (primerPago && !sentUnits.size && primerPago < alCobrar ? primerPago : alCobrar))
         const cabecera = {
           venueId,
           stationId: plan.stationId,

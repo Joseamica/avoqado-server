@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
-  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar)",
+  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar) + hz:05efe1a4:D2 y hz:05efe1a4:D3",
   "pasos": [
     {
       "paso": 1,
@@ -13,91 +13,91 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 194,
+      "linea": 281,
       "cita": "\"store\": \"Tienda · folio {{folio}}\","
     },
     {
       "paso": 2,
       "archivo": "src/pages/Order/components/sections/ItemsSection.tsx",
-      "linea": 155,
+      "linea": 161,
       "cita": "{t('pack.actions.refund')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 347,
+      "linea": 354,
       "cita": "\"refund\": \"Devolver paquete\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/orders.json",
-      "linea": 381,
+      "linea": 388,
       "cita": "\"used_one\": \"Ya usó {{used}} de {{total}} clase\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 397,
+      "linea": 409,
       "cita": "\"fromPayment\": \"Del cobro\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 400,
+      "linea": 412,
       "cita": "\"to\": \"Se devuelve a\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 419,
+      "linea": 433,
       "cita": "\"GAVETA\": \"Efectivo de la caja\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 421,
+      "linea": 435,
       "cita": "\"TRANSFERENCIA\": \"Transferencia\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 422,
+      "linea": 436,
       "cita": "\"SALDO_A_FAVOR\": \"Saldo a favor\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 383,
+      "linea": 392,
       "cita": "\"amount\": \"Importe a devolver\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 384,
+      "linea": 393,
       "cita": "\"suggested\": \"sugerido: {{amount}} · {{left}} de {{total}} clases sin usar\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Order/components/PackRefundSheet.tsx",
-      "linea": 304,
+      "linea": 305,
       "cita": "const excede = !!cobro && montoCents !== null && montoCents > Math.min(cobro.quedanVentaCents, queda)"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 404,
+      "linea": 416,
       "cita": "\"refundAndRetire_other\": \"Devolver {{amount}} y retirar {{count}} clases\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 405,
+      "linea": 419,
       "cita": "\"refundAndRetirePack\": \"Devolver {{amount}} y retirar el paquete\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 416,
+      "linea": 430,
       "cita": "\"success\": \"Se devolvió el paquete\""
     }
   ],
@@ -105,22 +105,22 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 344
+      "linea": 347
     },
     {
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 345
+      "linea": 348
     },
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 343
+      "linea": 346
     },
     {
       "permiso": "orders:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 283
+      "linea": 285
     }
   ],
   "plan": [],
@@ -129,17 +129,17 @@
     {
       "ruta": "El botón «Devolver paquete» sale con puede.devolver = payments:refund y creditPacks:delete (el SERVIDOR lo calcula)",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 347
+      "linea": 350
     },
     {
       "ruta": "«Devolver más» sólo si la puerta retiró el paquete y queda dinero por devolver",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 432
+      "linea": 435
     },
     {
       "ruta": "Sugerido = total × clases sin usar ÷ clases, centavos hacia abajo",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 307
+      "linea": 310
     },
     {
       "ruta": "Textos de rechazo (tabla de errores del paquete)",
@@ -149,12 +149,12 @@
     {
       "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
-      "linea": 468
+      "linea": 478
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 487
+      "linea": 493
     },
     {
       "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",
@@ -169,17 +169,22 @@
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, la hoja de reembolso no trae «Ir a la venta»",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
-      "linea": 599
+      "linea": 643
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Tienda · folio …» sale sin liga",
       "archivo": "src/pages/CreditPacks/PurchaseOrigin.tsx",
-      "linea": 52
+      "linea": 60
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Devolver desde la venta» sale apagado",
       "archivo": "src/pages/CreditPacks/CreditPackPurchases.tsx",
-      "linea": 330
+      "linea": 430
+    },
+    {
+      "ruta": "Compras (hz:05efe1a4:D2): «N créditos» si el paquete trae algo que no es clase",
+      "archivo": "src/locales/es/creditPacks.json",
+      "linea": 285
     }
   ],
   "aparato": {

@@ -57,31 +57,32 @@ describe('sendOnboardingWelcomeEmail', () => {
     expect(mockWelcomeSend).toHaveBeenCalledTimes(1)
     const args = mockWelcomeSend.mock.calls[0][0]
     expect(args.to).toBe('gibrangonzalez0303@gmail.com')
-    // Subject mentions the first token of the first-name field only.
-    expect(args.subject).toBe('Bienvenido a Avoqado, Gibran')
+    expect(args.subject).toBe('Te faltan 4 documentos para cobrar con tarjeta')
     // HTML greets the owner by first name only.
-    expect(args.html).toContain('¡Hola, Gibran!')
-    // Body mentions the venue + the 24h commitment.
+    expect(args.html).toContain('Hola, Gibran:')
     expect(args.html).toContain('AUTO DETAILING MEXA')
-    expect(args.html).toContain('24 horas hábiles')
   })
 
-  it('shows the "upload docs" secondary CTA only when KYC docs were not submitted', async () => {
+  it('pide los 4 documentos y lleva a «Activar mis cobros»; si ya los mandó, no los pide (hz:7ec64f51:D1)', async () => {
     process.env.RESEND_API_KEY = 're_test_key'
     mockWelcomeSend.mockResolvedValue({ data: { id: 'welcome-2' }, error: null })
     const mod = await import('../../../src/services/resend.service')
 
-    // First: hasKycDocuments=false → docs CTA appears.
     await mod.sendOnboardingWelcomeEmail(buildData({ hasKycDocuments: false }))
-    expect(mockWelcomeSend.mock.calls[0][0].html).toContain('Subir documentos')
-    expect(mockWelcomeSend.mock.calls[0][0].text).toContain('Subir documentos')
+    for (const cuerpo of [mockWelcomeSend.mock.calls[0][0].html, mockWelcomeSend.mock.calls[0][0].text]) {
+      expect(cuerpo).toMatch(/\/venues\/[^/]+\/activar-cobros/)
+      for (const doc of ['Identificación oficial', 'Constancia de Situación Fiscal', 'Comprobante de domicilio', 'Carátula de tu estado'])
+        expect(cuerpo).toContain(doc)
+      expect(cuerpo).toContain('https://youtu.be/')
+      expect(cuerpo).not.toMatch(/KYC|undefined/)
+    }
 
     mockWelcomeSend.mockClear()
 
-    // Second: hasKycDocuments=true → docs CTA omitted (they already uploaded).
     await mod.sendOnboardingWelcomeEmail(buildData({ hasKycDocuments: true }))
-    expect(mockWelcomeSend.mock.calls[0][0].html).not.toContain('Subir documentos')
-    expect(mockWelcomeSend.mock.calls[0][0].text).not.toContain('Subir documentos')
+    expect(mockWelcomeSend.mock.calls[0][0].subject).toBe('Ya tienes tu cuenta en Avoqado')
+    expect(mockWelcomeSend.mock.calls[0][0].text).toContain('Recibimos tus documentos')
+    expect(mockWelcomeSend.mock.calls[0][0].text).not.toMatch(/activar-cobros|nos faltan/)
   })
 
   it('sets replyTo to the onboarding alias so customer replies reach the team', async () => {
@@ -103,7 +104,6 @@ describe('sendOnboardingWelcomeEmail', () => {
     await mod.sendOnboardingWelcomeEmail(buildData())
 
     expect(mockWelcomeSend.mock.calls[0][0].replyTo).toBe('leads@avoqado.io')
-    expect(mockWelcomeSend.mock.calls[0][0].html).toContain('leads@avoqado.io')
   })
 
   it('falls back to a generic greeting when ownerFirstName is empty', async () => {
@@ -113,8 +113,7 @@ describe('sendOnboardingWelcomeEmail', () => {
 
     await mod.sendOnboardingWelcomeEmail(buildData({ ownerFirstName: '' }))
 
-    expect(mockWelcomeSend.mock.calls[0][0].subject).toBe('Bienvenido a Avoqado')
-    expect(mockWelcomeSend.mock.calls[0][0].html).toContain('¡Hola!')
+    expect(mockWelcomeSend.mock.calls[0][0].html).toContain('Hola:')
   })
 
   // -------------------------------------------------------------------------
@@ -156,12 +155,11 @@ describe('sendOnboardingWelcomeEmail', () => {
       expect(html).toContain('Servicios Tecnologicos Avo S.A. de C.V.')
     })
 
-    it('plain-text body includes the greeting and 24h promise', async () => {
+    it('plain-text body includes the greeting', async () => {
       const mod = await import('../../../src/services/resend.service')
       await mod.sendOnboardingWelcomeEmail(buildData())
       const text: string = mockWelcomeSend.mock.calls[0][0].text
-      expect(text).toContain('¡Hola, Gibran!')
-      expect(text).toContain('24 horas hábiles')
+      expect(text).toContain('Hola, Gibran:')
     })
   })
 })

@@ -15,6 +15,7 @@ import {
   type VisibleProduct,
 } from './menu.service'
 import { getSettings } from './settings.service'
+import { tiposDe, type Tipo } from '@/services/credits/palabrasDelPaquete'
 import { contenidoDelPaquete, paquetesVendiblesEnTienda, paraQueSirve, versionDelPaquete } from './paqueteDeLaTienda'
 import { textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
@@ -65,6 +66,8 @@ export interface PricedPackLine {
   snapshot: CreditPackSnapshot
   /** `paraQueSirve`. Opcional: sólo en un paquete para varias clases; las cotizaciones guardadas antes no lo traen. */
   goodFor?: string[]
+  /** hz:05efe1a4:D2: sólo si cuenta desde la primera: los tipos de lo que trae, para decir «primera clase» o «primera cita». */
+  productTypes?: Tipo[]
 }
 export type QuoteIssueCode =
   | 'EMPTY_CART'
@@ -203,6 +206,7 @@ export async function quoteCart(
             lineTotal: pack.price,
             snapshot: snapshotBase,
             ...(goodFor && { goodFor }),
+            ...(snapshotBase.validityStartsOnFirstClass && { productTypes: tiposDe(pack.items) }),
           })
         }
       }
@@ -344,7 +348,7 @@ export interface PublicQuote {
     lineTotal: number
     /** Opaco: la tienda lo regresa tal cual al pedir; si ya no es el vigente, 409 `PACK_CHANGED`. */
     packVersion?: string
-    packContents?: ReturnType<typeof contenidoDelPaquete> & { goodFor?: string[] }
+    packContents?: ReturnType<typeof contenidoDelPaquete> & Pick<PricedPackLine, 'goodFor' | 'productTypes'>
   }>
   subtotal: number
   /** S10: con sesión y beneficios calculados, el total CON beneficios (el que la caja cobraría); si no, el de siempre. */
@@ -412,7 +416,11 @@ function toPublicQuoteBase(q: QuoteResult, total: Prisma.Decimal): PublicQuote {
             unitPrice: n(p.unitPrice),
             lineTotal: n(p.lineTotal),
             packVersion: versionDelPaquete(p.snapshot),
-            packContents: { ...contenidoDelPaquete(p.snapshot), ...(p.goodFor && { goodFor: p.goodFor }) },
+            packContents: {
+              ...contenidoDelPaquete(p.snapshot),
+              ...(p.goodFor && { goodFor: p.goodFor }),
+              ...(p.productTypes && { productTypes: p.productTypes }),
+            },
           })),
         }
       : {}),

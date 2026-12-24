@@ -22,7 +22,7 @@ export const CLASE_CON_BANDERAS = {
 // Lo que se lee de las adicionales, para el `include` o el `select` de un renglón o de un saldo. Cada lector pide lo mínimo.
 export const OTRAS_IDS = { alsoCovers: { select: { productId: true } } } satisfies Prisma.CreditItemBalanceSelect
 export const OTRAS_NOMBRES = {
-  alsoCovers: { select: { productId: true, product: { select: { name: true } } } },
+  alsoCovers: { select: { productId: true, product: { select: { name: true, type: true } } } },
 } satisfies Prisma.CreditItemBalanceSelect
 export const OTRAS_CLASES = {
   alsoCovers: { select: { productId: true, product: { select: CLASE_CON_BANDERAS } } },
@@ -75,17 +75,17 @@ export function listaDeNombres(nombres: string[], type: Union = 'conjunction'): 
   return enLista(enOrden(nombres), type)
 }
 
-type ConNombre = { productId: string; product: { name: string } }
+type ConNombre = { productId: string; product: { name: string; type?: ProductType } }
 
 /** De los servicios de una cita, los que cubre el saldo que la pagó: los demás no los pagó él. Lee OTRAS_NOMBRES. */
 export function nombresQueCubre(saldo: ConNombre & { alsoCovers: ConNombre[] }, productIds: string[]): string[] {
   return [saldo, ...(saldo.alsoCovers ?? [])].filter(c => productIds.includes(c.productId)).map(c => c.product.name)
 }
 
-/** Lo comprado, clase por clase: TODAS, por nombre. Lee OTRAS_NOMBRES. */
-export function clasesCompradas(saldo: ConNombre & { alsoCovers: ConNombre[] }): Pick<Clase, 'id' | 'name'>[] {
+/** Lo comprado, clase por clase: TODAS, por nombre, con su tipo si se leyó. Lee OTRAS_NOMBRES. */
+export function clasesCompradas(saldo: ConNombre & { alsoCovers: ConNombre[] }): (Pick<Clase, 'id' | 'name'> & Partial<Clase>)[] {
   return [saldo, ...(saldo.alsoCovers ?? [])]
-    .map(c => ({ id: c.productId, name: c.product.name }))
+    .map(c => ({ id: c.productId, name: c.product.name, type: c.product.type }))
     .sort((a, b) => porNombre(a.name, b.name))
 }
 

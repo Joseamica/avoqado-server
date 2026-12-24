@@ -10,7 +10,7 @@ requiredPermissions:
   - orders:read
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 5622b2792008559c4ce89fb9d78842dbc432a337
+sourceRef: 0171663fb58189c1e215345361e27713fc1a869d
 browserTested: 2026-12-15
 keywords:
   - la clienta quiere que le devuelva el paquete
@@ -42,7 +42,7 @@ Para ver los cobros del paquete también necesitas «Ver pagos y transacciones»
 ## Pasos
 
 1. Abre la venta del paquete en *Ventas* › *Historial de ventas* (o en *Paquetes de Créditos* › *Compras*, con la liga «Tienda · folio …»).
-2. En el renglón del paquete toca *Devolver paquete*. Arriba dice «Ya usó N de N clases».
+2. En el renglón del paquete toca *Devolver paquete*. Arriba dice «Ya usó N de N clases» (o «créditos», aquí y en los botones, si el paquete trae algo que no es clase, como citas).
 3. En «Del cobro» elige el cobro del que sale el dinero y, si hay varias opciones en «Se devuelve a», elige una (por ejemplo *Efectivo de la caja*, *Transferencia* o *Saldo a favor*).
 4. Revisa el *Importe a devolver*: viene el sugerido («sugerido: $… · N de N clases sin usar») o, si es menos, lo que le queda al cobro. Cámbialo si hace falta, sin pasar de lo que le queda al cobro ni al paquete.
 5. Toca *Devolver $… y retirar N clases* (o *… y retirar el paquete*); si el dinero no regresa como entró, el botón dice a dónde va. Si sale «Se devolvió el paquete», ya quedó.
@@ -53,7 +53,7 @@ Para ver los cobros del paquete también necesitas «Ver pagos y transacciones»
 - Al devolver se retiran las clases que le quedaban y la compra queda «Reembolsado»: nunca vuelve a tener clases. Lo que ya usó se queda usado y sus reservas ya hechas no se cancelan solas.
 - El botón dice a dónde va el dinero cuando no regresa por el mismo medio: «Devolver $… a saldo a favor y retirar N clases», «… en efectivo …» o «… por transferencia …». Si sólo dice «Devolver $… y retirar N clases», regresa como se cobró.
 - Lo que no devuelves se queda con el negocio, igual que al devolver $700 de $1,000 en cualquier venta.
-- En *Paquetes de Créditos* › *Compras*, la compra dice «Devuelto por … el …: $…, N clases». Sin el permiso «Ver pagos y transacciones» sale sin el importe. Si se quitó con *Retirar el paquete*, dice «Retirado por … el …: N clases»: ese botón no devuelve dinero. Si además se anotó dinero devuelto de ese paquete, agrega «· Se devolvieron $…».
+- En *Paquetes de Créditos* › *Compras*, la compra dice «Devuelto por … el …: $…, N clases» («N créditos» si el paquete trae algo que no es clase). Sin el permiso «Ver pagos y transacciones» sale sin el importe. Si se quitó con *Retirar el paquete*, dice «Retirado por … el …: N clases»: ese botón no devuelve dinero. Si además se anotó dinero devuelto de ese paquete, agrega «· Se devolvieron $…».
 
 ## Si se pagó con dos formas de pago: «Devolver más»
 
@@ -69,7 +69,7 @@ Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolv
 - Si sale «Este cobro con tarjeta no se hizo en una terminal de Avoqado: devuélvelo donde se cobró y regístralo con «Ya se devolvió por fuera»», devuélvelo donde se cobró y anótalo con esa opción.
 - «No tienes permiso para esto. Pídeselo a quien administra el negocio.»: te falta uno de los dos permisos, o te lo quitaron mientras tenías la hoja abierta.
 - «Este paquete ya se devolvió.»: ya se retiró. Sólo queda *Devolver más* si le falta dinero por devolver.
-- «La clienta acaba de usar una clase: revisa el importe.»: cambiaron sus clases mientras tenías la hoja abierta. Revisa el importe que sale ahora y vuelve a tocar.
+- «La clienta acaba de usar el paquete: revisa el importe.»: cambiaron sus clases mientras tenías la hoja abierta. Revisa el importe que sale ahora y vuelve a tocar.
 - «Mientras capturabas se registró otra devolución: revísala.»: otra persona o la terminal devolvió algo de este folio. Revisa la lista antes de devolver.
 - «A este paquete sólo le quedan $… por devolver.»: el importe pasa de lo que le queda al paquete; baja el importe.
 - «Ya salió dinero de este paquete: resuélvelo en el caso del folio.»: la terminal devolvió dinero de este folio, o alguien lo anotó con *Ya se devolvió por fuera*, y ya no alcanza para el paquete. La venta trae el aviso «Paquete sin respaldo», con cada devolución, y se resuelve ahí (guía de retirar un paquete devuelto en la terminal). Después vuelve a devolver.
@@ -83,6 +83,6 @@ Después el renglón dice «Retirado · devuelto $400 de $1,000» y trae *Devolv
 - Si en *Compras* sale «Esta compra se pagó en el folio …: devuélvela con «Devolver paquete».», abre la venta con *Devolver desde la venta* o con la liga «Tienda · folio …» y sigue estos pasos.
 - En *Transacciones*, *Reembolsos por importe* sólo deja devolver lo que no es del paquete: el máximo ya viene topado y dice «Lo del paquete se devuelve en la venta, con «Devolver paquete»», con la liga *Ir a la venta*. Ábrela y usa estos pasos.
 - Si en el POS sale «Lo del paquete se devuelve desde el panel, con «Devolver paquete». Si ya le devolviste el dinero, regístralo ahí con «Ya se devolvió por fuera».», usa estos pasos. Si sale «Este negocio vende paquetes en la tienda: las devoluciones se hacen desde su venta.», abre la venta y devuelve desde ahí.
-- Si el renglón del paquete trae el aviso «Clases sin entregar» (el paquete ya se pagó, pero algo del folio no cuadra: un descuento o dinero devuelto), la clienta todavía no tiene sus clases. Se revisa cada noche y se entrega sólo si desaparece la causa; si el motivo fue dinero devuelto, *El negocio absorbe $…* (en «Paquete sin respaldo») la entrega en ese momento, salvo que el renglón traiga descuento. *Devolver paquete* (devuelve el dinero) y *Retirar el paquete* (no devuelve nada) lo terminan sin dar clases: úsalos sólo si ya no se las van a dar. En esa hoja no sale «Ya usó…» y el botón dice *Devolver $… y retirar el paquete*.
+- Si el renglón del paquete trae el aviso «Paquete sin entregar» (el paquete ya se pagó, pero algo del folio no cuadra: un descuento o dinero devuelto), la clienta todavía no tiene sus clases. Se revisa cada noche y se entrega sólo si desaparece la causa; si el motivo fue dinero devuelto, *El negocio absorbe $…* (en «Paquete sin respaldo») la entrega en ese momento, salvo que el renglón traiga descuento. *Devolver paquete* (devuelve el dinero) y *Retirar el paquete* (no devuelve nada) lo terminan sin dar clases: úsalos sólo si ya no se las van a dar. En esa hoja no sale «Ya usó…» y el botón dice *Devolver $… y retirar el paquete*.
 - «El paquete no se cambia: devuélvelo con «Devolver paquete».»: un paquete no entra en un cambio de producto.
 - Si sale «No supimos si se guardó. Si lo intentas otra vez en esta misma ventana, no se duplica; si la cierras, revisa el folio antes de repetirlo.», reintenta en la misma ventana; si la cerraste, abre la venta y mira si el renglón ya dice «Retirado» antes de repetir.

@@ -1396,7 +1396,7 @@
       "nombre": "Ver catálogo y comprar →",
       "origen": "src/pages/Setup/steps/BuyTpvStep.tsx:319",
       "quienLaVe": "Quien entra con sesión y correo verificado: EmailVerifiedRoute (src/routes/EmailVerifiedRoute.tsx:26-35; src/routes/router.tsx:177); el asistente corto o largo lo decide el servidor (featureFlags.shortOnboarding, src/pages/Setup/SetupWizard.tsx:140,449); sólo si VITE_ENABLE_ONBOARDING_TPV_PURCHASE no es «false» (src/pages/Setup/SetupWizard.tsx:49,76)",
-      "paginas": []
+      "paginas": ["dashboard/aparatos/comprar-una-terminal"]
     },
     {
       "id": "accion:ruta:/setup/conectar-proveedor-de-pago",
@@ -4213,8 +4213,8 @@
       "tipo": "accion",
       "nombre": "Agregar dispositivo",
       "origen": "src/pages/Tpv/Tpvs.tsx:817",
-      "quienLaVe": "Permiso tpv:create (src/pages/Tpv/Tpvs.tsx:812); por omisión MANAGER, ADMIN y OWNER. Ofrece «Comprar una terminal» (bloqueada sin KYC, src/pages/Tpv/Tpvs.tsx:833-834) y «Celular, tablet o computadora» (src/pages/Tpv/Tpvs.tsx:844).",
-      "paginas": []
+      "quienLaVe": "Permiso tpv:create (src/pages/Tpv/Tpvs.tsx:812); por omisión MANAGER, ADMIN y OWNER. Ofrece «Comprar una terminal» (desde el primer día; se envía al aprobar los documentos) y «Celular, tablet o computadora» (src/pages/Tpv/Tpvs.tsx:844).",
+      "paginas": ["dashboard/aparatos/comprar-una-terminal"]
     },
     {
       "id": "accion:ruta:venue/devices/cambiar-nombre",
@@ -4404,7 +4404,7 @@
       "nombre": "Pedido (número)",
       "origen": "src/pages/Tpv/TerminalOrderDetail.tsx:47",
       "quienLaVe": "Permiso tpv:read (src/routes/venueRoutes.tsx:507); por omisión WAITER, MANAGER, ADMIN y OWNER. Es el pedido de compra de una terminal (pestaña «Pedidos» de Dispositivos).",
-      "paginas": []
+      "paginas": ["dashboard/aparatos/comprar-una-terminal"]
     },
     {
       "id": "accion:ruta:venue/devices/orders/:id/subir-comprobante",
@@ -4412,7 +4412,7 @@
       "nombre": "Sube tu comprobante",
       "origen": "src/pages/Tpv/TerminalOrderDetail.tsx:404",
       "quienLaVe": "Permiso tpv:create (src/pages/Tpv/TerminalOrderDetail.tsx:389); por omisión MANAGER, ADMIN y OWNER; sin él se explica que no tiene permiso.",
-      "paginas": []
+      "paginas": ["dashboard/aparatos/comprar-una-terminal"]
     },
     {
       "id": "ruta:venue/disputes",

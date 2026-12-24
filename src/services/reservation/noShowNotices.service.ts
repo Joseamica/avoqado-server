@@ -33,10 +33,10 @@ import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { activityActorFields } from '@/services/reservation/checkIn.service'
 import { conNegocio } from '@/services/demo/candadoDemo'
 
-/** Textos de los pendientes (Global Constraints del plan D4). Los mismos en panel, POS y MCP. */
+/** Textos de los pendientes (plan D4). Panel y POS saben si la reserva es de una clase o de una cita y lo dicen; aquí no se sabe. */
 export const PENDING_TEXT: Record<string, string> = {
   CLASS_UNPAID: 'Esta clase no estaba pagada: cóbrala en caja',
-  CREDIT_NOT_RECONSUMED: 'No había clase que descontar: cóbrala o regálala',
+  CREDIT_NOT_RECONSUMED: 'No había crédito que descontar: cóbralo o regálalo',
   FEE_CAPTURED: 'La multa ya se cobró a la tarjeta: si corresponde, reembólsala desde el pago',
   KIOSK_TOO_OLD: 'Llegada del kiosco de hace más de 3 días: revisa si sí llegó',
   KIOSK_UNVERIFIED: 'El kiosco mandó una llegada que no se pudo comprobar: revisa si sí llegó',

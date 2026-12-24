@@ -5,6 +5,7 @@ jest.mock('@/utils/prismaClient', () => ({
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    venue: { findUnique: jest.fn().mockResolvedValue({ slug: 'test-venue', kycStatus: 'VERIFIED' }) },
   },
 }))
 

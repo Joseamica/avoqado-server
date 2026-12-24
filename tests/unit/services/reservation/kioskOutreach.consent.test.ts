@@ -184,7 +184,9 @@ describe('Fase 9 · candados del aviso nocturno', () => {
     )
     expect(prismaMock.creditPackPurchase.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        select: expect.objectContaining({ itemBalances: { select: { remainingQuantity: true, unlimited: true } } }),
+        select: expect.objectContaining({
+          itemBalances: { select: expect.objectContaining({ remainingQuantity: true, unlimited: true }) },
+        }),
       }),
     )
   })

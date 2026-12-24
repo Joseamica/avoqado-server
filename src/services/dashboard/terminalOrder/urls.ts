@@ -45,6 +45,11 @@ export function buildVenueOrderDetailUrl(venueSlug: string, orderId: string): st
   return `${base}/venues/${venueSlug}/tpv/orders/${orderId}`
 }
 
+/** «Activar cobros»: la pantalla que junta lo que falta para cobrar con tarjeta, documentos incluidos. */
+export function buildPaymentActivationUrl(venueSlug: string): string {
+  return `${getDashboardBaseUrl()}/venues/${venueSlug}/activar-cobros`
+}
+
 /**
  * Stripe Checkout `success_url` / `cancel_url` for a TerminalOrder.
  *
