@@ -27,12 +27,12 @@ function cargarComoEnProduccion(): Limites {
 
 describe('límites mezclados entre onboarding y alta con código', () => {
   it('3 en /onboarding/verify-email + 3 en /public/alta/verificar con el mismo correo: el sexto da 429', async () => {
-    const { limiteIntentosDeCodigo, limiteIntentosDeCodigoEnAlta } = cargarComoEnProduccion()
+    const { limiteIntentosDeCodigo } = cargarComoEnProduccion()
     const app = express()
     app.use(express.json())
     // Mismo cableado que las rutas reales (ver la prueba de código fuente de abajo).
     app.post('/onboarding/verify-email', limiteIntentosDeCodigo, (_q, s) => s.status(400).json({ ok: false }))
-    app.post('/public/alta/verificar', limiteIntentosDeCodigoEnAlta, (_q, s) => s.status(400).json({ ok: false }))
+    app.post('/public/alta/verificar', limiteIntentosDeCodigo, (_q, s) => s.status(400).json({ ok: false }))
 
     const cuerpo = { email: 'Mezclado@Example.com' }
     for (let i = 0; i < 3; i++) expect((await request(app).post('/onboarding/verify-email').send(cuerpo)).status).toBe(400)
@@ -44,10 +44,10 @@ describe('límites mezclados entre onboarding y alta con código', () => {
       code: 'DEMASIADOS_INTENTOS',
       message: 'Hiciste demasiados intentos. Espera 15 minutos y vuelve a intentarlo con el código más reciente.',
     })
-    // /onboarding/verify-email conserva su respuesta de hoy: texto plano.
+    // La otra puerta dice lo mismo: en texto plano, el panel enseñaba «Código inválido o expirado» con el código correcto.
     const onb = await request(app).post('/onboarding/verify-email').send(cuerpo)
     expect(onb.status).toBe(429)
-    expect(onb.text).toBe('Too many verification attempts. Please try again later.')
+    expect(onb.body).toEqual(sexto.body)
     // Otro correo no se ve afectado.
     expect((await request(app).post('/public/alta/verificar').send({ email: 'otra@example.com' })).status).toBe(400)
   })
@@ -95,19 +95,25 @@ describe('límites mezclados entre onboarding y alta con código', () => {
 
   it('las rutas REALES usan esas mismas instancias, con la compuerta primero', () => {
     const fuente = (f: string) => fs.readFileSync(path.join(__dirname, '../../../src', f), 'utf8')
-    expect(fuente('routes/onboarding.routes.ts')).toMatch(/router\.post\('\/verify-email', limiteIntentosDeCodigo, limiteDiarioSiAltaConCodigo,/)
+    expect(fuente('routes/onboarding.routes.ts')).toMatch(
+      /router\.post\('\/verify-email', limiteIntentosDeCodigo, limiteDiarioSiAltaConCodigo,/,
+    )
     const publicas = fuente('routes/public.routes.ts')
-    expect(publicas).toMatch(/router\.post\('\/alta\/verificar', soloConAltaConCodigo, contrasenaValidaEnAlta, limiteIntentosDeCodigoEnAlta, limiteDiarioDeIntentosDeCodigoEnAlta, validateRequest\(altaVerificarSchema\), verificarAlta\)/)
-    expect(publicas).toMatch(/router\.post\('\/alta\/reenviar', soloConAltaConCodigo, limiteEnviosDeCodigoEnContacto, validateRequest\(altaReenviarSchema\), reenviarAlta\)/)
+    expect(publicas).toMatch(
+      /router\.post\('\/alta\/verificar', soloConAltaConCodigo, contrasenaValidaEnAlta, limiteIntentosDeCodigo, limiteDiarioDeIntentosDeCodigoEnAlta, validateRequest\(altaVerificarSchema\), verificarAlta\)/,
+    )
+    expect(publicas).toMatch(
+      /router\.post\('\/alta\/reenviar', soloConAltaConCodigo, limiteEnviosDeCodigoEnContacto, validateRequest\(altaReenviarSchema\), reenviarAlta\)/,
+    )
   })
 
   it('con el interruptor APAGADO las dos rutas responden 404 sin consumir el limitador; prendido, pasan', async () => {
-    const { limiteIntentosDeCodigoEnAlta, limiteEnviosDeCodigoEnContacto } = cargarComoEnProduccion()
+    const { limiteIntentosDeCodigo, limiteEnviosDeCodigoEnContacto } = cargarComoEnProduccion()
     const { soloConAltaConCodigo } = require('@/config/altaLandingConCodigo') as typeof import('@/config/altaLandingConCodigo')
     const app = express()
     app.use(express.json())
     // Mismo orden que las rutas reales: compuerta, limitador, controlador.
-    app.post('/public/alta/verificar', soloConAltaConCodigo, limiteIntentosDeCodigoEnAlta, (_q, s) => s.status(400).json({ ok: false }))
+    app.post('/public/alta/verificar', soloConAltaConCodigo, limiteIntentosDeCodigo, (_q, s) => s.status(400).json({ ok: false }))
     app.post('/public/alta/reenviar', soloConAltaConCodigo, limiteEnviosDeCodigoEnContacto, (_q, s) => s.json({ success: true }))
     const original = process.env.ALTA_LANDING_CON_CODIGO
     const cuerpo = { email: 'apagado@example.com' }
@@ -126,10 +132,10 @@ describe('límites mezclados entre onboarding y alta con código', () => {
   })
 
   it('una contraseña rechazada NO gasta intentos: 6 con «12345678» dan 400 CONTRASENA_INVALIDA y la siguiente buena no da 429', async () => {
-    const { contrasenaValidaEnAlta, limiteIntentosDeCodigoEnAlta, limiteDiarioDeIntentosDeCodigoEnAlta } = cargarComoEnProduccion()
+    const { contrasenaValidaEnAlta, limiteIntentosDeCodigo, limiteDiarioDeIntentosDeCodigoEnAlta } = cargarComoEnProduccion()
     const app = express()
     app.use(express.json())
-    app.post('/public/alta/verificar', contrasenaValidaEnAlta, limiteIntentosDeCodigoEnAlta, limiteDiarioDeIntentosDeCodigoEnAlta, (_q, s) =>
+    app.post('/public/alta/verificar', contrasenaValidaEnAlta, limiteIntentosDeCodigo, limiteDiarioDeIntentosDeCodigoEnAlta, (_q, s) =>
       s.status(400).json({ ok: false }),
     )
     const email = 'contra@example.com'
