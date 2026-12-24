@@ -69,7 +69,7 @@
       ]
     },
     "android/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "58bfb1a8f1159631f15671ffb9978b2da52979c43ff1adb693b839ac6013c3a3",
+      "sha256": "7344546f9862caa91adb53637814a2db13d77912dd0c7303a449f93664fc37a3",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -135,7 +135,7 @@
       ]
     },
     "android/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "ed849af30c45da7d2f4b2961b5ca35c35c3cbcef6cf6bbdd4643072a21f9064a",
+      "sha256": "65eeb01285c0e04200db4579b80e9767b38cc0f47897908fd46192131ca31cf4",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1853,7 +1853,7 @@
       ]
     },
     "windows/clientes/agregar-cliente-a-la-venta": {
-      "sha256": "8de6aab68085a627f4d58ac5fd6410a6bc614dd13c67d88d1819d8818312bbde",
+      "sha256": "eda427c67823f3d86f3b7d093c9912ab1cb017c2a2471a4e7161b0fbc446f9c9",
       "requiredPermissions": [
         "customers:read"
       ]
@@ -1919,7 +1919,7 @@
       ]
     },
     "windows/cobro/cancelar-cobro-en-la-terminal": {
-      "sha256": "575ccbeedd22e107383118b5357abe6503abb45c0b173faf9600bdbf4336cb3c",
+      "sha256": "7b5e787c49b1626b21c19ce275cf7fafa7ddcc87cc8f39a31bae6ba22e6563f0",
       "requiredPermissions": [
         "payments:create"
       ]
