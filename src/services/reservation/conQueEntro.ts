@@ -62,6 +62,8 @@ export async function conQueEntraron(
   venueId: string,
   personas: Persona[],
   clase: { id: string; price: Prisma.Decimal; requireCreditForBooking: boolean },
+  /** La transacción de quien ya tiene tomada la reserva («Sí llegó»): se lee por ella y no por otra conexión. */
+  client: Prisma.TransactionClient = prisma,
 ): Promise<Map<string, ConQueEntro>> {
   if (personas.length === 0) return new Map()
   const ids = personas.map(p => p.id)
@@ -69,7 +71,7 @@ export async function conQueEntraron(
   // Una clase es un solo servicio: a lo más dos renglones, lo de paquete y lo demás.
   const marcas = ids.flatMap(id => marcasDeLaLlegada(id).slice(0, 2))
   const [movimientos, marcados] = await Promise.all([
-    prisma.creditTransaction.findMany({
+    client.creditTransaction.findMany({
       where: { venueId, reservationId: { in: ids }, type: { in: ['REDEEM', 'REFUND'] } },
       select: {
         reservationId: true,
@@ -80,7 +82,7 @@ export async function conQueEntraron(
       orderBy: { createdAt: 'asc' },
       take: ids.length * MOVIMIENTOS_POR_RESERVA,
     }),
-    prisma.orderItem.findMany({
+    client.orderItem.findMany({
       where: { externalId: { in: marcas }, order: viva },
       select: { orderId: true, externalId: true, order: { select: { tags: true } } },
       orderBy: { id: 'asc' }, // si hubiera dos, manda la más nueva
@@ -94,7 +96,7 @@ export async function conQueEntraron(
     if (!order.tags.includes(etiquetaDeSuLlegadaDeshecha(reservationId))) cuentaDeSuMarca.set(reservationId, orderId)
   }
   // Donde está su renglón o, si no nació con la llegada («Inscribir y cobrar» en la caja), la cuenta viva de la reserva.
-  const cuentas = await prisma.order.findMany({
+  const cuentas = await client.order.findMany({
     where: { ...viva, OR: [{ reservationId: { in: ids } }, { id: { in: [...cuentaDeSuMarca.values()] } }] },
     select: {
       id: true,
@@ -114,7 +116,7 @@ export async function conQueEntraron(
   })
   const conPago = cuentas.filter(c => c.paymentStatus === 'PAID' || c.paymentStatus === 'PARTIAL')
   const cobrado = await leerCobradoDeLasOrdenes(
-    prisma,
+    client,
     venueId,
     conPago.map(c => c.id),
   )
@@ -147,7 +149,7 @@ export async function conQueEntraron(
     if (deLaClase <= 0) return { kind: 'NO_CHARGE' }
     if (devoluciones.length > 0) {
       // Devolver es raro: se pregunta cuenta por cuenta qué artículos fueron.
-      const articulos = await refundedItemsOfOrder(prisma, venueId, c.id)
+      const articulos = await refundedItemsOfOrder(client, venueId, c.id)
       if (renglones.every(i => (articulos.get(i.id)?.quantity ?? 0) >= i.quantity)) return { kind: 'REFUNDED' }
       // Por importe no se guarda qué se devolvió: es la clase si lo que queda ya no le alcanza y cabe en lo demás. Con su propina: quien
       // teclea el precio de la clase con «Incluir propina» marcada devuelve ese total, y el sistema lo reparte entre venta y propina.

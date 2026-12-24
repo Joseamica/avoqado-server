@@ -14,7 +14,7 @@ import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
 import { createOrderWithItems, mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { checkInReservationAndOpenOrder, deshacerLlegada } from '@/services/reservation/checkIn.service'
-import { undoNoShow } from '@/services/reservation/undoNoShow.service'
+import { previewUndoNoShow, undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { addItemsToOrder, compItems } from '@/services/tpv/order.tpv.service'
 import prisma from '@/utils/prismaClient'
 
@@ -369,6 +369,62 @@ describe('la lista de una clase', () => {
       'Sí llegó, desde el kiosco': ['CHECKED_IN', LLEGO],
       'Marcada con la clase terminada': ['CHECKED_IN', null],
     })
+  })
+
+  it('🔴 «Sí llegó» avisa «clase sin pagar» si ya se le devolvió la clase, y sólo entonces (hz:2d212ea6:D5)', async () => {
+    const { id: classSessionId } = await prisma.classSession.create({
+      data: { venueId, productId: yoga, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 9 },
+    })
+    // CAJERA la inscribe y le cobra la clase y un agua → no llega («No asistió») → según el caso, se le devuelve algo → «Sí llegó».
+    const siLlego = async (guestName: string, clase: object, antes: (orderId: string) => Promise<unknown>) => {
+      const orderId = await inscribeYCobra(guestName, clase, { classSessionId })
+      await antes(orderId)
+      const { reservationId } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+      await prisma.reservation.update({ where: { id: reservationId! }, data: { status: 'NO_SHOW', noShowAt: TERMINA } })
+      const ventana = await previewUndoNoShow(prisma, venueId, reservationId!, TERMINA)
+      const { plan, correction } = await prisma.$transaction(tx =>
+        undoNoShow(tx, { reservationId: reservationId!, venueId, actor: { type: 'HUMAN', staffId }, source: 'DASHBOARD', now: TERMINA }),
+      )
+      expect([plan.pending, correction.pending]).toEqual([ventana.pending, ventana.pending])
+      return ventana.pending
+    }
+    const pagaY =
+      (que: (orderId: string) => Parameters<typeof devuelve>[1] | Promise<Parameters<typeof devuelve>[1]>) => async (id: string) => {
+        await cobra(id, 300)
+        await devuelve(id, await que(id))
+      }
+
+    expect(
+      await siLlego(
+        'Todo devuelto',
+        {},
+        pagaY(() => ({ pesos: 300 })),
+      ),
+    ).toEqual(['CLASS_UNPAID'])
+    expect(
+      await siLlego(
+        'Clase devuelta',
+        {},
+        pagaY(async id => ({ items: [await renglon(id, yoga)] })),
+      ),
+    ).toEqual(['CLASS_UNPAID'])
+    expect(
+      await siLlego(
+        'Clase devuelta por importe',
+        {},
+        pagaY(() => ({ pesos: 250 })),
+      ),
+    ).toEqual(['CLASS_UNPAID'])
+    expect(
+      await siLlego(
+        'Agua devuelta',
+        {},
+        pagaY(async id => ({ items: [await renglon(id, agua)] })),
+      ),
+    ).toEqual([])
+    expect(await siLlego('Sin devolución', {}, id => cobra(id, 300))).toEqual([])
+    // Una cortesía es una decisión del negocio: no se pide cobrarla.
+    expect(await siLlego('Clase de cortesía', { isCortesia: true, cortesiaReason: 'Prueba' }, id => cobra(id, 50))).toEqual([])
   })
 
   it('🔴 una clase en $0 «sólo con paquete» no es gratis para quien entró sin paquete', async () => {
