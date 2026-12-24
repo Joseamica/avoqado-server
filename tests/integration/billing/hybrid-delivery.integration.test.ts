@@ -49,6 +49,7 @@ jest.mock('@/services/stripe.service', () => ({
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
 import { reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { cancelHybridContract } from '@/services/launchCampaigns/hybridManagement.service'
+import { recortarConcesiones } from '@/services/launchCampaigns/hybridCoverage'
 import { grantedCapabilityCodes } from '@/services/access/capabilityGrants.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 const stamp = `${Date.now()}${process.pid}`
@@ -373,12 +374,13 @@ describe('confirmed paid periods and atomic delivery', () => {
 
   it('a plan contract whose cancellation took effect ends on the next sweep and the team is settled, while the subscription lives on', async () => {
     const f = await fixture()
-    // Its paid period is already over: the delivery itself writes the grants with endsAt = the paid boundary.
+    // Its paid period is already over: the delivery itself writes the grants, with 3 more days to collect the renewal (hz:126035cb:D20).
     const boundary = Math.floor(Date.now() / 1000) - 60
     f.invoice.lines.data[0].period = { start: boundary - 30 * 86400, end: boundary }
     await reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)
-    // The renewal was cancelled at that same boundary (what cancelHybridContract records), on a plan contract.
+    // The renewal was cancelled at that same boundary (what cancelHybridContract records, and it takes those days back), on a plan contract.
     await prisma.hybridContract.update({ where: { id: f.contract.id }, data: { planTier: 'PREMIUM', cancelAt: new Date(boundary * 1000) } })
+    await recortarConcesiones(prisma, f.venueId, [f.contract], new Date(boundary * 1000))
     const grants = await prisma.capabilityGrant.findMany({
       where: { contractId: f.contract.id },
       select: { endsAt: true, revokedAt: true },
