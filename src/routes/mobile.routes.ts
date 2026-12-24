@@ -2658,7 +2658,7 @@ router.patch(
 
 /**
  * DELETE /api/v1/mobile/venues/:venueId/categories/:categoryId
- * Soft delete a category (sets active=false).
+ * Eliminar una categoría. Con productos o subcategorías vivas sólo la apaga (apps viejas); con `?explain=true` la rechaza con su porqué.
  */
 router.delete(
   '/venues/:venueId/categories/:categoryId',

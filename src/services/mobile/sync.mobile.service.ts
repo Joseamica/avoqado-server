@@ -874,12 +874,11 @@ export async function processIntents(params: {
             idempotencyKey: intent.id,
             localRef: typeof intent.payload?.localOrderId === 'string' ? (intent.payload.localOrderId as string) : null,
             // hz:cf2c4372:D4: de qué cuenta sale y cuál nace, para encontrar la separación por su llave aunque se rechace.
-            ...(intent.type === 'SPLIT_ORDER'
-              ? {
-                  origenOrderId: typeof intent.payload?.orderId === 'string' && intent.payload.orderId ? intent.payload.orderId : null,
-                  localRefCreado: llaveDeLaCola(intent),
-                }
+            // hz:14c40593:D4: y qué cuenta nombró una ronda: si se rechaza, sólo cuenta para ésa (`juntarLoQueNoVioElCobro`).
+            ...(intent.type === 'SPLIT_ORDER' || intent.type === 'ADD_ITEMS'
+              ? { origenOrderId: typeof intent.payload?.orderId === 'string' && intent.payload.orderId ? intent.payload.orderId : null }
               : {}),
+            ...(intent.type === 'SPLIT_ORDER' ? { localRefCreado: llaveDeLaCola(intent) } : {}),
             status: 'PROCESSING',
             createdAt: nuevoReclamo,
             ...(marca ? { resultJson: marca as unknown as Prisma.InputJsonValue } : {}),

@@ -71,6 +71,8 @@ import {
 } from '../stripe.service'
 import { autorizarObligacionNueva } from '../access/autorizarObligacionNueva'
 import { exigirPrecioDeStripe, resolverPrecioDelPlan } from '../billing/precioDelPlan'
+import { tarjetasDelPlan } from '../billing/tarjetaDelPlan'
+import { quitarSiYaNoHayConQueCobrar } from '../planesLibres/cobroAlVencer/tarjeta.service'
 import { exigirNombreDelPlanAlDia } from '../billing/nombreDelPlanEnStripe'
 import {
   MENSAJE_PLAN_NO_CONFIGURADO,
@@ -2784,7 +2786,7 @@ async function exigirSinAceptacionNueva(tx: Prisma.TransactionClient, venueId: s
  * @param orgId - Organization ID
  * @param venueId - Venue ID
  * @param options - Optional parameters
- * @returns Array of payment methods
+ * @returns Array of payment methods; `cobroDelPlan` dice si con ella se cobra el plan (`tarjetasDelPlan`)
  */
 export async function listVenuePaymentMethods(
   orgId: string,
@@ -2800,6 +2802,7 @@ export async function listVenuePaymentMethods(
       id: true,
       stripeCustomerId: true,
       stripePaymentMethodId: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -2812,6 +2815,8 @@ export async function listVenuePaymentMethods(
     return []
   }
 
+  // En paralelo y con tope: la lista no espera más ni se cae por este dato (hz:126035cb:D13).
+  let delPlan = tarjetasDelPlan(venueId, venue.conContratosNuevos)
   const paymentMethods = await listPaymentMethods(venue.stripeCustomerId)
 
   // Auto-set first payment method as default if none is set. Sólo si quien la abre puede ADMINISTRAR tarjetas en esta sucursal: ver
@@ -2836,9 +2841,14 @@ export async function listVenuePaymentMethods(
       venueId,
       paymentMethodId: firstPaymentMethod.id,
     })
+
+    // Acaba de cambiar la predeterminada, la que cobra un plan sin tarjeta propia: lo leído antes ya no vale.
+    delPlan = tarjetasDelPlan(venueId, venue.conContratosNuevos)
   }
 
-  return paymentMethods
+  // `null` = con ésa no se cobra el plan; sin el campo = no se sabe, y la pantalla no afirma nada.
+  const cobros = await delPlan
+  return cobros ? paymentMethods.map(pm => ({ ...pm, cobroDelPlan: cobros.get(pm.id) ?? null })) : paymentMethods
 }
 
 /**
@@ -2853,7 +2863,7 @@ export async function detachVenuePaymentMethod(
   orgId: string,
   venueId: string,
   paymentMethodId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; staffId?: string } = {},
 ) {
   const venue = await prisma.venue.findFirst({
     where: {
@@ -2863,6 +2873,7 @@ export async function detachVenuePaymentMethod(
     select: {
       id: true,
       stripeCustomerId: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -2874,8 +2885,29 @@ export async function detachVenuePaymentMethod(
     throw new BadRequestError('Venue does not have Stripe customer configured')
   }
 
-  await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  const tarjeta = await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  // hz:b3728f6e:D1: si un cobro falla después, la dueña sabe quién la borró y cuál era.
+  await logAction({
+    staffId: options.staffId,
+    venueId,
+    action: 'TARJETA_ELIMINADA',
+    entity: 'Venue',
+    entityId: venueId,
+    data: { tarjeta, stripePaymentMethodId: paymentMethodId },
+  })
   logger.info('✅ Payment method detached from venue', { venueId, paymentMethodId })
+
+  // `Venue.stripePaymentMethodId` se queda a propósito: vacío, la lista pondría sola otra como predeterminada y el plan se cobraría a una
+  // tarjeta que nadie eligió (hz:126035cb:D16; workspace, docs/audit/2026-12-23-tarjeta-borrada-plan/promesa.md).
+  if (!venue.conContratosNuevos || !options.staffId) return
+  // Ya está borrada: si esto falla, el día del cobro lo descubre y le avisa a la dueña, como antes.
+  await quitarSiYaNoHayConQueCobrar(venueId, options.staffId, venue.stripeCustomerId).catch(error =>
+    logger.warn('Métodos de pago: la tarjeta se borró, pero no se pudo quitar el cobro que la esperaba', {
+      venueId,
+      paymentMethodId,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  )
 }
 
 /**

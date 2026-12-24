@@ -192,6 +192,9 @@ export function partirDescuento<F extends FilaDescuento>(
  *
  * `vivos` (fix round 1): los renglones que hoy cobran (no en cortesía). `renglones` guarda lo de TODOS, también lo de uno en cortesía (si
  * se la quitan, vuelve); `amount` es la suma de los vivos (`guardarCargoPorRenglonesEnTx`). Sin `vivos`, todos cobran.
+ *
+ * Un monto fijo es de toda la cuenta: lo que guardaba un renglón que ya no cobra (cancelado o en cortesía) lo ponen los que sí, según su
+ * base. Si hoy no cobra ninguno, se queda donde estaba.
  */
 export function partirCargo<F extends FilaCargo>(
   cargo: F,
@@ -199,7 +202,9 @@ export function partirCargo<F extends FilaCargo>(
   movidos: ReadonlySet<string>,
   vivos?: ReadonlySet<string>,
 ): { queda: ParteDeCargo<F>; sale: ParteDeCargo<F> } {
-  const cobra = (mapa: CentavosDelCargo) => Object.entries(mapa).reduce((s, [id, x]) => (!vivos || vivos.has(id) ? s + x.cents : s), 0)
+  const esPorcentaje = cargo.type === 'PERCENTAGE'
+  const cobra = (mapa: CentavosDelCargo) =>
+    Object.entries(mapa).reduce((s, [id, x]) => (!esPorcentaje || !vivos || vivos.has(id) ? s + x.cents : s), 0)
   const importeCents = aCentavos(cargo.amount)
   const guardado = cargo.renglones as CentavosDelCargo | null
   const seLee = (x: CentavosDelCargo[string] | null) =>
@@ -211,13 +216,24 @@ export function partirCargo<F extends FilaCargo>(
   for (const [id, base] of Object.entries(baseCents)) {
     if (tiene(porRenglon, id) && !sigueSiendoLoSuyo(cargo, porRenglon[id], base)) delete porRenglon[id]
   }
-  const nuevos = Object.keys(baseCents).filter(id => !tiene(porRenglon, id))
+  const cobran = Object.keys(baseCents)
+  if (!esPorcentaje && guardado != null && cobran.length > 0) {
+    const yaNo = Object.keys(porRenglon).filter(id => vivos && !vivos.has(id))
+    const suelto = repartirProporcional(
+      yaNo.reduce((s, id) => s + porRenglon[id].cents, 0),
+      cobran.map(id => baseCents[id]),
+    )
+    yaNo.forEach(id => delete porRenglon[id])
+    cobran.forEach((id, i) => {
+      if (suelto[i] > 0) porRenglon[id] = { cents: (porRenglon[id]?.cents ?? 0) + suelto[i], base: null }
+    })
+  }
+  const nuevos = cobran.filter(id => !tiene(porRenglon, id))
   const pesos = nuevos.map(id => baseCents[id])
   const resto = importeCents - cobra(porRenglon)
   if (guardado == null && resto !== 0 && nuevos.length === 0) {
     throw new Error('partirCargo: el cargo no tiene renglones guardados y no hay base para repartirlo')
   }
-  const esPorcentaje = cargo.type === 'PERCENTAGE'
   const agregado = esPorcentaje
     ? porcentajeEnCentavos(
         pesos.reduce((s, c) => s + c, 0),
