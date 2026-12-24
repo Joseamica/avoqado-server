@@ -1191,6 +1191,8 @@ export const CreateProductWithInventorySchema = z.object({
         allowCreditRedemption: true,
         requireCreditForBooking: true,
         upfrontPolicy: true,
+        // «Disponible»: sin declararlo, un servicio creado apagado nacía activo (hz:0adff0ce:D9).
+        active: true,
       }).shape,
       // Marca (hz:5fad4f26:D18): con la regla del alta normal. Sin declararla zod la tiraría.
       ...ProductBodyBase.pick({ brand: true }).shape,
