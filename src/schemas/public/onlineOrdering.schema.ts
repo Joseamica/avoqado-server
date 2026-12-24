@@ -135,8 +135,8 @@ export const createOrderSchema = z.object({
     })
     .refine(b => !b.salidaCodigo || !!b.salidaVista, { message: 'Falta la salida que viste', path: ['salidaVista'] })
     .refine(b => !b.salidaVista || !!b.salidaCodigo, { message: 'Falta la reserva de tu salida', path: ['salidaCodigo'] })
-    // «Al llegar» se paga en caja: la tarjeta apartada desde la noche es la fase 2.
-    .refine(b => !(b.modalidad === 'AL_LLEGAR' && b.paymentMode === 'CARD_ONLINE'), {
+    // «Al llegar» con tarjeta (hz:be9ff982:D1) sólo con la ventana que la tienda le enseñó; sin ella, se paga en caja como siempre.
+    .refine(b => !(b.modalidad === 'AL_LLEGAR' && b.paymentMode === 'CARD_ONLINE' && !b.valeHastaVisto), {
       message: 'Para que se prepare al llegar, se paga en caja',
       path: ['paymentMode'],
     }),

@@ -9,6 +9,13 @@ import {
 import { FOLIO_PAID_STATUSES } from '@/services/shared/orderBalance'
 import type { ProviderRequestLimits } from '@/services/payments/providers/provider.interface'
 
+/**
+ * El estado que sale a las cajas, al panel, a los eventos y a la clienta: uno que ya se pagó y espera (`AWAITING_ARRIVAL`) es «Por entregar»
+ * para ellos. Las apps instaladas no conocen la espera; la hora viaja aparte (`sale`).
+ */
+export const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus =>
+  s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s
+
 /** Estados del pedido en línea que todavía esperan algo del restaurante. */
 export const OPEN_ONLINE_STATUSES: OnlineOrderStatus[] = [
   OnlineOrderStatus.PENDING_ACCEPTANCE,
@@ -38,6 +45,13 @@ export interface FolioCambiado {
   estado?: OnlineOrderStatus
   orderNumber?: string
 }
+
+/**
+ * hz:be9ff982:D1: qué le hace la devolución al pedido, con el nombre que ve y confirma el dueño. `EN_ESPERA` (vigente), `SIN_LLEGADA`
+ * (pasó su hora) y `POR_ENTREGAR` se cierran «Devuelto»; `ENTREGADO` (entregado, «No lo recogió» o cerrado) sólo se devuelve.
+ */
+export const EFECTOS_DE_DEVOLUCION = ['EN_ESPERA', 'SIN_LLEGADA', 'POR_ENTREGAR', 'ENTREGADO'] as const
+export type EfectoDeDevolucion = (typeof EFECTOS_DE_DEVOLUCION)[number]
 
 /** `cancelledBy` cuando la cuenta se canceló por otra vía: no sabemos quién, sí que fue el negocio y no el comensal. */
 export const CANCELLED_ELSEWHERE = 'ORDER_CANCELLED_ELSEWHERE'
@@ -162,6 +176,16 @@ export const apartadosNadieWhere = (venueId: string) => ({
   requiresAcceptance: false,
   paymentMode: OnlineOrderPaymentMode.CARD_ONLINE,
 })
+/**
+ * hz:be9ff982:D1: pedidos «al llegar» pagados con tarjeta cuyo cobro aún no termina (ni cobrado ni liberado), vigentes o vencidos. Con los
+ * borradores y los apartados llenan el tope de cobros de «Nadie»: un intento lo ocupa desde su borrador hasta que su cargo se resuelve.
+ */
+export const cobrosAlLlegarSinResolverWhere = (venueId: string) => ({
+  venueId,
+  status: OnlineOrderStatus.AWAITING_ARRIVAL,
+  salidaDeReservaId: null,
+  charge: { status: { in: [OnlineOrderChargeStatus.AUTHORIZED, OnlineOrderChargeStatus.CAPTURING, OnlineOrderChargeStatus.RELEASING] } },
+})
 /** Tienda híbrida: lo que de verdad espera a «Mi equipo» (saturación y topes). Los folios (`requiresAcceptance:false`) no cuentan. */
 export const awaitingAcceptanceWhere = (venueId: string) => ({
   venueId,
@@ -278,9 +302,12 @@ export const FOLIO_DEVICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 export const AL_LLEGAR_MIN_RESTANTE_MIN = 60
 /** Pedir sin caja prendida (§3.2): un guardado nunca vale más de estas horas desde ahora; si no cabe, no se ofrece. */
 export const AL_LLEGAR_MAX_HORAS = 48
-/** Pedir sin caja prendida: pedidos guardados vivos por negocio; el siguiente recibe 409 y la tienda sigue abierta. */
+/**
+ * Pedir sin caja prendida: «al llegar» por negocio (guardados, borradores de tarjeta «al llegar» y pagados en espera; el cálculo,
+ * `alLlegar/tope.ts`); el siguiente recibe 409 y la tienda sigue abierta.
+ */
 export const MAX_AL_LLEGAR_PER_VENUE = 60
-/** Pedir sin caja prendida: pedidos guardados vivos por teléfono probado en un negocio. */
+/** Pedir sin caja prendida: los mismos «al llegar» por clienta en un negocio: lo de su ficha o de su teléfono probado (`alLlegar/tope.ts`). */
 export const MAX_AL_LLEGAR_PER_PHONE = 3
 /** Pedir sin caja prendida: la caja capaz de abrir pedidos guardados manda esta cabecera con `1` (la lee la lista de la caja). */
 export const ONLINE_ORDERS_AL_LLEGAR_HEADER = 'x-online-orders-al-llegar'

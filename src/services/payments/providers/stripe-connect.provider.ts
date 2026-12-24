@@ -574,10 +574,18 @@ export class StripeConnectProvider implements IEcommerceProvider {
   /**
    * S5 (pedidos en línea): vence la página de pago abierta en la cuenta conectada del cargo. Stripe sólo vence una sesión `open`;
    * vencida o completada responde `StripeInvalidRequestError`, que sale tal cual para que quien llama lo distinga de la falta de red.
+   * hz:be9ff982:D1: con `limits`, su plazo duro.
    */
-  async expireAuthorizationCheckout(merchant: EcommerceMerchantWithProvider, checkoutSessionId: string): Promise<void> {
+  async expireAuthorizationCheckout(
+    merchant: EcommerceMerchantWithProvider,
+    checkoutSessionId: string,
+    limits?: ProviderRequestLimits,
+  ): Promise<void> {
     const connectAccountId = this.requireConnectAccountId(merchant)
-    await this.stripe.checkout.sessions.expire(checkoutSessionId, {}, { stripeAccount: connectAccountId })
+    await acotada(
+      this.stripe.checkout.sessions.expire(checkoutSessionId, {}, { stripeAccount: connectAccountId, ...opcionesDeLimite(limits) }),
+      limits,
+    )
   }
 
   /** Fase 2 (T10): una devolución leída de la cuenta conectada (la del cargo). Ronda 2 de codex-r3: con `limits`, su plazo duro. */

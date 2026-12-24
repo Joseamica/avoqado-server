@@ -22,6 +22,7 @@ import prisma from '../../utils/prismaClient'
 import { utcTs } from '../../utils/sqlDates'
 import { venueStartOfDay, venueEndOfDay, DEFAULT_TIMEZONE } from '../../utils/datetime'
 import { finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '../../utils/diaDeNegocio'
+import { NO_ESPERA_LLEGADA } from '../online-ordering/alLlegar/visibilidad'
 import { dondeHoraRealEntre, sqlRangoHoraRealSql } from '../shared/horaRealDelAparato'
 import { DESDE_LOS_COMPONENTES, sqlSinCorte } from '../shared/efectivoSinCorte'
 import { valesSinCobrar, type ValesSinCobrar } from '../shared/valesSinCobrar'
@@ -281,6 +282,8 @@ export async function getEndOfDaySummary(
       where: {
         venueId,
         status: { notIn: ['COMPLETED', 'CANCELLED', 'DELETED'] },
+        // La que espera a que ella llegue (hz:be9ff982:D1) no es cuenta abierta, tampoco mientras el banco confirma: nadie la puede cerrar.
+        ...NO_ESPERA_LLEGADA,
       },
       select: { total: true },
     }),

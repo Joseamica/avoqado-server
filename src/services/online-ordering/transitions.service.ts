@@ -21,7 +21,8 @@ import { releaseCharge } from './card/release.service'
 import { announceCancelledElsewhere, syncOnlineOrdersOfCancelledOrders, type CancelledElsewhere } from './cancelledOrderSync'
 import { despertarPasesTrasCommit } from './cortesiaDeFolio'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
-import { MAX_CART_LINES, OPEN_ORDER_STATUSES, PREPAID_MODES, estadoDeFolioPagado } from './constants'
+import { esperaLlegada } from './alLlegar/visibilidad'
+import { MAX_CART_LINES, OPEN_ORDER_STATUSES, PREPAID_MODES, estadoDeFolioPagado, haciaAfuera } from './constants'
 import { notifyOrderEvent } from './notifications.service'
 import { esperasDeSalida, tocaAlPagar, tocaPreparar } from './salida/tocaPreparar'
 import { getSettings } from './settings.service'
@@ -31,15 +32,18 @@ import type { Reloj } from './types'
 /**
  * D661 (Task 4): el estado real que «Entregado» no pisa: «No lo recogió» (`notPickedUpAt`, lo pone el corte del día), «Devolviendo…»
  * (`refundRequestedAt`) y «Devuelto» (`refundedAt`). Sólo viajan las puestas, y sólo en la respuesta de entregar y (Task 5) de «Listo».
+ * hz:be9ff982:D1: con la del corte viaja `arrivedAt`, si llegó: se lee «Llegó · nadie marcó Entregado» (`marcaDelCorte`).
+ * No excluye los de salida (ahí `arrivedAt` es cuando se soltaron a la barra): no llegan aquí, porque el corte sólo pone `notPickedUpAt` con la
+ * tarjeta ya capturada y ésos se pagan en caja.
  */
-type MarcasDeCierre<T> = { notPickedUpAt?: T; refundRequestedAt?: T; refundedAt?: T }
+type MarcasDeCierre<T> = { notPickedUpAt?: T; arrivedAt?: T; refundRequestedAt?: T; refundedAt?: T }
 type MarcasLeidas = MarcasDeCierre<Date | null>
 const marcasDeCierre = <T>(m: MarcasDeCierre<Date | null>, f: (d: Date) => T): MarcasDeCierre<T> => ({
-  ...(m.notPickedUpAt ? { notPickedUpAt: f(m.notPickedUpAt) } : {}),
+  ...(m.notPickedUpAt ? { notPickedUpAt: f(m.notPickedUpAt), ...(m.arrivedAt ? { arrivedAt: f(m.arrivedAt) } : {}) } : {}),
   ...(m.refundRequestedAt ? { refundRequestedAt: f(m.refundRequestedAt) } : {}),
   ...(m.refundedAt ? { refundedAt: f(m.refundedAt) } : {}),
 })
-const MARCAS_SELECT = { notPickedUpAt: true, refundRequestedAt: true, refundedAt: true } as const
+const MARCAS_SELECT = { notPickedUpAt: true, arrivedAt: true, refundRequestedAt: true, refundedAt: true } as const
 
 export type TransitionResult =
   /** `unchanged`: ya estaba en ese estado y no se escribió nada (A12: entregar lo ya entregado). */
@@ -64,8 +68,10 @@ export type TransitionResult =
   | { outcome: 'CONFIRMING_PAYMENT' }
   /** D661: un apartado de tarjeta de «Nadie» se abre (= se cobra) sólo desde una caja actualizada; nada se escribió ni se cobró. */
   | { outcome: 'OPEN_FROM_CAJA' }
+  /** hz:be9ff982:D1: la captura registró el cobro de uno que espera a que ella llegue: pagado, sin aceptar. Nunca llega a una caja. */
+  | { outcome: 'AWAITING_ARRIVAL' }
 
-export type TransitionKind = 'ACCEPT' | 'REJECT' | 'EXPIRE' | 'CUSTOMER_CANCEL' | 'READY' | 'DELIVER'
+export type TransitionKind = 'ACCEPT' | 'REJECT' | 'EXPIRE' | 'CUSTOMER_CANCEL' | 'READY' | 'DELIVER' | 'ARRIVE' | 'DELIVER_LATE'
 
 const OPEN_ORDER = [...OPEN_ORDER_STATUSES] as OrderStatus[]
 
@@ -112,6 +118,21 @@ const RULES: Record<
   },
   DELIVER: {
     from: [OnlineOrderStatus.READY, OnlineOrderStatus.ACCEPTED],
+    to: OnlineOrderStatus.COMPLETED,
+    order: { when: OPEN_ORDER, to: OrderStatus.COMPLETED },
+    cancels: false,
+  },
+  // hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta. Su venta quedó COMPLETED al cobrarse: se escribe igual para llevar la marca de
+  // cocina, y si el panel la reabrió en «Editar» vuelve a cerrarse (si no, la cocina se quedaría sin comanda).
+  ARRIVE: {
+    from: [OnlineOrderStatus.AWAITING_ARRIVAL],
+    to: OnlineOrderStatus.ACCEPTED,
+    order: { when: [OrderStatus.COMPLETED, ...OPEN_ORDER], to: OrderStatus.COMPLETED },
+    cancels: false,
+  },
+  // hz:be9ff982:D1: «Ya se entregó» del panel, de uno pagado con tarjeta que venció sin que nadie marcara la llegada.
+  DELIVER_LATE: {
+    from: [OnlineOrderStatus.AWAITING_ARRIVAL],
     to: OnlineOrderStatus.COMPLETED,
     order: { when: OPEN_ORDER, to: OrderStatus.COMPLETED },
     cancels: false,
@@ -222,6 +243,8 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
       requiresAcceptance: true,
       acceptDeadlineAt: true,
       salidaDeReservaId: true,
+      pickupDeadlineAt: true,
+      noArrivalAt: true,
       ...MARCAS_SELECT,
       order: { select: { orderNumber: true, status: true, paymentStatus: true, paidAmount: true } },
     },
@@ -236,7 +259,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     now,
     status: current,
     deadlinePassed,
-    ...(a.kind === 'DELIVER' || a.kind === 'READY' ? marcasDeCierre(marcas, d => d) : {}),
+    ...(a.kind === 'DELIVER' || a.kind === 'READY' || a.kind === 'DELIVER_LATE' ? marcasDeCierre(marcas, d => d) : {}),
   })
 
   // Fase 2: mientras el banco cobra la tarjeta, nada mueve el pedido (ni lo sincroniza con una cancelación de otra vía): el
@@ -256,11 +279,17 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   // espera a que ella llegue tiene el mismo estado y no es de aquí.
   const deSalida = a.kind === 'ACCEPT' && row.salidaDeReservaId != null
   const esperaba = deSalida && row.status === OnlineOrderStatus.AWAITING_ARRIVAL
-  if (!rule.from.includes(row.status) && !esperaba) return stale(row.status)
   // R46: un folio no se rechaza: se quita con «Cancelar folio» (§12, `orders:cancel-unpaid`). Un REJECTED de folio queda sólo por
   // datos que lo traigan. D661: la única excepción es el cobro fallido de un apartado de tarjeta, que lo pide el escritor del cargo.
   const rechazoPorCobro = a.porFalloDeCobro === true && row.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE
+  // hz:be9ff982:D1: el que espera a que ella llegue nació sin cobrar; sólo ese mismo cobro fallido lo cierra.
+  const falloEnEspera = a.kind === 'REJECT' && rechazoPorCobro && esperaLlegada(row)
+  if (!rule.from.includes(row.status) && !esperaba && !falloEnEspera) return stale(row.status)
   if (a.kind === 'REJECT' && row.requiresAcceptance === false && !rechazoPorCobro) return stale(row.status)
+  // hz:be9ff982:D1: «Ya llegó» es sólo del que pagó con tarjeta, y antes de su plazo; al de salida, con el mismo estado, lo suelta su clase.
+  if (a.kind === 'ARRIVE' && !(esperaLlegada(row) && row.pickupDeadlineAt && row.pickupDeadlineAt > now)) return stale(row.status)
+  // «Ya se entregó» es de ese mismo pedido cuando su plazo ya pasó y quedó marcado: antes, lo suelta «Ya llegó».
+  if (a.kind === 'DELIVER_LATE' && !(esperaLlegada(row) && row.noArrivalAt)) return stale(row.status)
 
   const hasMoney = row.order.paymentStatus !== PaymentStatus.PENDING || new Prisma.Decimal(row.order.paidAmount).gt(0)
   // R44: un folio cuyo abono se reembolsó completo (cuenta PARTIAL con dinero neto 0, leído aquí bajo el candado que también toman
@@ -278,10 +307,11 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
     if (hasMoney && !venceSinCancelar) return { r: 'HAS_PAYMENTS' }
     if (await findLiveTerminalCharge(tx, { venueId: a.venueId, orderId: a.orderId })) return { r: 'HAS_PAYMENTS' }
   }
-  // D661 (Task 4 y 5): con la devolución reservada o hecha no se entrega ni se marca «Listo»: responde su estado real. Las escribe la
-  // devolución bajo ESTE candado de la orden, así que lo leído aquí vale hasta el CAS (el corte del día, que no lo toma, cambia el
-  // estado y el CAS lo ve).
-  if ((a.kind === 'DELIVER' || a.kind === 'READY') && (row.refundRequestedAt || row.refundedAt)) return stale(row.status)
+  // D661 (Task 4 y 5): con la devolución reservada o hecha no se entrega (ni tarde), ni se marca «Listo», ni «Ya llegó»: responde su estado
+  // real. Las escribe la devolución bajo ESTE candado de la orden, así que lo leído aquí vale hasta el CAS (el corte del día, que no lo
+  // toma, cambia el estado y el CAS lo ve).
+  const entregaOSuelta = a.kind === 'DELIVER' || a.kind === 'READY' || a.kind === 'ARRIVE' || a.kind === 'DELIVER_LATE'
+  if (entregaOSuelta && (row.refundRequestedAt || row.refundedAt)) return stale(row.status)
   // Se entrega cuando YA se cobró, leído bajo el candado (el cobro lo hace el flujo normal de caja). M-2: falla CERRADO: sólo
   // un modo ya cobrado de antemano (`PREPAID_MODES`: la tarjeta en línea, que se captura al aceptar) se libra de exigirlo.
   // D661 (Ruling 25): la excepción es sólo de «Mi equipo»; un pedido con tarjeta de «Nadie» pasa por la MISMA regla de los folios.
@@ -289,6 +319,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   if (a.kind === 'DELIVER' && !yaCobradoDeAntemano && row.order.paymentStatus !== PaymentStatus.PAID) {
     return { r: 'PAYMENT_REQUIRED' }
   }
+  if ((a.kind === 'ARRIVE' || a.kind === 'DELIVER_LATE') && row.order.paymentStatus !== PaymentStatus.PAID) return { r: 'PAYMENT_REQUIRED' }
 
   // Un folio (`requiresAcceptance:false`, QR o liga) no se prepara sin pago: aceptar exige la venta cobrada (`esVentaCerrada`).
   if (a.kind === 'ACCEPT' && row.requiresAcceptance === false && !esVentaCerrada(row.order.paymentStatus)) {
@@ -326,7 +357,7 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   const cas = await tx.onlineOrder.updateMany({
     where: {
       id: row.id,
-      status: esperaba ? row.status : { in: rule.from },
+      status: esperaba || falloEnEspera ? row.status : { in: rule.from },
       ...(a.extraWhere?.(now, hasMoney) ?? {}),
       ...(venceSinCancelar ? { requiresAcceptance: false } : {}),
     },
@@ -459,13 +490,6 @@ async function casTransition(a: CasArgs, afterCas?: AfterCasInTx, alConfirmar?: 
   if (result.r === 'OK') despertarPasesTrasCommit(a.venueId, result.clientasConPremio)
   return result
 }
-
-/**
- * El estado que sale a las cajas, al panel, a los eventos y a la clienta: uno que ya se pagó y espera (`AWAITING_ARRIVAL`) es «Por entregar»
- * para ellos. Las apps instaladas no conocen la espera; la hora viaja aparte (`sale`).
- */
-export const haciaAfuera = (s: OnlineOrderStatus): OnlineOrderStatus =>
-  s === OnlineOrderStatus.AWAITING_ARRIVAL ? OnlineOrderStatus.ACCEPTED : s
 
 /**
  * Lo que anota una aceptación: la que queda esperando dice a qué hora sale; «Preparar ya», que alguien no esperó esa hora; y la que encontró

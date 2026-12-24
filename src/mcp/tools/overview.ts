@@ -1,7 +1,7 @@
 import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { OrderStatus, PaymentStatus, ShiftStatus, TransactionStatus } from '@prisma/client'
+import { ShiftStatus, TransactionStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { venueStartOfDay, venueEndOfDay } from '@/utils/datetime'
 import { DIA_DE_NEGOCIO_EN_LA_SALIDA, finDelDiaDeNegocio, hoyDeNegocio, inicioDelDiaDeNegocio } from '@/utils/diaDeNegocio'
@@ -9,6 +9,7 @@ import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
 import { planGateMessage } from '../planGate'
+import { openOrdersWhere } from '@/services/dashboard/openOrders.service'
 import { WHERE_ORDEN_SIN_TARJETAS } from '@/services/giftCards/giftCardMarks'
 
 const num = (d: { toString(): string } | null): number => (d == null ? 0 : Number(d))
@@ -71,11 +72,7 @@ export function registerOverviewTools(server: McpServer, scope: McpScope) {
         }),
         canOrders
           ? prisma.order.aggregate({
-              where: {
-                ...base,
-                paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.PARTIAL] },
-                status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] },
-              },
+              where: openOrdersWhere(base.venueId.in), // la misma «cuenta abierta» que `open_orders`
               _sum: { remainingBalance: true },
               _count: { _all: true },
             })

@@ -19,6 +19,8 @@ describe('llaves del PIN de los pedidos en línea', () => {
     expect(llaveDeFolio('rechazar', ORDEN)).toBe(`pedido-en-linea:rechazar:${ORDEN}`)
     // Shake al salir (hz:a5bfc2b4:D1): «Preparar ya», en el POS y en la TPV.
     expect(llaveDeFolio('preparar', ORDEN)).toBe(`pedido-en-linea:preparar:${ORDEN}`)
+    // hz:be9ff982:D1: «Ya llegó» de un pedido ya pagado con tarjeta, en el POS y en la TPV.
+    expect(llaveDeFolio('ya-llego', ORDEN)).toBe(`pedido-en-linea:ya-llego:${ORDEN}`)
   })
 
   it('guardado: cancelar', () => expect(llaveDeGuardado(GUARDADO)).toBe(`pedido-guardado:cancelar:${GUARDADO}`))
@@ -38,6 +40,7 @@ describe('llaves del PIN de los pedidos en línea', () => {
     expect(leerLlaveDePedido(`pedido-en-linea:aceptar:${ORDEN}`)).toEqual({ tipo: 'folio', accion: 'aceptar', id: ORDEN })
     expect(leerLlaveDePedido(`pedido-en-linea:rechazar:${ORDEN}`)).toEqual({ tipo: 'folio', accion: 'rechazar', id: ORDEN })
     expect(leerLlaveDePedido(`pedido-en-linea:preparar:${ORDEN}`)).toEqual({ tipo: 'folio', accion: 'preparar', id: ORDEN })
+    expect(leerLlaveDePedido(`pedido-en-linea:ya-llego:${ORDEN}`)).toEqual({ tipo: 'folio', accion: 'ya-llego', id: ORDEN })
     expect(leerLlaveDePedido(llaveDeGuardado(GUARDADO))).toEqual({ tipo: 'guardado', accion: 'cancelar', id: GUARDADO })
     expect(leerLlaveDePedido(llaveDeYaLlego(GUARDADO, '1'))).toEqual({ tipo: 'ya-llego', accion: 'ya-llego', id: GUARDADO })
     expect(leerLlaveDePedido('pay-out:loc-1:5')).toBeNull()
@@ -56,6 +59,7 @@ describe('el validador del PIN acepta las llaves de los pedidos en línea (Codex
     ['orders:update', llaveDeFolio('aceptar', ORDEN)],
     ['orders:update', llaveDeFolio('rechazar', ORDEN)],
     ['orders:update', llaveDeFolio('preparar', ORDEN)],
+    ['orders:update', llaveDeFolio('ya-llego', ORDEN)],
     ['orders:cancel-unpaid', llaveDeGuardado(GUARDADO)],
     ['payments:create', llaveDeYaLlego(GUARDADO)],
     ['payments:create', llaveDeYaLlego(GUARDADO, '125.5', ['CUPON', 'PREMIO', 'PUNTOS'])],

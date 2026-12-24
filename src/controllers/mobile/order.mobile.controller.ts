@@ -48,6 +48,7 @@ import {
 } from '@/middlewares/cortesiaPidePermiso.middleware'
 import { membresiaDeQuienLlama } from '@/services/tpv/discount.tpv.service'
 import { versionAlMenos } from '@/services/dashboard/receiptLayout/readiness.service'
+import { pideLosPagados } from '@/services/online-ordering/alLlegar/pagadosSenal'
 import { requestDeviceUid } from '@/utils/requestDeviceUid'
 import { cuerpoMesaAjena, MesaAjenaSoloRecuperacion } from '@/services/shared/cuentaCancelada'
 import { metodoNormalizado, payLaterDesdeMetodoDePago } from '@/services/shared/porCobrar'
@@ -101,6 +102,7 @@ export const listOrders = async (req: Request, res: Response, next: NextFunction
       status: status as string | undefined,
       paymentStatus: paymentStatus as string | undefined,
       alcance: await alcanceDeHistorialDeLaPeticion(req, venueId),
+      pagadosAlLlegar: pideLosPagados(req),
     })
 
     res.status(200).json({
@@ -702,7 +704,7 @@ export const getOrder = async (req: Request, res: Response, next: NextFunction) 
   try {
     const { venueId, orderId } = req.params
 
-    const order = await orderMobileService.getOrder(venueId, orderId)
+    const order = await orderMobileService.getOrder(venueId, orderId, { pagadosAlLlegar: pideLosPagados(req) })
 
     res.status(200).json({
       success: true,

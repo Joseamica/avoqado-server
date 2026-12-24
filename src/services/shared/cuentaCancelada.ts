@@ -422,13 +422,15 @@ async function conciliarPedidoEnLinea(
       ? await tx.orderItem.findMany({ where: { orderId: a.orderId }, select: { creditPackId: true }, take: 2 * MAX_CART_LINES })
       : []
   const estadoDelFolio = estadoDeFolioPagado(items)
-  // Shake al salir (hz:a5bfc2b4:D1): al de salida el dinero nunca lo suelta, toque o no; por aceptar o esperando, lo lleva «aceptar».
+  // Shake al salir (hz:a5bfc2b4:D1): al de salida el dinero nunca lo suelta, toque o no; por aceptar o esperando, lo lleva «aceptar». Al que
+  // se prepara al llegar (hz:be9ff982:D1) sólo lo suelta «Ya llegó».
   const NO_LO_MUEVE_EL_DINERO: OnlineOrderStatus[] = [
     OnlineOrderStatus.ACCEPTED,
     OnlineOrderStatus.READY,
     OnlineOrderStatus.COMPLETED,
     ...FOLIO_CERRADO,
-    ...(pedido.salidaDeReservaId ? [OnlineOrderStatus.PENDING_ACCEPTANCE, OnlineOrderStatus.AWAITING_ARRIVAL] : []),
+    OnlineOrderStatus.AWAITING_ARRIVAL,
+    ...(pedido.salidaDeReservaId ? [OnlineOrderStatus.PENDING_ACCEPTANCE] : []),
   ]
   const destino: {
     puedeSalirDe: (s: OnlineOrderStatus) => boolean

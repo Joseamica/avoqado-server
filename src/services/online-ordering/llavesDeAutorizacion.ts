@@ -7,7 +7,8 @@ import { Prisma } from '@prisma/client'
 
 // Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar» y «Rechazar» del POS también se autorizan atados a ESE pedido y ESA acción. Shake al salir
 // (hz:a5bfc2b4:D1): «Preparar ya» lleva la suya, para que un PIN dado para aceptar no lo adelante.
-export type AccionDeFolio = 'listo' | 'entregado' | 'cancelar' | 'aceptar' | 'rechazar' | 'preparar'
+// hz:be9ff982:D1: «Ya llegó» de uno ya pagado con tarjeta: su llave no lleva total ni beneficios, porque no se cobra nada.
+export type AccionDeFolio = 'listo' | 'entregado' | 'cancelar' | 'aceptar' | 'rechazar' | 'preparar' | 'ya-llego'
 
 export const llaveDeFolio = (accion: AccionDeFolio, orderId: string) => `pedido-en-linea:${accion}:${orderId}`
 
@@ -21,7 +22,7 @@ export function llaveDeYaLlego(guardadoId: string, totalAceptado?: string, quita
 }
 
 const LLAVE =
-  /^(?:pedido-en-linea:(listo|entregado|cancelar|aceptar|rechazar|preparar):([A-Za-z0-9]{8,64})|pedido-guardado:(cancelar):([A-Za-z0-9]{8,64})|pedido-guardado:(ya-llego):([A-Za-z0-9]{8,64}):t(?:\d{1,12}|-):q(?:(?:CUPON|PREMIO|PUNTOS)(?:\+(?:CUPON|PREMIO|PUNTOS)){0,2}|-))$/
+  /^(?:pedido-en-linea:(listo|entregado|cancelar|aceptar|rechazar|preparar|ya-llego):([A-Za-z0-9]{8,64})|pedido-guardado:(cancelar):([A-Za-z0-9]{8,64})|pedido-guardado:(ya-llego):([A-Za-z0-9]{8,64}):t(?:\d{1,12}|-):q(?:(?:CUPON|PREMIO|PUNTOS)(?:\+(?:CUPON|PREMIO|PUNTOS)){0,2}|-))$/
 
 /** La misma forma que acepta el emisor del PIN (`permissionOverride.mobile.schema.ts`). */
 export const FORMA_DE_LLAVE_DE_PEDIDO = LLAVE.source.slice(1, -1)
