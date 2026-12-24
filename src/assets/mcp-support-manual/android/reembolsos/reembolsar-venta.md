@@ -38,7 +38,7 @@ keywords:
 
 ## Problemas frecuentes
 
-- El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo se devuelve por importe.
+- El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo se devuelve por importe; y si ya regresaste servicio por importe, lo demás también. Si sale «El importe supera lo disponible», quita productos o hazlo por importe.
 - Si el botón no se prende, arriba de él dice qué falta (por ejemplo, «Elige el motivo del reembolso.»).
 - Si dice que sólo se registra («Esto sólo lo registra…» o «Tú le haces la transferencia; aquí sólo queda registrado.»), el POS no mueve el dinero: se lo devuelves tú por ese medio.
 - Reembolsar en efectivo un cobro que no fue en efectivo pide otro permiso. Si no lo tienes, debajo de *Reembolsar con* dice si un gerente lo autoriza con su PIN o si tiene que hacerlo él desde su usuario.
