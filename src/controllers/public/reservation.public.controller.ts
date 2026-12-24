@@ -50,6 +50,7 @@ import {
   fichaPendiente,
   type CitaPorPagarDeLaLiga,
 } from '@/services/reservation/citaPorPagar.service'
+import { depositPayable } from '@/services/reservation/anticipoDelPersonal.service'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
@@ -2067,6 +2068,7 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         select: { assignedStaff: { select: { firstName: true, lastName: true } } },
       })
     : null
+  const claseConAnticipoPendiente = !!classSessionId && !!reservation.depositRequestedAt && reservation.depositStatus === 'PENDING'
 
   return {
     confirmationCode: reservation.confirmationCode,
@@ -2099,6 +2101,9 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
     depositStatus: depositoParaLaClienta(reservation),
     // hz:ea4f509b:D2 (campo nuevo, opcional): la devolución del depósito, para decir «Devolución en proceso» y no «Pago recibido».
     refundStatus: reservation.refundStatus ?? null,
+    // hz:0e9fdf20:D1 (R11, campos nuevos): el anticipo que pidió el personal y si ella lo puede pagar ahora, o por qué no.
+    depositRequestedByStaff: reservation.depositRequestedAt != null,
+    depositPayable: await depositPayable(reservation),
     // hz:cf6cbc51:D1 (campo nuevo, opcional): lo que la clienta aceptó pagar en la cita, tal cual se guardó al reservar.
     aPagarEnLaCita: classSessionId ? null : enLaCitaAceptado(reservation.cobroAceptado, reservation.status, reservation),
     cancellation: (() => {
@@ -2137,7 +2142,10 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       allowed:
         settings.cancellation.allowCustomerReschedule &&
         (reservation.status === 'CONFIRMED' || reservation.status === 'PENDING') &&
+        !claseConAnticipoPendiente &&
         isWithinWindow(reservation.startsAt, politica.minHoursBeforeStart, momento),
+      // hz:0e9fdf20:D1 (campo nuevo, opcional): cambiarse de clase con el anticipo pendiente ya se rechazaba; la página ya no lo ofrece.
+      ...(claseConAnticipoPendiente ? { reason: 'DEPOSIT_PENDING' } : {}),
       kind: (reservation as any).classSessionId ? 'class' : 'appointment',
       minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
       productId: (reservation as any).productId ?? null,

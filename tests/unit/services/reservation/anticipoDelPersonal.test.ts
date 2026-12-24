@@ -19,7 +19,7 @@ jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
 import { Prisma } from '@prisma/client'
 import { ConflictError } from '@/errors/AppError'
 import { logAction } from '@/services/dashboard/activity-log.service'
-import { anticipoEnLaFicha, pedirAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
+import { anticipoEnLaFicha, depositPayable, pedirAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 const HORA = 3_600_000
@@ -274,11 +274,68 @@ describe('anticipoEnLaFicha', () => {
     expect(r.depositRequestable).toEqual({ ok: false, motivo: 'Ya se pidió un anticipo de $300 para esta cita.', max: null })
   })
 
+  it('pedido, pero ya no se puede pagar en línea: no trae liga', async () => {
+    const pedida = cita({ depositStatus: 'PENDING', depositAmount: pesos(300), depositRequestedAt: new Date() })
+    prismaMock.reservation.findFirst.mockResolvedValue(pedida)
+    mockCuenta.mockResolvedValue(new ConflictError('Esta cita ya tiene su cuenta', 'RESERVATION_ORDER_EXISTS'))
+    expect((await anticipoEnLaFicha(pedida as any)).depositPayUrl).toBeNull()
+  })
+
   it.each([
     ['uno que pagó al reservar en línea', { depositStatus: 'PENDING', depositAmount: pesos(300) }],
     ['uno pedido y ya pagado', { depositStatus: 'PAID', depositAmount: pesos(300), depositRequestedAt: new Date() }],
   ])('%s no trae liga', async (_caso, extra) => {
     prismaMock.reservation.findFirst.mockResolvedValue(cita(extra))
     expect((await anticipoEnLaFicha(cita(extra) as any)).depositPayUrl).toBeNull()
+  })
+})
+
+describe('depositPayable: ¿la clienta lo puede pagar ahora?', () => {
+  const pedida = (extra: Record<string, unknown> = {}) =>
+    cita({ depositStatus: 'PENDING', depositAmount: pesos(300), depositRequestedAt: new Date(), ...extra })
+  const conCuenta = () => mockCuenta.mockResolvedValue(new ConflictError('Esta cita ya tiene su cuenta', 'RESERVATION_ORDER_EXISTS'))
+  const sinCobro = () => mockCobraEnLinea.mockResolvedValue(false)
+  beforeEach(() => {
+    jest.clearAllMocks()
+    mockTotal.mockResolvedValue(pesos(350))
+    mockCobraEnLinea.mockResolvedValue(true)
+    mockCuenta.mockResolvedValue(null)
+  })
+
+  it.each(['PENDING', 'CONFIRMED'])('sí, con la cita %s y el importe exacto de su cuenta', async status => {
+    expect(await depositPayable(pedida({ status, depositAmount: pesos(350) }) as any)).toEqual({ ok: true, motivo: null })
+  })
+
+  const yaTermino = { endsAt: new Date(Date.now() - 1000) }
+  // Cada caso trae también los motivos que siguen: gana el primero en el orden de R11 (la cita, el depósito, la cuenta, el cobro en línea).
+  it.each<[string, string, Record<string, unknown>]>([
+    ['CANCELLED', 'cancelada', { status: 'CANCELLED', ...yaTermino, depositRequestedAt: null }],
+    ['NO_SHOW', 'no asistió', { status: 'NO_SHOW', ...yaTermino, depositStatus: 'PAID' }],
+    ['ARRIVED', 'ya llegó', { status: 'CHECKED_IN', ...yaTermino, depositStatus: 'PAID' }],
+    ['ARRIVED', 'ya se atendió', { status: 'COMPLETED', ...yaTermino }],
+    ['ENDED', 'terminó', { ...yaTermino, depositStatus: 'PAID' }],
+    ['NOT_REQUESTED', 'nadie lo pidió', { depositStatus: null, depositAmount: null, depositRequestedAt: null }],
+    ['NOT_REQUESTED', 'es el depósito que se paga al reservar en línea', { depositRequestedAt: null }],
+    ['NOT_REQUESTED', 'ya se devolvió', { depositStatus: 'REFUNDED' }],
+    ['NOT_REQUESTED', 'se cerró sin pagar', { depositStatus: 'EXPIRED' }],
+    ['ALREADY_PAID', 'pagado', { depositStatus: 'PAID' }],
+    ['ALREADY_PAID', 'pagado y retenido', { depositStatus: 'FORFEITED' }],
+    ['ALREADY_PAID', 'pagado y en disputa', { depositStatus: 'DISPUTED' }],
+  ])('%s: %s, sin preguntar por su cuenta ni por el cobro en línea', async (motivo, _caso, extra) => {
+    conCuenta()
+    sinCobro()
+    expect(await depositPayable(pedida(extra) as any)).toEqual({ ok: false, motivo })
+    expect(mockCuenta).not.toHaveBeenCalled()
+    expect(mockCobraEnLinea).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, string, () => void]>([
+    ['HAS_BILL', 'ya tiene su cuenta', () => (conCuenta(), mockTotal.mockResolvedValue(pesos(299)), sinCobro())],
+    ['ABOVE_TOTAL', 'el importe ya no cabe en su cuenta', () => (mockTotal.mockResolvedValue(pesos('299.99')), sinCobro())],
+    ['ABOVE_TOTAL', 'su llegada ya no abre cuenta', () => (mockTotal.mockResolvedValue(null), sinCobro())],
+    ['ONLINE_CHARGES_OFF', 'el negocio no cobra en línea', sinCobro],
+  ])('%s: %s', async (motivo, _caso, preparar) => {
+    preparar()
+    expect(await depositPayable(pedida() as any)).toEqual({ ok: false, motivo })
   })
 })

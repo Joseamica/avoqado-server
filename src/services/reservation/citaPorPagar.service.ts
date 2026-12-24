@@ -396,6 +396,9 @@ export async function fichaPendiente(
     // hz:fa9494ad:D8: cancelada a medio pago = no hubo depósito (la página no dice «expiró»); vencida = EXPIRED.
     depositStatus: espera ? 'PENDING' : c.status === 'CANCELADA' ? null : 'EXPIRED',
     refundStatus: null,
+    // hz:0e9fdf20:D1: el depósito de aquí es el de reservar en línea, no uno que pidió el personal.
+    depositRequestedByStaff: false,
+    depositPayable: { ok: false, motivo: 'NOT_REQUESTED' },
     aPagarEnLaCita: enLaCitaAceptado(contexto.cobroAceptado, status, null),
     cancellation: {
       allowed: espera,

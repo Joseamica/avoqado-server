@@ -125,20 +125,56 @@ export async function pedirAnticipo(a: { venueId: string; reservationId: string;
   return { ...guardada, depositPayUrl: ligaDeLaReserva(venue.slug, guardada.cancelSecret) }
 }
 
-/** Lo del anticipo que enseña la ficha: la liga de la clienta mientras lo deba, y si se le puede pedir uno, hasta cuánto o por qué no. */
-export async function anticipoEnLaFicha(
-  cita: Pick<Reservation, 'id' | 'venueId' | 'cancelSecret' | 'depositRequestedAt' | 'depositStatus'>,
-) {
+type CitaConAnticipo = Pick<Reservation, 'id' | 'venueId' | 'status' | 'endsAt' | 'depositAmount' | 'depositStatus' | 'depositRequestedAt'>
+export type MotivoDeNoPagar =
+  | 'CANCELLED'
+  | 'NO_SHOW'
+  | 'ARRIVED'
+  | 'ENDED'
+  | 'NOT_REQUESTED'
+  | 'ALREADY_PAID'
+  | 'HAS_BILL'
+  | 'ABOVE_TOTAL'
+  | 'ONLINE_CHARGES_OFF'
+
+/**
+ * ¿La clienta puede pagar AHORA el anticipo que le pidió el personal? El primer motivo por el que no: la cita, el anticipo, su cuenta y al
+ * final el cobro en línea. La contestan igual la página de la cita, la ficha del panel y la ruta que cobra (R11).
+ */
+export async function depositPayable(
+  cita: CitaConAnticipo,
+  tx: Prisma.TransactionClient = prisma,
+  cobraEnLinea: () => boolean | Promise<boolean> = () => canVenueChargeOnline(cita.venueId),
+): Promise<{ ok: true; motivo: null } | { ok: false; motivo: MotivoDeNoPagar }> {
+  const no = (motivo: MotivoDeNoPagar) => ({ ok: false as const, motivo })
+  if (cita.status === 'CANCELLED' || cita.status === 'NO_SHOW') return no(cita.status)
+  if (cita.status !== 'PENDING' && cita.status !== 'CONFIRMED') return no('ARRIVED')
+  if (cita.endsAt <= new Date()) return no('ENDED')
+  if (!cita.depositRequestedAt || !cita.depositAmount) return no('NOT_REQUESTED')
+  if (cita.depositStatus === 'PAID' || cita.depositStatus === 'FORFEITED' || cita.depositStatus === 'DISPUTED') return no('ALREADY_PAID')
+  if (cita.depositStatus !== 'PENDING') return no('NOT_REQUESTED')
+
+  const llave = { venueId: cita.venueId, reservationId: cita.id }
+  if (await rechazoPorLaCuentaDeLaCita(tx, llave)) return no('HAS_BILL')
+  const total = await totalDeLaLlegada(tx, llave)
+  if (!total || cita.depositAmount.gt(total)) return no('ABOVE_TOTAL')
+  if (!(await cobraEnLinea())) return no('ONLINE_CHARGES_OFF')
+  return { ok: true, motivo: null }
+}
+
+/** Lo del anticipo que enseña la ficha: la liga de la clienta mientras lo pueda pagar, y si se le puede pedir uno, hasta cuánto o por qué no. */
+export async function anticipoEnLaFicha(cita: CitaConAnticipo & Pick<Reservation, 'cancelSecret'>) {
   const { venueId } = cita
   const { rechazo, total } = await revisarCita(prisma, {
     venueId,
     reservationId: cita.id,
     cobraEnLinea: () => canVenueChargeOnline(venueId),
   })
-  const porPagar = cita.depositRequestedAt != null && cita.depositStatus === 'PENDING'
-  const venue = porPagar ? await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } }) : null
+  const pagable = await depositPayable(cita)
+  const venue = pagable.ok ? await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } }) : null
   return {
     depositPayUrl: venue ? ligaDeLaReserva(venue.slug, cita.cancelSecret) : null,
+    depositPayable: pagable,
     depositRequestable: {
       ok: !rechazo,
       motivo: rechazo?.message ?? null,

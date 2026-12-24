@@ -559,6 +559,76 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
     })
   })
 
+  describe('la página de la cita', () => {
+    const pedida = (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) =>
+      cita({ depositAmount: new Prisma.Decimal(300), depositStatus: 'PENDING', depositRequestedAt: new Date(), ...extra })
+    const cobroAceptado = { v: 1, total: '350.00', hoy: '0.00', enLaCita: '350.00', precioVariable: false }
+
+    it('pedido y pendiente: se puede pagar, y dice que lo pidió el personal', async () => {
+      const { cancelSecret } = await pedida({ cobroAceptado })
+      expect(await laPagina(cancelSecret)).toMatchObject({
+        depositRequestedByStaff: true,
+        depositPayable: { ok: true, motivo: null },
+        aPagarEnLaCita: 350,
+      })
+    })
+
+    it('ya pagado: no se vuelve a ofrecer, y lo que falta ya lo trae descontado', async () => {
+      const { cancelSecret } = await pedida({ cobroAceptado, depositStatus: 'PAID' })
+      expect(await laPagina(cancelSecret)).toMatchObject({
+        depositRequestedByStaff: true,
+        depositPayable: { ok: false, motivo: 'ALREADY_PAID' },
+        aPagarEnLaCita: 50,
+      })
+    })
+
+    it('el depósito que se paga al reservar en línea: lo de siempre, sin ofrecer el pago aquí', async () => {
+      const { cancelSecret } = await pedida({ cobroAceptado, depositRequestedAt: null, status: 'PENDING', channel: 'WEB' })
+      const pagina = await laPagina(cancelSecret)
+      expect(pagina).toMatchObject({
+        depositRequestedByStaff: false,
+        depositPayable: { ok: false, motivo: 'NOT_REQUESTED' },
+        depositStatus: 'PENDING',
+        aPagarEnLaCita: 350,
+      })
+      expect(pagina.reschedule).toMatchObject({ allowed: true })
+      expect(pagina.reschedule).not.toHaveProperty('reason')
+    })
+
+    describe('«Cambiar horario» en una clase', () => {
+      const enUnaClase = async (extra: Partial<Prisma.ReservationUncheckedCreateInput>) => {
+        const clase = await prisma.classSession.create({
+          data: {
+            venueId: venueId!,
+            productId: corteId,
+            startsAt: new Date(Date.now() + 48 * HORA),
+            endsAt: new Date(Date.now() + 49 * HORA),
+            duration: 60,
+            capacity: 10,
+          },
+        })
+        return (await laPagina((await pedida({ classSessionId: clase.id, ...extra })).cancelSecret)).reschedule
+      }
+
+      it('con el anticipo pendiente no se ofrece, y dice por qué', async () => {
+        expect(await enUnaClase({})).toMatchObject({ allowed: false, reason: 'DEPOSIT_PENDING', kind: 'class' })
+      })
+
+      it.each([
+        ['ya pagado', { depositStatus: 'PAID' as const }],
+        ['pendiente de una reserva en línea', { depositRequestedAt: null }],
+      ])('%s: como siempre', async (_caso, extra) => {
+        const reschedule = await enUnaClase(extra)
+        expect(reschedule.allowed).toBe(true)
+        expect(reschedule).not.toHaveProperty('reason')
+      })
+
+      it('una cita (no clase) con el anticipo pendiente sí se cambia', async () => {
+        expect((await laPagina((await pedida()).cancelSecret)).reschedule.allowed).toBe(true)
+      })
+    })
+  })
+
   describe('cancelar cierra el anticipo que nadie pagó', () => {
     const sinPagar = { depositAmount: new Prisma.Decimal(200), depositStatus: 'PENDING' as const }
     const conLiga = () => ({ ecommerceMerchantId: merchantId, checkoutSessionId: `cs_d1p_${RUN}_${alAzar()}` })
