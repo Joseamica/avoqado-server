@@ -795,14 +795,13 @@ describe('hz:be9ff982:D1 · el panel y un pagado «al llegar» que venció (inte
       expect([r.status, r.body.error]).toEqual([400, expect.stringContaining('Cursor inválido')])
     })
 
-    it('el detalle de la venta trae las dos fechas con la misma regla: sólo mientras espera su llegada; si no, en null', async () => {
+    it('el detalle de la venta trae las dos fechas con la misma regla: sólo mientras espera su llegada; si no, no vienen', async () => {
       const fechas = async (p: Pedido) => {
         const r = await con(request(app).get(enPanel(`/${p.orderId}`)))
         expect(r.status).toBe(200)
-        const { pickupDeadlineAt, noArrivalAt } = r.body.data
-        return { pickupDeadlineAt, noArrivalAt }
+        return Object.fromEntries(Object.entries(r.body.data).filter(([k]) => k === 'pickupDeadlineAt' || k === 'noArrivalAt'))
       }
-      const NADA = { pickupDeadlineAt: null, noArrivalAt: null }
+      const NADA = {}
       const [vigente, sinLlegada] = [await pagado(), await vencido()]
       const enLaBase = await pedidoDe(sinLlegada)
       expect(await fechas(vigente)).toEqual({

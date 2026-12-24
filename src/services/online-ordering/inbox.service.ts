@@ -330,23 +330,23 @@ export function fromActiveCursor(cursor: string): { createdAt: Date; id: string 
 export type PagadoEnEspera = InboxOrder & { pickupDeadlineAt: string | null; noArrivalAt: string | null }
 
 const SELECT_EN_ESPERA = { ...INBOX_SELECT, pickupDeadlineAt: true, noArrivalAt: true } satisfies Prisma.OnlineOrderSelect
-const fechasDeEspera = (r: Pick<OnlineOrder, 'pickupDeadlineAt' | 'noArrivalAt'> | null) => ({
-  pickupDeadlineAt: r?.pickupDeadlineAt?.toISOString() ?? null,
-  noArrivalAt: r?.noArrivalAt?.toISOString() ?? null,
+const fechasDeEspera = (r: Pick<OnlineOrder, 'pickupDeadlineAt' | 'noArrivalAt'>) => ({
+  pickupDeadlineAt: r.pickupDeadlineAt?.toISOString() ?? null,
+  noArrivalAt: r.noArrivalAt?.toISOString() ?? null,
 })
 
 /**
  * A8 (P1-08): un pedido por su cuenta (`Order.id`) DENTRO del negocio, con la misma forma que la bandeja; `null` si no existe ahí.
  * Lo usa el MCP para atender un pedido conociendo su id, sin buscarlo dentro de una página de la bandeja.
- * hz:be9ff982:D1: con las dos fechas de `listPagadosEnEspera` si hoy saldría ahí; si no, en `null` (la base las conserva ya resuelto).
+ * hz:be9ff982:D1: con las dos fechas de `listPagadosEnEspera` sólo si hoy saldría ahí (la base las conserva ya resuelto); los demás, igual que siempre.
  */
-export async function getInboxOrder(p: { venueId: string; orderId: string; now?: Date }): Promise<PagadoEnEspera | null> {
+export async function getInboxOrder(p: { venueId: string; orderId: string; now?: Date }): Promise<InboxOrder | PagadoEnEspera | null> {
   const row = await prisma.onlineOrder.findFirst({ where: { venueId: p.venueId, orderId: p.orderId }, select: SELECT_EN_ESPERA })
   if (!row) return null
   const comoSeVe = row.status === OnlineOrderStatus.PENDING_ACCEPTANCE ? porPagarDeHoy : yaPagados
   const [pedido] = await comoSeVe(p.venueId, [row], p.now ?? new Date())
   const espera = esperaLlegada(row) && row.charge?.status === OnlineOrderChargeStatus.CAPTURED
-  return { ...pedido, ...fechasDeEspera(espera ? row : null) }
+  return espera ? { ...pedido, ...fechasDeEspera(row) } : pedido
 }
 
 /**
