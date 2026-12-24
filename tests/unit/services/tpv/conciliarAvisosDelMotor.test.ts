@@ -33,6 +33,8 @@ const aviso = ({ importe = '20.00', ...cambios }: Partial<AvisoSinCaso> & { impo
   repetido: false,
   operacionAnterior: null,
   pagos: 0,
+  cancelado: false,
+  pagoVenueId: null,
   registrado: null,
   reporteVenueId: 'sucursal1',
   reporte: 'TX_008',
@@ -63,6 +65,13 @@ describe('casoDelAviso', () => {
         detalle: 'Reverso de la terminal: TX_008',
       },
     })
+  })
+
+  it('Blumon canceló un cobro registrado: lo dice, aunque el pago sea por otro importe, y sin reporte su negocio es el del pago', () => {
+    const cambios = { cancelado: true, pagos: 1, registrado: new Prisma.Decimal(15), reporteVenueId: null, pagoVenueId: 'sucursal2' }
+    expect(motivo(cambios)).toBe(`Blumon canceló este cobro y en Avoqado sigue registrado: falta registrar su devolución${PIDE}`)
+    expect(casoDelAviso(aviso(cambios)).venueId).toBe('sucursal2')
+    expect(casoDelAviso(aviso({ reporteVenueId: null, pagoVenueId: 'sucursal2' })).venueId).toBeNull()
   })
 
   it.each([

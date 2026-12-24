@@ -8,6 +8,8 @@
  * Registrar: con la terminal muda, a los 90 s el aprobado queda registrado en su cuenta, con la cuenta de Blumon de esa terminal, y la
  * tablet lee «Cobrado»; si algo no cuadra no crea nada (a los 30 min nace su caso, como siempre). El método y el país los acredita la
  * terminal cuando vuelve, y con eso se calcula la comisión.
+ * Deshacer: el reverso confirmado que llega tarde gana. Lo que registró el aviso se devuelve completo y se le avisa al dueño; lo que
+ * registró o acreditó la terminal no se toca, y queda su caso.
  *
  * Correr (base desechable): TEST_DATABASE_URL=… npx jest --selectProjects=integration --runInBand \
  *   --testPathPattern cobroSimple.avisoDeBlumon --detectOpenHandles=false --ci
@@ -20,6 +22,8 @@ import { terminalPaymentService } from '@/services/terminal-payment.service'
 import { sendOpsAlert } from '@/services/alerts/opsAlert.service'
 import { conciliarAvisosDelMotor } from '@/services/tpv/avisoDelMotor'
 import { settleDeferredTransactionCost } from '@/services/payments/deferredTransactionCost.service'
+import * as reembolsos from '@/services/tpv/refund.tpv.service'
+import { llaveDeBlumonHuerfano } from '@/services/moneyCases/casosDelVigilante'
 import { recordFastPayment, recordOrderPayment } from '@/services/tpv/payment.tpv.service'
 import { aprobadosDelMotorSql } from '@/services/tpv/avisoDelMotorSql'
 import { exigir, exigirBaseDesechable } from './webhookCheckpoint.fixture'
@@ -248,59 +252,59 @@ describe('D-5 · el rechazo de Blumon cierra', () => {
   })
 })
 
-describe('D-5 · el aprobado se registra aunque la terminal no vuelva', () => {
-  const cuentaDeLaTablet = (total = 15) =>
-    prisma.order.create({
-      data: {
-        venueId: f.venueId,
-        orderNumber: `POS-${randomUUID().slice(0, 8)}`,
-        type: 'TAKEOUT',
-        source: 'TPV',
-        status: 'PENDING',
-        paymentStatus: 'PENDING',
-        subtotal: total,
-        taxAmount: 0,
-        total,
-        createdById: f.cajeroId,
-      },
-      select: { id: true },
-    })
-  const cobros = (folio: string) =>
-    prisma.payment.findMany({ where: { venueId: f.venueId, OR: [{ referenceNumber: folio }, { idempotencyKey: folio }] } })
-  /** Lo que manda la terminal al volver, por la venta de $20 del aviso. */
-  const deLaTerminal = (requestId: string, folio: string, cambios = {}) =>
-    ({
+const cuentaDeLaTablet = (total = 15) =>
+  prisma.order.create({
+    data: {
       venueId: f.venueId,
-      amount: 2000,
-      tip: 0,
-      status: 'COMPLETED',
-      method: 'DEBIT_CARD',
-      source: 'AVOQADO_TPV',
-      splitType: 'FULLPAYMENT',
-      staffId: f.cajeroId,
-      authorizationNumber: '123456',
-      referenceNumber: folio,
-      idempotencyKey: folio,
-      merchantAccountId: f.merchantId,
-      maskedPan: '411111******1234',
-      cardBrand: 'VISA',
-      entryMode: 'CONTACTLESS',
-      currency: 'MXN',
-      isInternational: false,
-      paidProductsId: [],
-      deviceSerialNumber: `AVQD-${f.crudo}`,
-      authenticatedTerminalSerial: f.crudo,
-      terminalPaymentRequestId: requestId,
-      ...cambios,
-    }) as any
-  /** Una solicitud muda con el aprobado de su folio, que llegó hace `haceMs`. */
-  const aprobadoSinTerminal = async (haceMs = 91 * SEG, cambios = {}, aviso = {}) => {
-    const s = await solicitud(cambios)
-    const folio = await ligar(s.requestId)
-    const evento = await f.avisoDeVenta({ reference: folio, haceMs, ...aviso })
-    return { s, folio, evento }
-  }
+      orderNumber: `POS-${randomUUID().slice(0, 8)}`,
+      type: 'TAKEOUT',
+      source: 'TPV',
+      status: 'PENDING',
+      paymentStatus: 'PENDING',
+      subtotal: total,
+      taxAmount: 0,
+      total,
+      createdById: f.cajeroId,
+    },
+    select: { id: true },
+  })
+const cobros = (folio: string) =>
+  prisma.payment.findMany({ where: { venueId: f.venueId, OR: [{ referenceNumber: folio }, { idempotencyKey: folio }] } })
+/** Lo que manda la terminal al volver, por la venta de $20 del aviso. */
+const deLaTerminal = (requestId: string, folio: string, cambios = {}) =>
+  ({
+    venueId: f.venueId,
+    amount: 2000,
+    tip: 0,
+    status: 'COMPLETED',
+    method: 'DEBIT_CARD',
+    source: 'AVOQADO_TPV',
+    splitType: 'FULLPAYMENT',
+    staffId: f.cajeroId,
+    authorizationNumber: '123456',
+    referenceNumber: folio,
+    idempotencyKey: folio,
+    merchantAccountId: f.merchantId,
+    maskedPan: '411111******1234',
+    cardBrand: 'VISA',
+    entryMode: 'CONTACTLESS',
+    currency: 'MXN',
+    isInternational: false,
+    paidProductsId: [],
+    deviceSerialNumber: `AVQD-${f.crudo}`,
+    authenticatedTerminalSerial: f.crudo,
+    terminalPaymentRequestId: requestId,
+    ...cambios,
+  }) as any
+/** Una solicitud muda con el aprobado de su folio, que llegó hace `haceMs`. */
+const aprobadoSinTerminal = async (haceMs = 91 * SEG, cambios = {}, aviso = {}) => {
+  const s = await solicitud(cambios)
+  const folio = await ligar(s.requestId)
+  const evento = await f.avisoDeVenta({ reference: folio, haceMs, ...aviso })
+  return { s, folio, evento }
+}
 
+describe('D-5 · el aprobado se registra aunque la terminal no vuelva', () => {
   it('a los 90 s: un solo cobro en su cuenta, con su propina, su autorización y su cuenta de Blumon; la tablet lee «Cobrado»', async () => {
     const cuenta = await cuentaDeLaTablet(15)
     const { s, folio, evento } = await aprobadoSinTerminal(91 * SEG, { orderId: cuenta.id, amountCents: 1500, tipCents: 500 })
@@ -503,5 +507,121 @@ describe('D-5 · el aprobado se registra aunque la terminal no vuelva', () => {
       await prisma.providerCostStructure.deleteMany({ where: { merchantAccountId: f.merchantId } })
       await prisma.settlementConfiguration.deleteMany({ where: { merchantAccountId: f.merchantId } })
     }
+  })
+})
+
+describe('el reverso confirmado que llega tarde gana', () => {
+  const caso = (eventoId: string) => prisma.moneyAnomaly.findFirst({ where: { stripeEventId: llaveDeBlumonHuerfano(eventoId) } })
+  const devoluciones = () => prisma.payment.findMany({ where: { venueId: f.venueId, type: 'REFUND' } })
+  const avisosAlDueno = (pagoId: string) => prisma.notification.findMany({ where: { recipientId: f.duenoId, entityId: pagoId } })
+
+  it.each([
+    ['la terminal lo reporta', (folio: string) => f.reporte(folio, REVERSADA)],
+    ['lo avisa Blumon', (folio: string) => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 77_020 })],
+  ])('ya registrado por el aviso y %s: se devuelve completo, una vez, y se le dice al dueño', async (_, reversar) => {
+    const cuenta = await cuentaDeLaTablet(15)
+    const { folio, evento } = await aprobadoSinTerminal(31 * MIN, { orderId: cuenta.id, amountCents: 1500, tipCents: 500 })
+    await conciliarAvisosDelMotor()
+    const [pago] = await cobros(folio)
+    await reversar(folio)
+
+    expect(await conciliarAvisosDelMotor()).toMatchObject({ deshechos: 1 })
+    expect(await conciliarAvisosDelMotor()).toMatchObject({ deshechos: 0 })
+
+    const [devolucion, ...mas] = await devoluciones()
+    expect(mas).toHaveLength(0)
+    expect([Number(devolucion.amount), Number(devolucion.tipAmount)]).toEqual([-15, -5])
+    expect(devolucion).toMatchObject({
+      idempotencyKey: expect.stringMatching(/^refund:/),
+      referenceNumber: folio,
+      processedById: f.duenoId,
+    })
+    const avisos = await avisosAlDueno(pago.id)
+    expect(avisos).toHaveLength(1)
+    expect(avisos[0].message).toContain('Blumon canceló un cobro de $20.00')
+    expect(await caso(evento.id)).toBeNull()
+  })
+
+  it('el reverso llega antes que el aviso: nunca se registra', async () => {
+    const s = await solicitud()
+    const folio = await ligar(s.requestId)
+    await f.reporte(folio, REVERSADA)
+    await f.avisoDeVenta({ reference: folio, haceMs: 91 * SEG })
+    await conciliarAvisosDelMotor()
+    expect(await cobros(folio)).toHaveLength(0)
+    expect(await cerrar(s.requestId)).toBe('NO_COBRADO')
+  })
+
+  it.each([
+    ['lo registró la terminal', false],
+    ['lo registró el aviso y la terminal ya lo acreditó', true],
+  ])('%s: no se toca, y a los 30 min queda su caso abierto con su negocio', async (_, antesElAviso) => {
+    const { s, folio, evento } = await aprobadoSinTerminal(31 * MIN)
+    if (antesElAviso) await conciliarAvisosDelMotor()
+    await recordFastPayment(f.venueId, deLaTerminal(s.requestId, folio), f.cajeroId)
+    await f.reporte(folio, REVERSADA)
+
+    expect(await conciliarAvisosDelMotor()).toMatchObject({ deshechos: 0 })
+    await conciliarAvisosDelMotor()
+
+    expect(await devoluciones()).toHaveLength(0)
+    expect(await caso(evento.id)).toMatchObject({
+      resolvedAt: null,
+      venueId: f.venueId,
+      expectedState: { motivo: expect.stringContaining('Blumon canceló este cobro y en Avoqado sigue registrado') },
+    })
+  })
+
+  it('Blumon aprobó dos veces el folio y canceló una: no se devuelve (el reverso no dice cuál), quedan los dos casos', async () => {
+    const { folio, evento } = await aprobadoSinTerminal(40 * MIN)
+    await conciliarAvisosDelMotor()
+    const segundo = await f.avisoDeVenta({ reference: folio, haceMs: 31 * MIN, operationNumber: 77_031 })
+    await f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 77_032 })
+
+    expect(await conciliarAvisosDelMotor()).toMatchObject({ deshechos: 0 })
+
+    expect(await devoluciones()).toHaveLength(0)
+    // Sin reporte de la terminal, el negocio del caso es el del pago.
+    expect(await caso(evento.id)).toMatchObject({ resolvedAt: null, venueId: f.venueId })
+    expect(await caso(segundo.id)).toMatchObject({ resolvedAt: null, observedState: { repetido: true } })
+  })
+
+  it('…y ese caso se cierra solo cuando alguien registra la devolución', async () => {
+    const { s, folio, evento } = await aprobadoSinTerminal(31 * MIN)
+    await recordFastPayment(f.venueId, deLaTerminal(s.requestId, folio), f.cajeroId)
+    await f.reporte(folio, REVERSADA)
+    await conciliarAvisosDelMotor()
+    const [pago] = await cobros(folio)
+    await reembolsos.recordRefund(
+      f.venueId,
+      {
+        venueId: f.venueId,
+        originalPaymentId: pago.id,
+        amount: 2000,
+        reason: 'OTHER',
+        authorizationNumber: '1',
+        referenceNumber: '1',
+        isPartialRefund: false,
+        currency: 'MXN',
+      },
+      f.gerenteId,
+    )
+    await conciliarAvisosDelMotor()
+    expect(await caso(evento.id)).toMatchObject({ resolvedBy: 'SYSTEM', resolutionKind: 'DEVUELTO' })
+  })
+
+  it('si la devolución no se pudo guardar, no se avisa y queda su caso', async () => {
+    const { folio, evento } = await aprobadoSinTerminal(31 * MIN)
+    await conciliarAvisosDelMotor()
+    const [pago] = await cobros(folio)
+    await f.reporte(folio, REVERSADA)
+    const falla = jest.spyOn(reembolsos, 'recordRefund').mockRejectedValue(new Error('base caída'))
+    try {
+      expect(await conciliarAvisosDelMotor()).toMatchObject({ deshechos: 0 })
+    } finally {
+      falla.mockRestore()
+    }
+    expect(await caso(evento.id)).toMatchObject({ resolvedAt: null })
+    expect(await avisosAlDueno(pago.id)).toHaveLength(0)
   })
 })

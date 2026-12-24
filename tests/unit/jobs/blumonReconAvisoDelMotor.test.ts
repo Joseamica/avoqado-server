@@ -8,7 +8,7 @@ import logger from '../../../src/config/logger'
 import { BlumonWebhookReconciliationJob } from '../../../src/jobs/blumon-webhook-reconciliation.job'
 import { conciliarAvisosDelMotor } from '../../../src/services/tpv/avisoDelMotor'
 
-const NADA = { ligados: 0, abiertos: 0, cerrados: 0 }
+const NADA = { registrados: 0, deshechos: 0, ligados: 0, abiertos: 0, cerrados: 0 }
 const correr = (job: BlumonWebhookReconciliationJob) => (Reflect.get(job, 'run').bind(job) as () => Promise<void>)()
 
 describe('job de conciliación de Blumon · avisos del motor', () => {

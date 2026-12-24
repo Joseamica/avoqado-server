@@ -1,9 +1,10 @@
 /**
  * Los avisos de Blumon de las ventas del MOTOR (SDK propio, folio de 32 hex), en la vuelta de 30 s del job de conciliación
- * (`blumon-webhook-reconciliation.job.ts`). Cuatro pasos sobre los avisos de venta aprobados de los últimos 30 días:
+ * (`blumon-webhook-reconciliation.job.ts`). Cinco pasos sobre los avisos de venta aprobados de los últimos 30 días:
  *
  * 0. REGISTRAR, a los 90 s, el de un cobro de la tablet (su folio está ligado a una solicitud) si nadie lo registró ni consta su reverso:
  *    la terminal se apagó o se quedó sin red con el cobro ya aprobado.
+ *    Y DESHACER el que se registró así si su reverso confirmado llega después: se devuelve completo y se le avisa al dueño.
  * 1. LIGAR cada aviso con el `Payment` de su folio. Sólo se liga aquí: el emparejador del SDK también busca por autorización, importe
  *    y marca, y con eso el aviso de un cobro se llevaba el pago de otro folio (r3-3).
  * 2. ABRIR, a los 30 min, UN caso en «Casos de dinero» por cada aviso que nada explica, con su alarma `🚨 [Motor]`. Al negocio no se
@@ -13,7 +14,8 @@
  * Las definiciones viven sólo en `avisosDelMotorSql` (la del reverso, en `avisoDelMotorSql.ts`, que también usa el cobro remoto). Pago acreditado: exactamente UN `Payment` COMPLETED, no reembolso, con ese
  * folio y sin otra operación (un `10`, aprobado en parte, nunca lo tiene); con él se liga. La operación del aviso es la que guarda
  * el cobro (medido el 14-dic). Pago que cuadra: el acreditado cuyo importe + propina es, al centavo, lo que cobró Blumon; al abrir
- * y al cerrar sólo ése explica el cobro. Con otro importe, el aviso se liga y su caso queda abierto diciendo los dos. Reverso
+ * y al cerrar sólo ése explica el cobro. Con otro importe, el aviso se liga y su caso queda abierto diciendo los dos. Con su reverso
+ * confirmado y el pago todavía sin devolver (`cancelado`), el pago no explica nada: Avoqado cuenta un dinero que el cliente no pagó. Reverso
  * acreditado: el que la terminal reportó confirmado, o un `REVERSO` aprobado de Blumon con ese folio; se busca sólo por folio,
  * porque trae un número de operación propio (medido el 22-dic). Una `DEVOLUCION` o una `CANCELACION` no cuentan: pueden ser de una
  * parte, y ninguna de las vistas en producción trae el folio de un cobro registrado; ese caso lo cierra Avoqado.
@@ -57,6 +59,7 @@ const ESPERA_DEL_REVERSO_MS = 90_000
  *  (`observedState.repetido`). */
 const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   SELECT a0.*, CASE WHEN p.n = 1 THEN p.id END AS "pagoId", COALESCE(p.n, 0) AS pagos, CASE WHEN p.n = 1 THEN p.total END AS registrado,
+    p."venueId" AS "pagoVenueId", ${folioReversadoSql(Prisma.sql`a0.folio`)} AND COALESCE(p."sinDevolver", false) AS cancelado,
     COALESCE(CASE WHEN p.n = 1 AND a0.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a0.importe::numeric = p.total END, false) AS cuadra,
     r."venueId" AS "reporteVenueId", COALESCE(NULLIF(btrim(r."payload"->>'codigo'), ''), r."payload"->>'descripcion') AS reporte,
     ${folioReversadoSql(Prisma.sql`a0.folio`)} AS reversado
@@ -73,7 +76,10 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   ) a0
   LEFT JOIN "ProviderEventLog" r ON r."provider" = 'PAYMENT_PROCESSOR' AND r."eventId" = 'motor-reverso-' || a0.folio
   LEFT JOIN LATERAL (
-    SELECT count(*)::int AS n, min(c."id") AS id, sum(c."amount" + c."tipAmount") AS total FROM "Payment" c
+    SELECT count(*)::int AS n, min(c."id") AS id, min(c."venueId") AS "venueId", sum(c."amount" + c."tipAmount") AS total,
+      bool_or(CASE WHEN c."processorData"->>'refundedAmountCents' ~ '^[0-9]{1,12}$'
+        THEN (c."processorData"->>'refundedAmountCents')::numeric < (c."amount" + c."tipAmount") * 100 ELSE true END) AS "sinDevolver"
+    FROM "Payment" c
     WHERE c."referenceNumber" = a0.folio AND c."status" = 'COMPLETED' AND c."type" IS DISTINCT FROM 'REFUND'
       AND (a0.operacion IS NULL OR c."processorData"->>'blumonOperationNumber' IS NULL
         OR c."processorData"->>'blumonOperationNumber' = a0.operacion)
@@ -86,6 +92,8 @@ const LO_QUE_SIGUE = '; confirma en el portal de Blumon y revisa que siga abiert
 /** El pago de su folio está por otro importe: los dos, el de Blumon tal como vino. */
 const porOtroImporte = (deBlumon: unknown, registrado: Prisma.Decimal) =>
   `Blumon cobró $${deBlumon ?? '?'} y en Avoqado quedó registrado por $${registrado.toFixed(2)}`
+
+const CANCELADO_Y_REGISTRADO = 'Blumon canceló este cobro y en Avoqado sigue registrado: falta registrar su devolución'
 
 type AprobadoDeUnaSolicitud = {
   id: string
@@ -210,6 +218,82 @@ async function registrarAprobado(a: AprobadoDeUnaSolicitud): Promise<boolean> {
   return true
 }
 
+/** El reverso confirmado que llega después de registrar gana (contrato del 25-nov): lo que registró el aviso se devuelve completo y se le
+ *  dice al dueño. Sólo si la terminal no lo ha acreditado (ella no reversa lo que aprobó) y Blumon no aprobó dos veces ese folio (el
+ *  reverso no dice cuál): esos, y el que no se pudo devolver, quedan en su caso. La tablet no se corrige: ya cerró esa venta. */
+async function deshacerReversadosDelMotor(ahora: Date): Promise<number> {
+  const porDeshacer =
+    (await retry(
+      () => prisma.$queryRaw<{ id: string; folio: string; pagoId: string }[]>`
+        WITH ${avisosDelMotorSql(ahora)}
+        SELECT a."id", a.folio, a."pagoId" FROM avisos a JOIN "Payment" c ON c."id" = a."pagoId"
+        WHERE a.cancelado AND c."processorData"->>'registradoVia' = 'webhook' AND c."processorData"->>'methodProvisional' = 'true'
+          AND NOT EXISTS (SELECT 1 FROM avisos otro WHERE otro.folio = a.folio AND otro.repetido)
+        ORDER BY a."createdAt", a."id" LIMIT 50`,
+      { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'motor.deshacer' },
+    )) ?? []
+  let deshechos = 0
+  for (const a of porDeshacer) {
+    try {
+      const pago = await prisma.payment.findUniqueOrThrow({
+        where: { id: a.pagoId },
+        select: {
+          venueId: true,
+          orderId: true,
+          amount: true,
+          tipAmount: true,
+          authorizationNumber: true,
+          processedById: true,
+          order: { select: { orderNumber: true } },
+        },
+      })
+      const { avisarCobroCancelado, duenosYGerentes } = await import('./avisoDeCobroTardio')
+      const aNombreDe = pago.processedById ?? (await duenosYGerentes(pago.venueId))[0]?.staffId
+      if (!aNombreDe) throw new Error('la sucursal no tiene a nombre de quién registrar la devolución')
+      const total = pago.amount.add(pago.tipAmount)
+      const { recordRefund } = await import('./refund.tpv.service')
+      await recordRefund(
+        pago.venueId,
+        {
+          venueId: pago.venueId,
+          originalPaymentId: a.pagoId,
+          amount: total.mul(100).toNumber(),
+          reason: 'REVERSO_DE_BLUMON',
+          authorizationNumber: pago.authorizationNumber ?? '',
+          referenceNumber: a.folio,
+          isPartialRefund: false,
+          currency: 'MXN',
+          idempotencyKey: `motor-reverso-${a.folio}`,
+        },
+        aNombreDe,
+      )
+      deshechos++
+      logger.warn('↩️ [Motor] cobro devuelto: su reverso llegó después de registrarlo con el aviso de Blumon', {
+        eventLogId: a.id,
+        reference: cola(a.folio),
+        paymentId: a.pagoId,
+        venueId: pago.venueId,
+        venueName: getVenueName(pago.venueId),
+      })
+      await avisarCobroCancelado({
+        venueId: pago.venueId,
+        orderId: pago.orderId,
+        orderNumber: pago.order?.orderNumber,
+        paymentId: a.pagoId,
+        montoPesos: total.toNumber(),
+      })
+    } catch (err) {
+      logger.error('❌ [Motor] no se pudo devolver un cobro que Blumon canceló: queda en su caso', {
+        eventLogId: a.id,
+        reference: cola(a.folio),
+        paymentId: a.pagoId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  return deshechos
+}
+
 /** Liga cada aviso, en el estado que esté, con el pago de su folio: sello del pago y enlace del aviso, en UNA transacción por aviso.
  *  Si el pago no cuadra, ahí mismo corrige el motivo de su caso. */
 async function ligarAvisosDelMotor(ahora: Date): Promise<number> {
@@ -281,6 +365,9 @@ export type AvisoSinCaso = {
   repetido: boolean
   operacionAnterior: string | null
   pagos: number
+  /** Consta su reverso y el pago de su folio sigue sin devolverse. */
+  cancelado: boolean
+  pagoVenueId: string | null
   registrado: Prisma.Decimal | null
   reporteVenueId: string | null
   /** Lo que la terminal reportó de su reverso: el código o, si no trae, la descripción. */
@@ -288,7 +375,7 @@ export type AvisoSinCaso = {
   posibles: string | null
 }
 
-/** El caso de un aviso que nada explica. Su negocio es SÓLO el que reportó la terminal. En `detalle`, la mejor pista: lo que ella dijo
+/** El caso de un aviso que nada explica. Su negocio es SÓLO el que reportó la terminal o, si Blumon canceló un cobro registrado, el del pago. En `detalle`, la mejor pista: lo que ella dijo
  *  de su reverso o, sin reporte, las sucursales `posibles`. Nunca lleva datos de la tarjeta, ni una llave `venueId`: la base la copiaría
  *  como negocio del caso. */
 export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
@@ -298,13 +385,14 @@ export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
   if (a.repetido) {
     const operaciones = `${a.operacionAnterior ?? 'sin número'} y ${a.operacion ?? 'sin número'}`
     motivo = `Blumon aprobó dos veces el mismo folio: revisa las dos (operaciones ${operaciones})`
-  } else if (a.pagos >= 2) motivo = `Hay ${a.pagos} pagos registrados con este folio`
+  } else if (a.cancelado) motivo = CANCELADO_Y_REGISTRADO
+  else if (a.pagos >= 2) motivo = `Hay ${a.pagos} pagos registrados con este folio`
   else if (a.codigo === '10') motivo = `Blumon aprobó sólo una parte (Blumon dijo $${texto('amount') ?? '?'}) y no consta su reverso`
   else if (a.registrado) motivo = porOtroImporte(texto('amount'), a.registrado)
   return {
     category: CATEGORIA_BLUMON_HUERFANO,
     key: llaveDeBlumonHuerfano(a.id),
-    venueId: a.reporteVenueId,
+    venueId: a.reporteVenueId ?? (a.cancelado ? a.pagoVenueId : null),
     amount: a.codigo === '10' ? null : montoDelAviso(p.amount),
     expectedState: { motivo: motivo + LO_QUE_SIGUE },
     observedState: {
@@ -325,7 +413,8 @@ export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
   }
 }
 
-/** Abre UN caso por cada aviso aprobado que a los 30 min nada explica (sin pago que cuadre ni reverso, o el segundo del mismo folio). */
+/** Abre UN caso por cada aviso aprobado que a los 30 min nada explica (sin pago que cuadre ni reverso, con su reverso y su pago sin
+ *  devolver, o el segundo del mismo folio). */
 async function abrirCasosDelMotor(ahora: Date): Promise<number> {
   const sinCaso =
     (await retry(
@@ -336,13 +425,13 @@ async function abrirCasosDelMotor(ahora: Date): Promise<number> {
             regexp_replace(regexp_replace(COALESCE(a."payload"->>'serialNumber', ''), ${PATRON_SQL_TRIM_COMO_JS}, '', 'g'), '^AVQD-', '') AS serial
           FROM avisos a
           WHERE a."createdAt" <= ${utcTs(new Date(ahora.getTime() - ESPERA_DEL_CASO_MS))}
-            AND (a.repetido OR (NOT a.cuadra AND NOT a.reversado))
+            AND (a.repetido OR a.cancelado OR (NOT a.cuadra AND NOT a.reversado))
             AND NOT EXISTS (SELECT 1 FROM "MoneyAnomaly" m
               WHERE m."stripeEventId" = ${llaveDeBlumonHuerfano('')}::text || a."id" AND m."category" = ${CATEGORIA_BLUMON_HUERFANO})
           ORDER BY a."createdAt", a."id" LIMIT 50
         )
         SELECT x."id", x."createdAt", x."payload", x.folio, x.operacion, x.codigo, x.repetido, x."operacionAnterior", x.pagos,
-          x.registrado, x."reporteVenueId", x.reporte,
+          x.cancelado, x."pagoVenueId", x.registrado, x."reporteVenueId", x.reporte,
           (SELECT string_agg(s."name" || ' (' || s."id" || ')', ', ' ORDER BY s."name", s."id") FROM "Venue" s
            WHERE s."id" IN (
              SELECT x.estampada
@@ -382,8 +471,8 @@ async function abrirCasosDelMotor(ahora: Date): Promise<number> {
   return abiertos
 }
 
-/** Cierra el caso cuyo aviso ya tiene un pago que cuadra o su reverso (si constan los dos, gana el pago); el del segundo aviso de un
- *  folio, nunca. Va en UNA sentencia: si una persona lo está cerrando, espera su fila y Postgres vuelve a evaluar `resolvedAt IS NULL`. */
+/** Cierra el caso cuyo aviso ya tiene un pago que cuadra o su reverso; si constan los dos, sólo cuando el pago ya se devolvió. El del
+ *  segundo aviso de un folio, nunca. Va en UNA sentencia: si una persona lo está cerrando, espera su fila y Postgres vuelve a evaluar `resolvedAt IS NULL`. */
 async function cerrarCasosDelMotor(ahora: Date): Promise<number> {
   const cerrados =
     (await retry(
@@ -391,13 +480,13 @@ async function cerrarCasosDelMotor(ahora: Date): Promise<number> {
         WITH ${avisosDelMotorSql(ahora)}
         UPDATE "MoneyAnomaly" m
         SET "resolvedAt" = ${utcTs(ahora)}, "resolvedBy" = 'SYSTEM',
-          "resolutionKind" = CASE WHEN a.cuadra THEN 'EXPLICADO' ELSE 'DEVUELTO' END,
-          "resolution" = CASE WHEN a.cuadra THEN 'El pago ya quedó registrado en Avoqado.'
+          "resolutionKind" = CASE WHEN a.reversado THEN 'DEVUELTO' ELSE 'EXPLICADO' END,
+          "resolution" = CASE WHEN NOT a.reversado THEN 'El pago ya quedó registrado en Avoqado.'
             ELSE 'Consta el reverso: el cargo se le devolvió al cliente.' END
         FROM avisos a
         WHERE m."category" = ${CATEGORIA_BLUMON_HUERFANO} AND m."resolvedAt" IS NULL
           AND m."stripeEventId" = ${llaveDeBlumonHuerfano('')}::text || a."id"
-          AND m."observedState"->>'repetido' IS DISTINCT FROM 'true' AND (a.cuadra OR a.reversado)
+          AND m."observedState"->>'repetido' IS DISTINCT FROM 'true' AND (a.cuadra OR a.reversado) AND NOT a.cancelado
         RETURNING m."id"`,
       { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'motor.cerrar' },
     )) ?? []
@@ -407,12 +496,17 @@ async function cerrarCasosDelMotor(ahora: Date): Promise<number> {
 /** Una vuelta de los avisos de venta del motor. Cada paso va en su `try`: uno que truena no detiene a los demás. */
 export async function conciliarAvisosDelMotor(
   ahora = new Date(),
-): Promise<{ registrados: number; ligados: number; abiertos: number; cerrados: number }> {
-  const resultado = { registrados: 0, ligados: 0, abiertos: 0, cerrados: 0 }
+): Promise<{ registrados: number; deshechos: number; ligados: number; abiertos: number; cerrados: number }> {
+  const resultado = { registrados: 0, deshechos: 0, ligados: 0, abiertos: 0, cerrados: 0 }
   try {
     resultado.registrados = await registrarAprobadosDelMotor(ahora)
   } catch (err) {
     logger.error('❌ [Motor] falló el paso de registrar', { error: err instanceof Error ? err.message : String(err) })
+  }
+  try {
+    resultado.deshechos = await deshacerReversadosDelMotor(ahora)
+  } catch (err) {
+    logger.error('❌ [Motor] falló el paso de deshacer', { error: err instanceof Error ? err.message : String(err) })
   }
   try {
     resultado.ligados = await ligarAvisosDelMotor(ahora)

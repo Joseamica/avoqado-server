@@ -106,7 +106,7 @@ export class BlumonWebhookReconciliationJob {
       // hz:4583764e:D3: aparte, para que una falla de la conciliación nunca detenga la vuelta del motor (ni al revés).
       try {
         const vuelta = await conciliarAvisosDelMotor()
-        if (vuelta.registrados > 0 || vuelta.ligados > 0 || vuelta.abiertos > 0 || vuelta.cerrados > 0) {
+        if (Object.values(vuelta).some(n => n > 0)) {
           logger.info('🧾 [Motor] avisos de la vuelta', { ...vuelta, elapsedMs: Date.now() - startedAt })
         }
       } catch (err) {

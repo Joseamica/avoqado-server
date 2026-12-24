@@ -38,7 +38,7 @@ import {
 import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import { BlumonWebhookReconciliationJob } from '@/jobs/blumon-webhook-reconciliation.job'
 import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
-import { exigirBaseDesechable } from './webhookCheckpoint.fixture'
+import { exigir, exigirBaseDesechable } from './webhookCheckpoint.fixture'
 import { avisoAprobado, crearNegocioDelMotor, serialAlAzar, type NegocioDelMotor } from './motorDelSdkPropio.fixture'
 
 jest.setTimeout(120_000)
@@ -773,6 +773,11 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     resolutionKind: 'EXPLICADO',
     resolution: 'El pago ya quedó registrado en Avoqado.',
   }
+  /** Lo que las dos devoluciones (panel y terminal) dejan escrito en el cobro. */
+  const devuelto = async (pagoId: string, refundedAmountCents: number) => {
+    const { processorData } = await exigir(prisma.payment.findUnique({ where: { id: pagoId } }))
+    await prisma.payment.update({ where: { id: pagoId }, data: { processorData: { ...(processorData as object), refundedAmountCents } } })
+  }
   const CON_REVERSO = {
     resolvedAt: expect.any(Date),
     resolvedBy: 'SYSTEM',
@@ -838,7 +843,7 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     expect(await caso(id)).toMatchObject(CON_PAGO)
   })
 
-  it('llega un pago por otro importe: se liga, pero el caso sigue abierto y dice los dos; lo cierra su reverso', async () => {
+  it('llega un pago por otro importe: se liga, pero el caso sigue abierto y dice los dos; con su reverso, lo cierra la devolución', async () => {
     const { folio, id } = await conCaso()
     const pago = await f.pago(folio, { amount: 15 })
 
@@ -849,6 +854,12 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     expect(await caso(id)).toMatchObject({ ...ABIERTO, expectedState: porOtroImporte('20.00', '15.00') })
 
     await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await vuelta()
+
+    // hz:4583764e:D4: Avoqado sigue contando los $15 que el cliente no pagó.
+    expect(await caso(id)).toMatchObject(ABIERTO)
+
+    await devuelto(pago.id, 1500)
     await vuelta()
 
     expect(await caso(id)).toMatchObject(CON_REVERSO)
@@ -1089,28 +1100,35 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     expect(await caso(conPago.id)).toMatchObject(CON_PAGO)
   })
 
-  it('pago y reverso a la vez, antes de los 30 min: no hay caso', async () => {
+  // hz:4583764e:D4: el SERVIDOR ya registra sin la terminal, así que un reverso puede llegar con el pago puesto. Antes «ganaba el pago».
+  it.each([
+    ['una parte', 1999, 1],
+    ['todo', 2000, 0],
+  ])('pago y reverso a la vez, antes de los 30 min, devuelto %s', async (_, centavos, quedan) => {
     const folio = f.folio()
     const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 29 * MIN })
-    await f.pago(folio)
+    const pago = await f.pago(folio)
     await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await devuelto(pago.id, centavos)
     await vuelta()
     await mover(aviso.id, 31 * MIN)
 
     await vuelta()
 
-    expect(await casos(aviso.id)).toBe(0)
+    expect(await casos(aviso.id)).toBe(quedan)
   })
 
-  it('pago y reverso a la vez, con el caso ya abierto: lo cierra el pago, una sola vez', async () => {
+  it('pago y reverso a la vez, con el caso ya abierto: sigue abierto hasta que el pago se devuelve, y se cierra una sola vez', async () => {
     const { folio, id } = await conCaso()
-    await f.pago(folio)
+    const pago = await f.pago(folio)
     await f.reporte(folio, { descripcion: 'REVERSADA' })
-
     await vuelta()
+    expect(await caso(id)).toMatchObject(ABIERTO)
 
+    await devuelto(pago.id, 2000)
+    await vuelta()
     const cerrado = await caso(id)
-    expect(cerrado).toMatchObject(CON_PAGO)
+    expect(cerrado).toMatchObject(CON_REVERSO)
 
     await vuelta()
 
