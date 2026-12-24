@@ -7,6 +7,7 @@
  */
 import { LoyaltyTransactionType, Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { pagadoConPaquete } from '@/services/credits/paqueteDelPedido'
 import { beneficiarioDeLaVenta } from '@/services/shared/beneficiarioDeLaVenta'
 import { NOMBRE_DEL_DESCUENTO_SELECT } from '@/services/shared/ticketTotals'
 import { MOTIVO_BENEFICIO_REGRESADO } from './cortesiaDeFolio'
@@ -125,18 +126,31 @@ export function beneficiosDeLaCuenta(
 
 /**
  * P2-5: ¿lo que la clienta usó en este folio ya regresó a ella? S9 deja su fila como cortesía con `MOTIVO_BENEFICIO_REGRESADO`. Si la
- * cuenta trae más filas de las publicadas, se le pregunta a la base (R1: nunca se adivina por las primeras 10).
+ * cuenta trae más filas de las publicadas, se le pregunta a la base (R1: nunca se adivina por las primeras 10). hz:a5bfc2b4:D1: también
+ * si regresó el crédito de su paquete; sólo se pregunta si algún renglón lo pagó un paquete.
  */
-export async function beneficioRegresado(orderId: string, o: Partial<Filas>): Promise<boolean> {
+export async function beneficioRegresado(
+  orderId: string,
+  o: Partial<Filas> & { externalId: string | null; items: Parameters<typeof pagadoConPaquete>[1][] },
+): Promise<boolean> {
   const filas = o.orderDiscounts ?? []
   if (filas.some(f => f.isComp && f.compReason === MOTIVO_BENEFICIO_REGRESADO)) return true
-  if ((o._count?.orderDiscounts ?? 0) <= filas.length) return false
-  const fila = await prisma.orderDiscount.findFirst({
-    where: { orderId, isComp: true, compReason: MOTIVO_BENEFICIO_REGRESADO },
-    select: { id: true },
-  })
-  return fila !== null
+  if ((o._count?.orderDiscounts ?? 0) > filas.length) {
+    const fila = await prisma.orderDiscount.findFirst({
+      where: { orderId, isComp: true, compReason: MOTIVO_BENEFICIO_REGRESADO },
+      select: { id: true },
+    })
+    if (fila) return true
+  }
+  if (!o.items.some(i => pagadoConPaquete(o, i))) return false
+  // El guardado del que nació se lee aparte: buscarlo por la relación recorre la tabla completa.
+  const guardado = await prisma.onlineOrderGuardado.findUnique({ where: { orderId }, select: { id: true } })
+  return creditoRegresado(guardado ? { OR: [{ orderId }, { guardadoId: guardado.id }] } : { orderId })
 }
+
+/** hz:a5bfc2b4:D1: ¿ya regresó a su paquete algún crédito de ese pedido, sea cuenta o todavía guardado? */
+export const creditoRegresado = async (origen: Prisma.CreditTransactionWhereInput): Promise<boolean> =>
+  (await prisma.creditTransaction.findFirst({ where: { ...origen, type: 'REFUND', quantity: { gt: 0 } }, select: { id: true } })) !== null
 
 /**
  * Codex r1 #3: el sello de la venta (su EARN) y si una devolución lo quitó (su REVERSAL): dos búsquedas, cada una por SU índice

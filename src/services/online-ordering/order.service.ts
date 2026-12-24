@@ -1538,7 +1538,10 @@ export interface PublicTracking {
   /** S14 (R1): las filas de descuento de la cuenta (hasta 10), en pesos, y cuántas son; opcionales para quien ya lee esta respuesta. */
   beneficios?: Array<{ nombre: string; monto: number }>
   beneficiosTotal?: number
-  /** S14 (P2-5): `true` = lo que la clienta usó en este folio ya regresó a su cuenta (el folio se anuló). */
+  /**
+   * S14 (P2-5): `true` = lo que la clienta usó en este folio ya regresó a su cuenta: el folio se anuló o, si usó créditos de su paquete
+   * (hz:a5bfc2b4:D1), también si se le devolvió completo sin que lo recibiera.
+   */
   beneficioRegresado?: boolean
   /**
    * S14 (P2-8): lo que sumó con esta cuenta ya pagada (sello y puntos), sólo con clienta y la función prendida; `null` si nada, y en uno de
@@ -1779,6 +1782,7 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
       order: {
         select: {
           orderNumber: true,
+          externalId: true,
           total: true,
           paidAmount: true,
           remainingBalance: true,
@@ -1796,6 +1800,8 @@ async function orderTracking(token: string, ahora = new Date()): Promise<PublicT
             orderBy: [{ sequence: 'asc' }, { id: 'asc' }],
             select: {
               id: true,
+              externalId: true,
+              sequence: true,
               productName: true,
               quantity: true,
               notes: true,

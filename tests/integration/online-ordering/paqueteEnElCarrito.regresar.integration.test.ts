@@ -84,6 +84,7 @@ import { cerrarDevueltosPendientes } from '@/services/online-ordering/card/refun
 import type { EfectoDeDevolucion } from '@/services/online-ordering/constants'
 import { cerrarFoliosDelDiaTerminado, prepararFolioPagado } from '@/services/online-ordering/folios.service'
 import { ventanaAlLlegar } from '@/services/online-ordering/hours'
+import { getTrackingByToken } from '@/services/online-ordering/order.service'
 import { ajustarSalidas } from '@/services/online-ordering/salida/ajustarSalidas'
 import {
   acceptOnlineOrder,
@@ -500,6 +501,77 @@ describe('Créditos en el carrito: el pedido muere (integración, base real)', (
     })
   })
 
+  describe('lo que ella ve en su seguimiento', () => {
+    /** Lo que contesta la ruta que lee la tienda. */
+    const ve = async (trackingToken: string) => {
+      const res = await request(app).get(`/venues/${m.slug}/ordering/orders/${trackingToken}`)
+      expect(res.status).toBe(200)
+      return res.body.data
+    }
+    const vale = async (trackingToken: string) => (await ve(trackingToken)).guardado
+    const CUBIERTO = { name: 'Shake', quantity: 1, note: 'Pagado con paquete' }
+
+    it.each<[string, (f: { orderId: string; trackingToken: string }) => Promise<unknown>]>([
+      ['ella lo cancela', f => porElla(f.trackingToken)],
+      ['la caja lo cancela', f => porLaCaja(f.orderId)],
+      ['vence', f => expireOnlineOrder({ venueId: m.venueId, orderId: f.orderId, now: new Date(Date.now() + 2 * H) })],
+    ])('🔴 su folio: %s → le dice que su crédito regresó; vivo, no', async (_caso, muere) => {
+      const f = await folio()
+      expect(await ve(f.trackingToken)).toMatchObject({ beneficioRegresado: false, items: [CUBIERTO] })
+      await muere(f)
+      expect(await ve(f.trackingToken)).toMatchObject({ beneficioRegresado: true, items: [CUBIERTO] })
+    })
+
+    it('🔴 el que nació de «Ya llegó» y se cancela → también: su gasto era del pedido guardado', async () => {
+      const g = await paraSuSalida()
+      const { orderId } = await llega(g.id)
+      expect(await ve(g.trackingToken)).toMatchObject({ beneficioRegresado: false })
+      await porLaCaja(orderId!)
+      expect(await ve(g.trackingToken)).toMatchObject({ beneficioRegresado: true })
+    })
+
+    it('🔴 cerrado en $0, o cancelado con el paquete ya devuelto → no: no regresó nada', async () => {
+      const pagado = await folio([todoCubierto()], '0.00')
+      expect(await ve(pagado.trackingToken)).toMatchObject({ paid: true, beneficioRegresado: false })
+      ana = await m.conTelefono()
+      suPaquete = await paqueteDe(m.venueId, ana.id, shake)
+      const f = await folio()
+      await prisma.creditPackPurchase.update({ where: { id: suPaquete.purchaseId }, data: { status: 'REFUNDED' } })
+      await porLaCaja(f.orderId)
+      expect(await ve(f.trackingToken)).toMatchObject({ beneficioRegresado: false })
+    })
+
+    it('🔴 su pedido guardado: cancelado → se lo dice; vivo, el campo no viene', async () => {
+      const g = await alLlegar()
+      const vivo = await vale(g.trackingToken)
+      expect(vivo).toMatchObject({ status: 'GUARDADO', total: '20.00', lines: [CUBIERTO] })
+      expect(vivo).not.toHaveProperty('beneficioRegresado')
+      // Lo mismo al contestar el cancelar que al volver a mirar.
+      const res = await request(app).post(`/venues/${m.slug}/ordering/orders/${g.trackingToken}/cancel`)
+      expect(res.body.data.guardado).toMatchObject({ status: 'CANCELADO', beneficioRegresado: true })
+      expect(await vale(g.trackingToken)).toMatchObject({ status: 'CANCELADO', beneficioRegresado: true, lines: [CUBIERTO] })
+    })
+
+    it('🔴 «Ya llegó» lo cierra sin convertir → se lo dice', async () => {
+      const g = await paraSuSalida()
+      expect(await vale(g.trackingToken)).not.toHaveProperty('beneficioRegresado')
+      await prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: false } })
+      await llega(g.id).finally(() => prisma.venue.update({ where: { id: m.venueId }, data: { seatCapExempt: true } }))
+      expect(await vale(g.trackingToken)).toMatchObject({ status: 'CANCELADO', beneficioRegresado: true })
+    })
+
+    it('🔴 recién vencido todavía no; en cuanto la pasada lo regresa, sí', async () => {
+      const g = await alLlegar()
+      const valeHasta = new Date(Date.now() - 1)
+      await prisma.onlineOrderGuardado.update({ where: { id: g.id }, data: { valeHasta } })
+      const vencido = await vale(g.trackingToken)
+      expect(vencido).toMatchObject({ status: 'VENCIDO' })
+      expect(vencido).not.toHaveProperty('beneficioRegresado')
+      expect(await pasada(new Date(), sólo(g.id))).toBe(1)
+      expect(await vale(g.trackingToken)).toMatchObject({ status: 'VENCIDO', beneficioRegresado: true })
+    })
+  })
+
   describe('su salida, pagada en la barra y devuelta antes de prepararse', () => {
     const cobrar = (orderId: string, centavos: number) =>
       payCashOrder(m.venueId, orderId, { amount: centavos, tip: 0, staffId: m.staffId!, idempotencyKey: randomUUID() })
@@ -637,6 +709,8 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
   /** La caja lo abre (o «Mi equipo» lo acepta): ahí se cobra la tarjeta. */
   const abrir = (p: Pedido) => acceptOnlineOrder({ venueId: m.venueId, orderId: p.orderId, staffId: null, abrirPagadoEnLinea: true })
   const pedidoDe = (p: Pedido) => prisma.onlineOrder.findUniqueOrThrow({ where: { id: p.onlineOrderId } })
+  /** Lo que le dice su seguimiento. */
+  const seLoDice = async (p: Pedido) => (await getTrackingByToken((await pedidoDe(p)).trackingToken))!.beneficioRegresado
   const porEntregar = async () => {
     const p = await pagado(false)
     expect(await abrir(p)).toMatchObject({ outcome: 'OK', status: 'ACCEPTED' })
@@ -950,6 +1024,7 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
       await regresado(p.suPaquete, { orderId: p.orderId }, 'se devolvió')
       await cerrarDevueltosPendientes({ venueId: m.venueId }, new Date())
       await regresado(p.suPaquete, { orderId: p.orderId }, 'se devolvió')
+      expect(await seLoDice(p)).toBe(true)
     })
 
     it.each<[string, () => Promise<Pedido>, EfectoDeDevolucion]>([
@@ -971,6 +1046,7 @@ describe('Créditos en el carrito: con tarjeta en línea (integración, base rea
       await expect(devolver(p, destino, efecto)).resolves.toMatchObject({ status: 'RECORDED' })
       expect((await pedidoDe(p)).refundedAt).not.toBeNull()
       await sigueGastado(p.suPaquete)
+      expect(await seLoDice(p)).toBe(false)
     })
   })
 

@@ -2133,6 +2133,9 @@ describe('getTrackingByToken', () => {
       prismaMock.onlineOrder.findUnique.mockResolvedValue(folio({ orderDiscounts: [fila('Premio')], _count: { orderDiscounts: 1 } }))
       await expect(getTrackingByToken('T'.repeat(32))).resolves.toMatchObject({ beneficioRegresado: false })
       expect(prismaMock.orderDiscount.findFirst).not.toHaveBeenCalled()
+      // hz:a5bfc2b4:D1: nada lo pagó un paquete, así que tampoco se buscan sus créditos.
+      expect(prismaMock.onlineOrderGuardado.findUnique).not.toHaveBeenCalled()
+      expect(prismaMock.creditTransaction.findFirst).not.toHaveBeenCalled()
     })
 
     it('R1: con más filas de las 10 publicadas, «regresó» se le pregunta a la base (nunca se adivina por las primeras 10)', async () => {
