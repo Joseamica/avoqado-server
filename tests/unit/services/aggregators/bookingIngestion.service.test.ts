@@ -55,6 +55,7 @@ beforeEach(() => {
     prismaMock.aggregatorOutbox.create,
     prismaMock.aggregatorOutbox.update,
     prismaMock.aggregatorProductLink.findFirst,
+    prismaMock.classSession.findMany,
   ])
     fn.mockReset()
   // Las pruebas asumen la clase ligada a un plan del proveedor (el caso que no, va aparte).
@@ -222,15 +223,148 @@ describe('ingestBookingRequested', () => {
     expect(logActionMock).not.toHaveBeenCalled()
   })
 
-  // nuevo
-  it('ocurrencia que no conocemos ⇒ DENIED OTHER (no se inventa una clase)', async () => {
-    prismaMock.aggregatorBooking.findUnique.mockResolvedValueOnce(null)
-    prismaMock.aggregatorSessionLink.findFirst.mockResolvedValueOnce(null)
-    prismaMock.aggregatorBooking.create.mockResolvedValueOnce({ id: 'b2' } as any)
-    prismaMock.aggregatorOutbox.findFirst.mockResolvedValue(null)
-    await expect(ingestBookingRequested(conn, ev, NOW)).resolves.toMatchObject({ decision: 'DENIED', reason: 'OTHER' })
-    expect(lockSpy).not.toHaveBeenCalled()
-    expect(prismaMock.aggregatorBooking.create.mock.calls[0][0].data).toMatchObject({ classSessionId: null, decision: 'DENIED' })
+  /**
+   * Ocurrencia sin liga (hz:a9278bba:D13). Al conectar, TODA reserva de la sucursal espera nuestro «sí», también las de clases que
+   * Avoqado no publicó: contestar «no» le apagaba al estudio sus demás clases. Sólo es nuestra si coincide título y hora con una ligada.
+   * Y si a esa hora el estudio sólo tiene clases canceladas (vacaciones), se niega: va por hora, porque el título de allá no es el de aquí.
+   */
+  describe('ocurrencia que Avoqado no publicó', () => {
+    // 10:00 en CDMX (UTC-6) = 16:00Z
+    const suelta = { ...ev, externalOccurrenceId: 'occ-ajena', classTitle: '  hatha FLOW ', classLocalStart: '2030-03-04T10:00:00.000' }
+    const producto = (name: string, ligado = true) => ({ name, aggregatorProductLinks: ligado ? [{ id: 'l1' }] : [] })
+    const candidata = (over: Record<string, unknown> = {}) => ({ id: 's1', status: 'SCHEDULED', product: producto('Hatha Flow'), ...over })
+
+    function sinLiga(sesiones: unknown[], over: Parameters<typeof arrange>[0] = {}) {
+      arrange(over)
+      prismaMock.aggregatorSessionLink.findFirst.mockReset().mockResolvedValueOnce(null)
+      // La zona se lee dos veces: para ubicar la hora del aviso y, si es nuestra, para las reglas de cupo.
+      prismaMock.venue.findUniqueOrThrow.mockReset().mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
+      prismaMock.classSession.findMany.mockResolvedValueOnce(sesiones as any)
+    }
+    const esperaAjena = async (aviso: any) => {
+      await expect(ingestBookingRequested(conn, aviso, NOW)).resolves.toEqual({ decision: 'ACCEPTED', reservationId: undefined })
+      expect(lockSpy).not.toHaveBeenCalled()
+      expect(prismaMock.reservation.create).not.toHaveBeenCalled()
+      expect(prismaMock.aggregatorBooking.create.mock.calls[0][0].data).toMatchObject({
+        decision: 'ACCEPTED',
+        reservationId: null,
+        classSessionId: null,
+        externalBookingId: 'slot-1',
+        externalUserId: 'U1',
+      })
+    }
+
+    it('🔴 ajena ⇒ se ACEPTA sin clase, con una sola respuesta encolada y su rastro', async () => {
+      sinLiga([])
+      await esperaAjena(suelta)
+      expect(prismaMock.aggregatorOutbox.create.mock.calls.map((c: any) => c[0].data)).toEqual([
+        expect.objectContaining({ operation: 'RESPOND_BOOKING', aggregatorBookingId: 'b1' }),
+      ])
+      expect(logActionMock).toHaveBeenCalledTimes(1)
+      expect(logActionMock).toHaveBeenCalledWith({
+        staffId: null,
+        venueId: 'v1',
+        action: 'PASS_BOOKING_ACCEPTED',
+        entity: 'AggregatorBooking',
+        entityId: 'b1',
+        data: { provider: 'TOTALPASS', externalBookingId: 'slot-1', sinClase: true },
+      })
+    })
+
+    it('🔴 título y hora de una clase ligada ⇒ se decide como esa clase: entra con lugar', async () => {
+      sinLiga([candidata()])
+      await expect(ingestBookingRequested(conn, suelta, NOW)).resolves.toMatchObject({ decision: 'ACCEPTED', reservationId: 'r1' })
+      expect(lockSpy).toHaveBeenCalledWith(expect.anything(), 'v1', 's1')
+      expect(prismaMock.aggregatorBooking.create.mock.calls[0][0].data).toMatchObject({ classSessionId: 's1', reservationId: 'r1' })
+      // La «Z» del aviso es falsa: las 10:00 son del estudio, no UTC. Y sólo cuentan las ligas activas de ESTA conexión.
+      const args = prismaMock.classSession.findMany.mock.calls[0][0] as any
+      expect(args.where).toEqual({
+        venueId: 'v1',
+        startsAt: { gte: new Date('2030-03-04T16:00:00Z'), lt: new Date('2030-03-04T16:01:00Z') },
+      })
+      expect(args.select.product.select.aggregatorProductLinks.where).toEqual({ connectionId: 'c1', active: true })
+    })
+
+    it('🔴 la hora del aviso se lee en la zona del negocio (Tijuana, UTC-8)', async () => {
+      sinLiga([])
+      prismaMock.venue.findUniqueOrThrow.mockReset().mockResolvedValue({ timezone: 'America/Tijuana' } as any)
+      await esperaAjena(suelta)
+      expect((prismaMock.classSession.findMany.mock.calls[0][0] as any).where.startsAt.gte).toEqual(new Date('2030-03-04T18:00:00Z'))
+    })
+
+    it('🔴 esa misma clase, llena ⇒ DENIED CLASS_FULL', async () => {
+      sinLiga([candidata()], { occupied: 12 })
+      await expect(ingestBookingRequested(conn, suelta, NOW)).resolves.toMatchObject({ decision: 'DENIED', reason: 'CLASS_FULL' })
+    })
+
+    it.each([
+      ['la ligada del mismo título', [candidata({ status: 'CANCELLED' })]],
+      ['una sin ligar y con otro nombre', [candidata({ status: 'CANCELLED', product: producto('Yoga suave', false) })]],
+      [
+        'dos, ligada y sin ligar',
+        [candidata({ status: 'CANCELLED' }), candidata({ id: 's2', status: 'CANCELLED', product: producto('X', false) })],
+      ],
+    ])('🔴 a esa hora el estudio sólo tiene canceladas (%s) ⇒ DENIED CLASS_CANCELLED', async (_caso, sesiones) => {
+      sinLiga(sesiones)
+      await expect(ingestBookingRequested(conn, suelta, NOW)).resolves.toMatchObject({ decision: 'DENIED', reason: 'CLASS_CANCELLED' })
+      expect(lockSpy).not.toHaveBeenCalled()
+      expect(prismaMock.aggregatorBooking.create.mock.calls[0][0].data).toMatchObject({
+        decision: 'DENIED',
+        denyReason: 'CLASS_CANCELLED',
+        classSessionId: null,
+        reservationId: null,
+      })
+      expect(prismaMock.aggregatorOutbox.create.mock.calls.map((c: any) => c[0].data.operation)).toEqual(['RESPOND_BOOKING'])
+    })
+
+    it('🔴 una cancelada y otra programada a la misma hora ⇒ ajena, se acepta', async () => {
+      sinLiga([
+        candidata({ id: 's0', status: 'CANCELLED', product: producto('Yoga suave', false) }),
+        candidata({ product: producto('Barre', false) }),
+      ])
+      await esperaAjena(suelta)
+    })
+
+    it('🔴 mismo título y hora, programada pero SIN ligar ⇒ ajena, se acepta sin ocupar lugar', async () => {
+      sinLiga([candidata({ product: producto('Hatha Flow', false) })])
+      await esperaAjena(suelta)
+    })
+
+    it('cancelada y vuelta a programar a la misma hora ⇒ manda la programada', async () => {
+      sinLiga([candidata({ id: 's0', status: 'CANCELLED' }), candidata()])
+      await expect(ingestBookingRequested(conn, suelta, NOW)).resolves.toMatchObject({ decision: 'ACCEPTED', reservationId: 'r1' })
+      expect(lockSpy).toHaveBeenCalledWith(expect.anything(), 'v1', 's1')
+    })
+
+    it('🔴 a esa hora hay una ligada, pero con otro título ⇒ ajena', async () => {
+      sinLiga([candidata({ product: producto('Yin Yoga') })])
+      await esperaAjena(suelta)
+    })
+
+    it.each([
+      ['sin hora', { classLocalStart: null }],
+      ['con una hora que no se puede leer', { classLocalStart: 'mañana a las 10' }],
+      ['con una fecha imposible', { classLocalStart: '2030-13-45T10:00:00.000' }],
+    ])('🔴 aviso %s ⇒ ajena, sin buscar clases', async (_caso, over) => {
+      sinLiga([])
+      await esperaAjena({ ...suelta, ...over })
+      expect(prismaMock.classSession.findMany).not.toHaveBeenCalled()
+    })
+
+    it('🔴 aviso sin título ⇒ nunca es una ligada, pero la hora sí cuenta', async () => {
+      sinLiga([candidata()])
+      await esperaAjena({ ...suelta, classTitle: null })
+      sinLiga([candidata({ status: 'CANCELLED' })])
+      await expect(ingestBookingRequested(conn, { ...suelta, classTitle: null }, NOW)).resolves.toMatchObject({ reason: 'CLASS_CANCELLED' })
+    })
+
+    it('la otra copia del aviso ganó ⇒ DUPLICATE, sin escribir', async () => {
+      sinLiga([])
+      prismaMock.aggregatorBooking.findUnique.mockResolvedValueOnce({ id: 'b9', decision: 'ACCEPTED', reservationId: null } as any)
+      await expect(ingestBookingRequested(conn, suelta, NOW)).resolves.toMatchObject({ decision: 'DUPLICATE' })
+      expect(prismaMock.aggregatorBooking.create).not.toHaveBeenCalled()
+      expect(logActionMock).not.toHaveBeenCalled()
+    })
   })
 
   // nuevo — la sesión se borró entre leer la liga y tomar el candado

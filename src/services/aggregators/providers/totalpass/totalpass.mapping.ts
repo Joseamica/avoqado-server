@@ -82,6 +82,9 @@ export function parseBookingWebhook(body: unknown): CanonicalEvent {
       placeId,
       user: passUser(body.user),
       seatRef: isObj(slot.seat) ? text(slot.seat.externalReference) : null,
+      classTitle: text(event.title),
+      // 🔴 La «Z» de `slot.date` es falsa: trae la hora LOCAL del estudio (medido con avisos reales, 24-dic-2026; contrato §4.1).
+      classLocalStart: text(slot.date)?.replace(/Z$/i, '') ?? null,
     }
   }
   if (/cancel/i.test(status)) return { kind: 'BOOKING_CANCELLED', externalBookingId: slotId, late: /late/i.test(status), placeId }

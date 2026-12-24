@@ -13,6 +13,7 @@ beforeEach(() => {
   for (const fn of [
     prismaMock.aggregatorBooking.findUnique,
     prismaMock.aggregatorBooking.update,
+    prismaMock.aggregatorBooking.updateMany,
     prismaMock.reservation.findFirst,
     prismaMock.reservation.updateMany,
     prismaMock.aggregatorOutbox.findFirst,
@@ -99,6 +100,36 @@ describe('ingestBookingCancelled', () => {
     await expect(ingestBookingCancelled(conn, ev, NOW)).resolves.toBe('ALREADY')
     expect(prismaMock.reservation.findFirst).not.toHaveBeenCalled()
     expect(prismaMock.aggregatorBooking.update).not.toHaveBeenCalled()
+    expect(prismaMock.aggregatorBooking.updateMany).not.toHaveBeenCalled()
+  })
+
+  // hz:a9278bba:D13 — la aceptamos sin clase (no la publicó Avoqado): no hay Reservation que cancelar, pero la fila sí cambia
+  const ajena = { id: 'b1', reservationId: null, classSessionId: null, decision: 'ACCEPTED' }
+  it('🔴 reserva aceptada sin clase ⇒ CANCELLED con CAS sobre decision, y su rastro', async () => {
+    prismaMock.aggregatorBooking.findUnique.mockResolvedValueOnce(ajena as any)
+    prismaMock.aggregatorBooking.updateMany.mockResolvedValueOnce({ count: 1 } as any)
+    await expect(ingestBookingCancelled(conn, { ...ev, late: true }, NOW)).resolves.toBe('CANCELLED')
+    expect(prismaMock.aggregatorBooking.updateMany).toHaveBeenCalledWith({
+      where: { id: 'b1', decision: 'ACCEPTED' },
+      data: { decision: 'CANCELLED' },
+    })
+    expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+    expect(prismaMock.aggregatorOutbox.create).not.toHaveBeenCalled()
+    expect(logActionMock).toHaveBeenCalledWith({
+      staffId: null,
+      venueId: 'v1',
+      action: 'PASS_BOOKING_CANCELLED',
+      entity: 'AggregatorBooking',
+      entityId: 'b1',
+      data: { provider: 'TOTALPASS', externalBookingId: 'slot-1', late: true, sinClase: true },
+    })
+  })
+  it('🔴 otra copia de la cancelación ganó ⇒ ALREADY, sin segundo rastro', async () => {
+    prismaMock.aggregatorBooking.findUnique.mockResolvedValueOnce(ajena as any)
+    prismaMock.aggregatorBooking.updateMany.mockResolvedValueOnce({ count: 0 } as any)
+    await expect(ingestBookingCancelled(conn, ev, NOW)).resolves.toBe('ALREADY')
+    expect(prismaMock.aggregatorBooking.updateMany).toHaveBeenCalledTimes(1)
+    expect(logActionMock).not.toHaveBeenCalled()
   })
 
   // nuevo — no cancela a quien ya llegó
