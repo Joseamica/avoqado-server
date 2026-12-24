@@ -1407,6 +1407,7 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
         id: 'vf_t',
         venueId: 'v1',
         renewalReminderSentAt: estado.renewalReminderSentAt,
+        feature: { code: 'PLAN_PRO' },
         venue: { slug: 'bar', status: 'ACTIVE' },
       }))
       // CAS fiel: «null o anterior al fin» para apartar; igual al sello propio para soltar.
@@ -1432,7 +1433,7 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
       )
     })
 
-    it('lee planes Pro apagados cuya prueba terminó, o que se apagaron, en los últimos días; con tope y por llave', async () => {
+    it('lee planes Pro y Premium apagados cuya prueba terminó, o que se apagaron, en los últimos días; con tope y por llave', async () => {
       porConsulta()
       await new PlanRenewalReminderJob().runNow()
       expect(mockPrisma.venueFeature.findMany).toHaveBeenCalledWith(
@@ -1440,7 +1441,7 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
           where: expect.objectContaining({
             active: false,
             stripeSubscriptionId: { not: null },
-            feature: { code: 'PLAN_PRO' },
+            feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } },
             OR: [
               expect.objectContaining({ trialEndDate: { gte: expect.any(Date), lte: expect.any(Date) } }),
               { updatedAt: { gte: expect.any(Date) } },
@@ -1450,6 +1451,50 @@ describe('PlanRenewalReminderJob — avisos del Plan Básico', () => {
           take: TOPE_PRUEBAS,
         }),
       )
+    })
+
+    // La forma REAL que manda Stripe cuando una prueba sin tarjeta vence sola (medida con reloj de prueba, 24-dic): nadie programó nada.
+    const vencidaSinTarjeta = (over: Record<string, unknown> = {}) =>
+      terminada({
+        cancel_at_period_end: false,
+        cancel_at: null,
+        trial_settings: { end_behavior: { missing_payment_method: 'cancel' } },
+        ...over,
+      })
+
+    it('🔴 la prueba sin tarjeta vence sola → «Tu prueba terminó», una vez, por el webhook o por el respaldo', async () => {
+      const { avisarPlanTerminado } = jest.requireActual('@/services/billing/avisosDelBasico')
+      porConsulta({ terminadas: [filaTerminada] })
+      mockRetrieve.mockResolvedValue(vencidaSinTarjeta())
+      await new PlanRenewalReminderJob().runNow() // el webhook no llegó: la manda el respaldo
+      await expect(avisarPlanTerminado(vencidaSinTarjeta())).resolves.toBe(false) // y el webhook tardío ya no la repite
+      expect(endedSpy).toHaveBeenCalledTimes(1)
+      expect(endedSpy.mock.calls[0][1]).toMatchObject({ kind: 'TRIAL', planName: 'Pro' })
+    })
+
+    it('🔴 la de Premium también, con su nombre', async () => {
+      const { avisarPlanTerminado } = jest.requireActual('@/services/billing/avisosDelBasico')
+      const fila = (mockPrisma.venueFeature as unknown as { findFirst: jest.Mock }).findFirst
+      fila.mockResolvedValueOnce({
+        id: 'vf_t',
+        venueId: 'v1',
+        renewalReminderSentAt: null,
+        feature: { code: 'PLAN_PREMIUM' },
+        venue: { slug: 'bar', status: 'ACTIVE' },
+      })
+      await expect(avisarPlanTerminado(vencidaSinTarjeta())).resolves.toBe(true)
+      expect(fila.mock.calls[0][0].where.feature).toEqual({ code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } })
+      expect(endedSpy.mock.calls[0][1]).toMatchObject({ kind: 'TRIAL', planName: 'Premium' })
+    })
+
+    it.each([
+      ['la cancelaron de golpe a media prueba', { ended_at: FIN_S - 10 * 86400 }],
+      ['no se pudo cobrar', { cancellation_details: { reason: 'payment_failed' } }],
+      ['tenía tarjeta y no iba a cancelarse sola', { trial_settings: { end_behavior: { missing_payment_method: 'create_invoice' } } }],
+    ])('sin aviso si no venció sola: %s', async (_c, over) => {
+      const { avisarPlanTerminado } = jest.requireActual('@/services/billing/avisosDelBasico')
+      await expect(avisarPlanTerminado(vencidaSinTarjeta(over))).resolves.toBe(false)
+      expect(endedSpy).not.toHaveBeenCalled()
     })
 
     // Un Pro PAGADO que terminó al fin de su periodo con «Terminar mi Pro» (la prueba fue hace meses).
