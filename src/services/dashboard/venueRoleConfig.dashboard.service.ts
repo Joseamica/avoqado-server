@@ -233,88 +233,42 @@ export function nombreDeFabrica(role: StaffRole, venueType: string | null | unde
 }
 
 /**
- * Get display name for a specific role at a venue
+ * El nombre de un puesto en una sucursal, para correos, invitaciones y sesiones.
  *
- * Useful for rendering in emails, UI, etc.
- *
- * @param venueId - Venue ID
- * @param role - StaffRole enum value
- * @returns Custom display name or default
+ * @returns El que le puso el negocio o, si no le puso, el de su giro
  */
 export async function getRoleDisplayName(venueId: string, role: StaffRole): Promise<string> {
-  const config = await prisma.venueRoleConfig.findUnique({
-    where: {
-      venueId_role: {
-        venueId,
-        role,
-      },
-    },
-    select: { displayName: true },
-  })
-
-  return config?.displayName ?? DEFAULT_ROLE_DISPLAY_NAMES[role]
+  const nombres = await getRoleDisplayNamesForVenues([{ venueId, role }])
+  return nombres.get(`${venueId}:${role}`)!
 }
 
 /**
- * Get display names for (venueId, role) pairs spanning many venues (batch)
+ * Lo mismo para muchos pares (sucursal, puesto): una persona puede estar en muchas sucursales, y son dos consultas en total.
  *
- * Used by login responses, where one staff member belongs to many venues:
- * one findMany instead of one findUnique per venue.
+ * El nombre es el mismo que enseña «Roles y permisos» (`getVenueRoleConfigs`): antes caía al genérico sin mirar el giro, y a quien
+ * invitaban a un estudio le llegaba «Cajero» cuando el panel dice «Recepcionista» (hz:99e19f75:D11).
  *
- * @param pairs - Array of { venueId, role }
- * @returns Map keyed by `${venueId}:${role}` → display name
+ * @returns Map con llave `${venueId}:${role}` → nombre; trae todos los pares pedidos
  */
 export async function getRoleDisplayNamesForVenues(pairs: { venueId: string; role: StaffRole }[]): Promise<Map<string, string>> {
-  const result = new Map<string, string>()
-  if (pairs.length === 0) return result
+  if (pairs.length === 0) return new Map()
 
-  for (const { venueId, role } of pairs) {
-    result.set(`${venueId}:${role}`, DEFAULT_ROLE_DISPLAY_NAMES[role])
-  }
+  const [venues, configs] = await Promise.all([
+    prisma.venue.findMany({ where: { id: { in: [...new Set(pairs.map(p => p.venueId))] } }, select: { id: true, type: true } }),
+    prisma.venueRoleConfig.findMany({
+      where: { OR: pairs.map(p => ({ venueId: p.venueId, role: p.role })) },
+      select: { venueId: true, role: true, displayName: true },
+    }),
+  ])
+  const giro = new Map(venues.map(v => [v.id, v.type]))
+  const propio = new Map(configs.map(c => [`${c.venueId}:${c.role}`, c.displayName]))
 
-  const configs = await prisma.venueRoleConfig.findMany({
-    where: { OR: pairs.map(p => ({ venueId: p.venueId, role: p.role })) },
-    select: { venueId: true, role: true, displayName: true },
-  })
-
-  for (const config of configs) {
-    result.set(`${config.venueId}:${config.role}`, config.displayName)
-  }
-
-  return result
-}
-
-/**
- * Get display names for multiple roles at a venue (batch)
- *
- * More efficient than calling getRoleDisplayName multiple times.
- *
- * @param venueId - Venue ID
- * @param roles - Array of StaffRole values
- * @returns Map of role → display name
- */
-export async function getRoleDisplayNames(venueId: string, roles: StaffRole[]): Promise<Map<StaffRole, string>> {
-  const configs = await prisma.venueRoleConfig.findMany({
-    where: {
-      venueId,
-      role: { in: roles },
-    },
-    select: { role: true, displayName: true },
-  })
-
-  const result = new Map<StaffRole, string>()
-
-  // First, set all defaults
-  for (const role of roles) {
-    result.set(role, DEFAULT_ROLE_DISPLAY_NAMES[role])
-  }
-
-  // Override with custom configs
-  for (const config of configs) {
-    result.set(config.role, config.displayName)
-  }
-
-  return result
+  return new Map(
+    pairs.map(({ venueId, role }) => {
+      const llave = `${venueId}:${role}`
+      return [llave, propio.get(llave) ?? nombreDeFabrica(role, giro.get(venueId))]
+    }),
+  )
 }
 
 /**
