@@ -217,7 +217,6 @@ async function citaPorCobrar(venueId: string, reservationId: string) {
 }
 type CitaPorCobrar = Awaited<ReturnType<typeof citaPorCobrar>>
 
-/** Cómo va en Stripe la liga guardada; si ya la pagó, lo registra. `null`: no se sabe. */
 async function estadoDeLaLiga(cita: Pick<Reservation, 'id' | 'venueId' | 'ecommerceMerchantId'>, checkoutSessionId: string) {
   const { id: reservationId, venueId, ecommerceMerchantId } = cita
   const comercio =
@@ -393,7 +392,6 @@ export async function mandarLigaDelAnticipo(a: {
   }
 }
 
-/** Lo que `laCitaEsta` no dice, dicho para el personal. */
 const PORQUE_NO_SE_MANDA: Partial<Record<MotivoDeNoPagar, string>> = {
   ENDED: 'la cita ya terminó',
   NOT_REQUESTED: 'no tiene un anticipo por pagar',
@@ -462,5 +460,5 @@ export async function quitarAnticipo(a: { venueId: string; reservationId: string
     })
     return { ...cita, ...SIN_ANTICIPO }
   }
-  throw ligaSinCerrar()
+  throw new ConflictError('La cita cambió mientras lo quitabas. Intenta de nuevo', 'DEPOSIT_LINK_NOT_CLOSED')
 }

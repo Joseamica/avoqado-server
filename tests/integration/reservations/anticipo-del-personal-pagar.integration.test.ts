@@ -50,7 +50,9 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { updateCustomer } from '@/services/dashboard/customer.dashboard.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
+import { ligarContacto } from '@/services/public/sesionDeCliente.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 
 jest.setTimeout(60_000)
 
@@ -668,6 +670,23 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         await accion(id, numero)
         expect((await leer(id)).depositLinkSentAt).toEqual(sigue ? depositLinkSentAt : null)
       })
+
+      it.each<['PHONE' | 'EMAIL', boolean]>([
+        ['PHONE', false],
+        ['EMAIL', true],
+      ])('ya enviada al teléfono de la cita, y ella entra con otro contacto que su ficha no tenía (%s)', async (tipo, sigue) => {
+        const depositLinkSentAt = new Date(Date.now() - HORA)
+        const { id, customerId: suFicha } = await pedida({ customerId: await ficha(null), guestPhone: telefono(), depositLinkSentAt })
+        const probado =
+          tipo === 'PHONE'
+            ? ({ tipo, valor: `+52${telefono()}`, metodo: 'WHATSAPP', probadoEn: 1 } as const)
+            : ({ tipo, valor: `d1g-${alAzar()}@example.test`, metodo: 'EMAIL_CODE', probadoEn: 1 } as const)
+        await withDeadlockRetry(
+          async tx => ligarContacto(tx, venueId!, await tx.customer.findUniqueOrThrow({ where: { id: suFicha! } }), probado),
+          { etiqueta: 'prueba' },
+        )
+        expect((await leer(id)).depositLinkSentAt).toEqual(sigue ? depositLinkSentAt : null)
+      })
     })
   })
 
@@ -860,7 +879,10 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         const { id, cancelSecret } = await pedida(conLiga())
         alVencer(() => pagar(cancelSecret), 3)
 
-        expect((await quitar(id).expect(409)).body.code).toBe('DEPOSIT_LINK_NOT_CLOSED')
+        expect((await quitar(id).expect(409)).body).toMatchObject({
+          code: 'DEPOSIT_LINK_NOT_CLOSED',
+          message: 'La cita cambió mientras lo quitabas. Intenta de nuevo',
+        })
 
         expect(provider.expireAuthorizationCheckout).toHaveBeenCalledTimes(3)
         expect(vivas()).toEqual([(await leer(id)).checkoutSessionId])
