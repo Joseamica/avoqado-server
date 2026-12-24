@@ -25,7 +25,8 @@ const abrir = async (edadMs: number) => ({
   type: 'OPEN_TABLE' as const,
   payload: {
     tableId: (
-      await prisma.table.create({ data: { venueId, number: `Barra ${++seq}`, capacity: 1, qrCode: randomUUID(), isTabSlot: true } })
+      // Nunca «Barra N»: al abrir una, el sistema crea solo los lugares que faltan con ese nombre.
+      await prisma.table.create({ data: { venueId, number: `Lugar ${++seq}`, capacity: 1, qrCode: randomUUID(), isTabSlot: true } })
     ).id,
     covers: 12,
     localOrderId: randomUUID(),
