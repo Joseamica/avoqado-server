@@ -1429,7 +1429,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/sucursal/subir-tus-documentos": {
-      "sha256": "37dead1159de7f3ad604780e6fa0f96fd3e70250b905013953701e332472a8cb",
+      "sha256": "3995963201f0ca5306036b4e908eff32de7bac2c10bf336433998860d38f1e1e",
       "requiredPermissions": []
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {

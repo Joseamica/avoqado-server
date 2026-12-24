@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/sucursal/subir-tus-documentos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "de9855bf8de85eb7136b355d5639ac38abd612e7",
+  "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482",
   "version": "sin publicar; sale con el PR de hz:7ec64f51:D4 a develop",
   "pasos": [
     {
@@ -49,7 +49,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/PublicDocuments/DocumentosDelNegocio.tsx",
-      "linea": 121,
+      "linea": 120,
       "cita": "<a href={data.faltaDireccion}>"
     },
     {
