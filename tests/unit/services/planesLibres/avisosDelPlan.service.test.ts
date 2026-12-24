@@ -1272,6 +1272,7 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
       id: CONTRATO,
       venueId: V,
       purchaseId: COMPRA,
+      planId: 'PRO',
       venue: { timezone: CDMX },
     } as never)
   })
@@ -1289,7 +1290,7 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     expect(mockConciliar.mock.calls).toEqual([[V, COMPRA]])
     expect(avisos).toEqual([expect.objectContaining({ tipo: 'COBRO_FALLIDO', paraFecha: PARA_EL_4_ENE, estado: 'ENVIADO' })])
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { stripeSubscriptionId: 'sub_v2', endedAt: null, planId: { not: null } } }),
+      expect.objectContaining({ where: { stripeSubscriptionId: 'sub_v2', endedAt: null } }),
     )
     // La compra que se concilia es la de ESE contrato: el doble contesta lo mismo a cualquier `where`, así que se mira entero.
     expect(prismaMock.hybridContract.findFirst).toHaveBeenCalledWith({
@@ -1302,7 +1303,7 @@ describe('COBRO_FALLIDO de la renovación de un plan v2 (E9: invoice.payment_fai
     prismaMock.hybridContract.findFirst.mockResolvedValue(null as never)
     expect(await renovacion(TRAS_EL_FIN)).toBe(false)
 
-    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: CONTRATO, venueId: V, venue: { timezone: CDMX } } as never)
+    prismaMock.hybridContract.findFirst.mockResolvedValue({ id: CONTRATO, venueId: V, planId: 'PRO', venue: { timezone: CDMX } } as never)
     fallo({ id: 'cotrocontrato00000000001' }) // la que cobra es otra suscripción
     expect(await renovacion(TRAS_EL_FIN)).toBe(false)
 

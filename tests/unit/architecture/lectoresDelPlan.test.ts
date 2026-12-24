@@ -280,11 +280,12 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     usa: { clasico: 2, contratos: 3, planTier: 4 },
     porque: 'de dónde viene cada función: plan clásico, contrato de campaña o plan nuevo',
   },
-  'services/launchCampaigns/hybridLifecycle.service.ts': { usa: { contratos: 7 }, porque: ESCRITOR },
+  // 8: las funciones de la compra, para avisar su renovación rechazada sin leer Stripe de más (hz:126035cb:D20).
+  'services/launchCampaigns/hybridLifecycle.service.ts': { usa: { contratos: 8 }, porque: ESCRITOR },
   'services/launchCampaigns/hybridListPrice.service.ts': { usa: { planTier: 15, codigos: 1 }, porque: EN_VENTA },
   'services/launchCampaigns/hybridManagement.service.ts': {
-    // 21: cierra la compra entera de una función aparte cuya renovación no se cobró (hz:126035cb:D19).
-    usa: { contratos: 21, planTier: 8, codigos: 2 },
+    // 17: cierra la compra entera de una función aparte cuya renovación no se cobró (hz:126035cb:D19).
+    usa: { contratos: 17, planTier: 8, codigos: 2 },
     porque: 'los contratos de una compra: verlos, elegir y cancelar; no dice qué plan manda',
   },
   'services/launchCampaigns/hybridOffer.schema.ts': { usa: { planTier: 4 }, porque: EN_VENTA },
@@ -319,7 +320,8 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     porque: 'duplicar una tienda: la copia nace sin el plan nuevo de la modelo',
   },
   'services/planesLibres/avisosDelPlan.service.ts': {
-    usa: { contratos: 4 },
+    // 6: las funciones compradas aparte cuya renovación rechazó el banco, para su propio correo (hz:126035cb:D20).
+    usa: { contratos: 6 },
     porque: 'a quién avisar y qué compra conciliar antes; lo que dice el correo, también de un cobro que no se hizo, sale del estado común',
   },
   'services/planesLibres/barrido.service.ts': { usa: { contratos: 21 }, porque: DINERO },

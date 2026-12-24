@@ -115,7 +115,7 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
   )
   server.tool(
     'cancel_hybrid_contract',
-    'Detiene la renovación de un plan, función o paquete completo al terminar su período pagado. Conserva los datos y los otros contratos. Acepta un motivo opcional (reason) y un comentario (comment) que quedan en la bitácora. Envía en dropFeatureCodes las funciones que se pierden (featureCodesLostOnCancel de la vista previa): si al confirmar se pierde algo más, se rechaza con HYBRID_LOSSES_CHANGED. Con la renovación sin cobrar (unpaidRenewal en la vista previa) se cancela hoy, se anula ese cobro y no se vuelve a intentar; las funciones de cancelsWith se cobran juntas y se cancelan juntas: envía sus id en alsoCancelContractIds. Requiere confirmación y la revisión vigente.',
+    'Detiene la renovación de un plan, función o paquete completo al terminar su período pagado. Conserva los datos y los otros contratos. Acepta un motivo opcional (reason) y un comentario (comment) que quedan en la bitácora. Envía en dropFeatureCodes las funciones que se pierden (featureCodesLostOnCancel de la vista previa): si al confirmar se pierde algo más, se rechaza con HYBRID_LOSSES_CHANGED. Con la renovación sin cobrar (unpaidRenewal en la vista previa) se cancela y se apaga hoy aunque todavía la conserve (accessUntil), se anula ese cobro y no se vuelve a intentar; las funciones de cancelsWith se cobran juntas y se cancelan juntas: envía sus id en alsoCancelContractIds. Requiere confirmación y la revisión vigente.',
     { venueId, contractId: z.string(), ...hybridCancellationBody.shape, confirm },
     async ({ venueId: id, contractId, confirm: approved, ...input }) => {
       write(id)
@@ -131,6 +131,8 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
           mensaje: !current.unpaidRenewal
             ? 'Contrato con renovación → termina al cerrar el período pagado. El acceso actual continúa hasta esa fecha.'
             : `Todavía no vemos el pago de la renovación de ${conPrecio(current)} → se cancela hoy y ya no se intentará cobrar.${
+                current.unpaidRenewal.accessUntil ? ' Todavía la conserva: al cancelar se apaga hoy.' : ''
+              }${
                 juntas.length ? ` Se cobran juntas y se cancelan juntas: también ${listaDeNombres(juntas)}.` : ''
               } Si el banco ya lo había cobrado, conserva ese mes y no se renueva.`,
         })

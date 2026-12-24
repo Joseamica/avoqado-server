@@ -15,7 +15,7 @@ import {
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { listaDeNombres } from '@/services/credits/coberturaDelSaldo'
-import { conQuienesSeCancela, DE_LA_COMPRA, funcionesVivas, pagadoHasta, renovacionSinCobrar } from './hybridCoverage'
+import { conQuienesSeCancela, DE_LA_COMPRA, funcionesVivas, pagadoHasta, recortarConcesiones, renovacionSinCobrar } from './hybridCoverage'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { problemaDePago } from './launchCampaignEnums'
 import { previewHybridOffer } from './hybridOffer.service'
@@ -42,9 +42,15 @@ const parse = <T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> =
   }
   return result.data
 }
-const PARA_LA_VISTA = { publication: true, purchase: { select: { lastIssue: true, contracts: DE_LA_COMPRA } } }
+const PARA_LA_VISTA = {
+  publication: true,
+  purchase: { select: { lastIssue: true, contracts: DE_LA_COMPRA } },
+  grants: { where: { revokedAt: null }, select: { endsAt: true }, orderBy: { endsAt: 'desc' as const }, take: 1 },
+}
 function hybridContractView(row: Prisma.HybridContractGetPayload<{ include: typeof PARA_LA_VISTA }>) {
   const definition = hybridOfferDefinition.parse(row.publication.definition)
+  const sinCobrar = conQuienesSeCancela(row.purchase?.contracts ?? [], row.id)
+  const acceso = row.grants?.[0]?.endsAt
   return {
     id: row.id,
     purchaseId: row.purchaseId,
@@ -62,8 +68,9 @@ function hybridContractView(row: Prisma.HybridContractGetPayload<{ include: type
     pendingFeatureCodes: row.pendingFeatureCodes,
     pendingEffectiveAt: row.pendingEffectiveAt,
     paymentIssue: problemaDePago(row.purchase?.lastIssue),
-    // Con quién se cancela: la ventana lo dice antes y lo devuelve en `alsoCancelContractIds`.
-    unpaidRenewal: conQuienesSeCancela(row.purchase?.contracts ?? [], row.id),
+    // Con quién se cancela: la ventana lo dice antes y lo devuelve en `alsoCancelContractIds`. `accessUntil`: hasta cuándo la conserva, de
+    // su acceso de verdad (con el mes devuelto no hay); `null`, ya está apagada.
+    unpaidRenewal: sinCobrar && { ...sinCobrar, accessUntil: acceso && acceso > new Date() ? acceso : null },
   }
 }
 
@@ -509,6 +516,8 @@ async function terminarAlFinDeLoPagado(
         },
       })
       if (!changed.count) throw stale()
+      // hz:126035cb:D20: canceló: su acceso termina con lo pagado, sin los 3 días de espera del cobro.
+      await recortarConcesiones(tx, venueId, [contract], new Date(request.effectiveAt * 1000))
       await tx.hybridBillingOperation.update({
         where: { purchaseId_step: { purchaseId: contract.purchaseId, step } },
         data: { resultHash: hybridScheduleReceipt(configured) },

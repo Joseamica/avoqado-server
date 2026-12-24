@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { normalizeLegacyActivityActor } from '@/lib/activityAuditActor'
 import prisma from '@/utils/prismaClient'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
-import { GRACIA_DIAS } from '@/services/planesLibres/planQueManda'
+import { GRACIA_DIAS, masGracia } from '@/services/planesLibres/planQueManda'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoDeDevolucionFallida, casoDeDisputaGanada } from '@/services/moneyCases/facturaPagadaSinEntregar'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as options } from '@/services/stripe.service'
@@ -12,6 +12,7 @@ import { cerrarCompraVencidaDeApunte, provisionHybridPurchase } from './hybridPr
 import { reconcileHybridInvoice, vencerSuApunte } from './hybridDelivery.service'
 import { revisarSaldoAFavor } from './hybridFundingGraph'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
+import { DE_LA_COMPRA, funcionesVivas, pagadoHasta } from './hybridCoverage'
 import { endLapsedHybridContracts } from './hybridSeats'
 import { COMPRA_SIN_TERMINAR, problemaDePago } from './launchCampaignEnums'
 
@@ -390,8 +391,8 @@ export async function reconcileHybridBatch() {
       const result = await reconcileHybridPurchase(row.venueId, row.id)
       // Ola r6 (A): si el aviso de Stripe del rechazo se perdió, el conciliador deja la misma evidencia (nunca tumba la conciliación).
       // Ola r7 (B, Codex b1e r5 #2): también si la cobranza de Stripe ya canceló la suscripción en sus 3 días (GRACE_PERIOD).
-      // Ola r13 (B): sin la marca no hay contrato v2 que avisar: ni se busca (como develop).
-      if (conMarca && (result.status === 'RENEWAL_PENDING' || result.status === 'GRACE_PERIOD'))
+      // hz:126035cb:D20: con la marca o sin ella: la de una función comprada aparte también se avisa.
+      if (result.status === 'RENEWAL_PENDING' || result.status === 'GRACE_PERIOD')
         await avisarSiStripeLaRechazo(row.venueId, row.id).catch(error =>
           logger.warn('Conciliador híbrido: no se pudo revisar si la renovación se rechazó', {
             venueId: row.venueId,
@@ -460,16 +461,27 @@ export async function reconcileHybridBatch() {
  * Ola r6 (A, revisión r5 Important = Codex b1e r4 #2): la renovación de un plan v2 que Stripe ya intentó cobrar y rechazó (su factura de
  * ciclo sigue abierta con `attempt_count > 0`) deja el MISMO aviso COBRO_FALLIDO que el webhook `invoice.payment_failed`
  * (`avisarRenovacionFallida`, idempotente). Sin él, si ese webhook se perdía, la obligación se quedaba «cobrándose» sus 3 días sin
- * «Pagar ahora». Sólo con un contrato v2 vivo: lo clásico no llama a Stripe de más (como develop). `true` sólo si esta llamada lo mandó.
- * El caso general del webhook perdido es otra tarjeta (hz:e5b93316:D4).
+ * «Pagar ahora». `true` sólo si esta llamada lo mandó. El caso general del webhook perdido es otra tarjeta (hz:e5b93316:D4).
+ *
+ * hz:126035cb:D20: la de una función comprada aparte, igual, y sin leer Stripe de más: sólo en sus 3 días, si algo se renueva y si nadie la
+ * ha avisado.
  */
 export async function avisarSiStripeLaRechazo(venueId: string, purchaseId: string) {
-  const v2 = await prisma.hybridContract.findFirst({
-    where: { purchaseId, venueId, endedAt: null, planId: { not: null } },
-    select: { stripeSubscriptionId: true },
+  const contrato = await prisma.hybridContract.findFirst({
+    where: { purchaseId, venueId, endedAt: null },
+    select: { stripeSubscriptionId: true, planId: true, purchase: { select: { contracts: DE_LA_COMPRA } } },
+    orderBy: { id: 'asc' },
   })
-  if (!v2) return false
-  const sub = await stripe.subscriptions.retrieve(v2.stripeSubscriptionId, { expand: ['latest_invoice'] }, options)
+  if (!contrato) return false
+  if (!contrato.planId) {
+    const paraFecha = pagadoHasta(contrato.purchase.contracts)
+    const ahora = new Date()
+    if (!paraFecha || paraFecha > ahora || ahora >= masGracia(paraFecha) || !funcionesVivas(contrato.purchase.contracts).length)
+      return false
+    if (await prisma.avisoDelPlan.findFirst({ where: { venueId, tipo: 'COBRO_FALLIDO_SUELTA', paraFecha }, select: { id: true } }))
+      return false
+  }
+  const sub = await stripe.subscriptions.retrieve(contrato.stripeSubscriptionId, { expand: ['latest_invoice'] }, options)
   const factura = typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null
   // Ola r7 (B): abierta, o incobrable si la cobranza de Stripe ya canceló la suscripción en sus 3 días.
   const sigueSinPagar = factura?.status === 'open' || factura?.status === 'uncollectible'

@@ -27,7 +27,7 @@
  * Una vez, aunque el proceso muera o se pierda la respuesta: la fila `AvisoDelPlan` (única por negocio, tipo y `paraFecha`) se registra,
  * se reclama con un CAS, se vuelve a comprobar que aplica y se manda con la llave `aviso-<id>`, siempre la misma para esa fila (Resend
  * no manda dos veces la misma llave en 24 h), con un tope de 30 s por envío. La fila nunca se borra. `paraFecha` = la fecha local que
- * anuncia, como medianoche UTC.
+ * anuncia, como medianoche UTC; en COBRO_FALLIDO_SUELTA, la hora exacta en que terminó lo pagado.
  */
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { formatInTimeZone } from 'date-fns-tz'
@@ -43,8 +43,10 @@ import { LECTURA_ACOTADA } from '@/services/billing/tarjetaQueCobraria'
 import { conNegocio } from '@/services/demo/candadoDemo'
 import { fechaCorta, registroEstrenado } from '@/services/depositos/depositos.service'
 import emailService from '@/services/email.service'
+import { listaDeNombres } from '@/services/credits/coberturaDelSaldo'
+import { DE_LA_COMPRA, pagadoHasta } from '@/services/launchCampaigns/hybridCoverage'
 import { COMPRA_SIN_TERMINAR } from '@/services/launchCampaigns/launchCampaignEnums'
-import { stripe } from '@/services/stripe.service'
+import { guardarLaTarjetaConQuePague, stripe } from '@/services/stripe.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -58,7 +60,16 @@ import { sugerenciaDeSubida } from './toques.service'
 /** «4-ene» en la zona del negocio (el mismo de los depósitos y la cotización). */
 export { fechaCorta }
 
-export type TipoDeAviso = 'VENCE_7D' | 'VENCE_1D' | 'VENCE_HOY' | 'PASO_A_GRATIS' | 'GRATIS_7D' | 'COBRO_FALLIDO' | 'IMPORTE_CAMBIO'
+export type TipoDeAviso =
+  | 'VENCE_7D'
+  | 'VENCE_1D'
+  | 'VENCE_HOY'
+  | 'PASO_A_GRATIS'
+  | 'GRATIS_7D'
+  | 'COBRO_FALLIDO'
+  | 'IMPORTE_CAMBIO'
+  // La de una función comprada aparte. No es COBRO_FALLIDO: ese tipo es la prueba de que se rechazó el PLAN (`planQueManda.ts`).
+  | 'COBRO_FALLIDO_SUELTA'
 
 const MIN_MS = 60_000
 const DIA_MS = 86_400_000
@@ -243,6 +254,45 @@ async function cobroSinHacer(venueId: string, estado: CobroSinHacer, dia: Date, 
   return { tipo: ob.tipo, id: ob.id, seCobraEl: ob.seCobraEl, hasta: ob.hasta }
 }
 
+/**
+ * hz:126035cb:D20: lo que el banco rechazó de una función comprada aparte, si se sigue debiendo y todavía la conserva (3 días). Todas las
+ * que terminaron a ESA hora: una compra trae hasta 8. Ya pagada, cancelada, devuelta o apagada, null.
+ */
+async function correoDeLasSueltas(
+  venueId: string,
+  pagado: Date,
+  venue: { slug: string | null; zona: string },
+  ahora: Date,
+  ultimoIntento: boolean,
+) {
+  // La que sigue prendida después de lo pagado es la que espera su renovación: la que canceló o terminó sola se apagó ahí (`finDeLaConcesion`).
+  const prendida = { revokedAt: null, endsAt: { gt: ahora } }
+  const leer = () =>
+    prisma.hybridContract.findMany({
+      where: { venueId, planId: null, endedAt: null, paidThrough: pagado, purchase: { status: 'COMPLETED' }, grants: { some: prendida } },
+      select: {
+        purchaseId: true,
+        publication: { select: { name: true } },
+        grants: { where: prendida, select: { endsAt: true }, orderBy: { endsAt: 'desc' }, take: 1 },
+      },
+      orderBy: { id: 'asc' },
+      take: 40,
+    })
+  for (const purchaseId of new Set((await leer()).map(c => c.purchaseId))) await conciliarLaCompra(venueId, purchaseId, ultimoIntento)
+  const deben = await leer()
+  if (!deben.length) return null
+  const [la, apaga] = deben.length > 1 ? ['Las', 'se apagan'] : ['La', 'se apaga']
+  const el = fechaCorta(pagado, venue.zona)
+  return {
+    subject: 'No pudimos cobrar tu tarjeta',
+    lineas: [
+      `No pudimos cobrar la renovación de ${listaDeNombres(deben.map(c => c.publication.name))} del ${el}. ${la} conservas hasta el ${fechaCorta(deben[0].grants[0].endsAt, venue.zona)}; si no se cobra antes, ese día ${apaga}.`,
+      'Puedes pagar con otra tarjeta en «Tus contratos».',
+    ],
+    botones: [{ label: 'Ver mis contratos', url: billingPageUrl(venue.slug) }] as Correo['botones'],
+  }
+}
+
 /** El correo de ese aviso, o null si ya no aplica (pagó entre medio, el fin se movió, volvió a tener plan). */
 async function armarCorreo(
   venueId: string,
@@ -258,6 +308,8 @@ async function armarCorreo(
   // factura la aprovisiona otra vez.
   const compra = await compraSinTerminar(venueId)
   if (compra?.initialInvoiceId) await conciliarLaCompra(venueId, compra.id, ultimoIntento)
+
+  if (tipo === 'COBRO_FALLIDO_SUELTA') return correoDeLasSueltas(venueId, dia, venue, ahora, ultimoIntento)
 
   if (tipo === 'PASO_A_GRATIS' || tipo === 'GRATIS_7D') {
     // Está comprando un plan: no se le pide que regrese. Antes que el plan: si se entrega entre las dos lecturas, la segunda ya lo ve.
@@ -377,14 +429,15 @@ async function marcarFallido(id: string, venueId: string, tipo: TipoDeAviso, mot
  * para el mismo aviso no chocan (un `upsert` de Prisma aquí no es atómico y la segunda truena con P2002; lo probó la integración).
  */
 export async function registrarAviso(venueId: string, tipo: TipoDeAviso, paraFecha: Date, db: Db = prisma, importeCents?: number) {
-  const llave = { venueId, tipo, paraFecha: diaLocal(paraFecha, 'UTC') }
+  // Dos compras que terminan el mismo día son dos rechazos: la de una función aparte va con su hora exacta.
+  const llave = { venueId, tipo, paraFecha: tipo === 'COBRO_FALLIDO_SUELTA' ? paraFecha : diaLocal(paraFecha, 'UTC') }
   // E6: IMPORTE_CAMBIO guarda en la fila el importe que ya no era el autorizado, como constancia; el correo no lo dice.
   await db.avisoDelPlan.createMany({ data: [{ ...llave, ...(importeCents === undefined ? {} : { importeCents }) }], skipDuplicates: true })
   return llave
 }
 
 /**
- * Manda UNA vez el aviso `tipo` del negocio para `paraFecha` (se guarda como medianoche UTC de su fecha UTC). `true` sólo si esta llamada
+ * Manda UNA vez el aviso `tipo` del negocio para `paraFecha` (como la guarda `registrarAviso`). `true` sólo si esta llamada
  * lo mandó. Registra → reclama (CAS) → vuelve a comprobar que aplica → manda con `aviso-<id>`. «¿Todavía aplica?» se decide con el
  * reloj de este momento (o `ahora`, si va adelante): la pasada pudo empezar minutos antes y un plan nuevo ya cubrir al negocio (Codex
  * b1d r1 #1); el día que anuncia es `paraFecha`. El apartado de 5 min y el plazo de 20 h usan el reloj real. Un fallo o una respuesta
@@ -469,14 +522,29 @@ export async function mandarAviso(
  * del negocio y su periodo ya terminó y sigue en sus 3 días (ola E r4: aunque una cortesía dé acceso). 🔴 Estricto: con una lectura incompleta del plan
  * lanza y no registra nada (el aviso de Stripe se reintenta). `true` sólo si esta llamada lo mandó. `ciclo` (ola r7, B; obligatorio desde la
  * ronda 1): el inicio del periodo de la factura rechazada (`cicloDeLaFactura`); sin esa evidencia, quien llama no llama.
+ *
+ * hz:126035cb:D20: la de una función comprada aparte, igual, con su propio correo. En cada rechazo se pide además que la tarjeta con la que
+ * pague quede para el mes siguiente: «Pagar» abre la página de esa factura.
  */
 export async function avisarRenovacionFallida(subscriptionId: string, ahora: Date, ciclo: Date): Promise<boolean> {
   const contrato = await prisma.hybridContract.findFirst({
-    where: { stripeSubscriptionId: subscriptionId, endedAt: null, planId: { not: null } },
-    select: { id: true, venueId: true, venue: { select: { timezone: true } } },
+    where: { stripeSubscriptionId: subscriptionId, endedAt: null },
+    select: {
+      id: true,
+      venueId: true,
+      planId: true,
+      venue: { select: { timezone: true } },
+      purchase: { select: { contracts: DE_LA_COMPRA } },
+    },
     orderBy: { id: 'asc' },
   })
   if (!contrato) return false
+  if (!contrato.planId) {
+    const hasta = pagadoHasta(contrato.purchase.contracts)
+    if (ciclo.getTime() !== hasta?.getTime()) return false
+    await guardarLaTarjetaConQuePague({ subscriptionId })
+    return mandarAviso(contrato.venueId, 'COBRO_FALLIDO_SUELTA', hasta, undefined, ahora)
+  }
   // Ola E r4: la obligación de esa suscripción, por SU periodo (aunque una cortesía siga dando acceso: Astra camino 2). Ola r5 (revisión
   // r4, Minor 5): este aviso de Stripe ES la evidencia del rechazo; antes de registrarlo la obligación todavía dice COBRANDO.
   const { obligacion } = await estadoDelPlan(contrato.venueId, ahora)

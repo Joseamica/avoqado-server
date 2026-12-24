@@ -67,7 +67,7 @@ const terms = {
 const planDefinition = { schemaVersion: 1, kind: 'PLAN', planId: 'BASICO_2', usuarios: 3, terms }
 
 /** Una compra de UN contrato: v2 (`planId`) o clásico (sin él). */
-function compra(o: { status?: string; planId?: string | null; cobroAlVencerId?: string | null } = {}) {
+function compra(o: { status?: string; planId?: string | null; cobroAlVencerId?: string | null; cancelAt?: Date | null } = {}) {
   const planId = o.planId === undefined ? 'BASICO_2' : o.planId
   return {
     id: 'purchase',
@@ -93,6 +93,7 @@ function compra(o: { status?: string; planId?: string | null; cobroAlVencerId?: 
         id: 'c1',
         planTier: null,
         planId,
+        cancelAt: o.cancelAt ?? null,
         endedAt: null,
         revision: 1,
         publicationId: 'pub',
@@ -184,11 +185,14 @@ describe('E3 · las concesiones de un plan v2 duran el periodo + la gracia', () 
     for (const g of concesiones()) expect(g.endsAt).toEqual(new Date(end * 1000 + 3 * DIA_MS))
   })
 
-  it('regresión: un contrato sin planId sigue terminando en el fin del periodo', async () => {
-    arrange(compra({ planId: null }))
+  it.each([
+    ['que se renueva termina igual: + 3 días', null, 3 * DIA_MS],
+    ['que ya canceló termina en el fin del periodo', new Date(end * 1000), 0],
+  ])('hz:126035cb:D20: un contrato sin planId %s', async (_, cancelAt, gracia) => {
+    arrange(compra({ planId: null, cancelAt }))
     retrieveSub.mockResolvedValue(sub('active'))
     await reconcileHybridInvoice('venue', 'purchase', 'in_renewal')
-    for (const g of concesiones()) expect(g.endsAt).toEqual(new Date(end * 1000))
+    for (const g of concesiones()) expect(g.endsAt).toEqual(new Date(end * 1000 + gracia))
   })
 })
 

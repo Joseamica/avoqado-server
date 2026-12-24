@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import type { InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
+import { masGracia } from '@/services/planesLibres/planQueManda'
 import { codigosDelPlan, versionEn, type BaseTier, type Repartos } from '@/services/access/repartoDePlanes'
 import type { ProyeccionDeCompra } from '@/services/access/obligacionesDeCobro'
 import { assertDependencyTerms, type CoverageItem } from './hybridDependencies'
@@ -69,6 +70,33 @@ export const DE_LA_COMPRA = {
   take: 9,
 }
 type DeLaCompra = Prisma.HybridContractGetPayload<Pick<typeof DE_LA_COMPRA, 'select'>>
+
+/**
+ * hz:126035cb:D20: hasta cuándo da acceso un periodo pagado que termina en `fin`. Stripe cobra la renovación ~1 h después, y el banco puede
+ * rechazarla: mientras tanto conserva 3 días, los mismos de un plan nuevo (`planId`, que los trae siempre). No los gana quien ya no espera
+ * una renovación: canceló, su promoción termina ahí, o ya se pagó un mes posterior (esta factura se entregó tarde).
+ */
+export const finDeLaConcesion = (
+  contrato: Omit<DeLaCompra, 'id' | 'endedAt' | 'publication'> & { publication: { definition: unknown } },
+  fin: Date,
+) => {
+  const yaNoEspera = contrato.cancelAt || (contrato.paidThrough && contrato.paidThrough > fin) || terminaSuPromocion(contrato, fin)
+  return contrato.planId || !yaNoEspera ? masGracia(fin) : fin
+}
+/**
+ * El recorte de esos días: lo que ya corría de esos contratos termina en `corte` (empezó el mes siguiente, o ella canceló). Lo que empieza
+ * ahí o después no se toca. También lo revocado: una disputa ganada lo devuelve con la fecha que tenga. Un plan nuevo no pasa por aquí.
+ */
+export const recortarConcesiones = (
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  contratos: { id: string; planId: string | null }[],
+  corte: Date,
+) =>
+  tx.capabilityGrant.updateMany({
+    where: { venueId, contractId: { in: contratos.filter(c => !c.planId).map(c => c.id) }, startsAt: { lt: corte }, endsAt: { gt: corte } },
+    data: { endsAt: corte },
+  })
 
 /** El fin de lo pagado de una compra: el `paidThrough` más nuevo de sus funciones. */
 export const pagadoHasta = (contratos: Pick<DeLaCompra, 'paidThrough'>[]) =>

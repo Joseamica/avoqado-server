@@ -19,6 +19,7 @@ import { settleBasicSeats, settleSeatsAfterHybridDelivery, unsettledCheckoutSeat
 import { isBasicPlanDefinition } from './basicPlanAccess'
 import { finDelSegundoDeLaFrontera } from './hybridPlanCatchUp'
 import { cicloDeLaFactura } from './cicloDeLaFactura'
+import { finDeLaConcesion, recortarConcesiones } from './hybridCoverage'
 import { detectarPagadaAparteDespues } from '@/services/billing/pagadaAparteQueElPlanDa'
 import { abrirCasos } from '@/services/moneyCases/abrirCasos'
 import { casoDeFacturaSinEntregar, llaveDelCaso } from '@/services/moneyCases/facturaPagadaSinEntregar'
@@ -494,7 +495,12 @@ async function reconcileInvoice(
     const current = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId, venueId } })
     if (['CANCELLED', 'EXPIRED'].includes(current.status)) throw mismatch()
     const before = await tx.hybridPaymentPeriod.findUnique({ where: { stripeInvoiceId: invoiceId } })
-    const contracts = await tx.hybridContract.findMany({ where: { purchaseId, venueId }, orderBy: { id: 'asc' }, take: 9 })
+    const contracts = await tx.hybridContract.findMany({
+      where: { purchaseId, venueId },
+      include: { publication: { select: { definition: true } } },
+      orderBy: { id: 'asc' },
+      take: 9,
+    })
     const conV2 = composition.some(line => contracts.find(c => c.id === line.contractId)?.planId)
     const terminado = composition.some(line => !contracts.some(c => c.id === line.contractId && !c.endedAt))
     // Ola r10 (A2, Codex b1e r8 #1): un periodo v2 que no cubre queda sellado aunque Stripe lo vea pagado: nunca se entregó y su contrato
@@ -522,6 +528,9 @@ async function reconcileInvoice(
       },
       update: { fundedAmount: funding.funded, refundedAmount: funding.refunded, disputed, ...revertido },
     })
+    // hz:126035cb:D20: empezó otro mes: los 3 días del anterior ya no hacen falta. De TODA la compra (en la factura nueva pueden faltar
+    // funciones) y antes de ver si este pago vale: con el mes nuevo devuelto, el anterior no la deja prendida.
+    await recortarConcesiones(tx, venueId, contracts, period.startsAt)
     // B4 P6: la factura pagada de un contrato v2 que no respalda su plan abre aquí su caso de dinero, sea cual sea la salida de abajo. La
     // fila de la compra ya está tomada: dos entregas a la vez no ven el mismo cambio (`before`), y la misma entrega repetida no abre otro.
     const v2 = contracts.find(c => c.planId && composition.some(line => line.contractId === c.id))
@@ -583,8 +592,6 @@ async function reconcileInvoice(
     if (sinCubrir) return { status: 'PAYMENT_REVERSED', issue: 'HYBRID_PAYMENT_REVERSED' }
     if (!previous && contracts.some(c => c.revision !== purchase.contracts.find(original => original.id === c.id)?.revision))
       throw mismatch()
-    // Planes libres E3: las de un plan v2 duran su periodo + la gracia (el trigger lo acepta sólo con `planId`); las de hoy, igual.
-    const conGracia = new Date(period.endsAt.getTime() + GRACIA_DIAS * 86_400_000)
     const inserted = await tx.capabilityGrant.createMany({
       data: composition.flatMap(line =>
         line.featureCodes.map(featureCode => ({
@@ -594,7 +601,7 @@ async function reconcileInvoice(
           contractId: line.contractId,
           paymentPeriodId: period.id,
           startsAt: period.startsAt,
-          endsAt: contracts.find(c => c.id === line.contractId)?.planId ? conGracia : period.endsAt,
+          endsAt: finDeLaConcesion(contracts.find(c => c.id === line.contractId)!, period.endsAt),
         })),
       ),
       skipDuplicates: true,
