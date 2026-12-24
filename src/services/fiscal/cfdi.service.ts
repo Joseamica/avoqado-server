@@ -2255,6 +2255,7 @@ export type CodigoNoFacturable =
   | 'VENTA_NO_ENCONTRADA'
   | 'SALDO_SIN_ORIGEN'
   | 'SIN_COBRO'
+  | 'SIN_IMPORTE'
   | 'COMERCIO_SIN_CONFIGURAR'
   | 'FACTURACION_APAGADA'
   | 'COMERCIOS_DE_RFC_DISTINTO'
@@ -2303,6 +2304,7 @@ export const TEXTOS_NO_FACTURABLE = {
   SALDO_SIN_ORIGEN: () =>
     'Esta venta se pagó con saldo a favor de un cambio y no se encontró en este negocio el cobro original de ese saldo, así que no se sabe con qué RFC facturarla.',
   SIN_COBRO: () => 'Esta venta no tiene ningún cobro completado. Se puede facturar cuando esté cobrada.',
+  SIN_IMPORTE: () => MOTIVO_TODO_CORTESIA,
   COMERCIO_SIN_CONFIGURAR: (nombre: string | null) =>
     `${delComercio(nombre)} no tiene la facturación configurada. En ${CONFIGURACION}, elige con qué RFC factura ese comercio y enciende su facturación.`,
   FACTURACION_APAGADA: (nombre: string | null) => `${delComercio(nombre)} tiene la facturación apagada. Enciéndela en ${CONFIGURACION}.`,
@@ -2491,7 +2493,8 @@ export async function loadOrderForCfdiFromDb(
       : {}),
   }))
   const pay = pays.find(pp => pp.merchantAccountId || pp.ecommerceMerchantId) ?? pays[0]
-  if (!pay) return sin('SIN_COBRO')
+  // hz:a5bfc2b4:D1: pagada en $0 (su paquete la cubrió, o quedó de cortesía) no tiene cobros: no falta cobrarla.
+  if (!pay) return sin(order.paymentStatus === 'PAID' && Number(order.total) === 0 ? 'SIN_IMPORTE' : 'SIN_COBRO')
 
   const EMISOR_SELECT = {
     id: true,
