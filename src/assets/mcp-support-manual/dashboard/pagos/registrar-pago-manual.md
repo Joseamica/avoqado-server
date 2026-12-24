@@ -8,7 +8,7 @@ requiredPermissions:
   - payment:create-manual
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a
+sourceRef: 1aa41a1fb77bcf8a9e4851808bdcdc73c24aa5ab
 browserTested: 2026-11-12
 keywords:
   - pago manual
@@ -27,10 +27,12 @@ keywords:
 1. En *Ventas* › *Transacciones*, toca *Nuevo pago manual*.
 2. Escribe el *Monto*. Si aplica, llena *Propina (opcional)*, *IVA (opcional)* y *Descuento (opcional)*.
 3. Elige el *Método* (viene en *Efectivo*) y el *Origen*. Con *Otro (proveedor externo)*, que viene elegido, toca *Proveedor externo*, escribe quién cobró y toca *Agregar "…"*, o elige uno de *Ya usados en este venue*.
-4. Si quieres, elige el *Mesero (opcional)* y escribe la *Razón (opcional)*.
+4. Si quieres, elige quién atendió en *Mesero (opcional)* (según tu giro dice, por ejemplo, *Especialista (opcional)* o *Vendedor (opcional)*) y escribe la *Razón (opcional)*.
 5. Toca *Registrar pago*. Si sale «Pago registrado», ya quedó.
 
 ## Problemas frecuentes
 
 - Si debajo de un campo sale un aviso en rojo, corrígelo antes de guardar; por ejemplo, «El monto debe ser un número mayor a 0» o «El proveedor externo es requerido cuando el origen es OTHER».
-- Si después de tocar *Registrar pago* sale «Error», debajo dice por qué, pero no lo registres otra vez: el pago pudo quedar en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
+- Si sale «Pago sin confirmar», no se sabe si quedó. Toca *Registrar pago* otra vez **en esa misma ventana**: no se duplica. Si ya la cerraste, revisa *Transacciones* antes de registrar otro.
+- Si sale «Ya se había registrado un pago», el primero sí entró. Revisa *Transacciones*; si necesitas otro, cierra la ventana y vuelve a abrirla.
+- Si sale «Error», debajo dice por qué: corrige eso y vuelve a tocar *Registrar pago*.
