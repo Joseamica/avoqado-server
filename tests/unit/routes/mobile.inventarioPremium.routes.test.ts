@@ -58,8 +58,7 @@ describe('hz:76b83345:D2 · inventario avanzado del POS: el mismo plan que el pa
     '%s sigue siendo de todos los planes (la pestaña «Existencias» los usa)',
     path => {
       const ruta = rutas.find(r => r.path === path)
-      expect(ruta).toBeDefined()
-      expect(planDe(ruta.pasos)).toEqual([])
+      expect(ruta && planDe(ruta.pasos)).toEqual([])
     },
   )
 })
