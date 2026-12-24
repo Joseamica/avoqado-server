@@ -106,6 +106,10 @@ const valid = () => ({
 type Cobro = [string, string | null, Date, boolean?]
 type Config = { fiscalEmisorId: string; facturacionEnabled: boolean; includeInGlobal: boolean }
 
+// El CI corre la integración con 4 procesos y se frena por ratos: en una corrida, tramos de este archivo fueron 8-15× más
+// lentos y luego volvieron (una prueba de 6 s pasó de 60 s; la de antes, 52 s). Con los 60 s generales tumbaba PR ajenos (hz:e42f0068:D2).
+jest.setTimeout(120_000)
+
 describe('C1 · ventana fiscal estable y pertenencia única', () => {
   const fixture = `global-varias-${randomUUID()}`
   const m1 = fixture

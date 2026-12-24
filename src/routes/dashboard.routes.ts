@@ -1569,15 +1569,26 @@ router.delete(
  *       - { name: venueId, in: path, required: true, schema: { type: string, format: cuid } }
  *       - { name: fromDate, in: query, required: false, schema: { type: string, format: date } }
  *       - { name: toDate, in: query, required: false, schema: { type: string, format: date } }
+ *       - { name: page, in: query, required: false, description: "Con page, el rango son días completos del negocio y la respuesta trae la página, pagination y stats; sin él, reviews con todo el rango.", schema: { type: integer, minimum: 1 } }
+ *       - { name: pageSize, in: query, required: false, description: "Sólo con page.", schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+ *       - { name: ratings, in: query, required: false, description: "Sólo con page. Calificaciones separadas por comas, p. ej. 4,5.", schema: { type: string } }
+ *       - { name: sentiment, in: query, required: false, description: "Sólo con page.", schema: { type: string, enum: [positive, neutral, negative] } }
+ *       - { name: search, in: query, required: false, description: "Sólo con page. En el comentario o el nombre, sin acentos ni mayúsculas.", schema: { type: string } }
+ *       - { name: sort, in: query, required: false, description: "Sólo con page.", schema: { type: string, enum: [newest, oldest, highestRated, lowestRated, unresponded], default: newest } }
  *     responses:
  *       200:
- *         description: A list of reviews.
+ *         description: Las reseñas del rango (sin fechas, los últimos 7 días).
  *         content:
  *           application/json:
  *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/Review'
+ *               type: object
+ *               properties:
+ *                 reviews:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/Review'
+ *                 pagination: { type: object }
+ *                 stats: { type: object }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  */
@@ -2547,7 +2558,7 @@ router.post(
  *     description: >-
  *       Applies the retention discount to the venue's base-plan Stripe subscription so a
  *       merchant about to cancel stays: a 30%-off-3-months coupon (RETENTION_30_3M).
- *       Requires an active base plan. Anti-abuse: refused (400) if the subscription already
+ *       Requires an active base plan billed monthly. Anti-abuse: refused (400) if the subscription already
  *       carries a discount. 'pause' was retired: it answers 400 PAUSE_OFFER_RETIRED.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
@@ -2655,6 +2666,20 @@ router.post(
  *                           last4: { type: string, example: "4242" }
  *                           exp_month: { type: number, example: 12 }
  *                           exp_year: { type: number, example: 2025 }
+ *                       cobroDelPlan:
+ *                         type: object
+ *                         nullable: true
+ *                         description: Con esta tarjeta se cobra el plan de la sucursal. null = con ésta no; si el campo no viene, no se pudo saber.
+ *                         properties:
+ *                           fecha: { type: string, format: date-time, nullable: true, description: Próximo cobro; null si no hay una fecha segura }
+ *                           siSeElimina:
+ *                             type: object
+ *                             nullable: true
+ *                             description: Con qué otra tarjeta se cobraría si ésta se elimina; null = con ninguna.
+ *                             properties:
+ *                               brand: { type: string, nullable: true, example: "mastercard" }
+ *                               last4: { type: string, nullable: true, example: "4444" }
+ *                           seCambiaEnTuPlan: { type: boolean, description: Es la guardada para cuando termine la prueba o la cortesía; se cambia en «Tu plan» }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }

@@ -1,8 +1,8 @@
 /**
  * Tienda híbrida (R21): la TPV cobra y entrega los folios de la tienda en línea. Monta SÓLO lo que necesita (la lista «Por pagar»,
- * leer un pedido (D661), aceptar, cancelar, listo, entregado, la impresión de la comanda, y «Ya llegó» y cancelar de un pedido guardado (F12)),
- * con los MISMOS manejadores, esquemas y permisos que `/mobile/venues/:venueId/online-orders`. Nada de bandeja, rechazar, pausar ni
- * efectivo de plataformas: no es de la terminal.
+ * leer un pedido (D661), aceptar, preparar ya, cancelar, listo, entregado, la impresión de la comanda, y «Ya llegó» y cancelar de un
+ * pedido guardado (F12)), con los MISMOS manejadores, esquemas y permisos que `/mobile/venues/:venueId/online-orders`. Nada de bandeja,
+ * rechazar, pausar ni efectivo de plataformas: no es de la terminal.
  */
 import { Router, type Request } from 'express'
 import { authenticateTokenMiddleware } from '@/middlewares/authenticateToken.middleware'
@@ -49,8 +49,15 @@ router.post(
 // D661 (Ruling 14): UN pedido por su cuenta, el mismo lector y manejador del panel; después de `/to-pay` («to-pay» no es un id).
 router.get('/:orderId', validateRequest(orderActionSchema), checkPermission('orders:read'), getOnlineOrderHandler)
 router.post('/:orderId/accept', validateRequest(acceptSchema), checkPermission('orders:update'), ctrl.accept)
-// 4d-2: «Listo», «Entregado» y «Cancelar folio», con el permiso o con el PIN de un gerente atado a ESE folio y ESA acción.
-const folio = (accion: 'listo' | 'entregado' | 'cancelar') => (req: Request) => llaveDeFolio(accion, req.params.orderId)
+// 4d-2: «Listo», «Entregado» y «Cancelar folio» (y «Preparar ya», hz:a5bfc2b4:D1), con el permiso o con el PIN de un gerente atado a ESE
+// folio y ESA acción.
+const folio = (accion: 'preparar' | 'listo' | 'entregado' | 'cancelar') => (req: Request) => llaveDeFolio(accion, req.params.orderId)
+router.post(
+  '/:orderId/preparar-ya',
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('preparar')),
+  ctrl.prepararYa,
+)
 router.post('/:orderId/ready', validateRequest(accionConPinSchema), conAutorizacionAtada(['orders:update'], folio('listo')), ctrl.ready)
 router.post(
   '/:orderId/delivered',

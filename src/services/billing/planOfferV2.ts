@@ -291,9 +291,12 @@ export function planDisponibleParaVender(
   return { ok: false, codigo: 'PLAN_FUERA_DE_VENTA', mensaje: MENSAJE_PLAN_FUERA_DE_VENTA }
 }
 
-/** A7: la liga de `?liga=`, sólo si es un texto razonable (un arreglo o algo enorme no es una liga; el comprobante tope 64). */
+/**
+ * A7: la liga de `?liga=` o la del alta, sólo si tiene la forma con que se generan (base64url; el comprobante tope 64). La del alta se guarda
+ * con la cuenta y Postgres no acepta cualquier texto en un JSON: un `\u0000` tumbaba el alta con un 500.
+ */
 export function ligaDeLaPeticion(valor: unknown): string | undefined {
-  return typeof valor === 'string' && valor.length > 0 && valor.length <= 64 ? valor : undefined
+  return typeof valor === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(valor) ? valor : undefined
 }
 
 /** A7: lo que `data.plan` agrega con una v2 vigente (spec §3.5). */

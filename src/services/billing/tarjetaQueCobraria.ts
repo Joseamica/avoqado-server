@@ -8,6 +8,9 @@
  * La jerarquía con que Stripe elige qué cobrar en una suscripción: el método de la suscripción → su `default_source` → la predeterminada del cliente (`invoice_settings.default_payment_method`) → el `default_source` del
  * cliente. El PRIMERO que exista decide, y sólo cuenta si es una tarjeta: la suscripción del alta sólo admite `card`
  * (`payment_method_types: ['card']`), así que cualquier otro tipo es «sin tarjeta» (b2-r7 #3).
+ *
+ * 🔴 hz:126035cb:D13: el que la dueña borró ya no decide. La suscripción se queda con su id y Stripe lo sigue contestando, con
+ * `customer: null`; al renovar cobra con el siguiente (medido con su reloj de prueba, 23-dic-2026).
  */
 import Stripe from 'stripe'
 import logger from '@/config/logger'
@@ -44,14 +47,21 @@ async function leerOMuerto<T>(lectura: () => Promise<T>): Promise<T | null> {
   }
 }
 
-async function delMetodo(ref: string | Stripe.PaymentMethod): Promise<TarjetaQueCobraria | null> {
+/** Lo que decide un lugar de la jerarquía: su tarjeta, `null` («sin tarjeta») o `undefined` (ahí no hay nada: se sigue con el siguiente). */
+type Decide = TarjetaQueCobraria | null | undefined
+const idDe = (valor: string | { id: string } | null | undefined): string | null => (typeof valor === 'string' ? valor : (valor?.id ?? null))
+
+async function delMetodo(ref: string | Stripe.PaymentMethod | null | undefined, sinEsta?: string): Promise<Decide> {
+  if (!ref || idDe(ref) === sinEsta) return undefined
   const metodo = typeof ref === 'string' ? await leerOMuerto(() => stripe.paymentMethods.retrieve(ref, {}, LECTURA_ACOTADA)) : ref
+  if (metodo?.customer === null) return undefined
   if (!metodo || metodo.type !== 'card') return null
   return { id: metodo.id, tipo: 'payment_method', brand: metodo.card?.brand ?? null, last4: metodo.card?.last4 ?? null }
 }
 
 /** Una fuente (la API vieja): una `card` (`card_…`) o un `source` de tipo `card` (`src_…`). Una cuenta de banco no cuenta. */
-async function deLaFuente(ref: string | Stripe.CustomerSource, customerId: string): Promise<TarjetaQueCobraria | null> {
+async function deLaFuente(ref: string | Stripe.CustomerSource | null | undefined, customerId: string, sinEsta?: string): Promise<Decide> {
+  if (!ref || idDe(ref) === sinEsta) return undefined
   const fuente =
     typeof ref === 'string' ? await leerOMuerto(() => stripe.customers.retrieveSource(customerId, ref, {}, LECTURA_ACOTADA)) : ref
   if (!fuente) return null
@@ -72,20 +82,26 @@ async function deLaFuente(ref: string | Stripe.CustomerSource, customerId: strin
 /**
  * La tarjeta que cobraría Stripe: la de la jerarquía, o `null` («sin tarjeta»). Sin `sub` (la ventana del alta, antes de abrir
  * la prueba) decide el cliente. Un cliente borrado es `null`. Un método o una fuente que Stripe ya no tiene, también; cualquier
- * otro error de Stripe sube.
+ * otro error de Stripe sube. Con `sinEsta` (el id de una tarjeta), la que cobraría si la dueña la borra.
  */
 export async function tarjetaQueCobraria(args: {
   sub?: Stripe.Subscription | null
   customer: Stripe.Customer | Stripe.DeletedCustomer
+  sinEsta?: string
 }): Promise<TarjetaQueCobraria | null> {
-  const { sub, customer } = args
+  const { sub, customer, sinEsta } = args
   if (!customer || (customer as Stripe.DeletedCustomer).deleted === true) return null
   const cliente = customer as Stripe.Customer
-  if (sub?.default_payment_method) return delMetodo(sub.default_payment_method)
-  if (sub?.default_source) return deLaFuente(sub.default_source, cliente.id)
-  const predeterminado = cliente.invoice_settings?.default_payment_method
-  if (predeterminado) return delMetodo(predeterminado)
-  if (cliente.default_source) return deLaFuente(cliente.default_source, cliente.id)
+  const jerarquia = [
+    () => delMetodo(sub?.default_payment_method, sinEsta),
+    () => deLaFuente(sub?.default_source, cliente.id, sinEsta),
+    () => delMetodo(cliente.invoice_settings?.default_payment_method, sinEsta),
+    () => deLaFuente(cliente.default_source, cliente.id, sinEsta),
+  ]
+  for (const leer of jerarquia) {
+    const decide = await leer()
+    if (decide !== undefined) return decide
+  }
   return null
 }
 
@@ -114,8 +130,6 @@ export async function clienteDeStripeVivo(
   if (cliente === null || (cliente as Stripe.DeletedCustomer | undefined)?.deleted === true) return null
   return cliente as Stripe.Customer
 }
-
-const idDe = (valor: string | { id: string } | null | undefined): string | null => (typeof valor === 'string' ? valor : (valor?.id ?? null))
 
 /**
  * Lo que la respuesta, la pantalla final y `progress` dicen de una prueba SIN tarjeta (b2-r8 #9, b2-r9 #7), leído de Stripe ahora:

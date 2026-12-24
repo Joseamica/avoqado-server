@@ -219,10 +219,13 @@ export async function updateCategory(req: Request, res: Response, next: NextFunc
  *   archivados queda eliminada y deja de verse en el panel, la app y el MCP. Antes sólo se apagaba y el dueño la seguía viendo.
  * - Con productos o subcategorías vivas: como siempre, sólo se apaga (200). El panel rechaza ese caso con su porqué, pero las apps
  *   publicadas no leen el porqué y enseñarían «Error al eliminar» (Codex r1 #14): su contrato no cambia.
+ * - `?explain=true` (apps desde 2.25.86, hz:d5513640:D1): ésas sí lo leen, así que se les rechaza como al panel, con los pausados contados.
+ *   La lista de la app sólo trae los activos: contando ella, una categoría de puros pausados se apagaba sin decirlo.
  */
 export async function deleteCategory(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, categoryId } = req.params
+    const explica = req.query?.explain === 'true'
 
     const existing = await prisma.menuCategory.findFirst({
       where: { id: categoryId, venueId, deletedAt: null },
@@ -236,7 +239,7 @@ export async function deleteCategory(req: Request, res: Response, next: NextFunc
       prisma.product.count({ where: { categoryId, deletedAt: null } }),
       prisma.menuCategory.count({ where: { parentId: categoryId, deletedAt: null } }),
     ])
-    if (productosVivos > 0 || hijasVivas > 0) {
+    if (!explica && (productosVivos > 0 || hijasVivas > 0)) {
       // Comportamiento de siempre: sólo una activa se apaga; una ya apagada da 404 como antes.
       const apagada = await prisma.menuCategory.updateMany({
         where: { id: categoryId, venueId, active: true, deletedAt: null },
@@ -250,7 +253,7 @@ export async function deleteCategory(req: Request, res: Response, next: NextFunc
     // porqué y enseñaría «Error al eliminar»).
     const category = await deleteMenuCategory(venueId, categoryId).catch(async e => {
       const code = (e as { code?: string })?.code
-      if (code !== 'CATEGORY_HAS_PRODUCTS' && code !== 'CATEGORY_HAS_SUBCATEGORIES') throw e
+      if (explica || (code !== 'CATEGORY_HAS_PRODUCTS' && code !== 'CATEGORY_HAS_SUBCATEGORIES')) throw e
       const apagada = await prisma.menuCategory.updateMany({
         where: { id: categoryId, venueId, active: true, deletedAt: null },
         data: { active: false },

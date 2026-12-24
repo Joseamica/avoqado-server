@@ -352,13 +352,16 @@ export async function getOnboardingProgress(req: Request, res: Response, next: N
     let planQuote: ReturnType<typeof planQuoteDeHoy> | ReturnType<typeof planQuoteDeLaVersion> = planQuoteDeHoy(quote)
     try {
       const versionDelEditor = await versionQueCobra()
-      // A7: la `?liga=` de un plan OCULTO sólo viaja a la cotización (que la revisa y la firma en el comprobante); nunca al progreso.
+      // A7: la liga de un plan OCULTO sólo viaja a la cotización, que la revisa y la firma en el comprobante. Manda la `?liga=` de la
+      // petición (pudo abrir otra después); si no viene o no es una clave, la guardada con SU alta, que quizá empezó en otro aparato.
+      // Al progreso sólo entra la de su alta (`nuevoNegocio.ts`): ni la de la petición ni la cotización firmada se guardan.
+      const ligaGuardada = (progress.v2SetupData as Record<string, any> | null)?.hybrid?.ligaDelPlan
       if (versionDelEditor)
         planQuote = planQuoteDeLaVersion(
           versionDelEditor,
           // La liga de un Pro o Premium oculto de la v2 vale también con el interruptor apagado (decisión 8, prueba A7 de
           // `plan-offer.alta`): apagarla aquí quitaba lo de antes (Codex D2 código r1, corrección del plan r2 #3).
-          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga)),
+          cotizarOferta(versionDelEditor, organizationId, new Date(), ligaDeLaPeticion(req.query?.liga) ?? ligaDeLaPeticion(ligaGuardada)),
         )
     } catch (error) {
       logger.warn('onboarding progress: no se pudo leer la oferta de planes; planQuote sale como hoy', {
