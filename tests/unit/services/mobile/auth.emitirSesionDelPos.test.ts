@@ -113,4 +113,18 @@ describe('emitirSesionDelPos · la marca de almacén viaja en la sesión', () =>
 
     expect(r.staff.venues[0]).toMatchObject({ id: 'venue_1', operationalRole: 'CEDIS', salesEnabled: false })
   })
+
+  // hz:77a30fe8:D8: la lista trae también la suspendida, y la app se puede cambiar a ella: ahí tiene que ver «no vende».
+  it.each(['password', 'google'] as const)('🔴 %s: una sucursal suspendida llega como «no vende»', async metodo => {
+    const con = (id: string, status: string) => ({
+      ...staff.venues[0],
+      venueId: id,
+      venue: { ...VENUE, id, status, operationalRole: 'STORE', salesEnabled: true },
+    })
+    const dos = { ...staff, venues: [con('venue_1', 'ACTIVE'), con('venue_2', 'SUSPENDED')] } as typeof staff
+
+    const r = await emitirSesionDelPos(dos, metodo, undefined, undefined)
+
+    expect(Object.fromEntries(r.staff.venues.map(v => [v.id, v.salesEnabled]))).toEqual({ venue_1: true, venue_2: false })
+  })
 })
