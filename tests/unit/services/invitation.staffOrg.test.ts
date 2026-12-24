@@ -19,6 +19,9 @@ const mockStaffOrganizationCreate = jest.fn().mockResolvedValue({})
 jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
+    // Antes de la transacción se busca la contraseña por comprobar (hz:99e19f75:D13): es una persona nueva, no hay.
+    invitation: { findFirst: jest.fn().mockResolvedValue({ email: 'newuser@test.com' }) },
+    staff: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (cb: any) => {
       const tx = {
         // La sucursal de la invitación, retenida y aún de su organización (hz:f5c19a81:D1).

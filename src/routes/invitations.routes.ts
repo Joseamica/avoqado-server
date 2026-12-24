@@ -1,10 +1,33 @@
 import express from 'express'
+import rateLimit from 'express-rate-limit'
 import { validateRequest } from '../middlewares/validation'
 import { autenticacionOpcional } from '../middlewares/autenticacionOpcional.middleware'
 import * as invitationController from '../controllers/invitation.controller'
 import { InvitationTokenParamsSchema, AcceptInvitationSchema } from '../schemas/invitation.schema'
+import { ipDelCliente } from '../utils/clientIp'
 
 const router = express.Router()
+
+/**
+ * Aceptar es público y cada intento cuesta un hash: 20 rechazos por red cada 15 minutos (hz:99e19f75:D13). Las aceptaciones buenas
+ * no cuentan: un equipo entero acepta la suya desde el WiFi del negocio. Lo que cuida cada cuenta es su bloqueo a los 5 fallos.
+ */
+// ponytail: límite en memoria; vale mientras el SERVIDOR sea una sola instancia
+const limiteDeRechazos = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.NODE_ENV === 'production' ? 20 : 200,
+  skipSuccessfulRequests: true,
+  keyGenerator: req => ipDelCliente(req) || 'desconocida', // detrás de Cloudflare req.ip es el borde compartido
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({
+      success: false,
+      code: 'DEMASIADOS_INTENTOS',
+      message: 'Demasiados intentos desde esta red. Espera 15 minutos y vuelve a intentarlo.',
+    })
+  },
+})
 
 /**
  * @openapi
@@ -80,15 +103,27 @@ router.get('/:token', validateRequest(InvitationTokenParamsSchema), invitationCo
  *                 tokens: { type: object }
  *       400:
  *         description: Validation error
+ *       401:
+ *         description: Contraseña incorrecta, o la cuenta sólo se acepta con su sesión
+ *       403:
+ *         description: Cuenta bloqueada 60 minutos por 5 contraseñas malas (la misma cuenta que el inicio de sesión)
  *       404:
  *         description: Invitation not found or already used
  *       409:
  *         description: User already exists
  *       410:
  *         description: Invitation has expired
+ *       429:
+ *         description: "DEMASIADOS_INTENTOS: 20 rechazos en 15 minutos desde la misma red"
  */
 // `autenticacionOpcional`: la ruta sigue pública, pero si trae sesión se sabe de QUIÉN es. Una
 // cuenta existente sin contraseña sólo se acepta desde su propia sesión (robo de cuentas por invitación).
-router.post('/:token/accept', autenticacionOpcional, validateRequest(AcceptInvitationSchema), invitationController.acceptInvitation)
+router.post(
+  '/:token/accept',
+  limiteDeRechazos,
+  autenticacionOpcional,
+  validateRequest(AcceptInvitationSchema),
+  invitationController.acceptInvitation,
+)
 
 export default router
