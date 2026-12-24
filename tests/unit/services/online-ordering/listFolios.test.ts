@@ -393,6 +393,34 @@ describe('listFolios', () => {
   })
 })
 
+describe('Shake al salir (hz:a5bfc2b4:D1): quien pide `salidas` ve en «Por entregar» también al que espera su hora', () => {
+  it('🔴 la segunda página lleva el filtro completo Y el cursor; el que espera sin ser de una salida (tarjeta en línea) no entra', async () => {
+    await listFolios({ venueId: 'v1', salidas: true, section: 'toDeliver', cursor: `${NOW.toISOString()}_oo100`, now: NOW })
+    expect(listas().map(q => q.where)).toEqual([
+      {
+        venueId: 'v1',
+        requiresAcceptance: false,
+        status: { in: ['ACCEPTED', 'READY', 'AWAITING_ARRIVAL'] },
+        NOT: { status: 'AWAITING_ARRIVAL', salidaDeReservaId: null },
+        OR: [{ createdAt: { gt: NOW } }, { createdAt: NOW, id: { gt: 'oo100' } }],
+      },
+    ])
+  })
+
+  it('counts.enEspera dice cuántos de «Por entregar» esperan; sin `salidas` no viene y no se cuenta', async () => {
+    const DE: Record<string, number> = { PENDING_ACCEPTANCE: 1, AWAITING_ARRIVAL: 2 }
+    prismaMock.onlineOrder.count.mockImplementation((async (a: any) => DE[a.where.status] ?? 5) as any)
+    const cuentas = () => (prismaMock.onlineOrder.count.mock.calls as any[][]).map(c => c[0].where)
+    expect((await listFolios({ venueId: 'v1', now: NOW })).counts).toEqual({ toPay: 1, toDeliver: 5 })
+    expect(cuentas()).toHaveLength(2)
+
+    prismaMock.onlineOrder.count.mockClear()
+    expect((await listFolios({ venueId: 'v1', salidas: true, now: NOW })).counts).toEqual({ toPay: 1, toDeliver: 5, enEspera: 2 })
+    const [, porEntregar, esperan] = cuentas()
+    expect(esperan).toEqual({ ...porEntregar, status: 'AWAITING_ARRIVAL' })
+  })
+})
+
 describe('D661 (3B): lo que lee la caja — tarjetasPorAbrir, comandasPorImprimir y pollSeconds', () => {
   const apartado = (n: number, cargo: 'AUTHORIZED' | 'CAPTURING', o: { customerName?: string | null; total?: string } = {}) => ({
     orderId: `ord${n}`,

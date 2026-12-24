@@ -1,6 +1,7 @@
 import { Prisma, type OnlineOrderGuardado } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { AL_LLEGAR_CERRADOS_VISIBLES_MS } from '../constants'
+import { plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from '../salida/proyeccion'
 import type { PedidoGuardadoRequest } from './guardado.service'
 import { guardadoVivo, guardadoVivoWhere } from './vivo'
 
@@ -28,6 +29,8 @@ export interface GuardadoParaCaja {
   abrimos: string | null
   createdAt: string
   desenlace: null | 'VENCIDO' | 'CANCELADO'
+  /** Shake al salir (hz:a5bfc2b4:D1): sólo si se pidió para la salida de una clase que sigue en pie; la hora y la clase de HOY. */
+  salida?: SalidaALaVista
 }
 
 /**
@@ -91,7 +94,7 @@ export async function renglonesDeGuardados(
 
 export type FilaDeGuardado = Pick<
   OnlineOrderGuardado,
-  'id' | 'folio' | 'status' | 'total' | 'valeHasta' | 'abrimos' | 'createdAt' | 'request'
+  'id' | 'folio' | 'status' | 'total' | 'valeHasta' | 'abrimos' | 'createdAt' | 'request' | 'salidaDeReservaId'
 >
 export const GUARDADO_EN_LISTA_SELECT = {
   id: true,
@@ -102,6 +105,7 @@ export const GUARDADO_EN_LISTA_SELECT = {
   abrimos: true,
   createdAt: true,
   request: true,
+  salidaDeReservaId: true,
 } as const
 
 /** La página como la ve la caja, con el reloj de la respuesta. */
@@ -110,19 +114,25 @@ export async function guardadosParaCaja(venueId: string, filas: FilaDeGuardado[]
     venueId,
     filas.map(g => g.request),
   )
+  const salidas = await plazosDeSalida(
+    prisma,
+    filas.map(g => ({ id: g.id, venueId, salidaDeReservaId: g.salidaDeReservaId })),
+  )
   return filas.map((g, i) => {
     // `guardadosEnListaWhere` nunca trae un LLEGO; si llegara, que truene en vez de disfrazarlo de cancelado.
     if (g.status === 'LLEGO') throw new Error('Un pedido guardado que ya llegó no va en la lista de la caja')
+    const hoy = salidas.get(g.id)
     return {
       guardadoId: g.id,
       folio: g.folio,
       customerName: (g.request as unknown as PedidoGuardadoRequest).customer?.name ?? '',
       total: Number(new Prisma.Decimal(g.total).toFixed(2)),
       lines: renglones[i],
-      valeHasta: g.valeHasta.toISOString(),
+      valeHasta: (g.salidaDeReservaId ? valeHastaDeHoy(g, hoy, now) : g.valeHasta).toISOString(),
       abrimos: g.abrimos?.toISOString() ?? null,
       createdAt: g.createdAt.toISOString(),
       desenlace: g.status === 'GUARDADO' ? (guardadoVivo(g, now) ? null : 'VENCIDO') : 'CANCELADO',
+      ...(hoy ? { salida: salidaALaVista(hoy) } : {}),
     }
   })
 }

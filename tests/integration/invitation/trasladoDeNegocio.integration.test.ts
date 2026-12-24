@@ -342,10 +342,31 @@ describe.each(puertas)('la otra sucursal cambia a media aceptación «a todas» 
 
     const { aceptada, otro } = await aMediaAceptacion(puerta, inv, principal, () => prisma.venue.delete({ where: { id: secundaria } }))
 
-    expect(aceptada).toMatchObject({ status: 'fulfilled' })
+    if (aceptada.status === 'rejected') throw aceptada.reason
     expect(otro).toMatchObject({ status: 'fulfilled' })
     expect(await accesos(inv.email)).toEqual([principal])
   })
+})
+
+// hz:10fba840:D4 · Ya aceptada, Google relee la cuenta con sus sucursales en varias consultas: si una se borra entre dos de ellas, la
+// lectura tronaba con la persona ya dada de alta. El borrado pide la tabla entera, así cae SIEMPRE entre la ficha y su sucursal.
+it.each(['nueva', 'provisional'])('borran la otra sucursal mientras Google relee la cuenta %s: entra igual', async cuenta => {
+  const { principal, secundaria, invitar } = await escenario()
+  const email = correo()
+  if (cuenta === 'provisional') await prisma.staff.create({ data: { email, firstName: 'P', lastName: 'X', active: false } })
+  const inv = await invitar({ role: StaffRole.ADMIN, aTodas: true, email })
+
+  const { aceptada, otro } = await aMediaAceptacion('Google', inv, principal, () =>
+    prisma.$transaction(async tx => {
+      await tx.$executeRaw`LOCK TABLE "Venue" IN ACCESS EXCLUSIVE MODE`
+      await tx.venue.delete({ where: { id: secundaria } })
+    }),
+  )
+
+  if (aceptada.status === 'rejected') throw aceptada.reason
+  expect(otro).toMatchObject({ status: 'fulfilled' })
+  expect(aceptada.value).toMatchObject({ isNewUser: true, accessToken: expect.any(String) })
+  expect(await accesos(email)).toEqual([principal])
 })
 
 describe.each(puertas)('trasladan el negocio y aceptan su invitación a la vez (%s)', puerta => {

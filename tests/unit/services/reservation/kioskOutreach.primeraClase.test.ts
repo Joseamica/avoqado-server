@@ -133,6 +133,49 @@ describe('kioskOutreach · PACK_EXPIRING y la vigencia desde la primera clase (h
     expect(prismaMock.creditPackPurchase.findMany).not.toHaveBeenCalled()
   })
 
+  // hz:05efe1a4:D3: el asunto usa la palabra de lo que trae el paquete.
+  it.each([
+    ['puras clases', { productTypes: ['CLASS'] }, 'Te quedan pocas clases de Paquete'],
+    ['puras citas', { productTypes: ['APPOINTMENTS_SERVICE'] }, 'Te quedan pocos créditos de Paquete'],
+    ['clases y citas', { productTypes: ['CLASS', 'APPOINTMENTS_SERVICE'] }, 'Te quedan pocos créditos de Paquete'],
+    ['una fila de antes, sin los tipos', {}, 'Te quedan pocas clases de Paquete'],
+  ])('«te quedan pocas…» con %s', async (_que, extra, subject) => {
+    await barrer(fila('CREDITS_RUNNING_OUT', { packName: 'Paquete', ...extra }), [])
+
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ subject }))
+  })
+
+  it('el barrido guarda los tipos de lo que cuenta: ni el Ilimitado ni sus clases', async () => {
+    prismaMock.venue.findMany.mockResolvedValue([{ id: 'venue-1', slug: 'estudio' }] as any)
+    prismaMock.creditPackPurchase.findMany.mockResolvedValue([
+      {
+        id: 'compra-1',
+        customerId: 'cust-1',
+        expiresAt: null,
+        creditPack: { name: 'Paquete' },
+        itemBalances: [
+          { remainingQuantity: 99_999, unlimited: true, product: { type: 'CLASS' }, alsoCovers: [] },
+          {
+            remainingQuantity: 1,
+            unlimited: false,
+            product: { type: 'APPOINTMENTS_SERVICE' },
+            alsoCovers: [{ productId: 'x', product: { name: 'X', type: 'EVENT' } }],
+          },
+        ],
+      },
+    ] as any)
+
+    const { enqueueNightlyOutreach } = await import('@/services/reservation/kioskOutreach.service')
+    await enqueueNightlyOutreach({ now })
+
+    expect(prismaMock.kioskOutreachOutbox.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        event: 'CREDITS_RUNNING_OUT',
+        payload: expect.objectContaining({ remaining: 1, productTypes: ['APPOINTMENTS_SERVICE', 'EVENT'] }),
+      }),
+    })
+  })
+
   it('el consentimiento sigue ganando: con la baja la razón es la baja, no PACK_NOT_EXPIRING', async () => {
     const row = fila('PACK_EXPIRING', { packName: 'Paquete', purchaseId: 'compra-1' })
     row.customer.marketingConsent = false

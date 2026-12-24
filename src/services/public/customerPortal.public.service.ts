@@ -10,7 +10,7 @@
 
 import bcrypt from 'bcryptjs'
 import { formatInTimeZone } from 'date-fns-tz'
-import { CreditPurchaseStatus, OnlineOrderPaymentMode, Prisma } from '@prisma/client'
+import { CreditPurchaseStatus, OnlineOrderPaymentMode, OnlineOrderStatus, Prisma, type PaymentStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
@@ -22,7 +22,13 @@ import AppError, { BadRequestError, ConflictError, UnauthorizedError } from '@/e
 import { decryptGiftCardCode, formatGiftCardCode } from '@/services/giftCards/giftCardCode'
 import { esSobreDeSaldoAFavorSql } from '@/services/giftCards/giftCardLedger'
 import { revalidarSesionEnTx } from '@/services/giftCards/giftCardClaim.service'
+import { guardadoVivoWhere } from '@/services/online-ordering/alLlegar/vivo'
+import { OPEN_ONLINE_STATUSES } from '@/services/online-ordering/constants'
 import { fromActiveCursor, toActiveCursor } from '@/services/online-ordering/inbox.service'
+import { paraElla } from '@/services/online-ordering/salida/enEspera'
+import { estadoDeHoy, plazosDeSalida, salidaALaVista, type SalidaALaVista } from '@/services/online-ordering/salida/proyeccion'
+import { esperasDeSalida } from '@/services/online-ordering/salida/tocaPreparar'
+import { haciaAfuera } from '@/services/online-ordering/transitions.service'
 import {
   DEVOLUCIONES_PUBLICAS,
   PUBLIC_CARD_STATUS,
@@ -30,6 +36,7 @@ import {
   type DevolucionPublica,
   type PublicCardStatus,
 } from '@/services/online-ordering/card/estadoPublico'
+import { FOLIO_CERRADO } from '@/services/shared/cuentaCancelada'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { ACTOR_DE_LA_CORTESIA } from '@/services/shared/llaveDelDescuentoDeMesa'
 import { usosSeparadosDeLaClienta } from '@/services/shared/aplicacionDelDescuento'
@@ -313,7 +320,11 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
   const zona = (await seccion('zona del negocio', venueId, () => zonaDelNegocio(venueId))) ?? DEFAULT_TIMEZONE
   const saldoAFavor = await seccion('saldo a favor', venueId, () => miSaldoAFavor(venueId, customer.id, zona, ahora))
   const tarjetas = await seccion('tarjetas', venueId, () => listarMisTarjetas(venueId, customer.id, auth ?? { contactos: [] }, {}, zona))
+  // Shake al salir (hz:a5bfc2b4:D1): lo apuntado se lee ANTES que los pedidos. Si la caja toca «Ya llegó» entre las dos lecturas, sale en las
+  // dos (nunca en ninguna) y se queda en los pedidos: su cuenta acaba de nacer, así que va al principio de esta primera página.
+  const leidos = await seccion('apuntados', venueId, () => misApuntados(venueId, customer.id, ahora))
   const pedidos = await seccion('pedidos', venueId, () => listarMisPedidos(venueId, customer.id, {}))
+  const apuntados = leidos?.filter(g => !pedidos?.items.some(p => p.trackingToken === g.trackingToken)) ?? []
 
   return {
     customer,
@@ -330,6 +341,8 @@ export async function getCustomerPortal(venueId: string, customerId: string, aut
     saldoAFavor,
     tarjetas,
     pedidos,
+    // Sin nada apuntado, la respuesta de siempre.
+    ...(apuntados.length > 0 ? { apuntados } : {}),
     // R7': el aviso firmado que S7 puso en la sesión al entrar; los tokens anteriores no lo traen.
     otraFicha: auth?.otraFicha ?? null,
   }
@@ -434,6 +447,71 @@ const pesos = (d: Prisma.Decimal | number | string) => new Prisma.Decimal(d).toD
 
 // pedidos
 
+/** Shake al salir (hz:a5bfc2b4:D1): lo que pidió para la salida de una clase y todavía no es cuenta. */
+export interface MiApuntado {
+  trackingToken: string
+  folio: string
+  total: number
+  salida: SalidaALaVista
+}
+
+/**
+ * Los suyos que siguen en pie con la clase de HOY (`estadoDeHoy`), los que salen primero arriba, a lo más 20: dos lecturas en total. La
+ * hora no está en la fila, así que se ordenan aquí.
+ * ponytail: lee a lo más 50 vivos de UNA clienta; se pide uno por reserva y para clases a menos de 48 h, así que no los junta.
+ */
+async function misApuntados(venueId: string, customerId: string, ahora: Date): Promise<MiApuntado[]> {
+  const filas = await prisma.onlineOrderGuardado.findMany({
+    where: { ...guardadoVivoWhere(venueId, ahora), customerId, salidaDeReservaId: { not: null } },
+    select: {
+      id: true,
+      venueId: true,
+      status: true,
+      valeHasta: true,
+      salidaDeReservaId: true,
+      trackingToken: true,
+      folio: true,
+      total: true,
+    },
+    orderBy: [{ valeHasta: 'asc' }, { id: 'asc' }],
+    take: PAGINA_TOPE,
+  })
+  const plazos = await plazosDeSalida(prisma, filas)
+  return filas
+    .flatMap(g => {
+      const hoy = plazos.get(g.id)
+      return hoy && estadoDeHoy(g, hoy, ahora) === 'GUARDADO' ? [{ g, hoy }] : []
+    })
+    .sort((x, y) => x.hoy.salida.getTime() - y.hoy.salida.getTime())
+    .slice(0, PAGINA_POR_OMISION)
+    .map(({ g, hoy }) => ({ trackingToken: g.trackingToken, folio: g.folio, total: pesos(g.total), salida: salidaALaVista(hoy) }))
+}
+
+/**
+ * Sus cuentas: las de su ficha y, shake al salir (hz:a5bfc2b4:D1), las de lo que ELLA apuntó para una salida y nacieron sin ficha al llegar
+ * (`FICHA_INACTIVA`), mientras no sean de otra persona. La dueña es la primaria y, sin ella, `Order.customerId` (`beneficiarioDeLaVenta`): la
+ * TPV, al ligar, sólo escribe la primaria. `IS NULL` evita repetir las de su ficha. El `LATERAL … LIMIT 1` obliga a partir de sus guardados
+ * y buscar cada cuenta por su id, nunca a recorrer las que no tienen ficha. Sus guardados salen del índice parcial
+ * `OnlineOrderGuardado_customerId_salida_idx`: el `"salidaDeReservaId" IS NOT NULL` va literal para que Postgres lo pueda usar.
+ */
+const susCuentas = (venueId: string, customerId: string) => Prisma.sql`
+      SELECT o.id, o."orderNumber", o.total, o."paymentStatus"::text AS "paymentStatus"
+      FROM "Order" o
+      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+      UNION ALL
+      SELECT x.id, x."orderNumber", x.total, x."paymentStatus"
+      FROM "OnlineOrderGuardado" g
+      CROSS JOIN LATERAL (
+        SELECT o.id, o."orderNumber", o.total, o."paymentStatus"::text AS "paymentStatus"
+        FROM "Order" o
+        WHERE o.id = g."orderId" AND o."venueId" = ${venueId} AND o."customerId" IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM "OrderCustomer" oc WHERE oc."orderId" = o.id AND oc."isPrimary" AND oc."customerId" <> ${customerId}
+          )
+        LIMIT 1
+      ) x
+      WHERE g."venueId" = ${venueId} AND g.status = 'LLEGO' AND g."customerId" = ${customerId} AND g."salidaDeReservaId" IS NOT NULL`
+
 /**
  * Sus pedidos en línea. El cursor lo aporta `OnlineOrder` (`createdAt`, `id`). Manda la `Order` de la clienta: el `MATERIALIZED` y el
  * `LATERAL … LIMIT 1` obligan a partir de `Order(customerId)` y a buscar su `OnlineOrder` por `orderId` (único), así nunca se recorren
@@ -443,10 +521,7 @@ const pesos = (d: Prisma.Decimal | number | string) => new Prisma.Decimal(d).toD
  */
 export function sqlDePedidos(venueId: string, customerId: string, d: Despues, tamano: number): Prisma.Sql {
   return Prisma.sql`
-    WITH suyas AS MATERIALIZED (
-      SELECT o.id, o."orderNumber", o.total, o."paymentStatus"::text AS "paymentStatus"
-      FROM "Order" o
-      WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}
+    WITH suyas AS MATERIALIZED (${susCuentas(venueId, customerId)}
     )
     SELECT t.id, t."createdAt", t.status, t."trackingToken", s."orderNumber", s.total, s."paymentStatus"
     FROM suyas s
@@ -464,11 +539,11 @@ export function sqlDePedidos(venueId: string, customerId: string, d: Despues, ta
 export function sqlDeTotalDePedidos(venueId: string, customerId: string): Prisma.Sql {
   return Prisma.sql`
     SELECT count(*)::int AS total
-    FROM "Order" o
+    FROM (${susCuentas(venueId, customerId)}
+    ) s
     CROSS JOIN LATERAL (
-      SELECT 1 FROM "OnlineOrder" oo WHERE oo."orderId" = o.id AND oo."venueId" = ${venueId} LIMIT 1
-    ) t
-    WHERE o."customerId" = ${customerId} AND o."venueId" = ${venueId}`
+      SELECT 1 FROM "OnlineOrder" oo WHERE oo."orderId" = s.id AND oo."venueId" = ${venueId} LIMIT 1
+    ) t`
 }
 
 /** D661 (Ruling 55): la tarjeta de un pedido pagado en línea, como la ve la clienta (de `PUBLIC_CARD_STATUS`, el mismo del seguimiento). */
@@ -499,9 +574,16 @@ export interface MiPedido {
   refundRequestedAt?: string | null
   refundedAt?: string | null
   refund?: DevolucionPublica | null
+  /** Shake al salir (hz:a5bfc2b4:D1): como en el seguimiento, mientras el pedido no termina y sólo si la reserva es de esta ficha. */
+  salida?: SalidaALaVista
+  /** Ya está pagado y todavía no se prepara, como en el seguimiento: también si la reserva es de otra ficha. */
+  enEspera?: true
 }
 
-/** D661 (Ruling 55): lo del pago en línea de los pedidos de UNA página, en una sola lectura (sin N+1; la página ya está acotada). */
+/**
+ * D661 (Ruling 55): lo del pago en línea de los pedidos de UNA página y, si son para la salida de una clase, su reserva, en una sola lectura
+ * (sin N+1; la página ya está acotada).
+ */
 async function tarjetasDeLaPagina(venueId: string, ids: string[]) {
   if (ids.length === 0) return new Map<string, never>()
   const filas = await prisma.onlineOrder.findMany({
@@ -509,6 +591,9 @@ async function tarjetasDeLaPagina(venueId: string, ids: string[]) {
     take: ids.length,
     select: {
       id: true,
+      orderId: true,
+      salidaDeReservaId: true,
+      arrivedAt: true,
       paymentMode: true,
       notPickedUpAt: true,
       refundRequestedAt: true,
@@ -528,11 +613,11 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
       Array<{
         id: string
         createdAt: Date
-        status: string
+        status: OnlineOrderStatus
         trackingToken: string
         orderNumber: string
         total: Prisma.Decimal
-        paymentStatus: string
+        paymentStatus: PaymentStatus
       }>
     >(sqlDePedidos(venueId, customerId, d, tamano)),
     prisma.$queryRaw<Array<{ total: number }>>(sqlDeTotalDePedidos(venueId, customerId)),
@@ -542,13 +627,24 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
     venueId,
     pagina.map(f => f.id),
   )
+  // Sin ninguno de salida (los cerrados sin entregarse no cuentan), no se lee nada más.
+  const esperas = await esperasDeSalida(
+    prisma,
+    pagina.flatMap(f => {
+      const o = enLinea.get(f.id)
+      return o && !FOLIO_CERRADO.includes(f.status) ? [{ ...o, venueId }] : []
+    }),
+  )
+  const ahora = new Date()
   return {
     items: pagina.map(f => {
       const o = enLinea.get(f.id)
       const estado = o?.charge ? PUBLIC_CARD_STATUS[o.charge.status] : undefined
+      const espera = esperas.get(f.id)
+      const suyo = paraElla({ ...f, arrivedAt: o?.arrivedAt ?? null, refundedAt: o?.refundedAt ?? null }, espera, ahora)
       return {
         folio: f.orderNumber,
-        estado: f.status,
+        estado: haciaAfuera(suyo.estado),
         pagado: esVentaCerrada(f.paymentStatus),
         total: pesos(f.total),
         trackingToken: f.trackingToken,
@@ -557,8 +653,12 @@ export async function listarMisPedidos(venueId: string, customerId: string, pedi
         tarjeta: estado ? TARJETA_DE_MI_PEDIDO[estado] : null,
         notPickedUpAt: o?.notPickedUpAt?.toISOString() ?? null,
         refundRequestedAt: o?.refundRequestedAt?.toISOString() ?? null,
-        refundedAt: o?.refundedAt?.toISOString() ?? null,
+        refundedAt: suyo.refundedAt?.toISOString() ?? null,
         refund: devolucionPublica(o?.charge?.cardRefunds ?? []) ?? null,
+        ...(suyo.salida && OPEN_ONLINE_STATUSES.includes(suyo.estado) && espera?.hoy?.customerId === customerId
+          ? { salida: suyo.salida }
+          : {}),
+        ...(suyo.enEspera ? { enEspera: true } : {}),
       }
     }),
     total: cuenta?.total ?? 0,

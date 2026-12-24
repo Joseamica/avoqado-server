@@ -165,6 +165,8 @@ describe('Rappi 2b: cobrar un pedido con repartidor propio en efectivo', () => {
     expect(reparto(segundo)).toEqual(['205', '0', '0'])
     expect(otro.deliveryCashAllocation).toEqual({ saleCents: 20500, tipCents: 0, thirdPartyCents: 0 })
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus).toBe('PAID')
+    // El aviso se escribe después del cobro, sin esperarlo y a propósito (`avisarSobrepago`): se espera a que asiente.
+    for (let i = 0; i < 50 && !(await bitacora(orderId, 'SOBREPAGO_DETECTADO')); i++) await new Promise(r => setTimeout(r, 50))
     expect(await bitacora(orderId, 'SOBREPAGO_DETECTADO')).toBe(1)
   })
 
