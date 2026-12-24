@@ -1271,7 +1271,16 @@ async function transitionReservation(
     tx: Prisma.TransactionClient,
     updated: Pick<
       Prisma.ReservationGetPayload<object>,
-      'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus' | 'classTimeChangedAt'
+      | 'id'
+      | 'startsAt'
+      | 'depositStatus'
+      | 'depositProcessorRef'
+      | 'refundStatus'
+      | 'classTimeChangedAt'
+      | 'classSessionId'
+      | 'channel'
+      | 'createdById'
+      | 'confirmedAt'
     >,
   ) => Promise<void>,
   /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
