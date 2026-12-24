@@ -1745,6 +1745,11 @@ const OWN_BUDGET: Record<string, { options: string; reason: string }> = {
     reason:
       'hz:627e2d60:D8: takes NO Order lock; it is matched by name (`stripe.subscriptions.cancel` vs the `cancel` handler of online orders). Its only lock is its own advisory one per venue, held while Stripe answers (15 s per call)',
   },
+  'src/services/online-ordering/card/draft.service.ts#createCardOnlineDraft': {
+    options: 'TX_OPTIONS',
+    reason:
+      'hz:be9ff982:D1: takes NO Order lock (the draft has no Order yet); it is matched by name (`getSettings` of the online store vs the `getSettings` handler of the terminals panel). It locks its key, the admission and the store settings row; `TX_OPTIONS` is already 15 s / 5 s',
+  },
   'src/services/tpv/payment.tpv.service.ts#recordOrderPayment': {
     options: 'OPCIONES_DE_TRANSACCION_DEL_INTENTO',
     reason:
