@@ -52,6 +52,8 @@ const order = {
   taxAmount: 0,
   paidAmount: 7,
   covers: 8,
+  createdAt: new Date(1),
+  cobrosPorServicioQuitados: [],
   orderNumber: '1',
   customerName: null,
 }
@@ -208,7 +210,16 @@ describe('mobile money writers own the lock and transaction', () => {
     expect(tx.order.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ covers: 9 }) }))
   })
   it('merge uses fresh paidAmount/item count and synchronizes automatic charges before commit', async () => {
-    const source = { ...order, id: 'source', paidAmount: 0, items: [item], _count: { items: 2 }, orderDiscounts: [], serviceCharges: [] }
+    const source = {
+      ...order,
+      id: 'source',
+      paidAmount: 0,
+      items: [item],
+      _count: { items: 2 },
+      orderDiscounts: [],
+      serviceCharges: [],
+      cobrosPorServicioQuitados: [],
+    }
     prismaMock.order.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'source' ? source : { ...order, paidAmount: 1 }))
     tx.order.findFirst.mockImplementation(async ({ where }: any) => (where.id === 'source' ? source : order))
     const topologyOrders = [order, source].map(row => ({ ...row, tableId: null, createdAt: new Date('2026-10-01T00:00:00Z') }))

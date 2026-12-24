@@ -26,6 +26,7 @@ import prisma from '@/utils/prismaClient'
 import { getBusinessCategory } from '@/utils/businessCategory'
 import { SECTOR_ROLE_DEFAULTS } from '@/utils/roleDisplay'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Default display names for each role (Spanish)
@@ -215,6 +216,7 @@ export async function updateVenueRoleConfigs(venueId: string, configs: RoleConfi
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ROLE_CONFIGS_UPDATED',
     entity: 'VenueRoleConfig',
@@ -328,6 +330,7 @@ export async function resetRoleConfig(venueId: string, role: StaffRole): Promise
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ROLE_CONFIG_RESET',
     entity: 'VenueRoleConfig',
@@ -348,6 +351,7 @@ export async function resetAllRoleConfigs(venueId: string): Promise<void> {
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ALL_ROLE_CONFIGS_RESET',
     entity: 'VenueRoleConfig',

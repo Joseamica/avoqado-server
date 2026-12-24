@@ -9,6 +9,7 @@ import { utcTs } from '@/utils/sqlDates'
 import { escaparLike, plegarTexto, TABLA_DE_PLEGADO_SQL } from '../shared/customerSearch'
 import { andAll } from './listSummary.shared'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 type Estrellas = 1 | 2 | 3 | 4 | 5
 
@@ -162,6 +163,7 @@ export async function deleteReview(venueId: string, reviewId: string): Promise<v
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: review.venueId,
     action: 'REVIEW_DELETED',
     entity: 'Review',

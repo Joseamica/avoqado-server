@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { prismaMock } from '../../../__helpers__/setup'
-import { getGlobalMovements } from '@/services/dashboard/productInventory.service'
+import { getGlobalMovements, getInventoryMovements } from '@/services/dashboard/productInventory.service'
 import { GetGlobalMovementsQuerySchema } from '@/schemas/dashboard/inventory.schema'
 
 /**
@@ -63,6 +63,21 @@ describe('getGlobalMovements — el historial no puede mentir', () => {
     prismaMock.rawMaterialMovement.findMany.mockResolvedValue([rawMovement({ createdBy: 'staff-ajeno' })] as any)
     const { data } = await getGlobalMovements(venueId, { page: 1, limit: 50 })
     expect(data.map((r: any) => r.staffName)).toEqual(['Ana Ruiz', null])
+  })
+
+  it('los movimientos de UN producto también lo dicen, sin quitar createdBy (hz:a71fa74a:D6)', async () => {
+    prismaMock.product.findFirst.mockResolvedValue({ id: 'p1', name: 'Cerveza', inventory: { id: 'inv-1' } } as any)
+    prismaMock.inventoryMovement.findMany.mockResolvedValue([
+      productMovement(),
+      productMovement({ id: 'mov-prod-2', createdBy: 'staff-ajeno' }),
+      productMovement({ id: 'mov-prod-3', createdBy: null }),
+    ] as any)
+    const filas = await getInventoryMovements(venueId, 'p1')
+    expect(filas.map(f => [f.createdBy, f.staffName])).toEqual([
+      ['staff-1', 'Ana Ruiz'],
+      ['staff-ajeno', null],
+      [null, null],
+    ])
   })
 
   it('devuelve el total REAL, no un número inventado', async () => {

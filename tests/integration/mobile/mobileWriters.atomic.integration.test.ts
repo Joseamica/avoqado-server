@@ -3024,7 +3024,9 @@ describe('the sync reducer classifies the locked writers as before', () => {
       }
     })
 
-    it('una fila que puso la regla de comensales (automática) no cuenta: el reenvío sigue en revisión, sin escribir nada', async () => {
+    // hz:bbceb700:D9: sin red, el MESERO sube los comensales y además lo agrega a mano. Al subir, la regla ya lo puso: lo que pidió ya es
+    // cierto. Antes caía en «Acciones rechazadas» con la cuenta bien.
+    it('🔴 si ya lo puso la regla de comensales, el toque a mano cuenta como hecho, sin escribir nada', async () => {
       const o = await newOrder()
       await prisma.orderServiceCharge.create({
         data: {
@@ -3038,11 +3040,13 @@ describe('the sync reducer classifies the locked writers as before', () => {
         },
       })
       const antes = await filas(o.id)
+      const cuentaAntes = await cuenta(o.id)
 
       const { id, acks } = await reenvio(o.id)
 
-      expect(acks).toEqual([expect.objectContaining({ id, status: 'REJECTED', message: 'Ese cobro ya está aplicado a la cuenta' })])
+      expect(acks).toEqual([{ id, status: 'ACKED', result: { orderId: o.id, version: cuentaAntes.version } }])
       expect(await filas(o.id)).toEqual(antes)
+      expect(await cuenta(o.id)).toEqual(cuentaAntes)
     })
   })
 

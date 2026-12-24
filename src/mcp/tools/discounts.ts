@@ -191,6 +191,7 @@ export function registerDiscountTools(server: McpServer, scope: McpScope) {
             ...(automatic !== undefined ? { isAutomatic: automatic } : {}),
           },
           membership?.id,
+          scope.staffId,
         )
         await auditMcpWrite(scope, {
           action: 'DISCOUNT_CREATED',

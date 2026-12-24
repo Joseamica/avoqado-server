@@ -2404,7 +2404,7 @@ describe('Task7 complete native split receipts', () => {
   })
   test.each(actions)('Task7 %s preserves all line JSON/modifiers and exact private child fields plus automatic charges', async action => {
     const f = await splitFixture(action)
-    await automaticCharges(f)
+    if (action === 'splitOrder') await automaticCharges(f) // por puesto, con un cobro puesto se rechaza (hz:bbceb700:D9)
     const before = await snapshot(f)
     const first = await callHttp(f.input, 'post', path(f.input), body(f.input))
     expect(first.status).toBe(200)
@@ -2431,7 +2431,7 @@ describe('Task7 complete native split receipts', () => {
         customerId: null,
       })
       expect(child.customerName).toBe(action === 'splitOrder' ? null : `Asiento ${after.items.find(x => x.orderId === child.id)!.seat}`)
-      // T-S (hz:cf2c4372:D4): separar parte cada cargo automático por producto y la cuenta nueva lleva su parte; por asiento, todavía no.
+      // T-S (hz:cf2c4372:D4): separar parte cada cargo automático por producto y la cuenta nueva lleva su parte.
       const suyos = after.charges.filter(x => x.orderId === child.id).reduce((s, x) => s + Number(x.amount), 0)
       expect(Number(child.serviceChargeAmount)).toBeCloseTo(action === 'splitOrder' ? suyos : 0, 2)
       if (action === 'splitOrder') expect(suyos).toBeGreaterThan(0)
@@ -2460,9 +2460,7 @@ describe('Task7 complete native split receipts', () => {
         expect(partes.reduce((s, x) => s + Math.round(Number(x.amount) * 100), 0)).toBe(Math.round(Number(original.amount) * 100))
       }
     } else {
-      expect(after.charges.map(x => [x.id, x.orderId, x.type, Number(x.amount)])).toEqual(
-        before.charges.map(x => [x.id, f.order.id, x.type, x.type === 'PERCENTAGE' ? 6 : 7]),
-      )
+      expect(after.charges).toEqual([])
     }
     expect(refs.some(x => x.kind === 'OrderServiceCharge')).toBe(false)
     const saved = (await stored(f.input))!.resultJson
@@ -2511,7 +2509,7 @@ describe('Task7 complete native split receipts', () => {
     'Task7 %s ACK fault after every child write restores items/promotions/charges and removes all children',
     async action => {
       const f = await splitFixture(action, true)
-      await automaticCharges(f)
+      if (action === 'splitOrder') await automaticCharges(f) // por puesto, con un cobro puesto se rechaza (hz:bbceb700:D9)
       const observedIds: string[] = []
       await assertReceiptRollback(
         f.input,
@@ -2524,10 +2522,10 @@ describe('Task7 complete native split receipts', () => {
           observedIds.push(...children.map(x => x.id))
           for (const child of children) expect(inside.items.some(x => x.orderId === child.id)).toBe(true)
           for (const id of f.itemIds) expect(inside.items.find(x => x.id === id)!.orderId).not.toBe(f.order.id)
-          // T-S (hz:cf2c4372:D4): separar deja cada cargo en dos partes de su mismo tipo; por asiento, el % se recalcula como antes.
+          // T-S (hz:cf2c4372:D4): separar deja cada cargo en dos partes de su mismo tipo.
           if (action === 'splitOrder')
             expect(inside.charges.map(x => x.type).sort()).toEqual(['FIXED_AMOUNT', 'FIXED_AMOUNT', 'PERCENTAGE', 'PERCENTAGE'])
-          else expect(Number(inside.charges.find(x => x.type === 'PERCENTAGE')!.amount)).toBe(4)
+          else expect(inside.charges).toEqual([])
         },
       )
       expect(observedIds.length).toBe(action === 'splitOrder' ? 1 : 2)
@@ -2679,7 +2677,7 @@ describe('Task7 complete native split receipts', () => {
   })
   test.each(actions)('Task7 %s real controller response over 1MiB rolls back all children and fences only rejection', async action => {
     const f = await splitFixture(action, true)
-    await automaticCharges(f)
+    if (action === 'splitOrder') await automaticCharges(f) // por puesto, con un cobro puesto se rechaza (hz:bbceb700:D9)
     await prisma.order.update({ where: { id: f.order.id }, data: { orderNumber: 'é'.repeat(524289) } })
     const before = await snapshot(f),
       service = await import('@/services/mobile/http-operation.mobile.service'),
@@ -4427,7 +4425,15 @@ describe('Task5 receipt coverage', () => {
     await prisma.serviceCharge.updateMany({ where: { venueId, autoApplyMinCovers: { not: null } }, data: { active: false } })
     const f = await detailsFixture('updateOrderDetails')
     const rule = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Task5 automatic', type: 'FIXED_AMOUNT', value: 10, taxable: false, autoApplyMinCovers: 8 },
+      data: {
+        venueId,
+        name: 'Task5 automatic',
+        type: 'FIXED_AMOUNT',
+        value: 10,
+        taxable: false,
+        autoApplyMinCovers: 8,
+        updatedAt: new Date(0),
+      },
     })
     const manual = await prisma.orderServiceCharge.create({
       data: {
@@ -4593,7 +4599,15 @@ describe('Task5 receipt coverage', () => {
   test('Task5 threshold captures changed surviving automatic percentage plus manual and actual created ID', async () => {
     const f = await coversFixture()
     const rule = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Surviving percentage', type: 'PERCENTAGE', value: 5, taxable: false, autoApplyMinCovers: 1 },
+      data: {
+        venueId,
+        name: 'Surviving percentage',
+        type: 'PERCENTAGE',
+        value: 5,
+        taxable: false,
+        autoApplyMinCovers: 1,
+        updatedAt: new Date(0),
+      },
     })
     const survivor = await prisma.orderServiceCharge.create({
       data: {
@@ -4829,10 +4843,26 @@ async function task8MergeRollbackSeed(sourceId: string, targetId: string, target
   await prisma.order.update({ where: { id: targetId }, data: { covers: 2, tableId: targetTableId } })
   await prisma.table.update({ where: { id: targetTableId }, data: { currentOrderId: targetId, status: 'OCCUPIED' } })
   const survivorRule = await prisma.serviceCharge.create({
-    data: { venueId, name: `Task8 survivor ${randomUUID()}`, type: 'PERCENTAGE', value: 5, taxable: false, autoApplyMinCovers: 1 },
+    data: {
+      venueId,
+      name: `Task8 survivor ${randomUUID()}`,
+      type: 'PERCENTAGE',
+      value: 5,
+      taxable: false,
+      autoApplyMinCovers: 1,
+      updatedAt: new Date(0),
+    },
   })
   const removedRule = await prisma.serviceCharge.create({
-    data: { venueId, name: `Task8 obsolete ${randomUUID()}`, type: 'FIXED_AMOUNT', value: 11, taxable: false, autoApplyMinCovers: 2 },
+    data: {
+      venueId,
+      name: `Task8 obsolete ${randomUUID()}`,
+      type: 'FIXED_AMOUNT',
+      value: 11,
+      taxable: false,
+      autoApplyMinCovers: 2,
+      updatedAt: new Date(0),
+    },
   })
   const { syncAutomaticServiceCharges } = await import('@/services/mobile/service-charge.mobile.service')
   await syncAutomaticServiceCharges(venueId, sourceId)
@@ -4849,6 +4879,7 @@ async function task8MergeRollbackSeed(sourceId: string, targetId: string, target
       value: 7,
       taxable: false,
       autoApplyMinCovers: 1,
+      updatedAt: new Date(0),
     },
   })
   return { promotionId: sold.orderPromotionId, survivorRule, removedRule, createdRule }

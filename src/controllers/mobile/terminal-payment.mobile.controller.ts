@@ -268,7 +268,9 @@ export async function sendTerminalPayment(req: Request, res: Response) {
         error.code === 'RAPPI_CASH_ORDER_CASH_ONLY' ||
         error.code === 'ONLINE_ORDER_PAID_BY_CARD' ||
         // hz:ddfcd1d0:D5 (Codex r11 #1): la sucursal apagó sus ventas; antes salía como 500 y el POS consultaba un cobro que no existe.
-        error.code === 'VENUE_SALES_DISABLED')
+        error.code === 'VENUE_SALES_DISABLED' ||
+        // hz:77a30fe8:D2: la sucursal está suspendida.
+        error.code === 'VENUE_NOT_OPERATIONAL')
     ) {
       return res.status(error.statusCode).json({
         success: false,

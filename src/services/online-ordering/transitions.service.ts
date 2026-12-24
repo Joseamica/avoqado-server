@@ -195,6 +195,8 @@ export interface CasArgs {
    * ya se pagó no mueve la hora del primero).
    */
   toquePersona?: true
+  /** hz:00e03653:D9: quién rechazó; firma en la Bitácora los canjes que regresan. Sin él (venció, canceló la clienta) es del sistema. */
+  staffId?: string | null
   /** Shake al salir (hz:a5bfc2b4:D1): «prepararlo ya»: un pagado de salida se suelta sin esperar su hora. */
   yaMismo?: true
 }
@@ -355,7 +357,12 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
   // S9 (P2-5): la cuenta es de folio, así que sus beneficios regresan y su fila se queda como cortesía. También con R44 (vence sin
   // cancelar su cuenta, decisión 15): la clienta no espera a que alguien la anule para recuperar su premio.
   const canjes = rule.cancels
-    ? await devolverCanjesDeVentaAnuladaEnTx(tx, { venueId: a.venueId, orderId: a.orderId, camino: `pedidoEnLinea:${a.kind}` })
+    ? await devolverCanjesDeVentaAnuladaEnTx(tx, {
+        venueId: a.venueId,
+        orderId: a.orderId,
+        staffId: a.staffId,
+        camino: `pedidoEnLinea:${a.kind}`,
+      })
     : null
   const orderData: Prisma.OrderUncheckedUpdateManyInput = {
     status: rule.order.to,
@@ -695,6 +702,8 @@ export async function rejectOnlineOrder(i: {
   autorizacion?: AutorizacionAtada
 }): Promise<TransitionResult> {
   const porFalloDeCobro = i.porFalloDeCobro === true && i.reason === 'PAYMENT_FAILED' && !!i.afterCas
+  // Si falló la tarjeta, lo rechazó el cobro y no quien tocó «Aceptar».
+  const staffId = i.reason === 'PAYMENT_FAILED' ? null : i.staffId
   // Permisos 4e-1 (hz:1c2e2347:D7): con el PIN, se gasta (con su bitácora) en la MISMA transacción del rechazo, antes de lo que escriba el
   // cargo; lo que éste devuelve sigue llegando igual a `alConfirmar`.
   const conPin = i.autorizacion?.requerido === true
@@ -714,6 +723,7 @@ export async function rejectOnlineOrder(i: {
       ...(porFalloDeCobro ? { porFalloDeCobro: true as const } : {}),
       onlineData: now => ({ rejectedAt: now, rejectReason: i.reason, rejectNote: i.note ?? null }),
       toquePersona: i.porPersona,
+      staffId,
     },
     afterCas,
     i.alConfirmar,
@@ -733,7 +743,7 @@ export async function rejectOnlineOrder(i: {
   void notifyOrderEvent(i.orderId, 'REJECTED')
   if (!conPin)
     void logAction({
-      staffId: i.staffId,
+      staffId,
       venueId: i.venueId,
       action: 'ONLINE_ORDER_REJECTED',
       entity: 'OnlineOrder',

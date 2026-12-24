@@ -387,7 +387,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/mover-o-unir-cuentas": {
-      "sha256": "865a5af7731fa19e8239218893d0a1154a71d451d27ac5d1e3a759219a4aba65",
+      "sha256": "074887b31d94f22d33996b6d0b59da746e8ee37979e856249434eea0aa77542a",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -404,7 +404,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "1ad0f7a4bdab43cb9c36f0b2a9430a2cee72f0d258dc556f443df63249ec882a",
+      "sha256": "7d9df0d933fbec386752189d1950f97c0f62d270ec592103628276d44fa62e63",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1156,6 +1156,14 @@
         "menu:create"
       ]
     },
+    "dashboard/mesas/crear-cobro-por-servicio": {
+      "sha256": "0108ee46a903a9e9301d6d7fd0583f0e9737040fe5830dc3e92f883c355e027f",
+      "requiredPermissions": [
+        "service-charges:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "dashboard/pagos/enviar-recibo-por-correo": {
       "sha256": "4943e70904d699bded6cda19ca3fa201d542b86d82eac6ad081e9e217d151e4f",
       "requiredPermissions": [
@@ -1412,7 +1420,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
-      "sha256": "80208c49577b1e9299aafc1c06282a1f9b4b0aa51e9187d3ecc49ccefded4e2b",
+      "sha256": "b0e496eee3654b3dae44fcb6eef78ee8e351966a6bb7813375b97d496f0f703f",
       "requiredPermissions": [
         "venues:manage"
       ]
@@ -1663,7 +1671,7 @@
       ]
     },
     "tpv/mensajes/leer-mensajes": {
-      "sha256": "213d1e0eedf3f714051057747fd199550ff54c676aa145ccf5d83e952ab6f325",
+      "sha256": "7fac6b84a97fdb43e93cab9bcb4942fee6070fbeea986acd7f245e6a039a6e24",
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
@@ -1698,7 +1706,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "d416adbd0e0c8cc47d2c718f49ef4ea29c95c79c7029067738d5eaaf7e693d93",
+      "sha256": "482bf7a90e8d16036cd1f0d62c299ec26ccc141be56aa67f525fef80936e6c55",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1706,7 +1714,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/fusionar-cuentas": {
-      "sha256": "2daff24da19685d0220e8dd100fd5509f9dfa96cb67444da50dd12937aad77e9",
+      "sha256": "6327ed0d3faadf6a600667fc2d0fc0b987f399f3853244d9ddaef62821e5f900",
       "requiredPermissions": [
         "orders:merge"
       ],
@@ -1730,7 +1738,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/separar-cuenta": {
-      "sha256": "29e462b93b0643161c790b559948c0e87e8b8a04ef1b67e2988742a2cc2785f4",
+      "sha256": "4f4a038e28d9029eeef20b2d61589b57a1eba247e8b378e331370203da267172",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2182,7 +2190,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/mover-o-unir-cuentas": {
-      "sha256": "5cdf098eb6a99f56fdb159bb215a7ab1ee677807a16def788ab66f565489f354",
+      "sha256": "08288657185e6d1bc8deca8f8a55804908aaf9637f54631bee6242c6bf02276d",
       "requiredPermissions": [
         "tables:read"
       ],
@@ -2199,7 +2207,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "42b97aa30eade4ee5872c83cd4cf5a894342fd3c12e9e7e2694249457fcd1b3e",
+      "sha256": "b2a7b5781967113dc16b047d17bdb3db2e9c439a0e170ffd77b1dfbebe58edf8",
       "requiredPermissions": [
         "orders:update"
       ],

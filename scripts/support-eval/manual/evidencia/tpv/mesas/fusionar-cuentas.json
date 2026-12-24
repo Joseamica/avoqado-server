@@ -112,9 +112,9 @@
       "linea": 966
     },
     {
-      "ruta": "Problema: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "ruta": "Problema: el SERVIDOR nunca lo manda como «automático», así la app siempre deja quitarlo",
       "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
-      "linea": 29
+      "linea": 36
     },
     {
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MergeOrdersSheet.kt",

@@ -786,10 +786,16 @@ export function runAutoReorderForVenue(
   prefetchedConfig?: AutoReorderConfig,
   deps?: Partial<AutoReorderDeps>,
   source?: 'manual' | 'nightly',
+  // Quien tocó «Ejecutar ahora». Los cobros y la noche no la mandan: el reorden que disparan es del sistema, no de la cajera. Si su
+  // corrida se junta con otra que ya esperaba, firma la que esperaba.
+  staffId?: string,
 ): Promise<AutoReorderRunResult> {
   if (source) {
     // Let other callers use the venue queue during the longer wait for a purchase to finish.
-    return retryWhileReorderBusy(() => runAutoReorderForVenue(venueId, prefetchedConfig, deps), source === 'nightly' ? 60_000 : 3_000)
+    return retryWhileReorderBusy(
+      () => runAutoReorderForVenue(venueId, prefetchedConfig, deps, undefined, staffId),
+      source === 'nightly' ? 60_000 : 3_000,
+    )
   }
   let fila = corridasPorSucursal.get(venueId)
   if (!fila) {
@@ -804,7 +810,7 @@ export function runAutoReorderForVenue(
   const turno = new Promise<void>(r => (soltarTurno = r))
   const corrida = f.cola.then(() => {
     f.esperando = null // ya empezó: la siguiente llamada forma otra que espere a ésta
-    return correrReordenDeLaSucursal(venueId, prefetchedConfig, deps, soltarTurno)
+    return correrReordenDeLaSucursal(venueId, prefetchedConfig, deps, soltarTurno, staffId)
   })
   corrida.then(soltarTurno, soltarTurno)
   f.esperando = corrida
@@ -824,6 +830,7 @@ export async function correrReordenDeLaSucursal(
   prefetchedConfig?: AutoReorderConfig,
   deps?: Partial<AutoReorderDeps>,
   alTerminarDeCrear?: () => void,
+  staffId?: string,
 ): Promise<AutoReorderRunResult> {
   const d: AutoReorderDeps = {
     getReorderSuggestions,
@@ -938,12 +945,13 @@ export async function correrReordenDeLaSucursal(
   if ('apagado' in corrida) return { ...ZERO_RESULT, reason: 'disabled' }
   const { result, finalIds, creadas } = corrida
   if (!creadas) {
-    await logAction({ venueId, action: 'AUTO_REORDER_RUN', entity: 'PurchaseOrder', data: { ...result, ordersCreated: 0 } })
+    await logAction({ staffId, venueId, action: 'AUTO_REORDER_RUN', entity: 'PurchaseOrder', data: { ...result, ordersCreated: 0 } })
     return result
   }
   result.ordersCreated = creadas.ordersCreated
   result.itemsOrdered = finalIds.length
   logAction({
+    staffId,
     venueId,
     action: 'AUTO_REORDER_PO_CREATED',
     entity: 'PurchaseOrder',
@@ -952,6 +960,7 @@ export async function correrReordenDeLaSucursal(
 
   // 9. Audit
   await logAction({
+    staffId,
     venueId,
     action: 'AUTO_REORDER_RUN',
     entity: 'PurchaseOrder',

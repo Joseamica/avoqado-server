@@ -20,6 +20,7 @@ import { validateRate, getPeriodDateRange, decimalToNumber, getVenueTimezone, Co
 import { logAction } from '../activity-log.service'
 import { getStaffSalesGoalPolicy } from './sales-goal.service'
 import { getVenueMonthlyGoalPolicy } from './goal-resolution.service'
+import { getContext } from '@/observability/executionContext'
 
 // ============================================
 // Type Definitions
@@ -199,6 +200,7 @@ export async function createCommissionTier(configId: string, venueId: string, da
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_TIER_CREATED',
     entity: 'CommissionTier',
@@ -279,6 +281,7 @@ export async function createTiersBatch(configId: string, venueId: string, tiers:
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_TIERS_BATCH_CREATED',
     entity: 'CommissionTier',
@@ -358,6 +361,7 @@ export async function updateCommissionTier(tierId: string, venueId: string, data
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_TIER_UPDATED',
     entity: 'CommissionTier',
@@ -398,6 +402,7 @@ export async function deactivateTier(tierId: string, venueId: string): Promise<v
   logger.info('Commission tier deactivated', { tierId, venueId })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_TIER_DEACTIVATED',
     entity: 'CommissionTier',
@@ -430,6 +435,7 @@ export async function deleteTier(tierId: string, venueId: string): Promise<void>
   logger.info('Commission tier deleted', { tierId, venueId })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_TIER_DELETED',
     entity: 'CommissionTier',

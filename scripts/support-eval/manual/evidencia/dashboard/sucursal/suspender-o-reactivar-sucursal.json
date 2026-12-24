@@ -146,6 +146,71 @@
       "ruta": "Problema: suspendida por el administrador, sin botón",
       "archivo": "src/dashboard.tsx",
       "linea": 346
+    },
+    {
+      "ruta": "Antes: el personal no puede entrar a la terminal con la sucursal suspendida",
+      "archivo": "avoqado-server/src/services/tpv/auth.tpv.service.ts",
+      "linea": 88
+    },
+    {
+      "ruta": "Problema: la terminal se entera sola, con su latido",
+      "archivo": "avoqado-server/src/controllers/tpv/heartbeat.tpv.controller.ts",
+      "linea": 268
+    },
+    {
+      "ruta": "Problema: lo que dice la terminal con la sucursal suspendida",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/permissions/presentation/PermisoDeCobrar.kt",
+      "linea": 27
+    },
+    {
+      "ruta": "Problema: el cobro que manda la tablet no sale",
+      "archivo": "avoqado-server/src/services/terminal-payment.service.ts",
+      "linea": 1958
+    },
+    {
+      "ruta": "Problema: al reactivar la terminal vuelve sola",
+      "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/core/data/repository/HeartbeatRepository.kt",
+      "linea": 176
+    },
+    {
+      "ruta": "Tablet: sale sola a «Iniciar sesión» con el motivo",
+      "archivo": "avoqado-server/src/services/mobile/auth.mobile.service.ts",
+      "linea": 905
+    },
+    {
+      "ruta": "Tablet: el aviso «Se cerró la sesión» y la venta guardada",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
+      "linea": 581
+    },
+    {
+      "ruta": "Tablet: dónde queda la venta sin cobrar y el cobro en curso",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
+      "linea": 1171
+    },
+    {
+      "ruta": "Tablet: el efectivo de una mesa que no quedó registrado al salir la sesión",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3346
+    },
+    {
+      "ruta": "Tablet: Cobrar y Mesas no venden en la suspendida",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
+      "linea": 1659
+    },
+    {
+      "ruta": "Tablet: no deja cambiar de sucursal con operaciones pendientes",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
+      "linea": 363
+    },
+    {
+      "ruta": "Tablet: cerrar sesiones desde el panel de la organización",
+      "archivo": "src/pages/Organization/components/OrgTerminalDrawer.tsx",
+      "linea": 263
+    },
+    {
+      "ruta": "Tablet: un cambio que cobra una diferencia no sale",
+      "archivo": "avoqado-server/src/services/exchanges/exchangeTx.ts",
+      "linea": 179
     }
   ],
   "aparato": {

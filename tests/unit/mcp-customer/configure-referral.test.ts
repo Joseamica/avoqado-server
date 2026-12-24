@@ -85,7 +85,7 @@ describe('configure_referral — happy paths', () => {
 
     const out = parse(await call({ venueId: 'v1', rewardCouponExpiryDays: 60, confirm: true }))
 
-    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: { rewardCouponExpiryDays: 60 }, tiers: undefined })
+    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: { rewardCouponExpiryDays: 60 }, tiers: undefined, staffId: 's1' })
     expect(mockActivate).not.toHaveBeenCalled()
     expect(mockAudit).toHaveBeenCalledTimes(1)
     expect(mockAudit.mock.calls[0][1]).toMatchObject({
@@ -104,7 +104,7 @@ describe('configure_referral — happy paths', () => {
     const tiers = [{ tierLevel: 1 as const, rewardType: ReferralRewardType.PERCENT_COUPON, rewardPercent: 15 }]
     await call({ venueId: 'v1', tiers, confirm: true })
 
-    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: {}, tiers })
+    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: {}, tiers, staffId: 's1' })
   })
 
   it('rejects an empty edit (no scalar fields, no tiers) without calling the service', async () => {
@@ -288,7 +288,7 @@ describe('configure_referral — confirm-gate (high-impact economics writes)', (
 
     const out = parse(await call({ venueId: 'v1', newCustomerDiscountPercent: 5, confirm: true }))
 
-    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: { newCustomerDiscountPercent: 5 }, tiers: undefined })
+    expect(mockUpdate).toHaveBeenCalledWith({ venueId: 'v1', patch: { newCustomerDiscountPercent: 5 }, tiers: undefined, staffId: 's1' })
     expect(mockAudit).toHaveBeenCalledTimes(1)
     expect(out).toMatchObject({ ok: true })
   })

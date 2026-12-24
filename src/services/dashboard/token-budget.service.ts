@@ -18,6 +18,7 @@ import { Prisma, TokenQueryType, TokenPurchaseType, TokenPurchaseStatus } from '
 import Stripe from 'stripe'
 import { logAction } from './activity-log.service'
 import { NotFoundError } from '@/errors/AppError'
+import { getContext } from '@/observability/executionContext'
 
 // Re-export enum for convenience
 export { TokenQueryType }
@@ -695,6 +696,7 @@ class TokenBudgetService {
     })
 
     logAction({
+      staffId: getContext()?.userId,
       venueId,
       action: 'AUTO_RECHARGE_SETTINGS_UPDATED',
       entity: 'ChatbotTokenBudget',

@@ -254,6 +254,13 @@ describe('IVA por cobro: importes persistidos, B2, cargos y sellos', () => {
     })
   })
 
+  it('🔴 hz:28d26371:D1 · cargo gravable con mezcla: va al 16 % como en la factura, y su devolución total lo revierte exacto', () => {
+    const o = order([item('a', 116), item('b', 100, 0)], { serviceCharges: [{ amount: new Prisma.Decimal(23.2), taxable: true }] })
+    expect(split(239.2, o)).toEqual({ base: 22000, iva: 1920 })
+    const { lines } = buildRefundLines(payment(-239.2, o), m => m)!
+    expect(acctOf(lines, 'IVA_OUTPUT')?.debitCents).toBe(1920)
+  })
+
   it('el sello del renglón prevalece sobre la tasa viva del producto', () => {
     expect(split(116, order([item('a', 116, 0, { ivaTratamiento: 'IVA_16' })]))).toEqual({ base: 10000, iva: 1600 })
   })
