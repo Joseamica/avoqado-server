@@ -263,11 +263,19 @@ async function reconcileInvoice(
   // ran and the plan it was replacing goes on; its choice belongs to the plan it bought, which never governed, and applying it turned
   // off people who fit in the plan that goes on. That plan's own choice still applies (`seleccionPorAplicar`). B4 P6: a refunded one
   // that never got delivered does get here paid; its choice doesn't count either: the plan it bought never governed.
+  // hz:e5b93316:D6: ni con el contrato que iba a reemplazar todavía vivo: ése puede tener tope (el Básico), y abandonar el pago apagaba a
+  // quien no había elegido aunque su plan seguía.
+  const sinSuEleccion = async () =>
+    quote.lines.some(line => line.planId) ||
+    !!(await prisma.hybridContract.findFirst({
+      where: { venueId, stripeSubscriptionId: { in: quote.replaces }, endedAt: null },
+      select: { id: true },
+    }))
   const ajustarElEquipo = async () => {
     if (quote.replaces.length > 0)
       await executeSeatReconciliation(
         venueId,
-        quote.lines.some(line => line.planId) ? {} : { keepStaffVenueIds: await unsettledCheckoutSeatChoice(purchaseId, quote) },
+        (await sinSuEleccion()) ? {} : { keepStaffVenueIds: await unsettledCheckoutSeatChoice(purchaseId, quote) },
       )
     else if (hasBasicPlan || purchase.contracts.some(contract => contract.planTier)) await executeSeatReconciliation(venueId)
   }
