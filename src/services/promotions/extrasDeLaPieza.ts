@@ -10,6 +10,8 @@ export interface GrupoDeLaPieza {
   allowMultiple: boolean
   minSelections: number
   maxSelections: number | null
+  /** Opciones activas. Con 0 no se puede elegir nada: la caja no enseña el grupo y no falta (hz:00e03653:D12). */
+  _count?: { modifiers: number }
 }
 
 export interface ExtraDelVenue {
@@ -74,7 +76,7 @@ export function revisarExtrasDeLaPieza(input: {
 
   for (const grupo of gruposDelProducto) {
     const elegidos = conteoPorGrupo.get(grupo.id) ?? 0
-    const minimo = grupo.required ? Math.max(1, grupo.minSelections) : 0
+    const minimo = grupo.required && grupo._count?.modifiers !== 0 ? Math.max(1, grupo.minSelections) : 0
     if (elegidos < minimo) {
       problemas.push(`Faltó elegir «${grupo.name}» de ${productName}.`)
     }
