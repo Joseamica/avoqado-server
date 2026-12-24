@@ -276,7 +276,7 @@ async function deshacerReversado(a: CobroReversado): Promise<void> {
       venueId: a.venueId,
       originalPaymentId: a.pagoId,
       amount: total.mul(100).toNumber(),
-      reason: 'REVERSO_DE_BLUMON',
+      reason: 'Blumon canceló el cobro', // el dueño lo lee tal cual en el pago
       authorizationNumber: pago.authorizationNumber ?? '',
       referenceNumber: a.folio,
       isPartialRefund: false,

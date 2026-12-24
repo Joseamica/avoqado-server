@@ -178,7 +178,7 @@ export async function avisarCobroCancelado(ctx: {
     paymentId: ctx.paymentId,
     monto,
     title: 'Blumon canceló un cobro',
-    message: `Blumon canceló un cobro de ${monto}${cuenta} que Avoqado había registrado: el cliente no pagó. Ya quedó como devuelto. Revisa esa cuenta.`,
+    message: `Blumon canceló un cobro de ${monto}${cuenta} que Avoqado había registrado: el cliente no pagó. Ya quedó como reembolsado. Revisa esa cuenta.`,
     metadata: { paymentId: ctx.paymentId, orderId: ctx.orderId, cobroCancelado: true },
   })
 }
