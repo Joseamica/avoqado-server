@@ -169,7 +169,7 @@ describe('el banco todavía procesa', () => {
 
 describe('se corta a media baja', () => {
   // Cuántas llamadas a Stripe hace una baja completa: se corta en cada una, antes de que llegue y después de hecha.
-  const LLAMADAS = 9
+  const LLAMADAS = 10
   const cortes = Array.from({ length: LLAMADAS }, (_, i) => i + 1).flatMap(en => [
     [en, false],
     [en, true],

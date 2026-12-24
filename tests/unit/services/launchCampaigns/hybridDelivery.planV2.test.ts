@@ -13,11 +13,12 @@ import { prismaMock } from '../../../__helpers__/setup'
 
 const retrieveSub = jest.fn()
 const retrieveInvoice = jest.fn()
+const listar = jest.fn(async () => ({ data: [] }))
 jest.mock('@/services/billing/planesLibresListos', () => ({ PLANES_LIBRES_LISTOS: false }))
 jest.mock('@/services/stripe.service', () => ({
   stripe: {
     subscriptions: { retrieve: (...a: unknown[]) => retrieveSub(...a) },
-    invoices: { retrieve: (...a: unknown[]) => retrieveInvoice(...a) },
+    invoices: { retrieve: (...a: unknown[]) => retrieveInvoice(...a), list: () => listar() },
   },
   STRIPE_DENTRO_DEL_CANDADO: { timeout: 15000, maxNetworkRetries: 0 },
   stripeAfirmaQueNoExiste: (e: { code?: string } | null) => e?.code === 'resource_missing',
@@ -157,6 +158,7 @@ function arrange(purchase: ReturnType<typeof compra>, invoiceId = 'in_renewal', 
   prismaMock.capabilityGrant.updateMany.mockResolvedValue({ count: 1 })
   prismaMock.capabilityGrant.createMany.mockResolvedValue({ count: 2 })
   prismaMock.hybridPaymentPeriod.findUnique.mockResolvedValue(periodo(invoiceId))
+  prismaMock.hybridPaymentPeriod.findMany.mockResolvedValue([])
   prismaMock.hybridPaymentPeriod.upsert.mockResolvedValue(periodo(invoiceId))
   prismaMock.hybridCreditAllocation.updateMany.mockResolvedValue({ count: 0 })
   prismaMock.hybridRedemption.findMany.mockResolvedValue([])
@@ -238,6 +240,8 @@ describe('E3 · suscripción cancelada por Stripe (decisión 5, R21)', () => {
       where: { purchaseId: 'purchase', venueId: 'venue', endedAt: null },
       data: { endedAt: expect.any(Date) },
     })
+    // hz:126035cb:D21: su factura se queda abierta a propósito: pagar tarde le entrega su plan.
+    expect(listar).not.toHaveBeenCalled()
   })
 
   it('incomplete_expired (nunca se pagó): termina como hoy, también con planId', async () => {
@@ -254,6 +258,7 @@ describe('E3 · suscripción cancelada por Stripe (decisión 5, R21)', () => {
     await expect(reconcileHybridInvoice('venue', 'purchase', 'in_renewal')).resolves.toEqual({ status: 'ENDED' })
     expect(terminoContratos()).toBe(true)
     expect(prismaMock.capabilityGrant.createMany).not.toHaveBeenCalled()
+    expect(listar).toHaveBeenCalledTimes(1)
   })
 })
 

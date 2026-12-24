@@ -37,7 +37,13 @@ jest.mock('@/services/stripe.service', () => ({
         return schedule
       }),
     },
-    invoices: { retrieve: jest.fn(async (id: string) => invoices.get(id)) },
+    invoices: {
+      retrieve: jest.fn(async (id: string) => invoices.get(id)),
+      list: jest.fn(async ({ subscription }: { subscription: string }) => ({
+        has_more: false,
+        data: [...invoices.values()].filter(i => i.parent.subscription_details.subscription === subscription),
+      })),
+    },
     invoicePayments: {
       list: jest.fn(async ({ invoice }: { invoice: string }) => ({ has_more: false, data: payments.get(invoice) ?? [] })),
     },
@@ -174,6 +180,7 @@ async function fixture(paid = true, actor = staffId, withTransfer = false, input
     currency: 'mxn',
     total: 37950,
     amount_remaining: paid ? 0 : 37950,
+    amount_paid: paid ? 37950 : 0,
     starting_balance: 0,
     ending_balance: 0,
     post_payment_credit_notes_amount: 0,
@@ -334,6 +341,10 @@ describe('confirmed paid periods and atomic delivery', () => {
     f.subscription.status = 'canceled'
 
     await expect(reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)).resolves.toEqual({ status: 'ENDED' })
+    // hz:126035cb:D21: she paid for something that died before it was delivered; that money stays in its case.
+    expect(await prisma.moneyAnomaly.findMany({ where: { venueId: f.venueId }, select: { stripeEventId: true } })).toEqual([
+      { stripeEventId: `factura-pagada-sin-entregar:${f.invoice.id}` },
+    ])
 
     const active = await prisma.staffVenue.findMany({ where: { venueId: f.venueId, active: true }, select: { id: true } })
     expect(active.map(row => row.id).sort()).toEqual([ownerId, chosenId].sort())
