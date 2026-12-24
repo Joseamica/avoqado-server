@@ -127,6 +127,7 @@ async function pax({ conBlumon = true } = {}) {
       brand: 'PAX',
       serialNumber: nuevaSerie(),
       assignedMerchantIds,
+      systemInfo: { lectorDeTarjetas: 'SDK' }, // la app al día lo dice en cada latido
     },
   })
   terminalIds.push(t.id)
@@ -145,7 +146,7 @@ describe('PUT /terminals/:terminalId/in-house-sdk', () => {
     const respuesta = await poner(NUEVO, t.id, { enabled: true, serialNumber: t.serialNumber, reason: 'Piloto del motor propio' })
 
     expect(respuesta.status).toBe(200)
-    expect(respuesta.body).toEqual({ data: { enabled: true, changed: true } })
+    expect(respuesta.body).toEqual({ data: { enabled: true, changed: true, reinicia: true } })
     expect(await columna(t.id)).toBe(true)
     // Quien firma es la sesión y la procedencia la pone el servidor, nunca el cuerpo.
     const asientos = await prisma.activityLog.findMany({ where: { entity: 'Terminal', entityId: t.id }, take: 5 })
@@ -169,12 +170,12 @@ describe('PUT /terminals/:terminalId/in-house-sdk', () => {
     const respuesta = await poner(LEGADO, t.id, { enabled: true, serialNumber: t.serialNumber })
 
     expect(respuesta.status).toBe(200)
-    expect(respuesta.body).toEqual({ data: { enabled: true, changed: true } })
+    expect(respuesta.body).toEqual({ data: { enabled: true, changed: true, reinicia: true } })
     expect(await columna(t.id)).toBe(true)
 
     const apagar = await poner(LEGADO, t.id, { enabled: false })
     expect(apagar.status).toBe(200)
-    expect(apagar.body).toEqual({ data: { enabled: false, changed: true } })
+    expect(apagar.body).toEqual({ data: { enabled: false, changed: true, reinicia: true } })
     expect(await columna(t.id)).toBe(false)
   })
 

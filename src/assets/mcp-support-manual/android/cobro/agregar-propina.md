@@ -8,8 +8,8 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: 159d7df2e341d1ba7269d42ab4541283b933c2c7
-deviceTested: 2026-12-15
+sourceRef: f5fde817f81cb580886f9b704e5363d8ff83812c
+deviceTested: 2026-12-24
 keywords:
   - propina
   - dejar propina
@@ -19,6 +19,8 @@ keywords:
   - no se registró la propina
   - se borró la propina
   - forma de pago sin propina
+  - se quitó la propina al dividir
+  - la última persona pagó toda la propina
 ---
 
 ## Antes de empezar
@@ -42,3 +44,8 @@ Estos pasos son para el carrito de *Cobrar*. En *Mesas*, abre la cuenta y toca *
 - Si el cliente dejó propina y en *Ya pagó de otra forma* eliges una forma de pago que no la lleva, sale «Esta forma de pago no lleva propina». *Elegir otra forma* la conserva; *Registrar … sin propina* la quita.
 - En pesos, revisa el monto que sale antes de *Continuar*: 20 es $0.20.
 - Si este aparato tiene prendido *El cliente elige propina y calificación* y una pantalla del cliente que se puede tocar, la calificación y la propina las da el cliente en su pantalla: el POS dice «El cliente está calificando» o «El cliente está eligiendo propina». Para seguir sin eso, a los 8 segundos sale *Continuar sin calificación* o *Continuar sin propina*.
+- En una mesa, desde la 2.25.87, si ya elegiste propina y divides en *Partes iguales* o *Monto personalizado*, sale «Al dividir se quita la propina de $… que ya estaba elegida.»: cada persona elige la suya con *+ Agregar propina* antes de pagar. Con una versión anterior no se quita y la acaba pagando la última persona: toca *Propina ✎*, elige *Sin propina* y luego divide.
+- Al cobrar por partes, mira cuánto es la propina debajo del porcentaje. Si no va con lo que paga esa persona, usa *Otra cantidad*.
+- Si en una mesa sale «Ya se cobró una parte de esta cuenta: se quitó la propina anterior de $…», otra persona u otra caja cobró una parte después de elegirla. Si quien paga sí quiere dejar propina, toca *+ Agregar propina*.
+- Sin internet, una mesa que ya traía propina no la vuelve a preguntar: se suma sola. Si sale «La cuenta bajó: se quitó la propina anterior de $…», ya falta menos que cuando la elegiste: agrégala otra vez con *+ Agregar propina* al volver la conexión.
+- Si al volver el internet sale «La cuenta cambió: ahora faltan $…», otra caja agregó, quitó o cobró algo mientras tanto. El total en pantalla ya es el correcto.

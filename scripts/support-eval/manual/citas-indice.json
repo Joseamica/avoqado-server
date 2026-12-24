@@ -1362,7 +1362,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayPrefs.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -1374,7 +1374,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -1398,7 +1398,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayState.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -1410,7 +1410,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -3212,7 +3212,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -3320,7 +3320,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -3460,7 +3460,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -4407,8 +4407,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt": [
       {
+        "pagina": "android/cobro/agregar-propina",
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+      },
+      {
+        "pagina": "windows/cobro/agregar-propina",
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -4418,7 +4426,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
@@ -4466,7 +4474,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -4520,7 +4528,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -4552,7 +4560,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -4604,7 +4612,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -4636,7 +4644,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -4698,7 +4706,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -4714,7 +4722,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -4730,7 +4738,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -4750,7 +4758,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -4792,7 +4800,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -4858,7 +4866,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -4870,7 +4878,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -4907,12 +4915,20 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt": [
       {
+        "pagina": "android/cobro/agregar-propina",
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
+      },
+      {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
+      },
+      {
+        "pagina": "windows/cobro/agregar-propina",
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt": [
@@ -4940,7 +4956,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -4952,7 +4968,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -4974,7 +4990,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/WaitingForCustomerScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -4986,7 +5002,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -5064,11 +5080,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/domain/UpsellAcceptor.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/LadoDelCarrito.kt": [
@@ -5126,7 +5142,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -5150,7 +5166,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -5186,7 +5202,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -5214,7 +5230,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -5252,7 +5268,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -5296,7 +5312,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -5358,7 +5374,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
@@ -5386,7 +5402,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -5438,7 +5454,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
@@ -5470,7 +5486,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -5754,7 +5770,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/upsell/UpsellCashierStrip.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -5766,7 +5782,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -7086,7 +7102,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -7102,7 +7118,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -7116,11 +7132,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/SetupWizardScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt": [
@@ -8342,7 +8358,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -8374,7 +8390,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -8554,7 +8570,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -8590,7 +8606,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -9880,7 +9896,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/customerdisplay/CustomerDisplayManager.kt": [
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -9910,7 +9926,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -9976,7 +9992,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",

@@ -17,6 +17,14 @@ import { scheduleJob } from '../observability/jobContext'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { utcTs } from '../utils/sqlDates'
 import { conciliarAvisosDelMotor } from '../services/tpv/avisoDelMotor'
+import { esFolioDelMotor, folioReversadoSql } from '../services/tpv/avisoDelMotorSql'
+
+/** Una venta del motor propio cuyo reverso ya consta: el banco regresó ese dinero, no es un cargo sin cobro. */
+async function ventaDelMotorReversada(folio: unknown): Promise<boolean> {
+  if (!esFolioDelMotor(folio)) return false
+  const [fila] = await prisma.$queryRaw<{ reversada: boolean }[]>`SELECT ${folioReversadoSql(Prisma.sql`${folio}`)} AS reversada`
+  return fila.reversada
+}
 
 /**
  * Blumon TPV webhook async reconciliation job
@@ -106,7 +114,7 @@ export class BlumonWebhookReconciliationJob {
       // hz:4583764e:D3: aparte, para que una falla de la conciliación nunca detenga la vuelta del motor (ni al revés).
       try {
         const vuelta = await conciliarAvisosDelMotor()
-        if (vuelta.ligados > 0 || vuelta.abiertos > 0 || vuelta.cerrados > 0) {
+        if (Object.values(vuelta).some(n => n > 0)) {
           logger.info('🧾 [Motor] avisos de la vuelta', { ...vuelta, elapsedMs: Date.now() - startedAt })
         }
       } catch (err) {
@@ -201,6 +209,8 @@ export class BlumonWebhookReconciliationJob {
 
     for (const row of toOrphan) {
       const p = row.payload as unknown as BlumonWebhookPayload
+      // Si no se puede saber, la alarma suena: una falsa se revisa; un cargo callado, no.
+      if (await ventaDelMotorReversada(p?.reference).catch(() => false)) continue
       logger.error('🚨 [Blumon recon] ORPHANED webhook — Blumon charge with NO Avoqado payment', {
         eventLogId: row.id,
         venueId: row.venueId,

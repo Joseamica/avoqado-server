@@ -156,7 +156,7 @@ export class PlanRenewalReminderJob {
 
   /**
    * Plan Básico: respaldo de «Tu prueba terminó» / «Tu Pro terminó» cuando el webhook `customer.subscription.deleted` no
-   * lo entregó (revisión final #3). Aquí, las filas de `PLAN_PRO` que el webhook ya apagó: la prueba terminó en los últimos
+   * lo entregó (revisión final #3). Aquí, las filas de Pro o Premium que el webhook ya apagó: la prueba terminó en los últimos
    * `DIAS_RESPALDO_TERMINADO` días sin el sello, o la fila se apagó en esos días (el Pro pagado no tiene otra fecha de
    * fin en la fila). Las que el webhook nunca apagó (siguen `active`) las toma `run()` con el estado real de Stripe. La
    * suscripción REAL decide si terminó sin cobro; `avisarPlanTerminado` sella una sola vez.
@@ -173,7 +173,7 @@ export class PlanRenewalReminderJob {
             where: {
               active: false,
               stripeSubscriptionId: { not: null },
-              feature: { code: 'PLAN_PRO' },
+              feature: { code: { in: PLAN_CODES } },
               OR: [
                 {
                   trialEndDate: { gte: desde, lte: new Date(now) },
