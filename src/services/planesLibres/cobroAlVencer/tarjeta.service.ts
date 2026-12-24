@@ -210,16 +210,24 @@ export async function prepararTarjeta(
 }
 
 /**
- * La tarjeta de un SetupIntent que sigue ligada al cliente. `payment_method.attached` desliga la NUEVA si el cliente ya tiene otra con
- * la misma huella: entonces la que queda es esa otra (la primera de la lista, como el webhook), haya corrido el webhook o no.
+ * Con cuáles se cobraría la tarjeta de un SetupIntent, en orden: cobra la primera y, si la dueña la elimina, la siguiente. Primero otra
+ * ligada al cliente con su misma huella (como el webhook: `payment_method.attached` desliga la NUEVA si la repite, haya corrido o no) y al
+ * final ella misma, si sigue ligada.
  */
-export async function tarjetaQueSigueLigada(customer: string, pmId: string): Promise<Stripe.PaymentMethod | null> {
-  const pm = await stripe.paymentMethods.retrieve(pmId, {}, STRIPE_DENTRO_DEL_CANDADO)
+export async function tarjetasQueSiguenLigadas(
+  customer: string,
+  pmId: string,
+  opciones: Stripe.RequestOptions = STRIPE_DENTRO_DEL_CANDADO,
+): Promise<Stripe.PaymentMethod[]> {
+  const pm = await stripe.paymentMethods.retrieve(pmId, {}, opciones)
   const huella = pm.card?.fingerprint
-  const ligadas = (await stripe.paymentMethods.list({ customer, type: 'card', limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)).data
-  return (
-    (huella ? ligadas.find(p => p.id !== pmId && p.card?.fingerprint === huella) : undefined) ?? ligadas.find(p => p.id === pmId) ?? null
-  )
+  const ligadas = (await stripe.paymentMethods.list({ customer, type: 'card', limit: 100 }, opciones)).data
+  return [...(huella ? ligadas.filter(p => p.id !== pmId && p.card?.fingerprint === huella) : []), ...ligadas.filter(p => p.id === pmId)]
+}
+
+/** Con cuál se cobra: la guardada o la otra con su misma huella; `null` si ninguna sigue ligada al cliente. */
+export async function tarjetaQueSigueLigada(customer: string, pmId: string): Promise<Stripe.PaymentMethod | null> {
+  return (await tarjetasQueSiguenLigadas(customer, pmId))[0] ?? null
 }
 
 /** ¿Una suscripción viva cobra con esta tarjeta (la suya, o la del cliente si no trae una)? Sin poder verlas todas, sí. */
