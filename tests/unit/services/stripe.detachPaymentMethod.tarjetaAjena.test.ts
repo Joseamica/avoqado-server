@@ -66,4 +66,13 @@ describe('detachPaymentMethod: sólo la tarjeta del cliente de la sucursal', () 
     await detachPaymentMethod('cus_mio', 'pm_mia')
     expect(stripe.paymentMethods.detach).toHaveBeenCalledWith('pm_mia')
   })
+
+  // hz:b3728f6e:D1: la Bitácora dice cuál se borró; sólo marca y últimos 4.
+  it.each([
+    ['una tarjeta', { brand: 'visa', last4: '4242' }, 'visa ••4242'],
+    ['un método que no es tarjeta', undefined, null],
+  ])('dice cuál era: %s', async (_, card, esperado) => {
+    stripe.paymentMethods.retrieve.mockResolvedValue({ id: 'pm_mia', customer: 'cus_mio', card })
+    await expect(detachPaymentMethod('cus_mio', 'pm_mia')).resolves.toBe(esperado)
+  })
 })

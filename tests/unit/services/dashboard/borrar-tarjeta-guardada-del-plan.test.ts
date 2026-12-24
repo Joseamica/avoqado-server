@@ -12,6 +12,11 @@ jest.mock('@/services/planesLibres/cobroAlVencer/tarjeta.service', () => ({
   ...jest.requireActual('@/services/planesLibres/cobroAlVencer/tarjeta.service'),
   quitarSiYaNoHayConQueCobrar: (...a: unknown[]) => mockQuitar(...a),
 }))
+const mockLog = jest.fn()
+jest.mock('@/services/dashboard/activity-log.service', () => ({
+  ...jest.requireActual('@/services/dashboard/activity-log.service'),
+  logAction: (...a: unknown[]) => mockLog(...a),
+}))
 
 import { prismaMock } from '@tests/__helpers__/setup'
 import { detachVenuePaymentMethod } from '@/services/dashboard/venue.dashboard.service'
@@ -21,8 +26,9 @@ const sucursal = (conContratosNuevos: boolean) =>
   prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue-b', stripeCustomerId: 'cus_b', conContratosNuevos } as never)
 
 beforeEach(() => {
-  mockDetach.mockReset().mockResolvedValue(undefined)
+  mockDetach.mockReset().mockResolvedValue('visa ••4242')
   mockQuitar.mockReset().mockResolvedValue(undefined)
+  mockLog.mockReset().mockResolvedValue(undefined)
   sucursal(true)
 })
 
@@ -48,4 +54,25 @@ it('si Stripe no la borró, el error sube y la guardada se queda', async () => {
   mockDetach.mockRejectedValue(new Error('no se pudo'))
   await expect(borrar()).rejects.toThrow('no se pudo')
   expect(mockQuitar).not.toHaveBeenCalled()
+})
+
+// hz:b3728f6e:D1: borrar una tarjeta no dejaba quién. Va siempre, pague o no el plan y con cualquier tipo de plan.
+it.each([true, false])('la Bitácora dice quién la borró y cuál era (contratos nuevos: %s)', async contratosNuevos => {
+  sucursal(contratosNuevos)
+  await borrar()
+  expect(mockLog).toHaveBeenCalledTimes(1)
+  expect(mockLog).toHaveBeenCalledWith({
+    staffId: 'duena',
+    venueId: 'venue-b',
+    action: 'TARJETA_ELIMINADA',
+    entity: 'Venue',
+    entityId: 'venue-b',
+    data: { tarjeta: 'visa ••4242', stripePaymentMethodId: 'pm_1' },
+  })
+})
+
+it('si Stripe no la borró, la Bitácora no dice que sí', async () => {
+  mockDetach.mockRejectedValue(new Error('no se pudo'))
+  await expect(borrar()).rejects.toThrow('no se pudo')
+  expect(mockLog).not.toHaveBeenCalled()
 })

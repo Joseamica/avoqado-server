@@ -2885,7 +2885,16 @@ export async function detachVenuePaymentMethod(
     throw new BadRequestError('Venue does not have Stripe customer configured')
   }
 
-  await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  const tarjeta = await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
+  // hz:b3728f6e:D1: si un cobro falla después, la dueña sabe quién la borró y cuál era.
+  await logAction({
+    staffId: options.staffId,
+    venueId,
+    action: 'TARJETA_ELIMINADA',
+    entity: 'Venue',
+    entityId: venueId,
+    data: { tarjeta, stripePaymentMethodId: paymentMethodId },
+  })
   logger.info('✅ Payment method detached from venue', { venueId, paymentMethodId })
 
   // `Venue.stripePaymentMethodId` se queda a propósito: vacío, la lista pondría sola otra como predeterminada y el plan se cobraría a una
