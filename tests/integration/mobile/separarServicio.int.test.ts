@@ -21,6 +21,7 @@ import {
   splitOrderItems,
   updateOrderDetails,
 } from '@/services/mobile/order.mobile.service'
+import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import { removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { applyManualDiscount, removeDiscount } from '@/services/tpv/discount.tpv.service'
@@ -208,6 +209,23 @@ describe('Un servicio en PESOS de una cuenta separada (R2, hz:14c40593:D4)', () 
     await mergeOrders(m.venueId, nueva, otra, m.staffId, { porCuenta: true })
     await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true })
     expect(await servicioYTotal(m.orderId)).toEqual([50, 360])
+  })
+
+  it('con todo lo que queda en cortesía también se separa otra vez: cada quien se lleva lo que guardaba su producto', async () => {
+    const m = await mesa4({ conCupon: false })
+    await prisma.orderServiceCharge.updateMany({ where: { orderId: m.orderId }, data: { type: 'FIXED_AMOUNT', value: 50, amount: 50 } })
+    await recalcular(m.orderId)
+    await splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)
+    const [servicio] = await servicioYTotal(m.orderId)
+    for (const itemId of [m.tacos, m.refresco]) {
+      await compOrderItem({ venueId: m.venueId, orderId: m.orderId, itemId, reason: 'Tardó la cocina', staffId: m.staffId })
+    }
+    expect(await servicioYTotal(m.orderId)).toEqual([servicio, servicio])
+
+    const nueva = (await splitOrderItems(m.venueId, m.orderId, [m.refresco], m.staffId)).created.id
+    const [queda, sale] = [await servicioYTotal(m.orderId), await servicioYTotal(nueva)]
+    expect(sale[0]).toBeGreaterThan(0)
+    expect(queda[0] + sale[0]).toBe(servicio)
   })
 })
 

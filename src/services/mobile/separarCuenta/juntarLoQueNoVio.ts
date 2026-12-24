@@ -55,11 +55,25 @@ async function lasDeEseAparato(venueId: string, llaves: string[], aparato: strin
   return new Set(intentos.filter(i => terminalIdentityKey(i.deviceId) === terminalIdentityKey(aparato)).map(i => i.localRefCreado))
 }
 
-/** Las últimas rondas que le rechazaron a ese aparato desde [desde]: su pantalla las sumó y la cuenta no las tiene. */
-async function rondasRechazadasDe(venueId: string, aparato: string | null | undefined, desde: Date | undefined): Promise<Date[]> {
+/**
+ * Las últimas rondas que le rechazaron a ese aparato desde [desde]: su pantalla las sumó y la cuenta no las tiene. Fuera las que nombran una
+ * cuenta que no es de [cuentas] (la original y sus separadas); si no se guardó cuál nombraban, cuentan.
+ */
+async function rondasRechazadasDe(
+  venueId: string,
+  aparato: string | null | undefined,
+  desde: Date | undefined,
+  cuentas: string[],
+): Promise<Date[]> {
   if (!aparato || !desde) return []
   const rondas = await prisma.posSyncIntent.findMany({
-    where: { venueId, type: 'ADD_ITEMS', status: 'REJECTED', createdAt: { gt: desde } },
+    where: {
+      venueId,
+      type: 'ADD_ITEMS',
+      status: 'REJECTED',
+      createdAt: { gt: desde },
+      OR: [{ origenOrderId: null }, { origenOrderId: { in: cuentas } }],
+    },
     select: { deviceId: true, createdAt: true },
     orderBy: { createdAt: 'desc' },
     take: SEPARACIONES_MAX * 5,
@@ -109,7 +123,10 @@ export async function juntarLoQueNoVioElCobro(
   const vio = (cents: number) => Math.abs(cents - loQueVio.cents) <= 1
   // Una separada con internet no dice de qué aparato es. Con una ronda rechazada en medio, que el importe sea justo el de antes puede ser
   // casualidad ($60 separados y $60 rechazados): no se toca nada y queda con su caso.
-  const rechazadas = await rondasRechazadasDe(venueId, loQueVio.aparato, separaciones.at(-1)?.createdAt)
+  const rechazadas = await rondasRechazadasDe(venueId, loQueVio.aparato, separaciones.at(-1)?.createdAt, [
+    orderId,
+    ...separaciones.map(s => s.newOrderId),
+  ])
   const leRechazaronAlgoDespues = (s: (typeof separaciones)[number]) => rechazadas.some(cuando => cuando > s.createdAt)
 
   // Hasta cuál no conocía (quien conoce una conoce las de antes). Sin la versión sólo se sabe si lo que vio es, al centavo, la cuenta de

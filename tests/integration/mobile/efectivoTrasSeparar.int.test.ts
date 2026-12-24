@@ -1244,6 +1244,18 @@ describe('Cobraron la cuenta completa sin saber que otro aparato ya la había se
     expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
   })
 
+  it('lo que a esa caja le rechazaron de OTRA mesa tampoco: esa ronda no estaba en la cuenta que cobró', async () => {
+    const m = await mesa()
+    const nueva = await separarDirecto(m)
+    const otra = await prisma.order.create({
+      data: { venueId: m.venueId, orderNumber: randomUUID(), servedById: m.staffId, subtotal: 0, taxAmount: 0, total: 0 },
+    })
+    const items = [{ productId: `c${'0'.repeat(24)}`, quantity: 1 }]
+    expect((await mandar(m, 'caja', intento('ADD_ITEMS', { orderId: otra.id, items })))[0].status).toBe('REJECTED')
+    await porLaCola(m, 24_750, {}, { aparato: 'caja' })
+    expect([await quedo(m.orderId), await quedo(nueva)]).toEqual([pagada(247.5), 'juntada'])
+  })
+
   it.each(COLAS)('la separaron dos veces: se juntan las dos (%s)', async (_c, paga) => {
     const m = await mesa()
     const nuevas = [await llevarse(m, m.refresco), await llevarse(m, m.pozole)]
