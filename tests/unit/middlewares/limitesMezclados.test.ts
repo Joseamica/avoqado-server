@@ -42,7 +42,7 @@ describe('límites mezclados entre onboarding y alta con código', () => {
     expect(sexto.body).toEqual({
       success: false,
       code: 'DEMASIADOS_INTENTOS',
-      message: 'Hiciste demasiados intentos. Espera 15 minutos y vuelve a intentarlo con el código más reciente.',
+      message: 'Hiciste demasiados intentos. Espera 15 minutos y pide un código nuevo.',
     })
     // La otra puerta dice lo mismo: en texto plano, el panel enseñaba «Código inválido o expirado» con el código correcto.
     const onb = await request(app).post('/onboarding/verify-email').send(cuerpo)
@@ -91,6 +91,32 @@ describe('límites mezclados entre onboarding y alta con código', () => {
       if (original === undefined) delete process.env.ALTA_LANDING_CON_CODIGO
       else process.env.ALTA_LANDING_CON_CODIGO = original
     }
+  })
+
+  it('recuperar contraseña: el mismo correo con espacios o mayúsculas es UNA cuenta, y uno larguísimo no se guarda ni se registra entero', async () => {
+    const { emailRateLimiter } = require('@/middlewares/password-reset-rate-limit.middleware')
+    const logger = require('@/config/logger').default
+    const avisos = jest.spyOn(logger, 'warn').mockImplementation(() => logger)
+    const app = express()
+    app.use(express.json())
+    app.post('/request-reset', emailRateLimiter, (_q, s) => s.json({ ok: true }))
+    const pedir = (email: string) => request(app).post('/request-reset').send({ email })
+
+    for (const e of ['ana@example.com', ' Ana@Example.com', 'ANA@example.com ']) expect((await pedir(e)).status).toBe(200)
+    expect((await pedir('ana@example.com')).status).toBe(429)
+
+    const largo = 'a'.repeat(5000)
+    for (let i = 0; i < 3; i++) expect((await pedir(largo + i)).status).toBe(200)
+    expect((await pedir(largo + 'x')).status).toBe(429)
+    expect(JSON.stringify(avisos.mock.calls)).not.toContain('aaaaaaaaaa')
+    avisos.mockRestore()
+  })
+
+  it('el alta topada lo dice en JSON, con `message`', () => {
+    const fuente = fs.readFileSync(path.join(__dirname, '../../../src/routes/onboarding.routes.ts'), 'utf8')
+    expect(fuente).toMatch(
+      /signupRateLimiter = rateLimit\(\{[^}]*message: \{\s*success: false,\s*code: 'DEMASIADOS_INTENTOS',\s*message: '/,
+    )
   })
 
   it('las rutas REALES usan esas mismas instancias, con la compuerta primero', () => {

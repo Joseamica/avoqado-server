@@ -88,7 +88,7 @@ export const limiteEnviosDeCodigo = rateLimit({
   message: {
     success: false,
     code: 'DEMASIADOS_ENVIOS',
-    message: 'Ya te mandamos varios códigos. Espera unos minutos y revisa tu correo.',
+    message: 'Ya te mandamos varios códigos. Usa el último que te llegó o espera una hora para pedir otro.',
   },
   standardHeaders: true,
   legacyHeaders: false,

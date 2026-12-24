@@ -224,7 +224,7 @@ describe('/contact y el presupuesto de envíos de código (producción: 3 por co
     expect(cuarto.body).toEqual({
       success: false,
       code: 'DEMASIADOS_ENVIOS',
-      message: 'Ya te mandamos varios códigos. Espera unos minutos y revisa tu correo.',
+      message: 'Ya te mandamos varios códigos. Usa el último que te llegó o espera una hora para pedir otro.',
     })
     expect(llegaron.contacto).toBe(3)
     // Otro correo no se ve afectado.
@@ -245,7 +245,7 @@ describe('/contact y el presupuesto de envíos de código (producción: 3 por co
     expect(topado.body).toEqual({
       success: false,
       code: 'DEMASIADOS_ENVIOS',
-      message: 'Ya te mandamos varios códigos. Espera unos minutos y revisa tu correo.',
+      message: 'Ya te mandamos varios códigos. Usa el último que te llegó o espera una hora para pedir otro.',
     })
     // Y desde /contact el mismo correo ya está topado.
     const desdeContacto = await enviar(app, 'compartido@ejemplo.mx')

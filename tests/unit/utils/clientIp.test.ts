@@ -32,6 +32,10 @@ describe('ipDelCliente', () => {
     expect(ipDelCliente(a)).toBe(ipDelCliente(b))
   })
 
+  it('una petición sin `headers` no la tumba: la bitácora nunca debe romper lo que anota', () => {
+    expect(ipDelCliente({ ip: '1.1.1.1' } as any)).toBe('1.1.1.1')
+  })
+
   it('sin ninguna de las dos cae a req.ip, que es el comportamiento de antes', () => {
     expect(ipDelCliente(pedir({}, { ip: '172.69.164.176' }))).toBe('172.69.164.176')
   })
@@ -61,11 +65,14 @@ describe('llavePorCorreoOIp', () => {
     expect(llavePorCorreoOIp(req)).toBe('189.203.10.55')
   })
 
-  it('la llave mide a lo más 254 letras, lo más largo que puede ser un correo', () => {
+  it('un texto más largo que un correo (254) no es llave: cuenta por la IP', () => {
     const largo = pedir({}, { ip: '1.1.1.1', body: { email: `${'a'.repeat(5000)}@negocio.mx` } })
-    expect(llavePorCorreoOIp(largo)).toHaveLength(254)
+    expect(llavePorCorreoOIp(largo)).toBe('1.1.1.1')
 
-    const valido = `${'a'.repeat(243)}@negocio.mx` // 254 justos: no se recorta
+    // Primero se quitan los espacios y LUEGO se mide.
+    expect(llavePorCorreoOIp(pedir({}, { ip: '1.1.1.1', body: { email: ' '.repeat(300) + 'Ana@negocio.mx' } }))).toBe('ana@negocio.mx')
+
+    const valido = `${'a'.repeat(243)}@negocio.mx` // 254 justos
     expect(llavePorCorreoOIp(pedir({}, { body: { email: valido } }))).toBe(valido)
   })
 
