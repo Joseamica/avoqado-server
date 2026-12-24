@@ -44,14 +44,14 @@ const instructora = async (firstName: string, lastName: string) =>
 async function clase(
   productId: string,
   startsAt: Date,
-  personas: Array<[ReservationStatus, number]>,
+  personas: Array<[ReservationStatus, number, string?]>,
   extra: Partial<Prisma.ClassSessionUncheckedCreateInput> = {},
 ) {
   const endsAt = new Date(startsAt.getTime() + 3_600_000)
   const { id, venueId: suVenue } = await prisma.classSession.create({
     data: { venueId, productId, startsAt, endsAt, duration: 60, capacity: 10, ...extra },
   })
-  for (const [status, partySize] of personas) {
+  for (const [status, partySize, by] of personas) {
     await prisma.reservation.create({
       data: {
         venueId: suVenue,
@@ -63,6 +63,14 @@ async function clase(
         duration: 60,
         partySize,
         status,
+        ...(by
+          ? {
+              statusLog: [
+                { status: 'CONFIRMED', by: null },
+                { status, by },
+              ],
+            }
+          : {}),
         confirmationCode: randomUUID().slice(0, 12),
       },
     })
@@ -90,7 +98,7 @@ beforeAll(async () => {
     [
       ['CHECKED_IN', 1],
       ['COMPLETED', 2],
-      ['NO_SHOW', 1],
+      ['NO_SHOW', 1, 'staff-1'],
       ['CONFIRMED', 1],
       ['PENDING', 1],
       ['CANCELLED', 3],
@@ -100,7 +108,7 @@ beforeAll(async () => {
   await clase(yin, a('2026-12-03', '19:00'), [['CHECKED_IN', 4]], { assignedStaffId: mar, capacity: 8 })
   await clase(yoga, a('2026-12-04', '09:00'), [['CANCELLED', 2]], { assignedStaffId: luz, status: 'CANCELLED' })
   await clase(yoga, a('2026-12-05', '09:00'), []) // sin instructora y sin nadie
-  await clase(yin, a('2026-12-08', '01:30'), [['NO_SHOW', 1]]) // la madrugada del 8 es del día 7
+  await clase(yin, a('2026-12-08', '01:30'), [['NO_SHOW', 1, 'SYSTEM']]) // la madrugada del 8 es del día 7
   await clase(yin, a('2026-12-08', '09:00'), [['CHECKED_IN', 9]]) // fuera del periodo
 })
 
@@ -124,6 +132,7 @@ it('cada clase separa a quien llegó, a quien no y a quien nadie marcó, y lo ca
       inscritos: 1,
       llegaron: 0,
       noLlegaron: 1,
+      noLlegaronPorSistema: 1,
       sinMarcar: 0,
     },
     {
@@ -135,6 +144,7 @@ it('cada clase separa a quien llegó, a quien no y a quien nadie marcó, y lo ca
       inscritos: 0,
       llegaron: 0,
       noLlegaron: 0,
+      noLlegaronPorSistema: 0,
       sinMarcar: 0,
     },
     {
@@ -146,6 +156,7 @@ it('cada clase separa a quien llegó, a quien no y a quien nadie marcó, y lo ca
       inscritos: 0,
       llegaron: 0,
       noLlegaron: 0,
+      noLlegaronPorSistema: 0,
       sinMarcar: 0,
     },
     {
@@ -157,6 +168,7 @@ it('cada clase separa a quien llegó, a quien no y a quien nadie marcó, y lo ca
       inscritos: 4,
       llegaron: 4,
       noLlegaron: 0,
+      noLlegaronPorSistema: 0,
       sinMarcar: 0,
     },
     {
@@ -168,10 +180,20 @@ it('cada clase separa a quien llegó, a quien no y a quien nadie marcó, y lo ca
       inscritos: 6,
       llegaron: 3,
       noLlegaron: 1,
+      noLlegaronPorSistema: 0,
       sinMarcar: 2,
     },
   ])
-  expect(resumen).toEqual({ clases: 4, canceladas: 1, cupo: 38, inscritos: 11, llegaron: 7, noLlegaron: 2, sinMarcar: 2 })
+  expect(resumen).toEqual({
+    clases: 4,
+    canceladas: 1,
+    cupo: 38,
+    inscritos: 11,
+    llegaron: 7,
+    noLlegaron: 2,
+    noLlegaronPorSistema: 1,
+    sinMarcar: 2,
+  })
   expect(pagination).toEqual({ page: 1, pageSize: 50, total: 5, totalPages: 1 })
 })
 
@@ -198,6 +220,24 @@ it('filtra por clase y por instructora sin perder las opciones del periodo', asy
   ])
 })
 
+it('una clase que se canceló ya empezada enseña a su gente, pero no suma en los totales', async () => {
+  const antes = await leer()
+  const id = await clase(
+    yoga,
+    a('2026-12-06', '09:00'),
+    [
+      ['CHECKED_IN', 2],
+      ['NO_SHOW', 3, 'SYSTEM'],
+      ['CONFIRMED', 1],
+    ],
+    { status: 'CANCELLED' },
+  )
+  const con = await leer()
+  await prisma.classSession.delete({ where: { id } })
+  expect(con.rows.find(r => r.id === id)).toMatchObject({ cancelada: true, inscritos: 6, llegaron: 2, noLlegaron: 3 })
+  expect(con.resumen).toEqual({ ...antes.resumen, canceladas: antes.resumen.canceladas + 1 })
+})
+
 it('la que todavía no empieza no sale', async () => {
   const hace = await clase(yoga, new Date(Date.now() - 60_000), [['CONFIRMED', 1]])
   const falta = await clase(yoga, new Date(Date.now() + 60_000), [['CONFIRMED', 1]])
@@ -209,7 +249,16 @@ it('la que todavía no empieza no sale', async () => {
 it('un negocio sin clases lo dice, y otro negocio no ve éstas', async () => {
   const r = await leerAsistenciaAClases(vacio, DICIEMBRE)
   expect(r).toMatchObject({ conClases: false, clases: [], instructores: [], rows: [] })
-  expect(r.resumen).toEqual({ clases: 0, canceladas: 0, cupo: 0, inscritos: 0, llegaron: 0, noLlegaron: 0, sinMarcar: 0 })
+  expect(r.resumen).toEqual({
+    clases: 0,
+    canceladas: 0,
+    cupo: 0,
+    inscritos: 0,
+    llegaron: 0,
+    noLlegaron: 0,
+    noLlegaronPorSistema: 0,
+    sinMarcar: 0,
+  })
 })
 
 it('un rango al revés o de más de un año se rechaza en español', async () => {

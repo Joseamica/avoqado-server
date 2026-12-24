@@ -1,6 +1,6 @@
 /**
- * Asistencia a clases (hz:99e19f75:D4): por cada clase que ya empezó, cuántas personas tenían lugar, cuántas llegaron, cuántas no se presentaron y a
- * cuántas nadie les marcó nada, con los totales del periodo. Lo leen el DASHBOARD y el MCP. Cuenta personas (`partySize`), no reservas.
+ * Asistencia a clases (hz:99e19f75:D4): por cada clase que ya empezó, cuántas personas tenían lugar, cuántas llegaron, cuántas no se presentaron (y a
+ * cuántas de ellas les puso la falta el sistema) y a cuántas nadie les marcó nada, con los totales del periodo. Lo leen el DASHBOARD y el MCP. Cuenta personas (`partySize`), no reservas.
  */
 import { ClassSessionStatus, Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
@@ -28,6 +28,8 @@ interface Conteo {
   inscritos: number
   llegaron: number
   noLlegaron: number
+  /** De las que no llegaron, a cuántas les puso la falta el sistema al pasar la tolerancia: nadie marcó su llegada y pudieron haber ido. */
+  noLlegaronPorSistema: number
   /** Ya empezó y nadie marcó si llegaron. */
   sinMarcar: number
 }
@@ -47,7 +49,7 @@ export interface AsistenciaAClases {
   /** Las clases e instructores del periodo, sin importar el filtro. */
   clases: Opcion[]
   instructores: Opcion[]
-  /** Las canceladas se listan y se cuentan aparte: su cupo no entra. */
+  /** Las canceladas se listan y se cuentan aparte: ni su cupo ni su gente suman. */
   resumen: Conteo & { clases: number; canceladas: number }
   rows: ClaseConAsistencia[]
   pagination: { page: number; pageSize: number; total: number; totalPages: number }
@@ -89,10 +91,12 @@ export async function leerAsistenciaAClases(venueId: string, filtros: FiltrosDeA
         AND cs."startsAt" <= ${utcTs(new Date())} -- La que no ha empezado todavía no tiene asistencia.
     ), contadas AS (
       SELECT p.*, COALESCE(r.inscritos, 0)::int AS inscritos, COALESCE(r.llegaron, 0)::int AS llegaron,
-             COALESCE(r."noLlegaron", 0)::int AS "noLlegaron", COALESCE(r."sinMarcar", 0)::int AS "sinMarcar"
+             COALESCE(r."noLlegaron", 0)::int AS "noLlegaron", COALESCE(r."noLlegaronPorSistema", 0)::int AS "noLlegaronPorSistema", COALESCE(r."sinMarcar", 0)::int AS "sinMarcar"
       FROM periodo p LEFT JOIN LATERAL (
         SELECT sum(r."partySize") AS inscritos, sum(r."partySize") FILTER (WHERE r.status IN ('CHECKED_IN', 'COMPLETED')) AS llegaron,
-               sum(r."partySize") FILTER (WHERE r.status = 'NO_SHOW') AS "noLlegaron", sum(r."partySize") FILTER (WHERE r.status IN ('PENDING', 'CONFIRMED')) AS "sinMarcar"
+               sum(r."partySize") FILTER (WHERE r.status = 'NO_SHOW') AS "noLlegaron",
+               sum(r."partySize") FILTER (WHERE r.status = 'NO_SHOW' AND r."statusLog"->-1->>'by' = 'SYSTEM') AS "noLlegaronPorSistema",
+               sum(r."partySize") FILTER (WHERE r.status IN ('PENDING', 'CONFIRMED')) AS "sinMarcar"
         FROM "Reservation" r WHERE r."venueId" = ${venueId} AND r."classSessionId" = p.id AND r.status <> 'CANCELLED'
       ) r ON true
       WHERE ${deLaClase} AND ${delInstructor}
@@ -101,9 +105,11 @@ export async function leerAsistenciaAClases(venueId: string, filtros: FiltrosDeA
       (SELECT json_agg(json_build_object('id', o.id, 'name', o.name) ORDER BY o.name, o.id) FROM (SELECT DISTINCT "productId" AS id, clase AS name FROM periodo) o) AS clases,
       (SELECT json_agg(json_build_object('id', o.id, 'name', o.name) ORDER BY o.name, o.id) FROM (SELECT DISTINCT "assignedStaffId" AS id, instructor AS name FROM periodo WHERE instructor IS NOT NULL) o) AS instructores,
       (SELECT json_build_object('clases', count(*) FILTER (WHERE NOT cancelada), 'canceladas', count(*) FILTER (WHERE cancelada), 'cupo', COALESCE(sum(capacity) FILTER (WHERE NOT cancelada), 0),
-          'inscritos', COALESCE(sum(inscritos), 0), 'llegaron', COALESCE(sum(llegaron), 0), 'noLlegaron', COALESCE(sum("noLlegaron"), 0), 'sinMarcar', COALESCE(sum("sinMarcar"), 0)) FROM contadas) AS resumen,
+          'inscritos', COALESCE(sum(inscritos) FILTER (WHERE NOT cancelada), 0), 'llegaron', COALESCE(sum(llegaron) FILTER (WHERE NOT cancelada), 0),
+          'noLlegaron', COALESCE(sum("noLlegaron") FILTER (WHERE NOT cancelada), 0), 'noLlegaronPorSistema', COALESCE(sum("noLlegaronPorSistema") FILTER (WHERE NOT cancelada), 0),
+          'sinMarcar', COALESCE(sum("sinMarcar") FILTER (WHERE NOT cancelada), 0)) FROM contadas) AS resumen,
       (SELECT json_agg(json_build_object('id', f.id, 'empieza', f."startsAt", 'clase', f.clase, 'instructor', f.instructor, 'cancelada', f.cancelada, 'cupo', f.capacity,
-          'inscritos', f.inscritos, 'llegaron', f.llegaron, 'noLlegaron', f."noLlegaron", 'sinMarcar', f."sinMarcar") ORDER BY f."startsAt" DESC, f.id DESC)
+          'inscritos', f.inscritos, 'llegaron', f.llegaron, 'noLlegaron', f."noLlegaron", 'noLlegaronPorSistema', f."noLlegaronPorSistema", 'sinMarcar', f."sinMarcar") ORDER BY f."startsAt" DESC, f.id DESC)
         FROM (SELECT * FROM contadas ORDER BY "startsAt" DESC, id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}) f) AS filas
   `
   const total = resumen.clases + resumen.canceladas
