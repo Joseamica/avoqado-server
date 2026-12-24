@@ -83,6 +83,12 @@
       "cita": "const val NOTA_AL_LLEGAR = \"Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.\""
     },
     {
+      "paso": 5,
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 298,
+      "cita": "const val SALEN_SOLOS = \"Salen solos a su hora\""
+    },
+    {
       "paso": 6,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
       "linea": 318,
@@ -316,6 +322,31 @@
       "ruta": "PIN de «Ya llegó» de uno «Pagado», sin importe: «Ya llegó el pedido …»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
       "linea": 289
+    },
+    {
+      "ruta": "«Para la salida de hoy, 09:00 · Yoga»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 1798
+    },
+    {
+      "ruta": "La nota «Los pidieron para cuando termine su clase…»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 291
+    },
+    {
+      "ruta": "Por entregar › «Salen solos a su hora» · «Pagado · sale sola a las …»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 296
+    },
+    {
+      "ruta": "*Preparar ya* › *Sí, preparar*",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 300
+    },
+    {
+      "ruta": "Su comanda sale unos minutos antes de que termine su clase",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/ventanaDeSalida.ts",
+      "linea": 10
     }
   ],
   "aparato": {

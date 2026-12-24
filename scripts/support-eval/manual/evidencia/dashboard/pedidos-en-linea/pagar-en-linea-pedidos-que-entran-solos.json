@@ -204,7 +204,7 @@
     {
       "afirmacion": "El pagado sin nadie en caja ya está cobrado y espera en la sección de los pagados del panel",
       "archivo": "avoqado-server/src/services/online-ordering/inbox.service.ts",
-      "linea": 362
+      "linea": 367
     }
   ],
   "rutas": [
@@ -516,7 +516,7 @@
     {
       "ruta": "Problema: los pagados sin nadie en caja esperan sin importar los ajustes (sólo su estado y su cobro)",
       "archivo": "avoqado-server/src/services/online-ordering/inbox.service.ts",
-      "linea": 362
+      "linea": 367
     },
     {
       "ruta": "Problema: y no suenan (ayuda de la casilla: «No suena y la cocina no lo recibe hasta que llega.»)",

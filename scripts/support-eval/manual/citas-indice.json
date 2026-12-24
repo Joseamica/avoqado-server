@@ -9461,12 +9461,20 @@
         "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
       },
       {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
+      },
+      {
         "pagina": "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
         "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
@@ -12127,6 +12135,10 @@
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
+      },
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
       },
       {
         "pagina": "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",

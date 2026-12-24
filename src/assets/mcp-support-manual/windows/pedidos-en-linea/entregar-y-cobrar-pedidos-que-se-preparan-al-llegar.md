@@ -19,6 +19,8 @@ keywords:
   - pidió con la tienda cerrada
   - no encuentro el pedido en la caja
   - ya llegó
+  - para la salida de hoy
+  - ya pagó y no salió la comanda
   - llegó la clienta por su pedido
   - venció el pedido
   - cóbralo como venta nueva
@@ -45,14 +47,16 @@ keywords:
 
 ## Antes de empezar
 
-Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió «Recibir pedidos aunque no haya nadie en caja». La clienta puede pedir con la caja apagada o fuera de horario: su pedido espera en «Se prepara al llegar», no suena y nadie lo prepara hasta que llega. Hay dos clases:
+Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió «Recibir pedidos aunque no haya nadie en caja». La clienta puede pedir con la caja apagada o fuera de horario: su pedido espera en «Se prepara al llegar», no suena y nadie lo prepara hasta que llega. Hay de dos tipos:
 
 - Sin marca de pago: no se le ha cobrado nada; paga en caja al llegar.
 - Con la marca «Pagado» (o «Confirmando el pago», mientras el banco contesta): ya pagó con tarjeta al pedir, porque el negocio también prendió «Cobrar con tarjeta aunque no haya nadie en caja». No se le cobra: tocas *Ya llegó* y se lo entregas.
 
 Se atiende en esta computadora con el POS Windows abierto y con sesión.
 
-Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y «Vale hasta las …». Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.»; con alguno pagado, termina en «…hasta que la clienta llegue.».
+Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y «Vale hasta las …» (el de la salida de una clase, en su lugar, dice para cuándo es). Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.»; con alguno pagado, termina en «…hasta que la clienta llegue.».
+
+Un pedido que dice «Para la salida de hoy, 09:00 · Yoga» lo pidió la clienta al reservar su clase: se cobra igual, con *Ya llegó*, pero su comanda sale sola unos minutos antes de que termine su clase, no al cobrarlo. Con uno de esos, arriba de la sección dice «Los pidieron para cuando termine su clase: cóbralos cuando pasen y salen solos a su hora.»; si hay de los dos, salen las dos notas. Para lo demás, ve la guía de pedidos para la salida de una clase.
 
 *Ya llegó* pide los permisos de cobrar y de actualizar pedidos (en uno «Pagado», sólo el de actualizar pedidos), y *Cancelar pedido*, el de cancelar pedidos sin pagar. Sin ellos no sale el botón, salvo que el negocio tenga prendido el PIN de gerente: entonces los dos salen aunque tu usuario no tenga el permiso, y al tocarlos sale «Se necesita autorización» con el folio («Ya llegó el pedido … · hasta $…», sin el importe si dice «Pagado», o «Cancelar el pedido …») y un gerente pone su código. El código vale sólo para ese pedido y esa acción. Si después del código quien está en la caja no puede cobrar, el folio queda en «Por pagar» y sale «El folio … ya está en «Por pagar»: lo cobra alguien con permiso de cobrar».
 
@@ -62,7 +66,7 @@ Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y
 2. Al final de la lista, en «Se prepara al llegar · N», busca el pedido por su folio o el nombre de la clienta.
 3. Cuando la clienta llegue, toca *Ya llegó* (sin los permisos, un gerente pone su código).
 4. Si dice «Pagado», no lo cobres: el botón dice «Avisando…», sale «Folio … · Ya está pagado: entrégalo» y su comanda sale sola. Búscalo en «Por entregar» y entrégalo desde ahí.
-5. Si no trae ninguna marca de pago, se abre el cobro de siempre: efectivo, tarjeta u otro método. Al cobrarse, el pedido va a cocina y se entrega desde «Por entregar».
+5. Sin marca de pago, se abre el cobro de siempre. Al cobrarse, va a cocina y se entrega desde «Por entregar». El que dice «Para la salida de…» no sale al cobrarlo: espera su hora en «Salen solos a su hora».
 6. Si la clienta no va a venir, toca *Cancelar pedido* y confirma «¿Cancelar el pedido … de …? No se le cobra nada.» (sin el permiso, un gerente pone su código). Toca *No cancelar* para dejarlo.
 
 ## Problemas frecuentes
@@ -76,6 +80,7 @@ Cada pedido muestra su folio, el nombre de la clienta, lo que pidió, el total y
 - «No sé cómo quedó el pedido …: no lo cobres y revisa con el gerente»: es de uno ya pagado. Que el gerente lo busque en «Por entregar» o en el panel.
 - Uno «Pagado» no trae *Cancelar pedido*: devolverlo es del panel.
 - Si la comanda de uno «Pagado» no sale aquí en unos 45 segundos, sale «La comanda del pedido … no salió en esta caja: prepáralo o avísale a quien lo prepara». Se quita solo cuando sale en cualquier caja.
+- Lo cobraste y no salió su comanda: si dice «Pagado · sale sola a las …», es para la salida de una clase y todavía no es su hora. Está en «Por entregar», abajo, en «Salen solos a su hora». Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*.
 - «Este pedido venció: cóbralo como venta nueva» (uno sin pagar): pasó la hora de «Vale hasta las …». Cobra lo que pida la clienta como una venta normal. En la tarjeta sale «Venció».
 - «Ya no hay … : cóbralo como venta nueva»: un producto del pedido ya no se vende. El pedido se cierra solo; cobra lo que sí quiera como venta normal. Si no se sabe cuál, sale «Uno de los productos ya no está disponible».
 - «Cambió desde la noche: ahora $42.00 (era $35.00; cambió un precio). ¿Cobrar $42.00?»: el total cambió desde que pidió (un precio, o «sus puntos ya se usaron en otra compra», «su premio ya se usó», «su cupón ya no aplica»). Dile a la clienta el total nuevo y toca *Cobrar $42.00*, o *No cobrar*.
