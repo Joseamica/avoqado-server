@@ -587,6 +587,7 @@
     "fuera dashboard accion:ruta:venue/bancos/spei/enviar-spei: dashboard/bancos/enviar-spei (NO PROBADO EN NAVEGADOR)",
     "fuera dashboard ruta:venue/bancos/spei: dashboard/bancos/enviar-spei (NO PROBADO EN NAVEGADOR)",
     "fuera dashboard accion:ruta:venue/cfdi/configuracion/editar-emisor: dashboard/facturas/autofactura-con-qr-sin-terminal (NO PROBADO EN NAVEGADOR)",
+    "fuera dashboard extra:online-ordering/pagado-sin-llegada-registrada: dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada (NO PROBADO EN NAVEGADOR)",
     "fuera tpv accion:nav:AngelPayPayment/confirmar-con-codigo-de-supervisor: tpv/cobro/cobro-sin-confirmar-nexgo (NO PROBADO EN APARATO)",
     "fuera tpv accion:nav:AngelPayPayment/declarar-cliente-no-presento-tarjeta: tpv/cobro/cobro-sin-confirmar-nexgo (NO PROBADO EN APARATO)",
     "fuera tpv accion:nav:Home/declarar-no-se-cobro: tpv/cobro/declarar-no-se-cobro-desde-el-aviso (NO PROBADO EN APARATO)",

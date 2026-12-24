@@ -431,7 +431,7 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "29b150a35e07b449f11268460bc98352808e92a5ba9a0ce943c09da82a029b05",
+      "sha256": "41c56c386fb7265f2bf2a6369c50fafd2ff293e90379fd5362c71a5828f27aa2",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1162,13 +1162,13 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "9b87424cca1762549863b3f8842b2c9145eade89879fd8657f1823c01fb268a5",
+      "sha256": "7593e3d8a4e4842b6238f5dd66fefc0447d54cc3c8502a37967118de8aa232dc",
       "requiredPermissions": [
         "payments:refund"
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "c7a109525cdb436cc984f767ebb67e8fb88b3f5d145878c1ecf943a24ce77132",
+      "sha256": "88ac45b72803abf483526d5e0d579f324357506e4e1497e7d90f00c62f3aa48f",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1731,14 +1731,14 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "9aef8b87ccc56c8a0a926965d8694d466830fa4b531ad4bfa3e9b52e97ae96b2",
+      "sha256": "acb82b624398b29847e7fe4777bffc59169341b55fa7388af8e67d2ea14e5276",
       "requiredPermissions": [
         "orders:update",
         "payments:create"
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "3e9d26c980eed56c47837645f6094a7c5b7321dae2f8c942d5f759e83d8a8221",
+      "sha256": "f340b3b33236ec609c9cecd0fa3166c77a08ec8c16cd7912f17f1eeaa678f247",
       "requiredPermissions": [
         "payments:create",
         "orders:update"

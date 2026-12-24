@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:refund
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 17c489b4e9103f1b2b0e61dc96b4d18dd658ca07
+sourceRef: 430c92545ce1ef99b1fef42c98b5b78c23c17e04
 browserTested: 2026-11-21
 keywords:
   - devolver pedido en línea
@@ -25,13 +25,16 @@ keywords:
   - reembolsar pedido en línea
   - cancelar y reembolsar
   - reembolsar a la tarjeta
+  - devolver pedido pagado
+  - reembolsar un pedido que todavía no llega
 ---
 
 ## Antes de empezar
 
-Necesitas permiso para reembolsar. Un pedido pagado en línea no se devuelve solo, ni si no lo recogió ni si la clienta cambió de opinión: lo decide el negocio, y la clienta no lo puede cancelar desde su celular. Sólo un pedido ya cobrado (abierto en una caja) tiene algo que devolver: al que nadie abrió no se le cobró nada.
+Necesitas permiso para reembolsar. Un pedido pagado en línea no se devuelve solo, ni si no lo recogió ni si la clienta cambió de opinión: lo decide el negocio, y la clienta no lo puede cancelar desde su celular. Sólo un pedido ya cobrado tiene algo que devolver: el que una caja abrió, o el que se pagó sin nadie en caja, que se cobra al pedir y espera en «Pagados en espera». Al que venció porque ninguna caja lo abrió en 10 minutos no se le cobró nada.
 
 En los pedidos que entran solos se devuelve completo, nunca una parte, y tú eliges a dónde:
+
 - *Saldo a favor en <tu negocio>*: «Lo usa al pagar en caja en <tu negocio>; nunca se cambia por efectivo.»
 - *A su tarjeta*: «Con tarjeta, el negocio no recupera la comisión de Stripe de este cobro.»
 
@@ -39,7 +42,7 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
 
 ## Pasos
 
-1. Si todavía no se entrega, en *Ventas* › *Pedidos en línea* › *Bandeja*, en «Por entregar», toca *Cancelar y reembolsar*.
+1. Si no se ha entregado, en *Ventas* › *Pedidos en línea* › *Bandeja*, en «Por entregar» toca *Cancelar y reembolsar*; si espera la llegada de la clienta, en «Pagados en espera» toca *Reembolsar*.
 2. Si ya se cerró (entregado o «No lo recogió»), abre el pedido en *Ventas* › *Historial de ventas* y toca *Reembolsar*; en las primeras 24 horas también sale en la *Bandeja*, en «Últimas 24 horas».
 3. En «Reembolsar el pago · folio …», revisa «Se reembolsa completo: $…». Si dice «Si ya se está preparando, avísale a cocina.», avísale tú: la comanda que ya salió no se recoge sola.
 4. En «¿A dónde se reembolsa?», elige *Saldo a favor en <tu negocio>* o *A su tarjeta*.
@@ -48,6 +51,8 @@ Se devuelve desde el panel: la terminal y el POS no devuelven estos pedidos, y e
 
 ## Problemas frecuentes
 
+- El que se pagó sin nadie en caja, reembolsado antes de que llegue la clienta, dice «No se va a preparar: el pedido se cierra como reembolsado.» y sale de «Pagados en espera». Si en la caja tocaron *Ya llegó* mientras tenías la ventana abierta, sale «El pedido cambió desde que abriste esta ventana. Revísalo y elige otra vez.»
+- Si ya se lo entregaron y nadie tocó *Ya llegó* («Pagado · sin llegada registrada»), no lo reembolses: ve la guía de los pedidos pagados que esperan su llegada.
 - Si la clienta dice «me cobraron y no recogí»: al terminar el día el pedido quedó como «No lo recogió», cobrado. Si el negocio decide devolverlo, sigue los pasos desde *Ventas* › *Historial de ventas* con *Reembolsar*.
 - Si sale «Stripe está procesando el reembolso», «Enviando a Stripe…» o «El reembolso está en proceso; revisa en un momento», va en camino: no la repitas.
 - Si la clienta dice que la devolución no le aparece en el banco: con «Reembolsado a la tarjeta», Stripe ya la mandó; cuándo la ve depende de su banco.
