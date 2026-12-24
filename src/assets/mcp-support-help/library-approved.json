@@ -549,6 +549,14 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "android/reservas/ver-quien-llego-a-una-clase": {
+      "sha256": "d779f8105f4e1238dd927e53e3bef98e7f86792c86beff7f69454a9c0eb132e3",
+      "requiredPermissions": [
+        "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo": {
       "sha256": "4c82f6536620e9de775f2d9a39e0ff26b1da9ea8dd868edf41f9584d0308f069",
       "requiredPermissions": [
@@ -2378,6 +2386,14 @@
     },
     "windows/reservas/lista-de-espera": {
       "sha256": "c5ad8f18abd9420f6bbcc6d36540629d74616d151224435e07c0a2a5a6220bfd",
+      "requiredPermissions": [
+        "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "windows/reservas/ver-quien-llego-a-una-clase": {
+      "sha256": "d8a7ca715a4ce2574b6b57e97b1b3e2eb8ced2f0fc7e3a4d0ab92d9a5f10a32a",
       "requiredPermissions": [
         "reservations:read"
       ],

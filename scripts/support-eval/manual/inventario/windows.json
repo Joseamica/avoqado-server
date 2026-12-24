@@ -61,7 +61,7 @@
       "nombre": "{nombre de la clase}",
       "origen": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:754",
       "quienLaVe": "Quien ve Calendario: reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518), al tocar una clase (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:621). Pestañas «Detalles» y «Asistentes» (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:142-143). El título es el nombre de la clase, o «Clase» (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:120).",
-      "paginas": []
+      "paginas": ["windows/reservas/ver-quien-llego-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/agregar-asistente",
@@ -93,7 +93,7 @@
       "nombre": "Sí llegó",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:325",
       "quienLaVe": "Quien abre la clase y tiene reservations:update (app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt:83; la app lee los permisos reservations:* de la sesión (app/src/main/java/com/avoqado/pos/reservations/domain/ReservationsCapability.kt:12-22)), en un asistente marcado como no se presentó que no viene de un agregador.",
-      "paginas": []
+      "paginas": ["windows/reservas/ver-quien-llego-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/inscribir-y-cobrar",
