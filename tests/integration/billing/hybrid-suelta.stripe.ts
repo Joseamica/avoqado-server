@@ -48,7 +48,12 @@ export const servicio = {
     subscriptions: {
       retrieve: (id: string, params: any = {}) =>
         llamar('leer suscripción', () => ({
+          discounts: [],
+          default_tax_rates: [],
+          automatic_tax: { enabled: false },
           ...sub(id),
+          ...sub(id).aMano,
+          items: { ...sub(id).items, data: sub(id).items.data.map((i: any) => ({ discounts: [], tax_rates: [], ...i, ...i.aMano })) },
           latest_invoice: params?.expand?.includes('latest_invoice') ? factura(sub(id).latest_invoice) : sub(id).latest_invoice,
         })),
       update: (id: string, params: any) => llamar('cambiar suscripción', () => Object.assign(sub(id), params)),
@@ -115,6 +120,8 @@ export const servicio = {
             return { ...fase, start_date, end_date: corte, discounts: [], default_tax_rates: [] }
           })
           calendarios.set(id, { ...calendarios.get(id), ...params, phases })
+          // Medido: con «termina ahí», Stripe le pone esa fecha a la suscripción.
+          sub(calendarios.get(id).subscription).cancel_at = params.end_behavior === 'cancel' ? corte! : null
           return calendarios.get(id)
         }),
     },

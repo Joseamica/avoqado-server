@@ -176,6 +176,10 @@ export async function cerrarIntentoEnLaBase(
 export const llevaPlanNuevo = (quote: Prisma.JsonValue) =>
   ((quote as { lines?: Array<{ planId?: string | null }> } | null)?.lines ?? []).some(linea => linea.planId)
 
+/** Un corte de Stripe trae `code` indefinido: sin código, como cuando no existe. */
+const codigoDeLaFalla = (error: unknown) =>
+  error instanceof Error && 'code' in error && error.code ? String(error.code) : 'HYBRID_RECONCILIATION_PENDING'
+
 export async function reconcileHybridPurchase(venueId: string, purchaseId: string) {
   let purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
@@ -215,6 +219,8 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
     if (!purchase.initialInvoiceId) return { status: provisioned.status }
   }
   let invoiceId = purchase.initialInvoiceId!
+  // La vuelta entregó el mes pero dejó una baja sin terminar: su causa queda en `lastIssue` (sólo la ve operación), no como si nada.
+  const bajaSinTerminar: { issue?: string } = {}
   if (purchase.status === 'COMPLETED' && purchase.stripeSubscriptionId) {
     const { cancelHybridContract, retomarCierreSinCobrar } = await import('./hybridManagement.service')
     await retomarCierreSinCobrar(venueId, purchaseId)
@@ -226,14 +232,15 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
       // entrega y la vuelta siguiente repite la baja. La de un plan nuevo frena la vuelta, como siempre.
       if (llevaPlanNuevo(purchase.quote)) await baja
       else
-        await baja.catch(error =>
+        await baja.catch(error => {
+          bajaSinTerminar.issue = codigoDeLaFalla(error)
           logger.warn('Conciliador híbrido: no se pudo terminar una cancelación a medias; la siguiente vuelta la repite', {
             venueId,
             purchaseId,
             contractId,
             error,
-          }),
-        )
+          })
+        })
     }
     const sub = await stripe.subscriptions.retrieve(purchase.stripeSubscriptionId, {}, options)
     invoiceId = idOf(sub.latest_invoice) ?? invoiceId
@@ -242,7 +249,7 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
   // A contract whose cancellation took effect ends here even when its subscription lives on (spec §4.3). After the
   // delivery, so a seat failure never delays paid access; a failure propagates and the sweep retries.
   if (purchase.status === 'COMPLETED') await endLapsedHybridContracts(venueId, purchaseId)
-  if (purchase.status === 'COMPLETED' && result.status === 'PAYMENT_PENDING') return { status: 'RENEWAL_PENDING' }
+  if (purchase.status === 'COMPLETED' && result.status === 'PAYMENT_PENDING') return { status: 'RENEWAL_PENDING', ...bajaSinTerminar }
   if (
     ['PAYMENT_PENDING', 'ENDED'].includes(result.status) &&
     purchase.status !== 'COMPLETED' &&
@@ -253,7 +260,8 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
     return purchase.cobroSinLaDuena
       ? cerrarCompraVencidaDeApunte(venueId, purchaseId)
       : cancelHybridPurchase(venueId, purchaseId, purchase.quotedById, true)
-  return result
+  // Una devolución o disputa trae su `issue` y manda.
+  return { ...bajaSinTerminar, ...result }
 }
 
 /** A refunded legacy invoice may have funded several later purchases or customer-balance uses. */
@@ -420,8 +428,7 @@ export async function reconcileHybridBatch() {
         },
       })
     } catch (error) {
-      // Un corte de Stripe trae `code` indefinido: sin código, como cuando no existe.
-      const code = error instanceof Error && 'code' in error && error.code ? String(error.code) : 'HYBRID_RECONCILIATION_PENDING'
+      const code = codigoDeLaFalla(error)
       // Una devolución o disputa sigue abierta aunque la vuelta truene: no se pisa con el código de la falla.
       const actual = await prisma.hybridPurchase.findUnique({ where: { id: row.id }, select: { lastIssue: true } })
       await prisma.hybridPurchase.update({

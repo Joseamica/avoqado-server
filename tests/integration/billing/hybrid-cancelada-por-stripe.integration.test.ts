@@ -125,6 +125,15 @@ describe('la pagó en ese momento', () => {
     await termino(c, final)
   })
 
+  // Lo que hace hoy, a propósito: un caso de más se cierra «Explicado»; uno que falta es dinero perdido.
+  it('la pagó y ya se le devolvió completa antes de entregarse: igual queda su caso', async () => {
+    const c = await agotada()
+    pagan(c)
+    c.factura.devuelto = c.factura.total
+    await aviso(c, 'customer.subscription.deleted')
+    await termino(c, 'paid')
+  })
+
   it('una que terminó antes de este arreglo, con su factura abierta, y la pagan hoy: queda su caso', async () => {
     const c = await agotada()
     await prisma.hybridContract.updateMany({ where: { purchaseId: c.purchaseId }, data: { endedAt: new Date() } })

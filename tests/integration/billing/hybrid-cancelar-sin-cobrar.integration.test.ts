@@ -8,7 +8,7 @@ jest.mock('@/services/stripe.service', () => jest.requireActual('./hybrid-suelta
 
 import { grantedCapabilityCodes } from '@/services/access/capabilityGrants.service'
 import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDelivery.service'
-import { handleHybridStripeEvent, reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
+import { handleHybridStripeEvent, reconcileHybridBatch, reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { cancelHybridContract, getHybridContract, listHybridContracts } from '@/services/launchCampaigns/hybridManagement.service'
 import { cerrarLaSuscripcion } from '@/services/planesLibres/barrido.service'
 import { cancelar, COMISIONES, compra, DIA, juntas, LEALTAD, staffId, type Compra, type Funcion } from './hybrid-suelta.fixture'
@@ -436,8 +436,156 @@ describe('una baja normal que se quedó a medias antes del corte', () => {
   })
 })
 
+// hz:126035cb:D19 (código r2): un paso vale mientras su calendario siga puesto. Pasado el mes, la baja que no quedó vuelve a empezar.
+describe('una baja que no quedó y su mes ya se volvió a cobrar', () => {
+  const pasosDeLaBaja = (c: Compra) =>
+    prisma.hybridBillingOperation.findMany({
+      where: {
+        purchaseId: c.purchaseId,
+        OR: [{ step: { startsWith: 'SCHEDULE_CONFIGURE:' } }, { step: { startsWith: 'SCHEDULE_CANCEL' } }],
+      },
+      orderBy: { createdAt: 'asc' },
+    })
+  /** Se corta en esa llamada, Stripe cobra otro mes y su aviso lo entrega. */
+  async function otroMes(funciones: Funcion[], falla = { en: 5, hecha: false }, planId?: string) {
+    const c = await compra(funciones, 'vigente')
+    if (planId) await prisma.hybridContract.updateMany({ where: { purchaseId: c.purchaseId }, data: { planId } })
+    pedido.falla = falla
+    await expect(cancelar(c, 0, { reason: 'UNUSED' })).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    pedido.falla = null
+    pasa(c.fin)
+    await reconcileHybridInvoice(c.venueId, c.purchaseId, c.renueva('paid').id)
+    pedido.llamadas.length = 0
+    return c
+  }
+  /** Sólo la suya, una vez, con su motivo, al final del mes que ya pagó; y nada a medias. */
+  async function quedoUnaSolaVez(c: Compra) {
+    const [suya, ...otras] = await c.contratos()
+    expect(suya).toMatchObject({ cancelAt: c.finSiguiente, paidThrough: c.finSiguiente, endedAt: null, revision: 2 })
+    for (const otra of otras) expect(otra).toMatchObject({ cancelAt: null, endedAt: null, revision: 1 })
+    expect(c.cobroSiguiente()).toEqual(c.sub.items.data.slice(1).map((i: any) => i.price.id))
+    const bajas = await c.bajas()
+    expect(bajas).toHaveLength(1)
+    expect(bajas[0]).toMatchObject({ entityId: c.ids[0], data: { reason: 'UNUSED' } })
+    expect((await pasosDeLaBaja(c)).filter(p => !p.resultHash)).toEqual([])
+  }
+
+  it.each([
+    ['una sola, el conciliador', [COMISIONES], false],
+    ['una de dos, el conciliador', [COMISIONES, LEALTAD], false],
+    ['una de dos, ella vuelve a tocar', [COMISIONES, LEALTAD], true],
+  ] as const)('Stripe creó su calendario y no lo cambió: termina en la misma llamada · %s', async (_quien, funciones, ella) => {
+    const c = await otroMes([...funciones])
+    expect(c.sub.schedule).toBeNull()
+    if (ella) await expect(cancelar(c)).resolves.toMatchObject({ cancelAt: c.finSiguiente.toISOString() })
+    else await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    await quedoUnaSolaVez(c)
+    // Los pasos del intento que no quedó siguen ahí, cerrados: son la evidencia.
+    expect(await pasosDeLaBaja(c)).toHaveLength(4)
+    await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    await quedoUnaSolaVez(c)
+  })
+
+  it('«Quitar tarjeta» de un plan nuevo, igual', async () => {
+    const c = await otroMes([COMISIONES], undefined, 'PRO')
+    await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    await quedoUnaSolaVez(c)
+  })
+
+  it('con una promoción su calendario sigue puesto: no se quita hoy lo que acaba de pagar', async () => {
+    const promo = (f: Funcion) => ({ ...f, price: 100, soloMeses: 3, luego: f.price })
+    const c = await otroMes([promo(COMISIONES), promo(LEALTAD)])
+    expect(c.sub.schedule).not.toBeNull()
+    await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    await quedoUnaSolaVez(c)
+  })
+
+  it('se perdió la respuesta al crear su calendario y ya pasó la hora de repetirla: también', async () => {
+    const c = await otroMes([COMISIONES, LEALTAD], { en: 3, hecha: true })
+    pasa(new Date(c.fin.getTime() + 2 * DIA * 1000))
+    await expect(cancelar(c)).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    // La base fecha el paso nuevo con su propio reloj, no con el movido: de vuelta en el suyo, está recién anotado.
+    jest.useRealTimers()
+    await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    await quedoUnaSolaVez(c)
+  })
+
+  it('mientras no se pueda terminar, el mes se entrega y su causa queda anotada; al terminar se borra', async () => {
+    const c = await otroMes([COMISIONES, LEALTAD])
+    const visitar = async () => {
+      await prisma.hybridPurchase.update({ where: { id: c.purchaseId }, data: { nextAttemptAt: new Date(0) } })
+      await reconcileHybridBatch()
+      return (await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: c.purchaseId } })).lastIssue
+    }
+    c.sub.aMano = { discounts: ['di_a_mano'] }
+    expect(await visitar()).toBe('HYBRID_CUSTOM_SUBSCRIPTION')
+    expect((await grantedCapabilityCodes(c.venueId)).length).toBe(2)
+    // No se cerró su intento sin poder empezar otro: la petición sigue anotada.
+    expect((await pasosDeLaBaja(c)).every(p => !p.resultHash)).toBe(true)
+    delete c.sub.aMano
+    expect(await visitar()).toBeNull()
+    await quedoUnaSolaVez(c)
+  })
+
+  // Volver a empezar: 1 y 2 leen, 3 crea, 4 lee y 5 cambia.
+  it.each(
+    [1, 2, 3, 4, 5].flatMap((en): [number, boolean][] =>
+      en === 3 || en === 5
+        ? [
+            [en, false],
+            [en, true],
+          ]
+        : [[en, false]],
+    ),
+  )(
+    'al volver a empezar se corta otra vez, en la llamada %i (hecha: %s): la vuelta siguiente la termina una sola vez',
+    async (en, hecha) => {
+      const c = await otroMes([COMISIONES, LEALTAD])
+      pedido.falla = { en, hecha }
+      await expect(cancelar(c)).rejects.toThrow()
+      expect((await c.contratos())[0].cancelAt).toBeNull()
+      pedido.falla = null
+      await reconcileHybridPurchase(c.venueId, c.purchaseId)
+      await quedoUnaSolaVez(c)
+    },
+  )
+
+  it('la que sí quedó se reconoce aunque Stripe ya haya soltado su calendario: termina en su fecha, no un mes después', async () => {
+    const c = await compra([COMISIONES, LEALTAD], 'vigente')
+    pedido.falla = { en: 5, hecha: true }
+    await expect(cancelar(c)).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    pedido.falla = null
+    pasa(c.finSiguiente)
+    for (let mes = 0; mes < 2; mes++) await reconcileHybridInvoice(c.venueId, c.purchaseId, c.renueva('paid', [LEALTAD]).id)
+    expect(c.sub.schedule).toBeNull()
+    await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    const [comisiones, lealtad] = await c.contratos()
+    expect(comisiones).toMatchObject({ cancelAt: c.fin, endedAt: expect.any(Date) })
+    expect(lealtad).toMatchObject({ cancelAt: null, endedAt: null })
+    expect(await c.bajas()).toHaveLength(1)
+    expect(await pasosDeLaBaja(c)).toHaveLength(2)
+  })
+
+  it('una de dos que no quedó, y ahora el banco rechazó el mes: se cancelan juntas, como cualquiera sin cobrar', async () => {
+    const c = await compra([COMISIONES, LEALTAD], 'vigente')
+    pedido.falla = { en: 5, hecha: false }
+    await expect(cancelar(c)).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    pedido.falla = null
+    pasa(c.fin)
+    const factura = c.renueva('open')
+    await cancelar(c, 0, juntas(c))
+    expect(factura.status).toBe('void')
+    expect(c.sub.status).toBe('canceled')
+    for (const k of await c.contratos()) expect(k.endedAt).toBeInstanceOf(Date)
+  })
+})
+
 // Medido en Stripe de prueba (24-dic): terminadas sus fases, suelta el calendario; el de la siguiente baja es otro.
 describe('Stripe ya soltó el calendario anterior', () => {
+  const AJUSTE = {
+    code: 'HYBRID_CUSTOM_SUBSCRIPTION',
+    message: 'Tu suscripción tiene un ajuste especial. Escríbenos y la cancelamos contigo.',
+  }
   /** Comprada con un mes a $100 y luego a $230: ya corre el tercero, pagado y entregado. */
   async function terminadaLaPromocion() {
     const c = await compra([{ ...COMISIONES, price: 100, soloMeses: 1, luego: 230 }], 'ninguna', { haceSegundos: 40 * DIA })
@@ -474,17 +622,46 @@ describe('Stripe ya soltó el calendario anterior', () => {
   })
 
   it.each([
-    ['un precio que no es de sus contratos', (c: Compra) => (c.sub.items.data[0].price = { id: 'price_a_mano' })],
-    ['un descuento', (c: Compra) => (c.sub.aMano = { discounts: [{ coupon: 'a_mano' }] })],
-    ['un impuesto', (c: Compra) => (c.sub.aMano = { default_tax_rates: ['txr_a_mano'] })],
-    ['un descuento en su renglón', (c: Compra) => (c.sub.items.data[0].aMano = { discounts: [{ coupon: 'a_mano' }] })],
-  ])('con %s puesto a mano sigue contestando que cambió, y no toca lo que se cobra', async (_que, ponle) => {
+    [
+      'un precio que no es de sus contratos',
+      (c: Compra) => (c.sub.items.data[0].price = { id: 'price_a_mano' }),
+      (c: Compra) => (c.sub.items.data[0].price = { id: `${c.sub.id.replace('sub_', 'price_')}_0_luego` }),
+    ],
+    ['un descuento', (c: Compra) => (c.sub.aMano = { discounts: ['di_a_mano'] }), (c: Compra) => delete c.sub.aMano],
+    ['un impuesto', (c: Compra) => (c.sub.aMano = { default_tax_rates: [{ id: 'txr_a_mano' }] }), (c: Compra) => delete c.sub.aMano],
+    ['el impuesto automático', (c: Compra) => (c.sub.aMano = { automatic_tax: { enabled: true } }), (c: Compra) => delete c.sub.aMano],
+    [
+      'un descuento en su renglón',
+      (c: Compra) => (c.sub.items.data[0].aMano = { discounts: ['di_a_mano'] }),
+      (c: Compra) => delete c.sub.items.data[0].aMano,
+    ],
+  ])('con %s puesto a mano lo dice antes de tocar nada; quitado, se cancela', async (_que, ponle, quitale) => {
     const c = await terminadaLaPromocion()
     ponle(c)
-    const antes = c.cobroSiguiente()
-    await expect(cancelar(c)).rejects.toMatchObject({ code: 'HYBRID_CONTRACT_STALE' })
+    pedido.llamadas.length = 0
+    await expect(cancelar(c)).rejects.toMatchObject(AJUSTE)
+    expect(pedido.llamadas).toEqual(['leer suscripción'])
+    expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: { startsWith: 'SCHEDULE_CA' } } })).toBe(0)
     expect((await c.contratos())[0].cancelAt).toBeNull()
-    expect(c.cobroSiguiente()).toEqual(antes)
+    quitale(c)
+    await seCancela(c)
+  })
+
+  it('la que ya había chocado con un descuento copiado a su calendario: sale sola cuando se lo quitan y pasa el mes', async () => {
+    const c = await compra([COMISIONES, LEALTAD], 'vigente')
+    pedido.falla = { en: 3, hecha: true }
+    await expect(cancelar(c)).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    pedido.falla = null
+    calendarios.get(c.sub.schedule).phases[0].discounts = [{ coupon: 'a_mano' }]
+    await expect(cancelar(c)).rejects.toMatchObject(AJUSTE)
+    pasa(c.fin)
+    await reconcileHybridInvoice(c.venueId, c.purchaseId, c.renueva('paid').id)
+    c.sub.aMano = { discounts: ['di_a_mano'] }
+    await expect(cancelar(c)).rejects.toMatchObject(AJUSTE)
+    delete c.sub.aMano
+    await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    expect((await c.contratos()).map(k => k.cancelAt)).toEqual([c.finSiguiente, null])
+    expect(await c.bajas()).toHaveLength(1)
   })
 
   it('con el calendario de la promoción todavía puesto se compara contra su recibo: igual se cancela; cambiado a mano, no', async () => {
@@ -492,6 +669,7 @@ describe('Stripe ya soltó el calendario anterior', () => {
     await seCancela(await promo())
     const c = await promo()
     calendarios.get(c.sub.schedule).phases[1].items[0].price = c.sub.items.data[0].price.id
-    await expect(cancelar(c)).rejects.toMatchObject({ code: 'HYBRID_CONTRACT_STALE' })
+    await expect(cancelar(c)).rejects.toMatchObject(AJUSTE)
+    expect(await prisma.hybridBillingOperation.count({ where: { purchaseId: c.purchaseId, step: { startsWith: 'SCHEDULE_CA' } } })).toBe(0)
   })
 })
