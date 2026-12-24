@@ -54,7 +54,7 @@ Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió 
 
 En el inicio, el recuadro *Pedidos por pagar* lo cuenta: «1 se prepara al llegar», «2 se preparan al llegar» o, si también hay por entregar, «1 por entregar · 2 se preparan al llegar». Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.»; con alguno pagado, termina en «…hasta que la clienta llegue.».
 
-*Ya llegó* y *Cancelar pedido* salen aunque tu puesto no tenga el permiso. *Ya llegó* pide los permisos de cobrar y de actualizar pedidos (en uno «Pagado», sólo el de actualizar pedidos), y *Cancelar pedido*, el de cancelar pedidos sin pagar: sin ellos, al tocarlo un gerente pone su PIN («Ya llegó el pedido … · hasta $…» o «Cancelar el pedido …») si el negocio tiene prendido el PIN de gerente; si no, sale «Lo autoriza un gerente con su sesión». El PIN vale sólo para ese pedido y esa acción. Si después del PIN tu puesto no puede cobrar, sale «Ya está en Por pagar: lo cobra quien tenga permiso de cobrar».
+*Ya llegó* y *Cancelar pedido* salen aunque tu puesto no tenga el permiso. *Ya llegó* pide los permisos de cobrar y de actualizar pedidos (en uno «Pagado», sólo el de actualizar pedidos), y *Cancelar pedido*, el de cancelar pedidos sin pagar: sin ellos, al tocarlo un gerente pone su PIN («Ya llegó el pedido … · hasta $…», sin el importe si dice «Pagado», o «Cancelar el pedido …») si el negocio tiene prendido el PIN de gerente; si no, sale «Lo autoriza un gerente con su sesión». El PIN vale sólo para ese pedido y esa acción. Si después del PIN tu puesto no puede cobrar, sale «Ya está en Por pagar: lo cobra quien tenga permiso de cobrar».
 
 ## Pasos
 

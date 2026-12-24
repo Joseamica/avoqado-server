@@ -311,6 +311,11 @@
       "ruta": "Panel: «Cobrar con tarjeta aunque no haya nadie en caja»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
       "linea": 204
+    },
+    {
+      "ruta": "PIN de «Ya llegó» de uno «Pagado», sin importe: «Ya llegó el pedido …»",
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
+      "linea": 289
     }
   ],
   "aparato": {

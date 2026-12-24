@@ -227,6 +227,11 @@
       "ruta": "Cancelar sin respuesta: «No se pudo confirmar si se canceló»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarViewModel.kt",
       "linea": 316
+    },
+    {
+      "ruta": "Problema: ya pagó con tarjeta y no sale aquí: la caja que no pide los pagados no los recibe",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts",
+      "linea": 12
     }
   ],
   "aparato": {

@@ -504,6 +504,11 @@
       "ruta": "Problema: «Se descuenta del inventario. No se manda a cocina ni se mueve dinero.»",
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 370
+    },
+    {
+      "ruta": "Antes: se cobra al pedir sólo con la casilla prendida (sin ella, APAGADO)",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/tarjetaAlLlegar.ts",
+      "linea": 41
     }
   ],
   "aparato": {

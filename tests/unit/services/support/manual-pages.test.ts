@@ -7,6 +7,7 @@ import { isValidPermission } from '@/lib/permissions'
 import { parseFrontmatter } from '@/mcp/knowledge'
 import type { HelpApp } from '@/services/support/knowledge.service'
 import {
+  compareVersions,
   duplicateTitles,
   numberedSteps,
   readLibrarySources,
@@ -39,14 +40,33 @@ const TITLE_END: Record<HelpApp, RegExp> = {
 const FAMILY_END = { PAX: / PAX$/, NEXGO: / Nexgo$/ }
 /** Páginas de dinero cuyo permiso trae otra rama (la de D42 las está editando): quien se lo ponga borra su renglón. */
 const PERMISO_EN_OTRA_RAMA = new Set<string>([])
-const CHECKS = ['parses', 'deviceTested', 'browserTested', 'permissions', 'contact', 'sizes', 'titles', 'inventory', 'signed'] as const
+const CHECKS = [
+  'parses',
+  'deviceTested',
+  'browserTested',
+  'permissions',
+  'contact',
+  'sizes',
+  'titles',
+  'inventory',
+  'signed',
+  'versions',
+] as const
 type Problems = Record<(typeof CHECKS)[number], string[]>
 
 /** Teléfono: diez dígitos o más en una racha de dígitos, espacios, paréntesis, puntos o guiones. */
 const hasPhone = (text: string) => (text.match(/\+?\d[\d ().-]*\d/g) ?? []).some(run => run.replace(/\D/g, '').length >= 10)
 const CONTACT = [/http/i, /www\./i, /avoqado\.io/i, /[\w.+-]+@[\w-]+\.[\w.-]+/]
 
-/** Revisa cada archivo del manual contra las 9 reglas; devuelve los problemas por regla (vacío = cumple). */
+/** ¿Hay una versión de la app a la que le tocan las dos guías? Sin mínimo o máximo no hay tope; de PAX y de Nexgo nunca le tocan al mismo equipo. */
+const seEnciman = (a: LibrarySource, b: LibrarySource) => {
+  const acabaAntes = (x: LibrarySource, y: LibrarySource) =>
+    !!x.versionMax && !!y.versionMin && compareVersions(x.versionMax, y.versionMin)! < 0
+  const otroEquipo = !!a.deviceFamily && !!b.deviceFamily && a.deviceFamily !== b.deviceFamily
+  return !otroEquipo && !acabaAntes(a, b) && !acabaAntes(b, a)
+}
+
+/** Revisa cada archivo del manual contra las 10 reglas; devuelve los problemas por regla (vacío = cumple). */
 function manualProblems(manualDir: string, evalRoot: string): Problems {
   const problems = Object.fromEntries(CHECKS.map(c => [c, []])) as unknown as Problems
   const untested: LibrarySource[] = []
@@ -121,6 +141,13 @@ function manualProblems(manualDir: string, evalRoot: string): Problems {
     if (repeated.includes(id)) problems.titles.push(`${id}: título repetido en la biblioteca`)
     if (!pagesOf(page.app).has(id)) problems.inventory.push(`${id}: ninguna fila de inventario/${page.app}.json la nombra`)
   }
+  // hz:be9ff982:D1: el bot le da a un aparato todas las guías de su versión. Dos de la misma tarea a la vez se contradicen («cóbralo» y
+  // «ya está pagado»): al aprobar la nueva, la vieja lleva su `versionMax` en el mismo cambio.
+  const conTarea = sources.filter(s => s.task && !retired.has(s.id))
+  for (const a of conTarea)
+    for (const b of conTarea)
+      if (a.id < b.id && a.app === b.app && a.task === b.task && seEnciman(a, b))
+        problems.versions.push(`${a.id} y ${b.id}: la misma tarea y sus versiones se enciman`)
   return problems
 }
 
@@ -155,6 +182,9 @@ describe('manual pages (src/assets/mcp-support-manual)', () => {
   })
   it('no page in the library has evidence marked «SIN FIRMAR»', () => {
     expect(real.signed).toEqual([])
+  })
+  it('no two approved guides of the same app and task overlap in versions', () => {
+    expect(real.versions).toEqual([])
   })
   // hz:be99f328:D44: el bot avisa con los candados del MANIFIESTO, no con los del archivo. Regenerarlo no cambia nada: una unión
   // que deja una entrada con el hash al día pero sin el permiso de su frontmatter se cae aquí, no en la firma.
@@ -230,7 +260,7 @@ ${o.steps.length ? `\n## Pasos\n\n${o.steps.map((s, i) => `${i + 1}. ${s}`).join
   })
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
 
-  it('a page that follows the rules has no problem; a broken one is caught by each of the 9 rules', () => {
+  it('a page that follows the rules has no problem; a broken one is caught by each of the rules', () => {
     put(
       manual,
       'tpv/cobro/cobrar-en-efectivo.md',
@@ -315,6 +345,28 @@ ${o.steps.length ? `\n## Pasos\n\n${o.steps.map((s, i) => `${i + 1}. ${s}`).join
     // De dinero y sin `deviceTested` no entra a la lista: el borrador puede esperar ahí.
     write('money: true\n')
     expect(manualProblems(manual, evalRoot)).toEqual(Object.fromEntries(CHECKS.map(c => [c, []])))
+  })
+
+  it('two approved guides of the same task whose versions overlap are caught; with versionMax on the old one, or one per device, they pass', () => {
+    const [nueva, vieja] = ['tpv/cobro/entregar', 'tpv/cobro/cobrar']
+    const versions = (extraVieja: string, extraNueva: string) => {
+      put(manual, `${vieja}.md`, page({ title: 'Cobrar en la terminal', steps: ['Toca *Cobrar*.'], extra: `task: cobrar\n${extraVieja}` }))
+      put(
+        manual,
+        `${nueva}.md`,
+        page({ title: 'Entregar en la terminal', steps: ['Toca *Cobrar*.'], extra: `task: cobrar\n${extraNueva}` }),
+      )
+      return manualProblems(manual, evalRoot).versions
+    }
+    put(evalRoot, 'inventario/tpv.json', JSON.stringify(inventory('tpv', [nueva, vieja])))
+    const red = [`${vieja} y ${nueva}: la misma tarea y sus versiones se enciman`]
+    expect(versions('versionMin: 2.22.7\n', 'versionMin: 2.25.1\n')).toEqual(red)
+    // El tope es la última versión de la vieja: si es la primera de la nueva, a ésa le tocan las dos.
+    expect(versions('versionMax: 2.25.1\n', 'versionMin: 2.25.1\n')).toEqual(red)
+    expect(versions('versionMax: 2.25.0\n', 'versionMin: 2.25.1\n')).toEqual([])
+    expect(versions('deviceFamily: PAX\n', 'deviceFamily: NEXGO\n')).toEqual([])
+    // La nueva de dinero que todavía no entra (sin su prueba) puede esperar encimada.
+    expect(versions('versionMin: 2.22.7\n', 'versionMin: 2.25.1\nmoney: true\n')).toEqual([])
   })
 
   it('a money page that enters the library without a permission candado is caught, even with a plan (D44); with its permission it passes', () => {

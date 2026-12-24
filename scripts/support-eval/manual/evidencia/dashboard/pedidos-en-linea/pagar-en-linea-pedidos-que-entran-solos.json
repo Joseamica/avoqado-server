@@ -537,6 +537,11 @@
       "ruta": "Problema: *Sí, ya se entregó*",
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 371
+    },
+    {
+      "ruta": "Problema: sin la casilla prendida nunca se cobra al pedir (APAGADO): el dinero sólo se aparta",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/tarjetaAlLlegar.ts",
+      "linea": 41
     }
   ],
   "aparato": {

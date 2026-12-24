@@ -283,6 +283,11 @@
       "ruta": "Problema: «Ya llegó» con el código de un gerente, la caja sin permiso de cobrar deja el folio en «Por pagar»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt",
       "linea": 91
+    },
+    {
+      "ruta": "Problema: ya pagó con tarjeta y no sale aquí: la caja que no pide los pagados no los recibe",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts",
+      "linea": 12
     }
   ],
   "codex": {
