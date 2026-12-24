@@ -486,6 +486,13 @@ describe('totalPassAdapter (HTTP)', () => {
     ])
     expect(JSON.parse(calls()[1][1].body)).toEqual({ hasSlotConfirmation: false })
   })
+  it('undoTeardown: la vuelve a prender, sin tocar los webhooks', async () => {
+    ;(fetch as jest.Mock).mockResolvedValueOnce(TOKEN_B).mockResolvedValueOnce(json(201, { hasSlotConfirmation: true }))
+    await expect(totalPassAdapter.undoTeardown(ctx)).resolves.toEqual({ ok: true })
+    expect(calls()).toHaveLength(2)
+    expect(calls()[1][0]).toMatch(/\/update-configs$/)
+    expect(JSON.parse(calls()[1][1].body)).toEqual({ hasSlotConfirmation: true })
+  })
   it('teardown: caído ⇒ reintentable; llave rechazada ⇒ UNAUTHORIZED; no contesta ⇒ TIMEOUT', async () => {
     ;(fetch as jest.Mock).mockResolvedValueOnce(TOKEN_B).mockResolvedValueOnce(DOWN)
     await expect(totalPassAdapter.teardown(ctx)).resolves.toMatchObject({ ok: false, retryable: true, code: 'HTTP_503' })

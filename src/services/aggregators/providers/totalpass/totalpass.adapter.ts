@@ -127,6 +127,7 @@ export const totalPassAdapter: PassAdapter = {
 
   // Los webhooks se quedan: apuntan a la URL vieja, que al desconectar deja de ser de alguien (404); reconectar suscribe la nueva.
   teardown: ctx => setSlotConfirmation(ctx, false),
+  undoTeardown: ctx => setSlotConfirmation(ctx, true),
 
   async publishSession(ctx, p, prev) {
     const planId = Number(p.externalPlanId)

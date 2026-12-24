@@ -147,19 +147,24 @@ async function disconnectedMeanwhile(connectionId: string): Promise<boolean> {
 }
 
 /**
- * Le dice al proveedor que deje de esperar la confirmación de Avoqado en cada reserva (hz:a9278bba:D14). Nunca lanza: una llave
- * que no se puede descifrar también es un fallo. El log no lleva llaves ni URLs.
+ * Le dice al proveedor que deje de esperar la confirmación de Avoqado en cada reserva (hz:a9278bba:D14), o con `undo`, que la vuelva
+ * a esperar. Nunca lanza: una llave que no se puede descifrar también es un fallo. El log no lleva llaves ni URLs.
  */
-async function teardownProvider(conn: { id: string; provider: PassProvider }, ctx: () => ConnectionCtx): Promise<ActionResult> {
+async function teardownProvider(
+  conn: { id: string; provider: PassProvider },
+  ctx: () => ConnectionCtx,
+  undo = false,
+): Promise<ActionResult> {
   let r: ActionResult
   try {
-    r = await adapterFor(conn.provider).teardown(ctx())
+    const adapter = adapterFor(conn.provider)
+    r = await (undo ? adapter.undoTeardown(ctx()) : adapter.teardown(ctx()))
   } catch (err: any) {
     r = { ok: false, retryable: true, code: 'EXCEPTION', message: String(err?.message ?? err) }
   }
   const what = `[PASES] ${conn.provider}, conexión ${conn.id}: confirmación de reservas`
-  if (r.ok) logger.info(`${what} apagada`)
-  else logger.warn(`${what} SIN apagar: ${sanitizeProviderError(`${r.code}: ${r.message}`)}`)
+  if (r.ok) logger.info(`${what} ${undo ? 'prendida otra vez' : 'apagada'}`)
+  else logger.warn(`${what} SIN ${undo ? 'prender' : 'apagar'}: ${sanitizeProviderError(`${r.code}: ${r.message}`)}`)
   return r
 }
 
@@ -592,7 +597,8 @@ async function countAbandonedUnpublish(tx: Prisma.TransactionClient, connectionI
  *
  * Antes de borrar la llave apaga la confirmación de reservas en el proveedor: prendida y sin nadie que conteste, niega TODAS
  * las reservas de la sucursal, también de clases que no publicó Avoqado (hz:a9278bba:D14). Una ACTIVE que no lo logra NO se
- * desconecta, porque esa llave es lo único con que se puede apagar; una que no está ACTIVE lo intenta y sigue.
+ * desconecta, porque esa llave es lo único con que se puede apagar; una que no está ACTIVE lo intenta y sigue. Si se apagó y al
+ * final no se revocó, se intenta volver a prender.
  */
 export async function disconnectPassProvider(
   venueId: string,
@@ -630,6 +636,12 @@ export async function disconnectPassProvider(
   }
   /** `null` = no hay llave guardada: no hay con qué llamar. */
   const teardown = async () => (row.credentialCiphertext ? teardownProvider(row, () => ctxOf(row)) : null)
+  /** Se apagó allá pero no se revocó (entró una reserva, una liga u otra llave): si la conexión sigue ACTIVE se vuelve a prender, con
+   *  la llave que tenga ahora. Una que ya desconectó otra petición se queda apagada. No tapa el error que trajo hasta aquí. */
+  const undoTeardown = async () => {
+    const live = await prisma.aggregatorConnection.findUnique({ where: { id: row.id } }).catch(() => null)
+    if (live?.status === 'ACTIVE') await teardownProvider(live, () => ctxOf(live), true)
+  }
 
   if (row.status !== 'ACTIVE') {
     const off = await teardown()
@@ -650,7 +662,10 @@ export async function disconnectPassProvider(
       await tx.aggregatorSessionLink.updateMany({ where: { connectionId: row.id, live: true }, data: { live: false } })
       return true
     })
-    if (!revoked) return lostRace()
+    if (!revoked) {
+      if (off?.ok) await undoTeardown()
+      return lostRace()
+    }
     trail(venueId, staffId, 'PASS_INTEGRATION_DISCONNECTED', {
       provider,
       forced: true,
@@ -723,7 +738,13 @@ export async function disconnectPassProvider(
         'PASS_DISCONNECT_BLOCKED',
       )
     }
-    outcome = await withSerializableRetry(tx => review(tx, true))
+    let revoked = false
+    try {
+      outcome = await withSerializableRetry(tx => review(tx, true))
+      revoked = !outcome
+    } finally {
+      if (off && !revoked) await undoTeardown()
+    }
   }
   if (outcome && 'changed' in outcome) return lostRace()
   if (outcome && 'unlinked' in outcome) {

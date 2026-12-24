@@ -238,6 +238,7 @@ describe('Conector de pases — desconectar con bajas fallidas (integration, rea
         await expect(Promise.all([press(), press()])).resolves.toEqual([undefined, undefined])
         expect(await connection()).toMatchObject({ status: 'REVOKED', credentialCiphertext: null, externalPlaceId: null })
         expect(trails()).toHaveLength(1)
+        expect(adapter.undoTeardown).not.toHaveBeenCalled()
       },
     )
 
@@ -298,6 +299,7 @@ describe('Conector de pases — desconectar con bajas fallidas (integration, rea
       expect(kept.status).toBe('ACTIVE')
       expect(decryptCredential(kept.credentialCiphertext)).toBe(LLAVE)
       expect((await prisma.reservation.findUniqueOrThrow({ where: { id: reservationId } })).status).toBe('CONFIRMED')
+      expect(adapter.undoTeardown.mock.calls.map(c => c[0].credential)).toEqual([LLAVE]) // sigue ACTIVE: se vuelve a prender
 
       // Con la reserva todavía viva, el siguiente clic ya ni llama a TotalPass; al cancelarse, desconecta.
       await expect(disconnectPassProvider(venueId!, 'TOTALPASS', null, new Date())).rejects.toMatchObject({
@@ -307,6 +309,7 @@ describe('Conector de pases — desconectar con bajas fallidas (integration, rea
       await prisma.reservation.update({ where: { id: reservationId }, data: { status: 'CANCELLED' } })
       await expect(disconnectPassProvider(venueId!, 'TOTALPASS', null, new Date())).resolves.toBeUndefined()
       expect(adapter.teardown).toHaveBeenCalledTimes(2)
+      expect(adapter.undoTeardown).toHaveBeenCalledTimes(1)
       expect((await connection()).status).toBe('REVOKED')
     })
 
@@ -325,6 +328,7 @@ describe('Conector de pases — desconectar con bajas fallidas (integration, rea
       expect(kept.status).toBe('ACTIVE')
       expect(decryptCredential(kept.credentialCiphertext)).toBe('llave-nueva-0000')
       expect(trails()).toHaveLength(0)
+      expect(adapter.undoTeardown.mock.calls.map(c => c[0].credential)).toEqual(['llave-nueva-0000'])
     })
   })
 })

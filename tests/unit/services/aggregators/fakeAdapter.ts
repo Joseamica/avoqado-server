@@ -14,6 +14,7 @@ export function fakeAdapter(over: Partial<PassAdapter> = {}): jest.Mocked<PassAd
     identify: jest.fn().mockResolvedValue({ ok: true, externalPlaceId: 'place-1', externalPlaceName: 'Estudio Prueba' }),
     setup: jest.fn().mockResolvedValue({ ok: true, externalPlaceId: 'place-1' }),
     teardown: jest.fn().mockResolvedValue({ ok: true }),
+    undoTeardown: jest.fn().mockResolvedValue({ ok: true }),
     ...over,
   } as unknown as jest.Mocked<PassAdapter>
 }

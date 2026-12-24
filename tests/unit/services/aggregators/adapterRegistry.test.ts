@@ -20,6 +20,7 @@ describe('registro de adaptadores de pases', () => {
       'identify',
       'setup',
       'teardown',
+      'undoTeardown',
     ]) {
       expect(typeof (a as any)[fn]).toBe('function')
     }

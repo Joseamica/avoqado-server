@@ -1114,6 +1114,11 @@ describe('disconnectPassProvider', () => {
   describe('apagar la confirmación de reservas en el proveedor', () => {
     const NO_AVISO =
       'No le pudimos avisar a TotalPass, así que la conexión sigue activa. Vuelve a presionar Desconectar en unos minutos; si sigue, avísanos a soporte.'
+    /** Las relecturas (tras la primera) encuentran la conexión viva, con esta llave. */
+    const stillActive = (key = LLAVE) =>
+      prismaMock.aggregatorConnection.findUnique.mockResolvedValue(row({ credentialCiphertext: encryptCredential(key) }) as any)
+    /** Con qué llaves se volvió a prender: una conexión que sigue ACTIVE nunca se queda apagada. */
+    const turnedBackOn = () => adapter.undoTeardown.mock.calls.map(c => c[0].credential)
 
     it('ACTIVE: primero apaga allá con la llave guardada, FUERA de la transacción, y sólo después revoca', async () => {
       const steps: string[] = []
@@ -1134,6 +1139,7 @@ describe('disconnectPassProvider', () => {
       activeConnection()
       await disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)
       expect(steps).toEqual(['tx', '/tx', 'teardown', 'tx', 'revoke', '/tx'])
+      expect(adapter.undoTeardown).not.toHaveBeenCalled()
       expect(adapter.teardown.mock.calls).toEqual([
         [{ id: 'c1', venueId: 'v1', provider: 'TOTALPASS', externalPlaceId: 'place-1', credential: LLAVE, config: {} }],
       ])
@@ -1187,12 +1193,36 @@ describe('disconnectPassProvider', () => {
         return { ok: true }
       })
       activeConnection()
+      stillActive()
       await expect(disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)).rejects.toMatchObject({
         code: 'PASS_DISCONNECT_BLOCKED',
         message: 'Todavía no se puede desconectar TotalPass: 1 reserva de socio próxima o en curso.',
       })
       expect(prismaMock.aggregatorConnection.updateMany).not.toHaveBeenCalled()
       expect(disconnected()).toHaveLength(0)
+      expect(turnedBackOn()).toEqual([LLAVE])
+    })
+
+    it('la revocación truena (base caída o choques sin fin) ⇒ sale ese error y la confirmación se vuelve a prender', async () => {
+      prismaMock.aggregatorConnection.updateMany.mockRejectedValue(new Error('base caída'))
+      activeConnection()
+      stillActive()
+      await expect(disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)).rejects.toThrow('base caída')
+      expect(turnedBackOn()).toEqual([LLAVE])
+    })
+
+    it('no se pudo volver a prender ⇒ el aviso al estudio es el mismo y queda en el log', async () => {
+      adapter.teardown.mockImplementation(async () => {
+        prismaMock.aggregatorBooking.count.mockResolvedValue(1)
+        return { ok: true }
+      })
+      adapter.undoTeardown.mockRejectedValue(new Error('boom'))
+      activeConnection()
+      stillActive()
+      await expect(disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)).rejects.toMatchObject({
+        message: 'Todavía no se puede desconectar TotalPass: 1 reserva de socio próxima o en curso.',
+      })
+      expect(JSON.stringify((logger.warn as jest.Mock).mock.calls)).toMatch(/SIN prender.*boom/)
     })
 
     it('vuelven a ligar una clase entre la llamada y la revocación ⇒ la desliga y pide volver a presionar, sin revocar', async () => {
@@ -1201,17 +1231,20 @@ describe('disconnectPassProvider', () => {
         return { ok: true }
       })
       activeConnection()
+      stillActive()
       await expect(disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)).rejects.toMatchObject({ code: UNLINKING })
       expect(prismaMock.aggregatorConnection.updateMany).not.toHaveBeenCalled()
+      expect(turnedBackOn()).toEqual([LLAVE])
     })
 
     it.each(['ACTIVE', 'REVOKED'])('%s: otro «Desconectar» ganó la carrera ⇒ termina bien, sin segundo rastro', async status => {
       activeConnection({ status })
       prismaMock.aggregatorConnection.updateMany.mockResolvedValue({ count: 0 })
-      prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce(CLEAN as any)
+      prismaMock.aggregatorConnection.findUnique.mockResolvedValue(CLEAN as any)
       await expect(disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)).resolves.toBeUndefined()
       expect(prismaMock.aggregatorProductLink.updateMany).not.toHaveBeenCalled()
       expect(disconnected()).toHaveLength(0)
+      expect(turnedBackOn()).toEqual([]) // ya desconectada: prenderla dejaría negando todas las reservas
     })
 
     it('TotalPass falla pero el otro «Desconectar» ya terminó ⇒ no se dice «sigue activa»', async () => {
@@ -1225,7 +1258,7 @@ describe('disconnectPassProvider', () => {
     it.each(['ACTIVE', 'PENDING'])('%s: pegaron otra llave mientras se desconectaba ⇒ 409, no se le borra la llave nueva', async status => {
       activeConnection({ status })
       prismaMock.aggregatorConnection.updateMany.mockResolvedValue({ count: 0 })
-      prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce(row() as any)
+      stillActive('llave-nueva-0000')
       await expect(disconnectPassProvider('v1', 'TOTALPASS', 's1', NOW)).rejects.toMatchObject({
         statusCode: 409,
         code: 'PASS_DISCONNECT_BLOCKED',
@@ -1233,6 +1266,7 @@ describe('disconnectPassProvider', () => {
       })
       expect(prismaMock.aggregatorProductLink.updateMany).not.toHaveBeenCalled()
       expect(disconnected()).toHaveLength(0)
+      expect(turnedBackOn()).toEqual(['llave-nueva-0000'])
     })
 
     it.each(['REVOKED', 'PENDING', 'PAUSED'])(
