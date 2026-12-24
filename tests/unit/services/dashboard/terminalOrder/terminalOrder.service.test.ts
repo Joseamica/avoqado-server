@@ -869,3 +869,122 @@ describe('approveSpei · familia A (la liga del correo no hace consultas nuevas)
     expect(sendSerialAssignmentRequestMock).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * hz:7ec64f51:D13 — aprobar o rechazar con sesión, desde el pedido en el SUPERADMIN. No depende de la liga (que vence a los 7 días o
+ * pudo no llegar): lo que casa es la hora en que se subió el comprobante que la persona tenía en pantalla.
+ */
+describe('approveSpei y rejectSpei con sesión (SUPERADMIN)', () => {
+  const SUBIDO = new Date('2026-12-24T15:00:00.123Z')
+  const OTRO = new Date('2026-12-24T16:00:00.456Z')
+  const pedido = (extra: Record<string, unknown> = {}) => ({
+    id: 'ord_1',
+    orderNumber: 'AVO-0001',
+    venueId: 'v',
+    totalCents: 116000,
+    paymentStatus: 'PROOF_UPLOADED',
+    // La liga venció hace mucho: aquí no cuenta.
+    speiApprovalToken: 'T-VENCIDA',
+    speiTokenExpiresAt: new Date('2026-01-01T00:00:00.000Z'),
+    speiProofUploadedAt: SUBIDO,
+    aprobacionSpei: 'LIGA',
+    items: [],
+    ...extra,
+  })
+  const quien = { staffId: 'staff_1', comprobanteSubidoEn: SUBIDO }
+  const aprobar = () => approveSpei({ orderId: 'ord_1', approvedBy: 'ana@avoqado.test', ...quien })
+  const rechazar = () => rejectSpei({ orderId: 'ord_1', reason: 'El monto no coincide', rejectedBy: 'ana@avoqado.test', ...quien })
+  const noCaso = () => Object.assign(new Error('not found'), { code: 'P2025' })
+  const buscar = prisma.terminalOrder.findUnique as jest.Mock
+  const escribir = prisma.terminalOrder.update as jest.Mock
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    escribir.mockReset().mockResolvedValue(pedido({ paymentStatus: 'PAID' }))
+    buscar.mockReset()
+  })
+
+  it('aprueba aunque la liga haya vencido: casa con el comprobante, guarda quién fue y deja asiento a su nombre', async () => {
+    buscar.mockResolvedValue(pedido())
+    await aprobar()
+    const { where, data } = escribir.mock.calls[0][0]
+    expect(where).toEqual({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', speiProofUploadedAt: SUBIDO })
+    expect(data).toMatchObject({ paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS', speiApprovedBy: 'ana@avoqado.test' })
+    expect(logActionMock).toHaveBeenCalledTimes(1)
+    expect(logActionMock).toHaveBeenCalledWith({
+      staffId: 'staff_1',
+      venueId: 'v',
+      action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
+      entity: 'TerminalOrder',
+      entityId: 'ord_1',
+      data: { orderNumber: 'AVO-0001', totalCents: 116000, aprobadoPor: 'ana@avoqado.test' },
+    })
+    expect(sendPaymentConfirmedMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('rechaza: casa con el comprobante, avisa al cliente y deja asiento a su nombre', async () => {
+    buscar.mockResolvedValue(pedido())
+    escribir.mockResolvedValue(pedido({ paymentStatus: 'REJECTED' }))
+    await rechazar()
+    const { where, data } = escribir.mock.calls[0][0]
+    expect(where).toEqual({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', speiProofUploadedAt: SUBIDO })
+    expect(data).toMatchObject({
+      paymentStatus: 'REJECTED',
+      speiRejectionReason: 'El monto no coincide',
+      speiApprovedBy: 'ana@avoqado.test',
+    })
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staffId: 'staff_1',
+        action: 'PEDIDO_TERMINAL_COMPROBANTE_RECHAZADO',
+        data: { orderNumber: 'AVO-0001', motivo: 'El monto no coincide', via: 'superadmin' },
+      }),
+    )
+    expect(sendSpeiRejectedMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['aprobar', aprobar],
+    ['rechazar', rechazar],
+  ])('%s: subieron otro comprobante → 409 COMPROBANTE_CAMBIO, sin escribir ni mandar correos', async (_, decidir) => {
+    buscar.mockResolvedValue(pedido({ speiProofUploadedAt: OTRO }))
+    await expect(decidir()).rejects.toMatchObject({ statusCode: 409, code: 'COMPROBANTE_CAMBIO' })
+    expect(escribir).not.toHaveBeenCalled()
+
+    // Lo mismo si cambió entre leer y escribir: la garantía es la escritura.
+    buscar.mockReset().mockResolvedValueOnce(pedido()).mockResolvedValueOnce({ paymentStatus: 'PROOF_UPLOADED' })
+    escribir.mockRejectedValue(noCaso())
+    await expect(decidir()).rejects.toMatchObject({ statusCode: 409, code: 'COMPROBANTE_CAMBIO' })
+
+    expect(logActionMock).not.toHaveBeenCalled()
+    expect(sendPaymentConfirmedMock).not.toHaveBeenCalled()
+    expect(sendSpeiRejectedMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['aprobar', aprobar],
+    ['rechazar', rechazar],
+  ])('%s: otra persona lo decidió primero → 409 SIN_COMPROBANTE con el estado, sin correos', async (_, decidir) => {
+    buscar.mockResolvedValueOnce(pedido()).mockResolvedValueOnce({ paymentStatus: 'PAID' })
+    escribir.mockRejectedValue(noCaso())
+    await expect(decidir()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SIN_COMPROBANTE',
+      message: expect.stringContaining('estado actual: PAID'),
+    })
+    expect(logActionMock).not.toHaveBeenCalled()
+    expect(sendPaymentConfirmedMock).not.toHaveBeenCalled()
+  })
+
+  it('un pedido que no existe es 404', async () => {
+    buscar.mockResolvedValue(null)
+    await expect(aprobar()).rejects.toMatchObject({ statusCode: 404 })
+    await expect(rechazar()).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('la liga del correo sigue sin asiento: no identifica a nadie', async () => {
+    buscar.mockResolvedValue(pedido({ speiApprovalToken: 'T1' }))
+    await approveSpei({ orderId: 'ord_1', approvedBy: 'magic-link', token: 'T1' })
+    expect(logActionMock).not.toHaveBeenCalled()
+  })
+})

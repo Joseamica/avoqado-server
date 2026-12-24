@@ -990,6 +990,8 @@ router.post(
 // Token-based, no session/Bearer auth. The signed JWT in `?token=...` proves
 // authorization and is verified inside each controller. Rate-limited like the
 // other mutating public endpoints.
+router.post('/tpv-orders/:id/approve', cancelLimit, tpvOrderPublicController.approveOrderHandler)
+// El SUPERADMIN publicado antes de hz:7ec64f51:D13 aprueba con este GET al abrir su página. Se quita cuando el nuevo esté en producción.
 router.get('/tpv-orders/:id/approve', cancelLimit, tpvOrderPublicController.approveOrderHandler)
 router.get('/tpv-orders/:id/approve/check', readLimit, tpvOrderPublicController.approveCheckHandler)
 router.post('/tpv-orders/:id/reject', cancelLimit, validateRequest(rejectSpeiSchema), tpvOrderPublicController.rejectOrderHandler)
