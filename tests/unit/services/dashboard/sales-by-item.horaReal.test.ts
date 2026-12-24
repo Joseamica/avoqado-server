@@ -4,7 +4,7 @@
  * el Resumen y el 12 en Ventas por artículo. Ahora las tres consultas (artículos, promociones y barras) filtran, agrupan y cortan por
  * hora con «hora del aparato ?? llegada». La prueba con Postgres de verdad es `tests/integration/dashboard/sales-by-item-hora-real`.
  */
-import { getSalesByItem } from '@/services/dashboard/sales-by-item.dashboard.service'
+import { getSalesByItem, recorridoDelHorario } from '@/services/dashboard/sales-by-item.dashboard.service'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 const TZ = 'America/Mexico_City'
@@ -66,6 +66,46 @@ describe('getSalesByItem — la hora real de lo vendido sin internet (D1)', () =
     expect(conFiltro.some(s => s.includes('promotion_name'))).toBe(true)
     expect(conFiltro.some(s => s.includes('as period'))).toBe(true)
     for (const sql of consultas()) expect(sql).not.toContain('BETWEEN 1200 AND 120')
+  })
+
+  it('todo horario que pasa de medianoche cabe entero en el rango recorrido, con y sin día de negocio; los demás no lo mueven', () => {
+    // Cada hora en punto con su minuto de antes y de después: todos los bordes del corte y del horario, contra todos.
+    const minutos = Array.from({ length: 24 }, (_, h) => [h * 60, h * 60 + 1, h * 60 + 59]).flat()
+    const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+    const partidos: string[] = []
+    for (const diaDeNegocio of [true, false]) {
+      for (const desde of minutos) {
+        for (const hasta of minutos) {
+          const recorrido = recorridoDelHorario(hhmm(desde), hhmm(hasta), diaDeNegocio)
+          // El rango de una fecha son 24 h desde el corte; el horario va de `desde` de esa fecha a `hasta` de la siguiente.
+          const inicio = (diaDeNegocio ? 240 : 0) + recorrido
+          const bien = desde <= hasta ? recorrido === 0 : inicio <= desde && hasta < inicio
+          if (!bien) partidos.push(`${hhmm(desde)}-${hhmm(hasta)} ${diaDeNegocio}`)
+        }
+      }
+    }
+    expect(partidos).toEqual([])
+  })
+
+  it('las cuatro consultas leen el MISMO rango recorrido (artículos, promociones, «Dentro de paquete» y barras)', async () => {
+    await getSalesByItem('venue-1', { ...RANGO, reportType: 'days', startHour: '22:00', endHour: '06:00', diaDeNegocio: true })
+    const llamadas = (prismaMock as any).$queryRawUnsafe.mock.calls.filter((c: unknown[]) => String(c[0]).includes('>= 1320 OR'))
+    for (const marca of ['units_sold', 'promotion_name', 'units_inside', 'as period']) {
+      expect(llamadas.some((c: unknown[]) => String(c[0]).includes(marca))).toBe(true)
+    }
+    // De las 4:00 a las 06:01, cuando la noche ya terminó, van 121 minutos.
+    const recorrida = (iso: string) => new Date(new Date(iso).getTime() + 121 * 60_000)
+    for (const c of llamadas) expect(c.slice(2, 4)).toEqual([recorrida(RANGO.startDate), recorrida(RANGO.endDate)])
+  })
+
+  it('«Resumen por horas» empieza en la hora del horario si pasa de medianoche; si no, en el corte', async () => {
+    const horas = async (startHour?: string, endHour?: string) =>
+      (await getSalesByItem('venue-1', { ...RANGO, reportType: 'hourlySum', startHour, endHour, diaDeNegocio: true })).byPeriod?.map(
+        p => p.period,
+      )
+    expect((await horas('22:00', '06:00'))?.slice(0, 9)).toEqual(['22', '23', '00', '01', '02', '03', '04', '05', '06'].map(h => `${h}:00`))
+    expect((await horas('06:00', '14:18'))?.[0]).toBe('04:00')
+    expect((await horas())?.[0]).toBe('04:00')
   })
 
   it('una hora que no se entiende no llega al SQL: el reporte sale sin filtro, como siempre', async () => {

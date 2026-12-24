@@ -366,14 +366,15 @@ function sqlFiltroDeHoras(reloj: string, startHour?: string, endHour?: string): 
 }
 
 /**
- * Minutos que un horario que pasa de medianoche se sigue después de que empieza otro día del reporte: 22:00 a 06:00, con el corte a las
- * 4:00, son 121. El rango se recorre eso, para que cada noche quede completa en la fecha en que EMPIEZA (como Square) y no tome la
- * madrugada de la noche anterior. 0 si no pasa de medianoche o termina antes del corte.
+ * Minutos que se recorre el rango para que un horario que pasa de medianoche quede entero en la fecha en que EMPIEZA (como Square) y no
+ * tome la madrugada de la noche anterior. Con el corte a las 4:00: de 22:00 a 06:00 el día empieza 121 minutos después; de 03:00 a
+ * 02:59, 60 antes; de 20:00 a 02:00 ya cabe y es 0. Un horario que no pasa de medianoche no lo mueve.
  */
-function minutosDespuesDelCorte(startHour?: string, endHour?: string, diaDeNegocio = false): number {
+export function recorridoDelHorario(startHour?: string, endHour?: string, diaDeNegocio = false): number {
   const horario = minutosDelHorario(startHour, endHour)
   if (!horario || horario[0] <= horario[1]) return 0
-  return Math.max(0, horario[1] + 1 - (diaDeNegocio ? HORA_DE_CORTE * 60 : 0))
+  const corte = diaDeNegocio ? HORA_DE_CORTE * 60 : 0
+  return Math.min(horario[0] - corte, Math.max(0, horario[1] + 1 - corte))
 }
 
 /**
@@ -427,7 +428,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   }
 
   // El rango que se lee; el que se contesta (`dateRange`) sigue siendo el que se pidió.
-  const recorrido = minutosDespuesDelCorte(startHour, endHour, filters.diaDeNegocio) * 60_000
+  const recorrido = recorridoDelHorario(startHour, endHour, filters.diaDeNegocio) * 60_000
   const desde = new Date(parsedStartDate.getTime() + recorrido)
   const hasta = new Date(parsedEndDate.getTime() + recorrido)
 
@@ -917,8 +918,8 @@ async function calculateTimePeriodItemMetrics(
   // as if it were local time: a 20:00 sale was bucketed on the next day, at hour 02.
   // D1 (tras D93 «B»): la hora REAL de la venta (la del aparato si se hizo sin internet; si no, la llegada), igual que el Resumen.
   const wall = localWallClockRaw(safeTz, sqlHoraReal('o'))
-  // Para saber de qué DÍA es: lo que un horario nocturno vende después del corte es de la noche en que empezó.
-  const recorrido = minutosDespuesDelCorte(startHour, endHour, diaDeNegocio)
+  // Para saber de qué DÍA es: con un horario que pasa de medianoche, el de la fecha en que empezó (`recorridoDelHorario`).
+  const recorrido = recorridoDelHorario(startHour, endHour, diaDeNegocio)
   const horaDelDia = recorrido ? `(${sqlHoraReal('o')} - INTERVAL '${recorrido} minutes')` : sqlHoraReal('o')
   const wallDelDia = localWallClockRaw(safeTz, horaDelDia)
 
@@ -997,7 +998,10 @@ async function calculateTimePeriodItemMetrics(
   }
 
   // For summary report types (hourlySum, dailySum), fill in missing periods with zeros
-  const allPeriods = generateAllPeriods(reportType, diaDeNegocio)
+  // Las horas van desde el corte; con un horario que pasa de medianoche, desde la suya: 22, 23, 0… y no el final antes que el principio.
+  const horario = minutosDelHorario(startHour, endHour)
+  const pasaDeMedianoche = horario !== null && horario[0] > horario[1]
+  const allPeriods = generateAllPeriods(reportType, pasaDeMedianoche ? Math.floor(horario[0] / 60) : diaDeNegocio ? HORA_DE_CORTE : 0)
 
   if (allPeriods.length > 0) {
     // Create map for quick lookup
@@ -1046,11 +1050,11 @@ async function calculateTimePeriodItemMetrics(
 /**
  * Generate all periods for summary report types (to show $0 for missing periods)
  */
-function generateAllPeriods(reportType: ReportType, diaDeNegocio = false): number[] {
+function generateAllPeriods(reportType: ReportType, primeraHora: number): number[] {
   switch (reportType) {
     case 'hourlySum':
       // All 24 hours: 0-23; con el día de negocio (hz:117e7d39:D6), desde el corte: 4…23, 0…3
-      return horasDesdeElCorte(diaDeNegocio ? HORA_DE_CORTE : 0)
+      return horasDesdeElCorte(primeraHora)
     case 'dailySum':
       // All 7 days: 0=Sunday to 6=Saturday
       return Array.from({ length: 7 }, (_, i) => i)
