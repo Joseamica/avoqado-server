@@ -1,7 +1,7 @@
 {
   "pagina": "android/cobro/agregar-propina",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7",
+  "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c",
   "version": "2.25.80 (rama fix/hza029cb6b-d27-propina-sin-aviso, sin publicar; hz:a029cb6b:D27)",
   "pasos": [
     {
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartPanelView.kt",
-      "linea": 510,
+      "linea": 517,
       "cita": "text = primaryActionLabel ?: \"Cobrar ${cartState.totalDisplay}\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3682,
+      "linea": 3802,
       "cita": "text = \"Ver carrito\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 807,
+      "linea": 875,
       "cita": "upsellViewModel.offer(cartViewModel.cartState.value, upsellContext) != null) return"
     },
     {
@@ -49,20 +49,20 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2663,
+      "linea": 2757,
       "cita": "onSkip = { resolveUpsell(accept = false) },"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 763,
+      "linea": 822,
       "cita": "proceedToPayment(result.cart)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/domain/UpsellAcceptor.kt",
       "linea": 66,
-      "cita": "if (product == null || product.isOutOfStock || product.active == false) {"
+      "cita": "if (product == null || product.isOutOfStock || product.active == false || !product.categoriaEncendida) {"
     },
     {
       "paso": 2,
@@ -91,25 +91,25 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 138,
+      "linea": 141,
       "cita": "text = \"Propina\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 193,
+      "linea": 196,
       "cita": "text = \"$percent%\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 199,
+      "linea": 202,
       "cita": "text = formatMoney(tipAmount / 100.0),"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 351,
+      "linea": 354,
       "cita": "text = \"Otra cantidad\","
     },
     {
@@ -121,97 +121,97 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 261,
+      "linea": 264,
       "cita": "isPercentageMode = !isPercentageMode"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 267,
+      "linea": 270,
       "cita": "text = if (isPercentageMode) \"% \\u2192 $\" else \"$ \\u2192 %\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 305,
+      "linea": 308,
       "cita": "val newVal = customTipCents.toLong() * 10 + digit"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 245,
+      "linea": 248,
       "cita": "else String.format(\"%.2f\", customTipCents / 100.0)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 236,
+      "linea": 239,
       "cita": "text = if (isPercentageMode) \"%\" else \"$\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 334,
+      "linea": 337,
       "cita": "showCustomInput = true"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 183,
+      "linea": 186,
       "cita": "showCustomInput = false"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 377,
+      "linea": 380,
       "cita": "text = \"Continuar (${String.format(\"$%.2f\", (amountCents + tipCents) / 100.0)})\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 391,
+      "linea": 394,
       "cita": "text = \"Sin propina\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5540,
+      "linea": 5919,
       "cita": "_state.value = PaymentFlowState.SelectingPaymentMethod(amount + tipCents)"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 736,
+      "linea": 775,
       "cita": "text = \"Efectivo\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 829,
+      "linea": 868,
       "cita": "text = \"Cobrar con terminal\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 934,
+      "linea": 973,
       "cita": "title = \"Esta forma de pago no lleva propina\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 944,
+      "linea": 983,
       "cita": "PrimaryButton(text = \"Elegir otra forma\", onClick = elegirOtra"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 948,
+      "linea": 987,
       "cita": "Text(\"Registrar $sinLaPropina sin propina\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5872,
+      "linea": 6252,
       "cita": "if (!choice.sinPropina) return"
     }
   ],
@@ -233,7 +233,7 @@
     {
       "ruta": "Antes: la propina se pide sólo con showTipScreen",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 5392
+      "linea": 5766
     },
     {
       "ruta": "Antes: «Pedir propina» prende showTipScreen",
@@ -248,7 +248,7 @@
     {
       "ruta": "Problema: Continuar sólo con selección",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt",
-      "linea": 367
+      "linea": 370
     },
     {
       "ruta": "Pantalla del cliente: el cliente califica",
@@ -283,7 +283,7 @@
     {
       "ruta": "La espera del cliente sólo con customerDisplayActive = customerCapturesInput",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 481
+      "linea": 507
     },
     {
       "ruta": "customerCapturesInput = pantalla montada Y ajuste prendido Y pantalla que se puede tocar",
@@ -299,6 +299,31 @@
       "ruta": "El nombre del ajuste",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/presentation/CustomerDisplaySheet.kt",
       "linea": 116
+    },
+    {
+      "ruta": "Problema (desde la 2.25.87): al dividir se quita la propina de toda la cuenta y la hoja lo avisa",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
+      "linea": 142
+    },
+    {
+      "ruta": "Problema (desde la 2.25.87): «Ya se cobró una parte de esta cuenta: se quitó la propina anterior»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3314
+    },
+    {
+      "ruta": "Problema (desde la 2.25.87): sin internet, «La cuenta bajó: se quitó la propina anterior»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 5746
+    },
+    {
+      "ruta": "Problema (desde la 2.25.87): al volver el internet, «La cuenta cambió: ahora faltan»",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 4016
+    },
+    {
+      "ruta": "Problema: «+ Agregar propina» y «Propina ✎» en el cobro de una mesa",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt",
+      "linea": 258
     }
   ],
   "aparato": {
@@ -318,7 +343,7 @@
     "filasCreadas": [
       "Payment cmwmn6v1w0161wayd36tidzen — el mismo cobro (propina $5.00)"
     ],
-    "nota": "Mismo cobro de cobrar-en-efectivo: *Omitir* en la experiencia → *Propina* con 10 %, 15 %, 20 % y su monto → *Otra cantidad* (viene en %, con «% → $») → cambiar a $ y teclear 5, 00 = «$ 5.00» → *Continuar ($55.00)* → el cobro trae la propina (Desglose: Propina $5.00, Total $55.00) → efectivo. · 15-dic-2026 (hz:a029cb6b:D27, CPAD): $100 + 10 % de propina → *Ya pagó de otra forma* → una forma sin propina → aviso «Esta forma de pago no lleva propina», *Elegir otra forma* conserva la propina y *Registrar $100.00 sin propina* deja un solo pago de $100. Fotos y detalle en el workspace: docs/audit/2026-12-15-propina-sin-aviso/full-testing/report.md"
+    "nota": "Mismo cobro de cobrar-en-efectivo: *Omitir* en la experiencia → *Propina* con 10 %, 15 %, 20 % y su monto → *Otra cantidad* (viene en %, con «% → $») → cambiar a $ y teclear 5, 00 = «$ 5.00» → *Continuar ($55.00)* → el cobro trae la propina (Desglose: Propina $5.00, Total $55.00) → efectivo. · 15-dic-2026 (hz:a029cb6b:D27, CPAD): $100 + 10 % de propina → *Ya pagó de otra forma* → una forma sin propina → aviso «Esta forma de pago no lleva propina», *Elegir otra forma* conserva la propina y *Registrar $100.00 sin propina* deja un solo pago de $100. Fotos y detalle en el workspace: docs/audit/2026-12-15-propina-sin-aviso/full-testing/report.md · 24-dic-2026 (hz:14c40593:D13 y hz:2ff61ccf:D2, Sunmi D3 y CPAD): en Mesas, 10 % elegido para toda la cuenta → *Dividir importe* avisa que se quita → cada parte con su propina; y propina elegida con el WiFi apagado que sigue puesta al volver la red. Fotos y detalle en el workspace: docs/audit/2026-12-23-ronda-por-subir-y-propina-al-dividir/full-testing/report.md"
   },
   "codex": {
     "lote": 2,

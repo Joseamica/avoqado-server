@@ -176,9 +176,9 @@ export async function ofertaDelBasico(
 
 /**
  * Cómo terminó una suscripción BORRADA, si terminó SIN cobro: `TRIAL` = borrada al fin de la prueba con la cancelación
- * programada (venga del alta con Básico o de «Prefiero el Básico»; nunca de la metadata), `PRO` = un Pro pagado que se
- * acabó al fin de su periodo con la cancelación programada. Cualquier otra cosa (cancelada de golpe, por falta de pago) →
- * `null`: no es «terminó sin cobro».
+ * programada (venga del alta con Básico o de «Prefiero el Básico»; nunca de la metadata) o porque la prueba era sin tarjeta y
+ * nadie la puso; `PRO` = un plan pagado que se acabó al fin de su periodo con la cancelación programada. Cualquier otra cosa
+ * (cancelada de golpe, por falta de pago) → `null`: no es «terminó sin cobro».
  */
 export function comoTermino(sub: Stripe.Subscription): 'TRIAL' | 'PRO' | null {
   const s = sub as unknown as {
@@ -188,13 +188,16 @@ export function comoTermino(sub: Stripe.Subscription): 'TRIAL' | 'PRO' | null {
     cancel_at?: number | null
     cancel_at_period_end?: boolean | null
     cancellation_details?: { reason?: string | null } | null
+    trial_settings?: { end_behavior?: { missing_payment_method?: string | null } | null } | null
   }
   if (s.status !== 'canceled' || typeof s.ended_at !== 'number') return null
   if (s.cancellation_details?.reason === 'payment_failed' || s.cancellation_details?.reason === 'payment_disputed') return null
   const cerca = (t: number | null | undefined) => typeof t === 'number' && Math.abs(s.ended_at! - t) <= HOLGURA_S
   const programada = s.cancel_at_period_end === true || cerca(s.cancel_at)
+  // La prueba sin tarjeta que vence sola llega SIN nada programado (medido con reloj de prueba, 24-dic): lo dice su `trial_settings`.
+  const vencioSinTarjeta = s.trial_settings?.end_behavior?.missing_payment_method === 'cancel'
+  if (cerca(s.trial_end) && (programada || vencioSinTarjeta)) return 'TRIAL'
   if (!programada) return null
-  if (cerca(s.trial_end)) return 'TRIAL'
   const fin = subscriptionPeriod(sub).end
   return fin && cerca(fin.getTime() / 1000) ? 'PRO' : null
 }
@@ -220,7 +223,7 @@ async function yaSeAviso(venueId: string, venueFeatureId: string, subscriptionId
 }
 
 /**
- * «Tu prueba terminó» / «Tu Pro terminó», UNA vez por suscripción, aunque lleguen el webhook, sus repeticiones y el job.
+ * «Tu prueba terminó» / «Tu Pro terminó» (o Premium), UNA vez por suscripción, aunque lleguen el webhook, sus repeticiones y el job.
  * R19: «ya salió» = el `ActivityLog` `PLAN_ENDED_NOTICE_SENT` de esta suscripción y fin, escrito tras entregar. El
  * sello `renewalReminderSentAt` sólo aparta entre dos que corren a la vez; cualquier falla antes de entregar lo suelta,
  * y uno abandonado (> 1 h, sin registro) se reintenta, siempre con la misma llave de Resend. Nunca lanza.
@@ -231,11 +234,12 @@ export async function avisarPlanTerminado(sub: Stripe.Subscription): Promise<boo
   try {
     const endedAt = new Date((sub as unknown as { ended_at: number }).ended_at * 1000)
     const vf = await prisma.venueFeature.findFirst({
-      where: { stripeSubscriptionId: sub.id, feature: { code: 'PLAN_PRO' } },
+      where: { stripeSubscriptionId: sub.id, feature: { code: { in: ['PLAN_PRO', 'PLAN_PREMIUM'] } } },
       select: {
         id: true,
         venueId: true,
         renewalReminderSentAt: true,
+        feature: { select: { code: true } },
         venue: { select: { slug: true, status: true, conContratosNuevos: true } },
       },
     })
@@ -313,7 +317,7 @@ export async function avisarPlanTerminado(sub: Stripe.Subscription): Promise<boo
           kind,
           billingUrl: billingPageUrl(vf.venue.slug),
           // B4 Task 2: el nombre del plan que terminó es el del editor (sin versión, «Pro» como hoy).
-          planName: nombres.PRO,
+          planName: vf.feature.code === 'PLAN_PREMIUM' ? nombres.PREMIUM : nombres.PRO,
           freeName: nombres.FREE,
           ...(basico ? { basicPlanPriceWithoutTaxCents: precioSinIvaCents(basico) } : {}),
           unsubscribe: bajaDelAviso(target.staffId, vf.venueId, vf.venue.slug),

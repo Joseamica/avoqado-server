@@ -47,6 +47,12 @@ probar en hardware, con los tres lados leídos (servidor, terminal, POS).
   se cerca en vuelo, en «sin respuesta» (UNKNOWN), con COMPLETED sin `Payment`, y —sólo hasta que el barrido las cierra— las filas
   viejas sin desenlace (TIMED_OUT sin `Payment`, FAILED y CANCELLED sin desenlace acreditado) (`UNRESOLVED_FINANCIAL_OUTCOME`). Nada aparta la terminal por una duda; un doble cobro teórico se DETECTA y se avisa, nunca con
   un candado ni con el paso de una persona.
+- **Con el motor propio de la TPV, el aviso de Blumon también manda** (hz:4583764e:D4; motor apagado en todas las terminales). La terminal liga
+  su folio (32 hex) antes de pedir la tarjeta (S1) y ese folio regresa en `payload.reference` del aviso: se busca así, nunca por importe ni
+  por hora (`src/services/tpv/avisoDelMotorSql.ts`, única definición de aprobado, rechazado y reversado). Aprobado sin reverso ⇒ veta todo
+  «no se cobró» y a los 90 s se registra solo en su cuenta. Rechazado en todos sus folios ⇒ cierra con el motivo del banco. Reverso que
+  llega antes de registrar ⇒ «no se cobró»; después ⇒ devolución automática y aviso al dueño. Un folio UUID con guiones (SDK de Blumon,
+  Nexgo) no entra.
 - Nadie declara ni pone PIN. Las rutas viejas (`/release`, `/uncharged-declaration`, `no-instrument-resolution` con solicitud)
   siguen vivas hasta S3, que las deja contestando en corto. La ventana de 30 s, S2 (cese certificado), el reloj de 20 min y el
   techo D26 ya no corren en el vigía; su código se borra en S3.

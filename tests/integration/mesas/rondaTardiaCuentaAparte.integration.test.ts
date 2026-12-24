@@ -48,7 +48,8 @@ const cobroSinRed = (orderId: string, amountCents: number) => ({
 })
 
 async function mesa(): Promise<string> {
-  return (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  // El número va completo: con 6 letras, dos de las ~26 mesas de una corrida sacaron el mismo y chocó (venueId, number) (CI del 20-dic).
+  return (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 }
 
 /** La mesera abre la mesa con internet y manda Coca $25; la caja, con internet, la cobra completa y libera la mesa. */

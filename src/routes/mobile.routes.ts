@@ -4656,6 +4656,7 @@ router.get(
 router.post(
   '/venues/:venueId/estimates',
   authenticateTokenMiddleware,
+  conClave, // hz:40b5938b:D4: el POS repite solo un envío cuya respuesta se perdió; sin la llave quedaban dos iguales
   checkPermission('estimates:create'),
   estimateMobileController.createEstimate,
 )

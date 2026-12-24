@@ -143,37 +143,77 @@ export async function avisarAprobadoTardio(ctx: {
   cobrosMismoImporte: { orderNumber: string; at: Date }[]
   requestId?: string | null
 }): Promise<void> {
-  try {
-    const destinatarios = await duenosYGerentes(ctx.venueId)
-    if (destinatarios.length === 0) return
-    const monto = '$' + ctx.montoPesos.toFixed(2)
-    const cuenta = ctx.orderNumber ? ` de la cuenta ${ctx.orderNumber}` : ''
-    const otros = ctx.cobrosMismoImporte.length
-      ? ` Cobros de ${monto} con tarjeta desde entonces: ${ctx.cobrosMismoImporte.map(c => c.orderNumber).join(', ')}.`
-      : ''
-    const title = 'El banco aprobó tarde un cobro'
-    const message =
+  const monto = '$' + ctx.montoPesos.toFixed(2)
+  const cuenta = ctx.orderNumber ? ` de la cuenta ${ctx.orderNumber}` : ''
+  const otros = ctx.cobrosMismoImporte.length
+    ? ` Cobros de ${monto} con tarjeta desde entonces: ${ctx.cobrosMismoImporte.map(c => c.orderNumber).join(', ')}.`
+    : ''
+  await avisarADuenosYGerentes({
+    venueId: ctx.venueId,
+    paymentId: ctx.paymentId,
+    monto,
+    title: 'El banco aprobó tarde un cobro',
+    message:
       `El banco aprobó tarde un cobro de ${monto}${cuenta} que se había dado por no cobrado. Ya quedó registrado. ` +
-      `Si el cliente pagó otra vez, devuélvele ${monto}.${otros} ${comoDevolverlo(ctx.procesador)}`
+      `Si el cliente pagó otra vez, devuélvele ${monto}.${otros} ${comoDevolverlo(ctx.procesador)}`,
+    metadata: { paymentId: ctx.paymentId, orderId: ctx.orderId, requestId: ctx.requestId ?? null, cobroTardio: true },
+  })
+}
+
+/**
+ * hz:4583764e:D4 — Blumon canceló un cobro que Avoqado había registrado con su aviso (la terminal no volvió): ya quedó devuelto en Avoqado
+ * y al dueño y a los gerentes se les dice que esa cuenta no se pagó. Mismas reglas que el aprobado tardío.
+ */
+export async function avisarCobroCancelado(ctx: {
+  venueId: string
+  orderId: string | null
+  orderNumber?: string | null
+  paymentId: string
+  montoPesos: number
+}): Promise<void> {
+  const monto = '$' + ctx.montoPesos.toFixed(2)
+  const cuenta = ctx.orderNumber ? ` (cuenta ${ctx.orderNumber})` : ''
+  await avisarADuenosYGerentes({
+    venueId: ctx.venueId,
+    paymentId: ctx.paymentId,
+    monto,
+    title: 'Blumon canceló un cobro',
+    message: `Blumon canceló un cobro de ${monto}${cuenta} que Avoqado había registrado: el cliente no pagó. Ya quedó como reembolsado. Revisa esa cuenta.`,
+    metadata: { paymentId: ctx.paymentId, orderId: ctx.orderId, cobroCancelado: true },
+  })
+}
+
+/** Campanita (`PAYMENT_RECEIVED`, el tipo que ya existe), en vivo y correo. NUNCA lanza ni corre dentro de la transacción del dinero. */
+async function avisarADuenosYGerentes(aviso: {
+  venueId: string
+  paymentId: string
+  monto: string
+  title: string
+  message: string
+  metadata: Record<string, string | boolean | null>
+}): Promise<void> {
+  const { venueId, paymentId, title, message, metadata } = aviso
+  try {
+    const destinatarios = await duenosYGerentes(venueId)
     for (const d of destinatarios) {
       const notificacion = await prisma.notification.create({
         data: {
           recipientId: d.staffId,
-          venueId: ctx.venueId,
+          venueId,
           type: NotificationType.PAYMENT_RECEIVED,
           priority: NotificationPriority.HIGH,
           title,
           message,
           entityType: 'Payment',
-          entityId: ctx.paymentId,
-          metadata: { paymentId: ctx.paymentId, orderId: ctx.orderId, requestId: ctx.requestId ?? null, cobroTardio: true },
+          entityId: paymentId,
+          metadata,
         },
       })
       try {
         socketManager.getBroadcastingService()?.broadcastNewNotification({
           notificationId: notificacion.id,
           recipientId: notificacion.recipientId,
-          venueId: ctx.venueId,
+          venueId,
           userId: notificacion.recipientId,
           type: notificacion.type,
           title,
@@ -187,18 +227,18 @@ export async function avisarAprobadoTardio(ctx: {
       }
       if (d.email) {
         const { sendNotificationEmail } = await import('../resend.service')
-        await sendNotificationEmail(d.email, `${title}: ${monto}`, title, message).catch(() => false)
+        await sendNotificationEmail(d.email, `${title}: ${aviso.monto}`, title, message).catch(() => false)
       }
     }
-    logger.warn('🧾 [TerminalPayment] aprobado tardío — avisado al dueño y a los gerentes', {
-      venueId: ctx.venueId,
-      paymentId: ctx.paymentId,
+    logger.warn(`🧾 [TerminalPayment] «${title}» — avisado al dueño y a los gerentes`, {
+      venueId,
+      paymentId,
       destinatarios: destinatarios.length,
     })
   } catch (err) {
-    logger.warn('⚠️ [TerminalPayment] no se pudo avisar al dueño del aprobado tardío — el dinero SÍ quedó registrado', {
-      venueId: ctx.venueId,
-      paymentId: ctx.paymentId,
+    logger.warn(`⚠️ [TerminalPayment] no se pudo avisar «${title}» — lo registrado no cambia`, {
+      venueId,
+      paymentId,
       error: err instanceof Error ? err.message : String(err),
     })
   }

@@ -2831,7 +2831,7 @@ Avoqado Dashboard
     </div>`
     }
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
+      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Abrir el pedido en el SUPERADMIN (con tu sesión) →</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
@@ -3144,11 +3144,11 @@ Avoqado Dashboard
       <a href="${h.rejectUrl}" style="display: inline-block; background: #dc2626; color: #fff; padding: 14px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">❌ Rechazar pago</a>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
+      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Abrir el pedido en el SUPERADMIN (con tu sesión) →</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
-      <p style="margin: 0; font-size: 14px; color: #666;">Los botones expiran a los 7 días. Token único, single-use.</p>
+      <p style="margin: 0; font-size: 14px; color: #666;">Los botones sirven 7 días. Después, apruébalo o recházalo desde el pedido en el SUPERADMIN.</p>
     </div>
   </div>
 </body></html>`

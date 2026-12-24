@@ -26,13 +26,14 @@ import type { McpScope } from '../scope'
 
 const SOLO_AVOQADO = 'Sólo el equipo de Avoqado puede cambiar con qué motor cobra una terminal.'
 const estado = (prendido: boolean) => (prendido ? 'motor propio de Avoqado' : 'motor de siempre')
+const SE_REINICIA_SOLA = 'se reinicia sola cuando está en Inicio y sin cobros (si está apagada o sin internet, cuando vuelva)'
 
 export function registerSdkPropioTools(server: McpServer, scope: McpScope): void {
   server.tool(
     'set_terminal_in_house_sdk',
-    'Prende o apaga, en UNA terminal PAX, el cobro con el motor propio de Avoqado (en vez del de siempre). La terminal lo toma la ' +
-      'próxima vez que arranca la app; con el freno general abajo no surte efecto. Para prender, la terminal debe ser una PAX con ' +
-      'serie física y una afiliación de Blumon activa; apagar siempre se puede. Por DEFECTO sólo muestra una vista previa (con la ' +
+    'Prende o apaga, en UNA terminal PAX, el cobro con el motor propio de Avoqado (en vez del de siempre). Para tomarlo, la ' +
+      `terminal ${SE_REINICIA_SOLA}; con el freno general abajo no surte efecto. Para prender, debe ser una PAX con ` +
+      'serie física, la app al día y UNA cuenta de Blumon activa; apagar siempre se puede. Por DEFECTO sólo muestra una vista previa (con la ' +
       'terminal que se va a confirmar); confirm:true aplica, y si la terminal cambió desde la vista previa (aparato, negocio o ' +
       'ajuste) no prende. ' +
       'Sólo para el equipo de Avoqado.',
@@ -101,7 +102,7 @@ export function registerSdkPropioTools(server: McpServer, scope: McpScope): void
           message:
             terminal.inHouseSdkEnabled === enabled
               ? `La terminal ${terminal.serialNumber ?? terminal.id} de ${terminal.venue.name} ya cobra con el ${estado(enabled)}; confirmar no cambia nada.`
-              : `Vas a pasar la terminal ${terminal.serialNumber ?? terminal.id} de ${terminal.venue.name} al ${estado(enabled)}. La toma la próxima vez que arranca la app. Confirma para aplicar; si la terminal cambia antes (aparato, negocio o ajuste), no se prende.`,
+              : `Vas a pasar la terminal ${terminal.serialNumber ?? terminal.id} de ${terminal.venue.name} al ${estado(enabled)}. Para tomarlo, ${SE_REINICIA_SOLA}. Confirma para aplicar; si la terminal cambia antes (aparato, negocio o ajuste), no se prende.`,
           confirmationArgs: { ...Object.fromEntries(Object.entries(entrada).filter(([, v]) => v !== undefined)), confirm: true },
         })
       }
@@ -122,7 +123,9 @@ export function registerSdkPropioTools(server: McpServer, scope: McpScope): void
           changed: r.changed,
           enabled: r.enabled,
           message: r.changed
-            ? `Listo: la terminal ahora cobra con el ${estado(r.enabled)} (la toma la próxima vez que arranca la app).`
+            ? r.reinicia
+              ? `Listo: le pedí a la terminal que cobre con el ${estado(r.enabled)}. Para tomarlo, ${SE_REINICIA_SOLA}.`
+              : `Listo: la terminal cobrará con el ${estado(r.enabled)} la próxima vez que abra la app. No le pude pedir el reinicio.`
             : `Ya estaba así: la terminal ya cobraba con el ${estado(r.enabled)}. No cambié nada.`,
         })
       } catch (err) {

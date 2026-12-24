@@ -116,7 +116,7 @@
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "48852b5476d18e20c25ced5f4f209953dbcc928588989f1c1d64ee00c3082079",
+      "sha256": "3be04537a74c2b96e3eb504ffb9597f9cd8d10067c2785a39e31211e45d9c8d0",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -159,13 +159,13 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "04ddcdb3308ad6d24f62b6c4027c288e5c714df559c8bab932e113528cc70525",
+      "sha256": "cd3d5ddfa9c3bd7c997e802adbb3a84a79d24836d2ddc378f0d2bc50a3e509b3",
       "requiredPermissions": [
         "discounts:apply"
       ]
     },
     "android/cobro/dividir-la-cuenta": {
-      "sha256": "a629cf8a2611751c90064dcc7f8d2f15c894413de4a1c184cb482ea0078b75bf",
+      "sha256": "bf6e6565651c37f6dadb54420b16c262131efcc43e84cc326ed8270d0c76a4d8",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1931,7 +1931,7 @@
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "2cf89301900f23ee892d7a214b6b9c930d317fd7e8eec0b1b9976c3efc477d03",
+      "sha256": "ed75363d95be5a91c871a6fc2cd40db3b756c28d54428edf862fd27c8476bf0a",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1974,13 +1974,13 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e52644fefef1edd29c6ec8ba69ba5141442c0c049286be6d611016abf54828e1",
+      "sha256": "92c8f034134043e60d5d682c91021538f35f835938f63dc2bab7bc3e37676ee0",
       "requiredPermissions": [
         "discounts:apply"
       ]
     },
     "windows/cobro/dividir-la-cuenta": {
-      "sha256": "f41f171451d55d4713c0ec96f2d34dba28a065e3d1e8da1654f48ac0e41cf8d0",
+      "sha256": "75f45942228855c0ea7e4cd68255bd296a7c12e91ba5893e25c18c56ba721dbb",
       "requiredPermissions": [
         "payments:create"
       ]
