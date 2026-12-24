@@ -151,6 +151,11 @@
   ],
   "rutas": [
     {
+      "ruta": "«¿Es otro?» › «Su pedido en línea ya descontó…»",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 264
+    },
+    {
       "ruta": "Antes: «Clientes» se puede esconder en «Personalizar menú»",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt",
       "linea": 212

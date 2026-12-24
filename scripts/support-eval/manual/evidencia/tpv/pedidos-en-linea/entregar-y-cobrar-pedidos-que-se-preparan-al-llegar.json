@@ -347,6 +347,16 @@
       "ruta": "Su comanda sale unos minutos antes de que termine su clase",
       "archivo": "avoqado-server/src/services/online-ordering/salida/ventanaDeSalida.ts",
       "linea": 10
+    },
+    {
+      "ruta": "Nota «Pagado con paquete»",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 14
+    },
+    {
+      "ruta": "Aviso «Este pedido trae algo pagado con paquete…»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
+      "linea": 65
     }
   ],
   "aparato": {

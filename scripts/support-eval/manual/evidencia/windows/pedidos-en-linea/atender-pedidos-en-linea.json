@@ -871,6 +871,16 @@
       "ruta": "Problema (DASHBOARD 430c92545): el que esta caja no enseña está en «Pagados en espera»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
       "linea": 360
+    },
+    {
+      "ruta": "Nota «Pagado con paquete»",
+      "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
+      "linea": 14
+    },
+    {
+      "ruta": "Aviso «Este pedido trae algo pagado con paquete…»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/guards.ts",
+      "linea": 65
     }
   ],
   "aparato": {

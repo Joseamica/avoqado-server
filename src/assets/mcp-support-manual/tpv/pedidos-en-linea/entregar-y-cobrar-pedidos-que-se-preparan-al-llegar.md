@@ -94,6 +94,7 @@ Un pedido que dice «Para la salida de hoy, 09:00 · Yoga» lo pidió la clienta
 - «No se pudo confirmar si se canceló»: la respuesta no llegó. Espera a que la lista se actualice; si el pedido sigue ahí, vuelve a tocar *Cancelar pedido*: no se cancela dos veces y, si un gerente ya puso su PIN, no se lo vuelve a pedir.
 - Si la clienta acaba de pedir y su pedido no aparece con la lista abierta, sal de *Pedidos por pagar* y vuelve a entrar.
 - Si la clienta dice que pidió de mañana y la terminal dice «Cambió desde la noche», es el mismo aviso: el total cambió desde que pidió.
+- La nota «Pagado con paquete» en un producto quiere decir que la clienta lo pagó con los créditos de su paquete: el total del pedido ya es sólo lo que falta. Si dice $0.00, toca *Ya llegó* y entrégalo: no se cobra. Si al agregar, quitar o regalar algo de ese pedido sale «Este pedido trae algo pagado con paquete: cóbralo o cancélalo completo.», cóbralo como está o cancélalo completo (su crédito regresa solo) y que lo pida otra vez.
 
 ## Sin internet
 
