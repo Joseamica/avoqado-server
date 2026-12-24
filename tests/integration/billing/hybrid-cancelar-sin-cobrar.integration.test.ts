@@ -11,8 +11,8 @@ import { reconcileHybridInvoice } from '@/services/launchCampaigns/hybridDeliver
 import { handleHybridStripeEvent, reconcileHybridPurchase } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { cancelHybridContract, getHybridContract, listHybridContracts } from '@/services/launchCampaigns/hybridManagement.service'
 import { cerrarLaSuscripcion } from '@/services/planesLibres/barrido.service'
-import { cancelar, COMISIONES, compra, juntas, LEALTAD, staffId, type Compra, type Funcion } from './hybrid-suelta.fixture'
-import { cargos, pedido } from './hybrid-suelta.stripe'
+import { cancelar, COMISIONES, compra, DIA, juntas, LEALTAD, staffId, type Compra, type Funcion } from './hybrid-suelta.fixture'
+import { calendarios, cargos, pedido } from './hybrid-suelta.stripe'
 
 /** Lo que tiene que quedar siempre que el banco NO cobró: nada vivo, nada por cobrar y un solo rastro por función. */
 async function quedoCancelada(c: Compra) {
@@ -348,25 +348,26 @@ describe('lo que no cambia', () => {
   })
 })
 
+afterEach(() => jest.useRealTimers())
+/** Sólo el reloj: los temporizadores siguen de verdad (Prisma y los candados los usan). */
+const pasa = (fecha: Date) =>
+  jest.useFakeTimers({
+    now: fecha.getTime() + 3600_000,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  })
+
 describe('una baja normal que se quedó a medias antes del corte', () => {
-  afterEach(() => jest.useRealTimers())
-  /** Sólo el reloj: los temporizadores siguen de verdad (Prisma y los candados los usan). */
-  const pasa = (fecha: Date) =>
-    jest.useFakeTimers({
-      now: fecha.getTime() + 3600_000,
-      doNotFake: [
-        'hrtime',
-        'nextTick',
-        'performance',
-        'queueMicrotask',
-        'setImmediate',
-        'clearImmediate',
-        'setInterval',
-        'clearInterval',
-        'setTimeout',
-        'clearTimeout',
-      ],
-    })
   /**
    * Con el mes pagado, la baja de una se corta (antes de que Stripe la guarde, o ya guardada y sin que el SERVIDOR lo sepa) y termina lo
    * pagado. Sus llamadas: 1 y 2 leen, 3 crea el calendario, 4 lo lee y 5 lo cambia.
@@ -432,5 +433,65 @@ describe('una baja normal que se quedó a medias antes del corte', () => {
     for (const k of await c.contratos()) expect(k).toMatchObject({ endedAt: null, cancelAt: c.finSiguiente })
     expect(factura.status).toBe('paid')
     expect(c.cobroSiguiente()).toEqual([])
+  })
+})
+
+// Medido en Stripe de prueba (24-dic): terminadas sus fases, suelta el calendario; el de la siguiente baja es otro.
+describe('Stripe ya soltó el calendario anterior', () => {
+  /** Comprada con un mes a $100 y luego a $230: ya corre el tercero, pagado y entregado. */
+  async function terminadaLaPromocion() {
+    const c = await compra([{ ...COMISIONES, price: 100, soloMeses: 1, luego: 230 }], 'ninguna', { haceSegundos: 40 * DIA })
+    const meses = [c.renueva('paid'), c.renueva('paid')]
+    expect(meses.map(f => f.total)).toEqual([23000, 23000])
+    for (const f of meses) await reconcileHybridInvoice(c.venueId, c.purchaseId, f.id)
+    expect(c.sub.schedule).toBeNull()
+    return c
+  }
+  /** Conserva lo que ya pagó y Stripe no le vuelve a cobrar. */
+  async function seCancela(c: Compra) {
+    const hasta = (await c.contratos())[0].paidThrough!
+    expect(hasta.getTime()).toBeGreaterThan(Date.now())
+    await expect(cancelar(c)).resolves.toMatchObject({ cancelAt: hasta.toISOString() })
+    expect((await c.contratos())[0]).toMatchObject({ cancelAt: hasta, endedAt: null })
+    expect(c.cobroSiguiente()).toEqual([])
+  }
+
+  // «Quitar tarjeta» de un plan nuevo pasa por la misma baja.
+  it.each([null, 'PRO'])('terminada la promoción se puede cancelar (planId %s)', async planId => {
+    const c = await terminadaLaPromocion()
+    if (planId) await prisma.hybridContract.updateMany({ where: { purchaseId: c.purchaseId }, data: { planId } })
+    await seCancela(c)
+  })
+
+  it('más de un mes después de cancelar otra de la misma compra, también', async () => {
+    const c = await compra([COMISIONES, LEALTAD], 'ninguna', { haceSegundos: 40 * DIA })
+    pasa(new Date(c.fin.getTime() - 2 * 3600_000))
+    await cancelar(c, 1)
+    jest.useRealTimers()
+    for (let mes = 0; mes < 2; mes++) await reconcileHybridInvoice(c.venueId, c.purchaseId, c.renueva('paid', [COMISIONES]).id)
+    expect(c.sub.schedule).toBeNull()
+    await seCancela(c)
+  })
+
+  it.each([
+    ['un precio que no es de sus contratos', (c: Compra) => (c.sub.items.data[0].price = { id: 'price_a_mano' })],
+    ['un descuento', (c: Compra) => (c.sub.aMano = { discounts: [{ coupon: 'a_mano' }] })],
+    ['un impuesto', (c: Compra) => (c.sub.aMano = { default_tax_rates: ['txr_a_mano'] })],
+    ['un descuento en su renglón', (c: Compra) => (c.sub.items.data[0].aMano = { discounts: [{ coupon: 'a_mano' }] })],
+  ])('con %s puesto a mano sigue contestando que cambió, y no toca lo que se cobra', async (_que, ponle) => {
+    const c = await terminadaLaPromocion()
+    ponle(c)
+    const antes = c.cobroSiguiente()
+    await expect(cancelar(c)).rejects.toMatchObject({ code: 'HYBRID_CONTRACT_STALE' })
+    expect((await c.contratos())[0].cancelAt).toBeNull()
+    expect(c.cobroSiguiente()).toEqual(antes)
+  })
+
+  it('con el calendario de la promoción todavía puesto se compara contra su recibo: igual se cancela; cambiado a mano, no', async () => {
+    const promo = () => compra([{ ...COMISIONES, price: 100, soloMeses: 2, luego: 230 }], 'vigente')
+    await seCancela(await promo())
+    const c = await promo()
+    calendarios.get(c.sub.schedule).phases[1].items[0].price = c.sub.items.data[0].price.id
+    await expect(cancelar(c)).rejects.toMatchObject({ code: 'HYBRID_CONTRACT_STALE' })
   })
 })
