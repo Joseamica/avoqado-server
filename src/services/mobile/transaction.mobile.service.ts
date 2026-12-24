@@ -24,6 +24,7 @@ import {
   totalDelRenglonEnElTicket,
   totalesSinLaCortesia,
 } from '../shared/ticketTotals'
+import { leerReparto } from '../shared/repartoDescuento'
 import { copiaGuardada } from '../shared/lineasDelTicket'
 import { fotocopiaDelRecibo } from '../shared/fotocopiaDelRecibo'
 import { nombresDeLosCombos } from '../shared/combosDelRecibo'
@@ -217,6 +218,7 @@ const DESCUENTO_DE_LA_VENTA = {
   couponCodeId: true,
   loyaltyTransactionId: true,
   appliedToItemIds: true,
+  reparto: true,
   discount: { select: { type: true } },
 } satisfies Prisma.OrderDiscountSelect
 
@@ -237,23 +239,31 @@ async function queSeRegalo(cobro: { amount: unknown; tipAmount: unknown }, venta
   const filas = venta?.orderDiscounts ?? []
   // En «Cobrar», la cortesía del catálogo viaja como importe: sólo el catálogo dice que lo era.
   const esCortesia = (f: (typeof filas)[number]) => f.type === 'COMP' || f.discount?.type === 'COMP'
-  const deLaCuenta = filas.filter(f => f.appliedToItemIds.length === 0)
+  // Un cupón o un descuento del catálogo a toda la cuenta también trae los ids de sus renglones: manda el reparto guardado.
+  const esDeLaCuenta = (f: (typeof filas)[number]) =>
+    (leerReparto(f.reparto)?.alcance ?? (f.appliedToItemIds.length > 0 ? 'DIRIGIDO' : 'CUENTA')) === 'CUENTA'
 
   const seRegaloCompleta = async (): Promise<boolean> => {
     if (Number(cobro.amount) !== 0 || Number(cobro.tipAmount) < 0 || (venta?._count.payments ?? 0) > 0) return false
     if (filas.length === 0) return true
-    // Una cortesía de cuenta siempre se lleva todo lo que quedaba.
-    if (deLaCuenta.some(esCortesia)) return true
-    const libres = deLaCuenta.filter(f => f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId)
-    if (libres.length === 0) return false
+    const libres = filas.filter(
+      f => esDeLaCuenta(f) && !esCortesia(f) && f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId,
+    )
     // El premio de sellos escribe la misma fila que un descuento libre: sólo lo distingue su `StampReward`.
-    const premios = await prisma.stampReward.findMany({
-      where: { orderDiscountId: { in: libres.map(f => f.id) } },
-      select: { orderDiscountId: true },
-      take: libres.length, // `orderDiscountId` es único: a lo más un premio por fila.
-    })
+    const premios = libres.length
+      ? await prisma.stampReward.findMany({
+          where: { orderDiscountId: { in: libres.map(f => f.id) } },
+          select: { orderDiscountId: true },
+          take: libres.length, // `orderDiscountId` es único: a lo más un premio por fila.
+        })
+      : []
+    const cortesiasDeLaCuenta = filas.filter(
+      f => esDeLaCuenta(f) && (esCortesia(f) || (libres.includes(f) && !premios.some(p => p.orderDiscountId === f.id))),
+    )
+    // Lo regalado producto por producto no cuenta de ningún lado: ya lleva su marca.
+    const loDemas = filas.filter(f => !cortesiasDeLaCuenta.includes(f) && !esCortesia(f))
     const suma = (fs: typeof filas) => fs.reduce((total, f) => total + toCents(f.amount), 0)
-    return suma(libres.filter(f => !premios.some(p => p.orderDiscountId === f.id))) * 2 > suma(deLaCuenta)
+    return suma(cortesiasDeLaCuenta) > suma(loDemas)
   }
 
   const completa = await seRegaloCompleta()

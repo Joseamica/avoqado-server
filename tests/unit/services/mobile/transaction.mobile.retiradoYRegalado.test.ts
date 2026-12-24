@@ -5,7 +5,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
-import { buildItemDiscountRow, filaDeDescuentoDeCuenta } from '@/services/shared/discount.service'
+import { buildItemDiscountRow, filaDeDescuentoDeCatalogoEnCuenta, filaDeDescuentoDeCuenta } from '@/services/shared/discount.service'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
 
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
@@ -54,6 +54,21 @@ const filaDeProducto = (itemId: string, type: string, pesos: number) =>
       appliedById: null,
     }),
     discount: { type },
+  })
+
+/** Un cupón o un descuento del catálogo a toda la cuenta sin combos: es de la cuenta aunque traiga los ids de sus renglones. */
+const filaDelCatalogo = (type: string, pesos: number, extra: Record<string, unknown> = {}) =>
+  fila({
+    ...filaDeDescuentoDeCatalogoEnCuenta({
+      orderId: 'o_1',
+      discount: { id: 'd_1', type, name: 'Cupón', value: 100 },
+      montoPesos: pesos,
+      appliedById: null,
+      renglonesSinCortesia: ['a'],
+    }),
+    discount: { type },
+    couponCodeId: 'c_1',
+    ...extra,
   })
 
 const detalleDe = async (
@@ -141,7 +156,9 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
         fila({ amount: new Prisma.Decimal(20) }),
       ],
     ],
-    ['un cupón de cortesía', [fila({ isManual: false, couponCodeId: 'c_1', discountId: 'd_1', discount: { type: 'COMP' } })]],
+    ['un cupón de cortesía, sin combos', [filaDelCatalogo('COMP', 25)]],
+    ['lo mismo, si después borran el cupón', [filaDelCatalogo('COMP', 25, { discountId: null, discount: null, couponCodeId: null })]],
+    ['un cupón de cortesía, con combo', [fila({ isManual: false, couponCodeId: 'c_1', discountId: 'd_1', discount: { type: 'COMP' } })]],
     ['la cortesía de toda la cuenta puesta a mano', [fila({ type: 'COMP' })]],
     ['una venta vieja, sin filas de descuento', []],
   ])('en $0 por %s: regalada completa', async (_caso, filas) => {
@@ -152,6 +169,15 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
   it.each([
     ['puntos', [fila({ loyaltyTransactionId: 'lt_1' })]],
     ['un descuento del 100 % del catálogo', [fila({ type: 'PERCENTAGE', discountId: 'd_1' })]],
+    [
+      'un cupón que quitó 90 % y el resto a mano',
+      [filaDelCatalogo('PERCENTAGE', 22.5), fila({ id: 'od_2', amount: new Prisma.Decimal(2.5) })],
+    ],
+    [
+      'una cortesía con tope y el resto con puntos',
+      [filaDelCatalogo('COMP', 10), fila({ id: 'od_2', amount: new Prisma.Decimal(15), loyaltyTransactionId: 'lt_1' })],
+    ],
+    ['un cupón del 100 %, sin combos', [filaDelCatalogo('PERCENTAGE', 25)]],
     ['un cupón del 100 %', [fila({ type: 'PERCENTAGE', couponCodeId: 'c_1' })]],
     ['el descuento del cliente', [fila({ isManual: false, discountId: 'd_1', discount: { type: 'PERCENTAGE' } })]],
     [
