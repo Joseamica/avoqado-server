@@ -5325,7 +5325,8 @@ Servicios Tecnologicos Avo S.A. de C.V.`
     if (data.offsetMinutes >= 60 * 20 && data.offsetMinutes <= 60 * 28) {
       leadline = 'Tu cita es mañana.'
     } else if (data.offsetMinutes <= 60 * 3 && data.offsetMinutes >= 60) {
-      leadline = `Tu cita es en ${Math.round(data.offsetMinutes / 60)} horas.`
+      const horas = Math.round(data.offsetMinutes / 60)
+      leadline = `Tu cita es en ${horas} ${horas === 1 ? 'hora' : 'horas'}.`
     } else if (data.offsetMinutes < 60) {
       leadline = `Tu cita es en ${data.offsetMinutes} minutos.`
     }
