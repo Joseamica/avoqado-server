@@ -12,6 +12,8 @@ keywords:
   - nueva categoría
   - crear categoría
   - pausar categoría
+  - no está a la venta su categoría está desactivada
+  - un producto no sale en la caja
   - borrar categoría
   - área de la categoría
   - ventas por área
@@ -43,15 +45,16 @@ Necesitas permiso para ver el menú. Para crear una categoría necesitas permiso
 
 ## Problemas frecuentes
 
-- Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo, con la impresora, horario, clave SAT y descuentos de esa categoría. Si la categoría estaba pausada, vuelve a venderse en línea.
-- Sin nombre, *Siguiente* no avanza y sale «El nombre es requerido.»
-- Con la hora de inicio igual o después de la de cierre, *Siguiente* se apaga y sale «La hora de inicio debe ser anterior a la hora de cierre.»
+- Al pausar una categoría, lo suyo ya no se vende en la caja, la terminal ni la tienda en línea (unos 5 minutos); lo que ya está en una cuenta se cobra. El POS 2.25.86 o menor y la terminal 2.25.0 o menor lo siguen vendiendo.
+- «… no está a la venta: su categoría … está desactivada.»: actívala (paso 6).
+- Si quitas un producto (su ✕) y guardas, pasa a *Sin categoría* y se sigue vendiendo, con la impresora, horario, clave SAT y descuentos de esa categoría. Si la categoría estaba pausada, vuelve a venderse.
+- *Siguiente* apagado y «La hora de inicio debe ser anterior a la hora de cierre.»: corrige el horario.
 - *Guardar* se prende hasta que cambias algo.
 - *Área* no sale al crear la categoría: aparece cuando abres una que ya existe.
-- Si escribes un área que ya tienes con otras mayúsculas o sin acento (por ejemplo «panaderia»), el panel te ofrece la que ya existe y no crea otra.
-- Si en *Ventas por categoría* no ves áreas, revisa que alguna categoría que vendió en esas fechas tenga *Área*. Sin áreas, el reporte se ve como siempre.
-- El área es sólo para reportes: no cambia el menú, el punto de venta ni los cobros.
-- Si renombras una categoría, sus ventas de antes salen en el reporte con el nombre viejo; las nuevas, con el nuevo y su área. Las de antes quedan en *Sin área*, salvo que otra categoría con área lleve hoy ese nombre viejo: entonces salen en esa área.
+- Si escribes un área que ya tienes con otras mayúsculas o sin acento, el panel te ofrece esa.
+- Si en *Ventas por categoría* no ves áreas, revisa que alguna categoría que vendió en esas fechas tenga *Área*.
+- El área es sólo para reportes: no cambia el menú ni los cobros.
+- Si renombras una categoría, sus ventas de antes salen en el reporte con el nombre viejo, en *Sin área* (salvo que otra categoría con área lleve hoy ese nombre); las nuevas, con el nuevo y su área.
 - Si por centavos los subtotales no suman el *Total*, sale el renglón *Ajuste por redondeo*.
-- *Ventas por categoría* necesita un plan con reportes avanzados. Sin él puedes dejar listas tus áreas; debajo de *Área* el panel dice qué plan falta para ver los totales.
+- *Ventas por categoría* necesita un plan con reportes avanzados. Sin él puedes dejar listas tus áreas; el panel dice qué plan falta.
 - Si tocas *Eliminar* y no se borra, sale el aviso «No se pudo eliminar la categoría» con el porqué: todavía tiene productos (los pausados también cuentan) o subcategorías. Muévelos o elimínalos antes y vuelve a intentarlo.
