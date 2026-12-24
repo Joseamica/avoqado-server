@@ -113,6 +113,9 @@ beforeAll(async () => {
   await venta({ producto: 'Noche 01:00', monto: 100, llegada: new Date('2026-11-18T07:00:00.000Z') })
   await venta({ producto: 'Noche 02:00:30', monto: 10, llegada: new Date('2026-11-18T08:00:30.000Z') })
   await venta({ producto: 'Noche 02:01', monto: 2, llegada: new Date('2026-11-18T08:01:00.000Z') })
+  // Después del corte de las 4:00: la del 17 es de la noche del 16 y la del 18, de la del 17.
+  await venta({ producto: 'Amanecer 17 05:00', monto: 30, llegada: new Date('2026-11-17T11:00:00.000Z') })
+  await venta({ producto: 'Amanecer 18 06:00:30', monto: 20, llegada: new Date('2026-11-18T12:00:30.000Z') })
   // Dentro de esas horas, pero no cuentan: la madrugada del 17 es de la noche del 16, una cancelada y otro negocio.
   await venta({ producto: 'Noche anterior 01:00', monto: 3, llegada: new Date('2026-11-17T07:00:00.000Z') })
   await venta({ producto: 'Cancelada 01:00', monto: 4, llegada: new Date('2026-11-18T07:00:00.000Z'), cancelada: true })
@@ -217,5 +220,29 @@ describe('Un horario que pasa de medianoche trae la noche completa (antes salía
     )
     const porCategoria = await getSalesByItem(venueId, { ...filtro, reportType: 'summary', groupBy: 'category' })
     expect(porCategoria.totals.grossSales).toBeCloseTo(1110, 2)
+  })
+
+  it('de 22:00 a 06:00, que termina después del corte de las 4:00: la noche no se parte ni toma la madrugada con que empieza el día', async () => {
+    const r = await getSalesByItem(venueId, { ...NOCHE_17, startHour: '22:00', endHour: '06:00', reportType: 'summary' })
+    expect(nombres(r)).toEqual(['Amanecer 18 06:00:30', 'Noche 01:00', 'Noche 02:00:30', 'Noche 02:01'])
+    expect(r.totals.grossSales).toBeCloseTo(132, 2)
+    // El periodo que contesta es el que se pidió.
+    expect(new Date(r.dateRange.startDate).toISOString()).toBe(NOCHE_17.startDate)
+  })
+
+  it('dos noches seguidas de 22:00 a 06:00: cada una completa en la barra del día en que empieza', async () => {
+    const dosNoches = { ...NOCHE_17, startDate: '2026-11-16T10:00:00.000Z', startHour: '22:00', endHour: '06:00' }
+    for (const reportType of ['days', 'dailySum'] as const) {
+      const r = await getSalesByItem(venueId, { ...dosNoches, reportType })
+      expect((r.byPeriod ?? []).map(p => p.grossSales).filter(Boolean)).toEqual([33, 132])
+      expect(r.totals.grossSales).toBeCloseTo(165, 2)
+    }
+  })
+
+  it('con el día de 0:00 a 23:59 (una pestaña de antes del día de negocio) también es una sola noche', async () => {
+    const calendario17 = { startDate: '2026-11-17T06:00:00.000Z', endDate: '2026-11-18T05:59:59.999Z', timezone: TZ }
+    const r = await getSalesByItem(venueId, { ...calendario17, startHour: '20:00', endHour: '02:00', reportType: 'days' })
+    expect(r.totals.grossSales).toBeCloseTo(1110, 2)
+    expect((r.byPeriod ?? []).map(p => p.grossSales)).toEqual([1110])
   })
 })

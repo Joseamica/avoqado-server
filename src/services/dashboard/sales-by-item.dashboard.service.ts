@@ -340,23 +340,40 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
     }))
 }
 
-/**
- * «Horas de los informes diarios», al MINUTO y con los dos extremos completos: de 06:00 a 14:18 llega hasta las 14:18:59, y de 00:00 a
- * 23:59 es el día entero. Antes comparaba sólo la hora: «hasta las 14:18» contaba hasta las 14:59 y no cuadraba con el corte de caja.
- * Si pasa de medianoche (20:00 a 02:00) son dos tramos: con el día de negocio de 4:00 a 4:00 es una sola noche. Los paréntesis son
- * obligatorios: sin ellos el OR soltaría los demás filtros (negocio, rango, canceladas).
- * `reloj` es la hora de la venta en la zona del negocio. Sólo números llegan al SQL; si una hora no se entiende, no filtra.
- */
-function sqlFiltroDeHoras(reloj: string, startHour?: string, endHour?: string): string {
-  if (!startHour || !endHour) return ''
+/** «HH:mm» de inicio y fin → minutos del día. `null` si falta una o no se entiende: el reporte sale sin filtro. */
+function minutosDelHorario(startHour?: string, endHour?: string): [desde: number, hasta: number] | null {
+  if (!startHour || !endHour) return null
   const [desde, hasta] = [startHour, endHour].map(hhmm => {
     const [hora, minuto = 0] = hhmm.split(':').map(Number)
     return hora * 60 + minuto
   })
-  if (!isFinite(desde) || !isFinite(hasta)) return ''
+  return isFinite(desde) && isFinite(hasta) ? [desde, hasta] : null
+}
+
+/**
+ * «Horas de los informes diarios», al MINUTO y con los dos extremos completos: de 06:00 a 14:18 llega hasta las 14:18:59, y de 00:00 a
+ * 23:59 es el día entero. Antes comparaba sólo la hora: «hasta las 14:18» contaba hasta las 14:59 y no cuadraba con el corte de caja.
+ * Si pasa de medianoche (20:00 a 02:00) son dos tramos. Los paréntesis son obligatorios: sin ellos el OR soltaría los demás filtros
+ * (negocio, rango, canceladas). `reloj` es la hora de la venta en la zona del negocio. Sólo números llegan al SQL.
+ */
+function sqlFiltroDeHoras(reloj: string, startHour?: string, endHour?: string): string {
+  const horario = minutosDelHorario(startHour, endHour)
+  if (!horario) return ''
+  const [desde, hasta] = horario
   const minuto = `EXTRACT(HOUR FROM ${reloj}) * 60 + EXTRACT(MINUTE FROM ${reloj})`
   if (desde > hasta) return `AND (${minuto} >= ${desde} OR ${minuto} <= ${hasta})`
   return `AND ${minuto} BETWEEN ${desde} AND ${hasta}`
+}
+
+/**
+ * Minutos que un horario que pasa de medianoche se sigue después de que empieza otro día del reporte: 22:00 a 06:00, con el corte a las
+ * 4:00, son 121. El rango se recorre eso, para que cada noche quede completa en la fecha en que EMPIEZA (como Square) y no tome la
+ * madrugada de la noche anterior. 0 si no pasa de medianoche o termina antes del corte.
+ */
+function minutosDespuesDelCorte(startHour?: string, endHour?: string, diaDeNegocio = false): number {
+  const horario = minutosDelHorario(startHour, endHour)
+  if (!horario || horario[0] <= horario[1]) return 0
+  return Math.max(0, horario[1] + 1 - (diaDeNegocio ? HORA_DE_CORTE * 60 : 0))
 }
 
 /**
@@ -408,6 +425,11 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   if (isNaN(parsedEndDate.getTime())) {
     throw new BadRequestError(`Invalid endDate: ${endDate}`)
   }
+
+  // El rango que se lee; el que se contesta (`dateRange`) sigue siendo el que se pidió.
+  const recorrido = minutosDespuesDelCorte(startHour, endHour, filters.diaDeNegocio) * 60_000
+  const desde = new Date(parsedStartDate.getTime() + recorrido)
+  const hasta = new Date(parsedEndDate.getTime() + recorrido)
 
   logger.info('Calculating sales by item', { venueId, startDate, endDate, reportType, groupBy, startHour, endHour })
 
@@ -469,7 +491,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
     ORDER BY ${orderByField} DESC
   `
 
-  const filasDelSql = await prisma.$queryRawUnsafe<FilaDelReporte[]>(itemSalesQuery, venueId, parsedStartDate, parsedEndDate)
+  const filasDelSql = await prisma.$queryRawUnsafe<FilaDelReporte[]>(itemSalesQuery, venueId, desde, hasta)
   // Por marca (hz:5fad4f26:D18) el SQL agrupa por la marca EXACTA y aquí se juntan las formas de la misma marca («Coca-Cola» y
   // «coca-cola») y los productos sin marca en «Sin marca». Los demás agrupados reciben las filas del SQL tal cual.
   const itemSalesResults = groupBy === 'brand' ? juntarPorMarca(filasDelSql) : filasDelSql
@@ -483,8 +505,8 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   const [promotionAttribution, insidePackages] =
     groupBy === 'none'
       ? await Promise.all([
-          getPromotionAttribution(venueId, parsedStartDate, parsedEndDate, hourFilterClause),
-          incluirDentroDePaquete ? getUnitsInsidePackages(venueId, parsedStartDate, parsedEndDate, hourFilterClause) : null,
+          getPromotionAttribution(venueId, desde, hasta, hourFilterClause),
+          incluirDentroDePaquete ? getUnitsInsidePackages(venueId, desde, hasta, hourFilterClause) : null,
         ])
       : [new Map<string, Array<{ name: string; unitsSold: number; netSales: number }>>(), null]
 
@@ -645,16 +667,7 @@ export async function getSalesByItem(venueId: string, filters: SalesByItemFilter
   let byPeriod: TimePeriodItemMetrics[] | undefined
 
   if (reportType !== 'summary') {
-    byPeriod = await calculateTimePeriodItemMetrics(
-      venueId,
-      parsedStartDate,
-      parsedEndDate,
-      reportType,
-      timezone,
-      startHour,
-      endHour,
-      filters.diaDeNegocio,
-    )
+    byPeriod = await calculateTimePeriodItemMetrics(venueId, desde, hasta, reportType, timezone, startHour, endHour, filters.diaDeNegocio)
   }
 
   logger.info('Sales by item calculated', {
@@ -904,6 +917,10 @@ async function calculateTimePeriodItemMetrics(
   // as if it were local time: a 20:00 sale was bucketed on the next day, at hour 02.
   // D1 (tras D93 «B»): la hora REAL de la venta (la del aparato si se hizo sin internet; si no, la llegada), igual que el Resumen.
   const wall = localWallClockRaw(safeTz, sqlHoraReal('o'))
+  // Para saber de qué DÍA es: lo que un horario nocturno vende después del corte es de la noche en que empezó.
+  const recorrido = minutosDespuesDelCorte(startHour, endHour, diaDeNegocio)
+  const horaDelDia = recorrido ? `(${sqlHoraReal('o')} - INTERVAL '${recorrido} minutes')` : sqlHoraReal('o')
+  const wallDelDia = localWallClockRaw(safeTz, horaDelDia)
 
   // Time-based periods are returned as the INSTANT the bucket starts (midnight / hour on the
   // venue clock): formatPeriod/formatPeriodLabel and the dashboard format them in the venue zone.
@@ -914,20 +931,20 @@ async function calculateTimePeriodItemMetrics(
       break
     case 'days':
       groupByExpression = diaDeNegocio
-        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'day')
-        : localInstantRaw(safeTz, `DATE_TRUNC('day', ${wall})`)
+        ? truncarAlNegocioSqlRaw(safeTz, horaDelDia, 'day')
+        : localInstantRaw(safeTz, `DATE_TRUNC('day', ${wallDelDia})`)
       orderByExpression = 'period'
       break
     case 'weeks':
       groupByExpression = diaDeNegocio
-        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'week')
-        : localInstantRaw(safeTz, `DATE_TRUNC('week', ${wall})`)
+        ? truncarAlNegocioSqlRaw(safeTz, horaDelDia, 'week')
+        : localInstantRaw(safeTz, `DATE_TRUNC('week', ${wallDelDia})`)
       orderByExpression = 'period'
       break
     case 'months':
       groupByExpression = diaDeNegocio
-        ? truncarAlNegocioSqlRaw(safeTz, sqlHoraReal('o'), 'month')
-        : localInstantRaw(safeTz, `DATE_TRUNC('month', ${wall})`)
+        ? truncarAlNegocioSqlRaw(safeTz, horaDelDia, 'month')
+        : localInstantRaw(safeTz, `DATE_TRUNC('month', ${wallDelDia})`)
       orderByExpression = 'period'
       break
     case 'hourlySum':
@@ -937,7 +954,7 @@ async function calculateTimePeriodItemMetrics(
       break
     case 'dailySum':
       // Group by day of week (0=Sunday, 6=Saturday); con el día de negocio, la 1:30 del sábado es viernes (hz:117e7d39:D6)
-      groupByExpression = `EXTRACT(DOW FROM ${wall}${diaDeNegocio ? ` - INTERVAL '${HORA_DE_CORTE} hours'` : ''})`
+      groupByExpression = `EXTRACT(DOW FROM ${wallDelDia}${diaDeNegocio ? ` - INTERVAL '${HORA_DE_CORTE} hours'` : ''})`
       orderByExpression = 'period'
       break
     default:

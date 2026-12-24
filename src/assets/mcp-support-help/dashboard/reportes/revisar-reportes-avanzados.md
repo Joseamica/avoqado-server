@@ -63,8 +63,7 @@ En **Ventas por categoría** y en **Ventas por producto** toca **Horas de los in
 - Cada venta cuenta a la hora en que se abrió, no a la hora en que se cobró. Una cuenta abierta a las 14:10 y cobrada a las 14:40 sale en el primer turno.
 - También cuentan las cuentas abiertas que todavía no se cobran, así que el número de un turno puede subir si a una de esas cuentas le agregan productos.
 - Estos dos reportes suman lo vendido con cualquier forma de pago. El efectivo esperado del corte de caja también cuenta el fondo, las entradas y los retiros, así que pueden ser distintos.
-- Un horario puede pasar de medianoche: de 20:00 a 02:00 trae la noche completa, hasta las 02:00 con 59 segundos, y la pantalla avisa **Termina al día siguiente.** Toda esa noche sale en la fecha en que empieza, porque el día del reporte va de 4:00 a. m. a 4:00 a. m. del día siguiente.
-- Si la hora de fin pasa de las 4:00 a. m., como 22:00 a 06:00, lo de 4:00 a 6:00 es de la madrugada con que empieza ese día del reporte, no de la que sigue a esa noche.
+- Un horario puede pasar de medianoche: de 20:00 a 02:00 trae la noche completa, hasta las 02:00 con 59 segundos, y la pantalla avisa **Termina al día siguiente.** Toda la noche sale en la fecha en que empieza, también si termina ya de mañana, como 22:00 a 06:00.
 - Si falta una de las dos horas, **Aplicar** se apaga y la pantalla dice **Escribe la hora de inicio y la de fin.**
 
 ## Cómo comparar reportes
