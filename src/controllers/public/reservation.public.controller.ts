@@ -2094,7 +2094,15 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
         select: { assignedStaff: { select: { firstName: true, lastName: true } } },
       })
     : null
-  const claseConAnticipoPendiente = !!classSessionId && !!reservation.depositRequestedAt && reservation.depositStatus === 'PENDING'
+  // hz:0e9fdf20:D1: por qué el anticipo que pidió el personal no deja cambiarse de clase (los mismos dos rechazos del cambio).
+  const noCambiaPorAnticipo =
+    !classSessionId || !reservation.depositRequestedAt
+      ? null
+      : reservation.refundStatus
+        ? 'DEPOSIT_REFUNDED'
+        : reservation.depositStatus === 'PENDING'
+          ? 'DEPOSIT_PENDING'
+          : null
 
   return {
     confirmationCode: reservation.confirmationCode,
@@ -2168,10 +2176,10 @@ async function respuestaDeLaReserva(reservation: ReservaDeLaLiga) {
       allowed:
         settings.cancellation.allowCustomerReschedule &&
         (reservation.status === 'CONFIRMED' || reservation.status === 'PENDING') &&
-        !claseConAnticipoPendiente &&
+        !noCambiaPorAnticipo &&
         isWithinWindow(reservation.startsAt, politica.minHoursBeforeStart, momento),
-      // hz:0e9fdf20:D1 (campo nuevo, opcional): cambiarse de clase con el anticipo pendiente ya se rechazaba; la página ya no lo ofrece.
-      ...(claseConAnticipoPendiente ? { reason: 'DEPOSIT_PENDING' } : {}),
+      // hz:0e9fdf20:D1 (campo nuevo, opcional): ese cambio ya se rechazaba; la página ya no lo ofrece.
+      ...(noCambiaPorAnticipo ? { reason: noCambiaPorAnticipo } : {}),
       kind: (reservation as any).classSessionId ? 'class' : 'appointment',
       minHoursBeforeStart: settings.cancellation.minHoursBeforeStart,
       productId: (reservation as any).productId ?? null,

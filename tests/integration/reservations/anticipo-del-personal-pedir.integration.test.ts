@@ -22,7 +22,7 @@ jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
 }))
 
 import '../../__helpers__/integration-setup'
-import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
+import { formadasEnLaCita } from '../../__helpers__/candadosDePostgres'
 import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import type { Server } from 'http'
 import { Prisma } from '@prisma/client'
@@ -133,41 +133,8 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
   const laPagina = async (cancelSecret: string) =>
     (await request(server).get(`/api/v1/public/venues/${slug}/reservations/${cancelSecret}`).expect(200)).body
 
-  /** Las dos llegan con la fila ocupada y pasan en el orden en que se formaron: cada una ya está detenida en Postgres cuando sigue la otra. */
-  const formadas = async <A, B>(id: string, primera: () => Promise<A>, segunda: () => Promise<B>) => {
-    let soltar!: () => void
-    const suelta = new Promise<void>(r => (soltar = r))
-    let avisar!: (pid: number) => void
-    const tomada = new Promise<number>(r => (avisar = r))
-    const tapon = prisma.$transaction(
-      async tx => {
-        await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} FOR UPDATE`
-        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
-        avisar(pid)
-        await suelta
-      },
-      { timeout: 30_000 },
-    )
-    const corriendo: Promise<unknown>[] = []
-    const enFila: number[] = []
-    const formar = async (p: Promise<unknown>) => {
-      corriendo.push(p.catch(() => undefined))
-      const espera = await esperarBloqueado(prisma, { bloqueadoPor: [...enFila], excepto: [...enFila], consulta: /./ })
-      if (!espera) throw new Error('no se detuvo en el candado de la cita')
-      enFila.push(espera.pid)
-    }
-    let a!: Promise<A>
-    let b!: Promise<B>
-    try {
-      enFila.push(await aTiempo(tomada, 10_000, 'nadie tomó la fila'))
-      await formar((a = primera()))
-      await formar((b = segunda()))
-    } finally {
-      soltar()
-      await Promise.all([...corriendo, tapon])
-    }
-    return Promise.allSettled([a, b])
-  }
+  const formadas = <A, B>(id: string, primera: () => Promise<A>, segunda: () => Promise<B>) =>
+    formadasEnLaCita(prisma, id, primera, segunda)
 
   const total = (reservationId: string) => prisma.$transaction(tx => totalDeLaLlegada(tx, { venueId: venueId!, reservationId }))
 
@@ -460,6 +427,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       ['pedir', 'post', 'deposit-request'],
       ['mandar la liga', 'post', 'deposit-request/send'],
       ['quitar', 'delete', 'deposit-request'],
+      ['devolver', 'post', 'deposit-request/refund'],
     ] as const)('sin permiso de editar reservas, %s: 403 y no escribe', async (_caso, metodo, ruta) => {
       const { id } = await cita()
       const quien = { quien: miradorId, role: 'VIEWER' }
@@ -774,8 +742,20 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       })
 
       it.each([
+        ['devuelto', { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }],
+        ['en devolución', { depositStatus: 'PAID', refundStatus: 'PENDING' }],
+        ['con la devolución rechazada', { depositStatus: 'PAID', refundStatus: 'FAILED' }],
+      ] as const)('con el anticipo %s tampoco se ofrece', async (_caso, extra) => {
+        expect(await enUnaClase(extra)).toMatchObject({ allowed: false, reason: 'DEPOSIT_REFUNDED', kind: 'class' })
+      })
+
+      it.each([
         ['ya pagado', { depositStatus: 'PAID' as const }],
         ['pendiente de una reserva en línea', { depositRequestedAt: null }],
+        [
+          'devuelto de una reserva en línea',
+          { depositRequestedAt: null, depositStatus: 'REFUNDED' as const, refundStatus: 'SUCCEEDED' as const },
+        ],
       ])('%s: como siempre', async (_caso, extra) => {
         const reschedule = await enUnaClase(extra)
         expect(reschedule.allowed).toBe(true)

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
 import {
+  devolverAnticipo,
   mandarLigaDelAnticipo,
   pedirAnticipo,
   quitarAnticipo,
@@ -325,6 +326,19 @@ export async function removeDepositRequest(req: Request, res: Response, next: Ne
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     res.json({ reservation: await laFichaDespuesDe(await quitarAnticipo({ venueId, reservationId: req.params.id, staffId: userId })) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request/refund (hz:0e9fdf20:D1)
+ */
+export async function refundDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({ reservation: await laFichaDespuesDe(await devolverAnticipo({ venueId, reservationId: req.params.id, staffId: userId })) })
   } catch (error) {
     next(error)
   }

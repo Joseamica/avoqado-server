@@ -716,6 +716,11 @@
       "cantidad": 1,
       "nota": "hz:nube0000:na59c6c6 (antes hz:ca384958:D4, una en el panel y otra en el MCP): deshacer la llegada quita su sello y cancela su cuenta en la misma transacción; candado del cliente, fila de la reserva, cuenta y núcleo de reversa. El aviso a las cajas sale después del commit."
     },
+    "src/services/reservation/anticipoDelPersonal.service.ts#devolverAnticipo": {
+      "etiqueta": "devolverAnticipo",
+      "cantidad": 1,
+      "nota": "hz:0e9fdf20:D1: la fila de la reserva, la cuenta que sólo trae el anticipo (se anula como en «Deshacer llegada») y la devolución pedida, en una sola transacción. Stripe y el aviso a las cajas, después del commit."
+    },
     "src/services/aggregators/core/bookingIngestion.service.ts#ingestBookingRequested": {
       "etiqueta": "ingestBookingRequested",
       "cantidad": 1,

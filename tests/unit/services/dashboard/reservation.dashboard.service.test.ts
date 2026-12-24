@@ -4987,9 +4987,9 @@ describe('handleNoShowDepositForfeit (Escenario A — no-show keeps the deposit)
 
     await handleNoShowDepositForfeit('res-1', VENUE_ID)
 
-    // Condicionada: sólo retiene si la reserva SIGUE en NO_SHOW con el depósito pagado (D4, Task 0).
+    // Condicionada: sólo retiene si la reserva SIGUE en NO_SHOW con el depósito pagado (D4, Task 0) y sin devolución pedida (hz:0e9fdf20:D1).
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith({
-      where: { id: 'res-1', venueId: VENUE_ID, status: 'NO_SHOW', depositStatus: 'PAID' },
+      where: { id: 'res-1', venueId: VENUE_ID, status: 'NO_SHOW', depositStatus: 'PAID', refundStatus: null },
       data: { depositStatus: 'FORFEITED' },
     })
     expect(prismaMock.reservation.update).not.toHaveBeenCalled()

@@ -7,8 +7,12 @@
 import express from 'express'
 import request from 'supertest'
 
+const mockPermisos: string[] = []
 jest.mock('@/middlewares/checkPermission.middleware', () => ({
-  checkPermission: () => (_req: any, _res: any, next: any) => next(),
+  checkPermission: (permiso: string) => (_req: any, _res: any, next: any) => {
+    mockPermisos.push(permiso)
+    next()
+  },
 }))
 jest.mock('@/middlewares/validation', () => ({
   validateRequest: () => (_req: any, _res: any, next: any) => next(),
@@ -40,6 +44,7 @@ function app() {
 describe('D6 · B — las rutas que escriben una reserva pasan por la llave', () => {
   beforeEach(() => {
     mockLlaves.length = 0
+    mockPermisos.length = 0
   })
 
   it.each([
@@ -53,11 +58,17 @@ describe('D6 · B — las rutas que escriben una reserva pasan por la llave', ()
     ['post', '/r1/deposit-request', 'requestDeposit'],
     ['post', '/r1/deposit-request/send', 'sendDepositLink'],
     ['delete', '/r1/deposit-request', 'removeDepositRequest'],
+    ['post', '/r1/deposit-request/refund', 'refundDepositRequest'],
   ])('%s %s lleva la llave hasta %s', async (method, path, handler) => {
     const r = await (request(app()) as any)[method](`/venues/v1/reservations${path}`).set('Idempotency-Key', 'k-1').send({})
     expect(r.status).toBe(200)
     expect(r.body.handler).toBe(handler)
     expect(mockLlaves).toEqual([`${method.toUpperCase()} ${path} k-1`])
+  })
+
+  it('devolver el anticipo pide el permiso de cancelar, no el de editar (hz:0e9fdf20:D1)', async () => {
+    await request(app()).post('/venues/v1/reservations/r1/deposit-request/refund').send({})
+    expect(mockPermisos).toEqual(['reservations:cancel'])
   })
 
   it('🔴 «Llegó» no: una respuesta guardada seguiría diciendo «registrada» de una llegada que ya se deshizo', async () => {

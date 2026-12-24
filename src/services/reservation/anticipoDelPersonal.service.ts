@@ -9,8 +9,10 @@ import type AppError from '@/errors/AppError'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '@/errors/AppError'
 import { conPlazo } from '@/utils/conPlazo'
 import prisma from '@/utils/prismaClient'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { reservaCambiada } from '@/services/dashboard/reservation.dashboard.service'
+import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { canVenueChargeOnline, resolveChargeableStripeMerchant } from '@/services/payments/ecommerceCapability'
 import { getProvider } from '@/services/payments/provider-registry'
 import {
@@ -19,6 +21,7 @@ import {
   getStripeChargeBoundsCents,
   toStripeAmount,
 } from '@/services/payments/providers/money'
+import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
 import { sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
 import { sanitizeTemplateVar } from '@/utils/whatsappSanitize'
@@ -501,4 +504,59 @@ export async function quitarAnticipo(a: { venueId: string; reservationId: string
     return { ...cita, ...SIN_ANTICIPO }
   }
   throw new ConflictError('La cita cambió mientras lo quitabas. Intenta de nuevo', 'DEPOSIT_LINK_NOT_CLOSED')
+}
+
+const noSeDevuelve = (porque: string, code = 'DEPOSIT_NOT_REFUNDABLE') => new ConflictError(porque, code)
+
+/** hz:0e9fdf20:D1 · «Devolver anticipo» sin cancelar la cita: la única salida de ese dinero es `devolucionDelDeposito`, una vez por cita. */
+export async function devolverAnticipo(a: { venueId: string; reservationId: string; staffId: string }) {
+  const { venueId, reservationId: id, staffId } = a
+  const { anularCuentaDelAnticipoEnTx, MOTIVO_ANTICIPO_DEVUELTO } = await import('./checkIn.service')
+  const { cita, cuenta } = await withDeadlockRetry(
+    async tx => {
+      await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} AND "venueId" = ${venueId} FOR UPDATE`
+      const vista = await tx.reservation.findFirst({ where: { id, venueId } })
+      if (!vista) throw new NotFoundError('Reservacion no encontrada')
+      if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
+      const { status, depositStatus, depositRequestedAt, depositProcessorRef, refundStatus } = vista
+      if (depositRequestedAt && refundStatus)
+        throw noSeDevuelve('Ya se pidió devolver este anticipo. Su estado está en la ficha de la cita.', 'DEPOSIT_ALREADY_REFUNDED')
+      if (depositRequestedAt && depositStatus === 'FORFEITED')
+        throw noSeDevuelve('El negocio se queda con el anticipo cuando no asisten. Si sí vino, toca «Sí llegó»', 'DEPOSIT_FORFEITED')
+      if (!depositRequestedAt || depositStatus !== 'PAID' || !depositProcessorRef)
+        throw noSeDevuelve('Esta cita no tiene un anticipo pagado, pedido por el negocio, que se pueda devolver.')
+      if (status === 'CANCELLED') throw noSeDevuelve(`No se puede devolver el anticipo: ${laCitaEsta(status)}.`)
+
+      // La cuenta que lo descontaba se anula en la misma escritura que pide la devolución: nunca una sin la otra.
+      const cuenta = await anularCuentaDelAnticipoEnTx(tx, { venueId, reservationId: id, actor: { type: 'HUMAN', staffId } })
+      return { cuenta, cita: await tx.reservation.update({ where: { id, venueId }, data: devolucionPedida() }) }
+    },
+    { etiqueta: 'devolverAnticipo', ...ORDER_LOCK_WAIT_BUDGET },
+  )
+  void logAction({
+    staffId,
+    venueId,
+    action: 'RESERVATION_DEPOSIT_REFUND_REQUESTED',
+    entity: 'Reservation',
+    entityId: id,
+    data: {
+      confirmationCode: cita.confirmationCode,
+      amount: cita.depositAmount?.toFixed(2),
+      ...(cuenta ? { cancelledOrderId: cuenta.orderId, cancelledOrderNumber: cuenta.orderNumber } : {}),
+    },
+  })
+  // Ya quedó pedida: si esto falla, la manda el reintento (`reintentarDevolucionesPedidas`).
+  try {
+    await devolverDepositoPedido(id, venueId)
+  } catch (error) {
+    logger.error('[ANTICIPO] La devolución quedó pedida, pero no se pudo mandar', { reservationId: id, error })
+  }
+  if (cuenta)
+    try {
+      const { publishCancelledOrder } = await import('@/services/mobile/order.mobile.service')
+      await publishCancelledOrder(venueId, cuenta, staffId, MOTIVO_ANTICIPO_DEVUELTO, { reservationId: id })
+    } catch (error) {
+      logger.error('[ANTICIPO] Falló el aviso de la cuenta que se anuló', { reservationId: id, orderId: cuenta.orderId, error })
+    }
+  return cita
 }

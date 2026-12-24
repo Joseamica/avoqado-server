@@ -936,7 +936,10 @@ type CuentaDeLaLlegada = NonNullable<Awaited<ReturnType<typeof cuentaQueAbrioLaL
  * hz:nube0000:na59c6c6 · Esa cuenta, ya TOMADA: comandas → cuenta, el orden de su cancelación. Se relee después del candado: mientras se
  * esperaba, otra persona pudo cobrarla, juntarla o cancelarla.
  */
-async function tomarCuentaDeLaLlegadaEnTx(tx: TxConReintento, cmd: UndoCheckInCommand): Promise<CuentaDeLaLlegada | null> {
+async function tomarCuentaDeLaLlegadaEnTx(
+  tx: TxConReintento,
+  cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId'>,
+): Promise<CuentaDeLaLlegada | null> {
   const { venueId } = cmd
   const vista = await cuentaQueAbrioLaLlegada(tx, cmd)
   if (!vista) return null
@@ -970,6 +973,19 @@ async function cancelarCuentaDeLaLlegadaEnTx(
   return { ...cancelada, orderNumber: cuenta.orderNumber }
 }
 
+const POR_DESHACER = {
+  motivo: MOTIVO_LLEGADA_DESHECHA,
+  nota: 'Anticipo pagado en línea anulado al deshacer la llegada',
+  rechazo: cobroRegistrado,
+}
+export const MOTIVO_ANTICIPO_DEVUELTO = 'Se devolvió el anticipo'
+const POR_DEVOLVER: typeof POR_DESHACER = {
+  motivo: MOTIVO_ANTICIPO_DEVUELTO,
+  nota: 'Anticipo pagado en línea anulado para devolverlo',
+  rechazo: orderId =>
+    new ConflictError('Esta cuenta ya tiene un cobro. Haz el reembolso desde la cuenta', 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
+}
+
 /**
  * hz:fa9494ad:D14 · Anula el anticipo «Pagado en línea» que la llegada aplicó a su cuenta y cancela esa cuenta, en la transacción del
  * deshacer. El dinero no sale ni toca caja: una devolución `INHERIT_ORIGINAL` del cobro (sin turno, `EXTERNAL_RECORDED`) que revierte sus
@@ -978,8 +994,9 @@ async function cancelarCuentaDeLaLlegadaEnTx(
  */
 async function anularAnticipoDeLaLlegadaEnTx(
   tx: TxConReintento,
-  cmd: UndoCheckInCommand,
+  cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId' | 'actor'>,
   anticipo: AnticipoDeLaLlegada,
+  { motivo, nota, rechazo } = POR_DESHACER,
 ): Promise<Omit<CuentaDeLaLlegadaCancelada, 'orderNumber'>> {
   const { venueId } = cmd
   const { orderId, paymentId } = anticipo
@@ -1000,9 +1017,8 @@ async function anularAnticipoDeLaLlegadaEnTx(
     where: { venueId, orderId, status: { notIn: ['CANCELLED', 'VALIDATION_FAILED', 'STAMP_FAILED'] } },
   })
   const enGlobal = await tx.cfdiGlobalOrden.count({ where: { orderId, cfdi: { venueId } } })
-  if (enCurso > 0 || facturas > 0 || enGlobal > 0) throw cobroRegistrado(orderId)
+  if (enCurso > 0 || facturas > 0 || enGlobal > 0) throw rechazo(orderId)
 
-  const motivo = MOTIVO_LLEGADA_DESHECHA
   await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: staffId ?? undefined, reason: motivo })
   await assertNoLiveTerminalCharge(tx, { venueId, orderId })
   // Antes del cobro (Order → Customer/StampReward → Payment). Con un canje en una cuenta pagada lanza: se rechaza todo.
@@ -1018,7 +1034,7 @@ async function anularAnticipoDeLaLlegadaEnTx(
     tipRefundCents: propinaCents,
     refundedItems: [],
     reason: 'CANCELLED_ORDER',
-    note: 'Anticipo pagado en línea anulado al deshacer la llegada',
+    note: nota,
     staffId,
     idempotencyKey: `${PREFIJO_DEL_DESHACER_DEL_ANTICIPO}${orderId}`,
     tenderCommission: 'NONE',
@@ -1068,6 +1084,34 @@ async function anularAnticipoDeLaLlegadaEnTx(
     affectedRefs: [],
     clientasConPremio: canjes?.clientasConPremio,
   }
+}
+
+/**
+ * hz:0e9fdf20:D1 · «Devolver anticipo» de una cita que ya llegó, con su fila ya tomada: la cuenta que sólo trae ese pago se anula como en
+ * «Deshacer llegada», pero la llegada sigue. `null` = ninguna cuenta viva lo trae (tampoco la que la recibió al juntarse): no se toca nada.
+ * A propósito sin `ETIQUETA_LLEGADA_DESHECHA`: con ella, otro toque de «Llegó» abriría otra cuenta.
+ */
+export async function anularCuentaDelAnticipoEnTx(
+  tx: TxConReintento,
+  cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId' | 'actor'>,
+): Promise<CuentaDeLaLlegadaCancelada | null> {
+  const { reservationId, venueId } = cmd
+  const cuenta = await tomarCuentaDeLaLlegadaEnTx(tx, cmd)
+  const orderId = await cuentaVivaDeLaLlegada(tx, { reservationId, venueId })
+  if (!orderId) return null
+  const { payments } = await tx.order.findFirstOrThrow({ where: { id: orderId, venueId }, select: { payments: COBROS_DE_LA_CUENTA } })
+  const cobros = cobrosConDinero(payments)
+  const anticipo = cobros.find(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
+  if (!anticipo) return null
+  if (cobros.length > 1 || orderId !== cuenta?.id) throw POR_DEVOLVER.rechazo(orderId)
+  if (!(await traeSoloLoReservado(tx, { venueId, orderId })))
+    throw new ConflictError(
+      `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, el anticipo no se puede devolver.`,
+      'DEPOSIT_ORDER_HAS_ITEMS',
+      { orderId, orderNumber: cuenta.orderNumber },
+    )
+  const cancelada = await anularAnticipoDeLaLlegadaEnTx(tx, cmd, { orderId, paymentId: anticipo.id }, POR_DEVOLVER)
+  return { ...cancelada, orderNumber: cuenta.orderNumber }
 }
 
 /**

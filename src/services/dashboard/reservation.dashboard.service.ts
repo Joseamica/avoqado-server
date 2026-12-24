@@ -1691,8 +1691,9 @@ export async function handleNoShowDepositForfeit(reservationId: string, venueId:
     if (!settings.cancellation.forfeitDeposit) return
 
     // Conditional: a correction («sí llegó») may have landed after the NO_SHOW commit; then nothing to forfeit.
+    // hz:0e9fdf20:D1: ni lo que ya se pidió devolver.
     const { count } = await prisma.reservation.updateMany({
-      where: { id: reservation.id, venueId, status: 'NO_SHOW', depositStatus: 'PAID' },
+      where: { id: reservation.id, venueId, status: 'NO_SHOW', depositStatus: 'PAID', refundStatus: null },
       data: { depositStatus: 'FORFEITED' },
     })
     if (count === 0) {

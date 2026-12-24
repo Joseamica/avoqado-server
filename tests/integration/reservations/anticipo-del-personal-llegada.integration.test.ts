@@ -7,7 +7,7 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 const provider = {
   getPaymentStatus: jest.fn(),
   expireAuthorizationCheckout: jest.fn(),
-  refund: jest.fn(),
+  refund: jest.fn(async () => ({ refundId: 're_d1l', status: 'SUCCEEDED' })),
   listRefunds: jest.fn(async () => [] as unknown[]),
 }
 /** La llegada se guarda pero su cuenta no se pudo abrir. */
@@ -477,6 +477,42 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
       expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'PENDING' })
       expect(await cuentas(c.id)).toEqual(puerta.abreSiempre ? [{ id: r.orderId, total: 350, enLinea: [], falta: 350 }] : [])
       if (!puerta.abreSiempre) expect(r.orderId ?? null).toBeNull()
+    })
+
+    describe('con el anticipo devuelto', () => {
+      const devolver = async (c: Cita) =>
+        expect((await panel(c, 'deposit-request/refund')).reservation).toMatchObject({ depositStatus: 'REFUNDED' })
+      /** Con «No asistió», sin retenerlo: lo retenido no se devuelve por aquí. */
+      const pagada = async () => {
+        const { c, tocar } = await llegaPor(puerta, pedido())
+        await prisma.reservation.update({ where: { id: c.id }, data: cobrado() })
+        return { c, tocar }
+      }
+
+      it('antes de llegar: llega como si no hubiera anticipo, y su cuenta, si la abre, es por el total', async () => {
+        const { c, tocar } = await pagada()
+        await devolver(c)
+
+        const r = await tocar()
+        await tocar()
+
+        expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'REFUNDED' })
+        expect(await cuentas(c.id)).toEqual(puerta.abreSiempre ? [{ id: r.orderId, total: 350, enLinea: [], falta: 350 }] : [])
+      })
+
+      it('ya con su cuenta: se anuló, y repetir el toque no abre otra', async () => {
+        const { c, tocar } = await pagada()
+        const { orderId } = await tocar()
+        expect(await cuentas(c.id)).toEqual([{ id: orderId, ...DESCONTADO }])
+        await devolver(c)
+
+        expect((await tocar()).orderId ?? null).toBeNull()
+
+        expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'REFUNDED' })
+        expect(await prisma.order.findMany({ where: { venueId, reservationId: c.id }, select: { id: true, status: true } })).toEqual([
+          { id: orderId, status: 'CANCELLED' },
+        ])
+      })
     })
 
     it.each([
