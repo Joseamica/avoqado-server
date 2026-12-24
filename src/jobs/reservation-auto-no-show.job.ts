@@ -123,6 +123,7 @@ export class ReservationAutoNoShowJob {
             feePercent != null &&
             feePercent > 0 &&
             reservation.depositStatus === 'PAID' &&
+            reservation.refundStatus == null &&
             reservation.depositAmount &&
             reservation.depositAmount.toNumber() > 0
           ) {

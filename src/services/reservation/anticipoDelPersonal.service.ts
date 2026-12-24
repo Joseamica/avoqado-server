@@ -518,14 +518,16 @@ export async function devolverAnticipo(a: { venueId: string; reservationId: stri
       const vista = await tx.reservation.findFirst({ where: { id, venueId } })
       if (!vista) throw new NotFoundError('Reservacion no encontrada')
       if (vista.changedToReservationId) throw await reservaCambiada(venueId, id, tx)
-      const { status, depositStatus, depositRequestedAt, depositProcessorRef, refundStatus } = vista
+      const { status, depositStatus, depositRequestedAt, depositProcessorRef, depositSettledAt, refundStatus } = vista
       if (depositRequestedAt && refundStatus)
         throw noSeDevuelve('Ya se pidió devolver este anticipo. Su estado está en la ficha de la cita.', 'DEPOSIT_ALREADY_REFUNDED')
+      if (depositRequestedAt && depositSettledAt)
+        throw noSeDevuelve('Ya contestaron que en la caja le cobraron sólo lo que faltaba.', 'DEPOSIT_ALREADY_ANSWERED')
+      if (depositRequestedAt && status === 'CANCELLED') throw noSeDevuelve(`No se puede devolver el anticipo: ${laCitaEsta(status)}.`)
       if (depositRequestedAt && depositStatus === 'FORFEITED')
         throw noSeDevuelve('El negocio se queda con el anticipo cuando no asisten. Si sí vino, toca «Sí llegó»', 'DEPOSIT_FORFEITED')
       if (!depositRequestedAt || depositStatus !== 'PAID' || !depositProcessorRef)
         throw noSeDevuelve('Esta cita no tiene un anticipo pagado, pedido por el negocio, que se pueda devolver.')
-      if (status === 'CANCELLED') throw noSeDevuelve(`No se puede devolver el anticipo: ${laCitaEsta(status)}.`)
 
       // La cuenta que lo descontaba se anula en la misma escritura que pide la devolución: nunca una sin la otra.
       const cuenta = await anularCuentaDelAnticipoEnTx(tx, { venueId, reservationId: id, actor: { type: 'HUMAN', staffId } })

@@ -56,6 +56,13 @@ describe('getTransactionDetail · «Pagado en línea»', () => {
     })
   })
 
+  it('el que pidió el personal manda a la cita, con «Devolver anticipo» (hz:0e9fdf20:D1)', async () => {
+    prismaMock.payment.findFirst.mockResolvedValue(cobro({ processorData: { depositRequestedAt: '2026-12-24T18:00:00.000Z' } }))
+    expect(await getTransactionDetail('venue_1', 'pay_linea')).toMatchObject({
+      refundBlockedReason: 'Este anticipo se pagó en línea. Devuélvelo desde la cita, con «Devolver anticipo».',
+    })
+  })
+
   it('regresión: un cobro de un medio propio del negocio no trae motivo de bloqueo', async () => {
     prismaMock.payment.findFirst.mockResolvedValue(cobro({ tenderType: { systemKind: null }, tenderLabel: 'Vale' }))
     const detalle = await getTransactionDetail('venue_1', 'pay_linea')

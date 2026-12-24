@@ -771,6 +771,7 @@ export function registerPaymentTools(server: McpServer, scope: McpScope) {
           createdAt: true,
           orderId: true,
           processorId: true,
+          processorData: true,
           order: { select: { orderNumber: true } },
           tenderType: { select: { systemKind: true } },
           // Máquina de efectivo (A6): su devolución en efectivo sale del cajón aunque la venta no entró ahí.

@@ -973,17 +973,26 @@ async function cancelarCuentaDeLaLlegadaEnTx(
   return { ...cancelada, orderNumber: cuenta.orderNumber }
 }
 
+type PorQueNoSeAnula = 'COBRO' | 'EN_CURSO' | 'FACTURA' | 'GLOBAL'
 const POR_DESHACER = {
   motivo: MOTIVO_LLEGADA_DESHECHA,
   nota: 'Anticipo pagado en línea anulado al deshacer la llegada',
-  rechazo: cobroRegistrado,
+  camino: 'undoCheckIn',
+  rechazo: (orderId: string, _porque: PorQueNoSeAnula): ConflictError => cobroRegistrado(orderId),
 }
 export const MOTIVO_ANTICIPO_DEVUELTO = 'Se devolvió el anticipo'
+const NO_SE_DEVUELVE_CON: Record<PorQueNoSeAnula, string> = {
+  COBRO: 'Esta cuenta ya tiene un cobro. Haz el reembolso desde la cuenta',
+  EN_CURSO: 'Esta cuenta tiene un cobro en curso. Espera a que termine',
+  FACTURA: 'Esta cuenta ya se facturó. Cancela la factura y vuelve a intentarlo',
+  // hz:0e9fdf20:D1: la global sigue nombrando a la cuenta aunque se cancele (`cfdiGlobalOrden`): el negocio no tiene cómo soltarla.
+  GLOBAL: 'Esta cuenta ya va en una factura global. Escríbenos para devolver el anticipo',
+}
 const POR_DEVOLVER: typeof POR_DESHACER = {
   motivo: MOTIVO_ANTICIPO_DEVUELTO,
   nota: 'Anticipo pagado en línea anulado para devolverlo',
-  rechazo: orderId =>
-    new ConflictError('Esta cuenta ya tiene un cobro. Haz el reembolso desde la cuenta', 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
+  camino: 'devolverAnticipo',
+  rechazo: (orderId, porque) => new ConflictError(NO_SE_DEVUELVE_CON[porque], 'DEPOSIT_ORDER_HAS_PAYMENT', { orderId }),
 }
 
 /**
@@ -996,7 +1005,7 @@ async function anularAnticipoDeLaLlegadaEnTx(
   tx: TxConReintento,
   cmd: Pick<UndoCheckInCommand, 'reservationId' | 'venueId' | 'actor'>,
   anticipo: AnticipoDeLaLlegada,
-  { motivo, nota, rechazo } = POR_DESHACER,
+  { motivo, nota, camino, rechazo } = POR_DESHACER,
 ): Promise<Omit<CuentaDeLaLlegadaCancelada, 'orderNumber'>> {
   const { venueId } = cmd
   const { orderId, paymentId } = anticipo
@@ -1017,12 +1026,14 @@ async function anularAnticipoDeLaLlegadaEnTx(
     where: { venueId, orderId, status: { notIn: ['CANCELLED', 'VALIDATION_FAILED', 'STAMP_FAILED'] } },
   })
   const enGlobal = await tx.cfdiGlobalOrden.count({ where: { orderId, cfdi: { venueId } } })
-  if (enCurso > 0 || facturas > 0 || enGlobal > 0) throw rechazo(orderId)
+  if (enCurso > 0) throw rechazo(orderId, 'EN_CURSO')
+  if (enGlobal > 0) throw rechazo(orderId, 'GLOBAL')
+  if (facturas > 0) throw rechazo(orderId, 'FACTURA')
 
   await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: staffId ?? undefined, reason: motivo })
   await assertNoLiveTerminalCharge(tx, { venueId, orderId })
   // Antes del cobro (Order → Customer/StampReward → Payment). Con un canje en una cuenta pagada lanza: se rechaza todo.
-  const canjes = await devolverCanjesDeVentaAnuladaEnTx(tx, { venueId, orderId, staffId, camino: 'undoCheckIn' })
+  const canjes = await devolverCanjesDeVentaAnuladaEnTx(tx, { venueId, orderId, staffId, camino })
 
   const bloqueado = await bloquearCobroParaReembolso(tx, { venueId, paymentId, expectedOrderId: orderId })
   const ventaCents = Math.max(0, aCentavos(bloqueado.original.amount) - bloqueado.refundedSalesCents)
@@ -1103,7 +1114,7 @@ export async function anularCuentaDelAnticipoEnTx(
   const cobros = cobrosConDinero(payments)
   const anticipo = cobros.find(p => isReservationPrepaymentTenderKind(p.tenderType?.systemKind))
   if (!anticipo) return null
-  if (cobros.length > 1 || orderId !== cuenta?.id) throw POR_DEVOLVER.rechazo(orderId)
+  if (cobros.length > 1 || orderId !== cuenta?.id) throw POR_DEVOLVER.rechazo(orderId, 'COBRO')
   if (!(await traeSoloLoReservado(tx, { venueId, orderId })))
     throw new ConflictError(
       `Su cuenta ${cuenta.orderNumber} ya no trae sólo lo de la reserva: mientras siga así, el anticipo no se puede devolver.`,

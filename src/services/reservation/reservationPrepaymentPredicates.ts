@@ -22,6 +22,12 @@ export const sinReversoDelAnticipo = <P extends { type: string | null; tenderTyp
 export const MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA =
   'Este pago se hizo en línea al reservar: se devuelve desde la reservación (deshaz la llegada y cancélala), no desde la caja.'
 
+/** El mensaje de ESE cobro. hz:0e9fdf20:D1: el que pidió el personal (su pago lo dice en `processorData`) se devuelve sin deshacer nada. */
+export const mensajeDelPagoEnLinea = (processorData: unknown): string =>
+  (processorData as { depositRequestedAt?: unknown } | null | undefined)?.depositRequestedAt
+    ? 'Este anticipo se pagó en línea. Devuélvelo desde la cita, con «Devolver anticipo».'
+    : MENSAJE_PAGO_EN_LINEA_SE_DEVUELVE_POR_LA_RESERVA
+
 /**
  * ¿La reserva trae un anticipo en línea que su cuenta debe traer aplicado? PAGADO, con importe y sin devolución pedida, hecha o
  * fallida. Una sola regla para quien abre la cuenta (la llegada) y para quien no debe abrirla por otro lado (la venta del POS).

@@ -153,6 +153,37 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     return otra.id
   }
 
+  let emisorId: string | undefined
+  /** Una factura ya timbrada (o como diga `extra`). */
+  const facturar = async (extra: Partial<Prisma.CfdiUncheckedCreateInput>) => {
+    emisorId ??= (
+      await prisma.fiscalEmisor.create({
+        data: { venueId: venueId!, rfc: 'EKU9003173C9', legalName: 'ITEST', regimenFiscal: '601', lugarExpedicion: '26015' },
+      })
+    ).id
+    return prisma.cfdi.create({
+      data: {
+        venueId: venueId!,
+        fiscalEmisorId: emisorId,
+        flow: 'STAFF_B',
+        type: 'INGRESO',
+        status: 'STAMPED',
+        receptorRfc: 'XAXX010101000',
+        receptorNombre: 'CLIENTE',
+        receptorRegimen: '616',
+        receptorCp: '26015',
+        usoCfdi: 'S01',
+        formaPago: '01',
+        metodoPago: 'PUE',
+        subtotalCents: 30172,
+        taxCents: 4828,
+        totalCents: 35000,
+        idempotencyKey: `cfdi-${RUN}-${alAzar()}`,
+        ...extra,
+      },
+    })
+  }
+
   const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
   /** Las cuentas de la cita, también las canceladas: lo que valen, lo «Pagado en línea» que traen (neto) y lo que falta cobrar. */
   const cuentas = async (reservationId: string) => {
@@ -285,6 +316,10 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     const step = (fn: () => Promise<unknown>) => fn().catch(e => console.warn('no se pudo limpiar', e))
     if (orgId) await step(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } }))
     if (venueId) {
+      await step(() => prisma.cfdiGlobalOrden.deleteMany({ where: { cfdi: { venueId } } }))
+      await step(() => prisma.cfdi.deleteMany({ where: { venueId } }))
+      await step(() => prisma.fiscalEmisor.deleteMany({ where: { venueId } }))
+      await step(() => prisma.terminalPaymentRequest.deleteMany({ where: { venueId } }))
       await step(() => prisma.moneyAnomaly.deleteMany({ where: { venueId } }))
       await step(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
       await step(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } }))
@@ -512,7 +547,40 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
             },
           }),
         'DEPOSIT_ORDER_HAS_PAYMENT',
-        'Esta cuenta ya tiene un cobro. Haz el reembolso desde la cuenta',
+        'Esta cuenta tiene un cobro en curso. Espera a que termine',
+      ],
+      [
+        'la terminal cobrándola',
+        (id: string) =>
+          prisma.terminalPaymentRequest.create({
+            data: {
+              requestId: randomUUID(),
+              venueId: venueId!,
+              terminalId: `t-${alAzar()}`,
+              orderId: id,
+              amountCents: 5000,
+              status: 'PENDING',
+              expiresAt: new Date(Date.now() + 60_000),
+              deliveryProvenance: { deliveries: [] },
+            },
+          }),
+        'ORDER_CANCEL_BLOCKED_BY_TERMINAL_CHARGE',
+        expect.any(String),
+      ],
+      [
+        'su factura viva',
+        (id: string) => facturar({ orderId: id }),
+        'DEPOSIT_ORDER_HAS_PAYMENT',
+        'Esta cuenta ya se facturó. Cancela la factura y vuelve a intentarlo',
+      ],
+      [
+        'la factura global que la ampara, aunque ya esté cancelada',
+        async (id: string) =>
+          prisma.cfdiGlobalOrden.create({
+            data: { cfdiId: (await facturar({ isGlobal: true, status: 'CANCELLED' })).id, orderId: id, huella: `h-${alAzar()}` },
+          }),
+        'DEPOSIT_ORDER_HAS_PAYMENT',
+        'Esta cuenta ya va en una factura global. Escríbenos para devolver el anticipo',
       ],
       [
         'otro producto',
@@ -565,6 +633,13 @@ describe('D1 · devolver el anticipo que pidió el personal (integration, real D
     ['ya devuelto', { depositStatus: 'REFUNDED', refundStatus: 'SUCCEEDED' }, 'DEPOSIT_ALREADY_REFUNDED', /Ya se pidió devolver/],
     ['con la devolución rechazada', { refundStatus: 'FAILED' }, 'DEPOSIT_ALREADY_REFUNDED', /Ya se pidió devolver/],
     ['de una cita cancelada', { status: 'CANCELLED' }, 'DEPOSIT_NOT_REFUNDABLE', /cancelada/],
+    ['retenido de una cita cancelada tarde', { status: 'CANCELLED', depositStatus: 'FORFEITED' }, 'DEPOSIT_NOT_REFUNDABLE', /cancelada/],
+    [
+      'que ya se descontó en la caja',
+      { status: 'CHECKED_IN', checkedInAt: new Date(), depositSettledAt: new Date() },
+      'DEPOSIT_ALREADY_ANSWERED',
+      /sólo lo que faltaba/,
+    ],
   ] as Array<[string, Extra, string, RegExp]>)('un anticipo %s: 409 y nada cambia', async (_caso, extra, code, message) => {
     const c = await pagada(extra)
     const antes = await leer(c.id)

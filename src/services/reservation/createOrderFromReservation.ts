@@ -304,6 +304,7 @@ export async function createOrderFromReservation(
       depositStatus: true,
       depositProcessorRef: true,
       depositPaidAt: true,
+      depositRequestedAt: true,
       refundStatus: true,
       modifiers: {
         select: { productId: true, modifierId: true, name: true, quantity: true, price: true },
@@ -451,6 +452,7 @@ export async function createOrderFromReservation(
           reservationId,
           depositProcessorRef: reservation.depositProcessorRef,
           depositPaidAt: reservation.depositPaidAt?.toISOString() ?? null,
+          ...(reservation.depositRequestedAt ? { depositRequestedAt: reservation.depositRequestedAt.toISOString() } : {}),
         },
       },
       select: { id: true },

@@ -221,7 +221,18 @@ describe('reservationPrepaymentTender: el medio de sistema «Pagado en línea» 
       const resuelto = resolveChainRefund({ exchangeId: 'ex-1' }, raiz, destino)
       expect(resuelto).toMatchObject({
         kind: 'BLOCKED',
-        error: { code: 'EXCHANGE_SETTLEMENT_UNAVAILABLE', statusCode: 422, details: { reason: 'RESERVATION_PREPAYMENT_ROOT' } },
+        error: {
+          code: 'EXCHANGE_SETTLEMENT_UNAVAILABLE',
+          statusCode: 422,
+          details: { reason: 'RESERVATION_PREPAYMENT_ROOT' },
+          message: expect.stringMatching(/deshaz la llegada/),
+        },
+      })
+      // hz:0e9fdf20:D1: el que pidió el personal sí se devuelve desde la cita, sin deshacer nada.
+      const delPersonal = { ...raiz, processorData: { depositRequestedAt: '2026-12-24T18:00:00.000Z' } } as ChainRefundRoot
+      expect(resolveChainRefund({ exchangeId: 'ex-1' }, delPersonal, destino)).toMatchObject({
+        kind: 'BLOCKED',
+        error: { message: expect.stringMatching(/«Devolver anticipo»/) },
       })
     }
   })

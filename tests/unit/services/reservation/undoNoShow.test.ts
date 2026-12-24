@@ -112,6 +112,15 @@ describe('D4 · planUndoNoShow', () => {
     expect((await plan({ reservation: clase, creditTxs: [redeem], balances: [saldo()] })).pending).toEqual([])
   })
 
+  it.each(['PENDING', 'SUCCEEDED', 'FAILED'])(
+    'una clase cuyo depósito ya se mandó devolver (%s) sí queda «clase no pagada»',
+    async refundStatus => {
+      const clase = { ...base, classSessionId: 'cs-1', depositStatus: 'PAID' }
+      expect((await plan({ reservation: { ...clase, refundStatus: null }, creditTxs: [], balances: [] })).pending).toEqual([])
+      expect((await plan({ reservation: { ...clase, refundStatus }, creditTxs: [], balances: [] })).pending).toEqual(['CLASS_UNPAID'])
+    },
+  )
+
   it('🔴 una clase cobrada en caja (venta viva PAID o PARTIAL) no queda «clase no pagada»', async () => {
     const clase = { ...base, classSessionId: 'cs-1' }
     expect((await plan({ reservation: clase, paidOrder: true, creditTxs: [], balances: [] })).pending).toEqual([])

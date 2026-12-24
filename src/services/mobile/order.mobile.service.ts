@@ -2055,7 +2055,7 @@ function validarOrigenYTipoDeVenta(input: Pick<CreateOrderInput, 'source' | 'ord
   }
 }
 
-/** Lo que la venta de mostrador resuelve ANTES de su transacción, con `prisma`. Vence la liga del anticipo en Stripe: nunca se llama dentro de una transacción. */
+/** Lo que la venta de mostrador resuelve ANTES de su transacción: vence la liga del anticipo en Stripe (hz:0e9fdf20:D1). */
 export interface PreparacionDeVenta {
   precioMostrado: { horaDeLaVenta: Date; llegada: Date | undefined; rechazarSiNoSeReconoce: boolean; revisaPorRenglon: boolean }
   enLaCola: boolean
@@ -2268,7 +2268,7 @@ export async function prepararVentaDeMostrador(
   // so an unknown/foreign reservationId is simply dropped with a warning.
   let linkedReservationId: string | null = null
   if (input.reservationId) {
-    // La de HOY: el carrito pudo armarse antes de cambiarla de clase, y la liga se fue con la reserva nueva.
+    // hz:0e9fdf20:D1: la de HOY, por si la cambiaron de clase con el carrito armado: la liga se fue con ella.
     let reservation = await prisma.reservation.findFirst({
       where: { id: await leerReservaDeHoy(prisma, { reservationId: input.reservationId, venueId }), venueId },
       select: ANTICIPO_DE_LA_CITA,
@@ -2281,7 +2281,7 @@ export async function prepararVentaDeMostrador(
     if (reservation && !enLaCola && reservaTraeAnticipoPorAplicar(reservation))
       throw await rechazoPorElAnticipo(prisma, { reservationId: reservation.id, venueId })
     if (reservation) {
-      // El folio del CARRITO, no el de hoy: con él se nombra el caso de dinero de esta venta (uno solo aunque la vuelvan a cambiar).
+      // hz:0e9fdf20:D1: el folio del CARRITO, no el de hoy: con él se nombra el caso de dinero de esta venta.
       linkedReservationId = input.reservationId
     } else {
       logger.warn(

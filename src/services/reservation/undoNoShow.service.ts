@@ -64,6 +64,8 @@ type PlanInput = {
     depositStatus: string | null
     /** Lo que la reserva guardó al reservar (también «paga en sucursal», con `depositStatus` null). Si existe, manda sobre el precio de hoy. */
     depositAmount?: unknown | null
+    /** Con la devolución pedida, hecha o fallida, el depósito ya no paga la clase. */
+    refundStatus?: string | null
     noShowFeeAmount: unknown | null
     noShowFeeCapturedAt: Date | null
     /** Sin `depositAmount`: una clase cuyo producto cuesta $0 o menos hoy no se debe. Sin producto no se sabe ⇒ no es gratis. */
@@ -109,7 +111,8 @@ function computePlan({ reservation: r, paidOrder, creditTxs, balances, now }: Pl
   // ponytail: sin monto guardado, el precio de HOY del producto es la única señal: un cambio de precio entre reservar y
   // corregir puede equivocar el aviso. El arreglo de raíz es guardar el precio en la reserva al reservar.
   const free = r.depositAmount != null ? Number(r.depositAmount) <= 0 : r.product != null && Number(r.product.price) <= 0
-  const paid = creditTxs.some(t => t.type === 'REDEEM') || PAID_DEPOSIT.includes(r.depositStatus ?? '') || paidOrder || free
+  const deposito = PAID_DEPOSIT.includes(r.depositStatus ?? '') && r.refundStatus == null
+  const paid = creditTxs.some(t => t.type === 'REDEEM') || deposito || paidOrder || free
   if (r.classSessionId && !paid) pending.push('CLASS_UNPAID')
   if (r.noShowFeeCapturedAt) pending.push('FEE_CAPTURED')
   const clearFee = r.noShowFeeAmount != null && !r.noShowFeeCapturedAt
@@ -211,6 +214,7 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
       classSessionId: true,
       depositStatus: true,
       depositAmount: true,
+      refundStatus: true,
       noShowFeeAmount: true,
       noShowFeeCapturedAt: true,
       product: { select: { price: true } },

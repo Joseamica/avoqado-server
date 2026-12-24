@@ -75,6 +75,17 @@ describe('reservation-auto-no-show — la multa sólo se anota si la reserva SIG
     expect(prismaMock.reservation.update).not.toHaveBeenCalled()
   })
 
+  it('un depósito que ya se mandó devolver no deja multa', async () => {
+    prismaMock.reservation.updateMany.mockClear()
+    prismaMock.reservation.findMany.mockResolvedValueOnce([{ ...conDeposito('r1'), refundStatus: 'PENDING' }] as any)
+    mockMarkNoShow.mockResolvedValueOnce({ id: 'r1' })
+
+    await reservationAutoNoShowJob.runNow()
+
+    expect(mockMarkNoShow).toHaveBeenCalledTimes(1)
+    expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
+  })
+
   it('si la reserva ya se corrigió a CHECKED_IN entre el no-show y la multa, no escribe nada', async () => {
     prismaMock.reservation.findMany.mockResolvedValueOnce([conDeposito('r1')] as any)
     mockMarkNoShow.mockResolvedValueOnce({ id: 'r1' })
