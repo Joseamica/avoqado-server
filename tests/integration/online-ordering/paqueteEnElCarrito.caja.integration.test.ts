@@ -651,11 +651,7 @@ describe('Créditos en el carrito: en la caja (integración, base real)', () => 
 
     const { fields, itemExtras } = await exchangeDetailFields(prisma, m.venueId, originalPaymentId)
     expect(fields).toMatchObject({ exchangeable: true, notExchangeableReason: null })
-    expect([elCubierto, elPagado, elJugo!].map(id => itemExtras.get(id)!.notExchangeableReason)).toEqual([
-      'NOTHING_LEFT_TO_REFUND',
-      null,
-      null,
-    ])
+    expect([elCubierto, elPagado, elJugo!].map(id => itemExtras.get(id)!.notExchangeableReason)).toEqual(['PAID_WITH_PACKAGE', null, null])
 
     /** Por otro del mismo producto: parejo, así que hoy entraría sin cobrar nada. */
     const cambia = async (...renglones: string[]) => {
@@ -680,7 +676,7 @@ describe('Créditos en el carrito: en la caja (integración, base real)', () => 
       await expect(cambia(...renglones)).rejects.toMatchObject({
         statusCode: 422,
         code: 'EXCHANGE_ITEM_NOT_RETURNABLE',
-        details: { orderItemId: elCubierto, reason: 'NOTHING_LEFT_TO_REFUND' },
+        details: { orderItemId: elCubierto, reason: 'PAID_WITH_PACKAGE' },
       })
     expect([await foto(), await prisma.exchange.count({ where: { venueId: m.venueId } })]).toEqual(antes)
     expect((await cambia(elPagado, elJugo!)).exchange.status).toBe('COMPLETED')

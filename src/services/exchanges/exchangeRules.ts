@@ -59,7 +59,7 @@ export function lineBlockReason(line: {
   if (line.productId == null) return 'NOT_MERCHANDISE'
   if (line.productType != null && NON_MERCHANDISE_PRODUCT_TYPES.has(line.productType)) return 'NOT_MERCHANDISE'
   if (line.soldByWeight) return 'SOLD_BY_WEIGHT'
-  if (line.pagadoConPaquete) return 'NOTHING_LEFT_TO_REFUND'
+  if (line.pagadoConPaquete) return 'PAID_WITH_PACKAGE'
   if (line.remainingQtyOrder <= 0) return 'ALREADY_RETURNED'
   return null
 }
