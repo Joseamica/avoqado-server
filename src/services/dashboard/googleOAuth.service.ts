@@ -147,12 +147,12 @@ const STAFF_LOGIN_INCLUDE = {
 /**
  * La cuenta releída después de aceptar, en UNA sola foto de la base. Prisma lee la ficha y su sucursal en consultas aparte: si borraban
  * una sucursal entre las dos, tronaba con la persona ya dada de alta y le salía un error (hz:10fba840:D4).
+ * Con función y no con lista: `$transaction([una sola lectura])` no abre transacción en Prisma 6.19.3, y no avisa.
  */
-async function releerCuenta(staffId: string) {
-  const [cuenta] = await prisma.$transaction([prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })], {
+function releerCuenta(staffId: string) {
+  return prisma.$transaction(tx => tx.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE }), {
     isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
   })
-  return cuenta
 }
 
 /** La invitación que la persona abrió ya no está viva, o es de otro correo: no se acepta ninguna otra en su lugar. */

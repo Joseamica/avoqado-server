@@ -66,8 +66,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     staff: {
-      // Por id: la relectura tras aceptar (`releerCuenta`).
-      findUnique: jest.fn(({ where }: any) => Promise.resolve(where.id ? state.staffAfterCreate : state.existingStaff)),
+      findUnique: jest.fn(() => Promise.resolve(state.existingStaff)),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -75,11 +74,11 @@ jest.mock('../../../src/utils/prismaClient', () => ({
       findFirst: jest.fn(() => Promise.resolve(state.invitation)),
       findMany: jest.fn(() => Promise.resolve(state.pendingInvitations)),
     },
-    $transaction: jest.fn(async (cb: any) => {
-      if (Array.isArray(cb)) return Promise.all(cb)
-      transactionRuns()
+    $transaction: jest.fn(async (cb: any, opciones?: any) => {
+      // La relectura tras aceptar (`releerCuenta`) va en su propia foto: no es otra alta.
+      if (!opciones?.isolationLevel) transactionRuns()
       const tx = {
-        staff: { create: txStaffCreate },
+        staff: { create: txStaffCreate, findUnique: () => Promise.resolve(state.staffAfterCreate) },
         staffOrganization: { create: txStaffOrganizationCreate },
         staffVenue: { createMany: txStaffVenueCreateMany, findFirst: txStaffVenueFindFirst },
         invitation: { updateMany: txInvitationUpdate },

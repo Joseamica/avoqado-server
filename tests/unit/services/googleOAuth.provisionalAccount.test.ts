@@ -41,8 +41,9 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   default: {
     staff: { findUnique: (...a: any[]) => staffFindUnique(...a), updateMany: (...a: any[]) => staffUpdate(...a) },
     invitation: { findFirst: (...a: any[]) => invitationFindFirst(...a), findMany: (...a: any[]) => invitationFindMany(...a) },
-    $transaction: jest.fn((cb: any) => {
-      if (Array.isArray(cb)) return Promise.all(cb) // la relectura tras aceptar (`releerCuenta`)
+    $transaction: jest.fn((cb: any, opciones?: any) => {
+      // La relectura tras aceptar (`releerCuenta`).
+      if (opciones?.isolationLevel) return cb({ staff: { findUnique: staffFindUnique } })
       throw new Error('el camino de la cuenta provisional no debe crear otra cuenta')
     }),
   },

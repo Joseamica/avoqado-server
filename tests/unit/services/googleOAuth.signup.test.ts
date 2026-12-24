@@ -42,7 +42,7 @@ const state: { existingStaff: any; invitation: any; staffAfterCreate: any } = {
 const txFalso = {
   marca: 'tx',
   // lo mínimo para que la rama de INVITACIÓN llegue al final (crea Staff dentro de su transacción)
-  staff: { create: jest.fn().mockResolvedValue({ id: 'staff-invitado' }) },
+  staff: { create: jest.fn().mockResolvedValue({ id: 'staff-invitado' }), findUnique: () => Promise.resolve(state.staffAfterCreate) },
   staffOrganization: { create: jest.fn().mockResolvedValue({}) },
   staffVenue: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
   invitation: { update: jest.fn().mockResolvedValue({}) },
@@ -53,8 +53,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
   __esModule: true,
   default: {
     staff: {
-      // Por id: la relectura tras aceptar (`releerCuenta`).
-      findUnique: jest.fn(({ where }: any) => Promise.resolve(where.id ? state.staffAfterCreate : state.existingStaff)),
+      findUnique: jest.fn(() => Promise.resolve(state.existingStaff)),
       findUniqueOrThrow: jest.fn(() => Promise.resolve(state.staffAfterCreate)),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -64,7 +63,7 @@ jest.mock('../../../src/utils/prismaClient', () => ({
       findMany: jest.fn(() => Promise.resolve([])),
     },
     venue: { findMany: jest.fn(() => Promise.resolve([])) },
-    $transaction: jest.fn(async (cb: any) => (Array.isArray(cb) ? Promise.all(cb) : cb(txFalso))),
+    $transaction: jest.fn(async (cb: any) => cb(txFalso)),
   },
 }))
 
