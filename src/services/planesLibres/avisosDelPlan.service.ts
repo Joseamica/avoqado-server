@@ -48,7 +48,7 @@ import { DE_LA_COMPRA, pagadoHasta } from '@/services/launchCampaigns/hybridCove
 import { COMPRA_SIN_TERMINAR } from '@/services/launchCampaigns/launchCampaignEnums'
 import { guardarLaTarjetaConQuePague, stripe } from '@/services/stripe.service'
 import { billingPageUrl } from '@/utils/dashboardLinks'
-import { DEFAULT_TIMEZONE, zonaValida } from '@/utils/datetime'
+import { DEFAULT_TIMEZONE, fechaConHora, zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
 import { conPlazo } from '@/utils/conPlazo'
 import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
@@ -104,6 +104,8 @@ interface Vencimiento {
   tipo: TipoDeAviso
   paraFecha: Date
   fin: Date
+  /** Hasta cuándo puede elegir qué funciones conserva en Gratis (sus 3 días). */
+  accesoHasta: Date | null
   /** El plan que termina la cobertura (su «Paga 12 meses»). */
   alFin: PlanQueManda
   /** La suscripción de Stripe que lo renueva sola; null si no se cobra así. */
@@ -148,6 +150,7 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
       tipo: 'VENCE_7D',
       paraFecha: diaLocal(el, zona),
       fin: el,
+      accesoHasta: null,
       alFin: alFin ?? manda,
       suscripcion: obligacion.stripeSubscriptionId as string,
       conApunte: false,
@@ -167,7 +170,7 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
   // Ya avisó que pagó por transferencia: no se le pide que pague (el aviso no alarga nada; sólo quita estos correos).
   if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
   if (await sigueOtroPlan(venueId, accesoHasta, quedaClasico, db)) return null
-  return { tipo, paraFecha: diaLocal(fin, zona), fin, alFin: alFin ?? manda, suscripcion: null, conApunte }
+  return { tipo, paraFecha: diaLocal(fin, zona), fin, accesoHasta, alFin: alFin ?? manda, suscripcion: null, conApunte }
 }
 
 /**
@@ -429,17 +432,26 @@ async function armarCorreo(
     nombreDeGratisHoy(),
     registroEstrenado(),
   ])
+  // hz:e5b93316:D6: lo que no se renueva solo (prueba, cortesía, prepago) se elige cuando termina; un plan de tarjeta con la baja puesta, ya.
+  const desde = v.alFin.fuente === 'LOCAL' ? `desde el ${fechaConHora(v.fin, venue.zona)} y ` : ''
+  const conservar =
+    PLANES_LIBRES_LISTOS && v.accesoHasta
+      ? [
+          `También puedes pasar a ${gratis} y conservar sólo algunas funciones: elígelas en «Tu plan» ${desde}hasta el ${fechaConHora(v.accesoHasta, venue.zona)}`,
+        ]
+      : []
   return {
     ...(tipo === 'VENCE_HOY'
       ? {
           subject: 'Tu plan vence hoy',
-          lineas: ['Tu plan vence hoy.', `Tienes ${GRACIA_DIAS} días para pagarlo; después tu negocio pasa a ${gratis}.`],
+          lineas: ['Tu plan vence hoy.', `Tienes ${GRACIA_DIAS} días para pagarlo; después tu negocio pasa a ${gratis}.`, ...conservar],
         }
       : {
           subject: `Tu plan vence el ${fecha}`,
           lineas: [
             `Tu plan vence el ${fecha}.`,
             `Para seguir con él, págalo antes de esa fecha. Si no, tendrás ${GRACIA_DIAS} días más y después tu negocio pasará a ${gratis}.`,
+            ...conservar,
           ],
         }),
     botones: [

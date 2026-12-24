@@ -392,8 +392,12 @@ describe('mandarAvisosDelDia: cuándo sale cada VENCE', () => {
       expect(enviado().lineas[1]).toBe(
         'Para seguir con él, págalo antes de esa fecha. Si no, tendrás 3 días más y después tu negocio pasará a Inicial.',
       )
+      // hz:e5b93316:D6: y le dice, con día y hora, cuándo puede quedarse sólo con algunas funciones.
+      const conservar =
+        'También puedes pasar a Inicial y conservar sólo algunas funciones: elígelas en «Tu plan» desde el 4 de enero a las 11:59 p.m. y hasta el 7 de enero a las 11:59 p.m.'
+      expect(enviado().lineas[2]).toBe(conservar)
       await pasada(alas920('2027-01-04'))
-      expect(enviado(1).lineas).toEqual(['Tu plan vence hoy.', 'Tienes 3 días para pagarlo; después tu negocio pasa a Inicial.'])
+      expect(enviado(1).lineas).toEqual(['Tu plan vence hoy.', 'Tienes 3 días para pagarlo; después tu negocio pasa a Inicial.', conservar])
     } finally {
       mockListos = false
     }
