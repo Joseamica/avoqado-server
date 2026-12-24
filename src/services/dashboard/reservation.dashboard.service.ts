@@ -1624,9 +1624,12 @@ export async function cancelReservation(
  * completa. En la puerta siempre faltan menos de 12 h, y con la política de fábrica la perdería. Sólo la clase del paquete; el depósito, no.
  */
 const MINUTOS_PARA_CORREGIR = 15
-function recienInscrita(reserva: { channel: string; createdById: string | null; createdAt: Date }, quien: string, ahora: Date): boolean {
-  if (quien === 'CUSTOMER' || quien === 'SYSTEM' || reserva.channel !== 'DASHBOARD' || !reserva.createdById) return false
-  return ahora.getTime() - reserva.createdAt.getTime() <= MINUTOS_PARA_CORREGIR * 60_000
+type Inscrita = { classSessionId: string | null; channel: string; createdById: string | null; confirmedAt: Date | null }
+function recienInscrita(reserva: Inscrita, quien: string, ahora: Date): boolean {
+  if (quien === 'CUSTOMER' || quien === 'SYSTEM' || !reserva.classSessionId || reserva.channel !== 'DASHBOARD' || !reserva.createdById)
+    return false
+  // `confirmedAt` y no `createdAt`: cambiarla de clase crea otra reserva, y con ella no vuelven a empezar los 15 minutos.
+  return !!reserva.confirmedAt && ahora.getTime() - reserva.confirmedAt.getTime() <= MINUTOS_PARA_CORREGIR * 60_000
 }
 
 /** Lo del depósito que la respuesta de «Cancelar» lee al final, después del intento de devolución. */

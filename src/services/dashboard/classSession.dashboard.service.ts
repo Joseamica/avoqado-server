@@ -5,6 +5,7 @@ import { fromZonedTime } from 'date-fns-tz'
 import { DateTime } from 'luxon'
 import { NotFoundError, BadRequestError, ConflictError } from '../../errors/AppError'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
+import { idVigente } from '@/services/customer/fichaVigente'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import type {
   CreateClassSessionDto,
@@ -908,8 +909,10 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
 
 // ---- Add attendee ----
 
-export async function addAttendee(venueId: string, sessionId: string, data: AddAttendeeDto, staffId: string) {
-  const partySize = data.partySize ?? 1
+export async function addAttendee(venueId: string, sessionId: string, pedido: AddAttendeeDto, staffId: string) {
+  const partySize = pedido.partySize ?? 1
+  // Con llave, la ruta no cambia sola la ficha que se juntó con otra (`fichaJuntada.middleware.ts`).
+  const data = { ...pedido, customerId: await idVigente(venueId, pedido.customerId) }
 
   // Validate customerId belongs to this venue; also derive guestName from the
   // Customer when the client sent only customerId (mobile "cliente existente").
@@ -948,7 +951,7 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
 
       // hz:99e19f75:D3: qué paquete paga (o por qué ninguno) se decide antes de que exista esta reserva; se descuenta después de crearla.
       const usarPaquete = data.usePackage
-        ? await paqueteAlInscribir(tx, { venueId, customerId: data.customerId, clase: session, lugares: partySize })
+        ? await paqueteAlInscribir(tx, { venueId, customerId: data.customerId, clase: session, lugares: partySize }, data.addAnother)
         : null
 
       // Walk-in flow short-circuits: when `checkInImmediately` is true the
