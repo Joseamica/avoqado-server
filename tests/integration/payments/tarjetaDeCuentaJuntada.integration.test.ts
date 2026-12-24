@@ -104,6 +104,12 @@ const pagos = () =>
 const cuenta = (id: string) => prisma.order.findUniqueOrThrow({ where: { id } })
 const rastro = () =>
   prisma.activityLog.findMany({ where: { venueId: f.venueId, action: 'COBRO_EN_CUENTA_JUNTADA', entityId: { not: null } }, take: 20 })
+/** El aviso de sobrepago se escribe después del cobro, sin esperarlo y a propósito (`avisarSobrepago`): se espera a que asiente. */
+async function sobrepagos(orderId: string) {
+  const contar = () => prisma.activityLog.count({ where: { venueId: f.venueId, action: 'SOBREPAGO_DETECTADO', entityId: orderId } })
+  await f.esperar(async () => (await contar()) > 0)
+  return contar()
+}
 /** Lo que un reintento no debe dejar: una alarma, ni la bitácora de un registro que contradice al guardado. */
 const alarmas = () => ({
   gritos: jest.mocked(logger.error).mock.calls.filter(([m]) => String(m).includes('🚨')),
@@ -228,7 +234,7 @@ describe('Una tarjeta aprobada sobre una cuenta que se juntó queda donde están
     // Otra tarjeta más sobre la misma: ya está pagada, así que se registra ahí y queda anotada como dinero de más.
     await registrar(k, { attemptId: randomUUID() })
     expect((await pagos()).map(p => p.orderId)).toEqual([otra.id, otra.id])
-    expect(await prisma.activityLog.count({ where: { venueId: f.venueId, action: 'SOBREPAGO_DETECTADO', entityId: otra.id } })).toBe(1)
+    expect(await sobrepagos(otra.id)).toBe(1)
   })
 
   it('🔴 la versión que leyó era de la que se juntó: no se compara con la de la cuenta donde quedó', async () => {
@@ -377,7 +383,7 @@ describe('La terminal cobró la cuenta completa cuando otro aparato ya la había
       { vale: 165, pide: 0 },
       { vale: 45, pide: 45 },
     ])
-    expect(await prisma.activityLog.count({ where: { venueId: f.venueId, action: 'SOBREPAGO_DETECTADO', entityId: o } })).toBe(1)
+    expect(await sobrepagos(o)).toBe(1)
   })
 
   it('a propósito: con un descuento en pesos puesto sin saber que la separaron tampoco se junta; queda con su aviso', async () => {
@@ -390,7 +396,7 @@ describe('La terminal cobró la cuenta completa cuando otro aparato ya la había
       { vale: 100, pide: 0 },
       { vale: 100, pide: 100 },
     ])
-    expect(await prisma.activityLog.count({ where: { venueId: f.venueId, action: 'SOBREPAGO_DETECTADO', entityId: o } })).toBe(1)
+    expect(await sobrepagos(o)).toBe(1)
   })
 
   it('la terminal pidió un Café sin saber que la separaron y cobró todo: se junta', async () => {

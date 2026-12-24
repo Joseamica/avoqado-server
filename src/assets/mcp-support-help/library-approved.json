@@ -189,7 +189,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "30f763411921200840f1dfe8c67f4a3d30df83a9043b024330ad1671baa573f8",
+      "sha256": "935e39a9a97bbd2969f2a9241f1961101ad76a7ec7980f82001922fa56f4d3ad",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -1765,7 +1765,7 @@
       ]
     },
     "tpv/reportes/ver-reporte-del-dia": {
-      "sha256": "52737e616cbb48b2b6bb45edbffa65739e35402d9779914d0c6010012c14cdd3",
+      "sha256": "1cc50003b135083526c12975a1ee339b6ec78e74f9abbab9938ed9861d25c543",
       "requiredPermissions": [
         "shifts:read"
       ]
@@ -1973,7 +1973,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "0d7dff70f41b7c9af7826ef24d7b951b6e781699200532241cc15e68f21a595f",
+      "sha256": "08b60cbb0e6bc23f56aec07f322022060f103f208c4cbb63728d634ae87d97d7",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"

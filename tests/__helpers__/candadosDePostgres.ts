@@ -109,3 +109,37 @@ export async function esperarBloqueado(
   }
   return null
 }
+
+/**
+ * Un cruce forzado: `primero` corre hasta dejar su transacción con los candados tomados y sin commit; entonces arranca `segundo` y se
+ * COMPRUEBA en Postgres que espera a la primera en una consulta que case con `espera`. Luego se suelta y se devuelven los dos. Quien
+ * llama se asegura de que no quede trabajo en segundo plano: la transacción aparcada tiene que ser la de `primero`.
+ */
+export async function cruzar<A, B>(
+  prisma: PrismaClient,
+  primero: () => Promise<A>,
+  segundo: () => Promise<B>,
+  espera: RegExp,
+  antesDelSegundo?: () => void,
+): Promise<readonly [A, B]> {
+  const aparcada = aparcarLaSiguienteTransaccion(prisma)
+  const corriendo: Promise<unknown>[] = []
+  let a!: Promise<A>
+  let b!: Promise<B>
+  let bloqueado: unknown = null
+  try {
+    a = primero()
+    corriendo.push(a)
+    const pid = await aTiempo(aparcada.pid, 15_000, 'la primera transacción no llegó a su commit')
+    antesDelSegundo?.()
+    b = segundo()
+    corriendo.push(b)
+    bloqueado = await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: espera })
+  } finally {
+    aparcada.soltar()
+    aparcada.restaurar()
+    await Promise.allSettled(corriendo)
+  }
+  expect(bloqueado).not.toBeNull()
+  return [await a, await b] as const
+}

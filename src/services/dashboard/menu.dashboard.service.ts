@@ -29,6 +29,7 @@ import AppError, { NotFoundError, BadRequestError, ConflictError } from '../../e
 import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
+import { quantityInUnit } from '../../utils/unitConversion'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
 import { toMinutes } from '../mobile/menu.mobile.service'
 import { ONLINE_PRODUCT_WHERE } from '../online-ordering/menu.service'
@@ -1769,7 +1770,7 @@ export async function deleteModifierGroup(venueId: string, modifierGroupId: stri
 async function findVenueRawMaterialForModifier(venueId: string, rawMaterialId: string) {
   const rawMaterial = await prisma.rawMaterial.findFirst({
     where: { id: rawMaterialId, venueId },
-    select: { id: true, avgCostPerUnit: true },
+    select: { id: true, unit: true, avgCostPerUnit: true },
   })
   if (!rawMaterial) {
     throw new NotFoundError('No se encontró este insumo: pudo borrarse o archivarse. Actualiza la pantalla.')
@@ -1938,11 +1939,17 @@ const linkAndRawMaterialError = () =>
     'MODIFIER_LINK_AND_RAW_MATERIAL',
   )
 
+/**
+ * Costo de un extra: su cantidad, en la unidad del insumo, por el costo promedio (hz:00e03653:D10: 30 g de un insumo de $100/kg son $3;
+ * sin convertir salían $3,000). `null` = no hay costo que calcular: falta la cantidad, o esa unidad no se convierte (ml de algo en kilos).
+ */
 function modifierCost(
-  rawMaterial: { avgCostPerUnit: Prisma.Decimal } | null,
+  rawMaterial: { avgCostPerUnit: Prisma.Decimal; unit: Unit } | null,
   quantityPerUnit: Prisma.Decimal | number | null | undefined,
+  unit: Unit | null | undefined,
 ): Prisma.Decimal | null {
-  return rawMaterial && quantityPerUnit ? rawMaterial.avgCostPerUnit.mul(quantityPerUnit) : null
+  if (!rawMaterial || !quantityPerUnit) return null
+  return quantityInUnit(quantityPerUnit, unit, rawMaterial.unit)?.mul(rawMaterial.avgCostPerUnit) ?? null
 }
 
 /**
@@ -1968,7 +1975,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
   if (data.rawMaterialId && data.linkedProductId) throw linkAndRawMaterialError()
   const rawMaterial = data.rawMaterialId ? await findVenueRawMaterialForModifier(venueId, data.rawMaterialId) : null
   const linkedProduct = data.linkedProductId ? await findLinkableProductForModifier(venueId, data.linkedProductId) : null
-  assertCostoDelExtraCabe(rawMaterial ? modifierCost(rawMaterial, data.quantityPerUnit) : linkedProduct?.cost)
+  assertCostoDelExtraCabe(rawMaterial ? modifierCost(rawMaterial, data.quantityPerUnit, data.unit) : linkedProduct?.cost)
 
   const modifier = await prisma.modifier.create({
     data: {
@@ -1985,7 +1992,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
             quantityPerUnit: data.quantityPerUnit ?? null,
             unit: data.unit ?? null,
             ...(data.inventoryMode ? { inventoryMode: data.inventoryMode } : {}),
-            cost: modifierCost(rawMaterial, data.quantityPerUnit),
+            cost: modifierCost(rawMaterial, data.quantityPerUnit, data.unit),
           }
         : {}),
       ...(linkedProduct ? { linkedProduct: { connect: { id: linkedProduct.id } }, cost: linkedProduct.cost } : {}),
@@ -2072,7 +2079,7 @@ export async function updateModifier(
 
   // ✅ WORLD-CLASS: Inventory configuration for modifiers (Toast/Square pattern)
   let needsCostRecalculation = false
-  let rawMaterialForCost: { avgCostPerUnit: Prisma.Decimal } | null = null
+  let rawMaterialForCost: { avgCostPerUnit: Prisma.Decimal; unit: Unit } | null = null
 
   if (data.rawMaterialId !== undefined) {
     // Validate raw material exists in the venue if provided
@@ -2090,25 +2097,30 @@ export async function updateModifier(
     if (data.quantityPerUnit !== null) needsCostRecalculation = true
     else updateData.cost = null // sin cantidad no hay costo: no se deja el viejo ni se calcula con la cantidad anterior
   }
-  if (data.unit !== undefined) updateData.unit = data.unit
+  if (data.unit !== undefined) {
+    updateData.unit = data.unit
+    needsCostRecalculation = true // la misma cantidad en otra unidad cuesta otra cosa
+  }
   // null = el extra se quedó sin inventario. El modo es columna obligatoria (default ADDITION): se deja como está.
   if (data.inventoryMode != null) updateData.inventoryMode = data.inventoryMode
 
-  // ✅ AUTO-CALCULATE COST: avgCostPerUnit × quantityPerUnit
+  // ✅ AUTO-CALCULATE COST: avgCostPerUnit × quantityPerUnit (en la unidad del insumo)
   if (needsCostRecalculation) {
-    // Get raw material data if we don't have it yet (quantityPerUnit changed but rawMaterialId didn't)
-    if (!rawMaterialForCost && existing.rawMaterialId) {
+    // Get raw material data if we don't have it yet (quantityPerUnit or unit changed but rawMaterialId didn't). El que QUEDA: si esta
+    // petición lo quita, no se calcula con el anterior.
+    if (!rawMaterialForCost && effectiveRawMaterialId) {
       rawMaterialForCost = await prisma.rawMaterial.findUnique({
-        where: { id: existing.rawMaterialId },
-        select: { avgCostPerUnit: true },
+        where: { id: effectiveRawMaterialId },
+        select: { avgCostPerUnit: true, unit: true },
       })
     }
 
     // Calculate cost if we have both raw material and quantity
     // null = la cantidad se borró en esta misma petición: NO cae a la guardada.
     const effectiveQuantity = data.quantityPerUnit === undefined ? existing.quantityPerUnit : data.quantityPerUnit
-    const cost = modifierCost(rawMaterialForCost, effectiveQuantity)
-    if (cost) updateData.cost = cost
+    const effectiveUnit = data.unit === undefined ? existing.unit : data.unit
+    // Con insumo, el costo es el que sale hoy, también si es ninguno: dejar el viejo sería el de otra cantidad u otra unidad.
+    if (rawMaterialForCost) updateData.cost = modifierCost(rawMaterialForCost, effectiveQuantity, effectiveUnit)
   }
 
   // Codex r3 #3: con un platillo ligado (y sin insumo), el costo del extra ES el del platillo. El DASHBOARD manda

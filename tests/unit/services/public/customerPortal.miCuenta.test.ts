@@ -99,6 +99,8 @@ function armar(config: Record<string, unknown> | null = null) {
   prismaMock.venue.findUnique.mockReset().mockResolvedValue({ timezone: 'America/Mexico_City' } as any)
   // D661 (Ruling 55): la tarjeta de los pedidos de la página; por omisión, ninguno pagó en línea.
   prismaMock.onlineOrder.findMany.mockReset().mockResolvedValue([])
+  // Shake al salir (hz:a5bfc2b4:D1): nada apuntado para la salida de una clase.
+  prismaMock.onlineOrderGuardado.findMany.mockReset().mockResolvedValue([])
   prismaMock.$transaction.mockClear()
 }
 

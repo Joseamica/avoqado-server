@@ -97,7 +97,7 @@ describe('Extras: SKU de caja externa', () => {
   it('P1 materia prima con cantidad vacía (null): el costo queda en null y no se calcula con la cantidad anterior', async () => {
     // El dashboard, con «Track Inventory» encendido y materia prima elegida, manda la cantidad vacía como null.
     prismaMock.modifier.findFirst.mockResolvedValue({ ...extraConInventario } as any)
-    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: 'rm-nueva', avgCostPerUnit: new Prisma.Decimal('10') } as any)
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: 'rm-nueva', unit: 'GRAM', avgCostPerUnit: new Prisma.Decimal('10') } as any)
 
     await updateModifier(params.venueId, params.modifierGroupId, params.modifierId, {
       rawMaterialId: 'rm-nueva',
@@ -119,7 +119,7 @@ describe('Extras: SKU de caja externa', () => {
 
   it('regresión: sin tocar la cantidad, el costo se sigue calculando con la cantidad guardada', async () => {
     prismaMock.modifier.findFirst.mockResolvedValue({ ...extraConInventario } as any)
-    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: 'rm-nueva', avgCostPerUnit: new Prisma.Decimal('10') } as any)
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: 'rm-nueva', unit: 'GRAM', avgCostPerUnit: new Prisma.Decimal('10') } as any)
 
     await updateModifier(params.venueId, params.modifierGroupId, params.modifierId, { rawMaterialId: 'rm-nueva' } as any)
     expect((prismaMock.modifier.update.mock.calls[0][0] as any).data.cost.toString()).toBe('20') // 10 × 2

@@ -30,8 +30,10 @@ const CALLERS_EXTRA = {
   // (sólo kitchenPendingAt) y el PAID con loyaltyEligibleAt lo sigue poniendo el `order.update` de finishCapture antes de esta llamada.
   'services/online-ordering/card/capture.service.ts#finishCapture:casTransitionInTx':
     '7c7e9ba5716ae3bf5ff15ab28ed818569c2c448cd705fd224f9b3a3f52f401da',
+  // Shake al salir (hz:a5bfc2b4:D1): pasa `yaMismo`, que sólo decide si un pagado de salida espera su hora. No es un orderExtra (su huella
+  // en ORDER_EXTRA no cambió), y el que espera o se devolvió no escribe la cuenta.
   'services/online-ordering/folios.service.ts#prepararFolioPagadoEnTx:casTransitionInTx':
-    'e949dbd631f6397166abd46c236f261f76d09d73170e1b697e276bce27a054ed',
+    '3deb20ed51668c6441c7b85df19821b4ca3a954211cc4e1ecfac2779c9e06d86',
   'services/online-ordering/transitions.service.ts#casTransition:casTransitionInTx':
     '7f1c56ed0daae0c337e928cf803e6b1619e853ceba2251517e95ddbf6198a0d8',
   // S11 (R6): la aceptación cierra en la MISMA transacción el pedido de «Mi equipo» que un beneficio dejó en $0 (afterCas →
@@ -50,8 +52,10 @@ const CALLERS_EXTRA = {
   // hz:00e03653:D9: además pasa `staffId`, que sólo firma en la Bitácora los canjes que regresan; no escribe la cuenta ni la lealtad.
   'services/online-ordering/transitions.service.ts#rejectOnlineOrder:casTransition':
     '71b17a569e31e1b138d64cb834186f00648f4d632325a976445c31b31c0d652a',
+  // Shake al salir (hz:a5bfc2b4:D1): vencer un folio de salida pasa `plazoDeHoy`, que sólo LEE la clase bajo el candado de la orden y
+  // decide si ya toca. No es un orderExtra: sigue escribiendo sólo `status: CANCELLED` en la cuenta, y nunca una con dinero.
   'services/online-ordering/transitions.service.ts#expireOnlineOrder:casTransition':
-    '43ec329eb5714ea1ddb13eb7cda9c41b603ce84286521cacb3b3b91dac3329ff',
+    'c46b7d550205b02adc3a4a874877e60bffb7aeece7938e06ced4d80837ef5aba',
   // Permisos 4d-2 (hz:a3cf9914:D28): «Listo» y «Entregado» pasan un `afterCas` (`pinYBitacoraEnTx`) que, sólo con el PIN de un gerente,
   // gasta ese PIN (PermissionOverride) y escribe la bitácora en la misma transacción. No toca la cuenta, el pago ni la lealtad; el
   // orderExtra de «Entregado» es el mismo cuerpo revisado (su huella en ORDER_EXTRA no cambió).

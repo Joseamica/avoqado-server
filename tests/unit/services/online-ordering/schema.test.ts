@@ -5,9 +5,10 @@ import { OnlineOrderChargeStatus, OnlineOrderPaymentMode, OnlineOrderRejectReaso
 import { prismaMock } from '@tests/__helpers__/setup'
 
 describe('esquema de pedidos en línea', () => {
-  it('expone los estados de la v1 (los de la fase 2 se agregan después: es aditivo)', () => {
+  it('expone los estados de la v1 y el de «al llegar» (AWAITING_ARRIVAL, hz:be9ff982:D1); todo es aditivo', () => {
     expect(Object.values(OnlineOrderStatus).sort()).toEqual([
       'ACCEPTED',
+      'AWAITING_ARRIVAL',
       'CANCELLED_BY_CUSTOMER',
       'CANCELLED_BY_STAFF',
       'COMPLETED',

@@ -185,6 +185,8 @@
       "src/services/online-ordering/folios.service.ts#casTransitionInTx",
       "src/services/online-ordering/folios.service.ts#prepararFolioPagado",
       "src/services/online-ordering/order.service.ts#trasCerrarFolioEnCero",
+      "src/services/online-ordering/salida/ajustarSalidas.ts#cancelarTomadoEnTx",
+      "src/services/online-ordering/salida/soltarSalidas.ts#prepararFolioPagado",
       "src/services/online-ordering/transitions.service.ts#casTransition",
       "src/services/online-ordering/transitions.service.ts#casTransition",
       "src/services/online-ordering/transitions.service.ts#casTransition",
