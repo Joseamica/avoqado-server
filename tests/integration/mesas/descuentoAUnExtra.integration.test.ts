@@ -38,7 +38,7 @@ async function menu(producto: { soldByWeight?: boolean } = {}): Promise<Menu> {
   return { cafe: cafe.id, grupo: grupo.id, avena: avena.id, coco: coco.id }
 }
 async function cuentaAbierta(): Promise<string> {
-  const mesa = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })
+  const mesa = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
   return (await assignTable(venueId, mesa.id, staffId, 2)).order.id
 }
 const versionDe = async (orderId: string) => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).version
