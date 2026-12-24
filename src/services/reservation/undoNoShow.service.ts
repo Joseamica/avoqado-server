@@ -30,6 +30,7 @@ import {
 } from './checkIn.service'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { bloquearSaldosYComprasPorId } from './creditRedemption.service'
+import { conQueEntraron } from './conQueEntro'
 import { ALIVE_ORDER_EXCLUDED_STATUSES, cuentaUnidaDeLaLlegada } from './createOrderFromReservation'
 
 export const NO_SHOW_UNDO_NOT_APPLICABLE = 'NO_SHOW_UNDO_NOT_APPLICABLE'
@@ -68,7 +69,7 @@ type PlanInput = {
     /** Sin `depositAmount`: una clase cuyo producto cuesta $0 o menos hoy no se debe. Sin producto no se sabe ⇒ no es gratis. */
     product?: { price: unknown } | null
   }
-  /** Hay una venta VIVA ligada a la reserva ya cobrada (PAID o PARTIAL): «Inscribir y cobrar» del POS. */
+  /** Hay una venta VIVA ligada a la reserva ya cobrada (PAID o PARTIAL) y su clase no se devolvió: «Inscribir y cobrar» del POS. */
   paidOrder?: boolean
   creditTxs: PlanCreditTx[]
   balances: PlanBalance[]
@@ -195,6 +196,27 @@ export async function hasPaidOrder(client: Client, venueId: string, reservationI
   return order != null
 }
 
+/** Lo que `conQueEntraron` necesita de la reserva y de su clase. */
+const PARA_VER_SI_SE_DEVOLVIO = { id: true, price: true, requireCreditForBooking: true } satisfies Prisma.ProductSelect
+type ReservaDeClase = {
+  classSessionId: string | null
+  partySize: number
+  depositStatus: string | null
+  depositAmount: Prisma.Decimal | null
+  product: { id: string; price: Prisma.Decimal; requireCreditForBooking: boolean } | null
+}
+
+/**
+ * Pagada en caja y sin devolver. Una devolución no cambia `paymentStatus`: la cuenta sigue PAID y «Sí llegó» callaba «clase sin pagar»
+ * (hz:2d212ea6:D5). La regla de qué se devolvió es la de la lista de la clase. Una cortesía no se vuelve a cobrar: cuenta como pagada.
+ */
+async function claseCobradaEnCaja(client: Client, venueId: string, reservationId: string, r: ReservaDeClase) {
+  if (!(await hasPaidOrder(client, venueId, reservationId, r.classSessionId))) return false
+  if (!r.product) return true
+  const entro = await conQueEntraron(venueId, [{ ...r, id: reservationId, aggregatorBooking: null }], r.product, client)
+  return entro.get(reservationId)?.kind !== 'REFUNDED'
+}
+
 function notApplicable(status: string) {
   return new ConflictError(
     `«Sí llegó» sólo corrige una cita marcada como «No se presentó»: ${laCitaEsta(status)}.`,
@@ -217,11 +239,12 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
     select: {
       status: true,
       classSessionId: true,
+      partySize: true,
       depositStatus: true,
       depositAmount: true,
       noShowFeeAmount: true,
       noShowFeeCapturedAt: true,
-      product: { select: { price: true } },
+      product: { select: PARA_VER_SI_SE_DEVOLVIO },
     },
   })
   if (!r) throw new NotFoundError('Reservacion no encontrada')
@@ -233,7 +256,7 @@ export async function previewUndoNoShow(client: Client, venueId: string, reserva
   }
   await assertNotPassBooking(client, reservationId)
   const { creditTxs, balances } = await readCredits(client, venueId, reservationId, false)
-  const paidOrder = await hasPaidOrder(client, venueId, reservationId, r.classSessionId)
+  const paidOrder = await claseCobradaEnCaja(client, venueId, reservationId, r)
   return planUndoNoShow({ reservation: r, paidOrder, creditTxs, balances, now })
 }
 
@@ -287,7 +310,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
 
   const current = await tx.reservation.findFirst({
     where: { id: reservationId, venueId },
-    include: { product: { select: { price: true } } },
+    include: { product: { select: PARA_VER_SI_SE_DEVOLVIO } },
   })
   if (!current) throw new NotFoundError('Reservacion no encontrada')
   const existing = await tx.reservationNoShowCorrection.findUnique({ where: { reservationId } })
@@ -306,7 +329,7 @@ export async function undoNoShow(tx: Prisma.TransactionClient, cmd: UndoNoShowCo
   await assertNotPassBooking(tx, reservationId)
 
   const { creditTxs, rows, balances } = await readCredits(tx, venueId, reservationId, true)
-  const paidOrder = await hasPaidOrder(tx, venueId, reservationId, current.classSessionId)
+  const paidOrder = await claseCobradaEnCaja(tx, venueId, reservationId, current)
   const { plan, takes } = computePlan({ reservation: current, paidOrder, creditTxs, balances, now })
 
   // hz:ea4f509b:D2 (Codex r1 #3): mientras estuvo «No asistió», su lugar quedó libre y otra reserva pudo tomarlo (una reserva nueva de

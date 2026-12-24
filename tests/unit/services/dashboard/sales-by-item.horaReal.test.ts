@@ -44,8 +44,24 @@ describe('getSalesByItem — la hora real de lo vendido sin internet (D1)', () =
   it('el filtro de horas (de 22:00 a 23:00) también mira la hora real', async () => {
     await getSalesByItem('venue-1', { ...RANGO, reportType: 'summary', startHour: '22:00', endHour: '23:00' })
     const articulos = consultas().find(s => s.includes('units_sold'))!
-    expect(articulos).toContain(`EXTRACT(HOUR FROM ((${REAL} AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}')) >= 22`)
+    expect(articulos).toContain(`EXTRACT(HOUR FROM ((${REAL} AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}'))`)
     expect(articulos).not.toContain(`EXTRACT(HOUR FROM ((o."createdAt" AT TIME ZONE 'UTC')`)
+  })
+
+  it('el filtro de horas corta en el minuto pedido (06:00 a 14:18 = minutos 360 a 858), igual en la tabla y en las barras', async () => {
+    await getSalesByItem('venue-1', { ...RANGO, reportType: 'hourlySum', startHour: '06:00', endHour: '14:18' })
+    const conFiltro = consultas().filter(s => s.includes('BETWEEN 360 AND 858'))
+    expect(conFiltro.some(s => s.includes('units_sold'))).toBe(true)
+    expect(conFiltro.some(s => s.includes('promotion_name'))).toBe(true)
+    expect(conFiltro.some(s => s.includes('as period'))).toBe(true)
+  })
+
+  it('una hora que no se entiende no llega al SQL: el reporte sale sin filtro, como siempre', async () => {
+    await getSalesByItem('venue-1', { ...RANGO, reportType: 'hourlySum', startHour: `00:00'; --`, endHour: '14:18' })
+    for (const sql of consultas()) {
+      expect(sql).not.toContain('--')
+      expect(sql).not.toContain('EXTRACT(MINUTE')
+    }
   })
 
   it('regresión: las fechas siguen viajando como parámetros ($2, $3), nunca pegadas al texto', async () => {

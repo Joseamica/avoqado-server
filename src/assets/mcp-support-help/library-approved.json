@@ -549,6 +549,14 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "android/reservas/ver-quien-llego-a-una-clase": {
+      "sha256": "d779f8105f4e1238dd927e53e3bef98e7f86792c86beff7f69454a9c0eb132e3",
+      "requiredPermissions": [
+        "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "android/tarjetas-de-regalo/cambiar-destino-de-tarjeta-de-regalo": {
       "sha256": "4c82f6536620e9de775f2d9a39e0ff26b1da9ea8dd868edf41f9584d0308f069",
       "requiredPermissions": [
@@ -1218,7 +1226,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "611fccf90f9a93a0cc2e0dce521a197337895681e9a6936b6ad0e1d816813392",
+      "sha256": "6de59f2373bdda54e0c9de42c6491627a999e5f2de4b82d732d3c994d191a5fe",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1227,7 +1235,7 @@
       ]
     },
     "dashboard/plan/cancelar-o-reanudar-plan": {
-      "sha256": "51fea1e54b9301b51177b3abf97508202c3159888e830f04ec581c8c33efdcea",
+      "sha256": "d0b9b61d64cf5a7c12925f1cb1f5e45564b5df710e5fbe2a4e4a7d29c4d06c93",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1325,13 +1333,13 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reportes/revisar-reportes-avanzados": {
-      "sha256": "4edfa2f44e0f08c30fd75db32d6227261a16e4c6f3e48bbb33caa936cc361738",
+      "sha256": "1723d82039a38abbbf275adc004f05008f8f23bf958588e410e884020a221061",
       "requiredPermissions": [
         "reports:read"
       ]
     },
     "dashboard/reportes/revisar-reportes-ventas": {
-      "sha256": "55492d45cb2deffec4552f5db633d2baf7b84f5e87e298a1b1912601b1fe51d7",
+      "sha256": "17589dc46692658f43f27e6022e681821e17f08a3a0bc7594bd296f701b449ec",
       "requiredPermissions": [
         "reports:read"
       ]
@@ -2386,6 +2394,14 @@
     },
     "windows/reservas/lista-de-espera": {
       "sha256": "c5ad8f18abd9420f6bbcc6d36540629d74616d151224435e07c0a2a5a6220bfd",
+      "requiredPermissions": [
+        "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "windows/reservas/ver-quien-llego-a-una-clase": {
+      "sha256": "d8a7ca715a4ce2574b6b57e97b1b3e2eb8ced2f0fc7e3a4d0ab92d9a5f10a32a",
       "requiredPermissions": [
         "reservations:read"
       ],

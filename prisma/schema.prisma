@@ -7431,8 +7431,11 @@ model AvisoDelPlan {
   id           String    @id @default(cuid())
   venueId      String
   venue        Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  tipo         String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO
-  paraFecha    DateTime // la fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario
+  tipo         String // VENCE_7D | VENCE_1D | VENCE_HOY | PASO_A_GRATIS | GRATIS_7D | COBRO_FALLIDO | IMPORTE_CAMBIO | COBRO_FALLIDO_SUELTA | GRATIS_CON_FUNCIONES
+  /// La fecha local que anuncia (fin de cobertura o día del evento), medianoche UTC de esa fecha de calendario. En COBRO_FALLIDO_SUELTA, la
+  /// hora exacta en que terminó lo pagado: dos compras que vencen el mismo día son dos avisos. En GRATIS_CON_FUNCIONES, la hora en que se
+  /// aceptó la compra: uno por compra.
+  paraFecha    DateTime
   estado       String    @default("PENDIENTE") // PENDIENTE | ENVIADO | FALLIDO | DESCARTADO (ya no aplicaba al mandarlo)
   intentos     Int       @default(0)
   reclamadoEn  DateTime?

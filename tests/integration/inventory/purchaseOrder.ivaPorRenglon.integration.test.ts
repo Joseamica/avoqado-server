@@ -537,8 +537,14 @@ describe('D8 · alta de una orden de compra por renglón', () => {
       await new Promise<void>(listo => server.close(() => listo()))
     })
 
-    // Un encargado con sesión de ESTE negocio (la ruta pide el permiso `inventory:create`).
+    // Un encargado con sesión de ESTE negocio (la ruta pide el permiso `inventory:create`) y su plan con inventario (hz:76b83345:D2).
     async function conSesion(n: Negocio) {
+      const { id: featureId } = await prisma.feature.upsert({
+        where: { code: 'INVENTORY_TRACKING' },
+        update: {},
+        create: { code: 'INVENTORY_TRACKING', name: 'Inventario', category: 'OPERATIONS', monthlyPrice: 0 },
+      })
+      await prisma.venueFeature.create({ data: { venueId: n.venueId, featureId, monthlyPrice: 0 } })
       await prisma.staffOrganization.create({
         data: { staffId: n.staffId, organizationId: n.organizationId, role: 'OWNER', isPrimary: true, isActive: true },
       })

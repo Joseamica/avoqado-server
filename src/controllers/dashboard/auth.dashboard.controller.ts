@@ -17,7 +17,7 @@ import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissi
 import { getRoleDisplayNamesForVenues, DEFAULT_ROLE_DISPLAY_NAMES } from '../../services/dashboard/venueRoleConfig.dashboard.service'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import { canjearBoletoDeAlta } from '../../services/onboarding/signup.service'
-import { renovarSesionConLaSucursal, sucursalDelAltaTerminada } from '../../services/onboarding/sesionTrasElAlta'
+import { renovarSesionConLaSucursal, sucursalParaSesionSinSucursal } from '../../services/onboarding/sesionTrasElAlta'
 import { buildAuthContextFromPayload } from '../../security'
 import { esSuperadminReal, superadminPorConfirmar } from '../../services/access/rolVigente'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
@@ -169,9 +169,6 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       return res.status(200).json({ authenticated: false, user: null, message: 'Sesión cerrada. Inicia sesión de nuevo.' })
     }
 
-    // 🔴 H0 (28-oct): el alta ya se termina sin el navegador (el cobro, el aviso de Stripe o el barrido). Quien vuelve con la
-    // cookie del alta (sucursal `pending`) recibe aquí su sesión con la sucursal real, como si hubiera tocado «Entrar».
-    // Nunca tumba el estado de sesión.
     const sesion = buildAuthContextFromPayload(decoded)
 
     // hz:0817eb11:D6 + hz:89b928ef:D1: esta ruta no pasa por `authenticateTokenMiddleware`. Si quien actúa en «Ver como», o el
@@ -195,9 +192,12 @@ export const getAuthStatus = async (req: Request, res: Response) => {
       return res.status(200).json({ authenticated: false, user: null, message: 'Ya no eres SUPERADMIN. Inicia sesión de nuevo.' })
     }
 
+    // La sesión nació sin sucursal (a media alta o con una invitación pendiente) y la persona ya tiene una: el alta se terminó sin el
+    // navegador (H0, 28-oct) o aceptó una invitación, que no da sesión (hz:99e19f75:D9, D22). Aquí recibe la suya; sin esto, el asistente
+    // de IA y Google Calendar le fallaban hasta 24 h. Nunca tumba el estado de sesión.
     if (!esSucursalReal(sesion.venueId) && !sesion.isImpersonating) {
-      const sucursal = await sucursalDelAltaTerminada(sesion.userId, sesion.orgId).catch(error => {
-        logger.warn('[AUTH] 📊 No se pudo revisar si el alta ya terminó', { error })
+      const sucursal = await sucursalParaSesionSinSucursal(sesion.userId).catch(error => {
+        logger.warn('[AUTH] 📊 No se pudo buscar la sucursal de una sesión sin sucursal', { error })
         return null
       })
       if (sucursal) await renovarSesionConLaSucursal(sesion, res, sucursal)
@@ -782,18 +782,14 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // Se decide aquí y NO marcando la organización: esa marca en null es lo que recupera un alta ya pagada (`altas-a-medio-pago`), frena un
     // segundo cobro mientras el primero va en vuelo y le da su código a quien se registró desde la landing.
     const altaTerminada = primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null
-    const sucursalDelEquipo = altaTerminada
-      ? undefined
-      : staff.venues.find(
-          sv =>
-            sv.role === StaffRole.OWNER &&
-            sv.venue.organizationId === primaryStaffOrgForOnboarding?.organizationId &&
-            sv.venue.onboardingCompletedAt === null,
-        )?.venue.id
-    const onboardingCompleted = altaTerminada || sucursalDelEquipo !== undefined
-    // Aceptar la invitación no da sesión: si venía con la del alta (sin sucursal), el asistente y Google Calendar le fallaban hasta 24 h.
-    // No hace nada si su sesión ya trae una sucursal ni en «Ver como».
-    if (sucursalDelEquipo) await renovarSesionConLaSucursal(sesion, res, sucursalDelEquipo)
+    const onboardingCompleted =
+      altaTerminada ||
+      staff.venues.some(
+        sv =>
+          sv.role === StaffRole.OWNER &&
+          sv.venue.organizationId === primaryStaffOrgForOnboarding?.organizationId &&
+          sv.venue.onboardingCompletedAt === null,
+      )
 
     // V2 wizard detection: resolve wizardVersion whenever onboarding is incomplete
     // (not only when there are zero venues — a provisional venue would otherwise
