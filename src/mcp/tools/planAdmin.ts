@@ -30,6 +30,7 @@ const FRASES_DE_PLANES_LIBRES =
   'pagadoHasta, contratoLocal.hasta, contratoLocal.finDeGracia, obligacion.hasta y obligacion.sigueHasta dicen el último momento de cada tramo (lo cubierto, el contrato y su gracia), en la hora del negocio (lo que acaba a las 0:00 del día 23 sale como 22 a las 23:59). ' +
   'modoDelPlan dice cómo se ve «Tu plan» en el panel: LIBRES (la página de planes libres), CLASICO (la de siempre) o DESCONOCIDO (no se pudo leer la oferta de planes; vuelve a intentarlo). ' +
   'pasaAGratisEl dice el día en que el negocio pasa a Gratis si nada lo renueva (fecha y hora del negocio); null si una tarjeta o suscripción lo renueva o si no aplica. ' +
+  'pasarAGratis dice si el negocio puede pasar a Gratis y conservar sólo algunas funciones, pagándolas aparte (en «Tu plan», «Pasar a Gratis y conservar funciones»): como CAMBIAR (hoy mismo: al confirmarse el pago su plan termina y se le descuenta lo que no usó), ELEGIR (su plan ya terminó y corren sus 3 días) o ESPERAR, con su motivo (PAGA_PRIMERO, SE_VA_A_COBRAR, SE_ESTA_COBRANDO, QUITA_TU_TARJETA o CUANDO_TERMINE), hasta cuándo dura su plan (termina), si se renueva solo (seRenueva) y hasta cuándo puede elegir sin que nada se apague (eligeHasta; null = no tiene esos 3 días y se apagan a la hora de termina); termina y eligeHasta también son el último momento, en la hora del negocio; null si no aplica. Qué pagaría y qué se le descuenta lo dice quote_hybrid_purchase. ' +
   'pagaDoce dice por dónde se pagaría el plan por 12 meses: APUNTE (la tarjeta guardada pasa al anual, con su importe en pesos con IVA), COMPRA (se compra el anual de su plan), GUARDAR (se guarda la tarjeta para el anual) o PAGAR_HOY (se compra hoy el anual); null si no aplica. ' +
   'obligacion dice lo que el negocio autorizó pagar, aparte del plan que usa hoy (una cortesía nunca lo es): tipo SUSCRIPCION (su tarjeta se renueva sola) o APUNTE (la tarjeta guardada), su id y su revision, el plan (planId, planName), el intervalo (MONTHLY o YEARLY), el importe en pesos con IVA (importe; null si no se sabe), su estado (AL_DIA, COBRANDO, FALLO o REVISAR), cuándo se cobra o cuándo no se pudo cobrar (seCobraEl), hasta cuándo puede pagarlo (hasta) y hasta cuándo llega lo que ya pagó (o su prueba) de ese plan (sigueHasta; null si ya terminó o si la cobertura termina en otro plan), fecha y hora del negocio; null si no tiene un cobro automático de un plan nuevo. ' +
   'En los dos, seCobraEl es null si no se sabe o si la sucursal está suspendida, porque no se cobra mientras siga así; FALLO quiere decir que el banco rechazó la tarjeta, y REVISAR que el cobro no se intentó porque ya no era el que el negocio autorizó. '
@@ -53,8 +54,13 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
       const pagadoHasta = PLANES_LIBRES_LISTOS ? state.pagadoHasta : undefined
       const obligacion = PLANES_LIBRES_LISTOS ? state.obligacion : undefined
       const planLocal = state.planLocal
+      const { pasarAGratis } = state
       const conFechas =
-        state.cobroAlVencer !== undefined || pagadoHasta !== undefined || obligacion !== undefined || (PLANES_LIBRES_LISTOS && !!planLocal)
+        !!pasarAGratis ||
+        state.cobroAlVencer !== undefined ||
+        pagadoHasta !== undefined ||
+        obligacion !== undefined ||
+        (PLANES_LIBRES_LISTOS && !!planLocal)
       const zona = conFechas
         ? zonaValida((await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } }))?.timezone)
         : ''
@@ -133,6 +139,19 @@ export function registerPlanAdminTools(server: McpServer, scope: McpScope) {
                 seCobraEl: local(obligacion.seCobraEl),
                 hasta: ultimo(obligacion.hasta),
                 sigueHasta: ultimo(obligacion.sigueHasta),
+              },
+            }
+          : {}),
+        // hz:e5b93316:D6: ¿puede pasar a Gratis y conservar funciones? (sólo con «Tu plan» de planes libres).
+        ...(pasarAGratis !== undefined
+          ? {
+              pasarAGratis: pasarAGratis && {
+                como: pasarAGratis.como,
+                motivo: pasarAGratis.motivo,
+                planName: pasarAGratis.planName,
+                seRenueva: pasarAGratis.seRenueva,
+                termina: ultimo(pasarAGratis.termina),
+                eligeHasta: ultimo(pasarAGratis.eligeHasta),
               },
             }
           : {}),

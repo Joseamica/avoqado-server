@@ -328,6 +328,31 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
     expect(parse(await call('v1'))).toMatchObject({ pasaAGratisEl: null })
   })
 
+  it('pasarAGratis dice si hoy puede quedarse sólo con algunas funciones y hasta cuándo, en la hora del negocio', async () => {
+    const pasarAGratis = {
+      como: 'ESPERAR',
+      motivo: 'CUANDO_TERMINE',
+      planName: 'Pro',
+      subscriptionId: null,
+      seRenueva: false,
+      termina: '2027-01-05T06:00:00.000Z',
+      eligeHasta: '2027-01-08T06:00:00.000Z',
+    }
+    getPlanState.mockResolvedValue({ ...base, pasarAGratis })
+    expect(parse(await call('v1')).pasarAGratis).toEqual({
+      como: 'ESPERAR',
+      motivo: 'CUANDO_TERMINE',
+      planName: 'Pro',
+      seRenueva: false,
+      termina: '2027-01-04 23:59',
+      eligeHasta: '2027-01-07 23:59',
+    })
+    getPlanState.mockResolvedValue({ ...base, pasarAGratis: null })
+    expect(parse(await call('v1'))).toMatchObject({ pasarAGratis: null })
+    getPlanState.mockResolvedValue({ ...base })
+    expect(parse(await call('v1'))).not.toHaveProperty('pasarAGratis')
+  })
+
   it('B2-S2: pagaDoce dice por dónde se pagan 12 meses, con el importe en pesos con IVA si ya se sabe', async () => {
     getPlanState.mockResolvedValue({
       ...base,
@@ -465,6 +490,7 @@ describe('get_venue_plan_status · la descripción con el interruptor', () => {
     )
     // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
     expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
+    expect(desc).toMatch(/pasarAGratis dice si el negocio puede pasar a Gratis y conservar sólo algunas funciones/)
     expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)
     expect(desc).toMatch(/lo que ya pagó \(o su prueba\) de ese plan \(sigueHasta;/)
     // B4 P6 (founder, 22-dic): suspendida no se cobra, y esa fecha viene null.
