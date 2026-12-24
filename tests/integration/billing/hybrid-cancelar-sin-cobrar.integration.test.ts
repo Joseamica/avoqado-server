@@ -448,7 +448,7 @@ describe('una baja que no quedó y su mes ya se volvió a cobrar', () => {
     })
   /** Se corta en esa llamada, Stripe cobra otro mes y su aviso lo entrega. */
   async function otroMes(funciones: Funcion[], falla = { en: 5, hecha: false }, planId?: string) {
-    const c = await compra(funciones, 'vigente')
+    const c = await compra(funciones, 'vigente', { planCotizado: planId })
     if (planId) await prisma.hybridContract.updateMany({ where: { purchaseId: c.purchaseId }, data: { planId } })
     pedido.falla = falla
     await expect(cancelar(c, 0, { reason: 'UNUSED' })).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
@@ -459,9 +459,9 @@ describe('una baja que no quedó y su mes ya se volvió a cobrar', () => {
     return c
   }
   /** Sólo la suya, una vez, con su motivo, al final del mes que ya pagó; y nada a medias. */
-  async function quedoUnaSolaVez(c: Compra) {
+  async function quedoUnaSolaVez(c: Compra, fin = c.finSiguiente) {
     const [suya, ...otras] = await c.contratos()
-    expect(suya).toMatchObject({ cancelAt: c.finSiguiente, paidThrough: c.finSiguiente, endedAt: null, revision: 2 })
+    expect(suya).toMatchObject({ cancelAt: fin, paidThrough: fin, endedAt: null, revision: 2 })
     for (const otra of otras) expect(otra).toMatchObject({ cancelAt: null, endedAt: null, revision: 1 })
     expect(c.cobroSiguiente()).toEqual(c.sub.items.data.slice(1).map((i: any) => i.price.id))
     const bajas = await c.bajas()
@@ -508,6 +508,35 @@ describe('una baja que no quedó y su mes ya se volvió a cobrar', () => {
     jest.useRealTimers()
     await reconcileHybridPurchase(c.venueId, c.purchaseId)
     await quedoUnaSolaVez(c)
+    // Con un intento nuevo, no repitiendo la llave que Stripe ya olvidó: el viejo quedó cerrado sin saber qué calendario le tocaba.
+    expect((await pasosDeLaBaja(c)).filter(p => p.resultHash === 'NO_QUEDO')).toMatchObject([{ providerId: null }])
+  })
+
+  it('Stripe contestó 500 al cambiar su calendario y lo repite un día: pasado el día se vuelve a empezar', async () => {
+    const c = await compra([COMISIONES, LEALTAD], 'ninguna', { haceSegundos: -10 * DIA })
+    const enDuda = () => expect(cancelar(c, 0, { reason: 'UNUSED' })).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    pedido.falla = { en: 5, hecha: false, con500: true }
+    await enDuda()
+    pedido.falla = null
+    await enDuda()
+    expect(await pasosDeLaBaja(c)).toMatchObject([{ resultHash: null }, { resultHash: null }])
+    pasa(new Date(Date.now() + DIA * 1000))
+    await enDuda()
+    // Igual que arriba: el paso nuevo está recién anotado en el reloj de la base.
+    jest.useRealTimers()
+    await reconcileHybridPurchase(c.venueId, c.purchaseId)
+    await quedoUnaSolaVez(c, c.fin)
+  })
+
+  it('contestó 500 y sí lo cambió: pasado el día se reconoce por su marca, sin empezar otra', async () => {
+    const c = await compra([COMISIONES, LEALTAD], 'ninguna', { haceSegundos: -10 * DIA })
+    pedido.falla = { en: 5, hecha: true, con500: true }
+    await expect(cancelar(c, 0, { reason: 'UNUSED' })).rejects.toMatchObject({ code: 'HYBRID_PROVIDER_UNKNOWN' })
+    pedido.falla = null
+    pasa(new Date(Date.now() + DIA * 1000))
+    await expect(cancelar(c)).resolves.toMatchObject({ cancelAt: c.fin.toISOString() })
+    await quedoUnaSolaVez(c, c.fin)
+    expect(await pasosDeLaBaja(c)).toHaveLength(2)
   })
 
   it('mientras no se pueda terminar, el mes se entrega y su causa queda anotada; al terminar se borra', async () => {

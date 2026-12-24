@@ -76,8 +76,11 @@ function facturar(key: string, subId: string, metadata: object, funciones: Compr
 export async function compra(
   funciones: Funcion[],
   renovacion: 'open' | 'draft' | 'paid' | 'vigente' | 'ninguna' = 'open',
-  /** `venueId`: otra compra del mismo negocio. `haceSegundos`: cuándo terminó lo pagado. */
-  o: { venueId?: string; haceSegundos?: number } = {},
+  /**
+   * `venueId`: otra compra del mismo negocio. `haceSegundos`: cuándo terminó lo pagado. `planCotizado`: por la cotización distingue el
+   * conciliador un plan nuevo, y la base no deja cambiarla después.
+   */
+  o: { venueId?: string; haceSegundos?: number; planCotizado?: string } = {},
 ) {
   const key = `d19${sello}n${++n}`
   const fin = Math.floor(Date.now() / 1000) + (renovacion === 'vigente' ? 3600 : -(o.haceSegundos ?? 3600))
@@ -134,6 +137,7 @@ export async function compra(
       planTier: null,
       featureCodes: [f.code],
       terms: definition.terms,
+      ...(o.planCotizado ? { planId: o.planCotizado } : {}),
     })
   }
   const total = funciones.reduce((s, f) => s + f.price, 0).toFixed(2)
@@ -236,7 +240,8 @@ export async function compra(
     finSiguiente: new Date((fin + 30 * DIA) * 1000),
     renueva,
     pasos: () => prisma.hybridBillingOperation.findMany({ where: { purchaseId: purchase.id, step: { startsWith: 'CLOSE_UNPAID:' } } }),
-    contratos: () => prisma.hybridContract.findMany({ where: { purchaseId: purchase.id }, orderBy: { createdAt: 'asc' } }),
+    /** Como se compraron. No por `createdAt`: 1 de cada 10 pares nace en el mismo milisegundo y la base los devuelve en cualquier orden. */
+    contratos: () => prisma.hybridContract.findMany({ where: { purchaseId: purchase.id }, orderBy: { stripeItemId: 'asc' } }),
     bajas: () => prisma.activityLog.findMany({ where: { venueId, action: 'HYBRID_RENEWAL_CANCELLED' }, orderBy: { createdAt: 'asc' } }),
     /** El banco cobra la renovación que estaba rechazada. */
     elBancoCobra: () => {
