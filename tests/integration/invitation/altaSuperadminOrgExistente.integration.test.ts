@@ -8,8 +8,10 @@
 import { randomUUID } from 'crypto'
 import { hashSync } from 'bcryptjs'
 import { decode } from 'jsonwebtoken'
+import request from 'supertest'
 import { OAuth2Client } from 'google-auth-library'
 import type { StaffRole, VenueStatus } from '@prisma/client'
+import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { generateAccessToken, generateImpersonationAccessToken } from '@/jwt.service'
@@ -110,12 +112,13 @@ async function estadoCon(accessToken: string) {
     ...(res.json.mock.calls[0][0] as { authenticated: boolean; user: Usuario | null }),
     /** La sucursal de la sesión nueva que recibió, o null si se quedó con la que traía. */
     sucursalNueva: cookie ? sucursalDe(cookie) : null,
+    tokenNuevo: cookie as string | undefined,
   }
 }
 async function sesionDelPanel(staffId: string, orgId: string, sucursal = 'pending') {
-  const { authenticated, user, sucursalNueva } = await estadoCon(generateAccessToken(staffId, orgId, sucursal, 'OWNER'))
+  const { authenticated, user, sucursalNueva, tokenNuevo } = await estadoCon(generateAccessToken(staffId, orgId, sucursal, 'OWNER'))
   expect(authenticated).toBe(true)
-  return { ...(user as Usuario), sucursalNueva }
+  return { ...(user as Usuario), sucursalNueva, tokenNuevo }
 }
 /** Entra con su contraseña, por el camino real: la sesión que le dan es la que se revisa después. */
 const entrar = async (email: string) => (await authService.loginStaff({ email, password: CONTRASENA } as any)).accessToken
@@ -408,7 +411,19 @@ describe('hz:99e19f75:D22 · cuál sucursal y a quién no', () => {
     const duena = await altaPropia('dos', { sucursalPropia: true })
     const otro = await sucursalDelEquipo('dos', orgNueva('dos'), duena.email, 'MANAGER')
     await aceptar(otro.token)
-    expect(await sesionDelPanel(duena.staffId, duena.orgId)).toMatchObject({ onboardingCompleted: false, sucursalNueva: otro.venueId })
+    const user = await sesionDelPanel(duena.staffId, duena.orgId)
+    expect(user).toMatchObject({ onboardingCompleted: false, sucursalNueva: otro.venueId })
+
+    // Con la sesión ya en el otro negocio, su asistente sigue leyendo y guardando SU alta, no la del otro.
+    const cookie = `accessToken=${user.tokenNuevo}`
+    const suAlta = await request(app).get(`/api/v1/onboarding/organizations/${duena.orgId}/progress`).set('Cookie', cookie)
+    expect(suAlta.status).toBe(200)
+    const paso = await request(app)
+      .put(`/api/v1/onboarding/organizations/${duena.orgId}/v2/step/2`)
+      .set('Cookie', cookie)
+      .send({ businessName: `${tag} con otro nombre` })
+    expect(paso.status).toBe(200)
+    expect((await marcas(duena.orgId)).onboardingProgress?.v2SetupData).toMatchObject({ step2: { businessName: `${tag} con otro nombre` } })
   })
 
   it('quien ya trae una sucursal en su sesión no se mueve, aunque después acepte otra', async () => {
