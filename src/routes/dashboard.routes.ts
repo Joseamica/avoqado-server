@@ -7909,6 +7909,7 @@ router.delete(
 router.get(
   '/venues/:venueId/modifiers/inventory/usage',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(GetModifierUsageStatsSchema),
   modifierInventoryAnalyticsController.getModifierUsageStatsHandler,
@@ -7935,6 +7936,7 @@ router.get(
 router.get(
   '/venues/:venueId/modifiers/inventory/low-stock',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(GetModifiersLowStockSchema),
   modifierInventoryAnalyticsController.getModifiersLowStockHandler,
@@ -7967,6 +7969,7 @@ router.get(
 router.get(
   '/venues/:venueId/modifiers/inventory/summary',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(GetModifierInventorySummarySchema),
   modifierInventoryAnalyticsController.getModifierInventorySummaryHandler,
@@ -7999,6 +8002,7 @@ router.get(
 router.get(
   '/venues/:venueId/modifiers/inventory/list',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(GetModifiersWithInventorySchema),
   modifierInventoryAnalyticsController.getModifiersWithInventoryHandler,
