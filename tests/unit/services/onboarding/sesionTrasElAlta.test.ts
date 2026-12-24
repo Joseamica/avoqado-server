@@ -1,49 +1,34 @@
 /**
- * H0 (28-oct-2026): qué sucursal le toca a la sesión del alta cuando el alta ya terminó sin el navegador. La renovación
- * en sí (`renovarSesionConLaSucursal`) se prueba con «Entrar» en tests/unit/controllers/onboarding/sesionTrasElAlta.test.ts.
+ * Qué sucursal le toca a una sesión del panel que nació sin sucursal (H0, hz:99e19f75:D9 y D22). A quién sí y a quién no se prueba contra
+ * Postgres real en tests/integration/invitation/altaSuperadminOrgExistente.integration.test.ts. La renovación en sí
+ * (`renovarSesionConLaSucursal`) se prueba con «Entrar» en tests/unit/controllers/onboarding/sesionTrasElAlta.test.ts.
  */
-import { sucursalDelAltaTerminada } from '@/services/onboarding/sesionTrasElAlta'
+import { sucursalParaSesionSinSucursal } from '@/services/onboarding/sesionTrasElAlta'
 import { prismaMock } from '@tests/__helpers__/setup'
 
 beforeEach(() => jest.clearAllMocks())
 
-describe('sucursalDelAltaTerminada', () => {
-  it('con el alta terminada (las dos marcas) devuelve la primera sucursal activa de esa persona en la organización', async () => {
-    prismaMock.onboardingProgress.findUnique.mockResolvedValue({
-      completedAt: new Date(),
-      organization: { onboardingCompletedAt: new Date() },
-    })
-    prismaMock.staffVenue.findFirst.mockResolvedValue({ venueId: 'venue-9' })
+const fila = (venueId: string, status: string) => ({ venueId, venue: { status } })
 
-    await expect(sucursalDelAltaTerminada('staff-1', 'org-1')).resolves.toBe('venue-9')
-    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledWith({
-      where: { staffId: 'staff-1', active: true, venue: { organizationId: 'org-1', status: { not: 'ONBOARDING' } } },
-      orderBy: { venue: { createdAt: 'asc' } },
-      select: { venueId: true },
-    })
-  })
-
+describe('sucursalParaSesionSinSucursal', () => {
   it.each([
-    ['sin progreso de alta', null],
-    ['progreso sin terminar', { completedAt: null, organization: { onboardingCompletedAt: null } }],
-    ['🔴 marca temprana sin la organización', { completedAt: new Date(), organization: { onboardingCompletedAt: null } }],
-  ])('%s → ninguna', async (_n, progreso) => {
-    prismaMock.onboardingProgress.findUnique.mockResolvedValue(progreso)
-    await expect(sucursalDelAltaTerminada('staff-1', 'org-1')).resolves.toBeNull()
-    expect(prismaMock.staffVenue.findFirst).not.toHaveBeenCalled()
+    ['la primera que opera, en el orden de la consulta', [fila('b', 'ONBOARDING'), fila('a', 'ACTIVE')], 'b'],
+    ['una que opera antes que una suspendida más reciente', [fila('s', 'SUSPENDED'), fila('a', 'ACTIVE')], 'a'],
+    ['la suspendida si no hay otra', [fila('s', 'ADMIN_SUSPENDED')], 's'],
+    ['ninguna', [], null],
+  ])('%s', async (_caso, filas, esperada) => {
+    prismaMock.staffVenue.findMany.mockResolvedValue(filas)
+    await expect(sucursalParaSesionSinSucursal('staff-1')).resolves.toBe(esperada)
   })
 
-  it('sin sucursal activa de esa persona → ninguna', async () => {
-    prismaMock.onboardingProgress.findUnique.mockResolvedValue({
-      completedAt: new Date(),
-      organization: { onboardingCompletedAt: new Date() },
-    })
-    prismaMock.staffVenue.findFirst.mockResolvedValue(null)
-    await expect(sucursalDelAltaTerminada('staff-1', 'org-1')).resolves.toBeNull()
-  })
-
-  it('sin organización en el token → ninguna, sin consultar', async () => {
-    await expect(sucursalDelAltaTerminada('staff-1', undefined)).resolves.toBeNull()
-    expect(prismaMock.onboardingProgress.findUnique).not.toHaveBeenCalled()
+  it('sólo mira lo de ESA persona, activa, y ordena por la última que aceptó (con desempate fijo)', async () => {
+    prismaMock.staffVenue.findMany.mockResolvedValue([])
+    await sucursalParaSesionSinSucursal('staff-1')
+    expect(prismaMock.staffVenue.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ staffId: 'staff-1', active: true, staff: { active: true } }),
+        orderBy: [{ startDate: 'desc' }, { venueId: 'asc' }],
+      }),
+    )
   })
 })

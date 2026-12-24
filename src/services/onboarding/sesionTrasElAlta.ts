@@ -1,5 +1,7 @@
+import { StaffRole, VenueStatus } from '@prisma/client'
 import type { Response } from 'express'
 import logger from '../../config/logger'
+import { OPERATIONAL_VENUE_STATUSES, ROLES_THAT_OPEN_A_SUSPENDED_VENUE, SUSPENDED_VENUE_STATUSES } from '../../lib/venueStatus.constants'
 import prisma from '../../utils/prismaClient'
 import { ponerCookiesDeSesion } from '../../utils/cookiesDeSesion'
 import { esSucursalReal } from '../../utils/sucursalDelToken'
@@ -23,8 +25,8 @@ export interface SesionDelAlta {
  * El alta emite el token del panel con `venueId = 'pending'` (signup.service.ts) y la cookie dura 24 h: sin esto,
  * todo lo que toma la sucursal sólo del token (`/dashboard/tokens/*`, `/google-calendar/oauth/init`) fallaba un día
  * entero. Se hace EXACTAMENTE como el cambio de sucursal: `switchVenueForStaff` (misma verificación de acceso, misma
- * Session y mismo grant de refresco) y las mismas cookies. La usan «Entrar» (`completeV2Onboarding`) y, desde H0
- * (28-oct), `/auth/status` cuando el alta la terminó el cobro, el aviso de Stripe o el barrido.
+ * Session y mismo grant de refresco) y las mismas cookies. La usan «Entrar» (`completeV2Onboarding`) y `/auth/status`, con la
+ * sucursal que da `sucursalParaSesionSinSucursal`.
  *
  * Nunca bloquea: la sucursal ya existe, y sin tokens nuevos la persona puede cambiar de sucursal o volver a
  * entrar. No se reemite:
@@ -54,20 +56,29 @@ export async function renovarSesionConLaSucursal(sesion: SesionDelAlta | undefin
 }
 
 /**
- * H0: la sucursal que le toca a una sesión `pending` cuando el alta YA terminó (las dos marcas: progreso y organización),
- * o `null`. Sólo una sucursal activa de esa persona en esa organización, fuera de ONBOARDING.
+ * La sucursal que le toca a una sesión del panel que nació SIN sucursal (`pending` o `pending-invitation`), o `null`. Una sola regla para
+ * el alta que terminó sin el navegador (H0), la sucursal que creó el equipo (hz:99e19f75:D9) y la invitación de otro negocio (D22).
+ *
+ * - Cualquiera suya en la que pueda entrar, igual que en `loginStaff`: operativa, o suspendida si es su dueña o administradora. Nunca una
+ *   cerrada: el cambio de sucursal la rechaza.
+ * - Menos la provisional de su propia alta, que sigue en el asistente: su dueña, todavía en ONBOARDING y con la marca que sólo pone el
+ *   alta propia (`onboardingCompletedAt` de la sucursal; la que crea el equipo no la trae).
+ * - Con varias, la última que aceptó: es la que el panel abre al aceptar, y aceptar siempre vuelve a escribir `startDate`.
  */
-export async function sucursalDelAltaTerminada(staffId: string, orgId: string | undefined): Promise<string | null> {
-  if (!orgId) return null
-  const alta = await prisma.onboardingProgress.findUnique({
-    where: { organizationId: orgId },
-    select: { completedAt: true, organization: { select: { onboardingCompletedAt: true } } },
+export async function sucursalParaSesionSinSucursal(staffId: string): Promise<string | null> {
+  const suyas = await prisma.staffVenue.findMany({
+    where: {
+      staffId,
+      active: true,
+      staff: { active: true },
+      NOT: { role: StaffRole.OWNER, venue: { status: VenueStatus.ONBOARDING, onboardingCompletedAt: { not: null } } },
+      OR: [
+        { venue: { status: { in: OPERATIONAL_VENUE_STATUSES } } },
+        { role: { in: ROLES_THAT_OPEN_A_SUSPENDED_VENUE }, venue: { status: { in: SUSPENDED_VENUE_STATUSES } } },
+      ],
+    },
+    orderBy: [{ startDate: 'desc' }, { venueId: 'asc' }],
+    select: { venueId: true, venue: { select: { status: true } } },
   })
-  if (!alta?.completedAt || !alta.organization?.onboardingCompletedAt) return null
-  const asignacion = await prisma.staffVenue.findFirst({
-    where: { staffId, active: true, venue: { organizationId: orgId, status: { not: 'ONBOARDING' } } },
-    orderBy: { venue: { createdAt: 'asc' } },
-    select: { venueId: true },
-  })
-  return asignacion?.venueId ?? null
+  return (suyas.find(s => OPERATIONAL_VENUE_STATUSES.includes(s.venue.status)) ?? suyas[0])?.venueId ?? null
 }
