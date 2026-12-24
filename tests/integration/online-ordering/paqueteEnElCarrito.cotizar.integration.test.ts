@@ -16,9 +16,9 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import onlineOrderingPublicRoutes from '@/routes/public/onlineOrdering.public.routes'
 import { recalcularVigencia } from '@/services/credits/vigenciaDesdePrimeraClase'
-import { SIMULACION } from '@/services/online-ordering/beneficios.service'
+import { aplicarBeneficiosEnTx, type EleccionDeBeneficios, SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { crearCuentaDelPedidoEnTx, toQuoteSnapshot } from '@/services/online-ordering/order.service'
-import { cubrir, quoteCart } from '@/services/online-ordering/quote.service'
+import { type CartItemInput, cubrir, quoteCart } from '@/services/online-ordering/quote.service'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { ADMITE_SALIDAS, H, a, mundoDeSalida } from './salida.mundo'
 
@@ -32,6 +32,9 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
     Object.assign(SIMULACION, original)
     if (!m.venueId) return
     const v = { where: { venueId: m.venueId } }
+    await prisma.order.deleteMany(v)
+    await prisma.couponCode.deleteMany({ where: { discount: { venueId: m.venueId } } })
+    await prisma.discount.deleteMany(v)
     await prisma.creditTransaction.deleteMany(v)
     await prisma.creditPackPurchase.deleteMany(v)
     await prisma.creditPack.deleteMany(v)
@@ -42,6 +45,8 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
   let ana: Clienta
   let shake: string
   let jugo: string
+  let agua: string
+  let categoryId: string
   let proteina: string
   let packId: string
 
@@ -61,6 +66,38 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
     modifiers: [{ modifierId: proteina }],
     ...extra,
   })
+
+  /** La cuenta de verdad que nace de esos renglones; con `eleccion`, con sus beneficios como al pedir (estricto). */
+  async function cuenta(items: CartItemInput[], porRenglon: Map<number, number>, eleccion?: EleccionDeBeneficios) {
+    const quote = cubrir(await quoteCart(m.venueId, items), porRenglon)
+    const folio = `itest-${cuid()}`
+    const hecha = await withDeadlockRetry(
+      async tx => {
+        const { orderId } = await crearCuentaDelPedidoEnTx(tx, {
+          venueId: m.venueId,
+          externalId: folio,
+          orderNumber: folio,
+          quote: toQuoteSnapshot(quote),
+          customer: { name: 'Clienta ITEST', phone: null, email: null },
+          customerId: ana.id,
+          note: null,
+          paymentMode: 'PAY_AT_PICKUP',
+        })
+        const r = eleccion && (await aplicarBeneficiosEnTx(tx, { venueId: m.venueId, orderId, customerId: ana.id, eleccion }))
+        return { orderId, total: r && Number(r.total) }
+      },
+      { etiqueta: 'itest.cuentaCubierta' },
+    )
+    return { ...hecha, folio }
+  }
+  /** Cotiza con esos beneficios y comprueba que la cuenta de verdad cobra lo mismo. */
+  async function cotizarYPedir(items: CartItemInput[], beneficios: EleccionDeBeneficios = {}) {
+    const q = await cotizar(items, { usarPaquetes: true, beneficios })
+    expect(q).toMatchObject({ ok: true, beneficios: { calculados: true }, descartados: [] })
+    const cubiertas = new Map<number, number>(q.lines.flatMap((l: any) => (l.conPaquete ? [[l.lineIndex, l.conPaquete.unidades]] : [])))
+    expect((await cuenta(items, cubiertas, beneficios)).total).toBe(q.total)
+    return q
+  }
 
   /** Una compra suya con `cantidad` créditos; `cubre` = los productos que paga el mismo saldo. */
   async function compra(
@@ -93,7 +130,7 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
   beforeAll(async () => {
     await m.ponerTienda()
     await m.ajustar(ADMITE_SALIDAS)
-    const { id: categoryId } = await prisma.menuCategory.create({ data: { venueId: m.venueId, name: 'Barra', slug: `barra-${m.RUN}` } })
+    categoryId = (await prisma.menuCategory.create({ data: { venueId: m.venueId, name: 'Barra', slug: `barra-${m.RUN}` } })).id
     const extras = await prisma.modifierGroup.create({
       data: {
         venueId: m.venueId,
@@ -123,8 +160,12 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
       ).id
     shake = await bebida('Shake', 95, true)
     jugo = await bebida('Jugo', 80)
+    agua = await bebida('Agua', 15)
     packId = (await prisma.creditPack.create({ data: { venueId: m.venueId, name: '10 shakes', price: 950 }, select: { id: true } })).id
-    await prisma.loyaltyConfig.create({ data: { venueId: m.venueId, active: true, stampsEnabled: true, stampsRequired: 7 } })
+    await prisma.loyaltyConfig.create({
+      // Cada punto vale $1.
+      data: { venueId: m.venueId, active: true, stampsEnabled: true, stampsRequired: 7, redemptionRate: 1, minPointsRedeem: 1 },
+    })
   })
 
   // Cada caso con su propia clienta: los paquetes del anterior no estorban.
@@ -150,15 +191,25 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
     expect(uno.lines[0]).not.toHaveProperty('conPaquete')
     expect(uno.total).toBe(115)
 
-    // Los demás van primero: de 3 créditos sobra uno para el que va aparte.
+    // Lo que recibiría si no fuera aparte, con el carrito en su orden: va primero, así que los suyos salen antes.
     const dos = await cotizar([conProteina(2, { aparte: true }), conProteina(2)])
     expect(dos.lines).toMatchObject([
-      { lineTotal: 230, podrias: 1 },
+      { lineTotal: 230, podrias: 2 },
       { lineTotal: 40, conPaquete: { unidades: 2, quedan: 1 } },
     ])
+    const alReves = await cotizar([conProteina(2), conProteina(2, { aparte: true })])
+    expect(alReves.lines[1]).toMatchObject({ lineTotal: 230, podrias: 1 })
 
-    const sinSobra = await cotizar([conProteina(1, { aparte: true }), conProteina(3)])
-    expect(sinSobra.lines[0]).not.toHaveProperty('podrias')
+    const sinSobra = await cotizar([conProteina(3), conProteina(1, { aparte: true })])
+    expect(sinSobra.lines[1]).not.toHaveProperty('podrias')
+  })
+
+  it('🔴 un crédito y dos renglones: al pagar aparte el primero, el crédito pasa al otro y el primero todavía puede volver a usarlo', async () => {
+    await compra(1)
+    expect((await cotizar([conProteina(1, { aparte: true }), conProteina()])).lines).toMatchObject([
+      { lineTotal: 115, podrias: 1 },
+      { lineTotal: 20, conPaquete: { unidades: 1, quedan: 0 } },
+    ])
   })
 
   it('dos renglones y un crédito: uno cubierto; `quedan` es lo que sobra tras todo el carrito y suma sus paquetes', async () => {
@@ -209,10 +260,15 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
 
     it.each([
       ['de los de antes', false],
-      ['de una parte: un shake', true],
+      ['de una parte: algo de la barra', true],
     ])('🔴 cae en la unidad que paga, no en la cubierta · %s', async (_caso, conPartes) => {
       await compra(1)
-      const premioId = await premio(conPartes ? [{ tipo: 'PRODUCTO', productId: shake, nombre: 'Shake' }] : undefined)
+      const barra = { tipo: 'CATEGORIA', categoryId, nombre: 'Barra', productIds: [shake, jugo, agua] }
+      const premioId = await premio(conPartes ? [barra] : undefined)
+      // Del shake cubierto sólo paga $20 de proteína, que no es la pieza: regala el agua de $15.
+      const conAgua = await cotizar([{ productId: agua, quantity: 1 }, conProteina()], { usarPaquetes: true, beneficios: { premioId } })
+      expect(conAgua).toMatchObject({ subtotal: 35, total: 20, aplicados: [{ tipo: 'PREMIO', monto: 15, lineIndex: 0 }] })
+
       const q = await cotizar([{ productId: jugo, quantity: 1 }, conProteina(2)], { usarPaquetes: true, beneficios: { premioId } })
       expect(q.lines[1]).toMatchObject({ lineTotal: 135, conPaquete: { unidades: 1, quedan: 0 } })
       // $80 + $135 − el shake que sí se cobra. Y apunta a SU renglón del carrito, aunque en la cuenta sean dos.
@@ -226,6 +282,96 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
       const q = await cotizar([conProteina(2)])
       expect(q).toMatchObject({ total: 40, beneficios: { calculados: true } })
       expect(q.oferta.premio).toBeNull()
+    })
+  })
+
+  describe('con un 2×1 automático: lo cubierto cuenta como comprado, y el regalo cae en lo que paga', () => {
+    /** Sólo para esta clienta: el 2×1 no se cruza con los demás casos. */
+    async function dosPorUno(getItemIds: string[]) {
+      const { id: customerGroupId } = await prisma.customerGroup.create({ data: { venueId: m.venueId, name: `2x1-${cuid()}` } })
+      await prisma.customer.update({ where: { id: ana.id }, data: { customerGroupId } })
+      await prisma.discount.create({
+        data: {
+          venueId: m.venueId,
+          name: '2×1',
+          type: 'PERCENTAGE',
+          value: 100,
+          scope: 'QUANTITY',
+          buyQuantity: 1,
+          getQuantity: 1,
+          getDiscountPercent: 100,
+          buyItemIds: [shake],
+          getItemIds,
+          customerGroupId,
+          isAutomatic: true,
+          active: true,
+        },
+      })
+    }
+
+    it.each([
+      { shakes: 2, creditos: 0, paga: 95 },
+      { shakes: 2, creditos: 1, paga: 0 },
+      { shakes: 4, creditos: 2, paga: 0 },
+      { shakes: 3, creditos: 1, paga: 95 },
+      { shakes: 2, creditos: 2, paga: 0 },
+    ])('🔴 $shakes shakes con $creditos créditos: paga $$paga', async ({ shakes, creditos, paga }) => {
+      if (creditos) await compra(creditos)
+      await dosPorUno([shake])
+      const q = await cotizarYPedir([{ productId: shake, quantity: shakes }])
+      const porPagar = (shakes - creditos) * 95
+      expect(q).toMatchObject({ subtotal: porPagar, total: paga })
+      expect(q.aplicados.map((x: any) => x.monto)).toEqual(porPagar > paga ? [porPagar - paga] : [])
+    })
+
+    it('«compra un shake, llévate un jugo»: con el shake cubierto, el jugo sale gratis', async () => {
+      await compra(1)
+      await dosPorUno([jugo])
+      const q = await cotizarYPedir([
+        { productId: shake, quantity: 1 },
+        { productId: jugo, quantity: 1 },
+      ])
+      expect(q).toMatchObject({ subtotal: 80, total: 0, aplicados: [{ monto: 80 }] })
+    })
+  })
+
+  describe('con cupón o puntos: sólo rebajan lo que falta, y nunca queda en negativo', () => {
+    // Dos shakes con proteína y un crédito: faltan $135 de los $230.
+    it.each([
+      [10, 121.5],
+      [100, 0],
+    ])('un cupón del %d %%: paga $%d', async (value, total) => {
+      await compra(1)
+      const code = `CRED${value}${m.RUN}`.toUpperCase()
+      await prisma.discount.create({
+        data: {
+          venueId: m.venueId,
+          name: 'Cupón',
+          type: 'PERCENTAGE',
+          value,
+          scope: 'ORDER',
+          isAutomatic: false,
+          active: true,
+          couponCodes: { create: { code } },
+        },
+      })
+      expect(await cotizarYPedir([conProteina(2)], { cupon: code })).toMatchObject({
+        subtotal: 135,
+        total,
+        aplicados: [{ tipo: 'CUPON', monto: 135 - total }],
+      })
+    })
+
+    it.each([
+      [50, 85],
+      [500, 0],
+    ])('%d puntos de $1: paga $%d', async (puntos, total) => {
+      await compra(1)
+      await prisma.customer.update({ where: { id: ana.id }, data: { loyaltyPoints: 500 } })
+      const q = await cotizarYPedir([conProteina(2)], { puntos })
+      expect(q).toMatchObject({ subtotal: 135, total, aplicados: [{ tipo: 'PUNTOS', monto: 135 - total }] })
+      // Sólo se queman los que caben en lo que falta.
+      expect(await prisma.customer.findUnique({ where: { id: ana.id } })).toMatchObject({ loyaltyPoints: 500 - (135 - total) })
     })
   })
 
@@ -319,22 +465,7 @@ describe('Créditos en el carrito: cotizar (integración, base real)', () => {
       porRenglon: Map<number, number>,
       items = [conProteina(3, { note: 'sin hielo' }), { productId: jugo, quantity: 1 }],
     ) => {
-      const quote = cubrir(await quoteCart(m.venueId, items), porRenglon)
-      const folio = `itest-${cuid()}`
-      const { orderId } = await withDeadlockRetry(
-        tx =>
-          crearCuentaDelPedidoEnTx(tx, {
-            venueId: m.venueId,
-            externalId: folio,
-            orderNumber: folio,
-            quote: toQuoteSnapshot(quote),
-            customer: { name: 'Clienta ITEST', phone: null, email: null },
-            customerId: ana.id,
-            note: null,
-            paymentMode: 'PAY_AT_PICKUP',
-          }),
-        { etiqueta: 'itest.cuentaCubierta' },
-      )
+      const { orderId, folio } = await cuenta(items, porRenglon)
       const order = await prisma.order.findUniqueOrThrow({
         where: { id: orderId },
         select: {

@@ -879,11 +879,15 @@ async function cubrirConSusPaquetes(
   const { saldos, aceptan } = await saldosParaPedir(prisma, { venueId, customerId, productIds, ahora: new Date() })
   // Un saldo de «shake o jugo» sale aunque el jugo tenga sus créditos apagados: ese renglón no entra al reparto.
   const pagables = renglones.filter(r => aceptan.has(r.productId))
-  const gastos = repartir(
-    pagables.filter(r => !items[r.lineIndex].aparte),
-    saldos,
-  )
+  /** El reparto del carrito en su orden, sin los «aparte»; con `incluye`, ese renglón entra como si no lo fuera. */
+  const reparto = (incluye?: number) =>
+    repartir(
+      pagables.filter(r => r.lineIndex === incluye || !items[r.lineIndex].aparte),
+      saldos,
+    )
+  const gastos = reparto()
   const suma = (de: typeof gastos) => de.reduce((s, g) => s + g.unidades, 0)
+  const delRenglon = (de: typeof gastos, lineIndex: number) => suma(de.filter(g => g.lineIndex === lineIndex))
   const quedan = (productId: string) =>
     saldos
       .filter(s => cubreElProducto(s, productId))
@@ -891,9 +895,9 @@ async function cubrirConSusPaquetes(
 
   const cubiertas = new Map<number, number>()
   const creditos = new Map<number, CreditosDelRenglon>()
-  for (const { lineIndex, productId, unidades } of pagables) {
-    const pagadas = suma(gastos.filter(g => g.lineIndex === lineIndex))
-    const podrias = items[lineIndex].aparte ? Math.min(unidades, quedan(productId)) : 0
+  for (const { lineIndex, productId } of pagables) {
+    const pagadas = delRenglon(gastos, lineIndex)
+    const podrias = items[lineIndex].aparte ? delRenglon(reparto(lineIndex), lineIndex) : 0
     if (pagadas > 0) {
       cubiertas.set(lineIndex, pagadas)
       creditos.set(lineIndex, { conPaquete: { unidades: pagadas, quedan: quedan(productId) } })

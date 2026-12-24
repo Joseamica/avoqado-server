@@ -13,6 +13,15 @@ import type { TxConReintento } from '@/utils/serializableRetry'
 
 export const NOTA_CON_PAQUETE = 'Pagado con paquete'
 
+/**
+ * ¿Es la parte de un renglón que pagó un paquete? La marca exacta que escribe `crearCuentaDelPedidoEnTx` en SU cuenta, y en $0: un producto
+ * normal de $0 (de la caja, la terminal o la misma tienda) no lo es.
+ */
+export const pagadoConPaquete = (
+  cuenta: { externalId: string | null },
+  renglon: { externalId: string | null; sequence: number; unitPrice: Prisma.Decimal | number },
+): boolean => !!cuenta.externalId && renglon.externalId === `${cuenta.externalId}-${renglon.sequence}p` && Number(renglon.unitPrice) === 0
+
 export type RenglonPorCubrir = { lineIndex: number; productId: string; unidades: number }
 export type SaldoParaPedir = {
   id: string

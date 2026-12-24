@@ -69,6 +69,7 @@ import {
   totalSinPropinaDeLaCabecera,
 } from '../shared/cuentaConAbono'
 import { ACTOR_DE_LA_CORTESIA, endpointDeLaCortesiaDeMesa } from '../shared/llaveDelDescuentoDeMesa'
+import { pagadoConPaquete } from '../credits/paqueteDelPedido'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
 import { CON_PAQUETE, baseSinPaqueteDeLaCuenta, baseSinPaqueteDeLaCuentaEnTx, libreSinPaquete } from '../shared/baseSinPaqueteTx'
 
@@ -113,6 +114,8 @@ interface OrderItemContext {
   regaladoPesos?: number
   /** hz:feb65e93:D1: lo que la base de un % de cuenta deja fuera de este renglón, en pesos. Ausente = lo regalado. */
   fueraDeCuentaPesos?: number
+  /** hz:a5bfc2b4:D1: lo pagó un paquete de la clienta (va en $0). Cuenta como comprado en un 2×1, pero nunca es lo regalado. Ausente = no. */
+  pagadoConPaquete?: boolean
   modifiers: Array<{
     id: string
     modifierGroupId: string
@@ -902,7 +905,8 @@ function calculateBOGO(
   }
 
   // Sort "get" items by price (cheapest first for standard BOGO)
-  const sortedGetItems = [...getItems].sort((a, b) => a.unitPrice - b.unitPrice)
+  // hz:a5bfc2b4:D1: lo que ya pagó su paquete contó arriba como comprado, pero el regalo cae en lo que falta por pagar.
+  const sortedGetItems = getItems.filter(i => !i.pagadoConPaquete).sort((a, b) => a.unitPrice - b.unitPrice)
 
   // Calculate discount for the cheapest qualifying items
   let remainingFree = freeItemCount
@@ -1031,6 +1035,7 @@ function contextoDeLaCuenta(order: EvaluationOrder): OrderContext {
         regalado: estaRegalado(item),
         regaladoPesos: (regalado.get(item.id) ?? 0) / 100,
         fueraDeCuentaPesos: (fueraDeCuenta.get(item.id) ?? 0) / 100,
+        pagadoConPaquete: pagadoConPaquete(order, item),
         modifiers: item.modifiers
           .filter(m => m.modifier) // Skip modifiers that were deleted
           .map(m => ({

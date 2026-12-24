@@ -3,7 +3,7 @@
  * `paqueteDelPedido.integration.test.ts`.
  */
 import AppError from '@/errors/AppError'
-import { PaqueteNoAlcanza, repartir, type SaldoParaPedir } from '@/services/credits/paqueteDelPedido'
+import { pagadoConPaquete, PaqueteNoAlcanza, repartir, type SaldoParaPedir } from '@/services/credits/paqueteDelPedido'
 
 const ANTES = new Date('2027-01-10T12:00:00Z')
 const DESPUES = new Date('2027-02-10T12:00:00Z')
@@ -23,6 +23,21 @@ it('PaqueteNoAlcanza se reconoce en el registro, y no es un AppError: nadie la c
   const error = new PaqueteNoAlcanza()
   expect(String(error)).toBe('PaqueteNoAlcanza: El paquete ya no alcanza para este pedido.')
   expect(error).not.toBeInstanceOf(AppError)
+})
+
+describe('pagadoConPaquete: el renglón que la tienda escribió en $0 porque lo pagó un paquete', () => {
+  const suyo = { externalId: 'web-1-3p', sequence: 3, unitPrice: 0 }
+
+  it('el de su cuenta y su lugar', () => expect(pagadoConPaquete({ externalId: 'web-1' }, suyo)).toBe(true))
+
+  it.each([
+    ['un producto normal de $0 de la caja', { externalId: null }, { externalId: null, sequence: 0, unitPrice: 0 }],
+    ['la caja puso su propio id', { externalId: null }, { ...suyo, externalId: 'null-3p' }],
+    ['la parte que se paga', { externalId: 'web-1' }, { externalId: 'web-1-3', sequence: 3, unitPrice: 0 }],
+    ['el de otra cuenta', { externalId: 'web-2' }, suyo],
+    ['otro lugar', { externalId: 'web-1' }, { ...suyo, sequence: 4 }],
+    ['ya con precio', { externalId: 'web-1' }, { ...suyo, unitPrice: 95 }],
+  ])('no: %s', (_caso, cuenta, renglon) => expect(pagadoConPaquete(cuenta, renglon)).toBe(false))
 })
 
 describe('repartir', () => {
