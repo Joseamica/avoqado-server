@@ -343,6 +343,8 @@ export function juntarPorMarca(filas: readonly FilaDelReporte[]): FilaDelReporte
 /**
  * «Horas de los informes diarios», al MINUTO y con los dos extremos completos: de 06:00 a 14:18 llega hasta las 14:18:59, y de 00:00 a
  * 23:59 es el día entero. Antes comparaba sólo la hora: «hasta las 14:18» contaba hasta las 14:59 y no cuadraba con el corte de caja.
+ * Si pasa de medianoche (20:00 a 02:00) son dos tramos: con el día de negocio de 4:00 a 4:00 es una sola noche. Los paréntesis son
+ * obligatorios: sin ellos el OR soltaría los demás filtros (negocio, rango, canceladas).
  * `reloj` es la hora de la venta en la zona del negocio. Sólo números llegan al SQL; si una hora no se entiende, no filtra.
  */
 function sqlFiltroDeHoras(reloj: string, startHour?: string, endHour?: string): string {
@@ -352,7 +354,9 @@ function sqlFiltroDeHoras(reloj: string, startHour?: string, endHour?: string): 
     return hora * 60 + minuto
   })
   if (!isFinite(desde) || !isFinite(hasta)) return ''
-  return `AND EXTRACT(HOUR FROM ${reloj}) * 60 + EXTRACT(MINUTE FROM ${reloj}) BETWEEN ${desde} AND ${hasta}`
+  const minuto = `EXTRACT(HOUR FROM ${reloj}) * 60 + EXTRACT(MINUTE FROM ${reloj})`
+  if (desde > hasta) return `AND (${minuto} >= ${desde} OR ${minuto} <= ${hasta})`
+  return `AND ${minuto} BETWEEN ${desde} AND ${hasta}`
 }
 
 /**

@@ -56,6 +56,18 @@ describe('getSalesByItem — la hora real de lo vendido sin internet (D1)', () =
     expect(conFiltro.some(s => s.includes('as period'))).toBe(true)
   })
 
+  it('un horario que pasa de medianoche (20:00 a 02:00) es «desde las 20:00 O hasta las 02:00», entre paréntesis, en las tres consultas', async () => {
+    await getSalesByItem('venue-1', { ...RANGO, reportType: 'hourlySum', startHour: '20:00', endHour: '02:00' })
+    const reloj = `((${REAL} AT TIME ZONE 'UTC') AT TIME ZONE '${TZ}')`
+    const minuto = `EXTRACT(HOUR FROM ${reloj}) * 60 + EXTRACT(MINUTE FROM ${reloj})`
+    // Sin los paréntesis, el OR soltaría el filtro del negocio y el de canceladas.
+    const conFiltro = consultas().filter(s => s.includes(`AND (${minuto} >= 1200 OR ${minuto} <= 120)`))
+    expect(conFiltro.some(s => s.includes('units_sold'))).toBe(true)
+    expect(conFiltro.some(s => s.includes('promotion_name'))).toBe(true)
+    expect(conFiltro.some(s => s.includes('as period'))).toBe(true)
+    for (const sql of consultas()) expect(sql).not.toContain('BETWEEN 1200 AND 120')
+  })
+
   it('una hora que no se entiende no llega al SQL: el reporte sale sin filtro, como siempre', async () => {
     await getSalesByItem('venue-1', { ...RANGO, reportType: 'hourlySum', startHour: `00:00'; --`, endHour: '14:18' })
     for (const sql of consultas()) {
