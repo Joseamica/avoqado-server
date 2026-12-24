@@ -82,6 +82,7 @@ import {
 } from '@/services/tpv/order.tpv.service'
 import { moveOrderToTable } from '@/services/tpv/table.tpv.service'
 import { redeemStampReward } from '@/services/wallet/redeemStampReward.service'
+import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { ADMITE_SALIDAS, H, a, mundoDeSalida } from './salida.mundo'
 
 jest.setTimeout(90_000)
@@ -590,7 +591,9 @@ describe('Créditos en el carrito: en la caja (integración, base real)', () => 
 
   it('🔴 si el crédito ya regresó, o lo que se devolvió fue un paquete comprado ahí, la cuenta se mueve como siempre', async () => {
     const c = await cubierto()
-    await prisma.$transaction(tx => regresarPaqueteEnTx(tx, { venueId: m.venueId, folio: 'ITEST', orderId: c.orderId }))
+    await withDeadlockRetry(tx => regresarPaqueteEnTx(tx, { venueId: m.venueId, folio: 'ITEST', orderId: c.orderId }), {
+      etiqueta: 'itest.regresar',
+    })
     expect(await desenlace(removeOrderItem(m.venueId, c.orderId, c.jugo!, c.version))).toBe('OK')
 
     const { id: creditPackPurchaseId, itemBalances } = await compra(10)
