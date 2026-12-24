@@ -727,7 +727,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'split_table_check_by_seat',
-    'TABLE_SERVICE: split the open check of a table into ONE CHECK PER SEAT ("dividir por puesto") — every line tagged with a seat number moves to its own new check; lines with no seat stay put. Needs at least two seats with items. The LOWEST seat number stays on the original check; the rest become new checks. Blocked if the check already has discounts or manual service charges (their amount was calculated over the whole check), or if it was already split with its automatic service charge. This WRITES; requires orders:update. Pass venueId + table number.',
+    'TABLE_SERVICE: split the open check of a table into ONE CHECK PER SEAT ("dividir por puesto") — every line tagged with a seat number moves to its own new check; lines with no seat stay put. Needs at least two seats with items. The LOWEST seat number stays on the original check; the rest become new checks. Blocked if the check already has discounts or any service charge, automatic ones included (their amount was calculated over the whole check), or if it was already split with its automatic service charge: move the items to another check instead. This WRITES; requires orders:update. Pass venueId + table number.',
     {
       venueId: z.string().describe('Venue that owns the table (must be in your scope)'),
       number: z.string().min(1).describe('Table number whose check to divide by seat, e.g. "8"'),

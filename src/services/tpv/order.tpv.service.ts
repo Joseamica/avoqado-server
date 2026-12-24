@@ -59,7 +59,7 @@ import { autorizadorDelDescuentoDelCliente, cubreElImporte, reclamarPinDeCuentaE
 import { CUPON_CAMBIO_DE_VALOR, apartarCupon, canjearCuponEnTx, cuponDeLaVenta, ligarCupon, montoDelCupon } from '../shared/cuponDeLaVenta'
 import { computeStoredOrderTotal, impuestoQueSeCobraAparte, summarizeRefunds } from '../shared/orderBalance'
 import { chargedTotalDe, leerCobradoDeLaOrden, type CobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
-import { seRetiraSolo } from '../shared/cargoPorRenglones'
+import { SE_LEE_COMO_AUTOMATICO } from '../shared/cargoPorRenglones'
 import { restanteDeLaMesa } from './restanteDeLaMesa'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
 import { assertNoLiveTerminalCharge, devolverCanjesDeVentaAnuladaEnTx, rechazarCancelacionLocalDeRappi } from '../shared/orderCancelGuard'
@@ -512,8 +512,7 @@ export async function getOrder(
       conMarcaDeVales(descuento),
     ),
     // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
-    // Con `isAutomatic: true` la terminal esconde «Quitar»: el de una cuenta separada ya no se retira solo.
-    serviceCharges: (order.serviceCharges ?? []).map(sc => ({ ...sc, isAutomatic: seRetiraSolo(sc) })),
+    serviceCharges: (order.serviceCharges ?? []).map(sc => ({ ...sc, isAutomatic: SE_LEE_COMO_AUTOMATICO })),
     amount_left,
     tableName, // 🆕 Add computed tableName for Android MenuScreen title
     lastSplitType, // 🆕 For split type restriction in Android UI

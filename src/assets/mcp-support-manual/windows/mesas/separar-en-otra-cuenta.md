@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: d0a3aacba8f022206d71312a9ad67e9257b56d4a
+sourceRef: 399be377279175997842c2b5526ab391ba98821d
 keywords:
   - separar cuenta
   - separar en otra cuenta
@@ -33,7 +33,7 @@ keywords:
 
 ## Pasos
 
-1. En *Mesas*, toca la mesa y luego la pestaña *Acciones*. Si la ventana está angosta, toca antes *Ver cheque*.
+1. En *Mesas*, toca la mesa y luego la pestaña *Acciones*. Si la ventana está angosta, toca antes *Ver cuenta* (en versiones anteriores, *Ver cheque*).
 2. Toca *Separar en otra cuenta*.
 3. Marca los productos que se van a la cuenta nueva y toca *Separar (…)*. Sale «Cuenta separada — … a la cuenta nueva».
 4. Para ver la otra, toca «Cuenta 1 de 2» y elígela en *Cuentas de la mesa*. Cada una se cobra aparte con *Pagar*.
@@ -44,7 +44,7 @@ keywords:
 - Con un descuento de toda la cuenta o un cobro por servicio automático sí se separa: cada cuenta se lleva la parte de sus productos y entre las dos suman lo mismo que antes.
 - Lo que agregues después a una de las dos también lleva su porcentaje de descuento y su cobro por servicio.
 - Al marcar los productos, su precio sale sin ese descuento; lo que se cobra ya lo trae restado.
-- Ya separadas, el cobro por servicio automático se puede quitar de una sin tocar la otra: en *Acciones* › *Cobros por servicio*, toca *Quitar*.
+- Ya separadas, el cobro por servicio automático se puede quitar de una sin tocar la otra: en *Acciones* › *Cobros por servicio*, toca *Quitar*. Ya no vuelve solo a esa cuenta.
 
 ## Problemas frecuentes
 

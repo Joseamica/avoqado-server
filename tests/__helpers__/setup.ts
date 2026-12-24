@@ -420,6 +420,7 @@ const prismaMock: any = {
   // Custom tender types (VenueTenderType catalog + append-only revisions)
   venueTenderType: createMockModel(),
   venueTenderTypeRevision: createMockModel(),
+  serviceCharge: createMockModel(),
   // Organization dashboard models
   cashDeposit: createMockModel(),
   stockAlertConfig: createMockModel(),

@@ -2526,7 +2526,7 @@ model Product {
   creditCost    Int? // null = follow legacy 1-credit-per-seat behavior
   upfrontPolicy String? @default("inherit")
 
-  // General-purpose duration (any product type, e.g., haircut = 45 min)
+  // Espejo de `duration`: lo iguala la base (disparador Product_duracion_unica, hz:8241b8ca:D12).
   durationMinutes Int? // Duration in minutes (optional, for scheduling/display)
 
   // Tiempo de limpieza/preparación DESPUÉS del servicio (Square: "Block extra
@@ -4932,6 +4932,10 @@ model Order {
 
   // Optimistic concurrency control (prevent concurrent updates)
   version Int @default(1)
+
+  /// `ServiceCharge.id` que ya no se ponen solos en esta cuenta: los que alguien quitó y, si nació de otra (separada, por puesto,
+  /// ronda tardía), los que en aquélla tampoco tocaban. Se pueden volver a poner a mano.
+  cobrosPorServicioQuitados String[] @default([])
 
   // Tags for flexible categorization (e.g., ["portabilidad", "promo-enero"])
   // Future use: any business-specific label without schema changes.

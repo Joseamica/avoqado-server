@@ -51,8 +51,8 @@ keywords:
 - «Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.» (o «… para poner o quitar cargos por servicio, …»): cobra lo que falta o devuelve ese pago.
 - «Ese PIN no autoriza «dar una cortesía»» (o «modificar la cuenta»): que lo ponga un gerente.
 - «No tienes permiso para hacer esto. …»: el negocio tiene apagado el PIN de gerente. Que lo haga alguien con ese permiso desde su sesión.
-- Un cobro «automático» no tiene *Quitar*: sale desde cierto número de comensales y se quita solo si los corriges.
-- «No hay más cobros configurados para esta sucursal.»: no se crean en el POS ni en el panel. Pide que lo dé de alta una persona del equipo de Avoqado.
+- Un cobro que se puso solo por el número de personas también se quita con *Quitar*. Ya no vuelve solo a esa cuenta.
+- «No hay más cobros configurados para esta sucursal.»: en el POS no se crean. Quien tenga permiso los da de alta en el panel: *Configuración* › *Cobros por servicio* › *Nuevo cobro*.
 - «Mesa de … — solo lectura»: la mesa es de otro mesero: que lo haga él. El PIN del gerente deja cobrarla, no cambiarla.
 
 ## Sin internet

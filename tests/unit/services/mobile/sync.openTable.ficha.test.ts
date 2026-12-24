@@ -27,7 +27,11 @@ jest.mock('@/utils/prismaClient', () => ({
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
-    order: { findFirst: jest.fn(), findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))) },
+    order: {
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))),
+    },
     table: { findFirst: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
@@ -258,6 +262,75 @@ describe('OPEN_TABLE en una ficha — sin cargo automático al reproducir', () =
     const acks = await abrir('i-sin-cargo', { visitaNueva: true, customerName: 'Juan', covers: 8 }, Date.now() - 1_000)
     expect(acks[0].status).toBe('ACKED')
     expect(serviceCharges.syncAutomaticServiceCharges).not.toHaveBeenCalled()
+  })
+})
+
+// hz:9a3fa1e1:D4: la terminal abre la barra por la cola también CON red (si se pierde la respuesta, la misma llave no abre otra). Con `edadMs`
+// dice cuánto llevaba guardada al salir: si acaba de abrirse nadie la ha cobrado, y lleva su cargo por grupo como una mesa abierta con red.
+describe('OPEN_TABLE con edadMs — cuenta que acaba de abrirse', () => {
+  const sincroniza = serviceCharges.syncAutomaticServiceCharges as jest.Mock
+  const abrirCon = (id: string, edadMs: unknown, puede: (permiso: string) => boolean = () => true) =>
+    processIntents({
+      ...baseParams([{ id, type: 'OPEN_TABLE', payload: { tableId: 'ficha-1', localOrderId: `L-${id}`, covers: 12 }, edadMs }]),
+      authorizeIntent: (_intent: any, permiso: string) => puede(permiso),
+    })
+  beforeEach(() => {
+    sincroniza.mockReset().mockResolvedValue({ total: 0 })
+    ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({ version: 2 })
+  })
+
+  it('lleva su cargo aunque la abra la hostess, que sólo trae el permiso de mesas, y el ack dice la versión de después', async () => {
+    const [ack] = await abrirCon('c-hostess', 350, permiso => permiso === 'tables:update')
+    expect(sincroniza).toHaveBeenCalledWith(VENUE, 'cuenta-juan')
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: 'cuenta-juan', version: 2 } })
+  })
+
+  it.each([
+    ['que subió tarde', 15_000],
+    ['con el reloj movido', -1],
+    ['de una app que no lo manda', undefined],
+    ['que no es número', '350'],
+  ])('una apertura %s ⇒ sin cargo, como hoy', async (caso, edadMs) => {
+    const [ack] = await abrirCon(`c-${caso}`, edadMs)
+    expect(ack).toMatchObject({ status: 'ACKED', result: { version: 1 } })
+    expect(sincroniza).not.toHaveBeenCalled()
+  })
+
+  it('abierta y cobrada sin red en segundos: el cobro viene en el mismo envío ⇒ sin cargo; el cobro de OTRA cuenta no se lo quita', async () => {
+    const abre = (id: string) => ({
+      id,
+      seq: 1,
+      type: 'OPEN_TABLE',
+      payload: { tableId: 'ficha-1', localOrderId: `L-${id}`, covers: 12 },
+      edadMs: 5_000,
+    })
+    const cobra = (localOrderId: string) => ({
+      id: `p-${localOrderId}`,
+      seq: 2,
+      type: 'PAY_CASH',
+      payload: { localOrderId, amountCents: 24000 },
+    })
+    await processIntents(baseParams([abre('c-cobrada'), cobra('L-c-cobrada')]) as any)
+    expect(sincroniza).not.toHaveBeenCalled()
+    await processIntents(baseParams([abre('c-abierta'), cobra('L-de-otra')]) as any)
+    expect(sincroniza).toHaveBeenCalledTimes(1)
+  })
+
+  it('si la cuenta ya existía (la abrió otro aparato) no se toca', async () => {
+    ;(tableService.assignTable as jest.Mock).mockResolvedValue({
+      order: { id: 'de-otro', orderNumber: 'A-8', version: 5 },
+      isNewOrder: false,
+    })
+    const [ack] = await abrirCon('c-de-otro', 350)
+    expect(ack).toMatchObject({ status: 'ACKED', result: { version: 5 } })
+    expect(sincroniza).not.toHaveBeenCalled()
+  })
+
+  it('sin ninguna regla que aplique, la versión es la de hoy; y si el cargo truena, la cuenta queda abierta', async () => {
+    sincroniza.mockResolvedValueOnce(null)
+    expect((await abrirCon('c-sin-regla', 350))[0]).toMatchObject({ status: 'ACKED', result: { version: 1 } })
+    sincroniza.mockRejectedValueOnce(new Error('base ocupada'))
+    expect((await abrirCon('c-truena', 350))[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'cuenta-juan', version: 1 } })
   })
 })
 
