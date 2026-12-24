@@ -2273,7 +2273,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
 
     it('configure: apagarla o repetirla ya prendida no pregunta por lo que falta', async () => {
       mockHayPagados.mockResolvedValue(false)
-      mockGetSettings.mockResolvedValue({ ...AJUSTES, cardAlLlegar: true })
+      mockGetSettings.mockResolvedValue({ ...LISTA, cardAlLlegar: true })
       await call('online_ordering_configure', { venueId: 'v1', changes: { cardAlLlegar: false } })
       const repetir = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { cardAlLlegar: true, minOrderAmount: 5 } }))
       expect(repetir).toMatchObject({ requiresConfirmation: true })
