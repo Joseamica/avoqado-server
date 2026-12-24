@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.25.55
 sourceRepo: avoqado-android
-sourceRef: 67fe77a03279e229499295507baa8e05ed5e8093
+sourceRef: da64c69420e3a1ea9e771ee757831a90fd9c8622
 keywords:
   - segundo tiempo
   - no me deja marcar el segundo tiempo
@@ -45,6 +45,9 @@ keywords:
   - cobré la mesa y el postre no llegó a la cocina
   - liberar y cobrar está en gris
   - sólo me sale cobrar sin liberar
+  - falta en barra al liberar un tiempo
+  - reimprimir ticket repite la hoja que ya salió
+  - le puse impresora a la estación y reimprimir no saca nada
 ---
 
 ## Antes de empezar
@@ -71,6 +74,7 @@ En una mesa con tiempos (Primer, Segundo, Tercer tiempo…), lo *Inmediato* lleg
 - El ticket «LIBERAR» no dice la mesa, sólo el folio: desde la 2.25.85 dice la mesa o el nombre de la cuenta. Actualiza la app.
 - Si la caja y la cocina liberan el mismo tiempo casi a la vez, se libera una sola vez y ninguna de las dos avisa error; si la otra tenía la ventana abierta, cambia sola a «0 disponibles».
 - Separé la cuenta con algo en espera: cada producto se libera desde la cuenta donde quedó, y la cocina conserva su misma comanda, con el folio de siempre. Si la cuenta nueva ya se cobró y faltaba liberar algo, búscalo en la cuenta original o en *Servicio y entregas*.
+- Al liberar un tiempo que va a varias estaciones sale «Falta en Barra. Esa estación no tiene impresora…» (desde la 2.25.87): lo de las demás ya salió. Ponle una impresora a esa estación en el panel y toca *Reimprimir ticket* › *Reimprimir*: sale sólo lo que falta. Si ya lo avisaste de palabra, toca *Ya avisé a cocina*. Con una versión anterior, *Reimprimir ticket* puede repetir lo que ya salió y no usa la impresora recién puesta: avisa de palabra y actualiza la app.
 - Con internet, liberar a una estación que sólo tiene pantalla ya no avisa «Esa estación no tiene impresora…»: la cocina lo ve en su pantalla.
 - En *Servicio y entregas* un producto que se anuló aparece en unos segundos como «CANCELADO · …» con «Cancelado en la caja: ya no se prepara ni se entrega.», sin cerrar la hoja.
 - Si un producto va a dos estaciones (cocina y barra), la pantalla de cocina no ofrece *Liberar*: lo libera la caja desde *Servicio y entregas*, para las dos a la vez.

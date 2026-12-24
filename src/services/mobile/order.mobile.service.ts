@@ -122,6 +122,7 @@ import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
 import { despertarPasesTrasCommit, sellarToqueDePersonaAlAnularEnTx } from '../online-ordering/cortesiaDeFolio'
+import { notaMientrasEspera, retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 // Reuse the SAME helpers the TPV order/fast endpoints use so the mobile cash
 // response carries an identical `digitalReceipt` shape — mobile and TPV never
 // drift on how the receipt QR (accessKey + receiptUrl + autofactura) is built.
@@ -243,6 +244,7 @@ import {
   exigirClientesApartados,
   exigirUnSoloCliente,
   metodoNormalizado,
+  seCocinaConElPrimerPago,
 } from '../shared/porCobrar'
 import {
   ORDER_LOCK_WAIT_BUDGET,
@@ -851,6 +853,11 @@ export interface OrderDetailResponse {
   createdAt: Date
   /** hz:b7db38c8:D2: ids de las cuentas que se juntaron en ésta («Fusionar cuentas»), también en cadena. */
   cuentasUnidas: string[]
+  /**
+   * Shake al salir (hz:a5bfc2b4:D1), aditivo: ya se pagó y se prepara a la hora en que termina su clase; mientras tanto no se ofrece
+   * «Reimprimir comanda». Sólo viene en `true`.
+   */
+  retenidaHastaLlegada?: true
   items: Array<{
     id: string
     productId: string | null
@@ -4149,6 +4156,11 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   // hz:b7db38c8:D2 (aditivo): las cuentas que se juntaron en ésta; el POS frena «Pagar» por lo que le rechazaron de ellas.
   const { cuentasUnidasEn } = await import('./unirCuentas.mobile.service')
   const cuentasUnidas = await cuentasUnidasEn(prisma, venueId, orderId)
+  const retenida = await retenidaHastaSuHora(
+    prisma,
+    { id: orderId, venueId, source: order.source, paymentStatus: order.paymentStatus },
+    new Date(),
+  )
 
   // Flatten modifiers for mobile response
   const flattenedOrder = flattenOrderModifiers(order)
@@ -4252,6 +4264,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // refrescar su sesión y evita el 409 fantasma al Enviar (auditoría).
     version: flattenedOrder.version,
     cuentasUnidas,
+    ...(retenida ? { retenidaHastaLlegada: true as const } : {}),
     createdAt: flattenedOrder.createdAt,
     items: flattenedOrder.items.map((item: any) => ({
       id: item.id,
@@ -4266,7 +4279,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       // hz:a5bfa5e4:D6 (aditivo): la categoría VIGENTE del producto, la misma con que este SERVIDOR rutea la comanda. La caja que arma
       // la comanda de una cuenta guardada la usa en vez de la de su catálogo (puede ir atrasado o vacío). null = importe libre.
       categoryId: item.product?.categoryId ?? null,
-      notes: item.notes || null,
+      notes: retenida ? notaMientrasEspera(item.notes) : item.notes || null,
       modifiers: item.modifiers || [],
       // TABLE_SERVICE check panel (modelo Square): el POS agrupa los enviados
       // por RONDA — (course, sentToKitchenAt) — con encabezado repetible
@@ -6738,6 +6751,8 @@ export interface CashPaymentInput {
    */
   cashRoundingCents?: number
   cashRoundingMode?: CashRoundingModeTS
+  /** Las estrellas del cliente (1 a 5, ya leídas con `calificacionDelCobro`). Dejan la reseña del pago, como con tarjeta. */
+  reviewRating?: number
 }
 
 export interface CashPaymentResponse {
@@ -7153,6 +7168,8 @@ export interface AbonoEnTxEntrada {
   turnoDelServidor?: boolean
   /** hz:52819893:D3: `CashPaymentInput.expectedRemainingCents`. */
   expectedRemainingCents?: number
+  /** `CashPaymentInput.reviewRating`. */
+  reviewRating?: number
 }
 
 export interface AbonoEnTx {
@@ -7171,6 +7188,8 @@ export interface AbonoEnTx {
   ventaCerrada: boolean
   /** Pedidos en línea 1c (S1): la cuenta estaba CANCELADA y este dinero capturado la reabrió ⇒ quien llama no arma la comanda. */
   reabiertaDeCancelada: boolean
+  /** hz:fb02e3e1:D7: la app mandó la comanda con este pago aunque no salde ⇒ quien llama la arma tras el commit. */
+  comandaConElAbono: boolean
   /** hz:433063d4:D18: lo que la reapertura de un folio dejó cambiado (un folio sólo de paquetes, «Entregado»): se publica tras el commit. */
   folioCambiado?: FolioCambiado
   /**
@@ -7377,6 +7396,9 @@ export async function registrarAbonoEnTx(
       version: true,
       areaTicketCode: true,
       tableId: true,
+      // hz:fb02e3e1:D7: con `source`, si la cocina la recibe con su primer pago.
+      payLater: true,
+      externalId: true,
       // R6-3: la propiedad de mesa, releída bajo el candado.
       servedById: true,
       servedBy: { select: { firstName: true, lastName: true } },
@@ -7521,6 +7543,8 @@ export async function registrarAbonoEnTx(
   // ya retiró las comandas; cobrarla no es pedirla otra vez. Vale para toda cuenta cancelada, no sólo la web.
   const reabiertaDeCancelada = estado !== fresh.status
   const marcarCocinaAqui = marcarCocina && !reabiertaDeCancelada
+  // hz:fb02e3e1:D7: la app ya mandó la comanda con este abono.
+  const comandaConElAbono = marcarCocinaAqui && !esVentaCerrada(fresh.paymentStatus) && seCocinaConElPrimerPago(fresh)
   // La cuenta con el estado con el que RECIBE este dinero: los dos saldos se calculan con él (el cierre, con `estado`). La reapertura
   // no toca `version`, así que la CAS de abajo sigue amarrada a la versión leída.
   // 🔴 R4-2 (Codex r3; la misma raíz que la terminal): la cancelada CERRADA sigue cancelada (R2-2) pero se calcula como cuando se
@@ -7674,7 +7698,7 @@ export async function registrarAbonoEnTx(
       ...(saldaAqui ? { status: 'COMPLETED' as const } : {}),
       ...(saldaAqui ? { loyaltyEligibleAt: new Date(), loyaltyStaffId: effectiveStaffId } : {}),
       ...(saldaAqui && entrada.isOfflineReplay ? { loyaltySaleAt: horaDeLaVenta(entrada, new Date()) } : {}),
-      ...(saldaAqui && marcarCocinaAqui ? { kitchenPendingAt: new Date() } : {}),
+      ...((saldaAqui && marcarCocinaAqui) || comandaConElAbono ? { kitchenPendingAt: new Date() } : {}),
       paidAmount: new Prisma.Decimal(totalPaidIncludingTip),
       remainingBalance: cobro.remainingBalance,
       tipAmount: totalTip,
@@ -7957,6 +7981,17 @@ export async function registrarAbonoEnTx(
       },
     })
   }
+  // hz:e37ffebf:D4: la calificación del cliente, con el mismo efecto durable y la misma llave que la terminal: una reseña por pago.
+  if (entrada.reviewRating !== undefined) {
+    await enqueuePaymentEffect(tx, {
+      venueId,
+      paymentId: newPayment.id,
+      orderId,
+      kind: 'REVIEW',
+      dedupeKey: 'review:' + newPayment.id + ':v1',
+      payload: { rating: entrada.reviewRating, servedById: effectiveStaffId ?? null },
+    })
+  }
   // Referido: obligación durable con el dinero, como la terminal (`payment.tpv.service.ts`). Si el proceso muere antes
   // de la llamada directa de abajo, el worker de efectos la completa; el consumidor deduplica.
   if (efectosDeSaldar) {
@@ -8008,6 +8043,7 @@ export async function registrarAbonoEnTx(
     isFullyPaid: efectosDeSaldar,
     ventaCerrada: cobro.cerrada,
     reabiertaDeCancelada,
+    comandaConElAbono,
     ...(folioCambiado.estado ? { folioCambiado } : {}),
     cuentaPropiaVivaAlCobrar: claseDeEstado(fresh.status) === 'VIVA' && fresh.originSystem === 'AVOQADO' && fresh.source !== 'RAPPI',
     aplicadoCents,
@@ -8420,6 +8456,7 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
               terminalId,
               lineasDelTicket: input.lineasDelTicket,
               expectedRemainingCents: input.expectedRemainingCents,
+              reviewRating: input.reviewRating,
               trasCandadoDeOrden:
                 amount === 0 && tip === 0
                   ? txCandado =>
@@ -8818,10 +8855,10 @@ export async function payCashOrder(venueId: string, orderId: string, input: Cash
     }
   }
 
-  // 🍳 Etapa 3 del KDS: la comanda de pantalla nace al quedar la venta PAGADA. Después del commit; si falla, la marca
-  // `kitchenPendingAt` queda y el barrido la arma. `armarComandasTrasCommit` nunca lanza.
+  // 🍳 Etapa 3 del KDS: la comanda de pantalla nace al quedar la venta PAGADA, o con el primer pago si es de «Cobrar» de la app
+  // (`comandaConElAbono`). Después del commit; si falla, la marca `kitchenPendingAt` queda y el barrido la arma. Nunca lanza.
   // S1: una cancelada reabierta por dinero capturado no vuelve a la cocina (`reabiertaDeCancelada`).
-  if (orderFullyPaid && marcarCocina && !paymentResult.reabiertaDeCancelada) {
+  if (paymentResult.comandaConElAbono || (orderFullyPaid && marcarCocina && !paymentResult.reabiertaDeCancelada)) {
     await armarComandasTrasCommit(venueId, orderId, 'PAID')
   }
   publicarFolioCambiado(venueId, orderId, paymentResult.folioCambiado)
@@ -8931,6 +8968,8 @@ export interface PayGiftCardBalanceInput {
   staffId: string
   /** `X-Device-Id`. */
   deviceId: string | null
+  /** Estrellas del cliente (1 a 5); no entra a la huella: un reenvío sin ellas es el mismo cobro. */
+  reviewRating?: number
 }
 
 export interface PayGiftCardBalanceResult {
@@ -9137,6 +9176,7 @@ export async function payGiftCardBalanceOnOrder(
     deviceId: input.deviceId ?? null,
     marcarCocina,
     cliente: order.customer ? { id: order.customer.id, firstName: order.customer.firstName, lastName: order.customer.lastName } : null,
+    reviewRating: input.reviewRating,
   }
 
   let hecho: AbonoConSaldoEnTx
@@ -9219,6 +9259,7 @@ export interface ContextoDeCobroConSaldo {
   cliente: { id: string; firstName: string | null; lastName: string | null } | null
   /** Sólo `pay-new-order` (S2b): la huella del cuerpo, que se guarda en el REDEEM. */
   operationHash?: string
+  reviewRating?: number
 }
 
 type CanjeConSaldo = Array<{ giftCardId: string; amount: Prisma.Decimal; balanceAfter: Prisma.Decimal }>
@@ -9273,6 +9314,7 @@ export async function prepararAbonoConSaldoEnTx(
       method: 'OTHER',
       idempotencyKey: ctx.idempotencyKey,
       isOfflineReplay: false,
+      reviewRating: ctx.reviewRating,
       tender: { resuelto: tenderResuelto },
       canal: CANAL_DEL_COBRO_CON_SALDO,
       // Bajo el candado de la Order y ANTES de que el núcleo reclame el turno: aquí se rechaza todo lo que no puede
@@ -9439,7 +9481,9 @@ export async function terminarCobroConSaldo(ctx: ContextoDeCobroConSaldo, hecho:
       })
     }
   }
-  if (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada) await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  if (abono.comandaConElAbono || (isFullyPaid && marcarCocina && !abono.reabiertaDeCancelada)) {
+    await armarComandasTrasCommit(venueId, orderId, 'PAID')
+  }
   publicarFolioCambiado(venueId, orderId, abono.folioCambiado)
 
   const broadcastingService = socketManager.getBroadcastingService()
@@ -9492,6 +9536,8 @@ export interface PayGiftCardOnNewOrderInput
   deviceId: string | null
   /** Q110: el usuario de la sesión, quien PROCESA el cobro. `staffId` sigue siendo el vendedor de la cuenta (Q76). */
   procesadoPor: string
+  /** Como en `PayGiftCardBalanceInput`: es del cobro y no entra a la huella. */
+  reviewRating?: number
 }
 
 /**
@@ -10095,7 +10141,7 @@ export async function payGiftCardOnNewOrder(
   // La venta como la crearía `POST /orders`, con lo que esta ruta NO acepta puesto por el server: la cuenta nace con la llave
   // del cobro, en línea, sin mesa (las mesas usan `pay-gift-card`) y sin propina de orden (`tip` es la propina DEL COBRO). Mesa,
   // `externalId` e `isOfflineReplay` ya los rechaza el esquema con 400 (`payNewOrderSchema`); pisarlos aquí es la segunda red.
-  const { idempotencyKey: _llave, proof, amount: _monto, tip: _propina, deviceId, procesadoPor, ...datosDeLaVenta } = input
+  const { idempotencyKey: _llave, proof, amount: _monto, tip: _propina, deviceId, procesadoPor, reviewRating, ...datosDeLaVenta } = input
   const venta: CreateOrderInput = {
     ...datosDeLaVenta,
     externalId: llaveDeLaCuentaConSaldo(llave),
@@ -10191,6 +10237,7 @@ export async function payGiftCardOnNewOrder(
             // La cuenta nace con su cliente primario (`orderCustomers`): la lealtad lo lee de ahí; esto es sólo el respaldo.
             cliente: prep.normalizedCustomerId ? { id: prep.normalizedCustomerId, firstName: null, lastName: null } : null,
             operationHash: huella,
+            reviewRating,
           }
           const cobro = await prepararAbonoConSaldoEnTx(tx, ctx, tomada.ahora)
           const abono = await registrarAbonoEnTx(tx, cobro.contexto, cobro.entrada, reconciliationEnabled)
@@ -10286,6 +10333,8 @@ export interface VentaQueCobroLaMaquina<T> {
   procesadoPor: string
   /** Hora física del cierre (para reportes, D93); `null` = desconocida. */
   horaDelCierre: Date | null
+  /** Estrellas del cliente (1 a 5), del carrito congelado. */
+  reviewRating?: number
   /** El turno de la venta (A, ya validado por el servidor con inicio y fin) o, sin turno conocido, `porConciliar` (nunca el vivo). */
   turno: { shiftIdDeLaVenta: string | null; porConciliar: boolean }
   /** Dentro de la MISMA transacción, con el pago ya escrito: el cierre de la máquina. */
@@ -10355,6 +10404,7 @@ export async function venderLoQueCobroLaMaquina<T>(venueId: string, v: VentaQueC
           isOfflineReplay: true,
           ...(v.horaDelCierre ? { horaDelAparato: v.horaDelCierre.getTime() } : {}),
           llegada,
+          reviewRating: v.reviewRating,
           tender: null,
           cashMachineRef: v.referenceCC,
           shiftIdDeLaVenta: v.turno.shiftIdDeLaVenta ?? undefined,

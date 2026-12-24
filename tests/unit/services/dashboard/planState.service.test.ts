@@ -228,6 +228,12 @@ describe('planState.service', () => {
       expect(result.cancelAtPeriodEnd).toBe(true)
     })
 
+    it('hz:126035cb:D17: a quien paga por año no se le ofrece «30 % por 3 meses»', async () => {
+      prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])
+      mockStripe.retrievePlanSubscription.mockResolvedValue(subSummary({ interval: 'year' }))
+      expect(await getPlanState('venue_1')).toMatchObject({ interval: 'year', retentionOfferEligible: false })
+    })
+
     it('retentionOfferEligible reflects tenure and active-discount state', async () => {
       // Eligible baseline (tenured, no discount).
       prismaMock.venueFeature.findMany.mockResolvedValue([planProFeature()])

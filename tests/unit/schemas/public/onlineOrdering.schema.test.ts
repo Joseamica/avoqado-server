@@ -56,4 +56,23 @@ describe('createOrderSchema (público)', () => {
     const hora = createOrderSchema.safeParse(pedido({ modalidad: 'AL_LLEGAR', valeHastaVisto: 'mañana' }))
     expect(!hora.success && hora.error.issues[0].message).toBe('Hora inválida')
   })
+
+  it('Shake al salir (hz:a5bfc2b4:D1): la salida va completa, sólo «al llegar» y se paga en la barra', () => {
+    const salida = { modalidad: 'AL_LLEGAR', salidaCodigo: 'RES-AB12CD', salidaVista: '2026-12-22T15:00:00.000Z' }
+    const mensaje = (o: Record<string, unknown>) => {
+      const r = createOrderSchema.safeParse(pedido({ ...salida, ...o }))
+      return r.success ? null : r.error.issues[0].message
+    }
+    expect(mensaje({})).toBeNull()
+    expect(createOrderSchema.parse(pedido(salida)).body).toMatchObject(salida)
+    const seEligeAlLlegar = 'Lo que pides para tu salida se paga en la barra al llegar'
+    expect(mensaje({ modalidad: 'AHORA' })).toBe(seEligeAlLlegar)
+    expect(mensaje({ modalidad: undefined })).toBe(seEligeAlLlegar)
+    expect(mensaje({ paymentMode: 'CARD_ONLINE' })).not.toBeNull()
+    expect(mensaje({ modalidad: undefined, paymentMode: 'CARD_ONLINE' })).toBe(seEligeAlLlegar)
+    expect(mensaje({ salidaVista: undefined })).toBe('Falta la salida que viste')
+    expect(mensaje({ salidaCodigo: undefined })).toBe('Falta la reserva de tu salida')
+    expect(mensaje({ salidaCodigo: 'X'.repeat(41) })).toBe('Reserva inválida')
+    expect(mensaje({ salidaVista: 'a las 9' })).toBe('Hora inválida')
+  })
 })

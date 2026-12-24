@@ -59,7 +59,7 @@ describe('renglón para varias clases (alsoProductIds)', () => {
       { productId: 'facial', quantity: 1 },
     ]
     expect(leer(items)).toStrictEqual(items)
-    expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: [''] }])).toThrow('La clase es requerida')
+    expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: [''] }])).toThrow('El producto es requerido')
     expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: 'yin' }])).toThrow()
   })
 })
@@ -140,7 +140,7 @@ describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
   })
 
   it('un interruptor que no es sí o no se rechaza, en español', () => {
-    expect(() => cambio({ validityStartsOnFirstClass: 'si' })).toThrow('La vigencia desde la primera clase debe ser sí o no')
+    expect(() => cambio({ validityStartsOnFirstClass: 'si' })).toThrow('La vigencia desde la primera clase o cita debe ser sí o no')
   })
 
   describe('lo que la página enseñó (shown)', () => {

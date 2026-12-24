@@ -55,6 +55,8 @@ export function escribirGuardadoEnTx(
     customerId: string | null
     valeHasta: Date
     abrimos: Date | null
+    /** Shake al salir (hz:a5bfc2b4:D1): la reserva de clase para cuya salida se pidió; `null` en un guardado normal. */
+    salidaDeReservaId: string | null
   },
 ) {
   return tx.onlineOrderGuardado.create({ data: { ...g, request: g.request as unknown as Prisma.InputJsonValue } })

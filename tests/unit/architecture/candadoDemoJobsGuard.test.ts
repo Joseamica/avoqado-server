@@ -26,6 +26,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'giftCardDelivery.job.ts': 'cada entrega corre con conNegocio(e.venueId) en giftCardDelivery.service (la prueba de abajo lo exige)',
   'announcementEmail.job.ts':
     'cada correo de anuncio se manda con conNegocio(d.venueId) en announcementEmail.service y salta DEMO antes de reservar (la prueba de abajo lo exige)',
+  'correos-de-la-prueba.job.ts':
+    'su consulta deja fuera los demos y cada correo sale con conNegocio(venueId) en correosDeLaPrueba.service (la prueba de abajo lo exige)',
   'altas-a-medio-pago.job.ts': 'altas de la landing a medio pagar; un negocio demo no pasa por el alta',
   'altas-a-medias.job.ts':
     'sólo le escribe al equipo de Avoqado (los destinatarios guardados del alta, o el buzón de prueba) quién se quedó a medias; nunca a personas de un negocio',
@@ -149,6 +151,11 @@ it('los correos de anuncios se mandan con el negocio de cada fila en el contexto
 it('los avisos de soporte salen con el negocio de origen de cada aviso en el contexto', () => {
   const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/support/notices.service.ts'), 'utf8'))
   expect(servicio).toMatch(/conNegocio\(row\.venueId \?\? null, \(\) => sendOne\(row,/)
+})
+
+it('los correos de los 30 días de prueba se mandan con el negocio de cada uno en el contexto', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/onboarding/correosDeLaPrueba.service.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(venueId, \(\) =>\s*emailService\.sendEmailWithResult\(/)
 })
 
 it('los avisos del plan (planes libres) se mandan con el negocio de cada aviso en el contexto', () => {

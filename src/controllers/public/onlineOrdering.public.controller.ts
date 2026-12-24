@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express'
 import logger from '@/config/logger'
+import { UnauthorizedError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import type { CustomerAuthContext } from '@/middlewares/customerAuth.middleware'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
@@ -12,6 +13,7 @@ import { abandonCardPayment, createOnlineOrder } from '@/services/online-orderin
 import { clientaDeLaSesion } from '@/services/online-ordering/clientaDeLaSesion'
 import { getAcceptingStatus } from '@/services/online-ordering/presence.service'
 import { admisionAlLlegar } from '@/services/online-ordering/alLlegar/admision'
+import { tarjetaAlLlegar } from '@/services/online-ordering/alLlegar/tarjetaAlLlegar'
 import { cardOnlineAvailable } from '@/services/online-ordering/card/merchant'
 import { storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
 import { cuentaConBeneficios } from '@/services/online-ordering/cuentaConBeneficios'
@@ -19,6 +21,7 @@ import { buildVenueContact } from '@/services/online-ordering/settings.service'
 import { toPublicQuote } from '@/services/online-ordering/quote.service'
 import { cotizarConBeneficios, type EleccionDeBeneficios } from '@/services/online-ordering/beneficios.service'
 import { cancelarDesdeSeguimiento, seguimientoPorToken } from '@/services/online-ordering/alLlegar/cancelar.service'
+import { leerSuSalida, ofertaParaLaTienda, ofertaPublicaDeSalida } from '@/services/online-ordering/salida/oferta'
 
 /** R8: de 32 a 64 caracteres. Una llave corta se adivina; la repetición además exige al mismo cliente (servicio). */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{32,64}$/
@@ -98,6 +101,20 @@ export async function getInfo(req: Request, res: Response) {
         : admision.permitido
           ? { permitido: true, abrimos: admision.abrimos?.toISOString() ?? null, valeHasta: admision.valeHasta.toISOString() }
           : { permitido: false, abrimos: null, valeHasta: null }
+    // hz:be9ff982:D1 (aditivo y opcional): con la caja apagada, ¿se ofrece pagar con tarjeta al pedir? Con qué ventana. `paymentModes.cardOnline`
+    // (la tarjeta de AHORA) no cambia: la tienda decide con las dos. Si la regla falla, la tienda no se cae: sale sin la oferta.
+    // Lo que `/info` ya midió (la tarjeta de ahora y el contacto de la ficha) se le pasa a la regla: no se lee dos veces ni puede discrepar.
+    const contact = buildVenueContact(row ?? {})
+    const tarjeta = await tarjetaAlLlegar(state, venue.id, row?.timezone || 'America/Mexico_City', now, prisma, {
+      cardOnlineAhora: cardOnline,
+      contacto: contact,
+    }).catch((error: any) => {
+      logger.warn('[OnlineOrdering] /info sin tarjetaAlLlegar: no se pudo calcular', { venueId: venue.id, error: error?.message })
+      return null
+    })
+    const tarjetaAlLlegarInfo = tarjeta?.permitido
+      ? { valeHasta: tarjeta.valeHasta.toISOString(), abrimos: tarjeta.abrimos?.toISOString() ?? null }
+      : null
     return res.json({
       success: true,
       data: {
@@ -137,11 +154,12 @@ export async function getInfo(req: Request, res: Response) {
         acceptTimeoutMinutes: ACCEPT_TIMEOUT_MINUTES,
         // 1b: a quién y dónde reclamar (LFPC 76 Bis) y su aviso integral (LFPDPPP). La ruta es relativa al API público
         // (`GET /api/v1/public/venues/:venueId/privacy-notice`); la tienda le antepone su base.
-        contact: buildVenueContact(row ?? {}),
+        contact,
         privacyNoticePath: `/venues/${venue.id}/privacy-notice`,
         // D16 (aditivo): `false` = ninguna clienta tiene nada de cuenta aquí ⇒ la tienda no invita a «Entrar»; sin el campo, como antes.
         ...(conCuenta === undefined ? {} : { cuentaConBeneficios: conCuenta }),
         alLlegar,
+        tarjetaAlLlegar: tarjetaAlLlegarInfo,
       },
     })
   } catch (error) {
@@ -149,27 +167,61 @@ export async function getInfo(req: Request, res: Response) {
   }
 }
 
-/** GET /menu — la carta es un objeto COMPARTIDO de la caché (60 s): se responde tal cual, nunca se modifica aquí. */
+/** Shake al salir (hz:a5bfc2b4:D1): la clienta de la sesión, o 401. */
+function clientaParaSuSalida(req: Request): string {
+  const customerId = clientaDeLaSesion((req as any).customerAuth as CustomerAuthContext | null)
+  if (!customerId) throw new UnauthorizedError('Entra a tu cuenta para pedir algo para tu salida.', 'CUSTOMER_AUTH_REQUIRED')
+  return customerId
+}
+/** A qué hora termina la clase de esa reserva, si es de la clienta de la sesión (401 sin sesión; 404 si no es suya). */
+const horaDeSuSalida = async (req: Request, confirmationCode: string): Promise<Date> =>
+  (await leerSuSalida(prisma, { venueId: venueOf(req).id, customerId: clientaParaSuSalida(req), confirmationCode })).salida
+
+/**
+ * GET /menu — la carta es un objeto COMPARTIDO de la caché (60 s): se responde tal cual, nunca se modifica aquí. Con `?salida=`, la de la
+ * hora en que ella sale de su clase (sin caché) y, en `salida`, cuál es: la tienda la compara con la de su oferta (hz:a5bfc2b4:D1).
+ */
 export async function getMenu(req: Request, res: Response) {
   try {
-    return res.json({ success: true, data: await getPublicMenu(venueOf(req).id) })
+    const venueId = venueOf(req).id
+    const codigo = req.query.salida as string | undefined
+    if (!codigo) return res.json({ success: true, data: await getPublicMenu(venueId) })
+    const aLas = await horaDeSuSalida(req, codigo)
+    const carta = await getPublicMenu(venueId, new Date(), { aLas })
+    return res.json({ success: true, data: { ...carta, salida: aLas.toISOString() } })
   } catch (error) {
     return fail(res, error, 'No se pudo cargar el menú')
   }
 }
 
-/** POST /quote — S10: con sesión de la clienta, además sus beneficios (`req.body.beneficios` = lo que eligió usar). */
+/**
+ * POST /quote — S10: con sesión de la clienta, además sus beneficios (`req.body.beneficios` = lo que eligió usar). Con `salidaCodigo`
+ * (hz:a5bfc2b4:D1), lo que se vende a la hora de su salida.
+ */
 export async function postQuote(req: Request, res: Response) {
   try {
     const auth = (req as any).customerAuth as CustomerAuthContext | null
+    const codigo = req.body.salidaCodigo as string | undefined
     // S11 (E11): la MISMA regla de quién es la clienta que al crear el folio.
     const q = await cotizarConBeneficios(venueOf(req).id, req.body.items, {
       customerId: clientaDeLaSesion(auth),
       eleccion: req.body.beneficios ?? null,
+      ...(codigo ? { now: await horaDeSuSalida(req, codigo) } : {}),
     })
     return res.json({ success: true, data: toPublicQuote(q) })
   } catch (error) {
     return fail(res, error, 'No se pudo calcular tu pedido')
+  }
+}
+
+/** GET /salida/:codigo — shake al salir (hz:a5bfc2b4:D1): sólo para la clienta de la sesión y su reserva. */
+export async function getSalida(req: Request, res: Response) {
+  try {
+    const customerId = clientaParaSuSalida(req)
+    const o = await ofertaPublicaDeSalida({ venueId: venueOf(req).id, codigo: req.params.codigo, customerId, now: new Date() })
+    return res.json({ success: true, data: ofertaParaLaTienda(o) })
+  } catch (error) {
+    return fail(res, error, 'No se pudo consultar tu reserva')
   }
 }
 
@@ -198,6 +250,8 @@ export async function postOrder(req: Request, res: Response) {
       modalidad?: 'AL_LLEGAR' | 'AHORA'
       abrimosVisto?: string | null
       valeHastaVisto?: string
+      salidaCodigo?: string
+      salidaVista?: string
     }
     // P1-06: negocio operativo y plan sólo para un pedido NUEVO; su rechazo se decide después de buscar la repetición.
     const opts = { assertCanCreate: () => assertOperationalVenue(venue.id).then(() => assertOrderingPlan(venue.id)) }
@@ -252,6 +306,8 @@ export async function postOrder(req: Request, res: Response) {
         modalidad: body.modalidad,
         abrimosVisto: body.abrimosVisto,
         valeHastaVisto: body.valeHastaVisto,
+        salidaCodigo: body.salidaCodigo,
+        salidaVista: body.salidaVista,
       },
       opts,
     )

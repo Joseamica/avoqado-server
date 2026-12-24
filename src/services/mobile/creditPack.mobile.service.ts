@@ -16,6 +16,7 @@ import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { conNombreJunto, OTRAS_IDS, OTRAS_NOMBRES, otrasClases } from '@/services/credits/coberturaDelSaldo'
 import { vigenciaAlEntregar } from '@/services/credits/ilimitado'
+import { tiposDe } from '@/services/credits/palabrasDelPaquete'
 import { crearSaldos, renglonesDeLaFoto, type RenglonVendido } from '@/services/credits/saldosDeLaCompra'
 import { assertVenueSalesEnabled } from '@/services/venueSalesGuard'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
@@ -384,7 +385,14 @@ export async function getCustomerCreditsById(venueId: string, customerId: string
   })
   const maximo: { packsAtLimit?: string[]; packsAtLimitUnknown?: true } = packsAtLimit ? { packsAtLimit } : { packsAtLimitUnknown: true }
   const conSaldo = purchases.filter(p => p.itemBalances.length > 0)
-  return { customer, purchases: conSaldo.map(p => ({ ...p, itemBalances: p.itemBalances.map(b => conNombreJunto(b)) })), ...maximo }
+  // hz:05efe1a4:D3: sin estrenar, la app dice con qué empieza a contar («primera clase», «primera cita»). `conNombreJunto` quita los demás.
+  const tipos = (p: (typeof conSaldo)[number]) =>
+    p.daysFromFirstClass != null && !p.expiresAt ? { productTypes: tiposDe(p.itemBalances) } : {}
+  return {
+    customer,
+    purchases: conSaldo.map(p => ({ ...p, ...tipos(p), itemBalances: p.itemBalances.map(b => conNombreJunto(b)) })),
+    ...maximo,
+  }
 }
 
 // ponytail: un negocio con más paquetes con máximo que esto no los revisa: contesta «sin revisar» y la ficha no los vende

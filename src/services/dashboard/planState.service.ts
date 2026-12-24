@@ -111,7 +111,7 @@ export interface PlanState {
   sucursalSuspendida?: true
   /**
    * Whether the venue qualifies for the cancellation-retention DISCOUNT offer. True only when
-   * there is an active base-plan Stripe subscription, its tenure is ≥ 30 days (past the first
+   * there is an active base-plan Stripe subscription billed MONTHLY, its tenure is ≥ 30 days (past the first
    * billing cycle — the key anti-farm rule), and no discount is already active. DB-only/comped
    * plans (no Stripe sub) are never eligible. The frontend uses this to decide whether to show
    * the retention offer step; the server re-enforces it in applyRetentionOffer.
@@ -745,7 +745,12 @@ async function estadoClasico(
   const now = new Date()
   const inWindow = daAcceso(vf, now)
   const retentionOfferEligible = Boolean(
-    stripeSub && inWindow && !debeUnCobro(stripeSub) && meetsRetentionTenure(stripeSub.createdAt) && !stripeSub.hasActiveDiscount,
+    stripeSub &&
+      inWindow &&
+      sePagaCadaMes(stripeSub) &&
+      !debeUnCobro(stripeSub) &&
+      meetsRetentionTenure(stripeSub.createdAt) &&
+      !stripeSub.hasActiveDiscount,
   )
 
   const tier = vf.feature.code === 'PLAN_PREMIUM' ? 'PREMIUM' : 'PRO'
@@ -944,6 +949,11 @@ export const RETENTION_DISCOUNT_COUPON = 'RETENTION_30_3M'
 
 /** Con un cobro fallido no hay oferta para quedarse (founder, 21-dic: «que no puedan bypass el pago»). */
 const debeUnCobro = (sub: { status: string }) => sub.status !== 'active' && sub.status !== 'trialing'
+/**
+ * «30 % por 3 meses» sólo existe para quien paga cada mes (hz:126035cb:D17). En un plan anual el cupón descuenta el año entero si la
+ * renovación cae dentro de esos 3 meses, y nada si cae después.
+ */
+const sePagaCadaMes = (sub: { interval: 'month' | 'year' | null }) => sub.interval === 'month'
 const MENSAJE_PRIMERO_PAGA = 'Tienes un pago pendiente. Págalo en «Actualizar método de pago» y vuelve a intentarlo.'
 
 /**
@@ -961,6 +971,7 @@ const MENSAJE_PRIMERO_PAGA = 'Tienes un pago pendiente. Págalo en «Actualizar 
  *      that stops a brand-new subscriber from buy → cancel → farm-the-discount within the first
  *      billing cycle (refused with "Esta oferta está disponible después de tu primer mes…"), and
  *   3. no discount already active — non-stackable (refused with "Ya tienes una oferta activa.").
+ * And the plan must be billed monthly ({@link sePagaCadaMes}).
  * Because RETENTION_30_3M lasts 3 months (repeating), check (3) also naturally blocks
  * re-application for ~3 months once granted — without a schema change.
  *
@@ -983,6 +994,8 @@ export async function applyRetentionOffer(venueId: string, actorId?: string): Pr
   const sub = await retrievePlanSubscription(subscriptionId)
 
   if (debeUnCobro(sub)) throw new BadRequestError(MENSAJE_PRIMERO_PAGA)
+
+  if (!sePagaCadaMes(sub)) throw new BadRequestError('Esta oferta es para planes que se pagan cada mes.')
 
   // Anti-abuse: refuse if the subscription already carries an active discount.
   if (sub.hasActiveDiscount) throw new BadRequestError('Ya tienes una oferta activa.')

@@ -535,6 +535,7 @@ describe('API pública de pedidos en línea', () => {
             abrimos: null,
             total: '200.00',
             lines: [{ name: 'Flautas', quantity: 2, note: null, modifiers: [] }],
+            venueTimezone: 'America/Mexico_City',
           },
         },
       })

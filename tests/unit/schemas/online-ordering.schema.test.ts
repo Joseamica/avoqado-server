@@ -222,4 +222,10 @@ describe('toPaySchema: la sección «al llegar» y su búsqueda (6b)', () => {
     const r = lista({ limit: '100000' })
     expect(r.success && r.data.query).toEqual({})
   })
+
+  it('shake al salir: `salidas=1` (el panel que sabe mostrar los que esperan) llega al controlador; otro valor, 400 en español', () => {
+    const r = lista({ section: 'toDeliver', cursor: CURSOR, salidas: '1' })
+    expect(r.success && r.data.query).toEqual({ section: 'toDeliver', cursor: CURSOR, salidas: '1' })
+    expect(motivo(lista({ salidas: '2' }))).toBe('salidas inválido')
+  })
 })

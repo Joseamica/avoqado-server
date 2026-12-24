@@ -24,7 +24,7 @@ const TABLA = {
   PACK_REFUND_WITHOUT_SALE: [400, 'Este negocio vende paquetes en la tienda: las devoluciones se hacen desde su venta.'],
   PACK_PURCHASE_IN_FOLIO: [400, 'Esta compra se pagó en el folio {folio}: devuélvela con «Devolver paquete».'],
   PACK_ALREADY_REFUNDED: [409, 'Este paquete ya se devolvió.'],
-  PACK_CLASSES_CHANGED: [409, 'La clienta acaba de usar una clase: revisa el importe.'],
+  PACK_CLASSES_CHANGED: [409, 'La clienta acaba de usar el paquete: revisa el importe.'],
   PACK_RULE_BROKEN: [409, 'Ya salió dinero de este paquete: resuélvelo en el caso del folio.'],
   PACK_OTHER_PACK_SHORT: [
     409,

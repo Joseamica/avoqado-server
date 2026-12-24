@@ -23,7 +23,9 @@ import { parseServiceCourseSnapshot } from '../service-courses/serviceCourseCont
 import { marcaCreible } from '../shared/horaRealDelAparato'
 import { esCuentaDeUnaLlegada } from '../reservation/reservationPrepaymentPredicates'
 import { esRenglonDeVale } from '../shared/renglonDeVale'
-import { cobradoATiempoEnTx } from '../shared/cuentaCancelada'
+import { seCocinaConElPrimerPago } from '../shared/porCobrar'
+import { FOLIO_CERRADO, cobradoATiempoEnTx } from '../shared/cuentaCancelada'
+import { esperasDeSalida, notaDeSalida } from '../online-ordering/salida/tocaPreparar'
 
 export type KitchenTrigger = 'PAID' | 'ROUND' | 'LEGACY_POST' | 'SWEEP'
 export type KitchenMarkAction = 'BUMP' | 'FALLBACK_PRINTED'
@@ -102,14 +104,9 @@ export async function authorKitchenTickets(params: {
     return { ticketIds: [] }
   }
   const hadDisplay = await cocinaEnPantalla(venueId)
-  // La app manda a cocina la venta de «Cobrar» con su PRIMER pago, aunque sea una parte: ésa es su hora, no la del que la liquida. En las
-  // demás (terminal, «Pagar después», la nacida de un abono con saldo) la cocina la recibe al liquidar. Con un solo pago no se mira: ya
-  // trae la hora del toque, y la que guarda el pago es la del reloj del aparato, que puede ir corrido.
-  const enPartes =
-    order.payLater === false &&
-    (order.source === 'AVOQADO_ANDROID' || order.source === 'AVOQADO_IOS') &&
-    !order.externalId?.startsWith('giftpay:') &&
-    order.payments.length === 2
+  // Si su armado falló y la arma otro pago, su hora sigue siendo la del primero. Con un solo pago no se mira: trae la hora del toque o, si la
+  // rescata el barrido, la de su marca (cuándo llegó al servidor); la que guarda el pago es la del reloj del aparato, que puede ir corrido.
+  const enPartes = seCocinaConElPrimerPago(order) && order.payments.length === 2
   const primerPago = enPartes ? (order.payments[0].clientCreatedAt ?? order.payments[0].createdAt) : null
 
   const ticketIds = await prisma.$transaction(async tx => {
@@ -130,6 +127,10 @@ export async function authorKitchenTickets(params: {
         loyaltySaleAt: true,
         onlineOrder: {
           select: {
+            id: true,
+            status: true,
+            salidaDeReservaId: true,
+            arrivedAt: true,
             requiresAcceptance: true,
             createdAt: true,
             expiredAt: true,
@@ -145,7 +146,14 @@ export async function authorKitchenTickets(params: {
     if (!vigente || vigente.status === 'CANCELLED' || vigente.status === 'DELETED') return [] as string[]
     // D661 (Task 5): con la devolución reservada («Devolviendo…») o hecha («Devuelto») no se arma comanda NUEVA; la marca se limpia con
     // la guarda de siempre. Si la devolución falla, la transacción que retira la reserva vuelve a dejar la marca y la cocina retoma.
-    if (vigente.onlineOrder?.refundRequestedAt || vigente.onlineOrder?.refundedAt) {
+    // Shake al salir (hz:a5bfc2b4:D1): uno de salida todavía sin soltar tampoco, aunque ya se haya pagado y ya toque: lo suelta «aceptar».
+    // Ni el que se cerró sin soltarse: si un cobro tardío lo salda, también lo suelta «aceptar».
+    const oo = vigente.onlineOrder
+    const sinSoltar =
+      !!oo?.salidaDeReservaId &&
+      !oo.arrivedAt &&
+      (oo.status === 'PENDING_ACCEPTANCE' || oo.status === 'AWAITING_ARRIVAL' || FOLIO_CERRADO.includes(oo.status))
+    if (oo?.refundRequestedAt || oo?.refundedAt || sinSoltar) {
       await tx.order.updateMany({
         where: { id: orderId, venueId, kitchenPendingAt: { lte: startedAt } },
         data: { kitchenPendingAt: null },
@@ -157,9 +165,12 @@ export async function authorKitchenTickets(params: {
     // cajera tocó algo (agregó, subió una cantidad, una cortesía), se arma exactamente como hoy, aunque repita lo viejo (deuda E, BASE).
     // Una edición después de T espera el candado de la orden que soltó la anulación; `@updatedAt` y T leen el mismo reloj (una instancia).
     // Regla C (founder, 10-nov): si la caja lo cobró ANTES de la fecha exacta de su cierre (`cobradoATiempoEnTx`), no es dinero tardío:
-    // se arma como un folio pagado a tiempo, sin preguntar por renglones.
-    const oo = vigente.onlineOrder
-    const fechas = oo?.requiresAcceptance === false ? [oo.expiredAt, oo.cancelledAt, oo.rejectedAt].filter((d): d is Date => d != null) : []
+    // se arma como un folio pagado a tiempo, sin preguntar por renglones. Al de salida que «aceptar» soltó no le cuenta un cierre de antes.
+    const soltadoEn = oo?.salidaDeReservaId ? oo.arrivedAt : null
+    const fechas =
+      oo?.requiresAcceptance === false
+        ? [oo.expiredAt, oo.cancelledAt, oo.rejectedAt].filter((d): d is Date => d != null && !(soltadoEn && d <= soltadoEn))
+        : []
     const aTiempo =
       oo != null &&
       fechas.length > 0 &&
@@ -180,6 +191,8 @@ export async function authorKitchenTickets(params: {
       }
     }
 
+    // Uno de salida ya suelto dice, en el primer renglón de cada comanda, qué hay que revisar y para qué salida es. Los demás no leen nada.
+    const espera = oo ? (await esperasDeSalida(tx, [{ ...oo, venueId, orderId }])).get(oo.id) : undefined
     let cursor: string | undefined
     let rondaSinComanda = false
     const ids = new Set<string>()
@@ -279,6 +292,7 @@ export async function authorKitchenTickets(params: {
         routing,
         screens: preparationScreens.length ? preparationScreens : [{ id: 'none', since: new Date(0) }],
         stampedAt: startedAt,
+        liberadoEn: oo?.arrivedAt ?? undefined,
         sinComanda,
       }
       const plans = planKitchenTickets({ ...entrada, soloSinEnviar })
@@ -295,14 +309,15 @@ export async function authorKitchenTickets(params: {
         )
           ? PREPARATION_VERSION
           : 0
-        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro: el primero, si se pagó en partes. A
-        // lo sumado a un renglón que ya tenía comanda no le toca ninguna de las dos: las cantidades sólo se suben en línea.
+        // La hora de su renglón, lo arme quien lo arme; si no la trae (venta de mostrador), la del cobro: el primero, si se pagó en partes y
+        // nada había salido (lo que sale después de la primera comanda se agregó después). A lo sumado a un renglón que ya tenía comanda no le
+        // toca ninguna de las dos: las cantidades sólo se suben en línea.
         const [l] = plan.lines
         const alLlegar = vigente.kitchenPendingAt ?? startedAt
         const alCobrar = cobradoEn ?? alLlegar
         const sentAt = sentUnits.has(l.id)
           ? alLlegar
-          : (l.sentAt ?? l.sentToKitchenAt ?? (primerPago && primerPago < alCobrar ? primerPago : alCobrar))
+          : (l.sentAt ?? l.sentToKitchenAt ?? (primerPago && !sentUnits.size && primerPago < alCobrar ? primerPago : alCobrar))
         const cabecera = {
           venueId,
           stationId: plan.stationId,
@@ -343,12 +358,12 @@ export async function authorKitchenTickets(params: {
         }
         const alNacer = (l: KitchenLine) => initialPreparation(l.quantity, parseServiceCourseSnapshot(l.serviceCourse)?.kind ?? 'IMMEDIATE')
         await tx.kdsOrderItem.createMany({
-          data: plan.lines.map(l => ({
+          data: plan.lines.map((l, i) => ({
             kdsOrderId,
             productName: l.productName,
             quantity: l.quantity,
             modifiers: l.modifiers.length ? JSON.stringify(l.modifiers) : null,
-            notes: l.notes,
+            notes: i === 0 ? notaDeSalida(espera, oo?.arrivedAt ?? null, l.notes) : l.notes,
             orderItemId: l.id,
             productId: l.productId,
             categoryId: l.categoryId,
