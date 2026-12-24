@@ -24,7 +24,7 @@ import {
 import { removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { applyManualDiscount, removeDiscount } from '@/services/tpv/discount.tpv.service'
-import { getOrder as cuentaDeLaTerminal } from '@/services/tpv/order.tpv.service'
+import { getOrder as cuentaDeLaTerminal, voidItems } from '@/services/tpv/order.tpv.service'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import {
   borrarLasMesas,
@@ -178,6 +178,36 @@ describe.each(CAJAS)('El servicio de una parte sigue a lo que hoy vale cada prod
     expect(await servicioYTotal(c.nueva)).toEqual([0.05, 1.05])
     await quitar(c, c.nueva, await idDelDescuento(c.nueva, 'gerente'))
     expect(await servicioYTotal(c.nueva)).toEqual([5, 105])
+  })
+})
+
+describe('Un servicio en PESOS de una cuenta separada (R2, hz:14c40593:D4)', () => {
+  it('cancelar el Refresco no lo baja: paga lo mismo que sin separar; separarla otra vez y juntar todo da los $50 completos', async () => {
+    const m = await mesa4({ conCupon: false })
+    await prisma.orderServiceCharge.updateMany({ where: { orderId: m.orderId }, data: { type: 'FIXED_AMOUNT', value: 50, amount: 50 } })
+    await recalcular(m.orderId)
+    expect(await servicioYTotal(m.orderId)).toEqual([50, 300])
+
+    const nueva = await separarRefrescoYPozole(m)
+    expect([await servicioYTotal(m.orderId), await servicioYTotal(nueva)]).toEqual([
+      [24, 144],
+      [26, 156],
+    ])
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: nueva }, select: { version: true } })
+    await voidItems(m.venueId, nueva, { itemIds: [m.refresco], reason: 'Ya no lo quiso', staffId: m.staffId, expectedVersion: version })
+    expect(await servicioYTotal(nueva)).toEqual([26, 116])
+
+    // Llega una Cerveza de $100 y se va sola: los $8 del Refresco ya son de los dos que quedan, y las tres suman $50.
+    const suya = await cerveza(m.venueId, nueva)
+    expect(await servicioYTotal(nueva)).toEqual([26, 216])
+    const otra = (await splitOrderItems(m.venueId, nueva, [suya], m.staffId)).created.id
+    const [deNueva, deOtra] = [await servicioYTotal(nueva), await servicioYTotal(otra)]
+    expect(deOtra[0]).toBeGreaterThan(0)
+    expect([deNueva[0] + deOtra[0], deNueva[1] + deOtra[1]]).toEqual([26, 216])
+
+    await mergeOrders(m.venueId, nueva, otra, m.staffId, { porCuenta: true })
+    await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true })
+    expect(await servicioYTotal(m.orderId)).toEqual([50, 360])
   })
 })
 
