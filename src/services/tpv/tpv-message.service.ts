@@ -39,6 +39,13 @@ interface GetMessagesParams {
 // Service Functions
 // ===========================
 
+/** El «De: …» que la terminal enseña en el mensaje. Se guarda con él, así que un cambio de nombre posterior no lo mueve. */
+export async function nombreDeQuienManda(staffId: string | null | undefined): Promise<string> {
+  const persona = staffId ? await prisma.staff.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } }) : null
+  const nombre = [persona?.firstName, persona?.lastName].map(n => n?.trim()).filter(Boolean)
+  return nombre.join(' ') || 'Admin'
+}
+
 /**
  * Create a new TPV message and generate delivery records for targeted terminals
  */

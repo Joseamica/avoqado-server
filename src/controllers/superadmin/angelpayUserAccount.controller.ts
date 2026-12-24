@@ -48,6 +48,7 @@ import {
 } from '../../services/superadmin/merchantAccount.service'
 import prisma from '../../utils/prismaClient'
 import { tpvCommandQueueService } from '../../services/tpv/command-queue.service'
+import { nombreDeQuienManda } from '../../services/tpv/tpv-message.service'
 
 /**
  * Strip PIN material (`pin` plaintext + legacy `pinEncrypted`) from the
@@ -113,7 +114,7 @@ export async function createAngelPayUserAccountForVenue(req: Request, res: Respo
       email,
       pin,
       environment,
-      createdBy: (req as any).user?.uid,
+      createdBy: (req as any).authContext?.userId,
     })
 
     logger.info('AngelPay user account created via API', {
@@ -122,7 +123,7 @@ export async function createAngelPayUserAccountForVenue(req: Request, res: Respo
       venueId,
       environment,
       hasPin: Boolean(pin),
-      createdBy: (req as any).user?.uid,
+      createdBy: (req as any).authContext?.userId,
     })
 
     res.status(201).json({
@@ -164,7 +165,7 @@ export async function setAngelPayUserAccountPinController(req: Request, res: Res
     logger.info('AngelPay user account PIN rotated', {
       event: 'angelpay.account.pin_rotated',
       accountId: id,
-      changedBy: (req as any).user?.uid,
+      changedBy: (req as any).authContext?.userId,
     })
 
     res.json({
@@ -200,7 +201,7 @@ export async function getAngelPayUserAccountPinController(req: Request, res: Res
     logger.warn('AngelPay account PIN revealed', {
       event: 'angelpay.account.pin_revealed',
       accountId: id,
-      requestedBy: (req as any).user?.uid,
+      requestedBy: (req as any).authContext?.userId,
     })
 
     await logAction({
@@ -266,7 +267,7 @@ export async function updateAngelPayUserAccountCredentialsController(req: Reques
         emailChanged: email !== undefined,
         environmentChanged: environment !== undefined,
       },
-      changedBy: (req as any).user?.uid,
+      changedBy: (req as any).authContext?.userId,
     })
 
     res.json({
@@ -307,7 +308,7 @@ export async function updateAngelPayUserAccountStatusController(req: Request, re
       throw new NotFoundError('AngelPay account not found')
     }
 
-    const changedBy = (req as any).user?.uid ?? 'unknown'
+    const changedBy = (req as any).authContext?.userId ?? 'unknown'
 
     let account
     switch (status) {
@@ -399,7 +400,7 @@ export async function approveAngelPayDiscoveredMerchantController(req: Request, 
       merchantAccountId,
       slot: resolvedSlot,
       terminalIds: resolvedTerminalIds,
-      changedBy: (req as any).user?.uid,
+      changedBy: (req as any).authContext?.userId,
     })
     void logAction({
       staffId: (req as any).authContext?.userId ?? null,
@@ -448,7 +449,7 @@ export async function deleteAngelPayUserAccountController(req: Request, res: Res
       throw new NotFoundError('AngelPay account not found')
     }
 
-    const changedBy = (req as any).user?.uid ?? 'unknown'
+    const changedBy = (req as any).authContext?.userId ?? 'unknown'
     const hard = req.query.hard === 'true' || req.query.hard === '1'
     const cascade = req.query.cascade === 'true' || req.query.cascade === '1'
 
@@ -661,8 +662,8 @@ export async function dispatchFetchAngelPayMerchantsForVenue(req: Request, res: 
       venueId,
       commandType: 'FETCH_ANGELPAY_MERCHANTS',
       payload: Object.keys(payload).length > 0 ? payload : undefined,
-      requestedBy: (req as any).user?.uid ?? 'unknown',
-      requestedByName: (req as any).user?.email ?? null,
+      requestedBy: (req as any).authContext?.userId ?? 'unknown',
+      requestedByName: await nombreDeQuienManda((req as any).authContext?.userId),
     })
 
     logger.info('FETCH_ANGELPAY_MERCHANTS dispatched', {
@@ -673,7 +674,7 @@ export async function dispatchFetchAngelPayMerchantsForVenue(req: Request, res: 
       angelpayUserAccountId,
       commandId: result.commandId,
       terminalOnline: result.terminalOnline,
-      dispatchedBy: (req as any).user?.uid,
+      dispatchedBy: (req as any).authContext?.userId,
     })
 
     res.status(202).json({
@@ -746,7 +747,7 @@ export async function reserveAngelPaySlotController(req: Request, res: Response,
       slot: result.slot,
       merchantAccountId: result.merchantAccountId,
       angelpayUserAccountId,
-      changedBy: (req as any).user?.uid,
+      changedBy: (req as any).authContext?.userId,
     })
     void logAction({
       staffId: (req as any).authContext?.userId ?? null,

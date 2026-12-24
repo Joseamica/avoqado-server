@@ -78,7 +78,7 @@ function makeReq(overrides: Partial<Request> & { user?: any } = {}): Request {
     params: {},
     body: {},
     query: {},
-    user: { uid: 'admin-staff-1' },
+    authContext: { userId: 'admin-staff-1' },
   }
   return { ...base, ...overrides } as Request
 }

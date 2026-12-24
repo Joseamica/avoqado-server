@@ -92,7 +92,7 @@ export async function createSettlementConfiguration(req: Request, res: Response,
     const { merchantAccountId, cardType, settlementDays, settlementDayType, cutoffTime, cutoffTimezone, effectiveFrom, notes } = req.body
 
     // Get user ID from auth middleware
-    const createdBy = (req as any).user?.id
+    const createdBy = (req as any).authContext?.userId
 
     // Validate required fields
     if (!merchantAccountId) {
@@ -236,7 +236,7 @@ export async function bulkCreateSettlementConfigurations(req: Request, res: Resp
     const { merchantAccountId, configs, effectiveFrom } = req.body
 
     // Get user ID from auth middleware
-    const createdBy = (req as any).user?.id
+    const createdBy = (req as any).authContext?.userId
 
     // Validate required fields
     if (!merchantAccountId) {

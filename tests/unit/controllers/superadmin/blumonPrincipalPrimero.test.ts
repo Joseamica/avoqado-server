@@ -35,7 +35,7 @@ async function correr(target: { type: 'venue' | 'organization'; id: string }, ac
   let error: any
   const body = { serialNumber: 'D10-SERIAL', brand: 'PAX', model: 'A910S', environment: 'SANDBOX', target, accountSlot }
   await fullSetupBlumonMerchant(
-    { body, params: {}, query: {}, ip: '127.0.0.1', headers: {}, user: { uid: 'sa' } } as unknown as Request,
+    { body, params: {}, query: {}, ip: '127.0.0.1', headers: {}, authContext: { userId: 'sa' } } as unknown as Request,
     res(),
     (e?: unknown) => (error = e),
   )
