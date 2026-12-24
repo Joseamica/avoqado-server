@@ -1356,7 +1356,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/configurar-reservaciones-avanzadas": {
-      "sha256": "59542b7249f1e322165837837d83fb8073493f6c479c77d0c51d7096ba954bf8",
+      "sha256": "9eaee2e06a6c8c01494548590989da87b7b24e67fcc081de2f27d9ba4c46b360",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -1372,7 +1372,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/reservaciones/crear-cita": {
-      "sha256": "c2a22142e19d9624572f6b28a695899612b815a8468d5d307802d19c7e5897af",
+      "sha256": "5118a588869e7ccb12e2d194b7cff61f3c250089ab7539edf6a3e380cea3726b",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create"

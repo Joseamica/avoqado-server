@@ -15,7 +15,7 @@ roles:
   - ADMIN
   - MANAGER
   - HOST
-lastVerified: 2026-12-09
+lastVerified: 2026-12-24
 sourceRepo: avoqado-web-dashboard
 relatedArticles:
   - gestionar-reservaciones
@@ -41,6 +41,10 @@ keywords:
   - su paquete venció y perdió la clase
   - le sale vence antes al reservar
   - no puede reservar con su paquete una clase lejana
+  - no llegan los recordatorios de citas
+  - recordatorio una semana antes
+  - puse prepago y no cobró nada
+  - la lista de espera no avisa
 ---
 
 ## Antes de empezar
@@ -66,6 +70,14 @@ Antes de activar comunicaciones o invitaciones, define tono, responsable y datos
 ## Problemas frecuentes
 
 Si una entrada avanzada no abre, puede seguir marcada como próximamente. Si los clientes no reciben mensajes, revisa primero datos de contacto, canal, consentimiento y estado de la reserva. Si no encuentras un ajuste, revisa las otras pestañas de **Reservaciones > Ajustes**: lo que aplica a clases y citas está en **General**, y lo que sólo usa un tipo, en **Clases** o en **Citas**. Si el widget no muestra horarios, revisa en **General** que las reservaciones en línea estén prendidas, el intervalo, la anticipación y el aviso mínimo, y en **Citas** la capacidad y los horarios de los profesionistas. Si una invitación llega con información incorrecta, revisa nombre del local, dirección y datos de contacto.
+
+## Recordatorios, lista de espera y depósitos
+
+Los tres están en **Reservaciones > Ajustes > General**.
+
+- **Recordatorios:** salen por Email, WhatsApp o los dos, con la anticipación que elijas, desde 30 minutos hasta 1 semana antes. Puedes elegir varias. A la reserva que se hizo con menos anticipación que ésa ya no le toca ese recordatorio. **SMS (muy pronto)** todavía no se puede elegir. Si a alguien no le llegó, revisa que su reserva tenga correo (para Email) o teléfono (para WhatsApp).
+- **Lista de espera:** la lleva tu equipo. Avoqado todavía no le avisa solo a la gente cuando se libera un lugar: llámale o escríbele a quien sigue.
+- **Depósitos:** si eliges **Depósito parcial** o **Prepago total**, pon también un **Monto fijo** o un **Porcentaje** (100 % cobra el precio completo del servicio). Sin eso no se cobra nada al reservar, y al guardar sale «Elige un monto fijo o un porcentaje». Una reserva sin servicio no tiene precio: para ésas usa un monto fijo.
 
 ## Si mueves o cancelas una clase que ya tiene reservas
 
