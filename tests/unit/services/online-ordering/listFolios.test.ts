@@ -68,7 +68,7 @@ const row = (n: number, o: { paymentStatus?: string; remaining?: string; status?
 const esLista = (a: any) => a.select?.order?.select?.items !== undefined
 /** D661 (3B): las dos listas de la caja que no dependen de la página (pedidos con tarjeta de «Nadie»). */
 const esTarjetas = (a: any) => a.where?.paymentMode === 'CARD_ONLINE' && a.where?.status === 'PENDING_ACCEPTANCE'
-const esComandas = (a: any) => a.where?.paymentMode === 'CARD_ONLINE' && a.where?.status === undefined
+const esComandas = (a: any) => a.where?.printedAt === null
 let POR_PAGAR: any[] = []
 let POR_ENTREGAR: any[] = []
 let TARJETAS: any[] = []
@@ -478,15 +478,13 @@ describe('D661 (3B): lo que lee la caja — tarjetasPorAbrir, comandasPorImprimi
     expect(consulta(esTarjetas)).toBeDefined()
   })
 
-  it('comandasPorImprimir: pedidos con tarjeta de «Nadie» ya cobrados con la comanda pendiente (también COMPLETED por el cierre del día), sin devolución, con tope 50; sólo lo que la caja necesita para leerlo e imprimirlo', async () => {
+  it('comandasPorImprimir: pedidos de «Nadie» ya cobrados con tarjeta o en $0 (hz:a5bfc2b4:D1) con la comanda pendiente (también COMPLETED por el cierre del día), sin devolución, con tope 50; sólo lo que la caja necesita para leerlo e imprimirlo', async () => {
     COMANDAS = [{ orderId: 'ord7', order: { orderNumber: 'T-7' } }]
     const r = await listFolios({ venueId: 'v1', now: NOW })
     expect(r.comandasPorImprimir).toEqual([{ orderId: 'ord7', orderNumber: 'T-7' }])
     const q = consulta(esComandas)
     expect(q.where).toMatchObject({
       venueId: 'v1',
-      paymentMode: 'CARD_ONLINE',
-      requiresAcceptance: false,
       printedAt: null,
       refundRequestedAt: null,
       refundedAt: null,
@@ -512,6 +510,7 @@ describe('D661 (3B): lo que lee la caja — tarjetasPorAbrir, comandasPorImprimi
         ],
       },
       { OR: [{ printClaimedAt: null }, { printClaimedAt: { lt: new Date(NOW.getTime() - 90_000) } }] },
+      { requiresAcceptance: false, OR: [{ paymentMode: 'CARD_ONLINE' }, { salidaDeReservaId: null, order: { total: 0 } }] },
     ])
     expect(q.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'asc' }])
     expect(q.take).toBe(50)
