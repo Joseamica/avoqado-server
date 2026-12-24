@@ -114,6 +114,7 @@ export const shiftsSummaryQuerySchema = z.object({
     staffId: z.string().optional(),
     startTime: z.string().datetime().optional(),
     endTime: z.string().datetime().optional(),
+    soloCompletadasAlCorte: z.enum(['true', 'false']).optional(),
   }),
 })
 
