@@ -19,13 +19,13 @@ let seq = 0
 
 const subir = (intents: any[], puede: (permiso: string) => boolean = () => true) =>
   processIntents({ venueId, staffId, deviceId: fixture, intents, authorizeIntent: (_intent, permiso) => puede(permiso) })
+// «Lugar N», nunca «Barra N»: al abrir una, el sistema crea solo los lugares que faltan con ese nombre.
 const abrir = async (edadMs: number) => ({
   id: randomUUID(),
   seq: ++seq,
   type: 'OPEN_TABLE' as const,
   payload: {
     tableId: (
-      // Nunca «Barra N»: al abrir una, el sistema crea solo los lugares que faltan con ese nombre.
       await prisma.table.create({ data: { venueId, number: `Lugar ${++seq}`, capacity: 1, qrCode: randomUUID(), isTabSlot: true } })
     ).id,
     covers: 12,
