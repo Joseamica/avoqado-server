@@ -137,7 +137,7 @@
     {
       "ruta": "Problema: el cliente pide factura",
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 42
+      "linea": 36
     },
     {
       "ruta": "Problema: dos que se ponen solos se suman",
