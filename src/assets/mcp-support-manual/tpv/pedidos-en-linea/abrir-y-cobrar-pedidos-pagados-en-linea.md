@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.23.0
 sourceRepo: avoqado-tpv
-sourceRef: bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa
+sourceRef: 8c0f0216a97f908779c261fff336782340057d12
 deviceTested: 2026-12-16
 keywords:
   - pedido pagado en línea
@@ -27,6 +27,8 @@ keywords:
   - no lo recogió
   - no me deja pagar en línea
   - me salió pendiente en el banco
+  - salen solos a su hora
+  - preparar ya
 ---
 
 ## Antes de empezar
@@ -55,7 +57,8 @@ Abrirlo cobra la tarjeta: los pagados en línea sólo le salen (y le suenan) a q
 - «Confirmando el pago con el banco. Espera unos segundos.»: espera; no lo cobres de otra forma.
 - «No se pudo confirmar» con «La lista se está actualizando y dirá dónde quedó el pedido; nunca se cobra dos veces.»: espera a que la lista se actualice y revisa si está en «Por entregar».
 - «No se abrió el pedido» con otro texto: ese texto dice por qué.
-- La comanda sale sola, una vez, en una terminal o POS con impresora. Si la de un pedido que abrió esta terminal no salió aquí (por ejemplo, una terminal sin impresora), arriba sale «La comanda del pedido … no salió en esta terminal: avísale a cocina» (con varias, «2 comandas no salieron en esta terminal: avísale a cocina»): avisa a cocina y toca *Entendido*.
+- La comanda sale sola, una vez, en una terminal o POS con impresora. Si la de un pedido que abrió esta terminal no salió aquí (por ejemplo, una terminal sin impresora), arriba sale «La comanda del pedido … no salió en esta terminal: avísale a cocina» (con varias, «Las comandas de los pedidos W7K3P y W9EMW no salieron en esta terminal: avísale a cocina»; en versiones anteriores a la 2.25.1, «2 comandas no salieron en esta terminal…», sin decir cuáles): avisa a cocina y toca *Entendido*. Desde la 2.25.1, los de la salida de una clase lo avisan en toda terminal prendida, aunque los haya cobrado otra caja.
+- Si en «Por entregar» un pedido está abajo, en «Salen solos a su hora», y dice «Pagado · sale sola a las …», es para la salida de una clase: su comanda sale sola a esa hora y todavía no tiene *Listo* ni *Entregado*. Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*. Desde la versión 2.25.1; para lo demás, ve la guía de pedidos para la salida de una clase.
 - Si una comanda trae arriba «*** POSIBLE REPETIDA *** revisa si ya salió», pregunta en cocina si ya la tenían antes de prepararla otra vez.
 - «No se pudo confirmar. Actualizando pedido…» al tocar *Listo* o *Entregado*: la respuesta no llegó; la terminal vuelve a leer el folio y dice cómo quedó («El folio … quedó entregado»). Si dice «Sin conexión. Estado sin confirmar.», vuelve a tocarlo cuando regrese la red: no se marca dos veces y, si un gerente ya puso su PIN, no se lo vuelve a pedir.
 - «Tu puesto ya no tiene este permiso: tócalo otra vez y un gerente pone su PIN»: a tu puesto le quitaron el permiso con la lista abierta. Vuelve a tocarlo y que un gerente ponga su PIN.

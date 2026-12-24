@@ -568,6 +568,7 @@ export async function getPaymentById(venueId: string, paymentId: string) {
       transactionCost: true, // Include profit/cost information
       saleVerification: true, // Pre-payment verification photos
       tenderType: MEDIO_DE_SISTEMA, // D-3: sólo el medio de sistema (`tenderSystemKind`)
+      terminal: APARATO_DE_LA_FILA, // ficha del cobro: el aparato (sale como `device`, ver `conAparato`)
     },
   })
 
@@ -578,7 +579,7 @@ export async function getPaymentById(venueId: string, paymentId: string) {
   // C2 A-R4 (aditivo, opcional): lo que cobró cada renglón completo, con el MISMO cargador que usa el escritor de devoluciones. Se omite
   // si la venta no es atribuible (A-R3). El dashboard usa `chargedTotal ?? total` en la misma cuenta por unidades que hace el servidor.
   const cobrado = payment.orderId ? await leerCobradoDeLaOrden(prisma, payment.orderId) : null
-  const conMedio = conMedioDeSistema(payment)
+  const [conMedio] = await conAparato(venueId, [conMedioDeSistema(payment)])
   if (!conMedio.order) return conMedio
   const items = conMedio.order.items.map(it => {
     const chargedTotal = chargedTotalDe(cobrado, it.id)

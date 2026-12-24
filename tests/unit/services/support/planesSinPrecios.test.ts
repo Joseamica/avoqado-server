@@ -5,6 +5,10 @@
 // El bot lee los nombres por el servicio del panel (B4); aquí ese servicio pasa por el de los avisos, también fingido
 jest.mock('@/services/dashboard/planState.service', () => ({
   getPlanState: jest.fn(),
+  getPlanStateYSuscripcion: async (...a: unknown[]) => ({
+    planState: await jest.requireMock('@/services/dashboard/planState.service').getPlanState(...a),
+    suscripcion: null,
+  }),
   nombresDeLosPlanesDeTuPlan: () => jest.requireMock('@/services/billing/nombresDeLosPlanes').nombresDeLosPlanes(),
   planesLibresPrendidos: async () => false,
 }))

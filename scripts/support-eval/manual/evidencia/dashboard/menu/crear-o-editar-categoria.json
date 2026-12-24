@@ -241,21 +241,6 @@
       "linea": 153
     },
     {
-      "ruta": "Problema: Siguiente valida el nombre",
-      "archivo": "src/pages/Menu/Categories/components/CategoryWizardDialog.tsx",
-      "linea": 151
-    },
-    {
-      "ruta": "Problema: regla del nombre",
-      "archivo": "src/pages/Menu/Categories/components/CategoryWizardDialog.tsx",
-      "linea": 239
-    },
-    {
-      "ruta": "Problema: texto del nombre",
-      "archivo": "src/locales/es/menu.json",
-      "linea": 138
-    },
-    {
       "ruta": "Problema: Siguiente apagado con el horario al revés",
       "archivo": "src/pages/Menu/Categories/components/CategoryWizardDialog.tsx",
       "linea": 521
@@ -419,11 +404,6 @@
       "ruta": "Problema: regla de equivalencia (sin mayúsculas, sin acentos, sin espacios de sobra)",
       "archivo": "src/pages/Menu/Categories/areaDeReportes.ts",
       "linea": 17
-    },
-    {
-      "ruta": "Problema: sin ninguna área el reporte se ve como siempre",
-      "archivo": "src/pages/Reports/salesByCategoryAreas.ts",
-      "linea": 60
     },
     {
       "ruta": "Problema: el área se liga por el nombre exacto con que se vendió la categoría",

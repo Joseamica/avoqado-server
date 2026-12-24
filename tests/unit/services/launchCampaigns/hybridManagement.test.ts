@@ -190,6 +190,18 @@ it('returns bounded paginated contract totals, never per-feature invented bundle
     expect.objectContaining({ where: expect.objectContaining({ venueId: 'venue' }), take: 10, skip: 0 }),
   )
 })
+it.each([
+  ['HYBRID_PAYMENT_REVERSED', 'HYBRID_PAYMENT_REVERSED'],
+  ['HYBRID_TRANSFER_REVERSED', 'HYBRID_TRANSFER_REVERSED'],
+  ['HYBRID_RECONCILIATION_PENDING', null],
+  ['HYBRID_PROVIDER_UNKNOWN', null],
+  [null, null],
+])('«Tus contratos»: paymentIssue con lastIssue %s → %s', async (lastIssue, paymentIssue) => {
+  prismaMock.hybridContract.count.mockResolvedValue(1)
+  prismaMock.hybridContract.findMany.mockResolvedValue([{ ...contract, purchase: { lastIssue } }])
+  const result = await listHybridContracts('venue', { page: 1, pageSize: 10 })
+  expect(result.items[0].paymentIssue).toBe(paymentIssue)
+})
 describe('cancellationForAttempt: a replay keeps the reason of the first attempt', () => {
   const fromOwner = { reason: 'TEMPORARY' as const, comment: 'Cerramos agosto' }
 

@@ -45,3 +45,10 @@ export const REDEMPTION_STATUS_VALUES = ['RESERVED', 'APPLIED', 'RELEASED'] as c
  * único parcial `HybridPurchase_one_pending_per_venue`, que deja a lo más una por negocio.
  */
 export const COMPRA_SIN_TERMINAR = ['ACCEPTED', 'PROVISIONING', 'PAYMENT_PENDING', 'PAID', 'DELIVERING', 'REQUIRES_REVIEW']
+
+/**
+ * El `paymentIssue` que ven la dueña y el bot: sólo una devolución o disputa. `HybridPurchase.lastIssue` guarda además cualquier falla
+ * del conciliador (un corte de Stripe, un conflicto), que es para operación y SUPERADMIN.
+ */
+export const problemaDePago = (lastIssue: string | null | undefined): string | null =>
+  lastIssue === 'HYBRID_PAYMENT_REVERSED' || lastIssue === 'HYBRID_TRANSFER_REVERSED' ? lastIssue : null

@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.59
 sourceRepo: avoqado-android
-sourceRef: 6eff35a3f7f15b01f03394eaac2589673478b337
+sourceRef: 399be377279175997842c2b5526ab391ba98821d
 keywords:
   - canjear puntos
   - canjear recompensa
@@ -55,7 +55,7 @@ Para canjear en *Mesas* hace falta:
 
 ## Pasos
 
-1. Abre la cuenta en *Mesas*. Con la ventana angosta, toca antes *Ver cheque*. En *Cliente*, toca *Asignar cliente* o *Cambiar cliente* (el que salga) y elige al cliente; si ya está el correcto, sigue.
+1. Abre la cuenta en *Mesas*. Con la ventana angosta, toca antes *Ver cuenta* (en versiones anteriores, *Ver cheque*). En *Cliente*, toca *Asignar cliente* o *Cambiar cliente* y elige al cliente, si no está ya.
 2. En la pestaña *Acciones*, toca *Recompensas* (si no se ve, baja la lista).
 3. Sale el nombre del cliente con sus puntos disponibles y cuánto valen. Elige cuántos con *−* y *+*: debajo dice cuánto baja la cuenta.
 4. Toca *Canjear*. La cuenta ya trae el descuento «Recompensas — … puntos» y el botón de pagar baja.
