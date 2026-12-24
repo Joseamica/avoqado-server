@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit'
 import * as service from '../../services/document-requests/documentRequests.service'
 import { LIMITS } from '../../services/document-requests/policy'
 import { BadRequestError, TooManyRequestsError } from '../../errors/AppError'
+import documentosDelNegocioRoutes from './documentosDelNegocio.routes'
 
 const router = Router()
 router.use(
@@ -30,6 +31,7 @@ router.use((_req, res, next) => {
   next()
 })
 router.use(limiter)
+router.use('/negocio', documentosDelNegocioRoutes)
 let concurrent = 0
 const multipart = preserveContext(
   multer({
