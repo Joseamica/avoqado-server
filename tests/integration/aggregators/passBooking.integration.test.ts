@@ -295,10 +295,12 @@ describe('Conector de pases — reserva de un socio (integration, real DB)', () 
   })
 
   // nuevo — decisión del founder (3-oct, opción A): la clase cambió de hora y TotalPass canceló a sus socios
-  it('reemplazo de la ocurrencia: las reservas de pase de antes del corte quedan canceladas; las de después no', async () => {
+  it('reemplazo de la ocurrencia: las reservas de la vieja quedan canceladas; las de la nueva no', async () => {
     const replacedAt = new Date()
-    await new Promise(r => setTimeout(r, 5)) // la reserva «de la ocurrencia nueva» nace después del corte
-    const after = await ingestBookingRequested(conn(), booking(`slot-after-${RUN}`, `occ-roomy-${RUN}`, 9), new Date())
+    // Como la cola: la liga pasa a la ocurrencia nueva, y la reserva de después ya entra en ésa.
+    const liga = { connectionId: connId, classSessionId: roomySessionId }
+    await prisma.aggregatorSessionLink.updateMany({ where: liga, data: { externalOccurrenceId: `occ-roomy-nueva-${RUN}` } })
+    const after = await ingestBookingRequested(conn(), booking(`slot-after-${RUN}`, `occ-roomy-nueva-${RUN}`, 9), new Date())
     expect(after.decision).toBe('ACCEPTED')
     const n = await cancelPassBookingsOfReplacedOccurrence(conn(), roomySessionId, `occ-roomy-${RUN}`, replacedAt, new Date())
     expect(n).toBe(1) // la del socio 3 (prueba del duplicado), aceptada antes del corte
@@ -315,6 +317,7 @@ describe('Conector de pases — reserva de un socio (integration, real DB)', () 
     await expect(cancelPassBookingsOfReplacedOccurrence(conn(), roomySessionId, `occ-roomy-${RUN}`, replacedAt, new Date())).resolves.toBe(
       0,
     )
+    await prisma.aggregatorSessionLink.updateMany({ where: liga, data: { externalOccurrenceId: `occ-roomy-${RUN}` } }) // la usan las demás pruebas
   })
 
   describe('clase que Avoqado no publicó (sin liga de ocurrencia)', () => {

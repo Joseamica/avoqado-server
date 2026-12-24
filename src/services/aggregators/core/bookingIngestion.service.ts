@@ -10,6 +10,7 @@ import { LockedClassSession, lockClassSession, sumOccupiedSeats, sumPassSeats } 
 import { resolvePassCap } from './capacityRules'
 import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { resolvePassCustomer } from './customerIdentity.service'
+import { receivesEvents } from './inboundEvent.service'
 import { enqueuePassOutbox } from './outbox.service'
 import { CanonicalEvent, DenyReason, Provider } from './types'
 
@@ -381,8 +382,14 @@ type CopyBooking = {
  * publicó Avoqado. Dar de baja o mover la ligada no los alcanza; a ellos se les cancela uno por uno en el proveedor.
  */
 async function copyBookings(tx: Prisma.TransactionClient, venueId: string, classSessionId: string): Promise<CopyBooking[]> {
-  // Por conexión: es el índice de la tabla, y un negocio sin pases no la consulta.
-  const connections = await tx.aggregatorConnection.findMany({ where: { venueId }, select: { id: true }, take: 10 })
+  // Por conexión: es el índice de la tabla, y un negocio sin pases no la consulta. Una ya desconectada no cuenta: allá no se les puede
+  // dar de baja, así que sus reservas siguen a la clase.
+  const all = await tx.aggregatorConnection.findMany({
+    where: { venueId },
+    select: { id: true, status: true, credentialCiphertext: true },
+    take: 10,
+  })
+  const connections = all.filter(receivesEvents)
   if (connections.length === 0) return []
   const bookings = await tx.aggregatorBooking.findMany({
     where: {

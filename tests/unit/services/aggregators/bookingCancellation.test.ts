@@ -272,11 +272,18 @@ describe('socios que reservaron en una copia de la clase', () => {
   beforeEach(() => {
     prismaMock.aggregatorBooking.findMany.mockReset().mockResolvedValue([reserva('ligada', 'occ-1'), reserva('copia', 'occ-x')] as any)
     prismaMock.aggregatorSessionLink.findMany.mockReset().mockResolvedValue([{ connectionId: 'c1', externalOccurrenceId: 'occ-1' }] as any)
-    prismaMock.aggregatorConnection.findMany.mockReset().mockResolvedValue([{ id: 'c1' }] as any)
+    prismaMock.aggregatorConnection.findMany
+      .mockReset()
+      .mockResolvedValue([{ id: 'c1', status: 'ACTIVE', credentialCiphertext: null }] as any)
     prismaMock.aggregatorOutbox.findFirst.mockResolvedValue(null)
     prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
   })
 
+  it('conexión ya desconectada (sin llave) ⇒ sus reservas siguen a la clase: allá ya no se les puede dar de baja', async () => {
+    prismaMock.aggregatorConnection.findMany.mockResolvedValueOnce([{ id: 'c1', status: 'REVOKED', credentialCiphertext: null }] as any)
+    await expect(cancelCopiesOfMovedClass(prismaMock as any, 'v1', 's1', NOW)).resolves.toEqual([])
+    expect(prismaMock.aggregatorBooking.findMany).not.toHaveBeenCalled()
+  })
   it('un negocio sin pases ni consulta la tabla de reservas de pase', async () => {
     prismaMock.aggregatorConnection.findMany.mockResolvedValueOnce([])
     await cancelCopiesOfCancelledClass(prismaMock as any, 'v1', 's1', ['copia'])
