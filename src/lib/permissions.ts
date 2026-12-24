@@ -1905,9 +1905,9 @@ export function canAssignRole(assignerRole: StaffRole, targetRole: StaffRole): b
 
 /**
  * Can the caller GRANT a single permission (put it in a permission set / custom role)?
- * A caller may only grant permissions their own role already holds — the permission
+ * `callerPerms` is the caller's ceiling (see `ungrantablePermissions`) — the permission
  * analog of `canAssignRole`. Prevents an ADMIN from folding `*:*` (or OWNER-only perms
- * like `commissions:payout`) into a set and assigning it to escalate past their level.
+ * like `staffpay:close`) into a set and assigning it to escalate past their level.
  * Wildcards are handled literally: only a `*:*` holder can grant `*:*`, only a `res:*`
  * holder can grant `res:*`, etc.
  */
@@ -1921,17 +1921,26 @@ function callerCanGrant(callerPerms: string[], perm: string): boolean {
     const action = perm.slice(2)
     return callerPerms.includes('*:*') || callerPerms.includes(`*:${action}`)
   }
-  return concedeConDependencias(callerPerms, perm) // la fábrica completa del rol de quien otorga
+  return concedeConDependencias(callerPerms, perm) // la fábrica completa de cada puesto del techo
 }
+
+/** Los niveles que ofrece «Crear Conjunto» en el panel: Estándar, Mejorado y Completo. */
+export const NIVELES_DE_PARTIDA = [StaffRole.CASHIER, StaffRole.MANAGER, StaffRole.ADMIN] as const
 
 /**
  * Returns the subset of `requested` permissions the caller (by role) may NOT grant.
  * Empty array = the caller is allowed to grant every requested permission. SUPERADMIN
  * (and any future `*:*` role) can grant anything. Callers should reject the write when
- * this is non-empty. Uses the caller's ROLE DEFAULTS as the grantable ceiling.
+ * this is non-empty.
+ *
+ * El techo es la fábrica de su rol MÁS la de los niveles de «Crear Conjunto» que ya puede editar como puesto: `tpv-payments:pay-later`
+ * sólo viene de fábrica en los puestos de abajo, y sin él ni el dueño podía guardar «Estándar» (hz:76b83345:D1). Sólo esos niveles:
+ * lo que nada más trae el mesero (`cash-out:withdraw`) no entra. Y no se agrega a la fábrica de ADMIN u OWNER: eso le devolvería
+ * «Cobrar» a quien se lo quitaron.
  */
 export function ungrantablePermissions(callerRole: StaffRole, requested: string[]): string[] {
-  const callerPerms = DEFAULT_PERMISSIONS[callerRole] ?? []
+  const niveles = NIVELES_DE_PARTIDA.filter(nivel => canModifyRole(callerRole, nivel))
+  const callerPerms = [callerRole, ...niveles].flatMap(rol => DEFAULT_PERMISSIONS[rol] ?? [])
   if (callerPerms.includes('*:*')) return [] // full-wildcard caller can grant anything
   return requested.filter(perm => !callerCanGrant(callerPerms, perm))
 }
