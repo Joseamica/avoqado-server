@@ -706,3 +706,34 @@ describe('nombre repetido de un conjunto', () => {
     await expect(create('venue-1', datos, 'staff-1')).rejects.toBe(raro)
   })
 })
+
+// hz:76b83345:D1: «Crear Conjunto» con cualquiera de los tres niveles, guardado por el dueño o el administrador.
+describe('techo al guardar un conjunto', () => {
+  it.each([
+    ['OWNER', 'CASHIER'],
+    ['OWNER', 'MANAGER'],
+    ['OWNER', 'ADMIN'],
+    ['ADMIN', 'CASHIER'],
+    ['ADMIN', 'MANAGER'],
+    ['ADMIN', 'ADMIN'],
+  ] as const)('🔴 %s crea un conjunto con el nivel de %s', async (quien, nivel) => {
+    prismaMock.permissionSet.count.mockResolvedValue(0)
+    prismaMock.permissionSet.create.mockResolvedValue(mockPermissionSet())
+
+    // Lo que manda el panel al elegir un nivel: la plantilla cerrada (hz:58b9ff48:D2).
+    await create('venue-1', { name: 'Nivel', permissions: [...resolvePermissions(DEFAULT_PERMISSIONS[nivel])], nivel }, 'staff-1', quien)
+
+    expect(prismaMock.permissionSet.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('🔒 el administrador con algo que sólo trae el dueño: 403 TECHO_DE_PERMISOS y no se escribe', async () => {
+    prismaMock.permissionSet.count.mockResolvedValue(0)
+
+    const falla = await create('venue-1', { name: 'Nivel', permissions: ['staffpay:close'] }, 'staff-1', 'ADMIN').catch(e => e)
+
+    expect(falla.statusCode).toBe(403)
+    expect(falla.code).toBe('TECHO_DE_PERMISOS')
+    expect(falla.message).toContain('staffpay:close')
+    expect(prismaMock.permissionSet.create).not.toHaveBeenCalled()
+  })
+})

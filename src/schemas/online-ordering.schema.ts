@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ACTIVE_CURSOR_PATTERN } from '@/services/online-ordering/constants'
+import { ACTIVE_CURSOR_PATTERN, EFECTOS_DE_DEVOLUCION } from '@/services/online-ordering/constants'
 import { HHMM_PATTERN, isValidOrderingHours, MAX_RANGES_PER_DAY } from '@/services/online-ordering/hours'
 import { safeId } from '@/schemas/public/onlineOrdering.schema'
 
@@ -93,6 +93,8 @@ export const inboxSchema = z.object({
       cursor: activeCursor.optional(),
       // D662 v4: el panel nuevo avisa que entiende la pausa sola (si no, recibe la forma de la pestaña vieja).
       pausaSola: z.literal('1', { errorMap: () => ({ message: 'pausaSola inválido' }) }).optional(),
+      // hz:be9ff982:D1: la siguiente página de `pagadosEnEspera` (su propio `nextCursor`). Sólo la lee el panel; a la caja no le sirve.
+      cursorEnEspera: activeCursor.optional(),
     })
     .refine(q => q.cursor === undefined || q.status === 'active', {
       message: 'El cursor sólo sirve para los pedidos activos (status=active)',
@@ -108,7 +110,8 @@ export const busquedaAlLlegar = z
   .transform(v => v || undefined)
 /**
  * Tienda híbrida (T12): `section` elige qué lista sigue; el cursor es el `nextCursors` de ESA sección, así que no viaja solo.
- * Pedir sin caja prendida (§3.6): `alLlegar` y `q` (folio o nombre) son de la sección de pedidos guardados; un `q` vacío es no buscar.
+ * Pedir sin caja prendida (§3.6): `alLlegar` y `q` (folio o nombre; la caja que pide los pagados, también
+ * el final del teléfono) son de la sección de pedidos guardados; un `q` vacío es no buscar.
  */
 export const toPaySchema = z.object({
   params: venueParams,
@@ -226,6 +229,10 @@ export const cardRefundSchema = z.object({
     // D661: a dónde va el dinero; sin él, a la tarjeta (como siempre). Saldo a favor llega con la Task 6.
     destino: z
       .enum(['CARD', 'STORE_CREDIT'], { errorMap: () => ({ message: 'El destino del reembolso debe ser CARD o STORE_CREDIT' }) })
+      .optional(),
+    // hz:be9ff982:D1: el `efecto` que dio la lista de devoluciones, tal cual. Sin él, un pedido «al llegar» no se devuelve.
+    efecto: z
+      .enum(EFECTOS_DE_DEVOLUCION, { errorMap: () => ({ message: 'El efecto del reembolso no es válido: actualiza la página' }) })
       .optional(),
   }),
 })

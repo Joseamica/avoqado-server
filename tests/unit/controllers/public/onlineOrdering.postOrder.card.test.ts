@@ -70,6 +70,16 @@ describe('POST /orders despacha por paymentMode', () => {
     })
   })
 
+  it('hz:be9ff982:D1: CARD_ONLINE con AL_LLEGAR va al borrador con su modalidad y la ventana que vio; nunca al camino de pagar en caja', async () => {
+    ;(createCardOnlineDraft as jest.Mock).mockClear()
+    const q = req('CARD_ONLINE')
+    const vista = { modalidad: 'AL_LLEGAR', abrimosVisto: null, valeHastaVisto: '2026-12-04T03:00:00.000Z' }
+    Object.assign(q.body, vista)
+    await postOrder(q, res())
+    expect((createCardOnlineDraft as jest.Mock).mock.calls.map(c => c[0])).toEqual([expect.objectContaining(vista)])
+    expect(createOnlineOrder).not.toHaveBeenCalled()
+  })
+
   it('Codex C5: CARD_ONLINE con modalidad AHORA se la pasa al borrador (decide MODALIDAD_CAMBIO como el camino de caja)', async () => {
     ;(createCardOnlineDraft as jest.Mock).mockClear()
     const q = req('CARD_ONLINE')

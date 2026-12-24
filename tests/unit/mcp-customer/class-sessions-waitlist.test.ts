@@ -12,6 +12,7 @@
  */
 import { registerReservationTools } from '../../../src/mcp/tools/reservations'
 import type { McpScope } from '../../../src/mcp/scope'
+import { NotFoundError } from '../../../src/errors/AppError'
 
 const mockGetClassSession = jest.fn()
 const mockGetWaitlist = jest.fn()
@@ -121,6 +122,54 @@ describe('list_class_sessions (read, PRO-gated)', () => {
     mockSessionFindMany.mockResolvedValueOnce([])
     await call('list_class_sessions', { venueId: 'v1', includePast: true })
     expect(mockSessionFindMany.mock.calls[0][0].where.startsAt).toBeUndefined()
+  })
+})
+
+describe('class_session_access (hz:99e19f75:D14)', () => {
+  const persona = (extra: object) => ({ partySize: 1, status: 'CONFIRMED', guestName: null, customer: null, arrivedAt: null, ...extra })
+
+  it('dice quién llegó y con qué entró; las completadas y las faltas también', async () => {
+    mockGetClassSession.mockResolvedValueOnce({
+      id: 'cs1',
+      product: { name: 'Yoga' },
+      startsAt: new Date('2026-07-01T18:00:00Z'),
+      capacity: 10,
+      status: 'SCHEDULED',
+      reservations: [persona({ guestName: 'Luis', access: { kind: 'NONE' } })],
+      completed: [
+        persona({
+          customer: { firstName: 'Mar', lastName: null },
+          status: 'COMPLETED',
+          arrivedAt: new Date('2026-07-01T17:55:00Z'),
+          access: { kind: 'CREDIT_PACK', packName: 'Paquete 8 clases', coveredSeats: 1 },
+        }),
+      ],
+      noShows: [persona({ guestName: 'Eva', status: 'NO_SHOW', access: { kind: 'PASS', provider: 'WELLHUB' } })],
+      noShowsTotal: 1,
+      completedTotal: 1,
+    })
+    const out = parse(await call('class_session_access', { venueId: 'v1', sessionId: 'cs1' }))
+    expect(out.people).toEqual([
+      { name: 'Luis', partySize: 1, status: 'CONFIRMED', arrivedAt: null, access: { kind: 'NONE' } },
+      {
+        name: 'Mar',
+        partySize: 1,
+        status: 'COMPLETED',
+        arrivedAt: '2026-07-01T17:55:00.000Z',
+        access: { kind: 'CREDIT_PACK', packName: 'Paquete 8 clases', coveredSeats: 1 },
+      },
+      { name: 'Eva', partySize: 1, status: 'NO_SHOW', arrivedAt: null, access: { kind: 'PASS', provider: 'WELLHUB' } },
+    ])
+  })
+
+  it('sin el plan no lee nada, y una clase que no existe se dice; otro error no se disfraza de «no existe»', async () => {
+    mockPlanGate.mockResolvedValueOnce('Necesitas Pro')
+    expect(parse(await call('class_session_access', { venueId: 'v1', sessionId: 'cs1' }))).toMatchObject({ planRequired: true })
+    expect(mockGetClassSession).not.toHaveBeenCalled()
+    mockGetClassSession.mockRejectedValueOnce(new NotFoundError('Sesión no encontrada'))
+    expect(parse(await call('class_session_access', { venueId: 'v1', sessionId: 'x' }))).toMatchObject({ found: false })
+    mockGetClassSession.mockRejectedValueOnce(new Error('se cayó la base'))
+    await expect(call('class_session_access', { venueId: 'v1', sessionId: 'x' })).rejects.toThrow('se cayó la base')
   })
 })
 

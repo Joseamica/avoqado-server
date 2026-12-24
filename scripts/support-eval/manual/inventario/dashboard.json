@@ -6863,6 +6863,14 @@
       "paginas": []
     },
     {
+      "id": "accion:ruta:venue/reservations/calendar/descargar-lista-de-una-clase",
+      "tipo": "accion",
+      "nombre": "Descargar lista (al abrir una clase)",
+      "origen": "src/pages/Reservations/components/EditClassSessionDialog.tsx:538",
+      "quienLaVe": "Todos los que ven el calendario con plan RESERVATIONS: sin candado propio (src/pages/Reservations/components/EditClassSessionDialog.tsx:538).",
+      "paginas": ["dashboard/reservaciones/lista-de-una-clase"]
+    },
+    {
       "id": "accion:ruta:venue/reservations/calendar/editar-disponibilidad",
       "tipo": "accion",
       "nombre": "Editar disponibilidad",
@@ -8487,6 +8495,14 @@
       "origen": "src/pages/OnlineOrdering/components/CardRefundSheet.tsx:168",
       "quienLaVe": "Permiso payments:refund (CardRefundSheet.tsx:194; avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:70); por omisión CASHIER, MANAGER, ADMIN y OWNER. Sale en «Por entregar» de la Bandeja (src/pages/OnlineOrdering/components/FolioSections.tsx:317), en «Últimas 24 horas» (InboxTab.tsx:450) y en el pedido de *Ventas* › *Pedidos* (src/pages/Order/OrderDrawerContent.tsx:179). *Efectivo de la caja* pide además payments:refund-to-cash (CardRefundSheet.tsx:569). Las líneas son del commit f4e3180b42107eeb9e66a62174fa76fa21ffe9ad (D661, PR #392, 21-nov-2026), posterior a la ref de este inventario.",
       "paginas": ["dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea"]
+    },
+    {
+      "id": "extra:online-ordering/pagado-sin-llegada-registrada",
+      "tipo": "accion",
+      "nombre": "Ya se entregó / Reembolsar (pagado en línea sin llegada registrada)",
+      "origen": "src/pages/OnlineOrdering/components/InboxTab.tsx:544",
+      "quienLaVe": "Bandeja de *Ventas* › *Pedidos en línea*, sección «Pagados en espera»; sólo hay pedidos ahí si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja». *Ya se entregó* pide orders:update (avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:65-68) y *Reembolsar*, payments:refund (InboxTab.tsx:547). Las líneas son del commit 430c92545ce1ef99b1fef42c98b5b78c23c17e04 (hz:be9ff982:D1), posterior a la ref de este inventario.",
+      "paginas": ["dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada"]
     },
     {
       "id": "extra:aviso-de-impresora-que-no-imprime",

@@ -120,7 +120,7 @@ const pagar = (orderId: string, actor: string, cuerpo: Record<string, unknown>) 
 
 /** A abre una mesa con UN café de $100. */
 async function mesaDe100(): Promise<{ orderId: string; localOrderId: string }> {
-  const table = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 2, qrCode: randomUUID() } })
+  const table = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 2, qrCode: randomUUID() } })
   const localOrderId = randomUUID()
   const [abierta, pedido] = await processIntents(
     params([

@@ -2,6 +2,7 @@ import prisma from '../../utils/prismaClient'
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../errors/AppError'
 import {
   DEFAULT_PERMISSIONS,
+  NIVELES_DE_PARTIDA,
   validatePermissionFormat,
   ungrantablePermissions,
   conHistorialDelEquipo,
@@ -41,8 +42,6 @@ function exigirDependencias(partida: readonly string[], lista: readonly string[]
   }
 }
 
-const NIVELES_DE_PARTIDA = ['CASHIER', 'MANAGER', 'ADMIN'] as const
-
 /**
  * La lista con la que el editor abre un nivel: su fábrica con las dependencias YA marcadas (hz:58b9ff48:D2). Un conjunto es lista
  * exacta, así que lo que el nivel necesita para funcionar tiene que venir marcado y verse; la fábrica cruda («Inicio» sin
@@ -66,7 +65,7 @@ function exigirContraAlgunNivel(lista: readonly string[]): void {
 
 /**
  * Privilege-escalation guard: a caller may only put permissions in a set that their own
- * role already grants. Without this, an ADMIN could fold `*:*` (or OWNER-only perms) into
+ * role, or a level the editor offers them, grants. Without this, an ADMIN could fold `*:*` (or OWNER-only perms) into
  * a set and assign it to exceed their level — the same escalation `canAssignRole` blocks
  * on the role path. `callerRole` is optional: absent = internal/system caller (no ceiling).
  */
@@ -74,7 +73,8 @@ function assertCanGrant(callerRole: StaffRole | undefined, permissions: string[]
   if (!callerRole) return
   const ungrantable = ungrantablePermissions(callerRole, permissions)
   if (ungrantable.length > 0) {
-    throw new ForbiddenError(`No puedes otorgar permisos que tu rol no tiene: ${ungrantable.join(', ')}`)
+    // El código le dice al panel que este motivo sí se enseña junto al título (hz:76b83345:D1).
+    throw new ForbiddenError(`No puedes otorgar permisos que tu rol no tiene: ${ungrantable.join(', ')}`, 'TECHO_DE_PERMISOS')
   }
 }
 

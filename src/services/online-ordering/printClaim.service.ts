@@ -1,7 +1,7 @@
 // src/services/online-ordering/printClaim.service.ts
 import { OnlineOrderPaymentMode, OnlineOrderStatus, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { PRINT_CLAIM_TTL_MS } from './constants'
+import { AL_LLEGAR_MAX_HORAS, PRINT_CLAIM_TTL_MS } from './constants'
 import { esperasDeSalida } from './salida/tocaPreparar'
 
 const PRINTABLE: OnlineOrderStatus[] = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY]
@@ -16,6 +16,7 @@ const D661 = { paymentMode: OnlineOrderPaymentMode.CARD_ONLINE, requiresAcceptan
  * D661 (Ruling 2): lo que `comandasPorImprimir` mira hacia atrás, acotado al índice `[venueId, createdAt]`. Un pedido nacido justo
  * después de un corte lo cierra el corte siguiente y su papel de «No lo recogió» se admite 2 h más (~26 h desde que nació); las apps
  * vuelven a pedir por esta lista el papel que su guarda de 75 s les negó (ronda codex-r3: con 24 h ese borde se perdía).
+ * hz:be9ff982:D1: uno que se pagó y esperó a que ella llegara cuenta desde que llegó (`arrivedAt`); pudo esperar hasta `AL_LLEGAR_MAX_HORAS`.
  * ponytail: un pedido cuya comanda siga sin salir 48 h después ya no se lista (sigue reclamable); ampliar si una caja pasa días sin papel.
  */
 const VENTANA_DE_COMANDAS_MS = 48 * 3_600_000
@@ -93,12 +94,16 @@ export function onlineOrderNeedsPrint(o: PedidoDelPapel & { printClaimedAt: Date
  * D661 (Ruling 2): `comandasPorImprimir` de la lista de la caja: los pedidos con tarjeta de «Nadie» ya cobrados cuya comanda nadie ha
  * impreso (también los que el cierre del día pasó a COMPLETED), sin devolución. Independiente de la página de «Por entregar».
  */
-export const comandasPorImprimirWhere = (venueId: string, now: Date) => ({
-  venueId,
-  ...D661,
-  createdAt: { gte: new Date(now.getTime() - VENTANA_DE_COMANDAS_MS) },
-  ...comandaPendienteWhere(now),
-})
+export const comandasPorImprimirWhere = (venueId: string, now: Date) => {
+  const desde = new Date(now.getTime() - VENTANA_DE_COMANDAS_MS)
+  return {
+    venueId,
+    ...D661,
+    createdAt: { gte: new Date(desde.getTime() - AL_LLEGAR_MAX_HORAS * 3_600_000) }, // sólo para el índice
+    OR: [{ arrivedAt: { gte: desde } }, { arrivedAt: null, createdAt: { gte: desde } }],
+    ...comandaPendienteWhere(now),
+  } satisfies Prisma.OnlineOrderWhereInput
+}
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): los otros pedidos de `comandasPorImprimir`. Uno de salida se paga antes y sale solo a su hora, cuando

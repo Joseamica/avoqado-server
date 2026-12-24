@@ -14,6 +14,7 @@ import {
   pedidoDePlataformaQueBDejaAbiertoSql,
 } from '../services/shared/pagadaPeroAbierta'
 import { ordenDescuentaInventarioSql } from '../services/inventory/inventoryPosting.service'
+import { sqlDebeSuVale } from '../services/online-ordering/alLlegar/visibilidad'
 import { historicalStockMovementSql, LEGACY_INVENTORY_NOTICE } from './money-integrity-watchdog-legacy'
 import {
   abrirCasosPorDetectores,
@@ -385,6 +386,8 @@ export function buildWatchdogSql(now: Date = new Date()): { counts: string; deta
             SELECT 1 FROM "InventoryPosting" ip
             WHERE ip."orderId" = o.id AND ip."effectKind" = 'SALE'
           )
+          -- La pagada con tarjeta que se prepara al llegar no descuenta hasta «Ya llegó», y devuelta sin llegar nunca (hz:be9ff982:D1).
+          AND ${sqlDebeSuVale('o.id').sql}
           -- Misma gracia que la invariante 6: una orden que el barrido acaba de cerrar todavía
           -- puede estar recibiendo su vale, y gritar por eso enseña a ignorar la alarma.
           AND o."updatedAt" < (NOW() AT TIME ZONE 'UTC') - INTERVAL '${VENTANA_DEL_BARRIDO_MIN} minutes'

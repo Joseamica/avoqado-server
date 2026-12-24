@@ -2,7 +2,12 @@ import type { NextFunction, Request, Response } from 'express'
 import { Prisma } from '@prisma/client'
 import { BadRequestError, NotFoundError, UnauthorizedError } from '@/errors/AppError'
 import { cardRefundKey } from '@/schemas/online-ordering.schema'
-import { listCardRefunds, refundCardOnlineOrder, resolveReversedCardRefund } from '@/services/online-ordering/card/refund.service'
+import {
+  efectoDeDevolverUnPedido,
+  listCardRefunds,
+  refundCardOnlineOrder,
+  resolveReversedCardRefund,
+} from '@/services/online-ordering/card/refund.service'
 import { getInboxOrder } from '@/services/online-ordering/inbox.service'
 import { getOnlineMenuSummary, listOnlineMenuProducts } from '@/services/online-ordering/menuAdmin.service'
 import { setOnlineAvailability } from '@/services/online-ordering/menuAvailability.service'
@@ -100,7 +105,9 @@ export const getOnlineOrderHandler = async (req: Request, res: Response, next: N
 export const listCardRefundsHandler = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    return res.json({ success: true, data: await listCardRefunds(venueId, orderId) })
+    // hz:be9ff982:D1: `efecto` es lo que la devolución le haría al pedido; el panel lo enseña y lo manda de regreso al confirmar.
+    const [data, efecto] = await Promise.all([listCardRefunds(venueId, orderId), efectoDeDevolverUnPedido(venueId, orderId)])
+    return res.json({ success: true, data, ...(efecto ? { efecto } : {}) })
   } catch (e) {
     return next(e)
   }
@@ -127,7 +134,7 @@ function cardRefundIdempotencyKey(req: Request): string {
 export const refundCardHandler = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    const { amount, reason, note, expectedLatestRefundId, destino } = req.body
+    const { amount, reason, note, expectedLatestRefundId, destino, efecto } = req.body
     const idempotencyKey = cardRefundIdempotencyKey(req)
     const data = await refundCardOnlineOrder({
       venueId,
@@ -139,6 +146,7 @@ export const refundCardHandler = async (req: Request, res: Response, next: NextF
       note: note ?? null,
       expectedLatestRefundId,
       destino: destino ?? 'CARD',
+      ...(efecto ? { efectoEsperado: { efecto } } : {}),
     })
     return res.json({ success: true, data })
   } catch (e) {

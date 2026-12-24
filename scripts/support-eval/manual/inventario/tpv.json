@@ -2022,13 +2022,27 @@
       "tipo": "accion",
       "nombre": "Ya llegó (Se prepara al llegar)",
       "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:435",
-      "quienLaVe": "En «Pedidos por pagar» (recuadro del inicio «1 se prepara al llegar», core/presentation/screens/RecuadroPorPagar.kt:65), sección «Se prepara al llegar · N» al final (PorPagarScreen.kt:299), con `payments:create` y `orders:update` (features/onlineorders/presentation/PorPagarViewModel.kt:1234; avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:26-27); *Cancelar pedido* con `orders:cancel-unpaid` (:34). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 75bde08909dd0a16247e23dec3f2d3ba6ab399c9 (PR #178 de la TPV, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
+      "quienLaVe": "En «Pedidos por pagar» (recuadro del inicio «1 se prepara al llegar», core/presentation/screens/RecuadroPorPagar.kt:65), sección «Se prepara al llegar · N» arriba de la lista (PorPagarScreen.kt:299), con `payments:create` y `orders:update` (features/onlineorders/presentation/PorPagarViewModel.kt:1234; avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:26-27); *Cancelar pedido* con `orders:cancel-unpaid` (:34). Sólo si el negocio prendió «Recibir pedidos aunque no haya nadie en caja». Las líneas son del commit 75bde08909dd0a16247e23dec3f2d3ba6ab399c9 (PR #178 de la TPV, 5-dic-2026), posterior a la ref de este inventario: su página lleva versionMin. El extractor no la ve: es una acción dentro de una pantalla.",
       "equipos": [
         "PAX",
         "NEXGO"
       ],
       "paginas": [
         "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
+    },
+    {
+      "id": "extra:al-llegar-ya-llego-pagado",
+      "tipo": "accion",
+      "nombre": "Ya llegó de uno ya pagado en línea (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/presentation/PorPagarScreen.kt:479",
+      "quienLaVe": "En «Pedidos por pagar», sección «Se prepara al llegar · N» arriba de la lista (PorPagarScreen.kt:304), en el renglón con «Pagado» (:469); pide sólo `orders:update` (avoqado-server src/routes/tpv/onlineOrders.tpv.routes.ts:68) y no trae *Cancelar pedido*. Las líneas son del commit ec1568491 de la TPV, posterior a la ref de este inventario. Sólo si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja» en el panel, y sólo en la versión que lo traiga (su página lleva versionMin). El extractor no la ve: es una acción dentro de una pantalla.",
+      "equipos": [
+        "PAX",
+        "NEXGO"
+      ],
+      "paginas": [
+        "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"
       ]
     },
     {

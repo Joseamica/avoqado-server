@@ -26,6 +26,7 @@ import { ORDER_LOCK_WAIT_BUDGET, lockExistingOrderForPayment } from '../shared/p
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { abrirCasosDeAnticiposSinAplicar } from './anticiposSinAplicar'
 import { abrirCasosDeAbonosSinAplicar } from './abonosSinAplicar'
+import { abrirCasosDePagadosSinLlegada } from './pagadosSinLlegada'
 import { abrirCasosDeClientesEliminadosConDinero } from './clientesEliminadosConDinero'
 import { baseQueDebeCubrirseSql } from '../shared/pagadaPeroAbierta'
 
@@ -720,6 +721,8 @@ const DETECTORES_DE_FUENTES: Array<[clave: string, nombre: string, abrir: () => 
   ['abonosSinAplicar', 'abonos SPEI sin aplicar', () => abrirCasosDeAbonosSinAplicar()],
   // hz:575c6f3a:D1: dinero, clases o una cuenta por cobrar que llegó a una ficha ya eliminada (clientesEliminadosConDinero.ts).
   ['clientesEliminadosConDinero', 'clientes eliminados con dinero', () => abrirCasosDeClientesEliminadosConDinero()],
+  // hz:be9ff982:D1: el pedido pagado «al llegar» que venció sin llegada y nadie resolvió (su transacción corta, en pagadosSinLlegada.ts).
+  ['pagadosSinLlegada', 'pagados sin llegada', () => abrirCasosDePagadosSinLlegada()],
 ]
 
 const mensaje = (err: unknown) => (err instanceof Error ? err.message : String(err))
