@@ -12,6 +12,7 @@ import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '@/utils/serializableRetry'
 import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { BadRequestError, NotFoundError } from '@/errors/AppError'
+import { regresarPaqueteEnTx } from '@/services/credits/paqueteDelPedido'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { debeMarcarCocina } from '@/services/kds/kitchenDisplayStations'
 import { armarComandasTrasCommit } from '@/services/kds/kitchenTicketAuthoring.service'
@@ -395,6 +396,11 @@ export async function casTransitionInTx(tx: TxConReintento, a: CasArgs): Promise
         camino: `pedidoEnLinea:${a.kind}`,
       })
     : null
+  // hz:a5bfc2b4:D1: la salida pagada en la barra y devuelta completa se cierra sin prepararse: nunca la recibió, su crédito regresa.
+  if (devuelto) {
+    const { venueId, orderId } = a
+    await regresarPaqueteEnTx(tx, { venueId, orderId, folio: row.order.orderNumber, porque: 'se devolvió' })
+  }
   const orderData: Prisma.OrderUncheckedUpdateManyInput = {
     status: rule.order.to,
     ...(a.orderExtra?.(now) ?? {}),

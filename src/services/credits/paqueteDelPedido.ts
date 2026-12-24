@@ -204,15 +204,23 @@ export async function gastarPaqueteEnTx(
 /**
  * Regresa lo que gastó ese pedido y todavía no ha regresado; devuelve cuántas unidades. Con `orderId` encuentra también lo que gastó el pedido
  * guardado del que nació la cuenta. Repetirlo no hace nada: se regresa el NETO, vuelto a leer bajo candado. `porque` termina el motivo del
- * historial: uno ya pagado que no se entregó y se devolvió completo también regresa su crédito.
+ * historial: uno ya pagado que no se entregó y se devolvió completo también regresa su crédito. El folio de una cuenta, si no viene, se lee
+ * sólo cuando hay algo que regresar.
  */
 export async function regresarPaqueteEnTx(
-  tx: Prisma.TransactionClient,
-  i: { venueId: string; folio: string; porque?: 'no se pagó' | 'se devolvió' } & OrigenDelGasto,
+  tx: TxConReintento,
+  i: { venueId: string; porque?: 'no se pagó' | 'se devolvió' } & (
+    | { orderId: string; folio?: string }
+    | { guardadoId: string; folio: string }
+  ),
 ): Promise<number> {
-  const { venueId, folio, porque = 'no se pagó' } = i
-  const origen: Prisma.CreditTransactionWhereInput =
-    'orderId' in i ? { OR: [{ orderId: i.orderId }, { guardado: { orderId: i.orderId } }] } : { guardadoId: i.guardadoId }
+  const { venueId, porque = 'no se pagó' } = i
+  let origen: Prisma.CreditTransactionWhereInput
+  if ('orderId' in i) {
+    // Aparte y no con un `OR` a través de la relación: ése no usa índices y recorría todos los guardados en cada folio que se cancela.
+    const guardado = await tx.onlineOrderGuardado.findUnique({ where: { orderId: i.orderId }, select: { id: true } })
+    origen = guardado ? { OR: [{ orderId: i.orderId }, { guardadoId: guardado.id }] } : { orderId: i.orderId }
+  } else origen = { guardadoId: i.guardadoId }
   const pendientes = () =>
     tx.creditTransaction.groupBy({
       by: ['creditItemBalanceId', 'creditPackPurchaseId', 'orderId', 'guardadoId'],
@@ -228,6 +236,10 @@ export async function regresarPaqueteEnTx(
   // Lo devuelto nunca vuelve a tener créditos (hz:433063d4:D18): ese dinero ya se le regresó.
   const viva = new Set(compras.filter(c => c.status !== CreditPurchaseStatus.REFUNDED).map(c => c.id))
   if (viva.size === 0) return 0
+  const folio =
+    'orderId' in i
+      ? (i.folio ?? (await tx.order.findFirstOrThrow({ where: { id: i.orderId, venueId }, select: { orderNumber: true } })).orderNumber)
+      : i.folio
 
   let regresadas = 0
   const recibieron = new Set<string>()

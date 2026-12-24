@@ -25,6 +25,7 @@ import { OnlineOrderPaymentMode, OnlineOrderStatus, OrderStatus, Prisma, type On
 import AppError, { ConflictError, NotFoundError } from '@/errors/AppError'
 import { assertOperationalVenue } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
 import { assertOrderingPlan } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
+import { regresarPaqueteEnTx } from '@/services/credits/paqueteDelPedido'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import { phonesMatch } from '@/utils/phone'
@@ -442,8 +443,8 @@ const beneficioQueFalto = (error: unknown): BeneficioElegido | null =>
 /**
  * «Cóbralo como venta nueva»: el primero que toma el candado decide y lo que decide queda escrito. Bajo los candados de siempre
  * (`tomarGuardado`), si el guardado ya no espera gana lo que le pasó (`YA_LLEGO`, el desenlace de otro cierre, `CANCELADO`, `VENCIDO`) y
- * no se escribe nada; si sigue vivo se cierra con este desenlace (`CANCELADO`, `cerradoAt`, `desenlaceDeCierre`) y su bitácora, en la
- * misma transacción. Nada aquí lee con el `prisma` global: los nombres de los productos ya vienen leídos.
+ * no se escribe nada; si sigue vivo se cierra con este desenlace (`CANCELADO`, `cerradoAt`, `desenlaceDeCierre`), su bitácora y el crédito
+ * de su paquete, en la misma transacción. Nada aquí lee con el `prisma` global: los nombres de los productos ya vienen leídos.
  */
 async function cerrarSinConvertir(
   p: { venueId: string; guardadoId: string; staffId: string | null; now?: Date; autorizacion?: AutorizacionAtada },
@@ -474,6 +475,7 @@ async function cerrarSinConvertir(
           data: { folio: g.folio, ...escrito, ...pin },
         },
       })
+      await regresarPaqueteEnTx(tx, { venueId: g.venueId, guardadoId: g.id, folio: g.folio })
       return { ...escrito, folio: g.folio }
     },
     { etiqueta: 'cerrarSinConvertir', ...ORDER_LOCK_WAIT_BUDGET },

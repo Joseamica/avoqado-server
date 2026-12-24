@@ -9,7 +9,7 @@ import '../../__helpers__/integration-setup'
 import cuid from 'cuid'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
+import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { redeemItemManually } from '@/services/dashboard/creditPack.dashboard.service'
 import {
   gastarPaqueteEnTx,
@@ -138,7 +138,7 @@ describe('hz:a5bfc2b4:D1 · los créditos de un pedido en línea (base real)', (
       etiqueta: 'itest.gastar',
     })
   const regresar = (origen: OrigenDelGasto, porque?: 'se devolvió') =>
-    prisma.$transaction(tx => regresarPaqueteEnTx(tx, { venueId, folio: 'AB123', porque, ...origen }))
+    withDeadlockRetry(tx => regresarPaqueteEnTx(tx, { venueId, folio: 'AB123', porque, ...origen }), { etiqueta: 'itest' })
   /** Lo que lanzó, con la transacción CONFIRMADA. */
   const queLanza = (origen: OrigenDelGasto, renglones: RenglonPorCubrir[], customerId: string | null = ana) =>
     withDeadlockRetry(
@@ -508,7 +508,7 @@ describe('hz:a5bfc2b4:D1 · los créditos de un pedido en línea (base real)', (
       await gastar({ orderId }, [r(shake, 1)])
       const regresos = await enFila(
         async tx => {
-          await regresarPaqueteEnTx(tx, { venueId, folio: 'AB123', orderId })
+          await regresarPaqueteEnTx(tx as TxConReintento, { venueId, folio: 'AB123', orderId })
           await tx.creditItemBalance.update({ where: { id: balanceId }, data: { remainingQuantity: { decrement: 1 } } })
           await tx.creditPackPurchase.update({ where: { id: purchaseId }, data: { status: 'EXHAUSTED' } })
         },

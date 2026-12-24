@@ -1,6 +1,7 @@
 import type { CronJob } from 'cron'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
+import { regresarDeGuardadosMuertos } from '../services/online-ordering/alLlegar/creditosDeGuardadosMuertos'
 import { cerrarCobrosFallidos, marcarSinLlegada } from '../services/online-ordering/alLlegar/sinLlegada'
 import { announceCancelledElsewhere, cerrarCanceladasReleyendo } from '../services/online-ordering/cancelledOrderSync'
 import { EXPIRY_BATCH_SIZE } from '../services/online-ordering/constants'
@@ -57,6 +58,8 @@ interface OnlineOrderAcceptanceExpiryDependencies {
   cerrarCobrosFallidos: (readEntry: ReadCandidates) => Promise<number>
   /** Shake al salir (hz:a5bfc2b4:D1): lo pedido para la salida de una clase, con la clase de hoy; el único que lo vence. */
   ajustarSalidas: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
+  /** Créditos en el carrito (hz:a5bfc2b4:D1): el crédito que gastó un pedido guardado que ya no será cuenta (el vencido no lo escribe nadie). */
+  regresarDeGuardadosMuertos: (reloj: Reloj, readEntry: ReadCandidates) => Promise<number>
   /** R1/R49/R50: lo vencido sin un peso con la cuenta abierta (folios y «Mi equipo»). */
   leerVencidos: LeerVencidos
   /** R44/R49/R50: los folios cuyo abono se devolvió completo (neto 0 filtrado en SQL), para su pasada aparte. */
@@ -98,6 +101,7 @@ const defaults: OnlineOrderAcceptanceExpiryDependencies = {
   marcarSinLlegada: (reloj, readEntry) => marcarSinLlegada({}, reloj, readEntry),
   cerrarCobrosFallidos: readEntry => cerrarCobrosFallidos({}, readEntry),
   ajustarSalidas,
+  regresarDeGuardadosMuertos,
   soltarSalidas,
   leerVencidos: leerPedidosVencidos,
   leerAbonosDevueltos: leerFoliosConAbonoDevuelto,
@@ -215,6 +219,16 @@ export class OnlineOrderAcceptanceExpiryJob {
         await this.dependencies.ajustarSalidas(reloj, this.readEntry('online-order-acceptance-expiry.ajustarSalidas'))
       } catch (error) {
         logger.error('Online-order expiry: no se pudieron poner al día los pedidos de salida (la pasada sigue)', { error })
+      }
+      try {
+        await this.dependencies.regresarDeGuardadosMuertos(
+          reloj,
+          this.readEntry('online-order-acceptance-expiry.regresarDeGuardadosMuertos'),
+        )
+      } catch (error) {
+        logger.error('Online-order expiry: no se pudieron regresar los créditos de los pedidos guardados que murieron (la pasada sigue)', {
+          error,
+        })
       }
 
       let scanned = 0

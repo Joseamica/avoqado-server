@@ -100,7 +100,8 @@ describe('hz:a5bfc2b4:D1 · «¿Es otro?» y sus pedidos en línea (integración
     await prisma.creditTransaction.updateMany({ where: { ...origen, type: 'REDEEM' }, data: { createdAt: cuando } })
     return prisma.creditTransaction.findMany({ where: { ...origen, type: 'REDEEM' }, orderBy: { id: 'asc' } })
   }
-  const regresar = (origen: OrigenDelGasto) => prisma.$transaction(tx => regresarPaqueteEnTx(tx, { venueId, folio: 'AB123', ...origen }))
+  const regresar = (origen: OrigenDelGasto) =>
+    withDeadlockRetry(tx => regresarPaqueteEnTx(tx, { venueId, folio: 'AB123', ...origen }), { etiqueta: 'itest' })
 
   /** Su cita de masaje de HOY a las 9, pagada con ese saldo. */
   async function reservaDeHoy(balanceId: string) {

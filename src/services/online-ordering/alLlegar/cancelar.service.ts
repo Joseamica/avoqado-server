@@ -10,9 +10,10 @@
  */
 import type { OnlineOrderGuardado, Prisma } from '@prisma/client'
 import { NotFoundError } from '@/errors/AppError'
+import { regresarPaqueteEnTx } from '@/services/credits/paqueteDelPedido'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
 import prisma from '@/utils/prismaClient'
-import { withDeadlockRetry } from '@/utils/serializableRetry'
+import { type TxConReintento, withDeadlockRetry } from '@/utils/serializableRetry'
 import { exigirPinDeOperacionEnTx, pinGastadoEnSuLlave, type AutorizacionAtada } from '@/services/mobile/permission-override.mobile.service'
 import { getTrackingByToken, type PublicTracking } from '../order.service'
 import { estadoDeHoy, plazosDeSalida, salidaALaVista, valeHastaDeHoy, type SalidaALaVista } from '../salida/proyeccion'
@@ -31,9 +32,9 @@ export interface CancelarGuardadoResultado {
 
 const noEncontrado = () => new NotFoundError('Pedido guardado no encontrado', 'GUARDADO_NOT_FOUND')
 
-/** Cancela un guardado vivo, YA tomado por quien llama (`tomarGuardado`), con su bitácora en la misma transacción. */
+/** Cancela un guardado vivo, YA tomado por quien llama (`tomarGuardado`), con su bitácora y el crédito de su paquete en la misma transacción. */
 export async function cancelarTomadoEnTx(
-  tx: Prisma.TransactionClient,
+  tx: TxConReintento,
   g: OnlineOrderGuardado,
   c: {
     status: 'CANCELADO' | 'CANCELADO_POR_CLIENTA'
@@ -54,6 +55,7 @@ export async function cancelarTomadoEnTx(
       data: { folio: g.folio, ...c.data },
     },
   })
+  await regresarPaqueteEnTx(tx, { venueId: g.venueId, guardadoId: g.id, folio: g.folio })
 }
 
 export async function cancelarGuardado(p: {
