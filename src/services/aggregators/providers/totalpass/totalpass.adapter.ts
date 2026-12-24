@@ -125,7 +125,7 @@ export const totalPassAdapter: PassAdapter = {
     }
   },
 
-  // Los webhooks se quedan: una conexión REVOKED ya ignora los avisos, y reconectar reutiliza la misma URL.
+  // Los webhooks se quedan: apuntan a la URL vieja, que al desconectar deja de ser de alguien (404); reconectar suscribe la nueva.
   teardown: ctx => setSlotConfirmation(ctx, false),
 
   async publishSession(ctx, p, prev) {

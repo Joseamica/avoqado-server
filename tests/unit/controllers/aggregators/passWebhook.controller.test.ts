@@ -99,6 +99,25 @@ describe('handlePassWebhook', () => {
     expect(r.status).toHaveBeenCalledWith(200)
     expect(prismaMock.aggregatorInboundEvent.create).not.toHaveBeenCalled()
   })
+  it('desconectada (REVOKED sin llave) ⇒ 200 sin guardar', async () => {
+    prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce({ ...conn, status: 'REVOKED', credentialCiphertext: null } as any)
+    const r = res()
+    await handlePassWebhook({ params: { provider: 'totalpass', token: 'tok-ok', kind: 'booking' }, body: Buffer.from('{}') } as any, r)
+    expect(r.status).toHaveBeenCalledWith(200)
+    expect(prismaMock.aggregatorInboundEvent.create).not.toHaveBeenCalled()
+  })
+  it('🔴 el proveedor rechazó la llave (REVOKED con llave) ⇒ se guarda y se procesa: no se pierde', async () => {
+    prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce({
+      ...conn,
+      status: 'REVOKED',
+      credentialCiphertext: Buffer.from('x'),
+    } as any)
+    prismaMock.aggregatorInboundEvent.create.mockResolvedValueOnce({ id: 'e1' } as any)
+    const r = res()
+    await handlePassWebhook({ params: { provider: 'totalpass', token: 'tok-ok', kind: 'booking' }, body: Buffer.from('{"a":1}') } as any, r)
+    expect(r.status).toHaveBeenCalledWith(200)
+    expect(processInboundEvent).toHaveBeenCalledWith('e1')
+  })
   // nuevo — fix ronda 1: sin bytes crudos no se guarda un `{}` con 200
   it('cuerpo que no es Buffer (otro Content-Type o sin cuerpo) ⇒ 415 sin guardar', async () => {
     prismaMock.aggregatorConnection.findUnique.mockResolvedValueOnce(conn as any)

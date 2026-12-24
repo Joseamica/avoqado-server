@@ -170,7 +170,11 @@ describe('connectTotalPass', () => {
       'https://api.test.avoqado.io/api/v1/webhooks/aggregators/totalpass/tokNuevo/booking',
     )
     // revisión final — F2: sólo activa la conexión que sigue PENDING (nadie la desconectó a la mitad)
-    expect(prismaMock.aggregatorConnection.updateMany.mock.calls[0][0].where).toEqual({ id: 'c1', status: 'PENDING' })
+    expect(prismaMock.aggregatorConnection.updateMany.mock.calls[0][0].where).toEqual({
+      id: 'c1',
+      status: 'PENDING',
+      webhookToken: 'tokNuevo', // si la desconectaron a la mitad, la URL que se suscribió ya no es la suya
+    })
     expect(prismaMock.aggregatorConnection.updateMany.mock.calls[0][0].data).toMatchObject({
       status: 'ACTIVE',
       externalPlaceName: 'Estudio Prueba',
@@ -291,7 +295,7 @@ describe('connectTotalPass', () => {
       expect((a.setup as jest.Mock).mock.calls[0][0]).toMatchObject({ id: 'c1', credential: 'llave-nueva-0000' })
       expect((a.setup as jest.Mock).mock.calls[0][1].booking).toMatch(/\/totalpass\/tokViejo\/booking$/)
       const promote = prismaMock.aggregatorConnection.updateMany.mock.calls[0][0]
-      expect(promote.where).toEqual({ id: 'c1', status: 'ACTIVE', externalPlaceId: 'place-1' })
+      expect(promote.where).toEqual({ id: 'c1', status: 'ACTIVE', externalPlaceId: 'place-1', webhookToken: 'tokViejo' })
       expect(promote.data).toMatchObject({
         externalPlaceName: 'Estudio Prueba',
         lastError: null,
@@ -853,7 +857,13 @@ describe('disconnectPassProvider', () => {
     config: {},
     ...over,
   })
-  const REVOKE = { status: 'REVOKED', credentialCiphertext: null, externalPlaceId: null, lastError: null }
+  const REVOKE = {
+    status: 'REVOKED',
+    credentialCiphertext: null,
+    externalPlaceId: null,
+    webhookToken: expect.stringMatching(/^[\w-]{40,}$/), // URL nueva: la de la sucursal que se fue deja de servir
+    lastError: null,
+  }
   const CLEAN = { status: 'REVOKED', credentialCiphertext: null, externalPlaceId: null }
   const activeConnection = (over: Record<string, unknown> = {}) => {
     const c = row(over)

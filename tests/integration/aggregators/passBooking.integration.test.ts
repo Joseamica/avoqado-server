@@ -13,6 +13,7 @@ import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { cancelPassBookingsOfReplacedOccurrence, ingestBookingRequested } from '@/services/aggregators/core/bookingIngestion.service'
+import { processInboundEvent } from '@/services/aggregators/core/eventProcessor.service'
 import { claimPassOutbox } from '@/services/aggregators/core/outbox.service'
 import { expireVisits, ingestCheckin, requeueCheckedInVisits } from '@/services/aggregators/core/visit.service'
 import { listPassVisits } from '@/services/aggregators/passVisits.service'
@@ -303,5 +304,43 @@ describe('Conector de pases — reserva de un socio (integration, real DB)', () 
     expect(cancelled[0].cancelledBy).toBe('SYSTEM')
     // Volver a correrlo no cancela nada más (idempotente).
     await expect(cancelPassBookingsOfReplacedOccurrence(conn(), roomySessionId, replacedAt, new Date())).resolves.toBe(0)
+  })
+
+  // hz:a9278bba:D13 — el estudio cambió su llave: contestar da 401, la conexión queda REVOKED y TotalPass niega la reserva sola.
+  it('reserva aceptada → llave rechazada → llega el `denied` ⇒ el lugar se libera', async () => {
+    const slot = `slot-401-${RUN}`
+    const aviso = async (status: string) => {
+      const ev = await prisma.aggregatorInboundEvent.create({
+        data: {
+          provider: 'TOTALPASS',
+          connectionId: connId,
+          venueId: venueId!,
+          kind: 'BOOKING',
+          dedupKey: `${slot}-${status}`,
+          payload: {
+            user: { name: 'Socia', email: null, phone: null, code: `U401${RUN}` },
+            slot: { id: slot, date: '2030-01-01T10:00:00.000Z', seat: null, status },
+            event: { id: `occ-roomy-${RUN}`, title: 'Yoga' },
+            place: { name: 'Estudio', place: 'llave-nueva-que-no-conocemos' },
+          },
+        },
+      })
+      await processInboundEvent(ev.id)
+      return prisma.aggregatorInboundEvent.findUniqueOrThrow({ where: { id: ev.id } })
+    }
+    expect((await aviso('active')).status).toBe('PROCESSED')
+    const booking = await prisma.aggregatorBooking.findFirstOrThrow({ where: { externalBookingId: slot }, include: { reservation: true } })
+    expect(booking.reservation?.status).toBe('CONFIRMED')
+    await prisma.aggregatorConnection.update({
+      where: { id: connId },
+      data: { status: 'REVOKED', credentialCiphertext: Buffer.from('llave-vieja') },
+    })
+    try {
+      expect((await aviso('denied')).status).toBe('PROCESSED')
+      const r = await prisma.reservation.findUniqueOrThrow({ where: { id: booking.reservationId! } })
+      expect(r.status).toBe('CANCELLED')
+    } finally {
+      await prisma.aggregatorConnection.update({ where: { id: connId }, data: { status: 'ACTIVE', credentialCiphertext: null } })
+    }
   })
 })

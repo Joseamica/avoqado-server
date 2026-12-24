@@ -331,13 +331,17 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
       lastError: null,
     }
     // Con candado de estado: un desconectar mientras corría `setup` la dejó REVOKED sin llave ni sucursal, y revivirla
-    // como ACTIVE (o ponerle la llave nueva) mentiría («Conectado») y dejaría la bandeja fallando con un 401 que no pasó.
+    // como ACTIVE (o ponerle la llave nueva) mentiría («Conectado») y dejaría la bandeja fallando con un 401 que no pasó. Y con el
+    // token: si además ya la volvieron a conectar, la URL que se suscribió aquí es la vieja y no puede ser la que quede activa.
     const { count } = refresh
       ? await tx.aggregatorConnection.updateMany({
-          where: { id: conn.id, status: 'ACTIVE', externalPlaceId: placeId },
+          where: { id: conn.id, status: 'ACTIVE', externalPlaceId: placeId, webhookToken: conn.webhookToken },
           data: { ...data, credentialCiphertext: encryptCredential(key) },
         })
-      : await tx.aggregatorConnection.updateMany({ where: { id: conn.id, status: 'PENDING' }, data: { ...data, status: 'ACTIVE' } })
+      : await tx.aggregatorConnection.updateMany({
+          where: { id: conn.id, status: 'PENDING', webhookToken: conn.webhookToken },
+          data: { ...data, status: 'ACTIVE' },
+        })
     if (count === 0) return false
     // Reconectar: lo que ya estaba ligado se vuelve a publicar con la credencial nueva.
     const links = await tx.aggregatorProductLink.findMany({
@@ -610,10 +614,12 @@ export async function disconnectPassProvider(
   }
   // La llamada al proveedor tarda segundos: sólo se revoca la conexión que se leyó, en el mismo estado y con la MISMA llave (la
   // que se usó allá). `false` = otra petición la cambió mientras tanto.
+  // La URL identifica a la sucursal, y TotalPass sigue mandando a la vieja lo suyo: al desconectar se estrena otra. Así, si después
+  // se conecta otra sucursal, los avisos de la anterior dan 404 en vez de entrar como suyos.
   const revokeTx = async (tx: Prisma.TransactionClient): Promise<boolean> => {
     const { count } = await tx.aggregatorConnection.updateMany({
       where: { id: row.id, status: row.status, credentialCiphertext: row.credentialCiphertext },
-      data: { status: 'REVOKED', credentialCiphertext: null, externalPlaceId: null, lastError: null },
+      data: { status: 'REVOKED', credentialCiphertext: null, externalPlaceId: null, webhookToken: newWebhookToken(), lastError: null },
     })
     return count > 0
   }
