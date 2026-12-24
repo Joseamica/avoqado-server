@@ -26,6 +26,8 @@ interface NotificationPayload {
   title: string
   message: string
   actionUrl?: string
+  /** El botón del correo, si lleva a otro lado que la campana. No se guarda: puede ser una liga privada (hz:7ec64f51:D4). */
+  emailActionUrl?: string
   actionLabel?: string
   entityType?: string
   entityId?: string
@@ -130,6 +132,7 @@ export async function entregarNotificacion(
     include: { recipient: { select: { id: true; email: true; phone: true; firstName: true; lastName: true } } }
   }>,
   channels: NotificationChannel[],
+  emailActionUrl?: string,
 ) {
   const results = {
     inApp: false,
@@ -170,7 +173,7 @@ export async function entregarNotificacion(
 
         case NotificationChannel.EMAIL:
           // TODO: Integrate with email service (SendGrid, AWS SES, etc.)
-          results.email = await sendEmailNotification(notification)
+          results.email = await sendEmailNotification(notification, emailActionUrl)
           break
 
         case NotificationChannel.SMS:
@@ -267,7 +270,7 @@ export async function sendNotification(payload: NotificationPayload): Promise<an
       },
     })
 
-    const results = await entregarNotificacion(notification, channels)
+    const results = await entregarNotificacion(notification, channels, payload.emailActionUrl)
 
     return { notification, results }
   } catch (error) {
@@ -284,7 +287,7 @@ function ligaCompleta(actionUrl?: string | null): string | undefined {
 /**
  * Send email notification via Resend
  */
-async function sendEmailNotification(notification: any): Promise<boolean> {
+async function sendEmailNotification(notification: any, actionUrl: string | null = notification.actionUrl): Promise<boolean> {
   try {
     // Generic notification email (send to recipient)
     if (!notification.recipient?.email) {
@@ -299,7 +302,7 @@ async function sendEmailNotification(notification: any): Promise<boolean> {
       notification.title,
       notification.title,
       notification.message,
-      ligaCompleta(notification.actionUrl),
+      ligaCompleta(actionUrl),
       notification.actionLabel,
     )
   } catch (error) {

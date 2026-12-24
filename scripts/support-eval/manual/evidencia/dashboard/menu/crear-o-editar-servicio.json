@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd",
-  "version": "develop (sin publicar; hz:cf6cbc51:D5)",
+  "sourceRef": "fd55a4833b8b8d24cd3fff687cb60ae0088d74f9",
+  "version": "develop (sin publicar; hz:99e19f75:D2)",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1183,
+      "linea": 1193,
       "cita": "title: term('menu'),"
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 363,
+      "linea": 364,
       "cita": "{ title: t('menu:menumaker.nav.services'), url: 'menumaker/services', permission: 'menu:read' },"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/menu.json",
-      "linea": 855,
+      "linea": 863,
       "cita": "\"new\": \"Crear servicio\","
     },
     {
@@ -55,7 +55,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/menu.json",
-      "linea": 872,
+      "linea": 881,
       "cita": "\"serviceTitle\": \"Servicio con cita\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/menu.json",
-      "linea": 874,
+      "linea": 883,
       "cita": "\"classTitle\": \"Clase / Taller\","
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 880,
+      "linea": 889,
       "cita": "\"nameLabel\": \"Nombre\","
     },
     {
@@ -97,32 +97,56 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 886,
+      "linea": 895,
       "cita": "\"priceLabel\": \"Precio\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 659,
+      "linea": 661,
       "cita": "<Label>{t('services.form.categoryLabel')} *</Label>"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 897,
+      "linea": 908,
       "cita": "\"categoryLabel\": \"Categoría\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 687,
+      "linea": 689,
       "cita": "createNewLabel={term => `${term} (${t('services.form.createCategory', { defaultValue: 'Crear categoría' })})`}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/menu.json",
-      "linea": 908,
+      "linea": 919,
       "cita": "\"createCategory\": \"Crear categoría\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
+      "linea": 389,
+      "cita": "<p className=\"text-xs text-muted-foreground\">{t('services.form.priceHelp')}</p>"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 897,
+      "cita": "\"priceHelp\": \"Pon 0 si es gratis.\","
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Menu/Services/Services.tsx",
+      "linea": 334,
+      "cita": "cell: ({ cell }) => <span>{Number(cell.getValue()) === 0 ? t('services.free') : Currency(cell.getValue() as number)}</span>,"
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/menu.json",
+      "linea": 877,
+      "cita": "\"free\": \"Gratis\","
     },
     {
       "paso": 4,
@@ -133,7 +157,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/common.json",
-      "linea": 112,
+      "linea": 116,
       "cita": "\"create\": \"Crear\","
     },
     {
@@ -145,7 +169,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/menu.json",
-      "linea": 918,
+      "linea": 929,
       "cita": "\"created\": \"Servicio creado\","
     },
     {
@@ -163,13 +187,13 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/common.json",
-      "linea": 11,
+      "linea": 14,
       "cita": "\"edit\": \"Editar\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/common.json",
-      "linea": 45,
+      "linea": 48,
       "cita": "\"save\": \"Guardar\","
     },
     {
@@ -181,7 +205,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/menu.json",
-      "linea": 924,
+      "linea": 935,
       "cita": "\"saved\": \"Cambios guardados\","
     }
   ],
@@ -189,7 +213,7 @@
     {
       "permiso": "menu:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 212
+      "linea": 214
     },
     {
       "permiso": "menu:create",
@@ -248,7 +272,7 @@
     {
       "ruta": "Antes: la opción sale cuando lo escrito no coincide con una categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 681
+      "linea": 683
     },
     {
       "ruta": "Problema: regla del nombre",
@@ -261,24 +285,24 @@
       "linea": 138
     },
     {
-      "ruta": "Problema: regla del precio",
+      "ruta": "Problema: regla del precio (hz:99e19f75:D2: 0 vale)",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 383
+      "linea": 384
     },
     {
-      "ruta": "Problema: texto del precio",
+      "ruta": "Problema: texto del precio vacío",
       "archivo": "src/locales/es/menu.json",
-      "linea": 572
+      "linea": 578
     },
     {
       "ruta": "Problema: regla de la categoría",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 663
+      "linea": 665
     },
     {
       "ruta": "Problema: texto de la categoría",
       "archivo": "src/locales/es/menu.json",
-      "linea": 601
+      "linea": 609
     },
     {
       "ruta": "Problema: el error de crear no trae la razón",
@@ -288,17 +312,17 @@
     {
       "ruta": "Problema: texto del error",
       "archivo": "src/locales/es/menu.json",
-      "linea": 925
+      "linea": 936
     },
     {
       "ruta": "T11-10: el panel reintenta sola una petición tras un error de red sólo si se puede repetir sin duplicar (D6); crear no se repite solo",
       "archivo": "src/api.ts",
-      "linea": 189
+      "linea": 191
     },
     {
       "ruta": "T11-10: el reintento",
       "archivo": "src/api.ts",
-      "linea": 191
+      "linea": 193
     },
     {
       "ruta": "T11-10: el error al crear o guardar",
@@ -313,17 +337,17 @@
     {
       "ruta": "D5: el ajuste en la ficha del servicio",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 595
+      "linea": 597
     },
     {
       "ruta": "D5: texto del ajuste",
       "archivo": "src/locales/es/menu.json",
-      "linea": 630
+      "linea": 638
     },
     {
       "ruta": "D5: al apagarlo, aviso de paquetes que dejan de venderse",
       "archivo": "src/pages/Menu/Services/ServiceFormDialog.tsx",
-      "linea": 597
+      "linea": 599
     },
     {
       "ruta": "D5: nombra los paquetes activos que la incluyen",
@@ -333,12 +357,12 @@
     {
       "ruta": "D5: texto del aviso, singular",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 286
+      "linea": 318
     },
     {
       "ruta": "D5: texto del aviso, plural",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 287
+      "linea": 319
     },
     {
       "ruta": "D5: el aviso sólo sale con permiso para ver paquetes",
@@ -368,12 +392,12 @@
     {
       "ruta": "hz:cf6cbc51:D5: texto «…ya no servirá para Yin mientras esto siga apagado.»",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 288
+      "linea": 320
     },
     {
       "ruta": "hz:cf6cbc51:D5: ese texto, con varios paquetes",
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 289
+      "linea": 321
     },
     {
       "ruta": "hz:cf6cbc51:D5: ese paquete se sigue vendiendo: le basta una por renglón",
@@ -394,6 +418,16 @@
       "ruta": "hz:cf6cbc51:D5: lo ya reservado se respeta: guardar la ficha no toca reservaciones",
       "archivo": "avoqado-server/src/services/dashboard/product.dashboard.service.ts",
       "linea": 912
+    },
+    {
+      "ruta": "hz:99e19f75:D2: texto del precio negativo",
+      "archivo": "src/locales/es/menu.json",
+      "linea": 898
+    },
+    {
+      "ruta": "hz:99e19f75:D2: si todo es gratis, la llegada no abre cuenta",
+      "archivo": "avoqado-server/src/services/reservation/createOrderFromReservation.ts",
+      "linea": 433
     }
   ],
   "aparato": {

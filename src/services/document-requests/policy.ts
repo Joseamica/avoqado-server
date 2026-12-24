@@ -70,6 +70,37 @@ export function getRequirements(provider: string, entityType: string) {
   }
   return rows
 }
+// El PDF sin lo que va dentro de cada «stream … endstream»: ahí hay fotos comprimidas y cualquier nombre sale por azar.
+// Un solo recorrido, en tiempo lineal: la ruta es pública. Sólo cuenta el stream de la norma (ISO 32000-1, 7.3.8.1): tras el «>>» de su
+// diccionario y con salto de línea (algunos escáneres escriben espacio + salto o CR solo, y los lectores los abren). En un comentario o
+// en un texto entre paréntesis no cuenta, y sin «endstream» no se quita nada.
+function withoutStreamContent(pdf: string) {
+  const streamStart = />>[ \t\f\r\n]*stream[ \t]*(?:\r\n?|\n)/y
+  let kept = ''
+  let from = 0
+  let depth = 0
+  for (let i = 0; i < pdf.length; i++) {
+    const c = pdf[i]
+    if (c === '(') depth++
+    else if (depth) {
+      if (c === '\\') i++
+      else if (c === ')') depth--
+    } else if (c === '%') {
+      while (i < pdf.length && pdf[i] !== '\n' && pdf[i] !== '\r') i++
+    } else if (c === '>') {
+      streamStart.lastIndex = i
+      if (!streamStart.test(pdf)) continue
+      const end = pdf.indexOf('endstream', streamStart.lastIndex)
+      if (end === -1) break
+      const outside = pdf.slice(from, streamStart.lastIndex)
+      // Un stream de objetos sin comprimir trae partes legibles del PDF: ése sí se revisa.
+      kept += outside.includes('/ObjStm') && !outside.includes('/Filter') ? pdf.slice(from, end) : outside
+      from = end
+      i = end + 'endstream'.length - 1
+    }
+  }
+  return kept + pdf.slice(from)
+}
 export function validateFile(file: { originalname: string; mimetype: string; buffer: Buffer; size: number }) {
   if (!file.size || file.size > LIMITS.maxFileBytes || file.size !== file.buffer.length)
     throw new BadRequestError('Archivo vacío o mayor de 8 MiB')
@@ -87,7 +118,7 @@ export function validateFile(file: { originalname: string; mimetype: string; buf
   )
     throw new BadRequestError('Sólo se aceptan archivos PDF, JPEG y PNG válidos')
   if (pdf) {
-    const content = b.toString('latin1').replace(/#([a-f0-9]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    const content = withoutStreamContent(b.toString('latin1')).replace(/#([a-f0-9]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
     // shortcut: detects visible active names; compressed malicious payloads need a dedicated scanner.
     if (!/%%EOF\s*$/.test(content) || /\/(JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|Filespec|RichMedia|XFA|Encrypt)\b/i.test(content))
       throw new BadRequestError('Este PDF tiene contenido activo, adjuntos o una estructura no admitida; exporta un PDF simple')

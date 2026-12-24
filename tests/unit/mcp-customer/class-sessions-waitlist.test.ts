@@ -4,6 +4,7 @@
  *
  *   - list_class_sessions  — upcoming classes with capacity / enrolled / available
  *   - class_session_detail — the attendee roster of one session
+ *   - class_attendance_report — enrolled vs arrived per class (hz:99e19f75:D4)
  *   - list_waitlist        — the live queue (waiting + notified)
  *
  * All three are reads gated by the PRO RESERVATIONS feature (same gate as every other
@@ -16,9 +17,14 @@ const mockGetClassSession = jest.fn()
 const mockGetWaitlist = jest.fn()
 const mockPlanGate = jest.fn()
 const mockSessionFindMany = jest.fn()
+const mockAsistencia = jest.fn()
+const mockPermiso = jest.fn()
 
 jest.mock('@/services/dashboard/classSession.dashboard.service', () => ({
   getClassSession: (...a: unknown[]) => mockGetClassSession(...(a as [])),
+}))
+jest.mock('@/services/dashboard/asistenciaAClases.service', () => ({
+  leerAsistenciaAClases: (...a: unknown[]) => mockAsistencia(...(a as [])),
 }))
 jest.mock('@/services/dashboard/reservationWaitlist.service', () => ({
   getWaitlist: (...a: unknown[]) => mockGetWaitlist(...(a as [])),
@@ -45,12 +51,15 @@ jest.mock('@/mcp/guard', () => ({
       if (v && v !== 'v1') throw new Error('ScopeError: venue out of scope')
       return { venueId: { in: ['v1'] } }
     },
-    requirePermission: jest.fn(),
+    requirePermission: (...a: unknown[]) => mockPermiso(...(a as [])),
   }),
 }))
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
-  default: { classSession: { findMany: (...a: unknown[]) => mockSessionFindMany(...(a as [])) } },
+  default: {
+    classSession: { findMany: (...a: unknown[]) => mockSessionFindMany(...(a as [])) },
+    venue: { findUniqueOrThrow: async () => ({ timezone: 'America/Mexico_City' }) },
+  },
 }))
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
@@ -146,7 +155,15 @@ describe('class_session_detail (read, PRO-gated)', () => {
     expect(out.session).toMatchObject({ sessionId: 'cs1', enrolled: 3, available: 7, instructor: 'Ana Ruiz' })
     expect(out.attendees).toEqual([
       { name: 'Luis', phone: '555', partySize: 2, status: 'CONFIRMED', confirmationCode: 'RES-AAA', checkInMethod: null, pass: null },
-      { name: 'Mar Lopez', phone: '999', partySize: 1, status: 'CHECKED_IN', confirmationCode: 'RES-BBB', checkInMethod: 'KIOSK_CODE', pass: null },
+      {
+        name: 'Mar Lopez',
+        phone: '999',
+        partySize: 1,
+        status: 'CHECKED_IN',
+        confirmationCode: 'RES-BBB',
+        checkInMethod: 'KIOSK_CODE',
+        pass: null,
+      },
     ])
   })
 
@@ -195,6 +212,42 @@ describe('class_session_detail (read, PRO-gated)', () => {
     mockGetClassSession.mockRejectedValueOnce(new Error('Sesión no encontrada'))
     const out = parse(await call('class_session_detail', { venueId: 'v1', sessionId: 'nope' }))
     expect(out.found).toBe(false)
+  })
+})
+
+describe('class_attendance_report (read, PRO-gated)', () => {
+  const resumen = { clases: 1, canceladas: 0, cupo: 10, inscritos: 6, llegaron: 3, noLlegaron: 1, sinMarcar: 2 }
+  const lectura = {
+    from: new Date('2026-12-01T10:00:00Z'),
+    to: new Date('2026-12-08T09:59:59.999Z'),
+    conClases: true,
+    clases: [{ id: 'yoga', name: 'Yoga' }],
+    instructores: [],
+    resumen,
+    rows: [{ id: 'cs1', empieza: new Date('2026-12-02T15:00:00Z'), clase: 'Yoga', instructor: null, cancelada: false, llegaron: 3 }],
+    pagination: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
+  }
+
+  it('dice la misma lectura que el DASHBOARD, con horas del negocio y día de negocio', async () => {
+    mockAsistencia.mockResolvedValueOnce(lectura)
+    const out = parse(await call('class_attendance_report', { venueId: 'v1', from: '2026-12-01', to: '2026-12-07', staffId: 'luz' }))
+    expect(mockAsistencia).toHaveBeenCalledWith('v1', { from: '2026-12-01', to: '2026-12-07', staffId: 'luz', diaDeNegocio: true })
+    expect(mockPermiso).toHaveBeenCalledWith('reports:read', 'v1')
+    expect(out).toMatchObject({
+      ok: true,
+      periodo: { from: '2026-12-01 04:00', to: '2026-12-08 03:59' },
+      resumen,
+      rows: [{ id: 'cs1', empieza: '2026-12-02 09:00', llegaron: 3 }],
+      pagination: { total: 1 },
+    })
+  })
+
+  it('sin el plan no lee nada, y sin clases lo dice', async () => {
+    mockPlanGate.mockResolvedValueOnce('Las reservaciones requieren el plan PRO')
+    expect(parse(await call('class_attendance_report', { venueId: 'v1' })).planRequired).toBe(true)
+    expect(mockAsistencia).not.toHaveBeenCalled()
+    mockAsistencia.mockResolvedValueOnce({ ...lectura, conClases: false })
+    expect(parse(await call('class_attendance_report', { venueId: 'v1' })).mensaje).toContain('todavía no ha tenido clases')
   })
 })
 
