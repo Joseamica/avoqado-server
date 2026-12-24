@@ -8,6 +8,7 @@
  * Tests: the PRO gate fires, the read returns the config, the write only forwards the
  * fields the operator set (undefined omitted, null kept), confirm-gating, and the audit.
  */
+import { z } from 'zod'
 import { registerReservationTools } from '../../../src/mcp/tools/reservations'
 import type { McpScope } from '../../../src/mcp/scope'
 
@@ -65,6 +66,8 @@ declare global {
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
+/** Lo que cada herramienta acepta, como lo recibe el asistente. */
+const entradas = new Map<string, z.ZodTypeAny>()
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
 const fakeConfig = {
@@ -75,7 +78,15 @@ const fakeConfig = {
 }
 
 beforeAll(() => {
-  registerReservationTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
+  registerReservationTools(
+    {
+      tool: (...a: unknown[]) => {
+        handlers.set(a[0] as string, a[a.length - 1] as never)
+        entradas.set(a[0] as string, z.object(a[2] as z.ZodRawShape))
+      },
+    } as never,
+    scope,
+  )
 })
 beforeEach(() => {
   jest.clearAllMocks()
@@ -219,6 +230,14 @@ describe('configure_reservations (write)', () => {
     expect(out.ok).toBe(false)
     expect(out.requiresConfirmation).toBeUndefined()
     expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  // hz:0adff0ce:D2: 'optional' prometía que la clienta elige y la página de reservas lo trata como «paga en el local».
+  it.each(['appointmentUpfrontDefault', 'classUpfrontDefault'])('no ofrece «optional» en %s', campo => {
+    const acepta = (valor: string) => entradas.get('configure_reservations')!.safeParse({ venueId: 'v1', [campo]: valor }).success
+    expect(acepta('optional')).toBe(false)
+    expect(acepta('at_venue')).toBe(true)
+    expect(acepta('required')).toBe(true)
   })
 
   it('D18: a venue with no row and no rail can save while resending the class default it already runs on', async () => {

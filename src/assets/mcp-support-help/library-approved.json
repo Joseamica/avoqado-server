@@ -159,7 +159,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "04ddcdb3308ad6d24f62b6c4027c288e5c714df559c8bab932e113528cc70525",
+      "sha256": "cd3d5ddfa9c3bd7c997e802adbb3a84a79d24836d2ddc378f0d2bc50a3e509b3",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -1420,6 +1420,14 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/lista-de-una-clase": {
+      "sha256": "84072814ee5d3674f9bc0f46f0e9b492e84eed32e2b27bc161c91f4f09dec4b5",
+      "requiredPermissions": [
+        "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
       "sha256": "4f065ca400e3030efa495d18bf8220adeba90a3a59bbc147010ac199ff41d3d4",
       "requiredPermissions": [
@@ -1974,7 +1982,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e52644fefef1edd29c6ec8ba69ba5141442c0c049286be6d611016abf54828e1",
+      "sha256": "92c8f034134043e60d5d682c91021538f35f835938f63dc2bab7bc3e37676ee0",
       "requiredPermissions": [
         "discounts:apply"
       ]

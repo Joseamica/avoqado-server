@@ -45,7 +45,7 @@ import { resolveCanonicalAppointmentDuration } from '@/services/reservation/reso
 import { getStaffSchedule, replaceStaffSchedule } from '@/services/dashboard/staffSchedule.service'
 import { getProductStaff, replaceProductStaff } from '@/services/dashboard/productStaff.service'
 import { staffScheduleExceptionSchema, weeklyScheduleSchema } from '@/schemas/dashboard/reservation.schema'
-import AppError from '@/errors/AppError'
+import AppError, { NotFoundError } from '@/errors/AppError'
 import { huellaDelCambio, horaDeLaHuella } from '@/services/reservation/classBooking.service'
 
 const RESERVATIONS_GATE = ['RESERVATIONS', 'Las reservaciones'] as const
@@ -215,7 +215,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_reservation',
-    'Create a NEW reservation in a venue you can access. Give the start date/time (ISO 8601) and party size; optionally the guest name/phone/email, a duration, a service/product to book, and special requests. The service re-validates availability (table/staff overlap, pacing, external calendar) and auto-confirms when no deposit is required. This WRITES — requires reservations:create. Returns the new reservation + its confirmation code. To change/cancel it afterwards use reschedule_reservation / set_reservation_status / cancel_reservation.',
+    'Create a NEW reservation in a venue you can access. Give the start date/time (ISO 8601) and party size; optionally the guest name/phone/email, a duration, a service/product to book, and special requests. The service re-validates availability (table/staff overlap, pacing, external calendar) and confirms it right away when the venue has automatic confirmation on. The venue deposit is only asked for ONLINE bookings: a reservation created here never asks for it. This WRITES — requires reservations:create. Returns the new reservation + its confirmation code. To change/cancel it afterwards use reschedule_reservation / set_reservation_status / cancel_reservation.',
     {
       venueId: z.string().describe('Venue for the reservation (must be in your scope)'),
       startsAt: z.string().min(1).describe('Start date/time, ISO 8601 (e.g. 2026-06-06T19:00:00.000Z)'),
@@ -1166,11 +1166,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe('Only require a deposit when party size ≥ this (or null)'),
       depositPaymentWindow: z.number().int().positive().nullable().optional().describe('Hours the guest has to pay the deposit (or null)'),
       // Type-aware upfront payment
-      appointmentUpfrontDefault: z
-        .enum(['required', 'at_venue', 'optional'])
-        .optional()
-        .describe('Default upfront payment for appointments'),
-      classUpfrontDefault: z.enum(['required', 'at_venue', 'optional']).optional().describe('Default upfront payment for classes'),
+      // Sin 'optional': la clienta nunca pudo elegir, la página de reservas lo trata como 'at_venue' (hz:0adff0ce:D2).
+      appointmentUpfrontDefault: z.enum(['required', 'at_venue']).optional().describe('Default upfront payment for appointments'),
+      classUpfrontDefault: z.enum(['required', 'at_venue']).optional().describe('Default upfront payment for classes'),
       // Cancellation
       allowCustomerCancel: z.boolean().optional().describe('Allow the guest to cancel'),
       allowCustomerReschedule: z.boolean().optional().describe('Allow the guest to reschedule'),
@@ -1481,6 +1479,43 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             status: s.status, // SCHEDULED | CANCELLED | COMPLETED
           }
         }),
+      })
+    },
+  )
+
+  // Aparte de `class_session_detail`, que está certificada en /mcp/directory: cambiar lo que contesta cambia lo que revisaron.
+  server.tool(
+    'class_session_access',
+    'WHO CAME to one class session and HOW each person got in, by its sessionId (from list_class_sessions). For every person: arrived (status CHECKED_IN or COMPLETED; arrivedAt is null when the real time is unknown because staff marked it afterwards), still expected (CONFIRMED / PENDING) or NO_SHOW, plus access.kind: CREDIT_PACK (packName; coveredSeats < partySize means the pack did not cover everyone), PASS (TotalPass/Wellhub), PAID_ORDER, PARTIAL_ORDER (partly paid), ONLINE_PAYMENT (amount in MXN), NO_CHARGE (bill closed at $0: courtesy, discount or points), FREE (the class costs $0), REFUNDED, or NONE = no payment is linked to this booking. NONE does NOT mean the person owes: credits deducted by hand on the pack are not linked to a class. Say "sin pago registrado", never "debe". Answers "¿quién llegó a la clase de las 6 y con qué paquete entró?".',
+    {
+      venueId: z.string().describe('Venue that owns the session (must be in your scope)'),
+      sessionId: z.string().min(1).describe('Class session id (from list_class_sessions)'),
+    },
+    async ({ venueId, sessionId }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('reservations:read', venueId) // igual que la ruta del panel
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE) // PRO tier
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      let s: Awaited<ReturnType<typeof getClassSession>>
+      try {
+        s = await getClassSession(venueId, sessionId)
+      } catch (e) {
+        if (!(e instanceof NotFoundError)) throw e
+        return text({ found: false, error: `No encontré la sesión "${sessionId}" en este local.` })
+      }
+      return text({
+        found: true,
+        session: { sessionId: s.id, className: s.product.name, startsAt: s.startsAt.toISOString(), capacity: s.capacity, status: s.status },
+        people: [...s.reservations, ...s.completed, ...s.noShows].map(r => ({
+          name: r.customer ? `${r.customer.firstName ?? ''} ${r.customer.lastName ?? ''}`.trim() || null : r.guestName,
+          partySize: r.partySize,
+          status: r.status,
+          arrivedAt: r.arrivedAt?.toISOString() ?? null,
+          access: r.access,
+        })),
+        // Las faltas y las completadas traen hasta 500 cada una; con su total se sabe si falta alguien en `people`.
+        noShowsTotal: s.noShowsTotal,
+        completedTotal: s.completedTotal,
       })
     },
   )

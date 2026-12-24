@@ -57,6 +57,7 @@ const fijo = (n: string) => `Fijo-${n}-1!`
 const VENUE_ID = 'venue-123'
 const STAFF_ID = 'staff-456'
 const DASHBOARD_WRITE = { writeOrigin: 'DASHBOARD' as const }
+const PUBLIC_WRITE = { writeOrigin: 'PUBLIC' as const } // el depósito sólo se pide en línea (hz:0adff0ce:D6)
 
 function makeReservationSettings(
   overrides: {
@@ -568,7 +569,7 @@ describe('Reservation Dashboard Service', () => {
           duration: 60,
           partySize: 2,
         },
-        DASHBOARD_WRITE,
+        PUBLIC_WRITE,
         STAFF_ID,
       )
 
@@ -1708,7 +1709,7 @@ describe('Reservation Dashboard Service', () => {
           duration: 60,
           partySize: 6,
         },
-        DASHBOARD_WRITE,
+        PUBLIC_WRITE,
         STAFF_ID,
       )
 
@@ -1752,7 +1753,7 @@ describe('Reservation Dashboard Service', () => {
           duration: 60,
           partySize: 2,
         },
-        DASHBOARD_WRITE,
+        PUBLIC_WRITE,
         STAFF_ID,
       )
 

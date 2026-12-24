@@ -78,6 +78,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   channel_mix: 'read',
   chart_of_accounts: 'read',
   class_session_detail: 'read',
+  class_session_access: 'read', // hz:99e19f75:D14: sólo modo libre
   close_accounting_period: 'write',
   commission_payouts: 'read',
   compare_sales_periods: 'read',

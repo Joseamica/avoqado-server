@@ -714,7 +714,9 @@ export async function createReservation(
       if (nacePagada) {
         depositAmount = nacePagada.monto
         depositStatus = 'PAID'
-      } else if (settings.deposits) {
+      } else if (settings.deposits && esDelCliente) {
+        // hz:0adff0ce:D6: el depósito es de las reservas EN LÍNEA, como la ventana de arriba. A la cita del personal (panel, POS o
+        // MCP) nadie le manda la liga: nacía pendiente y el barrido la cancelaba sola al vencer el plazo.
         const deposit = calculateDepositAmount(
           settings.deposits,
           requestedPartySize,
