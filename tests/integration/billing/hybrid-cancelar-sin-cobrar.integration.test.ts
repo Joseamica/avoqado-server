@@ -508,6 +508,8 @@ describe('una baja que no quedó y su mes ya se volvió a cobrar', () => {
     jest.useRealTimers()
     await reconcileHybridPurchase(c.venueId, c.purchaseId)
     await quedoUnaSolaVez(c)
+    // Con un intento nuevo, no repitiendo la llave que Stripe ya olvidó: el viejo quedó cerrado sin saber qué calendario le tocaba.
+    expect((await pasosDeLaBaja(c)).filter(p => p.resultHash === 'NO_QUEDO')).toMatchObject([{ providerId: null }])
   })
 
   it('mientras no se pueda terminar, el mes se entrega y su causa queda anotada; al terminar se borra', async () => {
