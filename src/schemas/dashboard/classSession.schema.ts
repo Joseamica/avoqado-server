@@ -70,6 +70,8 @@ export const addAttendeeSchema = z
     // flow). Default false keeps existing callers on the old CONFIRMED-only
     // behavior — no Android client change is required to keep working.
     checkInImmediately: z.boolean().default(false),
+    // hz:99e19f75:D3: usar su paquete si tiene uno que sirva. Opcional: sin ella (apps viejas, iOS) no se descuenta nada.
+    usePackage: z.boolean().optional(),
   })
   .refine(d => (d.guestName && d.guestName.trim().length > 0) || d.customerId, {
     message: 'Se requiere guestName o customerId',

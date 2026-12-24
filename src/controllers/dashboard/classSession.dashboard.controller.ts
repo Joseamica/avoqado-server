@@ -120,10 +120,12 @@ export async function addAttendee(req: Request, res: Response, next: NextFunctio
     const { sessionId } = req.params
     const { userId } = (req as any).authContext
     const result = await classSessionService.addAttendee(venueId, sessionId, req.body, userId)
+    // hz:99e19f75:D3: qué pasó con su paquete, sólo a quien lo pidió (`usePackage`).
+    const conPaquete = result.packageUse ? { packageUse: result.packageUse } : {}
     if (req.body?.checkInImmediately) {
-      res.status(201).json({ reservation: result.reservation, orderId: result.orderId })
+      res.status(201).json({ reservation: result.reservation, orderId: result.orderId, ...conPaquete })
     } else {
-      res.status(201).json(result.reservation)
+      res.status(201).json({ ...result.reservation, ...conPaquete })
     }
   } catch (error) {
     next(error)

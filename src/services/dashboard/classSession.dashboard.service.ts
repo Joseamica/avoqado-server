@@ -26,6 +26,7 @@ import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
+import { paqueteAlInscribir, type UsoDelPaquete } from '@/services/credits/paqueteAlInscribir'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
 import { cancelReservation } from './reservation.dashboard.service'
@@ -945,6 +946,11 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
 
       const confirmationCode = generateConfirmationCode()
 
+      // hz:99e19f75:D3: qué paquete paga (o por qué ninguno) se decide antes de que exista esta reserva; se descuenta después de crearla.
+      const usarPaquete = data.usePackage
+        ? await paqueteAlInscribir(tx, { venueId, customerId: data.customerId, clase: session, lugares: partySize })
+        : null
+
       // Walk-in flow short-circuits: when `checkInImmediately` is true the
       // reservation arrives already-checked-in and we build the cashier Order
       // in the same TX (idempotent helper — see createOrderFromReservation).
@@ -987,6 +993,9 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
           customer: { select: { id: true, firstName: true, lastName: true } },
         },
       })
+
+      // Antes de armar la cuenta de quien ya llegó: con la clase pagada, nace en $0.
+      const packageUse: UsoDelPaquete | null = usarPaquete ? await usarPaquete(reservation) : null
 
       // ---- Google Calendar push outbox (Phase 2 — spec §14.2) ----
       // Roster changed → bump the class's event description. Debounced 30s so
@@ -1033,7 +1042,7 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
         orderId = orderResult?.orderId ?? null
       }
 
-      return { reservation, orderId }
+      return { reservation, orderId, packageUse }
     },
     { reintentarInterbloqueo: true, etiqueta: 'addAttendee' },
   )
