@@ -15,6 +15,7 @@ import prisma from '@/utils/prismaClient'
 import { assignSerialsCheckHandler, assignSerialsPublicHandler } from '@/controllers/public/tpvOrder.public.controller'
 import { signSerialAssignmentToken } from '@/services/dashboard/terminalOrder/token.service'
 import { activateTerminal } from '@/services/dashboard/terminal-activation.service'
+import { activateTerminal as activarDesdeElPanel } from '@/services/dashboard/tpv.dashboard.service'
 import { staffSignIn } from '@/services/tpv/auth.tpv.service'
 import { crearFixtureDeDepositos, type FixtureDeDepositos } from '../depositos/depositos.fixture'
 
@@ -159,6 +160,17 @@ it('la serie como viene en la etiqueta: la terminal se activa y se entra con PIN
   await prisma.staffVenue.updateMany({ where: { venueId: f.venueA, role: 'OWNER' }, data: { pin: '4821' } })
   await activateTerminal(delAparato, caja1.activationCode!)
   await expect(staffSignIn(f.venueA, '4821', delAparato)).resolves.toMatchObject({ venueId: f.venueA })
+})
+
+it('el dueño también puede tocar «Activar» en el DASHBOARD con la serie de la etiqueta: es la de esa misma terminal (D6)', async () => {
+  const p = await pedidoPorAsignar()
+  await p.tocar(series('P'))
+  const [caja1] = (await p.foto()).terminales
+  await activarDesdeElPanel(f.venueA, caja1.id, `${f.sufijo}-P1`)
+  // El panel no la deja lista por sí solo: falta su código, y la terminal todavía lo acepta.
+  await activateTerminal(caja1.serialNumber!, caja1.activationCode!)
+  const quedo = await prisma.terminal.findUniqueOrThrow({ where: { id: caja1.id } })
+  expect(quedo).toMatchObject({ status: 'ACTIVE', serialNumber: caja1.serialNumber, activatedAt: expect.any(Date) })
 })
 
 it.each(['AVQD-', ''])(
