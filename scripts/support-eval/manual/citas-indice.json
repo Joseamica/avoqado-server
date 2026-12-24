@@ -12818,7 +12818,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/public/documentosDelNegocio.routes.ts": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
@@ -13402,19 +13402,19 @@
     "avoqado-web-dashboard:avoqado-server/src/services/onboarding/correosDeLaPrueba.textos.ts": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/onboarding/documentosPorLiga.service.ts": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/onboarding/ligaDeDocumentos.ts": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/cajaSignal.service.ts": [
@@ -13514,7 +13514,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/resend.service.ts": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
@@ -13666,7 +13666,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/superadmin/kycReview.service.ts": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/terminal-payment.service.ts": [
@@ -14694,7 +14694,7 @@
     "avoqado-web-dashboard:src/locales/es/publicDocuments.json": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/purchaseOrders.json": [
@@ -15140,7 +15140,7 @@
       },
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -16022,7 +16022,7 @@
     "avoqado-web-dashboard:src/pages/PublicDocuments/DocumentosDelNegocio.tsx": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/KitchenHistory.tsx": [
@@ -16482,7 +16482,7 @@
     "avoqado-web-dashboard:src/pages/Venue/Edit/Documents.tsx": [
       {
         "pagina": "dashboard/sucursal/subir-tus-documentos",
-        "sourceRef": "f671fe36ed7f14be6b55a5d9f3209350e0469482"
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/components/CashRoundingSetting.tsx": [
