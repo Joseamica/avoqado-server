@@ -11661,6 +11661,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
+        "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
     "avoqado-web-dashboard:avoqado-android/app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt": [

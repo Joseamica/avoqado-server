@@ -188,6 +188,11 @@
       "linea": 1171
     },
     {
+      "ruta": "Tablet: el efectivo de una mesa que no quedó registrado al salir la sesión",
+      "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 3346
+    },
+    {
       "ruta": "Tablet: Cobrar y Mesas no venden en la suspendida",
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
       "linea": 1659

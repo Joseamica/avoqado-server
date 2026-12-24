@@ -1405,7 +1405,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
-      "sha256": "a3cd4488461753785a66d1e8dd04b620e6a75dcb84b80e8625f3b566ae3fdc7a",
+      "sha256": "b0e496eee3654b3dae44fcb6eef78ee8e351966a6bb7813375b97d496f0f703f",
       "requiredPermissions": [
         "venues:manage"
       ]

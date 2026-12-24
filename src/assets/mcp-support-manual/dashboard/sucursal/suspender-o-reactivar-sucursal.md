@@ -16,6 +16,7 @@ keywords:
   - sucursal suspendida
   - la tablet se salió sola y dice que la sucursal está suspendida
   - la tablet no me deja cambiar de sucursal ni cerrar sesión
+  - cobré una mesa en efectivo, la tablet se salió sola y la mesa sigue abierta
   - cierro por remodelación
   - cerrar un tiempo
   - me siguen cobrando si cierro
@@ -61,6 +62,7 @@ Suspender y reactivar lo hacen el dueño y el administrador. Mientras está susp
 - Si esa persona trabaja en otra sucursal que sí está abierta, vuelve a entrar con su contraseña y cae en ella.
 - Con la aplicación actualizada, la venta que estaba sin cobrar queda en *Carritos guardados* de la sucursal suspendida y se ve cuando la reactivas. Si tenía un cobro en curso no se guarda: revisa en *Ventas* de esa sucursal si se cobró antes de capturarla otra vez.
 - El efectivo que ya se cobró sin internet no se pierde: sube solo cuando vuelve a entrar en esa tablet alguien con acceso a la sucursal suspendida.
+- Si la tablet se salió sola justo al cobrar una mesa en efectivo, ese cobro puede no haber quedado registrado y la mesa sigue abierta con su saldo. Guarda el dinero. Al reactivar la sucursal, entra con internet en esa misma tablet, abre la cuenta en *Mesas* y cóbrala otra vez sólo si el pago no aparece.
 - Si alguien se cambia a la sucursal suspendida en *Más* › *Sucursal*, *Cobrar* y *Mesas* dicen «Esta sucursal tiene las ventas apagadas: aquí no se vende.»
 - Lo que quedó sin subir de la caja, de *Pagar después* o de los paquetes sube al cambiarse a esa sucursal con internet, aunque siga suspendida. Lo de *Mesas* espera a que la reactives.
 - Si la tablet no deja cambiar de sucursal ni cerrar sesión porque hay operaciones pendientes, reactiva la sucursal un momento, espera a que suban y vuelve a suspenderla. También puedes sacar a la persona desde el panel de la organización: en *Dispositivos*, abre la tablet y toca *Cerrar sesiones*.
