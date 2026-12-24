@@ -25,6 +25,11 @@ import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/
 import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
+import {
+  cancelCopiesOfCancelledClass,
+  cancelCopiesOfMovedClass,
+  trailRescheduledCopies,
+} from '@/services/aggregators/core/bookingIngestion.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
@@ -516,7 +521,7 @@ interface LockedClassSessionRow {
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
 
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
-  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura } = await withSerializableRetry(async tx => {
+  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura, copias } = await withSerializableRetry(async tx => {
     const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
       SELECT id, "startsAt", "endsAt", status, "assignedStaffId", "originalStaffId"
       FROM "ClassSession"
@@ -617,6 +622,9 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
     // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
     let movidas: { id: string }[] = []
+    // Si ya había empezado (la coach llegó tarde), quien reservó en una copia está ahí: no se le cancela.
+    const cambioLaHora = updated.startsAt.getTime() !== session.startsAt.getTime() && session.startsAt.getTime() > checkedAt.getTime()
+    const copias = cambioLaHora ? await cancelCopiesOfMovedClass(tx, venueId, sessionId, checkedAt) : []
     // Decisión A del founder (8-dic): CUALQUIER cambio de la hora de inicio que deje la clase por venir cuenta, aunque ya hubiera
     // empezado (RECEPCIÓN la corrió porque la coach no llegó): la clienta se entera y cancelar no le cuesta hasta la hora nueva.
     // Antes también se exigía que la hora vieja fuera futura (Codex r2 #2); eso abría carreras con una cancelación en curso y
@@ -669,7 +677,11 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
       entity: 'ClassSession',
       entityId: sessionId,
       data: {
-        antes: { assignedStaffId: session.assignedStaffId, startsAt: session.startsAt.toISOString(), endsAt: session.endsAt.toISOString() },
+        antes: {
+          assignedStaffId: session.assignedStaffId,
+          startsAt: session.startsAt.toISOString(),
+          endsAt: session.endsAt.toISOString(),
+        },
         despues: {
           assignedStaffId: updated.assignedStaffId ?? null,
           startsAt: updated.startsAt.toISOString(),
@@ -693,9 +705,10 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
         : []
     await enqueuePassSessionSync(tx, venueId, updated.id)
 
-    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura }
+    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura, copias }
   }, SI_SE_TRABA_SE_REPITE)
 
+  trailRescheduledCopies(copias)
   // hz:6ecaa6e1:D2: si el estudio cambió la HORA de inicio de una clase que todavía no empieza, cada clienta confirmada recibe el
   // aviso (correo y WhatsApp) con la hora de antes y la nueva. Ya guardado y sin esperarlo: un aviso que falla no deshace el cambio.
   // Lleva la marca de ESTA edición: si otra la vuelve a mover, este aviso ya no sale (Codex r1 #2).
@@ -853,6 +866,12 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         })
       }
       await enqueuePassSessionSync(tx, venueId, cancelled.id)
+      await cancelCopiesOfCancelledClass(
+        tx,
+        venueId,
+        cancelled.id,
+        canceladas.map(r => r.id),
+      )
       // Con quién canceló y dentro de la transacción (spec fase 3 §7.2): una cancelación nunca queda sin su rastro.
       await writeLegacyActivityAuditTx(tx, {
         staffId: actorStaffId ?? null,
