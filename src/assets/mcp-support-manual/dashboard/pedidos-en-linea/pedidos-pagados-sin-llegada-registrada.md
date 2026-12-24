@@ -32,7 +32,7 @@ Esto sólo pasa si en *Configuración* prendiste *Cobrar con tarjeta aunque no h
 - «Pagado · se prepara al llegar» y «Vale hasta …»: todavía puede venir. No hay que hacer nada; si te pide su dinero, toca *Reembolsar*.
 - «Pagado · sin llegada registrada» y «Venció …»: pasó su hora y nadie tocó *Ya llegó*. No se devuelve solo, nadie lo prepara y la caja ya no lo puede recibir: lo decides tú aquí.
 
-*Ya se entregó* pide el permiso de actualizar pedidos y *Reembolsar*, el de reembolsar: sin él no sale ese botón.
+*Ya se entregó* pide el permiso de actualizar pedidos y *Reembolsar*, el de reembolsar: sin él no sale ese botón: pídeselo a quien sí lo tenga.
 
 ## Pasos
 
@@ -48,7 +48,7 @@ Esto sólo pasa si en *Configuración* prendiste *Cobrar con tarjeta aunque no h
 - Si llega antes de su hora, en la terminal o el POS tocan *Ya llegó*, en «Se prepara al llegar»: sale «Ya está pagado: entrégalo» y ahí se prepara. Si la caja no enseña los pedidos pagados, le falta actualizarse.
 - Lo que ella ve: «Pagado · se prepara cuando llegues» y «Vale hasta …» mientras puede venir; «Valía hasta …. Si todavía no lo recoges, revísalo con <tu negocio> con tu folio.» en cuanto pasa la hora, y «Tu pedido venció sin que lo recogieras» con «Pide tu devolución a <tu negocio> con tu folio.» cuando ya venció. Ella no lo puede cancelar ni devolver.
 - Si sale «El pedido cambió desde que abriste esta ventana. Revísalo y elige otra vez.», mientras la tenías abierta tocaron *Ya llegó*, venció o alguien más lo resolvió. Lee qué dice ahora antes de reembolsar.
-- Si sale «La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.», ya se le devolvió algo: revísalo en *Ventas* › *Historial de ventas*.
+- Si sale «La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.», cambió la cuenta o ya se le devolvió algo: revísalo en *Ventas* › *Historial de ventas*.
 - Si sale «Actualiza la página para devolver este pedido», tenías el panel abierto desde antes: recarga la página y vuelve a tocar *Reembolsar*.
 - Si dice «Reembolsando…», el reembolso va en camino y no salen los botones: no lo repitas.
 - Si tocaste *Ya se entregó* por error, todavía lo puedes reembolsar: abre la venta en *Ventas* › *Historial de ventas* y toca *Reembolsar*. Sólo se reembolsa el dinero; el pedido se queda como entregado.

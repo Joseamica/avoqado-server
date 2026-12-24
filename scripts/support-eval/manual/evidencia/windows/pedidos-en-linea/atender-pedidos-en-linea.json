@@ -836,6 +836,16 @@
       "ruta": "Paso 2 y problema: sin cobrar, Entregado sale en gris con «Falta cobrarlo»",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/OnlineOrderCard.kt",
       "linea": 246
+    },
+    {
+      "ruta": "Problema (DASHBOARD 430c92545): la casilla «Cobrar con tarjeta aunque no haya nadie en caja»",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 204
+    },
+    {
+      "ruta": "Problema (DASHBOARD 430c92545): el que esta caja no enseña está en «Pagados en espera»",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 360
     }
   ],
   "aparato": {

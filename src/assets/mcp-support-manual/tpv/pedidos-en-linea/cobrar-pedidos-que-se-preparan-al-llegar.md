@@ -1,6 +1,6 @@
 ---
 title: Cobrar los pedidos que se preparan al llegar en la terminal
-description: Con Ya llegó cobras el pedido hecho con la caja cerrada, o entregas sin cobrar el que ya se pagó en línea. Qué hacer si venció, cambió el total o no viene.
+description: Cobra con Ya llegó el pedido hecho con la caja cerrada (de noche o fuera de horario), cancélalo si no viene y qué hacer si venció o cambió el total.
 product: tpv
 category: pedidos-en-linea
 task: cobrar-pedidos-que-se-preparan-al-llegar
@@ -10,7 +10,7 @@ requiredPermissions:
 money: true
 versionMin: 2.22.7
 sourceRepo: avoqado-tpv
-sourceRef: ec1568491ac3df2caf7abe7fe661a89357f3327b
+sourceRef: bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa
 deviceTested: 2026-12-16
 keywords:
   - se prepara al llegar
@@ -28,14 +28,6 @@ keywords:
   - cambió el total
   - cambió desde la noche
   - cancelar pedido
-  - ya pagó en línea y me sale por cobrar
-  - pagué y no me lo dan
-  - ya está pagado entrégalo
-  - confirmando el pago
-  - venció un pedido pagado
-  - no llegó por su pedido pagado
-  - sin llegada registrada
-  - devolver pedido pagado
   - necesita conexión
   - no se pudo confirmar si ya llegó
   - tu puesto ya no puede cobrar pedidos en línea
@@ -47,36 +39,25 @@ keywords:
 
 ## Antes de empezar
 
-Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió «Recibir pedidos aunque no haya nadie en caja». La clienta puede pedir con la caja apagada o fuera de horario: su pedido espera en «Se prepara al llegar», no suena y nadie lo prepara hasta que llega. Hay dos clases:
+Esto pasa cuando en el panel el negocio eligió «No, entran solos» y prendió «Recibir pedidos aunque no haya nadie en caja». La clienta puede pedir con la caja apagada o fuera de horario: su pedido espera en «Se prepara al llegar», no suena, no se le cobra nada y la cocina no lo recibe hasta que llega y paga en caja.
 
-- Sin marca de pago: no se le ha cobrado nada; paga en caja al llegar.
-- Con la marca «Pagado»: ya pagó con tarjeta al pedir, porque el negocio también prendió «Cobrar con tarjeta aunque no haya nadie en caja». No se le cobra: tocas *Ya llegó* y se lo entregas. En versiones anteriores, la terminal no enseña los pagados: hay que actualizar.
+En el inicio, el recuadro *Pedidos por pagar* lo cuenta: «1 se prepara al llegar», «2 se preparan al llegar» o, si también hay por entregar, «1 por entregar · 2 se preparan al llegar». Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.».
 
-En el inicio, el recuadro *Pedidos por pagar* lo cuenta: «1 se prepara al llegar», «2 se preparan al llegar» o, si también hay por entregar, «1 por entregar · 2 se preparan al llegar». Arriba de la sección dice «Los pidieron antes de que abrieras caja. No van a cocina hasta que la clienta llegue y los cobres.»; con alguno pagado, termina en «…hasta que la clienta llegue.».
-
-*Ya llegó* y *Cancelar pedido* salen aunque tu puesto no tenga el permiso. *Ya llegó* pide los permisos de cobrar y de actualizar pedidos (en uno «Pagado», sólo el de actualizar pedidos), y *Cancelar pedido*, el de cancelar pedidos sin pagar: sin ellos, al tocarlo un gerente pone su PIN («Ya llegó el pedido … · hasta $…» o «Cancelar el pedido …»). El PIN vale sólo para ese pedido y esa acción. Si después del PIN tu puesto no puede cobrar, sale «Ya está en Por pagar: lo cobra quien tenga permiso de cobrar».
+*Ya llegó* y *Cancelar pedido* salen aunque tu puesto no tenga el permiso. *Ya llegó* pide los permisos de cobrar y de actualizar pedidos, y *Cancelar pedido*, el de cancelar pedidos sin pagar: sin ellos, al tocarlo un gerente pone su PIN («Ya llegó el pedido … · hasta $…» o «Cancelar el pedido …»). El PIN vale sólo para ese pedido y esa acción. Si después del PIN tu puesto no puede cobrar, sale «Ya está en Por pagar: lo cobra quien tenga permiso de cobrar».
 
 En las versiones de la terminal que todavía no piden el PIN, sin esos permisos no sale el botón: pídelo a tu gerente o administrador.
 
 ## Pasos
 
 1. En el inicio, toca *Pedidos por pagar* (el recuadro dice «1 se prepara al llegar» o «2 se preparan al llegar»).
-2. Hasta abajo, en «Se prepara al llegar · N», busca el pedido por su folio o el nombre de la clienta.
-3. Cuando la clienta llegue, toca *Ya llegó*. Si tu puesto no tiene el permiso, un gerente pone su PIN.
-4. Si dice «Pagado», no lo cobres: sale «Ya está pagado: entrégalo» y su comanda sale sola. Toca *Ver en «Por entregar»* y entrégalo desde ahí.
-5. Si no dice «Pagado», se abre el cobro de siempre: efectivo, tarjeta u otro método. Al cobrarse, el pedido va a cocina y se entrega desde «Por entregar».
-6. Si la clienta no va a venir, toca *Cancelar pedido* y confirma «¿Cancelar el pedido … de …? No se le cobra nada.» (sin el permiso, un gerente pone su PIN). Toca *No cancelar* para dejarlo.
+2. Arriba de la lista, en «Se prepara al llegar · N», busca el pedido por su folio o el nombre de la clienta.
+3. Cuando la clienta llegue, toca *Ya llegó*. Si tu puesto no tiene el permiso, un gerente pone su PIN. El botón dice «Abriendo…» y se abre el cobro de siempre: efectivo, tarjeta u otro método.
+4. Cobra como cualquier pedido por pagar. Al cobrarse, el pedido va a cocina y se entrega desde «Por entregar».
+5. Si la clienta no va a venir, toca *Cancelar pedido* y confirma «¿Cancelar el pedido … de …? No se le cobra nada.» (sin el permiso, un gerente pone su PIN). Toca *No cancelar* para dejarlo.
 
 ## Problemas frecuentes
 
-- Si la clienta dice «pagué y no me lo dan» o «ya pagué en línea» y su pedido dice «Pagado», su pago sí entró: toca *Ya llegó* y entrégaselo, nunca lo cobres. Si no trae marca, no se ha pagado: se cobra al tocar *Ya llegó*. Si no lo encuentras aquí, no la cobres todavía: búscalo en el panel, en *Ventas* › *Pedidos en línea* › *Bandeja*, «Pagados en espera».
-- «Confirmando el pago» en el pedido, o «Confirmando el pago: espera unos segundos y vuelve a tocar «Ya llegó». No lo cobres.»: el banco todavía no contesta si se cobró. Espera y vuelve a tocar *Ya llegó*; si un gerente ya autorizó, no se lo vuelve a pedir.
-- «Venció: el dueño lo devuelve o lo marca entregado desde el panel. No lo cobres.»: ya estaba pagado y pasó su hora. Aquí ya no se puede entregar: avísale al dueño, que en el panel, en «Pagados en espera», toca *Reembolsar* o *Ya se entregó*.
-- «No se pudo confirmar si ya llegó: vuelve a tocar «Ya llegó» o búscalo en «Por entregar»»: es de uno ya pagado y la respuesta no llegó. Vuelve a tocar *Ya llegó*: es seguro. Si ya no sale en la sección, está en «Por entregar».
-- «No sé cómo quedó el pedido …: no lo cobres y revisa con el gerente»: es de uno ya pagado. Que el gerente lo busque en «Por entregar» o en el panel.
-- Uno «Pagado» no trae *Cancelar pedido*: devolverlo es del panel.
-- Si la comanda de uno «Pagado» no sale aquí en unos 45 segundos, arriba sale «La comanda del pedido … no salió en esta terminal: avísale a cocina». Se quita solo cuando sale en cualquier caja.
-- «Este pedido venció: cóbralo como venta nueva» (uno sin pagar): pasó la hora hasta la que valía el pedido. Cobra lo que pida la clienta como una venta normal en *Cobrar*. En la tarjeta sale «Venció».
+- «Este pedido venció: cóbralo como venta nueva»: pasó la hora hasta la que valía el pedido. Cobra lo que pida la clienta como una venta normal en *Cobrar*. En la tarjeta sale «Venció».
 - «Ya no hay … : cóbralo como venta nueva»: un producto del pedido ya no se vende. El pedido se cierra solo; cobra lo que sí quiera como venta normal. Si no se sabe cuál, sale «Uno de los productos ya no está disponible».
 - «Cambió desde la noche: ahora $42.00 (era $35.00; cambió un precio). ¿Cobrar $42.00?»: el total cambió desde que pidió (un precio, o «sus puntos ya se usaron en otra compra», «su premio ya se usó», «su cupón ya no aplica»). Dile a la clienta el total nuevo y toca *Cobrar $42.00*, o *No cobrar*.
 - «No se pudo confirmar si ya llegó: vuelve a tocar «Ya llegó» o búscalo en «Por pagar»»: la respuesta no llegó a tiempo. Vuelve a tocar *Ya llegó*: es seguro, nunca abre dos cuentas, y si un gerente ya puso su PIN no se lo vuelve a pedir. Si ya no sale en la sección, el folio está en «Por pagar»: cóbralo desde ahí.
@@ -92,4 +73,4 @@ En las versiones de la terminal que todavía no piden el PIN, sin esos permisos 
 
 ## Sin internet
 
-*Ya llegó*, *Cancelar pedido* y *Cobrar $…* del cambio de total van en gris con «Necesita conexión»; uno «Pagado» dice «Sin conexión: «Ya llegó» necesita internet» (no le cobres por eso). No se guardan para después. El PIN del gerente también necesita conexión: sin ella sale «Necesitas conexión para pedir autorización». Al volver el internet se pueden tocar. Si la terminal se abrió ya sin internet, la sección dice «Sin conexión: no se puede ver» con *Reintentar*.
+*Ya llegó*, *Cancelar pedido* y *Cobrar $…* del cambio de total van en gris con «Necesita conexión»: no se guardan para después. El PIN del gerente también necesita conexión: sin ella sale «Necesitas conexión para pedir autorización». Al volver el internet se pueden tocar. Si la terminal se abrió ya sin internet, la sección dice «Sin conexión: no se puede ver» con *Reintentar*.

@@ -173,7 +173,7 @@
       "linea": 378
     },
     {
-      "afirmacion": "Repetir *Ya se entregó* no descuenta dos veces: el segundo contesta que ya está entregado",
+      "afirmacion": "Repetir la entrega no descuenta dos veces: el segundo contesta que ya está entregado",
       "archivo": "avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts",
       "linea": 7
     },
@@ -270,7 +270,7 @@
       "linea": 403
     },
     {
-      "ruta": "Problema: *Reembolsar* desde *Ventas* › *Historial de ventas*",
+      "ruta": "Problema: el botón de reembolsar también sale en la venta, desde su historial",
       "archivo": "src/pages/Order/OrderDrawerContent.tsx",
       "linea": 184
     },
@@ -289,7 +289,7 @@
     "estado": "NO PROBADO EN NAVEGADOR",
     "fotos": [],
     "filasCreadas": [],
-    "nota": "hz:be9ff982:D1 (24-dic-2026): escrita leyendo el código del sourceRef (DASHBOARD 430c92545, WIDGET db027524b). El texto de la caja («Venció: el dueño lo devuelve…», «Ya está pagado: entrégalo») es el de la TPV y ANDROID, que todavía cerraban su commit. Falta recorrer en el navegador *Ya se entregó* y *Reembolsar* de uno vencido."
+    "nota": "hz:be9ff982:D1 (24-dic-2026): escrita con el código del sourceRef (DASHBOARD 430c92545, WIDGET db027524b). Ese día se recorrió en el navegador (docs/audit/2026-12-19-tarjeta-sin-caja/recorrido-temprano.md, «Navegador · tienda y panel»; capturas en recorrido/capturas/): la sección, el aviso y las dos marcas = caso 12, nav-61, y nav-87 y 100; *Ya se entregó* › *Sí, ya se entregó* = caso 12, nav-63 y 64; *Reembolsar* a la tarjeta y «Ya no queda nada por reembolsar.» = caso 12, nav-65 a 74; «El pedido cambió desde que abriste esta ventana…» = caso 13, nav-75 y 79; reembolso después de *Ya se entregó* («Sólo se reembolsa el dinero…») = nav-79, 106 y 108; quién ve cada botón = caso 15, nav-86 y 87; lo que ve la clienta = casos 2 y 5, nav-17, 27 y 28. NO se vieron: «La cuenta de este pedido ya no está pagada completa…», «Actualiza la página para devolver este pedido», «Reintenta cuando vuelva la conexión» ni un saldo a favor que sí se haga. Lo de la caja («Venció: el dueño lo devuelve…», «Ya está pagado: entrégalo») es de la TPV y ANDROID, sin aparato todavía. No entra a la lista hasta anclar el cierre del panel, que cambia la ventana sin nada por reembolsar y el aviso a quien no puede reembolsar."
   },
   "codex": {
     "lote": 15,

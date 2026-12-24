@@ -2954,6 +2954,16 @@
       "paginas": ["windows/pedidos-en-linea/atender-pedidos-en-linea", "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar"]
     },
     {
+      "id": "extra:al-llegar-ya-llego-pagado",
+      "tipo": "accion",
+      "nombre": "Ya llegó de uno ya pagado en línea (Se prepara al llegar)",
+      "origen": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt:118",
+      "quienLaVe": "En *Más › Pedidos en línea*, sección «Se prepara al llegar · N» al final de la lista, en la tarjeta con «Pagado» (AlLlegar.kt:80); pide sólo `orders:update` (avoqado-server src/routes/mobile/onlineOrders.mobile.routes.ts:97) y no trae *Cancelar pedido* (:123). Las líneas son del commit 38e4eb1ee de ANDROID, posterior a la ref de este inventario. Sólo si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja» en el panel, y sólo en la versión que lo traiga (su página lleva versionMin). El extractor no la ve: es una acción dentro de una pantalla.",
+      "paginas": [
+        "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar"
+      ]
+    },
+    {
       "id": "accion:nav:MainTab.MORE.route/reanudar-pedidos-en-linea",
       "tipo": "accion",
       "nombre": "Reanudar",

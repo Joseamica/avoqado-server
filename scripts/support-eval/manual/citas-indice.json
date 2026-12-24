@@ -980,6 +980,10 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -1012,6 +1016,10 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -1808,6 +1816,10 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -1840,6 +1852,10 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -3652,6 +3668,10 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -3660,6 +3680,10 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       }
     ],
@@ -3682,10 +3706,18 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/AlLlegar.kt": [
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       }
     ],
@@ -3716,6 +3748,10 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -3724,6 +3760,10 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       }
     ],
@@ -3740,10 +3780,18 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/presentation/GuardadoCard.kt": [
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       }
     ],
@@ -3774,6 +3822,10 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -3782,6 +3834,10 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       }
     ],
@@ -3800,6 +3856,10 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -3828,6 +3888,10 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -8534,6 +8598,10 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -8542,6 +8610,10 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       }
     ],
@@ -9258,6 +9330,10 @@
       },
       {
         "pagina": "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       },
       {
@@ -9266,6 +9342,10 @@
       },
       {
         "pagina": "windows/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
       }
     ],
@@ -9936,6 +10016,10 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
+      },
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
       }
     ],
@@ -10295,7 +10379,7 @@
         "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
       },
       {
-        "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
       }
     ],
@@ -10312,6 +10396,10 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
+      },
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
       }
     ],
@@ -10322,6 +10410,10 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
+      },
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
       }
     ],
@@ -11430,6 +11522,10 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
+      },
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
       }
     ],
@@ -11464,6 +11560,10 @@
     "avoqado-tpv:avoqado-server/src/services/mobile/permission-override.mobile.service.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
+      },
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
       }
     ],
@@ -11598,6 +11698,10 @@
       },
       {
         "pagina": "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "bc108f762d69eee03f7ce96fec0f67e9f3d3eeaa"
+      },
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
         "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
       }
     ],
@@ -12894,6 +12998,12 @@
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/folios.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
+        "sourceRef": "430c92545ce1ef99b1fef42c98b5b78c23c17e04"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/inbox.service.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
         "sourceRef": "430c92545ce1ef99b1fef42c98b5b78c23c17e04"
       }
     ],
