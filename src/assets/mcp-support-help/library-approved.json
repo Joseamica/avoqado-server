@@ -967,7 +967,7 @@
       "requiredPermissions": []
     },
     "dashboard/inventario/agregar-ingrediente": {
-      "sha256": "4d2b7ca7e36b92ce0dd7898632b3d90babc0bdf8623cf7d6165029693d8ed288",
+      "sha256": "0946b0551b962efb0e70531f2429455496dccf01b98e8620987404f214f7c979",
       "requiredPermissions": [
         "inventory:read",
         "inventory:create"
