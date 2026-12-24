@@ -36,4 +36,4 @@ En *Cobrar*, con la venta en el carrito. En el teléfono, toca antes *Ver carrit
 
 ## Sin internet
 
-- Si aparece «Sin conexión: buscando sólo entre los clientes guardados en la tablet», la lista sólo trae los clientes que esta tablet ya tenía.
+- Si aparece «Sin conexión: buscando sólo entre los clientes guardados en la tablet» (en las versiones nuevas dice «…guardados en este aparato»), la lista sólo trae los clientes que esta tablet ya tenía.

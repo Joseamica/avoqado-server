@@ -249,6 +249,9 @@ const LECTORES: Record<string, Decision> = {
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
+  'services/online-ordering/salida/tocaPreparar.ts': 'NO-SUMA: ¿la venta de un folio en línea trae el crédito de un Cambio?',
+  'services/online-ordering/salida/ventaDevuelta.ts':
+    'IGUAL: ¿la cuenta de un folio en línea se devolvió, toda o en parte? por su neto y sus reembolsos; una llegada nunca es folio',
   'services/online-ordering/transitions.service.ts': 'IGUAL: neto de la cuenta de un pedido en línea para decidir si vence',
   'services/organization-dashboard/organizationDashboard.service.ts':
     'IGUAL: efectivo por method CASH; lo demás, ventas por vendedor y lo pagado de la cuenta',
@@ -289,6 +292,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',
+  'services/tpv/historical-reports.service.ts': 'IGUAL: lo que se vendió, igual que el Resumen de la terminal (shift.tpv.service.ts)',
   'services/tpv/merchantRouting.service.ts': 'IGUAL: volumen por comercio; el anticipo no tiene comercio',
   'services/tpv/order.tpv.service.ts': 'IGUAL: lo pagado de la cuenta; el anticipo paga la venta',
   'services/tpv/payment.tpv.service.ts': 'IGUAL: saldo de la cuenta e historial paginado',

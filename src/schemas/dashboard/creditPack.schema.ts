@@ -28,7 +28,7 @@ const iconoSinTexto = (body: { badgeText?: string | null; badgeIcon?: string | n
   }
 }
 
-const interruptorDesdeLaPrimera = z.boolean({ invalid_type_error: 'La vigencia desde la primera clase debe ser sí o no' }).optional()
+const interruptorDesdeLaPrimera = z.boolean({ invalid_type_error: 'La vigencia desde la primera clase o cita debe ser sí o no' }).optional()
 
 export const createCreditPackSchema = z.object({
   body: z
@@ -41,6 +41,8 @@ export const createCreditPackSchema = z.object({
       // hz:79185340:D6: «Contar los días desde la primera clase reservada». Sin días se guarda apagado (lo decide el servicio).
       validityStartsOnFirstClass: interruptorDesdeLaPrimera,
       maxPerCustomer: z.number().int().positive('El límite por cliente debe ser mayor a 0').optional(),
+      // Interruptor «Activo» del alta en el POS (hz:00e03653:D11). El panel no lo manda: sin él, nace a la venta.
+      active: z.boolean().optional(),
       displayOrder: z.number().int().min(0).optional(),
       badgeText: badgeTextSchema,
       badgeIcon: badgeIconSchema,
@@ -52,7 +54,7 @@ export const createCreditPackSchema = z.object({
             quantity: z.number().int().positive('La cantidad debe ser mayor a 0').optional(),
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
             // hz:cf6cbc51:D5: las demás clases del mismo total. El panel la manda siempre (`[]` = una sola); la tablet vieja, nunca.
-            alsoProductIds: z.array(z.string().min(1, 'La clase es requerida')).optional(),
+            alsoProductIds: z.array(z.string().min(1, 'El producto es requerido')).optional(),
           }),
           { required_error: 'Agrega al menos un producto al paquete' },
         )
@@ -159,7 +161,7 @@ export const updateCreditPackSchema = z.object({
             quantity: z.number().int().positive('La cantidad debe ser mayor a 0').optional(),
             unlimited: z.boolean({ invalid_type_error: 'Ilimitado debe ser sí o no' }).optional(),
             // hz:cf6cbc51:D5: las demás clases del mismo total. El panel la manda siempre (`[]` = una sola); la tablet vieja, nunca.
-            alsoProductIds: z.array(z.string().min(1, 'La clase es requerida')).optional(),
+            alsoProductIds: z.array(z.string().min(1, 'El producto es requerido')).optional(),
           }),
         )
         .min(1, 'El paquete debe tener al menos un producto')
@@ -304,7 +306,7 @@ export const paqueteMostradoSchema = z.object(
       .number({ required_error: 'Falta la vigencia mostrada', invalid_type_error: 'Vigencia mostrada inválida' })
       .int('Vigencia mostrada inválida')
       .nullable(),
-    startsOnFirstClass: z.boolean({ invalid_type_error: 'La vigencia desde la primera clase debe ser sí o no' }).optional(),
+    startsOnFirstClass: z.boolean({ invalid_type_error: 'La vigencia desde la primera clase o cita debe ser sí o no' }).optional(),
     version: z.string({ invalid_type_error: 'Versión mostrada inválida' }).max(64, 'Versión mostrada inválida').optional(),
   },
   { invalid_type_error: 'Paquete mostrado inválido' },

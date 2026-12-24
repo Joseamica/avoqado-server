@@ -10,6 +10,15 @@ export const guardadoVivoWhere = (venueId: string, now: Date): Prisma.OnlineOrde
   valeHasta: { gt: now },
 })
 
+/**
+ * Shake al salir (hz:a5bfc2b4:D1): los vivos que cuentan en los topes de «Se prepara al llegar» (por teléfono y por negocio). Los
+ * pedidos para la salida de una clase no entran: su tope es el de la barra (`piezasEnLaVentana`).
+ */
+export const guardadoNormalVivoWhere = (venueId: string, now: Date): Prisma.OnlineOrderGuardadoWhereInput => ({
+  ...guardadoVivoWhere(venueId, now),
+  salidaDeReservaId: null,
+})
+
 /** El espejo en memoria de `guardadoVivoWhere` (deben decir lo mismo): «Ya llegó» lo decide con la fila que leyó bajo su candado. */
 export const guardadoVivo = (g: { status: OnlineOrderGuardadoStatus; valeHasta: Date }, now: Date): boolean =>
   g.status === 'GUARDADO' && g.valeHasta.getTime() > now.getTime()

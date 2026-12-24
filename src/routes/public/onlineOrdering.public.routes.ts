@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
+import { clientaFirmada } from '@/jwt.service'
 import { authenticateOrderingCustomerOptional } from '@/middlewares/customerAuth.middleware'
 import { ORDERING_UNAVAILABLE_MESSAGE, requirePublicVenueFeatureStrict } from '@/middlewares/requirePublicVenueFeatureStrict.middleware'
 import { resolveOperationalVenueBySlug } from '@/middlewares/resolveOperationalVenueBySlug.middleware'
@@ -9,8 +10,10 @@ import { ipDelCliente } from '@/utils/clientIp'
 import * as ctrl from '@/controllers/public/onlineOrdering.public.controller'
 import {
   createOrderSchema,
+  menuSchema,
   publicVenueSchema,
   quoteSchema,
+  salidaSchema,
   trackingSchema,
   venueSlugGateSchema,
 } from '@/schemas/public/onlineOrdering.schema'
@@ -19,8 +22,9 @@ const router = Router({ mergeParams: true })
 
 // R10: por la IP REAL del visitante (la de Cloudflare es compartida, ver S14 en `public.routes.ts`) Y por negocio: en México
 // las redes celulares comparten IP (CGNAT) y un tope por IP pura para toda la plataforma frenaría a clientes legítimos.
+// Con una sesión nuestra, por clienta y no por IP: en el WiFi del estudio todas comparten la misma (hz:a5bfc2b4:D1).
 const porVisitanteYNegocio = (req: Parameters<typeof ipDelCliente>[0]) =>
-  `${ipDelCliente(req) || 'desconocida'}:${String(req.params?.venueSlug ?? '')}`
+  `${clientaFirmada(req.headers.authorization) ?? (ipDelCliente(req) || 'desconocida')}:${String(req.params?.venueSlug ?? '')}`
 const limiter = (max: number) =>
   rateLimit({
     windowMs: 60_000,
@@ -47,7 +51,16 @@ router.use(validateRequest(venueSlugGateSchema))
 
 // Superficie de pedidos NUEVOS: venue operativo (sin demo) → plan en modo cerrado → validación (R14: candado estricto).
 router.get('/info', readLimit, resolveOperationalVenueBySlug, requireOrdering, validateRequest(publicVenueSchema), ctrl.getInfo)
-router.get('/menu', readLimit, resolveOperationalVenueBySlug, requireOrdering, validateRequest(publicVenueSchema), ctrl.getMenu)
+router.get(
+  '/menu',
+  readLimit,
+  resolveOperationalVenueBySlug,
+  // La carta de ahora no mira la sesión (tampoco una rota), como siempre; la de una salida (`?salida=`) es sólo para su dueña.
+  (req, res, next) => (req.query.salida === undefined ? next() : authenticateOrderingCustomerOptional(req, res, next)),
+  requireOrdering,
+  validateRequest(menuSchema),
+  ctrl.getMenu,
+)
 router.post(
   '/quote',
   readLimit,
@@ -56,6 +69,16 @@ router.post(
   requireOrdering,
   validateRequest(quoteSchema),
   ctrl.postQuote,
+)
+// Shake al salir (hz:a5bfc2b4:D1): ¿se le ofrece pedir para la salida de esta reserva? Sin `requireOrdering`: sin plan contesta 200 «no se
+// ofrece», no un error. La sesión la exige el controlador.
+router.get(
+  '/salida/:codigo',
+  readLimit,
+  resolveOperationalVenueBySlug,
+  authenticateOrderingCustomerOptional,
+  validateRequest(salidaSchema),
+  ctrl.getSalida,
 )
 // P1-06: negocio activo y operativo y plan los exige el servicio a un pedido NUEVO, DESPUÉS de buscar la repetición: un reintento
 // de un pedido ya creado recibe SU pedido aunque el plan venza o el negocio deje de operar. Codex r3: aquí sólo quedan rechazos

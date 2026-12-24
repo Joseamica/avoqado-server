@@ -53,6 +53,12 @@ import {
 // ---------------------------------------------------------------------------
 
 /**
+ * hz:00e03653:D5: el catálogo sólo guarda un precio fijo. Las apps ya instaladas ofrecen «Precio variable» y lo mandan aquí: antes el
+ * alta quedaba en $0 y la edición lo ignoraba, diciendo que se guardó.
+ */
+const PRECIO_VARIABLE_NO_EXISTE = 'Todavía no se puede guardar un producto con precio variable: elige precio fijo y escribe el precio.'
+
+/**
  * Shared Prisma include for product queries (matches dashboard shape).
  */
 const productInclude = {
@@ -182,9 +188,15 @@ export async function listProducts(req: Request, res: Response, next: NextFuncti
 /**
  * hz:310453f8:D14: el SKU o el código de barras ya es de otro producto (lo más común: el alta anterior, cuya respuesta se
  * perdió). Antes era un 500. Dice cuál es y si se ve: «eliminar» sólo archiva y el código sigue ocupado. Se pregunta DESPUÉS
- * de la transacción: la que chocó ya no contesta consultas.
+ * de la transacción: la que chocó ya no contesta consultas. Al editar (hz:8241b8ca:D9) `salida` cambia: ahí no hay «recién guardado».
  */
-async function explicarCodigoRepetido(error: unknown, venueId: string, sku: string, gtin: string | undefined): Promise<never> {
+async function explicarCodigoRepetido(
+  error: unknown,
+  venueId: string,
+  sku: string,
+  gtin: string | undefined,
+  salida = 'Si lo acabas de guardar, búscalo en tu Catálogo.',
+): Promise<never> {
   const { code, meta } = error as { code?: string; meta?: { target?: unknown } }
   const columnas = code === 'P2002' ? String(meta?.target) : ''
   const porGtin = columnas.includes('gtin')
@@ -200,7 +212,7 @@ async function explicarCodigoRepetido(error: unknown, venueId: string, sku: stri
     throw new AppError(`${codigo} es de «${otro.name}», que está apagado y no sale en la caja. Actívalo en el panel o usa otro.`, 409)
   }
   const dueno = otro ? `«${otro.name}»` : 'otro producto'
-  throw new AppError(`${codigo} ya lo tiene ${dueno}. Si lo acabas de guardar, búscalo en tu Catálogo.`, 409)
+  throw new AppError(`${codigo} ya lo tiene ${dueno}. ${salida}`, 409)
 }
 
 /**
@@ -235,6 +247,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'name es requerido' })
+    }
+    if (req.body.priceType === 'VARIABLE') {
+      return res.status(400).json({ success: false, message: PRECIO_VARIABLE_NO_EXISTE })
     }
     // Misma regla que el dashboard: una clase o una cita no llevan existencias (la venta les descontaba).
     if (isNonInventoriable(type ?? 'FOOD_AND_BEV', trackInventory)) {
@@ -379,6 +394,9 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
 export async function updateProduct(req: Request, res: Response, next: NextFunction) {
   try {
     const { venueId, productId } = req.params
+    if (req.body?.priceType === 'VARIABLE') {
+      return res.status(400).json({ success: false, message: PRECIO_VARIABLE_NO_EXISTE })
+    }
 
     // Verify the product belongs to this venue and is not deleted
     const existing = await prisma.product.findFirst({
@@ -403,7 +421,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     }
 
     // Whitelist: only these fields may be updated via the mobile endpoint.
-    // Anything else in req.body (e.g. `priceType`, `id`, relations) is ignored.
+    // Anything else in req.body (e.g. `id`, relations) is ignored.
     // `taxRate` NO está en esta lista: el IVA se escribe SÓLO como `ivaTratamiento`
     // (ver normalizarIvaDeProducto más abajo) — el trigger de Product deriva la tupla.
     const allowed = [
@@ -459,7 +477,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
 
     const actor = resolveLegacyCatalogActor(req.authContext!.userId, Boolean(req.authContext?.isImpersonating))
     const cambios: Record<string, Prisma.InputJsonValue> = {} // hz:00e03653:D3: para la Bitácora
-    const product = await prisma.$transaction(async tx => {
+    const edicion = prisma.$transaction(async tx => {
       // Plan 4: con un campo de IVA, la organización se bloquea PRIMERO (orden del catálogo), antes del cerco negocio → producto.
       if ([req.body?.ivaTratamiento, req.body?.taxRate].some(v => v !== undefined && v !== null)) {
         await bloquearParaCambiarIva(tx, { venueId })
@@ -532,6 +550,9 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       }
       return updated
     })
+    const product = await edicion.catch((e: unknown) =>
+      explicarCodigoRepetido(e, venueId, data.sku as string, data.gtin as string | undefined, 'Usa otro.'),
+    )
 
     // Con el nombre, para que el dueño sepa cuál: la Bitácora sólo pinta la clave del producto.
     registrarEnBitacora('PRODUCT_UPDATED', venueId, productId, actor, { name: product.name, changes: Object.keys(data), ...cambios })

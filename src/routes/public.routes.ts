@@ -217,6 +217,21 @@ const checkInLimit = rateLimit({ windowMs: 60_000, max: 120, keyGenerator: porVi
 // (dos pasos por persona). «Cambiar mi número» gasta del mismo cupo de 30 (y conserva su 5 de `writeLimit`). Lo demás no cambia: por teléfono, un código cada 30 s y su tope por hora; por reto, sus intentos.
 const otpRequestLimit = rateLimit({ windowMs: 60_000, max: 30, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 const otpAccessLimit = rateLimit({ windowMs: 60_000, max: 60, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
+// Reservar (hz:a71fa74a:D2): apartar el horario y reservar gastaban de `writeLimit` (5 por IP), y la tercera clienta del minuto en el
+// mismo WiFi se quedaba sin cita. UN cupo para los tres pasos: apartar, soltar (cambiar de horario; con los 10 de `cancelLimit` la página
+// no la dejaba seguir) y reservar. 60 = dos pasos por persona, ~30 personas por minuto, como `otpAccessLimit`.
+const reservaLimit = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  keyGenerator: porVisitante,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    code: 'RATE_LIMIT_EXCEEDED',
+    message: 'Hay mucho movimiento en este momento. Espera un minuto y vuelve a intentar.',
+  },
+})
 const authLimit = rateLimit({ windowMs: 60_000, max: 10, keyGenerator: porVisitante, standardHeaders: true, legacyHeaders: false })
 // El actualizador del POS: cada aparato pregunta al abrir y al volver la red; 120 por minuto por visitante.
 const posAppVersionLimit = rateLimit({
@@ -316,7 +331,7 @@ router.get(
 // Cualquier Authorization presente se valida; sin header sigue siendo invitado.
 router.post(
   '/venues/:venueSlug/reservations',
-  writeLimit,
+  reservaLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -347,7 +362,7 @@ router.post(
 // venue no tiene PRO".
 router.post(
   '/venues/:venueSlug/reservations/hold',
-  writeLimit,
+  reservaLimit,
   resolveVenueBySlug,
   authenticateCustomerOptional,
   activarReservasSiFalta,
@@ -357,7 +372,7 @@ router.post(
 )
 router.delete(
   '/venues/:venueSlug/reservations/hold/:holdId',
-  cancelLimit,
+  reservaLimit,
   validateRequest(z.object({ params: publicHoldParamsSchema })),
   reservationPublicController.cancelHold,
 )

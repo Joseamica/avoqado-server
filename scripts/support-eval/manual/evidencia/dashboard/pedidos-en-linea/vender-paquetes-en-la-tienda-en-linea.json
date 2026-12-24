@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "5622b2792008559c4ce89fb9d78842dbc432a337",
-  "version": "develop + rama feat/d18-paquete-en-el-folio y hz:cf6cbc51:D5 (sin publicar)",
+  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "version": "develop + rama feat/d18-paquete-en-el-folio y hz:cf6cbc51:D5 (sin publicar) y hz:05efe1a4:D3",
   "pasos": [
     {
       "paso": 1,
@@ -25,7 +25,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/creditPacks.json",
-      "linea": 36,
+      "linea": 39,
       "cita": "\"maxPerCustomer\": \"Máximo por Cliente\","
     },
     {
@@ -37,19 +37,19 @@
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 79,
+      "linea": 78,
       "cita": "function facturaUniforme(facturas: FacturaDelProducto[]): boolean {"
     },
     {
       "paso": 3,
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 120,
+      "linea": 119,
       "cita": "const facturas = pack.items.flatMap(i => [i.product, ...i.alsoCovers.map(o => o.product)]).map(p => facturaDe(p, venue.type))"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/menu.json",
-      "linea": 630,
+      "linea": 635,
       "cita": "\"allowCreditRedemption\": \"Acepta paquetes de créditos\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/menu.json",
-      "linea": 896,
+      "linea": 901,
       "cita": "\"activeLabel\": \"Disponible\","
     },
     {
@@ -85,13 +85,13 @@
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 110,
+      "linea": 109,
       "cita": "...alMenosUna(USABLE_CON_SUS_CREDITOS),"
     },
     {
       "paso": 4,
       "archivo": "avoqado-server/src/services/online-ordering/paqueteDeLaTienda.ts",
-      "linea": 33,
+      "linea": 32,
       "cita": "return aceptaPaquetes(p) && (p.active || !SE_RESERVA.includes(p.type))"
     },
     {
@@ -153,7 +153,7 @@
     {
       "permiso": "creditPacks:update",
       "archivo": "src/pages/CreditPacks/CreditPacks.tsx",
-      "linea": 307
+      "linea": 325
     }
   ],
   "plan": [
@@ -188,12 +188,12 @@
     {
       "ruta": "Permiso para abrir la venta: «Ver pedidos» es el nombre de orders:read en «Roles y permisos»",
       "archivo": "src/locales/es/settings.json",
-      "linea": 468
+      "linea": 478
     },
     {
       "ruta": "Permiso para abrir la venta: sin orders:read, «Historial de ventas» no sale en el menú",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 487
+      "linea": 493
     },
     {
       "ruta": "Permiso para abrir la venta: lo da quien puede cambiar los permisos de un puesto (settings:manage)",
