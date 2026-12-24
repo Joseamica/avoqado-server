@@ -5,7 +5,7 @@ import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../../errors/AppError'
 import { looksLikeAndroidIdFallback, sameTerminalSerial } from '../../utils/terminalSerial'
-import { broadcastTpvStatusUpdate, broadcastTpvCommandStatusChanged } from '../../communication/sockets'
+import { broadcastSuperadminTerminalUpdate, broadcastTpvStatusUpdate, broadcastTpvCommandStatusChanged } from '../../communication/sockets'
 // import { tpvCommandExecutionService } from './command-execution.service'
 import { tpvCommandQueueService } from './command-queue.service'
 import type { BoundTpvCommandTarget } from '../../middlewares/bindTpvCommandTarget.middleware'
@@ -246,6 +246,10 @@ export class TpvHealthService {
         ipAddress: updatedTerminal.ipAddress || undefined,
         systemInfo: updatedTerminal.systemInfo,
       })
+      // La ficha del SUPERADMIN dice con qué motor cobra la terminal AHORA: se refresca cuando eso cambia, nunca en cada latido.
+      if ((mergedSystemInfo as any)?.lectorDeTarjetas !== (terminal.systemInfo as any)?.lectorDeTarjetas) {
+        broadcastSuperadminTerminalUpdate(terminal.id)
+      }
 
       logger.debug(`Heartbeat processed for terminal ${terminalId}`, {
         terminalId,
