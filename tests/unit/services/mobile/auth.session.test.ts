@@ -197,6 +197,17 @@ describe('login por passkey — crea Session BIOMETRIC y emite sid', () => {
     expect(consulta.include.staff.select.venues.include.venue.select).toMatchObject({ operationalRole: true, salesEnabled: true })
   })
 
+  it('🔴 hz:77a30fe8:D8 · una sucursal suspendida llega como «no vende»', async () => {
+    const abierta = { ...VENUE, salesEnabled: true }
+    const suspendida = { ...VENUE, id: 'venue_otra', status: 'SUSPENDED', salesEnabled: true }
+
+    const r = await conUnaAsercionValida(
+      staffFixture({ venues: [staffVenue({ venue: abierta }), staffVenue({ venueId: 'venue_otra', venue: suspendida })] }),
+    )
+
+    expect(Object.fromEntries(r.staff.venues.map(v => [v.id, v.salesEnabled]))).toEqual({ [VENUE_ID]: true, venue_otra: false })
+  })
+
   it('hz:23ae0a89:D1 · con dos sucursales, la huella también entra a la última que usó ese aparato y la manda primero', async () => {
     const otra = staffVenue({ venueId: 'venue_otra', venue: { ...VENUE, id: 'venue_otra' }, startDate: new Date('2026-02-01') })
     prismaMock.terminal.findFirst.mockResolvedValueOnce({ venueId: 'venue_otra' })
