@@ -3634,6 +3634,7 @@ router.post('/venues/:venueId/inventory/waste/void', authenticateTokenMiddleware
 router.get(
   '/venues/:venueId/inventory/stock-counts',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   inventoryMobileController.getStockCounts,
 )
@@ -3657,6 +3658,7 @@ router.get(
 router.post(
   '/venues/:venueId/inventory/stock-counts',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   inventoryMobileController.createStockCount,
 )
@@ -3668,6 +3670,7 @@ router.post(
 router.put(
   '/venues/:venueId/inventory/stock-counts/:countId',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
   inventoryMobileController.updateStockCount,
 )
@@ -3679,6 +3682,7 @@ router.put(
 router.post(
   '/venues/:venueId/inventory/stock-counts/:countId/confirm',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:adjust'),
   inventoryMobileController.confirmStockCount,
 )
@@ -3690,6 +3694,7 @@ router.post(
 router.post(
   '/venues/:venueId/inventory/stock-counts/:countId/cancel',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
   inventoryMobileController.cancelStockCount,
 )
@@ -4369,6 +4374,7 @@ router.get(
 router.get(
   '/venues/:venueId/purchase-orders',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   purchaseOrderMobileController.listPurchaseOrders,
 )
@@ -4381,6 +4387,7 @@ router.get(
 router.post(
   '/venues/:venueId/purchase-orders',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   purchaseOrderMobileController.createPurchaseOrder,
 )
@@ -4392,6 +4399,7 @@ router.post(
 router.get(
   '/venues/:venueId/purchase-orders/costos-sugeridos',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   purchaseOrderMobileController.getCostosSugeridos,
 )
@@ -4405,6 +4413,7 @@ router.get(
 router.get(
   '/venues/:venueId/purchase-orders/on-order',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(YaPedidoQuerySchema),
   getYaPedido,
@@ -4417,6 +4426,7 @@ router.get(
 router.get(
   '/venues/:venueId/purchase-orders/:poId',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   purchaseOrderMobileController.getPurchaseOrder,
 )
@@ -4429,6 +4439,7 @@ router.get(
 router.put(
   '/venues/:venueId/purchase-orders/:poId/status',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
   purchaseOrderMobileController.updateStatus,
@@ -4441,6 +4452,7 @@ router.put(
 router.post(
   '/venues/:venueId/purchase-orders/:poId/email',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
   purchaseOrderMobileController.mandarPorCorreo,
 )
@@ -4453,6 +4465,7 @@ router.post(
 router.post(
   '/venues/:venueId/purchase-orders/:poId/receive',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   // D44 (hz:77bc0e80:D44): «editar», como el panel; con «crear» se aprobaba y se metían existencias.
   checkPermission('inventory:update'),
   purchaseOrderMobileController.receiveStock,
@@ -4471,6 +4484,7 @@ router.post(
 router.get(
   '/venues/:venueId/transfers',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   transferMobileController.listTransfers,
 )
@@ -4484,6 +4498,7 @@ router.get(
 router.post(
   '/venues/:venueId/transfers',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   transferMobileController.createTransfer,
 )
@@ -4495,6 +4510,7 @@ router.post(
 router.get(
   '/venues/:venueId/transfers/:id',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   transferMobileController.getTransfer,
 )
@@ -4507,6 +4523,7 @@ router.get(
 router.put(
   '/venues/:venueId/transfers/:id/status',
   authenticateTokenMiddleware,
+  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:create'),
   transferMobileController.updateStatus,
 )
