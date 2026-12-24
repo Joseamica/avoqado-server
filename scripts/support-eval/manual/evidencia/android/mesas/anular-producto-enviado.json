@@ -1,67 +1,67 @@
 {
   "pagina": "android/mesas/anular-producto-enviado",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "b0243e9a0b15204991e59d5b6e55528a9628e128",
-  "version": "2.25.79 + rama fix/d2-fase2-android (sin publicar)",
+  "sourceRef": "399be377279175997842c2b5526ab391ba98821d",
+  "version": "2.25.86",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 254,
+      "linea": 261,
       "cita": "viewModel.startOrdering(t, onReady = onOpenTableOrder)"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 779,
-      "cita": "text = \"Ver cheque\","
+      "linea": 829,
+      "cita": "text = \"Ver cuenta\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2065,
+      "linea": 2179,
       "cita": ".clickable(enabled = !item.isCortesia) { onSentItemTap(item) }"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 627,
+      "linea": 680,
       "cita": "onSentItemTap = { item -> if (!item.isCortesia && !blockIfReadOnly()) compTarget = item },"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1263,
+      "linea": 1240,
       "cita": "Text(\"Motivo\", fontWeight = FontWeight.SemiBold)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1188,
+      "linea": 1216,
       "cita": "\"El cliente cambió de parecer\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1243,
-      "cita": "text = \"Cancelar producto\","
+      "linea": 1331,
+      "cita": "text = if (anulando) \"Cancelando…\" else \"Cancelar producto\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2044,
+      "linea": 2332,
       "cita": "showMessage(\"Producto cancelado — $reason\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1258,
+      "linea": 1346,
       "cita": ") { Text(\"Dar de cortesía\") }"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ForbiddenInterceptor.kt",
-      "linea": 203,
+      "linea": 226,
       "cita": "if (parsed.overridable == true &&"
     }
   ],
@@ -88,44 +88,44 @@
     {
       "afirmacion": "Si la red se corta a media anulación, dice en gris que no se supo si se anuló",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2051
+      "linea": 2339
     },
     {
       "afirmacion": "Sin red no se anula ni se encola: dice «Sin conexión — anular un producto enviado necesita internet…»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2037
+      "linea": 2325
     },
     {
       "afirmacion": "Sin internet, «Volver a imprimir pedido» no saca lo ya enviado y dice «Sin conexión: lo que ya se envió no se puede reimprimir porque otra caja pudo cambiarlo; se podrá al volver el internet.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 232
+      "linea": 254
     },
     {
       "afirmacion": "Si no se pudo leer la cuenta, lo ya enviado no sale y se muestra en gris (showSinRed)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2988
+      "linea": 3327
     },
     {
       "afirmacion": "Si la ronda se confirma mientras sale otra hoja, dice «Esta ronda se acaba de confirmar: vuelve a tocar «Volver a imprimir»…»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 236
+      "linea": 258
     },
     {
       "afirmacion": "Con internet, una ronda de esta caja que el servidor aún no confirma no sale de lo guardado: dice «Una ronda de esta caja todavía no tiene confirmación del servidor: salió lo que la cuenta ya trae; lo demás sale al reimprimir cuando se confirme.»",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 240
+      "linea": 262
     },
     {
       "afirmacion": "Si la pantalla de cocina está sin internet, sigue viendo el producto como pendiente hasta que vuelva su internet: la copia del servidor (con «ANULADO») gana por folio cuando la vuelve a leer",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/domain/KdsReglas.kt",
-      "linea": 181
+      "linea": 209
     }
   ],
   "rutas": [
     {
       "ruta": "La cuenta de la mesa se abre al tocar la mesa ocupada en Mesas",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 254
+      "linea": 261
     }
   ],
   "aparato": {
