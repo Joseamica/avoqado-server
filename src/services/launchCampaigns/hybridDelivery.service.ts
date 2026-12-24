@@ -364,8 +364,9 @@ async function reconcileInvoice(
   if (!sigueEnSuGracia && ['canceled', 'incomplete_expired'].includes(sub.status)) {
     // hz:126035cb:D21: pagar tarde no revive una función suelta, así que su factura abierta se anula ANTES de terminarla: si Stripe falla,
     // el contrato sigue abierto y la vuelta siguiente lo repite (su acceso se acaba solo, por la fecha de sus concesiones). Lo que paguen
-    // con el contrato ya terminado abre su caso. Un plan nuevo no: pagar tarde sí se lo entrega (R21).
-    if (!esV2) {
+    // con el contrato ya terminado abre su caso. Un plan nuevo no: pagar tarde sí se lo entrega (R21). La que nunca se entregó, tampoco:
+    // la termina quien termina las compras sin entregar.
+    if (!esV2 && purchase.status === 'COMPLETED') {
       if (purchase.contracts.some(contract => !contract.endedAt)) {
         if (await quedaAlgoPorCobrar(venueId, purchaseId, sub.id)) return { status: 'PAYMENT_PENDING' }
       } else if (invoice.status === 'paid') {

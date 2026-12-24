@@ -70,7 +70,8 @@ export const servicio = {
           if (s.schedule) throw invalida('You cannot migrate a subscription that is already attached to a schedule')
           const [item] = s.items.data
           const calendario = {
-            id: `sub_sched_${from_subscription}`,
+            id: `sub_sched_${from_subscription}_${calendarios.size + 1}`,
+            status: 'active',
             customer: s.customer,
             subscription: s.id,
             released_subscription: null,
@@ -80,10 +81,18 @@ export const servicio = {
               {
                 start_date: item.current_period_start,
                 end_date: item.current_period_end,
-                items: s.items.data.map((i: any) => ({ price: i.price.id, quantity: i.quantity, discounts: [], tax_rates: [] })),
+                items: s.items.data.map((i: any) => ({
+                  price: i.price.id,
+                  quantity: i.quantity,
+                  discounts: [],
+                  tax_rates: [],
+                  ...i.aMano,
+                })),
                 discounts: [],
                 default_tax_rates: [],
                 automatic_tax: { enabled: false },
+                // Lo que alguien puso a mano en la suscripción: Stripe lo copia al calendario.
+                ...s.aMano,
               },
             ],
           }
@@ -93,6 +102,12 @@ export const servicio = {
         }),
       update: (id: string, params: any) =>
         llamar('cambiar calendario', () => {
+          const { status } = calendarios.get(id)
+          // Medido el 24-dic: uno que Stripe ya soltó no se cambia.
+          if (status !== 'active')
+            throw invalida(
+              `You cannot update a subscription schedule that is currently in the \`${status}\` status. It must be in \`not_started, active\` status to be updated.`,
+            )
           let corte: number
           const phases = params.phases.map(({ duration, ...fase }: any) => {
             const start_date = fase.start_date ?? corte

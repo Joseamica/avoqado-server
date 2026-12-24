@@ -16,15 +16,20 @@ beforeAll(async () => {
   organizationId = (await prisma.organization.create({ data: { name: sello, email: `${sello}@example.test`, phone: '5550000000' } })).id
   staffId = (await prisma.staff.create({ data: { email: `${sello}@example.test`, firstName: 'Dueña', lastName: 'Prueba' } })).id
 })
+// Fuera de la cola: en el CI otra suite sigue con esta misma base, y su conciliador visitaría estas compras.
+afterAll(() =>
+  prisma.hybridPurchase.updateMany({ where: { venue: { organizationId } }, data: { nextAttemptAt: new Date('2100-01-01T00:00:00Z') } }),
+)
 beforeEach(() => {
   pedido.falla = null
   pedido.alTerminar = {}
   cargos.length = 0
 })
 
-export type Funcion = { name: string; code: string; price: number; soloMeses?: number }
-/** Con su lugar en la compra: de ahí salen sus ids de Stripe, aunque una factura no las traiga todas. */
-type Comprada = Funcion & { i: number }
+/** `soloMeses`: promoción de esos meses. Luego termina o, con `luego`, sigue a ese precio. */
+export type Funcion = { name: string; code: string; price: number; soloMeses?: number; luego?: number }
+/** Con su lugar en la compra: de ahí salen sus ids de Stripe, aunque una factura no las traiga todas. `priceId`: el que cobra este mes. */
+type Comprada = Funcion & { i: number; priceId: string }
 export const COMISIONES: Funcion = { name: 'Comisiones', code: 'COMMISSIONS', price: 230 }
 export const LEALTAD: Funcion = { name: 'Lealtad', code: 'LOYALTY_PROGRAM', price: 290 }
 
@@ -33,7 +38,7 @@ const renglones = (key: string, funciones: Comprada[], desde: number, hasta: num
     id: `il_${key}_${f.i}_${desde}`,
     amount: f.price * 100,
     quantity: 1,
-    pricing: { price_details: { price: `price_${key}_${f.i}` } },
+    pricing: { price_details: { price: f.priceId } },
     parent: { subscription_item_details: { subscription_item: `si_${key}_${f.i}`, proration: false } },
     period: { start: desde, end: hasta },
   }))
@@ -91,7 +96,7 @@ export async function compra(
         price: f.price,
         taxIncluded: true,
         promotionCycles: f.soloMeses ?? null,
-        renewal: { kind: f.soloMeses ? 'END' : 'SAME_PRICE' },
+        renewal: f.luego ? { kind: 'REPRICE', price: f.luego } : { kind: f.soloMeses ? 'END' : 'SAME_PRICE' },
       },
     }
     const campaign = await prisma.hybridCampaign.create({
@@ -117,6 +122,7 @@ export async function compra(
         includedFeatureCodes: [f.code],
         createdById: staffId,
         stripePriceId: `price_${key}_${i}`,
+        stripeRenewalPriceId: f.luego ? `price_${key}_${i}_luego` : null,
         stripeProductId: `prod_${key}_${i}`,
       },
     })
@@ -170,12 +176,12 @@ export async function compra(
       }),
     )
   const metadata = { kind: 'HYBRID_PURCHASE', hybridPurchaseId: purchase.id, venueId, quoteHash: key }
-  const compradas: Comprada[] = funciones.map((f, i) => ({ ...f, i }))
+  const compradas: Comprada[] = funciones.map((f, i) => ({ ...f, i, priceId: `price_${key}_${i}` }))
   const items = (desde: number, hasta: number, de = compradas) => ({
     has_more: false,
-    data: de.map(({ i }) => ({
+    data: de.map(({ i, priceId }) => ({
       id: `si_${key}_${i}`,
-      price: { id: `price_${key}_${i}` },
+      price: { id: priceId },
       quantity: 1,
       current_period_start: desde,
       current_period_end: hasta,
@@ -200,12 +206,20 @@ export async function compra(
   const renueva = (status: string, solo = funciones) => {
     const de = compradas.filter(c => solo.some(f => f.code === c.code))
     const desde = sub.items.data[0].current_period_end
+    const calendario = sub.schedule && calendarios.get(sub.schedule)
+    const fase = calendario?.phases.find((f: any) => f.start_date <= desde && desde < f.end_date)
+    for (const c of de)
+      if (fase?.items.some((i: any) => i.price === `price_${key}_${c.i}_luego`))
+        Object.assign(c, { price: c.luego, priceId: `price_${key}_${c.i}_luego` })
     const factura = facturar(key, sub.id, metadata, de, desde, desde + 30 * DIA, status)
     sub.items = items(desde, desde + 30 * DIA, de)
     sub.latest_invoice = factura.id
     sub.status = status === 'open' ? 'past_due' : 'active'
-    // Terminada su última fase, Stripe suelta el calendario.
-    if (sub.schedule && calendarios.get(sub.schedule).phases.at(-1).end_date <= desde) sub.schedule = null
+    // Terminada su última fase, Stripe suelta el calendario: ya no es de la suscripción ni se puede cambiar.
+    if (calendario?.phases.at(-1).end_date <= desde) {
+      Object.assign(calendario, { status: 'released', subscription: null, released_subscription: sub.id })
+      sub.schedule = null
+    }
     return factura
   }
   const factura: any = renovacion === 'vigente' || renovacion === 'ninguna' ? null : renueva(renovacion)

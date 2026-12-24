@@ -452,15 +452,26 @@ async function terminarAlFinDeLoPagado(
       else {
         // B4 P6: su baja anterior no cuenta. Con ella puesta sale arriba (`cancelAt`): si llega aquí, la reanudaron en Stripe y ese recibo ya
         // no describe el programa. Se revisan sus fases, como la primera vez.
+        // hz:126035cb:D19: tampoco cuenta el recibo de OTRO programa: terminadas sus fases, Stripe suelta el suyo y éste es nuevo.
         const prior = await tx.hybridBillingOperation.findFirst({
           where: {
             purchaseId: contract.purchaseId,
             step: { startsWith: 'SCHEDULE_CONFIGURE', not: { startsWith: `SCHEDULE_CONFIGURE:${contractId}:` } },
+            request: { path: ['scheduleId'], equals: schedule.id },
             resultHash: { not: null },
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         })
         if (prior && prior.resultHash !== hybridScheduleReceipt(schedule)) throw stale()
+        // Sin un recibo suyo, tampoco un precio que no sea de esta compra (lo mismo que exige su entrega).
+        const deLaCompra = prior
+          ? []
+          : await tx.hybridContract.findMany({
+              where: { purchaseId: contract.purchaseId, venueId },
+              select: { publication: { select: { stripePriceId: true, stripeRenewalPriceId: true } } },
+              take: 9,
+            })
+        const precios = new Set(deLaCompra.flatMap(c => [c.publication.stripePriceId, c.publication.stripeRenewalPriceId]))
         if (
           !prior &&
           schedule.phases.some(
@@ -468,7 +479,7 @@ async function terminarAlFinDeLoPagado(
               phase.discounts?.length ||
               phase.default_tax_rates?.length ||
               phase.automatic_tax?.enabled ||
-              phase.items.some(item => item.discounts?.length || item.tax_rates?.length),
+              phase.items.some(item => !precios.has(idOf(item.price)!) || item.discounts?.length || item.tax_rates?.length),
           )
         )
           throw stale()
