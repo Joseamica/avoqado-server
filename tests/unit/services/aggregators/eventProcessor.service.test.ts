@@ -5,6 +5,8 @@ import { MAX_EVENT_ATTEMPTS, processInboundEvent } from '@/services/aggregators/
 import * as registry from '@/services/aggregators/core/adapterRegistry'
 import * as booking from '@/services/aggregators/core/bookingIngestion.service'
 import * as visit from '@/services/aggregators/core/visit.service'
+import { encryptCredential } from '@/services/aggregators/core/credentials'
+import { totalPassAdapter } from '@/services/aggregators/providers/totalpass/totalpass.adapter'
 import { fakeAdapter } from './fakeAdapter'
 
 const NOW = new Date('2030-01-01T00:00:00Z')
@@ -88,7 +90,68 @@ describe('processInboundEvent', () => {
     const data = lastUpdateData()
     expect(data.status).toBe('FAILED')
     expect(data.nextAttemptAt).toBeNull()
-    expect(data.error).toContain('OTRA')
+    // Lo que trae el aviso puede ser la llave de un estudio: nunca se copia al error.
+    expect(data.error).not.toContain('OTRA')
+  })
+
+  /**
+   * Los avisos reales de TotalPass (medidos en producción el 24-dic-2026) traen en `place.place` la `place_api_key` del estudio, no el
+   * `identifier` que guardamos al conectar. Aquí el lector es el verdadero: con uno simulado no se veía.
+   */
+  describe('aviso real de TotalPass: place.place es la llave del estudio', () => {
+    const LLAVE = 'llave-del-estudio'
+    const user = { name: 'Socia', email: null, phone: null, code: 'EQ2B3FBK' }
+    const reserva = (place: string, status = 'active') => ({
+      user,
+      slot: { id: 'slot-1', date: '2030-01-01T10:00:00.000Z', seat: null, status, confirmation_url: 'https://x' },
+      event: { id: 'occ-1', title: 'HATHA', plan_code: 'ABCD1234' },
+      place: { name: 'Estudio', place },
+    })
+    const checkin = (place: string) => ({
+      type: 'CHECK_IN_CREATED',
+      endpoint: 'https://admin.totalpass.com/api/v1/webhook_confirmations/tok',
+      check_in: { started_at: '2030-01-01T10:00:00.000-06:00', expires_at: '2030-01-01T11:30:00.000-06:00' },
+      place: { name: 'Estudio', place, code: 'ABCD1234' },
+      user,
+    })
+    const llega = async (kind: string, payload: unknown) => {
+      const row = evRow(kind, { payload }, { credentialCiphertext: encryptCredential(LLAVE) })
+      prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(row as any)
+      adapterSpy.mockReturnValue(totalPassAdapter)
+      await processInboundEvent('e1', NOW)
+      return lastUpdateData()
+    }
+
+    it('🔴 la reserva entra', async () => {
+      expect((await llega('BOOKING', reserva(LLAVE))).status).toBe('PROCESSED')
+      expect(requestedSpy).toHaveBeenCalledTimes(1)
+    })
+    it('🔴 la cancelación entra', async () => {
+      expect((await llega('BOOKING', reserva(LLAVE, 'canceled'))).status).toBe('PROCESSED')
+      expect(cancelledSpy).toHaveBeenCalledTimes(1)
+    })
+    it('🔴 la llegada entra', async () => {
+      expect((await llega('CHECKIN', checkin(LLAVE))).status).toBe('PROCESSED')
+      expect(checkinSpy).toHaveBeenCalledTimes(1)
+    })
+    it('control: con el identifier (lo que dice su documentación) también entra', async () => {
+      expect((await llega('BOOKING', reserva('place-1'))).status).toBe('PROCESSED')
+    })
+    it('control: la llave de OTRO estudio no entra, no se reintenta y no queda escrita', async () => {
+      const data = await llega('CHECKIN', checkin('llave-de-otro'))
+      expect(data).toMatchObject({ status: 'FAILED', nextAttemptAt: null })
+      expect(JSON.stringify(data)).not.toContain('llave-de-otro')
+      expect(checkinSpy).not.toHaveBeenCalled()
+    })
+    it('si no se puede leer la llave guardada, se reintenta: el aviso no se pierde', async () => {
+      const row = evRow('CHECKIN', { payload: checkin(LLAVE) }, { credentialCiphertext: Buffer.from('roto') })
+      prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(row as any)
+      adapterSpy.mockReturnValue(totalPassAdapter)
+      await processInboundEvent('e1', NOW)
+      const data = lastUpdateData()
+      expect(data.status).toBe('FAILED')
+      expect(data.nextAttemptAt).not.toBeNull()
+    })
   })
 
   // nuevo

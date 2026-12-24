@@ -3,6 +3,7 @@ import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { adapterFor } from './adapterRegistry'
 import { ingestBookingCancelled, ingestBookingRequested } from './bookingIngestion.service'
+import { decryptCredential, tokensEqual } from './credentials'
 import { ingestCheckin } from './visit.service'
 
 /** La espera entre intentos crece 2^n minutos y se topa aquí. */
@@ -43,7 +44,17 @@ export async function processInboundEvent(eventId: string, now: Date = new Date(
         status: true,
         attemptCount: true,
         nextAttemptAt: true,
-        connection: { select: { id: true, venueId: true, provider: true, externalPlaceId: true, confirmMode: true, status: true } },
+        connection: {
+          select: {
+            id: true,
+            venueId: true,
+            provider: true,
+            externalPlaceId: true,
+            credentialCiphertext: true,
+            confirmMode: true,
+            status: true,
+          },
+        },
       },
     })
   } catch (err) {
@@ -72,11 +83,18 @@ export async function processInboundEvent(eventId: string, now: Date = new Date(
       return
     }
 
-    // Seguridad: la URL con secreto ya identificó la conexión; un payload de otra sucursal no se ingiere.
-    if (conn.externalPlaceId && parsed.placeId && parsed.placeId !== conn.externalPlaceId) {
+    // Seguridad: la URL con secreto ya identificó la conexión; un payload de otra sucursal no se ingiere. TotalPass manda ahí la
+    // `place_api_key` del estudio, no el `identifier` que dice su documentación (medido en producción, 24-dic-2026): valen las dos.
+    // Como puede ser una llave, el valor recibido nunca se copia al error ni al log.
+    if (
+      conn.externalPlaceId &&
+      parsed.placeId &&
+      parsed.placeId !== conn.externalPlaceId &&
+      !tokensEqual(parsed.placeId, decryptCredential(conn.credentialCiphertext) ?? '')
+    ) {
       await markEvent(ev.id, {
         status: 'FAILED',
-        error: `sucursal ${parsed.placeId} ≠ ${conn.externalPlaceId}`.slice(0, MAX_ERROR_CHARS),
+        error: 'el aviso trae otra sucursal que la de la conexión',
         processedAt: now,
         nextAttemptAt: null,
       })
