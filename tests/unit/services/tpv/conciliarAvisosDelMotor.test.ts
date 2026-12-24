@@ -8,6 +8,9 @@ import { casoDelAviso, type AvisoSinCaso } from '@/services/tpv/avisoDelMotor'
 
 const FOLIO = '0123456789abcdef0123456789abcdef'
 const PIDE = '; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.'
+/** Sin pago registrado, además dice qué pasa con la cuenta de la tablet. */
+const APARTADA =
+  ' Si fue de la tablet y su cuenta sigue apartada, se suelta al registrarse o al cerrar esto como «Devuelto». Si ya no está apartada, revisa que no se haya cobrado otra vez.'
 
 const aviso = ({ importe = '20.00', ...cambios }: Partial<AvisoSinCaso> & { importe?: string | null } = {}): AvisoSinCaso => ({
   id: 'aviso1',
@@ -33,6 +36,8 @@ const aviso = ({ importe = '20.00', ...cambios }: Partial<AvisoSinCaso> & { impo
   repetido: false,
   operacionAnterior: null,
   pagos: 0,
+  cancelado: false,
+  pagoVenueId: null,
   registrado: null,
   reporteVenueId: 'sucursal1',
   reporte: 'TX_008',
@@ -48,7 +53,7 @@ describe('casoDelAviso', () => {
       key: 'blumon-huerfano:aviso1',
       venueId: 'sucursal1',
       amount: '20.00',
-      expectedState: { motivo: `Blumon aprobó este cobro y no está en Avoqado ni consta su reverso${PIDE}` },
+      expectedState: { motivo: `Blumon aprobó este cobro y no está en Avoqado ni consta su reverso${PIDE}${APARTADA}` },
       observedState: {
         eventLogId: 'aviso1',
         recibido: '2026-12-21T18:00:00.000Z',
@@ -63,6 +68,13 @@ describe('casoDelAviso', () => {
         detalle: 'Reverso de la terminal: TX_008',
       },
     })
+  })
+
+  it('Blumon canceló un cobro registrado: lo dice, aunque el pago sea por otro importe, y sin reporte su negocio es el del pago', () => {
+    const cambios = { cancelado: true, pagos: 1, registrado: new Prisma.Decimal(15), reporteVenueId: null, pagoVenueId: 'sucursal2' }
+    expect(motivo(cambios)).toBe(`Blumon canceló este cobro y en Avoqado sigue registrado: falta registrar su devolución${PIDE}`)
+    expect(casoDelAviso(aviso(cambios)).venueId).toBe('sucursal2')
+    expect(casoDelAviso(aviso({ reporteVenueId: null, pagoVenueId: 'sucursal2' })).venueId).toBeNull()
   })
 
   it.each([
@@ -88,7 +100,7 @@ describe('casoDelAviso', () => {
   ])('aprobado parcial de %s: sin monto, con lo que dijo Blumon tal como llegó', (importe, dicho) => {
     const cambios = { codigo: '10', importe }
 
-    expect(motivo(cambios)).toBe(`Blumon aprobó sólo una parte (Blumon dijo ${dicho}) y no consta su reverso${PIDE}`)
+    expect(motivo(cambios)).toBe(`Blumon aprobó sólo una parte (Blumon dijo ${dicho}) y no consta su reverso${PIDE}${APARTADA}`)
     expect(casoDelAviso(aviso(cambios)).amount).toBeNull()
   })
 

@@ -15,13 +15,14 @@
  * lo corrija.
  */
 import { createHash } from 'crypto'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import logger from '@/config/logger'
 import type { CasoNuevo } from '@/services/moneyCases/abrirCasos'
 import { aCentavos } from '@/services/shared/repartoDescuento'
 import { paymentIsAvoqadoSettled, type TenderSemanticsPayment } from '@/services/shared/tenderSemantics'
 import { lockGiftCardsForUpdate, operarSobreDeGerenteEnTx, type LockedGiftCard } from '@/services/giftCards/giftCardLedger'
 import { recordGiftCardAnomaly } from '@/services/giftCards/giftCardAnomaly'
+import { sqlNoEsDelMedioSaldoAFavor } from '@/services/storeCredit/saldoAFavorEnLectores'
 import { EXCHANGE_REFUND_ROLE, sqlOrigenEconomico } from './exchangeMarks'
 import type { TxConReintento } from '@/utils/serializableRetry'
 
@@ -65,6 +66,11 @@ export function centavosQueNoPasaronPorElBanco(filas: readonly FilaDeReembolso[]
     .filter(f => f.status === 'COMPLETED' && (marcaDeCambio(f) || f.tenderType?.systemKind === 'STORE_CREDIT'))
     .reduce((sum, f) => sum + Math.abs(aCentavos(f.amount)) + Math.abs(aCentavos(f.tipAmount)), 0)
 }
+
+/** Su gemelo en SQL, para la devolución `r`: ¿SÍ pasó por el banco? Sin marca de cambio, sí (el `COALESCE`: un NULL la escondería). */
+export const sqlPasoPorElBanco = (): Prisma.Sql =>
+  Prisma.sql`COALESCE(r."processorData"->'exchange'->>'role', '') NOT IN (${EXCHANGE_REFUND_ROLE.CREDIT}, ${EXCHANGE_REFUND_ROLE.DIFFERENCE})
+    AND ${sqlNoEsDelMedioSaldoAFavor('r')}`
 
 /**
  * Lo devuelto de más que trae ESTA devolución de la terminal: el exceso nuevo sobre el cobro, medido bajo su candado (Codex plan r1,

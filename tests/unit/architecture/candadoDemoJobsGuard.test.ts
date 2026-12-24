@@ -31,6 +31,8 @@ const NUNCA_TOCAN_UN_DEMO: Record<string, string> = {
   'altas-a-medio-pago.job.ts': 'altas de la landing a medio pagar; un negocio demo no pasa por el alta',
   'altas-a-medias.job.ts':
     'sólo le escribe al equipo de Avoqado (los destinatarios guardados del alta, o el buzón de prueba) quién se quedó a medias; nunca a personas de un negocio',
+  'blumon-webhook-reconciliation.job.ts':
+    'cada cobro que registra o devuelve corre con conNegocio(a.venueId) en avisoDelMotor (la prueba de abajo lo exige)',
   'campaign-sender.job.ts': 'sólo manda lo que se publicó (bloqueado en el demo, capa 1) o encoló cumpleaños (sólo negocios ACTIVE)',
   'cash-drawer-reconciler.job.ts':
     'los avisos de caja se entregan con conNegocio(fila.venueId) en avisosDeCaja.entregar (la prueba de abajo lo exige)',
@@ -166,4 +168,10 @@ it('los avisos del plan (planes libres) se mandan con el negocio de cada aviso e
 it('los avisos de caja (conciliador de caja) se entregan con el negocio de cada aviso en el contexto', () => {
   const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/shared/avisosDeCaja.ts'), 'utf8'))
   expect(servicio).toMatch(/conNegocio\(fila\.venueId, \(\) => entregarNotificacion\(/)
+})
+
+it('los cobros del motor que registra o devuelve el aviso de Blumon corren con su negocio en el contexto', () => {
+  const servicio = sinComentarios(fs.readFileSync(path.join(JOBS, '../services/tpv/avisoDelMotor.ts'), 'utf8'))
+  expect(servicio).toMatch(/conNegocio\(a\.venueId, \(\) => registrarAprobado\(a\)\)/)
+  expect(servicio).toMatch(/conNegocio\(a\.venueId, \(\) => deshacerReversado\(a\)\)/)
 })
