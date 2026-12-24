@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'crypto'
 import { hashSync } from 'bcryptjs'
+import { decode } from 'jsonwebtoken'
 import type { StaffRole } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { generateAccessToken } from '@/jwt.service'
@@ -91,13 +92,18 @@ async function sucursalDelEquipo(nombre: string, organization: Record<string, un
 }
 const aceptar = (token: string) => acceptInvitation(token, { firstName: 'Duena', lastName: 'QA', password: CONTRASENA } as any)
 
-async function sesionDelPanel(staffId: string, orgId: string) {
+async function sesionDelPanel(staffId: string, orgId: string, sucursal = 'pending') {
   const res: any = { json: jest.fn(), cookie: jest.fn(), clearCookie: jest.fn(), setHeader: jest.fn() }
   res.status = jest.fn().mockReturnValue(res)
-  await getAuthStatus({ cookies: { accessToken: generateAccessToken(staffId, orgId, 'pending', 'OWNER') } } as any, res)
+  await getAuthStatus({ cookies: { accessToken: generateAccessToken(staffId, orgId, sucursal, 'OWNER') } } as any, res)
   const { authenticated, user } = res.json.mock.calls[0][0]
   expect(authenticated).toBe(true)
-  return user as { onboardingCompleted: boolean; wizardVersion: number | null; venues: { id: string; status: string }[] }
+  const cookie = res.cookie.mock.calls.find((c: unknown[]) => c[0] === 'accessToken')?.[1]
+  return {
+    ...(user as { onboardingCompleted: boolean; wizardVersion: number | null; venues: { id: string; status: string }[] }),
+    /** La sucursal de la sesión nueva que recibió, o null si se quedó con la que traía. */
+    sucursalNueva: cookie ? (decode(cookie) as { venueId: string }).venueId : null,
+  }
 }
 /** Todo lo que leen los barridos, la barrera y los correos del alta. */
 const marcas = (orgId: string) =>
@@ -125,6 +131,20 @@ describe('la dueña con su alta a medias acepta la sucursal que le creó el equi
     expect(user.onboardingCompleted).toBe(true)
 
     expect(await marcas(duena.orgId)).toEqual(antes)
+  })
+
+  it('🔴 con la sesión de su alta abierta (sin sucursal), recibe la de la sucursal del equipo; ni antes de aceptar ni si ya traía una', async () => {
+    const duena = await altaPropia('sesion')
+    const equipo = await sucursalDelEquipo('sesion', { mode: 'existing', id: duena.orgId }, duena.email)
+    expect((await sesionDelPanel(duena.staffId, duena.orgId)).sucursalNueva).toBeNull()
+
+    await aceptar(equipo.token)
+    // Sin esto entraba a su panel con una sesión sin sucursal: el asistente y Google Calendar le fallaban hasta 24 h.
+    expect((await sesionDelPanel(duena.staffId, duena.orgId)).sucursalNueva).toBe(equipo.venueId)
+    expect((await sesionDelPanel(duena.staffId, duena.orgId, equipo.venueId)).sucursalNueva).toBeNull()
+
+    await prisma.staffVenue.updateMany({ where: { staffId: duena.staffId, venueId: equipo.venueId }, data: { active: false } })
+    expect((await sesionDelPanel(duena.staffId, duena.orgId)).sucursalNueva).toBeNull()
   })
 
   it('si la quitan de esa sucursal, vuelve a su alta', async () => {

@@ -791,14 +791,19 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // Su alta quedó a medias, pero el equipo ya le creó una sucursal ahí y ella la aceptó como dueña: entra a su panel (hz:99e19f75:D9).
     // Se decide aquí y NO marcando la organización: esa marca en null es lo que recupera un alta ya pagada (`altas-a-medio-pago`), frena un
     // segundo cobro mientras el primero va en vuelo y le da su código a quien se registró desde la landing.
-    const onboardingCompleted =
-      primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null ||
-      staff.venues.some(
-        sv =>
-          sv.role === StaffRole.OWNER &&
-          sv.venue.organizationId === primaryStaffOrgForOnboarding?.organizationId &&
-          sv.venue.onboardingCompletedAt === null,
-      )
+    const altaTerminada = primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null
+    const sucursalDelEquipo = altaTerminada
+      ? undefined
+      : staff.venues.find(
+          sv =>
+            sv.role === StaffRole.OWNER &&
+            sv.venue.organizationId === primaryStaffOrgForOnboarding?.organizationId &&
+            sv.venue.onboardingCompletedAt === null,
+        )?.venue.id
+    const onboardingCompleted = altaTerminada || sucursalDelEquipo !== undefined
+    // Aceptar la invitación no da sesión: si venía con la del alta (sin sucursal), el asistente y Google Calendar le fallaban hasta 24 h.
+    // No hace nada si su sesión ya trae una sucursal ni en «Ver como».
+    if (sucursalDelEquipo) await renovarSesionConLaSucursal(sesion, res, sucursalDelEquipo)
 
     // V2 wizard detection: resolve wizardVersion whenever onboarding is incomplete
     // (not only when there are zero venues — a provisional venue would otherwise
