@@ -121,7 +121,7 @@ export async function getMerchantAccountCredentials(req: Request, res: Response,
 
     logger.warn('Merchant account credentials accessed', {
       accountId: id,
-      requestedBy: (req as any).user?.uid,
+      requestedBy: (req as any).authContext?.userId,
     })
 
     res.json({
@@ -335,11 +335,11 @@ export async function toggleMerchantAccountStatus(req: Request, res: Response, n
     logger.info('Merchant account status toggled via API', {
       accountId: id,
       newStatus: account.active,
-      toggledBy: (req as any).user?.uid,
+      toggledBy: (req as any).authContext?.userId,
     })
 
     await logAction({
-      staffId: (req as any).user?.uid,
+      staffId: (req as any).authContext?.userId,
       action: 'MERCHANT_ACCOUNT_STATUS_TOGGLED',
       entity: 'MerchantAccount',
       entityId: id,
@@ -384,11 +384,11 @@ export async function deleteMerchantAccount(req: Request, res: Response, next: N
 
     logger.warn('Merchant account deleted via API', {
       accountId: id,
-      deletedBy: (req as any).user?.uid,
+      deletedBy: (req as any).authContext?.userId,
     })
 
     await logAction({
-      staffId: (req as any).user?.uid,
+      staffId: (req as any).authContext?.userId,
       action: 'MERCHANT_ACCOUNT_DELETED',
       entity: 'MerchantAccount',
       entityId: id,
@@ -439,7 +439,7 @@ export async function removeMerchantFromTerminal(req: Request, res: Response, ne
     logger.info('Merchant account removed from terminal via API', {
       merchantAccountId: id,
       terminalId,
-      removedBy: (req as any).user?.uid,
+      removedBy: (req as any).authContext?.userId,
     })
 
     res.json({
@@ -464,7 +464,7 @@ export async function setTerminalServesMerchant(req: Request, res: Response, nex
     const data = await merchantAccountService.setTerminalServesMerchant({ merchantAccountId: id, terminalId, serves })
 
     await logAction({
-      staffId: (req as any).user?.uid,
+      staffId: (req as any).authContext?.userId,
       action: serves ? 'MERCHANT_TERMINAL_ASSIGNED' : 'MERCHANT_TERMINAL_UNASSIGNED',
       entity: 'Terminal',
       entityId: terminalId,
@@ -1224,7 +1224,7 @@ export async function createMerchantAccountWithCostStructure(req: Request, res: 
       businessCategory,
       mccFamilia: result.mccLookup?.familia,
       mccConfidence: result.mccLookup?.confidence,
-      createdBy: (req as any).user?.uid,
+      createdBy: (req as any).authContext?.userId,
     })
 
     res.status(201).json({
@@ -1505,7 +1505,7 @@ export async function batchAutoFetchBlumonCredentials(req: Request, res: Respons
                     cutoffTimezone: cfg.cutoffTimezone || 'America/Mexico_City',
                   })),
                   new Date(),
-                  (req as any).user?.uid,
+                  (req as any).authContext?.userId,
                 )
                 settlementConfigsCreated = cardTypes.length
                 logger.info('[Blumon Batch Auto-Fetch] Settlement configs created', {
@@ -2284,6 +2284,7 @@ export async function fullSetupBlumonMerchant(req: Request, res: Response, next:
             cutoffTime: cfg.cutoffTime || '23:00',
             cutoffTimezone: cfg.cutoffTimezone || 'America/Mexico_City',
             effectiveFrom: new Date(),
+            createdBy: (req as any).authContext?.userId,
           })
           settlementsCreated++
         } catch (err) {
@@ -2315,7 +2316,7 @@ export async function fullSetupBlumonMerchant(req: Request, res: Response, next:
     }
 
     await logAction({
-      staffId: (req as any).user?.uid ?? null,
+      staffId: (req as any).authContext?.userId ?? null,
       action: 'MERCHANT_ACCOUNT_PROVISIONED_BLUMON',
       entity: 'MerchantAccount',
       entityId: merchantAccountId,
@@ -2366,7 +2367,7 @@ export async function refetchBlumonMerchantCredentials(req: Request, res: Respon
   try {
     const { id } = req.params
     const { serialNumber, brand, model, environment } = req.body || {}
-    const operatorUserId = (req as any).authContext?.userId || (req as any).user?.uid
+    const operatorUserId = (req as any).authContext?.userId
 
     const result = await merchantAccountService.refetchBlumonCredentials(id, {
       operatorUserId,

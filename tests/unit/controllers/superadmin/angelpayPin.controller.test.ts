@@ -30,7 +30,7 @@ const req = {
   body: {},
   ip: '127.0.0.1',
   headers: { 'user-agent': 'jest' },
-  user: { uid: 'admin-1' },
+  authContext: { userId: 'admin-1' },
 } as unknown as Request
 
 beforeEach(() => jest.clearAllMocks())

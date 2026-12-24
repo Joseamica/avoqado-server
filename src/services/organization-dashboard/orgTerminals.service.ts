@@ -184,7 +184,7 @@ export async function updateTerminalForOrg(
 
   // Acotada a la organización: si la terminal pasó a otra entre la validación y la escritura, 404 (auditoría de
   // Codex del spec «pantalla del cliente», 4ª ronda, 2026-09-17). Lo mismo en borrar, asignar comercios y el código.
-  const result = await superadminUpdateTerminal(terminalId, data, undefined, { organizationId: orgId })
+  const result = await superadminUpdateTerminal(terminalId, data, { staffId }, { organizationId: orgId })
 
   logAction({
     staffId,
@@ -206,7 +206,7 @@ export async function deleteTerminalForOrg(orgId: string, terminalId: string, st
 
   logger.info('[OrgTerminals] Deleting terminal', { orgId, terminalId })
 
-  const result = await superadminDeleteTerminal(terminalId, undefined, { organizationId: orgId })
+  const result = await superadminDeleteTerminal(terminalId, { staffId }, { organizationId: orgId })
 
   logAction({
     staffId,
@@ -476,7 +476,7 @@ export async function assignMerchantsForOrg(orgId: string, terminalId: string, m
 
   logger.info('[OrgTerminals] Assigning merchants', { orgId, terminalId, merchantCount: merchantIds.length })
 
-  const result = await superadminUpdateTerminal(terminalId, { assignedMerchantIds: merchantIds }, undefined, { organizationId: orgId })
+  const result = await superadminUpdateTerminal(terminalId, { assignedMerchantIds: merchantIds }, { staffId }, { organizationId: orgId })
 
   logAction({
     staffId,

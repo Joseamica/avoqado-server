@@ -5,6 +5,7 @@ import { BadRequestError, ConflictError } from '../../errors/AppError'
 import { canVenueChargeOnline } from '../payments/ecommerceCapability'
 import { isLiveSlotHold, lockAppointmentVenue } from './appointmentStaffAssignment.service'
 import { withSerializableRetry } from '@/utils/serializableRetry'
+import { getContext } from '@/observability/executionContext'
 
 export { isStaffAware } from '@/services/reservation/reservationStaffMode'
 
@@ -462,6 +463,7 @@ export async function updateReservationSettings(venueId: string, data: Reservati
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'RESERVATION_SETTINGS_UPDATED',
     entity: 'ReservationSettings',

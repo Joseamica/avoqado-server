@@ -477,7 +477,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           reservationId: reservation.id,
           newStartsAt: parsed,
           // Ops/MCP path: no hold → the service re-checks pacing inline (excl. self).
-          rescheduledBy: 'SYSTEM', // normalized to null staffId by ACTOR_SENTINELS
+          rescheduledBy: scope.staffId,
           writeOrigin: 'MCP',
         })
         await auditMcpWrite(scope, {
@@ -665,7 +665,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         })
       }
       try {
-        const updated = await cancelReservation(reservation.venueId, reservation.id, 'SYSTEM', reason)
+        const updated = await cancelReservation(reservation.venueId, reservation.id, scope.staffId, reason)
         if (updated.yaEstabaCancelada) return text(yaCancelada(confirmationCode, updated))
         await auditMcpWrite(scope, {
           action: 'RESERVATION_CANCELLED',
@@ -704,12 +704,12 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         return text({ ok: false, error: `No encontré la reservación ${confirmationCode} en ese venue.` })
       }
       try {
-        // 'SYSTEM' actor → recorded in the reservation's JSON statusLog (not a staff FK);
-        // the service validates the transition and throws on an illegal one.
+        // The connected staff signs the change (statusLog and Bitácora); the service validates the
+        // transition and throws on an illegal one.
         let updated
         switch (status) {
           case 'confirmed':
-            updated = await confirmReservation(reservation.venueId, reservation.id, 'SYSTEM')
+            updated = await confirmReservation(reservation.venueId, reservation.id, scope.staffId)
             break
           case 'checked_in':
             // Fase 0.C: el actor es el staff dueño de la conexión MCP (HUMAN), source=MCP
@@ -723,7 +723,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
             })
             break
           case 'completed':
-            updated = await completeReservation(reservation.venueId, reservation.id)
+            updated = await completeReservation(reservation.venueId, reservation.id, scope.staffId)
             break
           case 'no_show':
             // Lo pide una persona: no es el no-show automático (sólo ése espera a una visita de pase pendiente).

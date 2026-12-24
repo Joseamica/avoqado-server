@@ -19,6 +19,7 @@ import logger from '@/config/logger'
 import { generateAPIKeys } from '@/middlewares/sdk-auth.middleware'
 import { logAction } from './activity-log.service'
 import { getEcommercePlatformFeeBpsDefault } from '@/services/superadmin/platformSettings.service'
+import { getContext } from '@/observability/executionContext'
 
 // ═══════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -243,6 +244,7 @@ export async function createEcommerceMerchant(data: CreateEcommerceMerchantData)
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: data.venueId,
     action: 'ECOMMERCE_MERCHANT_CREATED',
     entity: 'EcommerceMerchant',
@@ -533,6 +535,7 @@ export async function updateEcommerceMerchant(merchantId: string, data: UpdateEc
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: existing.venueId,
     action: 'ECOMMERCE_MERCHANT_UPDATED',
     entity: 'EcommerceMerchant',
@@ -673,6 +676,7 @@ export async function updatePlatformFeeBps(merchantId: string, venueId: string, 
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ECOMMERCE_MERCHANT_PLATFORM_FEE_UPDATED',
     entity: 'EcommerceMerchant',
@@ -790,6 +794,7 @@ export async function deleteEcommerceMerchant(merchantId: string, venueId?: stri
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: existing.venueId,
     action: 'ECOMMERCE_MERCHANT_DELETED',
     entity: 'EcommerceMerchant',

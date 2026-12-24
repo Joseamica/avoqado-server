@@ -5,6 +5,7 @@ import * as googleBusinessProfileService from './googleBusinessProfile.service'
 import { ReviewSource } from '@prisma/client'
 import logger from '@/config/logger'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Generate AI-powered response draft for a review
@@ -95,6 +96,7 @@ export async function submitResponse(reviewId: string, responseText: string) {
   }
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: review.venueId,
     action: 'REVIEW_RESPONSE_SUBMITTED',
     entity: 'Review',

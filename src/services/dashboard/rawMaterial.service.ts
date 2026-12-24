@@ -36,6 +36,7 @@ import { centavos } from '../inventory/importeDelLote'
 import { modoDeLotesEnTx, repetirSiCambioElModo } from '../inventory/modoDeLotes'
 import { TOPE_DEL_IMPORTE_A_CENTAVOS, cantidadDelInventario, rechazarSiExcedeLaPrecision } from '../inventory/precisionDelInventario'
 import { claseDeLaVenta, creditoDeVentaNueva, guardarCreditoDelRegreso, ventaDelReembolso } from '../inventory/regresoConImporte'
+import { getContext } from '@/observability/executionContext'
 
 function calculateRawMaterialRecipeCostV1(
   input: Parameters<typeof calculateRecipeCostV1>[0],
@@ -716,6 +717,7 @@ export async function deactivateRawMaterial(venueId: string, rawMaterialId: stri
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'RAW_MATERIAL_DEACTIVATED',
     entity: 'RawMaterial',
@@ -751,6 +753,7 @@ export async function reactivateRawMaterial(venueId: string, rawMaterialId: stri
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'RAW_MATERIAL_REACTIVATED',
     entity: 'RawMaterial',

@@ -83,6 +83,7 @@ import {
   assertLegacyCatalogGovernanceForVenue,
   writeLegacyServiceProductCreationAuditForVenue,
 } from '../master-catalog/catalogGovernance.service'
+import { getContext } from '@/observability/executionContext'
 
 // Sin tipo de retorno explícito: lo lee la TPV (`/tpv/venues/:venueId/menus`) y cada producto lleva los 4 campos de variantes.
 export async function getMenus(venueId: string) {
@@ -326,7 +327,14 @@ export async function createMenuCategory(venueId: string, data: CreateMenuCatego
     })
   }
 
-  logAction({ venueId, action: 'MENU_CATEGORY_CREATED', entity: 'MenuCategory', entityId: category.id, data: { name: category.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MENU_CATEGORY_CREATED',
+    entity: 'MenuCategory',
+    entityId: category.id,
+    data: { name: category.name },
+  })
 
   return category
 }
@@ -407,7 +415,7 @@ export const SIN_CATEGORIA = 'Sin categoría'
  * mayúsculas ni acentos: «Sin categoria» es ésta; si hay dos, la que está a la venta); una que eliminó se vuelve a mostrar,
  * prendida, como al crearla a mano; si no hay, se crea sin menú (los menús los pone quien la usa).
  */
-async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: string) {
+export async function sinCategoriaDelNegocio(tx: Prisma.TransactionClient, venueId: string) {
   const datos = { id: true, name: true, displayOrder: true, active: true, parentId: true } as const
   const conEseNombre = async (
     deletedAt: Prisma.MenuCategoryWhereInput['deletedAt'],
@@ -750,6 +758,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
   if (movidos?.destino.creada || movidos?.destino.prendida) {
     const { destino } = movidos
     logAction({
+      staffId: getContext()?.userId,
       venueId,
       action: destino.creada ? 'MENU_CATEGORY_CREATED' : 'MENU_CATEGORY_UPDATED',
       entity: 'MenuCategory',
@@ -764,6 +773,7 @@ export async function updateMenuCategory(venueId: string, categoryId: string, da
     })
   }
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MENU_CATEGORY_UPDATED',
     entity: 'MenuCategory',
@@ -935,6 +945,7 @@ export async function deleteMenuCategory(venueId: string, categoryId: string): P
   }
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MENU_CATEGORY_DELETED',
     entity: 'MenuCategory',
@@ -956,7 +967,7 @@ export async function reorderMenuCategories(venueId: string, reorderData: Reorde
   // You might want to verify all IDs exist and belong to the venue before transaction for stricter validation.
   const result = await prisma.$transaction(transactions)
 
-  logAction({ venueId, action: 'MENU_CATEGORIES_REORDERED', entity: 'MenuCategory' })
+  logAction({ staffId: getContext()?.userId, venueId, action: 'MENU_CATEGORIES_REORDERED', entity: 'MenuCategory' })
 
   return result
 }
@@ -1046,7 +1057,14 @@ export async function createMenu(venueId: string, data: CreateMenuDto): Promise<
     },
   })
 
-  logAction({ venueId, action: 'MENU_CREATED', entity: 'Menu', entityId: menu.id, data: { name: menu.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MENU_CREATED',
+    entity: 'Menu',
+    entityId: menu.id,
+    data: { name: menu.name },
+  })
 
   return menu
 }
@@ -1253,7 +1271,14 @@ export async function deleteMenu(venueId: string, menuId: string): Promise<Menu>
     where: { id: menuId },
   })
 
-  logAction({ venueId, action: 'MENU_DELETED', entity: 'Menu', entityId: deletedMenu.id, data: { name: deletedMenu.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MENU_DELETED',
+    entity: 'Menu',
+    entityId: deletedMenu.id,
+    data: { name: deletedMenu.name },
+  })
 
   return deletedMenu
 }
@@ -1330,7 +1355,14 @@ export async function cloneMenu(venueId: string, menuId: string, data: CloneMenu
   // Return the cloned menu with its categories
   const result = await getMenuById(venueId, clonedMenu.id)
 
-  logAction({ venueId, action: 'MENU_CLONED', entity: 'Menu', entityId: clonedMenu.id, data: { name: clonedMenu.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MENU_CLONED',
+    entity: 'Menu',
+    entityId: clonedMenu.id,
+    data: { name: clonedMenu.name },
+  })
 
   return result
 }
@@ -1345,7 +1377,7 @@ export async function reorderMenus(venueId: string, reorderData: ReorderMenusDto
 
   const result = await prisma.$transaction(transactions)
 
-  logAction({ venueId, action: 'MENUS_REORDERED', entity: 'Menu' })
+  logAction({ staffId: getContext()?.userId, venueId, action: 'MENUS_REORDERED', entity: 'Menu' })
 
   return result
 }
@@ -1537,7 +1569,14 @@ export async function createModifierGroup(venueId: string, data: CreateModifierG
     include: { modifiers: true },
   })
 
-  logAction({ venueId, action: 'MODIFIER_GROUP_CREATED', entity: 'ModifierGroup', entityId: created.id, data: { name: created.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MODIFIER_GROUP_CREATED',
+    entity: 'ModifierGroup',
+    entityId: created.id,
+    data: { name: created.name },
+  })
 
   return created
 }
@@ -1631,7 +1670,14 @@ export async function updateModifierGroup(
       throw e
     })
 
-  logAction({ venueId, action: 'MODIFIER_GROUP_UPDATED', entity: 'ModifierGroup', entityId: updated.id, data: { name: updated.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MODIFIER_GROUP_UPDATED',
+    entity: 'ModifierGroup',
+    entityId: updated.id,
+    data: { name: updated.name },
+  })
 
   return updated
 }
@@ -1680,6 +1726,7 @@ export async function ajustarRepeticionDelGrupo(
     }
   })
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MODIFIER_GROUP_UPDATED',
     entity: 'ModifierGroup',
@@ -1711,7 +1758,14 @@ export async function deleteModifierGroup(venueId: string, modifierGroupId: stri
     await tx.modifierGroup.update({ where: { id: modifierGroupId }, data: { active: false } })
   })
 
-  logAction({ venueId, action: 'MODIFIER_GROUP_DELETED', entity: 'ModifierGroup', entityId: existing.id, data: { name: existing.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MODIFIER_GROUP_DELETED',
+    entity: 'ModifierGroup',
+    entityId: existing.id,
+    data: { name: existing.name },
+  })
 }
 
 async function findVenueRawMaterialForModifier(venueId: string, rawMaterialId: string) {
@@ -1965,6 +2019,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MODIFIER_CREATED',
     entity: 'Modifier',
@@ -2139,6 +2194,7 @@ export async function updateModifier(
   )
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'MODIFIER_UPDATED',
     entity: 'Modifier',
@@ -2182,7 +2238,14 @@ export async function deleteModifier(venueId: string, modifierGroupId: string, m
     { etiqueta: 'deleteModifier' },
   )
 
-  logAction({ venueId, action: 'MODIFIER_DELETED', entity: 'Modifier', entityId: existing.id, data: { name: existing.name } })
+  logAction({
+    staffId: getContext()?.userId,
+    venueId,
+    action: 'MODIFIER_DELETED',
+    entity: 'Modifier',
+    entityId: existing.id,
+    data: { name: existing.name },
+  })
 }
 
 export async function assignModifierGroupToProduct(

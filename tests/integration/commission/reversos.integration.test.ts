@@ -818,7 +818,7 @@ describe('A4 · una sola operación de anulación (spec §6.4, §9-5; Codex r1-1
           opts,
         )) as any)
       try {
-        await expect(recalculateSummary(resumen, m.venueId)).rejects.toThrow('auditoría caída')
+        await expect(recalculateSummary(resumen, m.venueId, m.owner)).rejects.toThrow('auditoría caída')
       } finally {
         espia.mockRestore()
       }
@@ -878,7 +878,7 @@ describe('A4 · una sola operación de anulación (spec §6.4, §9-5; Codex r1-1
       try {
         const agregacion = aggregateVenueCommissions(m.venueId, TierPeriod.MONTHLY)
         const pidAgregador = await agregadorDentro
-        const recalculo = recalculateSummary(resumen, m.venueId) // como el botón «Recalcular» del dashboard
+        const recalculo = recalculateSummary(resumen, m.venueId, m.owner) // como el botón «Recalcular» del dashboard
         await detenidaPor(observador, pidAgregador)
         soltar()
         await Promise.all([agregacion, recalculo])

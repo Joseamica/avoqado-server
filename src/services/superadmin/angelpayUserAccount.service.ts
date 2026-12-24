@@ -129,9 +129,9 @@ export async function createAngelPayUserAccount(input: CreateAngelPayUserAccount
 /**
  * Set/rotate the PIN. Always transitions to ACTIVE and clears any
  * lingering validation error / status reason from earlier states
- * (PENDING_PIN → ACTIVE, PIN_ROTATION_REQUIRED → ACTIVE).
+ * (PENDING_PIN → ACTIVE, PIN_ROTATION_REQUIRED → ACTIVE). `changedBy`: quien captura el PIN es quien la deja activa.
  */
-export async function setAngelPayUserAccountPin(id: string, newPin: string): Promise<AngelPayUserAccount> {
+export async function setAngelPayUserAccountPin(id: string, newPin: string, changedBy: string | null): Promise<AngelPayUserAccount> {
   if (!PIN_REGEX.test(newPin)) {
     throw new ValidationError('PIN must be 6 numeric digits')
   }
@@ -141,6 +141,7 @@ export async function setAngelPayUserAccountPin(id: string, newPin: string): Pro
       pin: newPin,
       status: AngelPayAccountStatus.ACTIVE,
       statusChangedAt: new Date(),
+      statusChangedBy: changedBy,
       statusReason: null,
       lastValidationErr: null,
     },

@@ -280,6 +280,8 @@ describe('D4 alta completa y descubrimiento', () => {
     expect(logAction).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'ANGELPAY_RESERVATION_REPLACED',
+        // La terminal lo reporta sola: nunca a nombre de quien tenga la sesión abierta (hz:00e03653:D9, Codex r1 #4).
+        staffId: null,
         venueId: 'venue-1',
         data: { oldId: 'placeholder-1', newId: 'merchant-new', slots: ['PRIMARY'] },
       }),
