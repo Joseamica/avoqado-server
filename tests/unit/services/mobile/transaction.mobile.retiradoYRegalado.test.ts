@@ -12,6 +12,7 @@ import {
   filaDeDescuentoDeCuenta,
 } from '@/services/shared/discount.service'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
+import { nuevoRepartoDirigido } from '@/services/shared/repartoDescuento'
 
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
 jest.mock('@/services/exchanges/exchangeDetail', () => ({
@@ -175,6 +176,10 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
 
   const NO_REGALADA: Array<[string, unknown[]]> = [
     ['puntos', [fila({ loyaltyTransactionId: 'lt_1' })]],
+    [
+      'un premio de sellos para un producto',
+      [fila({ appliedToItemIds: ['a'], reparto: nuevoRepartoDirigido(25, { a: 25 }, { espejo: false, regalo: true }) })],
+    ],
     ['un descuento del 100 % del catálogo', [fila({ type: 'PERCENTAGE', discountId: 'd_1' })]],
     [
       'un cupón que quitó 90 % y el resto a mano',
