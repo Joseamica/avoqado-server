@@ -53,6 +53,8 @@ beforeEach(() => {
     organization: { seatCapExempt: false },
   } as any)
   prismaMock.venueFeature.findMany.mockResolvedValue([])
+  prismaMock.venueRoleConfig.findMany.mockResolvedValue([])
+  prismaMock.venue.findMany.mockResolvedValue([])
   prismaMock.invitation.count.mockResolvedValue(0)
   prismaMock.invitation.update.mockResolvedValue({} as any)
 })

@@ -30,6 +30,7 @@ import { normalizeTerminalSerialNumber } from '@/utils/terminalSerial'
 import { resolveInitialVenueState } from '@/utils/venueOnboarding'
 import { isValidIANATimezone } from '@/utils/sanitizeTimezone'
 import { logAction } from '@/services/dashboard/activity-log.service'
+import { getRoleDisplayName } from '@/services/dashboard/venueRoleConfig.dashboard.service'
 import { assertAngelPayLoginsInVenue } from '@/lib/providerDeviceCompatibility'
 import { addDays } from 'date-fns'
 import { esCorreoDemo } from '@/services/demo/candadoDemo'
@@ -703,6 +704,7 @@ export async function createVenueWizard(req: Request, res: Response, next: NextF
               venueName: venue?.name || payload.venue.name,
               organizationName: org?.name || 'Avoqado',
               role: invite.role,
+              roleDisplayName: await getRoleDisplayName(venueId!, invite.role as StaffRole),
               inviteLink,
             })
           } catch (emailErr: any) {

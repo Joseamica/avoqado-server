@@ -58,6 +58,8 @@ beforeEach(() => {
   }
   p.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(tx))
   p.venue.findUnique.mockResolvedValue(null)
+  p.venue.findMany.mockResolvedValue([{ id: venueId, type: 'SALON' }])
+  p.venueRoleConfig.findMany.mockResolvedValue([])
   p.organization.findUnique.mockResolvedValue({ name: 'Negocio Real' })
   p.staff.findUnique.mockImplementation(async (args: any) =>
     args.where?.email === 'bloom@demo.avoqado.io' ? { id: 'staff-bloom', email: 'bloom@demo.avoqado.io' } : null,
@@ -135,6 +137,15 @@ it('🔴 la invitación usa el código de la base y la liga del formulario, como
     'duena@negocio.mx',
     expect.objectContaining({ inviteLink: expect.stringMatching(/\/invite\/cinvitaciondelabase00000001$/) }),
   )
+})
+
+// hz:99e19f75:D11: el correo decía «como OWNER»; ahora dice el puesto como «Roles y permisos», según el giro.
+it('el correo llama al puesto por su nombre, no por su clave', async () => {
+  const email = require('@/services/email.service').default
+  await createVenueWizard({ body: payload('duena@negocio.mx'), authContext: { userId: cuid() } } as any, res, jest.fn())
+  const nombres = Object.fromEntries(email.sendTeamInvitation.mock.calls.map(([a, d]: [string, any]) => [a, d.roleDisplayName]))
+  expect(nombres['duena@negocio.mx']).toBe('Propietario')
+  expect(nombres['ana@negocio.mx']).toBe('Especialista')
 })
 
 // hz:77148fd2:D1 (Codex r1 #2): con una mayúscula no encontraba la cuenta existente y creaba otra.
