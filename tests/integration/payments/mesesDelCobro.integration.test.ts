@@ -1,5 +1,5 @@
 /**
- * hz:4583764e:D3 contra Postgres real y por HTTP (`POST /tpv/venues/:v/fast`, con la sesión de la terminal): el cobro guarda a cuántos
+ * hz:4583764e:D3 contra Postgres real y por HTTP (`POST /tpv/venues/:v/fast` y `/orders/:o`, con la sesión de la terminal): el cobro guarda a cuántos
  * meses sin intereses fue (`processorData.installments`) y su recibo digital lo congela. El dinero ya se cobró cuando llega el registro:
  * un plazo ilegible se descarta y el cobro entra igual; el mismo folio otra vez no cambia lo guardado.
  *
@@ -86,7 +86,7 @@ afterAll(async () => {
   else process.env.TOUCH_HEARTBEAT_ENABLED = latidoAntes
 })
 
-describe('meses sin intereses en el registro del cobro rápido', () => {
+describe('meses sin intereses en el registro del cobro', () => {
   it('🔴 a 3 meses: queda en el pago y en su recibo digital', async () => {
     const r = await cobrar(f.folio(), { installments: 3 })
     expect(r).toMatchObject({ status: 'COMPLETED', amount: 450 })
@@ -129,8 +129,8 @@ describe('meses sin intereses en el registro del cobro rápido', () => {
     expect(despues.recibo.installments).toBe(3)
   })
 
-  // El pago de una CUENTA a meses llega con el hito 3: la ruta comparte el esquema y por ahora lo ignora a propósito.
-  it('`/orders/:o` con plazo sigue cobrando, y no lo guarda', async () => {
+  // Una CUENTA (Mesas, Cobrar o la que manda la tablet) se registra por otro camino y también guarda el suyo.
+  it('🔴 una cuenta pagada a 3 meses: queda en el pago y en su recibo digital', async () => {
     const orden = await prisma.order.create({
       data: {
         venueId: f.venueId,
@@ -149,12 +149,9 @@ describe('meses sin intereses en el registro del cobro rápido', () => {
     const folio = f.folio()
     const r = await mandar(`orders/${orden.id}`, tarjeta(folio, { installments: 3 }))
     expect(r.status).toBe(201)
-    const [pago] = await prisma.payment.findMany({
-      where: { venueId: f.venueId, idempotencyKey: folio },
-      select: { status: true, processorData: true },
-      take: 5,
-    })
-    expect(pago.status).toBe('COMPLETED')
-    expect(pago.processorData).not.toHaveProperty('installments')
+    const pago = await quedo(folio)
+    expect(pago).toMatchObject({ status: 'COMPLETED', amount: 450 })
+    expect(pago.guardado.installments).toBe(3)
+    expect(pago.recibo).toMatchObject({ method: 'CREDIT_CARD', installments: 3 })
   })
 })

@@ -219,7 +219,7 @@ const recordPaymentBodyFields = z.object({
   // (no hay aviso), nunca un 400. La hora de la comanda (hz:nube0000:na45839e) la lee antes `cajaDelCobroDelCuerpo`, sin validar.
   edadDelIntentoMs: z.number().int().nonnegative().max(31_536_000_000).nullish().catch(undefined),
   // hz:4583764e:D3: a cuántos meses sin intereses se cobró la tarjeta (ausente = de contado). Un valor raro se descarta: el dinero ya
-  // se cobró. Sólo lo guarda Pago rápido; el pago de una cuenta comparte este esquema y lo ignora hasta que la terminal los ofrezca ahí.
+  // se cobró. Lo guardan Pago rápido y el pago de una cuenta (`mesesEnElRecibo`).
   installments: z.number().int().min(2).max(60).nullish().catch(undefined),
   // Detalle legible del cobro declarado a mano ("Tarjeta (terminal externa)").
   // nullable() NO es cosmético: iOS manda `externalSource: null` explícito en los

@@ -3142,7 +3142,7 @@ interface PaymentCreationData {
    * recuperación de la libreta de la TPV. No cambia el cobro: sólo decide el aviso `LATE_CARD_RECORDED` de Pago rápido.
    */
   edadDelIntentoMs?: number | null
-  /** A cuántos meses sin intereses se cobró la tarjeta; sólo lo guarda Pago rápido (hz:4583764e:D3). */
+  /** A cuántos meses sin intereses se cobró la tarjeta (hz:4583764e:D3). */
   installments?: number | null
   // Detalle del cobro declarado a mano ("Tarjeta (terminal externa)"). Sólo aplica a
   // métodos que NO pasaron por Avoqado; en efectivo va null. iOS manda null explícito.
@@ -4491,6 +4491,7 @@ export async function recordOrderPayment(
               currency: paymentData.currency,
               mentaAuthorizationReference: paymentData.mentaAuthorizationReference,
               mentaTicketId: paymentData.mentaTicketId,
+              ...mesesEnElRecibo(paymentData),
               isInternational: paymentData.isInternational,
               ...(paymentData.isInternationalFromTerminal !== undefined
                 ? { isInternationalFromTerminal: paymentData.isInternationalFromTerminal }
