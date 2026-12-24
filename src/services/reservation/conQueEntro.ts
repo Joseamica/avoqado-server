@@ -14,6 +14,7 @@ import { refundedItemsOfOrder } from '@/services/dashboard/refund.dashboard.serv
 import { leerCobradoDeLasOrdenes } from '@/services/fiscal/cobradoDeLaOrden'
 import { ALIVE_ORDER_EXCLUDED_STATUSES } from './createOrderFromReservation'
 import {
+  etiquetaDeSuLlegadaDeshecha,
   isReservationPrepaymentTenderKind,
   marcasDeLaLlegada,
   reservaDeSuMarca,
@@ -81,11 +82,17 @@ export async function conQueEntraron(
     }),
     prisma.orderItem.findMany({
       where: { externalId: { in: marcas }, order: viva },
-      select: { orderId: true, externalId: true },
+      select: { orderId: true, externalId: true, order: { select: { tags: true } } },
+      orderBy: { id: 'asc' }, // si hubiera dos, manda la más nueva
       take: marcas.length,
     }),
   ])
-  const cuentaDeSuMarca = new Map(marcados.map(m => [reservaDeSuMarca(m.externalId)!, m.orderId]))
+  const cuentaDeSuMarca = new Map<string, string>()
+  for (const { externalId, orderId, order } of marcados) {
+    const reservationId = reservaDeSuMarca(externalId)!
+    // La que soltó «Deshacer llegada» es historia: su siguiente llegada abre otra.
+    if (!order.tags.includes(etiquetaDeSuLlegadaDeshecha(reservationId))) cuentaDeSuMarca.set(reservationId, orderId)
+  }
   // Donde está su renglón o, si no nació con la llegada («Inscribir y cobrar» en la caja), la cuenta viva de la reserva.
   const cuentas = await prisma.order.findMany({
     where: { ...viva, OR: [{ reservationId: { in: ids } }, { id: { in: [...cuentaDeSuMarca.values()] } }] },
@@ -95,7 +102,7 @@ export async function conQueEntraron(
       paymentStatus: true,
       payments: {
         where: { status: 'COMPLETED' },
-        select: { amount: true, type: true, tenderType: { select: { systemKind: true } } },
+        select: { amount: true, tipAmount: true, type: true, tenderType: { select: { systemKind: true } } },
       },
       // Por tipo y no sólo por producto: al cambiarla de clase, su cuenta conserva el renglón de la anterior.
       items: {
@@ -131,20 +138,21 @@ export async function conQueEntraron(
     if (renglones.length === 0) return null
 
     const { atribuible, cobradoCents } = cobrado.get(c.id)!
-    const cents = (pagos: typeof c.payments) => pagos.reduce((suma, p) => suma + Math.round(Math.abs(Number(p.amount)) * 100), 0)
+    const cents = (n: unknown) => Math.round(Math.abs(Number(n)) * 100)
     const cobros = c.payments.filter(p => p.type !== 'REFUND' && Number(p.amount) > 0)
-    const devuelto = cents(sinReversoDelAnticipo(c.payments).filter(p => p.type === 'REFUND'))
-    const venta = cents(cobros)
+    const venta = cobros.reduce((suma, p) => suma + cents(p.amount), 0)
+    const devoluciones = sinReversoDelAnticipo(c.payments).filter(p => p.type === 'REFUND')
     // Si no se puede saber cuánto cobró cada renglón, se toma la cuenta entera.
     const deLaClase = atribuible ? renglones.reduce((suma, i) => suma + (cobradoCents.get(i.id) ?? 0), 0) : venta
     if (deLaClase <= 0) return { kind: 'NO_CHARGE' }
-    if (devuelto > 0) {
-      // Por importe no se guarda qué se devolvió: lo que queda (sin propina) ya no alcanza para la clase y cabe en lo demás.
-      const queda = venta - devuelto
-      if (queda < deLaClase && queda <= Math.max(0, venta - deLaClase)) return { kind: 'REFUNDED' }
-      // Devolver es raro: se pregunta cuenta por cuenta si fue por artículo y fue la clase.
+    if (devoluciones.length > 0) {
+      // Devolver es raro: se pregunta cuenta por cuenta qué artículos fueron.
       const articulos = await refundedItemsOfOrder(prisma, venueId, c.id)
       if (renglones.every(i => (articulos.get(i.id)?.quantity ?? 0) >= i.quantity)) return { kind: 'REFUNDED' }
+      // Por importe no se guarda qué se devolvió: es la clase si lo que queda ya no le alcanza y cabe en lo demás. Con su propina: quien
+      // teclea el precio de la clase con «Incluir propina» marcada devuelve ese total, y el sistema lo reparte entre venta y propina.
+      const queda = venta - devoluciones.reduce((suma, p) => suma + cents(p.amount) + cents(p.tipAmount), 0)
+      if (queda <= 0 || (articulos.size === 0 && queda < deLaClase && queda <= venta - deLaClase)) return { kind: 'REFUNDED' }
     }
     if (c.paymentStatus === 'PARTIAL') return { kind: 'PARTIAL_ORDER' }
     // La llegada aplica en la cuenta lo que ya había pagado en línea: si no hay otro cobro, sigue siendo eso.

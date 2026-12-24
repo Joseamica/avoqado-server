@@ -13,7 +13,7 @@ import { rescheduleClassReservation } from '@/services/dashboard/reservation.das
 import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
 import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
 import { createOrderWithItems, mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
-import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
+import { checkInReservationAndOpenOrder, deshacerLlegada } from '@/services/reservation/checkIn.service'
 import { undoNoShow } from '@/services/reservation/undoNoShow.service'
 import { addItemsToOrder, compItems } from '@/services/tpv/order.tpv.service'
 import prisma from '@/utils/prismaClient'
@@ -68,10 +68,13 @@ const llega = async (reservationId: string) => {
 }
 const cobra = (orderId: string, pesos: number, propina = 0) =>
   payCashOrder(venueId, orderId, { amount: pesos * 100, tip: propina * 100, staffId, idempotencyKey: randomUUID() } as any)
-/** Por importe (sin tocar la propina) o por artículo. */
-const devuelve = async (orderId: string, que: { pesos: number } | { items: string[] }) => {
+/** Por importe («Incluir propina» desmarcada, o marcada, que es como viene) o por artículo. */
+const devuelve = async (orderId: string, que: { pesos: number; conPropina?: boolean } | { items: string[] }) => {
   const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId, type: { not: 'REFUND' } } })
-  const parte = 'pesos' in que ? { amount: que.pesos * 100, tipRefundCents: 0 } : { items: que.items.map(orderItemId => ({ orderItemId })) }
+  const parte =
+    'pesos' in que
+      ? { amount: que.pesos * 100, ...(que.conPropina ? {} : { tipRefundCents: 0 }) }
+      : { items: que.items.map(orderItemId => ({ orderItemId })) }
   await issueRefund({ venueId, paymentId, ...parte, reason: 'RETURNED_GOODS', staffId })
 }
 const version = async (orderId: string) => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).version
@@ -202,6 +205,14 @@ beforeAll(async () => {
   const conPropina = await llega(await persona('Se le devolvió la clase, no la propina'))
   await cobra(conPropina, 250, 25)
   await devuelve(conPropina, { pesos: 250 })
+  const propinaMarcada = await llega(await persona('Le devolvieron $250 con «Incluir propina» marcada'))
+  await cobra(propinaMarcada, 250, 25)
+  await devuelve(propinaMarcada, { pesos: 250, conPropina: true })
+  const porError = await persona('Llegada marcada por error, con cortesía, y deshecha')
+  const suelta = await llega(porError)
+  await compWholeOrder({ venueId, orderId: suelta, reason: 'Cortesía', staffId })
+  await cobra(suelta, 0)
+  await deshacerLlegada({ reservationId: porError, venueId, actor: { type: 'HUMAN', staffId }, source: 'DASHBOARD', now: LLEGO })
   const porImporte = await llegaYPideAgua('Se le devolvió la clase por importe, no el agua')
   await cobra(porImporte, 300)
   await devuelve(porImporte, { pesos: 250 })
@@ -305,6 +316,8 @@ describe('la lista de una clase', () => {
       'Clase y agua cobradas en la caja': { kind: 'PAID_ORDER' },
       'Cortesía de la clase desde la terminal, pagó el agua': { kind: 'NO_CHARGE' },
       'Se le devolvió la clase, no la propina': { kind: 'REFUNDED' },
+      'Le devolvieron $250 con «Incluir propina» marcada': { kind: 'REFUNDED' },
+      'Llegada marcada por error, con cortesía, y deshecha': { kind: 'NONE' },
       'Se le devolvió la clase por importe, no el agua': { kind: 'REFUNDED' },
       'Se le devolvió el agua por importe, no la clase': { kind: 'PAID_ORDER' },
       'La clase se pasó a otra cuenta sin cobrar': { kind: 'NONE' },
