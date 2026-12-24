@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/aparatos/comprar-una-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "f37a3b8f28f7cc7964ed851cd748be87ec474028",
+  "sourceRef": "9c2e43b3b33d21f26a33971ae81dccda0b5f56be",
   "version": "sin publicar; sale con el PR de hz:7ec64f51:D9 a develop",
   "pasos": [
     {
@@ -149,7 +149,7 @@
       "linea": 938
     },
     {
-      "ruta": "Problema: pedido vencido, comprobante en un pedido nuevo",
+      "ruta": "Problema: pedido vencido, escribir al equipo",
       "archivo": "src/locales/es/tpv.json",
       "linea": 934
     },

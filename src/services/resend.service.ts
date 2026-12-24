@@ -451,36 +451,21 @@ ID de la sucursal: ${data.venueId}
     logger.info(`📧 Sending KYC notification email to ${data.recipients.length} recipients for venue: ${data.venueName}`)
     logger.info(`📧 Recipients: ${data.recipients.join(', ')}`)
 
-    // Send email to all recipients
-    const results = await Promise.allSettled(
-      data.recipients.map(email =>
-        enviarCorreo({
-          from: FROM_EMAIL,
-          to: email,
-          subject: `🆕 Nueva solicitud KYC: ${data.venueName}`,
-          html,
-          text,
-        }),
-      ),
-    )
-
-    // Check if all emails were sent successfully
-    const successCount = results.filter(r => r.status === 'fulfilled' && !(r.value as any).error).length
-    const failureCount = results.length - successCount
-
-    if (failureCount > 0) {
-      logger.warn(`⚠️ KYC notification: ${successCount} sent, ${failureCount} failed`)
-      results.forEach((result, index) => {
-        if (result.status === 'rejected' || (result.status === 'fulfilled' && (result.value as any).error)) {
-          const email = data.recipients[index]
-          const error = result.status === 'rejected' ? result.reason : (result.value as any).error
-          logger.error(`Failed to send KYC notification to ${email}:`, error)
-        }
-      })
+    // Un solo envío con todo el equipo: uno por persona, a la vez, pasa del límite por segundo de Resend y alguien se queda sin él.
+    const { error } = await enviarCorreo({
+      from: FROM_EMAIL,
+      to: data.recipients,
+      subject: `🆕 Nueva solicitud KYC: ${data.venueName}`,
+      html,
+      text,
+    })
+    if (error) {
+      logger.error('Error sending KYC notification email:', error)
+      return false
     }
 
-    logger.info(`✅ KYC notification email sent to ${successCount}/${results.length} recipients`)
-    return successCount > 0 // Return true if at least one email was sent successfully
+    logger.info(`✅ KYC notification email sent to ${data.recipients.length} recipients`)
+    return true
   } catch (error) {
     logger.error('Error sending KYC notification email:', error)
     return false

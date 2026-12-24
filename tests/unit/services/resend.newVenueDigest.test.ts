@@ -342,7 +342,22 @@ describe('sendNewVenueOnboardingDigest', () => {
 
     expect(result).toBe(true)
     const args = mockSend.mock.calls[0][0]
-    expect(args.to).toBe('onboarding@avoqado.io')
+    expect(args.to).toEqual(['onboarding@avoqado.io'])
+  })
+
+  it('🔴 a todo el equipo en UN envío: uno por persona, a la vez, pasa del límite de Resend y alguien se queda sin correo', async () => {
+    process.env.RESEND_API_KEY = 're_test_key'
+    mockSend.mockResolvedValue({ data: { id: 'resend-4' }, error: null })
+    const mod = await import('../../../src/services/resend.service')
+    const equipo = ['altas@equipo.mx', 'ana@equipo.mx', 'beto@equipo.mx']
+    const mandar = () => mod.sendKycSubmissionNotification({ venueName: 'X', venueId: 'venue-x', actionUrl: '/super/x', recipients: equipo })
+
+    expect(await mandar()).toBe(true)
+    expect(mockSend).toHaveBeenCalledTimes(1)
+    expect(mockSend.mock.calls[0][0].to).toEqual(equipo)
+
+    mockSend.mockResolvedValue({ data: null, error: { name: 'rate_limit_exceeded', message: 'x' } })
+    expect(await mandar()).toBe(false)
   })
 })
 

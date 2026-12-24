@@ -8,7 +8,7 @@ requiredPermissions:
   - tpv:create
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: f37a3b8f28f7cc7964ed851cd748be87ec474028
+sourceRef: 9c2e43b3b33d21f26a33971ae81dccda0b5f56be
 browserTested: 2026-12-24
 keywords:
   - comprar terminal
@@ -42,7 +42,7 @@ Puedes comprar tu terminal desde el primer día, aunque todavía no mandes tus d
 - Si dice «Estamos revisando tus documentos», no tienes que hacer nada: normalmente tarda de 1 a 2 días hábiles y te avisamos por correo.
 - Si pagaste por SPEI y dice *Comprobante recibido*, todavía estamos revisando tu transferencia. No la hagas otra vez.
 - Si dice *Rechazado*, tu pedido sigue vivo: ábrelo, lee el motivo y sube otro comprobante. Si ya transferiste el total, no vuelvas a pagar.
-- Si dice *Vencido*, pasaron 14 días sin tu comprobante. Si ya transferiste, no vuelvas a pagar: haz otro pedido y sube ahí el mismo comprobante.
+- Si dice *Vencido*, pasó el plazo para pagarlo: 14 días por transferencia o 7 con tarjeta. Si ya transferiste, no vuelvas a pagar: escribe a hola@avoqado.io con tu comprobante y el número del pedido. Si no has pagado, haz otro pedido.
 - Si dice *Enviado*, dentro del pedido están la paquetería y el número de guía. También te los mandamos por correo.
 - Para volver a tu pedido, abre *Dispositivos* › *Pedidos* y tócalo.
 - Si dice *Reembolsado*, ese pedido ya no se envía.
