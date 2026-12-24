@@ -70,7 +70,8 @@ const cobra = (orderId: string, pesos: number, propina = 0) =>
   payCashOrder(venueId, orderId, { amount: pesos * 100, tip: propina * 100, staffId, idempotencyKey: randomUUID() } as any)
 /** Por importe («Incluir propina» desmarcada, o marcada, que es como viene) o por artículo. */
 const devuelve = async (orderId: string, que: { pesos: number; conPropina?: boolean } | { items: string[] }) => {
-  const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId, type: { not: 'REFUND' } } })
+  // El primer cobro: con dos y sin orden, a ratos tomaba la copia de $250 y no alcanzaba para devolver $300.
+  const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId, type: { not: 'REFUND' } }, orderBy: { id: 'asc' } })
   const parte =
     'pesos' in que
       ? { amount: que.pesos * 100, ...(que.conPropina ? {} : { tipRefundCents: 0 }) }
