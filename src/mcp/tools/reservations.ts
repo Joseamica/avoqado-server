@@ -146,7 +146,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   depositFixedAmount: 'Depósito fijo ($)',
   depositPercentage: 'Depósito (% del total)',
   depositPartySizeGte: 'Depósito si party ≥',
-  depositPaymentWindow: 'Ventana de pago del depósito (h)',
+  depositPaymentWindow: 'Plazo para pagar el depósito (min)',
   appointmentUpfrontDefault: 'Cobro adelantado en citas',
   classUpfrontDefault: 'Cobro adelantado en clases',
   allowCustomerCancel: 'Permitir cancelación por cliente',
@@ -1178,7 +1178,16 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .nullable()
         .optional()
         .describe('Only require a deposit when party size ≥ this (or null)'),
-      depositPaymentWindow: z.number().int().positive().nullable().optional().describe('Hours the guest has to pay the deposit (or null)'),
+      depositPaymentWindow: z
+        .number()
+        .int()
+        .min(35)
+        .max(1440)
+        .nullable()
+        .optional()
+        .describe(
+          'MINUTES the guest has to pay the deposit online before losing the slot: 35 to 1440 (24 hours = 1440); null = 35. reservation_settings returns it as deposits.paymentWindowHrs, also in minutes despite its name',
+        ),
       // Type-aware upfront payment
       appointmentUpfrontDefault: z
         .enum(['required', 'at_venue', 'optional'])

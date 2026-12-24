@@ -8,6 +8,7 @@
  * Tests: the PRO gate fires, the read returns the config, the write only forwards the
  * fields the operator set (undefined omitted, null kept), confirm-gating, and the audit.
  */
+import { z } from 'zod'
 import { registerReservationTools } from '../../../src/mcp/tools/reservations'
 import type { McpScope } from '../../../src/mcp/scope'
 
@@ -67,6 +68,7 @@ declare global {
 }
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
+const shapes = new Map<string, z.ZodRawShape>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
@@ -78,7 +80,11 @@ const fakeConfig = {
 }
 
 beforeAll(() => {
-  registerReservationTools({ tool: (...a: unknown[]) => handlers.set(a[0] as string, a[a.length - 1] as never) } as never, scope)
+  const tool = (...a: unknown[]) => {
+    handlers.set(a[0] as string, a[a.length - 1] as never)
+    shapes.set(a[0] as string, a[2] as z.ZodRawShape)
+  }
+  registerReservationTools({ tool } as never, scope)
 })
 beforeEach(() => {
   jest.clearAllMocks()
@@ -264,5 +270,20 @@ describe('configure_reservations — un depósito sin monto (hz:0ce0cab8:D14)', 
     expect(out).toMatchObject({ ok: false, error: expect.stringContaining('monto fijo o un porcentaje') })
     expect(out.requiresConfirmation).toBeUndefined()
     expect(mockUpdate).not.toHaveBeenCalled()
+  })
+})
+
+describe('configure_reservations — el plazo para pagar el depósito va en minutos (hz:0adff0ce:D5)', () => {
+  const acepta = (depositPaymentWindow: number | null) =>
+    z.object(shapes.get('configure_reservations')!).safeParse({ venueId: 'v1', depositPaymentWindow }).success
+
+  it('24 horas son 1440; un «24» (pensado en horas) se rechaza en vez de dejar 35 minutos', () => {
+    expect([1440, 35, null].map(acepta)).toEqual([true, true, true])
+    expect([24, 34, 1441].map(acepta)).toEqual([false, false, false])
+  })
+
+  it('la vista previa dice la unidad', async () => {
+    const out = parse(await call('configure_reservations', { venueId: 'v1', depositPaymentWindow: 1440 }))
+    expect(out.message).toContain('Plazo para pagar el depósito (min): null → 1440')
   })
 })
