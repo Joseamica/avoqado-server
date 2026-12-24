@@ -1,3 +1,4 @@
+import { ANTICIPO_DE_LA_CITA, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import {
   esCuentaDeUnaLlegada,
   isReservationPrepaymentTenderKind,
@@ -2267,10 +2268,12 @@ export async function prepararVentaDeMostrador(
   // so an unknown/foreign reservationId is simply dropped with a warning.
   let linkedReservationId: string | null = null
   if (input.reservationId) {
-    const reservation = await prisma.reservation.findFirst({
+    let reservation = await prisma.reservation.findFirst({
       where: { id: input.reservationId, venueId },
-      select: { id: true, depositStatus: true, depositAmount: true, refundStatus: true },
+      select: ANTICIPO_DE_LA_CITA,
     })
+    // hz:0e9fdf20:D1: la CLIENTA puede tener abierta la liga que le mandó el personal: se vence aquí para que no la pague después de esta venta.
+    if (reservation && !enLaCola) reservation = await cerrarLigaViva({ venueId, reservationId: reservation.id }, reservation)
     // hz:fa9494ad:D14: la cuenta de una reserva con anticipo pagado en línea la abre sólo su llegada, que lo aplica. Creada aquí,
     // «Llegó» la devolvería con el total completo. La de la cola se rechaza bajo el candado (`crearVentaDeMostradorEnTx`): ahí, si su
     // dinero ya se recibió, abre su caso (hz:e1c9f36f:D3, Codex r4 #7).

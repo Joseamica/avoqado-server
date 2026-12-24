@@ -6,7 +6,12 @@ import {
   quitarAnticipo,
   reenviarLigaDelAnticipo,
 } from '../../services/reservation/anticipoDelPersonal.service'
-import { checkInReservationAndOpenOrder, deriveCheckInSource, deshacerLlegada } from '../../services/reservation/checkIn.service'
+import {
+  abrirCuentaDelAnticipo,
+  checkInReservationAndOpenOrder,
+  deriveCheckInSource,
+  deshacerLlegada,
+} from '../../services/reservation/checkIn.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
 import * as reservationBrandingService from '../../services/dashboard/reservationBranding.service'
@@ -455,18 +460,21 @@ export async function undoReservationNoShow(req: Request, res: Response, next: N
   try {
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
+    const quien = {
+      reservationId: req.params.id,
+      venueId,
+      actor: { type: 'HUMAN' as const, staffId: userId },
+      source: deriveCheckInSource(req.headers['x-device-platform']),
+    }
     const result = await prisma.$transaction(tx =>
       undoNoShow(tx, {
-        reservationId: req.params.id,
-        venueId,
-        actor: { type: 'HUMAN', staffId: userId },
-        source: deriveCheckInSource(req.headers['x-device-platform']),
+        ...quien,
         now: new Date(),
         reason: req.body?.reason || undefined,
       }),
     )
     if (result.outcome === 'UNDONE') void afterNoShowCorrection(result.correction.id)
-    res.json(result)
+    res.json({ ...result, ...(await abrirCuentaDelAnticipo(quien, result)) })
   } catch (error) {
     next(error)
   }

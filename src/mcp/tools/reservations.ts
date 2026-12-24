@@ -22,6 +22,7 @@ import {
 } from '@/services/dashboard/reservation.dashboard.service'
 import { getReservationSettings, prendeCobroEnLinea, updateReservationSettings } from '@/services/dashboard/reservationSettings.service'
 import {
+  abrirCuentaDelAnticipo,
   checkInReservationAndOpenOrder,
   cuentaQueAbrioLaLlegada,
   deshacerCancelaCuentaAjena,
@@ -856,7 +857,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
   // token de confirmation.ts atado a {local, código, motivo}. Sólo en el modo libre (`/mcp`): no está en el catálogo certificado.
   server.tool(
     'undo_no_show',
-    'Undo a «No asistió» (no-show) that was recorded by mistake — the guest DID attend — in a venue you can access. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns exactly what would be reverted (the class credit that was given back is taken again, a no-show fee that was only noted is cleared, a forfeited deposit goes back to paid, and any pending item left for a person) plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME venueId, confirmationCode and reason plus that confirmationToken. The reservation ends as CHECKED_IN. The marked arrival follows the stamp-card rules of any check-in (see loyalty_status). It NEVER refunds money to a card: a fee already charged to the card, or a class that cannot be taken again, is left as a pending item for a person. It refuses reservations that came from a pass (TotalPass/Wellhub), reservations that are not NO_SHOW, and reservations of a class the venue cancelled. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
+    'Undo a «No asistió» (no-show) that was recorded by mistake — the guest DID attend — in a venue you can access. Identify the reservation by confirmationCode. It works in TWO STEPS: first call WITHOUT confirmationToken — it WRITES NOTHING and returns exactly what would be reverted (the class credit that was given back is taken again, a no-show fee that was only noted is cleared, a forfeited deposit goes back to paid, and any pending item left for a person) plus a confirmationToken valid for 10 minutes; show it to the operator and, ONLY with their yes, call again with the SAME venueId, confirmationCode and reason plus that confirmationToken. The reservation ends as CHECKED_IN. The marked arrival follows the stamp-card rules of any check-in (see loyalty_status). If the guest had already paid online a deposit the staff asked for, her order is opened with it applied (orderId). It NEVER refunds money to a card: a fee already charged to the card, or a class that cannot be taken again, is left as a pending item for a person. It refuses reservations that came from a pass (TotalPass/Wellhub), reservations that are not NO_SHOW, and reservations of a class the venue cancelled. This WRITES — requires reservations:update. Plan-gated feature (RESERVATIONS): the plan that includes it comes from the current plan offer.',
     {
       venueId: z.string().describe('Venue that owns the reservation (must be in your scope)'),
       confirmationCode: z.string().min(1).describe('Reservation confirmation code, e.g. RES-PK6JHD'),
@@ -912,16 +913,13 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         }
 
         // 🔴 Transacción normal (READ COMMITTED), nunca serializable: undoNoShow lee lo que markNoShow ya confirmó.
-        const result = await prisma.$transaction(tx =>
-          undoNoShow(tx, {
-            reservationId: reservation.id,
-            venueId: reservation.venueId,
-            actor: { type: 'HUMAN', staffId: scope.staffId },
-            source: 'MCP',
-            now: new Date(),
-            reason: cleanReason,
-          }),
-        )
+        const quien = {
+          reservationId: reservation.id,
+          venueId: reservation.venueId,
+          actor: { type: 'HUMAN' as const, staffId: scope.staffId },
+          source: 'MCP' as const,
+        }
+        const result = await prisma.$transaction(tx => undoNoShow(tx, { ...quien, now: new Date(), reason: cleanReason }))
         if (result.outcome === 'UNDONE') {
           void afterNoShowCorrection(result.correction.id) // después del commit y sin esperarlo; nunca lanza
           await auditMcpWrite(scope, {
@@ -938,6 +936,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           outcome: result.outcome,
           plan: result.plan,
           pending,
+          ...(await abrirCuentaDelAnticipo(quien, result)),
           message:
             result.outcome === 'ALREADY_UNDONE'
               ? `La reserva ${confirmationCode} ya estaba corregida a «Sí llegó»: no se cambió nada.`

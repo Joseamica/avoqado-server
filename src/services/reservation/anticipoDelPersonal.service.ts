@@ -217,7 +217,11 @@ async function citaPorCobrar(venueId: string, reservationId: string) {
 }
 type CitaPorCobrar = Awaited<ReturnType<typeof citaPorCobrar>>
 
-async function estadoDeLaLiga(cita: Pick<Reservation, 'id' | 'venueId' | 'ecommerceMerchantId'>, checkoutSessionId: string) {
+async function estadoDeLaLiga(
+  cita: Pick<Reservation, 'id' | 'venueId' | 'ecommerceMerchantId'>,
+  checkoutSessionId: string,
+  plazoMs = 5_000,
+) {
   const { id: reservationId, venueId, ecommerceMerchantId } = cita
   const comercio =
     ecommerceMerchantId &&
@@ -230,7 +234,7 @@ async function estadoDeLaLiga(cita: Pick<Reservation, 'id' | 'venueId' | 'ecomme
     })
     return null
   }
-  const sesion = await conPlazo(getProvider(comercio).getPaymentStatus(comercio, checkoutSessionId), 5_000).catch(error => {
+  const sesion = await conPlazo(getProvider(comercio).getPaymentStatus(comercio, checkoutSessionId), plazoMs).catch(error => {
     logger.warn('[ANTICIPO DEL PERSONAL] No se supo cómo va la liga guardada', { reservationId, venueId, err: error?.message })
     return null
   })
@@ -246,6 +250,42 @@ async function estadoDeLaLiga(cita: Pick<Reservation, 'id' | 'venueId' | 'ecomme
     }).catch(error => logger.error('[ANTICIPO DEL PERSONAL] Pagado sin registrar', { reservationId, venueId, checkoutSessionId, error }))
   }
   return sesion
+}
+
+export const ANTICIPO_DE_LA_CITA = {
+  id: true,
+  depositRequestedAt: true,
+  depositStatus: true,
+  depositAmount: true,
+  refundStatus: true,
+  checkoutSessionId: true,
+  ecommerceMerchantId: true,
+} satisfies Prisma.ReservationSelect
+type AnticipoDeLaCita = Prisma.ReservationGetPayload<{ select: typeof ANTICIPO_DE_LA_CITA }>
+
+/**
+ * Al llegar la CLIENTA o al cobrarle su cita: la liga que dejó sin pagar se vence, y si ya la había pagado se registra. Contesta el
+ * anticipo como quedó. Va fuera de toda transacción y nunca lanza: si Stripe no contesta, la llegada y la venta siguen.
+ */
+export async function cerrarLigaViva(
+  { venueId, reservationId: id }: { venueId: string; reservationId: string },
+  leida?: AnticipoDeLaCita,
+): Promise<AnticipoDeLaCita | null> {
+  const leer = () => prisma.reservation.findFirst({ where: { id, venueId }, select: ANTICIPO_DE_LA_CITA })
+  try {
+    const cita = leida ?? (await leer())
+    if (!cita?.depositRequestedAt || cita.depositStatus !== 'PENDING' || !cita.checkoutSessionId) return cita
+    const { checkoutSessionId, ecommerceMerchantId } = cita
+    // hz:0e9fdf20:D1: 4 s para las dos llamadas juntas; el POS deja de esperar a los 10.
+    const hasta = Date.now() + 4_000
+    const { vencerLaLiga } = await import('./citaPorPagar.service')
+    if (!(ecommerceMerchantId && (await vencerLaLiga({ id, venueId, ecommerceMerchantId }, checkoutSessionId, 4_000))))
+      await estadoDeLaLiga({ id, venueId, ecommerceMerchantId }, checkoutSessionId, hasta - Date.now())
+    return await leer()
+  } catch (error) {
+    logger.warn('[ANTICIPO DEL PERSONAL] No se pudo cerrar la liga', { reservationId: id, venueId, err: (error as Error)?.message })
+    return leida ?? null
+  }
 }
 
 async function loQueYaHay(cita: CitaPorCobrar): Promise<PagoDelAnticipo | null> {

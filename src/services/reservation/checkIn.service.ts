@@ -15,6 +15,7 @@
  * Antes (reservation.dashboard.service.ts checkInReservation): sólo CONFIRMED→CHECKED_IN,
  * no idempotente, la orden se creaba en otra tx y el error se tragaba sin rastro.
  */
+import { cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import { Prisma, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
@@ -32,6 +33,7 @@ import {
 } from '@/services/reservation/createOrderFromReservation'
 import { traeSoloLoReservado } from '@/services/reservation/loYaPagadoDeLaReserva'
 import type { publishCancelledOrder } from '@/services/mobile/order.mobile.service'
+import type { UndoNoShowResult } from '@/services/reservation/undoNoShow.service'
 import { ensureReservationPrepaymentTender } from '@/services/reservation/reservationPrepaymentTender'
 import { type TxConReintento, withDeadlockRetry, withSerializableRetry } from '@/utils/serializableRetry'
 import { ORDER_LOCK_WAIT_BUDGET } from '@/services/shared/paymentShiftClaim'
@@ -44,6 +46,7 @@ import {
   isReservationPrepaymentTenderKind,
   marcasDeLaLlegada,
   PREFIJO_DEL_DESHACER_DEL_ANTICIPO,
+  reservaTraeAnticipoPorAplicar,
   whereCuentaDeLaLlegada,
   whereCuentaNoAnuladaPorElDeshacer,
 } from '@/services/reservation/reservationPrepaymentPredicates'
@@ -430,6 +433,7 @@ export async function checkInReservationAndOpenOrder(cmd: CheckInCommand): Promi
  * pases, releer la cuenta), contesta la llegada sin cuenta: un 500 borraría la llave y su repetición diría «already» sin comanda.
  */
 export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
+  result = { ...result, reservation: { ...result.reservation, ...(await anticipoAlLlegar(cmd, result.reservation)) } }
   try {
     return await abrirOrden(cmd, result)
   } catch (err: any) {
@@ -445,13 +449,47 @@ export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckIn
   }
 }
 
+/** Lo que contestó quien la registró: la llegada o la corrección de un «No asistió». */
+export type LlegadaRegistrada = { outcome: CheckInResult['outcome'] | UndoNoShowResult['outcome']; reservation: any }
+
+/** hz:0e9fdf20:D1: una llegada repetida puede venir sin su fila; sólo entonces se lee. */
+const anticipoAlLlegar = (cmd: Pick<CheckInCommand, 'reservationId' | 'venueId'>, reservation?: any) =>
+  cerrarLigaViva(cmd, reservation?.id ? reservation : undefined)
+
+/**
+ * Para las puertas que sólo registran la llegada (QR, teléfono, «Sí llegó»): si la CLIENTA ya pagó el anticipo que le pidió el personal,
+ * abre su cuenta con él descontado; a las demás no les abre nada. hz:0e9fdf20:D1
+ */
+export async function abrirCuentaDelAnticipo(
+  cmd: Pick<CheckInCommand, 'reservationId' | 'venueId' | 'actor' | 'source'>,
+  llegada?: LlegadaRegistrada,
+): Promise<{ orderId?: string }> {
+  const cita = await anticipoAlLlegar(cmd, llegada?.reservation)
+  if (!cita?.depositRequestedAt || !reservaTraeAnticipoPorAplicar(cita)) return {}
+  const nueva = llegada?.outcome === 'CHECKED_IN' || llegada?.outcome === 'UNDONE'
+  const { orderId } = await abrirOrdenTrasLlegada(
+    { ...cmd, now: new Date() },
+    { outcome: nueva ? 'CHECKED_IN' : 'ALREADY_CHECKED_IN', reservation: cita, services: [] },
+  )
+  return orderId ? { orderId } : {}
+}
+
 /** ¿La llegada guardada sólo registró asistencia? Sólo la lista y el código del kiosco abren cuenta (QR y teléfono no; la corrección
- *  de un «No asistió» tampoco, aunque lleve el método de la lista). Sin reserva, también: el kiosco no abre nada. */
+ *  de un «No asistió» tampoco, aunque lleve el método de la lista). Sin reserva, también: el kiosco no abre nada.
+ *  hz:0e9fdf20:D1: con el anticipo que pidió el personal ya pagado, toda llegada la abre. */
 async function llegadaSinIntentoDeCuenta(reservationId: string, venueId: string): Promise<boolean> {
   const r = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
-    select: { checkInMethod: true, noShowCorrection: { select: { id: true } } },
+    select: {
+      checkInMethod: true,
+      noShowCorrection: { select: { id: true } },
+      depositRequestedAt: true,
+      depositStatus: true,
+      depositAmount: true,
+      refundStatus: true,
+    },
   })
+  if (r?.depositRequestedAt && reservaTraeAnticipoPorAplicar(r)) return false
   return !r || r.noShowCorrection != null || (r.checkInMethod !== 'KIOSK_LIST' && r.checkInMethod !== 'KIOSK_CODE')
 }
 

@@ -9,7 +9,8 @@
  * Lo que no se puede revertir solo queda como pendiente para una persona en la corrección.
  *
  * La reserva queda `CHECKED_IN` y nace UNA `ReservationNoShowCorrection` (su `reservationId` es único): es la
- * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan).
+ * idempotencia en la base, el rastro y el pendiente con «Marcar resuelto». No abre cuenta (decisión 2 del plan): la de quien
+ * ya pagó el anticipo que le pidió el personal la abre después cada puerta (`abrirCuentaDelAnticipo`, hz:0e9fdf20:D1).
  * `VALID_TRANSITIONS` no cambia: NO_SHOW → CHECKED_IN sólo existe aquí.
  */
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
