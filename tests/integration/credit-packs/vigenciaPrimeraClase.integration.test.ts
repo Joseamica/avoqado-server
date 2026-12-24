@@ -991,7 +991,7 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
           expect(res.status).toBe(400)
           expect(res.body.code).toBe('CREDIT_UNLIMITED_LEAVES_OUT')
           expect(res.body.message).toBe(
-            `Con lo que ya reservaste, tu Ilimitado cubre clases desde el ${elDia(8)}. Elige otra fecha o cancela tu última reserva.`,
+            `Con lo que ya reservaste, tu Ilimitado cubre reservas desde el ${elDia(8)}. Elige otra fecha o cancela tu última reserva.`,
           )
           expect(await prisma.reservation.count({ where: { classSessionId } })).toBe(0)
           expect(await saldoDe(c.balanceId)).toBe(saldo)
@@ -1006,7 +1006,7 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
           const { c, primera } = await conDosClases(ilimitado)
           await expect(cambiarDeClase(primera, aLas(7))).rejects.toMatchObject({
             code: 'CREDIT_UNLIMITED_LEAVES_OUT',
-            message: `Con lo ya reservado, este Ilimitado cubre clases desde el ${elDia(8)}. Elige otra fecha o cancela la última reserva.`,
+            message: `Con lo ya reservado, este Ilimitado cubre reservas desde el ${elDia(8)}. Elige otra fecha o cancela la última reserva.`,
           })
           expect(await estado(primera)).toBe('CONFIRMED')
           expect(await expira(c)).toBe(vence(aLas(10)))
@@ -1287,7 +1287,8 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
 
     it('el POS (ANDROID, ficha de la clienta): sus compras traen los días', async () => {
       const { purchases } = await getCustomerCreditsById(venueId!, ana)
-      expect(de(purchases, sinEstrenar.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30 })
+      expect(de(purchases, sinEstrenar.id)).toMatchObject({ expiresAt: null, daysFromFirstClass: 30, productTypes: ['CLASS'] })
+      expect(de(purchases, normal.id)).not.toHaveProperty('productTypes')
     })
 
     it('el portal de la clienta: sus compras traen los días', async () => {

@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0",
-  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2 y hz:c222f6db:D4 y hz:c417f868:D1 y hz:bc31488e:D1 y hz:cf6cbc51:D5 y hz:05efe1a4:D2)",
+  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "version": "develop (sin publicar; hz:b32ef103:D3 y hz:b32ef103:D1 y hz:c222f6db:D2 y hz:c222f6db:D4 y hz:c417f868:D1 y hz:bc31488e:D1 y hz:cf6cbc51:D5 y hz:05efe1a4:D2 y hz:05efe1a4:D3)",
   "pasos": [
     {
       "paso": 1,
@@ -374,7 +374,7 @@
     {
       "ruta": "D6: un error de red no dice si llegó; el panel repite solo lo que no crea (crear un paquete no se repite)",
       "archivo": "src/api.ts",
-      "linea": 189
+      "linea": 190
     },
     {
       "ruta": "Ilimitado: con un renglón Ilimitado, Días de Validez es obligatorio (regla)",
@@ -389,12 +389,12 @@
     {
       "ruta": "Ilimitado: el SERVIDOR exige la vigencia al crear",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 228
+      "linea": 231
     },
     {
       "ruta": "Ilimitado: un editor viejo no cambia los productos de un paquete con Ilimitado",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 383
+      "linea": 386
     },
     {
       "ruta": "Ilimitado: compras dicen «Ilimitado · vence el … · usó N»",
@@ -589,17 +589,17 @@
     {
       "ruta": "Máximo por Cliente: editar escribe null y el paquete queda sin tope",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 441
+      "linea": 444
     },
     {
       "ruta": "Desde la primera clase: el interruptor sólo vale con días; sin días se guarda apagado",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 275
+      "linea": 278
     },
     {
       "ruta": "Desde la primera clase: editar el paquete escribe el interruptor en el paquete y no toca las compras ya hechas",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 440
+      "linea": 443
     },
     {
       "ruta": "Desde la primera clase: la compra nueva nace sin fecha y con sus días",
@@ -689,7 +689,7 @@
     {
       "ruta": "Redimir varios (hz:b32ef103:D1): «Sólo quedan 2 créditos: no alcanzan…» y no descuenta ninguno",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 812
+      "linea": 815
     },
     {
       "ruta": "«¿Es otro?» (hz:16b4e757:D3): la ventana",
@@ -849,7 +849,7 @@
     {
       "ruta": "«Expirado»: el SERVIDOR lo decide con la fecha",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 493
+      "linea": 496
     },
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): debajo del renglón sale su total cuando sirve para varias",
@@ -964,7 +964,7 @@
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): un solo renglón en el POS",
       "archivo": "avoqado-server/src/services/mobile/creditPack.mobile.service.ts",
-      "linea": 387
+      "linea": 393
     },
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): «Hatha o Yin»; con cuatro o más, «Ashtanga, Hatha y 4 más»",
@@ -979,7 +979,7 @@
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): sin reserva (un canje a mano), los nombres juntos",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 718
+      "linea": 721
     },
     {
       "ruta": "Total para varias clases (hz:cf6cbc51:D5): la compra guarda su propia copia de las clases: editar el paquete no la cambia",
@@ -1007,9 +1007,9 @@
       "linea": 424
     },
     {
-      "ruta": "Problema: «Este paquete sirve para varias clases: cámbialo en el panel actualizado.» (hz:cf6cbc51:D5)",
+      "ruta": "Problema: «Este paquete sirve para varias clases o citas: cámbialo en el panel actualizado.» (hz:cf6cbc51:D5)",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 103
+      "linea": 104
     },
     {
       "ruta": "Problema: «Para guardar, quita “Yin” del paquete: ya no está disponible.» (hz:cf6cbc51:D5)",
@@ -1019,7 +1019,7 @@
     {
       "ruta": "Problema: sale sólo al crear o si se cambian los renglones",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
-      "linea": 376
+      "linea": 379
     },
     {
       "ruta": "Problema: al cambiar sólo el nombre o el precio, el panel no manda los renglones",
