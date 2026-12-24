@@ -187,7 +187,16 @@ const makeInbox = (delPanel: boolean) => async (req: Request, res: Response, nex
     const cursorEnEspera = typeof req.query.cursorEnEspera === 'string' ? req.query.cursorEnEspera : undefined
     const [data, enEspera] = await Promise.all([
       listInbox({ venueId, filter, ...(cursor ? { activeCursor: cursor } : {}) }),
-      delPanel ? listPagadosEnEspera({ venueId, ...(cursorEnEspera ? { cursor: cursorEnEspera } : {}) }) : null,
+      // En la siguiente página de los activos no se repite. Si falla sola, la Bandeja sigue y sus campos se omiten: vacíos dirían «no hay».
+      delPanel && !cursor
+        ? listPagadosEnEspera({ venueId, ...(cursorEnEspera ? { cursor: cursorEnEspera } : {}) }).catch(error => {
+            logger.error('[al-llegar] no se pudieron leer los pagados en espera; la Bandeja sale sin ellos', {
+              venueId,
+              error: error instanceof Error ? error.message : String(error),
+            })
+            return null
+          })
+        : null,
     ])
     // R13: el latido va DESPUÉS de listar bien (una bandeja que falla no mantiene abierta la tienda) y sólo con la app a la vista
     // (D662: también el POS en cualquier pantalla). H3: y sólo de quien puede contestar; un lector mira sin mantener abierta la tienda. Nunca le
@@ -426,7 +435,14 @@ export const delivered = async (req: Request, res: Response, next: NextFunction)
 export const entregadoSinLlegadaPanel = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId, orderId } = req.params
-    return reply(res, await entregadoSinLlegada({ venueId, orderId, staffId: staffOf(req) }))
+    const r = await entregadoSinLlegada({ venueId, orderId, staffId: staffOf(req) })
+    if (r.outcome !== 'PAYMENT_REQUIRED') return reply(res, r)
+    // Ya se había pagado: si hoy debe algo es por sus cobros o devoluciones, no porque falte cobrarlo.
+    return res.status(409).json({
+      success: false,
+      code: 'PAYMENT_REQUIRED',
+      error: 'La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.',
+    })
   } catch (e) {
     return next(e)
   }

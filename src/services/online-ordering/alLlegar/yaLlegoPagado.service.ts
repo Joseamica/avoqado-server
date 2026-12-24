@@ -59,7 +59,7 @@ export async function yaLlegoPagado(p: Params): Promise<YaLlegoResultado> {
           entityId: r.onlineOrderId,
           staffId,
           venueId,
-          data: { folio: r.orderNumber, orderId, ...(autorizadoPor ? { autorizadoPor } : {}) },
+          data: { orderNumber: r.orderNumber, orderId, ...(autorizadoPor ? { autorizadoPor } : {}) },
         },
       })
       const hoy: YaLlegoResultado = { outcome: 'OK', orderId, folio: r.orderNumber, pagado: true, estadoFolio: 'POR_ENTREGAR' }

@@ -208,7 +208,7 @@ describe('hz:be9ff982:D1 · «Ya llegó» de un pedido ya pagado con tarjeta (in
       expect(cuenta).toEqual({ ...antes.cuenta, kitchenPendingAt: pedido.arrivedAt, updatedAt, version })
       expect(await prisma.payment.count({ where: { orderId } })).toBe(0) // el cobro ya estaba registrado: aquí no nace ninguno
       expect(await prisma.loyaltyTransaction.count({ where: { customer: { venueId: m.venueId } } })).toBe(puntos)
-      expect(await llegadas(orderId)).toEqual([{ entity: 'OnlineOrder', staffId: m.cajeraA, data: { folio, orderId } }])
+      expect(await llegadas(orderId)).toEqual([{ entity: 'OnlineOrder', staffId: m.cajeraA, data: { orderNumber: folio, orderId } }])
     })
 
     it('tras el commit las existencias bajan en seguida; si eso falla, el barrido las baja', async () => {
@@ -468,7 +468,7 @@ describe('hz:be9ff982:D1 · «Ya llegó» de un pedido ya pagado con tarjeta (in
       expect([primera.status, primera.body.data?.outcome]).toEqual([200, 'OK'])
       expect(await gastado(autorizacion)).toBe(true)
       expect(await llegadas(orderId)).toEqual([
-        { entity: 'OnlineOrder', staffId: m.soloCobra, data: { folio, orderId, autorizadoPor: gerenteSV } },
+        { entity: 'OnlineOrder', staffId: m.soloCobra, data: { orderNumber: folio, orderId, autorizadoPor: gerenteSV } },
       ])
       await asentar()
       const antes = await foto(orderId)

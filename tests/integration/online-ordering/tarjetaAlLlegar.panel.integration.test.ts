@@ -510,6 +510,17 @@ describe('hz:be9ff982:D1 · el panel y un pagado «al llegar» que venció (inte
       ])
     })
 
+    it('si «Devolver» ya ganó y lo cerró, dice que se cerró sin entregarse, con su hora', async () => {
+      const p = await vencido()
+      await devolver(p, 'SIN_LLEGADA')
+      const r = await toca(p)
+      const { refundedAt } = await pedidoDe(p)
+      expect([r.status, r.body]).toEqual([
+        409,
+        expect.objectContaining({ code: 'ORDER_CLOSED_NOT_DELIVERED', status: 'COMPLETED', refundedAt: refundedAt!.toISOString() }),
+      ])
+    })
+
     it('ni el detalle del pedido, ni la respuesta de cada transición, ni ORDER_UPDATED llevan AWAITING_ARRIVAL a una caja vieja', async () => {
       const p = await vencido()
       const cuerpos = [
@@ -517,9 +528,16 @@ describe('hz:be9ff982:D1 · el panel y un pagado «al llegar» que venció (inte
         await con(request(app).get(enCaja(`/${p.orderId}`))),
         await con(request(app).get(enCaja('/inbox'))),
       ]
-      for (const accion of ['accept', 'ready', 'delivered']) {
-        cuerpos.push(await con(request(app).post(enCaja(`/${p.orderId}/${accion}`))).send({}))
-        cuerpos.push(await con(request(app).post(enPanel(`/${p.orderId}/${accion}`))).send({}))
+      for (const [accion, code] of [
+        ['accept', 'OPEN_FROM_CAJA'],
+        ['ready', 'ORDER_STATE_CHANGED'],
+        ['delivered', 'ORDER_STATE_CHANGED'],
+      ]) {
+        for (const ruta of [enCaja, enPanel]) {
+          const r = await con(request(app).post(ruta(`/${p.orderId}/${accion}`))).send({})
+          expect([accion, r.status, r.body.code]).toEqual([accion, 409, code])
+          cuerpos.push(r)
+        }
       }
       expect((await pedidoDe(p)).status).toBe('AWAITING_ARRIVAL')
       cuerpos.push(await toca(p), await toca(p))
