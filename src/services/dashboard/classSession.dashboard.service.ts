@@ -31,6 +31,7 @@ import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePr
 import { cancelReservation } from './reservation.dashboard.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
+import { conQueEntraron, PARA_SABER_CON_QUE_ENTRO } from '@/services/reservation/conQueEntro'
 
 // ==========================================
 // CLASS SESSION SERVICE
@@ -154,10 +155,21 @@ async function passVisitsFor(
 
 // ---- Get one ----
 
+/** Lo que sólo necesita el detalle de la clase: a qué hora llegó y con qué entró cada persona (hz:99e19f75:D14). */
+const DETALLE_INCLUDE = {
+  ...SESSION_INCLUDE,
+  reservations: {
+    ...SESSION_INCLUDE.reservations,
+    select: { ...SESSION_INCLUDE.reservations.select, checkedInAt: true, ...PARA_SABER_CON_QUE_ENTRO },
+  },
+}
+/** Tope de cada lista aparte (faltas, completadas): el total exacto va junto. */
+const TOPE_APARTE = 500
+
 export async function getClassSession(venueId: string, sessionId: string) {
   const session = await prisma.classSession.findFirst({
     where: { id: sessionId, venueId },
-    include: SESSION_INCLUDE,
+    include: DETALLE_INCLUDE,
   })
   if (!session) throw new NotFoundError('Sesión no encontrada')
 
@@ -165,39 +177,56 @@ export async function getClassSession(venueId: string, sessionId: string) {
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { timezone: true } })
   const passes = await passesForSessions(venueId, [session], venue?.timezone || 'America/Mexico_City')
   const visits = await passVisitsFor(venueId, session.reservations)
-  const reservations = session.reservations.map(r => ({ ...r, passVisit: visits.get(r.id) ?? null }))
   // D4: las faltas van APARTE para «Sí llegó»; `reservations` y `enrolled` no cambian (las apps viejas cuentan con ellos).
   // Tope 500 + `noShowsTotal` exacto: el cupo de una clase no tiene máximo, así que si junta más faltas el cliente dice
   // «y N más» en vez de presentar una lista parcial como completa.
+  // hz:99e19f75:D14: las «Completada» también van aparte, por lo mismo: antes desaparecían de su clase.
   // ponytail: sin página siguiente; si una clase junta más de 500 faltas, paginar aquí.
-  const noShowsWhere = { venueId, classSessionId: sessionId, status: 'NO_SHOW' as const }
-  const [noShows, noShowsTotal] = await Promise.all([
-    prisma.reservation.findMany({
-      where: noShowsWhere,
-      select: {
-        id: true,
-        confirmationCode: true,
-        partySize: true,
-        guestName: true,
-        guestPhone: true,
-        customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
-        noShowAt: true,
-        status: true,
-        aggregatorBooking: { select: { id: true, provider: true } }, // falta de pase: se etiqueta y no lleva «Sí llegó»
-      },
-      orderBy: [{ noShowAt: 'asc' }, { id: 'asc' }],
-      take: 500,
-    }),
-    prisma.reservation.count({ where: noShowsWhere }),
-  ])
+  const aparte = (status: 'NO_SHOW' | 'COMPLETED') => {
+    const where = { venueId, classSessionId: sessionId, status }
+    return Promise.all([
+      prisma.reservation.findMany({
+        where,
+        select: {
+          id: true,
+          confirmationCode: true,
+          partySize: true,
+          guestName: true,
+          guestPhone: true,
+          customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
+          noShowAt: true,
+          checkedInAt: true,
+          status: true,
+          aggregatorBooking: { select: { id: true, provider: true } }, // falta de pase: se etiqueta y no lleva «Sí llegó»
+          ...PARA_SABER_CON_QUE_ENTRO,
+        },
+        orderBy: [status === 'NO_SHOW' ? { noShowAt: 'asc' } : { checkedInAt: 'asc' }, { id: 'asc' }],
+        take: TOPE_APARTE,
+      }),
+      prisma.reservation.count({ where }),
+    ])
+  }
+  const [[noShows, noShowsTotal], [completed, completedTotal]] = await Promise.all([aparte('NO_SHOW'), aparte('COMPLETED')])
+  const access = await conQueEntraron(venueId, [...session.reservations, ...noShows, ...completed], session.product.price)
+  // El anticipo sólo sirve para decidir `access`: no sale en la respuesta.
+  const conAccess = <R extends { id: string; depositStatus: unknown; depositAmount: unknown }>({
+    depositStatus: _s,
+    depositAmount: _a,
+    ...r
+  }: R) => ({
+    ...r,
+    access: access.get(r.id)!,
+  })
   return {
     ...session,
-    reservations,
+    reservations: session.reservations.map(r => ({ ...conAccess(r), passVisit: visits.get(r.id) ?? null })),
     enrolled,
     available: session.capacity - enrolled,
     passes: passes?.get(session.id) ?? null,
-    noShows,
+    noShows: noShows.map(conAccess),
     noShowsTotal,
+    completed: completed.map(conAccess),
+    completedTotal,
   }
 }
 
