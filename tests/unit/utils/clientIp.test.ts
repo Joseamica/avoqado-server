@@ -61,6 +61,14 @@ describe('llavePorCorreoOIp', () => {
     expect(llavePorCorreoOIp(req)).toBe('189.203.10.55')
   })
 
+  it('la llave mide a lo más 254 letras, lo más largo que puede ser un correo', () => {
+    const largo = pedir({}, { ip: '1.1.1.1', body: { email: `${'a'.repeat(5000)}@negocio.mx` } })
+    expect(llavePorCorreoOIp(largo)).toHaveLength(254)
+
+    const valido = `${'a'.repeat(243)}@negocio.mx` // 254 justos: no se recorta
+    expect(llavePorCorreoOIp(pedir({}, { body: { email: valido } }))).toBe(valido)
+  })
+
   it('un cuerpo ausente o un correo que no es texto no tumban la llave', () => {
     expect(llavePorCorreoOIp(pedir({}, { ip: '1.1.1.1' }))).toBe('1.1.1.1')
     expect(llavePorCorreoOIp(pedir({}, { ip: '1.1.1.1', body: { email: 42 } }))).toBe('1.1.1.1')

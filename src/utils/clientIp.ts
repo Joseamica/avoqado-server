@@ -49,8 +49,10 @@ export function ipDelCliente(req: Request): string | undefined {
  *
  * 🔴 El correo primero no es un detalle: es lo único que identifica a una PERSONA. La IP —aunque se
  * resuelva bien— sigue siendo compartida por una oficina, un café o una red móvil entera.
+ *
+ * Los límites corren ANTES de validar el cuerpo: la llave se recorta a 254, lo más largo que puede ser un correo.
  */
 export function llavePorCorreoOIp(req: Request): string {
-  const correo = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
+  const correo = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : ''
   return correo || ipDelCliente(req) || 'desconocida'
 }
