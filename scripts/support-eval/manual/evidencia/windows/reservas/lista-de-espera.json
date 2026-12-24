@@ -1,8 +1,8 @@
 {
   "pagina": "windows/reservas/lista-de-espera",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "c07a2bbebf453598963bf96f3208f66193dd5efb",
-  "version": "2.25.41-escritorio",
+  "sourceRef": "0cfd06aacfbd56d5b4fd6152f49d274a4d7affe4",
+  "version": "2.25.86-escritorio",
   "pasos": [
     {
       "paso": 1,
@@ -13,97 +13,97 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 654,
+      "linea": 725,
       "cita": "label = \"Lista de espera\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 655,
+      "linea": 726,
       "cita": "onClick = onOpenWaitlist,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 72,
+      "linea": 76,
       "cita": "primaryActionIcon = Icons.Filled.Add,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 90,
+      "linea": 94,
       "cita": "title = \"Agregar a la lista de espera\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 80,
+      "linea": 82,
       "cita": "var isGuest by remember { mutableStateOf(true) }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 149,
+      "linea": 160,
       "cita": "text = \"Invitado\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 154,
+      "linea": 165,
       "cita": "if (isGuest) {"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 170,
+      "linea": 183,
       "cita": "placeholder = \"Buscar cliente\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 158,
+      "linea": 169,
       "cita": "placeholder = \"Nombre\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 221,
+      "linea": 235,
       "cita": "text = \"Personas\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 242,
+      "linea": 256,
       "cita": "text = \"Fecha y hora\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 109,
+      "linea": 115,
       "cita": "text = \"Agregar\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 203,
+      "linea": 237,
       "cita": "TextButton(onClick = onPromote) { Text(\"Promover\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 186,
+      "linea": 205,
       "cita": "val promoteId = handle.get<String>(\"promoteWaitlistId\")"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 201,
+      "linea": 225,
       "cita": "partySize = prefillPartySize ?: d.partySize,"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 170,
+      "linea": 206,
       "cita": "placeholder = \"Seleccionar servicio\","
     },
     {
@@ -115,25 +115,25 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 176,
+      "linea": 213,
       "cita": "sectionLabel = \"Fecha y hora\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 270,
+      "linea": 294,
       "cita": "_requiresSlotReselection.value = usesStaffAwareAppointment()"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt",
-      "linea": 116,
-      "cita": "val actionLabel = if (isEditing) \"Guardar\" else \"Crear\""
+      "linea": 129,
+      "cita": "else -> \"Crear\""
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 209,
+      "linea": 243,
       "cita": ") { Text(\"Quitar\") }"
     }
   ],
@@ -141,59 +141,59 @@
     {
       "permiso": "reservations:read",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 88
+      "linea": 90
     },
     {
       "permiso": "reservations:read",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/WaitlistApi.kt",
-      "linea": 38
+      "linea": 55
     },
     {
       "permiso": "reservations:create",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 103
+      "linea": 105
     },
     {
       "permiso": "reservations:create",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/WaitlistApi.kt",
-      "linea": 56
+      "linea": 73
     },
     {
       "permiso": "reservations:create",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 154
+      "linea": 156
     },
     {
       "permiso": "reservations:update",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 134
+      "linea": 136
     },
     {
       "permiso": "reservations:update",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/WaitlistApi.kt",
-      "linea": 65
+      "linea": 82
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "avoqado-server/src/routes/dashboard/reservation.routes.ts",
-      "linea": 119
+      "linea": 121
     },
     {
       "permiso": "reservations:cancel",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/WaitlistApi.kt",
-      "linea": 60
+      "linea": 77
     }
   ],
   "plan": [
     {
       "featureCode": "RESERVATIONS",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuViewModel.kt",
-      "linea": 187
+      "linea": 266
     },
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4737
+      "linea": 4822
     }
   ],
   "sinInternet": [
@@ -203,19 +203,39 @@
       "linea": 33
     },
     {
-      "afirmacion": "Si falla, la ventana no se cierra",
-      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 148
-    },
-    {
-      "afirmacion": "T11-6: un fallo no recarga la lista (sólo el éxito llama load()); con la respuesta perdida no hay cómo saber si quedó",
+      "afirmacion": "Desde 2.25.86: mientras manda, «Agregar» se apaga y otro toque no manda nada",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 82
+      "linea": 108
     },
     {
-      "afirmacion": "T11-6: cerrar la ventana sólo la esconde; no recarga la lista",
+      "afirmacion": "Desde 2.25.86: mientras manda, la ventana no se cierra",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 145
+      "linea": 167
+    },
+    {
+      "afirmacion": "Desde 2.25.86: un corte de la conexión no repite solo el alta",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/data/WaitlistApi.kt",
+      "linea": 44
+    },
+    {
+      "afirmacion": "Si falla, la ventana no se cierra: sólo el éxito la cierra",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
+      "linea": 170
+    },
+    {
+      "afirmacion": "Desde 2.25.86: «No se pudo agregar» trae el motivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
+      "linea": 137
+    },
+    {
+      "afirmacion": "Desde 2.25.86: «No se pudo confirmar» si no hubo respuesta",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
+      "linea": 132
+    },
+    {
+      "afirmacion": "Desde 2.25.86: la lista que no se pudo cargar lo dice y ofrece «Reintentar»",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
+      "linea": 126
     },
     {
       "afirmacion": "Quitar también es directo (sin cola)",
@@ -227,17 +247,17 @@
     {
       "ruta": "Antes: «Lista de espera» sólo con reservaciones prendidas y en el plan",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 650
+      "linea": 721
     },
     {
       "ruta": "Antes: el interruptor de reservas es de ESTA computadora (sus preferencias), no del negocio",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/onboarding/ActivateReservationsViewModel.kt",
-      "linea": 71
+      "linea": 77
     },
     {
       "ruta": "Antes: el interruptor se lee de las preferencias seguras del equipo",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/local/SecureStorage.kt",
-      "linea": 141
+      "linea": 203
     },
     {
       "ruta": "Antes WINDOWS: las preferencias seguras son un archivo de la carpeta de datos de esta computadora",
@@ -252,47 +272,47 @@
     {
       "ruta": "Problema: «Agregar» apagado dice qué falta (invitado)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 99
+      "linea": 105
     },
     {
       "ruta": "Problema: «Agregar» apagado dice qué falta (cliente)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/AddWaitlistSheet.kt",
-      "linea": 101
+      "linea": 107
     },
     {
       "ruta": "Problema: «Promover» y «Quitar» sólo en «Esperando»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 202
+      "linea": 236
     },
     {
       "ruta": "Promover abre «Crear cita» con sus datos",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 661
+      "linea": 786
     },
     {
       "ruta": "T11-6: agregar otra vez crea otra entrada en el SERVIDOR (no deduplica)",
       "archivo": "avoqado-server/src/services/dashboard/reservationWaitlist.service.ts",
-      "linea": 40
+      "linea": 46
     },
     {
       "ruta": "Antes (rama): elegir a un cliente guardado lee la lista de clientes (customers:read en el SERVIDOR)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 46
+      "linea": 87
     },
     {
       "ruta": "Antes (rama): la lista de clientes es la ruta con customers:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 1588
+      "linea": 46
     },
     {
       "ruta": "Antes (rama): al promover, el servicio sale del catálogo (menu:read en el SERVIDOR)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationViewModel.kt",
-      "linea": 148
+      "linea": 170
     },
     {
       "ruta": "Antes (rama): el catálogo es la ruta con menu:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 2086
+      "linea": 46
     }
   ],
   "aparato": {

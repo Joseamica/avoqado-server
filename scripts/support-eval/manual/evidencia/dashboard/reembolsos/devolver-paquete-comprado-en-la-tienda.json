@@ -1,8 +1,8 @@
 {
   "pagina": "dashboard/reembolsos/devolver-paquete-comprado-en-la-tienda",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0",
-  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar) + hz:05efe1a4:D2",
+  "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d",
+  "version": "develop + rama feat/d18-paquete-en-el-folio (sin publicar) + hz:05efe1a4:D2 y hz:05efe1a4:D3",
   "pasos": [
     {
       "paso": 1,
@@ -37,67 +37,67 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 404,
+      "linea": 409,
       "cita": "\"fromPayment\": \"Del cobro\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 407,
+      "linea": 412,
       "cita": "\"to\": \"Se devuelve a\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 426,
+      "linea": 433,
       "cita": "\"GAVETA\": \"Efectivo de la caja\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 428,
+      "linea": 435,
       "cita": "\"TRANSFERENCIA\": \"Transferencia\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/orders.json",
-      "linea": 429,
+      "linea": 436,
       "cita": "\"SALDO_A_FAVOR\": \"Saldo a favor\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 390,
+      "linea": 392,
       "cita": "\"amount\": \"Importe a devolver\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/orders.json",
-      "linea": 391,
+      "linea": 393,
       "cita": "\"suggested\": \"sugerido: {{amount}} · {{left}} de {{total}} clases sin usar\","
     },
     {
       "paso": 4,
       "archivo": "src/pages/Order/components/PackRefundSheet.tsx",
-      "linea": 304,
+      "linea": 305,
       "cita": "const excede = !!cobro && montoCents !== null && montoCents > Math.min(cobro.quedanVentaCents, queda)"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 411,
+      "linea": 416,
       "cita": "\"refundAndRetire_other\": \"Devolver {{amount}} y retirar {{count}} clases\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 412,
+      "linea": 419,
       "cita": "\"refundAndRetirePack\": \"Devolver {{amount}} y retirar el paquete\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/orders.json",
-      "linea": 423,
+      "linea": 430,
       "cita": "\"success\": \"Se devolvió el paquete\""
     }
   ],
@@ -105,17 +105,17 @@
     {
       "permiso": "payments:refund",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 344
+      "linea": 347
     },
     {
       "permiso": "creditPacks:delete",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 345
+      "linea": 348
     },
     {
       "permiso": "payments:read",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 343
+      "linea": 346
     },
     {
       "permiso": "orders:read",
@@ -129,17 +129,17 @@
     {
       "ruta": "El botón «Devolver paquete» sale con puede.devolver = payments:refund y creditPacks:delete (el SERVIDOR lo calcula)",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 347
+      "linea": 350
     },
     {
       "ruta": "«Devolver más» sólo si la puerta retiró el paquete y queda dinero por devolver",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 432
+      "linea": 435
     },
     {
       "ruta": "Sugerido = total × clases sin usar ÷ clases, centavos hacia abajo",
       "archivo": "avoqado-server/src/services/creditPacks/puertaDelPaquete.ts",
-      "linea": 307
+      "linea": 310
     },
     {
       "ruta": "Textos de rechazo (tabla de errores del paquete)",

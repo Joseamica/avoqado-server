@@ -277,6 +277,11 @@ export async function sendNotification(payload: NotificationPayload): Promise<an
   }
 }
 
+/** En la campana la liga es relativa al panel; en un correo, sin dominio, el botón no abre nada (hz:7ec64f51:D1). */
+function ligaCompleta(actionUrl?: string | null): string | undefined {
+  return actionUrl?.startsWith('/') ? `${process.env.FRONTEND_URL || 'https://dashboard.avoqado.io'}${actionUrl}` : actionUrl || undefined
+}
+
 /**
  * Send email notification via Resend
  */
@@ -302,19 +307,6 @@ async function sendEmailNotification(notification: any): Promise<boolean> {
         },
       })
 
-      // Get the OWNER of the venue
-      const venueOwner = await prisma.staffVenue.findFirst({
-        where: {
-          venueId,
-          role: 'OWNER',
-        },
-        include: {
-          staff: {
-            select: { email: true },
-          },
-        },
-      })
-
       // Collect all recipient emails
       const recipients: string[] = []
 
@@ -327,17 +319,9 @@ async function sendEmailNotification(notification: any): Promise<boolean> {
       const superadminEmails = [...new Set(superadminAssignments.map(sv => sv.staff.email))]
       recipients.push(...superadminEmails)
 
-      // Add venue owner email (if exists)
-      if (venueOwner?.staff?.email) {
-        recipients.push(venueOwner.staff.email)
-      }
-
-      // Remove duplicates (in case a superadmin is also the owner)
-      // ...then drop the provably-undeliverable ones. The OWNER address comes
-      // straight from `Staff`, so demo/seed venues put `owner@owner.com` here —
-      // a third party's domain, which both bounces and leaks the venue name.
-      // Filtered at the caller, not inside the sender, because this is where the
-      // list is built from the database.
+      // El dueño NO va aquí (hz:7ec64f51:D1): éste es el correo interno («asignar procesador de pagos»). El suyo es
+      // «Recibimos tus documentos», de `notifyVenueOwnerKycSubmitted`.
+      // Sin repetidos, y sin las direcciones que se sabe que no existen (cuentas de demo).
       const uniqueRecipients = filterDeliverableRecipients([...new Set(recipients)], 'kycSubmissionNotification')
 
       if (uniqueRecipients.length === 0) {
@@ -348,13 +332,21 @@ async function sendEmailNotification(notification: any): Promise<boolean> {
       logger.info(`📧 Found ${uniqueRecipients.length} recipients for KYC notification:`)
       logger.info(`   - ${onboardingAlias} (onboarding alias)`)
       logger.info(`   - ${superadminEmails.length} SUPERADMIN(s)`)
-      logger.info(`   - ${venueOwner ? '1 OWNER' : '0 OWNER'}`)
+
+      // Una PAX sólo cobra con Blumon y una NexGo sólo con AngelPay: quien aprueba elige el procesador de la que ya pagó.
+      const pagados = await prisma.terminalOrder
+        .findMany({
+          where: { venueId, paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
+          select: { items: { select: { productName: true, quantity: true } } },
+        })
+        .catch(() => []) // un dato de más no puede dejar al equipo sin su aviso
 
       return await resendService.sendKycSubmissionNotification({
         venueName,
         venueId,
         actionUrl,
         recipients: uniqueRecipients,
+        terminalPagada: pagados.flatMap(p => p.items.map(i => `${i.productName} × ${i.quantity}`)).join(', ') || undefined,
       })
     }
 
@@ -371,7 +363,7 @@ async function sendEmailNotification(notification: any): Promise<boolean> {
       notification.title,
       notification.title,
       notification.message,
-      notification.actionUrl,
+      ligaCompleta(notification.actionUrl),
       notification.actionLabel,
     )
   } catch (error) {

@@ -8,7 +8,7 @@ requiredPermissions:
   - menu:read
   - creditPacks:read
 sourceRepo: avoqado-web-dashboard
-sourceRef: ab32cca096e73a3a1531957bf5f49c4a56813ab0
+sourceRef: 0171663fb58189c1e215345361e27713fc1a869d
 keywords:
   - crear paquete de clases
   - paquete para varias clases
@@ -133,21 +133,21 @@ En cada renglón del paquete, al menos una de sus clases, productos o servicios 
 - Si al reservar una clase la clienta tiene más de un paquete que le sirve, la página le propone el que vence antes; ella puede elegir otro con *Cambiar*.
 - «El paquete cambió. Revísalo antes de pagar.»: editaste el paquete mientras ella tenía abierta tu página. No se le cobró nada: que lo revise y vuelva a tocar *Comprar*.
 - «Para guardar, quita “Yin” del paquete: ya no está disponible.»: esa clase se desactivó o se borró. Quítala en *Se puede usar en* y guarda; si sólo está desactivada, también puedes volver a marcarla como *Disponible* en el menú y guardar otra vez. Sale al crear el paquete o al cambiar sus clases o cantidades, no al cambiar sólo el nombre o el precio. Si ningún renglón sirve para varias clases, sale «Uno o mas productos no existen o no estan activos en esta sucursal», sin decir cuál: busca la que borraste o ya no está *Disponible* y cámbiala por otra o borra su renglón; si sólo está desactivada, también puedes volver a marcarla.
-- «Este paquete sirve para varias clases: cámbialo en el panel actualizado.»: se quiso cambiar sus clases o su cantidad desde el POS o desde una versión vieja del panel. No se guardó nada: recarga el panel y haz ahí el cambio.
+- «Este paquete sirve para varias clases o citas: cámbialo en el panel actualizado.»: se quiso cambiar sus clases o su cantidad desde el POS o desde una versión vieja del panel. No se guardó nada: recarga el panel y haz ahí el cambio.
 - Una clase sale en gris con «Ya está en otro renglón»: cada clase va en un solo renglón; quítala del otro para marcarla aquí.
-- «Un paquete para varias clases puede incluir hasta 100 en total.»: son las clases, productos y servicios de todos sus renglones juntos; quita algunas.
+- «Un paquete para varias clases o citas puede incluir hasta 100 en total.»: son las clases, productos y servicios de todos sus renglones juntos; quita algunas.
 - Los íconos del destacado salen apagados y abajo dice «Escribe primero la etiqueta»: escribe la *Etiqueta (opcional)* y se prenden.
 - Debajo del campo sale lo que falta: «El nombre es requerido», «El precio es requerido» o «El producto es requerido».
 - «Un paquete Ilimitado necesita días de vigencia»: sale debajo de *Días de Validez*; escríbelos antes de guardar.
 - «Este paquete tiene un renglón Ilimitado: cambia sus productos desde el panel actualizado.»: el paquete se está editando desde una versión vieja del panel o desde la app del POS. Los productos de un paquete Ilimitado se cambian sólo desde el panel: recárgalo y vuelve a hacer el cambio ahí.
 - Mensajes que puede ver la clienta con su Ilimitado:
-  - «Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.»: pidió más de un lugar.
+  - «Tu Ilimitado es personal: cubre 1 lugar por reserva a tu nombre. Los demás lugares se pagan aparte.»: pidió más de un lugar.
   - «Ya tienes un lugar en esta clase con tu Ilimitado.»: ya tiene esa clase reservada.
   - «Tu Ilimitado vence el …, antes de este horario.»: la clase empieza después del vencimiento; puede comprar otro paquete.
   - «Tu nombre está ligado a tu Ilimitado. Para corregirlo, pídeselo al estudio.»: quiso cambiar su nombre en su cuenta.
 - Mensajes que ve el personal en el panel con un Ilimitado (al reagendar o al subir el número de personas de una reserva):
   - «Este Ilimitado vence el …, antes de este horario.»: el horario nuevo empieza después del vencimiento del pase.
-  - «El Ilimitado es personal: cubre 1 lugar por clase, a nombre de quien lo compró. Los demás lugares se pagan aparte.»: se pidió más de un lugar con el pase.
+  - «El Ilimitado es personal: cubre 1 lugar por reserva, a nombre de quien lo compró. Los demás lugares se pagan aparte.»: se pidió más de un lugar con el pase.
 - «Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.»: sale al editar esa reserva en el panel; las notas sí se pueden cambiar.
 - Para descontar créditos a mano desde el panel (por ejemplo, 3 bebidas de una vez), abre la compra en la pestaña *Compras* con la flecha, toca *Redimir*, escribe la *Cantidad a redimir* y toca *Redimir*: se descuentan juntos. Si sale «Sólo quedan 2 créditos: no alcanzan para canjear 3», no se descontó ninguno; escribe una cantidad menor. Un *Ilimitado* no pide cantidad: registra un uso a la vez. Necesitas permiso para canjear paquetes.
 - Si canjeaste créditos por error, abre la compra en la pestaña *Compras* con la flecha, toca *Ajustar Balance*, escribe cuántos regresar (por ejemplo, 1) y la razón, y toca *Ajustar*. También se puede si era la última y la compra ya dice «Agotado»: vuelve a «Activo». Con el saldo en 0, el botón sólo sale mientras el paquete no haya vencido; en una compra reembolsada no sale. Necesitas permiso para editar paquetes.

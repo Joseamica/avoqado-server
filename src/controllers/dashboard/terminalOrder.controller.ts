@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { createOrder, uploadSpeiProof } from '@/services/dashboard/terminalOrder/terminalOrder.service'
+import { esperaDocumentos } from '@/services/dashboard/terminalOrder/puedeSalir'
 import { createCheckoutSessionForOrder } from '@/services/dashboard/terminalOrder/stripeCheckout.service'
 import { buildStripeCheckoutUrls } from '@/services/dashboard/terminalOrder/urls'
 
@@ -109,7 +110,7 @@ export async function listOrdersHandler(req: Request, res: Response, next: NextF
       },
       orderBy: { createdAt: 'desc' },
     })
-    res.json({ success: true, data: orders.map(sinLlavesDeVentas) })
+    res.json({ success: true, data: orders.map(sinLlavesDeVentas), waitsForDocuments: await esperaDocumentos(venueId) })
   } catch (error) {
     next(error)
   }
@@ -155,7 +156,7 @@ export async function getOrderHandler(req: Request, res: Response, next: NextFun
           }
         : null
 
-    res.json({ success: true, data: { ...sinLlavesDeVentas(order), speiRecipient } })
+    res.json({ success: true, data: { ...sinLlavesDeVentas(order), speiRecipient, waitsForDocuments: await esperaDocumentos(venueId) } })
   } catch (error) {
     next(error)
   }
