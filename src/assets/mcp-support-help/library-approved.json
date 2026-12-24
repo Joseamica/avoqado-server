@@ -1270,7 +1270,7 @@
       ]
     },
     "dashboard/reportes/asistencia-a-clases": {
-      "sha256": "32c225db6eaa43678f3a33e678645f87dee7f9bad704bf4033af1269c1659fcb",
+      "sha256": "93717606ad22fb3a308ec55394fdda731deff461b73d1d54fb8330b6153fc2f2",
       "requiredPermissions": [
         "reports:read"
       ],

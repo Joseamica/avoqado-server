@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: c47d1e9c9d27e8b9e568545e99d50798170f1987
+sourceRef: bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f
 keywords:
   - cuántas alumnas asistieron
   - asistencia a clases
@@ -19,6 +19,8 @@ keywords:
   - inscritos contra llegaron
   - no se presentaron
   - clases sin marcar
+  - faltas en automático
+  - dice que no se presentaron y sí fueron
   - cuántas personas dio cada instructor
   - exportar asistencia a excel
 ---
@@ -37,9 +39,10 @@ Necesitas permiso para ver reportes. Viene con las reservaciones, en el plan Pro
 ## Problemas frecuentes
 
 - *Inscritos* no es lo mismo que *Llegaron*: el primero es quién apartó su lugar; el segundo, a quién le marcaron la llegada.
-- *Sin marcar*: la clase ya empezó y nadie marcó si llegaron o no. No se sabe si asistieron. Para corregirlo, abre la reserva en *Reservaciones* y márcala.
-- Una reserva de 2 personas cuenta como 2.
-- Las reservas canceladas no cuentan. Una clase cancelada sale con *Cancelada* y no suma en los totales.
+- *En automático*, junto a *No se presentaron*: nadie marcó su llegada y el sistema les puso la falta al pasar la tolerancia. Pudieron haber ido. Para corregirlo, abre la reserva en *Reservaciones* y toca *Sí llegó*.
+- *Sin marcar*: la clase ya empezó y todavía nadie marcó si llegaron o no.
+- Una reserva de 2 personas cuenta como 2, también si llegó una sola: la llegada se marca por reserva.
+- Las reservas canceladas no cuentan. Una clase cancelada sale con *Cancelada* y ni su cupo ni su gente suman en los totales.
 - Una clase que todavía no empieza no sale.
 - Aquí se cuentan personas, no nombres. Los nombres están en cada clase, en *Reservaciones*.
-- Si sale «Todavía no has dado clases», ninguna clase programada ha empezado en este negocio.
+- «Todavía no has dado clases» sale cuando el negocio no tiene ninguna clase programada.
