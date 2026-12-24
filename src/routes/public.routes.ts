@@ -83,6 +83,7 @@ import {
   publicHoldParamsSchema,
   getAvailabilityQuerySchema,
   cancelBodySchema,
+  publicDepositCheckoutBodySchema,
   publicRescheduleBodySchema,
   rescheduleAvailabilityQuerySchema,
   rescheduleHoldBodySchema,
@@ -389,6 +390,14 @@ router.post(
   cancelLimit,
   validateRequest(z.object({ params: publicReservationParamsSchema, body: cancelBodySchema })),
   reservationPublicController.cancelReservation,
+)
+
+// hz:0e9fdf20:D1: pagar el anticipo que pidió el personal. Sin exigir el plan, como ver y cancelar: la cita ya existe.
+router.post(
+  '/venues/:venueSlug/reservations/:cancelSecret/deposit/checkout',
+  cancelLimit,
+  validateRequest(z.object({ params: publicReservationParamsSchema, body: publicDepositCheckoutBodySchema })),
+  reservationPublicController.payRequestedDeposit,
 )
 
 // Appointment reschedule sub-flow (scoped by cancelSecret; self-exclusion server-side).

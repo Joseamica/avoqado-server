@@ -441,6 +441,12 @@ export const cancelBodySchema = z.object({
   expectedCreditsRefunded: z.number().int().min(0).max(10_000).optional(),
 })
 
+// hz:0e9fdf20:D1: la CLIENTA paga el anticipo que pidió el personal. Como al reservar, una dirección que no sirve se ignora.
+export const publicDepositCheckoutBodySchema = z.object({
+  successUrl: z.string().max(2048).optional(),
+  cancelUrl: z.string().max(2048).optional(),
+})
+
 // hz:0e9fdf20:D1: el tope (lo que va a cobrar la cita) lo pone el servicio.
 export const requestDepositBodySchema = z.object({
   amount: pesosPositivos('el importe'),

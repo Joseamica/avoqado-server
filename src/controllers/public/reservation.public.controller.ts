@@ -50,8 +50,9 @@ import {
   fichaPendiente,
   type CitaPorPagarDeLaLiga,
 } from '@/services/reservation/citaPorPagar.service'
-import { depositPayable } from '@/services/reservation/anticipoDelPersonal.service'
+import { depositPayable, ligaParaPagarElAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
 import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirmada'
+import { ligaDeLaReserva } from '@/services/reservation/avisosDeClase'
 import { lockClassSession, sumOccupiedSeats } from '@/services/reservation/classBooking.service'
 import {
   redeemCreditsForReservation,
@@ -1958,6 +1959,29 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
         ? await respuestaDeLaReserva(leida.reservation)
         : await fichaPendiente(leida.citaPorPagar, leida.citaPorPagar.venue),
     )
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /public/venues/:venueSlug/reservations/:cancelSecret/deposit/checkout
+ * hz:0e9fdf20:D1: la CLIENTA paga el anticipo que pidió el personal → `{ checkoutUrl }`, o `{ paid: true }` si ya estaba pagado.
+ */
+export async function payRequestedDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { venueSlug, cancelSecret } = req.params
+    const venue = await resolveVenueBySlug(venueSlug)
+    const reservation = await reservationService.getReservationByCancelSecret(venueSlug, cancelSecret)
+    const { successUrl, cancelUrl } = buildReservationCheckoutReturnUrls({
+      bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
+      venueSlug,
+      venueWebsite: venue.website,
+      requestedSuccessUrl: req.body.successUrl ?? ligaDeLaReserva(venue.slug, reservation.cancelSecret),
+      requestedCancelUrl: req.body.cancelUrl,
+      reservationId: reservation.id,
+    })
+    res.json(await ligaParaPagarElAnticipo({ venueId: venue.id, reservationId: reservation.id, successUrl, cancelUrl }))
   } catch (error) {
     next(error)
   }

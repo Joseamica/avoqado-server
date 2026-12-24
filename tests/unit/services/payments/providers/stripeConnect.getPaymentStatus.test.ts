@@ -50,6 +50,15 @@ describe('StripeConnectProvider.getPaymentStatus — pagado y pagadoEn (D7 · A3
     )
   })
 
+  // hz:0e9fdf20:D1: para entregar otra vez la misma liga mientras siga abierta.
+  it('abierta: trae su dirección; vencida o pagada, no', async () => {
+    const abierta = sesion({ status: 'open', payment_status: 'unpaid', payment_intent: null, url: 'https://pago.test/cs_1' })
+    mockStripe.checkout.sessions.retrieve.mockResolvedValue(abierta)
+    expect(await provider.getPaymentStatus(merchant as never, 'cs_1')).toMatchObject({ status: 'PENDING', url: 'https://pago.test/cs_1' })
+    mockStripe.checkout.sessions.retrieve.mockResolvedValue(sesion({ status: 'expired', payment_status: 'unpaid', url: null }))
+    expect((await provider.getPaymentStatus(merchant as never, 'cs_1')).url).toBeUndefined()
+  })
+
   it('completa pero sin pagar (pago diferido): pagado false, sin hora; status sigue como hoy', async () => {
     mockStripe.checkout.sessions.retrieve.mockResolvedValue(sesion({ payment_status: 'unpaid' }))
     const r = await provider.getPaymentStatus(merchant as never, 'cs_1')

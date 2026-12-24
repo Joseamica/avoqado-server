@@ -1,0 +1,506 @@
+/**
+ * Integration (REAL DB) — hz:0e9fdf20:D1 · la CLIENTA paga, desde la página de su cita, el anticipo que le pidió el personal.
+ * R5: nunca dos ligas que se puedan pagar, ni una viva que su reserva no conozca. Stripe va simulado (`ligas`); la base es real.
+ */
+process.env.NODE_ENV = process.env.NODE_ENV || 'test'
+process.env.BOOKING_PUBLIC_URL = 'https://book.avoqado.io'
+
+const provider = {
+  createCheckoutSession: jest.fn(),
+  getPaymentStatus: jest.fn(),
+  expireAuthorizationCheckout: jest.fn(),
+  refund: jest.fn(),
+  listRefunds: jest.fn(async () => [] as unknown[]),
+}
+const avisarCitaConfirmada = jest.fn()
+/** Los topes que se pidieron; con `apurar`, se cumplen al instante (la prueba no espera 5 s de verdad). */
+const plazos: number[] = []
+let apurar = false
+jest.mock('@/services/payments/provider-registry', () => ({ __esModule: true, getProvider: () => provider }))
+jest.mock('@/services/reservation/avisoDeCitaConfirmada', () => ({
+  avisarCitaConfirmada: (...a: unknown[]) => avisarCitaConfirmada(...a),
+}))
+jest.mock('@/utils/conPlazo', () => {
+  const real = jest.requireActual('@/utils/conPlazo')
+  return { ...real, conPlazo: (p: Promise<unknown>, ms: number) => (plazos.push(ms), real.conPlazo(p, apurar ? 1 : ms)) }
+})
+jest.mock('@/communication/sockets', () => ({ __esModule: true, default: { getBroadcastingService: jest.fn(() => null) } }))
+jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
+  __esModule: true,
+  publishPushNotification: jest.fn(async () => undefined),
+}))
+
+import '../../__helpers__/integration-setup'
+import { aparcarLaSiguienteTransaccion, aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
+import { randomUUID } from 'crypto'
+import type { Server } from 'http'
+import { Prisma } from '@prisma/client'
+import request from 'supertest'
+import app from '@/app'
+import prisma from '@/utils/prismaClient'
+import * as reservas from '@/services/dashboard/reservation.dashboard.service'
+import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
+import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
+
+jest.setTimeout(60_000)
+
+const RUN = Date.now()
+const HORA = 3_600_000
+const pesos = (n: number | string) => new Prisma.Decimal(n)
+const alAzar = () => Math.random().toString(36).slice(2, 9)
+
+/** Stripe: cada liga con su estado. Como el de verdad, la misma llave devuelve la misma liga. */
+const ligas = new Map<string, { status: 'PENDING' | 'PAID' | 'EXPIRED'; llave: string }>()
+let seq = 0
+const direccion = (id: string) => `https://pago.test/${id}`
+const nuevaLiga = (llave = `llave-${alAzar()}`) => {
+  const id = `cs_d1g_${RUN}_${++seq}`
+  ligas.set(id, { status: 'PENDING', llave })
+  return id
+}
+const crearLiga = async (_comercio: unknown, p: { idempotencyKey: string; expiresAt: Date }) => {
+  const id = [...ligas].find(([, l]) => l.llave === p.idempotencyKey)?.[0] ?? nuevaLiga(p.idempotencyKey)
+  return { id, url: direccion(id), expiresAt: p.expiresAt }
+}
+const vivas = () => [...ligas].filter(([, l]) => l.status === 'PENDING').map(([id]) => id)
+
+describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)', () => {
+  let orgId: string | undefined
+  let venueId: string | undefined
+  let staffId: string | undefined
+  let customerId: string
+  let corteId: string
+  let merchantId: string
+  let server: Server
+  const slug = `itest-d1g-${RUN}`
+
+  const cita = (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) =>
+    prisma.reservation.create({
+      data: {
+        venueId: venueId!,
+        customerId,
+        confirmationCode: `ITEST-D1G-${RUN}-${alAzar().toUpperCase()}`,
+        startsAt: new Date(Date.now() + 48 * HORA),
+        endsAt: new Date(Date.now() + 49 * HORA),
+        blockedEndsAt: new Date(Date.now() + 49 * HORA),
+        duration: 60,
+        status: 'CONFIRMED',
+        channel: 'DASHBOARD',
+        guestName: 'Ana',
+        productId: corteId,
+        ...extra,
+      },
+    })
+  const pedida = (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) =>
+    cita({ depositAmount: pesos(300), depositStatus: 'PENDING', depositRequestedAt: new Date(), ...extra })
+  const conLiga = (status: 'PENDING' | 'PAID' | 'EXPIRED' = 'PENDING') => {
+    const checkoutSessionId = nuevaLiga()
+    ligas.get(checkoutSessionId)!.status = status
+    return { checkoutSessionId, ecommerceMerchantId: merchantId }
+  }
+  const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
+
+  /** Cada petición, de una visitante distinta: el tope de intentos por IP no es lo que se prueba. */
+  const ruta = (cancelSecret: string) => `/api/v1/public/venues/${slug}/reservations/${cancelSecret}`
+  let visitante = 0
+  const ip = () => `10.${++visitante >> 8}.${visitante & 255}.1`
+  const pagar = async (cancelSecret: string, cuerpo: object = {}) => {
+    const r = await request(server)
+      .post(`${ruta(cancelSecret)}/deposit/checkout`)
+      .set('CF-Connecting-IP', ip())
+      .send(cuerpo)
+    return { status: r.status, body: r.body }
+  }
+  const laPagina = async (cancelSecret: string) =>
+    (await request(server).get(ruta(cancelSecret)).set('CF-Connecting-IP', ip()).expect(200)).body
+  const llegada = (reservationId: string) =>
+    checkInReservationAndOpenOrder({
+      reservationId,
+      venueId: venueId!,
+      actor: { type: 'HUMAN', staffId: staffId! },
+      source: 'DASHBOARD',
+      now: new Date(),
+    })
+
+  /** Stripe tarda en hacer la liga: `llego` avisa que ya se le pidió y `soltar` la entrega. */
+  const stripeTarda = () => {
+    let soltar!: () => void
+    const suelta = new Promise<void>(r => (soltar = r))
+    let avisar!: () => void
+    const llego = new Promise<void>(r => (avisar = r))
+    provider.createCheckoutSession.mockImplementationOnce(async (comercio, p) => {
+      avisar()
+      await suelta
+      return crearLiga(comercio, p)
+    })
+    return { llego: aTiempo(llego, 10_000, 'no se le pidió la liga a Stripe'), soltar }
+  }
+
+  beforeAll(async () => {
+    const org = await prisma.organization.create({
+      data: { name: 'ITEST D1G Org', email: `itest-d1g-${RUN}@test.com`, phone: '5550000000' },
+    })
+    orgId = org.id
+    venueId = (
+      await prisma.venue.create({
+        data: {
+          name: 'ITEST D1G Venue',
+          slug,
+          organizationId: org.id,
+          address: 'X',
+          city: 'X',
+          state: 'X',
+          country: 'MX',
+          zipCode: '00000',
+          timezone: 'America/Mexico_City',
+        },
+      })
+    ).id
+    // Las reservas en línea, apagadas: su página y su pago abren igual (R4).
+    await prisma.reservationSettings.create({ data: { venueId, publicBookingEnabled: false } })
+    staffId = (
+      await prisma.staff.create({
+        data: {
+          email: `itest-d1g-${RUN}@example.test`,
+          firstName: 'Recepción',
+          lastName: 'D1',
+          venues: { create: { venueId, role: 'OWNER' } },
+        },
+      })
+    ).id
+    const categoria = await prisma.menuCategory.create({ data: { venueId, name: 'Servicios', slug: `d1g-${RUN}` } })
+    corteId = (
+      await prisma.product.create({
+        data: {
+          venueId,
+          sku: `D1G-${RUN}`,
+          name: 'Corte',
+          type: 'APPOINTMENTS_SERVICE',
+          duration: 60,
+          categoryId: categoria.id,
+          price: pesos(350),
+        },
+      })
+    ).id
+    customerId = (await prisma.customer.create({ data: { venueId, firstName: 'Ana', email: `ana-${RUN}@example.test` } })).id
+    const providerId = (
+      await prisma.paymentProvider.upsert({
+        where: { code: 'STRIPE_CONNECT' },
+        create: { code: 'STRIPE_CONNECT', name: 'Stripe Connect', type: 'PAYMENT_PROCESSOR', countryCode: ['MX'] },
+        update: {},
+      })
+    ).id
+    merchantId = (
+      await prisma.ecommerceMerchant.create({
+        data: {
+          venueId,
+          businessName: 'Pagos en línea de prueba',
+          contactEmail: `itest-d1g-${RUN}@example.test`,
+          publicKey: `pk_test_d1g_${RUN}`,
+          secretKeyHash: `hash-d1g-${RUN}`,
+          providerId,
+          providerCredentials: {},
+          chargesEnabled: true,
+          platformFeeBps: 100,
+        },
+      })
+    ).id
+    server = app.listen(0, '127.0.0.1')
+    await new Promise<void>(listo => server.once('listening', () => listo()))
+  })
+
+  beforeEach(() => {
+    ligas.clear()
+    plazos.length = 0
+    apurar = false
+    avisarCitaConfirmada.mockReset()
+    provider.createCheckoutSession.mockReset().mockImplementation(crearLiga)
+    provider.getPaymentStatus.mockReset().mockImplementation(async (_comercio, id: string) => {
+      const { status } = ligas.get(id)!
+      const pagado = status === 'PAID'
+      return { status, pagado, paymentIntentId: pagado ? `pi_${id}` : undefined, url: status === 'PENDING' ? direccion(id) : undefined }
+    })
+    provider.expireAuthorizationCheckout.mockReset().mockImplementation(async (_comercio, id: string) => {
+      ligas.get(id)!.status = 'EXPIRED'
+    })
+  })
+
+  afterAll(async () => {
+    if (server) await new Promise<void>(listo => server.close(() => listo()))
+    const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    if (venueId) {
+      await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
+      await step(() => prisma.payment.deleteMany({ where: { venueId } }))
+      await step(() => prisma.order.deleteMany({ where: { venueId } }))
+      await step(() => prisma.activityLog.deleteMany({ where: { venueId } }))
+      await step(() => prisma.reservation.deleteMany({ where: { venueId } }))
+      await step(() => prisma.classSession.deleteMany({ where: { venueId } }))
+      await step(() => prisma.ecommerceMerchant.deleteMany({ where: { venueId } }))
+      await step(() => prisma.customer.deleteMany({ where: { venueId } }))
+      await step(() => prisma.product.deleteMany({ where: { venueId } }))
+      await step(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
+      await step(() => prisma.reservationSettings.deleteMany({ where: { venueId } }))
+      await step(() => prisma.staffVenue.deleteMany({ where: { venueId } }))
+      await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
+    }
+    if (staffId) await step(() => prisma.staff.deleteMany({ where: { id: staffId } }))
+    if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
+  })
+
+  describe('pagar', () => {
+    it('sin liga: hace una de 60 minutos con la comisión y los datos de siempre, y la guarda con su comercio', async () => {
+      const { id, cancelSecret, confirmationCode } = await pedida({ guestEmail: 'otra@example.test' })
+
+      const r = await pagar(cancelSecret, {
+        successUrl: 'https://book.avoqado.io/negocio?manage=abc',
+        cancelUrl: 'https://sitio-ajeno.example/robar',
+      })
+
+      const guardada = await leer(id)
+      expect(r).toEqual({ status: 200, body: { checkoutUrl: direccion(guardada.checkoutSessionId!) } })
+      expect(guardada).toMatchObject({ ecommerceMerchantId: merchantId, depositStatus: 'PENDING', status: 'CONFIRMED' })
+      expect(provider.createCheckoutSession).toHaveBeenCalledTimes(1)
+      const [comercio, p] = provider.createCheckoutSession.mock.calls[0]
+      expect(comercio.id).toBe(merchantId)
+      expect(p).toMatchObject({
+        amount: 30_000,
+        currency: 'mxn',
+        applicationFeeAmount: 348, // 1 % + IVA
+        customerEmail: `ana-${RUN}@example.test`, // el de su ficha, no el de la cita (R12)
+        metadata: { type: 'reservation_deposit', reservationId: id, venueId, confirmationCode },
+        paymentMethodTypes: ['card'],
+      })
+      expect(p.successUrl).toMatch(/^https:\/\/book\.avoqado\.io\/negocio\?manage=abc&payment=success/)
+      expect(p.cancelUrl).toMatch(/^https:\/\/book\.avoqado\.io\/negocio\?manage=abc&payment=cancelled/)
+      const minutos = (p.expiresAt.getTime() - Date.now()) / 60_000
+      expect(minutos).toBeGreaterThan(58)
+      expect(minutos).toBeLessThanOrEqual(60)
+    })
+
+    it('sin dirección de regreso vuelve a su cita, y un correo mal escrito no impide pagar', async () => {
+      const { cancelSecret } = await pedida({ customerId: null, guestEmail: 'no es un correo' })
+      expect((await pagar(cancelSecret)).status).toBe(200)
+      const p = provider.createCheckoutSession.mock.calls[0][1]
+      expect(new URL(p.successUrl).searchParams.get('manage')).toBe(cancelSecret)
+      expect(p.customerEmail).toBeUndefined()
+    })
+
+    it('con la liga todavía abierta: entrega la misma, preguntándole al comercio que la hizo, y no crea otra', async () => {
+      const liga = conLiga()
+      const { id, cancelSecret } = await pedida(liga)
+
+      expect(await pagar(cancelSecret)).toEqual({ status: 200, body: { checkoutUrl: direccion(liga.checkoutSessionId) } })
+      expect(provider.getPaymentStatus.mock.calls[0][0].id).toBe(merchantId)
+      expect(plazos).toEqual([5_000])
+      expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+      expect((await leer(id)).checkoutSessionId).toBe(liga.checkoutSessionId)
+    })
+
+    it('vencida, dos veces: cada intento hace otra liga con otra llave', async () => {
+      const { id, cancelSecret } = await pedida()
+      const direcciones = new Set<string>()
+      for (let i = 0; i < 3; i++) {
+        const { body } = await pagar(cancelSecret)
+        direcciones.add(body.checkoutUrl)
+        const { checkoutSessionId } = await leer(id)
+        expect(body.checkoutUrl).toBe(direccion(checkoutSessionId!))
+        expect(vivas()).toEqual([checkoutSessionId])
+        ligas.get(checkoutSessionId!)!.status = 'EXPIRED' // dos horas después
+      }
+      expect(direcciones.size).toBe(3)
+      expect(new Set(provider.createCheckoutSession.mock.calls.map(([, p]) => p.idempotencyKey)).size).toBe(3)
+    })
+
+    it('ya pagada y sin registrar: queda pagada y confirmada, avisa una vez y no crea; el aviso repetido no cambia nada', async () => {
+      const liga = conLiga('PAID')
+      const { id, cancelSecret } = await pedida({ ...liga, status: 'PENDING' })
+
+      expect(await pagar(cancelSecret)).toEqual({ status: 200, body: { paid: true } })
+      const pagada = await leer(id)
+      expect(pagada).toMatchObject({ status: 'CONFIRMED', depositStatus: 'PAID', depositProcessorRef: `pi_${liga.checkoutSessionId}` })
+
+      // El aviso de Stripe llega después, y ella vuelve a tocar «Pagar».
+      await processStripeConnectWebhookEvent({
+        id: `evt_d1g_${RUN}_${alAzar()}`,
+        type: 'checkout.session.completed',
+        livemode: false,
+        data: { id: liga.checkoutSessionId, payment_status: 'paid', payment_intent: `pi_${liga.checkoutSessionId}` },
+      })
+      expect(await pagar(cancelSecret)).toEqual({ status: 200, body: { paid: true } })
+      expect(await leer(id)).toEqual(pagada)
+      expect(avisarCitaConfirmada).toHaveBeenCalledTimes(1)
+      expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+    })
+
+    describe('Stripe no dice cómo va la liga guardada: «Intenta de nuevo», sin crear ni escribir nada', () => {
+      it.each<[string, () => void]>([
+        ['no contesta', () => ((apurar = true), provider.getPaymentStatus.mockReturnValue(new Promise(() => undefined)))],
+        ['contesta un error', () => provider.getPaymentStatus.mockRejectedValue(new Error('caído'))],
+        ['completa pero sin pagar', () => provider.getPaymentStatus.mockResolvedValue({ status: 'PAID', pagado: false })],
+        ['abierta pero sin dirección', () => provider.getPaymentStatus.mockResolvedValue({ status: 'PENDING', pagado: false })],
+      ])('%s', async (_caso, preparar) => {
+        const { id, cancelSecret } = await pedida(conLiga())
+        const antes = await leer(id)
+        preparar()
+
+        const r = await pagar(cancelSecret)
+
+        expect(r.status).toBe(503)
+        expect(r.body).toMatchObject({
+          message: 'No pudimos abrir el pago. Intenta de nuevo en un momento',
+          code: 'DEPOSIT_LINK_UNAVAILABLE',
+        })
+        expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+        expect(await leer(id)).toEqual(antes)
+      })
+    })
+
+    it('Stripe falla al hacer la liga: «Intenta de nuevo», no guarda nada, y el siguiente toque la hace', async () => {
+      const { id, cancelSecret } = await pedida()
+      provider.createCheckoutSession.mockRejectedValueOnce(new Error('caído'))
+      expect((await pagar(cancelSecret)).body.code).toBe('DEPOSIT_LINK_UNAVAILABLE')
+      expect((await leer(id)).checkoutSessionId).toBeNull()
+      expect((await pagar(cancelSecret)).status).toBe(200)
+    })
+
+    it('Stripe tarda más que el tope y la liga nace después: se vence en cuanto llega, y nadie la recibió', async () => {
+      const { id, cancelSecret } = await pedida()
+      const stripe = stripeTarda()
+      const vencida = new Promise<string>(listo =>
+        provider.expireAuthorizationCheckout.mockImplementationOnce(async (_comercio, sesion: string) => {
+          ligas.get(sesion)!.status = 'EXPIRED'
+          listo(sesion)
+        }),
+      )
+      apurar = true
+      expect((await pagar(cancelSecret)).body.code).toBe('DEPOSIT_LINK_UNAVAILABLE')
+      expect(plazos).toEqual([10_000])
+      stripe.soltar()
+
+      expect(ligas.has(await aTiempo(vencida, 5_000, 'la liga tardía se quedó viva'))).toBe(true)
+      expect(vivas()).toEqual([])
+      expect((await leer(id)).checkoutSessionId).toBeNull()
+    })
+
+    it('la base falla al guardar la liga: se vence, y el siguiente toque hace otra', async () => {
+      const { id, cancelSecret } = await pedida()
+      const falla = jest.spyOn(prisma, '$transaction').mockRejectedValueOnce(new Error('caída'))
+      const r = await pagar(cancelSecret).finally(() => falla.mockRestore())
+      expect(r).toMatchObject({ status: 503, body: { code: 'DEPOSIT_LINK_UNAVAILABLE' } })
+      expect(ligas.size).toBe(1)
+      expect(vivas()).toEqual([])
+      expect((await leer(id)).checkoutSessionId).toBeNull()
+      expect((await pagar(cancelSecret)).status).toBe(200)
+    })
+
+    it.each<[string, string, () => Promise<{ cancelSecret: string }>]>([
+      ['CANCELLED', 'cancelada', () => pedida({ ...conLiga(), status: 'CANCELLED' })],
+      ['ENDED', 'ya terminó', () => pedida({ ...conLiga(), endsAt: new Date(Date.now() - 1000) })],
+      ['NOT_REQUESTED', 'el depósito es de una reserva en línea', () => pedida({ ...conLiga(), depositRequestedAt: null })],
+      ['ABOVE_TOTAL', 'el importe ya no cabe', () => pedida({ ...conLiga(), depositAmount: pesos('350.01') })],
+    ])('%s: %s: lo rechaza con el motivo de la página y no toca Stripe', async (motivo, _caso, crear) => {
+      const { cancelSecret } = await crear()
+      const r = await pagar(cancelSecret)
+      expect(r.status).toBe(409)
+      expect(r.body).toMatchObject({ code: 'DEPOSIT_NOT_PAYABLE', details: { motivo } })
+      expect(r.body.message).not.toMatch(/stripe/i)
+      expect((await laPagina(cancelSecret)).depositPayable).toEqual({ ok: false, motivo })
+      expect(provider.getPaymentStatus).not.toHaveBeenCalled()
+      expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+    })
+
+    it('ONLINE_CHARGES_OFF: con los cobros en línea apagados no entrega ni la liga que seguía abierta', async () => {
+      const { cancelSecret } = await pedida(conLiga())
+      await prisma.ecommerceMerchant.update({ where: { id: merchantId }, data: { chargesEnabled: false } })
+      try {
+        expect((await pagar(cancelSecret)).body).toMatchObject({ details: { motivo: 'ONLINE_CHARGES_OFF' } })
+      } finally {
+        await prisma.ecommerceMerchant.update({ where: { id: merchantId }, data: { chargesEnabled: true } })
+      }
+    })
+
+    it('una cita que no existe: 404', async () => {
+      expect(await pagar(randomUUID())).toMatchObject({ status: 404, body: { message: 'Reservacion no encontrada' } })
+    })
+  })
+
+  describe('dos a la vez: nunca dos ligas que se puedan pagar', () => {
+    it('dos toques: una liga guardada, la otra vencida, y las dos respuestas llevan a la misma', async () => {
+      const { id, cancelSecret } = await pedida()
+      // Las dos ya le pidieron su liga a Stripe cuando éste contesta: ninguna vio la de la otra.
+      const una = stripeTarda()
+      const otra = stripeTarda()
+      const toques = [pagar(cancelSecret), pagar(cancelSecret)]
+      await Promise.all([una.llego, otra.llego])
+      una.soltar()
+      otra.soltar()
+      const respuestas = await Promise.all(toques)
+
+      const { checkoutSessionId } = await leer(id)
+      expect(ligas.size).toBe(2)
+      expect(vivas()).toEqual([checkoutSessionId])
+      for (const r of respuestas) expect(r).toEqual({ status: 200, body: { checkoutUrl: direccion(checkoutSessionId!) } })
+    })
+
+    const otroImporte = async (id: string) => {
+      const otra = { depositAmount: pesos(200), depositRequestedAt: new Date(Date.now() + 1), checkoutSessionId: null }
+      await prisma.reservation.update({ where: { id }, data: otra })
+    }
+    const abrirCuenta = (reservationId: string, db: Prisma.TransactionClient = prisma) =>
+      db.order.create({
+        data: {
+          venueId: venueId!,
+          reservationId,
+          orderNumber: `D1G-${alAzar()}`,
+          subtotal: pesos(350),
+          taxAmount: pesos(0),
+          total: pesos(350),
+        },
+      })
+    it.each<[string, (id: string) => Promise<unknown>, object]>([
+      ['«Llegó»', llegada, { code: 'DEPOSIT_NOT_PAYABLE', details: { motivo: 'ARRIVED' } }],
+      ['«Cancelar»', id => reservas.cancelReservation(venueId!, id, staffId!), { details: { motivo: 'CANCELLED' } }],
+      ['abrirle su cuenta', abrirCuenta, { details: { motivo: 'HAS_BILL' } }],
+      ['«Quitar» y pedir otro importe', otroImporte, { code: 'DEPOSIT_LINK_UNAVAILABLE' }],
+    ])('%s mientras Stripe hace la liga: la nueva se vence y no se guarda', async (_caso, accion, esperado) => {
+      const { id, cancelSecret } = await pedida()
+      const stripe = stripeTarda()
+      const toque = pagar(cancelSecret)
+      await stripe.llego
+      await accion(id)
+      stripe.soltar()
+
+      const r = await toque
+      expect(r.body).toMatchObject(esperado)
+      expect(ligas.size).toBe(1)
+      expect(vivas()).toEqual([])
+      expect((await leer(id)).checkoutSessionId).toBeNull()
+    })
+
+    // Lo mismo, pero lo otro va a medias: ya escribió y todavía no confirma cuando la liga se quiere guardar.
+    it.each<[string, (id: string) => Promise<unknown>, string]>([
+      ['«Llegó»', llegada, 'ARRIVED'],
+      ['su cuenta', id => prisma.$transaction(tx => abrirCuenta(id, tx)), 'HAS_BILL'],
+    ])('%s a medias al guardar la liga: espera a que termine y no la guarda', async (_caso, accion, motivo) => {
+      const { id, cancelSecret } = await pedida()
+      const stripe = stripeTarda()
+      const toque = pagar(cancelSecret)
+      await stripe.llego
+      const aparcada = aparcarLaSiguienteTransaccion(prisma)
+      const enCurso = accion(id)
+      try {
+        const pid = await aTiempo(aparcada.pid, 15_000, 'la otra transacción no llegó a su commit')
+        stripe.soltar()
+        expect(await esperarBloqueado(prisma, { bloqueadoPor: [pid], consulta: /"Reservation"/ })).not.toBeNull()
+      } finally {
+        aparcada.soltar()
+        aparcada.restaurar()
+        await enCurso
+      }
+
+      expect((await toque).body).toMatchObject({ details: { motivo } })
+      expect(vivas()).toEqual([])
+      expect((await leer(id)).checkoutSessionId).toBeNull()
+    })
+  })
+})
