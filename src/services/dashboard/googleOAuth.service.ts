@@ -144,6 +144,17 @@ const STAFF_LOGIN_INCLUDE = {
   },
 } satisfies Prisma.StaffInclude
 
+/**
+ * La cuenta releída después de aceptar, en UNA sola foto de la base. Prisma lee la ficha y su sucursal en consultas aparte: si borraban
+ * una sucursal entre las dos, tronaba con la persona ya dada de alta y le salía un error (hz:10fba840:D4).
+ * Con función y no con lista: `$transaction([una sola lectura])` no abre transacción en Prisma 6.19.3, y no avisa.
+ */
+function releerCuenta(staffId: string) {
+  return prisma.$transaction(tx => tx.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE }), {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  })
+}
+
 /** La invitación que la persona abrió ya no está viva, o es de otro correo: no se acepta ninguna otra en su lugar. */
 function invitacionElegidaYaNoValida() {
   return new ForbiddenError(
@@ -194,7 +205,7 @@ async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: stri
   if (vivas.length === 0) {
     await exigirQueAceptoLaQueAbrio()
     // Sin invitación viva: o nunca la hubo, o otro clic simultáneo ya la aceptó (Codex r2). Se relee.
-    const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
+    const releida = await releerCuenta(staffId)
     if (releida?.active) return releida
     if (invitationToken) throw invitacionElegidaYaNoValida()
     return null
@@ -215,14 +226,14 @@ async function aceptarInvitacionDeCuentaProvisional(staffId: string, email: stri
   try {
     await acceptInvitation(invitacion.token, {})
   } catch (error) {
-    const releida = await prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
+    const releida = await releerCuenta(staffId)
     if (releida?.active) {
       await exigirQueAceptoLaQueAbrio()
       return releida // otro clic la aceptó primero
     }
     throw error
   }
-  return prisma.staff.findUnique({ where: { id: staffId }, include: STAFF_LOGIN_INCLUDE })
+  return releerCuenta(staffId)
 }
 
 /**
@@ -487,34 +498,8 @@ export async function loginWithGoogle(
         }
       }
 
-      // Refetch in the exact shape the rest of this function expects. The previous code hand-built
-      // `organizations`/`venues` (cast through `as any`) to save a query; that stopped being safe
-      // once one accept can grant N venues (inviteToAllVenues) or zero (requirePin).
-      staff = await prisma.staff.findUniqueOrThrow({
-        where: { id: createdStaffId },
-        include: {
-          organizations: {
-            where: { isPrimary: true, isActive: true },
-            include: { organization: true },
-            take: 1,
-          },
-          venues: {
-            where: { active: true },
-            include: {
-              venue: {
-                select: {
-                  id: true,
-                  name: true,
-                  slug: true,
-                  logo: true,
-                  status: true,
-                  organizationId: true,
-                },
-              },
-            },
-          },
-        },
-      })
+      // Refetch in the exact shape the rest of this function expects: one accept can grant N venues (inviteToAllVenues) or zero (requirePin).
+      staff = await releerCuenta(createdStaffId)
 
       logger.info('Google OAuth: staff created from invitation', {
         staffId: createdStaffId,

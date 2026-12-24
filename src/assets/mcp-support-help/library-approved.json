@@ -1773,7 +1773,7 @@
       ]
     },
     "tpv/reportes/ver-reporte-del-dia": {
-      "sha256": "52737e616cbb48b2b6bb45edbffa65739e35402d9779914d0c6010012c14cdd3",
+      "sha256": "1cc50003b135083526c12975a1ee339b6ec78e74f9abbab9938ed9861d25c543",
       "requiredPermissions": [
         "shifts:read"
       ]

@@ -90,7 +90,22 @@ describe('corregir el costo de un ingrediente con existencia', () => {
         items: [{ id: item.id, productId: p.id, quantity: 1, modifiers: [] as any }],
       }),
     )
-    await applySalePosting(posting.id)
+    await aplicarHastaQueDescuente(posting.id)
+  }
+
+  // Como en producción: si el descuento choca (el lote lo tiene otra venta o la corrección) el vale queda PARTIAL_FAILED y
+  // `inventory-posting-sweeper` lo vuelve a aplicar, con el mismo tope de 15 intentos.
+  async function aplicarHastaQueDescuente(postingId: string) {
+    let issues: unknown = []
+    for (let intento = 1; intento <= 15; intento++) {
+      const r = await applySalePosting(postingId)
+      // En esta prueba nadie más toma el vale: `null` no es «ya lo aplicó otro», es que algo anda mal.
+      if (!r) throw new Error(`No se pudo reclamar el vale en el intento ${intento}; issues previos: ${JSON.stringify(issues)}`)
+      if (r.applied) return
+      issues = r.issues
+      await new Promise(res => setTimeout(res, 30))
+    }
+    throw new Error(`La venta no descontó tras 15 intentos: ${JSON.stringify(issues)}`)
   }
 
   const costoDeVentas = async () =>

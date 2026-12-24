@@ -122,6 +122,7 @@ import { importePorPesoDeLaPeticionCents } from '../shared/importePorPeso'
 import { rechazarAccionDeCobroSobreRappiEnEfectivo } from '../shared/rappiEfectivoGuard'
 import { assertCardOrderMoneyFrozenInTx, assertNotCardOnlineOrderInTx, assertNotFolioInTx } from '../online-ordering/card/guards'
 import { despertarPasesTrasCommit, sellarToqueDePersonaAlAnularEnTx } from '../online-ordering/cortesiaDeFolio'
+import { notaMientrasEspera, retenidaHastaSuHora } from '../online-ordering/salida/enEspera'
 // Reuse the SAME helpers the TPV order/fast endpoints use so the mobile cash
 // response carries an identical `digitalReceipt` shape — mobile and TPV never
 // drift on how the receipt QR (accessKey + receiptUrl + autofactura) is built.
@@ -852,6 +853,11 @@ export interface OrderDetailResponse {
   createdAt: Date
   /** hz:b7db38c8:D2: ids de las cuentas que se juntaron en ésta («Fusionar cuentas»), también en cadena. */
   cuentasUnidas: string[]
+  /**
+   * Shake al salir (hz:a5bfc2b4:D1), aditivo: ya se pagó y se prepara a la hora en que termina su clase; mientras tanto no se ofrece
+   * «Reimprimir comanda». Sólo viene en `true`.
+   */
+  retenidaHastaLlegada?: true
   items: Array<{
     id: string
     productId: string | null
@@ -4150,6 +4156,11 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
   // hz:b7db38c8:D2 (aditivo): las cuentas que se juntaron en ésta; el POS frena «Pagar» por lo que le rechazaron de ellas.
   const { cuentasUnidasEn } = await import('./unirCuentas.mobile.service')
   const cuentasUnidas = await cuentasUnidasEn(prisma, venueId, orderId)
+  const retenida = await retenidaHastaSuHora(
+    prisma,
+    { id: orderId, venueId, source: order.source, paymentStatus: order.paymentStatus },
+    new Date(),
+  )
 
   // Flatten modifiers for mobile response
   const flattenedOrder = flattenOrderModifiers(order)
@@ -4253,6 +4264,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
     // refrescar su sesión y evita el 409 fantasma al Enviar (auditoría).
     version: flattenedOrder.version,
     cuentasUnidas,
+    ...(retenida ? { retenidaHastaLlegada: true as const } : {}),
     createdAt: flattenedOrder.createdAt,
     items: flattenedOrder.items.map((item: any) => ({
       id: item.id,
@@ -4267,7 +4279,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       // hz:a5bfa5e4:D6 (aditivo): la categoría VIGENTE del producto, la misma con que este SERVIDOR rutea la comanda. La caja que arma
       // la comanda de una cuenta guardada la usa en vez de la de su catálogo (puede ir atrasado o vacío). null = importe libre.
       categoryId: item.product?.categoryId ?? null,
-      notes: item.notes || null,
+      notes: retenida ? notaMientrasEspera(item.notes) : item.notes || null,
       modifiers: item.modifiers || [],
       // TABLE_SERVICE check panel (modelo Square): el POS agrupa los enviados
       // por RONDA — (course, sentToKitchenAt) — con encabezado repetible

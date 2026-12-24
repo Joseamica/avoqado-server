@@ -487,6 +487,24 @@ export function verifyOrderingCustomerToken(token: string): OrderingCustomerToke
 }
 
 /**
+ * De qué clienta es una cabecera `Authorization` con nuestra firma (la sesión o el token de pedidos, los dos que acepta
+ * `authenticateOrderingCustomerOptional`), o `null`. Sólo sirve para CONTAR por persona en los topes por minuto (hz:a5bfc2b4:D1): no lee la
+ * base, así que no dice si su ficha sigue activa. Quien autentica es el middleware. Nunca lanza.
+ */
+export function clientaFirmada(authorization: string | undefined): string | null {
+  if (!authorization?.startsWith('Bearer ')) return null
+  const token = authorization.slice(7).trim()
+  for (const verificar of [verifyCustomerSession, verifyOrderingCustomerToken]) {
+    try {
+      return verificar(token).sub
+    } catch {
+      // No es de este tipo, o no vale: se prueba el otro.
+    }
+  }
+  return null
+}
+
+/**
  * Genera un token para consumidores de la app publica de Avoqado.
  * Expiracion: 30 dias. El refresh se puede agregar cuando haya sesiones multi-device.
  */

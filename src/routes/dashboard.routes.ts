@@ -2565,7 +2565,7 @@ router.post(
  *     description: >-
  *       Applies the retention discount to the venue's base-plan Stripe subscription so a
  *       merchant about to cancel stays: a 30%-off-3-months coupon (RETENTION_30_3M).
- *       Requires an active base plan. Anti-abuse: refused (400) if the subscription already
+ *       Requires an active base plan billed monthly. Anti-abuse: refused (400) if the subscription already
  *       carries a discount. 'pause' was retired: it answers 400 PAUSE_OFFER_RETIRED.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
