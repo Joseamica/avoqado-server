@@ -385,6 +385,7 @@ Notas:
 - `event.id` es un **UUID**, no el `eventId` numérico. Si es el `occurrenceUuid`: **NO DOCUMENTADO** (inferencia
   fuerte: sí). 🔴 `place.place` = la **`place_api_key`** de la sucursal, no su `identifier`
   (medido en producción el 24-dic-2026, en reservas y check-ins; antes aquí decía `identifier`). Es un secreto: no se copia a errores ni a logs.
+  Avoqado no la compara: el estudio la cambia cuando quiere. Quién manda lo dice la URL con secreto, que se estrena al desconectar.
 - `slot.date` en UTC ISO-8601. `user.document_type` en MX: valores posibles **NO DOCUMENTADOS** (ejemplos sólo `cpf`;
   la API legacy acepta `curp`, `rfc`, `email`).
 - `confirmation_url` sólo es útil si la sucursal tiene `hasSlotConfirmation = true`.

@@ -10,7 +10,11 @@ process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 import '../../__helpers__/integration-setup'
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { disconnectPassProvider } from '@/services/aggregators/passIntegrations.service'
+import { connectTotalPass, disconnectPassProvider } from '@/services/aggregators/passIntegrations.service'
+import { resolveConnectionByToken } from '@/services/aggregators/core/inboundEvent.service'
+import * as registry from '@/services/aggregators/core/adapterRegistry'
+import { env } from '@/config/env'
+import { fakeAdapter } from '../../unit/services/aggregators/fakeAdapter'
 
 jest.mock('@/services/dashboard/activity-log.service', () => ({ logAction: jest.fn().mockResolvedValue(undefined) }))
 
@@ -148,5 +152,38 @@ describe('Conector de pases — desconectar con bajas fallidas (integration, rea
       credentialCiphertext: null,
       externalPlaceId: null,
     })
+    // 🔴 La URL que TotalPass guarda de esta sucursal ya no es de nadie: si aquí se conecta otra, no recibe los avisos de la vieja.
+    expect(await resolveConnectionByToken('TOTALPASS', `tok-disc-${RUN}`)).toBeNull()
+  })
+
+  // hz:a9278bba:D13 — la URL identifica a la sucursal: una ventana vieja no puede activar la conexión con una URL que ya no vale.
+  it('desconectar y volver a conectar mientras otra ventana conectaba ⇒ la vieja recibe 409 y queda la URL de la nueva', async () => {
+    const baseUrl = env.BASE_URL
+    ;(env as { BASE_URL?: string }).BASE_URL = 'https://api.test'
+    const suscritas: string[] = []
+    let enMedio: (() => Promise<unknown>) | null = async () => {
+      await disconnectPassProvider(venueId!, 'TOTALPASS', null, new Date())
+      return connectTotalPass(venueId!, 'llave-nueva', null)
+    }
+    const setup = jest.fn(async (_c: unknown, urls: { booking: string }) => {
+      const otra = enMedio
+      enMedio = null
+      if (otra) await otra()
+      suscritas.push(urls.booking)
+      return { ok: true as const, externalPlaceId: `place-2-${RUN}`, externalPlaceName: 'Dos', data: { plans: [] } }
+    })
+    const identify = jest.fn().mockResolvedValue({ ok: true, externalPlaceId: `place-2-${RUN}`, externalPlaceName: 'Dos' })
+    const spy = jest.spyOn(registry, 'adapterFor').mockReturnValue(fakeAdapter({ identify, setup } as any))
+    try {
+      await expect(connectTotalPass(venueId!, 'llave-vieja', null)).rejects.toMatchObject({ code: 'PASS_CONNECT_INTERRUPTED' })
+      const c = await prisma.aggregatorConnection.findUniqueOrThrow({ where: { id: connId } })
+      expect(c.status).toBe('ACTIVE')
+      expect(suscritas).toHaveLength(2)
+      expect(suscritas[0]).toContain(`/${c.webhookToken}/`) // la de la ventana nueva
+      expect(suscritas[1]).not.toContain(`/${c.webhookToken}/`)
+    } finally {
+      spy.mockRestore()
+      ;(env as { BASE_URL?: string }).BASE_URL = baseUrl
+    }
   })
 })
