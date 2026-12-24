@@ -361,10 +361,11 @@ export async function uploadSpeiProof(input: UploadSpeiProofInput) {
     'image/webp': 'webp',
   }
   const ext = extByMime[input.file.mimetype]
-  // LIGA (todo pedido de antes del estreno): exactamente como B, `proof.<ext>` (la URL de los correos ya enviados) y `where { id }`.
-  // CON_DEPOSITO: un archivo por subida y la escritura condicionada al estado; un rechazo no pisa el archivo de nadie.
+  // Un archivo por subida (hz:7ec64f51:D13): los archivos públicos se guardan una hora en caché, y con el mismo nombre el navegador y el
+  // correo podían enseñar el comprobante que ya se rechazó. Los correos ya enviados siguen abriendo el suyo.
+  const nombre = `proof-${cuid()}.${ext}`
+  // LIGA (todo pedido de antes del estreno) escribe como B, `where { id }`; CON_DEPOSITO, condicionado al estado.
   const conDeposito = order.aprobacionSpei === 'CON_DEPOSITO'
-  const nombre = conDeposito ? `proof-${cuid()}.${ext}` : `proof.${ext}`
   const path = buildStoragePath(`venues/${order.venueId}/tpv-orders/${order.id}/${nombre}`)
   const proofUrl = await uploadFileToStorage(input.file.buffer, path, input.file.mimetype)
 

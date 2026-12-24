@@ -733,7 +733,8 @@ describe('rejectSpei', () => {
 
 /**
  * Planes libres C2 (r7 #6, r17 #2, r19 #1, Astra 4): la subida lee la forma del pedido en la consulta que ya hacía; un pedido LIGA
- * (todo pedido de antes del estreno) sube EXACTAMENTE como B; uno CON_DEPOSITO tiene archivo propio y escritura condicionada.
+ * (todo pedido de antes del estreno) escribe como B; uno CON_DEPOSITO tiene escritura condicionada. Los dos guardan un archivo por subida
+ * (hz:7ec64f51:D13): con el mismo nombre, el navegador y el correo podían enseñar hasta una hora el comprobante ya rechazado.
  */
 describe('uploadSpeiProof · familia A (hoy no cambia) y CON_DEPOSITO', () => {
   const archivo = { buffer: Buffer.from('hola'), mimetype: 'application/pdf', originalname: 'r.pdf', size: 100 }
@@ -751,7 +752,7 @@ describe('uploadSpeiProof · familia A (hoy no cambia) y CON_DEPOSITO', () => {
     uploadFileMock.mockResolvedValue('https://firebase-storage.test/url?token=abc')
   })
 
-  it('LIGA: la misma consulta (más la forma), la ruta proof.<ext> de develop y update where { id } sin rechazo nuevo', async () => {
+  it('LIGA: la misma consulta (más la forma), archivo propio proof-<cuid>.<ext> y update where { id } sin rechazo nuevo', async () => {
     ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(pedido('LIGA', 'REJECTED'))
     ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', items: [] })
 
@@ -759,7 +760,11 @@ describe('uploadSpeiProof · familia A (hoy no cambia) y CON_DEPOSITO', () => {
 
     expect(prisma.terminalOrder.findUnique).toHaveBeenCalledTimes(1)
     expect(prisma.terminalOrder.findUnique).toHaveBeenCalledWith({ where: { id: 'ord_1' }, omit: { aprobacionSpei: false } })
-    expect(uploadFileMock).toHaveBeenCalledWith(archivo.buffer, 'dev/venues/v/tpv-orders/ord_1/proof.pdf', 'application/pdf')
+    expect(uploadFileMock).toHaveBeenCalledWith(
+      archivo.buffer,
+      expect.stringMatching(/^dev\/venues\/v\/tpv-orders\/ord_1\/proof-c[a-z0-9]{24}\.pdf$/),
+      'application/pdf',
+    )
     const llamada = (prisma.terminalOrder.update as jest.Mock).mock.calls[0][0]
     expect(llamada.where).toEqual({ id: 'ord_1' })
     expect(llamada.include).toEqual({ items: true })

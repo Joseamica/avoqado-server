@@ -141,6 +141,24 @@ describe('el SUPERADMIN, con su sesión', () => {
     expect(mockReject).not.toHaveBeenCalled()
   })
 
+  it('el detalle con un comprobante por revisar trae los otros pedidos SPEI del negocio que pudieron usar el mismo depósito', async () => {
+    const otro = { id: 'ord_2', orderNumber: 'AVO-0002', paymentStatus: 'PAID', totalCents: 116000, currency: 'MXN', createdAt: SUBIDO }
+    prismaMock.terminalOrder.findUnique.mockResolvedValue(enBase({ id: 'ord_1', venueId: 'v1', paymentMethod: 'SPEI' }) as any)
+    prismaMock.terminalOrder.findMany.mockResolvedValue([otro] as any)
+    const res = await request(app).get('/superadmin/tpv-orders/ord_1')
+    expect(res.body.data.otrosPedidosSpei).toEqual([otro])
+    expect(prismaMock.terminalOrder.findMany.mock.calls[0][0]).toMatchObject({
+      where: { venueId: 'v1', id: { not: 'ord_1' }, paymentMethod: 'SPEI', paymentStatus: { in: ['PROOF_UPLOADED', 'PAID', 'REFUNDED'] } },
+      take: 5,
+    })
+
+    // Sin comprobante por revisar no hay nada que comparar.
+    prismaMock.terminalOrder.findMany.mockClear()
+    prismaMock.terminalOrder.findUnique.mockResolvedValue(enBase({ paymentStatus: 'PAID', paymentMethod: 'SPEI' }) as any)
+    expect((await request(app).get('/superadmin/tpv-orders/ord_1')).body.data.otrosPedidosSpei).toEqual([])
+    expect(prismaMock.terminalOrder.findMany).not.toHaveBeenCalled()
+  })
+
   it('un pedido CON_DEPOSITO (lo frena la base) es 409 APRUEBA_CON_CLAVE; otro error pasa tal cual', async () => {
     mockApprove.mockRejectedValue(
       new Error('Invalid invocation: SPEI_SIN_DEPOSITO: el pedido ord_1 se aprueba con los datos de su depósito'),
