@@ -28,7 +28,6 @@ import emailService from '@/services/email.service'
 import { campanasPausadasPorCupo, esErrorDeCupo } from '@/services/email/resendQuota'
 import { isSuppressed, normalizeEmail } from '@/services/marketing/emailSuppression.service'
 import { diaLocal, diasHastaElFin } from '@/services/planesLibres/avisosDelPlan.service'
-import { duenoDeLosAvisos } from '@/services/superadmin/kycReview.service'
 import { conPlazo } from '@/utils/conPlazo'
 import { venueEndOfDay, venueStartOfDay, zonaValida } from '@/utils/datetime'
 import prisma from '@/utils/prismaClient'
@@ -36,6 +35,7 @@ import { retry, shouldRetryDbConnectionError } from '@/utils/retry'
 import { utcTs } from '@/utils/sqlDates'
 import { isDeliverableRecipient } from '@/utils/undeliverableEmail'
 import { signUnsubscribeToken } from '@/utils/unsubscribeToken'
+import { duenoDeLosAvisos, ligaDeDocumentos } from './ligaDeDocumentos'
 import { armarCorreo, documentosQuePide, type Correo, type Documento } from './correosDeLaPrueba.textos'
 
 const DIA_MS = 86_400_000
@@ -261,6 +261,7 @@ async function mandarElDeHoy(venueId: string, desde: string, ahora: Date): Promi
     nombre: (persona.firstName ?? '').trim().split(/\s+/)[0],
     negocio: h.nombre,
     panel: `${FRONTEND_URL}/venues/${encodeURIComponent(h.slug)}`,
+    subir: ligaDeDocumentos(venueId, dueno.staffId),
     giro: h.giro,
     esEmpresa: h.esEmpresa,
     documentos: h.documentos,

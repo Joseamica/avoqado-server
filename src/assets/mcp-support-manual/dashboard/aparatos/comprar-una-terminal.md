@@ -43,7 +43,7 @@ Puedes comprar tu terminal desde el primer día, aunque todavía no mandes tus d
 - Si pagaste por SPEI y dice *Comprobante recibido*, todavía estamos revisando tu transferencia. No la hagas otra vez.
 - Si dice *Rechazado*, tu pedido sigue vivo: ábrelo, lee el motivo y sube otro comprobante. Si ya transferiste el total, no vuelvas a pagar.
 - Si dice *Vencido*, pasó el plazo para pagarlo: 14 días por transferencia o 7 con tarjeta. Si ya transferiste, no vuelvas a pagar: abre el pedido y escribe al correo que ahí aparece, con tu comprobante y el número del pedido. Si no has pagado, haz otro pedido.
-- Si dice *Enviado*, dentro del pedido están la paquetería y el número de guía. También te los mandamos por correo.
+- Si dice *Enviado*, dentro del pedido están la paquetería y el número de guía. También te los mandamos por correo. Si te llegó otro que dice «Corregimos el número de guía de tu pedido», usa ese número: el anterior estaba mal.
 - Para volver a tu pedido, abre *Dispositivos* › *Pedidos* y tócalo.
 - Si dice *Reembolsado*, ese pedido ya no se envía.
 - Si el pedido dice que le pidas los documentos al dueño o a un administrador, es porque tu usuario no puede subirlos: sólo ellos pueden.
