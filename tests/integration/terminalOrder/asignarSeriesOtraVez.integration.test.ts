@@ -1,6 +1,6 @@
 /**
- * «Asignar y notificar al cliente» tocado otra vez porque se perdió la respuesta (hz:710814b0:D2), contra Postgres de verdad y por la liga
- * del correo (el controlador público con su JWT).
+ * «Asignar y notificar al cliente», contra Postgres de verdad y por la liga del correo (el controlador público con su JWT): tocado otra vez
+ * porque se perdió la respuesta (hz:710814b0:D2), qué contesta del correo (D5) y cómo queda guardada la serie (D6).
  *
  * Run with:
  *   TEST_DATABASE_URL=<base desechable> npx jest --selectProjects=integration --testPathPattern 'terminalOrder/asignarSeriesOtraVez' --runInBand --ci
@@ -14,6 +14,8 @@ import type { Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
 import { assignSerialsCheckHandler, assignSerialsPublicHandler } from '@/controllers/public/tpvOrder.public.controller'
 import { signSerialAssignmentToken } from '@/services/dashboard/terminalOrder/token.service'
+import { activateTerminal } from '@/services/dashboard/terminal-activation.service'
+import { staffSignIn } from '@/services/tpv/auth.tpv.service'
 import { crearFixtureDeDepositos, type FixtureDeDepositos } from '../depositos/depositos.fixture'
 
 let f: FixtureDeDepositos
@@ -84,12 +86,16 @@ const series = (n: string) => [
 it('el segundo toque con lo mismo contesta éxito y la base queda idéntica: mismas terminales y códigos, un solo correo', async () => {
   const p = await pedidoPorAsignar()
   const primero = await p.tocar(series('A'))
-  expect(primero).toEqual({ status: 200, body: { success: true, data: { orderId: p.id, orderNumber: p.orderNumber } } })
+  const data = { orderId: p.id, orderNumber: p.orderNumber }
+  expect(primero).toEqual({ status: 200, body: { success: true, data: { ...data, clienteAvisado: true } } })
   const antes = await p.foto()
   expect(antes.pedido).toMatchObject({ fulfillmentStatus: 'SERIALS_ASSIGNED', serialAssignmentToken: null })
   expect(antes.terminales).toHaveLength(2)
 
-  expect(await p.tocar(series('A').reverse())).toEqual(primero)
+  // Ese toque no manda correo y no sabe qué pasó con el primero: no trae `clienteAvisado`.
+  const segundo = await p.tocar(series('A').reverse())
+  expect(segundo).toEqual({ status: 200, body: { success: true, data } })
+  expect(JSON.parse(JSON.stringify(segundo.body.data))).not.toHaveProperty('clienteAvisado')
 
   expect(await p.foto()).toEqual(antes)
   expect(mockCorreo).toHaveBeenCalledTimes(1)
@@ -135,3 +141,43 @@ it('la liga de un pedido que se canceló lo dice, en vez de pedir que se espere'
     body: { success: false, error: `El pedido ${p.orderNumber} se canceló: no le asignes terminales.` },
   })
 })
+
+it('el correo no sale: las series quedan y la respuesta lo dice (D5)', async () => {
+  const p = await pedidoPorAsignar()
+  mockCorreo.mockResolvedValueOnce(false)
+  expect((await p.tocar(series('A'))).body.data).toMatchObject({ clienteAvisado: false })
+  expect(await p.foto()).toMatchObject({ pedido: { fulfillmentStatus: 'SERIALS_ASSIGNED' }, terminales: { length: 2 } })
+})
+
+it('la serie como viene en la etiqueta: la terminal se activa y se entra con PIN, mandando «AVQD-…» como la app (D6)', async () => {
+  const p = await pedidoPorAsignar()
+  await p.tocar(series('a').map(u => ({ ...u, serial: ` ${u.serial.toLowerCase()} ` })))
+  const [caja1] = (await p.foto()).terminales
+  const delAparato = `AVQD-${f.sufijo}-A1`
+  expect(caja1.serialNumber).toBe(delAparato)
+
+  await prisma.staffVenue.updateMany({ where: { venueId: f.venueA, role: 'OWNER' }, data: { pin: '4821' } })
+  await activateTerminal(delAparato, caja1.activationCode!)
+  await expect(staffSignIn(f.venueA, '4821', delAparato)).resolves.toMatchObject({ venueId: f.venueA })
+})
+
+it.each(['AVQD-', ''])(
+  'una terminal que ya existe guardada como «%sX»: ninguna forma de teclearla la da de alta otra vez (D6)',
+  async guardada => {
+    const p = await pedidoPorAsignar()
+    const [{ serial }, otra] = series('C')
+    await prisma.terminal.create({
+      data: { venueId: f.venueA, name: 'La de antes', type: 'TPV_ANDROID', serialNumber: `${guardada}${serial}` },
+    })
+
+    for (const tecleada of [serial, `AVQD-${serial}`, serial.toLowerCase()])
+      expect(await p.tocar([{ name: 'Caja 1', serial: tecleada }, otra])).toEqual({
+        status: 400,
+        body: { success: false, error: `Ese número de serie ya está en uso: ${guardada}${serial}` },
+      })
+
+    expect((await p.foto()).pedido).toMatchObject({ fulfillmentStatus: 'AWAITING_SERIALS' })
+    expect(await prisma.terminal.count({ where: { venueId: f.venueA } })).toBe(1)
+    expect(mockCorreo).not.toHaveBeenCalled()
+  },
+)
