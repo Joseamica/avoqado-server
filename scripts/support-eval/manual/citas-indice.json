@@ -13541,6 +13541,12 @@
         "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/undoNoShow.service.ts": [
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/avisoDeRappiEfectivo.ts": [
       {
         "pagina": "dashboard/facturas/reenviar-descargar-o-cancelar-factura",

@@ -123,6 +123,16 @@
       "linea": 867
     },
     {
+      "ruta": "Problema: la falta de un pase no se corrige con «Sí llegó»",
+      "archivo": "avoqado-server/src/services/reservation/undoNoShow.service.ts",
+      "linea": 197
+    },
+    {
+      "ruta": "Problema: tampoco la de una clase cancelada",
+      "archivo": "avoqado-server/src/services/reservation/undoNoShow.service.ts",
+      "linea": 223
+    },
+    {
       "ruta": "Problema: una clase cancelada va aparte",
       "archivo": "src/locales/es/reports.json",
       "linea": 1786
@@ -141,18 +151,20 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "browse",
-    "servidor": "SERVIDOR de la rama (4aedc3a52) en http://localhost:3044 sobre una base de prueba; panel de la rama con Vite en el 5214",
+    "servidor": "SERVIDOR de la rama en http://localhost:3044 sobre una base de prueba (fotos 01 a 04 con 3783f6d2d; 05 y 06 con 4aedc3a52); panel de la rama con Vite en el 5214",
     "fecha": "2026-12-24",
     "fotos": [
       "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/01-reporte.png",
       "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/02-filtro-yoga.png",
       "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/03-telefono.png",
-      "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/04-oscuro.png"
+      "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/04-oscuro.png",
+      "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/05-en-automatico.png",
+      "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/06-en-automatico-telefono.png"
     ],
     "filasCreadas": [
       "64 clases y 48 lugares de prueba, en la base de prueba"
     ],
-    "nota": "Se siguieron los pasos tal cual: el menú, los totales contra lo sembrado, el filtro por clase, la página 2 y el Excel, que trae las 64 clases y suma igual que la pantalla. También con 3 s de demora, el servidor colgado (a los 30 s dice «No se pudo exportar»), teléfono y oscuro."
+    "nota": "Se siguieron los pasos tal cual: el menú, los totales contra lo sembrado, el filtro por clase, la página 2 y el Excel, que trae las 64 clases y suma igual que la pantalla; luego, con 125 clases en 3 páginas, también baja completo. También con 3 s de demora, el servidor colgado (a los 30 s dice «No se pudo exportar»), teléfono y oscuro."
   },
   "codex": {
     "lote": 3,
