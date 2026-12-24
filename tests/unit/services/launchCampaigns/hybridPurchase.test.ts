@@ -15,7 +15,10 @@ jest.mock('@/services/access/autorizarObligacionNueva', () => ({ autorizarObliga
 const keepCheck = jest.fn()
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ assertKeepSelection: (...args: unknown[]) => keepCheck(...args) }))
 const creditSource = jest.fn()
-jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: (...args: unknown[]) => creditSource(...args) }))
+jest.mock('@/services/launchCampaigns/hybridSources', () => ({
+  readHybridCreditSource: (...args: unknown[]) => creditSource(...args),
+  tarjetaQueHereda: async () => ({ last4: '4242', brand: 'visa' }),
+}))
 // Planes editables F2, Task 12a: la cotización lee la vigente estricta y sin caché (por default, la v1).
 const mockRepartos = jest.fn()
 jest.mock('@/services/access/repartosDeLaOferta', () => ({
@@ -216,7 +219,6 @@ describe('what a classic plan brings when it is replaced', () => {
 
   it.each(['PRO', 'PREMIUM'] as const)('a classic %s lists exactly what a published plan of its tier includes', async tier => {
     inventory.mockResolvedValue(classic(tier))
-    prismaMock.capabilityGrant.groupBy.mockResolvedValue([])
     const options = await getHybridReplacementOptions('venue')
     expect([...options.items[0].featureCodes].sort()).toEqual(published(tier))
     expect(options.items[0].featureCodes).not.toContain('WHITE_LABEL_DASHBOARD')

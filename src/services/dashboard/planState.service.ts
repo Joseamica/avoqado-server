@@ -29,6 +29,7 @@ import { logAction } from './activity-log.service'
 import emailService from '../email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { cancellationAuditData, toStripeCancellationDetails, type CancellationInput } from '@/services/shared/cancellationReason'
+import { conQuienesSeCancela, DE_LA_COMPRA } from '@/services/launchCampaigns/hybridCoverage'
 import { hybridOfferDefinition } from '@/services/launchCampaigns/hybridOffer.schema'
 import { problemaDePago } from '@/services/launchCampaigns/launchCampaignEnums'
 import { billingPageUrl } from '@/utils/dashboardLinks'
@@ -186,6 +187,7 @@ export interface PlanState {
   mensajeDelCobro?: LoDeLaTarjeta['mensajeDelCobro']
   cobroFallido?: LoDeLaTarjeta['cobroFallido']
   pasaAGratisEl?: LoDeLaTarjeta['pasaAGratisEl']
+  pasarAGratis?: LoDeLaTarjeta['pasarAGratis']
   /** Ola E r4: lo que autorizó pagar (su suscripción o su tarjeta guardada), del estado común; con los botones. */
   obligacion?: LoDeLaTarjeta['obligacion']
 }
@@ -236,6 +238,11 @@ export interface PlanOrigin {
    * con el interruptor prendido; `tier` es entonces su nivel para las apps viejas (null si sus funciones no llegan a Pro).
    */
   planId?: string
+  /**
+   * hz:126035cb:D19: un `CONTRACT` de campaña cuyo mes pagado ya se acabó y no vemos el cobro de su renovación. `cancelsWith` son las
+   * funciones de la misma compra que se cancelan con él. Sólo viaja entonces.
+   */
+  unpaidRenewal?: { cancelsWith: Array<{ id: string; name: string }> }
 }
 
 const NO_ORIGIN: PlanOrigin = {
@@ -292,11 +299,16 @@ async function planContractOrigin(venueId: string): Promise<PlanOrigin> {
       planTier: { in: ['PRO', 'PREMIUM'] },
       OR: [{ cancelAt: null }, { cancelAt: { gt: new Date() } }],
     },
-    include: { publication: { select: { definition: true } }, purchase: { select: { lastIssue: true } } },
+    include: {
+      publication: { select: { definition: true } },
+      purchase: { select: { lastIssue: true, contracts: DE_LA_COMPRA } },
+    },
     orderBy: [{ planTier: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
   })
   if (!contract) return NO_ORIGIN
-  return origenDelContrato(venueId, contract, contract.planTier === 'PREMIUM' ? 'PREMIUM' : 'PRO', 'month')
+  const origen = await origenDelContrato(venueId, contract, contract.planTier === 'PREMIUM' ? 'PREMIUM' : 'PRO', 'month')
+  const unpaidRenewal = conQuienesSeCancela(contract.purchase?.contracts ?? [], contract.id)
+  return unpaidRenewal ? { ...origen, unpaidRenewal } : origen
 }
 
 /** El contrato que manda: su tier, su precio (lo que cobró su último periodo; si no, el de su oferta) y sus fechas. */
@@ -586,7 +598,9 @@ export async function getPlanStateYSuscripcion(
   if (!conBotones) return conContratosNuevos ? { ...deHoy, planState } : deHoy
   // E9: con el MISMO ganador. Import diferido: sólo «Tu plan» y el MCP lo cargan.
   const { loDeLaTarjeta } = await import('@/services/planesLibres/tuPlan.service')
+  const { state } = deHoy.planState
   const tarjeta = await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora, {
+    debe: state === 'past_due' || state === 'suspended',
     ...(stripeHasta ? { stripeHasta } : {}),
     ...(conContratosNuevos ? { conContratosNuevos } : {}),
   })
