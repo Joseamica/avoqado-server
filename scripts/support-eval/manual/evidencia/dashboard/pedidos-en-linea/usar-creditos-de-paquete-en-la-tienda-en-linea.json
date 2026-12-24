@@ -179,6 +179,36 @@
       "ruta": "Problema: la factura de un pedido en $0",
       "archivo": "avoqado-server/src/services/fiscal/cfdi.service.ts",
       "linea": 899
+    },
+    {
+      "ruta": "Paso 5: en «Se prepara al llegar», un pedido en $0 baja del inventario al cerrarse, cuando se toca *Ya llegó*",
+      "archivo": "avoqado-server/src/services/online-ordering/folios.service.ts",
+      "linea": 179
+    },
+    {
+      "ruta": "Regresa el crédito: uno que esperaba a que ella llegara y venció",
+      "archivo": "avoqado-server/src/jobs/online-order-acceptance-expiry.job.ts",
+      "linea": 224
+    },
+    {
+      "ruta": "Regresa el crédito: la salida pagada en la caja y devuelta antes de prepararse",
+      "archivo": "avoqado-server/src/services/online-ordering/transitions.service.ts",
+      "linea": 400
+    },
+    {
+      "ruta": "No regresa solo: devolver con tarjeta sólo cierra el pedido de «No, entran solos»",
+      "archivo": "avoqado-server/src/services/online-ordering/card/devuelto.ts",
+      "linea": 107
+    },
+    {
+      "ruta": "No regresa solo: en $0 entra ya pagado",
+      "archivo": "avoqado-server/src/services/online-ordering/order.service.ts",
+      "linea": 1429
+    },
+    {
+      "ruta": "No regresa solo: en $0 queda pagado al aceptarlo",
+      "archivo": "avoqado-server/src/services/online-ordering/transitions.service.ts",
+      "linea": 640
     }
   ],
   "aparato": {

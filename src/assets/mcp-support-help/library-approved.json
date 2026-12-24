@@ -83,7 +83,7 @@
       ]
     },
     "android/clientes/canjear-credito": {
-      "sha256": "0f44d047b7ee693126ff593aaa26bbecaf65c2ccc4e01a6d9d0e58c5d4283791",
+      "sha256": "a9b8eea8e4083285e472d39b1056615d1e53d96c60364f5981d883843ee8a527",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",
@@ -1139,7 +1139,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-paquete-de-creditos": {
-      "sha256": "e815a92d282f22cd62c465ca212763fd82d728cdd699b9ee32e44fa098e7546f",
+      "sha256": "4aec18961722479e82b0a8bb571fe9c199dbd9f1987e30ec37aa38098388f00f",
       "requiredPermissions": [
         "menu:read",
         "creditPacks:read"
@@ -1200,7 +1200,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea": {
-      "sha256": "83f36cdffd81158ad35bef16d6016c15e771e68ce73e57a51258063b65d5338e",
+      "sha256": "b980c74f324af348de3b5a4df5cff76120306caad7cffc47370aba1362e8d519",
       "requiredPermissions": [
         "creditPacks:read",
         "menu:update"
@@ -1907,7 +1907,7 @@
       ]
     },
     "windows/clientes/canjear-credito": {
-      "sha256": "6a50ed642bb6ba65a1a07a03c91d4b1252c5fc892615d6a8fa5cc741e2eecbe3",
+      "sha256": "f734c6748558e1d853f06a628d28d5f471ccf4358cb9a16d33286de4ae2994cd",
       "requiredPermissions": [
         "customers:read",
         "creditPacks:read",

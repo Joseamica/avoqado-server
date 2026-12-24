@@ -9345,6 +9345,16 @@
         "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts": [
+      {
+        "pagina": "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "38e4eb1eec665e18612b93778b18192103f5f6bc"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
@@ -9505,6 +9515,16 @@
       {
         "pagina": "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase",
         "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015"
+      }
+    ],
+    "avoqado-android:avoqado-server/src/services/online-ordering/transitions.service.ts": [
+      {
+        "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
+        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
+      },
+      {
+        "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
+        "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b"
       }
     ],
     "avoqado-android:avoqado-server/src/services/reservation/checkIn.service.ts": [
@@ -12099,6 +12119,12 @@
         "sourceRef": "8c0f0216a97f908779c261fff336782340057d12"
       }
     ],
+    "avoqado-tpv:avoqado-server/src/services/online-ordering/alLlegar/yaLlego.service.ts": [
+      {
+        "pagina": "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar",
+        "sourceRef": "ec1568491ac3df2caf7abe7fe661a89357f3327b"
+      }
+    ],
     "avoqado-tpv:avoqado-server/src/services/online-ordering/card/confirm.service.ts": [
       {
         "pagina": "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea",
@@ -12571,6 +12597,12 @@
       {
         "pagina": "dashboard/reportes/dia-de-negocio",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/jobs/online-order-acceptance-expiry.job.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "sourceRef": "b14187629dc4a67d32a9d39853c5074d9874786f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/jobs/reservation-checkout-sweep.job.ts": [
@@ -13687,6 +13719,10 @@
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
         "sourceRef": "430c92545ce1ef99b1fef42c98b5b78c23c17e04"
+      },
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "sourceRef": "b14187629dc4a67d32a9d39853c5074d9874786f"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/inbox.service.ts": [
@@ -13696,6 +13732,10 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/order.service.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "sourceRef": "b14187629dc4a67d32a9d39853c5074d9874786f"
+      },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
@@ -13720,6 +13760,10 @@
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/transitions.service.ts": [
+      {
+        "pagina": "dashboard/pedidos-en-linea/usar-creditos-de-paquete-en-la-tienda-en-linea",
+        "sourceRef": "b14187629dc4a67d32a9d39853c5074d9874786f"
+      },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
         "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a"

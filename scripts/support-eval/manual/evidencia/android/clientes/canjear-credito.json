@@ -254,6 +254,11 @@
       "ruta": "Problema: canjear gasta de ese total, sea para la clase que sea",
       "archivo": "avoqado-server/src/services/dashboard/creditPack.dashboard.service.ts",
       "linea": 877
+    },
+    {
+      "ruta": "«¿Es otro?»: un pedido de otro día cuenta si sigue esperando o llegó hoy",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 136
     }
   ],
   "aparato": {

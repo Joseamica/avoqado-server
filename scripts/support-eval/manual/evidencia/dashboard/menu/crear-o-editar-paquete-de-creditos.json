@@ -1180,6 +1180,11 @@
       "ruta": "Transacciones › «Pedido en línea» y su folio",
       "archivo": "avoqado-server/src/services/credits/paqueteDelPedido.ts",
       "linea": 193
+    },
+    {
+      "ruta": "«¿Es otro?»: un pedido de otro día cuenta si sigue esperando o llegó hoy",
+      "archivo": "avoqado-server/src/services/credits/llaveDelMovimiento.ts",
+      "linea": 136
     }
   ],
   "aparato": {
