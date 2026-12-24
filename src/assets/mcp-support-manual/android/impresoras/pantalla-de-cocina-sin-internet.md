@@ -9,7 +9,7 @@ featureCode: KITCHEN_DISPLAY
 gateKind: FEATURE
 versionMin: 2.25.54
 sourceRepo: avoqado-android
-sourceRef: 7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b
+sourceRef: 7439ca8460f0b659f28fe074c753f55b96c72d58
 keywords:
   - la pantalla de cocina no está conectada
   - pantalla de cocina sin internet
@@ -47,7 +47,7 @@ No es al instante: puede tardar unos 2 minutos en salir o en quitarse. Puede sal
 - Si arriba sale «La pantalla de … no se alcanza por el WiFi» (con varias, «Las pantallas de … no se alcanzan por el WiFi»), la caja y esa pantalla no se encuentran en la red del local: deja la pantalla abierta y conecta los dos aparatos a la misma red (no a la de invitados). Se quita con la primera comanda que esa pantalla reciba por el WiFi.
 - Mientras una pantalla no se alcanza por el WiFi, las comandas de una estación que sólo tiene pantalla (sin impresora) salen en papel de respaldo, con el encabezado «RESPALDO · …», si la caja tiene dónde imprimirlas: que cocina trabaje con el papel. Desde la 2.25.85, al abrir esa pantalla la caja le manda sola, también sin internet, lo que no recibió en las últimas 8 horas (menos lo que se cierra con un solo *Listo* y ya salió en papel). En una versión anterior, lo que salió en papel puede ya no aparecer en la pantalla.
 - Desde la 2.25.85, si en la pantalla una comanda dice «Llegó tarde · revisa si ya se preparó», se pidió cuando esa pantalla no estaba; trae la hora en que se pidió. Si ya la hicieron con el papel, toca *Terminar comanda* (o *Listo*); si no, prepárala.
-- Con internet, cuando la comanda de una estación que sólo tiene pantalla no llega por el WiFi ni sale en papel, la caja ya no avisa «No salió la comanda de: …» en cada orden: la venta ya está en el servidor y la pantalla la toma de ahí. Sí sigue avisando si falla una impresora, si se quedó sin papel otra estación que no es sólo pantalla, si la venta se cobró sólo en parte o si la caja no ha podido confirmar con el servidor que esa estación tiene pantalla.
+- Con internet, cuando la comanda de una estación que sólo tiene pantalla no llega por el WiFi ni sale en papel, la caja ya no avisa «No salió la comanda de: …» en cada orden: la venta ya está en el servidor y la pantalla la toma de ahí. Sí sigue avisando si falla una impresora, si se quedó sin papel otra estación que no es sólo pantalla, si la venta se cobró sólo en parte (en las versiones más nuevas, sólo si lleva vales por área) o si la caja no ha podido confirmar con el servidor que esa estación tiene pantalla.
 - Que no salga ninguna franja no quiere decir que la pantalla esté conectada: la de internet no sale sin internet en la caja ni en una sesión sin el permiso de ver pedidos.
 
 ## Sin internet

@@ -71,8 +71,9 @@ router.post(
   ctrl.cancelarGuardado,
 )
 
-// Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar», «Rechazar», «Listo», «Entregado» y «Cancelar folio», con el permiso o con el PIN de un gerente
-// atado a ESE folio y ESA acción (las mismas llaves que la TPV). Sin `autorizacion`, la misma cadena de `checkPermission` de hoy.
+// Permisos 4e-1 (hz:1c2e2347:D7): «Aceptar», «Rechazar», «Listo», «Entregado» y «Cancelar folio» (y «Preparar ya», hz:a5bfc2b4:D1), con el
+// permiso o con el PIN de un gerente atado a ESE folio y ESA acción (las mismas llaves que la TPV). Sin `autorizacion`, la misma cadena de
+// `checkPermission` de hoy.
 const folio = (accion: AccionDeFolio) => (req: Request) => llaveDeFolio(accion, req.params.orderId)
 router.post(
   '/:orderId/accept',
@@ -80,6 +81,13 @@ router.post(
   validateRequest(acceptConPinSchema),
   conAutorizacionAtada(['orders:update'], folio('aceptar')),
   ctrl.accept,
+)
+router.post(
+  '/:orderId/preparar-ya',
+  authenticateTokenMiddleware,
+  validateRequest(accionConPinSchema),
+  conAutorizacionAtada(['orders:update'], folio('preparar')),
+  ctrl.prepararYa,
 )
 router.post(
   '/:orderId/reject',

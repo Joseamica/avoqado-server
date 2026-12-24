@@ -9,6 +9,7 @@ import {
   type EstadoDelPaquete,
 } from '@/services/creditPacks/paqueteEnElFolio'
 import { conNombreJunto, OTRAS_NOMBRES } from '@/services/credits/coberturaDelSaldo'
+import { tiposDe } from '@/services/credits/palabrasDelPaquete'
 import { clasesAEntregar, datosDelSaldo } from '@/services/credits/saldosDeLaCompra'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { bloquearCobroParaReembolso, devolucionesDeLaCuentaEnTx } from '@/services/dashboard/refund.dashboard.service'
@@ -111,6 +112,8 @@ export type EstadoDelPaqueteEnElFolio = {
       id: string
       status: CreditPurchaseStatus
       clases: Array<{ productId: string; nombre: string; total: number | null; restantes: number | null }>
+      /** hz:05efe1a4:D3: los tipos de lo que trae el paquete, para contar en «clases» o en «créditos». Un panel viejo lo ignora. */
+      productTypes: ReturnType<typeof tiposDe>
       ilimitado: boolean
       vencido: boolean
       /** Cuántos `CreditTransaction` tiene: sube con cada uso, también de un ilimitado. El panel lo regresa como `movimientosVistos`. */
@@ -189,7 +192,7 @@ const SELECT_COMPRA = {
       originalQuantity: true,
       remainingQuantity: true,
       unlimited: true,
-      product: { select: { name: true } },
+      product: { select: { name: true, type: true } },
       ...OTRAS_NOMBRES,
     },
   },
@@ -441,6 +444,7 @@ export async function estadoDelPaqueteEnElFolio(p: {
                     total: b.unlimited ? null : b.originalQuantity,
                     restantes: b.unlimited ? null : b.remainingQuantity,
                   })),
+                  productTypes: tiposDe(compra.itemBalances),
                   ilimitado: compra.itemBalances.some(b => b.unlimited),
                   vencido: estaVencida(compra),
                   movimientos: compra._count.transactions,

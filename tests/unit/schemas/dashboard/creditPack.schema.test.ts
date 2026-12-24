@@ -23,6 +23,24 @@ describe('updateCreditPackSchema.active', () => {
   })
 })
 
+// hz:00e03653:D11: el alta del POS también manda `active`; aquí zod lo tiraba y el paquete «apagado» nacía a la venta.
+describe('createCreditPackSchema.active', () => {
+  const alta = (extra: object) =>
+    createCreditPackSchema.parse({ body: { name: 'Pack', price: 600, items: [{ productId: 'p1', quantity: 1 }], ...extra } }).body
+
+  it.each([false, true])('conserva active=%s', active => {
+    expect(alta({ active }).active).toBe(active)
+  })
+
+  it('sin el campo no lo agrega (el panel no lo manda y el paquete nace a la venta)', () => {
+    expect('active' in alta({})).toBe(false)
+  })
+
+  it('rechaza un active que no es booleano', () => {
+    expect(() => alta({ active: 'no' })).toThrow()
+  })
+})
+
 // D679: un renglón Ilimitado no trae cantidad (la pone el servidor); uno normal sin cantidad lo rechaza el servicio.
 describe('renglón Ilimitado (D679)', () => {
   const alta = (items: unknown) =>
@@ -59,7 +77,7 @@ describe('renglón para varias clases (alsoProductIds)', () => {
       { productId: 'facial', quantity: 1 },
     ]
     expect(leer(items)).toStrictEqual(items)
-    expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: [''] }])).toThrow('La clase es requerida')
+    expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: [''] }])).toThrow('El producto es requerido')
     expect(() => leer([{ productId: 'hatha', quantity: 8, alsoProductIds: 'yin' }])).toThrow()
   })
 })
@@ -140,7 +158,7 @@ describe('vigencia desde la primera clase (hz:79185340:D6)', () => {
   })
 
   it('un interruptor que no es sí o no se rechaza, en español', () => {
-    expect(() => cambio({ validityStartsOnFirstClass: 'si' })).toThrow('La vigencia desde la primera clase debe ser sí o no')
+    expect(() => cambio({ validityStartsOnFirstClass: 'si' })).toThrow('La vigencia desde la primera clase o cita debe ser sí o no')
   })
 
   describe('lo que la página enseñó (shown)', () => {

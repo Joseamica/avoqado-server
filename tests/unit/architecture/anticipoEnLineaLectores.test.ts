@@ -138,6 +138,7 @@ const LECTORES: Record<string, Decision> = {
   'services/moneyCases/casosDelVigilante.ts':
     'NO-SUMA: id del último cobro como evidencia, existencia de REFUND, montos por id de cobros con tarjeta',
   'services/moneyCases/cobrosEnSucursalSinVentas.ts': 'NO-SUMA: monto por id del cobro del aviso; la llegada no escribe ese aviso',
+  'services/onboarding/correosDeLaPrueba.service.ts': 'NO-SUMA: existencia de una venta y de un cobro con tarjeta por Avoqado',
   'services/online-ordering/beneficiosDeLaCuenta.ts': 'NO-SUMA: sólo lee la hora del último cobro de folios en línea',
   'services/online-ordering/card/guards.ts': 'NO-SUMA: lectura por id del PaymentIntent del pedido',
   'services/online-ordering/card/refund.service.ts': 'NO-SUMA: busca el cobro de Stripe del pedido por su PaymentIntent',
@@ -248,6 +249,9 @@ const LECTORES: Record<string, Decision> = {
   // no cobra una cuenta con un COMPLETED ahí).
   'services/mobile/order.mobile.service.ts': APARTE,
   'services/online-ordering/folios.service.ts': 'IGUAL: neto de la cuenta de un folio en línea; una llegada nunca es folio',
+  'services/online-ordering/salida/tocaPreparar.ts': 'NO-SUMA: ¿la venta de un folio en línea trae el crédito de un Cambio?',
+  'services/online-ordering/salida/ventaDevuelta.ts':
+    'IGUAL: ¿la cuenta de un folio en línea se devolvió, toda o en parte? por su neto y sus reembolsos; una llegada nunca es folio',
   'services/online-ordering/transitions.service.ts': 'IGUAL: neto de la cuenta de un pedido en línea para decidir si vence',
   'services/organization-dashboard/organizationDashboard.service.ts':
     'IGUAL: efectivo por method CASH; lo demás, ventas por vendedor y lo pagado de la cuenta',
@@ -288,6 +292,7 @@ const LECTORES: Record<string, Decision> = {
   'services/tpv/avisoDelMotor.ts': 'IGUAL: busca el cobro por el folio del motor',
   'services/tpv/blumon-webhook.service.ts': 'IGUAL: empareja por operación, referencia y comercio',
   'services/tpv/evidenciaPositivaSql.ts': 'IGUAL: sólo cobros con tarjeta de la solicitud',
+  'services/tpv/historical-reports.service.ts': 'IGUAL: lo que se vendió, igual que el Resumen de la terminal (shift.tpv.service.ts)',
   'services/tpv/merchantRouting.service.ts': 'IGUAL: volumen por comercio; el anticipo no tiene comercio',
   'services/tpv/order.tpv.service.ts': 'IGUAL: lo pagado de la cuenta; el anticipo paga la venta',
   'services/tpv/payment.tpv.service.ts': 'IGUAL: saldo de la cuenta e historial paginado',
