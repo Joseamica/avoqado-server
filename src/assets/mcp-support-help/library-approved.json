@@ -593,7 +593,7 @@
       ]
     },
     "dashboard/aparatos/comprar-una-terminal": {
-      "sha256": "013108e233bf998af79e8d6fe877f127f88837229ee045c191b2429fc7d3bcaa",
+      "sha256": "d8839c30336e887ef175a99e88f7b4f5fbb158672abc996d7207ad0400cfbe2e",
       "requiredPermissions": [
         "tpv:create"
       ]
