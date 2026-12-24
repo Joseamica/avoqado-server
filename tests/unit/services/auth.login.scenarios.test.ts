@@ -89,6 +89,8 @@ describe('Login Scenarios', () => {
 
     // Default prisma update mock
     ;(mockPrisma.staff.update as jest.Mock) = jest.fn().mockResolvedValue({})
+    // La cuenta de fallos la lleva la base en una escritura (comprobarContrasena); aquí contesta los fallos que lleva.
+    ;(mockPrisma as any).$queryRaw = jest.fn().mockResolvedValue([{ fallos: 0 }])
 
     // Initialize invitation mock
     ;(mockPrisma as any).invitation = {
@@ -549,7 +551,10 @@ describe('Login Scenarios', () => {
       })
       ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(staff)
 
-      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toThrow(/Account temporarily locked/)
+      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toMatchObject({
+        statusCode: 403,
+        message: expect.stringMatching(/bloqueada.*30 minutos/),
+      })
     })
 
     it('should allow login if lock has expired', async () => {
@@ -578,32 +583,31 @@ describe('Login Scenarios', () => {
       )
     })
 
-    it('should increment failed attempts on wrong password', async () => {
+    // Que cuenten y bloqueen de verdad: tests/integration/security/invitacion-intentos-de-contrasena.integration.test.ts
+    it('a wrong password that does not reach the limit is a 401 and is not audited', async () => {
       const staff = createStaffWithVenues({ failedLoginAttempts: 2 })
       ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(staff)
+      ;(mockPrisma as any).$queryRaw.mockResolvedValue([{ fallos: 3 }])
 
-      await expect(loginStaff({ email: 'test@test.com', password: 'wrong-password' })).rejects.toThrow()
-
-      expect(mockPrisma.staff.update).toHaveBeenCalledWith({
-        where: { id: 'staff-1' },
-        data: { failedLoginAttempts: 3 },
-      })
-      // A non-final failed attempt (2 → 3) is NOT audited — only the lockout is.
+      await expect(loginStaff({ email: 'test@test.com', password: 'wrong-password' })).rejects.toMatchObject({ statusCode: 401 })
       expect(logAction).not.toHaveBeenCalled()
+    })
+
+    it('another attempt locked the account while this one was comparing: 403 even with the right password', async () => {
+      ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(createStaffWithVenues())
+      ;(mockPrisma as any).$queryRaw.mockResolvedValue([])
+
+      await expect(loginStaff({ email: 'test@test.com', password: validPassword })).rejects.toMatchObject({ statusCode: 403 })
     })
 
     it('should lock account after 5 failed attempts', async () => {
       const staff = createStaffWithVenues({ failedLoginAttempts: 4 })
       ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(staff)
+      ;(mockPrisma as any).$queryRaw.mockResolvedValue([{ fallos: 5 }])
 
-      await expect(loginStaff({ email: 'test@test.com', password: 'wrong-password' })).rejects.toThrow(/Account locked/)
-
-      expect(mockPrisma.staff.update).toHaveBeenCalledWith({
-        where: { id: 'staff-1' },
-        data: expect.objectContaining({
-          failedLoginAttempts: 5,
-          lockedUntil: expect.any(Date),
-        }),
+      await expect(loginStaff({ email: 'test@test.com', password: 'wrong-password' })).rejects.toMatchObject({
+        statusCode: 403,
+        message: expect.stringMatching(/bloqueada.*60 minutos/),
       })
       // Lockout is a security anomaly → dual-write to ActivityLog (ACCOUNT_LOCKED).
       expect(logAction).toHaveBeenCalledWith(

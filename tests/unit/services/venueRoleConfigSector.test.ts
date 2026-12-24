@@ -15,13 +15,17 @@
  */
 import { StaffRole } from '@prisma/client'
 
-import { getVenueRoleConfigs } from '@/services/dashboard/venueRoleConfig.dashboard.service'
+import {
+  getRoleDisplayName,
+  getRoleDisplayNamesForVenues,
+  getVenueRoleConfigs,
+} from '@/services/dashboard/venueRoleConfig.dashboard.service'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/utils/prismaClient', () => ({
   __esModule: true,
   default: {
-    venue: { findUnique: jest.fn() },
+    venue: { findUnique: jest.fn(), findMany: jest.fn() },
     venueRoleConfig: { findMany: jest.fn() },
   },
 }))
@@ -91,4 +95,42 @@ describe('los nombres de rol siguen el giro del negocio', () => {
     expect(nombre(cfgs, StaffRole.OWNER)).toBe('Propietario')
     expect(nombre(cfgs, StaffRole.MANAGER)).toBe('Gerente')
   })
+})
+
+/**
+ * hz:99e19f75:D11 — el correo y la página de la invitación, y la sesión del panel, la TPV y el POS, resolvían el nombre por otro camino
+ * que no miraba el giro: el panel decía «Recepcionista» y a la persona le llegaba «Cajero».
+ */
+describe('el nombre de UN puesto (invitación, sesión) es el mismo que enseña el panel', () => {
+  const venuesMock = prisma.venue.findMany as jest.Mock
+
+  it('🔴 sin nombre propio, sale el de su giro, y cada sucursal con el suyo', async () => {
+    venuesMock.mockResolvedValue([
+      { id: 'estudio', type: 'FITNESS' },
+      { id: 'cine', type: 'CINEMA' },
+      { id: 'fonda', type: 'RESTAURANT' },
+    ])
+    cfgMock.mockResolvedValue([])
+    const nombres = await getRoleDisplayNamesForVenues(['estudio', 'cine', 'fonda'].map(venueId => ({ venueId, role: StaffRole.CASHIER })))
+    expect(Object.fromEntries(nombres)).toEqual({
+      'estudio:CASHIER': 'Recepcionista',
+      'cine:CASHIER': 'Taquillero',
+      'fonda:CASHIER': 'Cajero',
+    })
+  })
+
+  it('quien le puso su propio nombre al puesto lo conserva', async () => {
+    venuesMock.mockResolvedValue([{ id: 'estudio', type: 'FITNESS' }])
+    cfgMock.mockResolvedValue([{ venueId: 'estudio', role: StaffRole.CASHIER, displayName: 'Front desk' }])
+    expect(await getRoleDisplayName('estudio', StaffRole.CASHIER)).toBe('Front desk')
+  })
+
+  it.each(['SALON', 'RETAIL_STORE', 'HOTEL', 'RESTAURANT', 'FITNESS_STUDIO', 'TELECOMUNICACIONES'])(
+    '%s: todos los puestos se llaman igual que en «Roles y permisos»',
+    async type => {
+      conGiro(type)
+      venuesMock.mockResolvedValue([{ id: 'v1', type }])
+      for (const c of await getVenueRoleConfigs('v1')) expect(await getRoleDisplayName('v1', c.role as StaffRole)).toBe(c.displayName)
+    },
+  )
 })

@@ -51,6 +51,18 @@ describe('reservation-auto-no-show — llegadas de pase por confirmar', () => {
   })
 })
 
+describe('reservation-auto-no-show — recién inscrita en la puerta (hz:99e19f75:D3)', () => {
+  it('no toma una reserva creada hace menos de 15 minutos: da tiempo de quitar a quien se inscribió por error', async () => {
+    prismaMock.reservation.findMany.mockReset().mockResolvedValueOnce([])
+    const antes = Date.now()
+
+    await reservationAutoNoShowJob.runNow()
+
+    const { createdAt } = (prismaMock.reservation.findMany.mock.calls[0][0] as any).where
+    expect(Math.abs(antes - 15 * 60_000 - createdAt.lt.getTime())).toBeLessThan(5_000)
+  })
+})
+
 describe('reservation-auto-no-show — la multa sólo se anota si la reserva SIGUE en NO_SHOW (D4, Task 0)', () => {
   beforeEach(() => mockMarkNoShow.mockReset())
 

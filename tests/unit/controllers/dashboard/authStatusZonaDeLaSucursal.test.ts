@@ -13,7 +13,7 @@ import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 jest.mock('jsonwebtoken')
 jest.mock('@/config/logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }))
 jest.mock('@/services/dashboard/venueRoleConfig.dashboard.service', () => ({
-  getRoleDisplayNames: jest.fn(async () => new Map()),
+  getRoleDisplayNamesForVenues: jest.fn(async () => new Map()),
   DEFAULT_ROLE_DISPLAY_NAMES: {},
 }))
 jest.mock('@/services/master-catalog/masterCatalogAccess.service', () => ({

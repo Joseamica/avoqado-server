@@ -21,6 +21,7 @@ import { assignSerials } from '@/services/dashboard/terminalOrder/terminalOrder.
 const db = prisma as any
 const createMany = jest.fn()
 const update = jest.fn()
+const findFirst = jest.fn()
 
 /** El pedido como está en la base: `assignSerials` lo lee y lo cambia. */
 let pedido: any
@@ -44,10 +45,10 @@ beforeEach(() => {
     pedido.terminals = data
   })
   update.mockImplementation(async ({ data }: any) => (pedido = { ...pedido, ...data }))
+  findFirst.mockResolvedValue(null)
+  mockCorreo.mockResolvedValue(true)
   db.terminalOrder.findUnique.mockImplementation(async () => pedido)
-  db.$transaction.mockImplementation((cb: any) =>
-    cb({ terminal: { findFirst: jest.fn().mockResolvedValue(null), createMany }, terminalOrder: { update } }),
-  )
+  db.$transaction.mockImplementation((cb: any) => cb({ terminal: { findFirst, createMany }, terminalOrder: { update } }))
 })
 
 const PAX = [
@@ -113,5 +114,80 @@ describe('volver a asignar las series de un pedido que ya las tiene', () => {
     expect(createMany).toHaveBeenCalledTimes(1)
     expect(update).toHaveBeenCalledTimes(1)
     expect(mockCorreo).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('la serie queda como en el alta normal, se teclee como se teclee (hz:710814b0:D6)', () => {
+  const guardadas = () => createMany.mock.calls[0][0].data.map((t: any) => t.serialNumber)
+
+  it('la guarda con «AVQD-» y en mayúsculas, que es como la manda el aparato al entrar con PIN', async () => {
+    await asignar(
+      [
+        { name: 'Caja 1', serial: ' 2841548417 ' },
+        { name: 'Caja 2', serial: 'avqd-2841548418' },
+      ],
+      [{ name: 'Barra', serial: 'n860w173570' }],
+    )
+    expect(guardadas()).toEqual(['AVQD-2841548417', 'AVQD-2841548418', 'AVQD-N860W173570'])
+  })
+
+  it('busca si ya existe con y sin prefijo, y no crea nada', async () => {
+    findFirst.mockResolvedValue({ serialNumber: 'S-1' })
+    await expect(asignar()).rejects.toThrow('Ese número de serie ya está en uso: S-1')
+    expect(findFirst.mock.calls[0][0].where.serialNumber.in).toEqual(expect.arrayContaining(['AVQD-S-1', 'S-1', 'AVQD-S-3', 'S-3']))
+    expect(createMany).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['iguales', 'S-1', 'S-1'],
+    ['una con prefijo y otra sin él', 'S-1', 'avqd-s-1'],
+  ])('la misma serie dos veces en el pedido (%s): lo dice y no crea nada', async (_caso, una, otra) => {
+    const pax = [
+      { name: 'Caja 1', serial: una },
+      { name: 'Caja 2', serial: otra },
+    ]
+    await expect(asignar(pax)).rejects.toThrow('Pusiste la misma serie dos veces: AVQD-S-1')
+    expect(createMany).not.toHaveBeenCalled()
+  })
+
+  it('sólo el prefijo no es una serie', async () => {
+    await expect(asignar(undefined, [{ name: 'Barra', serial: 'AVQD- ' }])).rejects.toThrow('Cada número de serie es obligatorio')
+  })
+
+  it('volver a tocar con la serie escrita de la otra forma sigue siendo lo mismo', async () => {
+    await asignar()
+    await expect(asignar(undefined, [{ name: 'Barra', serial: 'avqd-s-3' }])).resolves.toMatchObject({ id: 'ord_1' })
+    expect(createMany).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('dice si salió el correo con los códigos (hz:710814b0:D5)', () => {
+  it('salió', async () => {
+    await expect(asignar()).resolves.toMatchObject({ fulfillmentStatus: 'SERIALS_ASSIGNED', clienteAvisado: true })
+  })
+
+  it.each([
+    ['contesta que no salió', () => mockCorreo.mockResolvedValue(false)],
+    ['truena', () => mockCorreo.mockRejectedValue(new Error('sin red'))],
+  ])('el correo %s: las series quedan y lo dice', async (_caso, falla) => {
+    falla()
+    await expect(asignar()).resolves.toMatchObject({ fulfillmentStatus: 'SERIALS_ASSIGNED', clienteAvisado: false })
+  })
+
+  it('el correo no contesta: a los 10 s deja de esperar y lo dice', async () => {
+    jest.useFakeTimers()
+    try {
+      mockCorreo.mockReturnValue(new Promise(() => {}))
+      const resultado = asignar()
+      await jest.advanceTimersByTimeAsync(10_000)
+      await expect(resultado).resolves.toMatchObject({ clienteAvisado: false })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('al volver a tocar no afirma nada: ese toque no manda correo', async () => {
+    await asignar()
+    expect(await asignar()).not.toHaveProperty('clienteAvisado')
   })
 })
