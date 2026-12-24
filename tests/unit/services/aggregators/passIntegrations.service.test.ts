@@ -1143,7 +1143,7 @@ describe('disconnectPassProvider', () => {
       expect(adapter.teardown.mock.calls).toEqual([
         [{ id: 'c1', venueId: 'v1', provider: 'TOTALPASS', externalPlaceId: 'place-1', credential: LLAVE, config: {} }],
       ])
-      expect(prismaMock.$transaction.mock.calls.map(c => (c as any)[1])).toEqual([
+      expect(prismaMock.$transaction.mock.calls.map((c: any) => c[1])).toEqual([
         expect.objectContaining({ isolationLevel: 'Serializable' }),
         expect.objectContaining({ isolationLevel: 'Serializable' }),
       ])
