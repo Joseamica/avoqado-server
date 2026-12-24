@@ -13,6 +13,8 @@ keywords:
   - agregar clase
   - nuevo servicio
   - editar servicio
+  - servicio inactivo
+  - no sale en crear cita
   - acepta paquetes de créditos
   - el paquete dejó de venderse
 ---
@@ -26,11 +28,12 @@ Crear un servicio nuevo pide permiso para crear productos y para editar el inven
 1. En la barra lateral, abre el menú de tu catálogo (su nombre cambia según tu giro, por ejemplo *Menú* o *Catálogo*), entra a *Servicios* y toca *Crear servicio*.
 2. Elige *Servicio con cita* o *Clase / Taller* y toca *Siguiente*.
 3. Escribe el *Nombre* y el *Precio* y elige la *Categoría*. Si la categoría no existe, escríbela y elige la opción que termina en «(Crear categoría)».
-4. Toca *Crear*: sale «Servicio creado».
+4. Toca *Crear*: sale «Servicio creado». Si todavía no lo quieres ofrecer, apaga *Disponible* antes de tocar *Crear*: sale en la lista como inactivo.
 5. Para cambiar uno, en la lista toca ⋯ › *Editar*, haz el cambio y toca *Guardar*: sale «Cambios guardados».
 
 ## Problemas frecuentes
 
+- Si creaste un servicio y no sale en «Crear cita», revisa en *Servicios* que su interruptor esté prendido. Uno creado con *Disponible* apagado no queda elegido en la cita.
 - Debajo del campo sale lo que falta: «El nombre es requerido.», «El precio debe ser mayor que cero.» o «Selecciona una categoría.»
 - Al apagar *Acepta paquetes de créditos* en algo que va solo en su renglón del paquete (o si ninguna otra de ese renglón los acepta), sale «Está en 1 paquete (…): no se vende mientras esto siga apagado.» (o «Está en N paquetes…»): esos paquetes dejan de salir en la caja, en tu página de reservas y en el kiosco mientras siga apagado. Al prenderlo otra vez, revisa en *Paquetes* que ya no diga «No se vende»: si a otro de sus renglones tampoco le queda nada que los acepte, lo sigue frenando. Quien ya compró uno conserva su saldo. El aviso sólo sale si tienes permiso para ver paquetes.
 - Al apagar *Acepta paquetes de créditos* en una clase que en el paquete comparte renglón con otras que sí los aceptan (un solo total para varias clases), sale «“8 Clases” ya no servirá para Yin mientras esto siga apagado.»: ese paquete se sigue vendiendo, pero nadie puede reservar esa clase con él mientras siga apagado, tampoco quien ya lo compró. Lo que ya se reservó se respeta.
