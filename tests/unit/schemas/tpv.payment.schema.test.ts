@@ -200,6 +200,7 @@ describe('recordPaymentBodySchema · installments (meses sin intereses)', () => 
     ['uno', 1],
     ['negativo', -3],
     ['decimal', 2.5],
+    ['uno más que el tope', 61],
     ['enorme', 1e9],
     ['un objeto', { meses: 3 }],
   ])('%s se descarta sin rechazar el cobro', (_caso, valor) => {
