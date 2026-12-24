@@ -216,6 +216,11 @@
       "ruta": "Problema: con PIN de gerente apagado",
       "archivo": "app/src/main/java/com/avoqado/pos/transactions/data/model/RefundSubmitRules.kt",
       "linea": 275
+    },
+    {
+      "ruta": "Problema: el importe del producto ya trae su parte del cobro por servicio en %; el de monto fijo no es de ningún producto",
+      "archivo": "avoqado-server/src/services/fiscal/cobradoDeLaOrden.ts",
+      "linea": 135
     }
   ],
   "aparato": {

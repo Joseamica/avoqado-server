@@ -16,6 +16,7 @@ keywords:
   - devolver dinero
   - devolución
   - emitir reembolso
+  - reembolsar el cobro por servicio
   - reembolso en el panel
   - no me deja reembolsar el anticipo
   - reembolsar el depósito de una reservación
@@ -37,6 +38,7 @@ Necesitas permiso para reembolsar. Si el pago fue con tarjeta bancaria, el reemb
 
 ## Problemas frecuentes
 
+- El importe del producto ya trae su parte del cobro por servicio en porcentaje ($300 con 10 % = $330). El de monto fijo, o lo que no quepa en ese cobro, se devuelve por importe; y si ya regresaste servicio por importe, lo demás también.
 - *Emitir reembolso* sale apagado si el pago ya se reembolsó completo, o si no cargaron sus reembolsos (en el detalle sale «No pudimos cargar esta información. Inténtalo de nuevo.»).
 - *Reembolsar* se prende hasta elegir el motivo. Por importe, además, el importe no puede pasar del máximo que dice junto a él; si te pasas, sale «El importe excede el máximo reembolsable».
 - Si después de tocar *Reembolsar* sale «Reembolso sin confirmar», «No tienes permiso para emitir reembolsos…» o cualquier otro error, no lo repitas ni le pidas a otra persona que lo haga: el reembolso pudo quedar en un primer intento. Pide que lo revise una persona del equipo de Avoqado.
