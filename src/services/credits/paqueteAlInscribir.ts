@@ -7,6 +7,7 @@
  */
 import type { Prisma } from '@prisma/client'
 import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
+import { cuentaSinCobrarDeLaReserva } from '@/services/reservation/createOrderFromReservation'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
 import { clasePagada, hasPaidOrder } from '@/services/reservation/undoNoShow.service'
 import { ConflictError } from '@/errors/AppError'
@@ -67,7 +68,13 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
     const paquete = vivo.creditTransactions[0]?.creditPackPurchase.creditPack.name
     if (paquete) throw yaEsta(`Ya tiene lugar en esta clase, con su paquete «${paquete}».`)
     if (vivo.aggregatorBooking) throw yaEsta(`Ya tiene lugar en esta clase, con su pase ${UN_PASE}.`)
-    // Con «Inscribir y cobrar» esta pregunta la detiene antes de la caja: sin decirlo, parecería pagada.
+    // Con «Inscribir y cobrar» esta pregunta la detiene antes de la caja: sin decirlo, parecería pagada. Y si su llegada (o «Pagar después») ya
+    // le abrió una cuenta, se cobra ésa: venderla en «Cobrar» la dejaría debiendo.
+    const cuenta = await cuentaSinCobrarDeLaReserva(tx, { reservationId: vivo.id, venueId })
+    if (cuenta) {
+      const donde = cuenta.isTableOrder ? '«Mesas»' : '«Más», «Cuentas»'
+      throw yaEsta(`Ya tiene lugar en esta clase y su cuenta ${cuenta.orderNumber} sigue sin cobrar: cóbrala en ${donde}.`)
+    }
     const pagada = clasePagada(vivo, vivo.creditTransactions, await hasPaidOrder(tx, venueId, vivo.id, clase.id))
     throw yaEsta(`Ya tiene lugar en esta clase${pagada ? '.' : ' y no se ve su pago. Si falta, cóbrala en «Cobrar».'}`)
   }

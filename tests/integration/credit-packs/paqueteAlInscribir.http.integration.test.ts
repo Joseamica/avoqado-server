@@ -406,9 +406,15 @@ describe('D3 · nunca dos veces por la misma clase', () => {
       message: 'Ya tiene lugar en esta clase y no se ve su pago. Si falta, cóbrala en «Cobrar».',
     })
     const { id } = await prisma.order.create({
-      data: { venueId, reservationId, orderNumber: `D3-${RUN}-pago`, subtotal: 100, taxAmount: 0, total: 100, paymentStatus: 'PAID' },
+      data: { venueId, reservationId, orderNumber: `D3-${RUN}-pago`, subtotal: 100, taxAmount: 0, total: 100, paymentStatus: 'PENDING' },
       select: { id: true },
     })
+    // Con su cuenta abierta no se manda a venderla otra vez en «Cobrar», ni con un abono se calla lo que falta (auditoría r3 #1).
+    const suCuenta = `Ya tiene lugar en esta clase y su cuenta D3-${RUN}-pago sigue sin cobrar: cóbrala en «Más», «Cuentas».`
+    expect((await pregunta()).message).toBe(suCuenta)
+    await prisma.order.update({ where: { id }, data: { paymentStatus: 'PARTIAL' } })
+    expect((await pregunta()).message).toBe(suCuenta)
+    await prisma.order.update({ where: { id }, data: { paymentStatus: 'PAID' } })
     expect(await pregunta()).toMatchObject({ code: 'ALREADY_ENROLLED', message: 'Ya tiene lugar en esta clase.' })
     // Devuelta: ya no está pagada.
     await prisma.order.update({ where: { id }, data: { paymentStatus: 'REFUNDED' } })
