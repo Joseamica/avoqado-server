@@ -400,6 +400,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         })
       }
       // A12: entregar lo que ya está entregado es éxito; no se ejecuta ni se audita nada.
+      // A propósito también para DELIVERED_NO_ARRIVAL sobre uno de cualquier tipo: repetir no es un error y no escribe nada.
       if ((action === 'DELIVERED' || yaSeEntrego) && order.status === 'COMPLETED') {
         return text({ ok: true, status: order.status, estimatedReadyAt: null, sinCambios: true, mensaje: 'El pedido ya estaba entregado.' })
       }
