@@ -171,6 +171,15 @@ describe('document requests security policy', () => {
       ['un objeto que apunta a otro', indirect(`5 0 obj 6 0 R endobj\n6 0 obj ${web} endobj`)],
       ['un objeto con dos definiciones y una mala', indirect(`5 0 obj ${fit} endobj\n5 0 obj ${web} endobj`)],
       ['una definición mala escondida en un texto', indirect(`5 0 obj ${fit} endobj\n(\n5 0 obj ${web} endobj\n)`)],
+      ['una acción escondida en un stream sin comprimir', indirect(`6 0 obj << >>\nstream\n5 0 obj ${web} endobj\nendstream endobj`)],
+      [
+        '/JavaScript escondido en un stream sin comprimir',
+        indirect('6 0 obj << >>\nstream\n5 0 obj << /S /Java#53cript /JS (x) >> endobj\nendstream endobj'),
+      ],
+      [
+        'objetos comprimidos que no dicen que lo son',
+        indirect('6 0 obj << /Type /XRef /Filter /FlateDecode >>\nstream\nx\nendstream endobj'),
+      ],
       ['un objeto que puede estar comprimido', indirect('6 0 obj << /Type /ObjStm /Filter /FlateDecode >>\nstream\nx\nendstream endobj')],
       ['un destino y además /AA', direct(`${fit} /AA << /O ${web} >>`)],
     ])('rechaza %s', (_, content) => {
