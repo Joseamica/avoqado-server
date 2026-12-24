@@ -278,6 +278,16 @@
       "ruta": "Problema: la comisión de Stripe no regresa",
       "archivo": "src/locales/es/onlineOrdering.json",
       "linea": 453
+    },
+    {
+      "ruta": "Problema: *Ya se entregó* descuenta del inventario",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/entregadoSinLlegada.ts",
+      "linea": 3
+    },
+    {
+      "ruta": "Problema: ya reembolsado directo en Stripe",
+      "archivo": "avoqado-server/src/services/online-ordering/card/refund.service.ts",
+      "linea": 874
     }
   ],
   "aparato": {

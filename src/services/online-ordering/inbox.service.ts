@@ -125,6 +125,11 @@ const DONE: OnlineOrderStatus[] = [
   OnlineOrderStatus.CANCELLED_BY_STAFF,
 ]
 const DONE_PAGE_SIZE = 50
+/**
+ * Hasta dónde se busca un pedido viejo que se cerró hoy. Es lo que deja a la bandeja (que se relee seguido) entrar por `[venueId, createdAt]`:
+ * sin este piso lee todos los pedidos del negocio.
+ */
+const CERRADOS_TARDE_MS = 31 * 24 * 3_600_000
 
 export const INBOX_SELECT = {
   id: true,
@@ -403,6 +408,14 @@ export async function listInbox(p: { venueId: string; filter?: InboxFilter; acti
   const after = p.activeCursor ? fromActiveCursor(p.activeCursor) : null
   const filter = p.filter ?? 'all'
   const dayAgo = new Date(now.getTime() - 24 * 3_600_000)
+  // Los cerrados de las últimas 24 h: el mismo filtro para la lista y su conteo. El pagado «al llegar» puede cerrarse días después de
+  // pedirse (hz:be9ff982:D1), así que también entra por la hora en que se cerró.
+  const cerrados: Prisma.OnlineOrderWhereInput = {
+    venueId: p.venueId,
+    status: { in: DONE },
+    createdAt: { gte: new Date(now.getTime() - CERRADOS_TARDE_MS) },
+    OR: [{ createdAt: { gte: dayAgo } }, { pickupDeadlineAt: { not: null }, completedAt: { gte: dayAgo } }],
+  }
 
   // Antes de leer, y en este orden (ninguna le cuesta la lista; cada una anuncia a SUS ganadores, ya fuera de transacción):
   // R2 cierra los pedidos cuya cuenta se canceló por otra vía (POS, panel), releyendo la cuenta bajo el candado de la orden (R12);
@@ -456,7 +469,7 @@ export async function listInbox(p: { venueId: string; filter?: InboxFilter; acti
       : Promise.resolve([] as Row[]),
     wantDone
       ? prisma.onlineOrder.findMany({
-          where: { venueId: p.venueId, status: { in: DONE }, createdAt: { gte: dayAgo } },
+          where: cerrados,
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: DONE_PAGE_SIZE + 1,
           select: INBOX_SELECT,
@@ -468,7 +481,7 @@ export async function listInbox(p: { venueId: string; filter?: InboxFilter; acti
       _count: { _all: true },
     }),
     // H10 (R17): los cerrados del periodo también se cuentan, aunque la lista sólo muestre los últimos 50.
-    prisma.onlineOrder.count({ where: { venueId: p.venueId, status: { in: DONE }, createdAt: { gte: dayAgo } } }),
+    prisma.onlineOrder.count({ where: cerrados }),
   ])
 
   const count = (statuses: OnlineOrderStatus[], teamOnly = false) =>

@@ -109,7 +109,14 @@ describe('listInbox', () => {
     // 1b: los activos también por etapa (aceptados 1 + listos 3 = 4), del mismo `groupBy` exacto.
     expect(r.counts).toEqual({ pending: 2, active: 4, done: 7, accepted: 1, ready: 3, acceptedTeam: 1 })
     const cerrados = (prismaMock.onlineOrder.count.mock.calls[0][0] as any).where
-    expect(cerrados).toMatchObject({ venueId: 'v1', createdAt: { gte: new Date(NOW.getTime() - 24 * 3_600_000) } })
+    const hace = (horas: number) => new Date(NOW.getTime() - horas * 3_600_000)
+    expect(cerrados).toMatchObject({
+      venueId: 'v1',
+      createdAt: { gte: hace(31 * 24) }, // el piso que la deja entrar por `[venueId, createdAt]`
+      OR: [{ createdAt: { gte: hace(24) } }, { pickupDeadlineAt: { not: null }, completedAt: { gte: hace(24) } }],
+    })
+    // H10: la lista de cerrados lleva el mismo filtro que su conteo.
+    expect(prismaMock.onlineOrder.findMany.mock.calls.map((c: unknown[]) => (c[0] as any).where)).toContainEqual(cerrados)
     expect(r.orders.map(o => o.orderNumber)).toEqual(['WA', 'WB', 'WC'])
     const byNumber = Object.fromEntries(r.orders.map(o => [o.orderNumber, o]))
     expect(byNumber.WA.needsPrint).toBe(false)

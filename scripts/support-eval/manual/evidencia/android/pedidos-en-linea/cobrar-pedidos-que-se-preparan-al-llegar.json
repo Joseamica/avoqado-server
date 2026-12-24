@@ -334,6 +334,16 @@
       "ruta": "Problema: ya pagó con tarjeta y no sale aquí: la caja que no pide los pagados no los recibe",
       "archivo": "avoqado-server/src/services/online-ordering/alLlegar/pagadosSenal.ts",
       "linea": 12
+    },
+    {
+      "ruta": "Panel: «Entregado», en la tarjeta del pedido",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 278
+    },
+    {
+      "ruta": "Panel: «Reembolsado», en la tarjeta del pedido",
+      "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
+      "linea": 285
     }
   ],
   "codex": {

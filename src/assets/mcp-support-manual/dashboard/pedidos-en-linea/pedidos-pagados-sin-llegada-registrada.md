@@ -51,6 +51,7 @@ Esto sólo pasa si en *Configuración* prendiste *Cobrar con tarjeta aunque no h
 - Si sale «La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.», cambió la cuenta o ya se le devolvió algo: revísalo en *Ventas* › *Historial de ventas*.
 - Si sale «Actualiza la página para devolver este pedido», tenías el panel abierto desde antes: recarga la página y vuelve a tocar *Reembolsar*.
 - Si dice «Reembolsando…», el reembolso va en camino y no salen los botones: no lo repitas.
+- Si ya lo reembolsaste directo en Stripe, no toques *Ya se entregó*, porque descuenta del inventario: escribe a soporte.
 - Si tocaste *Ya se entregó* por error, todavía lo puedes reembolsar: abre la venta en *Ventas* › *Historial de ventas* y toca *Reembolsar*. Sólo se reembolsa el dinero; el pedido se queda como entregado.
 - Con *A su tarjeta*, el negocio no recupera la comisión de Stripe de ese cobro.
 
