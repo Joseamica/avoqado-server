@@ -136,11 +136,15 @@ async function deSusPedidosDeHoy(
   const deHoy: Prisma.OrderWhereInput = {
     OR: [{ createdAt: hoy }, { onlineOrder: { OR: [{ status: 'AWAITING_ARRIVAL' }, { arrivedAt: hoy }] } }],
   }
-  // Un guardado descontó con su propio id y sólo apunta a la cuenta que nació de él, sin relación en Prisma.
+  // Un guardado descontó con su propio id y sólo apunta a la cuenta que nació de él, sin relación en Prisma. El que llegó hoy se busca por su propia
+  // hora: su cuenta pudo nacer después de esta lectura, o ya no estar a nombre de la clienta.
   const cuentas = await db.order.findMany({ where: { venueId, customerId, ...deHoy }, select: { id: true }, take: 200 })
   return {
     type: { in: ['REDEEM', 'REFUND'] },
-    OR: [{ order: deHoy }, { guardado: { OR: [guardadoVivoWhere(venueId, new Date()), { orderId: { in: cuentas.map(c => c.id) } }] } }],
+    OR: [
+      { order: deHoy },
+      { guardado: { OR: [guardadoVivoWhere(venueId, new Date()), { llegoAt: hoy }, { orderId: { in: cuentas.map(c => c.id) } }] } },
+    ],
   }
 }
 
@@ -228,17 +232,21 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
   })
   const { cuentan, aMano, reservas, pedidos } = ya
   const [ultimo, ...antes] = aMano
-  const hechoPor = (ultimo ?? cuentan[0]).createdBy?.staff
-  // El panel arma su frase con los datos: sin nada a mano, quien descontó fue su pedido.
-  const porPedido = !ultimo && pedidos.length > 0
-  const createdByName = porPedido ? 'Su pedido en línea' : [hechoPor?.firstName, hechoPor?.lastName].filter(Boolean).join(' ') || null
+  const quien = ({ createdBy }: Movimiento) => [createdBy?.staff.firstName, createdBy?.staff.lastName].filter(Boolean).join(' ') || null
   const hora = (cuando: Date) => cuando.toLocaleTimeString('es-MX', { timeStyle: 'short', timeZone: ya.zona })
   const deAMano = ultimo && nombreDe(ultimo.creditItemBalance)
   const deAntes = Math.abs(suma(antes))
   const deReservas = -suma(reservas.flat())
   const dePedidos = -suma(pedidos.flat())
-  /** Lo que pagó sus pedidos: el nombre del saldo del que salió. */
-  const pedido = pedidos.length ? listaDeNombres(pedidos.flat().map(m => nombreDe(m.creditItemBalance))) : undefined
+  /** Lo que los pagó: el nombre del saldo del que salió. */
+  const conQue = (suyos: Movimiento[]) => listaDeNombres(suyos.map(m => nombreDe(m.creditItemBalance)))
+  const pedido = pedidos.length ? conQue(pedidos.flat()) : undefined
+  // El panel arma su frase con los datos: empieza por lo más reciente, a mano o de un pedido (cada uno es UNA entrada, con la hora de su último
+  // movimiento), y lo demás es «antes».
+  const [cabeza, ...anteriores] = [
+    ...aMano.map(m => ({ quantity: m.quantity, createdAt: m.createdAt, por: quien(m), de: nombreDe(m.creditItemBalance) })),
+    ...pedidos.map(p => ({ quantity: suma(p), createdAt: p[0].createdAt, por: 'Su pedido en línea', de: conQue(p) })),
+  ].sort((a, b) => +b.createdAt - +a.createdAt)
   const reservada = reservas[0]?.[0].reservation
   const laUltima = reservada && {
     clases: listaDeNombres(reservas.flatMap(deQueFue)),
@@ -248,7 +256,7 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
   const otherPack = suma(cuentan.filter(m => m.creditItemBalance.id === saldo.id)) === 0
   const frases = [
     ultimo &&
-      `${createdByName ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(ultimo.quantity)} de ${deAMano} a las ${hora(ultimo.createdAt)}`,
+      `${quien(ultimo) ?? 'Alguien'} ya ${quantity < 0 ? 'descontó' : 'agregó'} ${Math.abs(ultimo.quantity)} de ${deAMano} a las ${hora(ultimo.createdAt)}`,
     deAntes > 0 && `Antes ya se ${deAntes === 1 ? 'había' : 'habían'} ${quantity < 0 ? 'descontado' : 'agregado'} ${deAntes} más.`,
     pedido &&
       (pedidos.length > 1
@@ -271,15 +279,14 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
       .filter(m => m.type !== 'REFUND')
       .map(m => m.id)
       .join(),
-    // Quién, cuántos y cuándo: lo último hecho a mano; sin eso, lo de sus pedidos (el panel no los conoce aparte) y, si tampoco hay, lo de sus
-    // reservas, para un panel anterior que no las conoce.
-    quantity: ultimo?.quantity ?? -(dePedidos || deReservas),
-    createdAt: (ultimo ?? pedidos[0]?.[0] ?? cuentan[0]).createdAt.toISOString(),
-    createdByName,
-    /** De qué fue lo de arriba, si fue a mano o de sus pedidos. */
-    productName: siNoEsEste(porPedido ? pedido : deAMano),
-    /** Aparte de ése: lo de antes a mano y lo de sus pedidos. */
-    earlierQuantity: ultimo && (antes.length || pedidos.length) ? suma(antes) - dePedidos : undefined,
+    // Quién, cuántos y cuándo: lo último a mano o de un pedido; sin eso, lo de sus reservas, para un panel anterior que no las conoce.
+    quantity: cabeza?.quantity ?? -deReservas,
+    createdAt: (cabeza ?? cuentan[0]).createdAt.toISOString(),
+    createdByName: cabeza ? cabeza.por : quien(cuentan[0]),
+    /** De qué fue lo de arriba, si no fue de sus reservas. */
+    productName: siNoEsEste(cabeza?.de),
+    /** A mano o de sus pedidos, antes de ése. */
+    earlierQuantity: anteriores.length ? suma(anteriores) : undefined,
     // Los de ESTE paquete. No se dicen en un Ilimitado (por dentro es 99,999; D679) ni si nada salió de él: no explicarían nada.
     remaining: saldo.unlimited || otherPack ? null : remainingQuantity,
     otherPack,
@@ -288,7 +295,7 @@ export async function ultimoMovimiento(db: Prisma.TransactionClient, saldo: Sald
       count: reservas.length,
       quantity: -deReservas,
       startsAt: laUltima.empieza.toISOString(),
-      only: !ultimo && !porPedido,
+      only: !cabeza,
       /** De qué son; con varias, la lista. */
       productName: siNoEsEste(laUltima.clases),
     },

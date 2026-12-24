@@ -140,6 +140,14 @@ describe('hz:a5bfc2b4:D1 · «¿Es otro?» y sus pedidos en línea (integración
         'anoche lo pidió y hoy llegó: su cuenta nació hoy',
         async () => ({ guardadoId: await guardado({ status: 'LLEGO', llegoAt: new Date(), orderId: await cuenta() }) }),
       ],
+      [
+        'anoche lo pidió, hoy llegó y a su cuenta le quitaron la clienta',
+        async () => {
+          const orderId = await cuenta()
+          await prisma.order.update({ where: { id: orderId }, data: { customerId: null } })
+          return { guardadoId: await guardado({ status: 'LLEGO', llegoAt: new Date(), orderId }) }
+        },
+      ],
       ['ayer lo pagó en línea y hoy se le espera', async () => ({ orderId: await cuenta(AYER, pagado) })],
       ['ayer lo pagó en línea y hoy llegó', async () => ({ orderId: await cuenta(AYER, llegoHoy()) })],
       [
@@ -187,7 +195,7 @@ describe('hz:a5bfc2b4:D1 · «¿Es otro?» y sus pedidos en línea (integración
     expect(await quedan()).toBe(4)
   })
 
-  it('dos pedidos: dice los 2 y la hora del último; uno cancelado aparte no estorba', async () => {
+  it('dos pedidos: el texto dice los 2 y los datos el último, con el otro en «antes»; uno cancelado aparte no estorba', async () => {
     const [primero] = await gastar({ orderId: await cuenta() }, { cuando: hoyA(-1) })
     const cancelado = { orderId: await cuenta() }
     await gastar(cancelado)
@@ -195,9 +203,13 @@ describe('hz:a5bfc2b4:D1 · «¿Es otro?» y sus pedidos en línea (integración
     const [segundo] = await gastar({ guardadoId: await guardado() }, { cuando: new Date(hoyA(0).getTime() + 1) })
     const { texto, details } = await pregunta(canjear())
     expect(texto).toBe('Sus 2 pedidos en línea ya descontaron 2. Quedan 3.')
-    expect(details).toMatchObject({ quantity: -2, createdByName: 'Su pedido en línea', createdAt: segundo.createdAt.toISOString() })
+    expect(details).toMatchObject({
+      quantity: -1,
+      createdByName: 'Su pedido en línea',
+      createdAt: segundo.createdAt.toISOString(),
+      earlierQuantity: -1,
+    })
     expect(details.lastTransactionId).toBe([segundo.id, primero.id].join())
-    expect(details).not.toHaveProperty('earlierQuantity')
   })
 
   it('un pedido que pagaron dos paquetes es UNO, y se nombra lo que lo pagó', async () => {
@@ -207,6 +219,7 @@ describe('hz:a5bfc2b4:D1 · «¿Es otro?» y sus pedidos en línea (integración
     const { texto, details } = await pregunta(canjear())
     expect(texto).toBe('Su pedido en línea ya descontó 2 de Agua o Shake y Shake. Quedan 4 de Shake.')
     expect(details).toMatchObject({ quantity: -2, productName: 'Agua o Shake y Shake', otherPack: false })
+    expect(details).not.toHaveProperty('earlierQuantity')
   })
 
   it('en otro de sus paquetes: dice de cuál salió y que fue en otro', async () => {
@@ -230,32 +243,47 @@ describe('hz:a5bfc2b4:D1 · «¿Es otro?» y sus pedidos en línea (integración
     expect(details.lastTransactionId.split(',')).toHaveLength(2)
   })
 
-  it('con uno a mano: manda el de a mano y lo del pedido se suma a «antes»', async () => {
-    const aMano = await canjear()
-    await gastar({ orderId: await cuenta() })
-    const { texto, details } = await pregunta(canjear())
-    expect(texto).toBe(
-      `Lupita Caja ya descontó 1 de Shake a las ${hora(aMano.createdAt)} Su pedido en línea ya descontó 1 de Shake. Quedan 3.`,
-    )
-    expect(details).toMatchObject({
-      quantity: -1,
-      createdAt: aMano.createdAt.toISOString(),
-      createdByName: 'Lupita Caja',
-      earlierQuantity: -1,
+  describe('con uno a mano y un pedido: los datos empiezan por lo más reciente y el texto dice las dos cosas igual', () => {
+    const hace = (minutos: number) => new Date(Date.now() - minutos * 60_000)
+    /** Uno a mano y un pedido de 2, cada uno con su hora. */
+    async function aManoYPedido(aMano: Date, pedido: Date) {
+      const { id } = await canjear()
+      await prisma.creditTransaction.update({ where: { id }, data: { createdAt: aMano } })
+      await gastar({ orderId: await cuenta() }, { unidades: 2, cuando: pedido })
+      const { texto, details } = await pregunta(canjear())
+      expect(texto).toBe(`Lupita Caja ya descontó 1 de Shake a las ${hora(aMano)} Su pedido en línea ya descontó 2 de Shake. Quedan 2.`)
+      return details
+    }
+
+    it('a mano a las 10:00 y pedido a las 10:30: encabeza el pedido', async () => {
+      const [aMano, pedido] = [hace(60), hace(30)]
+      expect(await aManoYPedido(aMano, pedido)).toMatchObject({
+        quantity: -2,
+        createdAt: pedido.toISOString(),
+        createdByName: 'Su pedido en línea',
+        earlierQuantity: -1,
+      })
     })
 
-    // Con otro más a mano, «antes» son los dos: el primero de a mano y el del pedido.
-    await canjear(cincoShakes, details.lastTransactionId)
-    const conDos = await pregunta(canjear())
-    expect(conDos.texto).toContain('Antes ya se había descontado 1 más. Su pedido en línea ya descontó 1 de Shake. Quedan 2.')
-    expect(conDos.details).toMatchObject({ quantity: -1, earlierQuantity: -2 })
+    it('pedido a las 10:00 y a mano a las 10:30: encabeza lo de a mano; con otro más a mano, «antes» son los dos', async () => {
+      const [pedido, aMano] = [hace(60), hace(30)]
+      const details = await aManoYPedido(aMano, pedido)
+      expect(details).toMatchObject({ quantity: -1, createdAt: aMano.toISOString(), createdByName: 'Lupita Caja', earlierQuantity: -2 })
+
+      await canjear(cincoShakes, details.lastTransactionId)
+      const conDos = await pregunta(canjear())
+      expect(conDos.texto).toContain('Antes ya se había descontado 1 más. Su pedido en línea ya descontó 2 de Shake. Queda 1.')
+      expect(conDos.details).toMatchObject({ quantity: -1, createdByName: 'Lupita Caja', earlierQuantity: -3 })
+    })
   })
 
   it('a mano en éste y el pedido con otro: el texto dice de cuál quedan', async () => {
     await canjear()
     await gastar({ orderId: await cuenta() })
     const aguaOShake = await nuevo([agua, shake], 6)
-    await canjear(aguaOShake, (await pregunta(canjear(aguaOShake))).details.lastTransactionId)
+    const antes = (await pregunta(canjear(aguaOShake))).details
+    expect(antes).toMatchObject({ createdByName: 'Su pedido en línea', productName: 'Shake', earlierQuantity: -1 })
+    await canjear(aguaOShake, antes.lastTransactionId)
     const { texto, details } = await pregunta(canjear(aguaOShake))
     expect(texto).toMatch(
       /^Lupita Caja ya descontó 1 de Agua o Shake .* Su pedido en línea ya descontó 1 de Shake\. Quedan 5 de Agua o Shake\.$/,
