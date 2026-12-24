@@ -5466,14 +5466,14 @@ router.patch(
  *
  *       **Process:**
  *       1. Admin clicks "Generate Code" for a terminal in dashboard
- *       2. System generates secure 6-char code (e.g., A3F9K2)
- *       3. Code expires in 7 days
+ *       2. System returns the current code while it still works, or a new secure 6-char one (e.g., A3F9K2)
+ *       3. Code is good for at least 7 days
  *       4. Admin shares code with staff
  *       5. Staff enters code in Android app to activate terminal
  *
  *       **Security:**
  *       - Requires 'tpv:update' permission
- *       - Code expires after 7 days
+ *       - Codes expire (7 days; 30 for terminals bought online)
  *       - Single-use codes (cleared after activation)
  *       - Cannot generate code for already activated terminal
  *     security:
