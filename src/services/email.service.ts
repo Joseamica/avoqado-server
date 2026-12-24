@@ -216,6 +216,8 @@ interface ReceiptEmailData {
   paymentMethod?: string
   /** Nombre de la forma de pago cuando `paymentMethod` es `OTHER`. */
   paymentMethodName?: string
+  /** A cuántos meses sin intereses se cobró la tarjeta; ausente de contado. */
+  installments?: number
   paymentDate?: string
   // People
   processedBy?: string
@@ -829,7 +831,8 @@ class EmailService {
       return new Intl.NumberFormat('es-MX', { style: 'currency', currency }).format(amount)
     }
 
-    const formaDePago = metodoDePagoDelRecibo(data.paymentMethod, data.paymentMethodName)
+    const meses = data.installments ? ` · ${data.installments} meses sin intereses` : ''
+    const formaDePago = metodoDePagoDelRecibo(data.paymentMethod, data.paymentMethodName) + meses
 
     // Redondeo de efectivo: «Redondeo +$0.08» / «Redondeo −$0.42», sólo cuando hubo. La venta (el total) sigue exacta.
     const redondeo =

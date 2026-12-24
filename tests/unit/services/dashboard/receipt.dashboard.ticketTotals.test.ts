@@ -74,6 +74,18 @@ describe('generateAndStoreReceipt · ticketTotals', () => {
     })
   })
 
+  it('🔴 hz:4583764e:D3: congela a cuántos meses fue el cobro; uno de contado no lleva la llave', async () => {
+    preparar({ amount: 50, tipAmount: 0 }, { subtotal: 50, taxAmount: 0, total: 50 })
+    const pago = { ...(await prismaMock.payment.findUnique()), method: 'CREDIT_CARD' }
+    const congelado = () => prismaMock.digitalReceipt.create.mock.calls.at(-1)[0].data.dataSnapshot.payment
+    prismaMock.payment.findUnique.mockResolvedValue({ ...pago, processorData: { installments: 3 } })
+    await generateAndStoreReceipt('pay_1')
+    expect(congelado()).toMatchObject({ method: 'CREDIT_CARD', installments: 3 })
+    prismaMock.payment.findUnique.mockResolvedValue({ ...pago, processorData: { cardBrand: 'VISA' } })
+    await generateAndStoreReceipt('pay_1')
+    expect(congelado()).not.toHaveProperty('installments')
+  })
+
   it('el snapshot nuevo lleva los totales del cobro, del MISMO cobro y la MISMA orden que el resto (r2 R2-10)', async () => {
     preparar({ amount: 116, tipAmount: 10 }, { subtotal: 100, taxAmount: 16, total: 116 })
     await generateAndStoreReceipt('pay_1')
@@ -153,6 +165,17 @@ describe('sendReceiptByEmail · totales del correo', () => {
     recibo({ payment: pago, order: { total: 50 }, venue: { name: 'Un negocio' } })
     await sendReceiptByEmail('r1')
     expect(envio().paymentMethodName).toBeUndefined()
+  })
+
+  it('🔴 hz:4583764e:D3: el correo recibe el plazo que congeló el recibo; uno de contado, nada', async () => {
+    const pago = { amount: 50, tipAmount: 0, method: 'CREDIT_CARD' }
+    recibo({ payment: { ...pago, installments: 3 }, order: { total: 50 }, venue: { name: 'Un negocio' } })
+    await sendReceiptByEmail('r1')
+    expect(envio()).toMatchObject({ paymentMethod: 'CREDIT_CARD', installments: 3 })
+    ;(emailService.sendReceiptEmail as jest.Mock).mockClear()
+    recibo({ payment: pago, order: { total: 50 }, venue: { name: 'Un negocio' } })
+    await sendReceiptByEmail('r1')
+    expect(envio().installments).toBeUndefined()
   })
 
   it('recibo nuevo de una venta con IVA aparte y cargo: los renglones congelados', async () => {

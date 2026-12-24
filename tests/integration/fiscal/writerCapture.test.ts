@@ -615,7 +615,8 @@ describe('writer first: the capture waits and freezes the complete operation (mo
     expect(provider.createInvoice).toHaveBeenCalledWith(sentToPac(entrada, `${cfdi.idempotencyKey}#1`))
   })
 
-  it('a service charge (mobile) stays in the Order money and blocks the entry with its reason', async () => {
+  // hz:28d26371:D1 (founder, 23-dic): a service charge is invoiced at 16 % in its own concept; it used to block the entry.
+  it('a service charge (mobile) is invoiced in its own concept: the document is what was paid', async () => {
     const o = await nativeOrder(0)
     await applyServiceCharge(venueId, o.id, chargeId)
     await payRest(o.id)
@@ -629,18 +630,18 @@ describe('writer first: the capture waits and freezes the complete operation (mo
       remaining: 0,
       paymentStatus: 'PAID',
     })
-    expect((await issue(o.id)).status).toBe('VALIDATION_FAILED')
+    expect((await issue(o.id)).status).toBe('STAMPED')
     const { cfdi, document } = await frozen(o.id)
     expect(sorted(document)).toEqual(
       sorted({
-        status: 'VALIDATION_FAILED',
-        montos: BASE_MONTOS,
+        status: 'STAMPED',
+        montos: { subtotalCents: 14224, taxCents: 2276, totalCents: 16500 },
         paidCents: 16500,
         renglones: 2,
-        conceptos: [PLATO, REFRESCO],
+        conceptos: [PLATO, REFRESCO, ['Servicio', '90101500', 'E48', 1, 1500, 0, true]],
       }),
     )
-    expect(cfdi.lastError).toContain('cargo por servicio')
+    expect(cfdi.lastError).toBeNull()
   })
 })
 

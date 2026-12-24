@@ -63,6 +63,15 @@ export function tasaDelRenglon(it: Pick<RenglonParaIva, 'ivaTratamiento' | 'prod
 }
 
 /**
+ * La tasa de un cobro por servicio según las tasas de los productos cobrados. La comparten la factura, la póliza, la comisión «sin IVA» y
+ * el libro de la orden: 16 % siempre, aunque acompañe a productos al 0 %, exentos o no objeto, porque remunera el servicio de mesa y no el
+ * producto (LIVA art. 14 y 18; 23-dic, delegado por el founder: hz:28d26371:D1). `null` si hay productos al 8 %: ni el emisor ni la sucursal guardan si
+ * tienen el estímulo de la frontera, así que no se sabe cuál lleva el servicio (la factura se detiene).
+ */
+export const tasaDelCobroPorServicio = (tasasDeLosProductos: number[]): 0.16 | null =>
+  tasasDeLosProductos.every(t => t === 0 || t === 0.16) ? 0.16 : null
+
+/**
  * Mezcla monetaria de la cuenta para repartir un cobro (pólizas y comisión sin IVA).
  * `total` conserva extras, peso y precio aplicado; B2 aporta el neto propio y su reparto dirigido.
  * La tasa sigue al CFDI: sello > tratamiento del producto > IVA_16. Esto NO construye conceptos SAT.
@@ -139,16 +148,17 @@ export function grossByRateFromOrder(order: OrdenParaIva | null | undefined): { 
   // Importe libre: la cabecera conserva la venta aunque no existan renglones. Un cargo sin IVA no
   // puede absorber también esa venta; ésta mantiene el 16 % de los cobros libres anteriores.
   if (items.length === 0 && charges.length > 0) agregar(0.16, aCentavos(order?.total) - gravable - noGravable)
-  // El cargo gravable sigue la mezcla NETA de mercancía. Sin mercancía cobrada, la regla explícita es 16 %.
-  const cargo = repartirProporcional(
-    gravable,
-    mix.map(g => g.grossCents),
-  )
-  if (mix.length === 0) agregar(0.16, gravable)
-  else
+  // El cargo gravable lleva la tasa que declara la factura; si no se sabe (hay 8 %), sigue la mezcla NETA de mercancía.
+  if (tasaDelCobroPorServicio(mix.map(g => g.rate)) !== null) agregar(0.16, gravable)
+  else {
+    const cargo = repartirProporcional(
+      gravable,
+      mix.map(g => g.grossCents),
+    )
     mix.forEach((g, i) => {
       g.grossCents += cargo[i]
     })
+  }
   agregar(0, noGravable)
   return mix.sort((a, b) => a.rate - b.rate)
 }

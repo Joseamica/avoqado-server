@@ -12502,7 +12502,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -12644,7 +12644,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/serviceCharge.schema.ts": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "2a485c671c9724442cd8c7e6fbe9bc210bb678b9"
+        "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/basePlan.service.ts": [
@@ -12810,7 +12810,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/fifoBatch.service.ts": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/recibir-traslado",
@@ -12934,7 +12934,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/rawMaterialPresentation.service.ts": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/refund.dashboard.service.ts": [
@@ -13018,7 +13018,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/serviceCharge.dashboard.service.ts": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "2a485c671c9724442cd8c7e6fbe9bc210bb678b9"
+        "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/shift.dashboard.service.ts": [
@@ -13192,7 +13192,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/service-charge.mobile.service.ts": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "2a485c671c9724442cd8c7e6fbe9bc210bb678b9"
+        "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
@@ -13546,7 +13546,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-menu",
@@ -13706,7 +13706,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -14292,7 +14292,7 @@
     "avoqado-web-dashboard:src/locales/es/inventory.json": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -14550,7 +14550,7 @@
     "avoqado-web-dashboard:src/locales/es/serviceCharges.json": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "2a485c671c9724442cd8c7e6fbe9bc210bb678b9"
+        "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/settings.json": [
@@ -14568,7 +14568,7 @@
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "2a485c671c9724442cd8c7e6fbe9bc210bb678b9"
+        "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -14704,7 +14704,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/crear-receta",
@@ -15282,7 +15282,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/PurchaseOrderDetailPage.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -15330,7 +15330,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/PurchaseOrders/components/PurchaseOrderWizard.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -15352,7 +15352,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/RawMaterials.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/registrar-merma",
@@ -15400,7 +15400,7 @@
     "avoqado-web-dashboard:src/pages/Inventory/components/RawMaterialDialog.tsx": [
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -16032,7 +16032,7 @@
     "avoqado-web-dashboard:src/pages/Settings/ServiceCharges.tsx": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "2a485c671c9724442cd8c7e6fbe9bc210bb678b9"
+        "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/SettingsLayout.tsx": [
@@ -16050,7 +16050,7 @@
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "2a485c671c9724442cd8c7e6fbe9bc210bb678b9"
+        "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -16346,7 +16346,7 @@
       },
       {
         "pagina": "dashboard/inventario/agregar-ingrediente",
-        "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2"
+        "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12"
       },
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -16418,7 +16418,7 @@
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "2a485c671c9724442cd8c7e6fbe9bc210bb678b9"
+        "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
