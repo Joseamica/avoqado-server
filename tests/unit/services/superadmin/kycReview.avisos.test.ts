@@ -107,6 +107,14 @@ describe('aprobados', () => {
     expect(n).toMatchObject({ actionLabel: 'Ver mi pedido', actionUrl: '/venues/estetica-luna/devices/orders/ord_2' })
   })
 
+  it('si su pedido por SPEI venció: no le vende otra sin decirle qué hacer si ya transfirió', async () => {
+    db.terminalOrder.findFirst.mockImplementation(async ({ where }: any) => (where.paymentStatus === 'EXPIRED' ? { id: 'ord_3' } : null))
+    await approveKyc('v1', 'sa')
+    const [n] = alDueno()
+    expect(n.message).toMatch(/Si ya transferiste, no vuelvas a pagar: escríbenos a hola@avoqado\.io/)
+    expect(n).toMatchObject({ actionLabel: 'Ver mi pedido', actionUrl: '/venues/estetica-luna/devices/orders/ord_3' })
+  })
+
   it('si ya tiene terminal: no le vende otra', async () => {
     db.terminal.count.mockResolvedValue(1)
     await approveKyc('v1', 'sa')

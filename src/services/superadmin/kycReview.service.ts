@@ -867,6 +867,19 @@ export async function notifyVenueOwnerKycApproved(venueId: string, venueName: st
         actionLabel: 'Ir a mi panel',
       }
     }
+    const vencido = await prisma.terminalOrder.findFirst({
+      where: { venueId, paymentMethod: 'SPEI', paymentStatus: 'EXPIRED' },
+      select: { id: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    if (vencido) {
+      return {
+        ...base,
+        message: `${listo}\n\nTu pedido de terminal venció sin tu comprobante. Si ya transferiste, no vuelvas a pagar: escríbenos a hola@avoqado.io con tu comprobante. Si no, puedes hacer otro pedido cuando quieras.`,
+        actionUrl: `/venues/${venue.slug}/devices/orders/${vencido.id}`,
+        actionLabel: 'Ver mi pedido',
+      }
+    }
     return {
       ...base,
       message: `${listo}\n\nEl siguiente paso es tu terminal. Mientras te llega, nosotros terminamos de abrir tu cuenta de cobros.\n\n¿No sabes cuál te conviene? Escríbenos y te ayudamos.`,
