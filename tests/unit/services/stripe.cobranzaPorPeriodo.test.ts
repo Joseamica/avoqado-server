@@ -336,6 +336,13 @@ describe('4.º intento: como hoy, con la fecha de baja correcta', () => {
     expect(datos()).toMatchObject({ active: false, suspendedAt: expect.any(Date) })
   })
 
+  it('🔴 hz:126035cb:D25: el aviso del 4.º intento llega cuando ya la había cancelado → suspende sin correo', async () => {
+    mockSubRetrieve.mockResolvedValue({ id: 'sub_1', status: 'past_due', cancel_at_period_end: true, items: { data: [] } })
+    await handlePaymentFailure('sub_1', 4, INVOICE)
+    expect(datos()).toMatchObject({ active: false, suspendedAt: expect.any(Date) })
+    expect(emailService.sendSubscriptionSuspendedEmail).not.toHaveBeenCalled()
+  })
+
   it('REGRESIÓN: no suspende si Stripe ya está al corriente', async () => {
     mockSubRetrieve.mockResolvedValue({ id: 'sub_1', status: 'active', items: { data: [] } })
     await handlePaymentFailure('sub_1', 4, INVOICE)
@@ -492,6 +499,19 @@ describe('suspenderPorGraciaVencida — nadie usa el plan sin pagarlo, sin esper
       expect(correo.gracePeriodEndsAt).toEqual(new Date(w.data.suspendedAt.getTime() + 7 * DIA))
     },
   )
+
+  // hz:126035cb:D25: al cancelar debiendo ya se le dijo que no se intentaría cobrar y hasta cuándo conserva su plan.
+  it.each([
+    ['al terminar su periodo', { cancel_at_period_end: true, cancel_at: 1800748081 }],
+    ['en una fecha', { cancel_at_period_end: false, cancel_at: 1800748081 }],
+  ])('🔴 ya la había cancelado (termina %s) → suspende y lo registra, sin pedirle que pague', async (_caso, cancelada) => {
+    con(vencida())
+    mockSubRetrieve.mockResolvedValue({ id: 'sub_1', status: 'past_due', items: { data: [] }, ...cancelada })
+    await expect(suspenderPorGraciaVencida('vf1')).resolves.toBe(true)
+    expect(datos()).toEqual({ suspendedAt: expect.any(Date), active: false })
+    expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'PLAN_SUSPENDED_FOR_NONPAYMENT' }))
+    expect(emailService.sendSubscriptionSuspendedEmail).not.toHaveBeenCalled()
+  })
 
   it.each(['active', 'trialing', 'canceled', 'incomplete', 'paused'])('Stripe «%s» → no suspende', async status => {
     con(vencida())

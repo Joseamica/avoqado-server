@@ -454,6 +454,7 @@ export class SubscriptionCancellationJob {
           // cae en esta consulta. Preguntar una vez más cuesta una llamada y evita un daño que no
           // se deshace solo. (6ª auditoría de Codex, 19-sep.)
           let yaEstabaCancelada = false
+          let laCanceloElla = false
           if (venueFeature.stripeSubscriptionId) {
             const estadoVigente = await estadoDeLaSuscripcion(venueFeature.stripeSubscriptionId)
             if (estadoVigente === 'active' || estadoVigente === 'trialing') {
@@ -470,6 +471,9 @@ export class SubscriptionCancellationJob {
             // cuenta), no se cancela otra vez —contestaría 404 cada noche—: se relee para abrir el caso y limpiar la fila.
             yaEstabaCancelada = estadoVigente === 'canceled'
             const cancelada = await cancelarOReleer(venueFeature.stripeSubscriptionId, yaEstabaCancelada)
+            // hz:126035cb:D25: `canceled_at` conserva la hora en que la dueña la canceló; si la cancela este job, es la misma que `ended_at`
+            // (medido en Stripe de prueba). Un minuto de margen.
+            laCanceloElla = (cancelada?.ended_at ?? 0) - (cancelada?.canceled_at ?? Infinity) > 60
 
             logger.info(`✅ Stripe subscription canceled: ${venueFeature.stripeSubscriptionId}`, { yaEstabaCancelada })
 
@@ -611,9 +615,10 @@ export class SubscriptionCancellationJob {
             continue
           }
 
-          if (yaEstabaCancelada) {
-            // Ya estaba cancelada antes de esta pasada: el correo no sale atrasado (pudo cancelarse hace semanas).
-            logger.info('✅ Fila limpiada de una suscripción que Stripe ya tenía cancelada; sin correo', {
+          if (yaEstabaCancelada || laCanceloElla) {
+            // Ya estaba cancelada antes de esta pasada: el correo no sale atrasado (pudo cancelarse hace semanas). Y a quien la canceló no se
+            // le dice «cancelada… debido a problemas de pago»: su correo de cancelación ya le dio la fecha (hz:126035cb:D25).
+            logger.info('✅ Fila limpiada de una suscripción que ya estaba cancelada, por Stripe o por la dueña; sin correo', {
               venueFeatureId: venueFeature.id,
               venueId: venueFeature.venueId,
             })
