@@ -139,6 +139,8 @@ export interface SyncIntentInput {
   staffId?: string
   /** Epoch ms del reloj local al crear el intent (informativo, NUNCA ordena). */
   createdAtLocal?: number
+  /** Cuánto llevaba guardada en el aparato al mandarla, medido con su propio reloj. Sólo la manda la TPV al abrir una cuenta. */
+  edadMs?: number
   /** TPV: quién hizo la operación, firmado por este SERVIDOR (`firmarAutorTpv`). La resuelve el controller. */
   firmaDeAutor?: unknown
 }
@@ -1660,6 +1662,31 @@ async function assertPromotionsFeature(venueId: string): Promise<void> {
   }
 }
 
+/** Una cuenta que llegó en menos de esto desde que la abrieron nadie la ha cobrado sin red: la terminal espera su acuse hasta 10 s. */
+const RECIEN_ABIERTA_MS = 15_000
+
+/**
+ * hz:9a3fa1e1:D4: la TPV abre la barra por la cola también con red, y la cola no pone el cargo automático por comensales, porque puede traer
+ * algo ya cobrado sin él (Codex r6). Si acaba de abrirse, lo lleva como una mesa abierta con red (`openTable` del controller): sin tumbar
+ * la apertura si falla. Devuelve la versión con la que queda la cuenta.
+ */
+async function cargoDeUnaCuentaRecienAbierta(
+  venueId: string,
+  order: { id: string; version?: number | null },
+  edadMs: unknown,
+): Promise<number> {
+  const version = order.version ?? 1
+  if (typeof edadMs !== 'number' || !(edadMs >= 0 && edadMs < RECIEN_ABIERTA_MS)) return version
+  try {
+    const { syncAutomaticServiceCharges } = await import('./service-charge.mobile.service')
+    if (!(await syncAutomaticServiceCharges(venueId, order.id))) return version
+    return (await prisma.order.findUnique({ where: { id: order.id, venueId }, select: { version: true } }))?.version ?? version
+  } catch (error: any) {
+    logger.warn(`[SYNC] La cuenta ${order.id} quedó abierta sin revisar su cargo por grupo: ${error.message}`)
+    return version
+  }
+}
+
 /**
  * OPEN_TABLE — payload: { tableId, covers?, localOrderId, customerName?, visitaNueva?, cashDrawerSessionId? }
  * Reutiliza assignTable (misma función que la ruta online): reusa la orden
@@ -1810,13 +1837,14 @@ async function applyOpenTable(
         ]),
       )
   if (localOrderId) localRefMap.set(localOrderId, order.id)
+  const version = isNewOrder ? await cargoDeUnaCuentaRecienAbierta(venueId, order, intent.edadMs) : ((order as any).version ?? 1)
   return {
     id: intent.id,
     status: 'ACKED',
     result: {
       orderId: order.id,
       orderNumber: (order as any).orderNumber ?? null,
-      version: (order as any).version ?? 1,
+      version,
       isNewOrder,
       ...(localOrderId ? { localOrderId } : {}),
     },
