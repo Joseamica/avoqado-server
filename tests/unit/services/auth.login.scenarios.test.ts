@@ -309,6 +309,68 @@ describe('Login Scenarios', () => {
     })
   })
 
+  // hz:99e19f75:D15 — se registró sola, no terminó su alta y otro negocio la invitó: antes nunca se enteraba.
+  describe('Scenario 3b: OWNER with her own onboarding half done + pending invitation', () => {
+    const invitacion = {
+      id: 'inv-1',
+      token: 'token-abc',
+      role: StaffRole.WAITER,
+      venue: { id: 'venue-9', name: 'Otro negocio' },
+      organization: { id: 'org-9', name: 'Otra organización' },
+      expiresAt: new Date(Date.now() + 86_400_000),
+    }
+    const duenaAMedias = (venues: any[]) =>
+      createStaffWithVenues({
+        email: 'owner@test.com',
+        venues,
+        organizations: [
+          {
+            organizationId: 'org-1',
+            role: OrgRole.OWNER,
+            organization: { id: 'org-1', name: 'Test Org', email: 'owner@test.com', onboardingCompletedAt: null },
+          },
+        ],
+      })
+    const provisional = {
+      venueId: 'venue-1',
+      role: StaffRole.OWNER,
+      venue: { id: 'venue-1', name: 'Provisional', slug: 'provisional', status: 'ONBOARDING', organizationId: 'org-1' },
+    }
+
+    it.each([
+      ['sin sucursal todavía', []],
+      ['con la sucursal provisional de su alta', [provisional]],
+    ])('%s: la respuesta trae su invitación', async (_caso, venues) => {
+      ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(duenaAMedias(venues))
+      ;(mockPrisma.invitation.findMany as jest.Mock) = jest.fn().mockResolvedValue([invitacion])
+
+      const result = (await loginStaff({ email: 'owner@test.com', password: validPassword })) as any
+
+      expect(result.accessToken).toBe('mock-access-token')
+      expect(result.pendingInvitations).toEqual([
+        expect.objectContaining({ token: 'token-abc', venueName: 'Otro negocio', organizationName: 'Otra organización' }),
+      ])
+    })
+
+    it('la empleada de una sucursal que apenas se está dando de alta entra a su trabajo', async () => {
+      ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(duenaAMedias([{ ...provisional, role: StaffRole.WAITER }]))
+      ;(mockPrisma.invitation.findMany as jest.Mock) = jest.fn().mockResolvedValue([invitacion])
+
+      const result = (await loginStaff({ email: 'owner@test.com', password: validPassword })) as any
+
+      expect(result.pendingInvitations).toBeUndefined()
+    })
+
+    it('al entrar para el soporte por WhatsApp no la desvía a su invitación', async () => {
+      ;(mockPrisma.staff.findUnique as jest.Mock) = jest.fn().mockResolvedValue(duenaAMedias([provisional]))
+      ;(mockPrisma.invitation.findMany as jest.Mock) = jest.fn().mockResolvedValue([invitacion])
+
+      const result = (await loginStaff({ email: 'owner@test.com', password: validPassword, purpose: 'support-whatsapp' })) as any
+
+      expect(result.pendingInvitations).toBeUndefined()
+    })
+  })
+
   // ============================================
   // SCENARIO 4: OWNER without venues + onboarding complete (checks invitations)
   // ============================================

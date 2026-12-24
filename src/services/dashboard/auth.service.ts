@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import { AuthenticationError, ForbiddenError, BadRequestError } from '../../errors/AppError'
 import { LoginDto, RequestPasswordResetDto, ResetPasswordDto } from '../../schemas/dashboard/auth.schema'
-import { StaffRole, InvitationStatus, AuthMethod } from '@prisma/client'
+import { StaffRole, AuthMethod } from '@prisma/client'
 import * as jwtService from '../../jwt.service'
 import { SELECT_FILA_DE_ROL, efectivosDeFilaParaLaSesionDelPanel } from '../../lib/permisosDelRol'
 import { resolveStaffVenuePermissions } from '../../lib/resolveEffectivePermissions'
@@ -11,6 +11,7 @@ import logger from '@/config/logger'
 import { esDuenoDeLaOrganizacion, getPrimaryOrganizationId } from '../staffOrganization.service'
 import { OPERATIONAL_VENUE_STATUSES, ROLES_THAT_OPEN_A_SUSPENDED_VENUE, SUSPENDED_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { logAction } from './activity-log.service'
+import { invitacionesDeQuienNoTieneNegocio } from '../invitacionesPendientes'
 import { getRoleDisplayNames, DEFAULT_ROLE_DISPLAY_NAMES } from './venueRoleConfig.dashboard.service'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { issueGrant } from '@/services/auth/refreshGrant.service'
@@ -338,6 +339,10 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     selectedVenue = venueAccess
   }
 
+  // Va en cualquiera de las tres salidas de abajo (hz:99e19f75:D15).
+  const pendingInvitations = loginData.purpose === 'support-whatsapp' ? [] : await invitacionesDeQuienNoTieneNegocio(staff)
+  const conInvitaciones = pendingInvitations.length > 0 ? { pendingInvitations } : {}
+
   // 3.5. World-Class Pattern (Stripe/Shopify): Allow OWNER login without venues if onboarding incomplete
   // This prevents chicken-and-egg problem: User needs to login to complete onboarding, but onboarding creates first venue
   if (!selectedVenue) {
@@ -380,34 +385,15 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
           role: StaffRole.OWNER, // CRITICAL: Include role so frontend can detect OWNER status
           venues: [], // Empty venues array (user needs to complete onboarding)
         },
+        ...conInvitaciones,
       }
     }
 
-    // 3.6. Enterprise Pattern: Check for pending invitations before blocking
-    // This allows users with no active venues but pending invitations to login
-    // and be redirected to accept their invitations
-    const pendingInvitations = await prisma.invitation.findMany({
-      where: {
-        email: staff.email.toLowerCase(),
-        status: InvitationStatus.PENDING,
-        expiresAt: { gt: new Date() },
-      },
-      select: {
-        id: true,
-        token: true,
-        role: true,
-        venue: { select: { id: true, name: true } },
-        organization: { select: { id: true, name: true } },
-        expiresAt: true,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 10, // Limit to 10 most recent
-    })
-
+    // 3.6. Enterprise Pattern: users with no active venues but pending invitations can login and are redirected to accept them
     if (pendingInvitations.length > 0) {
       // User has pending invitations - allow login with limited access
       // Frontend will redirect to invitation acceptance flow
-      const orgId = staff.organizations[0]?.organizationId ?? pendingInvitations[0].organization.id
+      const orgId = staff.organizations[0]?.organizationId ?? pendingInvitations[0].organizationId
       const accessToken = jwtService.generateAccessToken(staff.id, orgId, 'pending-invitation', StaffRole.VIEWER)
       const refreshToken = jwtService.generateRefreshToken(staff.id, orgId)
 
@@ -443,17 +429,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
           role: StaffRole.VIEWER,
           venues: [],
         },
-        // NEW: Include pending invitations for frontend to handle
-        pendingInvitations: pendingInvitations.map(inv => ({
-          id: inv.id,
-          token: inv.token,
-          role: inv.role,
-          venueName: inv.venue?.name ?? null,
-          venueId: inv.venue?.id ?? null,
-          organizationName: inv.organization.name,
-          organizationId: inv.organization.id,
-          expiresAt: inv.expiresAt.toISOString(),
-        })),
+        pendingInvitations,
       }
     }
 
@@ -588,6 +564,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
     accessToken,
     refreshToken,
     staff: sanitizedStaff,
+    ...conInvitaciones,
   }
 }
 

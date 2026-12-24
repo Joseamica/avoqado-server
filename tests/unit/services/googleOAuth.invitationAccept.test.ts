@@ -381,6 +381,46 @@ describe('loginWithGoogle — invitation acceptance parity with the password pat
     })
   })
 
+  // hz:99e19f75:D15: se registró sola, no terminó su alta y otro negocio la invitó.
+  describe('quien no tiene una sucursal abierta se entera de su invitación', () => {
+    const viva = {
+      id: 'inv-9',
+      token: 'token-9',
+      role: StaffRole.WAITER,
+      venue: { id: 'venue-9', name: 'Otro negocio' },
+      organization: { id: 'org-9', name: 'Otra organización' },
+      expiresAt: new Date(Date.now() + 86_400_000),
+    }
+    const conSuAltaAMedias = (venueIds: string[], role: StaffRole = StaffRole.OWNER) => {
+      const staff: any = buildStaffAfterCreate(venueIds, role)
+      staff.organizations[0].organization = { ...ORG_VENUE.organization, email: staff.email, onboardingCompletedAt: null }
+      staff.venues.forEach((sv: any) => (sv.venue.status = 'ONBOARDING'))
+      return staff
+    }
+
+    it.each([
+      ['sin sucursal todavía', []],
+      ['con la sucursal provisional de su alta', ['provisional']],
+    ])('dueña con su alta a medias, %s', async (_caso, venueIds) => {
+      state.existingStaff = conSuAltaAMedias(venueIds)
+      state.pendingInvitations = [viva]
+
+      const result = await loginWithGoogle('id-token', false)
+
+      expect(result.pendingInvitations).toEqual([expect.objectContaining({ token: 'token-9', venueName: 'Otro negocio' })])
+    })
+
+    it.each([
+      ['ya tiene una sucursal abierta', () => buildStaffAfterCreate(['venue-1'], StaffRole.OWNER)],
+      ['es empleada de una sucursal que apenas se está dando de alta', () => conSuAltaAMedias(['venue-1'], StaffRole.WAITER)],
+    ])('no la desvía si %s', async (_caso, staff) => {
+      state.existingStaff = staff()
+      state.pendingInvitations = [viva]
+
+      expect((await loginWithGoogle('id-token', false)).pendingInvitations).toBeUndefined()
+    })
+  })
+
   describe('audit trail', () => {
     it('stamps acceptedById on the invitation', async () => {
       await loginWithGoogle('id-token', false)

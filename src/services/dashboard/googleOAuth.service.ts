@@ -7,6 +7,7 @@ import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { StaffRole, OrgRole, InvitationStatus, AuthMethod, Prisma } from '@prisma/client'
 import { esCuentaProvisional } from '../cuentaProvisional'
+import { invitacionesDeQuienNoTieneNegocio } from '../invitacionesPendientes'
 import { acceptInvitation, exigirQueQuienInvitaSigaSiendoSuperadmin, retenerSucursales } from '../invitation.service'
 import * as jwtService from '../../jwt.service'
 import logger from '@/config/logger'
@@ -558,6 +559,10 @@ export async function loginWithGoogle(
     })
   }
 
+  // Va en cualquiera de las tres salidas de abajo, igual que la entrada con contraseña (hz:99e19f75:D15).
+  const pendingInvitations = purpose === 'support-whatsapp' && !signup ? [] : await invitacionesDeQuienNoTieneNegocio(staff)
+  const conInvitaciones = pendingInvitations.length > 0 ? { pendingInvitations } : {}
+
   // World-Class Pattern (Stripe/Shopify): Allow OWNER login without venues if onboarding incomplete
   // This prevents chicken-and-egg problem: User needs to login to complete onboarding, but onboarding creates first venue
   if (staff.venues.length === 0) {
@@ -590,34 +595,15 @@ export async function loginWithGoogle(
         },
         isNewUser,
         businessCreated,
+        ...conInvitaciones,
       }
     }
 
-    // Enterprise Pattern: Check for pending invitations before blocking
-    // This allows users with no active venues but pending invitations to login
-    // and be redirected to accept their invitations (same as email/password login)
-    const pendingInvitations = await prisma.invitation.findMany({
-      where: {
-        email: staff.email.toLowerCase(),
-        status: InvitationStatus.PENDING,
-        expiresAt: { gt: new Date() },
-      },
-      select: {
-        id: true,
-        token: true,
-        role: true,
-        venue: { select: { id: true, name: true } },
-        organization: { select: { id: true, name: true } },
-        expiresAt: true,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 10,
-    })
-
+    // Enterprise Pattern: users with no active venues but pending invitations can login and are redirected to accept them
     if (pendingInvitations.length > 0) {
       // User has pending invitations - allow login with limited access
       // Frontend will redirect to invitation acceptance flow
-      const orgId = staff.organizations[0]?.organizationId ?? pendingInvitations[0].organization.id
+      const orgId = staff.organizations[0]?.organizationId ?? pendingInvitations[0].organizationId
       const accessToken = jwtService.generateAccessToken(staff.id, orgId, 'pending-invitation', StaffRole.VIEWER)
       const refreshToken = jwtService.generateRefreshToken(staff.id, orgId)
 
@@ -642,17 +628,7 @@ export async function loginWithGoogle(
         },
         isNewUser,
         businessCreated,
-        // Include pending invitations for frontend to handle
-        pendingInvitations: pendingInvitations.map(inv => ({
-          id: inv.id,
-          token: inv.token,
-          role: inv.role,
-          venueName: inv.venue?.name ?? null,
-          venueId: inv.venue?.id ?? null,
-          organizationName: inv.organization.name,
-          organizationId: inv.organization.id,
-          expiresAt: inv.expiresAt.toISOString(),
-        })),
+        pendingInvitations,
       }
     }
 
@@ -732,6 +708,7 @@ export async function loginWithGoogle(
     staff: sanitizedStaff,
     isNewUser,
     businessCreated,
+    ...conInvitaciones,
   }
 }
 
