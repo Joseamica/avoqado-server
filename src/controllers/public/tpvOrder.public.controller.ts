@@ -226,7 +226,9 @@ export async function assignSerialsCheckHandler(req: Request, res: Response) {
     if (order.fulfillmentStatus !== 'AWAITING_SERIALS') {
       res.status(409).json({
         success: false,
-        error: `Order is no longer in AWAITING_SERIALS state (current: ${order.fulfillmentStatus})`,
+        error: order.serialsAssignedAt
+          ? `El pedido ${order.orderNumber} ya tiene sus números de serie.`
+          : `El pedido ${order.orderNumber} todavía no espera números de serie.`,
       })
       return
     }

@@ -12,7 +12,7 @@ jest.mock('@/services/email.service', () => ({ __esModule: true, default: { send
 
 import type { Request, Response } from 'express'
 import prisma from '@/utils/prismaClient'
-import { assignSerialsPublicHandler } from '@/controllers/public/tpvOrder.public.controller'
+import { assignSerialsCheckHandler, assignSerialsPublicHandler } from '@/controllers/public/tpvOrder.public.controller'
 import { signSerialAssignmentToken } from '@/services/dashboard/terminalOrder/token.service'
 import { crearFixtureDeDepositos, type FixtureDeDepositos } from '../depositos/depositos.fixture'
 
@@ -42,14 +42,24 @@ async function pedidoPorAsignar() {
   await prisma.terminalOrder.update({ where: { id: pedido.id }, data: { serialAssignmentToken: token } })
   const { id: orderItemId } = await prisma.terminalOrderItem.findFirstOrThrow({ where: { orderId: pedido.id } })
 
-  /** Un toque del botón de la liga: siempre la misma liga, como la pestaña que se quedó abierta. */
-  const tocar = async (units: { name: string; serial: string }[]) => {
+  const respuesta = () => {
     const res = {
       statusCode: 200,
       body: undefined as any,
       status: (c: number) => ((res.statusCode = c), res),
       json: (b: unknown) => (res.body = b),
     }
+    return res
+  }
+  /** Recargar la liga. */
+  const abrir = async () => {
+    const res = respuesta()
+    await assignSerialsCheckHandler({ params: { id: pedido.id }, query: { token } } as unknown as Request, res as unknown as Response)
+    return { status: res.statusCode, body: res.body }
+  }
+  /** Un toque del botón de la liga: siempre la misma liga, como la pestaña que se quedó abierta. */
+  const tocar = async (units: { name: string; serial: string }[]) => {
+    const res = respuesta()
     const req = { params: { id: pedido.id }, query: { token }, body: { items: [{ orderItemId, units }] } }
     await assignSerialsPublicHandler(req as unknown as Request, res as unknown as Response, err => {
       throw err
@@ -63,7 +73,7 @@ async function pedidoPorAsignar() {
     }),
     terminales: await prisma.terminal.findMany({ where: { terminalOrderId: pedido.id }, orderBy: { serialNumber: 'asc' } }),
   })
-  return { ...pedido, tocar, foto }
+  return { ...pedido, abrir, tocar, foto }
 }
 
 const series = (n: string) => [
@@ -105,4 +115,14 @@ it('dos toques a la vez: nunca quedan terminales de más ni dos correos, y el si
   expect((await p.foto()).terminales).toHaveLength(2)
   expect(mockCorreo).toHaveBeenCalledTimes(1)
   expect((await p.tocar(series('A'))).status).toBe(200)
+})
+
+it('quien recarga la liga en vez de tocar otra vez lee que el pedido ya tiene sus series', async () => {
+  const p = await pedidoPorAsignar()
+  expect((await p.abrir()).status).toBe(200)
+  await p.tocar(series('A'))
+  expect(await p.abrir()).toEqual({
+    status: 409,
+    body: { success: false, error: `El pedido ${p.orderNumber} ya tiene sus números de serie.` },
+  })
 })
