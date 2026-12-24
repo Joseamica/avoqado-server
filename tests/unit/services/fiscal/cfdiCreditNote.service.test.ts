@@ -656,7 +656,7 @@ describe('hz:28d26371:D4: la nota relee el descuento con fracción de centavo de
     return makeLoaded({
       refund: { ...makeLoaded().refund, salesRefundCents: 7225 },
       original: {
-        ...makeOriginal({ protocoloIva: 1, entrada: entradaCon(bueno), ...montos }),
+        ...makeOriginal({ protocoloIva: 1, entrada: entradaCon(bueno), ...montos })!,
         entrada,
         entradaHuella: huellaDeEntrada(entrada as any),
       },
