@@ -8801,6 +8801,16 @@
         "sourceRef": "8f540228321648fb2d945cd76e86d5efa4c53fee"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/fiscal/cobradoDeLaOrden.ts": [
+      {
+        "pagina": "android/reembolsos/reembolsar-venta",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      },
+      {
+        "pagina": "windows/reembolsos/reembolsar-venta",
+        "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/giftCards/giftCardCancel.service.ts": [
       {
         "pagina": "android/tarjetas-de-regalo/cancelar-venta-de-tarjetas-de-regalo",
@@ -13099,6 +13109,12 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/fiscal/cobradoDeLaOrden.ts": [
+      {
+        "pagina": "dashboard/reembolsos/reembolsar-un-pago",
+        "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/fiscal/formaDePagoComprobada.service.ts": [

@@ -435,6 +435,11 @@
       "ruta": "Problema (hz:433063d4:D18): sin orders:read, la hoja de reembolso no trae «Ir a la venta»",
       "archivo": "src/pages/Payment/PaymentDrawerContent.tsx",
       "linea": 621
+    },
+    {
+      "ruta": "Problema: el importe del producto ya trae su parte del cobro por servicio en %; el de monto fijo no es de ningún producto",
+      "archivo": "avoqado-server/src/services/fiscal/cobradoDeLaOrden.ts",
+      "linea": 130
     }
   ],
   "aparato": {
