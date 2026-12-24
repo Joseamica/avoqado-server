@@ -715,6 +715,7 @@ async function terminarCierre(venueId: string, purchaseId: string, step: string,
       const contratos = await prisma.hybridContract.findMany({
         where: { purchaseId, venueId },
         ...DE_LA_COMPRA,
+        take: DE_LA_COMPRA.take,
         select: { ...DE_LA_COMPRA.select, revision: true, stripeSubscriptionId: true, featureCodes: true },
       })
       const vivas = funcionesVivas(contratos)
