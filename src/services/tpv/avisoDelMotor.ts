@@ -94,8 +94,10 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
 
 /** Todo motivo termina con lo que sigue. */
 const LO_QUE_SIGUE = '; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.'
-/** Sin pago, el aprobado no deja volver a cobrar su cuenta (D-5). «Explicado» no la suelta. */
-const SIGUE_APARTADA = ' Si fue de la tablet, su cuenta sigue apartada hasta que se registre o cierres esto como «Devuelto».'
+/** Sin pago, el aprobado no deja volver a cobrar su cuenta (D-5) y «Explicado» no la suelta. Pero si la terminal dijo antes que no se cobró, ya
+ *  se podía cobrar otra vez. */
+const SU_CUENTA =
+  ' Si fue de la tablet y su cuenta sigue apartada, se suelta al registrarse o al cerrar esto como «Devuelto». Si la terminal ya había dicho que no se cobró, está libre: revisa que no se haya cobrado otra vez.'
 /** El pago de su folio está por otro importe: los dos, el de Blumon tal como vino. */
 const porOtroImporte = (deBlumon: unknown, registrado: Prisma.Decimal) =>
   `Blumon cobró $${deBlumon ?? '?'} y en Avoqado quedó registrado por $${registrado.toFixed(2)}`
@@ -416,7 +418,7 @@ export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
     key: llaveDeBlumonHuerfano(a.id),
     venueId: a.reporteVenueId ?? (a.cancelado ? a.pagoVenueId : null),
     amount: a.codigo === '10' ? null : montoDelAviso(p.amount),
-    expectedState: { motivo: motivo + LO_QUE_SIGUE + (a.pagos === 0 ? SIGUE_APARTADA : '') },
+    expectedState: { motivo: motivo + LO_QUE_SIGUE + (a.pagos === 0 ? SU_CUENTA : '') },
     observedState: {
       eventLogId: a.id,
       recibido: a.createdAt.toISOString(),

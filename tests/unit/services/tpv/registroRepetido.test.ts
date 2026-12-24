@@ -74,7 +74,7 @@ describe('S3 · plan de consolidación de un registro repetido', () => {
 })
 
 describe('hz:4583764e:D3 · a cuántos meses fue: el aviso del banco no lo sabe, lo dice la terminal cuando vuelve', () => {
-  it('se rellena; de contado o con un plazo ilegible no lleva la llave', () => {
+  it('se rellena; de contado no lleva la llave', () => {
     expect(planDeConsolidacion(existente, { amount: 10000, installments: 3 }, 'o1').relleno.processorData).toMatchObject({
       installments: 3,
     })
