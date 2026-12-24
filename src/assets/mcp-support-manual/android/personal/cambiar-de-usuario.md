@@ -6,7 +6,7 @@ category: personal
 task: cambiar-de-usuario
 requiredPermissions: []
 sourceRepo: avoqado-android
-sourceRef: 8bc878ca21bd603aff606d275e03f575263a1ac5
+sourceRef: 589f6ccea8790ac555b3de97aef2d1d25997ec0b
 keywords:
   - cambiar usuario
   - cambiar de cajero
@@ -40,6 +40,7 @@ Lo que se ve y se puede hacer en el aparato depende de quién entró. Cambiar de
 - Si aparece «PIN incorrecto», vuelve a teclearlo.
 - Desde la versión 2.25.81, si tecleas tu propio PIN (eres la misma persona que ya estaba) con una venta a medias en pantalla, la venta no se borra: se queda con el vendedor que ya tenía. La siguiente venta ya sale a nombre de quien entró. En una versión anterior la venta sí se borra: cóbrala o toca *Guardar carrito* antes de cambiar de usuario, y actualiza la app.
 - Desde la versión 2.25.82, si entra OTRA persona con su PIN y había una venta a medias en *Cobrar*, la venta no se pierde: queda en *Carritos guardados* y sale «La venta de $X que estaba en «Cobrar» quedó en «Carritos guardados».». Para seguirla, en *Cobrar* abre *Atajos* › *Carritos guardados* y toca *Restaurar*.
+- Desde la versión 2.25.87, si tecleas tu propio PIN y justo te cambiaron los permisos o le cambiaron el plan al negocio, la venta a medias tampoco se pierde: sale ese mismo aviso y queda en *Carritos guardados*. Toca *Restaurar* para seguirla. En una versión anterior, en ese caso la venta sí se borra: actualiza la app.
 - Si al tocar *Cambiar usuario* sale «Venta a medias · Esta venta ya tiene un cobro parcial: cobra primero su saldo pendiente…», la venta ya tiene una parte cobrada: cobra el saldo pendiente en *Cobrar* y luego cambia de usuario.
 - Si aparece «Demasiados intentos. Espera unos minutos o inicia sesión con tu contraseña.», espera o entra con correo y contraseña.
 - Si aparece «Esta sesión ya se cerró (por ejemplo, desde el panel). Vuelve a iniciar sesión.», el aparato se cerró desde el panel o en otro lado: entra con tu correo y tu contraseña.
