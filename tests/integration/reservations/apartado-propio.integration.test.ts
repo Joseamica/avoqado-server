@@ -6,7 +6,8 @@ import request from 'supertest'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
 
-jest.mock('@/services/email.service', () => ({ __esModule: true, default: new Proxy({}, { get: () => jest.fn(async () => true) }) }))
+const mockCorreo = jest.fn(async () => true)
+jest.mock('@/services/email.service', () => ({ __esModule: true, default: new Proxy({}, { get: () => mockCorreo }) }))
 jest.mock(
   '@/services/whatsapp.service',
   () => new Proxy({ __esModule: true }, { get: (o: any, k) => o[k] ?? jest.fn(async () => undefined) }),
@@ -31,13 +32,17 @@ const hora = (h: number, min = 0) => {
   d.setUTCHours(h, min, 0, 0)
   return { startsAt: d.toISOString(), endsAt: new Date(d.getTime() + 3_600_000).toISOString() }
 }
+// Cada petición, otro visitante: el tope público (5 reservas por minuto) es por IP real.
+const visitante = () => `10.80.${Math.floor(++n / 250)}.${n % 250}`
 const apartar = (body: object) =>
   request(app)
     .post(`/api/v1/public/venues/${slug}/reservations/hold`)
+    .set('cf-connecting-ip', visitante())
     .send({ productIds: [productId], partySize: 1, ...body })
 const reservar = (body: object) =>
   request(app)
     .post(`/api/v1/public/venues/${slug}/reservations`)
+    .set('cf-connecting-ip', visitante())
     .send({
       guestName: 'Ana',
       guestPhone: '5500000000',
@@ -162,5 +167,99 @@ describe('reservar sin saber si el apartado quedó', () => {
 
   it('el apartado confirmado conserva su regla: si ya no existe, 409', async () => {
     expect((await reservar({ ...hora(15), holdId: miId() })).status).toBe(409)
+  })
+})
+
+// Auditoría r1 #2, #3 y #5: la cita guarda el número de su apartado. El mismo envío repetido recibe la MISMA cita, y un apartado que
+// llega cuando su cita ya existe no se guarda.
+describe('la respuesta de la reserva también se pierde', () => {
+  const conLugares = (n: number) => prisma.reservationSettings.update({ where: { venueId }, data: { pacingMaxPerSlot: n } })
+  const citas = () => prisma.reservation.count({ where: { venueId } })
+  beforeEach(() => mockCorreo.mockClear())
+  afterEach(() => conLugares(1))
+
+  it.each([
+    ['sin confirmar', 'holdIdSinConfirmar', 1],
+    ['sin confirmar', 'holdIdSinConfirmar', 2],
+    ['confirmado', 'holdId', 1],
+    ['confirmado', 'holdId', 2],
+  ])('vuelve a tocar con su apartado %s (%s, %i lugares): recibe la misma cita, un solo aviso', async (_c, campo, lugares) => {
+    await conLugares(lugares as number)
+    const numero = miId()
+    await apartar({ ...hora(15), holdId: numero })
+    const primera = await reservar({ ...hora(15), [campo as string]: numero })
+    expect(primera.status).toBe(201)
+    const avisos = mockCorreo.mock.calls.length
+    const segunda = await reservar({ ...hora(15), [campo as string]: numero })
+    expect([segunda.status, segunda.body]).toEqual([201, primera.body])
+    expect(await citas()).toBe(1)
+    expect(mockCorreo.mock.calls.length).toBe(avisos)
+  })
+
+  it('debe el anticipo en el local (negocio sin cobro en línea): la misma respuesta, con lo que debe', async () => {
+    await prisma.reservationSettings.update({ where: { venueId }, data: { depositMode: 'deposit', depositFixedAmount: 50 } })
+    const numero = miId()
+    const primera = await reservar({ ...hora(15), cobroPorServicio: true, holdIdSinConfirmar: numero })
+    expect([primera.status, primera.body.owesAtVenue]).toEqual([201, true])
+    const segunda = await reservar({ ...hora(15), cobroPorServicio: true, holdIdSinConfirmar: numero })
+    await prisma.reservationSettings.update({ where: { venueId }, data: { depositMode: 'none', depositFixedAmount: null } })
+    expect([segunda.status, segunda.body]).toEqual([201, primera.body])
+  })
+
+  it('los dos envíos a la vez, con y sin apartado guardado: una cita para los dos', async () => {
+    await conLugares(3)
+    for (const [h, guardado] of [
+      [15, true],
+      [18, false],
+    ] as const) {
+      const numero = miId()
+      if (guardado) await apartar({ ...hora(h), holdId: numero })
+      const pedido = { ...hora(h), holdIdSinConfirmar: numero }
+      const dos = await Promise.all([reservar(pedido), reservar(pedido)])
+      expect(dos.map(r => r.status)).toEqual([201, 201])
+      expect(dos[0].body.confirmationCode).toBe(dos[1].body.confirmationCode)
+    }
+    expect(await citas()).toBe(2)
+    expect(await prisma.slotHold.count({ where: { venueId } })).toBe(0)
+  })
+
+  it('el apartado y su reserva a la vez, en cualquier orden: una cita y ningún apartado suelto', async () => {
+    await conLugares(3)
+    for (let i = 0; i < 6; i++) {
+      const numero = miId()
+      const [, cita] = await Promise.all([
+        apartar({ ...hora(9 + i), holdId: numero }),
+        reservar({ ...hora(9 + i), holdIdSinConfirmar: numero }),
+      ])
+      expect(cita.status).toBe(201)
+    }
+    expect(await citas()).toBe(6)
+    expect(await prisma.slotHold.count({ where: { venueId } })).toBe(0)
+  })
+
+  it('el apartado llega cuando su cita ya quedó: no ocupa otro lugar', async () => {
+    await conLugares(2)
+    const numero = miId()
+    expect((await reservar({ ...hora(15), holdIdSinConfirmar: numero })).status).toBe(201)
+    expect((await apartar({ ...hora(15), holdId: numero })).status).toBe(409)
+    expect(await prisma.slotHold.count({ where: { venueId } })).toBe(0)
+  })
+
+  it('el mismo número para otra hora, o con la cita ya cancelada: 409 y ninguna cita nueva', async () => {
+    await conLugares(3)
+    const numero = miId()
+    await reservar({ ...hora(15), holdIdSinConfirmar: numero })
+    const otra = await reservar({ ...hora(18), holdIdSinConfirmar: numero })
+    expect([otra.status, otra.body.cancelSecret]).toEqual([409, undefined])
+    await prisma.reservation.updateMany({ where: { venueId }, data: { status: 'CANCELLED' } })
+    expect((await reservar({ ...hora(15), holdIdSinConfirmar: numero })).status).toBe(409)
+    expect(await citas()).toBe(1)
+  })
+
+  it('sin número (página o integración de antes), dos envíos siguen siendo dos citas', async () => {
+    await conLugares(2)
+    expect((await reservar(hora(15))).status).toBe(201)
+    expect((await reservar(hora(15))).status).toBe(201)
+    expect(await citas()).toBe(2)
   })
 })

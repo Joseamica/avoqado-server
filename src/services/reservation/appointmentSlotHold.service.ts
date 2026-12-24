@@ -100,6 +100,9 @@ export interface MintRescheduleAppointmentHoldInput {
 
 const MENSAJE_APARTADO_INVALIDO = 'Tu reserva temporal ya no es válida. Selecciona el horario de nuevo.'
 
+/** hz:a71fa74a:D7: la llave con la que una cita de la página guarda el número de su apartado (`Reservation.idempotencyKey`). */
+export const llaveDelApartado = (venueId: string, numero: string) => `apartado:${venueId}:${numero}`
+
 /** El 409 de hoy de un apartado que ya no sirve; hz:ea4f509b:D7 lo usa también la apertura de la cita por pagar. */
 export function invalidHold(): ConflictError {
   return new ConflictError(MENSAJE_APARTADO_INVALIDO)
@@ -265,6 +268,13 @@ export async function mintNormalAppointmentHold(input: MintNormalAppointmentHold
       const checkedAt = new Date()
       if (!settings.publicBooking.enabled) {
         throw new BadRequestError('Las reservaciones en linea no estan habilitadas')
+      }
+      // hz:a71fa74a:D7: su cita ya quedó y el apartado llegó después: guardarlo ocuparía otro lugar por nadie.
+      if (
+        input.id &&
+        (await tx.reservation.findUnique({ where: { idempotencyKey: llaveDelApartado(input.venueId, input.id) }, select: { id: true } }))
+      ) {
+        throw invalidHold()
       }
       // hz:a71fa74a:D7: el mismo pedido otra vez (el navegador lo reenvió) recibe el apartado que ya tiene, no un choque consigo mismo.
       if (input.id) {
