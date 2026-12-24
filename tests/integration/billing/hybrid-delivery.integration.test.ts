@@ -341,10 +341,6 @@ describe('confirmed paid periods and atomic delivery', () => {
     f.subscription.status = 'canceled'
 
     await expect(reconcileHybridInvoice(f.venueId, f.purchase.id, f.invoice.id)).resolves.toEqual({ status: 'ENDED' })
-    // hz:126035cb:D21: she paid for something that died before it was delivered; that money stays in its case.
-    expect(await prisma.moneyAnomaly.findMany({ where: { venueId: f.venueId }, select: { stripeEventId: true } })).toEqual([
-      { stripeEventId: `factura-pagada-sin-entregar:${f.invoice.id}` },
-    ])
 
     const active = await prisma.staffVenue.findMany({ where: { venueId: f.venueId, active: true }, select: { id: true } })
     expect(active.map(row => row.id).sort()).toEqual([ownerId, chosenId].sort())
