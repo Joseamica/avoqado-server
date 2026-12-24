@@ -1,7 +1,7 @@
 {
   "pagina": "android/reservas/inscribir-a-una-clase",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2",
+  "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956",
   "version": "2.25.87 + hz:99e19f75:D3 en el SERVIDOR (sin publicar)",
   "pasos": [
     {
@@ -116,17 +116,22 @@
     {
       "ruta": "Su paquete: «No tiene un paquete vigente para esta clase.»",
       "archivo": "avoqado-server/src/services/credits/paqueteAlInscribir.ts",
-      "linea": 140
+      "linea": 147
+    },
+    {
+      "ruta": "Problema: su cuenta sigue sin cobrar",
+      "archivo": "avoqado-server/src/services/credits/paqueteAlInscribir.ts",
+      "linea": 76
     },
     {
       "ruta": "Problema: ya tiene lugar y no se ve su pago",
       "archivo": "avoqado-server/src/services/credits/paqueteAlInscribir.ts",
-      "linea": 72
+      "linea": 79
     },
     {
       "ruta": "Problema: la falta de un pase no se corrige",
       "archivo": "avoqado-server/src/services/credits/paqueteAlInscribir.ts",
-      "linea": 82
+      "linea": 89
     },
     {
       "ruta": "Problema: mientras inscribe no se sale",
@@ -146,12 +151,12 @@
     {
       "ruta": "Problemas: «Quedó en «No se presentó»…»",
       "archivo": "avoqado-server/src/services/credits/paqueteAlInscribir.ts",
-      "linea": 84
+      "linea": 91
     },
     {
       "ruta": "Problemas: «Apartó su lugar en línea y no lo ha pagado»",
       "archivo": "avoqado-server/src/services/credits/paqueteAlInscribir.ts",
-      "linea": 76
+      "linea": 83
     },
     {
       "ruta": "Problemas: el PIN de un gerente",

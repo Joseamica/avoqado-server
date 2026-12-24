@@ -836,7 +836,7 @@
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
@@ -856,7 +856,7 @@
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ManagerOverrideCoordinator.kt": [
@@ -3420,7 +3420,7 @@
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "android/reservas/lista-de-espera",
@@ -3576,7 +3576,7 @@
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -3656,7 +3656,7 @@
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
@@ -3704,7 +3704,7 @@
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt": [
@@ -6144,11 +6144,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/ClassSessionApi.kt": [
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/ReservationApi.kt": [
@@ -6290,21 +6290,21 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt": [
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt": [
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt": [
@@ -8282,11 +8282,11 @@
     "avoqado-android:avoqado-server/src/routes/dashboard/classSession.routes.ts": [
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
@@ -8888,11 +8888,11 @@
     "avoqado-android:avoqado-server/src/services/credits/paqueteAlInscribir.ts": [
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts": [
@@ -9004,7 +9004,7 @@
       },
       {
         "pagina": "android/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
@@ -9012,7 +9012,7 @@
       },
       {
         "pagina": "windows/reservas/inscribir-a-una-clase",
-        "sourceRef": "05ab465b504e6a747a922abdacdc20925f8e1ec2"
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/reservationWaitlist.service.ts": [

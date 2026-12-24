@@ -12,7 +12,7 @@ featureCode: RESERVATIONS
 gateKind: FEATURE
 versionMin: 2.25.87
 sourceRepo: avoqado-android
-sourceRef: 05ab465b504e6a747a922abdacdc20925f8e1ec2
+sourceRef: 78ba6a59d7e469d939f1b5e8494347e9831f1956
 keywords:
   - inscribir a una clase
   - agregar alumna a la clase
@@ -44,16 +44,17 @@ keywords:
 ## Su paquete
 
 - Si tiene varios, se usa el que vence primero.
-- Para no usarlo (una clase de cortesía, o si prefiere pagar ésta), apaga *Usar su paquete* antes de tocar el + o los billetes. Sólo sale en las clases que se venden con paquetes; una clase gratis no gasta ninguno. A un *Invitado* no se le usa.
-- «<nombre> ya tiene su lugar» con «No tiene un paquete vigente para esta clase.»: quedó inscrito y falta cobrarle. Toca *Cobrar*, o *Ahora no* para cobrarle después: esa clase se agrega entonces a mano en *Cobrar*, como cualquier servicio. Con *Inscribir y cobrar* no sale: pasa directo a *Cobrar*.
-- El mismo aviso con otra razón (no le alcanzan las clases, vence antes de esa clase, o es *Ilimitado* y son varios lugares): quedó inscrito, pero su paquete no la cubrió. Sale con los dos botones, antes de cobrarle.
+- Para no usarlo (una clase de cortesía, o si prefiere pagar ésta), apaga *Usar su paquete* antes de tocar el + o los billetes. Sólo sale en las clases que se venden con paquetes; una clase gratis no gasta ninguno, salvo que se venda «sólo con paquete». A un *Invitado* no se le usa.
+- «<nombre> ya tiene su lugar» con «No tiene un paquete vigente para esta clase.»: quedó inscrito y falta cobrarle. Toca *Cobrar*. Si va a pagar después, toca *Cobrar* y ahí *Pagar después*: su cuenta queda en *Más*, *Cuentas*, ligada a esa clase. *Ahora no* lo deja inscrito sin cuenta por cobrar. Con *Inscribir y cobrar* casi nunca sale: pasa directo a *Cobrar*. Si tu puesto no cobra, sólo sale *Entendido*: avísale a quien cobra.
+- El mismo aviso con otra razón (no le alcanzan las clases, vence antes de esa clase, o es *Ilimitado* y son varios lugares): quedó inscrito, pero su paquete no la cubrió. Sale con los mismos botones, antes de cobrarle.
 - «¿Ya se descontó esta clase?»: a ese cliente ya le descontaron una clase a mano hace poco. Si fue por ésta, toca *Sí, sólo apartar su lugar*: no se descuenta otra. Si fue por otra, toca *No, usar su paquete*.
 
 ## Problemas frecuentes
 
 - «<nombre> ya estaba en esta clase»: ya tenía su lugar y no se descontó nada. Toca *Entendido*. Si viene con alguien más, toca *Agregar otro lugar*.
 - Si ese aviso dice «no se ve su pago», pregúntale: si no ha pagado, toca *Entendido* y cóbrale la clase en *Cobrar*. No toques *Agregar otro lugar*, porque le apartarías dos.
-- Si dice que quedó en «No se presentó» y sí llegó, no lo inscribas otra vez: en la lista de asistentes toca *Sí llegó*. Si vino de TotalPass o Wellhub, ese botón no sale y su falta no se corrige: no hace falta agregarle otro lugar.
+- Si ese aviso dice que su cuenta «sigue sin cobrar» y trae el número, toca *Entendido* y cóbrala en *Más*, *Cuentas*. No la cobres como venta nueva: la cuenta seguiría debiendo.
+- Si dice que quedó en «No se presentó» y sí llegó, no lo inscribas otra vez: en la lista de asistentes toca *Sí llegó* (hace falta el permiso de editar reservaciones). Si vino de TotalPass o Wellhub, ese botón no sale y su falta no se corrige: no hace falta agregarle otro lugar.
 - «Apartó su lugar en línea y no lo ha pagado»: ese lugar se libera solo si no paga. Si está contigo, toca *Agregar otro lugar* y sigue igual.
 - *Sesión llena*: ya no hay lugares. Alguien con permiso puede subir la capacidad en *Editar*.
 - Si te equivocaste de persona, tócale el ícono de quitar en la lista y confirma *Quitar*. Si la inscribiste tú hace menos de 15 minutos, su clase del paquete regresa completa. Después de eso, regresa según las reglas de cancelación del negocio.
