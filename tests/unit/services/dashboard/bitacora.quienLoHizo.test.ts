@@ -3,6 +3,7 @@
  * (un job, un aviso, el público) sigue siendo del sistema: nunca se inventa a nadie.
  */
 import { TransactionStatus } from '@prisma/client'
+import { offboardVenue } from '@/controllers/superadmin/stripeConnectOffboarding.controller'
 import { MASTER_ADMIN_PRINCIPAL_ID } from '@/lib/authPrincipals'
 import { runWithContext } from '@/observability/executionContext'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -14,9 +15,11 @@ import { resetRoleConfig } from '@/services/dashboard/venueRoleConfig.dashboard.
 import { deactivateReferralProgram } from '@/services/referrals/referralProgram.service'
 import { clearTable, clearTableDeLaCuenta } from '@/services/tpv/table.tpv.service'
 import { lockTableOrderScope } from '@/services/shared/tableOrderLock'
+import { offboardVenueStripeConnect } from '@/services/superadmin/stripeConnectOffboarding.service'
 import { prismaMock } from '../../../__helpers__/setup'
 
 jest.mock('@/services/access/rangoEnLaSucursal', () => ({ exigirRangoSobreConjunto: jest.fn() }))
+jest.mock('@/services/superadmin/stripeConnectOffboarding.service', () => ({ offboardVenueStripeConnect: jest.fn() }))
 jest.mock('@/services/shared/tableOrderLock', () => ({
   ...jest.requireActual('@/services/shared/tableOrderLock'),
   lockTableOrderScope: jest.fn(),
@@ -92,5 +95,10 @@ describe('la Bitácora dice quién lo hizo', () => {
   ])('liberar %s firma con quien la liberó', async (_n, liberar) => {
     await liberar()
     expect(firmas()).toEqual([['TABLE_CLEARED', PERSONA]])
+  })
+
+  it('desconectar Stripe desde el SUPERADMIN pasa a la persona de la sesión (leía `req.user`, que no existe)', async () => {
+    await offboardVenue({ params: { venueId: V }, authContext: { userId: PERSONA } } as any, { json: jest.fn() } as any, jest.fn())
+    expect(offboardVenueStripeConnect).toHaveBeenCalledWith(V, PERSONA)
   })
 })
