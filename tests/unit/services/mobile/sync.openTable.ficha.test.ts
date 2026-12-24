@@ -211,6 +211,26 @@ describe('OPEN_TABLE con edadMs — cuenta que acaba de abrirse', () => {
     expect(sincroniza).not.toHaveBeenCalled()
   })
 
+  it('abierta y cobrada sin red en segundos: el cobro viene en el mismo envío ⇒ sin cargo; el cobro de OTRA cuenta no se lo quita', async () => {
+    const abre = (id: string) => ({
+      id,
+      seq: 1,
+      type: 'OPEN_TABLE',
+      payload: { tableId: 'ficha-1', localOrderId: `L-${id}`, covers: 12 },
+      edadMs: 5_000,
+    })
+    const cobra = (localOrderId: string) => ({
+      id: `p-${localOrderId}`,
+      seq: 2,
+      type: 'PAY_CASH',
+      payload: { localOrderId, amountCents: 24000 },
+    })
+    await processIntents(baseParams([abre('c-cobrada'), cobra('L-c-cobrada')]) as any)
+    expect(sincroniza).not.toHaveBeenCalled()
+    await processIntents(baseParams([abre('c-abierta'), cobra('L-de-otra')]) as any)
+    expect(sincroniza).toHaveBeenCalledTimes(1)
+  })
+
   it('si la cuenta ya existía (la abrió otro aparato) no se toca', async () => {
     ;(tableService.assignTable as jest.Mock).mockResolvedValue({
       order: { id: 'de-otro', orderNumber: 'A-8', version: 5 },

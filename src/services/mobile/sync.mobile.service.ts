@@ -741,6 +741,8 @@ export async function processIntents(params: {
   // server NO debe confiar 100% en eso (cliente viejo/buggy, request a mano).
   // Sin esto, un ADD_ITEMS que llegara antes que su OPEN_TABLE se rechazaría.
   const intents = [...params.intents].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+  // hz:9a3fa1e1:D4: si su cobro viene en este mismo envío, el cliente ya pagó lo que vio: no es una cuenta «recién abierta».
+  const yaCobradas = new Set(intents.filter(i => i.type === 'PAY_CASH').map(i => i.payload?.localOrderId))
 
   logger.info(`🔁 [POS SYNC] Replay de ${intents.length} intents | venue=${venueId} device=${deviceId} staff=${params.staffId}`)
 
@@ -954,7 +956,7 @@ export async function processIntents(params: {
           venueId,
           staffId,
           deviceId,
-          intent,
+          intent: intent.type === 'OPEN_TABLE' && yaCobradas.has(intent.payload?.localOrderId) ? { ...intent, edadMs: undefined } : intent,
           localRefMap,
           dejarHuella,
           cerrarRechazo: cerrarRechazoCon(venueId, intent.id, turno, intent.payload?.itemRefs),
