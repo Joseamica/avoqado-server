@@ -396,11 +396,23 @@ describe('D3 · nunca dos veces por la misma clase', () => {
     expect(amiga.body.packageUse).toMatchObject({ used: true, packName: '4 clases', remaining: 3 })
   })
 
-  it('su lugar se pagó de otra forma: la pregunta no inventa un paquete', async () => {
+  it('ya tiene lugar y no se ve su pago: lo dice, para que nadie la dé por pagada; pagada en caja, ya no', async () => {
     const ana = await nuevaClienta()
     const clase = await nuevaClase()
-    await inscribir(clase, { customerId: ana })
-    expect((await inscribir(clase, { customerId: ana, usePackage: true })).body.message).toBe('Ya tiene lugar en esta clase.')
+    const { id: reservationId } = (await inscribir(clase, { customerId: ana })).body
+    const pregunta = async () => (await inscribir(clase, { customerId: ana, usePackage: true })).body
+    expect(await pregunta()).toMatchObject({
+      code: 'ALREADY_ENROLLED',
+      message: 'Ya tiene lugar en esta clase y no se ve su pago. Si falta, cóbrala en «Cobrar».',
+    })
+    const { id } = await prisma.order.create({
+      data: { venueId, reservationId, orderNumber: `D3-${RUN}-pago`, subtotal: 100, taxAmount: 0, total: 100, paymentStatus: 'PAID' },
+      select: { id: true },
+    })
+    expect(await pregunta()).toMatchObject({ code: 'ALREADY_ENROLLED', message: 'Ya tiene lugar en esta clase.' })
+    // Devuelta: ya no está pagada.
+    await prisma.order.update({ where: { id }, data: { paymentStatus: 'REFUNDED' } })
+    expect((await pregunta()).message).toContain('no se ve su pago')
   })
 
   it('apartó su lugar en línea y no lo ha pagado: lo dice, y «Agregar otro lugar» usa su paquete', async () => {
@@ -450,7 +462,8 @@ describe('D3 · nunca dos veces por la misma clase', () => {
     await prisma.reservation.update({ where: { id: reservationId }, data: { status: 'NO_SHOW', noShowAt: new Date() } })
     expect(await pregunta()).toMatchObject({
       code: 'ALREADY_ENROLLED',
-      message: 'Quedó en «No se presentó» en esta clase. Vino de un pase (TotalPass/Wellhub): corrígelo desde su app.',
+      message:
+        'Quedó en «No se presentó» en esta clase. Vino de un pase (TotalPass/Wellhub): su falta no se corrige aquí y no hace falta agregar otro lugar.',
     })
   })
 
