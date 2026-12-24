@@ -12,7 +12,11 @@ jest.mock('@/utils/prismaClient', () => ({
 }))
 const avisar = jest.fn()
 jest.mock('@/services/dashboard/notification.service', () => ({ sendNotification: (...a: unknown[]) => avisar(...a) }))
-jest.mock('@/services/resend.service', () => ({ sendKycDocumentsToBlumon: jest.fn().mockResolvedValue(true) }))
+const correoInterno = jest.fn()
+jest.mock('@/services/resend.service', () => ({
+  sendKycDocumentsToBlumon: jest.fn().mockResolvedValue(true),
+  sendKycSubmissionNotification: (...a: unknown[]) => correoInterno(...a),
+}))
 jest.mock('@/services/superadmin/blumonExcelGenerator.service', () => ({
   generateBlumonExcel: jest.fn().mockResolvedValue({ success: false }),
 }))
@@ -29,6 +33,8 @@ import { approveKyc, markKycInReview, notifySuperadminsNewKycSubmission, rejectK
 
 const db = prisma as any
 const venue = (extra = {}) => ({ id: 'v1', name: 'Estética Luna', slug: 'estetica-luna', type: 'SALON', kycStatus: 'IN_REVIEW', ...extra })
+const superadmin = (staffId: string, email = `${staffId}@avoqado.io`) => ({ staffId, staff: { email } })
+const alEquipo = () => avisar.mock.calls.map(c => c[0]).filter(n => n.type === 'NEW_KYC_SUBMISSION')
 const alDueno = () => avisar.mock.calls.map(c => c[0]).filter(n => n.recipientId === 'dueno')
 
 beforeEach(() => {
@@ -135,7 +141,7 @@ describe('recibidos y en revisión', () => {
   })
 
   it('al equipo se le avisa en español', async () => {
-    db.staffVenue.findMany.mockResolvedValue([{ staffId: 'sa' }])
+    db.staffVenue.findMany.mockResolvedValue([superadmin('sa')])
     await notifySuperadminsNewKycSubmission('v1', 'Estética Luna')
     const equipo = avisar.mock.calls.map(c => c[0]).find(n => n.recipientId === 'sa')
     expect(`${equipo.title} ${equipo.message} ${equipo.actionLabel}`).not.toMatch(/New|submitted|Review/)
@@ -145,5 +151,85 @@ describe('recibidos y en revisión', () => {
     db.venue.findUnique.mockResolvedValue(venue({ kycStatus: 'PENDING_REVIEW' }))
     await markKycInReview('v1', 'sa')
     expect(alDueno()[0].title).toBe('Estamos revisando tus documentos')
+  })
+})
+
+describe('el correo interno del equipo: uno por envío, a toda la lista (hz:7ec64f51:D6)', () => {
+  const enviar = () => notifySuperadminsNewKycSubmission('v1', 'Estética Luna')
+
+  it('con 2 superadmins sale UN correo con la lista completa, y cada quien recibe su campana sin correo', async () => {
+    db.staffVenue.findMany.mockResolvedValue([superadmin('sa1'), superadmin('sa2')])
+    await enviar()
+    expect(correoInterno).toHaveBeenCalledTimes(1)
+    expect(correoInterno).toHaveBeenCalledWith({
+      venueName: 'Estética Luna',
+      venueId: 'v1',
+      actionUrl: '/superadmin/kyc/v1',
+      recipients: ['onboarding@avoqado.io', 'sa1@avoqado.io', 'sa2@avoqado.io'],
+      terminalPagada: undefined,
+    })
+    expect(alEquipo().map(n => [n.recipientId, n.channels])).toEqual([
+      ['sa1', ['IN_APP']],
+      ['sa2', ['IN_APP']],
+    ])
+  })
+
+  it('sin repetidos y sin direcciones que no reciben', async () => {
+    db.staffVenue.findMany.mockResolvedValue([superadmin('sa1', 'onboarding@avoqado.io'), superadmin('sa2', 'superadmin@superadmin.com')])
+    await enviar()
+    expect(correoInterno.mock.calls[0][0].recipients).toEqual(['onboarding@avoqado.io'])
+  })
+
+  it('sin ningún superadmin activo, el alias de altas sí lo recibe', async () => {
+    await enviar()
+    expect(correoInterno.mock.calls[0][0].recipients).toEqual(['onboarding@avoqado.io'])
+    expect(alEquipo()).toEqual([])
+  })
+
+  it('respeta ONBOARDING_NOTIFICATIONS_EMAIL', async () => {
+    const antes = process.env.ONBOARDING_NOTIFICATIONS_EMAIL
+    process.env.ONBOARDING_NOTIFICATIONS_EMAIL = 'leads@avoqado.io'
+    try {
+      await enviar()
+      expect(correoInterno.mock.calls[0][0].recipients).toEqual(['leads@avoqado.io'])
+    } finally {
+      if (antes === undefined) delete process.env.ONBOARDING_NOTIFICATIONS_EMAIL
+      else process.env.ONBOARDING_NOTIFICATIONS_EMAIL = antes
+    }
+  })
+
+  it('dice qué terminal ya pagó, para elegir el procesador de esa marca (hz:7ec64f51:D2)', async () => {
+    db.terminalOrder.findMany.mockResolvedValue([{ items: [{ productName: 'PAX A910S', quantity: 2 }] }])
+    await enviar()
+    expect(correoInterno.mock.calls[0][0].terminalPagada).toBe('PAX A910S × 2')
+  })
+
+  it('si no se puede leer lo que pagó, el correo sale igual', async () => {
+    db.terminalOrder.findMany.mockRejectedValue(new Error('base caída'))
+    await enviar()
+    expect(correoInterno).toHaveBeenCalledTimes(1)
+  })
+
+  it('si falla el correo, la campana llega y no lanza', async () => {
+    db.staffVenue.findMany.mockResolvedValue([superadmin('sa1')])
+    correoInterno.mockRejectedValue(new Error('correo caído'))
+    await expect(enviar()).resolves.toBeUndefined()
+    expect(alEquipo()).toHaveLength(1)
+  })
+
+  it('si falla la campana de uno, sale el correo, le llega a los demás y no lanza', async () => {
+    db.staffVenue.findMany.mockResolvedValue([superadmin('sa1'), superadmin('sa2')])
+    avisar.mockImplementation(async n => {
+      if (n.recipientId === 'sa1') throw new Error('campana caída')
+    })
+    await expect(enviar()).resolves.toBeUndefined()
+    expect(correoInterno).toHaveBeenCalledTimes(1)
+    expect(alEquipo().map(n => n.recipientId)).toEqual(['sa1', 'sa2'])
+  })
+
+  it('si no se puede leer quiénes son superadmins, el alias recibe el correo y no lanza', async () => {
+    db.staffVenue.findMany.mockRejectedValue(new Error('base caída'))
+    await expect(enviar()).resolves.toBeUndefined()
+    expect(correoInterno.mock.calls[0][0].recipients).toEqual(['onboarding@avoqado.io'])
   })
 })

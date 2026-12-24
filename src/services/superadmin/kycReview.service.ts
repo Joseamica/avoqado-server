@@ -22,11 +22,12 @@ import logger from '@/config/logger'
 import { BadRequestError, ConflictError, NotFoundError } from '@/errors/AppError'
 import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import * as notificationService from '@/services/dashboard/notification.service'
-import { sendKycDocumentsToBlumon } from '@/services/resend.service'
+import { sendKycDocumentsToBlumon, sendKycSubmissionNotification } from '@/services/resend.service'
 import { generateBlumonExcel } from '@/services/superadmin/blumonExcelGenerator.service'
 import { logAction } from '../dashboard/activity-log.service'
 import { porQueNoSale } from '../dashboard/terminalOrder/puedeSalir'
 import { avisarPedidosPorEnviar } from '../dashboard/terminalOrder/terminalOrder.service'
+import { filterDeliverableRecipients } from '@/utils/undeliverableEmail'
 import { videoParaEmpezar } from '@/utils/videosDeAyuda'
 
 /**
@@ -675,61 +676,84 @@ export async function markKycInReview(venueId: string, superadminId: string) {
  */
 
 /**
- * Notify all superadmins when a new venue submits KYC. El dueño recibe aparte su propio «Recibimos tus documentos»
- * (hz:7ec64f51:D1): antes le llegaba el correo interno del equipo.
+ * Un negocio envió sus documentos: al dueño, su «Recibimos tus documentos» (hz:7ec64f51:D1); al equipo, UN correo interno a toda la
+ * lista y la campana de cada superadmin (hz:7ec64f51:D6: el correo salía una vez por superadmin). Nunca lanza, y si falla una parte
+ * las demás salen igual.
  *
  * @param venueId - Venue ID
  * @param venueName - Venue name
  */
 export async function notifySuperadminsNewKycSubmission(venueId: string, venueName: string): Promise<void> {
   await notifyVenueOwnerKycSubmitted(venueId, venueName)
+
+  let superadmins: { staffId: string; staff: { email: string } }[] = []
   try {
-    // Get all superadmin users (from StaffVenue where role is SUPERADMIN)
-    const superadminAssignments = await prisma.staffVenue.findMany({
-      where: {
-        role: 'SUPERADMIN',
-        active: true,
-      },
-      select: {
-        staffId: true,
-      },
-      distinct: ['staffId'], // Avoid duplicate notifications if superadmin is in multiple venues
+    superadmins = await prisma.staffVenue.findMany({
+      where: { role: 'SUPERADMIN', active: true },
+      select: { staffId: true, staff: { select: { email: true } } },
+      distinct: ['staffId'], // un superadmin puede estar en varias sucursales
     })
+  } catch (error) {
+    logger.error('Failed to read superadmins for new KYC submission:', error)
+  }
 
-    // Extract unique staff IDs
-    const superadminIds = [...new Set(superadminAssignments.map(sa => sa.staffId))]
+  const actionUrl = `/superadmin/kyc/${venueId}`
+  await correoInternoDeDocumentos(
+    venueId,
+    venueName,
+    actionUrl,
+    superadmins.map(sa => sa.staff.email),
+  )
 
-    if (superadminIds.length === 0) {
-      logger.warn('No superadmins found to notify for new KYC submission')
-      return
-    }
-
-    logger.info(`📤 Notifying ${superadminIds.length} superadmins about new KYC submission from ${venueName}`)
-
-    // Send notification to each superadmin
-    for (const superadminId of superadminIds) {
+  for (const { staffId } of superadmins) {
+    try {
       await notificationService.sendNotification({
-        recipientId: superadminId,
+        recipientId: staffId,
         type: NotificationType.NEW_KYC_SUBMISSION,
         title: '🆕 Documentos por revisar',
         message: `${venueName} envió sus documentos para activar cobros.`,
-        actionUrl: `/superadmin/kyc/${venueId}`,
+        actionUrl,
         actionLabel: 'Revisar documentos',
         entityType: 'Venue',
         entityId: venueId,
-        metadata: {
-          venueName,
-          venueId,
-        },
+        metadata: { venueName, venueId },
         priority: NotificationPriority.HIGH,
-        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+        channels: [NotificationChannel.IN_APP], // el correo ya salió arriba, uno para todos
       })
+    } catch (error) {
+      logger.error(`Failed to notify superadmin ${staffId} about new KYC submission:`, error)
+    }
+  }
+}
+
+/** Va siempre al alias de altas, aunque no haya superadmins, y NUNCA al dueño: es el correo interno. No lanza. */
+async function correoInternoDeDocumentos(venueId: string, venueName: string, actionUrl: string, superadmins: string[]): Promise<void> {
+  try {
+    const alias = process.env.ONBOARDING_NOTIFICATIONS_EMAIL || 'onboarding@avoqado.io'
+    const recipients = filterDeliverableRecipients([...new Set([alias, ...superadmins])], 'kycSubmissionNotification')
+    if (recipients.length === 0) {
+      logger.warn('📧 No deliverable recipients for KYC submission notification', { venueId })
+      return
     }
 
-    logger.info(`✅ Notified ${superadminIds.length} superadmins about KYC submission`)
+    // Una PAX sólo cobra con Blumon y una NexGo sólo con AngelPay: quien aprueba elige el procesador de la que ya pagó.
+    const pagados = await prisma.terminalOrder
+      .findMany({
+        where: { venueId, paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS' },
+        select: { items: { select: { productName: true, quantity: true } } },
+        take: 50,
+      })
+      .catch(() => []) // un dato de más no puede dejar al equipo sin su aviso
+
+    await sendKycSubmissionNotification({
+      venueName,
+      venueId,
+      actionUrl,
+      recipients,
+      terminalPagada: pagados.flatMap(p => p.items.map(i => `${i.productName} × ${i.quantity}`)).join(', ') || undefined,
+    })
   } catch (error) {
-    logger.error('Failed to notify superadmins about new KYC submission:', error)
-    // Don't throw - notification failure shouldn't break the main flow
+    logger.error(`Failed to send internal KYC submission email for venue ${venueId}:`, error)
   }
 }
 
