@@ -45,6 +45,11 @@ function planSentence(
   now: Date,
 ): string | null {
   const until = origin.cancelAt ?? origin.currentPeriodEnd
+  // Canceló debiendo: ya no se le cobra y lo conserva hasta su gracia; pedirle la tarjeta la contradice (hz:126035cb:D22, como el panel)
+  if (origin.kind === 'CLASSIC' && origin.cancelAt && (state.state === 'suspended' || state.state === 'past_due'))
+    return state.state === 'past_due' && state.gracePeriodEndsAt
+      ? `Cancelaste tu plan ${tier()} y ya no intentaremos cobrarlo. Lo conservas hasta el ${t.date(state.gracePeriodEndsAt)}; después pasas a ${free()}.`
+      : `Cancelaste tu plan ${tier()} y ya no intentaremos cobrarlo.`
   if (origin.kind === 'CLASSIC' && state.state === 'suspended')
     return 'Tu pago está pendiente y el acceso de pago está en pausa. Actualiza tu método de pago para recuperarlo.'
   if (origin.kind === 'CLASSIC' && state.state === 'past_due')
