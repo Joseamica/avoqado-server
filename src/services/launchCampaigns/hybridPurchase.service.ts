@@ -657,11 +657,16 @@ export async function createHybridQuote(
     },
   })
   // The owner sees which card is charged before accepting; its ending is read now and never stored.
-  // B4 P6: con $0 hoy no se abre la página de Stripe, y los siguientes cobros van a una tarjeta que ya tenemos, también si la había quitado: se
-  // le dice antes cuál. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
-  const { dueNow, sources } = observed.quote
-  const card = observed.card ?? (Number(dueNow) > 0 ? null : await tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar))
+  const card = observed.card ?? (await tarjetaSiHoyNoPaga(venueId, observed.quote))
   return { ...created, paymentCard: card ? { last4: card.last4, brand: card.brand } : null }
+}
+
+/**
+ * B4 P6: con $0 hoy no se abre la página de Stripe, y los siguientes cobros van a una tarjeta que ya tenemos, también si la había quitado: se
+ * le dice antes cuál. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
+ */
+async function tarjetaSiHoyNoPaga(venueId: string, { dueNow, sources }: Pick<HybridQuoteSnapshot, 'dueNow' | 'sources'>) {
+  return Number(dueNow) > 0 ? null : tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar)
 }
 
 const acceptanceBody = z
@@ -947,7 +952,10 @@ export function hybridPurchaseView(
 export async function getHybridPurchaseStatus(venueId: string, purchaseId: string) {
   const purchase = await prisma.hybridPurchase.findUnique({ where: { id: purchaseId, venueId } })
   if (!purchase) throw new NotFoundError('Compra no encontrada.')
-  return hybridPurchaseView(purchase)
+  // La ventana relee su cotización al pintarla y al recargar: sin esto, el renglón de la tarjeta se borraba al instante.
+  const paymentCard =
+    purchase.status === 'QUOTED' ? await tarjetaSiHoyNoPaga(venueId, purchase.quote as unknown as HybridQuoteSnapshot) : null
+  return hybridPurchaseView({ ...purchase, paymentCard })
 }
 
 /** Cross-tab recovery works even if browser storage was cleared after acceptance. */

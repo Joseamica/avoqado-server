@@ -8,7 +8,7 @@ import { getPlanState } from '@/services/dashboard/planState.service'
 import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGrid.service'
 import { reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
-import { createHybridQuote, getHybridReplacementOptions } from '@/services/launchCampaigns/hybridPurchase.service'
+import { createHybridQuote, getHybridPurchaseStatus, getHybridReplacementOptions } from '@/services/launchCampaigns/hybridPurchase.service'
 import { mandarAviso, type TipoDeAviso } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio } from '@/services/planesLibres/barrido.service'
 import { cobrarApuntesVencidos } from '@/services/planesLibres/cobroAlVencer/cobrar.service'
@@ -287,8 +287,14 @@ describe('mientras su plan vive: la compra lo reemplaza', () => {
     expect(sinPagar).toMatchObject({ quote: { dueNow: '0.00' }, paymentCard: { last4: expect.any(String), brand: 'visa' } })
     // No es la tarjeta de hoy: ésa viaja dentro de la cotización.
     expect(sinPagar.quote).not.toHaveProperty('paymentMethodId')
+    // La ventana relee su cotización al pintarla y al recargar: ahí también la dice. Ya aceptada, no.
+    expect(await getHybridPurchaseStatus(quien.venueId, sinPagar.id)).toMatchObject({ paymentCard: sinPagar.paymentCard })
+    await pagar(quien, sinPagar)
+    expect(await getHybridPurchaseStatus(quien.venueId, sinPagar.id)).not.toHaveProperty('paymentCard')
     const otro = await conPlanPagado(20)
-    expect((await cambiar(otro.quien, otro.sub)).paymentCard).toBeNull()
+    const conPago = await cambiar(otro.quien, otro.sub)
+    expect(conPago.paymentCard).toBeNull()
+    expect(await getHybridPurchaseStatus(otro.quien.venueId, conPago.id)).not.toHaveProperty('paymentCard')
   })
 
   it('en sus últimas 24 horas con la baja puesta también; sin la baja, le dice la hora', async () => {
