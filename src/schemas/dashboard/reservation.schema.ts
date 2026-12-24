@@ -444,7 +444,7 @@ export const cancelBodySchema = z.object({
 // hz:0e9fdf20:D1: el tope (lo que va a cobrar la cita) lo pone el servicio.
 export const requestDepositBodySchema = z.object({
   amount: pesosPositivos('el importe'),
-  sendWhatsApp: z.boolean({ invalid_type_error: 'sendWhatsApp debe ser verdadero o falso' }).optional(),
+  sendWhatsApp: z.boolean({ invalid_type_error: 'Indica si quieres mandarlo por WhatsApp' }).optional(),
 })
 
 // D4 — «Sí llegó» y «Marcar resuelto». `nullish`: un POS que manda `null` no debe quedarse sin poder corregir.

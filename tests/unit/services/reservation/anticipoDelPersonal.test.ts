@@ -5,7 +5,9 @@
 const mockTotal = jest.fn()
 const mockCobraEnLinea = jest.fn()
 const mockCuenta = jest.fn()
+const mockCreditos = jest.fn()
 jest.mock('@/services/reservation/cuentaDeLaLlegada', () => ({ totalDeLaLlegada: (...a: unknown[]) => mockTotal(...a) }))
+jest.mock('@/services/reservation/loYaPagadoDeLaReserva', () => ({ creditosDeLaReserva: (...a: unknown[]) => mockCreditos(...a) }))
 jest.mock('@/services/payments/ecommerceCapability', () => ({ canVenueChargeOnline: (...a: unknown[]) => mockCobraEnLinea(...a) }))
 jest.mock('@/services/reservation/createOrderFromReservation', () => ({
   rechazoPorLaCuentaDeLaCita: (...a: unknown[]) => mockCuenta(...a),
@@ -34,6 +36,7 @@ const cita = (extra: Record<string, unknown> = {}) => ({
   depositStatus: null,
   depositRequestedAt: null,
   refundStatus: null,
+  aggregatorBooking: null,
   ...extra,
 })
 const pedir = (amount: number | string = 300) =>
@@ -46,7 +49,8 @@ describe('pedirAnticipo', () => {
     jest.clearAllMocks()
     prismaMock.$queryRaw.mockResolvedValue([{ id: 'r1' }])
     prismaMock.reservation.findFirst.mockResolvedValue(cita())
-    prismaMock.reservation.update.mockResolvedValue({})
+    prismaMock.reservation.update.mockResolvedValue({ ...cita(), venue: { slug: 'mi-estudio' } })
+    mockCreditos.mockResolvedValue(new Map())
     mockTotal.mockResolvedValue(pesos(350))
     mockCobraEnLinea.mockResolvedValue(true)
     mockCuenta.mockResolvedValue(null)
@@ -56,7 +60,10 @@ describe('pedirAnticipo', () => {
     await pedir(300)
 
     expect(guardado()).toEqual([
-      { where: { id: 'r1' }, data: { depositAmount: pesos(300), depositStatus: 'PENDING', depositRequestedAt: expect.any(Date) } },
+      expect.objectContaining({
+        where: { id: 'r1' },
+        data: { depositAmount: pesos(300), depositStatus: 'PENDING', depositRequestedAt: expect.any(Date) },
+      }),
     ])
     expect(logAction).toHaveBeenCalledWith({
       staffId: 'staff-1',
@@ -66,6 +73,12 @@ describe('pedirAnticipo', () => {
       entityId: 'r1',
       data: { confirmationCode: 'RES-UNO', amount: '300.00' },
     })
+  })
+
+  it('regresa la cita guardada con la liga de la clienta, sin los datos del negocio', async () => {
+    const r = await pedir(300)
+    expect(r).toMatchObject({ id: 'r1', depositPayUrl: expect.stringMatching(/\/mi-estudio\?manage=secreto%201$/) })
+    expect(r).not.toHaveProperty('venue')
   })
 
   it('una cita «Pendiente» también se puede', async () => {
@@ -86,15 +99,24 @@ describe('pedirAnticipo', () => {
     ],
     [
       'ya se pidió',
+      () =>
+        prismaMock.reservation.findFirst.mockResolvedValue(
+          cita({ depositStatus: 'PENDING', depositAmount: pesos('1250.5'), depositRequestedAt: new Date() }),
+        ),
+      'DEPOSIT_ALREADY_REQUESTED',
+      'Ya se pidió un anticipo de $1,250.50 para esta cita.',
+    ],
+    [
+      'trae el depósito que se definió al reservar en línea',
       () => prismaMock.reservation.findFirst.mockResolvedValue(cita({ depositStatus: 'PENDING', depositAmount: pesos(300) })),
       'DEPOSIT_ALREADY_REQUESTED',
-      'Ya se pidió un anticipo de $300 para esta cita.',
+      'Esta cita ya trae el cobro que se definió al reservar.',
     ],
     [
       'trae un importe sin estado («paga en el local»)',
-      () => prismaMock.reservation.findFirst.mockResolvedValue(cita({ depositAmount: pesos('1250.5') })),
+      () => prismaMock.reservation.findFirst.mockResolvedValue(cita({ depositAmount: pesos(300) })),
       'DEPOSIT_ALREADY_REQUESTED',
-      'Ya se pidió un anticipo de $1,250.50 para esta cita.',
+      'Esta cita ya trae el cobro que se definió al reservar.',
     ],
     [
       'ya tiene su cuenta',
@@ -119,6 +141,24 @@ describe('pedirAnticipo', () => {
       () => mockTotal.mockResolvedValue(pesos(0)),
       'DEPOSIT_NOT_DEDUCTIBLE',
       'Agrega un servicio con precio a la cita para poder descontarle el anticipo.',
+    ],
+    [
+      'viene de un pase',
+      () => {
+        prismaMock.reservation.findFirst.mockResolvedValue(cita({ aggregatorBooking: { id: 'pase-1' } }))
+        mockTotal.mockResolvedValue(null)
+      },
+      'DEPOSIT_NOT_DEDUCTIBLE',
+      'Esta reserva viene de un pase, como TotalPass o Wellhub: no se le puede pedir anticipo.',
+    ],
+    [
+      'ya se pagó completa con paquete',
+      () => {
+        mockTotal.mockResolvedValue(pesos(0))
+        mockCreditos.mockResolvedValue(new Map([['corte', 1]]))
+      },
+      'DEPOSIT_NOT_DEDUCTIBLE',
+      'Esta cita ya está pagada con su paquete.',
     ],
     [
       'la cuenta no llega al mínimo que se cobra en línea',
@@ -193,6 +233,7 @@ describe('anticipoEnLaFicha', () => {
     jest.clearAllMocks()
     prismaMock.venue.findUnique.mockResolvedValue({ slug: 'mi-estudio' })
     prismaMock.reservation.findFirst.mockResolvedValue(cita())
+    mockCreditos.mockResolvedValue(new Map())
     mockTotal.mockResolvedValue(pesos('350.5'))
     mockCobraEnLinea.mockResolvedValue(true)
     mockCuenta.mockResolvedValue(null)
@@ -216,6 +257,12 @@ describe('anticipoEnLaFicha', () => {
       motivo: 'Para pedir anticipos conecta tus cobros en línea.',
       max: null,
     })
+  })
+
+  it('si la cita ya no lo admite por otra razón, no pregunta por el cobro en línea', async () => {
+    prismaMock.reservation.findFirst.mockResolvedValue(cita({ status: 'CANCELLED' }))
+    expect((await anticipoEnLaFicha(cita({ status: 'CANCELLED' }) as any)).depositRequestable.ok).toBe(false)
+    expect(mockCobraEnLinea).not.toHaveBeenCalled()
   })
 
   it('pedido y sin pagar: trae la liga de la clienta y el motivo', async () => {

@@ -22,6 +22,7 @@ jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
 }))
 
 import '../../__helpers__/integration-setup'
+import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
 import type { Server } from 'http'
 import { Prisma } from '@prisma/client'
 import jwt from 'jsonwebtoken'
@@ -30,7 +31,7 @@ import app from '@/app'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
-import { cancelReservation, getReservations } from '@/services/dashboard/reservation.dashboard.service'
+import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import { pedirAnticipo } from '@/services/reservation/anticipoDelPersonal.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
 import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
@@ -103,7 +104,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
     })
   const pedir = (reservationId: string, amount = 300) =>
     pedirAnticipo({ venueId: venueId!, reservationId, amount: new Prisma.Decimal(amount), staffId: staffId! })
-  const cancelar = (reservationId: string) => cancelReservation(venueId!, reservationId, staffId!)
+  const cancelar = (reservationId: string) => reservas.cancelReservation(venueId!, reservationId, staffId!)
   const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
   /** La bitácora va simulada en toda integración: se cuentan sus llamadas para esta cita. */
   const rastros = (id: string) =>
@@ -124,31 +125,40 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
   const laPagina = async (cancelSecret: string) =>
     (await request(server).get(`/api/v1/public/venues/${slug}/reservations/${cancelSecret}`).expect(200)).body
 
-  /** Las dos llegan con la fila ocupada y pasan en el orden en que se formaron. */
+  /** Las dos llegan con la fila ocupada y pasan en el orden en que se formaron: cada una ya está detenida en Postgres cuando sigue la otra. */
   const formadas = async <A, B>(id: string, primera: () => Promise<A>, segunda: () => Promise<B>) => {
     let soltar!: () => void
     const suelta = new Promise<void>(r => (soltar = r))
-    let tomada!: () => void
-    const yaTomada = new Promise<void>(r => (tomada = r))
+    let avisar!: (pid: number) => void
+    const tomada = new Promise<number>(r => (avisar = r))
     const tapon = prisma.$transaction(
       async tx => {
         await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${id} FOR UPDATE`
-        tomada()
+        const [{ pid }] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
+        avisar(pid)
         await suelta
       },
-      { timeout: 20_000 },
+      { timeout: 30_000 },
     )
-    await yaTomada
-    const a = primera()
-    a.catch(() => undefined)
-    await new Promise(r => setTimeout(r, 400))
-    const b = segunda()
-    b.catch(() => undefined)
-    await new Promise(r => setTimeout(r, 400))
-    soltar()
-    const r = await Promise.allSettled([a, b])
-    await tapon
-    return r
+    const corriendo: Promise<unknown>[] = []
+    const enFila: number[] = []
+    const formar = async (p: Promise<unknown>) => {
+      corriendo.push(p.catch(() => undefined))
+      const espera = await esperarBloqueado(prisma, { bloqueadoPor: [...enFila], excepto: [...enFila], consulta: /./ })
+      if (!espera) throw new Error('no se detuvo en el candado de la cita')
+      enFila.push(espera.pid)
+    }
+    let a!: Promise<A>
+    let b!: Promise<B>
+    try {
+      enFila.push(await aTiempo(tomada, 10_000, 'nadie tomó la fila'))
+      await formar((a = primera()))
+      await formar((b = segunda()))
+    } finally {
+      soltar()
+      await Promise.all([...corriendo, tapon])
+    }
+    return Promise.allSettled([a, b])
   }
 
   const total = (reservationId: string) => prisma.$transaction(tx => totalDeLaLlegada(tx, { venueId: venueId!, reservationId }))
@@ -390,11 +400,43 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       [{ amount: '300' }, 'El importe debe ser un número'],
       [{ amount: 0 }, 'El importe debe ser mayor a $0'],
       [{ amount: 10.005 }, 'El importe debe ser un monto en pesos con hasta 2 decimales'],
+      [{ amount: 100, sendWhatsApp: 'sí' }, 'Indica si quieres mandarlo por WhatsApp'],
     ])('un cuerpo mal hecho %j se dice en español y no escribe', async (cuerpo, texto) => {
       const { id } = await cita()
       const r = await llamar('post', `${id}/deposit-request`, { cuerpo }).expect(400)
       expect(r.body.message).toContain(texto)
       expect((await leer(id)).depositStatus).toBeNull()
+    })
+
+    it('si la relectura falla después de guardar, contesta con lo guardado', async () => {
+      const { id, cancelSecret } = await cita()
+      const relectura = jest.spyOn(reservas, 'getReservationById').mockRejectedValueOnce(new Error('la base no contestó'))
+
+      const r = await llamar('post', `${id}/deposit-request`, { cuerpo: { amount: 300 } }).expect(200)
+
+      expect(relectura).toHaveBeenCalledTimes(1)
+      relectura.mockRestore()
+      const liga = expect.stringMatching(new RegExp(`/${slug}\\?manage=${cancelSecret}$`))
+      expect(r.body).toMatchObject({
+        reservation: { id, depositStatus: 'PENDING', depositAmount: '300', depositPayUrl: liga },
+        payUrl: liga,
+        whatsapp: 'NOT_SENT',
+      })
+      expect(rastros(id)).toHaveLength(1)
+    })
+
+    it('una cita que ya tiene su cuenta abierta: se cobra ahí', async () => {
+      const { id } = await cita()
+      const cuenta = await prisma.order.create({
+        data: { venueId: venueId!, reservationId: id, orderNumber: `D1P-${alAzar()}`, subtotal: 350, taxAmount: 0, total: 350 },
+      })
+      await expect(pedir(id)).rejects.toMatchObject({ code: 'RESERVATION_ORDER_EXISTS', statusCode: 409 })
+      expect((await leer(id)).depositStatus).toBeNull()
+
+      // Cancelada, ya no estorba.
+      await prisma.order.update({ where: { id: cuenta.id }, data: { status: 'CANCELLED' } })
+      await pedir(id)
+      expect((await leer(id)).depositStatus).toBe('PENDING')
     })
 
     it('sin permiso de editar reservas: 403 y no escribe', async () => {
@@ -409,7 +451,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       const { id } = await cita()
       await expect(
         pedirAnticipo({ venueId: 'otro', reservationId: id, amount: new Prisma.Decimal(100), staffId: staffId! }),
-      ).rejects.toBeDefined()
+      ).rejects.toMatchObject({ statusCode: 404 })
       expect((await leer(id)).depositStatus).toBeNull()
     })
 
@@ -509,7 +551,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
 
     it('el listado no la trae: sería una consulta por renglón', async () => {
       const { id } = await cita()
-      const { data } = await getReservations(venueId!, {}, 1, 100)
+      const { data } = await reservas.getReservations(venueId!, {}, 1, 100)
       const renglon = data.find((r: { id: string }) => r.id === id)
       expect(renglon).toBeDefined()
       expect(renglon).not.toHaveProperty('depositRequestable')

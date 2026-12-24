@@ -1485,7 +1485,7 @@ describe('reservation availability controller boundaries', () => {
     })
     expect(prismaMock.reservation.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'reservation-1' },
+        where: { id: 'reservation-1', depositRequestedAt: null },
         data: expect.objectContaining({
           depositAmount: new Prisma.Decimal(80),
           // hz:cf6cbc51:D7 — la nota es del negocio: va a las notas internas, nunca a las peticiones de la clienta.
@@ -1678,6 +1678,33 @@ describe('reservation availability controller boundaries', () => {
         cobroAceptado: { v: 1, total: '5.00', hoy: '0.00', enLaCita: '5.00', precioVariable: false },
       })
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ owesAtVenue: true }))
+    })
+
+    // hz:0e9fdf20:D1: entre el alta y esta nota el personal ya pudo pedir un anticipo; ese importe no se pisa con «paga en el local».
+    it('si el personal ya pidió un anticipo, la nota «paga en el local» no lo pisa y la reserva se contesta igual', async () => {
+      jest.spyOn(ecommerceCapability, 'resolveChargeableStripeMerchant').mockResolvedValue({ id: 'merchant-1', platformFeeBps: 500 } as any)
+      prismaMock.product.findMany.mockResolvedValue([
+        { id: 'corte', type: 'APPOINTMENTS_SERVICE', price: new Prisma.Decimal(5), upfrontPolicy: 'required' },
+      ] as any)
+      const creada = reservaCreada('CONFIRMED')
+      jest.spyOn(reservationService, 'createReservation').mockResolvedValue(creada)
+      prismaMock.reservation.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('No record was found', { code: 'P2025', clientVersion: 'x' }),
+      )
+      const res = responseMock()
+      const next = jest.fn()
+
+      await publicController.createReservation(
+        { params: { venueSlug: 'venue' }, headers: {}, body: { startsAt, endsAt, duration: 60, partySize: 1, productId: 'corte' } } as any,
+        res,
+        next,
+      )
+
+      expect(next).not.toHaveBeenCalled()
+      expect(prismaMock.reservation.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: (creada as any).id, depositRequestedAt: null } }),
+      )
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ confirmationCode: (creada as any).confirmationCode }))
     })
 
     // r7 #1 (regresión): sin liga de pago (todo en el local) el alta SÍ avisa «Reservación confirmada».

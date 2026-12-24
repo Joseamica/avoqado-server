@@ -8,6 +8,7 @@ import * as reservationBrandingService from '../../services/dashboard/reservatio
 import * as staffScheduleService from '../../services/dashboard/staffSchedule.service'
 import * as productStaffService from '../../services/dashboard/productStaff.service'
 import { canVenueChargeOnline } from '../../services/payments/ecommerceCapability'
+import logger from '../../config/logger'
 import prisma from '../../utils/prismaClient'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
 import { fromZonedTime } from 'date-fns-tz'
@@ -277,8 +278,12 @@ export async function requestDeposit(req: Request, res: Response, next: NextFunc
     const { userId } = (req as any).authContext
     const { id } = req.params
 
-    await pedirAnticipo({ venueId, reservationId: id, amount: req.body.amount, staffId: userId })
-    const reservation = await reservationService.getReservationById(venueId, id)
+    const guardada = await pedirAnticipo({ venueId, reservationId: id, amount: req.body.amount, staffId: userId })
+    // Ya quedó pedido: si la relectura falla, un 500 haría que RECEPCIÓN lo pidiera otra vez (hz:0e9fdf20:D1).
+    const reservation = await reservationService.getReservationById(venueId, id).catch(error => {
+      logger.warn('[ANTICIPO] Pedido y guardado, pero no se pudo releer la ficha', { reservationId: id, error })
+      return guardada
+    })
     res.json({ reservation, payUrl: reservation.depositPayUrl, whatsapp: 'NOT_SENT' })
   } catch (error) {
     next(error)

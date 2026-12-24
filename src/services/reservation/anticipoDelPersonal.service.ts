@@ -14,6 +14,7 @@ import { ligaDeLaReserva } from './avisosDeClase'
 import { rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
 import { totalDeLaLlegada } from './cuentaDeLaLlegada'
 import { laCitaEsta } from './estadoDeCita'
+import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
 
 const enPesos = (d: Prisma.Decimal) =>
   `$${d.toNumber().toLocaleString('es-MX', { minimumFractionDigits: d.isInteger() ? 0 : 2, maximumFractionDigits: 2 })}`
@@ -23,12 +24,12 @@ const topesDelCobro = () => {
   return { min: fromStripeAmount(min), max: fromStripeAmount(max) }
 }
 
-type Revision = { rechazo: AppError; total: null } | { rechazo: null; total: Prisma.Decimal; confirmationCode: string }
+type Revision = { rechazo: AppError; total: null } | { rechazo: null; total: Prisma.Decimal }
 
 /** ¿A esta cita se le puede pedir un anticipo? El primer motivo por el que no o, si sí, lo que cobraría su llegada. La usan pedir y la ficha. */
 async function revisarCita(
   tx: Prisma.TransactionClient,
-  { venueId, reservationId, cobraEnLinea }: { venueId: string; reservationId: string; cobraEnLinea: boolean },
+  { venueId, reservationId, cobraEnLinea }: { venueId: string; reservationId: string; cobraEnLinea: () => boolean | Promise<boolean> },
 ): Promise<Revision> {
   const no = (rechazo: AppError): Revision => ({ rechazo, total: null })
   const cita = await tx.reservation.findFirst({
@@ -36,11 +37,12 @@ async function revisarCita(
     select: {
       status: true,
       endsAt: true,
-      confirmationCode: true,
       changedToReservationId: true,
       depositAmount: true,
       depositStatus: true,
+      depositRequestedAt: true,
       refundStatus: true,
+      aggregatorBooking: { select: { id: true } },
     },
   })
   if (!cita) return no(new NotFoundError('Reservacion no encontrada'))
@@ -58,33 +60,40 @@ async function revisarCita(
     return no(new ConflictError('Ya se devolvió un anticipo de esta cita. Para pedir otro, agenda una nueva.', 'DEPOSIT_ALREADY_REFUNDED'))
   if (cita.depositStatus || cita.depositAmount) {
     const cuanto = cita.depositAmount ? ` de ${enPesos(cita.depositAmount)}` : ''
-    return no(new ConflictError(`Ya se pidió un anticipo${cuanto} para esta cita.`, 'DEPOSIT_ALREADY_REQUESTED'))
+    return no(
+      new ConflictError(
+        cita.depositRequestedAt
+          ? `Ya se pidió un anticipo${cuanto} para esta cita.`
+          : 'Esta cita ya trae el cobro que se definió al reservar.',
+        'DEPOSIT_ALREADY_REQUESTED',
+      ),
+    )
   }
   const porSuCuenta = await rechazoPorLaCuentaDeLaCita(tx, { reservationId, venueId })
   if (porSuCuenta) return no(porSuCuenta)
-  if (!cobraEnLinea) return no(new BadRequestError('Para pedir anticipos conecta tus cobros en línea.', 'DEPOSIT_ONLINE_CHARGES_REQUIRED'))
+  if (!(await cobraEnLinea()))
+    return no(new BadRequestError('Para pedir anticipos conecta tus cobros en línea.', 'DEPOSIT_ONLINE_CHARGES_REQUIRED'))
 
   const total = await totalDeLaLlegada(tx, { venueId, reservationId })
   const { min } = topesDelCobro()
-  if (!total || total.lt(min))
-    return no(
-      new BadRequestError(
-        total?.gt(0)
-          ? `Esta cita cobra ${enPesos(total)} y el anticipo más chico es de ${enPesos(min)}.`
-          : 'Agrega un servicio con precio a la cita para poder descontarle el anticipo.',
-        'DEPOSIT_NOT_DEDUCTIBLE',
-      ),
-    )
-  return { rechazo: null, total, confirmationCode: cita.confirmationCode }
+  if (!total || total.lt(min)) {
+    let porque = 'Agrega un servicio con precio a la cita para poder descontarle el anticipo.'
+    if (cita.aggregatorBooking) porque = 'Esta reserva viene de un pase, como TotalPass o Wellhub: no se le puede pedir anticipo.'
+    else if (total?.gt(0)) porque = `Esta cita cobra ${enPesos(total)} y el anticipo más chico es de ${enPesos(min)}.`
+    else if (total && (await creditosDeLaReserva(tx, { venueId, reservationId })).size) porque = 'Esta cita ya está pagada con su paquete.'
+    return no(new BadRequestError(porque, 'DEPOSIT_NOT_DEDUCTIBLE'))
+  }
+  return { rechazo: null, total }
 }
 
-export async function pedirAnticipo(a: { venueId: string; reservationId: string; amount: Prisma.Decimal; staffId: string }): Promise<void> {
+/** Guarda el anticipo pedido y regresa la cita guardada con su liga: quien la pidió la contesta aunque la relectura falle. */
+export async function pedirAnticipo(a: { venueId: string; reservationId: string; amount: Prisma.Decimal; staffId: string }) {
   const { venueId, reservationId, amount, staffId } = a
   const cobraEnLinea = await canVenueChargeOnline(venueId)
 
-  const confirmationCode = await prisma.$transaction(async tx => {
+  const { venue, ...guardada } = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "venueId" = ${venueId} FOR UPDATE`
-    const revision = await revisarCita(tx, { venueId, reservationId, cobraEnLinea })
+    const revision = await revisarCita(tx, { venueId, reservationId, cobraEnLinea: () => cobraEnLinea })
     if (revision.rechazo) throw revision.rechazo
     if (amount.gt(revision.total))
       throw new BadRequestError(
@@ -98,11 +107,11 @@ export async function pedirAnticipo(a: { venueId: string; reservationId: string;
         'CARD_AMOUNT_OUT_OF_RANGE',
         { minAmount: min.toFixed(2), maxAmount: max.toFixed(2) },
       )
-    await tx.reservation.update({
+    return tx.reservation.update({
       where: { id: reservationId },
       data: { depositAmount: amount, depositStatus: 'PENDING', depositRequestedAt: new Date() },
+      include: { venue: { select: { slug: true } } },
     })
-    return revision.confirmationCode
   })
 
   void logAction({
@@ -111,8 +120,9 @@ export async function pedirAnticipo(a: { venueId: string; reservationId: string;
     action: 'RESERVATION_DEPOSIT_REQUESTED',
     entity: 'Reservation',
     entityId: reservationId,
-    data: { confirmationCode, amount: amount.toFixed(2) },
+    data: { confirmationCode: guardada.confirmationCode, amount: amount.toFixed(2) },
   })
+  return { ...guardada, depositPayUrl: ligaDeLaReserva(venue.slug, guardada.cancelSecret) }
 }
 
 /** Lo del anticipo que enseña la ficha: la liga de la clienta mientras lo deba, y si se le puede pedir uno, hasta cuánto o por qué no. */
@@ -120,8 +130,11 @@ export async function anticipoEnLaFicha(
   cita: Pick<Reservation, 'id' | 'venueId' | 'cancelSecret' | 'depositRequestedAt' | 'depositStatus'>,
 ) {
   const { venueId } = cita
-  const cobraEnLinea = await canVenueChargeOnline(venueId)
-  const { rechazo, total } = await revisarCita(prisma, { venueId, reservationId: cita.id, cobraEnLinea })
+  const { rechazo, total } = await revisarCita(prisma, {
+    venueId,
+    reservationId: cita.id,
+    cobraEnLinea: () => canVenueChargeOnline(venueId),
+  })
   const porPagar = cita.depositRequestedAt != null && cita.depositStatus === 'PENDING'
   const venue = porPagar ? await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true } }) : null
   return {

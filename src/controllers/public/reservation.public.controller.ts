@@ -325,6 +325,8 @@ async function citaDeEseApartado(venueId: string, numero: string, startsAt: stri
     throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
   }
   const aceptado = cita.cobroAceptado as unknown as CobroAceptado | null
+  // hz:0e9fdf20:D1: el anticipo que después le pidió el personal no es «paga en el local».
+  const debeEnElLocal = cita.depositRequestedAt ? null : cita.depositAmount
   return {
     confirmationCode: cita.confirmationCode,
     cancelSecret: cita.cancelSecret,
@@ -333,11 +335,11 @@ async function citaDeEseApartado(venueId: string, numero: string, startsAt: stri
     status: cita.status,
     // Con anticipo en línea la cita lleva otra llave y no llega aquí: su `depositAmount` es lo que debe en el local.
     depositRequired: false,
-    depositAmount: cita.depositAmount,
+    depositAmount: debeEnElLocal,
     creditRedeemed: cita.creditTransactions.length > 0,
     creditsUsed: -cita.creditTransactions.reduce((suma, t) => suma + t.quantity, 0) || 0,
     checkoutUrl: null,
-    owesAtVenue: cita.depositAmount !== null,
+    owesAtVenue: debeEnElLocal !== null,
     ...(aceptado
       ? {
           cobro: {
@@ -345,7 +347,7 @@ async function citaDeEseApartado(venueId: string, numero: string, startsAt: stri
             aPagarEnLaCita: Number(aceptado.enLaCita),
             total: Number(aceptado.total),
             precioVariable: aceptado.precioVariable,
-            forma: cita.depositAmount !== null ? 'EN_EL_LOCAL' : 'SIN_COBRO',
+            forma: debeEnElLocal !== null ? 'EN_EL_LOCAL' : 'SIN_COBRO',
           },
         }
       : {}),
@@ -1654,19 +1656,26 @@ export async function createReservation(req: Request, res: Response, next: NextF
       // D1: también llega aquí sin Stripe o fuera de sus límites, no sólo «sin Stripe configurado».
       const ownerNote = `[PAY-AT-VENUE] Cliente debe $${appointmentOwesAmount} al llegar (no se pudo cobrar en línea)`
       const mergedInternalNotes = [reservation.internalNotes ?? null, ownerNote].filter(Boolean).join(' • ') || null
-      reservation = await prisma.reservation.update({
-        where: { id: reservation.id },
-        data: {
-          depositAmount: new Prisma.Decimal(appointmentOwesAmount),
-          internalNotes: mergedInternalNotes,
-        },
-        include: {
-          customer: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } },
-          table: { select: { id: true, number: true, capacity: true } },
-          product: { select: { id: true, name: true, price: true } },
-          assignedStaff: { select: { id: true, firstName: true, lastName: true } },
-        },
-      })
+      const creada = reservation
+      // hz:0e9fdf20:D1: si el personal ya le pidió un anticipo, ese importe no se pisa.
+      reservation = await prisma.reservation
+        .update({
+          where: { id: creada.id, depositRequestedAt: null },
+          data: {
+            depositAmount: new Prisma.Decimal(appointmentOwesAmount),
+            internalNotes: mergedInternalNotes,
+          },
+          include: {
+            customer: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } },
+            table: { select: { id: true, number: true, capacity: true } },
+            product: { select: { id: true, name: true, price: true } },
+            assignedStaff: { select: { id: true, firstName: true, lastName: true } },
+          },
+        })
+        .catch(error => {
+          if (error?.code === 'P2025') return creada
+          throw error
+        })
     }
 
     let checkoutUrl: string | null = null
