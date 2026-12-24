@@ -269,6 +269,8 @@ export async function assignSerialsPublicHandler(req: Request, res: Response, ne
       assignedBy: 'magic-link',
       items: req.body.items,
     })
+    // Falta al repetir lo mismo: ese toque no manda correo y no se sabe qué pasó con el primero.
+    const clienteAvisado = 'clienteAvisado' in updated ? updated.clienteAvisado : undefined
 
     // Nadie lo lee para validar: la liga la verifica su firma.
     await prisma.terminalOrder.update({
@@ -276,7 +278,7 @@ export async function assignSerialsPublicHandler(req: Request, res: Response, ne
       data: { serialAssignmentToken: null, serialAssignmentTokenExpiresAt: null },
     })
 
-    res.json({ success: true, data: { orderId: updated.id, orderNumber: updated.orderNumber } })
+    res.json({ success: true, data: { orderId: updated.id, orderNumber: updated.orderNumber, clienteAvisado } })
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
     if (isAlreadyAdvancedError(error)) {

@@ -311,7 +311,8 @@ describe('bulkCreateVenues', () => {
       // Verify terminal was linked to the correct venue
       const firstCall = mockPrisma.terminal.create.mock.calls[0][0].data
       expect(firstCall.venueId).toBe('venue-1')
-      expect(firstCall.serialNumber).toBe('SN001')
+      // Con «AVQD-», como la manda el aparato al entrar con PIN (hz:710814b0:D6).
+      expect(firstCall.serialNumber).toBe('AVQD-SN001')
       expect(firstCall.status).toBe('INACTIVE')
     })
 
@@ -327,6 +328,32 @@ describe('bulkCreateVenues', () => {
           ],
         }),
       ).rejects.toThrow('Número de serie duplicado en el lote: SN001')
+    })
+
+    it('la misma serie con y sin «AVQD-» en el lote es la misma terminal', async () => {
+      setupDefaults()
+      await expect(
+        bulkCreateVenues({
+          organizationId: 'org-1',
+          venues: [
+            { name: 'Venue A', terminals: [{ serialNumber: 'SN001', name: 'T1', type: 'TPV_ANDROID' }] },
+            { name: 'Venue B', terminals: [{ serialNumber: 'avqd-sn001', name: 'T2', type: 'TPV_ANDROID' }] },
+          ],
+        }),
+      ).rejects.toThrow('Número de serie duplicado en el lote: avqd-sn001')
+    })
+
+    it.each(['AVQD-SN999', 'SN999'])('ya existe guardada como %s: la rechaza', async guardada => {
+      setupDefaults()
+      mockPrisma.terminal.findMany.mockImplementation(async ({ where }: any) =>
+        where.serialNumber.in.includes(guardada) ? [{ serialNumber: guardada }] : [],
+      )
+      await expect(
+        bulkCreateVenues({
+          organizationId: 'org-1',
+          venues: [{ name: 'Venue A', terminals: [{ serialNumber: 'SN999', name: 'T1', type: 'TPV_ANDROID' }] }],
+        }),
+      ).rejects.toThrow('El número de serie ya existe: SN999')
     })
 
     it('should reject serial numbers that already exist in DB', async () => {
