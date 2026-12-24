@@ -56,7 +56,7 @@ export async function ingestBookingRequested(conn: Conn, ev: BookingEv, now: Dat
     select: { classSessionId: true },
   })
 
-  const match = link ?? (await matchUnknownOccurrence(conn, ev))
+  const match: MatchedClass | 'CANCELLED' | null = link ?? (await matchUnknownOccurrence(conn, ev))
   let outcome: Outcome
   if (match === null || match === 'CANCELLED') {
     outcome = await withSerializableRetry(async (tx): Promise<Outcome> => {
@@ -67,7 +67,7 @@ export async function ingestBookingRequested(conn: Conn, ev: BookingEv, now: Dat
       return { decision: 'ACCEPTED', reservationId: null, bookingId }
     })
   } else {
-    outcome = await withSerializableRetry(tx => decideTx(tx, conn, ev, match.classSessionId, now), {
+    outcome = await withSerializableRetry(tx => decideTx(tx, conn, ev, match, now), {
       reintentarInterbloqueo: true,
       etiqueta: 'ingestBookingRequested',
     })
@@ -75,6 +75,9 @@ export async function ingestBookingRequested(conn: Conn, ev: BookingEv, now: Dat
 
   return finish(conn, ev, outcome)
 }
+
+/** `startsAt` sólo cuando se encontró por título y hora: bajo el candado se confirma que la clase sigue a esa hora. */
+type MatchedClass = { classSessionId: string; startsAt?: Date }
 
 const normalizedTitle = (s: string): string => s.trim().toLowerCase()
 
@@ -88,7 +91,7 @@ const normalizedTitle = (s: string): string => s.trim().toLowerCase()
  *
  * ponytail: dos clases ligadas con el mismo título en el mismo minuto (dos salones) ⇒ la de menor id, aunque la otra tenga lugar.
  */
-async function matchUnknownOccurrence(conn: Conn, ev: BookingEv): Promise<{ classSessionId: string } | 'CANCELLED' | null> {
+async function matchUnknownOccurrence(conn: Conn, ev: BookingEv): Promise<MatchedClass | 'CANCELLED' | null> {
   if (!ev.classLocalStart) return null
   const venue = await prisma.venue.findUniqueOrThrow({ where: { id: conn.venueId }, select: { timezone: true } })
   const start = fromZonedTime(ev.classLocalStart, venue.timezone || DEFAULT_TZ)
@@ -99,6 +102,7 @@ async function matchUnknownOccurrence(conn: Conn, ev: BookingEv): Promise<{ clas
     select: {
       id: true,
       status: true,
+      startsAt: true,
       product: {
         select: {
           name: true,
@@ -112,15 +116,15 @@ async function matchUnknownOccurrence(conn: Conn, ev: BookingEv): Promise<{ clas
   const title = normalizedTitle(ev.classTitle ?? '')
   const sameTitle = sessions.filter(s => normalizedTitle(s.product.name) === title)
   const ours = sameTitle.find(s => s.status === 'SCHEDULED' && s.product.aggregatorProductLinks.length > 0)
-  if (ours) return { classSessionId: ours.id }
+  if (ours) return { classSessionId: ours.id, startsAt: ours.startsAt }
   const atThatTime = sameTitle.length > 0 ? sameTitle : sessions
   return atThatTime.some(s => s.status === 'CANCELLED') && !atThatTime.some(s => s.status === 'SCHEDULED') ? 'CANCELLED' : null
 }
 
-async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSessionId: string, now: Date): Promise<Outcome> {
+async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, match: MatchedClass, now: Date): Promise<Outcome> {
   let session: LockedClassSession
   try {
-    session = await lockClassSession(tx, conn.venueId, classSessionId)
+    session = await lockClassSession(tx, conn.venueId, match.classSessionId)
   } catch (e) {
     // La sesión se borró entre leer la liga y tomar el candado: no hay clase a la cual meterlo.
     if (e instanceof NotFoundError) return denyTx(tx, conn, ev, null, 'OTHER')
@@ -130,6 +134,9 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSess
   const again = await findExistingBooking(tx, conn, ev)
   if (again) return { decision: 'DUPLICATE', reservationId: again.reservationId ?? undefined }
 
+  // El estudio la movió entre buscarla y tomar su candado: el aviso se reintenta y se vuelve a buscar.
+  if (match.startsAt && match.startsAt.getTime() !== session.startsAt.getTime())
+    throw new Error(`la clase ${session.id} cambió de hora mientras se decidía la reserva`)
   if (session.status !== 'SCHEDULED') return denyTx(tx, conn, ev, session.id, 'CLASS_CANCELLED')
   // El estudio desligó la clase (o se está desligando): no se aceptan socios nuevos aunque la ocurrencia siga viva unos
   // segundos en el proveedor. Corre dentro de la misma transacción SERIALIZABLE que la aceptación (y que el desligue).
@@ -373,9 +380,18 @@ type CopyBooking = {
  * Socios de pase que reservaron esta clase en una COPIA (`matchUnknownOccurrence`): una ocurrencia del portal del estudio, no la que
  * publicó Avoqado. Dar de baja o mover la ligada no los alcanza; a ellos se les cancela uno por uno en el proveedor.
  */
-async function copyBookings(tx: Prisma.TransactionClient, classSessionId: string): Promise<CopyBooking[]> {
+async function copyBookings(tx: Prisma.TransactionClient, venueId: string, classSessionId: string): Promise<CopyBooking[]> {
+  // Por conexión: es el índice de la tabla, y un negocio sin pases no la consulta.
+  const connections = await tx.aggregatorConnection.findMany({ where: { venueId }, select: { id: true }, take: 10 })
+  if (connections.length === 0) return []
   const bookings = await tx.aggregatorBooking.findMany({
-    where: { classSessionId, decision: 'ACCEPTED', reservationId: { not: null }, externalOccurrenceId: { not: null } },
+    where: {
+      connectionId: { in: connections.map(c => c.id) },
+      classSessionId,
+      decision: 'ACCEPTED',
+      reservationId: { not: null },
+      externalOccurrenceId: { not: null },
+    },
     select: {
       id: true,
       connectionId: true,
@@ -391,7 +407,7 @@ async function copyBookings(tx: Prisma.TransactionClient, classSessionId: string
   })
   if (bookings.length === 0) return []
   const links = await tx.aggregatorSessionLink.findMany({
-    where: { classSessionId },
+    where: { classSessionId, live: true },
     select: { connectionId: true, externalOccurrenceId: true },
     take: 10, // una por proveedor
   })
@@ -409,12 +425,13 @@ const enqueueCancelAtProvider = (tx: Prisma.TransactionClient, b: CopyBooking) =
  */
 export async function cancelCopiesOfCancelledClass(
   tx: Prisma.TransactionClient,
+  venueId: string,
   classSessionId: string,
   cancelledReservationIds: string[],
 ): Promise<void> {
   if (cancelledReservationIds.length === 0) return
   const cancelled = new Set(cancelledReservationIds)
-  for (const b of await copyBookings(tx, classSessionId)) {
+  for (const b of await copyBookings(tx, venueId, classSessionId)) {
     if (!cancelled.has(b.reservationId)) continue // quien ya había llegado se queda como está
     await tx.aggregatorBooking.update({ where: { id: b.id }, data: { decision: 'CANCELLED' } })
     await enqueueCancelAtProvider(tx, b)
@@ -426,9 +443,14 @@ export async function cancelCopiesOfCancelledClass(
  * cancela aquí y allá, como a los de la ocurrencia ligada (founder, 3-oct, opción A). Va antes de mover las demás reservas. Devuelve a quiénes
  * canceló, para su rastro ya fuera de la transacción (`trailRescheduledCopies`).
  */
-export async function cancelCopiesOfMovedClass(tx: Prisma.TransactionClient, classSessionId: string, now: Date): Promise<CopyBooking[]> {
+export async function cancelCopiesOfMovedClass(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  classSessionId: string,
+  now: Date,
+): Promise<CopyBooking[]> {
   const cancelled: CopyBooking[] = []
-  for (const b of await copyBookings(tx, classSessionId)) {
+  for (const b of await copyBookings(tx, venueId, classSessionId)) {
     const r = await cancelPassReservationTx(tx, { id: b.connectionId, venueId: b.venueId, provider: b.provider }, b, now, {
       cancelledBy: 'SYSTEM',
       reason: `La clase cambió de hora y la reserva era de la hora anterior en ${b.provider}`,
@@ -459,7 +481,7 @@ const REPLACED_BOOKINGS_TAKE = 500
  * con el mismo CAS que la cancelación del socio (decisión del founder del 3-oct, opción A: es lo que TotalPass permite y lo
  * que hace buq; con Wellhub, como Mindbody, el adaptador mueve la ocurrencia y esto no se llama).
  *
- * Sólo las de ESA ocurrencia (las de una copia las cancela `cancelCopiesOfMovedClass`), aceptadas ANTES del reemplazo. Quien ya hizo
+ * Sólo las de ESA ocurrencia (las de una copia las cancela `cancelCopiesOfMovedClass`); las filas que no guardaron la suya, por fecha. Quien ya hizo
  * check-in o faltó se queda como está. Devuelve cuántas canceló; cada una deja rastro con `cause: CLASS_RESCHEDULED`, que
  * es lo que el estudio ve para saber a quién avisar.
  */
@@ -476,8 +498,7 @@ export async function cancelPassBookingsOfReplacedOccurrence(
       classSessionId,
       decision: 'ACCEPTED',
       reservationId: { not: null },
-      createdAt: { lt: replacedAt },
-      OR: [{ externalOccurrenceId: replacedOccurrenceId }, { externalOccurrenceId: null }],
+      OR: [{ externalOccurrenceId: replacedOccurrenceId }, { externalOccurrenceId: null, createdAt: { lt: replacedAt } }],
     },
     select: { id: true, reservationId: true, classSessionId: true, externalBookingId: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],

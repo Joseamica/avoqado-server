@@ -622,7 +622,9 @@ export async function updateClassSession(venueId: string, sessionId: string, dat
     // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
     // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
     let movidas: { id: string }[] = []
-    const copias = updated.startsAt.getTime() !== session.startsAt.getTime() ? await cancelCopiesOfMovedClass(tx, sessionId, checkedAt) : []
+    // Si ya había empezado (la coach llegó tarde), quien reservó en una copia está ahí: no se le cancela.
+    const cambioLaHora = updated.startsAt.getTime() !== session.startsAt.getTime() && session.startsAt.getTime() > checkedAt.getTime()
+    const copias = cambioLaHora ? await cancelCopiesOfMovedClass(tx, venueId, sessionId, checkedAt) : []
     // Decisión A del founder (8-dic): CUALQUIER cambio de la hora de inicio que deje la clase por venir cuenta, aunque ya hubiera
     // empezado (RECEPCIÓN la corrió porque la coach no llegó): la clienta se entera y cancelar no le cuesta hasta la hora nueva.
     // Antes también se exigía que la hora vieja fuera futura (Codex r2 #2); eso abría carreras con una cancelación en curso y
@@ -866,6 +868,7 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
       await enqueuePassSessionSync(tx, venueId, cancelled.id)
       await cancelCopiesOfCancelledClass(
         tx,
+        venueId,
         cancelled.id,
         canceladas.map(r => r.id),
       )

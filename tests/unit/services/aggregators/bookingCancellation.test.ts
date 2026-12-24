@@ -5,6 +5,7 @@ import {
   cancelCopiesOfMovedClass,
   cancelPassBookingsOfReplacedOccurrence,
   ingestBookingCancelled,
+  trailRescheduledCopies,
 } from '@/services/aggregators/core/bookingIngestion.service'
 
 const logActionMock = logAction as jest.Mock
@@ -192,7 +193,7 @@ describe('cancelPassBookingsOfReplacedOccurrence', () => {
   })
 
   // nuevo
-  it('busca sólo las reservas aceptadas de esa conexión y clase hechas ANTES del reemplazo', async () => {
+  it('busca sólo las reservas aceptadas de la ocurrencia reemplazada', async () => {
     prismaMock.aggregatorBooking.findMany.mockResolvedValueOnce([])
     await expect(cancelPassBookingsOfReplacedOccurrence(conn, 's1', 'occ-vieja', REPLACED_AT, NOW)).resolves.toBe(0)
     const q = prismaMock.aggregatorBooking.findMany.mock.calls[0][0]
@@ -201,8 +202,8 @@ describe('cancelPassBookingsOfReplacedOccurrence', () => {
       classSessionId: 's1',
       decision: 'ACCEPTED',
       reservationId: { not: null },
-      createdAt: { lt: REPLACED_AT },
-      OR: [{ externalOccurrenceId: 'occ-vieja' }, { externalOccurrenceId: null }], // null = anterior a guardar la ocurrencia
+      // Por ocurrencia. El corte por fecha sólo hace falta en las filas de antes de guardarla.
+      OR: [{ externalOccurrenceId: 'occ-vieja' }, { externalOccurrenceId: null, createdAt: { lt: REPLACED_AT } }],
     })
     expect(q.take).toBeGreaterThan(0)
     expect(prismaMock.reservation.updateMany).not.toHaveBeenCalled()
@@ -271,24 +272,51 @@ describe('socios que reservaron en una copia de la clase', () => {
   beforeEach(() => {
     prismaMock.aggregatorBooking.findMany.mockReset().mockResolvedValue([reserva('ligada', 'occ-1'), reserva('copia', 'occ-x')] as any)
     prismaMock.aggregatorSessionLink.findMany.mockReset().mockResolvedValue([{ connectionId: 'c1', externalOccurrenceId: 'occ-1' }] as any)
+    prismaMock.aggregatorConnection.findMany.mockReset().mockResolvedValue([{ id: 'c1' }] as any)
     prismaMock.aggregatorOutbox.findFirst.mockResolvedValue(null)
     prismaMock.reservation.updateMany.mockResolvedValue({ count: 1 } as any)
   })
 
+  it('un negocio sin pases ni consulta la tabla de reservas de pase', async () => {
+    prismaMock.aggregatorConnection.findMany.mockResolvedValueOnce([])
+    await cancelCopiesOfCancelledClass(prismaMock as any, 'v1', 's1', ['copia'])
+    expect(prismaMock.aggregatorBooking.findMany).not.toHaveBeenCalled()
+  })
+  it('sólo cuentan las ligas vivas: a quien quedó en una ocurrencia que ya no se atiende también se le da de baja', async () => {
+    await cancelCopiesOfCancelledClass(prismaMock as any, 'v1', 's1', ['copia'])
+    expect(prismaMock.aggregatorBooking.findMany.mock.calls[0][0]?.where).toMatchObject({
+      connectionId: { in: ['c1'] },
+      classSessionId: 's1',
+    })
+    expect(prismaMock.aggregatorSessionLink.findMany.mock.calls[0][0]?.where).toMatchObject({ classSessionId: 's1', live: true })
+  })
+  it('cada copia cancelada por el cambio de hora deja su rastro para el estudio', () => {
+    logActionMock.mockClear()
+    trailRescheduledCopies([reserva('copia', 'occ-x') as any])
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        venueId: 'v1',
+        action: 'PASS_BOOKING_CANCELLED',
+        entityId: 'copia',
+        data: expect.objectContaining({ cause: 'CLASS_RESCHEDULED', externalBookingId: 'slot-copia' }),
+      }),
+    )
+  })
+
   it('🔴 se cancela la clase ⇒ sólo se da de baja allá al de la copia; al de la ligada le avisa el proveedor', async () => {
-    await cancelCopiesOfCancelledClass(prismaMock as any, 's1', ['ligada', 'copia'])
+    await cancelCopiesOfCancelledClass(prismaMock as any, 'v1', 's1', ['ligada', 'copia'])
     expect(bajas()).toEqual(['b-copia'])
     expect(prismaMock.aggregatorBooking.update.mock.calls.map((c: any) => c[0])).toEqual([
       { where: { id: 'b-copia' }, data: { decision: 'CANCELLED' } },
     ])
   })
   it('se cancela la clase, pero el de la copia ya había llegado ⇒ no se toca', async () => {
-    await cancelCopiesOfCancelledClass(prismaMock as any, 's1', ['ligada'])
+    await cancelCopiesOfCancelledClass(prismaMock as any, 'v1', 's1', ['ligada'])
     expect(bajas()).toEqual([])
   })
   it('🔴 la clase cambia de hora ⇒ el de la copia se cancela aquí y allá; el de la ligada sigue su camino', async () => {
     prismaMock.reservation.findFirst.mockResolvedValueOnce({ id: 'copia', status: 'CONFIRMED', statusLog: [] } as any)
-    await expect(cancelCopiesOfMovedClass(prismaMock as any, 's1', NOW)).resolves.toMatchObject([{ reservationId: 'copia' }])
+    await expect(cancelCopiesOfMovedClass(prismaMock as any, 'v1', 's1', NOW)).resolves.toMatchObject([{ reservationId: 'copia' }])
     expect(prismaMock.reservation.updateMany).toHaveBeenCalledTimes(1)
     expect(prismaMock.reservation.updateMany.mock.calls[0][0]).toMatchObject({
       where: { id: 'copia' },
@@ -298,7 +326,7 @@ describe('socios que reservaron en una copia de la clase', () => {
   })
   it('la clase cambia de hora y el de la copia ya había llegado ⇒ no se cancela ni aquí ni allá', async () => {
     prismaMock.reservation.findFirst.mockResolvedValueOnce({ id: 'copia', status: 'CHECKED_IN', statusLog: [] } as any)
-    await expect(cancelCopiesOfMovedClass(prismaMock as any, 's1', NOW)).resolves.toEqual([])
+    await expect(cancelCopiesOfMovedClass(prismaMock as any, 'v1', 's1', NOW)).resolves.toEqual([])
     expect(bajas()).toEqual([])
   })
 })
