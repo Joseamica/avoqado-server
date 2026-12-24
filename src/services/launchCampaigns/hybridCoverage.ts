@@ -102,13 +102,21 @@ export const recortarConcesiones = (
 export const ORIGEN_DE_LA_CONCESION = {
   paymentPeriod: { select: { endsAt: true } },
   localContract: { select: { endsAt: true } },
-  contract: { select: { endedAt: true, cancelAt: true } },
-}
+  contract: {
+    select: {
+      endedAt: true,
+      cancelAt: true,
+      // Stripe ya canceló su suscripción en los 3 días («Quitar tarjeta» tras un rechazo): el contrato sigue abierto hasta el corte.
+      purchase: { select: { operations: { where: { step: 'CANCEL_AT_CUT', status: 'OBSERVED' }, select: { id: true }, take: 1 } } },
+    },
+  },
+} satisfies Prisma.CapabilityGrantSelect
 type ConOrigen = Prisma.CapabilityGrantGetPayload<{ select: typeof ORIGEN_DE_LA_CONCESION }>
 /** ¿Terminó lo que la dio y nada la va a renovar? Una suscripción que sigue abierta todavía puede cobrarse: no cuenta. */
 const soloPorLaGracia = ({ paymentPeriod, localContract, contract }: ConOrigen, ahora: Date) => {
   const fin = paymentPeriod?.endsAt ?? localContract?.endsAt
-  return !!fin && fin <= ahora && (!contract || !!contract.endedAt || (!!contract.cancelAt && contract.cancelAt <= ahora))
+  if (!fin || fin > ahora) return false
+  return !contract || !!contract.endedAt || (!!contract.cancelAt && contract.cancelAt <= ahora) || contract.purchase.operations.length > 0
 }
 /**
  * hz:e5b93316:D6: las concesiones que el negocio tiene SÓLO por los 3 días después de su plan. No cuentan como suyas para comprar: se

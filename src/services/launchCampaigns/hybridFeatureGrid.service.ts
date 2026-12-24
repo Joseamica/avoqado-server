@@ -163,7 +163,7 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
       select: {
         featureCode: true,
         ...ORIGEN_DE_LA_CONCESION,
-        contract: { select: { id: true, planTier: true, planId: true, paidThrough: true, cancelAt: true, endedAt: true } },
+        contract: { select: { ...ORIGEN_DE_LA_CONCESION.contract.select, id: true, planTier: true, planId: true, paidThrough: true } },
       },
       orderBy: { id: 'asc' },
       take: 1001,
