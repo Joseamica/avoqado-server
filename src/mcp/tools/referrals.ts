@@ -398,7 +398,7 @@ export function registerReferralTools(server: McpServer, scope: McpScope) {
           })
         }
 
-        await updateReferralConfig({ venueId, patch, tiers: tiers as TierRewardInput[] | undefined })
+        await updateReferralConfig({ venueId, patch, tiers: tiers as TierRewardInput[] | undefined, staffId: scope.staffId })
 
         const cfg = await prisma.referralProgramConfig.findUnique({ where: { venueId }, select: { id: true, active: true } })
         await auditMcpWrite(scope, {

@@ -980,7 +980,9 @@ export async function deleteOrder(venueId: string, orderId: string, performedBy?
     async tx => {
       let valesSoltados: ValesSoltados | null = null
       // Primero el candado de comandas (mismo orden que el armado): la cocina deja de ver la cuenta anulada.
-      await retirarComandasDeVentaAnulada(tx, venueId, orderId)
+      // Quien la borra se aparta antes que la cocina, como en `updateOrder` (hz:e82938e1:D40): así firma también lo que se retira.
+      const actor = await apartarActorDeLaAnulacion(tx, venueId, performedBy)
+      await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: actor })
       await assertOrderCancellableUnderLock(
         tx,
         { venueId, orderId },

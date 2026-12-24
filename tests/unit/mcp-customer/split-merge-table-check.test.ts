@@ -393,6 +393,7 @@ describe('🔴 R14-1: separar o juntar una cuenta con vales de mostrador', () =>
 
     expect(out).toEqual({ ok: false, error: MENSAJE })
     expect(mockAudit).not.toHaveBeenCalled()
+    expect(servicio().mock.lastCall).toContain('s1') // el asiento del servicio dice quién (hz:00e03653:D9)
   })
 
   it('🔴 merge_table_check ⇒ ok:false con el aviso y su código, sin auditar', async () => {

@@ -27,6 +27,7 @@ jest.mock('../../../../src/services/dashboard/purchaseOrder.service', () => ({
 
 import prisma from '../../../../src/utils/prismaClient'
 import { Decimal } from '@prisma/client/runtime/library'
+import { logAction } from '../../../../src/services/dashboard/activity-log.service'
 import * as autoReorder from '../../../../src/services/dashboard/autoReorder.service'
 
 const VENUE = 'venue_1'
@@ -97,6 +98,25 @@ describe('runAutoReorderForVenue', () => {
       sql.join('').includes('BOOL_OR') ? openOrders(...values) : Promise.resolve([{ ahora: new Date(), libre: true }]),
     )
     openOrders.mockResolvedValue([])
+  })
+
+  // hz:00e03653:D9 (Codex r1 #2): «Ejecutar ahora» es de quien lo tocó; el que dispara un cobro o la noche, del sistema.
+  it.each([
+    ['«Ejecutar ahora»', ['manual', 'staff-lupita'] as const, 'staff-lupita'],
+    ['un cobro', [] as const, undefined],
+  ])('la Bitácora firma la corrida de %s', async (_n, origen, firma) => {
+    const deps = makeDeps({
+      getReorderSuggestions: jest.fn().mockResolvedValue({ suggestions: [suggestion('a', 'HIGH', 100)] }) as any,
+      createPurchaseOrdersFromSuggestions: jest
+        .fn()
+        .mockResolvedValue({ success: true, ordersCreated: 1, orders: [{ id: 'po_1' }] }) as any,
+    })
+    ;(prisma.venue.findUnique as jest.Mock).mockResolvedValue({ autoReorderConfig: ENABLED, timezone: 'America/Mexico_City' })
+    await autoReorder.runAutoReorderForVenue(VENUE, ENABLED, deps, ...origen)
+    expect((logAction as jest.Mock).mock.calls.map(([a]) => [a.action, a.staffId])).toEqual([
+      ['AUTO_REORDER_PO_CREATED', firma],
+      ['AUTO_REORDER_RUN', firma],
+    ])
   })
 
   it('creates a draft for review without emailing the supplier', async () => {

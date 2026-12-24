@@ -26,7 +26,7 @@ export interface CancelResult {
 /**
  * @param externalOrderId  El id del pedido EN EL PROVEEDOR (sin el prefijo del namespace).
  * @param provider         Con qué prefijo buscarlo: dos marketplaces pueden repetir folio.
- * @param staffId          Quién canceló, si fue alguien del negocio (la cocina): va a la bitácora de la decisión de inventario.
+ * @param staffId          Quién canceló, si fue alguien del negocio (la cocina): va a la bitácora de la cancelación y de la decisión de inventario.
  */
 export async function cancelDeliveryOrder(
   externalOrderId: string,
@@ -169,6 +169,7 @@ export async function cancelDeliveryOrder(
   await avisarSiTieneFactura(order)
 
   void logAction({
+    staffId: staffId ?? null, // null: lo canceló la app de reparto
     action: 'DELIVERY_ORDER_CANCELLED',
     entity: 'Order',
     entityId: order.id,

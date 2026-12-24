@@ -1,3 +1,4 @@
+import { getContext } from '@/observability/executionContext'
 import prisma from '../../utils/prismaClient'
 import { resolverMarca } from '../menus/marcaDelProducto'
 import { Decimal } from '@prisma/client/runtime/library'
@@ -273,7 +274,7 @@ export async function configureInventoryStep2(venueId: string, productId: string
   }
 
   // Set inventory method (✅ WORLD-CLASS: Uses dedicated column)
-  await setProductInventoryMethod(venueId, productId, data.inventoryMethod)
+  await setProductInventoryMethod(venueId, productId, data.inventoryMethod, { staffId: getContext()?.userId })
 
   await prisma.product.update({
     where: { id: productId },

@@ -446,7 +446,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
       if (!table) return text({ ok: false, error: `No encontré la mesa "${number}" activa en este local.` })
       if (!table.currentOrderId) return text({ ok: false, error: `La mesa ${number} no tiene cuenta abierta.` })
       try {
-        const result = await compWholeOrder({ venueId, orderId: table.currentOrderId, reason })
+        const result = await compWholeOrder({ venueId, orderId: table.currentOrderId, reason, staffId: scope.staffId })
         await auditMcpWrite(scope, {
           action: 'TABLE_CHECK_COMPED',
           entity: 'Order',
@@ -710,7 +710,7 @@ export function registerTableTools(server: McpServer, scope: McpScope) {
       if (!table) return text({ ok: false, error: `No encontré la mesa "${number}" activa en este local.` })
       if (!table.currentOrderId) return text({ ok: false, error: `La mesa ${number} no tiene cuenta abierta.` })
       try {
-        const result = await splitOrderItems(venueId, table.currentOrderId, itemIds)
+        const result = await splitOrderItems(venueId, table.currentOrderId, itemIds, scope.staffId)
         await auditMcpWrite(scope, {
           action: 'TABLE_CHECK_SPLIT',
           entity: 'Order',

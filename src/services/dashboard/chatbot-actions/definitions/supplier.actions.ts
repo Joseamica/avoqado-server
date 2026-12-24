@@ -61,7 +61,7 @@ export const supplierActions: ActionDefinition[] = [
       },
     },
     serviceAdapter: async (params: Record<string, unknown>, context: ActionContext) => {
-      return supplierService.createSupplier(context.venueId, params as any)
+      return supplierService.createSupplier(context.venueId, params as any, { staffId: context.userId })
     },
     previewTemplate: {
       title: 'Crear proveedor: {{name}}',
@@ -133,7 +133,7 @@ export const supplierActions: ActionDefinition[] = [
     },
     serviceAdapter: async (params: Record<string, unknown>, context: ActionContext) => {
       const { entityId, name: _name, ...updateData } = params as any
-      return supplierService.updateSupplier(context.venueId, entityId as string, updateData)
+      return supplierService.updateSupplier(context.venueId, entityId as string, updateData, { staffId: context.userId })
     },
     previewTemplate: {
       title: 'Actualizar proveedor: {{name}}',
@@ -294,13 +294,18 @@ export const supplierActions: ActionDefinition[] = [
 
       const today = new Date().toISOString().split('T')[0]
 
-      return supplierService.createSupplierPricing(context.venueId, entityId as string, {
-        rawMaterialId: rawMaterial.id,
-        pricePerUnit: Number(pricePerUnit),
-        unit: (unit as string) || 'KILOGRAM',
-        minimumQuantity: 1,
-        effectiveFrom: (effectiveFrom as string) || today,
-      })
+      return supplierService.createSupplierPricing(
+        context.venueId,
+        entityId as string,
+        {
+          rawMaterialId: rawMaterial.id,
+          pricePerUnit: Number(pricePerUnit),
+          unit: (unit as string) || 'KILOGRAM',
+          minimumQuantity: 1,
+          effectiveFrom: (effectiveFrom as string) || today,
+        },
+        { staffId: context.userId },
+      )
     },
     previewTemplate: {
       title: 'Registrar precio: {{name}} → {{rawMaterialName}}',

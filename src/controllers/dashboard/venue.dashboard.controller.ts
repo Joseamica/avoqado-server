@@ -687,7 +687,7 @@ export async function cancelVenuePlan(
 export async function reactivateVenuePlan(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const planState = await planStateService.reactivatePlan(venueId)
+    const planState = await planStateService.reactivatePlan(venueId, (req as any).authContext?.userId)
     res.status(200).json({ success: true, data: planState })
   } catch (error) {
     logger.error('Error reactivating venue plan', {

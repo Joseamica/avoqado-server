@@ -4070,7 +4070,7 @@ export async function voidItems(venueId: string, orderId: string, input: VoidIte
       }
       // Anular TODO cancela la cuenta: la cocina deja de verla (el candado de comandas ya se tomó al inicio). Anular una parte
       // (D15, Flautas): la cocina ve lo anulado marcado «ANULADO · », ya no pendiente, y su comanda se recalcula.
-      if (isVoidingAllItems) await retirarComandasDeVentaAnulada(tx, venueId, orderId)
+      if (isVoidingAllItems) await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: autor })
       else await marcarRenglonesAnuladosEnComandas(tx, venueId, input.itemIds, { staffId: autor, reason: input.reason })
 
       // 🔴 MONEY: el subtotal BAJA al anular, pero un descuento fijo NO. La resta escrita
