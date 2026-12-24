@@ -1,4 +1,4 @@
-import { StaffRole, VenueStatus } from '@prisma/client'
+import { Prisma, StaffRole, VenueStatus } from '@prisma/client'
 import type { Response } from 'express'
 import logger from '../../config/logger'
 import { OPERATIONAL_VENUE_STATUSES, ROLES_THAT_OPEN_A_SUSPENDED_VENUE, SUSPENDED_VENUE_STATUSES } from '../../lib/venueStatus.constants'
@@ -66,19 +66,17 @@ export async function renovarSesionConLaSucursal(sesion: SesionDelAlta | undefin
  * - Con varias, la última que aceptó: es la que el panel abre al aceptar, y aceptar siempre vuelve a escribir `startDate`.
  */
 export async function sucursalParaSesionSinSucursal(staffId: string): Promise<string | null> {
-  const suyas = await prisma.staffVenue.findMany({
-    where: {
-      staffId,
-      active: true,
-      staff: { active: true },
+  const ultimaAceptada = (donde: Prisma.StaffVenueWhereInput) =>
+    prisma.staffVenue.findFirst({
+      where: { staffId, active: true, staff: { active: true }, ...donde },
+      orderBy: [{ startDate: 'desc' }, { venueId: 'asc' }],
+      select: { venueId: true },
+    })
+  // Una que opera va primero, como en `loginStaff`: la sesión no nace en la suspendida si hay otra.
+  const suya =
+    (await ultimaAceptada({
+      venue: { status: { in: OPERATIONAL_VENUE_STATUSES } },
       NOT: { role: StaffRole.OWNER, venue: { status: VenueStatus.ONBOARDING, onboardingCompletedAt: { not: null } } },
-      OR: [
-        { venue: { status: { in: OPERATIONAL_VENUE_STATUSES } } },
-        { role: { in: ROLES_THAT_OPEN_A_SUSPENDED_VENUE }, venue: { status: { in: SUSPENDED_VENUE_STATUSES } } },
-      ],
-    },
-    orderBy: [{ startDate: 'desc' }, { venueId: 'asc' }],
-    select: { venueId: true, venue: { select: { status: true } } },
-  })
-  return (suyas.find(s => OPERATIONAL_VENUE_STATUSES.includes(s.venue.status)) ?? suyas[0])?.venueId ?? null
+    })) ?? (await ultimaAceptada({ role: { in: ROLES_THAT_OPEN_A_SUSPENDED_VENUE }, venue: { status: { in: SUSPENDED_VENUE_STATUSES } } }))
+  return suya?.venueId ?? null
 }

@@ -8,27 +8,29 @@ import { prismaMock } from '@tests/__helpers__/setup'
 
 beforeEach(() => jest.clearAllMocks())
 
-const fila = (venueId: string, status: string) => ({ venueId, venue: { status } })
-
 describe('sucursalParaSesionSinSucursal', () => {
-  it.each([
-    ['la primera que opera, en el orden de la consulta', [fila('b', 'ONBOARDING'), fila('a', 'ACTIVE')], 'b'],
-    ['una que opera antes que una suspendida más reciente', [fila('s', 'SUSPENDED'), fila('a', 'ACTIVE')], 'a'],
-    ['la suspendida si no hay otra', [fila('s', 'ADMIN_SUSPENDED')], 's'],
-    ['ninguna', [], null],
-  ])('%s', async (_caso, filas, esperada) => {
-    prismaMock.staffVenue.findMany.mockResolvedValue(filas)
-    await expect(sucursalParaSesionSinSucursal('staff-1')).resolves.toBe(esperada)
+  it('con una que opera, no busca entre las suspendidas', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValueOnce({ venueId: 'a' })
+    await expect(sucursalParaSesionSinSucursal('staff-1')).resolves.toBe('a')
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledTimes(1)
   })
 
-  it('sólo mira lo de ESA persona, activa, y ordena por la última que aceptó (con desempate fijo)', async () => {
-    prismaMock.staffVenue.findMany.mockResolvedValue([])
+  it('sin ninguna que opere, la suspendida; y si tampoco hay, ninguna', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ venueId: 's' })
+    await expect(sucursalParaSesionSinSucursal('staff-1')).resolves.toBe('s')
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null)
+    await expect(sucursalParaSesionSinSucursal('staff-1')).resolves.toBeNull()
+  })
+
+  it('las dos búsquedas miran sólo lo de ESA persona, activa, y ordenan por la última que aceptó (con desempate fijo)', async () => {
+    prismaMock.staffVenue.findFirst.mockResolvedValue(null)
     await sucursalParaSesionSinSucursal('staff-1')
-    expect(prismaMock.staffVenue.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ staffId: 'staff-1', active: true, staff: { active: true } }),
+    expect(prismaMock.staffVenue.findFirst).toHaveBeenCalledTimes(2)
+    for (const [consulta] of prismaMock.staffVenue.findFirst.mock.calls) {
+      expect(consulta).toMatchObject({
+        where: { staffId: 'staff-1', active: true, staff: { active: true } },
         orderBy: [{ startDate: 'desc' }, { venueId: 'asc' }],
-      }),
-    )
+      })
+    }
   })
 })
