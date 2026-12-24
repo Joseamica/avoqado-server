@@ -4,6 +4,7 @@ import { es as esLocale } from 'date-fns/locale'
 import prisma from '../utils/prismaClient'
 import { NON_OPERATIONAL_VENUE_STATUSES } from '@/lib/venueStatus.constants'
 import { getDefaultReminders } from '@/services/dashboard/reservationSettings.service'
+import { sinColgarse } from '@/services/reservation/avisosDeClase'
 import logger from '../config/logger'
 import emailService from '../services/email.service'
 import { sendReservationReminderWhatsApp } from '../services/whatsapp.service'
@@ -93,7 +94,7 @@ export class ReservationReminderJob {
               venue: {
                 // Sin LIVE_DEMO: el cliente que un prospecto agende en el demo no recibe recordatorios (candado demo, capa 3).
                 // Ni los suspendidos o cerrados: esa cita quizá ya no se atiende.
-                status: { notIn: ['LIVE_DEMO', ...NON_OPERATIONAL_VENUE_STATUSES] },
+                status: { not: 'LIVE_DEMO', notIn: NON_OPERATIONAL_VENUE_STATUSES },
               },
               OR: dueOffsets.map(offset => ({
                 startsAt: {
@@ -242,7 +243,7 @@ export class ReservationReminderJob {
           if (!phone) {
             return { success: false, errorMessage: 'No phone on reservation or customer' }
           }
-          const ok = await sendReservationReminderWhatsApp(phone, {
+          const envio = sendReservationReminderWhatsApp(phone, {
             customerName,
             venueName,
             date,
@@ -252,13 +253,14 @@ export class ReservationReminderJob {
             venueSlug: reservation.venue.slug,
             cancelSecret: reservation.cancelSecret,
           })
-          return ok ? { success: true } : { success: false, errorMessage: 'WhatsApp send returned false' }
+          const ok = await sinColgarse(envio, `[RESERVATION REMINDERS] El WhatsApp de ${reservation.confirmationCode}`)
+          return ok === true ? { success: true } : { success: false, errorMessage: ok || 'WhatsApp send returned false' }
         }
         case 'EMAIL': {
           if (!email) {
             return { success: false, errorMessage: 'No email on reservation or customer' }
           }
-          const ok = await emailService.sendReservationReminderEmail(email, {
+          const envio = emailService.sendReservationReminderEmail(email, {
             customerName,
             venueName,
             venueSlug: reservation.venue.slug,
@@ -268,7 +270,8 @@ export class ReservationReminderJob {
             time,
             offsetMinutes,
           })
-          return ok ? { success: true } : { success: false, errorMessage: 'Email send returned false' }
+          const ok = await sinColgarse(envio, `[RESERVATION REMINDERS] El correo de ${reservation.confirmationCode}`)
+          return ok === true ? { success: true } : { success: false, errorMessage: ok || 'Email send returned false' }
         }
         case 'SMS': {
           // No SMS service exists in the project yet. Don't fail the whole tick —

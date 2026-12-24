@@ -147,7 +147,7 @@ describe('recordatorios de reservaciones (hz:0ce0cab8:D13)', () => {
     const { where } = prismaMock.reservation.findMany.mock.calls.at(-1)![0] as any
     expect(where.status).toBe('CONFIRMED')
     expect(where.aggregatorBooking).toEqual({ is: null })
-    expect(where.venue.status.notIn).toEqual(expect.arrayContaining(['LIVE_DEMO', 'SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED']))
+    expect(where.venue.status).toEqual({ not: 'LIVE_DEMO', notIn: ['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'] })
   })
 
   it('si la reserva trae otro contacto, manda el de la ficha del cliente', async () => {
@@ -162,5 +162,15 @@ describe('recordatorios de reservaciones (hz:0ce0cab8:D13)', () => {
     conReservas([reserva('r1', 120, [120])])
     await Promise.all([reservationReminderJob.runNow(), reservationReminderJob.runNow()])
     expect(mockCorreo).toHaveBeenCalledTimes(1)
+  })
+
+  it('un envío colgado no deja sin recordatorio a los demás', async () => {
+    mockCorreo.mockReturnValueOnce(new Promise(() => {}))
+    conReservas([reserva('r1', 120, [120]), reserva('r2', 121, [120])])
+    const vuelta = reservationReminderJob.runNow()
+    await jest.advanceTimersByTimeAsync(15_000)
+    await vuelta
+    expect(mockCorreo.mock.calls.map(([, d]) => d.confirmationCode)).toEqual(['RES-r1', 'RES-r2'])
+    expect(enviados.upsert.mock.calls.map(([a]: any) => a.create.success)).toEqual([false, true])
   })
 })
