@@ -250,6 +250,7 @@ async function queSeRegalo(cobro: { amount: unknown; tipAmount: unknown }, venta
     const premios = await prisma.stampReward.findMany({
       where: { orderDiscountId: { in: libres.map(f => f.id) } },
       select: { orderDiscountId: true },
+      take: libres.length, // `orderDiscountId` es único: a lo más un premio por fila.
     })
     const suma = (fs: typeof filas) => fs.reduce((total, f) => total + toCents(f.amount), 0)
     return suma(libres.filter(f => !premios.some(p => p.orderDiscountId === f.id))) * 2 > suma(deLaCuenta)
