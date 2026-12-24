@@ -152,9 +152,8 @@ describe('configure_reservations (write)', () => {
 
   it('la duración y el intervalo llevan los topes del panel: fuera de ellos «Crear cita» no podría guardar', () => {
     const acepta = (campo: string, v: number) => entradas.get('configure_reservations')!.safeParse({ venueId: 'v1', [campo]: v }).success
-    for (const campo of ['defaultDurationMin', 'slotIntervalMin']) {
-      expect([4, 5, 480, 600].map(v => acepta(campo, v))).toEqual([false, true, true, false])
-    }
+    expect([14, 15, 480, 481].map(v => acepta('defaultDurationMin', v))).toEqual([false, true, true, false])
+    expect([4, 5, 120, 121].map(v => acepta('slotIntervalMin', v))).toEqual([false, true, true, false])
   })
 
   it('without confirm → human-readable preview (label + current→new), the service is NOT called', async () => {
