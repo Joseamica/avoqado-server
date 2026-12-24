@@ -10,7 +10,7 @@ import { getHybridFeatureGrid } from '@/services/launchCampaigns/hybridFeatureGr
 import { cancelHybridPurchase, reconcileHybridBatch } from '@/services/launchCampaigns/hybridLifecycle.service'
 import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvision.service'
 import { createHybridQuote, getHybridPurchaseStatus, getHybridReplacementOptions } from '@/services/launchCampaigns/hybridPurchase.service'
-import { mandarAviso, type TipoDeAviso } from '@/services/planesLibres/avisosDelPlan.service'
+import { mandarAviso, registrarAvisoDelDia, type TipoDeAviso } from '@/services/planesLibres/avisosDelPlan.service'
 import { barrerNegocio } from '@/services/planesLibres/barrido.service'
 import { cobrarApuntesVencidos } from '@/services/planesLibres/cobroAlVencer/cobrar.service'
 import { quitarTarjeta } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
@@ -135,6 +135,14 @@ const cotizar = ({ venueId, duena }: Negocio, publicationId = reservas, mas: obj
   createHybridQuote(venueId, duena, { lines: [{ publicationId, selectedFeatureCodes: [] }], ...mas })
 const enLaCuadricula = async (venueId: string, code = DEL_PLAN) =>
   (await getHybridFeatureGrid(venueId)).entries.find(e => e.featureCode === code)!.access
+/** Lo que le escribiríamos hoy de su plan: lo que ya esperaba salir y lo que registra la pasada del día. */
+const correosDeHoy = async (venueId: string) => {
+  await registrarAvisoDelDia(venueId, new Date())
+  mockCorreos.length = 0
+  for (const a of await prisma.avisoDelPlan.findMany({ where: { venueId, estado: 'PENDIENTE' } }))
+    await mandarAviso(venueId, a.tipo as TipoDeAviso, a.paraFecha)
+  return mockCorreos.map(c => c.subject)
+}
 const yaLasTiene = async (venueId: string) => (await getHybridReplacementOptions(venueId)).standaloneFeatureCodes
 
 describe('en los 3 días después de que terminó su plan', () => {
@@ -152,6 +160,8 @@ describe('en los 3 días después de que terminó su plan', () => {
     // Desde ese momento viene de su compra; la otra, todavía de su plan.
     expect(await enLaCuadricula(quien.venueId)).toMatchObject({ source: 'CONTRACT' })
     expect(await enLaCuadricula(quien.venueId, 'LOYALTY_PROGRAM')).toMatchObject({ source: 'PLAN', soloPorLaGracia: true })
+    // Ya eligió: hoy no le escribimos que su plan vence y que elija.
+    expect(await correosDeHoy(quien.venueId)).toEqual([])
     // Pasados sus 3 días queda la que compró, y sólo esa.
     await enElMomento(Date.now() + 4 * DIA, async () => expect(await funcionesDe(quien.venueId)).toEqual([DEL_PLAN]))
   })
@@ -227,9 +237,21 @@ describe('en los 3 días después de que terminó su plan', () => {
 
     await cancelHybridPurchase(venueId, abierta.id, duena)
     expect(facturas.get(abierta.initialInvoiceId!).status).toBe('void')
-    expect((await getPlanState(venueId, { conBotones: true })).pasarAGratis).toMatchObject({ como: 'ELEGIR' })
+    const sinElegir = await getPlanState(venueId, { conBotones: true })
+    expect(sinElegir).toMatchObject({ pasarAGratis: { como: 'ELEGIR' }, cobroFallido: { el: expect.any(String) }, pasaAGratisEl: null })
+    expect(sinElegir.botones).toContain('PAGAR_AHORA')
     await comprarPublicacion(quien, reservas)
     expect(await enLaCuadricula(venueId)).toMatchObject({ source: 'CONTRACT' })
+    // Ya eligió: no se le pide el cobro del plan que dejó, ni aquí ni por correo. Ve lo mismo que a quien no le rechazaron nada.
+    const eligio = await getPlanState(venueId, { conBotones: true })
+    expect(eligio).toMatchObject({
+      cobroFallido: null,
+      mensajeDelCobro: null,
+      obligacion: null,
+      pasaAGratisEl: sinElegir.pasarAGratis!.eligeHasta,
+    })
+    expect(eligio.botones).not.toContain('PAGAR_AHORA')
+    expect(await correosDeHoy(venueId)).toEqual([])
     await enElMomento(Date.now() + 4 * DIA, async () => expect(await funcionesDe(venueId)).toEqual([DEL_PLAN]))
   })
 
@@ -237,13 +259,15 @@ describe('en los 3 días después de que terminó su plan', () => {
     ['PENDIENTE', false],
     ['COBRANDO', false],
     ['FALLO', true],
+    ['REVISAR', true],
   ])('con el cobro de su plan guardado (%s): ¿la vende? %s', async (estado, seVende) => {
     const quien = await conPlanLocal('PRUEBA', new Date(Date.now() - HORA))
     await tarjetaGuardada(quien.venueId, estado)
     expect((await enLaCuadricula(quien.venueId)).soloPorLaGracia).toBe(seVende || undefined)
     expect((await yaLasTiene(quien.venueId)).includes(DEL_PLAN)).toBe(!seVende)
-    if (seVende) expect(await cotizar(quien)).toMatchObject({ status: 'QUOTED' })
-    else await expect(cotizar(quien)).rejects.toMatchObject({ statusCode: 400 })
+    if (!seVende) return void (await expect(cotizar(quien)).rejects.toMatchObject({ statusCode: 400 }))
+    await comprarPublicacion(quien, reservas)
+    expect(await getPlanState(quien.venueId, { conBotones: true })).toMatchObject({ obligacion: null, cobroFallido: null })
   })
 })
 

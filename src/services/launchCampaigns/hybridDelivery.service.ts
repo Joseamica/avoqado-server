@@ -718,7 +718,13 @@ async function reconcileInvoice(
           origenes,
           topeAntes: antes.topeAntes,
         })
-      if (!hasBasicPlan && !quote.lines.some(line => line.planTier || line.planId))
+      if (!hasBasicPlan && !quote.lines.some(line => line.planTier || line.planId)) {
+        // hz:e5b93316:D6: el cobro de su plan no se hizo y ya compró funciones aparte. Ese cobro se cierra: ni «Pagar ahora» ni «No pudimos
+        // cobrar»; en sus 3 días ve lo mismo que a quien no le rechazaron nada, y si quiere su plan lo paga con «Pagar con tarjeta».
+        await tx.cobroAlVencer.updateMany({
+          where: { venueId, estado: { in: ['FALLO', 'REVISAR'] } },
+          data: { estado: 'REEMPLAZADO', revision: { increment: 1 } },
+        })
         await anotarPasoAGratis(tx, {
           venueId,
           purchaseId,
@@ -726,6 +732,7 @@ async function reconcileInvoice(
           aceptadaEn: purchase.acceptedAt,
           reemplaza: replaced,
         })
+      }
       await tx.hybridPurchase.update({ where: { id: purchaseId }, data: { status: 'COMPLETED', lastIssue: null } })
     }
     if (inserted.count || restored.count) {

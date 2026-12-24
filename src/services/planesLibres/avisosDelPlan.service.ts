@@ -166,6 +166,11 @@ async function vencimientoDeHoy(venueId: string, zona: string, ahora: Date, db: 
   // IMPORTE_CAMBIO. Un híbrido sin obligación ya no se cobra solo: avisa como un prepago.
   const conApunte = obligacion?.tipo === 'APUNTE'
   if (conApunte && tipo === 'VENCE_HOY') return null
+  // hz:e5b93316:D6: ya terminó y compró funciones después: ya eligió, no se le pide que pague su plan ni que elija.
+  if (fin <= ahora) {
+    const suelta = { planId: null, endedAt: null, purchase: { status: 'COMPLETED', acceptedAt: { gte: fin } } }
+    if (await db.hybridContract.findFirst({ where: { venueId, ...suelta }, select: { id: true } })) return null
+  }
   if (await suspendida(venueId, db)) return null
   // Ya avisó que pagó por transferencia: no se le pide que pague (el aviso no alarga nada; sólo quita estos correos).
   if (await db.intentoDePago.findFirst({ where: { venueId, estado: 'AVISADO' }, select: { id: true } })) return null
