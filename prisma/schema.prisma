@@ -4933,6 +4933,10 @@ model Order {
   // Optimistic concurrency control (prevent concurrent updates)
   version Int @default(1)
 
+  /// `ServiceCharge.id` que ya no se ponen solos en esta cuenta: los que alguien quitó y, si nació de otra (separada, por puesto,
+  /// ronda tardía), los que en aquélla tampoco tocaban. Se pueden volver a poner a mano.
+  cobrosPorServicioQuitados String[] @default([])
+
   // Tags for flexible categorization (e.g., ["portabilidad", "promo-enero"])
   // Future use: any business-specific label without schema changes.
   // Pattern consistent with Product.tags and Customer.tags.

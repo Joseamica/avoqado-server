@@ -171,7 +171,8 @@ describe('order.tpv.service.getOrder — itemized check breakdown', () => {
 
     expect(result.serviceCharges).toHaveLength(1)
     expect(result.serviceCharges[0].name).toBe('Servicio grupos 8+')
-    expect(result.serviceCharges[0].isAutomatic).toBe(true)
+    // Con `true`, la terminal instalada esconde «Quitar» (hz:bbceb700:D9).
+    expect(result.serviceCharges[0].isAutomatic).toBe(false)
     expect(Number(result.serviceCharges[0].amount)).toBe(13)
   })
 

@@ -430,7 +430,14 @@ describe('D3 (Codex r1 #2): la cortesía del POS, el MCP y la cola leen los cobr
     async function cuentaConCargoAutomatico() {
       const o = await cuenta()
       const regla = await prisma.serviceCharge.create({
-        data: { venueId, name: 'Servicio 4+', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+        data: {
+          venueId,
+          name: 'Servicio 4+',
+          type: 'FIXED_AMOUNT',
+          value: new Prisma.Decimal(20),
+          autoApplyMinCovers: 4,
+          updatedAt: new Date(0),
+        },
       })
       // Como lo deja el cargo automático: la fila y la cabecera con el cargo (la puerta de «D» compara la cabecera).
       await prisma.order.update({
@@ -874,7 +881,14 @@ describe('D3 (Codex r4): separar, fusionar y comensales', () => {
   it('#4 bajar «Comensales» con la terminal cobrando, si eso quita el cargo automático, se rechaza y no se guarda nada', async () => {
     const o = await cuenta()
     const regla = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Servicio 4+', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+      data: {
+        venueId,
+        name: 'Servicio 4+',
+        type: 'FIXED_AMOUNT',
+        value: new Prisma.Decimal(20),
+        autoApplyMinCovers: 4,
+        updatedAt: new Date(0),
+      },
     })
     try {
       const cargo = await prisma.orderServiceCharge.create({
@@ -1130,7 +1144,14 @@ describe('D3 (Codex r7): fusionar, carrito y cortesía en cuentas viejas, y la p
   it('#1 «Fusionar» que SUBE el destino ($110 → $150, con un cargo automático viejo) entra aunque la terminal lo cobre', async () => {
     const destino = await cuenta()
     const regla = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Servicio 4+', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(10), autoApplyMinCovers: 4 },
+      data: {
+        venueId,
+        name: 'Servicio 4+',
+        type: 'FIXED_AMOUNT',
+        value: new Prisma.Decimal(10),
+        autoApplyMinCovers: 4,
+        updatedAt: new Date(0),
+      },
     })
     try {
       // El cargo automático de $10 que ya no corresponde (2 comensales, mínimo 4): la cuenta guardada vale $110.
@@ -1281,7 +1302,14 @@ describe('D3 (Codex r8): cortesía, quitar y anular de la TPV; ronda con cargo a
   async function mesaConCargoViejo() {
     const o = await cuenta()
     const regla = await prisma.serviceCharge.create({
-      data: { venueId, name: 'Servicio 4+', type: 'FIXED_AMOUNT', value: new Prisma.Decimal(20), autoApplyMinCovers: 4 },
+      data: {
+        venueId,
+        name: 'Servicio 4+',
+        type: 'FIXED_AMOUNT',
+        value: new Prisma.Decimal(20),
+        autoApplyMinCovers: 4,
+        updatedAt: new Date(0),
+      },
     })
     const cargo = await prisma.orderServiceCharge.create({
       data: {

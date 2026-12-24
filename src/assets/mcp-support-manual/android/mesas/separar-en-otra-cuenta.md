@@ -44,7 +44,7 @@ keywords:
 - Con un descuento de toda la cuenta o un cobro por servicio automático sí se separa: cada cuenta se lleva la parte de sus productos y entre las dos suman lo mismo que antes.
 - Lo que agregues después a una de las dos también lleva su porcentaje de descuento y su cobro por servicio.
 - Al marcar los productos, su precio sale sin ese descuento; lo que se cobra ya lo trae restado.
-- Ya separadas, el cobro por servicio automático se puede quitar de una sin tocar la otra: en *Acciones* › *Cobros por servicio*, toca *Quitar*.
+- Ya separadas, el cobro por servicio automático se puede quitar de una sin tocar la otra: en *Acciones* › *Cobros por servicio*, toca *Quitar*. Ya no vuelve solo a esa cuenta.
 
 ## Problemas frecuentes
 

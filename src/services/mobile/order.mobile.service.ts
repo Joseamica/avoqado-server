@@ -60,7 +60,7 @@ import { huellaDeLaCuentaEnTx } from './separarCuenta/huellaDeLaCuenta'
 import { exigirQueSePuedaSeparar, noSePuedeSeparar } from './separarCuenta/noSePuedeSeparar'
 import { partesDeLosRenglones } from './separarCuenta/parteDelRenglon'
 import { partirCargo, partirDescuento } from './separarCuenta/partirAplicacion'
-import { baseDelCargo, seRetiraSolo } from '../shared/cargoPorRenglones'
+import { baseDelCargo, cobrosQueNoVuelvenEnTx, SE_LEE_COMO_AUTOMATICO, seRetiraSolo } from '../shared/cargoPorRenglones'
 import { exigirQueLaSeparacionCuadre, TOPE_DE_FILAS_AL_SEPARAR } from './separarCuenta/separacionCuadra'
 import {
   adoptarSeparacionSinLlave,
@@ -4247,7 +4247,7 @@ export async function getOrder(venueId: string, orderId: string): Promise<OrderD
       serviceChargeId: sc.serviceChargeId ?? null,
       name: sc.name,
       amount: Number(sc.amount),
-      isAutomatic: seRetiraSolo(sc),
+      isAutomatic: SE_LEE_COMO_AUTOMATICO,
     })),
     // Cada mutación del panel incrementa Order.version: exponerla deja al POS
     // refrescar su sesión y evita el 409 fantasma al Enviar (auditoría).
@@ -5543,7 +5543,9 @@ export async function splitOrderItemsInTransaction(
     select: {
       id: true,
       orderNumber: true,
+      createdAt: true,
       clientCreatedAt: true,
+      cobrosPorServicioQuitados: true,
       status: true,
       paymentStatus: true,
       tableId: true,
@@ -5651,6 +5653,7 @@ export async function splitOrderItemsInTransaction(
   const cobradoAntes = await leerCobradoDeLaOrden(tx, source.id)
 
   const nombreDeLaCuenta = nombreDeFicha(source)
+  const cobrosPorServicioQuitados = await cobrosQueNoVuelvenEnTx(tx, venueId, source)
   const created = await tx.order.create({
     data: {
       venueId,
@@ -5662,6 +5665,7 @@ export async function splitOrderItemsInTransaction(
       shiftId: source.shiftId,
       tableId: source.tableId,
       covers: source.covers,
+      cobrosPorServicioQuitados,
       ...(nombreDeLaCuenta ? { customerName: nombreDeLaCuenta } : {}),
       // D30: el folio lo pone la base (`order_number_next()`); el `ORD-<ms>-<4 al azar>` de antes podía repetirse.
       servedById: source.servedById,
@@ -5906,7 +5910,9 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
     select: {
       id: true,
       orderNumber: true,
+      createdAt: true,
       clientCreatedAt: true,
+      cobrosPorServicioQuitados: true,
       status: true,
       paymentStatus: true,
       tableId: true,
@@ -5965,6 +5971,10 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
       'Esta cuenta ya se separó con su cobro por servicio: no se puede dividir por puesto. Separa los productos en otra cuenta.',
     )
   }
+  // El automático tampoco (hz:bbceb700:D9): cada asiento es de una persona, así que la parte del servicio de los demás no la pagaría nadie.
+  if (source.serviceCharges.length > 0) {
+    throw new BadRequestError('Esta cuenta trae un cobro por servicio: para dividirla, separa los productos en otra cuenta.')
+  }
 
   // Agrupar por asiento; las líneas sin asiento no se mueven.
   const bySeat = new Map<number, string[]>()
@@ -5989,6 +5999,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
   // Antes era `<tronco>-S<asiento>`, y la TPV (desde 2.9.1) nombra la foto de verificación con las últimas 8 cifras del folio SIN
   // letras: `ORD-0000000000001-S2` daba `00000012`, las mismas que la orden 12 (auditoría de apps viejas, 18-nov).
   const nombreDeLaCuenta = nombreDeFicha(source)
+  const cobrosPorServicioQuitados = await cobrosQueNoVuelvenEnTx(tx, venueId, source)
   for (const seat of seatsToMove) {
     const itemIds = bySeat.get(seat) as string[]
     const newOrder = await tx.order.create({
@@ -6003,6 +6014,7 @@ export async function splitOrderBySeatInTransaction(tx: TxConReintento, venueId:
         // Un cheque POR ASIENTO es de UNA persona: heredar los covers de la
         // mesa inflaría el conteo y dispararía cargos automáticos por grupo.
         covers: 1,
+        cobrosPorServicioQuitados,
         customerName: nombreDeLaCuenta ? `${nombreDeLaCuenta} · Asiento ${seat}` : `Asiento ${seat}`,
         servedById: source.servedById,
         type: source.type,
@@ -6174,6 +6186,9 @@ export async function mergeOrdersInTransaction(
         serviceChargeAmount: true,
         contratoDePrecio: true,
         taxAmount: true,
+        covers: true,
+        cobrosPorServicioQuitados: true,
+        serviceCharges: { select: { serviceChargeId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
         ...valesDeLaCuenta,
       },
     }),
@@ -6189,7 +6204,12 @@ export async function mergeOrdersInTransaction(
         table: { select: { isTabSlot: true } },
         _count: { select: { items: true } },
         orderDiscounts: { select: { aplicacionId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
-        serviceCharges: { select: { isAutomatic: true, aplicacionId: true }, take: TOPE_DE_FILAS_AL_SEPARAR },
+        serviceCharges: {
+          select: { id: true, serviceChargeId: true, isAutomatic: true, aplicacionId: true },
+          take: TOPE_DE_FILAS_AL_SEPARAR,
+        },
+        covers: true,
+        cobrosPorServicioQuitados: true,
         ...valesDeLaCuenta,
       },
     }),
@@ -6398,8 +6418,20 @@ export async function mergeOrdersInTransaction(
       data: { orderId: target.id },
     })
   }
-  // Los cobros automáticos del origen se van con él: el destino re-evalúa
-  // los suyos por comensales en el recálculo. Las partes de un cargo separado ya pasaron al destino (`fundirPartesEnTx`).
+  // El automático del origen pasa al destino con su valor (hz:bbceb700:D9: juntar una mesa de 8 con una de 2 lo perdía), salvo que el destino
+  // ya lo traiga o ahí se lo hayan quitado. Las partes de un cargo separado ya pasaron (`fundirPartesEnTx`); lo demás se va con el origen.
+  const cargosQuePasan = separacion
+    ? []
+    : source.serviceCharges.filter(
+        c =>
+          seRetiraSolo(c) &&
+          c.serviceChargeId != null &&
+          !target.cobrosPorServicioQuitados.includes(c.serviceChargeId) &&
+          target.serviceCharges.every(t => t.serviceChargeId !== c.serviceChargeId),
+      )
+  if (cargosQuePasan.length > 0) {
+    await tx.orderServiceCharge.updateMany({ where: { id: { in: cargosQuePasan.map(c => c.id) } }, data: { orderId: target.id } })
+  }
   await tx.orderServiceCharge.deleteMany({ where: { orderId: source.id } })
 
   // Codex r5 #3: el IVA aparte del origen viaja con sus renglones; el origen cancelado queda fiscalmente no cobrable. Sólo el
@@ -6413,6 +6445,9 @@ export async function mergeOrdersInTransaction(
     where: { id: target.id },
     data: {
       contratoDePrecio: combinarContratos(freshTarget.contratoDePrecio, freshSource.contratoDePrecio),
+      cobrosPorServicioQuitados: [...new Set([...target.cobrosPorServicioQuitados, ...source.cobrosPorServicioQuitados])],
+      // Con el cargo del grupo grande va su número de personas: con el del destino, la siguiente ronda se lo quitaría.
+      ...(cargosQuePasan.length > 0 ? { covers: Math.max(target.covers ?? 0, source.covers ?? 0) } : {}),
       // Si una de las dos era fiado, lo que queda es fiado: la deuda no se esconde al juntar (`shared/porCobrar.ts`).
       payLater: combinarPayLater(freshTarget.payLater, freshSource.payLater),
       ...(duenoQueQueda && !freshTarget.customerId ? { customerId: duenoQueQueda } : {}),

@@ -1,4 +1,5 @@
 import { rechazarSiCuentaAnuladaEnTx } from '../shared/cuentaCancelada'
+import { cobrosQueNoVuelvenEnTx } from '../shared/cargoPorRenglones'
 import type { HttpEnvelope } from '../mobile/http-operation.mobile.service'
 import { lockTableOrderScope, tableSelect, type LockedTableScope, type TableRow } from '../shared/tableOrderLock'
 import { TableStatus, TableShape, Order, PaymentStatus, Prisma } from '@prisma/client'
@@ -717,9 +718,11 @@ export async function cuentaAparteParaRondaTardia(p: {
     await assertVenueSalesEnabled(venueId, tx)
     // Ficha de barra: la cuenta aparte lleva el nombre de la cuenta de la que nace (la ronda es de la misma persona).
     const origen = ultima?.id ?? p.cuentaPedida
-    const customerName = table.isTabSlot
-      ? (await tx.order.findFirst({ where: { id: origen, venueId }, select: { customerName: true } }))?.customerName
-      : null
+    const cuentaDeOrigen = await tx.order.findFirst({
+      where: { id: origen, venueId },
+      select: { customerName: true, createdAt: true, cobrosPorServicioQuitados: true },
+    })
+    const customerName = table.isTabSlot ? cuentaDeOrigen?.customerName : null
 
     const otrasCuentas = scope.orders.filter(o => o.tableId === table.id && cuentaQueDebe(o)).map(o => o.id)
     const turnoVivo = await turnoAbiertoDeLaCaja(tx, venueId, await cajaDeLaPeticion(tx, venueId))
@@ -731,6 +734,7 @@ export async function cuentaAparteParaRondaTardia(p: {
         shiftId: turnoVivo?.id ?? null,
         tableId: table.id,
         covers: p.covers,
+        cobrosPorServicioQuitados: cuentaDeOrigen ? await cobrosQueNoVuelvenEnTx(tx, venueId, cuentaDeOrigen) : [],
         ...(customerName ? { customerName } : {}),
         // D30: la cuenta aparte recibe su propio folio de la base (sin `orderNumber`).
         servedById: staffId,

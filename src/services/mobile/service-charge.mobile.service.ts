@@ -31,7 +31,7 @@ import { assertCardOrderMoneyFrozenInTx } from '../online-ordering/card/guards'
 import { esOrdenImportada, esPedidoDePlataforma, rechazarSiEsImportada } from '../shared/ordenImportada'
 import { esCuentaDeTarjetasEnTx, rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
-import { seRetiraSolo } from '../shared/cargoPorRenglones'
+import { SE_LEE_COMO_AUTOMATICO, seRetiraSolo } from '../shared/cargoPorRenglones'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { DomainRejected, executeHttpOperation, type HttpOperation, type OperationReply } from './http-operation.mobile.service'
 import { reglasDeSusSeparacionesEnTx } from './separarCuenta/unirPartes'
@@ -74,7 +74,7 @@ export async function listOrderServiceCharges(venueId: string, orderId: string) 
     type: r.type,
     value: Number(r.value),
     amount: Number(r.amount),
-    isAutomatic: r.isAutomatic,
+    isAutomatic: SE_LEE_COMO_AUTOMATICO,
   }))
 }
 
@@ -120,6 +120,8 @@ export async function applyServiceChargeInTransaction(
   orderId: string,
   serviceChargeId: string,
   staffId?: string,
+  /** La cola sin red: el MESERO ya se lo dijo al cliente; que el DUEÑO lo apagara después no lo deshace. */
+  aunqueEsteApagado = false,
 ) {
   const order = await requireOpenOrder(tx, venueId, orderId)
   await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
@@ -128,7 +130,9 @@ export async function applyServiceChargeInTransaction(
   rechazarSiEsImportada(order)
   await rechazarSiEsCuentaDeTarjetas(tx, orderId, 'cargos por servicio')
 
-  const charge = await tx.serviceCharge.findFirst({ where: { id: serviceChargeId, venueId, active: true } })
+  const charge = await tx.serviceCharge.findFirst({
+    where: { id: serviceChargeId, venueId, ...(aunqueEsteApagado ? {} : { active: true }) },
+  })
   if (!charge) throw new NotFoundError('Cobro por servicio no encontrado')
 
   const already = await tx.orderServiceCharge.findFirst({ where: { orderId, serviceChargeId } })
@@ -185,8 +189,8 @@ export async function applyServiceCharge(venueId: string, orderId: string, servi
  * mismo desenlace. Lo que pasó después (la CAJERA quitó el cargo, la cuenta se reabrió) no se deshace ni se vuelve a decidir.
  *
  * `cola` (sólo el reenvío; el POST decide como siempre):
- * - con el candado de la cuenta, si una PERSONA ya puso ese cargo (app vieja sin llave: su POST entró y se perdió la respuesta), lo que
- *   pedía el toque ya es cierto: «aplicado», sin escribir. Va después de «¿anulada?» y antes de «¿cobrada?» y de la mesa, como hasta hoy;
+ * - con el candado de la cuenta, si ese cargo ya está puesto (app vieja sin llave: su POST entró y se perdió la respuesta; o se puso solo
+ *   por el número de personas), lo que pedía el toque ya es cierto: «aplicado», sin escribir. Va después de «¿anulada?» y antes de «¿cobrada?» y de la mesa, como hasta hoy;
  * - `soloSusMesas`: la regla de propiedad de mesa aplica a quien encoló; la mesa se lee con el candado tomado (Codex r6 #2), y el
  *   rechazo queda en el recibo como cualquier otro.
  */
@@ -207,7 +211,7 @@ export async function aplicarCargoConRecibo(p: {
       if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
       await rechazarSiCuentaAnuladaEnTx(tx, { venueId, orderId })
       const puesta = await tx.orderServiceCharge.findFirst({
-        where: { orderId, serviceChargeId, isAutomatic: false },
+        where: { orderId, serviceChargeId },
         select: { id: true },
       })
       if (puesta) {
@@ -226,7 +230,7 @@ export async function aplicarCargoConRecibo(p: {
       }
       if (cola.soloSusMesas) await rechazarSiLaMesaEsDeOtro(tx, venueId, orderId, staffId)
     }
-    const r = await applyServiceChargeInTransaction(tx, venueId, orderId, serviceChargeId, staffId)
+    const r = await applyServiceChargeInTransaction(tx, venueId, orderId, serviceChargeId, staffId, !!cola)
     return {
       audit: { serviceChargeId, name: r.charge.name, amount: r.amount },
       response: { status: 200, body: { success: true, data: r.totals } },
@@ -279,6 +283,10 @@ export async function removeServiceChargeInTransaction(
   if (!row) throw new NotFoundError('Cobro no aplicado a esta orden')
 
   await tx.orderServiceCharge.delete({ where: { id: row.id } })
+  // Lo quitó una persona: ese cargo ya no se pone solo en esta cuenta, aunque lo hubiera puesto a mano (hz:bbceb700:D9).
+  if (row.serviceChargeId) {
+    await tx.order.update({ where: { id: orderId }, data: { cobrosPorServicioQuitados: { push: row.serviceChargeId } } })
+  }
 
   const { recalculateOrderTotals } = await import('./comp-item.mobile.service')
   // D3 «D» (Codex r2 #2): la terminal cobra el importe que se le mandó; quitar el cargo mientras cobra dejaría la cuenta debajo. Lo
@@ -313,6 +321,8 @@ export async function removeServiceCharge(venueId: string, orderId: string, orde
  * para grupos de 8+"). Idempotente: nunca duplica uno ya aplicado, y quita el
  * automático si los comensales BAJARON por debajo del mínimo (corregir el
  * conteo no debe dejar cobrando de más).
+ * Una regla creada, cambiada o reactivada DESPUÉS de abrir la cuenta no la toca: ni pone ni quita (el cliente ya se sentó con otras
+ * condiciones). Y la que una persona quitó de la cuenta no vuelve (`Order.cobrosPorServicioQuitados`).
  * Se llama al abrir la mesa y al cambiar el conteo de comensales.
  */
 export async function syncAutomaticServiceCharges(venueId: string, orderId: string, tx?: Prisma.TransactionClient) {
@@ -357,7 +367,17 @@ export async function syncAutomaticServiceChargesInTransaction(
   }
   const order = await tx.order.findFirst({
     where: { id: orderId, venueId },
-    select: { id: true, subtotal: true, discountAmount: true, paymentStatus: true, paidAmount: true, covers: true, originSystem: true },
+    select: {
+      id: true,
+      createdAt: true,
+      subtotal: true,
+      discountAmount: true,
+      paymentStatus: true,
+      paidAmount: true,
+      covers: true,
+      originSystem: true,
+      cobrosPorServicioQuitados: true,
+    },
   })
   if (!order) return null
   if (order.paymentStatus === 'PAID' || order.paymentStatus === 'PARTIAL') return null
@@ -373,7 +393,7 @@ export async function syncAutomaticServiceChargesInTransaction(
 
   const covers = order.covers ?? 0
   const rules = await tx.serviceCharge.findMany({
-    where: { venueId, active: true, autoApplyMinCovers: { not: null } },
+    where: { venueId, active: true, autoApplyMinCovers: { not: null }, updatedAt: { lte: order.createdAt } },
   })
   const applied = await tx.orderServiceCharge.findMany({ where: { orderId } })
   const base = baseDeCargos(order.subtotal, order.discountAmount)
@@ -387,6 +407,7 @@ export async function syncAutomaticServiceChargesInTransaction(
     const qualifies = covers >= min
 
     if (qualifies && !existing) {
+      if (order.cobrosPorServicioQuitados.includes(rule.id)) continue
       // Una aplicación, importes por producto (founder, 21-dic-2026, «T-S»): docs/superpowers/specs/2026-12-20-separar-cuenta-un-solo-camino-design.md
       // La cuenta se separó con este cargo y ya no lo trae: alguien lo quitó, y ni en esa cuenta ni en las que salgan de ella vuelve solo.
       yaDecididas ??= await reglasDeSusSeparacionesEnTx(tx, venueId, orderId)

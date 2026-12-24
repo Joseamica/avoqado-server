@@ -12285,6 +12285,12 @@
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/serviceCharge.schema.ts": [
+      {
+        "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+        "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/basePlan.service.ts": [
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -12647,6 +12653,12 @@
         "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/serviceCharge.dashboard.service.ts": [
+      {
+        "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+        "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/shift.dashboard.service.ts": [
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -12801,6 +12813,12 @@
       {
         "pagina": "dashboard/inventario/recibir-mercancia",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/mobile/service-charge.mobile.service.ts": [
+      {
+        "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+        "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
@@ -14113,6 +14131,12 @@
         "sourceRef": "7c0be5f99ec3af078cd1542533af92c0e1f84985"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/serviceCharges.json": [
+      {
+        "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+        "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/settings.json": [
       {
         "pagina": "dashboard/caja/corte-que-cuadra-con-el-banco",
@@ -14125,6 +14149,10 @@
       {
         "pagina": "dashboard/facturas/productos-con-clave-generica-del-sat",
         "sourceRef": "d0a5b477285a60b0a7ff248486f82a340bce8fa4"
+      },
+      {
+        "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+        "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15565,6 +15593,12 @@
         "sourceRef": "b3fe0a3c6ab2ad4b1f5832189a1f067b833553f9"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Settings/ServiceCharges.tsx": [
+      {
+        "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+        "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Settings/SettingsLayout.tsx": [
       {
         "pagina": "dashboard/caja/corte-que-cuadra-con-el-banco",
@@ -15577,6 +15611,10 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      },
+      {
+        "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+        "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -15935,6 +15973,10 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
+      },
+      {
+        "pagina": "dashboard/mesas/crear-cobro-por-servicio",
+        "sourceRef": "6d9ed38f54df3a0eacc4a1c1098bda34a88d19fa"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",

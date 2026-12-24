@@ -4,10 +4,12 @@ import prisma from '@/utils/prismaClient'
 import type { McpScope } from '../scope'
 import { createGuard } from '../guard'
 import { text } from '../respond'
-import { auditMcpWrite } from '../audit'
+import { auditMcpWrite, mcpProvenance } from '../audit'
 import { planGateMessage } from '../planGate'
 import { listServiceCharges, applyServiceCharge, rechazarCargoSiYaHayDinero } from '@/services/mobile/service-charge.mobile.service'
-import { BadRequestError } from '@/errors/AppError'
+import { createServiceCharge, listServiceChargeCatalog, updateServiceCharge } from '@/services/dashboard/serviceCharge.dashboard.service'
+import { createServiceChargeBodySchema, updateServiceChargeBodySchema } from '@/schemas/dashboard/serviceCharge.schema'
+import AppError, { BadRequestError } from '@/errors/AppError'
 import { Prisma } from '@prisma/client'
 import { baseDeCargos, importeDeCargo } from '@/services/shared/serviceCharges'
 
@@ -106,6 +108,78 @@ export function registerServiceChargeTools(server: McpServer, scope: McpScope) {
         })
       } catch (err) {
         return text({ ok: false, error: (err as Error).message })
+      }
+    },
+  )
+
+  server.tool(
+    'save_service_charge',
+    'Da de alta un cobro por servicio de un local (descorche, servicio por grupo, cargo por pastel…) o cambia, enciende o apaga uno que ya existe. Sin serviceChargeId crea; con serviceChargeId edita sólo los campos que mandes. El valor va en pesos o en % y con el IVA INCLUIDO. autoApplyMinCovers = desde cuántas personas se pone solo en la mesa (null = sólo a mano). Sólo se pone solo en las cuentas que se abran después de guardarlo: crear, editar o apagar NO cambia las que ya están abiertas. Por ahora una cuenta con un cobro por servicio no se puede facturar en Avoqado: dilo antes de darlo de alta. No se borra: se apaga con active:false. Avisa siempre al operador: en México el cliente debe conocer y aceptar el cobro antes del servicio, y el mesero lo puede quitar. Por DEFECTO sólo hace PREVIEW (actual → nuevo); llama otra vez con confirm:true (y, al editar, el expectedUpdatedAt del preview) para guardarlo. ESCRIBE — requiere service-charges:manage y el servicio de mesas.',
+    {
+      venueId: z.string().describe('Venue that owns the catalog (must be in your scope)'),
+      serviceChargeId: z.string().optional().describe('Omit to create; pass it to edit an existing one'),
+      name: z.string().optional().describe('Name staff see when adding it to a check, up to 60 characters'),
+      type: z.enum(['PERCENTAGE', 'FIXED_AMOUNT']).optional().describe('PERCENTAGE (10 = 10%) or FIXED_AMOUNT (pesos)'),
+      value: z.number().optional().describe('Whole percentage (1-100) or pesos with up to 2 decimals, tax included'),
+      autoApplyMinCovers: z.number().nullable().optional().describe('Party size that adds it automatically; null = manual only'),
+      active: z.boolean().optional().describe('Editing only: false turns it off, true turns it back on'),
+      expectedUpdatedAt: z.string().optional().describe('Editing only: the value returned by the preview'),
+      confirm: z.boolean().optional().describe('Must be true to actually save; without it you get a preview'),
+    },
+    async ({ venueId, serviceChargeId, expectedUpdatedAt, confirm, active, ...campos }) => {
+      guard.venueFilter(venueId)
+      guard.requirePermission('service-charges:manage', venueId)
+      const gate = await planGateMessage(venueId, 'TABLE_SERVICE', 'El servicio de mesas')
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+
+      const AVISO = 'Avísalo en la carta y antes de servir: si el cliente no lo acepta, el mesero lo puede quitar.'
+      try {
+        if (!serviceChargeId) {
+          const nuevo = createServiceChargeBodySchema.safeParse(campos)
+          if (!nuevo.success) return text({ ok: false, error: nuevo.error.issues[0].message })
+          if (!confirm)
+            return text({
+              ok: false,
+              requiresConfirmation: true,
+              nuevo: nuevo.data,
+              ivaIncluido: true,
+              message: `Se dará de alta «${nuevo.data.name}». ${AVISO} Confirma con el usuario y vuelve a llamar con confirm:true.`,
+            })
+          const cobro = await createServiceCharge(venueId, nuevo.data, scope.staffId, await mcpProvenance(scope))
+          return text({ ok: true, cobro })
+        }
+
+        const catalogo = await listServiceChargeCatalog(venueId)
+        const actual = catalogo.find(c => c.id === serviceChargeId)
+        if (!actual) return text({ ok: false, error: 'No encontré ese cobro por servicio en este local.', catalogo })
+        const cambio = updateServiceChargeBodySchema.safeParse({
+          ...campos,
+          active,
+          expectedUpdatedAt: confirm ? expectedUpdatedAt : actual.updatedAt.toISOString(),
+        })
+        if (!cambio.success) return text({ ok: false, error: cambio.error.issues[0].message })
+        const { expectedUpdatedAt: visto, ...cambios } = cambio.data
+        if (!confirm)
+          return text({
+            ok: false,
+            requiresConfirmation: true,
+            actual,
+            nuevo: { ...actual, ...cambios },
+            expectedUpdatedAt: visto,
+            message: `Las cuentas que ya están abiertas no cambian. Confirma con el usuario y vuelve a llamar con confirm:true y este expectedUpdatedAt.`,
+          })
+        const cobro = await updateServiceCharge(
+          venueId,
+          serviceChargeId,
+          new Date(visto),
+          cambios,
+          scope.staffId,
+          await mcpProvenance(scope),
+        )
+        return text({ ok: true, cobro })
+      } catch (error) {
+        if (error instanceof AppError) return text({ ok: false, error: error.message })
+        throw error
       }
     },
   )
