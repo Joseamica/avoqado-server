@@ -8,6 +8,8 @@ import { casoDelAviso, type AvisoSinCaso } from '@/services/tpv/avisoDelMotor'
 
 const FOLIO = '0123456789abcdef0123456789abcdef'
 const PIDE = '; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.'
+/** Sin pago registrado, además dice qué suelta la cuenta de la tablet. */
+const APARTADA = ' Si fue de la tablet, su cuenta sigue apartada hasta que se registre o cierres esto como «Devuelto».'
 
 const aviso = ({ importe = '20.00', ...cambios }: Partial<AvisoSinCaso> & { importe?: string | null } = {}): AvisoSinCaso => ({
   id: 'aviso1',
@@ -50,7 +52,7 @@ describe('casoDelAviso', () => {
       key: 'blumon-huerfano:aviso1',
       venueId: 'sucursal1',
       amount: '20.00',
-      expectedState: { motivo: `Blumon aprobó este cobro y no está en Avoqado ni consta su reverso${PIDE}` },
+      expectedState: { motivo: `Blumon aprobó este cobro y no está en Avoqado ni consta su reverso${PIDE}${APARTADA}` },
       observedState: {
         eventLogId: 'aviso1',
         recibido: '2026-12-21T18:00:00.000Z',
@@ -97,7 +99,7 @@ describe('casoDelAviso', () => {
   ])('aprobado parcial de %s: sin monto, con lo que dijo Blumon tal como llegó', (importe, dicho) => {
     const cambios = { codigo: '10', importe }
 
-    expect(motivo(cambios)).toBe(`Blumon aprobó sólo una parte (Blumon dijo ${dicho}) y no consta su reverso${PIDE}`)
+    expect(motivo(cambios)).toBe(`Blumon aprobó sólo una parte (Blumon dijo ${dicho}) y no consta su reverso${PIDE}${APARTADA}`)
     expect(casoDelAviso(aviso(cambios)).amount).toBeNull()
   })
 

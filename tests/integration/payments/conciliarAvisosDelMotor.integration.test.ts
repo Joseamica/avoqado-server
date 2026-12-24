@@ -773,10 +773,17 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     resolutionKind: 'EXPLICADO',
     resolution: 'El pago ya quedó registrado en Avoqado.',
   }
-  /** Lo que las dos devoluciones (panel y terminal) dejan escrito en el cobro. */
-  const devuelto = async (pagoId: string, refundedAmountCents: number) => {
-    const { processorData } = await exigir(prisma.payment.findUnique({ where: { id: pagoId } }))
-    await prisma.payment.update({ where: { id: pagoId }, data: { processorData: { ...(processorData as object), refundedAmountCents } } })
+  /** Lo que las dos devoluciones (panel y terminal) dejan: su renglón, ligado al cobro. */
+  const devuelto = async (pagoId: string, centavos: number) => {
+    const { orderId, method } = await exigir(prisma.payment.findUnique({ where: { id: pagoId } }))
+    const amount = -centavos / 100
+    await prisma.payment.create({
+      data: {
+        ...{ venueId: f.venueId, orderId, method, status: 'COMPLETED', type: 'REFUND' },
+        ...{ amount, tipAmount: 0, feePercentage: 0, feeAmount: 0, netAmount: amount },
+        processorData: { originalPaymentId: pagoId },
+      },
+    })
   }
   const CON_REVERSO = {
     resolvedAt: expect.any(Date),

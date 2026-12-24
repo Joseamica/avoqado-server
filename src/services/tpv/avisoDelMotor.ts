@@ -36,7 +36,7 @@ import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { AVISO_DEL_MOTOR_SQL, folioReversadoSql } from './avisoDelMotorSql'
 import { SOLICITUD_PARA_REGISTRAR, datosDelCobroDeLaSolicitud, ligaDelRecibo } from './cobroDeLaSolicitud'
 import { hayDineroConLaLlaveSql } from './evidenciaPositivaSql'
-import { centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
+import { sqlPasoPorElBanco } from '../exchanges/exchangeTerminalRefund'
 import { getVisibleMerchants } from './merchantRouting.service'
 import { BLUMON_WEBHOOK_ERROR_REASONS, escribirEnlaceDelAviso, type BlumonWebhookPayload } from './blumon-webhook.service'
 import { abrirCasosDeDevolucion, cerrarCasosDeDevolucion } from './devolucionDelMotor'
@@ -62,7 +62,7 @@ const ESPERA_DEL_REVERSO_MS = 90_000
  *  (`observedState.repetido`). */
 const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   SELECT a0.*, CASE WHEN p.n = 1 THEN p.id END AS "pagoId", COALESCE(p.n, 0) AS pagos, CASE WHEN p.n = 1 THEN p.total END AS registrado,
-    p."venueId" AS "pagoVenueId", v.reversado, v.reversado AND COALESCE(p."sinDevolver", false) AS cancelado,
+    p."venueId" AS "pagoVenueId", v.reversado, p."porDevolver", v.reversado AND COALESCE(p."porDevolver", 0) > 0 AS cancelado,
     COALESCE(CASE WHEN p.n = 1 AND a0.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a0.importe::numeric = p.total END, false) AS cuadra,
     r."venueId" AS "reporteVenueId", COALESCE(NULLIF(btrim(r."payload"->>'codigo'), ''), r."payload"->>'descripcion') AS reporte
   FROM (
@@ -80,8 +80,10 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   LEFT JOIN "ProviderEventLog" r ON r."provider" = 'PAYMENT_PROCESSOR' AND r."eventId" = 'motor-reverso-' || a0.folio
   LEFT JOIN LATERAL (
     SELECT count(*)::int AS n, min(c."id") AS id, min(c."venueId") AS "venueId", sum(c."amount" + c."tipAmount") AS total,
-      bool_or(CASE WHEN c."processorData"->>'refundedAmountCents' ~ '^[0-9]{1,12}$'
-        THEN (c."processorData"->>'refundedAmountCents')::numeric < (c."amount" + c."tipAmount") * 100 ELSE true END) AS "sinDevolver"
+      max(CASE WHEN v.reversado THEN c."amount" + c."tipAmount" - (
+        SELECT COALESCE(SUM(ABS(r."amount") + ABS(r."tipAmount")), 0) FROM "Payment" r
+        WHERE r."venueId" = c."venueId" AND r."createdAt" >= c."createdAt" AND r."type" = 'REFUND' AND r."status" = 'COMPLETED'
+          AND r."processorData"->>'originalPaymentId' = c."id" AND ${sqlPasoPorElBanco()}) END) AS "porDevolver"
     FROM "Payment" c
     WHERE c."referenceNumber" = a0.folio AND c."status" = 'COMPLETED' AND c."type" IS DISTINCT FROM 'REFUND'
       AND (a0.operacion IS NULL OR c."processorData"->>'blumonOperationNumber' IS NULL
@@ -92,6 +94,8 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
 
 /** Todo motivo termina con lo que sigue. */
 const LO_QUE_SIGUE = '; confirma en el portal de Blumon y revisa que siga abierto antes de hablar con el negocio.'
+/** Sin pago, el aprobado no deja volver a cobrar su cuenta (D-5). «Explicado» no la suelta. */
+const SIGUE_APARTADA = ' Si fue de la tablet, su cuenta sigue apartada hasta que se registre o cierres esto como «Devuelto».'
 /** El pago de su folio está por otro importe: los dos, el de Blumon tal como vino. */
 const porOtroImporte = (deBlumon: unknown, registrado: Prisma.Decimal) =>
   `Blumon cobró $${deBlumon ?? '?'} y en Avoqado quedó registrado por $${registrado.toFixed(2)}`
@@ -108,9 +112,10 @@ type AprobadoDeUnaSolicitud = {
 }
 
 /** Registra el aprobado de un cobro de la tablet cuya terminal no volvió (D-5): por la misma puerta que el aviso de AngelPay, con lo que
- *  dice la SOLICITUD. Sólo si no hay NINGÚN pago con ese folio, el importe es el de la solicitud y la terminal no acreditó ya que no se
- *  cobró (eso y el aviso se contradicen: lo ve una persona); si algo no cuadra, no crea nada y su caso nace a los 30 min. El método es
- *  provisional: tipo de tarjeta y país los acredita la terminal cuando registra el suyo. */
+ *  dice la SOLICITUD. Sólo si no hay NINGÚN pago con ese folio, el importe es el de la solicitud y la terminal no dijo ya que no se
+ *  cobró (cerró la solicitud o, si el aviso llegó primero, quedó en `terminalResult`: los dos se contradicen y lo ve una persona); si algo
+ *  no cuadra, no crea nada y su caso nace a los 30 min. El método es provisional: tipo de tarjeta, país y meses los acredita la terminal
+ *  cuando registra el suyo. */
 async function registrarAprobadosDelMotor(ahora: Date): Promise<number> {
   const porRegistrar =
     (await retry(
@@ -122,6 +127,8 @@ async function registrarAprobadosDelMotor(ahora: Date): Promise<number> {
         WHERE a.codigo = '00' AND NOT a.repetido AND NOT a.reversado
           AND (s."status" = 'FAILED' AND s."failureCode" = 'TPV_CONFIRMED_NO_CHARGE') IS NOT TRUE
           AND (s."status" = 'CANCELLED' AND s."cancelDisposition" = 'ACCEPTED') IS NOT TRUE
+          AND (s."resultJson"->'terminalResult'->>'outcomeEvidence' IN ('PRE_AUTHORIZATION', 'PROCESSOR_DECLINED')
+            OR s."resultJson"->'terminalResult'->>'status' = 'cancelled') IS NOT TRUE
           AND a."createdAt" <= ${utcTs(new Date(ahora.getTime() - ESPERA_DEL_REVERSO_MS))}
           AND CASE WHEN a.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a.importe::numeric * 100 = s."amountCents" + COALESCE(s."tipCents", 0) END
           AND NOT EXISTS (SELECT 1 FROM "Payment" c WHERE c."referenceNumber" = a.folio)
@@ -225,16 +232,17 @@ async function registrarAprobado(a: AprobadoDeUnaSolicitud): Promise<boolean> {
   return true
 }
 
-/** El reverso confirmado que llega después de registrar gana (contrato del 25-nov): lo que registró el aviso se devuelve completo (lo que
- *  falte, si alguien ya devolvió una parte), sin regresar mercancía que el cliente ya se llevó, y se le dice al dueño. Sólo si la terminal
- *  no lo ha acreditado (ella no reversa lo que aprobó) y Blumon no aprobó dos veces ese folio (el reverso no dice cuál): esos, y el que no
- *  se pudo devolver, quedan en su caso. La tablet no se corrige: ya cerró esa venta. */
+/** El reverso confirmado que llega después de registrar gana (contrato del 25-nov): lo que registró el aviso se devuelve completo, sin
+ *  regresar mercancía que el cliente ya se llevó, y se le dice al dueño. Si el banco ya había regresado una parte, sólo lo que falta; lo que
+ *  se pasó a saldo a favor o usó un Cambio no salió del banco: el cliente se quedó con las dos cosas, y `recordRefund` congela ese saldo o
+ *  manda el Cambio a revisar. Sólo si la terminal no lo ha acreditado (ella no reversa lo que aprobó) y Blumon no aprobó dos veces ese folio
+ *  (el reverso no dice cuál): esos, y el que no se pudo devolver, quedan en su caso. La tablet no se corrige: ya cerró esa venta. */
 async function deshacerReversadosDelMotor(ahora: Date): Promise<number> {
   const porDeshacer =
     (await retry(
       () => prisma.$queryRaw<CobroReversado[]>`
         WITH ${avisosDelMotorSql(ahora)}
-        SELECT a."id", a.folio, a."pagoId", c."venueId" FROM avisos a JOIN "Payment" c ON c."id" = a."pagoId"
+        SELECT a."id", a.folio, a."pagoId", a."porDevolver", c."venueId" FROM avisos a JOIN "Payment" c ON c."id" = a."pagoId"
         WHERE a.cancelado AND c."processorData"->>'registradoVia' = 'webhook' AND c."processorData"->>'methodProvisional' = 'true'
           AND NOT EXISTS (SELECT 1 FROM avisos otro WHERE otro.folio = a.folio AND otro.repetido)
         ORDER BY a."createdAt", a."id" LIMIT 50`,
@@ -257,7 +265,7 @@ async function deshacerReversadosDelMotor(ahora: Date): Promise<number> {
   return deshechos
 }
 
-type CobroReversado = { id: string; folio: string; pagoId: string; venueId: string }
+type CobroReversado = { id: string; folio: string; pagoId: string; porDevolver: Prisma.Decimal; venueId: string }
 
 async function deshacerReversado(a: CobroReversado): Promise<void> {
   const pago = await prisma.payment.findUniqueOrThrow({
@@ -268,7 +276,6 @@ async function deshacerReversado(a: CobroReversado): Promise<void> {
       tipAmount: true,
       authorizationNumber: true,
       processedById: true,
-      processorData: true,
       order: { select: { orderNumber: true } },
     },
   })
@@ -276,19 +283,18 @@ async function deshacerReversado(a: CobroReversado): Promise<void> {
   const aNombreDe = pago.processedById ?? (await duenosYGerentes(a.venueId))[0]?.staffId
   if (!aNombreDe) throw new Error('la sucursal no tiene a nombre de quién registrar la devolución')
   const total = pago.amount.add(pago.tipAmount)
-  const yaDevueltoCents = centavosYaDevueltos({ processorData: pago.processorData })
   const { recordRefund } = await import('./refund.tpv.service')
   await recordRefund(
     a.venueId,
     {
       venueId: a.venueId,
       originalPaymentId: a.pagoId,
-      amount: total.mul(100).toNumber() - yaDevueltoCents,
+      amount: a.porDevolver.mul(100).toNumber(),
       reason: 'Blumon canceló el cobro', // el dueño lo lee tal cual en el pago
       noRegresaAlInventario: true,
       authorizationNumber: pago.authorizationNumber ?? '',
       referenceNumber: a.folio,
-      isPartialRefund: yaDevueltoCents > 0,
+      isPartialRefund: a.porDevolver.lt(total),
       currency: 'MXN',
       idempotencyKey: `motor-reverso-${a.folio}`,
     },
@@ -410,7 +416,7 @@ export function casoDelAviso(a: AvisoSinCaso): CasoNuevo {
     key: llaveDeBlumonHuerfano(a.id),
     venueId: a.reporteVenueId ?? (a.cancelado ? a.pagoVenueId : null),
     amount: a.codigo === '10' ? null : montoDelAviso(p.amount),
-    expectedState: { motivo: motivo + LO_QUE_SIGUE },
+    expectedState: { motivo: motivo + LO_QUE_SIGUE + (a.pagos === 0 ? SIGUE_APARTADA : '') },
     observedState: {
       eventLogId: a.id,
       recibido: a.createdAt.toISOString(),

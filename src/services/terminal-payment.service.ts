@@ -5495,7 +5495,10 @@ class TerminalPaymentService {
             ...lineasDeRecobro,
             'La solicitud volvió a TIMED_OUT/BANK_APPROVED_AWAITING_PAYMENT: la venta queda bloqueada y la terminal se suelta a los 20 min. ' +
               (esFolioDelMotor(variante.attemptId)
-                ? 'Es del motor propio: a los 90 s del aviso se registra solo y se le avisa al dueño; si algo no cuadra, a los 30 min abre su caso en «Casos de dinero».'
+                ? 'Es del motor propio: a los 90 s del aviso se registra solo' +
+                  // El aviso al dueño sale si lo soltó el SERVIDOR; con la declaración del cajero, no (`instanteDeLiberacionPorVentana`).
+                  (previousFailureCode === 'OPERATOR_RECONCILED_NO_CHARGE' ? '. Avísale al dueño: a él no le llega. ' : ' y se le avisa al dueño. ') +
+                  'Si algo no cuadra, a los 30 min abre su caso en «Casos de dinero».'
                 : `Revisar el evento ${variante.eventLogId} y conciliar a mano.`),
           ],
         })
