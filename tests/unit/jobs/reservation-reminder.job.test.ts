@@ -21,28 +21,42 @@ const reserva = (id: string, faltanMin: number, minutos: number[], canales = ['E
   id,
   confirmationCode: `RES-${id}`,
   cancelSecret: 's',
-  guestName: 'Ana',
-  guestEmail: 'ana@example.com',
-  guestPhone: '5500000000',
+  guestName: 'Ana' as string | null,
+  guestEmail: 'ana@example.com' as string | null,
+  guestPhone: '5500000000' as string | null,
+  customer: null as null | Record<'firstName' | 'lastName' | 'email' | 'phone', string>,
   startsAt: new Date(AHORA.getTime() + faltanMin * MIN),
   venue: {
     id: 'v1',
     name: 'Mi negocio',
     slug: 'mi-negocio',
     timezone: 'America/Mexico_City',
-    reservationSettings: { reminderChannels: canales, reminderMinBefore: minutos },
+    reservationSettings: { reminderChannels: canales, reminderMinBefore: minutos } as null | {
+      reminderChannels: string[]
+      reminderMinBefore: number[]
+    },
   },
 })
 
 /** La base de mentira aplica el rango de fechas que pide el trabajo: así se ve si una reserva queda fuera de lo que lee. */
 function conReservas(reservas: ReturnType<typeof reserva>[]) {
-  const anticipos = new Set(reservas.flatMap(r => r.venue.reservationSettings.reminderMinBefore))
+  const anticipos = new Set(reservas.flatMap(r => r.venue.reservationSettings?.reminderMinBefore ?? []))
   prismaMock.$queryRaw.mockResolvedValue([...anticipos].map(minutes => ({ minutes })) as never)
   prismaMock.reservation.findMany.mockImplementation((({ where, take }: any) => {
     const cabe = (f: Date, r: any = {}) => (!r.gt || f > r.gt) && (!r.gte || f >= r.gte) && (!r.lt || f < r.lt) && (!r.lte || f <= r.lte)
+    const leToca = (r: any, is: any) => {
+      const ajustes = r.venue.reservationSettings
+      return is === null ? ajustes === null : !!ajustes?.reminderMinBefore.includes(is.reminderMinBefore.has)
+    }
     return Promise.resolve(
       reservas
-        .filter(r => cabe(r.startsAt, where.startsAt) && (!where.OR || where.OR.some((o: any) => cabe(r.startsAt, o.startsAt))))
+        .filter(
+          r =>
+            cabe(r.startsAt, where.startsAt) &&
+            where.OR.some(
+              (o: any) => cabe(r.startsAt, o.startsAt) && o.OR.some(({ venue }: any) => leToca(r, venue.reservationSettings.is)),
+            ),
+        )
         .slice(0, take),
     )
   }) as never)
@@ -92,10 +106,38 @@ describe('recordatorios de reservaciones (hz:0ce0cab8:D13)', () => {
     expect(enviados.upsert.mock.calls.map(([a]: any) => a.create.channel)).toEqual(['EMAIL', 'WHATSAPP'])
   })
 
-  it('no lee reservaciones si ningún negocio tiene recordatorios', async () => {
-    prismaMock.$queryRaw.mockResolvedValue([])
-    prismaMock.reservation.findMany.mockClear()
+  it('la cita de un cliente de la lista usa el correo, el teléfono y el nombre de su ficha', async () => {
+    const deLista = {
+      ...reserva('r1', 120, [120], ['EMAIL', 'WHATSAPP']),
+      guestName: null,
+      guestEmail: null,
+      guestPhone: null,
+      customer: { firstName: 'Lucía', lastName: 'Ramos', email: 'lucia@example.com', phone: '5511111111' },
+    }
+    conReservas([deLista])
     await reservationReminderJob.runNow()
-    expect(prismaMock.reservation.findMany).not.toHaveBeenCalled()
+    expect(mockCorreo.mock.calls[0][0]).toBe('lucia@example.com')
+    expect(mockCorreo.mock.calls[0][1]).toMatchObject({ customerName: 'Lucía Ramos' })
+    expect(mockWhatsApp.mock.calls[0][0]).toBe('5511111111')
+  })
+
+  it('quien nunca guardó Configuración manda los que ve prendidos: Email, 24 h y 2 h antes', async () => {
+    const sinFila = (id: string, faltan: number) => {
+      const r = reserva(id, faltan, [])
+      return { ...r, venue: { ...r.venue, reservationSettings: null } }
+    }
+    conReservas([sinFila('r1', 1_440), sinFila('r2', 120), sinFila('r3', 60)])
+    await reservationReminderJob.runNow()
+    expect(mockCorreo.mock.calls.map(([, d]) => [d.confirmationCode, d.offsetMinutes])).toEqual([
+      ['RES-r1', 1_440],
+      ['RES-r2', 120],
+    ])
+    expect(mockWhatsApp).not.toHaveBeenCalled()
+  })
+
+  it('si se perdió una vuelta, sale en la siguiente', async () => {
+    conReservas([reserva('r1', 111, [120])])
+    await reservationReminderJob.runNow()
+    expect(mockCorreo).toHaveBeenCalledTimes(1)
   })
 })

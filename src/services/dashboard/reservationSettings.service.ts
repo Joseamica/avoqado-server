@@ -253,7 +253,8 @@ export async function getReservationSettings(
     },
     reminders: {
       enabled: settings.remindersEnabled,
-      channels: settings.reminderChannels,
+      // La MCP los guardaba en minúsculas y el panel no los reconocía.
+      channels: settings.reminderChannels.map(channel => channel.toUpperCase()),
       minutesBefore: settings.reminderMinBefore,
     },
     publicBooking: {
@@ -615,6 +616,9 @@ export function normalizeReservationSettingsUpdate(data: ReservationSettingsUpda
 
   return normalized
 }
+
+/** Los recordatorios que ve prendidos quien nunca guardó Configuración: el trabajo manda con los mismos. */
+export const getDefaultReminders = () => getDefaultConfig().reminders
 
 function getDefaultConfig(): ReservationConfig {
   return {
