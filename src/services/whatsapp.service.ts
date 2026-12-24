@@ -109,8 +109,9 @@ async function sendTemplateMessage(
    */
   languageCode: string = 'es_MX',
   /**
-   * Tope propio de la petición (ms). Sólo lo pasa la entrega de tarjetas de regalo (1b S3, I1): su reclamo en la fila dura
-   * 5 min y sin tope undici espera hasta 300 s. Los demás llamadores no lo pasan y siguen exactamente igual.
+   * Tope propio de la petición (ms). Sólo lo pasan la entrega de tarjetas de regalo (1b S3, I1): su reclamo en la fila dura
+   * 5 min y sin tope undici espera hasta 300 s; y la liga del anticipo de una cita (hz:0e9fdf20:D1), que espera RECEPCIÓN. Los
+   * demás llamadores no lo pasan y siguen exactamente igual.
    */
   timeoutMs?: number,
   /** Códigos de un solo uso (kiosco): los logs no llevan el teléfono completo (sólo `…65`), ni el mensaje de Meta, ni el resultado. */
