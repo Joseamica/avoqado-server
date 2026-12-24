@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
+import { pedirAnticipo } from '../../services/reservation/anticipoDelPersonal.service'
 import { checkInReservationAndOpenOrder, deriveCheckInSource, deshacerLlegada } from '../../services/reservation/checkIn.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
@@ -262,6 +263,23 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
 
     const reservation = await reservationService.cancelReservation(venueId, id, userId, razon || 'Cancelada por staff')
     res.json(reservation)
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * POST /venues/:venueId/reservations/:id/deposit-request (hz:0e9fdf20:D1)
+ */
+export async function requestDeposit(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    const { id } = req.params
+
+    await pedirAnticipo({ venueId, reservationId: id, amount: req.body.amount, staffId: userId })
+    const reservation = await reservationService.getReservationById(venueId, id)
+    res.json({ reservation, payUrl: reservation.depositPayUrl, whatsapp: 'NOT_SENT' })
   } catch (error) {
     next(error)
   }

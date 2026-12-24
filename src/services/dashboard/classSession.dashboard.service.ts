@@ -794,6 +794,18 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         })
       }
 
+      // hz:0e9fdf20:D1: el anticipo que pidió el personal y nadie abrió a pagar no tiene liga que venza: se cierra aquí.
+      await tx.reservation.updateMany({
+        where: {
+          id: { in: canceladas.map(r => r.id) },
+          venueId,
+          depositStatus: 'PENDING',
+          depositRequestedAt: { not: null },
+          checkoutSessionId: null,
+        },
+        data: { depositStatus: 'EXPIRED' },
+      })
+
       // Canceló el negocio, no la clienta: cada quien recupera su clase aunque la política diga otra cosa, y dentro de esta
       // transacción, para que un fallo deje la clase sin cancelar y se pueda reintentar (D14, 2-nov-2026).
       // hz:433063d4:D18: los saldos y las compras de TODAS las reservas, antes de devolver la primera: reserva por reserva se cruzaban con

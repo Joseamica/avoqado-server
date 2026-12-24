@@ -234,7 +234,7 @@ export class ReservationDepositReconciliationJob {
         })
 
         await prisma.reservation.updateMany({
-          where: { id: reservation.id, checkoutSessionId: null },
+          where: { id: reservation.id, checkoutSessionId: null, depositStatus: 'PENDING', depositRequestedAt: null },
           data: { checkoutSessionId: session.id, ecommerceMerchantId: merchant.id },
         })
       } catch (error) {

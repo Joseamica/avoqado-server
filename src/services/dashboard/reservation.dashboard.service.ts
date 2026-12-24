@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
+import { anticipoEnLaFicha } from '@/services/reservation/anticipoDelPersonal.service'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import {
@@ -1117,6 +1118,7 @@ export async function getReservationById(venueId: string, reservationId: string)
     ...(await conNombresEnElHistorial(await attachServices(reservation))),
     // hz:97e5caff:D1: la ficha dice si su cuenta sigue sin cobrar, también después de completarla.
     unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }),
+    ...(await anticipoEnLaFicha(reservation)),
   }
   if (!withServices.noShowCorrection) return { ...withServices, noShowCorrection: null }
   // La corrección no tiene relación con Staff: UNA lectura acotada (el detalle es de una sola reserva). El kiosco no tiene autor.
@@ -1273,7 +1275,14 @@ async function transitionReservation(
     tx: Prisma.TransactionClient,
     updated: Pick<
       Prisma.ReservationGetPayload<object>,
-      'id' | 'startsAt' | 'depositStatus' | 'depositProcessorRef' | 'refundStatus' | 'classTimeChangedAt'
+      | 'id'
+      | 'startsAt'
+      | 'depositStatus'
+      | 'depositProcessorRef'
+      | 'depositRequestedAt'
+      | 'checkoutSessionId'
+      | 'refundStatus'
+      | 'classTimeChangedAt'
     >,
   ) => Promise<void>,
   /** Cierre automático de faltas: la hora con la que el job calculó la tolerancia. */
@@ -1579,6 +1588,12 @@ export async function cancelReservation(
           await tx.reservation.update({ where: { id: cancelada.id }, data: deposito })
           // La respuesta sale de esta copia: si la lectura final falla, ya dice lo decidido y no «Pago recibido» (Codex r8 A#7).
           Object.assign(cancelada, deposito)
+        }
+        // hz:0e9fdf20:D1: el anticipo que pidió el personal y nadie abrió a pagar no tiene liga que venza: se cierra aquí.
+        if (cancelada.depositStatus === 'PENDING' && cancelada.depositRequestedAt && !cancelada.checkoutSessionId) {
+          const vencido = { depositStatus: 'EXPIRED' as const }
+          await tx.reservation.update({ where: { id: cancelada.id }, data: vencido })
+          Object.assign(cancelada, vencido)
         }
       },
     )

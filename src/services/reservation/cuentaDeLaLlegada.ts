@@ -154,3 +154,22 @@ export async function cuentaDeLaLlegada(
   const total = subtotal
   return { lines, subtotal, total, lugaresPagados, seatCount }
 }
+
+/** Lo que cobraría la llegada de esta reserva. `null`: no abriría cuenta (sin servicio, o es de un pase: la visita la paga su app). */
+export async function totalDeLaLlegada(
+  tx: Prisma.TransactionClient,
+  { venueId, reservationId }: { venueId: string; reservationId: string },
+): Promise<Prisma.Decimal | null> {
+  const reservation = await tx.reservation.findFirst({
+    where: { id: reservationId, venueId },
+    select: {
+      productId: true,
+      productIds: true,
+      partySize: true,
+      modifiers: { select: { productId: true, modifierId: true, name: true, quantity: true, price: true } },
+      aggregatorBooking: { select: { id: true } },
+    },
+  })
+  if (!reservation || reservation.aggregatorBooking) return null
+  return (await cuentaDeLaLlegada(tx, { venueId, reservationId, reservation }))?.total ?? null
+}
