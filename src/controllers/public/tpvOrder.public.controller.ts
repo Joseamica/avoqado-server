@@ -16,7 +16,7 @@ import { buildMagicLinkUrls } from '@/services/dashboard/terminalOrder/urls'
  * Distinguish expected idempotent re-fires (the magic-link page hits the same
  * endpoint twice in React StrictMode, or sales double-clicks the email link,
  * or sales refreshes the success page) from real failures. The service throws
- * `… (estado actual: <Y>)`, `… ya está asignado` or `… ya está en uso` when the order
+ * `… (estado actual: <Y>)` or `… ya está en uso` when the order
  * has already advanced past the action's required state — that's a no-op, not an error.
  *
  * Returning `true` makes the caller log at `info` instead of `error` so
@@ -24,7 +24,7 @@ import { buildMagicLinkUrls } from '@/services/dashboard/terminalOrder/urls'
  */
 function isAlreadyAdvancedError(err: unknown): boolean {
   if (!(err instanceof Error)) return false
-  return /\(estado actual: [A-Z_]+\)|ya está asignado|ya está en uso/.test(err.message)
+  return /\(estado actual: [A-Z_]+\)|ya está en uso/.test(err.message)
 }
 
 /**
@@ -226,9 +226,10 @@ export async function assignSerialsCheckHandler(req: Request, res: Response) {
     if (order.fulfillmentStatus !== 'AWAITING_SERIALS') {
       res.status(409).json({
         success: false,
-        error: order.serialsAssignedAt
-          ? `El pedido ${order.orderNumber} ya tiene sus números de serie.`
-          : `El pedido ${order.orderNumber} todavía no espera números de serie.`,
+        error:
+          order.fulfillmentStatus === 'CANCELLED'
+            ? `El pedido ${order.orderNumber} se canceló: no le asignes terminales.`
+            : `El pedido ${order.orderNumber} ya tiene sus números de serie.`,
       })
       return
     }
@@ -269,7 +270,7 @@ export async function assignSerialsPublicHandler(req: Request, res: Response, ne
       items: req.body.items,
     })
 
-    // Clear the serial assignment token after successful use (single-use)
+    // Nadie lo lee para validar: la liga la verifica su firma.
     await prisma.terminalOrder.update({
       where: { id },
       data: { serialAssignmentToken: null, serialAssignmentTokenExpiresAt: null },

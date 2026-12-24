@@ -126,3 +126,12 @@ it('quien recarga la liga en vez de tocar otra vez lee que el pedido ya tiene su
     body: { success: false, error: `El pedido ${p.orderNumber} ya tiene sus números de serie.` },
   })
 })
+
+it('la liga de un pedido que se canceló lo dice, en vez de pedir que se espere', async () => {
+  const p = await pedidoPorAsignar()
+  await prisma.terminalOrder.update({ where: { id: p.id }, data: { paymentStatus: 'REFUNDED', fulfillmentStatus: 'CANCELLED' } })
+  expect(await p.abrir()).toEqual({
+    status: 409,
+    body: { success: false, error: `El pedido ${p.orderNumber} se canceló: no le asignes terminales.` },
+  })
+})
