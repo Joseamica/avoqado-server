@@ -431,14 +431,14 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "b3f48ad01ad523450708c49bd5e63a1f8c9e54018932ea3c82f63e2679a769e6",
+      "sha256": "a0bbcb10d990d7cdb194406a380c5602411781586e5a0e6a2d42dbd579f3f786",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
       ]
     },
     "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
-      "sha256": "f55e5a5cbaf37e4f35d6cc162001357e81de3f6229505ca64622863bc27377bb",
+      "sha256": "51c7f7f8aaeefe9212dea3ee1719f2ff865442eeebd11b3772aa8912adb8ed8a",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -2226,7 +2226,7 @@
       "requiredPermissions": []
     },
     "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
-      "sha256": "9895625580ed666b28d99189abee48c1ac3c736fe475a0e7f88076b11af3d145",
+      "sha256": "6ed38cf01acb569c5a8e665139d843bba7850f70e2631265ed36c66f9b15c98e",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
