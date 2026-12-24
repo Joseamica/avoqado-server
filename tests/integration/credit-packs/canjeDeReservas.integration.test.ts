@@ -253,6 +253,26 @@ describe('D679 · el canje de una reserva con créditos (caracterización, base 
   })
 
   describe('cita (canje en su propia transacción)', () => {
+    it('se pierde la respuesta y vuelve a tocar con el mismo apartado (hz:a71fa74a:D7): la misma cita y UN canje', async () => {
+      const { balanceId } = await nuevoSaldo(1, { productId: masaje })
+      const startsAt = new Date(Date.now() + 96 * H)
+      startsAt.setUTCMinutes(0, 0, 0)
+      const pedido = {
+        productId: masaje,
+        startsAt: startsAt.toISOString(),
+        endsAt: new Date(startsAt.getTime() + H).toISOString(),
+        duration: 60,
+        creditItemBalanceId: balanceId,
+        holdIdSinConfirmar: `c${String(RUN).padStart(24, '0')}`,
+      }
+      const primera = await reservarClase(pedido)
+      expect([primera.status, primera.body.creditRedeemed, primera.body.creditsUsed]).toEqual([201, true, 1])
+      const segunda = await reservarClase(pedido)
+      expect([segunda.status, segunda.body]).toEqual([201, primera.body])
+      expect(await canjes(balanceId)).toHaveLength(1)
+      await prisma.reservation.update({ where: { id: (await canjes(balanceId))[0].reservationId! }, data: { status: 'CANCELLED' } })
+    })
+
     it('saldo de otro producto, sin saldo y no alcanza: los textos de la cita', async () => {
       const otro = await nuevoSaldo(5, { productId: yoga })
       const cita = await nuevaCita()

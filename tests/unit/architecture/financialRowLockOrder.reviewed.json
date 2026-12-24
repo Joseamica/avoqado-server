@@ -1367,6 +1367,11 @@
       "loops": 0,
       "reason": "Una Order por transacción FOR NO KEY UPDATE; no toma ventas de clientes/filas previas. S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
     },
+    "src/services/mobile/service-charge.mobile.service.ts#applyServiceChargeInTransaction#bloquearCuentaParaEditar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:1c2e2347:D7 (4e-5): sólo con PIN; aparta la MISMA venta que luego reentra requireOpenOrder."
+    },
     "src/services/mobile/service-charge.mobile.service.ts#requireOpenOrder#bloquearCuentaParaEditar": {
       "count": 1,
       "loops": 0,

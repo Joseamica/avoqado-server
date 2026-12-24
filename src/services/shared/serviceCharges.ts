@@ -79,11 +79,16 @@ const TOPE_DE_RENGLONES_DEL_CARGO = 2000
  * La base por renglón (`baseDelCargo`) de TODA la cuenta: lo que se agregó después de separar también lleva el servicio. Una cuenta más
  * grande que el tope de separar lanza: con un pedazo de sus renglones cobraría de menos en silencio.
  */
-async function baseDeLosCargosPartidos(db: ClienteDeCargos, orderId: string): Promise<Record<string, number>> {
+export async function baseDeLosCargosPartidos(
+  db: Pick<Prisma.TransactionClient, 'orderItem' | 'orderDiscount'>,
+  orderId: string,
+): Promise<Record<string, number>> {
   const tope = TOPE_DE_RENGLONES_DEL_CARGO + 1
   const renglones = await db.orderItem.findMany({
     where: { orderId, ...RENGLON_QUE_COBRA_EL_CARGO },
     select: { id: true, total: true },
+    // En el orden de separar: el centavo que sobra cae en el mismo producto.
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: tope,
   })
   const filas = await db.orderDiscount.findMany({ where: { orderId }, select: { reparto: true }, take: tope })

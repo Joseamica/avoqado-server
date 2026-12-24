@@ -1141,7 +1141,7 @@ export const comandasCanceladas = async (req: Request, res: Response, next: Next
 /**
  * POST /mobile/venues/:venueId/orders/:orderId/comp
  * TABLE_SERVICE — "Cortesía en la cuenta": comps EVERY line of the open
- * order with one reason. Body: { reason: string }
+ * order with one reason. Body: { reason: string }, y con el PIN de un gerente también { autorizacion, version, hastaCentavos }.
  */
 export const compWholeOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -1152,10 +1152,20 @@ export const compWholeOrder = async (req: Request, res: Response, next: NextFunc
     const operation = parseHttpOperation(req.body)
     if (!operation) {
       const { compWholeOrder: compAll } = await import('../../services/mobile/comp-item.mobile.service')
-      const result = await compAll({ venueId, orderId, reason, staffId })
+      // Permisos 4e-5 (hz:1c2e2347:D7): con la `autorizacion` de un gerente (`conAutorizacionAtada` ya la revisó sin gastarla), también la
+      // versión y el importe que él vio. Salen del cuerpo tal cual: el servicio los revisa.
+      const autorizacion = autorizacionDelRequest(req)
+      const conPin = autorizacion && { autorizacion, version: req.body.version, hastaCentavos: req.body.hastaCentavos }
+      const result = await compAll({ venueId, orderId, reason, staffId, ...(conPin && { conPin }) })
 
       return res.json({ success: true, data: result })
     }
+    // El recibo de una operación guardada se repite sin pasar por el PIN: las dos cosas juntas no viajan.
+    if (req.body?.autorizacion != null)
+      throw new BadRequestError(
+        'La autorización del gerente no viaja con una operación guardada. Vuelve a dar la cortesía.',
+        'AUTORIZACION_CON_OPERACION',
+      )
     if (!staffId) throw new UnauthorizedError('Autenticación requerida')
     const parsed = manifestSchema.safeParse({ action: 'compWholeOrder', refs: { orderId }, payload: { reason } })
     if (!parsed.success || parsed.data.action !== 'compWholeOrder')

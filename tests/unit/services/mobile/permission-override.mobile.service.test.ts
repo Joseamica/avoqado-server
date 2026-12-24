@@ -222,6 +222,25 @@ describe('createPermissionOverride', () => {
     )
   })
 
+  // Permisos 4e-5 (hz:1c2e2347:D7): el POS pide `tables:pay-any` para cobrar la mesa de otro. El gerente no lo trae por su nombre.
+  it('un gerente de fábrica (con tables:manage-all) autoriza tables:pay-any', async () => {
+    const pide = {
+      venueId: VENUE,
+      pin: '1234',
+      permission: 'tables:pay-any',
+      requestedById: 'sv_waiter',
+      operationKey: `cuenta:cobrar-ajena:c${'a'.repeat(24)}`,
+      now: NOW,
+    }
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(managerStaffVenue)
+    expect((await createPermissionOverride(pide)).authorizedBy.id).toBe('sv_manager')
+
+    // Control: el PIN de otro mesero de fábrica no alcanza.
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue(waiterStaffVenue)
+    await expect(createPermissionOverride(pide)).rejects.toBeInstanceOf(OverrideInsufficientError)
+    expect(prisma.permissionOverride.create).toHaveBeenCalledTimes(1)
+  })
+
   /**
    * 🔴 Codex (B3b, código r1, P1 #2): el negocio le puede QUITAR a un rol un permiso de fábrica
    * (`VenueRolePermission.deniedPermissions`). `checkPermission` respeta esa exclusión, así que el ADMIN recibe 403

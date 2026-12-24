@@ -10,6 +10,7 @@ import { publishCommand } from '../../communication/rabbitmq/publisher'
 import socketManager from '../../communication/sockets'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
+import { dondeHoraRealEntre } from '../shared/horaRealDelAparato'
 import { cajaDeLaPeticion, cajaKey } from '../shared/cajaDelAparato'
 import { isCashReconciliationEnabled } from '../access/cashReconciliationAccess.service'
 import { getUserAccess, hasPermission as hasEffectivePermission } from '../access/access.service'
@@ -48,6 +49,8 @@ interface ShiftFilters {
   staffId?: string
   startTime?: string
   endTime?: string
+  /** Sólo `getShiftsSummary`: «Órdenes» sin las que se terminaron de cobrar después de `endTime`. */
+  soloCompletadasAlCorte?: boolean
 }
 
 interface PaginationResponse<T> {
@@ -724,6 +727,26 @@ export async function getShifts(
 }
 
 /**
+ * Las órdenes que a la hora del `corte` ya estaban terminadas, para comparar «hoy hasta ahora» con «ayer hasta esta hora»: una cuenta
+ * abierta a las 11:55 y cobrada a las 12:10 no era una orden a las 12:00 (hz:3f3a16d1:D6).
+ *
+ * 🔴 `completedAt` solo no alcanza: el cobro en efectivo de la tablet cierra la orden sin escribirlo, y lo cobrado sin internet lo lleva
+ * con la hora en que LLEGÓ. Por eso manda la hora real de sus cobros: ninguno después del corte.
+ */
+function yaTerminadasAl(venueId: string, corte: Date): Prisma.OrderWhereInput {
+  const despues = new Date(corte.getTime() + 1)
+  const cobro = { venueId, status: 'COMPLETED' as const, OR: [{ type: null }, { type: { not: PaymentType.REFUND } }] }
+  return {
+    payments: { none: dondeHoraRealEntre(cobro, despues, null) },
+    OR: [
+      { completedAt: null },
+      { completedAt: { lte: corte } },
+      { payments: { some: { ...cobro, createdAt: { gte: despues }, clientCreatedAt: { lte: corte } } } }, // sin internet: llegó tarde
+    ],
+  }
+}
+
+/**
  * Get shift summary with totals and waiter breakdown
  * @param orgId Organization ID (for future authorization)
  * @param venueId Venue ID
@@ -731,7 +754,7 @@ export async function getShifts(
  * @returns Shift summary data
  */
 export async function getShiftsSummary(venueId: string, filters: ShiftFilters = {}, _orgId?: string): Promise<ShiftSummaryResponse> {
-  const { staffId, startTime, endTime } = filters
+  const { staffId, startTime, endTime, soloCompletadasAlCorte } = filters
 
   // Parse date filters once for reuse
   let parsedStartTime: Date | undefined
@@ -762,12 +785,9 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
   }
   const effectiveStartTime: Date = parsedStartTime
   const effectiveEndTime: Date | null = parsedEndTime ?? null
-  const paymentDateFilter = {
-    createdAt: {
-      gte: effectiveStartTime,
-      ...(effectiveEndTime ? { lte: effectiveEndTime } : {}),
-    },
-  }
+  // Por la hora REAL, la misma cuenta que el «Historial» (`queryPeriods`): lo cobrado sin internet es del día en que se cobró, no del día
+  // en que llegó (hz:3f3a16d1:D7). Turnos, cobros y órdenes; las reseñas no tienen hora del aparato y siguen por su llegada.
+  const enLaVentana = <W extends object>(where: W) => dondeHoraRealEntre(where, effectiveStartTime, effectiveEndTime)
 
   // Build the base query filters for shifts
   const whereClause: any = {
@@ -793,7 +813,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
             // Or shift has payments in this period
             {
               payments: {
-                some: paymentDateFilter,
+                some: enLaVentana({ venueId }),
               },
             },
           ]
@@ -805,34 +825,6 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
   const shifts = await prisma.shift.findMany({
     where: whereClause,
     include: {
-      orders: {
-        select: {
-          id: true,
-          total: true,
-        },
-        // 🔴 Sólo las COMPLETADAS, y tiene que ser el MISMO predicado que `orphanOrderCount`
-        // (abajo, `status: 'COMPLETED'` + `shiftId: null`), porque `totalOrders` SUMA los dos.
-        //
-        // Hasta el 3-sep-2026 daba igual: casi ninguna orden llevaba `shiftId`, así que este
-        // lado aportaba ~0 y el conteo lo cargaba entero la mitad huérfana. Al estampar el turno
-        // al ABRIR la orden, sin este filtro las cuentas abiertas y las canceladas empezarían a
-        // contar aquí — cuando antes no contaban en NINGUNA de las dos mitades—, e inflarían un
-        // «total de órdenes» que se lee al lado del total de ventas.
-        where: {
-          status: 'COMPLETED',
-          // S0.2 (tarjetas 1b): la cuenta de tarjetas no es una orden del turno; el MISMO predicado va en `orphanOrderCount`.
-          ...WHERE_ORDEN_SIN_TARJETAS,
-          // Filter orders by date if date range is provided
-          ...(parsedStartTime || parsedEndTime
-            ? {
-                createdAt: {
-                  ...(parsedStartTime ? { gte: parsedStartTime } : {}),
-                  ...(parsedEndTime ? { lte: parsedEndTime } : {}),
-                },
-              }
-            : {}),
-        },
-      },
       payments: {
         select: {
           id: true,
@@ -840,6 +832,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
           tipAmount: true,
           processedById: true,
           createdAt: true,
+          clientCreatedAt: true,
           method: true,
           // «Órdenes» por persona (`contarOrdenesCobradas`).
           orderId: true,
@@ -854,24 +847,15 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
             },
           },
         },
-        where: {
+        where: enLaVentana({
           // 🔴 SÓLO cobros COMPLETED — la MISMA regla que ya aplica la mitad huérfana de este
           // mismo resumen (`orphanPaymentWhere`, abajo) y que el cierre. Sin ella un `Payment`
           // PENDING de B4Bit —creado con el turno ya estampado— sumaba a `totalSales` y seguía
           // sumando después de quedar FAILED, en la MISMA cifra que la mitad huérfana calculaba
           // bien: dos mitades del mismo total con reglas distintas.
-          status: 'COMPLETED',
+          status: 'COMPLETED' as const,
           ...(staffId ? { processedById: staffId } : {}),
-          // Filter payments by date range if provided
-          ...(parsedStartTime || parsedEndTime
-            ? {
-                createdAt: {
-                  ...(parsedStartTime ? { gte: parsedStartTime } : {}),
-                  ...(parsedEndTime ? { lte: parsedEndTime } : {}),
-                },
-              }
-            : {}),
-        },
+        }),
       },
     },
   })
@@ -884,16 +868,12 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
   // tumbó producción el 2026-09-01 con el detalle del venue. La pantalla de turnos de
   // la PAX habla del día en curso; con fechas explícitas, la ventana del cliente manda.
   // Guardia: tests/unit/services/tpv/shiftsSummary.huerfanosAcotados.test.ts
-  const orphanPaymentWhere: any = {
+  const orphanPaymentWhere = enLaVentana({
     venueId,
     shiftId: null,
-    status: 'COMPLETED',
+    status: 'COMPLETED' as const,
     ...(staffId ? { processedById: staffId } : {}),
-    createdAt: {
-      gte: effectiveStartTime,
-      ...(effectiveEndTime ? { lte: effectiveEndTime } : {}),
-    },
-  }
+  })
 
   const orphanPayments = await prisma.payment.findMany({
     where: orphanPaymentWhere,
@@ -903,6 +883,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
       tipAmount: true,
       processedById: true,
       createdAt: true,
+      clientCreatedAt: true,
       method: true,
       // «Órdenes» por persona (`contarOrdenesCobradas`).
       orderId: true,
@@ -919,26 +900,22 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
     },
   })
 
-  // Also count orphan orders (shiftId = null, with completed payments)
-  const orphanOrderCount = await prisma.order.count({
-    where: {
+  // Las órdenes COMPLETADAS de la sucursal en la misma ventana, tengan turno o no: la cuenta del «Historial». No se cuentan turno por turno:
+  // una mesa abierta sin internet lleva su hora real de ayer y el turno de hoy, y si ese turno no toca el periodo la orden no salía ningún
+  // día (hz:3f3a16d1:D7, auditoría r1). S0.2 (tarjetas 1b): la cuenta de tarjetas no es una orden.
+  // Con el corte cambia sólo este número: «por persona» cuenta las cuentas con un cobro suyo en la ventana, que ya es lo de esa hora.
+  const totalOrders = await prisma.order.count({
+    where: enLaVentana({
       venueId,
-      shiftId: null,
-      status: 'COMPLETED',
+      status: 'COMPLETED' as const,
       ...WHERE_ORDEN_SIN_TARJETAS,
-      // Misma ventana efectiva que los pagos huérfanos — sin ella, el resumen mezclaba
-      // ventas de 24 h con un conteo de órdenes de TODA la historia (32k en Testarudo).
-      createdAt: {
-        gte: effectiveStartTime,
-        ...(effectiveEndTime ? { lte: effectiveEndTime } : {}),
-      },
-    },
+      ...(soloCompletadasAlCorte && effectiveEndTime ? { AND: yaTerminadasAl(venueId, effectiveEndTime) } : {}),
+    }),
   })
 
   // Calculate summary data
   let totalTips = 0
   let totalSales = 0
-  let totalOrders = 0
   let totalRatings = 0
 
   // Create a map to track tips per staff member
@@ -957,9 +934,6 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
 
   // Process all shifts
   for (const shift of shifts) {
-    // Count orders
-    totalOrders += shift.orders.length
-
     // Process payments
     for (const payment of shift.payments) {
       // Add to total sales
@@ -980,7 +954,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
         // Store for time-series data
         if (!esVentaDeTarjetas) {
           allPayments.push({
-            createdAt: payment.createdAt,
+            createdAt: payment.clientCreatedAt ?? payment.createdAt,
             amount: paymentAmount,
           })
         }
@@ -1025,7 +999,6 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
   }
 
   // Process orphan payments (no shift association)
-  totalOrders += orphanOrderCount
   for (const payment of orphanPayments) {
     const paymentAmount = Number(payment.amount || 0)
     const tipAmount = Number(payment.tipAmount || 0)
@@ -1042,7 +1015,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
 
       if (!esVentaDeTarjetas) {
         allPayments.push({
-          createdAt: payment.createdAt,
+          createdAt: payment.clientCreatedAt ?? payment.createdAt,
           amount: paymentAmount,
         })
       }

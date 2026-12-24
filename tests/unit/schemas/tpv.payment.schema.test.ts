@@ -185,3 +185,30 @@ describe('recordPaymentBodySchema · orderReference con el folio de la base', ()
     expect(recordPaymentBodySchema.parse({ body: { ...cardPayment, orderReference } }).body.orderReference).toBe(orderReference)
   })
 })
+
+// hz:4583764e:D3: el dinero ya se cobró cuando llega el registro. Un plazo ilegible se descarta; nunca tumba el cobro.
+describe('recordPaymentBodySchema · installments (meses sin intereses)', () => {
+  const plazo = (installments: unknown) => recordPaymentBodySchema.parse({ body: { ...cardPayment, installments } }).body.installments
+
+  it.each([2, 3, 24, 60])('🔴 conserva un plazo de %i meses', meses => {
+    expect(plazo(meses)).toBe(meses)
+  })
+
+  it.each([
+    ['texto', 'x'],
+    ['cero', 0],
+    ['uno', 1],
+    ['negativo', -3],
+    ['decimal', 2.5],
+    ['uno más que el tope', 61],
+    ['enorme', 1e9],
+    ['un objeto', { meses: 3 }],
+  ])('%s se descarta sin rechazar el cobro', (_caso, valor) => {
+    expect(plazo(valor)).toBeUndefined()
+  })
+
+  it('ausente o null: como hoy', () => {
+    expect(recordPaymentBodySchema.parse({ body: cardPayment }).body.installments).toBeUndefined()
+    expect(plazo(null)).toBeNull()
+  })
+})

@@ -24,7 +24,8 @@ export type Libro = { registrar(mov: MovimientoDelLibro): ParteDelLibro }
 
 type Grupo = { tratamiento: IvaTratamiento; tasa: number; vendido: number; asignado: number; devuelto: number; base: number; iva: number }
 type Linea = { g: number; cents: number; cantidad: number; devueltoCents: number; devueltoCantidad: number }
-type Articulo = { llave: string; cents: number; cantidad: number | null }
+/** `llave: null`: la parte del servicio que regresó con los productos (hz:28d26371:D3). */
+type Articulo = { llave: string | null; cents: number; cantidad: number | null }
 type Entrada = [IvaTratamiento, { baseCents: number; ivaCents: number }]
 
 const saldo = (g: Grupo) => g.asignado - g.devuelto
@@ -41,7 +42,8 @@ const nuevoGrupo = (tratamiento: IvaTratamiento, tasa: number, vendido: number):
 /**
  * Los artículos de una devolución por artículos (`refundedItems`, como lo escribe `issueRefund`: `quantity` y `amountCents`; en
  * filas viejas, `amount` en pesos y sin cantidad): `null` si no es por artículos; 'INVALIDOS' si alguno no está en la orden o no
- * trae importe. Si lo devuelto suma más que la devolución, se reparte dentro de lo devuelto; si suma menos, `resto` va por importe.
+ * trae importe. Su parte del servicio (`serviceChargeCents`) va al final, junta. Si lo devuelto suma más que la devolución, se reparte
+ * dentro de lo devuelto; si suma menos, `resto` va por importe.
  */
 function articulosDevueltos(
   processorData: unknown,
@@ -51,8 +53,15 @@ function articulosDevueltos(
   const items = (processorData as { refundedItems?: unknown } | null | undefined)?.refundedItems
   if (!Array.isArray(items) || items.length === 0) return null
   const lista: Articulo[] = []
+  let servicio = 0
   for (const x of items) {
-    const e = (x ?? {}) as { orderItemId?: unknown; quantity?: unknown; amountCents?: unknown; amount?: unknown }
+    const e = (x ?? {}) as {
+      orderItemId?: unknown
+      quantity?: unknown
+      amountCents?: unknown
+      amount?: unknown
+      serviceChargeCents?: unknown
+    }
     const cents = Number.isInteger(e.amountCents)
       ? (e.amountCents as number)
       : typeof e.amount === 'number'
@@ -61,7 +70,9 @@ function articulosDevueltos(
     if (typeof e.orderItemId !== 'string' || !lineas.has(e.orderItemId) || !(cents >= 0)) return 'INVALIDOS'
     const cantidad = Number.isInteger(e.quantity) && (e.quantity as number) > 0 ? (e.quantity as number) : null
     lista.push({ llave: e.orderItemId, cents, cantidad })
+    if (Number.isInteger(e.serviceChargeCents)) servicio += Math.max(0, e.serviceChargeCents as number)
   }
+  if (servicio > 0) lista.push({ llave: null, cents: servicio, cantidad: null })
   const suma = lista.reduce((s, a) => s + a.cents, 0)
   if (suma <= devolucionCents) return { lista, resto: devolucionCents - suma }
   const escalado = repartirProporcional(
@@ -81,6 +92,8 @@ export function abrirLibro(comp: ComposicionDeLaOrden): Libro {
     grupos.push(unica ? nuevoGrupo(r0.tratamiento, r0.tasa, 0) : nuevoGrupo('IVA_16', 0.16, 0))
   }
   const variosIva = grupos.length > 1
+  // El servicio se vendió al 16 % (`mezclaDeLaOrden`). Con productos al 8 % no consta su tasa: su devolución sale de lo que queda (−1).
+  const gDelServicio = grupos.some(g => g.tasa === 0.08) ? -1 : grupos.findIndex(g => g.tratamiento === 'IVA_16')
   const lineas = new Map<string, Linea>(
     comp.renglones.map(r => [
       r.llave,
@@ -187,6 +200,15 @@ export function abrirLibro(comp: ComposicionDeLaOrden): Libro {
         sobra = articulos.resto
         if (articulos.resto > 0) sinAtribuir = true
         for (const a of articulos.lista) {
+          if (a.llave === null) {
+            const cabe = Math.min(a.cents, disponible(gDelServicio))
+            if (cabe > 0) quita[gDelServicio] += cabe
+            if (cabe < a.cents) {
+              sobra += a.cents - cabe
+              sinAtribuir = true
+            }
+            continue
+          }
           const l = lineas.get(a.llave)!
           const leQueda = Math.max(0, l.cents - l.devueltoCents)
           // Codex r2 N2: el tope es lo que cobraron LAS UNIDADES devueltas (la regla del escritor, sobre lo cobrado y no sobre el bruto).

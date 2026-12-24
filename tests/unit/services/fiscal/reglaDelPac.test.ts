@@ -19,6 +19,7 @@ import {
   confirmarCuadre,
   cotaDeRedondeoCents,
   cuadrarConElPac,
+  descuentoParaElPac,
   documentoSegunElPac,
   motivoNoCuadra,
   resumenSegunElPac,
@@ -367,12 +368,6 @@ describe('cuadrarConElPac — toda factura individual da lo cobrado (Tarea 6b v4
       242,
       241,
     ],
-    [
-      'Codex r1 #3, lo que queda tras D9: un solo concepto, $84.16 con $1.26 (82.89 contra 82.90)',
-      [c(84.16, 1, tasa(0.16), { descuentoCents: 126 })],
-      8290,
-      8289,
-    ],
   ])('%s ⇒ se detiene con su motivo', (_caso, cs, cobrado, pac) => {
     expect(cuadrarConElPac(cs as ConceptoParaElPac[], cobrado as number, hoy)).toEqual({
       ok: false,
@@ -421,14 +416,20 @@ describe('cuadrarConElPac — toda factura individual da lo cobrado (Tarea 6b v4
     }
   })
 
-  it('límite operativo: con menos clases permitidas que las que hay, no prueba parejas y lo dice (no afirma que no exista)', () => {
+  it('límite operativo: con menos clases permitidas que las que hay no prueba parejas; desde hz:28d26371:D4 la fracción de centavo la resuelve', () => {
     const n1a = [c(0.02, 20000, tasa(0.16), { descuentoCents: 2 }), c(0.11, 1, tasa(0.16))]
-    expect(cuadrarConElPac(n1a, 40009, { desbloqueado: false, maxClases: 1 })).toEqual({ ok: false, motivo: MOTIVO_BUSQUEDA_LIMITADA })
+    expect(cuadrarConElPac(n1a, 40009, { desbloqueado: false, maxClases: 1 })).toMatchObject({
+      ok: true,
+      ajustes: [{ indice: 0, deCents: 2 }],
+      documento: { totalCents: 40009 },
+    })
   })
 
-  it('límite DECLARADO: 80,000 × $0.02 con $0.06 + $0.13 (1,600.06 contra 1,600.07) se detiene con «no encontramos»; más hondo (10 ¢) cuadraría con −6 y +6', () => {
+  it('límite DECLARADO: 80,000 × $0.02 con $0.06 + $0.13 (1,600.06 contra 1,600.07) no cuadra con centavos enteros hasta 5 ¢ (con 10 ¢, −6 y +6): sale con una fracción (hz:28d26371:D4)', () => {
     const cs = [c(0.02, 80000, tasa(0.16), { descuentoCents: 6 }), c(0.13, 1, tasa(0.16))]
-    expect(cuadrarConElPac(cs, 160007, hoy)).toEqual({ ok: false, motivo: motivoNoCuadra(160006, 160007) })
+    const r = cuadrarConElPac(cs, 160007, hoy)
+    expect(r).toMatchObject({ ok: true, ajustes: [{ indice: 0, deCents: 6 }], documento: { totalCents: 160007 } })
+    expect(r.ok && Number.isInteger(r.ajustes[0].aCents)).toBe(false)
     expect(cuadrarConElPac(cs, 160007, { desbloqueado: false, maxCentavos: 10 })).toMatchObject({
       ok: true,
       ajustes: [
@@ -821,5 +822,130 @@ describe('C1 · el concepto con varias tasas sobre el contrato de la 6b', () => 
     }
     const r = cuadrarConElPac([parte, c(65, 1, tasa(0.16), { descuentoCents: 250 })], 16250, { desbloqueado: false })
     expect(r).toMatchObject({ ok: true, ajustes: [{ indice: 1, deCents: 250, aCents: 249 }] })
+  })
+})
+
+/**
+ * hz:28d26371:D4: con un descuento en %, mover centavos ENTEROS de descuento a veces se salta el total (cada uno cambia el Descuento
+ * 0.86 ¢ y el IVA 0.14 ¢). Último recurso: una fracción de centavo en UN concepto que ya trae descuento. Los totales son los del XML que
+ * timbró el sandbox el 23-dic (`docs/audit/2026-12-23-centavo-de-la-factura/sandbox` del workspace, con el id de Facturapi).
+ */
+describe('fracción de centavo en el descuento (hz:28d26371:D4)', () => {
+  const D4 = { desbloqueado: false }
+  const cobradoDe = (cs: ConceptoParaElPac[]) =>
+    cs.reduce(
+      (t, x) => t + x.precio.mul(x.cantidad).mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber() - x.descuentoCents,
+      0,
+    )
+  const d = (precio: number, descuentoCents: number, cantidad = 1) => c(precio, cantidad, tasa(0.16), { descuentoCents })
+
+  it.each([
+    ['un producto de $85 con 15 % (la forma que más se repite)', [d(85, 1275)], 7225],
+    ['un producto de $65 con $11.25', [d(65, 1125)], 5375],
+    ['$84.16 con $1.26 (Codex 6b r1 #3: se detenía, 82.89 contra 82.90)', [d(84.16, 126)], 8290],
+    ['dos piezas de $150 con 25 %', [d(150, 7500, 2)], 22500],
+    ['mesa separada: $120 con 10 % y $10.80 de servicio (6b2cada45d06a702c04fdeeb)', [d(120, 1200), d(10.8, 0)], 11880],
+    [
+      'servicio de grupo y cinco productos con 10 %',
+      [d(140, 1400), d(125, 1250), d(225, 2250), d(265, 2650), d(160, 1600), d(82.35, 0)],
+      90585,
+    ],
+  ])('🔴 %s ⇒ sale por lo cobrado, moviendo menos de 2 ¢ en un solo concepto', (_n, cs, cobrado) => {
+    expect(documentoSegunElPac(cs).totalCents).not.toBe(cobrado) // el PAC solo no lo daría
+    const r = cuadrarConElPac(cs, cobrado, D4)
+    expect(r).toMatchObject({ ok: true, documento: { totalCents: cobrado } })
+    if (!r.ok) return
+    expect(r.ajustes).toHaveLength(1)
+    const [a] = r.ajustes
+    expect(cs[a.indice].descuentoCents).toBe(a.deCents)
+    expect(Math.abs(a.aCents - a.deCents)).toBeLessThan(2)
+    expect(new Prisma.Decimal(a.aCents).decimalPlaces()).toBeLessThanOrEqual(4) // 6 decimales de peso: lo que cabe en el XML
+    expect(documentoSegunElPac(r.conceptos).totalCents).toBe(cobrado)
+    // A la mitad del tramo que da lo cobrado: una millonésima de diferencia al redondear no cambia el total.
+    for (const m of [-0.01, 0.01])
+      expect(
+        documentoSegunElPac(r.conceptos.map((x, i) => (i === a.indice ? { ...x, descuentoCents: x.descuentoCents + m } : x))).totalCents,
+      ).toBe(cobrado)
+  })
+
+  it('control: lo que ya se cuadraba con centavos enteros sigue igual (R5: $65 con $2.33 y $5 con $0.17)', () => {
+    const r = cuadrarConElPac([d(65, 233), d(5, 17)], 6750, D4)
+    expect(r.ok && r.ajustes.every(a => Number.isInteger(a.aCents))).toBe(true)
+  })
+
+  it('control: sin ningún descuento no se inventa uno, y la frontera (8 %) y el medio centavo se siguen deteniendo', () => {
+    const sinDescuento = [c(1.04, 1, tasa(0.16), { ivaIncluido: false }), c(1.04, 1, tasa(0.16), { ivaIncluido: false })]
+    expect(cuadrarConElPac(sinDescuento, 242, D4)).toEqual({ ok: false, motivo: motivoNoCuadra(241, 242) })
+    expect(cuadrarConElPac([c(85, 1, tasa(0.08), { descuentoCents: 1275 })], 7226, D4)).toEqual({
+      ok: false,
+      motivo: MOTIVO_OCHO_SIN_REGLA,
+    })
+    expect(cuadrarConElPac([c(45, 1.537, tasa(0.16)), d(85, 1275)], 14141, D4)).toEqual({
+      ok: false,
+      motivo: MOTIVO_MEDIO_CENTAVO_SIN_REGLA,
+    })
+  })
+
+  it('🔴 nunca mueve una parte no ajustable, ni deja el descuento en cero o en el importe completo', () => {
+    expect(cuadrarConElPac([{ ...d(85, 1275), ajustable: false }], 7225, D4)).toMatchObject({ ok: false })
+    for (const cs of [
+      [d(85, 1), d(41.35, 1)],
+      [d(0.3, 29), d(85, 1275)],
+    ]) {
+      const r = cuadrarConElPac(cs, cobradoDe(cs), D4)
+      if (r.ok)
+        for (const x of r.conceptos.filter((_, i) => r.ajustes.some(a => a.indice === i))) {
+          expect(x.descuentoCents).toBeGreaterThanOrEqual(0)
+          expect(conceptoSegunElPac(x).base.isZero()).toBe(false)
+        }
+    }
+  })
+
+  it('el orden de captura no decide qué producto se mueve', () => {
+    const cs = [d(80, 1875), { ...d(20, 468, 2), nombre: 'Agua' }]
+    const total = cobradoDe(cs)
+    const elegido = (l: ConceptoParaElPac[]) => {
+      const r = cuadrarConElPac(l, total, D4)
+      return r.ok ? r.ajustes.map(a => [l[a.indice].precio.toString(), a.aCents]) : r.motivo
+    }
+    expect(elegido(cs)).toEqual(elegido([...cs].reverse()))
+  })
+
+  it('🔴 3,000 ventas al azar con 5 a 50 % y servicio: todas salen exactas, y el cuadre que se manda (6 decimales) da lo mismo', () => {
+    let s = 20261223
+    const entre = (a: number, b: number) => ((s = (s * 1103515245 + 12345) % 2 ** 31), a + Math.floor((s / 2 ** 31) * (b - a + 1)))
+    let conFraccion = 0
+    for (let k = 0; k < 3000; k++) {
+      const pct = entre(5, 50)
+      const cs = Array.from({ length: entre(1, 6) }, () => {
+        const precio = k % 2 ? entre(5, 65) * 500 : entre(2000, 32000)
+        const cantidad = entre(1, 3)
+        return d(precio / 100, Math.round((precio * cantidad * pct) / 100), cantidad)
+      })
+      if (k % 3 === 0) cs.push(d(Math.round(cobradoDe(cs) * 0.1) / 100, 0))
+      const cobrado = cobradoDe(cs)
+      const r = cuadrarConElPac(cs, cobrado, D4)
+      expect(r).toMatchObject({ ok: true, documento: { totalCents: cobrado } })
+      if (!r.ok || !r.ajustes.some(a => !Number.isInteger(a.aCents))) continue
+      conFraccion++
+      const enviados = r.conceptos.map(x =>
+        conceptoDesdeElPayload({
+          description: 'x',
+          quantity: x.cantidad,
+          unitPriceCents: x.precio.mul(100).toNumber(),
+          ...descuentoParaElPac(x.descuentoCents),
+          taxIncluded: true,
+          objetoImp: '02',
+          taxes: [{ type: 'IVA', factor: 'Tasa', rate: 0.16, withholding: false }],
+        }),
+      )
+      expect(documentoSegunElPac(enviados)).toEqual(r.documento)
+    }
+    expect(conFraccion).toBeGreaterThan(300)
+  })
+
+  it('descuentoParaElPac: en centavos enteros, sólo `discountCents`; con fracción, también `discountDecimal` a 6 decimales', () => {
+    expect(descuentoParaElPac(1275)).toEqual({ discountCents: 1275 })
+    expect(descuentoParaElPac(1275.6213)).toEqual({ discountCents: 1276, discountDecimal: '12.756213' })
   })
 })

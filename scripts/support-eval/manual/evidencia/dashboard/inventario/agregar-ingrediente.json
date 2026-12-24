@@ -1,31 +1,31 @@
 {
   "pagina": "dashboard/inventario/agregar-ingrediente",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "2abd4d6f192f955789b85001a3de169d3eea98b2",
-  "version": "sin publicar; sale con el PR de hz:bda06625:D1 a develop",
+  "sourceRef": "dc3feda5152e2efc0a83a43e2623225ac72cba12",
+  "version": "en develop del DASHBOARD (PR #790, hz:e8c8a280:D7); sin publicar",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 431,
+      "linea": 432,
       "cita": "url: 'inventory/ingredients',"
     },
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1195,
+      "linea": 1205,
       "cita": "title: t('sidebar:routes.inventory'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 157,
+      "linea": 158,
       "cita": "\"inventory\": \"Inventario\","
     },
     {
       "paso": 1,
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1052,
+      "linea": 1067,
       "cita": "{ path: 'ingredients', element: <RawMaterials /> }, // Ingredients = Raw Materials"
     },
     {
@@ -37,7 +37,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 65,
+      "linea": 66,
       "cita": "\"add\": \"Agregar Ingrediente\","
     },
     {
@@ -49,7 +49,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 75,
+      "linea": 77,
       "cita": "\"name\": \"Nombre\","
     },
     {
@@ -67,7 +67,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 218,
+      "linea": 223,
       "cita": "\"autoGenerateSkuTooltip\": \"Generar un SKU único automáticamente\","
     },
     {
@@ -79,7 +79,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 79,
+      "linea": 81,
       "cita": "\"category\": \"Categoría\","
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 83,
+      "linea": 85,
       "cita": "\"unit\": \"Unidad\","
     },
     {
@@ -115,7 +115,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 80,
+      "linea": 82,
       "cita": "\"currentStock\": \"Stock Actual\","
     },
     {
@@ -127,7 +127,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 84,
+      "linea": 86,
       "cita": "\"minimumStock\": \"Stock Mínimo\","
     },
     {
@@ -139,7 +139,7 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 85,
+      "linea": 87,
       "cita": "\"reorderPoint\": \"Punto de Reorden\","
     },
     {
@@ -151,7 +151,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 247,
+      "linea": 252,
       "cita": "\"sectionTitle\": \"Costo y Compra\","
     },
     {
@@ -163,7 +163,7 @@
     {
       "paso": 4,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 87,
+      "linea": 89,
       "cita": "\"costPerUnit\": \"Costo por Unidad\","
     },
     {
@@ -175,7 +175,7 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 238,
+      "linea": 243,
       "cita": "\"label\": \"IVA de compra\","
     },
     {
@@ -193,19 +193,19 @@
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 241,
+      "linea": 246,
       "cita": "\"IVA_16\": \"16 %\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 242,
+      "linea": 247,
       "cita": "\"IVA_0\": \"Tasa 0 %\","
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 243,
+      "linea": 248,
       "cita": "\"EXENTO\": \"Exento\""
     },
     {
@@ -217,7 +217,7 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 11,
+      "linea": 12,
       "cita": "\"save\": \"Guardar\","
     },
     {
@@ -229,15 +229,15 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/inventory.json",
-      "linea": 175,
-      "cita": "\"created\": \"Ingrediente creada exitosamente\","
+      "linea": 180,
+      "cita": "\"created\": \"Ingrediente creado exitosamente\","
     }
   ],
   "permisos": [
     {
       "permiso": "inventory:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 1020
+      "linea": 1035
     },
     {
       "permiso": "inventory:create",
@@ -297,7 +297,7 @@
     {
       "ruta": "Problema: texto Requerido",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1243
+      "linea": 1248
     },
     {
       "ruta": "Problema: perecedero pide vida útil",
@@ -307,12 +307,12 @@
     {
       "ruta": "Problema: textos de perecedero",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 89
+      "linea": 91
     },
     {
       "ruta": "Problema: texto vida útil",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 90
+      "linea": 92
     },
     {
       "ruta": "Problema: mínimo mayor que reorden",
@@ -322,7 +322,7 @@
     {
       "ruta": "Problema: texto mínimo y reorden",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1254
+      "linea": 1259
     },
     {
       "ruta": "Problema: SKU repetido",
@@ -332,7 +332,7 @@
     {
       "ruta": "Problema: texto SKU repetido",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 102
+      "linea": 104
     },
     {
       "ruta": "Problema: costo en cero sin «Lo hacemos aquí»",
@@ -342,22 +342,22 @@
     {
       "ruta": "Problema: texto del costo en cero",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1255
+      "linea": 1260
     },
     {
       "ruta": "Problema: casilla Lo hacemos aquí",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 98
+      "linea": 100
     },
     {
       "ruta": "T11-10: un alta sin llave de repetición no se reenvía sola; si se pierde la respuesta, el aviso de error puede salir aunque ya se guardó",
       "archivo": "src/api.ts",
-      "linea": 178
+      "linea": 180
     },
     {
       "ruta": "T11-10: la regla de qué se repite solo",
       "archivo": "src/api.ts",
-      "linea": 139
+      "linea": 141
     },
     {
       "ruta": "T11-10: el aviso de cualquier otro error",
@@ -387,7 +387,7 @@
     {
       "ruta": "IVA: texto de ayuda",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 227
+      "linea": 232
     },
     {
       "ruta": "IVA: al editar un ingrediente, el IVA de compra se guarda sólo si se cambió",
@@ -432,12 +432,12 @@
     {
       "ruta": "«Ubicación en almacén»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 104
+      "linea": 106
     },
     {
       "ruta": "«Precio de surtido»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1784
+      "linea": 1789
     },
     {
       "ruta": "«Alguien cambió las presentaciones mientras las editabas…»: no se guarda nada",
@@ -447,22 +447,22 @@
     {
       "ruta": "«No sabemos si se guardaron. Toca «Guardar presentaciones» otra vez…»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1773
+      "linea": 1778
     },
     {
       "ruta": "«Lo que tienes valía … y ahora vale …»: el aviso al corregir el costo",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 177
+      "linea": 182
     },
     {
       "ruta": "«Lo que entró con orden de compra, llegó de otra sucursal o está retenido conserva su precio»",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 178
+      "linea": 183
     },
     {
       "ruta": "«Corrección de costo» en Inventario › Historial",
       "archivo": "src/locales/es/inventory.json",
-      "linea": 1891
+      "linea": 1896
     },
     {
       "ruta": "«Ese lote se está usando en este momento…»: no se guarda nada",

@@ -14,7 +14,7 @@ import logger from '../../config/logger'
 import { ReservationStatus } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { calculateApplicationFeeWithVAT, toStripeAmount } from '../../services/payments/providers/money'
-import { cobroAceptadoDe, enLaCitaAceptado } from '../../services/reservation/saldoEnLaCita'
+import { cobroAceptadoDe, enLaCitaAceptado, type CobroAceptado } from '../../services/reservation/saldoEnLaCita'
 import { resolveModifierSelections } from '../../services/reservation/resolveModifierSelections'
 import { getVatRateBps } from '../../services/superadmin/platformSettings.service'
 import { getProvider } from '../../services/payments/provider-registry'
@@ -33,6 +33,7 @@ import { exigirClienteVivo } from '@/services/customers/clienteVivo'
 import { normalizeBookedProductIds, reservationBookedProductIds } from '@/services/reservation/resolveAppointmentWindow'
 import {
   fastFailLiveHold,
+  llaveDelApartado,
   mintNormalAppointmentHold,
   mintRescheduleAppointmentHold,
   SLOT_HOLD_TTL_MS,
@@ -307,6 +308,47 @@ function cobroParaLaPagina(c: CobroDeLaCita) {
     total: pesos(c.total),
     precioVariable: c.precioVariable,
     forma: c.forma,
+  }
+}
+
+/**
+ * hz:a71fa74a:D7: la cita que ya guardó este número de apartado, con la misma respuesta que recibió (o perdió) su primer envío. El
+ * número son 24 caracteres al azar que sólo conoce esa página. Con otra hora o ya cancelada no es la misma: 409, y elige de nuevo.
+ */
+async function citaDeEseApartado(venueId: string, numero: string, startsAt: string | Date) {
+  const cita = await prisma.reservation.findUnique({
+    where: { idempotencyKey: llaveDelApartado(venueId, numero) },
+    include: { creditTransactions: { where: { type: 'REDEEM' }, select: { quantity: true } } },
+  })
+  if (!cita) return null
+  if (cita.startsAt.getTime() !== new Date(startsAt).getTime() || cita.status === 'CANCELLED' || cita.status === 'NO_SHOW') {
+    throw new ConflictError('Este horario ya no está disponible. Por favor elige otro horario.')
+  }
+  const aceptado = cita.cobroAceptado as unknown as CobroAceptado | null
+  return {
+    confirmationCode: cita.confirmationCode,
+    cancelSecret: cita.cancelSecret,
+    startsAt: cita.startsAt,
+    endsAt: cita.endsAt,
+    status: cita.status,
+    // Con anticipo en línea la cita lleva otra llave y no llega aquí: su `depositAmount` es lo que debe en el local.
+    depositRequired: false,
+    depositAmount: cita.depositAmount,
+    creditRedeemed: cita.creditTransactions.length > 0,
+    creditsUsed: -cita.creditTransactions.reduce((suma, t) => suma + t.quantity, 0) || 0,
+    checkoutUrl: null,
+    owesAtVenue: cita.depositAmount !== null,
+    ...(aceptado
+      ? {
+          cobro: {
+            aPagarHoy: Number(aceptado.hoy),
+            aPagarEnLaCita: Number(aceptado.enLaCita),
+            total: Number(aceptado.total),
+            precioVariable: aceptado.precioVariable,
+            forma: cita.depositAmount !== null ? 'EN_EL_LOCAL' : 'SIN_COBRO',
+          },
+        }
+      : {}),
   }
 }
 
@@ -983,6 +1025,7 @@ function saldosQueSeCanjean(body: { classSessionId?: unknown; creditItemBalanceI
 }
 
 export async function createReservation(req: Request, res: Response, next: NextFunction) {
+  let laQueYaQuedo: (() => ReturnType<typeof citaDeEseApartado>) | undefined
   try {
     const { venueSlug } = req.params
     const venue = await resolveVenueBySlug(venueSlug)
@@ -1027,6 +1070,17 @@ export async function createReservation(req: Request, res: Response, next: NextF
       delete req.body.customerId
     }
 
+    // hz:a71fa74a:D7: se perdió la respuesta de la reserva y volvió a tocar: recibe la cita que ya quedó, sin otra cita, otro canje ni
+    // otro aviso. Va antes de los controles: su propia cita ya llenó el horario y ya gastó su paquete.
+    const numeroDeApartado: string | undefined = req.body.classSessionId
+      ? undefined
+      : req.body.holdId || req.body.holdIdSinConfirmar || undefined
+    if (numeroDeApartado) {
+      laQueYaQuedo = () => citaDeEseApartado(venue.id, numeroDeApartado, req.body.startsAt)
+      const yaQuedo = await laQueYaQuedo()
+      if (yaQuedo) return res.status(201).json(yaQuedo)
+    }
+
     // Validate required fields based on config
     if (settings.publicBooking.requirePhone && !req.body.guestPhone) {
       throw new BadRequestError('El telefono es requerido')
@@ -1047,8 +1101,15 @@ export async function createReservation(req: Request, res: Response, next: NextF
       if (titular) Object.assign(req.body, titular)
     }
 
-    const incomingHoldId: string | undefined =
-      typeof req.body.holdId === 'string' && req.body.holdId.length > 0 ? req.body.holdId : undefined
+    let incomingHoldId: string | undefined = typeof req.body.holdId === 'string' && req.body.holdId.length > 0 ? req.body.holdId : undefined
+    // hz:a71fa74a:D7: la página no supo si su apartado quedó. Vivo = es el suyo y se usa como cualquiera; si no, sigue sin apartado.
+    if (!incomingHoldId && req.body.holdIdSinConfirmar) {
+      const quedo = await prisma.slotHold.findFirst({
+        where: { id: req.body.holdIdSinConfirmar, venueId: venue.id, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      })
+      incomingHoldId = quedo?.id
+    }
 
     if (!req.body.classSessionId && req.body.staffId && settings.publicBooking.showStaffPicker !== true && !incomingHoldId) {
       throw new BadRequestError('La selección de profesionista no está habilitada para este negocio')
@@ -1573,6 +1634,7 @@ export async function createReservation(req: Request, res: Response, next: NextF
         ...(cobroCita ? { cobroAceptado: cobroAceptadoDe(cobroCita.cobro) as unknown as Prisma.InputJsonValue } : {}),
         ...(req.body.windowSemantics === 'base' ? { windowSemantics: req.body.windowSemantics } : {}),
         ...(normalAppointmentHold ? { appointmentHoldId: normalAppointmentHold.id } : {}),
+        ...(numeroDeApartado ? { numeroDeApartado } : {}),
         ...(canjeDeLaCita ? { enLaMismaTransaccion: canjeDeLaCita } : {}),
       })
     } catch (error) {
@@ -1820,6 +1882,12 @@ export async function createReservation(req: Request, res: Response, next: NextF
       ...(cobroCita ? { cobro: cobroParaLaPagina(cobroCita.cobro) } : {}),
     })
   } catch (error) {
+    // D7: el mismo envío iba al mismo tiempo y ganó el otro (chocó con el horario, el apartado o la llave): los dos reciben esa cita.
+    const yaQuedo = res.headersSent ? null : await laQueYaQuedo?.().catch(() => null)
+    if (yaQuedo) {
+      logger.warn(`⚠️ [BOOKING] La cita ${yaQuedo.confirmationCode} ya había quedado; se contesta esa y no el error`, { error })
+      return res.status(201).json(yaQuedo)
+    }
     next(error)
   }
 }
@@ -2980,6 +3048,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
       staffId?: string
       modifierSelections?: { productId: string; modifierId: string; quantity?: number }[]
       windowSemantics?: 'base'
+      holdId?: string
     }
 
     const startsAt = new Date(body.startsAt)
@@ -3063,6 +3132,7 @@ export async function createHold(req: Request, res: Response, next: NextFunction
         modifierSelections: body.modifierSelections,
         windowSemantics: body.windowSemantics,
         customerId: holdCustomerId,
+        id: body.holdId,
       })
     } else {
       // Class holds — wrap in a transaction so the
