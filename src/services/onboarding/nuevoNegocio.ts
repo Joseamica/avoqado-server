@@ -12,11 +12,14 @@
 import type { Prisma } from '@prisma/client'
 import { OrgRole } from '@prisma/client'
 import { isAcceptedLegalVersion } from '../../config/legal'
+import { ligaDeLaPeticion } from '../billing/planOfferV2'
 import { findClaimableByCodeOrSlug } from '../launchCampaigns/launchCampaign.service'
 import { normalizarReferente } from './atribucionLegible'
 
 export interface AtribucionDelAlta {
   hybridOfferSlug?: string
+  /** La clave de un plan oculto (`/signup?plan=`): con ella guardada, el alta se termina en otro aparato sin perder ese plan. */
+  ligaDelPlan?: string
   legalVersion?: string
   launchCampaignCode?: string
   utm?: Record<string, string>
@@ -26,6 +29,7 @@ export interface AtribucionDelAlta {
 
 export interface AtribucionResuelta {
   hybridOfferSlug?: string
+  ligaDelPlan?: string
   campanaId: string | null
   utm: Record<string, string> | undefined
   /** La versión legal SÓLO si es una que existe; una desconocida se ignora (el asistente la re-pide). */
@@ -40,8 +44,10 @@ export async function resolverAtribucionDelAlta(a: AtribucionDelAlta): Promise<A
   const campana = a.launchCampaignCode ? await findClaimableByCodeOrSlug(a.launchCampaignCode).catch(() => null) : null
   const referrer = normalizarReferente(a.referrer)
   const utm = { ...(a.utm ?? {}), ...(referrer ? { referrer } : {}) }
+  const ligaDelPlan = ligaDeLaPeticion(a.ligaDelPlan)
   return {
     ...(a.hybridOfferSlug && /^[a-z0-9][a-z0-9-]{0,99}$/.test(a.hybridOfferSlug) ? { hybridOfferSlug: a.hybridOfferSlug } : {}),
+    ...(ligaDelPlan ? { ligaDelPlan } : {}),
     campanaId: campana?.id ?? null,
     utm: Object.keys(utm).length > 0 ? utm : undefined,
     legalVersion: isAcceptedLegalVersion(a.legalVersion) ? a.legalVersion : undefined,
@@ -93,12 +99,13 @@ export async function crearNegocioNuevo(tx: Prisma.TransactionClient, d: DatosNe
     data: { staffId: staff.id, organizationId: organization.id, role: OrgRole.OWNER, isPrimary: true, isActive: true },
   })
 
-  const { campanaId, utm, legalVersion, hybridOfferSlug } = d.atribucion
+  const { campanaId, utm, legalVersion, hybridOfferSlug, ligaDelPlan } = d.atribucion
+  const hybrid = { ...(hybridOfferSlug ? { hybridOfferSlug } : {}), ...(ligaDelPlan ? { ligaDelPlan } : {}) }
   await tx.onboardingProgress.create({
     data: {
       organizationId: organization.id,
       currentStep: 0,
-      ...(hybridOfferSlug ? { v2SetupData: { hybrid: { hybridOfferSlug } } } : {}),
+      ...(hybridOfferSlug || ligaDelPlan ? { v2SetupData: { hybrid } } : {}),
       completedSteps: [],
       ...(d.wizardVersion ? { wizardVersion: d.wizardVersion } : {}),
       // Atribución y consentimiento, en la MISMA transacción que el alta (spec § 3.5).

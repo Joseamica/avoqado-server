@@ -317,6 +317,7 @@ jest.mock('stripe', () => jest.fn().mockImplementation(() => mockCliente))
 jest.mock('@/services/email.service', () => ({
   __esModule: true,
   default: {
+    sendEmailVerification: jest.fn().mockResolvedValue(true),
     sendPlanConfirmationEmail: jest.fn().mockResolvedValue(true),
     sendPlanFreeTrialEndingEmail: jest.fn().mockResolvedValue(true),
   },
@@ -337,6 +338,7 @@ import request from 'supertest'
 import prisma from '@/utils/prismaClient'
 import { AltasAMedioPagoJob } from '@/jobs/altas-a-medio-pago.job'
 import { cerrarAltaSinNavegador } from '@/services/onboarding/planActivation.service'
+import { tokensDeDuenoSinSucursal } from '@/services/onboarding/signup.service'
 import { ofertaDeRespaldo } from '@/services/billing/planOffer'
 import { definicionDePrueba, definicionV2DePrueba, idsDeLaVersion } from '@tests/__helpers__/planOfferFixtures'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -895,6 +897,43 @@ describe('A7: la liga de un plan OCULTO en el alta, por HTTP (Postgres real, int
     expect(r.body).toMatchObject(fueraDeVenta)
     await sinCobrarNada()
   })
+
+  /** Cambia el negocio sembrado por una cuenta creada de verdad por la puerta del correo; `afterEach` la borra como a cualquiera. */
+  async function registrarse(extra: object) {
+    await borrarElAlta()
+    const email = `duena-liga-${stamp}-${++sembrados}@example.com`
+    const r = await request(app)
+      .post('/api/v1/onboarding/signup')
+      .send({ email, password: 'Cl4ve-segura-2026', wizardVersion: 2, ...extra })
+    expect(r.status).toBe(201)
+    const { staff, organization } = r.body
+    const { accessToken } = await tokensDeDuenoSinSucursal(staff.id)
+    alta = { orgId: organization.id, staffId: staff.id, venueId: '', customerId: '', pm: '', token: accessToken }
+  }
+
+  it('🔴 la liga se guarda con la cuenta: su progreso SIN `?liga=` (otro aparato) cotiza el plan oculto; la de la petición manda, y rotada ya no abre', async () => {
+    await publicar(1, ofertaDeRespaldo())
+    await publicarV2(2, 'OCULTO', LIGA)
+    await registrarse({ hybridOfferSlug: 'septiembre-flex', ligaDelPlan: LIGA })
+
+    const enOtroAparato = await progresoCon()
+    expect(enOtroAparato.status).toBe(200)
+    expect(enOtroAparato.headers['cache-control']).toBe('no-store')
+    expect(enOtroAparato.body.progress.v2SetupData).toEqual({ hybrid: { hybridOfferSlug: 'septiembre-flex', ligaDelPlan: LIGA } })
+    expect(proDe(enOtroAparato)).toMatchObject({ onSale: true, monthly: { precioCents: PRO_M_V2, quoteToken: expect.any(String) } })
+    expect(proDe(await progresoCon(LIGA_ROTADA))).toMatchObject({ onSale: false, monthly: null })
+
+    await publicarV2(3, 'OCULTO', LIGA_ROTADA)
+    expect(proDe(await progresoCon())).toMatchObject({ onSale: false, monthly: null, annual: null })
+  })
+
+  it.each([['a\u0000b'], ['\ud800']])(
+    '🔴 una clave que Postgres no puede guardar (%j) no tumba el alta: la cuenta nace sin ella',
+    async mala => {
+      await registrarse({ ligaDelPlan: mala })
+      expect((await elAlta()).v2SetupData).toBeNull()
+    },
+  )
 })
 
 // ---------------------------------------------------------------------------------------------------------------------

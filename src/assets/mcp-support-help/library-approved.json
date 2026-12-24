@@ -304,7 +304,7 @@
       "gateKind": "FEATURE"
     },
     "android/lealtad/canjear-puntos": {
-      "sha256": "c5106e3909f8e1d2656efc630342cde600d683d5afd39562c83c435aa23a64cf",
+      "sha256": "49ab4561be76a0f5904d0476592501a28702cfe03bb149b328305f77fc69097a",
       "requiredPermissions": [
         "orders:update",
         "loyalty:read"
@@ -344,7 +344,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "c75c9447f709313ba9e239e3918b1feb22c2b344b9405297586a21e68f6fd23d",
+      "sha256": "3dfb0651c262411640e0762ac7678377be0786461178393f647da7915572fcab",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -354,7 +354,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/anular-producto-enviado": {
-      "sha256": "afc72dabde29dbc340a149668d799527d9da08635ecb5d7b3545a9677a8b1a42",
+      "sha256": "c5d793f61adafc4f0407bbc673349acf581f36fd19a04effe845a71c506cd557",
       "requiredPermissions": [
         "orders:void"
       ],
@@ -404,7 +404,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/separar-en-otra-cuenta": {
-      "sha256": "6bc0fc14b1c1ab7a690da063f4f5e16ebe1e62812ed693af3d2d6130262a79b8",
+      "sha256": "1ad0f7a4bdab43cb9c36f0b2a9430a2cee72f0d258dc556f443df63249ec882a",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -431,7 +431,14 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "29b150a35e07b449f11268460bc98352808e92a5ba9a0ce943c09da82a029b05",
+      "sha256": "a0bbcb10d990d7cdb194406a380c5602411781586e5a0e6a2d42dbd579f3f786",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "51c7f7f8aaeefe9212dea3ee1719f2ff865442eeebd11b3772aa8912adb8ed8a",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1025,7 +1032,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/por-que-una-receta-no-descuenta": {
-      "sha256": "15227e7a80e671367f2bd27ec612555ebda2d18c0cb4150e6fc899f60a2bcd12",
+      "sha256": "a26e4df664f6619b17a94fbe9d6844fce9d807b2f735741d8fbc7067c99c7ebc",
       "requiredPermissions": [
         "menu:read"
       ],
@@ -1111,7 +1118,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-categoria": {
-      "sha256": "c46c4720ab92ae3b260bbc337ef60a02aad020ee9f43148b437147a447d3bf90",
+      "sha256": "f77ad7c4772e99c5cfec65aa5b9ae61a9fe4d5c2e96c9d698bcff3e7f3eb1707",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1168,7 +1175,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "c7a109525cdb436cc984f767ebb67e8fb88b3f5d145878c1ecf943a24ce77132",
+      "sha256": "5a16e3befca20396469e27822c05cf06b14541ea4500a32c294356f0c4194514",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1184,7 +1191,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/plan/cambiar-tarjeta-del-plan": {
-      "sha256": "48f3d078ab9925bc1a38f98985b3cb2b21919b0825c959018ff4d080932cd304",
+      "sha256": "611fccf90f9a93a0cc2e0dce521a197337895681e9a6936b6ad0e1d816813392",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1594,7 +1601,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/cobro/agregar-propina": {
-      "sha256": "28544738abd08d71666d0f008489d0d95ef069574ed592d90b211e58a5a7586a",
+      "sha256": "2b322a08b077e23ef1ebf449dd0eb759ac1b5f33cad5e747dca758317c020c1d",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1624,7 +1631,7 @@
       ]
     },
     "tpv/cobro/cobrar-sin-internet": {
-      "sha256": "e1b28cb875e9143a8144faa34f0dc4088aa3e735617d3bece4c423598a6eb759",
+      "sha256": "23b70bb7ecb9d0eeba0802e453d97327300a4ed86797db203c8c23f1e4e801fd",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1660,7 +1667,7 @@
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {
-      "sha256": "8b2192829dc2029600adb7411869e21e5eb0807043fe60abd2753341b41ae15e",
+      "sha256": "5b6a9b1aabc238d298277340fe55e1858e4013e5c75b8dcfe0947e907afe66d6",
       "requiredPermissions": [
         "tables:update",
         "orders:create"
@@ -1669,7 +1676,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cancelar-cuenta": {
-      "sha256": "6ffc67295f45923717a451aeed797d7abfa0406ced59b51ae6c9a1c018d51491",
+      "sha256": "33c2bbc4a769dada22e5403bdd2c7eb8807989e4c47cf73189d3941a26c74fe6",
       "requiredPermissions": [
         "orders:cancel-unpaid"
       ],
@@ -1677,7 +1684,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/cobrar-cuenta-de-mesa": {
-      "sha256": "ad44e294037c277f197ffec01565c681f81503b1eea364a3bebf9e319e24be6e",
+      "sha256": "adc475455216f0d1b4b9f97a0b838c4c570af7fc8e6af36c52e1cfaffb9d15b5",
       "requiredPermissions": [
         "payments:create"
       ],
@@ -1685,13 +1692,13 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/colores-de-mesa-por-tiempo": {
-      "sha256": "1273e1cafefc165d406cb5ef9c2fbd5ba7cc583b98225af11c8db78309ba93e3",
+      "sha256": "5e7c6df5994a6af1eaeb52ebf32cfcfb66e36a2d5b00e209beac12f7c5ce3ffd",
       "requiredPermissions": [],
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
     "tpv/mesas/descuento-en-la-cuenta-de-la-mesa": {
-      "sha256": "484a5cd21dff73d17e22325a2d81f397d163c0d48e736ad3cab769037b8908cd",
+      "sha256": "d416adbd0e0c8cc47d2c718f49ef4ea29c95c79c7029067738d5eaaf7e693d93",
       "requiredPermissions": [
         "discounts:apply"
       ],
@@ -1699,7 +1706,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/fusionar-cuentas": {
-      "sha256": "d068091c4f81406e8d2a7e9bcdd69d83962d9a9a57ae26ba76a5b54da4ac65e6",
+      "sha256": "2daff24da19685d0220e8dd100fd5509f9dfa96cb67444da50dd12937aad77e9",
       "requiredPermissions": [
         "orders:merge"
       ],
@@ -1707,7 +1714,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/mover-mesa": {
-      "sha256": "1241475d6f1f37c6f837191cb2feedfc6f8378fd3e63f2ea6dfec9ecc17e8790",
+      "sha256": "f8ab591aac0bd369ea3c8b01a8f9e4e8cd5eab8439ca965e88280180aef0e2ee",
       "requiredPermissions": [
         "tables:update"
       ],
@@ -1715,7 +1722,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/reasignar-mesero": {
-      "sha256": "7ed4198b58c479433c8ebbb686c3a3ccebd46d2161dd740f6cdfa7fb61bc8eed",
+      "sha256": "4b788a6dbb115bef94c79c562f2ecb5d9a25292f4457b925a51dcbb2c05336a1",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1723,7 +1730,7 @@
       "gateKind": "FEATURE"
     },
     "tpv/mesas/separar-cuenta": {
-      "sha256": "c72ad8eb49d332e5209121c8e48eaa45bf463ee465b7e772a48135a120608c28",
+      "sha256": "29e462b93b0643161c790b559948c0e87e8b8a04ef1b67e2988742a2cc2785f4",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -1731,14 +1738,21 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "9aef8b87ccc56c8a0a926965d8694d466830fa4b531ad4bfa3e9b52e97ae96b2",
+      "sha256": "43316e0e5b8d2ae21a486ca00ca8046af4fb1b1989da781f615c00c9d8103624",
       "requiredPermissions": [
         "orders:update",
         "payments:create"
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "3e9d26c980eed56c47837645f6094a7c5b7321dae2f8c942d5f759e83d8a8221",
+      "sha256": "042b06a8504f1b7778c5903be91b8ae15f73de88d4aed53bc7c5df41b8b1280e",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "9e2690a2494e841798628445077c412b4dbb59789f3723888079bded4a56c1d6",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -2144,7 +2158,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "5b8d7f830cf8ee03ed5a0cff95eb55f963d439151a6dff7d0029775171975d41",
+      "sha256": "466da893dbb5265673f9e0afc7f95cd43c5644c3b43681aeb503d1476e7970e3",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2185,7 +2199,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/separar-en-otra-cuenta": {
-      "sha256": "1b561e28c29c554e770f9a373091a3869fa6856fbc88f26157809d69344017c0",
+      "sha256": "42b97aa30eade4ee5872c83cd4cf5a894342fd3c12e9e7e2694249457fcd1b3e",
       "requiredPermissions": [
         "orders:update"
       ],
@@ -2210,6 +2224,13 @@
     "windows/ordenes/cambiar-o-quitar-articulos-del-carrito": {
       "sha256": "afcd642ba25cb4136fa10f0fc0b44dc425feceb8bd164bd92b743a14a02e81d1",
       "requiredPermissions": []
+    },
+    "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "6ed38cf01acb569c5a8e665139d843bba7850f70e2631265ed36c66f9b15c98e",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
     },
     "windows/personal/bloqueo-de-pantalla": {
       "sha256": "2564165d9d18963cd64ab54902f87f77147175a3be6b88e58ccb73b05983ecbf",

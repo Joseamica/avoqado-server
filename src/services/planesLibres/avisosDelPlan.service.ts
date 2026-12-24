@@ -308,7 +308,9 @@ async function armarCorreo(
     // B4 P5: el correo no decide si se puede pagar; abre «Tu plan», donde está el botón que toca hoy.
     return {
       subject: estado === 'FALLO' ? 'No pudimos cobrar tu tarjeta' : 'No se hizo el cobro de tu plan',
-      lineas: [fraseDelCobroSinHacer(estado, fechaCorta(ob.seCobraEl, venue.zona), fechaCorta(ob.hasta, venue.zona))],
+      lineas: [
+        fraseDelCobroSinHacer(estado, fechaCorta(ob.seCobraEl, venue.zona), fechaCorta(new Date(ob.hasta.getTime() - 1), venue.zona)),
+      ],
       botones: [{ label: 'Ver mi plan', url: liga() }],
     }
   }

@@ -1,56 +1,56 @@
 {
   "pagina": "tpv/mesas/cancelar-cuenta",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "0b8e548eecbe1dcae189596e173b218f18e4a045",
-  "version": "2.24.1 (main, con el aviso «Productos sin enviar», sin publicar; hz:403fe421:D6)",
+  "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3",
+  "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 988,
+      "linea": 1090,
       "cita": "Icon(Icons.Default.MoreVert, contentDescription = \"Más acciones\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 1035,
-      "cita": "text = { Text(\"Cancelar cuenta\", color = MaterialTheme.colorScheme.error) },"
+      "linea": 1102,
+      "cita": "OpcionDelMenu(\"Cancelar cuenta\""
     },
     {
       "paso": 2,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderDialog.kt",
-      "linea": 69,
-      "cita": "label = { Text(\"Motivo (opcional)\") },"
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderSheet.kt",
+      "linea": 49,
+      "cita": "titulo = \"Motivo (opcional)\""
     },
     {
       "paso": 3,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderDialog.kt",
-      "linea": 83,
-      "cita": "Text(if (isCancelling) \"Cancelando…\" else \"Sí, cancelar cuenta\")"
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderSheet.kt",
+      "linea": 37,
+      "cita": "text = \"Sí, cancelar cuenta\""
     },
     {
       "paso": 3,
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderDialog.kt",
-      "linea": 88,
-      "cita": "Text(\"Volver\")"
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/HojaDeMesas.kt",
+      "linea": 137,
+      "cita": "Icon(Icons.Default.Close, contentDescription = \"Cerrar\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1347,
+      "linea": 1516,
       "cita": "\"Cuenta cancelada\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1353,
+      "linea": 1522,
       "cita": "tableSession.clear()"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 240,
-      "cita": "LaunchedEffect(Unit) { onNavigateBack() }"
+      "linea": 262,
+      "cita": "LaunchedEffect(Unit)"
     }
   ],
   "permisos": [
@@ -71,22 +71,22 @@
     {
       "afirmacion": "La cancelación se escribe en la cola antes de intentar la ruta (CANCEL_ORDER)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1336
+      "linea": 1451
     },
     {
       "afirmacion": "Sin red sigue en la cola",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1351
+      "linea": 1466
     },
     {
       "afirmacion": "Mensaje de la cancelación guardada",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1345
+      "linea": 1514
     },
     {
       "afirmacion": "La cancelación espera a que suba lo que falta de la mesa",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1343
+      "linea": 1512
     }
   ],
   "rutas": [
@@ -98,21 +98,29 @@
     {
       "ruta": "La app lo dice en su repositorio: libera la mesa o la re-apunta a un cheque hermano",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
-      "linea": 1306
+      "linea": 1421
     },
     {
       "ruta": "Antes: no se puede deshacer; libera la mesa y anula lo enviado",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderDialog.kt",
-      "linea": 62
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/CancelOrderSheet.kt",
+      "linea": 31
+    },
+    {
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "ruta": "Problema: en gris, con su razón (de otro mesero, ya tiene un pago, la ronda se está enviando)",
+      "linea": 1064
     }
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "PAX A910S del laboratorio, el 16-dic-2026",
-    "version": "2.24.1-sandbox (commit 9137504d), contra el SERVIDOR local; reporte docs/audit/2026-12-16-tpv-mesas-ronda-sin-enviar/full-testing/report.md (workspace)",
-    "apkSha256": "974fe2afcf26ed20f721b79e58391ea90d5f7a6eee9e61ddff7a27fd91c60f26",
-    "fecha": "2026-12-16",
-    "fotos": ["docs/audit/2026-12-16-tpv-mesas-ronda-sin-enviar/full-testing/capturas/12-cancelar-con-abono-sigue-ocupada.png"],
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "copia de QA com.jaac.avoqado_tpv.sandbox.mesasux compilada en 72397e8b (rama de 2.25.1), contra una copia del SERVIDOR detrás de Toxiproxy; reporte docs/audit/2026-12-22-mesas-ux-terminal/full-testing/report.md (workspace)",
+    "apkSha256": "81fb03347d9a18a207c71ac7530b807c1e8dd9e2e96e05256ebe0a1b56e229fd",
+    "fecha": "2026-12-23",
+    "fotos": [
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c11.jpg",
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c12.jpg"
+    ],
     "filasCreadas": []
   },
   "codex": {

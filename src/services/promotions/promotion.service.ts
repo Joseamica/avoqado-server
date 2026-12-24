@@ -238,7 +238,17 @@ async function applyPromotionInTransaction(
       where: { productId: { in: productIds }, group: { venueId, active: true } },
       select: {
         productId: true,
-        group: { select: { id: true, name: true, required: true, allowMultiple: true, minSelections: true, maxSelections: true } },
+        group: {
+          select: {
+            id: true,
+            name: true,
+            required: true,
+            allowMultiple: true,
+            minSelections: true,
+            maxSelections: true,
+            _count: { select: { modifiers: { where: { active: true } } } },
+          },
+        },
       },
     })
     const modificadores = todosLosIds.length

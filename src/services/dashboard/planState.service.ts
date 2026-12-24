@@ -30,6 +30,7 @@ import emailService from '../email.service'
 import { resolvePlanNotificationTarget } from '@/services/access/planNotification.service'
 import { cancellationAuditData, toStripeCancellationDetails, type CancellationInput } from '@/services/shared/cancellationReason'
 import { hybridOfferDefinition } from '@/services/launchCampaigns/hybridOffer.schema'
+import { problemaDePago } from '@/services/launchCampaigns/launchCampaignEnums'
 import { billingPageUrl } from '@/utils/dashboardLinks'
 import { MARGEN_OFERTA_MS, finDePruebaDiferible } from '../billing/cobroDiferido'
 import { precioConDescuentoCents } from '../billing/descuentoDelPlan'
@@ -207,7 +208,7 @@ export interface PlanOrigin {
   contractRevision: number | null
   /** The Stripe subscription behind it (CLASSIC or CONTRACT): what a "Pro ↔ Premium" replacement replaces. */
   subscriptionId: string | null
-  /** The contract purchase's last billing issue, for "pago pendiente". */
+  /** A refund or dispute on the contract purchase (`problemaDePago`); null for anything else. */
   paymentIssue: string | null
   /**
    * D3: COMP con fecha (prueba REGALADA) — el día del primer cobro si el dueño se queda HOY con su plan (= fin de la
@@ -337,7 +338,7 @@ async function origenDelContrato(
     contractId: contract.id,
     contractRevision: contract.revision,
     subscriptionId: contract.stripeSubscriptionId,
-    paymentIssue: contract.purchase?.lastIssue ?? null,
+    paymentIssue: problemaDePago(contract.purchase?.lastIssue),
   }
 }
 

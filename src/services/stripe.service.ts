@@ -2082,8 +2082,11 @@ export type ResumenDeLaSuscripcionDelPlan = Awaited<ReturnType<typeof retrievePl
  * llama omite el campo, nunca inventa una modalidad. Planes editables (B2, Task 6): de la MISMA lectura salen la modalidad y, con
  * una prueba sin tarjeta, qué tarjeta cobraría (antes era `modalidadDeLaSuscripcion`, que leía sólo la modalidad).
  */
-export async function suscripcionConTopeCorto(subscriptionId: string): Promise<Stripe.Subscription> {
-  return stripe.subscriptions.retrieve(subscriptionId, {}, { timeout: 5_000, maxNetworkRetries: 0 })
+export async function suscripcionConTopeCorto(
+  subscriptionId: string,
+  params: Stripe.SubscriptionRetrieveParams = {},
+): Promise<Stripe.Subscription> {
+  return stripe.subscriptions.retrieve(subscriptionId, params, { timeout: 5_000, maxNetworkRetries: 0 })
 }
 
 /** El id del producto de un precio de Stripe, venga como id o expandido. */
@@ -2590,8 +2593,9 @@ export async function listPaymentMethods(customerId: string): Promise<
  *
  * @param customerId - Stripe customer ID of the venue
  * @param paymentMethodId - Stripe payment method ID
+ * @returns cuál era («visa ••4242»), o null si no es una tarjeta
  */
-export async function detachPaymentMethod(customerId: string, paymentMethodId: string) {
+export async function detachPaymentMethod(customerId: string, paymentMethodId: string): Promise<string | null> {
   const tarjeta = await stripe.paymentMethods.retrieve(paymentMethodId).catch((error: any) => {
     if (stripeAfirmaQueNoExiste(error)) return null
     throw error
@@ -2600,6 +2604,7 @@ export async function detachPaymentMethod(customerId: string, paymentMethodId: s
   if (cliente !== customerId) throw new NotFoundError('Método de pago no encontrado')
   await stripe.paymentMethods.detach(paymentMethodId)
   logger.info(`✅ Payment method ${paymentMethodId} detached`)
+  return tarjeta?.card ? `${tarjeta.card.brand} ••${tarjeta.card.last4}` : null
 }
 
 /**

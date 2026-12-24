@@ -45,6 +45,14 @@ describe('revisarExtrasDeLaPieza', () => {
     expect(r.problemas).toEqual(['Faltó elegir «Término» de Hamburguesa.'])
   })
 
+  // hz:00e03653:D12: la caja no lo enseña (no hay qué tocar) y vende el combo; antes quedaba «para revisión» con «Faltó elegir».
+  it('obligatorio con todas sus opciones archivadas: no falta nada', () => {
+    const g = grupo({ required: true, minSelections: 1, _count: { modifiers: 0 } })
+    expect(revisarExtrasDeLaPieza({ ...base, modifierIds: [], gruposDelProducto: [g] }).problemas).toEqual([])
+    const conOpciones = { ...g, _count: { modifiers: 2 } }
+    expect(revisarExtrasDeLaPieza({ ...base, modifierIds: [], gruposDelProducto: [conOpciones] }).problemas).toHaveLength(1)
+  })
+
   it('required con minSelections 0 pide 1', () => {
     const g = grupo({ required: true, minSelections: 0 })
     expect(revisarExtrasDeLaPieza({ ...base, modifierIds: [], gruposDelProducto: [g] }).problemas).toHaveLength(1)

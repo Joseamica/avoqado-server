@@ -4561,9 +4561,8 @@ router.post(
 // 🔴 Permiso PROPIO, igual que la ruta de mobile: junta el dinero de dos
 // cheques y cierra el origen. Antes pedía `orders:update` y el candado quedaba
 // aplicado en 2 de las 3 superficies POS — el mesero bloqueado en la tablet
-// caminaba a la PAX y fusionaba sin PIN. La TPV no sabe presentar el teclado de
-// autorización, así que aquí el "no" es definitivo: quien necesite fusionar en
-// la terminal necesita el permiso en su rol. «Deshacer separación»
+// caminaba a la PAX y fusionaba sin PIN. La TPV pide el PIN del gerente desde la
+// 2.25.1 (hz:9a3fa1e1:D4); en una más vieja el "no" es definitivo. «Deshacer separación»
 // (`deshacerSeparacion: true`) pide el de separar: `permisoDeUnirCuentas`.
 router.post(
   '/venues/:venueId/orders/:orderId/merge',

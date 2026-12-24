@@ -135,6 +135,29 @@ describe('Venta en persona con llave de entrega', () => {
     await expect(vender({ deliveryKey: 'llave-1' })).resolves.toMatchObject({ id: 'purchase-1' })
   })
 
+  it('🔴 rechazada mientras la ganadora termina de guardar: se repite y contesta esa compra (hz:nube0000:na7ffe52)', async () => {
+    const { Prisma } = await import('@prisma/client')
+    const error = (code: string) => new Prisma.PrismaClientKnownRequestError(code, { code, clientVersion: 'x' })
+    ;(prismaMock.$transaction as jest.Mock)
+      .mockImplementationOnce(async (fn: any) => fn(tx))
+      .mockRejectedValueOnce(error('P2034'))
+      .mockImplementationOnce(async () => {
+        prismaMock.creditPackPurchase.findUnique.mockResolvedValue(compra as any) // ya terminó de guardar
+        throw error('P2002')
+      })
+
+    await expect(vender({ deliveryKey: 'llave-1' })).resolves.toMatchObject({ id: 'purchase-1' })
+  })
+
+  it('🔴 si el choque no cede, sale el error de la base y no un 409: la tablet dejaría el paquete cobrado en «rechazado»', async () => {
+    const { Prisma } = await import('@prisma/client')
+    const choque = new Prisma.PrismaClientKnownRequestError('choque', { code: 'P2034', clientVersion: 'x' })
+    rechazarLaEntrega(choque)
+
+    await expect(vender({ deliveryKey: 'llave-1' })).rejects.toBe(choque)
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1 + 5) // la lectura del paquete y los cinco intentos
+  })
+
   it('un error real sin compra de la llave sube tal cual: la app lo enseña a una persona', async () => {
     const { BadRequestError } = await import('@/errors/AppError')
     rechazarLaEntrega(new BadRequestError('tope'))
