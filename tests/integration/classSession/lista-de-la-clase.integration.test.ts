@@ -423,6 +423,26 @@ describe('la lista de una clase', () => {
       ),
     ).toEqual([])
     expect(await siLlego('Sin devolución', {}, id => cobra(id, 300))).toEqual([])
+    // 🔴 Cobrada dos veces y devuelto un cobro: la clase sigue pagada; pedir cobrarla sería un tercer cobro. La terminal registra siempre el
+    // cobro que ya hizo, aunque la cuenta ya estuviera pagada: aquí se copia el primero.
+    const cobradaDosVeces = (propina: number, que: (id: string) => Parameters<typeof devuelve>[1] | Promise<any>) => async (id: string) => {
+      await cobra(id, 300, propina)
+      const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: id } })
+      await prisma.payment.create({ data: { ...cobro, id: undefined, idempotencyKey: randomUUID() } as any })
+      await devuelve(id, await que(id))
+    }
+    const laClase = async (id: string) => ({ items: [await renglon(id, yoga)] })
+    expect(await siLlego('Cobrada dos veces, un cobro devuelto', {}, cobradaDosVeces(0, laClase))).toEqual([])
+    const conSuPropina = cobradaDosVeces(30, () => ({ pesos: 330, conPropina: true }))
+    expect(await siLlego('Cobrada dos veces, un cobro devuelto con su propina', {}, conSuPropina)).toEqual([])
+    const tapete = async (id: string) => {
+      await prisma.product.update({ where: { id: agua }, data: { price: 600 } })
+      await addItemsToOrder(venueId, id, [{ productId: agua, quantity: 1 }] as any, await version(id), true)
+      await prisma.product.update({ where: { id: agua }, data: { price: 50 } })
+      await cobra(id, 900, 90)
+      await devuelve(id, { pesos: 660, conPropina: true })
+    }
+    expect(await siLlego('Otro producto caro devuelto con su propina', {}, tapete)).toEqual([])
     // Una cortesía es una decisión del negocio: no se pide cobrarla.
     expect(await siLlego('Clase de cortesía', { isCortesia: true, cortesiaReason: 'Prueba' }, id => cobra(id, 50))).toEqual([])
   })

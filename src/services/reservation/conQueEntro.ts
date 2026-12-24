@@ -102,6 +102,7 @@ export async function conQueEntraron(
       id: true,
       reservationId: true,
       paymentStatus: true,
+      serviceChargeAmount: true,
       payments: {
         where: { status: 'COMPLETED' },
         select: { amount: true, tipAmount: true, type: true, tenderType: { select: { systemKind: true } } },
@@ -150,11 +151,15 @@ export async function conQueEntraron(
     if (devoluciones.length > 0) {
       // Devolver es raro: se pregunta cuenta por cuenta qué artículos fueron.
       const articulos = await refundedItemsOfOrder(client, venueId, c.id)
-      if (renglones.every(i => (articulos.get(i.id)?.quantity ?? 0) >= i.quantity)) return { kind: 'REFUNDED' }
-      // Por importe no se guarda qué se devolvió: es la clase si lo que queda ya no le alcanza y cabe en lo demás. Con su propina: quien
-      // teclea el precio de la clase con «Incluir propina» marcada devuelve ese total, y el sistema lo reparte entre venta y propina.
-      const queda = venta - devoluciones.reduce((suma, p) => suma + cents(p.amount) + cents(p.tipAmount), 0)
-      if (queda <= 0 || (articulos.size === 0 && queda < deLaClase && queda <= venta - deLaClase)) return { kind: 'REFUNDED' }
+      const devuelto = (campo: 'amount' | 'tipAmount') => devoluciones.reduce((suma, p) => suma + cents(p[campo]), 0)
+      const queda = venta - devuelto('amount')
+      // Cobrada dos veces: con un cobro devuelto, lo que queda todavía paga la cuenta completa (hz:2d212ea6:D5).
+      const laCuenta = atribuible ? [...cobradoCents.values()].reduce((suma, n) => suma + n, cents(c.serviceChargeAmount)) : Infinity
+      if (queda < laCuenta && renglones.every(i => (articulos.get(i.id)?.quantity ?? 0) >= i.quantity)) return { kind: 'REFUNDED' }
+      // Por importe no se guarda qué se devolvió: es la clase si lo que queda ya no le alcanza y lo devuelto le cabe a ella. Lo segundo, con su
+      // propina: quien teclea el precio de la clase con «Incluir propina» marcada devuelve ese total, y el sistema lo reparte entre las dos.
+      const pudoSerLaClase = queda < deLaClase && queda - devuelto('tipAmount') <= venta - deLaClase
+      if (queda <= 0 || (articulos.size === 0 && pudoSerLaClase)) return { kind: 'REFUNDED' }
     }
     if (c.paymentStatus === 'PARTIAL') return { kind: 'PARTIAL_ORDER' }
     // La llegada aplica en la cuenta lo que ya había pagado en línea: si no hay otro cobro, sigue siendo eso.
