@@ -735,6 +735,7 @@ async function crearEvidenciaDeSegundaCaptura(
         typeOfCard: paymentData.typeOfCard,
         bank: paymentData.bank,
         currency: paymentData.currency,
+        ...mesesEnElRecibo(paymentData),
         isInternational: paymentData.isInternational,
         blumonSerialNumber: paymentData.blumonSerialNumber || null,
         blumonOperationNumber: paymentData.blumonOperationNumber || null,

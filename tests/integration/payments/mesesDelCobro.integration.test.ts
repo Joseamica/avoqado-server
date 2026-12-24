@@ -5,11 +5,13 @@
  *
  * Correr (base desechable): por avq-verify, en la nube, con el comando de integración del CI.
  */
+import { randomUUID } from 'crypto'
 import type { Server } from 'http'
 import request from 'supertest'
 import { Prisma } from '@prisma/client'
 import app from '@/app'
 import prisma from '@/utils/prismaClient'
+import { terminalIdentityKey } from '@/utils/terminalSerial'
 import { exigirBaseDesechable } from './webhookCheckpoint.fixture'
 import { crearNegocioDelMotor, type NegocioDelMotor } from './motorDelSdkPropio.fixture'
 
@@ -129,8 +131,8 @@ describe('meses sin intereses en el registro del cobro', () => {
     expect(despues.recibo.installments).toBe(3)
   })
 
-  // Una CUENTA (Mesas, Cobrar o la que manda la tablet) se registra por otro camino y también guarda el suyo.
-  it('🔴 una cuenta pagada a 3 meses: queda en el pago y en su recibo digital', async () => {
+  // Una CUENTA (Mesas, Cobrar o la que manda la tablet) se registra por otro camino: cada cobro guarda y dice el suyo.
+  it('🔴 una cuenta pagada en dos, una parte a 3 meses y otra de contado: cada recibo dice lo suyo', async () => {
     const orden = await prisma.order.create({
       data: {
         venueId: f.venueId,
@@ -146,12 +148,40 @@ describe('meses sin intereses en el registro del cobro', () => {
         createdById: f.cajeroId,
       },
     })
-    const folio = f.folio()
-    const r = await mandar(`orders/${orden.id}`, tarjeta(folio, { installments: 3 }))
-    expect(r.status).toBe(201)
-    const pago = await quedo(folio)
-    expect(pago).toMatchObject({ status: 'COMPLETED', amount: 450 })
-    expect(pago.guardado.installments).toBe(3)
-    expect(pago.recibo).toMatchObject({ method: 'CREDIT_CARD', installments: 3 })
+    const parte = async (cambios: Record<string, unknown>) => {
+      const folio = f.folio()
+      const r = await mandar(`orders/${orden.id}`, tarjeta(folio, { amount: 22500, splitType: 'CUSTOMAMOUNT', ...cambios }))
+      expect(r.status).toBe(201)
+      return quedo(folio)
+    }
+    const aMeses = await parte({ installments: 3 })
+    expect(aMeses).toMatchObject({ status: 'COMPLETED', amount: 225, guardado: { installments: 3 } })
+    expect(aMeses.recibo).toMatchObject({ method: 'CREDIT_CARD', installments: 3 })
+    const deContado = await parte({ authorizationNumber: '654321' })
+    expect(deContado).toMatchObject({ status: 'COMPLETED', amount: 225 })
+    expect(deContado.guardado).not.toHaveProperty('installments')
+    expect(deContado.recibo).not.toHaveProperty('installments')
+  })
+
+  // La terminal enseña el recibo de ese segundo cobro, y quien lo revise para devolverlo necesita saber a cuántos meses fue.
+  it('🔴 la misma solicitud de la tablet cobrada dos veces: la evidencia del segundo cobro también dice su plazo', async () => {
+    const requestId = randomUUID()
+    await prisma.terminalPaymentRequest.create({
+      data: {
+        requestId,
+        venueId: f.venueId,
+        terminalId: terminalIdentityKey(f.crudo),
+        amountCents: 45000,
+        tipCents: 0,
+        status: 'SENT',
+        expiresAt: new Date(Date.now() + 5 * 60_000),
+      },
+    })
+    const primero = await cobrar(f.folio(), { terminalPaymentRequestId: requestId })
+    expect(primero.status).toBe('COMPLETED')
+    const segundo = await cobrar(f.folio(), { terminalPaymentRequestId: requestId, authorizationNumber: '654321', installments: 3 })
+    expect(segundo.status).toBe('PENDING')
+    expect(segundo.guardado).toMatchObject({ reconciliation: { kind: 'POSSIBLE_SECOND_CAPTURE' }, installments: 3 })
+    expect(segundo.recibo.installments).toBe(3)
   })
 })
