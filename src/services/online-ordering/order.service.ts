@@ -63,10 +63,19 @@ import { esVentaCerrada } from '@/services/shared/orderBalance'
 import { generateOrderNumber } from './orderNumber'
 import { getAcceptingStatus } from './presence.service'
 import { buildVenueContact, getSettings, type VenueContact } from './settings.service'
-import { quoteCart, toPublicQuote, type CartItemInput, type PricedLine, type PricedPackLine, type QuoteResult } from './quote.service'
+import {
+  cubrir,
+  loQueVio,
+  quoteCart,
+  toPublicQuote,
+  type CartItemInput,
+  type PricedLine,
+  type PricedPackLine,
+  type QuoteResult,
+} from './quote.service'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
-import { NOTA_CON_PAQUETE } from '@/services/credits/paqueteDelPedido'
+import { gastarPaqueteEnTx, NOTA_CON_PAQUETE, PaqueteNoAlcanza, type RenglonPorCubrir } from '@/services/credits/paqueteDelPedido'
 import { traePaquete, versionDelPaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
@@ -270,6 +279,8 @@ export interface CreateOnlineOrderResult {
  * S11 (E4): la elección de beneficios entra sólo si trae algo (normalizada, al final): una huella sin beneficios es la de hoy.
  * Paquete en el folio (hz:433063d4:D18): un renglón de paquete agrega al final su `creditPackId` y la versión que la clienta confirmó; sin
  * paquetes, la huella es la de hoy, byte por byte (`huellaSinPaquetes.test.ts`).
+ * Créditos en el carrito (hz:a5bfc2b4:D1): cuántas unidades vio pagadas con su paquete, sólo si alguna; `aparte` no entra (sólo sirve para
+ * la cotización de un 409): la huella de un cuerpo sin esos campos es la de siempre.
  * Shake al salir (hz:a5bfc2b4:D1): el código de la reserva, TAL COMO LO MANDÓ la tienda, al final y sólo si viene. Nunca la reserva a la que
  * lleva hoy ni la salida que vio: las dos cambian, y el reintento de un pedido ya hecho dejaría de ser el suyo.
  */
@@ -298,6 +309,7 @@ export function onlineOrderRequestHash(r: {
         .map(m => ({ modifierId: m.modifierId, quantity: m.quantity ?? 1 }))
         .sort((a, b) => (a.modifierId === b.modifierId ? a.quantity - b.quantity : a.modifierId < b.modifierId ? -1 : 1)),
       ...(i.creditPackId ? { creditPackId: i.creditPackId, packVersion: i.packVersion } : {}),
+      ...(i.conPaquete ? { conPaquete: i.conPaquete } : {}),
     })),
     customer: { name: r.customerName, phone: r.customerPhone },
     ...(beneficios ? { beneficios } : {}),
@@ -516,6 +528,10 @@ export interface CuentaDelPedido {
   paymentMode: OnlineOrderPaymentMode
 }
 
+/** Lo que su paquete paga de cada renglón: lo que se gasta. */
+const porCubrir = (lines: Array<{ lineIndex?: number; productId: string; conPaquete?: number }>): RenglonPorCubrir[] =>
+  lines.flatMap((l, i) => (l.conPaquete ? [{ lineIndex: l.lineIndex ?? i, productId: l.productId, unidades: l.conPaquete }] : []))
+
 /**
  * La cuenta del pedido en línea (`Order` con renglones y extras + `OnlineOrder`) y el nombre del cliente si le faltaba, en la
  * transacción de quien ya tomó los candados de admisión. La comparten pagar al recoger y la tarjeta (fase 2).
@@ -523,7 +539,9 @@ export interface CuentaDelPedido {
  * S11 (P2-4): con `beneficios`, se canjean UNA vez aquí: cuenta → `aplicarBeneficiosEnTx` ESTRICTO → `OnlineOrder` (así no la frenan
  * las guardas de tarjeta, `card/guards.ts`) → nombre. Secuencia de candados, tras llave y admisión (R3): cuenta nueva → asesor del cupón
  * → `Discount` → premio → `Customer` de los puntos → `Customer` del nombre (la MISMA fila). Los `KEY SHARE` sobre la cuenta NUEVA no
- * cuentan: nadie más la ve. `validarTotal` (de quien llama) decide con el total estricto ANTES del `OnlineOrder`; lanzar revierte todo.
+ * cuentan: nadie más la ve. Créditos en el carrito (hz:a5bfc2b4:D1): entre la cuenta y el cupón, sus saldos y sus compras, por id
+ * (`gastarPaqueteEnTx`); siempre ANTES de los beneficios. `validarTotal` (de quien llama) decide con el total estricto ANTES del
+ * `OnlineOrder`; lanzar revierte todo.
  * La bitácora de cada canje (R7) va con este `tx`: un intento revertido se la lleva.
  */
 export async function writeOnlineOrderInTx(
@@ -541,10 +559,27 @@ export async function writeOnlineOrderInTx(
     /** Shake al salir (hz:a5bfc2b4:D1): la reserva para cuya salida se pidió; sólo el folio que abre «Ya llegó». */
     salidaDeReservaId?: string | null
     beneficios?: { customerId: string; eleccion: EleccionDeBeneficios | null } | null
+    /**
+     * Lo cubierto con su paquete: `GASTAR` = se gasta aquí, con esta cuenta (si ya no alcanza, `PaqueteNoAlcanza` revierte todo);
+     * `YA_GASTADO` = lo gastó el guardado al pedir. Obligatorio: quien llama lo decide.
+     */
+    paquete: 'GASTAR' | 'YA_GASTADO'
+    /** El reloj de verdad (qué créditos valen ahora), nunca la hora de la salida. */
+    ahora: Date
     validarTotal?: (total: Prisma.Decimal) => void
   },
 ): Promise<{ orderId: string; onlineOrderId: string; total: Prisma.Decimal; premio: boolean }> {
   const order = await crearCuentaDelPedidoEnTx(tx, i)
+  if (i.paquete === 'GASTAR') {
+    await gastarPaqueteEnTx(tx, {
+      venueId: i.venueId,
+      customerId: i.customerId,
+      origen: { orderId: order.orderId },
+      folio: i.orderNumber,
+      renglones: porCubrir(i.quote.lines),
+      ahora: i.ahora,
+    })
+  }
   const canje = i.beneficios
     ? await aplicarBeneficiosEnTx(tx, {
         venueId: i.venueId,
@@ -990,9 +1025,10 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
    * (la fila con `FOR SHARE`: un `/pause` o un `PUT /settings` confirmado mientras se esperaba el candado se ve aquí y gana), la
    * admisión otra vez, los topes de guardados vivos y un folio libre. Un cambio es un rechazo definitivo: lo guarda quien llama. Lo
    * último es la escritura del guardado (nada definitivo la sigue). Sin cuenta, sin cargo y sin canje: los beneficios se aplican al llegar.
+   * Lo cubierto con su paquete sí se gasta aquí (hz:a5bfc2b4:D1): si ya no alcanza, `PaqueteNoAlcanza` se lleva también el guardado.
    * Con `salidaCodigo`, lo mismo con la admisión de la salida (`tomarSalida`), que trae su propio tope: el de la barra.
    */
-  const guardarEnTx = async (tx: Prisma.TransactionClient): Promise<GuardadoCreado> => {
+  const guardarEnTx = async (tx: TxConReintento): Promise<GuardadoCreado> => {
     // Paquete en el folio (hz:433063d4:D18): un pedido con paquete nunca se guarda para después (su escritor también lo exige).
     if (traePaquete(input.items)) throw errorDePaquete('PACK_NOT_FOR_LATER')
     const alEscribir = reloj()
@@ -1025,6 +1061,14 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       valeHasta: ventana.valeHasta,
       abrimos: ventana.abrimos,
       salidaDeReservaId: salida?.reservaDeHoyId ?? null,
+    })
+    await gastarPaqueteEnTx(tx, {
+      venueId: input.venueId,
+      customerId,
+      origen: { guardadoId: guardado.id },
+      folio: guardado.folio,
+      renglones: porCubrir(quote.lines),
+      ahora: alEscribir,
     })
     return guardadoComoResultado(salida ? { ...guardado, valeHasta: salida.cierre } : guardado, false)
   }
@@ -1068,6 +1112,10 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
   let rechazoDeRecoger: AppError | null = null
   /** S11: con sesión en «Nadie», lo que pide cerrar un folio que el canje deje en $0 (leído fuera de la transacción). */
   let cierreEnCero: { marcarCocina: boolean; minutes: number } | null = null
+  /** Créditos en el carrito (hz:a5bfc2b4:D1): lo que ella vio pagado con su paquete. Se cubre EXACTAMENTE eso, ni más ni menos. */
+  const visto = loQueVio(input.items)
+  /** La hora con la que se vende: la de la salida de su clase; sin ella, la de ahora. La cotización de un 409 usa la misma. */
+  let horaDeVenta: Date | undefined
   try {
     // Shake al salir: antes que el plan y la tienda, de quién es la reserva y si ya pidió para ella (siempre vuelve a su pedido).
     let salida: SalidaDeReserva | null = null
@@ -1076,6 +1124,7 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       salida = await leerSuSalida(prisma, { ...suya, confirmationCode: salidaCodigo })
       const yaPidio = await siYaPidio(prisma, { ...suya, salida, now })
       if (yaPidio) throw rechazoDeSalida(yaPidio)
+      horaDeVenta = salida.salida
     }
 
     // 2. P1-06: lo que exige un pedido NUEVO (negocio operativo y plan).
@@ -1122,23 +1171,23 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
           : 'Este negocio no acepta pagar al recoger.',
         'PAYMENT_MODE_NOT_ACCEPTED',
       )
-      // S11 (R8'): sólo una solicitud con sesión Y elección de beneficios puede calificar para el folio en $0; ésa sigue hasta la puerta
-      // de la transacción (R8). Todas las demás, como hoy, antes de cotizar.
-      if (!customerId || !eleccion) throw rechazo
+      // S11 (R8'): sólo una solicitud con sesión Y elección de beneficios, o algo cubierto con su paquete (hz:a5bfc2b4:D1), puede calificar
+      // para el folio en $0; ésa sigue hasta la puerta de la transacción (R8). Todas las demás, como hoy, antes de cotizar.
+      if (!customerId || (!eleccion && visto.size === 0)) throw rechazo
       rechazoDeRecoger = rechazo
     }
 
     // 4. Cotizar en el servidor (única fuente de verdad) y exigir el total que vio el comensal (R5).
     //    Lo que se pide para la salida, a la hora de la salida: el desayuno se puede pedir desde la noche anterior.
-    quote = await prepararPedido({ venueId: input.venueId, items: input.items, now: salida?.salida ?? now, customerId })
+    quote = await prepararPedido({ venueId: input.venueId, items: input.items, now: horaDeVenta ?? now, customerId })
     // Paquete en el folio (hz:433063d4:D18): lo que va a recibir tiene que ser lo que confirmó. Va antes que el total: menos clases al mismo
     // precio, o un paquete que sube lo que otro renglón baja, no cambian el total. La versión sale de la foto que guarda la cuenta.
     if (quote.packs?.some(p => input.items[p.lineIndex].packVersion !== versionDelPaquete(p.snapshot))) {
-      throw await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, null, 'PACK_CHANGED')
+      throw await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, null, horaDeVenta, 'PACK_CHANGED')
     }
     // S11 (P2-4): sin sesión el precio es el de lista, como hoy; una elección sin sesión es una sesión que se cerró entre cotizar y pedir.
     // Con sesión, el precio lo decide el canje estricto dentro de la transacción (R2).
-    if (!customerId && eleccion) throw sinSesion(quote)
+    if (!customerId && (eleccion || visto.size > 0)) throw sinSesion(quote)
     if (!customerId && !quote.total.equals(expectedTotal)) {
       throw new ConflictError('El precio de tu pedido cambió. Revisa el nuevo total antes de confirmar.', 'PRICE_CHANGED', {
         quote: toPublicQuote(quote),
@@ -1158,6 +1207,8 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
       acceptDeadlineAt = cierre && cierre < plazo ? cierre : plazo
       if (customerId) cierreEnCero = await prepararCierreEnCero(input.venueId)
     }
+    // Lo último: todo lo de arriba (sin sesión, `ZERO_TOTAL`) se decide con el precio de lista.
+    quote = cubrir(quote, visto)
   } catch (error) {
     // 5. Un rechazo definitivo se decide en una transacción corta, bajo la llave: si ya hay pedido es SU pedido (R8, aunque el plan
     //    venza o la tienda cierre); si ya hay rechazo guardado, ése; si no, se guarda éste. Cualquier otro error sale tal cual.
@@ -1255,6 +1306,8 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
             requiresAcceptance,
             channel: input.channel ?? null,
             beneficios: customerId ? { customerId, eleccion } : null,
+            paquete: 'GASTAR',
+            ahora: reloj(),
             validarTotal: total => {
               // R8: en una tienda de sólo tarjeta, pagar al recoger sólo entra si el canje deja el total en $0 exacto.
               if (rechazoDeRecoger && total.gt(0)) throw new RechazoTrasElCanje(rechazoDeRecoger)
@@ -1307,14 +1360,16 @@ export async function createOnlineOrder(input: CreateOnlineOrderInput, opts: Cre
     // propia escritura bajo el candado de la llave (un envío tardío con la misma llave nunca crea). R2: `descartados` sale del error
     // estricto, no de la recotización (que puede salir degradada).
     const perdido = error instanceof AppError && error.code === BENEFIT_UNAVAILABLE
-    if (error instanceof RechazoTrasElCanje || perdido) {
+    // Créditos en el carrito (hz:a5bfc2b4:D1): su paquete ya no alcanza para lo que vio. Lo mismo: nada quedó escrito, y la respuesta es
+    // el precio de hoy, guardado como la decisión de la llave.
+    if (error instanceof RechazoTrasElCanje || error instanceof PaqueteNoAlcanza || perdido) {
       const cual = perdido ? ((error.details as { cual?: BeneficioElegido } | undefined)?.cual ?? null) : null
       let rechazo: AppError
       try {
         rechazo =
           error instanceof RechazoTrasElCanje && error.rechazo
             ? error.rechazo
-            : await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, cual)
+            : await precioCambiadoConBeneficios(input.venueId, input.items, customerId, eleccion, cual, horaDeVenta)
       } catch (recotizar) {
         // La recotización que falla (no la degradación de S10, que nunca lanza) tampoco tapa lo ya decidido.
         return loDecididoOEste(decidedBefore, recotizar)
@@ -1388,6 +1443,8 @@ type Creado = { r: Resultado; cerrado?: CierreEnCero | null; premio?: boolean }
 /**
  * S11: el `PRICE_CHANGED` de un canje que cambió entre cotizar y pedir, con la recotización (tolerante, S10) y lo descartado. También el
  * `PACK_CHANGED` (hz:433063d4:D18): la misma cotización CON beneficios, o la tienda dejaría de mandar lo que la clienta eligió.
+ * hz:a5bfc2b4:D1: a la hora con la que se vende (`horaDeVenta`: la de la salida de su clase), y con sus créditos sólo si su tienda los
+ * conoce (mandó `conPaquete` o `aparte`). Una tienda vieja recibe el 409 de siempre: no sabría confirmar uno con créditos.
  */
 async function precioCambiadoConBeneficios(
   venueId: string,
@@ -1395,9 +1452,15 @@ async function precioCambiadoConBeneficios(
   customerId: string | null,
   eleccion: EleccionDeBeneficios | null,
   cual: BeneficioElegido | null,
+  horaDeVenta: Date | undefined,
   code: 'PRICE_CHANGED' | 'PACK_CHANGED' = 'PRICE_CHANGED',
 ): Promise<ConflictError> {
-  const q = await cotizarConBeneficios(venueId, items, { customerId, eleccion })
+  const q = await cotizarConBeneficios(venueId, items, {
+    customerId,
+    eleccion,
+    ...(horaDeVenta ? { now: horaDeVenta } : {}),
+    ...(items.some(i => i.conPaquete || i.aparte) ? { usarPaquetes: true } : {}),
+  })
   const descartados = cual ? [cual] : null
   return new ConflictError(
     code === 'PACK_CHANGED'

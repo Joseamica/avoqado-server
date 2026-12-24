@@ -6,6 +6,7 @@ import AppError, { ForbiddenError, ServiceUnavailableError, UnauthorizedError } 
 
 jest.mock('@/services/online-ordering/presence.service', () => ({ __esModule: true, getAcceptingStatus: jest.fn() }))
 jest.mock('@/services/online-ordering/quote.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/quote.service'),
   __esModule: true,
   quoteCart: jest.fn(),
   toPublicQuote: jest.fn((q: any) => ({ total: Number(q.total.toFixed(2)) })),
@@ -2409,6 +2410,8 @@ describe('el armado de la cuenta se comparte (fase 2: la tarjeta crea la cuenta 
       whatsappConsent: true,
       requiresAcceptance: true,
       channel: null,
+      paquete: 'GASTAR',
+      ahora: NOW,
     })
 
     // S11: además el total de la cuenta (con sesión, el del canje estricto) y si se canjeó el premio (Codex r8: por su fila, nunca el
@@ -2446,6 +2449,8 @@ describe('F12 (pedir sin caja prendida): las dos piezas de crear que comparte el
     whatsappConsent: false,
     requiresAcceptance: false,
     channel: 'QR' as const,
+    paquete: 'YA_GASTADO' as const,
+    ahora: NOW,
     validarTotal: () => undefined,
     ...o,
   })

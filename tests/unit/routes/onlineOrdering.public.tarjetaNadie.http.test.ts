@@ -52,6 +52,7 @@ jest.mock('@/middlewares/customerAuth.middleware', () => ({
   },
 }))
 jest.mock('@/services/online-ordering/quote.service', () => ({
+  ...jest.requireActual('@/services/online-ordering/quote.service'),
   __esModule: true,
   quoteCart: jest.fn(),
   toPublicQuote: jest.fn((q: any) => q),
