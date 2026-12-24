@@ -172,7 +172,7 @@ const MENSAJE_CARD_AL_LLEGAR = {
   NADIE: 'Para cobrar con tarjeta al pedir con la caja apagada, la tienda debe estar en «No, entran solos».',
   AL_LLEGAR: 'Para cobrar con tarjeta al pedir con la caja apagada, prende antes «Pedir con la caja apagada».',
   TARJETA_NADIE: 'Para cobrar con tarjeta al pedir con la caja apagada, prende antes el pago con tarjeta de «No, entran solos».',
-  CAJA: 'Ninguna caja puede recibir pedidos pagados todavía: actualiza la terminal o el POS y ábrelo una vez.',
+  CAJA: 'Ninguna caja puede recibir pedidos pagados todavía: actualiza la terminal o el POS y ábrelo una vez con alguien que pueda cobrar.',
 } as const
 
 /**
