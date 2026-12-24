@@ -36,6 +36,7 @@ import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import { AVISO_DEL_MOTOR_SQL, folioReversadoSql } from './avisoDelMotorSql'
 import { SOLICITUD_PARA_REGISTRAR, datosDelCobroDeLaSolicitud, ligaDelRecibo } from './cobroDeLaSolicitud'
 import { hayDineroConLaLlaveSql } from './evidenciaPositivaSql'
+import { centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
 import { getVisibleMerchants } from './merchantRouting.service'
 import { BLUMON_WEBHOOK_ERROR_REASONS, escribirEnlaceDelAviso, type BlumonWebhookPayload } from './blumon-webhook.service'
 import { abrirCasosDeDevolucion, cerrarCasosDeDevolucion } from './devolucionDelMotor'
@@ -61,10 +62,9 @@ const ESPERA_DEL_REVERSO_MS = 90_000
  *  (`observedState.repetido`). */
 const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
   SELECT a0.*, CASE WHEN p.n = 1 THEN p.id END AS "pagoId", COALESCE(p.n, 0) AS pagos, CASE WHEN p.n = 1 THEN p.total END AS registrado,
-    p."venueId" AS "pagoVenueId", ${folioReversadoSql(Prisma.sql`a0.folio`)} AND COALESCE(p."sinDevolver", false) AS cancelado,
+    p."venueId" AS "pagoVenueId", v.reversado, v.reversado AND COALESCE(p."sinDevolver", false) AS cancelado,
     COALESCE(CASE WHEN p.n = 1 AND a0.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a0.importe::numeric = p.total END, false) AS cuadra,
-    r."venueId" AS "reporteVenueId", COALESCE(NULLIF(btrim(r."payload"->>'codigo'), ''), r."payload"->>'descripcion') AS reporte,
-    ${folioReversadoSql(Prisma.sql`a0.folio`)} AS reversado
+    r."venueId" AS "reporteVenueId", COALESCE(NULLIF(btrim(r."payload"->>'codigo'), ''), r."payload"->>'descripcion') AS reporte
   FROM (
     SELECT e."id", e."createdAt", e."venueId" AS estampada, e."paymentId", e."payload",
       e."payload"->>'reference' AS folio, e."payload"->>'operationNumber' AS operacion,
@@ -76,6 +76,7 @@ const avisosDelMotorSql = (ahora: Date): Prisma.Sql => Prisma.sql`avisos AS (
       AND COALESCE(e."payload"->>'codeResponse', '') IN ('', '00', '10')
     WINDOW w AS (PARTITION BY e."payload"->>'reference' ORDER BY e."createdAt", e."id")
   ) a0
+  CROSS JOIN LATERAL (SELECT ${folioReversadoSql(Prisma.sql`a0.folio`)} AS reversado) v
   LEFT JOIN "ProviderEventLog" r ON r."provider" = 'PAYMENT_PROCESSOR' AND r."eventId" = 'motor-reverso-' || a0.folio
   LEFT JOIN LATERAL (
     SELECT count(*)::int AS n, min(c."id") AS id, min(c."venueId") AS "venueId", sum(c."amount" + c."tipAmount") AS total,
@@ -107,8 +108,9 @@ type AprobadoDeUnaSolicitud = {
 }
 
 /** Registra el aprobado de un cobro de la tablet cuya terminal no volvió (D-5): por la misma puerta que el aviso de AngelPay, con lo que
- *  dice la SOLICITUD. Sólo si no hay NINGÚN pago con ese folio y el importe es el de la solicitud; si algo no cuadra, no crea nada y su
- *  caso nace a los 30 min. El método es provisional: tipo de tarjeta y país los acredita la terminal cuando registra el suyo. */
+ *  dice la SOLICITUD. Sólo si no hay NINGÚN pago con ese folio, el importe es el de la solicitud y la terminal no acreditó ya que no se
+ *  cobró (eso y el aviso se contradicen: lo ve una persona); si algo no cuadra, no crea nada y su caso nace a los 30 min. El método es
+ *  provisional: tipo de tarjeta y país los acredita la terminal cuando registra el suyo. */
 async function registrarAprobadosDelMotor(ahora: Date): Promise<number> {
   const porRegistrar =
     (await retry(
@@ -118,6 +120,8 @@ async function registrarAprobadosDelMotor(ahora: Date): Promise<number> {
         JOIN "TerminalPaymentAttemptLink" l ON l."attemptId" = a.folio
         JOIN "TerminalPaymentRequest" s ON s."requestId" = l."requestId" AND s."venueId" = l."venueId"
         WHERE a.codigo = '00' AND NOT a.repetido AND NOT a.reversado
+          AND (s."status" = 'FAILED' AND s."failureCode" = 'TPV_CONFIRMED_NO_CHARGE') IS NOT TRUE
+          AND (s."status" = 'CANCELLED' AND s."cancelDisposition" = 'ACCEPTED') IS NOT TRUE
           AND a."createdAt" <= ${utcTs(new Date(ahora.getTime() - ESPERA_DEL_REVERSO_MS))}
           AND CASE WHEN a.importe ~ '^[0-9]{1,10}([.][0-9]{1,2})?$' THEN a.importe::numeric * 100 = s."amountCents" + COALESCE(s."tipCents", 0) END
           AND NOT EXISTS (SELECT 1 FROM "Payment" c WHERE c."referenceNumber" = a.folio)
@@ -184,8 +188,9 @@ async function registrarAprobado(a: AprobadoDeUnaSolicitud): Promise<boolean> {
     request.orderId
       ? await registrador.recordOrderPayment(a.venueId, request.orderId, datos as any, datos.staffId)
       : await registrador.recordFastPayment(a.venueId, datos as any, datos.staffId)
-  ) as { id: string; digitalReceipt?: unknown }
+  ) as { id: string; status?: string; digitalReceipt?: unknown }
   logger.warn('🧾 [Motor] aprobado registrado con el aviso de Blumon: su terminal no volvió', {
+    estado: pago.status, // PENDING = quedó como evidencia por conciliar, no como venta
     eventLogId: a.id,
     reference: cola(a.folio),
     requestId: a.requestId,
@@ -220,9 +225,10 @@ async function registrarAprobado(a: AprobadoDeUnaSolicitud): Promise<boolean> {
   return true
 }
 
-/** El reverso confirmado que llega después de registrar gana (contrato del 25-nov): lo que registró el aviso se devuelve completo y se le
- *  dice al dueño. Sólo si la terminal no lo ha acreditado (ella no reversa lo que aprobó) y Blumon no aprobó dos veces ese folio (el
- *  reverso no dice cuál): esos, y el que no se pudo devolver, quedan en su caso. La tablet no se corrige: ya cerró esa venta. */
+/** El reverso confirmado que llega después de registrar gana (contrato del 25-nov): lo que registró el aviso se devuelve completo (lo que
+ *  falte, si alguien ya devolvió una parte), sin regresar mercancía que el cliente ya se llevó, y se le dice al dueño. Sólo si la terminal
+ *  no lo ha acreditado (ella no reversa lo que aprobó) y Blumon no aprobó dos veces ese folio (el reverso no dice cuál): esos, y el que no
+ *  se pudo devolver, quedan en su caso. La tablet no se corrige: ya cerró esa venta. */
 async function deshacerReversadosDelMotor(ahora: Date): Promise<number> {
   const porDeshacer =
     (await retry(
@@ -262,6 +268,7 @@ async function deshacerReversado(a: CobroReversado): Promise<void> {
       tipAmount: true,
       authorizationNumber: true,
       processedById: true,
+      processorData: true,
       order: { select: { orderNumber: true } },
     },
   })
@@ -269,17 +276,19 @@ async function deshacerReversado(a: CobroReversado): Promise<void> {
   const aNombreDe = pago.processedById ?? (await duenosYGerentes(a.venueId))[0]?.staffId
   if (!aNombreDe) throw new Error('la sucursal no tiene a nombre de quién registrar la devolución')
   const total = pago.amount.add(pago.tipAmount)
+  const yaDevueltoCents = centavosYaDevueltos({ processorData: pago.processorData })
   const { recordRefund } = await import('./refund.tpv.service')
   await recordRefund(
     a.venueId,
     {
       venueId: a.venueId,
       originalPaymentId: a.pagoId,
-      amount: total.mul(100).toNumber(),
+      amount: total.mul(100).toNumber() - yaDevueltoCents,
       reason: 'Blumon canceló el cobro', // el dueño lo lee tal cual en el pago
+      noRegresaAlInventario: true,
       authorizationNumber: pago.authorizationNumber ?? '',
       referenceNumber: a.folio,
-      isPartialRefund: false,
+      isPartialRefund: yaDevueltoCents > 0,
       currency: 'MXN',
       idempotencyKey: `motor-reverso-${a.folio}`,
     },

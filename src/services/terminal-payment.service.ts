@@ -51,7 +51,7 @@ import {
   sinPagoLigadoSql,
   sinVetoDeDineroSql,
 } from './tpv/evidenciaPositivaSql'
-import { aprobadosDelMotorSql, folioReversadoSql } from './tpv/avisoDelMotorSql'
+import { aprobadosDelMotorSql, cobradosDelMotorSql, esFolioDelMotor } from './tpv/avisoDelMotorSql'
 import { utcTs, utcTsOrNull } from '../utils/sqlDates'
 import { getContext, runOutsideContext, runWithContext } from '../observability/executionContext'
 import { sondaReportoActiva } from './tpv/sondaActiva'
@@ -5481,7 +5481,10 @@ class TerminalPaymentService {
             `El banco aprobó el cobro de ${monto} (requestId ${requestId}, orden ${row.orderId ?? 'sin orden'}) después de que ${liberacion}, y el Payment no se creó (${variante.motivo}).`,
             lineaDeCobros,
             ...lineasDeRecobro,
-            `La solicitud volvió a TIMED_OUT/BANK_APPROVED_AWAITING_PAYMENT: la venta queda bloqueada y la terminal se suelta a los 20 min. Revisar el evento ${variante.eventLogId} y conciliar a mano.`,
+            'La solicitud volvió a TIMED_OUT/BANK_APPROVED_AWAITING_PAYMENT: la venta queda bloqueada y la terminal se suelta a los 20 min. ' +
+              (esFolioDelMotor(variante.attemptId)
+                ? 'Es del motor propio: a los 90 s del aviso se registra solo y se le avisa al dueño; si algo no cuadra, a los 30 min abre su caso en «Casos de dinero».'
+                : `Revisar el evento ${variante.eventLogId} y conciliar a mano.`),
           ],
         })
         return 'HELD'
@@ -8969,8 +8972,9 @@ class TerminalPaymentService {
    * S1.3 + S1.4 · la red del temporizador (reinicio, publicación) y las filas de antes de S1: el vigía cierra cada 30 s lo vencido.
    * Lotes de 50, a lo más 500 por pasada, keyset por (createdAt, id). Una fila que truena no corta el barrido.
    *
-   * Antes suelta las que un aprobado de Blumon volvió a apartar y cuyo reverso ya consta (hz:4583764e:D4): sin aprobado que las retenga pasan
-   * a `AUTO_RELEASED`, sin mover `updatedAt`, y el cierre de abajo las decide como a cualquier vencida, en vez de esperar los 20 min.
+   * Antes suelta las que un aprobado de Blumon volvió a apartar y que ya no es dinero (consta su reverso, o una persona lo devolvió:
+   * `aprobadosDelMotorSql`, hz:4583764e:D4): sin aprobado que las retenga pasan a `AUTO_RELEASED`, sin mover `updatedAt`, y el cierre de
+   * abajo las decide como a cualquier vencida, en vez de esperar los 20 min. Si eso falla, la siguiente vuelta: lo demás se cierra igual.
    */
   async cerrarSinRespuestaVencidas(
     now: Date = new Date(),
@@ -8981,10 +8985,14 @@ class TerminalPaymentService {
       () => prisma.$executeRaw`
         UPDATE "TerminalPaymentRequest" t SET "failureCode" = 'AUTO_RELEASED'
         WHERE t."status" = 'TIMED_OUT' AND t."failureCode" = 'BANK_APPROVED_AWAITING_PAYMENT' AND t."paymentId" IS NULL
-          AND EXISTS (SELECT 1 FROM "TerminalPaymentAttemptLink" l
-            WHERE l."requestId" = t."requestId" AND l."venueId" = t."venueId" AND ${folioReversadoSql(Prisma.sql`l."attemptId"`)})
+          AND EXISTS (${cobradosDelMotorSql(Prisma.sql`SELECT l."attemptId" FROM "TerminalPaymentAttemptLink" l
+            WHERE l."requestId" = t."requestId" AND l."venueId" = t."venueId"`)})
           AND NOT EXISTS (${aprobadoVinculadoDeLaFilaSql('t')})`,
       { retries: 3, shouldRetry: shouldRetryDbConnectionError, context: 'terminal-payment-watchdog:reversadas' },
+    ).catch(err =>
+      logger.error('❌ [Terminal-payment watchdog] no se pudieron soltar las solicitudes con su cobro reversado: la siguiente vuelta', {
+        error: err instanceof Error ? err.message : String(err),
+      }),
     )
     let cursor: { createdAt: Date; id: string } | null = null
     for (let lote = 0; lote < 10; lote++) {

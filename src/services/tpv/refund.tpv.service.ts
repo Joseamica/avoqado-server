@@ -132,6 +132,8 @@ interface RefundRequestData {
    * Gson omite los nulos). Sin llave el camino se comporta EXACTAMENTE como antes.
    */
   idempotencyKey?: string | null
+  /** Sólo del servidor (`avisoDelMotor.ts`), nunca de una petición: Blumon canceló el cobro y el cliente ya se llevó la mercancía. */
+  noRegresaAlInventario?: boolean
 }
 
 /**
@@ -1394,7 +1396,7 @@ export async function recordRefund(
         // se aplica después del commit (y el barrido lo recupera). Antes se decidía fuera de la transacción: dos devoluciones a la
         // vez reponían dos veces, y una pieza ya regresada volvía a entrar.
         const regreso =
-          locked.orderId && (await quedaTodaDevueltaEnTx(tx, venueId, locked.orderId, salesRefund))
+          locked.orderId && !refundData.noRegresaAlInventario && (await quedaTodaDevueltaEnTx(tx, venueId, locked.orderId, salesRefund))
             ? await anotarRegresoDeLaVentaEnTx(tx, { venueId, orderId: locked.orderId, refundPaymentId: refundPayment.id, staffId: userId })
             : null
 
