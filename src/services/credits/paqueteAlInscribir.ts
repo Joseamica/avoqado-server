@@ -8,6 +8,7 @@
 import type { Prisma } from '@prisma/client'
 import { lookupCustomerCredits } from '@/services/dashboard/creditPack.public.service'
 import { redeemCreditsForReservation } from '@/services/reservation/creditRedemption.service'
+import { clasePagada, hasPaidOrder } from '@/services/reservation/undoNoShow.service'
 import { ConflictError } from '@/errors/AppError'
 import { zonaValida } from '@/utils/datetime'
 import { saldosQueCubren } from './coberturaDelSaldo'
@@ -47,12 +48,15 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 50, // los lugares de UNA persona en UNA clase
     select: {
+      id: true,
       status: true,
       depositStatus: true,
+      depositAmount: true,
+      product: { select: { price: true } },
       aggregatorBooking: { select: { id: true } },
       creditTransactions: {
         where: { type: 'REDEEM' },
-        select: { creditPackPurchase: { select: { creditPack: { select: { name: true } } } } },
+        select: { type: true, creditPackPurchase: { select: { creditPack: { select: { name: true } } } } },
       },
     },
   })
@@ -61,8 +65,11 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
   const vivo = vivos.find(l => l.depositStatus !== 'PENDING')
   if (vivo) {
     const paquete = vivo.creditTransactions[0]?.creditPackPurchase.creditPack.name
-    const con = paquete ? `, con su paquete «${paquete}»` : vivo.aggregatorBooking ? `, con su pase ${UN_PASE}` : ''
-    throw yaEsta(`Ya tiene lugar en esta clase${con}.`)
+    if (paquete) throw yaEsta(`Ya tiene lugar en esta clase, con su paquete «${paquete}».`)
+    if (vivo.aggregatorBooking) throw yaEsta(`Ya tiene lugar en esta clase, con su pase ${UN_PASE}.`)
+    // Con «Inscribir y cobrar» esta pregunta la detiene antes de la caja: sin decirlo, parecería pagada.
+    const pagada = clasePagada(vivo, vivo.creditTransactions, await hasPaidOrder(tx, venueId, vivo.id, clase.id))
+    throw yaEsta(`Ya tiene lugar en esta clase${pagada ? '.' : ' y no se ve su pago. Si falta, cóbrala en «Cobrar».'}`)
   }
   if (vivos.length) {
     throw yaEsta(
@@ -72,7 +79,7 @@ async function preguntarSiYaTieneLugar(tx: Prisma.TransactionClient, { venueId, 
   if (!lugares.length) return
   // «Sí llegó» no sale en la reserva de un pase (`assertNotPassBooking`).
   const salida = lugares[0].aggregatorBooking
-    ? `Vino de un pase ${UN_PASE}: corrígelo desde su app.`
+    ? `Vino de un pase ${UN_PASE}: su falta no se corrige aquí y no hace falta agregar otro lugar.`
     : 'Si ya llegó, toca «Sí llegó» en la lista.'
   throw yaEsta(`Quedó en «No se presentó» en esta clase. ${salida}`)
 }
