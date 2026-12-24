@@ -31,7 +31,7 @@ import {
 } from '@/services/online-ordering/card/refund.service'
 import { getOnlineMenuSummary, listOnlineMenuProducts } from '@/services/online-ordering/menuAdmin.service'
 import { setOnlineAvailability } from '@/services/online-ordering/menuAvailability.service'
-import { getSettings, pauseOnlineOrdering, updateSettings } from '@/services/online-ordering/settings.service'
+import { faltaParaCardAlLlegar, getSettings, pauseOnlineOrdering, updateSettings } from '@/services/online-ordering/settings.service'
 import { settingsView } from '@/services/online-ordering/settingsView.service'
 import { cancelarGuardado, type CancelarGuardadoResultado } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { estadoDeCajas, MENSAJE_NO_AL_LLEGAR_DEVICE } from '@/services/online-ordering/alLlegar/cajaSignal.service'
@@ -138,7 +138,6 @@ const AJUSTES_RECHAZADOS = new Set([
   'NO_FOLIO_DEVICE',
   'NO_CARD_ALERT_DEVICE',
   'NO_AL_LLEGAR_DEVICE',
-  'CARD_AL_LLEGAR_REQUIRES',
 ])
 
 /** T7#5: «al llegar» sin caja capaz, en la vista previa y al confirmar: dice además que no se aplicó NINGÚN cambio del pedido. */
@@ -148,6 +147,13 @@ const SIN_CAJA_PARA_AL_LLEGAR = {
   sinCambios: true,
   error: `${MENSAJE_NO_AL_LLEGAR_DEVICE}. No se aplicó ningún cambio.`,
 }
+/** Lo mismo para «Tarjeta con la caja apagada», con lo que falte (en la vista previa y al confirmar). */
+const sinCardAlLlegar = (mensaje: string) => ({
+  ok: false,
+  code: 'CARD_AL_LLEGAR_REQUIRES',
+  sinCambios: true,
+  error: `${mensaje.replace(/\.$/, '')}. No se aplicó ningún cambio.`,
+})
 /** Pedir sin caja prendida: el interruptor en la vista previa, como «Aceptar pago con tarjeta: no → sí». */
 const AL_LLEGAR_LABEL = 'Pedir con la caja apagada (se prepara cuando la clienta llega)'
 /** Shake al salir (hz:a5bfc2b4:D1): el tope de la barra, como lo dice el panel. */
@@ -292,13 +298,19 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           'Sólo con status=active, to_pay, to_deliver, al_llegar o sin_llegada: el nextCursor (o nextCursors de esa sección) de la respuesta anterior, para ver los siguientes',
         ),
       // El MISMO Zod de la lista de la caja (recorta; vacío = no buscar; hasta 60).
-      q: busquedaAlLlegar.describe('Sólo con status=al_llegar: busca por folio o por nombre de la clienta'),
+      q: busquedaAlLlegar.describe(
+        'Sólo con status=al_llegar: busca por folio o por nombre de la clienta',
+      ),
     },
     async ({ venueId, status, cursor, q }) => {
       guard.venueFilter(venueId)
       guard.requirePermission('orders:read', venueId)
       if (q && status !== 'al_llegar') {
-        return text({ ok: false, error: 'La búsqueda (q) sólo sirve con los pedidos guardados (status=al_llegar).' })
+        return text({
+          ok: false,
+          error:
+            'La búsqueda (q) sólo sirve con los pedidos guardados (status=al_llegar).',
+        })
       }
       // R17: «Por pagar», «Por entregar» y los guardados siguen por su propio cursor; nunca se corta en silencio. Pedir sin caja prendida:
       // los guardados salen de la MISMA lista que la caja y el panel, sin anotar una señal de caja (el MCP nunca cuenta como caja).
@@ -765,6 +777,10 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         const prende = diff.some(d => d.campo === 'prepareOnArrival' && d.a === true)
         const cajas = prende ? await estadoDeCajas(venueId, new Date(), undefined, { conViejas: true }) : null
         if (cajas && !cajas.hayCapaz) return text(SIN_CAJA_PARA_AL_LLEGAR)
+        // hz:be9ff982:D1: igual con «Tarjeta con la caja apagada», sobre los ajustes como quedarían.
+        const prendeTarjeta = diff.some(d => d.campo === 'cardAlLlegar' && d.a === true)
+        const falta = prendeTarjeta ? await faltaParaCardAlLlegar(venueId, { ...settings, ...changes }) : null
+        if (falta) return text(sinCardAlLlegar(falta.message))
         return text({
           ok: false,
           requiresConfirmation: true,
@@ -772,7 +788,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
             negocio: venueId,
             cambios: diff,
             platillosEnLinea: availability ?? null,
-            ...(diff.some(d => d.campo === 'cardAlLlegar' && d.a === true) ? { efecto: CARD_AL_LLEGAR_EFECTO } : {}),
+            ...(prendeTarjeta ? { efecto: CARD_AL_LLEGAR_EFECTO } : {}),
             ...(cajas && cajas.viejas.length > 0
               ? {
                   avisoCajasViejas: `${cajas.viejas.length} caja${cajas.viejas.length === 1 ? '' : 's'} con la app vieja no verá${cajas.viejas.length === 1 ? '' : 'n'} los pedidos guardados hasta actualizarse; no impide prenderlo.`,
@@ -793,6 +809,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
         // «Nadie» (requiresAcceptance:false) trae los suyos: pago en caja, horario y un aparato que cobre folios (409).
         // T7#5: «al llegar» sin caja capaz dice además que nada se aplicó (ni lo demás del mismo pedido): el rechazo es antes de escribir.
         if (e instanceof AppError && e.code === 'NO_AL_LLEGAR_DEVICE') return text(SIN_CAJA_PARA_AL_LLEGAR)
+        if (e instanceof AppError && e.code === 'CARD_AL_LLEGAR_REQUIRES') return text(sinCardAlLlegar(e.message))
         if (e instanceof AppError && e.code && AJUSTES_RECHAZADOS.has(e.code)) {
           return text({ ok: false, code: e.code, error: e.message })
         }

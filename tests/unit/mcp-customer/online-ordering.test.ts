@@ -36,6 +36,7 @@ const mockPagadosEnEspera = jest.fn()
 const mockYaSeEntrego = jest.fn()
 const mockEstadoDeCajas = jest.fn()
 const mockMuestraSalidas = jest.fn()
+const mockHayPagados = jest.fn()
 
 jest.mock('@/mcp/guard', () => {
   const real = jest.requireActual('@/mcp/guard')
@@ -83,6 +84,7 @@ jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
   ...jest.requireActual('@/services/online-ordering/alLlegar/cajaSignal.service'),
   estadoDeCajas: (...a: unknown[]) => mockEstadoDeCajas(...(a as [])),
   hayCajaCapazDeSalidas: (...a: unknown[]) => mockMuestraSalidas(...(a as [])),
+  hayCajaCapazDePagados: (...a: unknown[]) => mockHayPagados(...(a as [])),
 }))
 jest.mock('@/services/online-ordering/inbox.service', () => ({
   listInbox: (...a: unknown[]) => mockListInbox(...(a as [])),
@@ -110,6 +112,8 @@ jest.mock('@/services/online-ordering/settings.service', () => ({
   updateSettings: (...a: unknown[]) => mockUpdateSettings(...(a as [])),
   pauseOnlineOrdering: (...a: unknown[]) => mockPause(...(a as [])),
   storeRequirements: (...a: unknown[]) => mockRequirements(...(a as [])),
+  // La regla de «Tarjeta con la caja apagada» es la REAL, la misma que decide el guardado.
+  faltaParaCardAlLlegar: jest.requireActual('@/services/online-ordering/settings.service').faltaParaCardAlLlegar,
 }))
 jest.mock('@/services/online-ordering/menuAvailability.service', () => ({
   setOnlineAvailability: (...a: unknown[]) => mockSetAvailability(...(a as [])),
@@ -197,6 +201,7 @@ beforeEach(() => {
   prismaMock.ecommerceMerchant.findMany.mockResolvedValue([]) // fase 2: settingsView.card lee el comercio Stripe
   mockEstadoDeCajas.mockResolvedValue({ hayCapaz: true, viejas: [] })
   mockMuestraSalidas.mockResolvedValue(true)
+  mockHayPagados.mockResolvedValue(true)
 })
 
 describe('online_orders_list', () => {
@@ -2172,6 +2177,10 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
   describe('hz:be9ff982:D1 · la casilla «Tarjeta con la caja apagada» (cardAlLlegar)', () => {
     const CAMBIO = { venueId: 'v1', changes: { cardAlLlegar: true } }
     const RESUMEN = 'Tarjeta con la caja apagada: no → sí'
+    /** Todo lo que pide la casilla, cumplido, con la casilla apagada. */
+    const LISTA = { ...AJUSTES, requiresAcceptance: false, prepareOnArrival: true, cardOnlineNadie: true, cardAlLlegar: false }
+    const SIN_CAJA =
+      'Ninguna caja puede recibir pedidos pagados todavía: actualiza la terminal o el POS y ábrelo una vez con alguien que pueda cobrar.'
 
     it('settings: se lee con los demás ajustes, y la descripción dice qué es y qué exige', async () => {
       mockGetSettings.mockResolvedValue({ ...AJUSTES, cardAlLlegar: true })
@@ -2181,7 +2190,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
     })
 
     it('configure: la vista previa enseña «no → sí» y qué cambia para la clienta; apagarla, sólo su renglón', async () => {
-      mockGetSettings.mockResolvedValue({ ...AJUSTES, cardAlLlegar: false })
+      mockGetSettings.mockResolvedValue(LISTA)
       const prender = parse(await call('online_ordering_configure', CAMBIO))
       expect(prender).toMatchObject({ ok: false, requiresConfirmation: true })
       expect(prender.preview.cambios).toEqual([{ campo: 'cardAlLlegar', de: false, a: true, resumen: RESUMEN }])
@@ -2211,10 +2220,60 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       expect(parse(await call('online_ordering_configure', { ...CAMBIO, confirm: true }))).toEqual({
         ok: false,
         code: 'CARD_AL_LLEGAR_REQUIRES',
-        error: falta,
+        sinCambios: true,
+        error: `${falta} No se aplicó ningún cambio.`,
       })
       expect(mockAudit).not.toHaveBeenCalled()
       expect(descriptions.get('online_ordering_configure')).toMatch(/cardAlLlegar.*CARD_AL_LLEGAR_REQUIRES/)
+    })
+
+    it.each<[string, Record<string, unknown>, boolean, string]>([
+      [
+        'NADIE',
+        { requiresAcceptance: true },
+        true,
+        'Para cobrar con tarjeta al pedir con la caja apagada, la tienda debe estar en «No, entran solos».',
+      ],
+      [
+        'AL_LLEGAR',
+        { prepareOnArrival: false },
+        true,
+        'Para cobrar con tarjeta al pedir con la caja apagada, prende antes «Pedir con la caja apagada».',
+      ],
+      [
+        'TARJETA_NADIE',
+        { cardOnlineNadie: false },
+        true,
+        'Para cobrar con tarjeta al pedir con la caja apagada, prende antes el pago con tarjeta de «No, entran solos».',
+      ],
+      ['CAJA', {}, false, SIN_CAJA],
+    ])('configure: la vista previa ya dice que falta %s, sin escribir', async (_falta, actual, hayCaja, mensaje) => {
+      mockGetSettings.mockResolvedValue({ ...LISTA, ...actual })
+      mockHayPagados.mockResolvedValue(hayCaja)
+      expect(parse(await call('online_ordering_configure', CAMBIO))).toEqual({
+        ok: false,
+        code: 'CARD_AL_LLEGAR_REQUIRES',
+        sinCambios: true,
+        error: `${mensaje.replace(/\.$/, '')}. No se aplicó ningún cambio.`,
+      })
+      expect(mockUpdateSettings).not.toHaveBeenCalled()
+    })
+
+    it('configure: prender las cuatro cosas en el mismo cambio pasa a la vista previa normal', async () => {
+      mockGetSettings.mockResolvedValue({ ...AJUSTES, requiresAcceptance: true, prepareOnArrival: false, cardOnlineNadie: false })
+      const changes = { requiresAcceptance: false, prepareOnArrival: true, cardOnlineNadie: true, cardAlLlegar: true }
+      const r = parse(await call('online_ordering_configure', { venueId: 'v1', changes }))
+      expect(r).toMatchObject({ requiresConfirmation: true })
+      expect(r.preview.efecto).toBeDefined()
+    })
+
+    it('configure: apagarla o repetirla ya prendida no pregunta por lo que falta', async () => {
+      mockHayPagados.mockResolvedValue(false)
+      mockGetSettings.mockResolvedValue({ ...AJUSTES, cardAlLlegar: true })
+      await call('online_ordering_configure', { venueId: 'v1', changes: { cardAlLlegar: false } })
+      const repetir = parse(await call('online_ordering_configure', { venueId: 'v1', changes: { cardAlLlegar: true, minOrderAmount: 5 } }))
+      expect(repetir).toMatchObject({ requiresConfirmation: true })
+      expect(mockHayPagados).not.toHaveBeenCalled()
     })
 
     it('de otro negocio o sin online-orders:manage no se cambia', async () => {

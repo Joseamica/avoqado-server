@@ -176,6 +176,30 @@ const MENSAJE_CARD_AL_LLEGAR = {
 } as const
 
 /**
+ * Qué falta para prender «Tarjeta con la caja apagada», sobre los ajustes como QUEDARÍAN: pide «Nadie», «pedir con la caja apagada», la
+ * tarjeta de «Nadie» y una caja capaz de pagados vigente (`hayCajaCapazDePagados`: la señal por aparato y persona, con la hora del
+ * servidor; sólo se consulta si lo anterior ya está cumplido). Dice UNA cosa, en ese orden; `null` si no falta nada. La decide el guardado
+ * (con su `tx`, bajo el candado) y la adelanta la vista previa del MCP.
+ */
+export async function faltaParaCardAlLlegar(
+  venueId: string,
+  quedaria: Pick<OnlineOrderingConfig, 'requiresAcceptance' | 'prepareOnArrival' | 'cardOnlineNadie'>,
+  db: Prisma.TransactionClient = prisma,
+): Promise<ConflictError | null> {
+  const falta =
+    quedaria.requiresAcceptance !== false
+      ? 'NADIE'
+      : !quedaria.prepareOnArrival
+        ? 'AL_LLEGAR'
+        : !quedaria.cardOnlineNadie
+          ? 'TARJETA_NADIE'
+          : !(await hayCajaCapazDePagados(venueId, new Date(), db))
+            ? 'CAJA'
+            : null
+  return falta ? new ConflictError(MENSAJE_CARD_AL_LLEGAR[falta], 'CARD_AL_LLEGAR_REQUIRES', { falta }) : null
+}
+
+/**
  * A6 (P1-05): leer, combinar, validar y escribir van en UNA transacción con el candado del negocio (`pg_advisory_xact_lock`, sin
  * Redis): dos cambios simultáneos («encender» y «quitar pagar al recoger») se serializan y el segundo valida sobre el primero, así
  * nunca queda encendida sin medio de pago. El candado cubre también la primera creación (sin fila todavía). La bitácora va después.
@@ -240,24 +264,11 @@ export async function updateSettings(
       throw new ConflictError(MENSAJE_NO_AL_LLEGAR_DEVICE, 'NO_AL_LLEGAR_DEVICE')
     }
 
-    // Tarjeta con la caja apagada (hz:be9ff982:D1): sólo al PRENDERLA, sobre lo que QUEDARÍA (lo leído bajo el candado + el parche), pide
-    // «Nadie», «pedir con la caja apagada», la tarjeta de «Nadie» y una caja capaz de pagados vigente (`hayCajaCapazDePagados`: la señal por
-    // aparato y persona, leída con la `tx` del guardado y la hora del servidor; sólo se consulta si lo anterior ya está cumplido). Dice UNA
-    // cosa que falta, en ese orden. Apagarla o repetirla nunca lo pide; apagar «al llegar» después la deja guardada (sólo deja de ofrecerse).
+    // Tarjeta con la caja apagada (hz:be9ff982:D1): sólo al PRENDERLA, sobre lo que QUEDARÍA (lo leído bajo el candado + el parche).
+    // Apagarla o repetirla nunca lo pide; apagar «al llegar» después la deja guardada (sólo deja de ofrecerse).
     if (patch.cardAlLlegar === true && !current.cardAlLlegar) {
-      const falta =
-        merged.requiresAcceptance !== false
-          ? 'NADIE'
-          : !merged.prepareOnArrival
-            ? 'AL_LLEGAR'
-            : !merged.cardOnlineNadie
-              ? 'TARJETA_NADIE'
-              : !(await hayCajaCapazDePagados(venueId, new Date(), tx))
-                ? 'CAJA'
-                : null
-      if (falta) {
-        throw new ConflictError(MENSAJE_CARD_AL_LLEGAR[falta], 'CARD_AL_LLEGAR_REQUIRES', { falta })
-      }
+      const falta = await faltaParaCardAlLlegar(venueId, merged, tx)
+      if (falta) throw falta
     }
 
     if (merged.enabled && !merged.acceptsPayAtPickup) {
