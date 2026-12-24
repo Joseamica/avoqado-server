@@ -12730,7 +12730,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/manualPayment.routes.ts": [
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1aa41a1fb77bcf8a9e4851808bdcdc73c24aa5ab"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
@@ -13068,7 +13068,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/manualPayment.service.ts": [
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1aa41a1fb77bcf8a9e4851808bdcdc73c24aa5ab"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/menu.dashboard.service.ts": [
@@ -13864,13 +13864,13 @@
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx": [
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1aa41a1fb77bcf8a9e4851808bdcdc73c24aa5ab"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ManualPaymentDialog.tsx": [
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1aa41a1fb77bcf8a9e4851808bdcdc73c24aa5ab"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
     "avoqado-web-dashboard:src/components/PaymentSourceBadge.tsx": [
@@ -14430,7 +14430,7 @@
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1aa41a1fb77bcf8a9e4851808bdcdc73c24aa5ab"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -15010,7 +15010,7 @@
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1aa41a1fb77bcf8a9e4851808bdcdc73c24aa5ab"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
@@ -15988,7 +15988,7 @@
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1aa41a1fb77bcf8a9e4851808bdcdc73c24aa5ab"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",

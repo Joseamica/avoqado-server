@@ -1180,7 +1180,7 @@
       ]
     },
     "dashboard/pagos/registrar-pago-manual": {
-      "sha256": "c903d4bf6f46e92a4cee83e430acbfbbdf8e33fa2fc8c090c3b2645d42e3a9ba",
+      "sha256": "c9efdfe0f3d45a9d31877889fddfa9c7c23d1491a343584dee4ac84bdaea7de2",
       "requiredPermissions": [
         "payment:create-manual"
       ]

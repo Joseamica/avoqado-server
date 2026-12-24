@@ -677,8 +677,8 @@
         "quote": "Si quieres, elige quién atendió en *Mesero (opcional)* (según tu giro dice, por ejemplo, *Especialista (opcional)* o *Vendedor (opcional)*) y escribe la *Razón (opcional)*."
       },
       {
-        "text": "Si debajo de un campo sale un aviso en rojo, corrígelo antes de guardar; por ejemplo, «El monto debe ser un número mayor a 0» o «El proveedor externo es requerido cuando el origen es OTHER».",
-        "quote": "Si debajo de un campo sale un aviso en rojo, corrígelo antes de guardar; por ejemplo, «El monto debe ser un número mayor a 0» o «El proveedor externo es requerido cuando el origen es OTHER»."
+        "text": "Si debajo de un campo sale un aviso en rojo, corrígelo antes de guardar; por ejemplo, «El monto debe ser un número mayor a 0» o *El proveedor externo es requerido cuando el origen es «Otro (proveedor externo)»*.",
+        "quote": "Si debajo de un campo sale un aviso en rojo, corrígelo antes de guardar; por ejemplo, «El monto debe ser un número mayor a 0» o *El proveedor externo es requerido cuando el origen es «Otro (proveedor externo)»*."
       },
       {
         "text": "Toca *Registrar pago*. Si sale «Pago registrado», ya quedó.",
