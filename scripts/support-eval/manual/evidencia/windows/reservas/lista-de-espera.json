@@ -1,8 +1,8 @@
 {
   "pagina": "windows/reservas/lista-de-espera",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "0cfd06aacfbd56d5b4fd6152f49d274a4d7affe4",
-  "version": "2.25.86-escritorio",
+  "sourceRef": "1fce0855de435e5ead13eea0fedd2844027c63cd",
+  "version": "sin publicar; sale en 2.25.87-escritorio o después",
   "pasos": [
     {
       "paso": 1,
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 725,
+      "linea": 723,
       "cita": "label = \"Lista de espera\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 726,
+      "linea": 724,
       "cita": "onClick = onOpenWaitlist,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 76,
+      "linea": 97,
       "cita": "primaryActionIcon = Icons.Filled.Add,"
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 237,
+      "linea": 291,
       "cita": "TextButton(onClick = onPromote) { Text(\"Promover\") }"
     },
     {
@@ -133,8 +133,20 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 243,
+      "linea": 297,
       "cita": ") { Text(\"Quitar\") }"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
+      "linea": 176,
+      "cita": "title = \"¿Quitar a ${entry.displayName} de la lista de espera?\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
+      "linea": 186,
+      "cita": "viewModel.removeEntry(entry.id)"
     }
   ],
   "permisos": [
@@ -193,7 +205,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4822
+      "linea": 4833
     }
   ],
   "sinInternet": [
@@ -205,12 +217,12 @@
     {
       "afirmacion": "Desde 2.25.86: mientras manda, «Agregar» se apaga y otro toque no manda nada",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 108
+      "linea": 120
     },
     {
       "afirmacion": "Desde 2.25.86: mientras manda, la ventana no se cierra",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 167
+      "linea": 218
     },
     {
       "afirmacion": "Desde 2.25.86: un corte de la conexión no repite solo el alta",
@@ -220,22 +232,32 @@
     {
       "afirmacion": "Si falla, la ventana no se cierra: sólo el éxito la cierra",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 170
+      "linea": 221
     },
     {
       "afirmacion": "Desde 2.25.86: «No se pudo agregar» trae el motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 137
+      "linea": 149
     },
     {
       "afirmacion": "Desde 2.25.86: «No se pudo confirmar» si no hubo respuesta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 132
+      "linea": 144
     },
     {
       "afirmacion": "Desde 2.25.86: la lista que no se pudo cargar lo dice y ofrece «Reintentar»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 126
+      "linea": 147
+    },
+    {
+      "afirmacion": "Desde 2.25.87: «Quitar» pregunta antes, y la baja sólo sale al confirmar",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
+      "linea": 186
+    },
+    {
+      "afirmacion": "«No se pudo quitar» trae el motivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
+      "linea": 172
     },
     {
       "afirmacion": "Quitar también es directo (sin cola)",
@@ -247,7 +269,7 @@
     {
       "ruta": "Antes: «Lista de espera» sólo con reservaciones prendidas y en el plan",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 721
+      "linea": 719
     },
     {
       "ruta": "Antes: el interruptor de reservas es de ESTA computadora (sus preferencias), no del negocio",
@@ -282,12 +304,12 @@
     {
       "ruta": "Problema: «Promover» y «Quitar» sólo en «Esperando»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 236
+      "linea": 290
     },
     {
       "ruta": "Promover abre «Crear cita» con sus datos",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 786
+      "linea": 784
     },
     {
       "ruta": "T11-6: agregar otra vez crea otra entrada en el SERVIDOR (no deduplica)",
@@ -297,7 +319,7 @@
     {
       "ruta": "Antes (rama): elegir a un cliente guardado lee la lista de clientes (customers:read en el SERVIDOR)",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 87
+      "linea": 96
     },
     {
       "ruta": "Antes (rama): la lista de clientes es la ruta con customers:read",
@@ -313,6 +335,11 @@
       "ruta": "Antes (rama): el catálogo es la ruta con menu:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
       "linea": 46
+    },
+    {
+      "ruta": "Problema: quien se agrega otra vez entra como nuevo, después de los que esperan",
+      "archivo": "avoqado-server/src/services/dashboard/reservationWaitlist.service.ts",
+      "linea": 92
     }
   ],
   "aparato": {

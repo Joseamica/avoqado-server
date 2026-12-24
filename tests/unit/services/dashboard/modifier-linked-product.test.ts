@@ -257,7 +257,11 @@ describe('Extra ligado a un platillo del menú', () => {
   })
 
   it('insumo Y platillo a la vez se rechaza (en la misma petición o contra lo guardado)', async () => {
-    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RAW_MATERIAL_ID, avgCostPerUnit: new Prisma.Decimal('1') } as any)
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({
+      id: RAW_MATERIAL_ID,
+      unit: 'GRAM',
+      avgCostPerUnit: new Prisma.Decimal('1'),
+    } as any)
     const a = await updateModifier(
       params.venueId,
       params.modifierGroupId,
@@ -297,7 +301,11 @@ describe('Extra ligado a un platillo del menú', () => {
   })
 
   it('cambiar de platillo a insumo en UNA petición (quita el ligado y pone el insumo) sí se puede', async () => {
-    prismaMock.rawMaterial.findFirst.mockResolvedValue({ id: RAW_MATERIAL_ID, avgCostPerUnit: new Prisma.Decimal('2') } as any)
+    prismaMock.rawMaterial.findFirst.mockResolvedValue({
+      id: RAW_MATERIAL_ID,
+      unit: 'GRAM',
+      avgCostPerUnit: new Prisma.Decimal('2'),
+    } as any)
     prismaMock.modifier.findFirst.mockResolvedValue({
       id: params.modifierId,
       name: 'Papas',
@@ -375,7 +383,7 @@ describe('Extra ligado a un platillo del menú', () => {
       linkedProductId: null,
       quantityPerUnit: new Prisma.Decimal('200000'),
     } as any)
-    prismaMock.rawMaterial.findUnique.mockResolvedValue({ avgCostPerUnit: new Prisma.Decimal('10') } as any)
+    prismaMock.rawMaterial.findUnique.mockResolvedValue({ unit: 'GRAM', avgCostPerUnit: new Prisma.Decimal('10') } as any)
     await updateModifier(
       params.venueId,
       params.modifierGroupId,

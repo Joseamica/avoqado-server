@@ -189,7 +189,7 @@
       "requiredPermissions": []
     },
     "android/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "30f763411921200840f1dfe8c67f4a3d30df83a9043b024330ad1671baa573f8",
+      "sha256": "935e39a9a97bbd2969f2a9241f1961101ad76a7ec7980f82001922fa56f4d3ad",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -431,7 +431,14 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "29b150a35e07b449f11268460bc98352808e92a5ba9a0ce943c09da82a029b05",
+      "sha256": "a0bbcb10d990d7cdb194406a380c5602411781586e5a0e6a2d42dbd579f3f786",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "51c7f7f8aaeefe9212dea3ee1719f2ff865442eeebd11b3772aa8912adb8ed8a",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -516,7 +523,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/lista-de-espera": {
-      "sha256": "3b05bdc53ef06481a5e1bfc0920c816b4d0877fda6c7501d95e627ea8b7a8320",
+      "sha256": "a3700e6ebd69ea474c39d9f98b61672a8a4db22deb204a80b6d880af8b55e544",
       "requiredPermissions": [
         "reservations:read"
       ],
@@ -1025,7 +1032,7 @@
       "gateKind": "FEATURE"
     },
     "dashboard/inventario/por-que-una-receta-no-descuenta": {
-      "sha256": "15227e7a80e671367f2bd27ec612555ebda2d18c0cb4150e6fc899f60a2bcd12",
+      "sha256": "a26e4df664f6619b17a94fbe9d6844fce9d807b2f735741d8fbc7067c99c7ebc",
       "requiredPermissions": [
         "menu:read"
       ],
@@ -1168,7 +1175,7 @@
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "c7a109525cdb436cc984f767ebb67e8fb88b3f5d145878c1ecf943a24ce77132",
+      "sha256": "5a16e3befca20396469e27822c05cf06b14541ea4500a32c294356f0c4194514",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1746,14 +1753,21 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "9aef8b87ccc56c8a0a926965d8694d466830fa4b531ad4bfa3e9b52e97ae96b2",
+      "sha256": "43316e0e5b8d2ae21a486ca00ca8046af4fb1b1989da781f615c00c9d8103624",
       "requiredPermissions": [
         "orders:update",
         "payments:create"
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "3e9d26c980eed56c47837645f6094a7c5b7321dae2f8c942d5f759e83d8a8221",
+      "sha256": "042b06a8504f1b7778c5903be91b8ae15f73de88d4aed53bc7c5df41b8b1280e",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "tpv/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "9e2690a2494e841798628445077c412b4dbb59789f3723888079bded4a56c1d6",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1988,7 +2002,7 @@
       "requiredPermissions": []
     },
     "windows/impresoras/pantalla-de-cocina-sin-internet": {
-      "sha256": "0d7dff70f41b7c9af7826ef24d7b951b6e781699200532241cc15e68f21a595f",
+      "sha256": "08b60cbb0e6bc23f56aec07f322022060f103f208c4cbb63728d634ae87d97d7",
       "requiredPermissions": [],
       "featureCode": "KITCHEN_DISPLAY",
       "gateKind": "FEATURE"
@@ -2226,6 +2240,13 @@
       "sha256": "afcd642ba25cb4136fa10f0fc0b44dc425feceb8bd164bd92b743a14a02e81d1",
       "requiredPermissions": []
     },
+    "windows/pedidos-en-linea/pedidos-para-la-salida-de-una-clase": {
+      "sha256": "6ed38cf01acb569c5a8e665139d843bba7850f70e2631265ed36c66f9b15c98e",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
     "windows/personal/bloqueo-de-pantalla": {
       "sha256": "2564165d9d18963cd64ab54902f87f77147175a3be6b88e58ccb73b05983ecbf",
       "requiredPermissions": []
@@ -2313,7 +2334,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/lista-de-espera": {
-      "sha256": "6bde00327e08d9b6cf818ba96e578d998466c628581222db4fde408c00e49f2a",
+      "sha256": "c5ad8f18abd9420f6bbcc6d36540629d74616d151224435e07c0a2a5a6220bfd",
       "requiredPermissions": [
         "reservations:read"
       ],

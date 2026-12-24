@@ -325,7 +325,7 @@ const FUENTES: Record<string, { usa: Uso; porque: string }> = {
     usa: { contratos: 3 },
     porque: 'dinero: el apunte de la tarjeta guardada o la factura por pagar; qué plan debe lo dice el estado común',
   },
-  'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { usa: { contratos: 24 }, porque: DINERO },
+  'services/planesLibres/cobroAlVencer/tarjeta.service.ts': { usa: { contratos: 25 }, porque: DINERO },
   'services/planesLibres/compraDePlan.service.ts': {
     usa: { contratos: 4, codigos: 1 },
     porque:

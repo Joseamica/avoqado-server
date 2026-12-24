@@ -84,6 +84,7 @@ for (const purpose of ['HELP', 'LINK_CODE'] as const)
             generation: source.generation,
             createdAt,
             expiresAt,
+            nextAttemptAt: now, // el `now()` de Prisma redondea hacia arriba: quedaba 1 ms después del `new Date()` de `claimNext` (hz:a001a134:D16)
             status: 'ANSWER_READY',
             answerCipher: supportCipher.encryptToBase64('123456'),
           },

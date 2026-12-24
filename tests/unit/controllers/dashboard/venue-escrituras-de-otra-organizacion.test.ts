@@ -125,11 +125,11 @@ describe('escrituras sobre una sucursal de otra organización del mismo dueño',
     }
   })
 
-  it('🔴 «Predeterminado» lleva quién la cambió, para su renglón de bitácora (B4 P6)', async () => {
-    expect(await opcionesDeLaLlamada('setVenueDefaultPaymentMethod', 'setVenueDefaultPaymentMethod', sesionDelPanel)).toEqual({
-      skipOrgCheck: true,
-      staffId: 'duena',
-    })
+  it.each([
+    ['«Predeterminado» lleva quién la cambió (B4 P6)', 'setVenueDefaultPaymentMethod'],
+    ['«Eliminar» lleva quién la borró (hz:126035cb:D16)', 'detachVenuePaymentMethod'],
+  ] as const)('🔴 %s, para su renglón de bitácora', async (_, fn) => {
+    expect(await opcionesDeLaLlamada(fn, fn, sesionDelPanel)).toEqual({ skipOrgCheck: true, staffId: 'duena' })
   })
 
   it('regresión: la búsqueda por slug sigue filtrando por la organización de la sesión (sin :venueId no hay otra barrera)', async () => {

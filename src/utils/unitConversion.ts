@@ -394,6 +394,15 @@ export function convertUnit(quantity: Decimal | number, fromUnit: Unit, toUnit: 
 }
 
 /**
+ * A quantity expressed in `toUnit`, or `null` when the units cannot be converted (grams ↔ milliliters). Without its own unit
+ * the quantity is already in `toUnit`: same rule stock deduction uses for a modifier (`modifier.unit ?? rawMaterial.unit`).
+ */
+export function quantityInUnit(quantity: Decimal | number, fromUnit: Unit | null | undefined, toUnit: Unit): Decimal | null {
+  const from = fromUnit ?? toUnit
+  return areUnitsCompatible(from, toUnit) ? convertUnit(quantity, from, toUnit) : null
+}
+
+/**
  * Special temperature conversion (non-linear)
  */
 function convertTemperature(value: Decimal, fromUnit: Unit, toUnit: Unit): Decimal {

@@ -42,7 +42,7 @@ const state: { existingStaff: any; invitation: any; staffAfterCreate: any } = {
 const txFalso = {
   marca: 'tx',
   // lo mínimo para que la rama de INVITACIÓN llegue al final (crea Staff dentro de su transacción)
-  staff: { create: jest.fn().mockResolvedValue({ id: 'staff-invitado' }) },
+  staff: { create: jest.fn().mockResolvedValue({ id: 'staff-invitado' }), findUnique: () => Promise.resolve(state.staffAfterCreate) },
   staffOrganization: { create: jest.fn().mockResolvedValue({}) },
   staffVenue: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
   invitation: { update: jest.fn().mockResolvedValue({}) },
