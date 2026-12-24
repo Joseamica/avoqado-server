@@ -67,7 +67,7 @@ import { tomarCandadoPrimerSobreSiHaceFaltaEnTx } from '@/services/storeCredit/p
 import { prepararMediosDeSaldoAFavor, resolveStoreCreditTenderInTx, storeCreditAvailable } from '@/services/storeCredit/storeCreditTender'
 import { enqueueRefundPaymentEffectsInTx } from '@/services/tpv/paymentEffects.service'
 import { reverseStampForOrder } from '@/services/wallet/stampLedger.service'
-import { MAX_CART_LINES, PRINT_CLAIM_TTL_MS, tienePreparables } from '../constants'
+import { MAX_CART_LINES, PRINT_CLAIM_TTL_MS, tienePreparables, type EfectoDeDevolucion } from '../constants'
 import { comandaAdmitida } from '../printClaim.service'
 import { emitOnlineOrderUpdated } from '../traySocket'
 import { marcaDelCorte } from './guards'
@@ -80,9 +80,8 @@ import {
   EN_ESPERA_WHERE,
   YA_ENTREGADO,
   cerrarComoDevueltoEnTx,
-  cierraComoDevuelto,
   efectoDeDevolucion,
-  type EfectoDeDevolucion,
+  quedaDevuelto,
 } from './devuelto'
 import { chargeMerchant, isForeignStripeEvent } from './merchant'
 
@@ -1099,7 +1098,7 @@ async function decidirDevolucionEnTx(tx: Prisma.TransactionClient, s: Solicitud)
   // Se reserva (y, anotada, se cierra «Devuelto» desde la reserva) el que todavía está por entregar o espera a que lleguen por él.
   const reservadaEn = new Date()
   const efecto = efectoDeDevolucion(online, reservadaEn)
-  const reserva = cierraComoDevuelto(efecto)
+  const reserva = quedaDevuelto(efecto)
   const visto = s.efectoEsperado
   if ((visto?.efecto ?? efecto) !== efecto || (visto?.cierraComoDevuelto ?? reserva) !== reserva) {
     throw new ConflictError(

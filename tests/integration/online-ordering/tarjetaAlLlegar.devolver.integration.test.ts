@@ -60,7 +60,7 @@ import { marcarSinLlegada } from '@/services/online-ordering/alLlegar/sinLlegada
 import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
 import { SIMULACION } from '@/services/online-ordering/beneficios.service'
 import { confirmCardAuthorization } from '@/services/online-ordering/card/confirm.service'
-import { cerrarComoDevueltoEnTx, type EfectoDeDevolucion } from '@/services/online-ordering/card/devuelto'
+import { cerrarComoDevueltoEnTx } from '@/services/online-ordering/card/devuelto'
 import { createCardOnlineDraft } from '@/services/online-ordering/card/draft.service'
 import {
   advanceCardRefund,
@@ -72,6 +72,7 @@ import {
   type CardRefundDestino,
 } from '@/services/online-ordering/card/refund.service'
 import { cerrarDevueltosPendientes } from '@/services/online-ordering/card/refund-reconciler.service'
+import type { EfectoDeDevolucion } from '@/services/online-ordering/constants'
 import { ventanaAlLlegar } from '@/services/online-ordering/hours'
 import { getTrackingByToken } from '@/services/online-ordering/order.service'
 import { markOnlineOrderDelivered } from '@/services/online-ordering/transitions.service'
@@ -458,9 +459,10 @@ describe('hz:be9ff982:D1 · devolver un pedido pagado «al llegar» (integration
       const r = await devolver(p)
       expect((await pedidoDe(p)).refundRequestedAt).not.toBeNull()
       await vence(p)
+      const antes = await pedidoDe(p)
       stripeDice(r.cardRefundId, 'FAILED')
       await expect(advanceCardRefund(r.cardRefundId)).resolves.toBe('FAILED')
-      await rechazada(p, await pedidoDe(p))
+      await rechazada(p, { ...antes, refundRequestedAt: null })
       expect(avisoAlNegocio()).toContain('sigue como «Pagado · sin llegada registrada»')
       // Y ya libre, el trabajo de folios lo toma como a cualquier vencido.
       expect(await marcarSinLlegada({ venueId: m.venueId }, () => new Date())).toBe(1)
@@ -641,12 +643,13 @@ describe('hz:be9ff982:D1 · devolver un pedido pagado «al llegar» (integration
       },
     )
 
-    it('la misma llave ya registrada devuelve su resultado, aunque no traiga el efecto', async () => {
+    it.each(DESTINOS)('la misma llave ya registrada devuelve su resultado, aunque no traiga el efecto (%s)', async destino => {
       const p = await pagado()
       const key = llave()
-      const primera = await devolver(p, { key })
-      await expect(devolver(p, { key, efecto: null })).resolves.toEqual({ ...primera, replay: true })
-      expect(refundSpy).toHaveBeenCalledTimes(1)
+      const primera = await devolver(p, { destino, key })
+      await expect(devolver(p, { destino, key, efecto: null })).resolves.toEqual({ ...primera, replay: true })
+      expect(refundSpy).toHaveBeenCalledTimes(destino === 'CARD' ? 1 : 0)
+      expect(await filasDe(p)).toHaveLength(1)
       await quedoDevuelto(p)
     })
 

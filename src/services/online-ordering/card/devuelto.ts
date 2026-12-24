@@ -8,6 +8,7 @@
 import { OnlineOrderCardRefundStatus as R, OnlineOrderPaymentMode, OnlineOrderStatus, type OnlineOrder, type Prisma } from '@prisma/client'
 import { lockExistingOrderForPayment } from '@/services/shared/paymentShiftClaim'
 import { esperaLlegada } from '../alLlegar/visibilidad'
+import type { EfectoDeDevolucion } from '../constants'
 
 /** Una devolución que YA tiene su renglón REFUND en el libro: a la tarjeta anotada, revertida o resuelta (y el saldo a favor nace RESOLVED). */
 export const DEVOLUCION_ANOTADA: R[] = [R.RECORDED, R.REVERSED, R.RESOLVED]
@@ -26,12 +27,6 @@ export const EN_ESPERA: OnlineOrderStatus[] = [OnlineOrderStatus.AWAITING_ARRIVA
 /** El filtro de lo `EN_ESPERA`. El de salida comparte el estado, pero se pagó en caja: ninguna devolución de aquí lo toma. */
 export const EN_ESPERA_WHERE = { status: { in: EN_ESPERA }, salidaDeReservaId: null } satisfies Prisma.OnlineOrderWhereInput
 
-/**
- * hz:be9ff982:D1: qué le hace la devolución al pedido, con el nombre que ve y confirma el dueño. `EN_ESPERA` (vigente), `SIN_LLEGADA`
- * (pasó su hora) y `POR_ENTREGAR` se cierran «Devuelto»; `ENTREGADO` (entregado, «No lo recogió» o cerrado) sólo se devuelve.
- */
-export const EFECTOS_DE_DEVOLUCION = ['EN_ESPERA', 'SIN_LLEGADA', 'POR_ENTREGAR', 'ENTREGADO'] as const
-export type EfectoDeDevolucion = (typeof EFECTOS_DE_DEVOLUCION)[number]
 export const EFECTO_SELECT = {
   requiresAcceptance: true,
   status: true,
@@ -44,10 +39,11 @@ export const EFECTO_SELECT = {
 export function efectoDeDevolucion(o: Pick<OnlineOrder, keyof typeof EFECTO_SELECT>, ahora: Date): EfectoDeDevolucion | null {
   if (o.requiresAcceptance !== false) return null
   if (esperaLlegada(o)) return o.noArrivalAt || (o.pickupDeadlineAt && o.pickupDeadlineAt <= ahora) ? 'SIN_LLEGADA' : 'EN_ESPERA'
+  // Cualquier otro estado (cancelado, rechazado, vencido…) cae en `ENTREGADO` a propósito: se devuelve sin tocar el pedido.
   return ENTREGABLE.includes(o.status) ? 'POR_ENTREGAR' : 'ENTREGADO'
 }
 /** ¿Se reserva y queda «Devuelto»? */
-export const cierraComoDevuelto = (efecto: EfectoDeDevolucion | null): boolean => efecto !== null && efecto !== 'ENTREGADO'
+export const quedaDevuelto = (efecto: EfectoDeDevolucion | null): boolean => efecto !== null && efecto !== 'ENTREGADO'
 
 export type CierreDevuelto = { cerrado: false } | { cerrado: true; onlineOrderId: string; orderNumber: string; desde: OnlineOrderStatus }
 

@@ -19,7 +19,8 @@ import { listFolios } from '@/services/online-ordering/folios.service'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
 import type { CardMerchantStatus } from '@/services/online-ordering/card/merchant'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
-import { EFECTOS_DE_DEVOLUCION, cierraComoDevuelto, type EfectoDeDevolucion } from '@/services/online-ordering/card/devuelto'
+import { EFECTOS_DE_DEVOLUCION, type EfectoDeDevolucion } from '@/services/online-ordering/constants'
+import { quedaDevuelto } from '@/services/online-ordering/card/devuelto'
 import {
   efectoDeDevolverUnPedido,
   listCardRefunds,
@@ -862,7 +863,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           })
         }
         const efecto = await efectoDeDevolverUnPedido(venueId, orderId)
-        const cierra = cierraComoDevuelto(efecto)
+        const cierra = quedaDevuelto(efecto)
         // Lo visto lo fija el servidor al hacer la vista previa y queda atado a la firma: confirmar no puede renovarlo. El efecto,
         // también: si al confirmar ya no es cierto (se entregó en medio), el servicio contesta 409 bajo el candado.
         const vista = (await listCardRefunds(venueId, orderId))[0]?.id ?? null
@@ -943,7 +944,8 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
           ok: false,
           error: err.message,
           ...(err.code ? { code: err.code } : {}),
-          ...(err.details ? { details: err.details } : {}),
+          // Sólo los de este código (el efecto nuevo) son para quien confirma; los de otros errores son internos.
+          ...(err.code === 'REFUND_EFFECT_CHANGED' && err.details ? { details: err.details } : {}),
         })
       }
     },

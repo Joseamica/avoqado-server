@@ -1686,6 +1686,10 @@ describe('devoluciones a la tarjeta de un pedido en línea', () => {
     const cambio = parse(await call('online_order_card_refund', { ...confirmar, expectedClosesAsRefunded: true }))
     expect(cambio).toMatchObject({ ok: false, code: 'REFUND_EFFECT_CHANGED', details: { efecto: 'ENTREGADO' } })
     expect(cambio.error).toContain('Revísalo otra vez')
+    // Los detalles de cualquier otro error son internos: no salen al agente.
+    mockRefundCard.mockRejectedValueOnce(new ConflictError('Otro error.', 'OTRO', { interno: 'x' }))
+    const otro = parse(await call('online_order_card_refund', { ...confirmar, expectedClosesAsRefunded: true }))
+    expect(otro).toEqual({ ok: false, error: 'Otro error.', code: 'OTRO' })
 
     // Ya entregado: el total, sin «también lo cierra»; se confirma sin efecto y viaja como «no lo cierra».
     mockGetInboxOrder.mockResolvedValue({ ...nadie, status: 'COMPLETED' })

@@ -46,6 +46,13 @@ export interface FolioCambiado {
   orderNumber?: string
 }
 
+/**
+ * hz:be9ff982:D1: qué le hace la devolución al pedido, con el nombre que ve y confirma el dueño. `EN_ESPERA` (vigente), `SIN_LLEGADA`
+ * (pasó su hora) y `POR_ENTREGAR` se cierran «Devuelto»; `ENTREGADO` (entregado, «No lo recogió» o cerrado) sólo se devuelve.
+ */
+export const EFECTOS_DE_DEVOLUCION = ['EN_ESPERA', 'SIN_LLEGADA', 'POR_ENTREGAR', 'ENTREGADO'] as const
+export type EfectoDeDevolucion = (typeof EFECTOS_DE_DEVOLUCION)[number]
+
 /** `cancelledBy` cuando la cuenta se canceló por otra vía: no sabemos quién, sí que fue el negocio y no el comensal. */
 export const CANCELLED_ELSEWHERE = 'ORDER_CANCELLED_ELSEWHERE'
 

@@ -1,6 +1,5 @@
 import { z } from 'zod'
-import { EFECTOS_DE_DEVOLUCION } from '@/services/online-ordering/card/devuelto'
-import { ACTIVE_CURSOR_PATTERN } from '@/services/online-ordering/constants'
+import { ACTIVE_CURSOR_PATTERN, EFECTOS_DE_DEVOLUCION } from '@/services/online-ordering/constants'
 import { HHMM_PATTERN, isValidOrderingHours, MAX_RANGES_PER_DAY } from '@/services/online-ordering/hours'
 import { safeId } from '@/schemas/public/onlineOrdering.schema'
 
