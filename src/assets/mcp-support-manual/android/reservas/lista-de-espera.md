@@ -9,12 +9,13 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 0cfd06aacfbd56d5b4fd6152f49d274a4d7affe4
+sourceRef: 1fce0855de435e5ead13eea0fedd2844027c63cd
 keywords:
   - lista de espera
   - anotar cliente en espera
   - promover de la lista
   - quitar de la lista de espera
+  - quité a alguien por error de la lista
   - se repite en la lista de espera
   - waitlist
 ---
@@ -30,12 +31,14 @@ keywords:
 3. Para elegir un cliente guardado, apaga *Invitado*, busca en *Buscar cliente* y selecciónalo. Para alguien sin registro, deja *Invitado* activado y escribe su *Nombre*.
 4. Ajusta *Personas* y la *Fecha y hora*, y toca *Agregar*.
 5. Cuando haya lugar, toca *Promover*: se abre la cita con su cliente, personas y horario; elige el servicio en *Seleccionar servicio*, un horario disponible en *Fecha y hora* y toca *Crear*.
-6. Para sacarlo de la lista, toca *Quitar*.
+6. Para sacarlo de la lista, toca *Quitar* y, cuando pregunte «¿Quitar a … de la lista de espera?», toca *Quitar* otra vez. Antes de la versión 2.25.87 no pregunta: sale al primer toque.
 
 ## Problemas frecuentes
 
 - Si *Agregar* no se prende, abajo dice qué falta: «Busca y elige un cliente para agregarlo», «Escribe el nombre del cliente para agregarlo» o, desde la versión 2.25.85, «Completa el teléfono o bórralo para agregarlo».
 - *Promover* y *Quitar* sólo salen para quien sigue esperando.
+- Si quitaste a alguien por error, vuelve a agregarlo con el +. Entra como nuevo: pierde el lugar que tenía.
+- «No se pudo quitar» trae el motivo. Antes de repetirlo, con internet cierra la lista y vuelve a abrirla: si ya no aparece, sí salió.
 - Con internet lento, desde la versión 2.25.86 mientras manda se apaga el botón *Agregar* y no se puede cambiar ni cerrar nada hasta tener respuesta (con el internet muy mal, hasta unos 20 segundos). En una versión anterior, cada toque de más anotaba otra vez a la misma persona: deja un renglón y toca *Quitar* en los repetidos.
 - Desde la versión 2.25.86, si algo falla lo dice y lo que escribiste se queda en la ventana:
   - «No se pudo agregar» trae el motivo. No quedó anotado: arréglalo y toca *Agregar* otra vez.

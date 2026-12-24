@@ -1,8 +1,8 @@
 {
   "pagina": "android/reservas/lista-de-espera",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "0cfd06aacfbd56d5b4fd6152f49d274a4d7affe4",
-  "version": "2.25.86",
+  "sourceRef": "1fce0855de435e5ead13eea0fedd2844027c63cd",
+  "version": "sin publicar; sale en 2.25.87 o después",
   "pasos": [
     {
       "paso": 1,
@@ -13,19 +13,19 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 725,
+      "linea": 723,
       "cita": "label = \"Lista de espera\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 726,
+      "linea": 724,
       "cita": "onClick = onOpenWaitlist,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 76,
+      "linea": 97,
       "cita": "primaryActionIcon = Icons.Filled.Add,"
     },
     {
@@ -85,7 +85,7 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 237,
+      "linea": 291,
       "cita": "TextButton(onClick = onPromote) { Text(\"Promover\") }"
     },
     {
@@ -133,8 +133,20 @@
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 243,
+      "linea": 297,
       "cita": ") { Text(\"Quitar\") }"
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
+      "linea": 176,
+      "cita": "title = \"¿Quitar a ${entry.displayName} de la lista de espera?\","
+    },
+    {
+      "paso": 6,
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
+      "linea": 186,
+      "cita": "viewModel.removeEntry(entry.id)"
     }
   ],
   "permisos": [
@@ -191,7 +203,7 @@
     {
       "permiso": "customers:read",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 87
+      "linea": 96
     },
     {
       "permiso": "menu:read",
@@ -213,7 +225,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 4822
+      "linea": 4833
     }
   ],
   "sinInternet": [
@@ -225,12 +237,12 @@
     {
       "afirmacion": "Desde 2.25.86: mientras manda, «Agregar» se apaga y otro toque no manda nada",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 108
+      "linea": 120
     },
     {
       "afirmacion": "Desde 2.25.86: mientras manda, la ventana no se cierra",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 167
+      "linea": 218
     },
     {
       "afirmacion": "Desde 2.25.86: un corte de la conexión no repite solo el alta",
@@ -240,22 +252,32 @@
     {
       "afirmacion": "Si falla, la ventana no se cierra: sólo el éxito la cierra",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 170
+      "linea": 221
     },
     {
       "afirmacion": "Desde 2.25.86: «No se pudo agregar» trae el motivo",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 137
+      "linea": 149
     },
     {
       "afirmacion": "Desde 2.25.86: «No se pudo confirmar» si no hubo respuesta",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
-      "linea": 132
+      "linea": 144
     },
     {
       "afirmacion": "Desde 2.25.86: la lista que no se pudo cargar lo dice y ofrece «Reintentar»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 126
+      "linea": 147
+    },
+    {
+      "afirmacion": "Desde 2.25.87: «Quitar» pregunta antes, y la baja sólo sale al confirmar",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
+      "linea": 186
+    },
+    {
+      "afirmacion": "«No se pudo quitar» trae el motivo",
+      "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistViewModel.kt",
+      "linea": 172
     },
     {
       "afirmacion": "Quitar también es directo (sin cola)",
@@ -267,7 +289,7 @@
     {
       "ruta": "Antes: «Lista de espera» sólo con reservaciones prendidas y en el plan",
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 721
+      "linea": 719
     },
     {
       "ruta": "Antes: el interruptor de reservas es de ESTE aparato (SharedPreferences), no del negocio",
@@ -287,26 +309,38 @@
     {
       "ruta": "Problema: «Promover» y «Quitar» sólo en «Esperando»",
       "archivo": "app/src/main/java/com/avoqado/pos/reservations/presentation/waitlist/WaitlistScreen.kt",
-      "linea": 236
+      "linea": 290
     },
     {
       "ruta": "Promover abre «Crear cita» con sus datos",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 786
+      "linea": 784
     },
     {
       "ruta": "T11-6: agregar otra vez crea otra entrada en el SERVIDOR (no deduplica)",
       "archivo": "avoqado-server/src/services/dashboard/reservationWaitlist.service.ts",
       "linea": 46
+    },
+    {
+      "ruta": "Problema: quien se agrega otra vez entra como nuevo, después de los que esperan",
+      "archivo": "avoqado-server/src/services/dashboard/reservationWaitlist.service.ts",
+      "linea": 92
     }
   ],
   "aparato": {
     "estado": "PROBADO",
-    "aparato": "Sunmi D3 del laboratorio del Alien",
-    "version": "2.25.85-dev, copia de QA com.avoqado.pos.d5espera de b1096a353 (rama fix/hz446f6f48-d5-lista-de-espera, sale en la 2.25.86), contra el SERVIDOR local con Toxiproxy delante; con red lenta, colgada, cortada, sin respuesta y sin WiFi",
-    "apkSha256": "bc02c57d917cf819134b72cc400fe5f4db4f104b78ed34e579963f4446018491",
+    "aparato": "Sunmi OrderPAD 3 del laboratorio del Alien (y la Sunmi D3 para «Agregar»)",
+    "version": "2.25.85-dev, copia de QA com.avoqado.pos.d9quitar de 1fce0855d (rama fix/hz446f6f48-d9-quitar-pregunta, sale en 2.25.87 o después), contra el SERVIDOR local con Toxiproxy delante; con red lenta, colgada, sin WiFi, tamaño teléfono y sin permiso. «Agregar», ese mismo día en la D3 con com.avoqado.pos.d5espera de b1096a353",
+    "apkSha256": "3d648c910e115e92c0ac0268ad8a1df4e010f603c128dab9e1b4800dad8e86eb",
     "fecha": "2026-12-23",
     "fotos": [
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos-d9/04-final-la-pregunta-de-beto-sigue.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos-d9/06-sin-wifi-tres-toques.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos-d9/07-red-lenta-quitando.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos-d9/08-servidor-colgado.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos-d9/09-telefono.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos-d9/11-promover-crear-cita.png",
+      "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos-d9/14-cajera-pin-y-aviso.png",
       "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/01-mandando-todo-apagado.png",
       "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/03-respuesta-perdida.png",
       "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/05-lista-llena.png",
@@ -314,7 +348,7 @@
       "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/07-lista-sin-wifi.png",
       "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/08-cliente-guardado-mandando.png"
     ],
-    "filasCreadas": ["lista de espera: 17 personas «FULLTEST-…» en la base local, que se borran al terminar"]
+    "filasCreadas": ["lista de espera: personas «FULLTEST-…» y una cita en la base local, ya borradas"]
   },
   "codex": {
     "lote": 4,
