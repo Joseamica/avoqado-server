@@ -160,7 +160,7 @@ describe('getSubscriptionsForSuperadmin', () => {
     expect(items[0]).toMatchObject({ state: 'none', mrr: 0, currentPeriodEnd: null, stripeSubscriptionId: null })
   })
 
-  it('DB-only trial (no Stripe sub) → MRR from VenueFeature.monthlyPrice', async () => {
+  it('prueba dada por Avoqado, sin suscripción de Stripe: $0, no su precio de lista (hz:126035cb:D11)', async () => {
     prismaMock.venue.findMany.mockResolvedValue([
       venueRow({
         features: [
@@ -177,8 +177,224 @@ describe('getSubscriptionsForSuperadmin', () => {
       }),
     ])
     const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
-    expect(items[0]).toMatchObject({ state: 'trial', mrr: 1158.84, stripeSubscriptionId: null, currentPeriodEnd: null })
+    expect(items[0]).toMatchObject({ state: 'trial', mrr: 0, stripeSubscriptionId: null, currentPeriodEnd: null })
     expect(items[0].trialEndsAt).toBe(future.toISOString())
+  })
+})
+
+// hz:126035cb:D11: el ingreso del mes es lo que Stripe cobra HOY; antes, sin importe se ponía el precio de lista de la fila.
+describe('ingreso del mes: sólo lo que Stripe cobra hoy', () => {
+  const plan = (over: object = {}) => {
+    const v = venueRow()
+    return { ...v, features: [{ ...v.features[0], ...over }] }
+  }
+  const stripeDice = (over: object = {}, unit_amount: number | null = 115884) =>
+    jest.fn().mockResolvedValue({
+      status: 'active',
+      cancel_at_period_end: false,
+      items: { data: [{ price: { id: 'price_m', unit_amount, recurring: { interval: 'month', interval_count: 1 } } }] },
+      ...over,
+    })
+  const leer = async (fila: object, retrieve: jest.Mock) => {
+    require('stripe').prototype.subscriptions = { retrieve }
+    prismaMock.venue.findMany.mockResolvedValue([fila] as never)
+    const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+    return { fila: items[0], resumen: await getSubscriptionOverview() }
+  }
+
+  it('al corriente en Stripe: lo que cobra Stripe, no el precio de lista', async () => {
+    const { fila, resumen } = await leer(plan({ monthlyPrice: { toString: () => '1999' } }), stripeDice())
+    expect(fila).toMatchObject({ state: 'active', mrr: 1158.84 })
+    expect(resumen.mrr.total).toBe(1158.84)
+  })
+
+  it('plan regalado (activo, sin suscripción de Stripe): sigue activo y suma $0', async () => {
+    const retrieve = stripeDice()
+    const { fila, resumen } = await leer(plan({ stripeSubscriptionId: null }), retrieve)
+    expect(fila).toMatchObject({ state: 'active', mrr: 0 })
+    expect(fila.ilegible).toBeUndefined()
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, counts: { active: 1 } })
+    expect(retrieve).not.toHaveBeenCalled()
+  })
+
+  it('en prueba en Stripe: $0 aunque su suscripción ya tenga precio, con o sin el fin de la prueba en la base', async () => {
+    const { fila, resumen } = await leer(plan({ endDate: future }), stripeDice({ status: 'trialing' }))
+    expect(fila).toMatchObject({ state: 'trial', mrr: 0 })
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, counts: { trial: 1 } })
+    expect((await leer(plan(), stripeDice({ status: 'trialing' }))).fila.mrr).toBe(0)
+  })
+
+  it('una suscripción viva de $0 en Stripe vale $0', async () => {
+    expect((await leer(plan(), stripeDice({}, 0))).fila).toMatchObject({ state: 'active', mrr: 0 })
+  })
+
+  it('activa en la base pero terminada en Stripe: ya no cobra, $0', async () => {
+    expect((await leer(plan(), stripeDice({ status: 'canceled' }))).fila.mrr).toBe(0)
+  })
+
+  it('Stripe no contestó: la fila sale ilegible y el resumen la cuenta aparte; ni $0 callado ni precio de lista', async () => {
+    const { fila, resumen } = await leer(plan(), jest.fn().mockRejectedValue(new Error('timeout')))
+    expect(fila).toMatchObject({ mrr: 0, ilegible: true })
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, ilegibles: 1, counts: { active: 0, total: 0 } })
+  })
+
+  it('Stripe no contestó, pero su prueba o su suspensión ya dicen $0: la fila se lee como siempre', async () => {
+    const caido = jest.fn().mockRejectedValue(new Error('timeout'))
+    for (const [over, state] of [
+      [{ endDate: future }, 'trial'],
+      [{ suspendedAt: new Date() }, 'suspended'],
+    ] as const) {
+      const { fila } = await leer(plan(over), caido)
+      expect(fila).toMatchObject({ state, mrr: 0 })
+      expect(fila.ilegible).toBeUndefined()
+    }
+  })
+
+  describe('Stripe contesta «demasiadas peticiones» (429)', () => {
+    const limite = Object.assign(new Error('Request rate limit exceeded'), { statusCode: 429 })
+    let espera: jest.SpyInstance
+    // Sin esperas reales: cada pausa del reintento termina al momento.
+    beforeEach(() => {
+      espera = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void) => (fn(), 0)) as never)
+    })
+    afterEach(() => espera.mockRestore())
+
+    it('y luego contesta: la fila se lee y suma', async () => {
+      const { fila, resumen } = await leer(plan(), stripeDice().mockRejectedValueOnce(limite).mockRejectedValueOnce(limite))
+      expect(fila).toMatchObject({ state: 'active', mrr: 1158.84 })
+      expect(fila.ilegible).toBeUndefined()
+      expect(resumen).toMatchObject({ mrr: { total: 1158.84 }, counts: { active: 1 } })
+      expect(resumen.ilegibles).toBeUndefined()
+    })
+
+    it('siempre: «No se pudo leer», sin sumar, tras pocos intentos', async () => {
+      const retrieve = jest.fn().mockRejectedValue(limite)
+      const { fila, resumen } = await leer(plan(), retrieve)
+      expect(fila).toMatchObject({ mrr: 0, ilegible: true })
+      expect(resumen).toMatchObject({ mrr: { total: 0 }, ilegibles: 1 })
+      expect(retrieve).toHaveBeenCalledTimes(2 * 4) // la lista y el resumen: un intento y tres reintentos cada uno
+    })
+
+    it('un corte de conexión no se reintenta: una sola llamada por lectura', async () => {
+      const retrieve = jest
+        .fn()
+        .mockRejectedValue(Object.assign(new Error('timeout'), { type: 'StripeConnectionError', code: 'ETIMEDOUT' }))
+      const { fila } = await leer(plan(), retrieve)
+      expect(fila).toMatchObject({ mrr: 0, ilegible: true })
+      expect(retrieve).toHaveBeenCalledTimes(2) // la lista y el resumen
+    })
+  })
+
+  // Ronda 1: en pausa o con cupón, Stripe la sigue diciendo `active` con su precio de lista.
+  const FIN = Math.floor(Date.now() / 1000) + 20 * 86400
+  const conFin = (over: object = {}, precio: object = {}) =>
+    stripeDice({
+      items: {
+        data: [
+          {
+            current_period_end: FIN,
+            price: { product: 'prod_pro', unit_amount: 115884, recurring: { interval: 'month', interval_count: 1 }, ...precio },
+          },
+        ],
+      },
+      ...over,
+    })
+
+  it.each([
+    ['sin fecha para reanudarse', { behavior: 'void' }],
+    ['hasta después del fin del periodo', { behavior: 'void', resumes_at: FIN + 86400 }],
+  ])('cobro en pausa %s: $0 y sin una renovación que no se cobrará', async (_n, pause_collection) => {
+    const { fila, resumen } = await leer(plan(), conFin({ pause_collection }))
+    expect(fila).toMatchObject({ state: 'active', mrr: 0, currentPeriodEnd: null })
+    expect(fila.ilegible).toBeUndefined()
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, counts: { active: 1 } })
+  })
+
+  it('pausa que se reanuda antes del fin del periodo: sí se cobrará, suma', async () => {
+    const { fila } = await leer(plan(), conFin({ pause_collection: { behavior: 'void', resumes_at: FIN - 86400 } }))
+    expect(fila).toMatchObject({ state: 'active', mrr: 1158.84, currentPeriodEnd: new Date(FIN * 1000).toISOString() })
+  })
+
+  it('baja guardada sólo como `cancel_at`: antes o en el fin del periodo es «Por cancelar» y $0; después, todavía cobra', async () => {
+    for (const cancel_at of [FIN - 86400, FIN]) {
+      expect((await leer(plan(), conFin({ cancel_at }))).fila).toMatchObject({ state: 'canceling', mrr: 0 })
+    }
+    expect((await leer(plan(), conFin({ cancel_at: FIN + 86400 }))).fila).toMatchObject({ state: 'active', mrr: 1158.84 })
+  })
+
+  const cupon = (c: object) => ({ discounts: [{ source: { coupon: { duration: 'forever', ...c } } }] })
+  const anual = { unit_amount: 1158840, recurring: { interval: 'year', interval_count: 1 } }
+  it.each([
+    ['fijo', { amount_off: 23200, currency: 'mxn' }, {}, 926.84],
+    ['de porcentaje', { percent_off: 30 }, {}, 811.19],
+    ['del 100 %', { percent_off: 100 }, {}, 0],
+    ['fijo en un anual: se resta antes de dividir entre 12', { amount_off: 120000, currency: 'mxn' }, anual, 865.7],
+    ['limitado a este plan', { percent_off: 30, applies_to: { products: ['prod_pro'] } }, {}, 811.19],
+    ['limitado a otro plan: no descuenta nada', { percent_off: 30, applies_to: { products: ['prod_otro'] } }, {}, 1158.84],
+  ])('cupón %s: suma lo que paga', async (_n, c, precio, esperado) => {
+    const retrieve = conFin(cupon(c), precio)
+    const { fila, resumen } = await leer(plan(), retrieve)
+    expect(fila).toMatchObject({ state: 'active', mrr: esperado })
+    expect(fila.ilegible).toBeUndefined()
+    expect(resumen.mrr.total).toBe(esperado)
+  })
+
+  // Ronda 2: un cupón de N meses sólo cuenta si toca un cobro, el del periodo de hoy o el siguiente. En días: el inicio y el fin del
+  // periodo, y el inicio y el fin del cupón (`null`: no trae la fecha).
+  it.each([
+    ['anual, 3 meses aceptados a la mitad: vence sin tocar un cobro', 'repeating', [-180, 185], [-1, 89], 965.7],
+    ['anual, vence justo al renovar: tampoco lo toca', 'repeating', [-275, 90], [-1, 90], 965.7],
+    ['anual, 3 meses aceptados a menos de 3 de renovar', 'repeating', [-300, 65], [-1, 89], 675.99],
+    ['anual comprado con el cupón, ya vencido', 'repeating', [-180, 185], [-180, -90], 675.99],
+    ['anual comprado con el cupón, puesto unas horas después', 'repeating', [-180, 185], [-179.5, -90], 675.99],
+    ['mensual en su último mes con cupón', 'repeating', [-10, 20], [-75, 15], 811.19],
+    ['anual, «una vez» puesto a medio periodo: espera al siguiente cobro', 'once', [-180, 185], [-1, null], 675.99],
+    ['anual, sin la fecha en que empezó: como «Tu plan»', 'repeating', [-180, 185], [null, 89], 675.99],
+  ] as const)('cupón del 30 %% · %s', async (_n, duration, periodo, cuando, esperado) => {
+    const hoy = Math.floor(Date.now() / 1000)
+    const dia = (n: number | null) => (n === null ? null : hoy + n * 86400)
+    const precio = periodo[1] - periodo[0] > 31 ? anual : { unit_amount: 115884, recurring: { interval: 'month', interval_count: 1 } }
+    const { fila } = await leer(
+      plan(),
+      stripeDice({
+        items: {
+          data: [{ current_period_start: dia(periodo[0]), current_period_end: dia(periodo[1]), price: { product: 'prod_pro', ...precio } }],
+        },
+        discounts: [{ source: { coupon: { percent_off: 30, duration } }, start: dia(cuando[0]), end: dia(cuando[1]) }],
+      }),
+    )
+    expect(fila).toMatchObject({ state: 'active', mrr: esperado })
+  })
+
+  it('el cupón viene en la misma lectura, de 5 s y sin reintentos', async () => {
+    const retrieve = conFin()
+    await leer(plan(), retrieve)
+    expect(retrieve).toHaveBeenCalledWith(
+      'sub_1',
+      { expand: ['discounts.source.coupon.applies_to'] },
+      { timeout: 5_000, maxNetworkRetries: 0 },
+    )
+    expect(retrieve).toHaveBeenCalledTimes(2) // la lista y el resumen, una cada uno
+  })
+
+  it.each([
+    ['dos a la vez', { discounts: [...cupon({ percent_off: 10 }).discounts, ...cupon({ percent_off: 20 }).discounts] }],
+    ['en otra moneda', cupon({ amount_off: 500, currency: 'usd' })],
+    ['sin su detalle', { discounts: ['di_1'] }],
+  ])('un descuento que no se entiende (%s): ilegible, nunca un número inventado', async (_n, over) => {
+    const { fila, resumen } = await leer(plan(), conFin(over))
+    expect(fila).toMatchObject({ mrr: 0, ilegible: true })
+    expect(resumen).toMatchObject({ mrr: { total: 0 }, ilegibles: 1 })
+    // En pausa ya se sabe que no se cobra: $0 legible.
+    const enPausa = (await leer(plan(), conFin({ ...over, pause_collection: { behavior: 'void' } }))).fila
+    expect(enPausa).toMatchObject({ mrr: 0 })
+    expect(enPausa.ilegible).toBeUndefined()
+  })
+
+  it('Stripe afirma que esa suscripción no existe: eso sí es una respuesta, $0 y legible', async () => {
+    const { fila } = await leer(plan(), jest.fn().mockRejectedValue({ code: 'resource_missing', statusCode: 404 }))
+    expect(fila).toMatchObject({ state: 'active', mrr: 0 })
+    expect(fila.ilegible).toBeUndefined()
   })
 })
 
@@ -694,6 +910,25 @@ describe('P2 (planes libres): Suscripciones reconoce el plan nuevo que manda', (
     expect(de('anual').mrr).toBe(482.37)
     expect(retrieve).not.toHaveBeenCalled()
   })
+
+  it.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'])(
+    'sucursal %s: su cobro está en pausa, $0; una que opera sin fecha todavía sí suma',
+    async status => {
+      prismaMock.venue.findMany.mockResolvedValue([
+        { ...conMarca('suspendida'), status },
+        { ...conMarca('sinPeriodo'), status: 'ACTIVE' },
+      ])
+      // Paga y su periodo aún no se entrega: tampoco trae fecha (`seCobraEl`), pero se le cobra.
+      const sinFecha = { manda: basico('SUSCRIPCION', 'HIBRIDO'), obligacion: { ...cobro(), seCobraEl: null } }
+      estados({ suspendida: sinFecha, sinPeriodo: sinFecha })
+      const { items } = await getSubscriptionsForSuperadmin({ page: 1, pageSize: 25 })
+      expect(items.map(i => [i.venueId, i.mrr])).toEqual([
+        ['sinPeriodo', 578.84],
+        ['suspendida', 0],
+      ])
+      expect(prismaMock.venue.findMany.mock.calls[0][0]).toMatchObject({ select: { status: true } })
+    },
+  )
 
   it('Codex r1 #1: lo que usa no es lo que se cobra (cancelado con días pagados, cortesía encima, renovación rechazada)', async () => {
     prismaMock.venue.findMany.mockResolvedValue([conMarca('cancelado'), conMarca('cortesia'), conMarca('rechazado')])

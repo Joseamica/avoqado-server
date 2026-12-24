@@ -2082,8 +2082,11 @@ export type ResumenDeLaSuscripcionDelPlan = Awaited<ReturnType<typeof retrievePl
  * llama omite el campo, nunca inventa una modalidad. Planes editables (B2, Task 6): de la MISMA lectura salen la modalidad y, con
  * una prueba sin tarjeta, qué tarjeta cobraría (antes era `modalidadDeLaSuscripcion`, que leía sólo la modalidad).
  */
-export async function suscripcionConTopeCorto(subscriptionId: string): Promise<Stripe.Subscription> {
-  return stripe.subscriptions.retrieve(subscriptionId, {}, { timeout: 5_000, maxNetworkRetries: 0 })
+export async function suscripcionConTopeCorto(
+  subscriptionId: string,
+  params: Stripe.SubscriptionRetrieveParams = {},
+): Promise<Stripe.Subscription> {
+  return stripe.subscriptions.retrieve(subscriptionId, params, { timeout: 5_000, maxNetworkRetries: 0 })
 }
 
 /** El id del producto de un precio de Stripe, venga como id o expandido. */

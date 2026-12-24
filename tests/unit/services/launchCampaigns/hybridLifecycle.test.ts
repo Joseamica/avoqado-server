@@ -575,7 +575,11 @@ describe('bounded intent recovery', () => {
     })
   })
 
-  it('claims only a bounded due batch and schedules the next observation without clearing unknown intents', async () => {
+  // Un corte de Stripe trae `code` indefinido (StripeConnectionError): antes guardaba el texto «undefined».
+  it.each([
+    ['sin la propiedad code', new Error('Provider unavailable')],
+    ['con code indefinido', Object.assign(new Error('Provider unavailable'), { code: undefined })],
+  ])('claims only a bounded due batch and schedules the next observation without clearing unknown intents (%s)', async (_, falla) => {
     prismaMock.hybridPurchase.findMany.mockResolvedValue([
       { id: 'purchase', venueId: 'venue', status: 'PAYMENT_PENDING', nextAttemptAt: new Date(0), attemptCount: 1 },
     ])
@@ -586,7 +590,7 @@ describe('bounded intent recovery', () => {
       stripeSubscriptionId: 'sub',
       initialInvoiceId: 'in',
     })
-    deliver.mockRejectedValue(new Error('Provider unavailable'))
+    deliver.mockRejectedValue(falla)
     await reconcileHybridBatch()
     expect(prismaMock.hybridPurchase.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: 10, orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }] }),
@@ -597,6 +601,26 @@ describe('bounded intent recovery', () => {
       }),
     )
     expect(prismaMock.hybridRedemption.updateMany).not.toHaveBeenCalled()
+  })
+
+  // La devolución o disputa sigue abierta aunque una vuelta truene: es lo que ven la dueña y el bot.
+  it.each(['HYBRID_PAYMENT_REVERSED', 'HYBRID_TRANSFER_REVERSED'])('una vuelta que truena conserva %s', async lastIssue => {
+    prismaMock.hybridPurchase.findMany.mockResolvedValue([
+      { id: 'purchase', venueId: 'venue', status: 'PAYMENT_PENDING', nextAttemptAt: new Date(0), attemptCount: 1 },
+    ])
+    prismaMock.hybridPurchase.updateMany.mockResolvedValue({ count: 1 })
+    prismaMock.hybridPurchase.findUnique.mockResolvedValue({
+      ...purchase,
+      status: 'PAYMENT_PENDING',
+      stripeSubscriptionId: 'sub',
+      initialInvoiceId: 'in',
+      lastIssue,
+    })
+    deliver.mockRejectedValue(new Error('Stripe no contesta'))
+    await reconcileHybridBatch()
+    expect(prismaMock.hybridPurchase.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ lastIssue, nextAttemptAt: expect.any(Date) }) }),
+    )
   })
 })
 
@@ -798,7 +822,8 @@ it('🔴 (ola r13, B) sin la marca, el reintento fallido de una compra ENTREGADA
   prismaMock.venue.findFirst.mockResolvedValue(null)
   lote()
   await reconcileHybridBatch()
-  expect(prismaMock.hybridPurchase.findUnique).toHaveBeenCalledTimes(1) // la de develop (conciliar la compra)
+  // La de develop (conciliar la compra) y la relectura de su `lastIssue` al fallar (no pisar una devolución o disputa).
+  expect(prismaMock.hybridPurchase.findUnique).toHaveBeenCalledTimes(2)
   expect(prismaMock.hybridContract.findFirst).not.toHaveBeenCalled()
 
   prismaMock.venue.findFirst.mockResolvedValue({ id: 'venue_con_marca' })
