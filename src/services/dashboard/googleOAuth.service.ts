@@ -138,6 +138,7 @@ const STAFF_LOGIN_INCLUDE = {
           slug: true,
           logo: true,
           status: true, // Single source of truth for venue state
+          onboardingCompletedAt: true, // Sólo la trae la sucursal de su propia alta (`invitacionesPendientes`)
           organizationId: true, // For deriving orgId in token generation
         },
       },

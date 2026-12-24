@@ -244,6 +244,7 @@ export async function loginStaff(loginData: LoginDto, origin?: AccessOrigin) {
               currency: true, // Locale-aware money formatting on the dashboard
               status: true, // Single source of truth for venue state
               kycStatus: true, // Include KYC status for frontend
+              onboardingCompletedAt: true, // Sólo la trae la sucursal de su propia alta (`invitacionesPendientes`)
               organizationId: true, // For deriving orgId in token generation
               // El login era PEOR que auth/status: omitía settings por completo, así que hasta
               // el primer refresco el sidebar no sabía ni de turnos ni de asistencia (Codex, hallazgo 1).

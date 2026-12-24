@@ -14,10 +14,14 @@ const invitacion = {
   expiresAt: new Date('2999-01-01T00:00:00.000Z'),
 }
 
-const persona = (altaTerminada: boolean, ...venues: [StaffRole, VenueStatus][]) => ({
+const persona = (altaTerminada: boolean, ...venues: [StaffRole, VenueStatus, string?, boolean?][]) => ({
   email: 'Ana@Test.com',
-  organizations: [{ organization: { onboardingCompletedAt: altaTerminada ? new Date() : null } }],
-  venues: venues.map(([role, status]) => ({ role, venue: { status } })),
+  organizations: [{ organizationId: 'suya', organization: { onboardingCompletedAt: altaTerminada ? new Date() : null } }],
+  venues: venues.map(([role, status, organizationId = 'suya', delEquipo]) => ({
+    role,
+    // La sucursal que crea el alta propia trae la fecha; la que le creó el equipo de Avoqado, no (hz:99e19f75:D9).
+    venue: { status, organizationId, onboardingCompletedAt: delEquipo ? null : new Date() },
+  })),
 })
 
 const { OWNER, ADMIN, WAITER, SUPERADMIN } = StaffRole
@@ -54,6 +58,8 @@ describe('invitacionesDeQuienNoTieneNegocio', () => {
     ['mesera de una abierta', persona(true, [WAITER, ACTIVE])],
     ['mesera de una que apenas se está dando de alta', persona(false, [WAITER, ONBOARDING])],
     ['dueña con su alta terminada y la sucursal todavía en ONBOARDING', persona(true, [OWNER, ONBOARDING])],
+    ['alta a medias y dueña de otra organización, sin activar todavía', persona(false, [OWNER, ONBOARDING], [OWNER, ONBOARDING, 'otra'])],
+    ['alta a medias, con la sucursal que le creó el equipo', persona(false, [OWNER, ONBOARDING, 'suya', true])],
     ['dueña de una suspendida, que sí la puede abrir', persona(true, [OWNER, SUSPENDED])],
     ['administradora de una suspendida por Avoqado', persona(true, [ADMIN, ADMIN_SUSPENDED])],
     ['provisional y además una abierta', persona(false, [OWNER, ONBOARDING], [WAITER, ACTIVE])],
