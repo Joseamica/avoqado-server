@@ -66,6 +66,7 @@ import { buildVenueContact, getSettings, type VenueContact } from './settings.se
 import { quoteCart, toPublicQuote, type CartItemInput, type PricedLine, type PricedPackLine, type QuoteResult } from './quote.service'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
+import { NOTA_CON_PAQUETE } from '@/services/credits/paqueteDelPedido'
 import { traePaquete, versionDelPaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
@@ -628,35 +629,54 @@ export async function crearCuentaDelPedidoEnTx(tx: TxConReintento, i: CuentaDelP
       ...(i.paymentMode === OnlineOrderPaymentMode.CARD_ONLINE ? { payLater: false } : {}),
       items: {
         create: [
-          ...quote.lines.map((line, idx) => ({
-            productId: line.productId,
-            productName: line.productName,
-            productSku: line.productSku,
-            // R3: la foto de la categoría, como TPV y móvil (los reportes la leen del renglón).
-            categoryName: line.categoryName,
-            quantity: line.quantity,
-            unitPrice: line.unitPrice,
-            discountAmount: zero,
-            taxAmount: zero,
-            total: line.lineTotal,
-            notes: line.note,
-            originSystem: OriginSystem.AVOQADO,
-            externalId: `${i.externalId}-${line.lineIndex ?? idx}`,
-            sequence: line.lineIndex ?? idx,
-            modifiers: line.modifiers.length
-              ? {
-                  create: line.modifiers.map(m => ({
-                    modifierId: m.modifierId,
-                    name: m.name,
-                    // 🔴 F2 (founder, 15-oct): como la terminal y el POS móvil. `price` = precio POR UNIDAD del extra y
-                    // `quantity` = cuántos por unidad del platillo. La factura reconstruye Σ(price × quantity) × cantidad
-                    // (`examinarRenglon`); con el precio ya multiplicado el renglón no cuadraría.
-                    quantity: m.quantity,
-                    price: m.unitPrice,
-                  })),
-                }
-              : undefined,
-          })),
+          ...quote.lines.flatMap((line, idx) => {
+            const lugar = line.lineIndex ?? idx
+            // hz:a5bfc2b4:D1: lo que pagó su paquete va en su propio renglón, en $0 más sus extras y con el mismo lugar del carrito; lo
+            // demás, a su precio. Sin paquete, un solo renglón, el de siempre.
+            const cubiertas = line.conPaquete ?? 0
+            const extrasCubiertos = line.modifiers.reduce((s, m) => s.plus(m.unitPrice.mul(m.quantity)), zero).mul(cubiertas)
+            const partes = [
+              {
+                quantity: cubiertas,
+                unitPrice: zero,
+                total: extrasCubiertos,
+                notes: [NOTA_CON_PAQUETE, line.note].filter(Boolean).join(' · '),
+                externalId: `${i.externalId}-${lugar}p`,
+              },
+              {
+                quantity: line.quantity - cubiertas,
+                unitPrice: line.unitPrice,
+                total: line.lineTotal.minus(extrasCubiertos),
+                notes: line.note,
+                externalId: `${i.externalId}-${lugar}`,
+              },
+            ].filter(parte => parte.quantity > 0)
+            return partes.map(parte => ({
+              ...parte,
+              productId: line.productId,
+              productName: line.productName,
+              productSku: line.productSku,
+              // R3: la foto de la categoría, como TPV y móvil (los reportes la leen del renglón).
+              categoryName: line.categoryName,
+              discountAmount: zero,
+              taxAmount: zero,
+              originSystem: OriginSystem.AVOQADO,
+              sequence: lugar,
+              modifiers: line.modifiers.length
+                ? {
+                    create: line.modifiers.map(m => ({
+                      modifierId: m.modifierId,
+                      name: m.name,
+                      // 🔴 F2 (founder, 15-oct): como la terminal y el POS móvil. `price` = precio POR UNIDAD del extra y
+                      // `quantity` = cuántos por unidad del platillo. La factura reconstruye Σ(price × quantity) × cantidad
+                      // (`examinarRenglon`); con el precio ya multiplicado el renglón no cuadraría.
+                      quantity: m.quantity,
+                      price: m.unitPrice,
+                    })),
+                  }
+                : undefined,
+            }))
+          }),
           // El paquete: su precio sin descuento ni IVA aparte (va incluido), el IVA de su foto (el mismo en todos sus productos) y la
           // titular en su propia fila, nunca en la foto (la foto la leen todos los lectores de renglones).
           ...packs.map(p => ({

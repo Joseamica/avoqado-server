@@ -34,6 +34,10 @@ export interface CartItemInput {
   quantity: number
   modifiers?: CartModifierInput[]
   note?: string | null
+  /** hz:a5bfc2b4:D1: pidió pagar este renglón aunque su paquete lo cubra. */
+  aparte?: boolean
+  /** hz:a5bfc2b4:D1, sólo al pedir: cuántas unidades vio pagadas con su paquete. Al cotizar no se lee: lo decide el SERVIDOR. */
+  conPaquete?: number
 }
 export interface PricedModifier {
   modifierId: string
@@ -55,6 +59,8 @@ export interface PricedLine {
   lineTotal: Prisma.Decimal
   /** Índice (desde 0) del renglón del carrito de entrada. Opcional: las cotizaciones guardadas antes no lo traen. */
   lineIndex?: number
+  /** hz:a5bfc2b4:D1: cuántas unidades paga su paquete; `lineTotal` ya no trae su precio base, sólo sus extras. */
+  conPaquete?: number
 }
 /** Paquete en el folio (hz:433063d4:D18): el renglón cotizado de un paquete, con la foto con que se vendería (sin titular). */
 export interface PricedPackLine {
@@ -326,6 +332,36 @@ export async function quoteCart(
   }
 }
 
+/**
+ * hz:a5bfc2b4:D1 · lo que un paquete ya pagó: a cada renglón (por su lugar en el carrito) se le quita el precio base de las unidades
+ * cubiertas; los extras se cobran completos. `unitPrice` se queda en el de lista. No toca `issues`: el mínimo se mide con precio de lista.
+ */
+export function cubrir<Q extends Pick<QuoteResult, 'lines' | 'packs' | 'subtotal' | 'total'>>(q: Q, porRenglon: Map<number, number>): Q {
+  let yaPagado = ZERO
+  const lines = q.lines.map((l, idx) => {
+    const conPaquete = Math.min(porRenglon.get(l.lineIndex ?? idx) ?? 0, l.quantity)
+    if (conPaquete <= 0) return l
+    const base = l.unitPrice.mul(conPaquete)
+    yaPagado = yaPagado.plus(base)
+    return { ...l, conPaquete, lineTotal: l.lineTotal.minus(base) }
+  })
+  const { subtotalSinPaquetes } = q as Partial<QuoteResult>
+  return {
+    ...q,
+    lines,
+    subtotal: q.subtotal.minus(yaPagado),
+    total: q.total.minus(yaPagado),
+    ...(subtotalSinPaquetes && { subtotalSinPaquetes: subtotalSinPaquetes.minus(yaPagado) }),
+  }
+}
+
+/** Lo que ella trae en `items[].conPaquete`, por el lugar de su renglón (sin ceros). */
+export const loQueVio = (items: CartItemInput[]): Map<number, number> =>
+  new Map(items.flatMap((i, lineIndex): [number, number][] => (i.conPaquete ? [[lineIndex, i.conPaquete]] : [])))
+
+/** De un renglón: lo que paga su paquete y lo que le queda tras TODO el carrito; o, si va `aparte`, cuántas unidades podría pagar. */
+export type CreditosDelRenglon = { conPaquete: { unidades: number; quedan: number } } | { podrias: number }
+
 export interface PublicQuote {
   ok: boolean
   lines: Array<{
@@ -338,6 +374,9 @@ export interface PublicQuote {
     lineTotal: number
     /** Lugar (desde 0) del renglón en el carrito que se mandó. Opcional. */
     lineIndex?: number
+    /** hz:a5bfc2b4:D1, `CreditosDelRenglon`: sólo si la tienda pidió `usarPaquetes` y a la clienta le sirve alguno. */
+    conPaquete?: { unidades: number; quedan: number }
+    podrias?: number
   }>
   /** Paquete en el folio (hz:433063d4:D18), opcional: sólo si el carrito trae paquetes. Sin la foto. */
   packs?: Array<{
@@ -393,7 +432,7 @@ export function toPublicQuote(q: QuoteResult | QuoteConBeneficios): PublicQuote 
   }
 }
 
-function toPublicQuoteBase(q: QuoteResult, total: Prisma.Decimal): PublicQuote {
+function toPublicQuoteBase(q: QuoteConBeneficios, total: Prisma.Decimal): PublicQuote {
   return {
     ok: q.ok,
     lines: q.lines.map(l => ({
@@ -404,7 +443,7 @@ function toPublicQuoteBase(q: QuoteResult, total: Prisma.Decimal): PublicQuote {
       modifiers: l.modifiers.map(m => ({ modifierId: m.modifierId, name: m.name, quantity: m.quantity, price: n(m.unitPrice) })),
       note: l.note,
       lineTotal: n(l.lineTotal),
-      ...(l.lineIndex !== undefined ? { lineIndex: l.lineIndex } : {}),
+      ...(l.lineIndex !== undefined ? { lineIndex: l.lineIndex, ...q.creditos?.get(l.lineIndex) } : {}),
     })),
     // Un carrito sin paquetes contesta igual que antes (sin el campo).
     ...(q.packs?.length
