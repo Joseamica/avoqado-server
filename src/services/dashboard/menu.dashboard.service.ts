@@ -29,7 +29,7 @@ import AppError, { NotFoundError, BadRequestError, ConflictError } from '../../e
 import { fitsRecipeCostColumnV1 } from './recipe-cost-calculator'
 import { withDeadlockRetry } from '../../utils/serializableRetry'
 import { generateSlug } from '../../utils/slugify'
-import { quantityInUnit } from '../../utils/unitConversion'
+import { areUnitsCompatible, quantityInUnit } from '../../utils/unitConversion'
 import { MENSAJE_PADRE_FUERA_DEL_NEGOCIO, padreEsDelNegocio } from '../menus/padreDeCategoria'
 import { toMinutes } from '../mobile/menu.mobile.service'
 import { ONLINE_PRODUCT_WHERE } from '../online-ordering/menu.service'
@@ -66,6 +66,7 @@ import {
 } from '../product-variants/groupWriterTx'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { nombreDelPlanParaTexto } from '@/mcp/planGate'
+import { getUnitAbbreviation } from '../labels/labelPdfRenderer'
 import { clearPublicMenuCache } from '@/services/online-ordering/menu.service'
 import { bloquearParaCambiarIva } from '../fiscal/exclusionContable'
 import { ETIQUETA_DE_IVA, TRATAMIENTOS_OFRECIDOS_V1 } from '../fiscal/ivaTratamiento'
@@ -1716,7 +1717,7 @@ export async function deleteModifierGroup(venueId: string, modifierGroupId: stri
 async function findVenueRawMaterialForModifier(venueId: string, rawMaterialId: string) {
   const rawMaterial = await prisma.rawMaterial.findFirst({
     where: { id: rawMaterialId, venueId },
-    select: { id: true, unit: true, avgCostPerUnit: true },
+    select: { id: true, name: true, unit: true, avgCostPerUnit: true },
   })
   if (!rawMaterial) {
     throw new NotFoundError('No se encontró este insumo: pudo borrarse o archivarse. Actualiza la pantalla.')
@@ -1899,6 +1900,23 @@ function modifierCost(
 }
 
 /**
+ * hz:e8c8a280:D4: un extra en mililitros de un insumo que se guarda en kilos se guardaba callado, y al vender ese insumo no bajaba nunca.
+ * Sin unidad propia (`null`) la cantidad va en la del insumo.
+ */
+function assertUnidadDelExtraSeConvierte(
+  nombreDelExtra: string,
+  unit: Unit | null | undefined,
+  rawMaterial: { name: string; unit: Unit },
+): void {
+  if (!unit || areUnitsCompatible(unit, rawMaterial.unit)) return
+  const unidad = getUnitAbbreviation(rawMaterial.unit)
+  throw new BadRequestError(
+    `El insumo «${rawMaterial.name}» se guarda en ${unidad} y la unidad del extra «${nombreDelExtra}» es de otro tipo: al venderlo no bajaría del inventario. Elige una unidad que se convierta a ${unidad}.`,
+    'MODIFIER_UNIT_INCOMPATIBLE',
+  )
+}
+
+/**
  * `Modifier.cost` es Decimal(10,4): una cantidad que sí cabe por un insumo caro (o un platillo ligado de $1,000,000) no cabía y la base
  * contestaba un 500 (hz:090f52b0:D2). Se revisa lo que de verdad se va a GUARDAR, justo antes de escribir (Codex D2 r2 #4).
  */
@@ -1920,6 +1938,7 @@ export async function createModifier(venueId: string, modifierGroupId: string, d
 
   if (data.rawMaterialId && data.linkedProductId) throw linkAndRawMaterialError()
   const rawMaterial = data.rawMaterialId ? await findVenueRawMaterialForModifier(venueId, data.rawMaterialId) : null
+  if (rawMaterial) assertUnidadDelExtraSeConvierte(data.name, data.unit, rawMaterial)
   const linkedProduct = data.linkedProductId ? await findLinkableProductForModifier(venueId, data.linkedProductId) : null
   assertCostoDelExtraCabe(rawMaterial ? modifierCost(rawMaterial, data.quantityPerUnit, data.unit) : linkedProduct?.cost)
 
@@ -2024,7 +2043,7 @@ export async function updateModifier(
 
   // ✅ WORLD-CLASS: Inventory configuration for modifiers (Toast/Square pattern)
   let needsCostRecalculation = false
-  let rawMaterialForCost: { avgCostPerUnit: Prisma.Decimal; unit: Unit } | null = null
+  let rawMaterialForCost: { name: string; avgCostPerUnit: Prisma.Decimal; unit: Unit } | null = null
 
   if (data.rawMaterialId !== undefined) {
     // Validate raw material exists in the venue if provided
@@ -2056,7 +2075,7 @@ export async function updateModifier(
     if (!rawMaterialForCost && effectiveRawMaterialId) {
       rawMaterialForCost = await prisma.rawMaterial.findUnique({
         where: { id: effectiveRawMaterialId },
-        select: { avgCostPerUnit: true, unit: true },
+        select: { name: true, avgCostPerUnit: true, unit: true },
       })
     }
 
@@ -2064,6 +2083,11 @@ export async function updateModifier(
     // null = la cantidad se borró en esta misma petición: NO cae a la guardada.
     const effectiveQuantity = data.quantityPerUnit === undefined ? existing.quantityPerUnit : data.quantityPerUnit
     const effectiveUnit = data.unit === undefined ? existing.unit : data.unit
+    // Sólo si esta petición cambia la unidad o el insumo: el panel y la tablet reenvían todo, y a un extra viejo mal ligado se le tiene que
+    // poder cambiar el nombre o el precio.
+    if (rawMaterialForCost && (effectiveUnit !== existing.unit || effectiveRawMaterialId !== existing.rawMaterialId)) {
+      assertUnidadDelExtraSeConvierte(data.name ?? existing.name, effectiveUnit, rawMaterialForCost)
+    }
     // Con insumo, el costo es el que sale hoy, también si es ninguno: dejar el viejo sería el de otra cantidad u otra unidad.
     if (rawMaterialForCost) updateData.cost = modifierCost(rawMaterialForCost, effectiveQuantity, effectiveUnit)
   }
