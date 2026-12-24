@@ -307,6 +307,7 @@ describe('E3 · la primera factura de un plan v2 cambia el plan en la misma tran
   it('regresión: la primera factura de una compra clásica no toca nada del plan v2 y conserva la elección de la compra', async () => {
     const clasica = compra({ status: 'PAID', planId: null })
     arrange(clasica, 'in_first')
+    prismaMock.cobroAlVencer.updateManyAndReturn.mockResolvedValue([])
     retrieveSub.mockResolvedValue(sub('active'))
     await reconcileHybridInvoice('venue', 'purchase', 'in_first')
     expect(antes).not.toHaveBeenCalled()

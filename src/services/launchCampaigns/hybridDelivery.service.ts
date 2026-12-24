@@ -721,10 +721,20 @@ async function reconcileInvoice(
       if (!hasBasicPlan && !quote.lines.some(line => line.planTier || line.planId)) {
         // hz:e5b93316:D6: el cobro de su plan no se hizo y ya compró funciones aparte. Ese cobro se cierra: ni «Pagar ahora» ni «No pudimos
         // cobrar»; en sus 3 días ve lo mismo que a quien no le rechazaron nada, y si quiere su plan lo paga con «Pagar con tarjeta».
-        await tx.cobroAlVencer.updateMany({
+        const cerrados = await tx.cobroAlVencer.updateManyAndReturn({
           where: { venueId, estado: { in: ['FALLO', 'REVISAR'] } },
           data: { estado: 'REEMPLAZADO', revision: { increment: 1 } },
+          select: { id: true, importeCents: true, stripePaymentMethodId: true },
         })
+        for (const { id, ...cobro } of cerrados)
+          await writeLegacyActivityAuditTx(tx, {
+            staffId: purchase.quotedById,
+            venueId,
+            action: 'COBRO_AL_VENCER_REEMPLAZADO',
+            entity: 'CobroAlVencer',
+            entityId: id,
+            data: { purchaseId, ...cobro },
+          })
         await anotarPasoAGratis(tx, {
           venueId,
           purchaseId,

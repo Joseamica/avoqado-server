@@ -49,6 +49,8 @@ import {
 
 jest.mock('stripe', () => jest.fn(() => jest.requireActual('./conjunta.stripe').stripe))
 jest.mock('@/services/billing/planesLibresListos', () => ({ PLANES_LIBRES_LISTOS: true }))
+/** Resend caído: el correo se queda esperando su reintento. */
+let mockSinCorreo = false
 const mockCorreos: { venueName: string; subject: string; lineas: string[]; botones: { label: string; url: string }[] }[] = []
 jest.mock('@/services/email.service', () => ({
   __esModule: true,
@@ -59,6 +61,7 @@ jest.mock('@/services/email.service', () => ({
         p === 'then'
           ? undefined
           : async (_para: string, datos: (typeof mockCorreos)[number]) => {
+              if (mockSinCorreo) return false
               if (p === 'sendAvisoDelPlanEmail') mockCorreos.push(datos)
               return true
             },
@@ -68,6 +71,8 @@ jest.mock('@/services/email.service', () => ({
 jest.setTimeout(120_000)
 
 const HORA = 60 * MINUTO
+/** El último mediodía de Ciudad de México: ahí «terminó hace una hora» siempre es hoy (después de medianoche sería ayer y no habría correo). */
+const mediodia = () => Math.floor((Date.now() - 18 * HORA) / DIA) * DIA + 18 * HORA
 const MENSUAL = { planId: 'BASICO_2', intervalo: 'MONTHLY' as const }
 /** Una del Básico y una que no trae. */
 const DEL_PLAN = 'RESERVATIONS'
@@ -143,6 +148,12 @@ const correosDeHoy = async (venueId: string) => {
     await mandarAviso(venueId, a.tipo as TipoDeAviso, a.paraFecha)
   return mockCorreos.map(c => c.subject)
 }
+/** Los cobros rechazados de su plan que cerró la compra de sus funciones, como quedan en la Bitácora. */
+const cobrosCerrados = (venueId: string) =>
+  prisma.activityLog.findMany({
+    where: { venueId, action: 'COBRO_AL_VENCER_REEMPLAZADO' },
+    select: { staffId: true, entity: true, entityId: true, data: true },
+  })
 const yaLasTiene = async (venueId: string) => (await getHybridReplacementOptions(venueId)).standaloneFeatureCodes
 
 describe('en los 3 días después de que terminó su plan', () => {
@@ -157,14 +168,26 @@ describe('en los 3 días después de que terminó su plan', () => {
     expect(await yaLasTiene(quien.venueId)).not.toContain(DEL_PLAN)
     await comprarPublicacion(quien, reservas)
     expect(await funcionesDe(quien.venueId)).toEqual(['LOYALTY_PROGRAM', DEL_PLAN])
+    // No tenía un cobro rechazado: no se anota ninguno.
+    expect(await cobrosCerrados(quien.venueId)).toEqual([])
     // Desde ese momento viene de su compra; la otra, todavía de su plan.
     expect(await enLaCuadricula(quien.venueId)).toMatchObject({ source: 'CONTRACT' })
     expect(await enLaCuadricula(quien.venueId, 'LOYALTY_PROGRAM')).toMatchObject({ source: 'PLAN', soloPorLaGracia: true })
-    // Ya eligió: hoy no le escribimos que su plan vence y que elija.
-    expect(await correosDeHoy(quien.venueId)).toEqual([])
     // Pasados sus 3 días queda la que compró, y sólo esa.
     await enElMomento(Date.now() + 4 * DIA, async () => expect(await funcionesDe(quien.venueId)).toEqual([DEL_PLAN]))
   })
+
+  it.each(['PRUEBA', 'CORTESIA', 'PREPAGO'] as const)('%s: el día que terminó sólo le escribimos a quien no ha elegido', tipo =>
+    enElMomento(mediodia(), async () => {
+      const [eligio, sinElegir] = [
+        await conPlanLocal(tipo, new Date(Date.now() - HORA)),
+        await conPlanLocal(tipo, new Date(Date.now() - HORA)),
+      ]
+      await comprarPublicacion(eligio, reservas)
+      expect(await correosDeHoy(eligio.venueId)).toEqual([])
+      expect(await correosDeHoy(sinElegir.venueId)).toHaveLength(1)
+    }),
+  )
 
   it('un plan pagado que ya no se renueva: igual', async () => {
     const quien = await negocio(['OWNER'])
@@ -218,42 +241,57 @@ describe('en los 3 días después de que terminó su plan', () => {
     },
   )
 
-  it('le rechazaron el cobro de su plan y esa compra sigue abierta: la cancela y enseguida elige y paga sus funciones', async () => {
-    const quien = await conPlanLocal('PREPAGO', new Date(Date.now() - 5 * MINUTO))
-    const { venueId, duena } = quien
-    const { id: customer } = await stripe.customers.create({})
-    const { client_secret } = await stripe.setupIntents.create({ customer })
-    confirmarTarjeta(client_secret, 'pm_rechazada')
-    rechazadas.add('pm_rechazada')
-    await prisma.venue.update({ where: { id: venueId }, data: { stripeCustomerId: customer } })
-    const guardada = await tarjetaGuardada(venueId, 'PENDIENTE')
-    await prisma.cobroAlVencer.update({ where: { id: guardada.id }, data: { stripePaymentMethodId: 'pm_rechazada', guardadaPorId: duena } })
-    await cobrarApuntesVencidos(new Date())
-    const abierta = await prisma.hybridPurchase.findFirstOrThrow({ where: { venueId } })
-    expect(abierta).toMatchObject({ status: 'PAYMENT_PENDING' })
-    expect((await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: guardada.id } })).estado).toBe('FALLO')
-    // Mientras sigue abierta es de su plan: no se le vende dos veces.
-    await expect(cotizar(quien)).rejects.toMatchObject({ statusCode: expect.any(Number) })
+  it('le rechazaron el cobro de su plan y esa compra sigue abierta: la cancela y enseguida elige y paga sus funciones', () =>
+    enElMomento(mediodia(), async () => {
+      const quien = await conPlanLocal('PREPAGO', new Date(Date.now() - 5 * MINUTO))
+      const { venueId, duena } = quien
+      const { id: customer } = await stripe.customers.create({})
+      const { client_secret } = await stripe.setupIntents.create({ customer })
+      confirmarTarjeta(client_secret, 'pm_rechazada')
+      rechazadas.add('pm_rechazada')
+      await prisma.venue.update({ where: { id: venueId }, data: { stripeCustomerId: customer } })
+      const guardada = await tarjetaGuardada(venueId, 'PENDIENTE')
+      await prisma.cobroAlVencer.update({
+        where: { id: guardada.id },
+        data: { stripePaymentMethodId: 'pm_rechazada', guardadaPorId: duena },
+      })
+      // Resend caído en ese momento: el «No pudimos cobrar» se queda esperando su reintento, junto con el de que su plan vence hoy.
+      mockSinCorreo = true
+      await cobrarApuntesVencidos(new Date()).finally(() => (mockSinCorreo = false))
+      const avisos = async () =>
+        Object.fromEntries((await prisma.avisoDelPlan.findMany({ where: { venueId }, take: 10 })).map(a => [a.tipo, a.estado]))
+      expect(await avisos()).toEqual({ COBRO_FALLIDO: 'PENDIENTE', VENCE_HOY: 'PENDIENTE' })
+      const abierta = await prisma.hybridPurchase.findFirstOrThrow({ where: { venueId } })
+      expect(abierta).toMatchObject({ status: 'PAYMENT_PENDING' })
+      expect((await prisma.cobroAlVencer.findUniqueOrThrow({ where: { id: guardada.id } })).estado).toBe('FALLO')
+      // Mientras sigue abierta es de su plan: no se le vende dos veces.
+      await expect(cotizar(quien)).rejects.toMatchObject({ statusCode: expect.any(Number) })
 
-    await cancelHybridPurchase(venueId, abierta.id, duena)
-    expect(facturas.get(abierta.initialInvoiceId!).status).toBe('void')
-    const sinElegir = await getPlanState(venueId, { conBotones: true })
-    expect(sinElegir).toMatchObject({ pasarAGratis: { como: 'ELEGIR' }, cobroFallido: { el: expect.any(String) }, pasaAGratisEl: null })
-    expect(sinElegir.botones).toContain('PAGAR_AHORA')
-    await comprarPublicacion(quien, reservas)
-    expect(await enLaCuadricula(venueId)).toMatchObject({ source: 'CONTRACT' })
-    // Ya eligió: no se le pide el cobro del plan que dejó, ni aquí ni por correo. Ve lo mismo que a quien no le rechazaron nada.
-    const eligio = await getPlanState(venueId, { conBotones: true })
-    expect(eligio).toMatchObject({
-      cobroFallido: null,
-      mensajeDelCobro: null,
-      obligacion: null,
-      pasaAGratisEl: sinElegir.pasarAGratis!.eligeHasta,
-    })
-    expect(eligio.botones).not.toContain('PAGAR_AHORA')
-    expect(await correosDeHoy(venueId)).toEqual([])
-    await enElMomento(Date.now() + 4 * DIA, async () => expect(await funcionesDe(venueId)).toEqual([DEL_PLAN]))
-  })
+      await cancelHybridPurchase(venueId, abierta.id, duena)
+      expect(facturas.get(abierta.initialInvoiceId!).status).toBe('void')
+      const sinElegir = await getPlanState(venueId, { conBotones: true })
+      expect(sinElegir).toMatchObject({ pasarAGratis: { como: 'ELEGIR' }, cobroFallido: { el: expect.any(String) }, pasaAGratisEl: null })
+      expect(sinElegir.botones).toContain('PAGAR_AHORA')
+      await comprarPublicacion(quien, reservas)
+      expect(await enLaCuadricula(venueId)).toMatchObject({ source: 'CONTRACT' })
+      // Ya eligió: no se le pide el cobro del plan que dejó, ni aquí ni por correo. Ve lo mismo que a quien no le rechazaron nada.
+      const eligio = await getPlanState(venueId, { conBotones: true })
+      expect(eligio).toMatchObject({
+        cobroFallido: null,
+        mensajeDelCobro: null,
+        obligacion: null,
+        pasaAGratisEl: sinElegir.pasarAGratis!.eligeHasta,
+      })
+      expect(eligio.botones).not.toContain('PAGAR_AHORA')
+      expect(await correosDeHoy(venueId)).toEqual([])
+      expect(await avisos()).toEqual({ COBRO_FALLIDO: 'DESCARTADO', VENCE_HOY: 'DESCARTADO' })
+      // La Bitácora dice qué compra cerró ese cobro.
+      const { id: purchaseId } = await prisma.hybridPurchase.findFirstOrThrow({ where: { venueId, status: 'COMPLETED' } })
+      expect(await cobrosCerrados(venueId)).toEqual([
+        { staffId: duena, entity: 'CobroAlVencer', entityId: guardada.id, data: expect.objectContaining({ purchaseId }) },
+      ])
+      await enElMomento(Date.now() + 4 * DIA, async () => expect(await funcionesDe(venueId)).toEqual([DEL_PLAN]))
+    }))
 
   it.each([
     ['PENDIENTE', false],
