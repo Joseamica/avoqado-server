@@ -53,17 +53,20 @@ async function observeWait(key: number) {
       )[0]?.pid,
   )
 }
-// `pg_stat_activity` es una foto que Postgres toma al primer acceso; `pg_blocking_pids` se calcula en vivo. Sin pedir que la
-// misma foto ya diga «esperando un candado», la fila puede traer el bloqueo nuevo con el texto de la consulta ANTERIOR
-// (corrida 48367512306, 9-dic, hz:a001a134:D2). Con `wait_event_type='Lock'` el texto es el de la consulta que espera.
+// `pg_stat_activity` mezcla dos momentos (pgstatfuncs.c de Postgres 16): copia el texto de la consulta de todos los procesos al empezar
+// y, fila por fila, lee en vivo si esperan un candado, igual que `pg_blocking_pids`. La lectura que DESCUBRE al detenido puede traer el
+// texto de su consulta ANTERIOR (corridas 48367512306 y 51578339922, hz:a001a134:D2 y hz:41f156cf:D1). Detenido ya no cambia de
+// consulta, porque el candado lo sostiene la prueba: se lee otra vez, por su pid, con una copia tomada cuando ya esperaba.
+async function yaDetenido<T extends { pid: number }>(detenidos: () => Promise<T[]>): Promise<T> {
+  const { pid } = await eventually(async () => (await detenidos())[0])
+  return eventually(async () => (await detenidos()).find(fila => fila.pid === pid))
+}
 async function observeBlockedBy(pid: number) {
-  return eventually(
-    async () =>
-      (
-        await observer.$queryRaw<
-          Array<{ pid: number; blockers: number[]; query: string }>
-        >`SELECT pid,pg_blocking_pids(pid) blockers,query FROM pg_stat_activity WHERE wait_event_type='Lock' AND ${pid}::int=ANY(pg_blocking_pids(pid))`
-      )[0],
+  return yaDetenido(
+    () =>
+      observer.$queryRaw<
+        Array<{ pid: number; blockers: number[]; query: string }>
+      >`SELECT pid,pg_blocking_pids(pid) blockers,query FROM pg_stat_activity WHERE wait_event_type='Lock' AND ${pid}::int=ANY(pg_blocking_pids(pid))`,
   )
 }
 async function tableProbe(venueId: string, tableId: string) {
@@ -1024,15 +1027,14 @@ it('initial missing/foreign explicit participants reject, including a foreign po
 
 async function admissionWait(venueId: string, tableId: string, blockerPid: number) {
   const identity = JSON.stringify([venueId, tableId])
-  return eventually(async () => {
-    const rows = await observer.$queryRaw<Array<{ pid: number; blockers: number[]; key: number; classid: number; query: string }>>`
+  return yaDetenido(
+    () => observer.$queryRaw<Array<{ pid: number; blockers: number[]; key: number; classid: number; query: string }>>`
       SELECT l.pid, pg_blocking_pids(l.pid) blockers, hashtext(${identity}) key, l.classid::int classid, a.query
       FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
       WHERE l.locktype='advisory' AND l.classid=${7_310_115}::oid
         AND l.objid=(hashtext(${identity})::bigint & 4294967295)::oid AND l.objsubid=2
-        AND NOT l.granted AND ${blockerPid}::int=ANY(pg_blocking_pids(l.pid))`
-    return rows[0]
-  })
+        AND NOT l.granted AND ${blockerPid}::int=ANY(pg_blocking_pids(l.pid))`,
+  )
 }
 
 it.each([false, true])('actual admission advisory serializes the second caller and releases on rollback=%s', async rollback => {
