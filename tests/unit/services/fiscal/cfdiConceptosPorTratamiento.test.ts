@@ -1285,6 +1285,16 @@ describe('hz:28d26371:D1 · cobros por servicio', () => {
     expect(r.payload.items).toHaveLength(1)
   })
 
+  it('🔴 sin productos y pagada sólo en parte: se detiene, para no facturar medio cobro (Opus r1 #1)', async () => {
+    const r = await resultadoDe(conCargos(100, [cargo('Descorche', 250)], { items: [], paymentStatus: 'PARTIAL' }))
+    expect(r.status).toBe('VALIDATION_FAILED')
+    expect(r.motivos).toEqual([expect.stringContaining('no está pagada por completo')])
+  })
+
+  it('control — importe libre SIN cobro por servicio y pagado en parte: igual que hoy', async () => {
+    timbrada(await resultadoDe(orden(100, { items: [], paymentStatus: 'PARTIAL' })), 10000)
+  })
+
   it('🔴 un cargo que quedó en $0 no sale en la factura', async () => {
     const r = await resultadoDe(conCargos(110, [cargo('Servicio 10 %', 10), cargo('Descorche', 0)], { items: [comida(100)] }))
     timbrada(r, 11000)

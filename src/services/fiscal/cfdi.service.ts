@@ -2655,6 +2655,9 @@ export async function loadOrderForCfdiFromDb(
         motivos: motivosDeOrden(order as OrdenParaConceptos),
       }
     : reconstruirConceptos({ ...order, orderDiscounts, items: renglones } as OrdenParaConceptos, orderId)
+  // Sin renglones se factura «lo pagado», y nada lo compara con la cuenta: a medio pagar, el resto del cobro quedaría fuera de toda factura.
+  if (sinRenglones && peso(order.serviceChargeAmount) > 0 && order.paymentStatus !== 'PAID')
+    unsupportedReasons.push('Esta venta no está pagada por completo; se factura cuando se liquide.')
   unsupportedReasons.push(...Array.from(new Set(motivosComercios)))
   const items = itemsReconstruidos as unknown as typeof order.items
 
