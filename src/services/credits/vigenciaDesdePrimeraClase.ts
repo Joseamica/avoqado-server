@@ -31,7 +31,7 @@ export function noAntesDe(usos: UsoVivo[], vence: Date | null, dias: number, tim
  * Una reserva cambiada de clase usa SU hora (la de la clase al cambiarse), para «tardío» y como hora del uso: mover la clase sólo mueve
  * las reservas vivas, así que el estudio que corre después la clase vieja no vuelve uso un cambio hecho a tiempo (Codex código r1 H1).
  * Es para compras NO devueltas: la devolución de la compra entera escribe un `REFUND` negativo sin reserva, que aquí se leería como un
- * canje a mano (`recalcularVigencia` salta las `REFUNDED`).
+ * uso (`recalcularVigencia` salta las `REFUNDED`).
  */
 export async function usosVivos(db: Prisma.TransactionClient, purchaseIds: string[]): Promise<Map<string, UsoVivo[]>> {
   const usos = new Map<string, UsoVivo[]>()
