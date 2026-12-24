@@ -10,6 +10,7 @@ import { publishCommand } from '../../communication/rabbitmq/publisher'
 import socketManager from '../../communication/sockets'
 import { paymentCountsAsDrawerCash } from '../shared/tenderSemantics'
 import { efectivoFisicoDeCobros } from '../shared/efectivoFisico'
+import { dondeHoraRealEntre } from '../shared/horaRealDelAparato'
 import { cajaDeLaPeticion, cajaKey } from '../shared/cajaDelAparato'
 import { isCashReconciliationEnabled } from '../access/cashReconciliationAccess.service'
 import { getUserAccess, hasPermission as hasEffectivePermission } from '../access/access.service'
@@ -762,12 +763,9 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
   }
   const effectiveStartTime: Date = parsedStartTime
   const effectiveEndTime: Date | null = parsedEndTime ?? null
-  const paymentDateFilter = {
-    createdAt: {
-      gte: effectiveStartTime,
-      ...(effectiveEndTime ? { lte: effectiveEndTime } : {}),
-    },
-  }
+  // Por la hora REAL, la misma cuenta que el «Historial» (`queryPeriods`): lo cobrado sin internet es del día en que se cobró, no del día
+  // en que llegó (hz:3f3a16d1:D7). Turnos, cobros y órdenes; las reseñas no tienen hora del aparato y siguen por su llegada.
+  const enLaVentana = <W extends object>(where: W) => dondeHoraRealEntre(where, effectiveStartTime, effectiveEndTime)
 
   // Build the base query filters for shifts
   const whereClause: any = {
@@ -793,7 +791,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
             // Or shift has payments in this period
             {
               payments: {
-                some: paymentDateFilter,
+                some: enLaVentana({}),
               },
             },
           ]
@@ -818,20 +816,11 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
         // al ABRIR la orden, sin este filtro las cuentas abiertas y las canceladas empezarían a
         // contar aquí — cuando antes no contaban en NINGUNA de las dos mitades—, e inflarían un
         // «total de órdenes» que se lee al lado del total de ventas.
-        where: {
-          status: 'COMPLETED',
+        where: enLaVentana({
+          status: 'COMPLETED' as const,
           // S0.2 (tarjetas 1b): la cuenta de tarjetas no es una orden del turno; el MISMO predicado va en `orphanOrderCount`.
           ...WHERE_ORDEN_SIN_TARJETAS,
-          // Filter orders by date if date range is provided
-          ...(parsedStartTime || parsedEndTime
-            ? {
-                createdAt: {
-                  ...(parsedStartTime ? { gte: parsedStartTime } : {}),
-                  ...(parsedEndTime ? { lte: parsedEndTime } : {}),
-                },
-              }
-            : {}),
-        },
+        }),
       },
       payments: {
         select: {
@@ -840,6 +829,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
           tipAmount: true,
           processedById: true,
           createdAt: true,
+          clientCreatedAt: true,
           method: true,
           // R3 (r1 B-3): la marca de cuenta de tarjetas (un renglón basta), la misma de `SHIFT_PAYMENT_TOTALS_SELECT`.
           order: { select: ORDEN_DE_TARJETAS_SELECT },
@@ -851,24 +841,15 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
             },
           },
         },
-        where: {
+        where: enLaVentana({
           // 🔴 SÓLO cobros COMPLETED — la MISMA regla que ya aplica la mitad huérfana de este
           // mismo resumen (`orphanPaymentWhere`, abajo) y que el cierre. Sin ella un `Payment`
           // PENDING de B4Bit —creado con el turno ya estampado— sumaba a `totalSales` y seguía
           // sumando después de quedar FAILED, en la MISMA cifra que la mitad huérfana calculaba
           // bien: dos mitades del mismo total con reglas distintas.
-          status: 'COMPLETED',
+          status: 'COMPLETED' as const,
           ...(staffId ? { processedById: staffId } : {}),
-          // Filter payments by date range if provided
-          ...(parsedStartTime || parsedEndTime
-            ? {
-                createdAt: {
-                  ...(parsedStartTime ? { gte: parsedStartTime } : {}),
-                  ...(parsedEndTime ? { lte: parsedEndTime } : {}),
-                },
-              }
-            : {}),
-        },
+        }),
       },
     },
   })
@@ -881,16 +862,12 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
   // tumbó producción el 2026-09-01 con el detalle del venue. La pantalla de turnos de
   // la PAX habla del día en curso; con fechas explícitas, la ventana del cliente manda.
   // Guardia: tests/unit/services/tpv/shiftsSummary.huerfanosAcotados.test.ts
-  const orphanPaymentWhere: any = {
+  const orphanPaymentWhere = enLaVentana({
     venueId,
     shiftId: null,
-    status: 'COMPLETED',
+    status: 'COMPLETED' as const,
     ...(staffId ? { processedById: staffId } : {}),
-    createdAt: {
-      gte: effectiveStartTime,
-      ...(effectiveEndTime ? { lte: effectiveEndTime } : {}),
-    },
-  }
+  })
 
   const orphanPayments = await prisma.payment.findMany({
     where: orphanPaymentWhere,
@@ -900,6 +877,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
       tipAmount: true,
       processedById: true,
       createdAt: true,
+      clientCreatedAt: true,
       method: true,
       // R3 (r1 B-3): la marca de cuenta de tarjetas (un renglón basta), la misma de `SHIFT_PAYMENT_TOTALS_SELECT`.
       order: { select: ORDEN_DE_TARJETAS_SELECT },
@@ -915,18 +893,14 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
 
   // Also count orphan orders (shiftId = null, with completed payments)
   const orphanOrderCount = await prisma.order.count({
-    where: {
+    // Misma ventana efectiva que los pagos huérfanos — sin ella, el resumen mezclaba
+    // ventas de 24 h con un conteo de órdenes de TODA la historia (32k en un negocio).
+    where: enLaVentana({
       venueId,
       shiftId: null,
-      status: 'COMPLETED',
+      status: 'COMPLETED' as const,
       ...WHERE_ORDEN_SIN_TARJETAS,
-      // Misma ventana efectiva que los pagos huérfanos — sin ella, el resumen mezclaba
-      // ventas de 24 h con un conteo de órdenes de TODA la historia (32k en Testarudo).
-      createdAt: {
-        gte: effectiveStartTime,
-        ...(effectiveEndTime ? { lte: effectiveEndTime } : {}),
-      },
-    },
+    }),
   })
 
   // Calculate summary data
@@ -970,7 +944,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
         // Store for time-series data
         if (!esVentaDeTarjetas) {
           allPayments.push({
-            createdAt: payment.createdAt,
+            createdAt: payment.clientCreatedAt ?? payment.createdAt,
             amount: paymentAmount,
           })
         }
@@ -1032,7 +1006,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
 
       if (!esVentaDeTarjetas) {
         allPayments.push({
-          createdAt: payment.createdAt,
+          createdAt: payment.clientCreatedAt ?? payment.createdAt,
           amount: paymentAmount,
         })
       }

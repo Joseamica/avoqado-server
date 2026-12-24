@@ -9,8 +9,7 @@
  *
  * La regla que fijan estas pruebas: sin fechas, la rama de huérfanos se acota a
  * las últimas 24 horas (la pantalla de turnos de la PAX habla del día en curso).
- * Con fechas del cliente, se respetan tal cual — el comportamiento con fechas
- * no cambia ni un byte.
+ * Con fechas del cliente, se respetan tal cual.
  */
 import prisma from '@/utils/prismaClient'
 import { getShiftsSummary } from '@/services/tpv/shift.tpv.service'
@@ -40,9 +39,23 @@ beforeEach(() => {
   m.review.count.mockResolvedValue(0)
 })
 
+/**
+ * La ventana va por la hora REAL (`clientCreatedAt ?? createdAt`, hz:3f3a16d1:D7). Se aplana el filtro de `dondeHoraRealEntre` a lo que
+ * comprueban estas pruebas: las condiciones propias y el rango exacto, que debe ser EL MISMO para lo que trae hora del aparato y lo que no.
+ * El `createdAt` ensanchado (el que usa el índice) también tiene que traer su piso, o la consulta vuelve a leer toda la historia.
+ */
+const plano = (where: any) => {
+  const [propio, rango] = where.AND
+  const [conHora, sinHora] = rango.OR
+  expect(rango.OR).toEqual([{ clientCreatedAt: sinHora.createdAt }, { clientCreatedAt: null, createdAt: conHora.clientCreatedAt }])
+  expect(rango.createdAt.gte.getTime()).toBe(sinHora.createdAt.gte.getTime() - 60 * 60 * 1000)
+  expect(rango.createdAt.lte?.getTime()).toBe(sinHora.createdAt.lte && sinHora.createdAt.lte.getTime() + 25 * 60 * 60 * 1000)
+  return { ...propio, createdAt: sinHora.createdAt }
+}
+
 const ventanaDeHuerfanos = () => {
   expect(m.payment.findMany).toHaveBeenCalledTimes(1)
-  return m.payment.findMany.mock.calls[0][0].where
+  return plano(m.payment.findMany.mock.calls[0][0].where)
 }
 
 describe('getShiftsSummary — pagos huérfanos acotados', () => {
@@ -98,7 +111,7 @@ describe('getShiftsSummary — UNA ventana efectiva para todo el resumen', () =>
     const antes = Date.now()
     await getShiftsSummary('venue-1', {})
 
-    const whereOrdenes = m.order.count.mock.calls[0][0].where
+    const whereOrdenes = plano(m.order.count.mock.calls[0][0].where)
     expect(whereOrdenes.createdAt?.gte).toBeInstanceOf(Date)
     const gte = (whereOrdenes.createdAt.gte as Date).getTime()
     expect(gte).toBeGreaterThanOrEqual(antes - DIA_MS - 5000)
@@ -134,17 +147,17 @@ describe('getShiftsSummary — UNA ventana efectiva para todo el resumen', () =>
     // Con ventana, el OR trae más que { endTime: null }: la rama de solapamiento y la de pagos en el periodo.
     expect(whereShifts.OR.length).toBeGreaterThan(1)
     const inc = m.shift.findMany.mock.calls[0][0].include
-    const gte = (inc.payments.where.createdAt.gte as Date).getTime()
+    const gte = (plano(inc.payments.where).createdAt.gte as Date).getTime()
     expect(gte).toBeGreaterThanOrEqual(antes - DIA_MS - 5000)
     expect(gte).toBeLessThanOrEqual(Date.now() - DIA_MS + 5000)
     const paymentOverlap = whereShifts.OR.find((branch: any) => branch.payments?.some)
-    expect(paymentOverlap.payments.some.createdAt.gte).toBeInstanceOf(Date)
+    expect(plano(paymentOverlap.payments.some).createdAt).toEqual(plano(inc.payments.where).createdAt)
   })
 
   it('con sólo endTime, la ventana empieza 24 h ANTES de ese endTime (nunca gte > lte)', async () => {
     await getShiftsSummary('venue-1', { endTime: '2026-08-30T23:59:59.000Z' })
 
-    const where = m.payment.findMany.mock.calls[0][0].where
+    const where = plano(m.payment.findMany.mock.calls[0][0].where)
     expect(where.createdAt.gte).toEqual(new Date(new Date('2026-08-30T23:59:59.000Z').getTime() - DIA_MS))
     expect(where.createdAt.lte).toEqual(new Date('2026-08-30T23:59:59.000Z'))
   })
@@ -152,7 +165,7 @@ describe('getShiftsSummary — UNA ventana efectiva para todo el resumen', () =>
   it('con fechas del cliente, órdenes y reseñas usan la ventana del cliente (sin cambios)', async () => {
     await getShiftsSummary('venue-1', { startTime: '2026-08-30T00:00:00.000Z', endTime: '2026-08-30T23:59:59.000Z' })
 
-    expect(m.order.count.mock.calls[0][0].where.createdAt.gte).toEqual(new Date('2026-08-30T00:00:00.000Z'))
+    expect(plano(m.order.count.mock.calls[0][0].where).createdAt.gte).toEqual(new Date('2026-08-30T00:00:00.000Z'))
     expect(m.review.count.mock.calls[0][0].where.createdAt.gte).toEqual(new Date('2026-08-30T00:00:00.000Z'))
     expect(m.review.count.mock.calls[0][0].where.createdAt.lte).toEqual(new Date('2026-08-30T23:59:59.000Z'))
   })
@@ -173,8 +186,8 @@ describe('getShiftsSummary — UNA ventana efectiva para todo el resumen', () =>
  * un refactor podía desincronizar las mitades en silencio. Éstas lo fijan — el estado Y la ventana.
  */
 describe('getShiftsSummary — las dos mitades de `totalOrders` usan el MISMO predicado', () => {
-  const ordenesDelTurno = () => m.shift.findMany.mock.calls[0][0].include.orders.where
-  const ordenesHuerfanas = () => m.order.count.mock.calls[0][0].where
+  const ordenesDelTurno = () => plano(m.shift.findMany.mock.calls[0][0].include.orders.where)
+  const ordenesHuerfanas = () => plano(m.order.count.mock.calls[0][0].where)
 
   it('🔴 las órdenes del turno se filtran a COMPLETED, igual que las huérfanas', async () => {
     await getShiftsSummary('venue-1', {})

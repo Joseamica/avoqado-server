@@ -4,9 +4,13 @@
  * Los dos cuentan lo COBRADO ese día, sin propina: también los abonos de una cuenta que sigue abierta y lo que se abrió otro día, y restan
  * los reembolsos. Antes, Historial sumaba `Order.total` de las órdenes abiertas ese día, que a veces trae la propina adentro.
  *
+ * Y los dos fechan por la hora REAL: lo cobrado sin internet cuenta el día en que se cobró, no el día en que llegó (hz:3f3a16d1:D7).
+ *
  *   TEST_DATABASE_URL='postgresql://…/<base desechable>' npx jest --selectProjects integration --testPathPattern historialContraResumen
  */
 import type { OrderStatus, PaymentStatus, TransactionStatus } from '@prisma/client'
+import { runWithContext } from '@/observability/executionContext'
+import { getTenderBreakdown } from '@/services/mobile/cash-drawer.mobile.service'
 import prisma from '@/utils/prismaClient'
 import { getHistoricalSummaries, HistoricalGrouping } from '@/services/tpv/historical-reports.service'
 import { getShiftsSummary } from '@/services/tpv/shift.tpv.service'
@@ -184,5 +188,98 @@ describe('Historial contra Resumen de la terminal', () => {
       cursor = r.pagination.nextCursor ?? undefined
     } while (cursor && vistos.length < 10)
     expect(vistos).toEqual(['2026-11-14', '2026-11-13', '2026-11-12', '2026-11-11', '2026-11-10'])
+  })
+})
+
+/** Noviembre de 2025, para no moverle los totales del año a lo de arriba. El 11 en la noche no había internet; volvió pasada la medianoche. */
+describe('lo cobrado sin internet antes de la medianoche, que llega al día siguiente', () => {
+  const h = (dia: number, hora: number, minuto = 0) => new Date(Date.UTC(2025, 10, dia, hora + 6, minuto))
+  const rango = (desde: number, hasta = desde) => ({ from: h(desde, 0), to: new Date(h(hasta + 1, 0).getTime() - 1) })
+
+  /** Una venta cerrada y cobrada `real`, que llegó `llega` (sin `llega`: con internet). */
+  async function venta(p: { real: Date; llega?: Date; monto: number; tip?: number; metodo?: 'CASH' | 'OTHER'; shiftId?: string }) {
+    const hora = { createdAt: p.llega ?? p.real, clientCreatedAt: p.llega ? p.real : null }
+    const deQuien = { venueId: n.venueId, shiftId: p.shiftId }
+    const { id: orderId } = await prisma.order.create({
+      data: {
+        ...deQuien,
+        ...hora,
+        orderNumber: `HCR-${++seq}-${n.venueId}`,
+        subtotal: p.monto,
+        taxAmount: 0,
+        total: p.monto,
+        status: 'COMPLETED',
+        paymentStatus: 'PAID',
+      },
+      select: { id: true },
+    })
+    await prisma.payment.create({
+      data: {
+        ...deQuien,
+        ...hora,
+        orderId,
+        amount: p.monto,
+        tipAmount: p.tip ?? 0,
+        method: p.metodo ?? 'CASH',
+        status: 'COMPLETED',
+        processedById: n.staffId,
+        feePercentage: 0,
+        feeAmount: 0,
+        netAmount: p.monto,
+      },
+    })
+  }
+
+  const resumenDe = (desde: number, hasta = desde) =>
+    getShiftsSummary(n.venueId, { startTime: rango(desde, hasta).from.toISOString(), endTime: rango(desde, hasta).to.toISOString() })
+  /** «Desglose por forma de pago» del mismo ticket: así lo pide la terminal. */
+  const desgloseDe = (dia: number) =>
+    runWithContext({ correlationId: 'hcr', source: 'http', entrypoint: 'GET /prueba', terminalSerial: 'HCR-TERMINAL' }, () =>
+      getTenderBreakdown(n.venueId, rango(dia).from, rango(dia).to),
+    )
+
+  beforeAll(async () => {
+    // El turno se abrió y se cerró ya el 12: sólo toca el 11 por la hora real de su cobro.
+    const { id } = await prisma.shift.create({
+      data: { venueId: n.venueId, staffId: n.staffId, startTime: h(12, 0, 5), endTime: h(12, 2), status: 'CLOSED' },
+      select: { id: true },
+    })
+    await venta({ real: h(11, 12), monto: 100 })
+    await venta({ real: h(11, 23, 50), llega: h(12, 0, 10), monto: 70, tip: 7, shiftId: id })
+    await venta({ real: h(11, 22, 40), llega: h(12, 0, 20), monto: 30, tip: 3, metodo: 'OTHER' })
+    await venta({ real: h(12, 12), monto: 500, tip: 50 })
+  })
+
+  it.each([
+    [11, { ventas: 200, propinas: 10, ordenes: 3, cobros: 3, metodos: { CASH: 170, OTHER: 30 }, ticket: { CASH: 177, OTHER: 33 } }],
+    [12, { ventas: 500, propinas: 50, ordenes: 1, cobros: 1, metodos: { CASH: 500 }, ticket: { CASH: 550 } }],
+  ])('el %i, toda la respuesta del Resumen, el Historial y el desglose del ticket dicen lo mismo', async (d, esperado) => {
+    const { periods } = await getHistoricalSummaries(n.venueId, HistoricalGrouping.DAILY, rango(d).from, rango(d).to)
+    expect(periods.map(p => [p.totalSales, p.totalOrders])).toEqual([[esperado.ventas, esperado.ordenes]])
+
+    const r = await resumenDe(d)
+    expect(r.summary).toMatchObject({ totalSales: esperado.ventas, totalTips: esperado.propinas, ordersCount: esperado.ordenes })
+    expect(r.waiterTips).toMatchObject([{ staffId: n.staffId, amount: esperado.propinas, count: esperado.cobros }])
+    expect(r.staffSales).toMatchObject([{ staffId: n.staffId, totalSales: esperado.ventas, totalTips: esperado.propinas }])
+    expect(Object.fromEntries(r.paymentMethods.map(m => [m.method, m.total]))).toEqual(esperado.metodos)
+    expect(r.salesTrend.reduce((suma, punto) => suma + punto.value, 0)).toBe(esperado.ventas)
+
+    const { tenderBreakdown } = await desgloseDe(d)
+    expect(Object.fromEntries(tenderBreakdown.map(t => [t.method, t.total]))).toEqual(esperado.ticket)
+  })
+
+  it('la gráfica por hora pone cada cobro a la hora en que se hizo', async () => {
+    const etiqueta = (f: Date) => `${String(f.getHours()).padStart(2, '0')}:00`
+    const { salesTrend } = await resumenDe(11)
+    expect(Object.fromEntries(salesTrend.map(p => [p.label, p.value]))).toEqual({
+      [etiqueta(h(11, 12))]: 100,
+      [etiqueta(h(11, 22))]: 30,
+      [etiqueta(h(11, 23))]: 70,
+    })
+  })
+
+  it('los dos días juntos suman lo de siempre: nada se cuenta dos veces ni se pierde', async () => {
+    const { summary } = await resumenDe(11, 12)
+    expect(summary).toMatchObject({ totalSales: 700, totalTips: 60, ordersCount: 4 })
   })
 })

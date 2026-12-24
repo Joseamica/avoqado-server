@@ -26,6 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 
+- Terminal: el «Resumen» (`GET /tpv/venues/:id/shifts-summary`) y su «Desglose por forma de pago» (`tender-breakdown` sin `sesionId`, desde
+  una terminal) fechan lo cobrado sin internet por la hora en que se cobró, igual que el «Historial», y no por la hora en que llegó. Mismas
+  llaves y tipos. El corte y los turnos no cambian: siguen por la llegada (hz:3f3a16d1:D7).
 - Mesas (D2): poner o quitar un descuento o un cargo por servicio en una cuenta avisa por el socket (`order_updated` con `orderId`,
   como una ronda) en cuanto queda guardado: rutas de la TPV y del POS (con y sin llave de operación), la cola sin red y el MCP;
   también las cortesías del POS, la revisión de una cortesía pendiente, el cargo automático por comensales (al cambiarlos, tras una

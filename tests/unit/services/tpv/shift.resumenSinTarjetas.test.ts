@@ -14,8 +14,8 @@ describe('getShiftsSummary · órdenes sin la cuenta de tarjetas (S0.2)', () => 
     prismaMock.review.count.mockResolvedValue(0)
     await getShiftsSummary('venue-1', {})
     const sinTarjetas = { items: { none: { giftCardId: { not: null } } } }
-    expect(prismaMock.shift.findMany.mock.calls[0][0].include.orders.where).toMatchObject({ status: 'COMPLETED', ...sinTarjetas })
-    expect(prismaMock.order.count.mock.calls[0][0].where).toMatchObject({
+    expect(prismaMock.shift.findMany.mock.calls[0][0].include.orders.where.AND[0]).toMatchObject({ status: 'COMPLETED', ...sinTarjetas })
+    expect(prismaMock.order.count.mock.calls[0][0].where.AND[0]).toMatchObject({
       venueId: 'venue-1',
       shiftId: null,
       status: 'COMPLETED',
