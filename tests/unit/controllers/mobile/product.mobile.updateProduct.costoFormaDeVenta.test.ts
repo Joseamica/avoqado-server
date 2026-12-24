@@ -111,6 +111,24 @@ describe('PATCH /mobile/venues/:venueId/products/:productId — costo al cambiar
   })
 })
 
+/**
+ * hz:8241b8ca:D6: el POS borra «Costo», «Código de barras» o «Descripción» mandando `null`; un campo AUSENTE no se toca. Las apps
+ * publicadas nunca mandan `null` en estos tres: si ausente empezara a borrar, les destruiría datos en cada guardado.
+ */
+describe('PUT /mobile/venues/:venueId/products/:productId — borrar al editar (hz:8241b8ca:D6)', () => {
+  it('`null` explícito borra costo, código y descripción', async () => {
+    const { next } = await editar({ cost: null, gtin: null, description: null })
+    expect(next).not.toHaveBeenCalled()
+    expect(escrituras()).toEqual([{ cost: null, gtin: null, description: null }])
+  })
+
+  it('COMPATIBILIDAD — una app vieja que omite lo vacío no borra nada', async () => {
+    const { next } = await editar({ name: 'Queso fresco', price: 180, active: true })
+    expect(next).not.toHaveBeenCalled()
+    expect(escrituras()).toEqual([{ name: 'Queso fresco', price: 180, active: true }])
+  })
+})
+
 describe('editar desde el POS queda en la Bitácora (hz:00e03653:D3)', () => {
   const fila = (data: Record<string, unknown>) => ({
     staffId: 'staff-1',
