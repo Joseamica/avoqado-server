@@ -41,6 +41,7 @@ keywords:
   - son otros pagos
   - otro mesero ya cobró la mesa
   - no me deja cobrar abono
+  - no salen las teclas
 ---
 
 ## Antes de empezar
@@ -64,6 +65,7 @@ Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, 
 - *No me deja tocar Efectivo*. Revisa la casilla *Recibí en efectivo*: si dice *Falta*, lo que escribiste es menos que el pago. Corrígelo o toca otro billete. Para cobrar el importe exacto, toca la casilla y bórrala con *C*.
 - *Dos personas pagaron en efectivo y no sé a quién le toca el cambio*. *Entrega el cambio de cada pago* lista un cambio por persona con lo que pagó y con cuánto pagó. Entrega cada uno y toca *Listo*.
 - *Me equivoqué en un pago*. Si tiene el lápiz, tócalo para cambiar el monto o quitarlo. Si ya dice *Pagado*, toca la fila para abrir su detalle. Quien tenga permiso para reembolsar puede tramitar la devolución desde el detalle del pago.
+- *No salen las teclas para poner otro pago*. Si en la pantalla dice *Entrega el cambio*, entrega ese cambio y toca *Listo*: las teclas y *Todo lo que falta* vuelven.
 - *No aparece Dividir cuenta*. Si en la pantalla dice *Entrega el cambio*, entrega ese cambio y toca *Listo*: mientras hay un cambio por entregar, *Dividir cuenta* no se ofrece.
 - *La terminal no cobró la tarjeta y no sé por qué*. Debajo del monto queda en rojo lo que contestó la terminal, por ejemplo *En la terminal: Abre la caja antes de iniciar otra venta.*, hasta que toques *Entendido*. Los pagos que preparaste siguen en *Pagos*: resuelve lo que dice y vuelve a tocar *Finalizar cobro* (F12).
 - *La terminal rechazó la tarjeta después de cobrar el efectivo*. Revisa los pagos y *Por pagar*. El efectivo que ya dice *Pagado* cuenta como abono. Elige cómo cubrir lo que todavía debe la mesa.
