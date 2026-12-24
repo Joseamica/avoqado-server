@@ -8497,6 +8497,14 @@
       "paginas": ["dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea"]
     },
     {
+      "id": "extra:online-ordering/pagado-sin-llegada-registrada",
+      "tipo": "accion",
+      "nombre": "Ya se entregó / Reembolsar (pagado en línea sin llegada registrada)",
+      "origen": "src/pages/OnlineOrdering/components/InboxTab.tsx:544",
+      "quienLaVe": "Bandeja de *Ventas* › *Pedidos en línea*, sección «Pagados en espera»; sólo hay pedidos ahí si el negocio prendió «Cobrar con tarjeta aunque no haya nadie en caja». *Ya se entregó* pide orders:update (avoqado-server src/routes/dashboard/onlineOrdering.dashboard.routes.ts:65-68) y *Reembolsar*, payments:refund (InboxTab.tsx:547). Las líneas son del commit 430c92545ce1ef99b1fef42c98b5b78c23c17e04 (hz:be9ff982:D1), posterior a la ref de este inventario.",
+      "paginas": ["dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada"]
+    },
+    {
       "id": "extra:aviso-de-impresora-que-no-imprime",
       "tipo": "accion",
       "nombre": "Aviso «Cocina · no imprime desde las …» arriba de cualquier página, con «Ver comandas», «Ver impresoras» y «Quitar»",

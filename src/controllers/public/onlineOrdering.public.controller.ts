@@ -259,8 +259,7 @@ export async function postOrder(req: Request, res: Response) {
     const auth = (req as any).customerAuth as CustomerAuthContext | null
 
     // Fase 2: con tarjeta no se pide OTP (la tarjeta apartada respalda el pedido): borrador + página de pago de Stripe.
-    // Pedir sin caja prendida: «al llegar» va a `createOnlineOrder` antes de bifurcar a tarjeta (el esquema ya rechaza AL_LLEGAR con tarjeta).
-    if (body.paymentMode === 'CARD_ONLINE' && body.modalidad !== 'AL_LLEGAR') {
+    if (body.paymentMode === 'CARD_ONLINE') {
       const draft = await createCardOnlineDraft(
         {
           venueId: venue.id,
@@ -278,8 +277,10 @@ export async function postOrder(req: Request, res: Response) {
           customerId: clientaDeLaSesion(auth),
           verifiedPhone: auth?.verifiedPhone ?? null,
           beneficios: body.beneficios ?? null,
-          // Codex C5: aquí sólo llega `AHORA` (o nada: la tienda vieja).
-          modalidad: body.modalidad === 'AHORA' ? 'AHORA' : undefined,
+          // Codex C5: `AHORA`, nada (la tienda vieja) o «al llegar» con la ventana que vio (hz:be9ff982:D1).
+          modalidad: body.modalidad,
+          abrimosVisto: body.abrimosVisto,
+          valeHastaVisto: body.valeHastaVisto,
         },
         opts,
       )

@@ -440,7 +440,7 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "a0bbcb10d990d7cdb194406a380c5602411781586e5a0e6a2d42dbd579f3f786",
+      "sha256": "488e839386f30e80bc7bb19239e9cf44ec8d30cf92d80cfc44d6342aa4a848a8",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1196,13 +1196,13 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "9b87424cca1762549863b3f8842b2c9145eade89879fd8657f1823c01fb268a5",
+      "sha256": "e58dbd43e3459652ab18fdca7953b95211f707e2a362974ce7152f1e53e574ca",
       "requiredPermissions": [
         "payments:refund"
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "5a16e3befca20396469e27822c05cf06b14541ea4500a32c294356f0c4194514",
+      "sha256": "4861e71026649d6bf7f1e0bd6ed413ca8537acecfb231c9cf889f3711e29d5a1",
       "requiredPermissions": [
         "online-orders:manage"
       ],
@@ -1785,14 +1785,14 @@
       "gateKind": "FEATURE"
     },
     "tpv/pedidos-en-linea/abrir-y-cobrar-pedidos-pagados-en-linea": {
-      "sha256": "43316e0e5b8d2ae21a486ca00ca8046af4fb1b1989da781f615c00c9d8103624",
+      "sha256": "e900732d619fb167634e14457c3ffad9dde78e13a8fc5591b15e9b0ccec54492",
       "requiredPermissions": [
         "orders:update",
         "payments:create"
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "042b06a8504f1b7778c5903be91b8ae15f73de88d4aed53bc7c5df41b8b1280e",
+      "sha256": "3678d30d5ae2ca07cf24e9d2c1962b17f4a3288760f89c51313aaa7d8a08f7c6",
       "requiredPermissions": [
         "payments:create",
         "orders:update"

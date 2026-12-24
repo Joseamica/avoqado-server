@@ -1,7 +1,8 @@
 import { OnlineOrderStatus, OrderSource, PaymentStatus, type Prisma } from '@prisma/client'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
+import { comandaRetenida, esperaLlegada } from '../alLlegar/visibilidad'
 import { salidaALaVista, type SalidaALaVista } from './proyeccion'
-import { esperaSuHora, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
+import { esperasDeSalida, tocaAlPagar, type EsperaDeSalida } from './tocaPreparar'
 
 /**
  * Shake al salir (hz:a5bfc2b4:D1): en qué va, para quien lo mira, un pedido de salida que todavía no sale a la barra. Trae `salida` si está
@@ -55,29 +56,79 @@ export function paraElla(
   }
 }
 
+type VentaDeLaCaja = { id: string; source: OrderSource; paymentStatus: PaymentStatus }
+
+const LO_QUE_DECIDE = {
+  id: true,
+  venueId: true,
+  orderId: true,
+  status: true,
+  salidaDeReservaId: true,
+  arrivedAt: true,
+  pickupDeadlineAt: true,
+} satisfies Prisma.OnlineOrderSelect
+
+type LoQueDecide = Prisma.OnlineOrderGetPayload<{ select: typeof LO_QUE_DECIDE }>
+
+/** El de salida ya pagado y todavía sin aceptar: si se retiene lo dice su hora, que se lee aparte (`esperasDeSalida`). */
+const loDiceSuHora = (p: LoQueDecide, pago: PaymentStatus) =>
+  !!p.salidaDeReservaId && !p.arrivedAt && p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(pago)
+
+/** ¿Se retiene su comanda? `esperas`: las de los pedidos con `loDiceSuHora`; los demás no la necesitan. */
+const seRetiene = (p: LoQueDecide, pago: PaymentStatus, esperas: Map<string, EsperaDeSalida>, ahora: Date) =>
+  comandaRetenida(p) || (loDiceSuHora(p, pago) && !tocaAlPagar(esperas.get(p.id)!, ahora))
+
 /**
- * ¿Esta venta es de un pedido ya pagado que todavía espera la hora de su clase? Lo pregunta su detalle en «Pedidos»: ahí «Reimprimir
- * comanda» arma el papel en el aparato, sin pedirle permiso al SERVIDOR, y la bebida se haría una hora antes. Las ventas que no nacieron en
- * la tienda en línea no leen nada.
+ * ¿Esta venta es de un pedido ya pagado que todavía espera la hora de su clase, o de uno pagado con tarjeta que se prepara al llegar y nunca
+ * llegó (hz:be9ff982:D1)? Lo pregunta su detalle en «Pedidos»: ahí «Reimprimir comanda» arma el papel en el aparato, sin pedirle permiso al
+ * SERVIDOR, y se haría antes de tiempo. `aviso`: lo que dice la nota de cada producto mientras espera; vacío si ya no se va a preparar
+ * (devuelto, o entregado sin llegada). Las ventas que no nacieron en la tienda en línea no leen nada.
  */
 export async function retenidaHastaSuHora(
   db: Prisma.TransactionClient,
-  venta: { id: string; venueId: string; source: OrderSource; paymentStatus: PaymentStatus },
+  venta: VentaDeLaCaja & { venueId: string },
   ahora: Date,
-): Promise<boolean> {
-  if (venta.source !== OrderSource.WEB) return false
+): Promise<{ aviso?: string } | null> {
+  if (venta.source !== OrderSource.WEB) return null
   const p = await db.onlineOrder.findFirst({
-    where: { orderId: venta.id, venueId: venta.venueId, salidaDeReservaId: { not: null } },
-    select: { id: true, venueId: true, orderId: true, status: true, salidaDeReservaId: true, arrivedAt: true },
+    where: { orderId: venta.id, venueId: venta.venueId },
+    select: LO_QUE_DECIDE,
   })
-  if (!p) return false
-  if (p.status === OnlineOrderStatus.AWAITING_ARRIVAL) return true
-  return p.status === OnlineOrderStatus.PENDING_ACCEPTANCE && esVentaCerrada(venta.paymentStatus) && esperaSuHora(db, p, ahora)
+  if (!p) return null
+  const esperas = await esperasDeSalida(db, loDiceSuHora(p, venta.paymentStatus) ? [p] : [])
+  if (!seRetiene(p, venta.paymentStatus, esperas, ahora)) return null
+  if (p.salidaDeReservaId) return { aviso: 'Para la salida de su clase: todavía no se prepara' }
+  if (!esperaLlegada(p)) return {}
+  // Mientras el banco confirma el cargo todavía no está pagado: no se dice.
+  return { aviso: esVentaCerrada(venta.paymentStatus) ? 'Pagado: se prepara cuando llegue' : 'Se prepara cuando llegue' }
+}
+
+/**
+ * Lo mismo para una página de «Pedidos»: el campo `retenidaHastaLlegada` de cada renglón, por id de cuenta. Una lectura por página (y las
+ * dos de `esperasDeSalida` si hay salidas sin aceptar), sólo si trae ventas de la tienda en línea.
+ */
+export async function marcasDeRetenida(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  ventas: VentaDeLaCaja[],
+  ahora: Date,
+): Promise<(orderId: string) => { retenidaHastaLlegada?: true }> {
+  const pagos = new Map(ventas.filter(v => v.source === OrderSource.WEB).map(v => [v.id, v.paymentStatus]))
+  const pedidos = pagos.size
+    ? await db.onlineOrder.findMany({ where: { orderId: { in: [...pagos.keys()] }, venueId }, select: LO_QUE_DECIDE, take: pagos.size })
+    : []
+  const pago = (p: LoQueDecide) => pagos.get(p.orderId)!
+  const esperas = await esperasDeSalida(
+    db,
+    pedidos.filter(p => loDiceSuHora(p, pago(p))),
+  )
+  const retenidas = new Set(pedidos.filter(p => seRetiene(p, pago(p), esperas, ahora)).map(p => p.orderId))
+  return orderId => (retenidas.has(orderId) ? { retenidaHastaLlegada: true } : {})
 }
 
 /**
  * La nota de cada producto de esa venta mientras espera. La caja sin actualizar no conoce `retenidaHastaLlegada` y sigue ofreciendo
  * «Reimprimir comanda»: su papel lleva esta nota, y ahí lo lee la barra. Sólo va en la respuesta; en la base la nota se queda como estaba.
  */
-export const notaMientrasEspera = (nota: string | null): string =>
-  ['Para la salida de su clase: todavía no se prepara', nota].filter(Boolean).join(' · ')
+export const notaMientrasEspera = (aviso: string | undefined, nota: string | null): string | null =>
+  [aviso, nota].filter(Boolean).join(' · ') || null

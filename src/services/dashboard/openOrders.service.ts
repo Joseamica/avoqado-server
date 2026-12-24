@@ -1,10 +1,12 @@
 import { OrderStatus, PaymentStatus, type OrderType, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
+import { NO_ESPERA_LLEGADA } from '@/services/online-ordering/alLlegar/visibilidad'
 import { etiquetaDeCuenta } from '@/utils/etiquetaDeCuenta'
 
 /**
  * «Cuenta abierta»: la que todavía debe (`paymentStatus` PENDING o PARTIAL) y no se canceló ni se borró. Es la definición del tool
- * `open_orders` del MCP, y la B (C3) usa la misma; con `since`, sólo las que se abrieron desde esa hora.
+ * `open_orders` del MCP, y la B (C3) y el resumen del MCP usan la misma; con `since`, sólo las que se abrieron desde esa hora.
+ * hz:be9ff982:D1: un pedido con tarjeta que se prepara al llegar no es una cuenta por cobrar, tampoco mientras el banco confirma.
  * 🔴 `open_orders` está en el directorio certificado (tanda `lecturas`, `src/mcp/directory/catalog.ts:87`): cambiar este filtro cambia
  * una tool que ya revisaron Claude y OpenAI.
  */
@@ -14,6 +16,7 @@ export function openOrdersWhere(venueIds: string[], since?: Date): Prisma.OrderW
     paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.PARTIAL] },
     status: { notIn: [OrderStatus.CANCELLED, OrderStatus.DELETED] },
     ...(since ? { createdAt: { gte: since } } : {}),
+    ...NO_ESPERA_LLEGADA,
   }
 }
 
@@ -39,5 +42,8 @@ export async function listOpenOrdersBrief(venueId: string, since: Date, take: nu
       take: Math.min(Math.max(1, Math.trunc(take) || 1), MAX_TAKE),
     }),
   ])
-  return { total, orders: rows.map(o => ({ createdAt: o.createdAt, type: o.type, tableNumber: o.table?.number ?? null, etiqueta: etiquetaDeCuenta(o) })) }
+  return {
+    total,
+    orders: rows.map(o => ({ createdAt: o.createdAt, type: o.type, tableNumber: o.table?.number ?? null, etiqueta: etiquetaDeCuenta(o) })),
+  }
 }

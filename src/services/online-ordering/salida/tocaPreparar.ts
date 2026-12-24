@@ -103,19 +103,6 @@ export async function esperasDeSalida(
   )
 }
 
-/**
- * ¿Este pedido de salida, pagado y todavía sin aceptar, espera su hora (`tocaAlPagar`)? El que ya espera se rige por `tocaPreparar`. El que
- * no es de salida no lee nada.
- */
-export async function esperaSuHora(
-  db: Prisma.TransactionClient,
-  p: { id: string; venueId: string; orderId: string; salidaDeReservaId: string | null; arrivedAt: Date | null },
-  ahora: Date,
-): Promise<boolean> {
-  if (!p.salidaDeReservaId || p.arrivedAt) return false
-  return !tocaAlPagar((await esperasDeSalida(db, [p])).get(p.id)!, ahora)
-}
-
 /** Su `horaDePreparar`; con la barra cerrada a esa hora, cuando abra, aunque ella ya se haya ido. */
 function horaDeSalir(
   c: ClaseDeSalida,
