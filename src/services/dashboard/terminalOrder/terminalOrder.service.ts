@@ -361,7 +361,7 @@ export async function corregirGuia(input: MarkShippedInput) {
     action: 'PEDIDO_TERMINAL_GUIA_CORREGIDA',
     entity: 'TerminalOrder',
     entityId: order.id,
-    data: { orderNumber: order.orderNumber, antes, ahora },
+    data: { orderNumber: order.orderNumber, antes, despues: ahora },
   })
   return { ...corregido, clienteAvisado: await avisarQueVaEnCamino(corregido, true) }
 }

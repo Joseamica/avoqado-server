@@ -423,7 +423,7 @@ describe('corregirGuia', () => {
         data: {
           orderNumber: 'TPV-1',
           antes: { carrier: 'DHL', trackingNumber: 'MALA' },
-          ahora: { carrier: 'Estafeta', trackingNumber: 'BUENA' },
+          despues: { carrier: 'Estafeta', trackingNumber: 'BUENA' },
         },
       }),
     )
