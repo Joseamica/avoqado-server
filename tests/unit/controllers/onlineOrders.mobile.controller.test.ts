@@ -1094,6 +1094,152 @@ describe('toPay · la señal de la caja (al llegar, 6a)', () => {
   })
 })
 
+/**
+ * Tarjeta con la caja apagada (hz:be9ff982:D1, Task 3): la caja CAPAZ de la fase 1 que además manda `x-online-orders-pagados-al-llegar: 1`
+ * anota, EN LA MISMA señal de caja de la fase 1, que sabe mostrar los pagados que esperan «Ya llegó» (`pagados: true`). Va por la misma
+ * escritura sin esperar (sin llamada nueva), y un fallo no le cuesta la lista a la caja. La TPV monta este mismo manejador.
+ */
+describe('toPay · la caja que muestra los pagados (Task 3)', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const CON_PAGADOS = { ...NUEVA, 'x-online-orders-pagados-al-llegar': '1' }
+  const anotada = () => (anotarSenalDeCaja as jest.Mock).mock.calls.map(c => c[0])
+
+  it('las dos cabeceras y una caja CAPAZ: la misma señal lleva pagados: true', async () => {
+    const { req, res, next } = mock({ headers: CON_PAGADOS })
+    await ctrl.toPay(req, res, next)
+    expect(anotarSenalDeCaja).toHaveBeenCalledTimes(1)
+    expect(anotada()).toEqual([expect.objectContaining({ venueId: 'v1', tipo: 'CAPAZ', pagados: true })])
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: { ...FOLIOS, store: TIENDA_ABIERTA } })
+  })
+
+  it('la caja CAPAZ de la fase 1 (sin la cabecera nueva): la señal va igual que antes, SIN pagados', async () => {
+    const { req, res, next } = mock({ headers: NUEVA })
+    await ctrl.toPay(req, res, next)
+    expect(anotada()).toEqual([expect.objectContaining({ tipo: 'CAPAZ' })])
+    expect(anotada()[0]).not.toHaveProperty('pagados')
+  })
+
+  it('sólo la cabecera nueva (sin la de la fase 1): no hay señal de caja capaz ni pagados', async () => {
+    const { req, res, next } = mock({ headers: { 'x-online-orders-to-pay': '1', 'x-online-orders-pagados-al-llegar': '1' } })
+    await ctrl.toPay(req, res, next)
+    expect(anotada()).toEqual([expect.objectContaining({ tipo: 'VIEJA' })])
+    expect(anotada()[0]).not.toHaveProperty('pagados')
+  })
+
+  it('sin permiso para abrir pedidos (SIN_PERMISO) no es una caja capaz: no lleva pagados', async () => {
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('VIEWER') as any)
+    prismaMock.venueRolePermission.findUnique.mockResolvedValue({ permissions: ['payments:create'], deniedPermissions: [] } as any)
+    const { req, res, next } = mock({ headers: CON_PAGADOS })
+    await ctrl.toPay(req, res, next)
+    expect(anotada()).toEqual([expect.objectContaining({ tipo: 'SIN_PERMISO' })])
+    expect(anotada()[0]).not.toHaveProperty('pagados')
+  })
+
+  it('el panel y una suplantación nunca anotan', async () => {
+    const panel = mock({ headers: CON_PAGADOS })
+    await ctrl.toPayPanel(panel.req, panel.res, panel.next)
+    const suplanta = mock({ headers: CON_PAGADOS })
+    suplanta.req.authContext.isImpersonating = true
+    await ctrl.toPay(suplanta.req, suplanta.res, suplanta.next)
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+
+  it('si la señal falla, la caja recibe su lista igual; y con la escritura colgada, la lista no la espera', async () => {
+    const sana = mock({ headers: NUEVA })
+    await ctrl.toPay(sana.req, sana.res, sana.next)
+    ;(anotarSenalDeCaja as jest.Mock).mockRejectedValue(new Error('db'))
+    const falla = mock({ headers: CON_PAGADOS })
+    await ctrl.toPay(falla.req, falla.res, falla.next)
+    expect(falla.next).not.toHaveBeenCalled()
+    expect(falla.res.json.mock.calls).toEqual(sana.res.json.mock.calls)
+    ;(anotarSenalDeCaja as jest.Mock).mockReturnValue(new Promise(() => {}))
+    const { req, res, next } = mock({ headers: CON_PAGADOS })
+    let reloj: NodeJS.Timeout | undefined
+    const contesto = await Promise.race([
+      ctrl.toPay(req, res, next).then(() => true),
+      new Promise(r => (reloj = setTimeout(() => r(false), 200))),
+    ])
+    clearTimeout(reloj)
+    expect(contesto).toBe(true)
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+  })
+})
+
+/**
+ * Shake al salir de clase (hz:a5bfc2b4:D1): la caja que muestra lo ya pagado que espera su hora manda `x-online-orders-salida: 1` y lo recibe
+ * en «Por entregar» (`listFolios` con `salidas`). El panel no manda cabeceras (el CORS no las deja pasar): lo pide con `?salidas=1`.
+ */
+describe('toPay · la caja que muestra lo pagado que espera su salida', () => {
+  const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }
+  const SALIDA = { 'x-online-orders-salida': '1' }
+  const PAGADOS = { 'x-online-orders-pagados-al-llegar': '1' }
+  const anotada = () => (anotarSenalDeCaja as jest.Mock).mock.calls.map(c => c[0])
+
+  it('🔴 cada señal va por su lado: la de salidas no lleva la de pagados, ni al revés', async () => {
+    for (const [headers, dice] of [
+      [{ ...NUEVA, ...SALIDA }, { salida: true }],
+      [{ ...NUEVA, ...PAGADOS }, { pagados: true }],
+      [
+        { ...NUEVA, ...PAGADOS, ...SALIDA },
+        { pagados: true, salida: true },
+      ],
+      [NUEVA, {}],
+    ] as const) {
+      ;(anotarSenalDeCaja as jest.Mock).mockClear()
+      const { req, res, next } = mock({ headers })
+      await ctrl.toPay(req, res, next)
+      const [{ tipo, pagados, salida }] = anotada()
+      expect(anotada()).toHaveLength(1)
+      expect({ tipo, pagados, salida }).toEqual({ tipo: 'CAPAZ', ...dice })
+    }
+  })
+
+  it('sin la cabecera de la fase 1, o sin permiso para abrir pedidos, no la anota', async () => {
+    const vieja = mock({ headers: { 'x-online-orders-to-pay': '1', ...SALIDA } })
+    await ctrl.toPay(vieja.req, vieja.res, vieja.next)
+    prismaMock.staffVenue.findUnique.mockResolvedValue(enElNegocio('KITCHEN') as any)
+    const cocina = mock({ headers: { ...NUEVA, ...SALIDA } })
+    await ctrl.toPay(cocina.req, cocina.res, cocina.next)
+    expect(anotada().map(({ tipo, salida }) => ({ tipo, salida }))).toEqual([
+      { tipo: 'VIEJA', salida: undefined },
+      { tipo: 'SIN_PERMISO', salida: undefined },
+    ])
+  })
+
+  it('la lista los pide sólo para ella: ni la caja vieja, ni la que sólo sabe de «pagados»', async () => {
+    for (const [headers, espera] of [
+      [
+        { ...NUEVA, ...SALIDA },
+        { venueId: 'v1', alLlegar: {}, salidas: true },
+      ],
+      [
+        { ...NUEVA, ...PAGADOS },
+        { venueId: 'v1', alLlegar: {} },
+      ],
+      [NUEVA, { venueId: 'v1', alLlegar: {} }],
+      [{ 'x-online-orders-to-pay': '1', ...SALIDA }, { venueId: 'v1' }],
+      [{}, { venueId: 'v1' }],
+    ] as const) {
+      ;(listFolios as jest.Mock).mockClear()
+      // Una app no lo pide por la dirección: eso es del panel.
+      const { req, res, next } = mock({ headers, query: { salidas: '1' } })
+      await ctrl.toPay(req, res, next)
+      expect(listFolios).toHaveBeenCalledWith(espera)
+      expect(next).not.toHaveBeenCalled()
+    }
+  })
+
+  it('el panel los pide con ?salidas=1, y sin él recibe lo de hoy (la cabecera no le cuenta)', async () => {
+    const nuevo = mock({ query: { salidas: '1' } })
+    await ctrl.toPayPanel(nuevo.req, nuevo.res, nuevo.next)
+    expect(listFolios).toHaveBeenLastCalledWith({ venueId: 'v1', alLlegar: {}, salidas: true })
+    const viejo = mock({ headers: { ...NUEVA, ...SALIDA } })
+    await ctrl.toPayPanel(viejo.req, viejo.res, viejo.next)
+    expect(listFolios).toHaveBeenLastCalledWith({ venueId: 'v1', alLlegar: {} })
+    expect(anotarSenalDeCaja).not.toHaveBeenCalled()
+  })
+})
+
 /** Pedir sin caja prendida (6b, spec §3.6): quién recibe la sección «al llegar» y con qué búsqueda. */
 describe('toPay · la sección al llegar (6b)', () => {
   const NUEVA = { 'x-online-orders-al-llegar': '1', 'x-online-orders-to-pay': '1' }

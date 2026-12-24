@@ -240,7 +240,7 @@ describe('listInbox', () => {
     // R12: el CAS vuelve a exigir la cuenta cancelada, ya bajo el candado (el dinero tardío pudo reabrirla).
     expect(cas.where).toEqual({
       id: 'oo-X',
-      status: { in: ['PENDING_ACCEPTANCE', 'ACCEPTED', 'READY'] },
+      status: { in: ['PENDING_ACCEPTANCE', 'AWAITING_ARRIVAL', 'ACCEPTED', 'READY'] },
       order: { status: { in: ['CANCELLED', 'DELETED'] } },
     })
     expect(cas.data).toMatchObject({ status: 'CANCELLED_BY_STAFF' })

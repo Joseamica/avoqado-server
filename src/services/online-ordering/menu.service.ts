@@ -218,7 +218,7 @@ const TODO_EL_DIA = { availableFrom: null, availableUntil: null, availableDays: 
  * «sin restricción». Una categoría que no se dio, tampoco.
  * F12 (`modoCaja`, «Ya llegó»): la clienta ya está en el mostrador con un pedido que la tienda aceptó guardado, así que el horario del
  * DÍA (horas y días) no cuenta, ni el de la categoría ni el de sus menús; la vigencia por FECHA de un menú sí (un menú vencido ya no
- * se vende).
+ * se vende). Lo que pidió para la salida de su clase se prepara después: ése llega aquí sin `modoCaja` (`conHorario` de `quoteCart`).
  */
 export async function loadCategoryVisibility(
   venueId: string,
@@ -594,8 +594,11 @@ async function paquetesDeLaCarta(venueId: string): Promise<CreditPackPublic[]> {
 /**
  * La carta para la tienda pública, con caché en memoria de 60 s por venue (una sola instancia, sin Redis). Una recarga que falla
  * no se guarda: la rechazan las peticiones que la esperaban y la siguiente vuelve a leer.
+ * Shake al salir (hz:a5bfc2b4:D1): con `aLas`, la carta de esa hora. No lee ni escribe el caché, que es de la carta de ahora, y va sin
+ * paquetes: un paquete no se pide para después (`PACK_NOT_FOR_LATER`).
  */
-export async function getPublicMenu(venueId: string, now: Date = new Date()): Promise<PublicMenu> {
+export async function getPublicMenu(venueId: string, now: Date = new Date(), o: { aLas?: Date } = {}): Promise<PublicMenu> {
+  if (o.aLas) return toPublicMenu(await loadVisibleMenu(venueId, o.aLas), now)
   const hit = cache.get(venueId)
   if (hit && now.getTime() - hit.at < MENU_CACHE_TTL_MS) return hit.value
   const enCurso = recargas.get(venueId)

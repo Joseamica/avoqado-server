@@ -12,6 +12,7 @@ import type { ProviderRequestLimits } from '@/services/payments/providers/provid
 /** Estados del pedido en línea que todavía esperan algo del restaurante. */
 export const OPEN_ONLINE_STATUSES: OnlineOrderStatus[] = [
   OnlineOrderStatus.PENDING_ACCEPTANCE,
+  OnlineOrderStatus.AWAITING_ARRIVAL,
   OnlineOrderStatus.ACCEPTED,
   OnlineOrderStatus.READY,
 ]
@@ -58,6 +59,12 @@ export const PRESENCE_WRITE_DEBOUNCE_MS = 30_000
 /** Cadencia que la lista de la caja (to-pay) le pide a cada caja: rápida mientras haya algo que atender, larga si no. */
 export const TO_PAY_FAST_POLL_SECONDS = 30
 export const TO_PAY_SLOW_POLL_SECONDS = 600
+/**
+ * Shake al salir (hz:a5bfc2b4:D1): cuánto se sigue anunciando en `proximaSalida` una hora que ya pasó: lo que tarda en sonar la alarma de
+ * la TPV, que espera a que corran las dos pasadas que sueltan (segundos 10 y 40). Quitarla antes apagaría esa alarma justo cuando va a
+ * sonar; dejarla más, si «aceptar» no logra soltar una, les taparía la alarma a las clases siguientes.
+ */
+export const PROXIMA_SALIDA_VENCIDA_MS = 45_000
 /**
  * D661 (Ruling 7): en «Nadie» la tarjeta sólo se ofrece si una caja capaz de avisar recibió una respuesta RÁPIDA de to-pay en este
  * plazo (tres sondeos de 30 s). Una caja en espera larga (600 s) no avisaría a tiempo.
@@ -206,6 +213,16 @@ export const foliosPorPagarWhere = (venueId: string) => ({
 export const NO_ES_FOLIO_POR_PAGAR = {
   NOT: { onlineOrder: { is: { requiresAcceptance: false, status: OnlineOrderStatus.PENDING_ACCEPTANCE } } },
 }
+/**
+ * R4 (regla de capacidad): `syncPaidClosedFolios` sólo mira lo cerrado en esta ventana. La fecha es `updatedAt` (índice
+ * `[requiresAcceptance, status, updatedAt]`): la escribe el cierre y la renuevan (S9 v5, B2: `renovarRecuperacionDeFolioEnTx`) el
+ * dinero que entra (la nota de los 7 escritores), la reapertura (la conciliación) y el recálculo que deja saldada una cuenta `WEB` sin
+ * dinero nuevo. El cierre vive en tres columnas (`expiredAt`, `cancelledAt`, `rejectedAt`) y un solo índice no las cubre.
+ * ponytail (R13): la ventana cuenta desde el último dinero, reapertura o saldo; para perder una revivida el SERVIDOR tendría que pasar
+ * una semana sin el trabajo de cada 30 s, sin la bandeja y sin la lista de folios. Si hace falta, leer sin ventana con un cursor durable.
+ * Shake al salir (hz:a5bfc2b4:D1): la misma ventana dice cuánto sigue ocupando su salida un folio cerrado (`lugarEnLaBarra.ts`).
+ */
+export const VENTANA_DE_CERRADOS_MS = 7 * 24 * 3_600_000
 /** Tienda híbrida (R23): un folio vence a los 30 min o al cierre de la franja vigente, lo que pase primero. */
 export const FOLIO_TIMEOUT_MINUTES = 30
 /**
@@ -267,7 +284,29 @@ export const MAX_AL_LLEGAR_PER_VENUE = 60
 export const MAX_AL_LLEGAR_PER_PHONE = 3
 /** Pedir sin caja prendida: la caja capaz de abrir pedidos guardados manda esta cabecera con `1` (la lee la lista de la caja). */
 export const ONLINE_ORDERS_AL_LLEGAR_HEADER = 'x-online-orders-al-llegar'
+/** Tarjeta con la caja apagada (hz:be9ff982:D1): la caja que además sabe mostrar los pedidos PAGADOS que esperan «Ya llegó» manda esta cabecera con `1`. */
+export const ONLINE_ORDERS_PAGADOS_AL_LLEGAR_HEADER = 'x-online-orders-pagados-al-llegar'
+/** Shake al salir de clase (hz:a5bfc2b4:D1): la caja que además sabe mostrar lo ya pagado que espera su hora manda esta cabecera con `1`. */
+export const ONLINE_ORDERS_SALIDA_HEADER = 'x-online-orders-salida'
 /** Pedir sin caja prendida: los guardados ya cerrados (llegó, cancelado) siguen visibles en la caja y en el seguimiento este rato. */
 export const AL_LLEGAR_CERRADOS_VISIBLES_MS = 2 * 3_600_000
 /** Pedir sin caja prendida: «prender» el ajuste exige una señal de caja capaz en esta ventana (la misma que la de los folios). */
 export const AL_LLEGAR_SENAL_VENTANA_MS = FOLIO_DEVICE_WINDOW_MS
+
+/** Shake al salir de clase (hz:a5bfc2b4:D1): sólo se ofrece si la clase termina dentro de estas horas. */
+export const SALIDA_MAX_HORAS = 48
+/** Shake al salir: minutos que la barra debe seguir abierta después de la salida, para que alcance a recogerlo. */
+export const SALIDA_MARGEN_DESPUES_MIN = 30
+/** Shake al salir: el tope `bebidasPorSalida` se cuenta por ventanas de estos minutos de la hora de salida. */
+export const SALIDA_VENTANA_MIN = 15
+/** Shake al salir: minutos antes de la clase en que la barra ya debe estar abierta, para que pague antes de entrar. */
+export const SALIDA_PAGO_ANTES_MIN = 10
+/** Shake al salir: techo del `valeHasta` de lo apuntado; quien lo cierra antes es el trabajo periódico, con la clase de hoy. */
+export const SALIDA_VIGENCIA_HORAS = 72
+/** Shake al salir: si a ese techo le quedan menos de estas horas y la clase sigue (la movieron), el trabajo periódico lo alarga. */
+export const SALIDA_TECHO_MIN_HORAS = 48
+/**
+ * Shake al salir: si la clase sigue pero la barra no alcanza a esa hora, el pedido espera a que corrijan el horario hasta estos minutos
+ * antes de que empiece la clase; después, se cancela solo.
+ */
+export const SALIDA_SIN_BARRA_CIERRA_MIN = 60

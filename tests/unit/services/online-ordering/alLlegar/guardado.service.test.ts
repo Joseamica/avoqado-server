@@ -415,7 +415,8 @@ describe('pedido guardado: la rama «al llegar» de createOnlineOrder', () => {
     const porTelefono = await rechazo(createOnlineOrder(noche(), PUEDE_CREAR))
     expect(porTelefono).toMatchObject({ statusCode: 409, code: 'TOO_MANY_PENDING_ORDERS', final: true })
     const where = (prismaMock.onlineOrderGuardado.count.mock.calls[0][0] as any).where
-    expect(where).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: NOCHE }, verifiedPhone: TEL })
+    // Los pedidos para la salida de una clase (hz:a5bfc2b4:D1) no cuentan aquí: su tope es el de la barra.
+    expect(where).toEqual({ venueId: 'v1', status: 'GUARDADO', valeHasta: { gt: NOCHE }, verifiedPhone: TEL, salidaDeReservaId: null })
 
     prismaMock.onlineOrderGuardado.count.mockImplementation(async (a: any) => (a.where.verifiedPhone ? 2 : 60))
     const porSucursal = await rechazo(createOnlineOrder(noche({ idempotencyKey: 'i'.repeat(32) }), PUEDE_CREAR))
@@ -556,14 +557,15 @@ describe('pickOrderNumber evita también los folios «Por entregar» (incluso ce
       }),
     )
     // «Por entregar» por el estado del pedido en línea, no por el de la cuenta (la de $0 ya está cerrada); Codex C1: también el folio de
-    // «Nadie» ya cobrado que la pasada aún no mueve a «Por entregar» (el criterio de `syncPaidFolios`).
+    // «Nadie» ya cobrado que la pasada aún no mueve a «Por entregar» (el criterio de `syncPaidFolios`); hz:a5bfc2b4:D1: y el que ya se
+    // pagó y espera la salida de su clase.
     expect(prismaMock.onlineOrder.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           venueId: 'v1',
           order: { orderNumber: 'WAAA1' },
           OR: [
-            { status: { in: ['ACCEPTED', 'READY'] } },
+            { status: { in: ['ACCEPTED', 'READY', 'AWAITING_ARRIVAL'] } },
             {
               requiresAcceptance: false,
               status: 'PENDING_ACCEPTANCE',

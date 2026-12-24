@@ -90,7 +90,7 @@ export interface SaleForExchange {
      * D661: el pedido en línea de la venta, o `null` (sólo lo que decide `saleBlockReason`). Obligatorio (D3): sin él, quitar el
      * `select` apagaría en silencio la regla de dinero de «Cambio».
      */
-    onlineOrder: { requiresAcceptance: boolean; paymentMode: string } | null
+    onlineOrder: { requiresAcceptance: boolean; paymentMode: string; status: string; salidaDeReservaId: string | null } | null
   }
   lines: Array<{
     id: string

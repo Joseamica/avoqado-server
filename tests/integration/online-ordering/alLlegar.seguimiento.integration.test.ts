@@ -200,6 +200,7 @@ describe('pedir sin caja prendida · cancelar y seguimiento de la clienta (integ
           abrimos: null,
           total: '200.00',
           lines: [{ name: 'Flautas', quantity: 2, note: null, modifiers: [] }],
+          venueTimezone: 'America/Mexico_City',
         },
       },
     })
