@@ -1671,7 +1671,7 @@
       ]
     },
     "tpv/mensajes/leer-mensajes": {
-      "sha256": "213d1e0eedf3f714051057747fd199550ff54c676aa145ccf5d83e952ab6f325",
+      "sha256": "7fac6b84a97fdb43e93cab9bcb4942fee6070fbeea986acd7f245e6a039a6e24",
       "requiredPermissions": []
     },
     "tpv/mesas/abrir-mesa-y-enviar-ronda": {

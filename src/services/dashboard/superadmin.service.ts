@@ -18,6 +18,7 @@ import {
 import { recalcularTrasElClasico } from '@/services/superadmin/subscription.service'
 import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { conciliarSinFrenar } from '@/services/billing/cobroDeSucursalSuspendida'
+import { getContext } from '@/observability/executionContext'
 
 // ===== PRODUCTION VENUE FILTER =====
 // Excludes demo/trial venues (LIVE_DEMO, TRIAL) from analytics to prevent skewed metrics
@@ -1023,6 +1024,7 @@ export async function setVenueGrandfathered(venueId: string, value: boolean) {
   await prisma.venue.update({ where: { id: venueId }, data: { seatCapExempt: value } })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'VENUE_GRANDFATHERED_SET',
     entity: 'Venue',
@@ -1069,6 +1071,7 @@ export async function setOrganizationGrandfathered(organizationId: string, value
   // Fire-and-forget, one row per venue so the change is visible where owners actually look.
   for (const venue of venues) {
     logAction({
+      staffId: getContext()?.userId,
       venueId: venue.id,
       action: 'ORGANIZATION_GRANDFATHERED_SET',
       entity: 'Organization',

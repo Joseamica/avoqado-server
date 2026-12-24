@@ -27,11 +27,8 @@ export async function createMessage(req: Request, res: Response, next: NextFunct
       expiresAt,
     } = req.body
 
-    // Get creator info from auth context
-    const createdBy = (req as any).user?.staffId || (req as any).user?.id || 'unknown'
-    const createdByName = (req as any).user?.firstName
-      ? `${(req as any).user.firstName} ${(req as any).user.lastName || ''}`.trim()
-      : 'Admin'
+    const { userId: createdBy } = (req as any).authContext
+    const createdByName = await tpvMessageService.nombreDeQuienManda(createdBy)
 
     logger.info(`📨 Creating TPV message: "${title}" (${type}) for venue ${venueId}`, {
       venueId,

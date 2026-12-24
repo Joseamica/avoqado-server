@@ -17,6 +17,7 @@ import { BadRequestError, NotFoundError } from '../../../errors/AppError'
 import { validateRate } from './commission-utils'
 import { logAction } from '../activity-log.service'
 import { asegurarIdsDelNegocio } from './idsDelNegocio'
+import { getContext } from '@/observability/executionContext'
 
 // ============================================
 // Type Definitions
@@ -330,6 +331,7 @@ export async function updateCommissionOverride(overrideId: string, venueId: stri
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_OVERRIDE_UPDATED',
     entity: 'CommissionOverride',
@@ -374,6 +376,7 @@ export async function deactivateOverride(overrideId: string, venueId: string): P
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_OVERRIDE_DEACTIVATED',
     entity: 'CommissionOverride',
@@ -410,6 +413,7 @@ export async function deleteOverride(overrideId: string, venueId: string): Promi
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'COMMISSION_OVERRIDE_DELETED',
     entity: 'CommissionOverride',

@@ -501,9 +501,11 @@ describe('bulkCreateVenues', () => {
           cutoffTimezone: 'America/Mexico_City',
         },
         venues: [{ name: 'Venue A' }],
+        superadminStaffId: 'beto',
       })
 
       expect(result.summary.settlementConfigsCreated).toBe(5) // 5 card types
+      expect(mockPrisma.settlementConfiguration.create.mock.calls.map((c: any) => c[0].data.createdBy)).toEqual(Array(5).fill('beto'))
       expect(result.venues[0].settlementConfigured).toBe(true)
       expect(mockPrisma.settlementConfiguration.create).toHaveBeenCalledTimes(5)
 

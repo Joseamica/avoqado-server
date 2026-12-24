@@ -72,6 +72,7 @@ import {
   takeOrReuseHold,
   variantAvailability,
 } from './paymentLinkStockHold.service'
+import { getContext } from '@/observability/executionContext'
 
 // Sólo el tipo: `import type … from 'stripe'` haría que la guarda del candado demo tomara TODO este archivo por una salida a
 // Stripe. Los cobros cargan el SDK dentro de cada función (`await import('stripe')`).
@@ -1386,6 +1387,7 @@ export async function archivePaymentLink(venueId: string, linkId: string) {
   logger.info('Payment link archived', { paymentLinkId: linkId, venueId })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PAYMENT_LINK_ARCHIVED',
     entity: 'PaymentLink',

@@ -390,6 +390,7 @@ export async function bulkCreateVenues(data: BulkCreateVenuesInput): Promise<Bul
               cutoffTime,
               cutoffTimezone,
               effectiveFrom,
+              createdBy: data.superadminStaffId,
             },
           })
           totalSettlementConfigs++

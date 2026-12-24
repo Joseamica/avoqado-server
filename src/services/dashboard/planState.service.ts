@@ -929,8 +929,8 @@ export async function cancelPlan(venueId: string, input: CancelPlanInput = {}): 
  * must never block reactivation (a leftover selection would otherwise only execute if the plan
  * actually ends, which reactivation just prevented; we clear it anyway to keep state clean).
  */
-export async function reactivatePlan(venueId: string): Promise<PlanState> {
-  const planState = await setCancelIntent(venueId, false)
+export async function reactivatePlan(venueId: string, staffId?: string): Promise<PlanState> {
+  const planState = await setCancelIntent(venueId, false, { staffId })
   try {
     // Imported lazily to avoid a require cycle (seatReconciliation.service imports planState.service).
     const { clearPendingReconciliation } = await import('./seatReconciliation.service')
