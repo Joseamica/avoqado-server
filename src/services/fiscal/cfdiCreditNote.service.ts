@@ -580,13 +580,22 @@ export function fiscalDeLaOriginal(loaded: LoadedRefundForCreditNote): FiscalDeL
 /**
  * Los artículos de una devolución por artículos, como los escribe `issueRefund` (`amountCents`; en filas viejas, `amount` en pesos —la
  * misma lectura que `libroDeLaOrden.ts`—). Un elemento ilegible pasa con importe `NaN`: el reparto lo detiene (`ARTICULOS_NO_CUADRAN`),
- * nunca cambia en silencio de modalidad. El nombre (`productName`) sólo sirve para el texto.
+ * nunca cambia en silencio de modalidad. El nombre (`productName`) sólo sirve para el texto. `serviceChargeCents` (hz:28d26371:D3): su parte
+ * de los cobros por servicio, aparte de lo del producto; sólo si la trae (ilegible ⇒ `NaN`, igual que el importe).
  */
-export function refundedItemsDe(processorData: unknown): Array<{ orderItemId: string; amountCents: number; nombre?: string }> {
+export function refundedItemsDe(
+  processorData: unknown,
+): Array<{ orderItemId: string; amountCents: number; serviceChargeCents?: number; nombre?: string }> {
   const items = (processorData as { refundedItems?: unknown } | null | undefined)?.refundedItems
   if (!Array.isArray(items)) return []
   return items.map(x => {
-    const e = (x ?? {}) as { orderItemId?: unknown; amountCents?: unknown; amount?: unknown; productName?: unknown }
+    const e = (x ?? {}) as {
+      orderItemId?: unknown
+      amountCents?: unknown
+      amount?: unknown
+      serviceChargeCents?: unknown
+      productName?: unknown
+    }
     const amountCents = Number.isInteger(e.amountCents)
       ? (e.amountCents as number)
       : e.amountCents === undefined && typeof e.amount === 'number'
@@ -595,6 +604,9 @@ export function refundedItemsDe(processorData: unknown): Array<{ orderItemId: st
     return {
       orderItemId: typeof e.orderItemId === 'string' ? e.orderItemId : '',
       amountCents,
+      ...(e.serviceChargeCents == null
+        ? {}
+        : { serviceChargeCents: Number.isInteger(e.serviceChargeCents) ? (e.serviceChargeCents as number) : NaN }),
       ...(typeof e.productName === 'string' && e.productName.trim() ? { nombre: e.productName.trim() } : {}),
     }
   })

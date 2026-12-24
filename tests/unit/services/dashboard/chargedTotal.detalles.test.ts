@@ -66,6 +66,7 @@ const pago = (lineas: unknown[]) => ({
 beforeEach(() => {
   jest.clearAllMocks()
   ;(refundService.listRefundsForPayment as jest.Mock).mockResolvedValue([])
+  prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
 })
 afterEach(() => {
   prismaMock.$queryRaw.mockReset()

@@ -652,7 +652,8 @@ export type RepartoDeDevolucion = {
 export type DevolucionARepartir = {
   /** Magnitud (≥ 0, centavos enteros) de la VENTA devuelta: la propina nunca entra. */
   salesRefundCents: number
-  refundedItems: Array<{ orderItemId: string; amountCents: number; nombre?: string }>
+  /** `serviceChargeCents` (hz:28d26371:D3): lo que además regresó de su parte del servicio. */
+  refundedItems: Array<{ orderItemId: string; amountCents: number; serviceChargeCents?: number; nombre?: string }>
   /** El reparto congelado de un ajuste de delivery (`repartoCongeladoDeAjuste`): `null` si no es ajuste; `'INVALIDO'` si no se lee. */
   congelado: BrutoPorTratamiento | null | 'INVALIDO'
   modalidadElegida?: 'POR_IMPORTE'
@@ -692,9 +693,19 @@ function proporcional(
   return { modalidad, brutoPorTratamiento: repartirSobreLoQueQueda(cents, queda) }
 }
 
+/**
+ * hz:28d26371:D3: el «renglón» de la parte del servicio que regresó con los productos. La factura la cobra en su propio concepto al 16 %
+ * (`tasaDelCobroPorServicio`; con productos al 8 % la venta no se factura) y no es de ningún `OrderItem`: lo topa el saldo de esa tasa, y a la
+ * extracción de una global no le dice qué queda del servicio, así que ahí se detiene (`MOTIVO_REMANENTE_NO_TRAZABLE`).
+ */
+export const RENGLON_DEL_SERVICIO = '<servicio>'
+
 function porArticulos(d: DevolucionARepartir, ctx: ContextoDeReparto): RepartoDeDevolucion | BloqueoDeReparto {
-  const enteros = d.refundedItems.every(x => Number.isInteger(x.amountCents) && x.amountCents >= 0)
-  if (!enteros || d.refundedItems.reduce((s, x) => s + x.amountCents, 0) !== d.salesRefundCents)
+  const enteros = d.refundedItems.every(x =>
+    [x.amountCents, x.serviceChargeCents ?? 0].every(cents => Number.isInteger(cents) && cents >= 0),
+  )
+  const servicio = d.refundedItems.reduce((s, x) => s + (x.serviceChargeCents ?? 0), 0)
+  if (!enteros || d.refundedItems.reduce((s, x) => s + x.amountCents, servicio) !== d.salesRefundCents)
     return { reason: 'ARTICULOS_NO_CUADRAN', message: MOTIVO_ARTICULOS_NO_CUADRAN }
   const porId = new Map<string, number>()
   const nombres = new Map<string, string>()
@@ -704,7 +715,7 @@ function porArticulos(d: DevolucionARepartir, ctx: ContextoDeReparto): RepartoDe
   }
   // Ronda 1 (I-1): un artículo devuelto en $0 (la cortesía que D9 dejó fuera de la factura) no acredita nada: ni participa ni detiene.
   for (const [id, cents] of porId) if (cents === 0) porId.delete(id)
-  if (!porId.size) return { modalidad: 'POR_ARTICULOS', brutoPorTratamiento: {}, porRenglon: [] }
+  if (!porId.size && !servicio) return { modalidad: 'POR_ARTICULOS', brutoPorTratamiento: {}, porRenglon: [] }
   if (!ctx.montosPorRenglon) return { reason: 'SIN_MONTO_POR_ARTICULO', message: MOTIVO_SIN_MONTO_POR_ARTICULO } // C2-12: también con una sola tasa
   const bruto: BrutoPorTratamiento = {}
   const porRenglon: NonNullable<RepartoDeDevolucion['porRenglon']> = []
@@ -746,6 +757,10 @@ function porArticulos(d: DevolucionARepartir, ctx: ContextoDeReparto): RepartoDe
   }
   if (excede) return excede
   if (sinEvidencia) return { reason: 'ARTICULO_SIN_EVIDENCIA', message: MOTIVO_ARTICULO_SIN_EVIDENCIA }
+  if (servicio) {
+    bruto.IVA_16 = (bruto.IVA_16 ?? 0) + servicio
+    porRenglon.push({ orderItemId: RENGLON_DEL_SERVICIO, totalCents: servicio, porTratamiento: { IVA_16: servicio } })
+  }
   return { modalidad: 'POR_ARTICULOS', brutoPorTratamiento: bruto, porRenglon, ...(redondeo.length ? { redondeo } : {}) }
 }
 

@@ -8,6 +8,9 @@
 import { Prisma } from '@prisma/client'
 import { SELECT_RENGLON, TOPES_POR_ORDEN, sqlDeLosDescuentos } from './librosDeOrdenes'
 import { cobradoPorRenglon } from './mezclaDeOrden'
+import { repartirProporcional } from './ivaMath'
+import { aCentavos } from '../shared/repartoDescuento'
+import { TOPE_POR_SUCURSAL } from '../shared/cargoPorRenglones'
 
 type Db = Pick<Prisma.TransactionClient, 'order' | 'orderItem' | '$queryRaw'>
 
@@ -112,4 +115,49 @@ export async function leerCobradoDeLasOrdenes(db: Db, venueId: string, orderIds:
 export function chargedTotalDe(c: CobradoDeLaOrden | null, orderItemId: string): number | undefined {
   const cents = c?.cobradoCents.get(orderItemId)
   return cents === undefined ? undefined : cents / 100
+}
+
+/** Lo que cobró cada renglón y, aparte, su parte de los cobros por servicio en %: lo que se devuelve si regresa ese producto. */
+export type DevolvibleDeLaOrden = CobradoDeLaOrden & { servicioCents: Map<string, number> }
+
+/**
+ * hz:28d26371:D3 (como Square): quien devuelve un producto recupera también lo que ese producto pagó de servicio. Cada cobro en PORCENTAJE
+ * reparte SU importe guardado entre los renglones, en proporción a lo que cobró cada uno: las partes suman exactamente el importe, así que
+ * devolver todo nunca pasa de lo cobrado. Un monto FIJO no es de ningún producto: se devuelve por importe. La usan el escritor de
+ * devoluciones y los dos detalles que alimentan sus pantallas; quien mide lo que cobró un producto (comisión, «Cambio», separar) usa
+ * `leerCobradoDeLaOrden`.
+ */
+export async function leerDevolvibleDeLaOrden(
+  db: Db & Pick<Prisma.TransactionClient, 'orderServiceCharge'>,
+  orderId: string,
+): Promise<DevolvibleDeLaOrden> {
+  const cobrado = await leerCobradoDeLaOrden(db, orderId)
+  const ids = [...cobrado.cobradoCents.keys()]
+  const pesos = [...cobrado.cobradoCents.values()]
+  const servicioCents = new Map<string, number>()
+  if (pesos.some(p => p > 0)) {
+    // A lo más uno por cobro del catálogo de la sucursal (`orderId_serviceChargeId`).
+    const cargos = await db.orderServiceCharge.findMany({
+      take: TOPE_POR_SUCURSAL,
+      where: { orderId, type: 'PERCENTAGE' },
+      orderBy: { id: 'asc' },
+      select: { amount: true },
+    })
+    for (const { amount } of cargos)
+      repartirProporcional(Math.max(0, aCentavos(amount)), pesos).forEach((c, i) => {
+        if (c > 0) servicioCents.set(ids[i], (servicioCents.get(ids[i]) ?? 0) + c)
+      })
+  }
+  return { ...cobrado, servicioCents }
+}
+
+/**
+ * Lo que las pantallas de reembolso leen de un renglón: `chargedTotal` ya trae su parte del servicio (las apps instaladas devuelven esa
+ * cifra sin actualizarse) y `chargedServiceCharge` dice cuánto de eso es servicio. Vacío si la orden no es atribuible (A-R3).
+ */
+export function devolvibleDe(c: DevolvibleDeLaOrden | null, orderItemId: string): { chargedTotal?: number; chargedServiceCharge?: number } {
+  const cents = c?.cobradoCents.get(orderItemId)
+  if (!c || cents === undefined) return {}
+  const servicio = c.servicioCents.get(orderItemId) ?? 0
+  return { chargedTotal: (cents + servicio) / 100, ...(servicio > 0 ? { chargedServiceCharge: servicio / 100 } : {}) }
 }

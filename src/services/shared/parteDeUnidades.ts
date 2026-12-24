@@ -11,3 +11,25 @@ export function parteDeUnidades(totalCents: number, cantidad: number, desde: num
   const bonusUnits = Math.max(0, Math.min(remainder, end) - Math.min(remainder, desde))
   return baseUnit * cuantas + bonusUnits
 }
+
+/**
+ * hz:28d26371:D3: lo que regresa por unas piezas de un renglón que además pagó servicio en %. El TOTAL es la cuenta que ya hacen las
+ * pantallas con `chargedTotal` (producto + servicio, repartidos juntos por pieza), nunca más de lo que queda de los dos; de ahí, lo del
+ * producto es lo que cobraron esas piezas y lo demás es servicio, sin que ninguno pase de lo suyo. Sin servicio, es la cuenta de siempre.
+ */
+export function devueltoDeLasPiezas(p: {
+  cobradoCents: number
+  servicioCents: number
+  cantidad: number
+  desde: number
+  piezas: number
+  yaProductoCents: number
+  yaServicioCents: number
+}): { productoCents: number; servicioCents: number } {
+  const quedaProducto = Math.max(0, p.cobradoCents - p.yaProductoCents)
+  const quedaServicio = Math.max(0, p.servicioCents - p.yaServicioCents)
+  const deEstas = (cents: number) => parteDeUnidades(cents, p.cantidad, p.desde, p.piezas)
+  const total = Math.min(deEstas(p.cobradoCents + p.servicioCents), quedaProducto + quedaServicio)
+  const productoCents = Math.max(total - quedaServicio, Math.min(total, deEstas(p.cobradoCents), quedaProducto))
+  return { productoCents, servicioCents: total - productoCents }
+}

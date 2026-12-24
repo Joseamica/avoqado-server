@@ -14,7 +14,7 @@ import prisma from '../../utils/prismaClient'
 import { etiquetaDeFicha } from '../../utils/etiquetaDeCuenta'
 import { isCustomerAssignableSale, type CustomerAttributionActor } from '../shared/customerAttributionPolicy'
 import { listRefundsForPayment } from '../dashboard/refund.dashboard.service'
-import { chargedTotalDe, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { centavosDevueltosPorComponente, centavosYaDevueltos } from '../shared/devueltoDeUnCobro'
 import {
   comprobanteDelPago,
@@ -309,7 +309,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
 
   const refunds = payment.status !== 'PENDING' && payment.status !== 'REFUNDED' ? await listRefundsForPayment(venueId, payment.id) : []
   // C2 A-R4: lo que cobró cada artículo, con el MISMO cargador que usa el escritor de devoluciones (la pantalla y el servidor no difieren).
-  const cobrado = payment.orderId ? await leerCobradoDeLaOrden(prisma, payment.orderId) : null
+  const cobrado = payment.orderId ? await leerDevolvibleDeLaOrden(prisma, payment.orderId) : null
   // IVA por producto, plan 7a: el MISMO comprobante que vio el cliente (r2 R2-9). Sólo aquí, con el cobro ya comprobado dentro del
   // negocio de la ruta (sin IDOR): del recibo digital si existe; si no, de la orden y el pago.
   const { totales: totalesDelTicket, ordenDelRecibo, snapshotDelRecibo } = await comprobanteDelPago(prisma, paymentId)
@@ -372,7 +372,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
         typeof ri.amountCents === 'number' ? ri.amountCents : typeof ri.amount === 'number' ? Math.round(ri.amount * 100) : 0
       const current = refundedByOrderItemId.get(orderItemId) ?? { quantity: 0, amount: 0 }
       current.quantity += qty
-      current.amount += amountCents / 100
+      // Lo devuelto de él con su parte del servicio (hz:28d26371:D3), como `chargedTotal`.
+      current.amount += (amountCents + (typeof ri.serviceChargeCents === 'number' ? ri.serviceChargeCents : 0)) / 100
       refundedByOrderItemId.set(orderItemId, current)
     }
   }
@@ -455,7 +456,6 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
       const prior = refundedByOrderItemId.get(item.id) ?? { quantity: 0, amount: 0 }
       const refundedQty = Math.min(prior.quantity, item.quantity)
       const remainingQty = Math.max(0, item.quantity - refundedQty)
-      const chargedTotal = chargedTotalDe(cobrado, item.id)
       return {
         id: item.id,
         productName: item.productName ?? item.product?.name ?? 'Producto',
@@ -467,7 +467,8 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
         totalEnElTicket: totalDelRenglonEnElTicket(item, cortesiaDelTicket > 0 ? totalesDelTicket : null),
         // C2 A-R4 (aditivo, opcional): lo que cobró el renglón completo; se omite si la venta no es atribuible (A-R3).
         // Los POS usan `chargedTotal ?? total` en la misma cuenta por unidades que hace el servidor al devolver.
-        ...(chargedTotal === undefined ? {} : { chargedTotal }),
+        // hz:28d26371:D3: ya trae su parte del servicio en %; `chargedServiceCharge` dice cuánto.
+        ...devolvibleDe(cobrado, item.id),
         productImageUrl: item.product?.imageUrl ?? null,
         trackInventory: item.product?.trackInventory ?? false,
         refundedQty,
