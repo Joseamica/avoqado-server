@@ -4,8 +4,8 @@
  * lo que «Tu plan» ya leyó.
  *
  * Dos familias. Los planes nuevos (con tarjeta, prueba, cortesía o prepago) conservan todo 3 días después de terminar: en esos días se
- * eligen funciones sin que nada se apague. Los de antes (Pro o Premium clásico, contrato de campaña, Básico de antes, cortesía clásica) se
- * apagan en el minuto en que terminan.
+ * eligen funciones sin que nada se apague. Los de antes (Pro o Premium clásico, contrato de campaña, cortesía clásica) se apagan en el
+ * minuto en que terminan. El Básico de antes no lo ofrece: sus funciones se compraron aparte y no habría qué marcar.
  */
 import type { PlanOrigin } from '@/services/dashboard/planState.service'
 import type { EstadoDelPlan, PlanQueManda } from './planQueManda'
@@ -30,6 +30,8 @@ export interface PasarAGratis {
   termina: string | null
   /** Sólo un plan que conserva 3 días: hasta cuándo elige sin que nada se apague, ISO. Null = a la hora de `termina` se apaga. */
   eligeHasta: string | null
+  /** Sólo CAMBIAR un plan de antes con fecha: hasta cuándo puede hacer el cambio (el último día ya no), ISO. */
+  cambiaHasta: string | null
 }
 
 export interface ParaPasarAGratis {
@@ -38,8 +40,6 @@ export interface ParaPasarAGratis {
   origin: PlanOrigin | null
   /** El plan clásico debe un cobro (`past_due`, o suspendido por no pagar). */
   debe: boolean
-  /** El Básico de antes que hoy da acceso. */
-  basico?: { name: string; subscriptionId: string; currentPeriodEnd: string | null; cancelAt: string | null } | null
   /** El plan nuevo que manda hoy y su estado; sin ninguno, undefined y null. */
   manda?: PlanQueManda
   estado: Pick<EstadoDelPlan, 'alFin' | 'fin' | 'accesoHasta' | 'obligacion'> | null
@@ -52,7 +52,7 @@ export interface ParaPasarAGratis {
 const iso = (d: Date | null | undefined) => d?.toISOString() ?? null
 
 export function pasarAGratis(p: ParaPasarAGratis): PasarAGratis | null {
-  const { ahora, origin, debe, basico, manda, estado, reemplaza, renovacionViva } = p
+  const { ahora, origin, debe, manda, estado, reemplaza, renovacionViva } = p
   const caso = (como: PasarAGratis['como'], motivo: PasarAGratis['motivo'], mas: Partial<PasarAGratis>): PasarAGratis => ({
     como,
     motivo,
@@ -61,6 +61,7 @@ export function pasarAGratis(p: ParaPasarAGratis): PasarAGratis | null {
     seRenueva: false,
     termina: null,
     eligeHasta: null,
+    cambiaHasta: null,
     ...mas,
   })
 
@@ -68,12 +69,7 @@ export function pasarAGratis(p: ParaPasarAGratis): PasarAGratis | null {
   if (origin?.kind === 'COMP')
     return origin.currentPeriodEnd ? caso('ESPERAR', 'CUANDO_TERMINE', { termina: origin.currentPeriodEnd }) : null
 
-  const deAntes =
-    origin?.kind === 'CLASSIC' || origin?.kind === 'CONTRACT'
-      ? { ...origin, name: null }
-      : !manda && basico
-        ? { ...basico, unpaidRenewal: undefined }
-        : null
+  const deAntes = origin?.kind === 'CLASSIC' || origin?.kind === 'CONTRACT' ? origin : null
   // La prórroga da sus funciones hasta su último minuto, sin 3 días después.
   if (manda?.tipo === 'PRORROGA') return caso('ESPERAR', 'CUANDO_TERMINE', { planName: manda.planName, termina: iso(manda.finDelContrato) })
   // Un plan nuevo encima (cortesía, prueba o prepago) de otro que ella ya paga: las funciones son suyas hasta que ése termine.
@@ -82,13 +78,14 @@ export function pasarAGratis(p: ParaPasarAGratis): PasarAGratis | null {
     return caso('ESPERAR', 'CUANDO_TERMINE', { planName: encima.planName, termina: iso(encima.finDelContrato) })
 
   if (deAntes && manda?.fuente !== 'HIBRIDO') {
-    const { name: planName, currentPeriodEnd: termina, subscriptionId } = deAntes
+    const { currentPeriodEnd: termina, subscriptionId } = deAntes
     const seRenueva = !deAntes.cancelAt
-    const suyo = { planName, termina, seRenueva }
-    const falta = termina ? Date.parse(termina) - ahora.getTime() : null
-    if (debe || deAntes.unpaidRenewal || (falta !== null && falta <= 0)) return caso('ESPERAR', 'PAGA_PRIMERO', suyo)
-    if (falta !== null && falta <= DIA_MS) return caso('ESPERAR', seRenueva ? 'SE_VA_A_COBRAR' : 'CUANDO_TERMINE', suyo)
-    return caso('CAMBIAR', null, { ...suyo, subscriptionId })
+    const suyo = { termina, seRenueva }
+    const fin = termina ? new Date(termina) : null
+    if (debe || deAntes.unpaidRenewal || (fin && fin <= ahora)) return caso('ESPERAR', 'PAGA_PRIMERO', suyo)
+    const limite = fin && new Date(fin.getTime() - DIA_MS)
+    if (limite && limite <= ahora) return caso('ESPERAR', seRenueva ? 'SE_VA_A_COBRAR' : 'CUANDO_TERMINE', suyo)
+    return caso('CAMBIAR', null, { ...suyo, subscriptionId, cambiaHasta: iso(limite) })
   }
 
   const suscripcion = estado?.obligacion?.tipo === 'SUSCRIPCION' ? estado.obligacion : null

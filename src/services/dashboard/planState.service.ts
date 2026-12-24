@@ -139,8 +139,6 @@ export interface PlanState {
     price: { base: number; gross: number; currency: 'MXN' } | null
     currentPeriodEnd?: string | null
     cancelAt?: string | null
-    /** hz:e5b93316:D6: la suscripción que reemplaza «Pasar a Gratis y conservar funciones». */
-    subscriptionId?: string
   } | null
   /**
    * Plan Básico: si se le ofrece el Básico publicado y desde cuándo. `availableAt` null = ya (Gratis); con un Pro vivo, el
@@ -363,7 +361,6 @@ async function basicPlanOf(venueId: string, now: Date): Promise<PlanState['basic
     select: {
       paidThrough: true,
       cancelAt: true,
-      stripeSubscriptionId: true,
       publication: { select: { name: true, definition: true } },
       grants: { where: activeGrantWhere(now), select: { id: true }, take: 1 },
     },
@@ -379,7 +376,6 @@ async function basicPlanOf(venueId: string, now: Date): Promise<PlanState['basic
     price: gross === null ? null : { base: round2(gross / (1 + IVA_RATE)), gross, currency: 'MXN' },
     currentPeriodEnd: contract.paidThrough?.toISOString() ?? null,
     cancelAt: contract.cancelAt?.toISOString() ?? null,
-    subscriptionId: contract.stripeSubscriptionId,
   }
 }
 
@@ -602,18 +598,9 @@ export async function getPlanStateYSuscripcion(
   if (!conBotones) return conContratosNuevos ? { ...deHoy, planState } : deHoy
   // E9: con el MISMO ganador. Import diferido: sólo «Tu plan» y el MCP lo cargan.
   const { loDeLaTarjeta } = await import('@/services/planesLibres/tuPlan.service')
-  const { state, basicPlan } = deHoy.planState
+  const { state } = deHoy.planState
   const tarjeta = await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora, {
     debe: state === 'past_due' || state === 'suspended',
-    basico:
-      basicPlan?.active && basicPlan.subscriptionId
-        ? {
-            name: basicPlan.name,
-            subscriptionId: basicPlan.subscriptionId,
-            currentPeriodEnd: basicPlan.currentPeriodEnd ?? null,
-            cancelAt: basicPlan.cancelAt ?? null,
-          }
-        : null,
     ...(stripeHasta ? { stripeHasta } : {}),
     ...(conContratosNuevos ? { conContratosNuevos } : {}),
   })

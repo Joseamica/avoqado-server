@@ -104,15 +104,21 @@ describe('planes de antes: se apagan a la hora en que terminan', () => {
       subscriptionId: como === 'CAMBIAR' ? 'sub_antes' : null,
     }),
   )
+  it('dice hasta qué hora puede hacerlo: el último día ya no (un plan nuevo no lo lleva, conserva 3 días)', () => {
+    for (const origin of [origen('CLASSIC', 240), origen('CLASSIC', 240, { cancelAt: iso(240) }), origen('CONTRACT', 240)])
+      expect(decide({ origin })?.cambiaHasta).toBe(iso(240 - 24))
+    expect(decide({ origin: origen('CLASSIC', 240) })?.como).toBe('CAMBIAR')
+    for (const sin of [
+      { origin: origen('CLASSIC', 20) },
+      { origin: origen('CLASSIC', null) },
+      estado('SUSCRIPCION', 240, cobra('AL_DIA', 240)),
+    ])
+      expect(decide(sin)?.cambiaHasta).toBeNull()
+  })
   it('cortesía clásica: hasta su día; sin fecha, nada que ofrecer', () => {
     expect(decide({ origin: origen('COMP', 48) })).toMatchObject({ como: 'ESPERAR', motivo: 'CUANDO_TERMINE', termina: iso(48) })
     expect(decide({ origin: origen('COMP', null) })).toBeNull()
   })
-  it('el Básico de antes', () =>
-    expect(
-      decide({
-        origin: origen('NONE', null),
-        basico: { name: 'Básico', subscriptionId: 'sub_b', currentPeriodEnd: iso(240), cancelAt: null },
-      }),
-    ).toMatchObject({ como: 'CAMBIAR', planName: 'Básico', subscriptionId: 'sub_b', eligeHasta: null }))
+  it('el Básico de antes no lo ofrece: sus funciones se compraron aparte y no habría qué marcar', () =>
+    expect(decide({ origin: origen('NONE', null) })).toBeNull())
 })

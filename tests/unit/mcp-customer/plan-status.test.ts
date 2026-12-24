@@ -337,6 +337,7 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       seRenueva: false,
       termina: '2027-01-05T06:00:00.000Z',
       eligeHasta: '2027-01-08T06:00:00.000Z',
+      cambiaHasta: null,
     }
     getPlanState.mockResolvedValue({ ...base, pasarAGratis })
     expect(parse(await call('v1')).pasarAGratis).toEqual({
@@ -346,7 +347,10 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       seRenueva: false,
       termina: '2027-01-04 23:59',
       eligeHasta: '2027-01-07 23:59',
+      cambiaHasta: null,
     })
+    getPlanState.mockResolvedValue({ ...base, pasarAGratis: { ...pasarAGratis, cambiaHasta: '2027-01-04T18:00:00.000Z' } })
+    expect(parse(await call('v1')).pasarAGratis.cambiaHasta).toBe('2027-01-04 11:59')
     getPlanState.mockResolvedValue({ ...base, pasarAGratis: null })
     expect(parse(await call('v1'))).toMatchObject({ pasarAGratis: null })
     getPlanState.mockResolvedValue({ ...base })
