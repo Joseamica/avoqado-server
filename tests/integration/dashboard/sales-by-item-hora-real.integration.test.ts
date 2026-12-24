@@ -271,5 +271,7 @@ describe('Un horario que pasa de medianoche trae la noche completa (antes salía
     expect(nombres(r)).not.toContain('Panadería 18 03:30')
     // 200 + 30 del 17 de mañana, 1 + 1000 de la noche y 100 + 10 + 2 de su madrugada.
     expect(r.totals.grossSales).toBeCloseTo(1343, 2)
+    const porDia = await getSalesByItem(venueId, { ...NOCHE_17, startHour: '03:00', endHour: '02:59', reportType: 'days' })
+    expect((porDia.byPeriod ?? []).map(p => [p.period, p.grossSales])).toEqual([['2026-11-17T10:00:00.000Z', 1343]])
   })
 })
