@@ -241,7 +241,7 @@ export async function getInventoryMovements(venueId: string, productId: string) 
     movementCount: movements.length,
   })
 
-  return movements.map(m => ({
+  const filas = movements.map(m => ({
     id: m.id,
     type: m.type,
     quantity: m.quantity.toNumber(),
@@ -252,6 +252,8 @@ export async function getInventoryMovements(venueId: string, productId: string) 
     createdBy: m.createdBy,
     createdAt: m.createdAt,
   }))
+  // hz:a71fa74a:D6: con el nombre de quien lo hizo (`staffName`); `createdBy` se queda, lo leen paneles ya abiertos.
+  return conResponsable(venueId, filas)
 }
 
 /**

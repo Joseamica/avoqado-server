@@ -146,7 +146,7 @@ export async function exportProfitData(req: Request, res: Response, next: NextFu
     const exportData = await paymentAnalyticsService.exportProfitData(dateRange)
 
     logger.info('Profit data export requested', {
-      requestedBy: (req as any).user?.uid,
+      requestedBy: (req as any).authContext?.userId,
       rows: exportData.length,
       format: format || 'json',
     })

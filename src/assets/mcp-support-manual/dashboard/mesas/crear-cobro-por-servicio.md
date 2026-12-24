@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 2a485c671c9724442cd8c7e6fbe9bc210bb678b9
+sourceRef: 27ec5058e9454e4563514d2254631a801e656c85
 browserTested: 2026-12-23
 keywords:
   - cobro por servicio
@@ -47,7 +47,7 @@ Es para los negocios que tienen incluido el servicio de mesas. Para verlos neces
 - «Ya tienes un cobro por servicio encendido que se llama …»: usa otro nombre, o cambia el que ya tienes.
 - «Alguien más cambió este cobro mientras lo editabas. …»: revisa cómo quedó y vuelve a intentarlo.
 - «No pudimos confirmar si se guardó»: se cortó la conexión. Mira si ya sale en la lista antes de crearlo otra vez.
-- El cliente pide factura: por ahora, una cuenta con un cobro por servicio no se puede facturar en Avoqado.
+- El cliente pide factura: la cuenta se factura como siempre y el cobro sale en su propio renglón, con el 16 % de IVA incluido. Si la cuenta trae productos al 8 % de IVA (frontera), Avoqado todavía no la factura: el contador del negocio la hace.
 
 ## Sin internet
 

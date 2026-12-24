@@ -17,6 +17,7 @@ import { extrasDeLaFicha, type ExtrasDeLaFicha } from './tpvDetailExtras'
 import { venueHasFeatureAccess } from '../access/basePlan.service'
 import { esSuperadminDeLaSesion } from '../access/rolVigente'
 import { configSinLlaveReservada, sinLlaveReservada } from '@/lib/llaveReservadaSdkPropio'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Aparatos claros, Paso 2: letrero opcional de la lista. Misma regla que `extrasDeLaFicha` (interruptor + plan).
@@ -507,6 +508,7 @@ export async function createTpv(venueId: string, payload: CreateTpvBody): Promis
   }
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'TPV_CREATED',
     entity: 'Terminal',
@@ -591,6 +593,7 @@ export async function deleteTpv(venueId: string, tpvId: string): Promise<void> {
   )
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'TPV_DELETED',
     entity: 'Terminal',
@@ -647,6 +650,7 @@ export async function deactivateTpv(venueId: string, tpvId: string): Promise<Ter
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'TPV_DEACTIVATED',
     entity: 'Terminal',
@@ -1100,6 +1104,7 @@ export async function activateTerminal(venueId: string, tpvId: string, serialNum
   )
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'TPV_ACTIVATED',
     entity: 'Terminal',
@@ -1425,6 +1430,7 @@ export async function updateVenueTpvSettings(venueId: string, settingsUpdate: Pa
   }
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'VENUE_TPV_SETTINGS_UPDATED',
     entity: 'Venue',

@@ -12,6 +12,7 @@
 import prisma from '../../utils/prismaClient'
 import { CreditOfferStatus } from '@prisma/client'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 export interface VenueCreditOffer {
   id: string
@@ -146,6 +147,7 @@ export async function declineOffer(venueId: string, offerId: string, reason?: st
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CREDIT_OFFER_DECLINED',
     entity: 'CreditOffer',

@@ -105,11 +105,19 @@ const casos: [string, () => Promise<unknown>][] = [
       } as any),
   ],
   [
-    'pedido: enviado',
+    'pedido: terminal preparada',
     () =>
       emailService.sendTerminalOrderTerminalsShipped({
         order,
         terminals: [{ name: LIGA, brand: LIGA, model: LIGA, serialNumber: LIGA, activationCode: LIGA }],
+      } as any),
+  ],
+  [
+    'pedido: va en camino (la paquetería y la guía las teclea una persona)',
+    () =>
+      emailService.sendTerminalOrderOnItsWay({
+        order: { ...order, carrier: LIGA, trackingNumber: LIGA },
+        orderDetailUrl: LIGA,
       } as any),
   ],
   [
@@ -164,4 +172,73 @@ it.each(casos)('%s', async (_nombre, mandar) => {
   expect(html).not.toContain('<a href="https://x.example"')
   expect(html).toContain('&lt;a href=&quot;https://x.example&quot;&gt;FT&lt;/a&gt;')
   expect(text ?? '').not.toContain('&lt;') // el comentario de la TPV no manda texto plano
+})
+
+// hz:7ec64f51:D8 — «En camino» sólo lo dice el correo del envío, que lleva la guía.
+describe('pedido de terminal: preparada no es enviada', () => {
+  const pedido = { ...order, orderNumber: 'TPV-1', contactEmail: 'dueno@correo.mx' }
+
+  it('el de la serie dice que ya se preparó y que la guía llega después, con serie y código', async () => {
+    await emailService.sendTerminalOrderTerminalsShipped({
+      order: pedido,
+      terminals: [{ name: 'Caja 1', brand: 'PAX', model: 'A910S', serialNumber: 'SERIE-1', activationCode: 'ABC123' }],
+    } as any)
+    const { subject, html, text } = envio.mock.calls[0][0]
+    for (const parte of [subject, html, text]) {
+      expect(parte).toContain('Ya preparamos tu terminal')
+      expect(parte).not.toMatch(/en camino|enviado/i)
+    }
+    for (const parte of [html, text]) {
+      expect(parte).toContain('número de guía')
+      expect(parte).toContain('SERIE-1')
+      expect(parte).toContain('ABC123')
+    }
+  })
+
+  it('con varias, habla en plural', async () => {
+    const terminal = { name: 'Caja', brand: 'PAX', model: 'A910S', serialNumber: 'S', activationCode: 'A' }
+    await emailService.sendTerminalOrderTerminalsShipped({ order: pedido, terminals: [terminal, terminal] } as any)
+    expect(envio.mock.calls[0][0].subject).toContain('Ya preparamos tus terminales')
+  })
+
+  it('el del envío lleva paquetería, guía y el botón a su pedido', async () => {
+    await expect(
+      emailService.sendTerminalOrderOnItsWay({
+        order: { ...pedido, carrier: 'DHL', trackingNumber: 'GUIA-77' },
+        orderDetailUrl: 'https://app.avoqado.io/pedido',
+      } as any),
+    ).resolves.toBe(true)
+    const { to, subject, html, text } = envio.mock.calls[0][0]
+    expect(to).toBe('dueno@correo.mx')
+    expect(subject).toContain('Tu pedido va en camino')
+    for (const parte of [html, text]) {
+      expect(parte).toContain('DHL')
+      expect(parte).toContain('GUIA-77')
+      expect(parte).toContain('Ver mi pedido')
+      expect(parte).toContain('https://app.avoqado.io/pedido')
+    }
+  })
+
+  it('si Resend no lo aceptó, devuelve `false`', async () => {
+    envio.mockResolvedValue(false)
+    await expect(emailService.sendTerminalOrderOnItsWay({ order: pedido, orderDetailUrl: 'x' } as any)).resolves.toBe(false)
+  })
+})
+
+// hz:7ec64f51:D11 — Resend descarta la segunda sólo si la llave llega hasta él y el correo es idéntico.
+it('el recordatorio SPEI lleva su llave hasta `sendEmail` y sale idéntico otro día', async () => {
+  const datos = {
+    order,
+    speiRecipient,
+    orderDetailUrl: 'https://app.avoqado.io/p',
+    daysSinceCreation: 3,
+    daysRemaining: 11,
+    idempotencyKey: 'recordatorio-spei:o1:3',
+  } as any
+  await emailService.sendTerminalOrderSpeiReminder(datos)
+  jest.useFakeTimers({ now: Date.now() + 6 * 60 * 60 * 1000 })
+  await emailService.sendTerminalOrderSpeiReminder(datos)
+  jest.useRealTimers()
+  expect(envio.mock.calls[0][0].idempotencyKey).toBe('recordatorio-spei:o1:3')
+  expect(envio.mock.calls[1][0]).toEqual(envio.mock.calls[0][0])
 })

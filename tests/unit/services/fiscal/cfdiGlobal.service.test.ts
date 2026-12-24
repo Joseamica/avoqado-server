@@ -500,6 +500,59 @@ describe('C1 · ticketParaGlobal — entra con su foto o sale con su motivo', ()
     )
     expect(t).toMatchObject({ ok: false, motivo: 'OTRO', detalle: MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO })
   })
+  describe('hz:28d26371:D1 · cobros por servicio', () => {
+    const cargos = (...importes: number[]) => ({
+      serviceChargeAmount: Dc(importes.reduce((a, b) => a + b, 0)),
+      serviceCharges: importes.map((n, i) => ({ name: `Cargo ${i + 1}`, amount: Dc(n), taxable: true })),
+    })
+    it('🔴 entra completo, en su línea al 16 %, y congela un concepto real por cargo', () => {
+      const t = ticketParaGlobal(ticket([item('comida', 'IVA_16', 1000)], 1350, cargos(100, 250)) as any)
+      expect(t).toMatchObject({
+        ok: true,
+        motivoReales: null,
+        orden: { paidCents: 135000, porTratamiento: { IVA_16: 135000 }, lineas: [{ totalCents: 135000, taxRate: 0.16 }] },
+      })
+      expect(t.ok && t.orden.renglones).toEqual([{ orderItemId: 'comida', tratamiento: 'IVA_16' }]) // el cargo no es un OrderItem: no se sella
+      expect(t.ok && t.orden.conceptosReales!.map(c => [c.orderItemId, c.descripcion, c.precio, c.tratamiento])).toEqual([
+        ['comida', 'comida', '1000.000000', 'IVA_16'],
+        [null, 'Cargo 1', '100.000000', 'IVA_16'],
+        [null, 'Cargo 2', '250.000000', 'IVA_16'],
+      ])
+      expect(ORDER_SELECT).toMatchObject({ serviceCharges: { select: { name: true, amount: true, taxable: true } } })
+    })
+    it.each(['IVA_0', 'EXENTO', 'NO_OBJETO'] as const)(
+      '🔴 mezclado con un producto %s: entra, el cargo cuenta como 16 %% y las tasas suman lo cobrado',
+      tratamiento => {
+        const t = ticketParaGlobal(ticket([item('a', 'IVA_16', 100), item('b', tratamiento, 50)], 165, cargos(15)) as any)
+        expect(t).toMatchObject({ ok: true, motivoReales: null, orden: { paidCents: 16500 } })
+        expect(t.ok && t.orden.porTratamiento).toEqual({ IVA_16: 11500, [tratamiento]: 5000 })
+        expect(t.ok && t.orden.renglones).toEqual([
+          { orderItemId: 'a', tratamiento: 'IVA_16' },
+          { orderItemId: 'b', tratamiento },
+        ])
+        expect(t.ok && t.orden.conceptosReales!.map(c => [c.orderItemId, c.precio, c.tratamiento])).toEqual([
+          ['a', '100.000000', 'IVA_16'],
+          ['b', '50.000000', tratamiento],
+          [null, '15.000000', 'IVA_16'],
+        ])
+      },
+    )
+    it('🔴 todo al 0 % con su cargo: entra con las dos tasas', () => {
+      const t = ticketParaGlobal(ticket([item('a', 'IVA_0', 200)], 270, cargos(20, 50)) as any)
+      expect(t).toMatchObject({ ok: true, orden: { porTratamiento: { IVA_0: 20000, IVA_16: 7000 } } })
+    })
+    it('con un producto al 8 % sigue fuera por OCHO_SIN_REGLA', () => {
+      const t = ticketParaGlobal(ticket([item('a', 'IVA_16', 100), item('b', 'IVA_8', 50)], 165, cargos(15)) as any)
+      expect(t).toMatchObject({ ok: false, motivo: 'OCHO_SIN_REGLA' })
+    })
+    it('🔴 un cargo sin IVA: sale con CARGO_POR_SERVICIO', () => {
+      const o = { serviceChargeAmount: Dc(10), serviceCharges: [{ name: 'Servicio', amount: Dc(10), taxable: false }] }
+      expect(ticketParaGlobal(ticket([item('a', 'IVA_16', 100)], 110, o) as any)).toMatchObject({ ok: false, motivo: 'CARGO_POR_SERVICIO' })
+    })
+    it('🔴 importe libre con su cargo: entra por lo pagado', () => {
+      expect(ticketParaGlobal(ticket([], 110, cargos(10)) as any)).toMatchObject({ ok: true, orden: { paidCents: 11000 } })
+    })
+  })
   it('🔴 todo-16: entra con las líneas de hoy y la forma de su cobro mayor', () => {
     expect(ticketParaGlobal(ticket([item('pan', 'IVA_16', 116)], 116) as any)).toMatchObject({
       ok: true,

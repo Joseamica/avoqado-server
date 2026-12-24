@@ -1799,6 +1799,14 @@ describe('sync.mobile.service processIntents', () => {
     expect(acks[0]).toMatchObject({ status: 'REJECTED', errorCode: 'TABLE_OWNED_BY_OTHER' })
   })
 
+  // hz:00e03653:D9: liberar mesas sin red era lo que más salía como «Sistema» en la Bitácora.
+  it('CLEAR_TABLE libera a nombre de quien la liberó', async () => {
+    ;(tableOwnership.isTableOwnershipEnforced as jest.Mock).mockResolvedValue(false)
+    const params = baseParams([{ id: 'i-libera', type: 'CLEAR_TABLE', payload: { tableId: 't1' } }])
+    expect((await processIntents(params))[0]).toMatchObject({ status: 'ACKED' })
+    expect(tableService.clearTable).toHaveBeenCalledWith(params.venueId, 't1', params.staffId)
+  })
+
   // hz:95925cb6:D16 (Codex r2 #4): el mesero le pasó su mesa a Ana, el POST entró y se perdió la respuesta. La cola la repetía y chocaba
   // con su propio cambio: «Solo Ana puede modificar esta mesa».
   it.each([

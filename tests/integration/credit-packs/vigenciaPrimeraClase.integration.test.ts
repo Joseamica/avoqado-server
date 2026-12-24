@@ -582,7 +582,7 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
         expect((await siLlego(reservationId)).outcome).toBe('UNDONE')
         expect(await expira(c)).toBe(vence(startsAt))
 
-        await completeReservation(venueId!, reservationId)
+        await completeReservation(venueId!, reservationId, staffId!)
         expect(await expira(c)).toBe(vence(startsAt))
       })
 
@@ -615,7 +615,7 @@ describe('hz:79185340:D6 · recalcularVigencia (base real)', () => {
         const { reservationId } = await reservaQueYaEmpezo(c.balanceId)
         await markNoShow(venueId!, reservationId, staffId!)
         expect((await siLlego(reservationId)).outcome).toBe('UNDONE')
-        await completeReservation(venueId!, reservationId)
+        await completeReservation(venueId!, reservationId, staffId!)
         expect(await expira(c)).toBe(LEJOS.toISOString())
       })
     })

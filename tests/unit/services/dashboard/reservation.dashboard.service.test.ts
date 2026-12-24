@@ -2142,7 +2142,7 @@ describe('Reservation Dashboard Service', () => {
       it('si ya estaba completada, el error lleva código y estado, con el mismo texto de siempre', async () => {
         prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'COMPLETED' }))
 
-        await expect(completeReservation(VENUE_ID, 'r1')).rejects.toMatchObject({
+        await expect(completeReservation(VENUE_ID, 'r1', 'staff-1')).rejects.toMatchObject({
           message: 'No se puede cambiar de COMPLETED a COMPLETED. Transiciones validas: ninguna',
           code: 'RESERVATION_INVALID_TRANSITION',
           details: { status: 'COMPLETED' },
@@ -2154,9 +2154,13 @@ describe('Reservation Dashboard Service', () => {
         prismaMock.reservation.update.mockResolvedValue(createMockReservation({ status: 'COMPLETED' }))
         prismaMock.reservation.findUniqueOrThrow.mockResolvedValue(createMockReservation({ status: 'COMPLETED' }))
 
-        const result = await completeReservation(VENUE_ID, 'res-1')
+        const result = await completeReservation(VENUE_ID, 'res-1', 'staff-1')
 
         expect(result.status).toBe('COMPLETED')
+        // hz:00e03653:D9: la Bitácora dice quién la completó.
+        expect(activityLogService.logAction).toHaveBeenCalledWith(
+          expect.objectContaining({ action: 'RESERVATION_COMPLETED', staffId: 'staff-1' }),
+        )
         expect(prismaMock.reservation.updateMany).toHaveBeenCalledWith(
           expect.objectContaining({
             data: expect.objectContaining({
@@ -2191,14 +2195,14 @@ describe('Reservation Dashboard Service', () => {
           .mockResolvedValueOnce(null) // no se juntó con otra
           .mockResolvedValueOnce({ id: 'o-1' })
           .mockResolvedValueOnce(cuenta)
-        expect(await completeReservation(VENUE_ID, 'res-1')).toMatchObject({
+        expect(await completeReservation(VENUE_ID, 'res-1', 'staff-1')).toMatchObject({
           status: 'COMPLETED',
           unpaidOrder: { id: 'o-1', orderNumber: 'RES-1', amountDueCents: 20000, isTableOrder: false },
         })
 
         prismaMock.order.findFirst.mockReset()
         prismaMock.order.findFirst.mockRejectedValueOnce(new Error('sin base'))
-        const res = await completeReservation(VENUE_ID, 'res-1')
+        const res = await completeReservation(VENUE_ID, 'res-1', 'staff-1')
         expect(res.status).toBe('COMPLETED')
         expect(res).not.toHaveProperty('unpaidOrder')
       })
@@ -2206,7 +2210,7 @@ describe('Reservation Dashboard Service', () => {
       it('should reject CONFIRMED -> COMPLETED (must check in first)', async () => {
         prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: 'CONFIRMED' }))
 
-        await expect(completeReservation(VENUE_ID, 'res-1')).rejects.toThrow(BadRequestError)
+        await expect(completeReservation(VENUE_ID, 'res-1', 'staff-1')).rejects.toThrow(BadRequestError)
       })
     })
 
@@ -2600,7 +2604,7 @@ describe('Reservation Dashboard Service', () => {
         prismaMock.reservation.findFirst.mockResolvedValue(null)
 
         await expect(confirmReservation(VENUE_ID, 'nonexistent', STAFF_ID)).rejects.toThrow(NotFoundError)
-        await expect(completeReservation(VENUE_ID, 'nonexistent')).rejects.toThrow(NotFoundError)
+        await expect(completeReservation(VENUE_ID, 'nonexistent', 'staff-1')).rejects.toThrow(NotFoundError)
         await expect(markNoShow(VENUE_ID, 'nonexistent', STAFF_ID)).rejects.toThrow(NotFoundError)
         await expect(cancelReservation(VENUE_ID, 'nonexistent', STAFF_ID)).rejects.toThrow(NotFoundError)
       })
@@ -4953,7 +4957,7 @@ describe('Reservation Dashboard Service', () => {
         prismaMock.reservation.findFirst.mockResolvedValue(createMockReservation({ status: terminal }))
 
         await expect(confirmReservation(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
-        await expect(completeReservation(VENUE_ID, 'res-1')).rejects.toThrow(BadRequestError)
+        await expect(completeReservation(VENUE_ID, 'res-1', 'staff-1')).rejects.toThrow(BadRequestError)
         await expect(markNoShow(VENUE_ID, 'res-1', STAFF_ID)).rejects.toThrow(BadRequestError)
         // Cancelar una ya cancelada es «listo» sin tocar nada (hz:ea4f509b:D2, Codex r5 #4); las demás terminales sí rechazan.
         if (terminal === 'CANCELLED') {

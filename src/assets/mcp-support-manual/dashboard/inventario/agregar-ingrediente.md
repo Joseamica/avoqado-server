@@ -10,7 +10,7 @@ requiredPermissions:
 featureCode: INVENTORY_TRACKING
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: 2abd4d6f192f955789b85001a3de169d3eea98b2
+sourceRef: dc3feda5152e2efc0a83a43e2623225ac72cba12
 keywords:
   - agregar ingrediente
   - dar de alta insumo
@@ -45,7 +45,7 @@ El inventario es para los negocios que tienen incluida la función de inventario
 3. Escribe el *Stock Actual*, el *Stock Mínimo* y el *Punto de Reorden*.
 4. En *Costo y Compra*, escribe el *Costo por Unidad*.
 5. Al final de *Costo y Compra*, revisa *IVA de compra*: ya trae *16 %*. Si ese ingrediente no lleva IVA (la tortilla, por ejemplo), elige *Tasa 0 %* o *Exento*.
-6. Toca *Guardar*: sale «Ingrediente creada exitosamente».
+6. Toca *Guardar*: sale «Ingrediente creado exitosamente».
 
 ## Problemas frecuentes
 

@@ -49,8 +49,9 @@ const CALLERS_EXTRA = {
   // R46 (rechazar un apartado de tarjeta cuando lo pide el escritor del cargo). No es un orderExtra: el rechazo sigue sin orderExtra,
   // escribe sólo `status: CANCELLED` en la cuenta y, como toda cancelación, no corre si la cuenta ya tiene dinero (HAS_PAYMENTS).
   // Unión con develop (22-nov): el rechazo lleva las dos banderas, la de D661 y el `toquePersona` de D662; ninguna es orderExtra.
+  // hz:00e03653:D9: además pasa `staffId`, que sólo firma en la Bitácora los canjes que regresan; no escribe la cuenta ni la lealtad.
   'services/online-ordering/transitions.service.ts#rejectOnlineOrder:casTransition':
-    'b01602f5f5d5d17dc38620bc86ae4813353d2ddcb38bce5a430ce3df2f5947a7',
+    '71b17a569e31e1b138d64cb834186f00648f4d632325a976445c31b31c0d652a',
   // Shake al salir (hz:a5bfc2b4:D1): vencer un folio de salida pasa `plazoDeHoy`, que sólo LEE la clase bajo el candado de la orden y
   // decide si ya toca. No es un orderExtra: sigue escribiendo sólo `status: CANCELLED` en la cuenta, y nunca una con dinero.
   'services/online-ordering/transitions.service.ts#expireOnlineOrder:casTransition':

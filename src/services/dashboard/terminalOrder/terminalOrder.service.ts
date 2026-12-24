@@ -28,6 +28,7 @@ import {
   type DepositoNormalizado,
 } from '@/services/depositos/depositos.service'
 import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
+import { conPlazo } from '@/utils/conPlazo'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { getEffectivePaymentConfig } from '@/services/organization-payment-config.service'
 import { cerrarCasoDelPedido, faltanDocumentos, porQueNoSale } from './puedeSalir'
@@ -234,7 +235,7 @@ export async function assignSerials(input: AssignSerialsInput) {
     })
     .catch(siElPedidoCambio)
 
-  // Fire the shipped email — don't fail the assignment if email fails
+  // Avisa que ya se preparó (la guía va en el correo del envío); si falla, la asignación queda.
   try {
     await emailService.sendTerminalOrderTerminalsShipped({
       order: updatedOrder as any,
@@ -242,7 +243,7 @@ export async function assignSerials(input: AssignSerialsInput) {
       terminals: updatedOrder.terminals as any,
     })
   } catch (err) {
-    logger.error('Failed to send terminals-shipped email', {
+    logger.error('Failed to send terminals-prepared email', {
       orderId: updatedOrder.id,
       error: err instanceof Error ? err.message : String(err),
     })
@@ -257,6 +258,26 @@ interface MarkShippedInput {
   carrier: string
 }
 
+/**
+ * Le manda la guía al cliente cuando el envío YA quedó guardado (hz:7ec64f51:D8). Dice si el correo salió: `sendEmail` contesta `false`
+ * sin lanzar. Un correo que falla o tarda no tumba el envío; el plazo es menor que los 20 s que espera el SUPERADMIN.
+ */
+async function avisarQueVaEnCamino(order: TerminalOrder): Promise<boolean> {
+  const mandar = async () => {
+    const venue = await prisma.venue.findUniqueOrThrow({ where: { id: order.venueId }, select: { slug: true } })
+    return emailService.sendTerminalOrderOnItsWay({ order, orderDetailUrl: buildVenueOrderDetailUrl(venue.slug, order.id) })
+  }
+  try {
+    return await conPlazo(mandar(), 10_000)
+  } catch (err) {
+    logger.error('No se confirmó el correo de envío del pedido de terminal', {
+      orderId: order.id,
+      error: err instanceof Error ? err.message : String(err),
+    })
+    return false
+  }
+}
+
 export async function markShipped(input: MarkShippedInput) {
   const order = await prisma.terminalOrder.findUnique({ where: { id: input.orderId } })
   if (!order) throw new Error('Pedido no encontrado')
@@ -269,7 +290,7 @@ export async function markShipped(input: MarkShippedInput) {
   // Entre asignar las series y enviarla pudo devolverse el dinero o suspenderse el negocio.
   const freno = await porQueNoSale(order)
   if (freno) throw new Error(freno.motivo)
-  return prisma
+  const enviado = await prisma
     .$transaction(async tx => {
       const enviado = await tx.terminalOrder.update({
         where: { id: input.orderId, paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },
@@ -287,6 +308,7 @@ export async function markShipped(input: MarkShippedInput) {
       return enviado
     })
     .catch(siElPedidoCambio)
+  return { ...enviado, clienteAvisado: await avisarQueVaEnCamino(enviado) }
 }
 
 interface MarkDeliveredInput {

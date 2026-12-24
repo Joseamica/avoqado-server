@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client'
 import { NotFoundError, BadRequestError } from '@/errors/AppError'
 import type { CategorySource, MergedCategory } from './category-resolution.service'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 // ==========================================
 // TYPES
@@ -155,6 +156,7 @@ export async function createOrgCategory(venueId: string, data: CreateOrgCategory
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORG_CATEGORY_CREATED',
     entity: 'ItemCategory',
@@ -211,6 +213,7 @@ export async function updateOrgCategory(venueId: string, categoryId: string, dat
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORG_CATEGORY_UPDATED',
     entity: 'ItemCategory',
@@ -248,6 +251,7 @@ export async function deleteOrgCategory(venueId: string, categoryId: string): Pr
     })
 
     logAction({
+      staffId: getContext()?.userId,
       venueId,
       action: 'ORG_CATEGORY_DELETED',
       entity: 'ItemCategory',
@@ -266,6 +270,7 @@ export async function deleteOrgCategory(venueId: string, categoryId: string): Pr
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORG_CATEGORY_DELETED',
     entity: 'ItemCategory',

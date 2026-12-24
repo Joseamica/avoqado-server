@@ -734,7 +734,7 @@ export async function recalculateSummary(req: Request, res: Response, next: Next
   try {
     const { venueId, summaryId } = req.params
 
-    const summary = await aggregationService.recalculateSummary(summaryId, venueId)
+    const summary = await aggregationService.recalculateSummary(summaryId, venueId, (req as any).authContext.userId)
 
     res.json(summary)
   } catch (error) {

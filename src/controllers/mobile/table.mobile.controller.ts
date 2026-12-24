@@ -188,7 +188,7 @@ export async function clearTable(req: Request, res: Response): Promise<void> {
 
     const operation = parseHttpOperation(req.body)
     if (!operation) {
-      await tableService.clearTable(venueId, tableId)
+      await tableService.clearTable(venueId, tableId, (req as any).authContext?.userId)
       res.status(200).json({ success: true, message: 'Mesa liberada' })
       return
     }

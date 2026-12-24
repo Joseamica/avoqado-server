@@ -182,21 +182,23 @@ describe('AngelPayUserAccountService', () => {
 
   describe('setPin()', () => {
     it('rejects non-6-digit PIN', async () => {
-      await expect(setAngelPayUserAccountPin('a1', 'abc123')).rejects.toThrow(ValidationError)
-      await expect(setAngelPayUserAccountPin('a1', '12345')).rejects.toThrow(ValidationError)
+      await expect(setAngelPayUserAccountPin('a1', 'abc123', 'beto')).rejects.toThrow(ValidationError)
+      await expect(setAngelPayUserAccountPin('a1', '12345', 'beto')).rejects.toThrow(ValidationError)
       expect(mockedPrisma.angelPayUserAccount.update).not.toHaveBeenCalled()
     })
 
     it('transitions PENDING_PIN → ACTIVE + clears lastValidationErr', async () => {
       mockedPrisma.angelPayUserAccount.update.mockImplementation(({ data }: any) => ({ id: 'a1', ...data }))
 
-      await setAngelPayUserAccountPin('a1', '654321')
+      await setAngelPayUserAccountPin('a1', '654321', 'beto')
 
       const updateArg = mockedPrisma.angelPayUserAccount.update.mock.calls[0][0]
       expect(updateArg.where).toEqual({ id: 'a1' })
       expect(updateArg.data.status).toBe('ACTIVE')
       // Plaintext PIN by decision (spec 2026-05-21-angelpay-merchant-wizard §6.1).
       expect(updateArg.data.pin).toBe('654321')
+      // Quien captura el PIN es quien la reactiva: sin esto la hoja culpa a quien la había suspendido (hz:1ec664cb:D1).
+      expect(updateArg.data.statusChangedBy).toBe('beto')
       expect(updateArg.data.lastValidationErr).toBeNull()
       expect(updateArg.data.statusReason).toBeNull()
       expect(updateArg.data.statusChangedAt).toBeInstanceOf(Date)

@@ -1,13 +1,8 @@
 /**
- * Tests for the `notification.service` channel-resolution logic and the
- * KYC-submission recipient list.
+ * Tests for the `notification.service` channel-resolution logic.
  *
- * Covers two regressions reported on 2026-05-27:
- *   1. Bug F — `KYC_APPROVED` notifications stored only `[IN_APP]` because the
- *      default preference object overrode the caller's requested EMAIL channel.
- *   2. Item B — `hola@avoqado.io` was only a fallback recipient for new-KYC
- *      submissions; it should always be CC'd so the admin team has a record
- *      regardless of who holds the SUPERADMIN role in the DB.
+ * Bug F (2026-05-27) — `KYC_APPROVED` notifications stored only `[IN_APP]` because the default preference object overrode the
+ * caller's requested EMAIL channel. (El correo interno de documentos vive en `kycReview.avisos.test.ts` desde hz:7ec64f51:D6.)
  */
 import { NotificationType, NotificationChannel, NotificationPriority } from '@prisma/client'
 
@@ -22,7 +17,6 @@ jest.mock('../../../../src/communication/sockets', () => ({
 
 jest.mock('../../../../src/services/resend.service', () => ({
   __esModule: true,
-  sendKycSubmissionNotification: jest.fn().mockResolvedValue(true),
   sendNotificationEmail: jest.fn().mockResolvedValue(true),
 }))
 
@@ -41,9 +35,7 @@ jest.mock('../../../../src/utils/prismaClient', () => ({
   default: {
     notificationPreference: { findUnique: jest.fn() },
     notification: { create: jest.fn(), update: jest.fn() },
-    staffVenue: { findMany: jest.fn(), findFirst: jest.fn() },
     staff: { findUnique: jest.fn() },
-    terminalOrder: { findMany: jest.fn() },
   },
 }))
 
@@ -58,7 +50,6 @@ const resendMock = resendService as jest.Mocked<typeof resendService>
 
 beforeEach(() => {
   jest.clearAllMocks()
-  prismaMock.terminalOrder.findMany.mockResolvedValue([])
   // Echo the supplied `data` back so `notification.type` and `notification.channels`
   // reflect what `sendNotification` decided to persist — that's what the EMAIL
   // branch (and the test assertions) read downstream.
@@ -164,99 +155,6 @@ describe('sendNotification channel resolution', () => {
 
     const created = prismaMock.notification.create.mock.calls[0][0].data
     expect(created.channels).toEqual([NotificationChannel.IN_APP])
-  })
-})
-
-// ---------------------------------------------------------------------------
-// NEW_KYC_SUBMISSION email recipients — item B
-// ---------------------------------------------------------------------------
-describe('NEW_KYC_SUBMISSION email recipients', () => {
-  it('va al alias y a los superadmins, y NUNCA al dueño: es el correo interno (hz:7ec64f51:D1)', async () => {
-    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
-    prismaMock.staffVenue.findMany.mockResolvedValue([{ staff: { email: 'super@avoqado.io' } }])
-    prismaMock.staffVenue.findFirst.mockResolvedValue({ staff: { email: 'owner@negocio.mx' } })
-
-    await sendNotification({
-      recipientId: 'staff-1',
-      venueId: 'venue-1',
-      type: NotificationType.NEW_KYC_SUBMISSION,
-      title: '🆕 New KYC Submission',
-      message: 'Negocio X enviado KYC',
-      entityId: 'venue-1',
-      metadata: { venueName: 'Negocio X', venueId: 'venue-1' },
-      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-    })
-
-    expect(resendMock.sendKycSubmissionNotification).toHaveBeenCalledTimes(1)
-    const passed = resendMock.sendKycSubmissionNotification.mock.calls[0][0]
-    expect(passed.recipients).toContain('onboarding@avoqado.io')
-    expect(passed.recipients).toContain('super@avoqado.io')
-    expect(passed.recipients).not.toContain('owner@negocio.mx')
-    expect(passed.terminalPagada).toBeUndefined()
-  })
-
-  it('dice qué terminal ya pagó, para elegir el procesador de esa marca (hz:7ec64f51:D2)', async () => {
-    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
-    prismaMock.staffVenue.findMany.mockResolvedValue([])
-    prismaMock.terminalOrder.findMany.mockResolvedValue([{ items: [{ productName: 'PAX A910S', quantity: 2 }] }])
-    await sendNotification({
-      recipientId: 'staff-1',
-      venueId: 'venue-1',
-      type: NotificationType.NEW_KYC_SUBMISSION,
-      title: 'x',
-      message: 'x',
-      entityId: 'venue-1',
-      channels: [NotificationChannel.EMAIL],
-    })
-    expect(resendMock.sendKycSubmissionNotification.mock.calls[0][0].terminalPagada).toBe('PAX A910S × 2')
-  })
-
-  it('still emails onboarding@avoqado.io when no SUPERADMIN exists and there is no owner', async () => {
-    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
-    prismaMock.staffVenue.findMany.mockResolvedValue([])
-    prismaMock.staffVenue.findFirst.mockResolvedValue(null)
-
-    await sendNotification({
-      recipientId: 'staff-1',
-      venueId: 'venue-1',
-      type: NotificationType.NEW_KYC_SUBMISSION,
-      title: '🆕',
-      message: 'x',
-      entityId: 'venue-1',
-      metadata: { venueName: 'Negocio Y', venueId: 'venue-1' },
-      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-    })
-
-    const passed = resendMock.sendKycSubmissionNotification.mock.calls[0][0]
-    expect(passed.recipients).toEqual(['onboarding@avoqado.io'])
-  })
-
-  it('respects ONBOARDING_NOTIFICATIONS_EMAIL env override for KYC submissions too', async () => {
-    const prev = process.env.ONBOARDING_NOTIFICATIONS_EMAIL
-    process.env.ONBOARDING_NOTIFICATIONS_EMAIL = 'leads@avoqado.io'
-    try {
-      prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
-      prismaMock.staffVenue.findMany.mockResolvedValue([])
-      prismaMock.staffVenue.findFirst.mockResolvedValue(null)
-
-      await sendNotification({
-        recipientId: 'staff-1',
-        venueId: 'venue-1',
-        type: NotificationType.NEW_KYC_SUBMISSION,
-        title: '🆕',
-        message: 'x',
-        entityId: 'venue-1',
-        metadata: { venueName: 'Negocio Z', venueId: 'venue-1' },
-        channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
-      })
-
-      const passed = resendMock.sendKycSubmissionNotification.mock.calls[0][0]
-      expect(passed.recipients).toContain('leads@avoqado.io')
-    } finally {
-      // Restore so we don't leak state into sibling tests.
-      if (prev === undefined) delete process.env.ONBOARDING_NOTIFICATIONS_EMAIL
-      else process.env.ONBOARDING_NOTIFICATIONS_EMAIL = prev
-    }
   })
 })
 

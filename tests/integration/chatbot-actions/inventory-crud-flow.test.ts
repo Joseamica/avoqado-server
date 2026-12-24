@@ -224,6 +224,7 @@ describe('Chatbot Action Engine — Inventory CRUD Flow (Integration)', () => {
           costPerUnit: 45,
           currentStock: 50,
         }),
+        { staffId: USER_ID }, // hz:00e03653:D9: la Bitácora dice quién lo creó
       )
     })
   })

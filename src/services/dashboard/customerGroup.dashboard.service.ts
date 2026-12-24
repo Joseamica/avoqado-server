@@ -24,6 +24,7 @@ import { BadRequestError, NotFoundError } from '@/errors/AppError'
 import prisma from '@/utils/prismaClient'
 import { withDeadlockRetry } from '@/utils/serializableRetry'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Get all customer groups for a venue with pagination and search
@@ -191,6 +192,7 @@ export async function createCustomerGroup(
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CUSTOMER_GROUP_CREATED',
     entity: 'CustomerGroup',
@@ -265,6 +267,7 @@ export async function updateCustomerGroup(
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CUSTOMER_GROUP_UPDATED',
     entity: 'CustomerGroup',
@@ -301,6 +304,7 @@ export async function deleteCustomerGroup(venueId: string, groupId: string) {
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CUSTOMER_GROUP_DELETED',
     entity: 'CustomerGroup',

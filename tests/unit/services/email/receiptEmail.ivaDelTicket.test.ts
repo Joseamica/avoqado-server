@@ -31,6 +31,17 @@ describe('correo del recibo · forma de pago (hz:86fd7984:D1)', () => {
   })
 })
 
+describe('correo del recibo · meses sin intereses (hz:4583764e:D3)', () => {
+  it('🔴 junto a la forma de pago, en el HTML y en el texto; de contado no dice nada', async () => {
+    const aMeses = await enviar({ paymentMethod: 'CREDIT_CARD', installments: 3, totalAmount: 50 })
+    expect(aMeses.html!).toContain('Tarjeta de crédito · 3 meses sin intereses')
+    expect(aMeses.text!).toContain('Forma de pago: Tarjeta de crédito · 3 meses sin intereses')
+    const deContado = await enviar({ paymentMethod: 'CREDIT_CARD', totalAmount: 50 })
+    expect(deContado.html!).not.toContain('meses')
+    expect(deContado.text!).toContain('Forma de pago: Tarjeta de crédito\n')
+  })
+})
+
 describe('correo del recibo · IVA y cargo', () => {
   it('🔴 hz:fe3173c2:D2: pedido de Uber, «Cargos del pedido a domicilio» entre el Subtotal y el Total (HTML y texto)', async () => {
     const s = await enviar({ subtotal: 194, deliveryFeeAmount: 5, totalAmount: 199, leyendaIva: true })
