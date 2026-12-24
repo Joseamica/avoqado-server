@@ -126,6 +126,18 @@ describe('applyRetentionOffer', () => {
     expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
   })
 
+  // hz:126035cb:D17: la renovación cae dentro de los 3 meses del cupón (30 % del año entero) o después (no recibe nada).
+  it.each([
+    ['anual', 'year'],
+    ['sin intervalo conocido', null],
+  ])('no la aplica a un plan %s', async (_caso, interval) => {
+    mockRetrievePlanSubscription.mockResolvedValue(subSummary({ interval }))
+
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toBeInstanceOf(BadRequestError)
+    await expect(applyRetentionOffer(VENUE_ID)).rejects.toThrow('Esta oferta es para planes que se pagan cada mes.')
+    expect(mockApplySubscriptionCoupon).not.toHaveBeenCalled()
+  })
+
   it('blocks with BadRequestError when the venue has no active base plan', async () => {
     mockGetVenueBaseTier.mockResolvedValue(null)
 
