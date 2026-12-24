@@ -98,6 +98,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
           ...siEsEmpresa(),
           'Puedes subirlos en PDF, JPG o PNG, de hasta 10 MB cada uno. Se guardan conforme los subes: empieza con uno y regresa después por los demás.',
         ],
+        videos: [VIDEO.documentos],
         boton: { texto: 'Subir mis documentos', url: subir },
         nota: 'Cuando estén todos, toca «Enviar a Revisión» para que los recibamos.',
       }
@@ -119,6 +120,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
             : [{ lista: faltan.map(x => DOCUMENTO[x].donde) }]),
           ...siEsEmpresa(),
         ],
+        videos: [VIDEO.documentos],
         boton: { texto: 'Subir lo que falta', url: subir },
         nota: 'Después toca «Enviar a Revisión» y nosotros seguimos.',
       }
@@ -133,6 +135,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
           ...siEsEmpresa('antes agrega'),
           'Hasta que lo hagas no nos llegan, y no podemos activar tus cobros con tarjeta.',
         ],
+        videos: [VIDEO.documentos],
         boton: { texto: 'Enviar mis documentos', url: subir },
       }
     case '3C': {
@@ -146,6 +149,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
           `Con los ${pide.length} podemos revisar tu cuenta para que ${V} cobre con tarjeta.`,
           ...siEsEmpresa(),
         ],
+        videos: [VIDEO.documentos],
         boton: { texto: 'Subir mi INE', url: subir },
       }
     }
@@ -191,6 +195,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
           `Lo más tardado ya está: los documentos de ${V} están aprobados. Para cobrar con tarjeta en tu negocio, de tu parte sólo falta la terminal.`,
           'Cada cobro que hagas con ella aparece en tu panel junto con tus ventas en efectivo, sin que lo captures.',
         ],
+        videos: [VIDEO.terminal],
         boton: comprar,
       }
     case '7C':

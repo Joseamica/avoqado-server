@@ -1,7 +1,7 @@
 import type { VenueType } from '@prisma/client'
 import { categoryOfVenueType } from './venueTypeCategory'
 
-/** Los videos públicos de avoqado.io/help que se mandan por correo. El correo no reproduce video: el botón los abre en YouTube. */
+/** Los videos de avoqado.io/help y de los correos de la prueba (éstos, «no listados»: se abren con su liga). El correo no reproduce video: el botón los abre en YouTube. */
 export const VIDEO = {
   productos: {
     url: 'https://youtu.be/4lpF6Nsy_Us',
@@ -13,6 +13,18 @@ export const VIDEO = {
   mesas: { url: 'https://youtu.be/r-CvtGLjSXc', titulo: 'Atiende tus mesas', duracion: '1:17' },
   citas: { url: 'https://youtu.be/c_9uTRS8I3A', titulo: 'Abre tus reservas en línea', duracion: '1:36' },
   clases: { url: 'https://youtu.be/OV3V-HD2KxQ', titulo: 'Crea tus clases y véndelas en paquete', duracion: '2:14' },
+  documentos: {
+    url: 'https://youtu.be/wngzJOtP1zw',
+    titulo: 'Sube tus documentos para cobrar con tarjeta',
+    duracion: '1:09',
+    imagen: 'https://i.ytimg.com/vi/wngzJOtP1zw/maxresdefault.jpg',
+  },
+  terminal: {
+    url: 'https://youtu.be/d00_qdepldY',
+    titulo: 'Elige y compra tu terminal',
+    duracion: '1:07',
+    imagen: 'https://i.ytimg.com/vi/d00_qdepldY/maxresdefault.jpg',
+  },
   claude: {
     url: 'https://youtu.be/xYIjY46msiw',
     titulo: 'Conéctalo con Claude',
