@@ -12815,6 +12815,12 @@
         "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/routes/public/documentosDelNegocio.routes.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
@@ -13393,6 +13399,24 @@
         "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/onboarding/correosDeLaPrueba.textos.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/onboarding/documentosPorLiga.service.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/onboarding/ligaDeDocumentos.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/cajaSignal.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -13485,6 +13509,12 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-paquete-de-creditos",
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/resend.service.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
@@ -13631,6 +13661,12 @@
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
         "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/superadmin/kycReview.service.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/terminal-payment.service.ts": [
@@ -14655,6 +14691,12 @@
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/publicDocuments.json": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/purchaseOrders.json": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -15095,6 +15137,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -15973,6 +16019,12 @@
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
       }
     ],
+    "avoqado-web-dashboard:src/pages/PublicDocuments/DocumentosDelNegocio.tsx": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Reports/KitchenHistory.tsx": [
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -16425,6 +16477,12 @@
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
         "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Venue/Edit/Documents.tsx": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/components/CashRoundingSetting.tsx": [

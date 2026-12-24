@@ -159,6 +159,7 @@ const datos = (d: Partial<DatosDelCorreo> = {}): DatosDelCorreo => ({
   nombre: 'Mariana',
   negocio: 'Negocio de prueba',
   panel: 'https://panel.test/venues/negocio-de-prueba',
+  subir: 'https://panel.test/documentos/liga#token=clave',
   giro: 'SALON',
   esEmpresa: false,
   documentos: NINGUNO,
@@ -234,7 +235,14 @@ describe('textos', () => {
       /Si tu negocio es una empresa .* antes agrega el acta constitutiva y el poder de quien firma\./,
     )
     expect(c.html).toContain('no nos mandes tus documentos por WhatsApp ni por correo')
-    expect(c.html).toContain('href="https://panel.test/venues/negocio-de-prueba/settings/local/documents"')
+    expect(c.html).toContain('súbelos aquí')
+  })
+
+  it.each(['2', '3A', '3B', '3C', '4', '4B'] as const)('%s lleva a la liga privada, no al panel (hz:7ec64f51:D4)', correo => {
+    const { html, text } = armarCorreo(correo, datos({ documentos: { ...CUATRO, caratula: correo === '3B' } }))
+    expect(html).toContain('href="https://panel.test/documentos/liga#token=clave"')
+    expect(text).toContain('https://panel.test/documentos/liga#token=clave')
+    expect(html).not.toMatch(/settings\/local\/documents|activar-cobros/)
   })
 
   it('4B lleva los días y la fecha de SU prueba', () => {

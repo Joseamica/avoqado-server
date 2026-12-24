@@ -187,4 +187,21 @@ describe('el botón del correo', () => {
       else process.env.FRONTEND_URL = antes
     }
   })
+
+  it('la liga privada va sólo en el botón del correo: nunca se guarda en la campana (hz:7ec64f51:D4)', async () => {
+    prismaMock.notificationPreference.findUnique.mockResolvedValue(null)
+    const liga = 'https://panel.test/documentos/eyJ2Ijoi#token=clave'
+    await sendNotification({
+      recipientId: 'staff-1',
+      venueId: 'venue-1',
+      type: NotificationType.KYC_REJECTED,
+      title: 'Necesitamos otra vez un documento',
+      message: 'La foto salió borrosa',
+      actionUrl: '/venues/luna/settings/local/documents',
+      emailActionUrl: liga,
+      channels: [NotificationChannel.IN_APP, NotificationChannel.EMAIL],
+    })
+    expect(resendMock.sendNotificationEmail.mock.calls[0][4]).toBe(liga)
+    expect(JSON.stringify([prismaMock.notification.create.mock.calls, prismaMock.notification.update.mock.calls])).not.toContain('token=')
+  })
 })

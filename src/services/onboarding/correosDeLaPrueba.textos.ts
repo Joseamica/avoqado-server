@@ -37,6 +37,8 @@ export interface DatosDelCorreo {
   negocio: string
   /** `https://…/venues/<slug>`, sin diagonal al final. */
   panel: string
+  /** La liga privada para subir sus documentos sin entrar al panel (hz:7ec64f51:D4). */
+  subir: string
   giro: VenueType
   /** null = no lo ha dicho: se le explica qué agregar si lo es. */
   esEmpresa: boolean | null
@@ -77,7 +79,7 @@ const unirConY = (cosas: string[]) => (cosas.length < 2 ? cosas.join('') : `${co
 
 function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
   const V = d.negocio
-  const subir = `${d.panel}/settings/local/documents`
+  const { subir } = d
   const pide = documentosQuePide(d.esEmpresa === true)
   // La misma frase de la bienvenida: sin saber si es una empresa, «los 4» no serían todos.
   const siEsEmpresa = (verbo = 'agrega también') =>
@@ -170,7 +172,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
         nota: {
           antes:
             'También puedes responder a este correo con tu duda. Por seguridad, no nos mandes tus documentos por WhatsApp ni por correo; ',
-          liga: 'súbelos en tu panel',
+          liga: 'súbelos aquí',
           url: subir,
         },
       }
@@ -184,7 +186,7 @@ function contenido(correo: Correo, d: DatosDelCorreo): Contenido {
           'Si envías tus documentos hoy, los revisamos en 1 a 2 días hábiles y aprovechas el tiempo que te queda para probarlo con tus clientes.',
           'Éste es el último recordatorio sobre tus documentos. Puedes subirlos cuando quieras.',
         ],
-        boton: { texto: 'Activar mis cobros', url: `${d.panel}/activar-cobros` },
+        boton: { texto: 'Activar mis cobros', url: subir },
         nota: '¿Te atoraste con alguno? Responde a este correo y te ayudamos.',
       }
     case '7B':

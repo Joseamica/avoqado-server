@@ -131,7 +131,9 @@ describe('por cambiar', () => {
     expect(n.message).toMatch(/Comprobante de domicilio/i)
     expect(n.message).toMatch(/La foto salió borrosa/)
     expect(n.message).toMatch(/Los demás están bien/)
+    // La campana se guarda en la base: nunca lleva la liga privada. El correo sí (hz:7ec64f51:D4).
     expect(n.actionUrl).toBe('/venues/estetica-luna/settings/local/documents')
+    expect(n.emailActionUrl).toMatch(/\/documentos\/[\w-]+#token=[a-f0-9]{64}$/)
   })
 
   it('sin decir cuál, no afirma que los demás están bien', async () => {
