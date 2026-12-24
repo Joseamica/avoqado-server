@@ -14,6 +14,7 @@ import {
 } from '@/services/access/repartoDePlanes'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
+import { listaDeNombres } from '@/services/credits/coberturaDelSaldo'
 import { conQuienesSeCancela, DE_LA_COMPRA, funcionesVivas, pagadoHasta, renovacionSinCobrar } from './hybridCoverage'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { problemaDePago } from './launchCampaignEnums'
@@ -647,7 +648,7 @@ async function cancelarSinCobrar(venueId: string, contractId: string, staffId: s
         if (pendiente) throw new ConflictError('Resuelve primero la compra pendiente.', 'HYBRID_PROVIDER_UNKNOWN')
         if (sinCobrar.otras.some(otra => !body.alsoCancelContractIds?.includes(otra.id)))
           throw new ConflictError(
-            `${new Intl.ListFormat('es').format([actual, ...sinCobrar.otras].map(c => c.publication.name))} se cobran juntas y se cancelan juntas. Recarga la página y cancélalas en «Tus contratos».`,
+            `${listaDeNombres([actual, ...sinCobrar.otras].map(c => c.publication.name))} se cobran juntas y se cancelan juntas. Recarga la página y cancélalas en «Tus contratos».`,
             'HYBRID_CANCEL_TOGETHER',
           )
         const paso = pasoDelCierre(sinCobrar.hasta)

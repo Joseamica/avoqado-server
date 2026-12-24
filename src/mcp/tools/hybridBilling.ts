@@ -7,6 +7,7 @@ import { createGuard } from '../guard'
 import { requireWriteScopeAlways } from '../requireWriteScopeAlways'
 import { auditMcpWrite } from '../audit'
 import { cancellationAuditData } from '@/services/shared/cancellationReason'
+import { listaDeNombres } from '@/services/credits/coberturaDelSaldo'
 import {
   hybridQuoteBody,
   createHybridQuote,
@@ -130,7 +131,7 @@ export function registerHybridBillingTools(server: McpServer, scope: McpScope) {
           mensaje: !current.unpaidRenewal
             ? 'Contrato con renovación → termina al cerrar el período pagado. El acceso actual continúa hasta esa fecha.'
             : `Todavía no vemos el pago de la renovación de ${conPrecio(current)} → se cancela hoy y ya no se intentará cobrar.${
-                juntas.length ? ` Se cobran juntas y se cancelan juntas: también ${new Intl.ListFormat('es').format(juntas)}.` : ''
+                juntas.length ? ` Se cobran juntas y se cancelan juntas: también ${listaDeNombres(juntas)}.` : ''
               } Si el banco ya lo había cobrado, conserva ese mes y no se renueva.`,
         })
       }
