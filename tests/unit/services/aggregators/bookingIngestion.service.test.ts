@@ -101,6 +101,7 @@ describe('ingestBookingRequested', () => {
     expect(prismaMock.aggregatorBooking.create.mock.calls[0][0].data).toMatchObject({
       decision: 'ACCEPTED',
       externalBookingId: 'slot-1',
+      externalOccurrenceId: 'occ-1',
       reservationId: 'r1',
     })
     const ops = prismaMock.aggregatorOutbox.create.mock.calls.map((c: any) => c[0].data.operation)
@@ -250,6 +251,7 @@ describe('ingestBookingRequested', () => {
         reservationId: null,
         classSessionId: null,
         externalBookingId: 'slot-1',
+        externalOccurrenceId: suelta.externalOccurrenceId,
         externalUserId: 'U1',
       })
     }

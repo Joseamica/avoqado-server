@@ -25,7 +25,11 @@ import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/
 import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
-import { cancelPassBookingFromVenue } from '@/services/aggregators/core/venueCancellation'
+import {
+  cancelCopiesOfCancelledClass,
+  cancelCopiesOfMovedClass,
+  trailRescheduledCopies,
+} from '@/services/aggregators/core/bookingIngestion.service'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
@@ -517,186 +521,196 @@ interface LockedClassSessionRow {
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateClassSession' } as const
 
 export async function updateClassSession(venueId: string, sessionId: string, data: UpdateClassSessionDto, actorStaffId?: string) {
-  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura } = await withSerializableRetry(async tx => {
-    const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
+  const { updated, pushRowIds, antes, movidas, checkedAt, seMovioUnaClaseFutura, copiasCanceladas } = await withSerializableRetry(
+    async tx => {
+      const sessions = await tx.$queryRaw<LockedClassSessionRow[]>(Prisma.sql`
       SELECT id, "startsAt", "endsAt", status, "assignedStaffId", "originalStaffId"
       FROM "ClassSession"
       WHERE id = ${sessionId}
         AND "venueId" = ${venueId}
       FOR UPDATE
     `)
-    const checkedAt = new Date()
-    if (sessions.length === 0) throw new NotFoundError('Sesión no encontrada')
-    const session = sessions[0]
-    if (session.status === 'CANCELLED') throw new BadRequestError('No se puede modificar una sesión cancelada')
+      const checkedAt = new Date()
+      if (sessions.length === 0) throw new NotFoundError('Sesión no encontrada')
+      const session = sessions[0]
+      if (session.status === 'CANCELLED') throw new BadRequestError('No se puede modificar una sesión cancelada')
 
-    // If reducing capacity, ensure it doesn't go below current enrollment.
-    if (data.capacity !== undefined) {
-      const enrolled = await tx.reservation.aggregate({
-        where: { classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
-        _sum: { partySize: true },
-      })
-      const currentEnrolled = enrolled._sum.partySize ?? 0
-      if (data.capacity < currentEnrolled) {
-        throw new BadRequestError(`No se puede reducir la capacidad a ${data.capacity} — hay ${currentEnrolled} asistentes inscritos`)
-      }
-    }
-
-    const effectiveStartsAt = data.startsAt !== undefined ? new Date(data.startsAt) : session.startsAt
-    const effectiveEndsAt = data.endsAt !== undefined ? new Date(data.endsAt) : session.endsAt
-    if (
-      !Number.isFinite(effectiveStartsAt.getTime()) ||
-      !Number.isFinite(effectiveEndsAt.getTime()) ||
-      effectiveEndsAt.getTime() <= effectiveStartsAt.getTime()
-    ) {
-      throw new BadRequestError('La hora de inicio debe ser anterior a la hora de fin')
-    }
-
-    // D1: una clase que aún no empieza no se manda al pasado con reservas vivas (una fecha mal capturada): sus reservas se irían
-    // con ella y el «No Show» automático las marcaría. Corregir la hora de una clase que ya empezó sí se puede.
-    if (
-      session.startsAt.getTime() > checkedAt.getTime() &&
-      effectiveStartsAt.getTime() <= checkedAt.getTime() &&
-      (await tx.reservation.count({ where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } })) > 0
-    ) {
-      throw new BadRequestError('Esa fecha y hora ya pasó: una clase con reservas no se puede mover al pasado. Revisa la fecha.')
-    }
-
-    const hasStaffUpdate = 'assignedStaffId' in data
-    const effectiveStaffId = hasStaffUpdate ? (data.assignedStaffId ?? null) : session.assignedStaffId
-    const commitmentChanged =
-      effectiveStartsAt.getTime() !== session.startsAt.getTime() ||
-      effectiveEndsAt.getTime() !== session.endsAt.getTime() ||
-      effectiveStaffId !== session.assignedStaffId
-
-    if (commitmentChanged && effectiveStaffId) {
-      const staffVenue = await loadActiveClassStaffMembership(tx, venueId, effectiveStaffId)
-      if (!staffVenue) throw new BadRequestError('El staff asignado no pertenece a este negocio')
-      await assertOrganizationStaffAvailability(tx, {
-        organizationId: staffVenue.venue.organizationId,
-        staffId: effectiveStaffId,
-        startsAt: effectiveStartsAt,
-        endsAt: effectiveEndsAt,
-        checkedAt,
-        excludeClassSessionId: sessionId,
-      })
-    }
-
-    const updateData: {
-      startsAt?: Date
-      endsAt?: Date
-      duration?: number
-      capacity?: number
-      assignedStaffId?: string | null
-      originalStaffId?: string
-      staffAssignedAt?: Date
-      internalNotes?: string | null
-    } = {}
-    if (data.startsAt !== undefined) updateData.startsAt = effectiveStartsAt
-    if (data.endsAt !== undefined) updateData.endsAt = effectiveEndsAt
-    if (data.startsAt !== undefined || data.endsAt !== undefined) {
-      updateData.duration = Math.round((effectiveEndsAt.getTime() - effectiveStartsAt.getTime()) / 60000)
-    }
-    if (data.capacity !== undefined) updateData.capacity = data.capacity
-    if (hasStaffUpdate) {
-      updateData.assignedStaffId = effectiveStaffId
-      // Spec fase 3 §7.2: cambiar a ALGUIEN (no a nadie) renueva la asignación; la original se fija una sola vez y es
-      // la PRIMERA coach que tuvo la clase (si faltara la estampa, la que tenía antes de este cambio), nunca la que llega.
-      if (effectiveStaffId && effectiveStaffId !== session.assignedStaffId) {
-        updateData.staffAssignedAt = checkedAt
-        if (!session.originalStaffId) updateData.originalStaffId = session.assignedStaffId ?? effectiveStaffId
-      }
-    }
-    if ('internalNotes' in data) updateData.internalNotes = data.internalNotes ?? null
-
-    const updated = await tx.classSession.update({
-      where: { id: sessionId },
-      data: updateData,
-      include: SESSION_INCLUDE,
-    })
-
-    // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
-    // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
-    let movidas: { id: string }[] = []
-    // Decisión A del founder (8-dic): CUALQUIER cambio de la hora de inicio que deje la clase por venir cuenta, aunque ya hubiera
-    // empezado (RECEPCIÓN la corrió porque la coach no llegó): la clienta se entera y cancelar no le cuesta hasta la hora nueva.
-    // Antes también se exigía que la hora vieja fuera futura (Codex r2 #2); eso abría carreras con una cancelación en curso y
-    // con dos ediciones seguidas (Codex r4 #2 y #4).
-    const seMovioUnaClaseFutura =
-      updated.startsAt.getTime() !== session.startsAt.getTime() && updated.startsAt.getTime() > checkedAt.getTime()
-    if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
-      try {
-        movidas = await tx.reservation.updateManyAndReturn({
-          // Sólo las vivas: la cancelada, la «No Show» y la completada conservan su hora (su historial y los reportes por día).
-          where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
-          data: {
-            startsAt: updated.startsAt,
-            endsAt: updated.endsAt,
-            blockedEndsAt: updated.endsAt,
-            duration: updated.duration,
-            // hz:6ecaa6e1:D2: el ESTUDIO cambió la hora de inicio de una clase ya reservada: cancelarla o cambiarla ya no le cuesta
-            // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta, ni pasar la
-            // hora a una que ya pasó (Codex r1 #4): eso BORRA la marca anterior y su aviso pendiente ya no sale.
-            ...(seMovioUnaClaseFutura
-              ? { classTimeChangedAt: checkedAt }
-              : updated.startsAt.getTime() !== session.startsAt.getTime()
-                ? { classTimeChangedAt: null }
-                : {}),
-          },
-          select: { id: true },
+      // If reducing capacity, ensure it doesn't go below current enrollment.
+      if (data.capacity !== undefined) {
+        const enrolled = await tx.reservation.aggregate({
+          where: { classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
+          _sum: { partySize: true },
         })
-      } catch (e) {
-        // Una reserva con staff o mesa asignados que a esa hora ya tienen otra cita: el EXCLUDE de Reservation (23P01) es un 409
-        // claro y la clase no se mueve (la transacción entera se revierte), nunca un 500.
-        const x = e as { code?: string; meta?: { code?: string }; message?: string } | null
-        if (x?.code === '23P01' || x?.meta?.code === '23P01' || /23P01|no_overlap/.test(String(x?.message ?? '')))
-          throw new ConflictError(
-            'No se puede mover la clase: una de sus reservas tiene personal o mesa asignados que ya tiene otra cita a esa hora. Cambia esa reserva o elige otra hora.',
-            'CLASE_CHOCA_CON_RESERVA',
-          )
-        throw e
+        const currentEnrolled = enrolled._sum.partySize ?? 0
+        if (data.capacity < currentEnrolled) {
+          throw new BadRequestError(`No se puede reducir la capacidad a ${data.capacity} — hay ${currentEnrolled} asistentes inscritos`)
+        }
       }
-    }
-    // hz:79185340:D6: la vigencia desde la primera clase cuenta la hora de la CLASE, con todas sus reservas (también «No llegó», que no
-    // se mueve arriba). Mover la clase es del estudio: no se frena aunque deje fuera otra reserva del periodo.
-    if (updated.startsAt.getTime() !== session.startsAt.getTime()) {
-      await recalcularVigenciaDeReservas(tx, { venueId, classSessionId: sessionId })
-    }
 
-    await writeLegacyActivityAuditTx(tx, {
-      staffId: actorStaffId ?? null,
-      venueId,
-      action: 'CLASS_SESSION_UPDATED',
-      entity: 'ClassSession',
-      entityId: sessionId,
-      data: {
-        antes: { assignedStaffId: session.assignedStaffId, startsAt: session.startsAt.toISOString(), endsAt: session.endsAt.toISOString() },
-        despues: {
-          assignedStaffId: updated.assignedStaffId ?? null,
-          startsAt: updated.startsAt.toISOString(),
-          endsAt: updated.endsAt.toISOString(),
-        },
-      },
-    })
+      const effectiveStartsAt = data.startsAt !== undefined ? new Date(data.startsAt) : session.startsAt
+      const effectiveEndsAt = data.endsAt !== undefined ? new Date(data.endsAt) : session.endsAt
+      if (
+        !Number.isFinite(effectiveStartsAt.getTime()) ||
+        !Number.isFinite(effectiveEndsAt.getTime()) ||
+        effectiveEndsAt.getTime() <= effectiveStartsAt.getTime()
+      ) {
+        throw new BadRequestError('La hora de inicio debe ser anterior a la hora de fin')
+      }
 
-    const targets = await resolveClassSessionPushTargets(tx, {
-      venueId,
-      assignedStaffId: updated.assignedStaffId ?? null,
-    })
-    const pushRowIds =
-      targets.length > 0
-        ? await enqueuePush(tx, {
-            source: { kind: 'class', classSessionId: updated.id },
-            venueId,
-            operation: 'UPDATE',
-            targetConnectionIds: targets.map(t => t.id),
+      // D1: una clase que aún no empieza no se manda al pasado con reservas vivas (una fecha mal capturada): sus reservas se irían
+      // con ella y el «No Show» automático las marcaría. Corregir la hora de una clase que ya empezó sí se puede.
+      if (
+        session.startsAt.getTime() > checkedAt.getTime() &&
+        effectiveStartsAt.getTime() <= checkedAt.getTime() &&
+        (await tx.reservation.count({ where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED'] } } })) > 0
+      ) {
+        throw new BadRequestError('Esa fecha y hora ya pasó: una clase con reservas no se puede mover al pasado. Revisa la fecha.')
+      }
+
+      const hasStaffUpdate = 'assignedStaffId' in data
+      const effectiveStaffId = hasStaffUpdate ? (data.assignedStaffId ?? null) : session.assignedStaffId
+      const commitmentChanged =
+        effectiveStartsAt.getTime() !== session.startsAt.getTime() ||
+        effectiveEndsAt.getTime() !== session.endsAt.getTime() ||
+        effectiveStaffId !== session.assignedStaffId
+
+      if (commitmentChanged && effectiveStaffId) {
+        const staffVenue = await loadActiveClassStaffMembership(tx, venueId, effectiveStaffId)
+        if (!staffVenue) throw new BadRequestError('El staff asignado no pertenece a este negocio')
+        await assertOrganizationStaffAvailability(tx, {
+          organizationId: staffVenue.venue.organizationId,
+          staffId: effectiveStaffId,
+          startsAt: effectiveStartsAt,
+          endsAt: effectiveEndsAt,
+          checkedAt,
+          excludeClassSessionId: sessionId,
+        })
+      }
+
+      const updateData: {
+        startsAt?: Date
+        endsAt?: Date
+        duration?: number
+        capacity?: number
+        assignedStaffId?: string | null
+        originalStaffId?: string
+        staffAssignedAt?: Date
+        internalNotes?: string | null
+      } = {}
+      if (data.startsAt !== undefined) updateData.startsAt = effectiveStartsAt
+      if (data.endsAt !== undefined) updateData.endsAt = effectiveEndsAt
+      if (data.startsAt !== undefined || data.endsAt !== undefined) {
+        updateData.duration = Math.round((effectiveEndsAt.getTime() - effectiveStartsAt.getTime()) / 60000)
+      }
+      if (data.capacity !== undefined) updateData.capacity = data.capacity
+      if (hasStaffUpdate) {
+        updateData.assignedStaffId = effectiveStaffId
+        // Spec fase 3 §7.2: cambiar a ALGUIEN (no a nadie) renueva la asignación; la original se fija una sola vez y es
+        // la PRIMERA coach que tuvo la clase (si faltara la estampa, la que tenía antes de este cambio), nunca la que llega.
+        if (effectiveStaffId && effectiveStaffId !== session.assignedStaffId) {
+          updateData.staffAssignedAt = checkedAt
+          if (!session.originalStaffId) updateData.originalStaffId = session.assignedStaffId ?? effectiveStaffId
+        }
+      }
+      if ('internalNotes' in data) updateData.internalNotes = data.internalNotes ?? null
+
+      const updated = await tx.classSession.update({
+        where: { id: sessionId },
+        data: updateData,
+        include: SESSION_INCLUDE,
+      })
+
+      // D1 (hz:6ecaa6e1:D1): las reservas de una clase copian su hora al nacer. Si la clase se mueve, se mueven con ella; si no, la
+      // liga («Cambiar horario» y su plazo), los recordatorios y el «No Show» automático usarían la hora vieja.
+      let movidas: { id: string }[] = []
+      const copiasCanceladas =
+        updated.startsAt.getTime() !== session.startsAt.getTime() ? await cancelCopiesOfMovedClass(tx, sessionId, checkedAt) : []
+      // Decisión A del founder (8-dic): CUALQUIER cambio de la hora de inicio que deje la clase por venir cuenta, aunque ya hubiera
+      // empezado (RECEPCIÓN la corrió porque la coach no llegó): la clienta se entera y cancelar no le cuesta hasta la hora nueva.
+      // Antes también se exigía que la hora vieja fuera futura (Codex r2 #2); eso abría carreras con una cancelación en curso y
+      // con dos ediciones seguidas (Codex r4 #2 y #4).
+      const seMovioUnaClaseFutura =
+        updated.startsAt.getTime() !== session.startsAt.getTime() && updated.startsAt.getTime() > checkedAt.getTime()
+      if (updated.startsAt.getTime() !== session.startsAt.getTime() || updated.endsAt.getTime() !== session.endsAt.getTime()) {
+        try {
+          movidas = await tx.reservation.updateManyAndReturn({
+            // Sólo las vivas: la cancelada, la «No Show» y la completada conservan su hora (su historial y los reportes por día).
+            where: { venueId, classSessionId: sessionId, status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
+            data: {
+              startsAt: updated.startsAt,
+              endsAt: updated.endsAt,
+              blockedEndsAt: updated.endsAt,
+              duration: updated.duration,
+              // hz:6ecaa6e1:D2: el ESTUDIO cambió la hora de inicio de una clase ya reservada: cancelarla o cambiarla ya no le cuesta
+              // a la clienta hasta que empiece (`politicaDeCancelacionDeLaReserva`). Cambiar sólo el fin no cuenta, ni pasar la
+              // hora a una que ya pasó (Codex r1 #4): eso BORRA la marca anterior y su aviso pendiente ya no sale.
+              ...(seMovioUnaClaseFutura
+                ? { classTimeChangedAt: checkedAt }
+                : updated.startsAt.getTime() !== session.startsAt.getTime()
+                  ? { classTimeChangedAt: null }
+                  : {}),
+            },
+            select: { id: true },
           })
-        : []
-    await enqueuePassSessionSync(tx, venueId, updated.id)
+        } catch (e) {
+          // Una reserva con staff o mesa asignados que a esa hora ya tienen otra cita: el EXCLUDE de Reservation (23P01) es un 409
+          // claro y la clase no se mueve (la transacción entera se revierte), nunca un 500.
+          const x = e as { code?: string; meta?: { code?: string }; message?: string } | null
+          if (x?.code === '23P01' || x?.meta?.code === '23P01' || /23P01|no_overlap/.test(String(x?.message ?? '')))
+            throw new ConflictError(
+              'No se puede mover la clase: una de sus reservas tiene personal o mesa asignados que ya tiene otra cita a esa hora. Cambia esa reserva o elige otra hora.',
+              'CLASE_CHOCA_CON_RESERVA',
+            )
+          throw e
+        }
+      }
+      // hz:79185340:D6: la vigencia desde la primera clase cuenta la hora de la CLASE, con todas sus reservas (también «No llegó», que no
+      // se mueve arriba). Mover la clase es del estudio: no se frena aunque deje fuera otra reserva del periodo.
+      if (updated.startsAt.getTime() !== session.startsAt.getTime()) {
+        await recalcularVigenciaDeReservas(tx, { venueId, classSessionId: sessionId })
+      }
 
-    return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura }
-  }, SI_SE_TRABA_SE_REPITE)
+      await writeLegacyActivityAuditTx(tx, {
+        staffId: actorStaffId ?? null,
+        venueId,
+        action: 'CLASS_SESSION_UPDATED',
+        entity: 'ClassSession',
+        entityId: sessionId,
+        data: {
+          antes: {
+            assignedStaffId: session.assignedStaffId,
+            startsAt: session.startsAt.toISOString(),
+            endsAt: session.endsAt.toISOString(),
+          },
+          despues: {
+            assignedStaffId: updated.assignedStaffId ?? null,
+            startsAt: updated.startsAt.toISOString(),
+            endsAt: updated.endsAt.toISOString(),
+          },
+        },
+      })
 
+      const targets = await resolveClassSessionPushTargets(tx, {
+        venueId,
+        assignedStaffId: updated.assignedStaffId ?? null,
+      })
+      const pushRowIds =
+        targets.length > 0
+          ? await enqueuePush(tx, {
+              source: { kind: 'class', classSessionId: updated.id },
+              venueId,
+              operation: 'UPDATE',
+              targetConnectionIds: targets.map(t => t.id),
+            })
+          : []
+      await enqueuePassSessionSync(tx, venueId, updated.id)
+
+      return { updated, pushRowIds, antes: session.startsAt, movidas, checkedAt, seMovioUnaClaseFutura, copiasCanceladas }
+    },
+    SI_SE_TRABA_SE_REPITE,
+  )
+
+  trailRescheduledCopies(copiasCanceladas)
   // hz:6ecaa6e1:D2: si el estudio cambió la HORA de inicio de una clase que todavía no empieza, cada clienta confirmada recibe el
   // aviso (correo y WhatsApp) con la hora de antes y la nueva. Ya guardado y sin esperarlo: un aviso que falla no deshace el cambio.
   // Lleva la marca de ESTA edición: si otra la vuelve a mover, este aviso ya no sale (Codex r1 #2).
@@ -823,8 +837,6 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           tx,
         )
         creditsRefunded += devolucion.creditsRefunded
-        // Socio de pase: dar de baja la ocurrencia ligada no alcanza a quien reservó en una copia de la clase; se cancela su reserva allá.
-        await cancelPassBookingFromVenue(tx, reserva.id)
       }
 
       const cancelled = await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE })
@@ -856,6 +868,11 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
         })
       }
       await enqueuePassSessionSync(tx, venueId, cancelled.id)
+      await cancelCopiesOfCancelledClass(
+        tx,
+        cancelled.id,
+        canceladas.map(r => r.id),
+      )
       // Con quién canceló y dentro de la transacción (spec fase 3 §7.2): una cancelación nunca queda sin su rastro.
       await writeLegacyActivityAuditTx(tx, {
         staffId: actorStaffId ?? null,

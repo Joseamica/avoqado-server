@@ -22,7 +22,8 @@ import {
 import { claimPassOutbox } from '@/services/aggregators/core/outbox.service'
 import { expireVisits, ingestCheckin, requeueCheckedInVisits } from '@/services/aggregators/core/visit.service'
 import { listPassVisits } from '@/services/aggregators/passVisits.service'
-import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { cancelClassSession, updateClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { buildSessionPublication } from '@/services/aggregators/core/sessionSync.service'
 import { totalPassAdapter } from '@/services/aggregators/providers/totalpass/totalpass.adapter'
 
 const RUN = Date.now()
@@ -298,7 +299,7 @@ describe('Conector de pases — reserva de un socio (integration, real DB)', () 
     await new Promise(r => setTimeout(r, 5)) // la reserva «de la ocurrencia nueva» nace después del corte
     const after = await ingestBookingRequested(conn(), booking(`slot-after-${RUN}`, `occ-roomy-${RUN}`, 9), new Date())
     expect(after.decision).toBe('ACCEPTED')
-    const n = await cancelPassBookingsOfReplacedOccurrence(conn(), roomySessionId, replacedAt, new Date())
+    const n = await cancelPassBookingsOfReplacedOccurrence(conn(), roomySessionId, `occ-roomy-${RUN}`, replacedAt, new Date())
     expect(n).toBe(1) // la del socio 3 (prueba del duplicado), aceptada antes del corte
     const rows = await prisma.reservation.findMany({
       where: { classSessionId: roomySessionId },
@@ -310,7 +311,9 @@ describe('Conector de pases — reserva de un socio (integration, real DB)', () 
     expect(cancelled).toHaveLength(1)
     expect(cancelled[0].cancelledBy).toBe('SYSTEM')
     // Volver a correrlo no cancela nada más (idempotente).
-    await expect(cancelPassBookingsOfReplacedOccurrence(conn(), roomySessionId, replacedAt, new Date())).resolves.toBe(0)
+    await expect(cancelPassBookingsOfReplacedOccurrence(conn(), roomySessionId, `occ-roomy-${RUN}`, replacedAt, new Date())).resolves.toBe(
+      0,
+    )
   })
 
   describe('clase que Avoqado no publicó (sin liga de ocurrencia)', () => {
@@ -374,14 +377,53 @@ describe('Conector de pases — reserva de un socio (integration, real DB)', () 
       })
     })
 
-    it('🔴 el estudio cancela esa clase ⇒ también se da de baja en el proveedor a quien entró por la copia', async () => {
-      const s = await clase('20:00', 5)
-      const r = await ingestBookingRequested(conn(), aviso(20, '20:00'), new Date())
-      expect(r.reservationId).toBeTruthy()
+    /** Una clase con un socio en la ocurrencia que publicó Avoqado y otro en la copia que el estudio tiene en su portal. */
+    const conLigadaYCopia = async (hora: string, n: number) => {
+      const s = await clase(hora, 5)
+      const occ = `occ-ligada-${n}-${RUN}`
+      await prisma.aggregatorSessionLink.create({
+        data: { connectionId: connId, venueId: venueId!, classSessionId: s.id, externalOccurrenceId: occ, publishedStartsAt: s.startsAt },
+      })
+      const ligada = await ingestBookingRequested(conn(), aviso(n, hora, TITULO, occ), new Date())
+      const copia = await ingestBookingRequested(conn(), aviso(n + 1, hora), new Date())
+      expect([ligada.decision, copia.decision]).toEqual(['ACCEPTED', 'ACCEPTED'])
+      return { s, ligada: ligada.reservationId!, copia: copia.reservationId! }
+    }
+    const bajasSueltas = async (n: number) => (await salidas((await fila(n))[0].id)).filter(o => o.operation === 'CANCEL_BOOKING').length
+
+    it('🔴 los lugares que ofrece la ligada ya descuentan a quien entró por la copia', async () => {
+      const { s } = await conLigadaYCopia('19:00', 30)
+      const pub = await buildSessionPublication(s.id, connId)
+      expect(pub.providerActive).toBe(1) // allá sólo cuentan al suyo; el de la copia ya ocupó lugar aquí
+    })
+
+    it('🔴 el estudio cancela la clase ⇒ al de la copia se le da de baja allá; al de la ligada le avisa el proveedor al quitar la clase', async () => {
+      const { s, ligada, copia } = await conLigadaYCopia('20:00', 32)
       await cancelClassSession(venueId!, s.id)
-      const [b] = await fila(20)
-      expect(b.decision).toBe('CANCELLED')
-      expect((await salidas(b.id)).map(o => o.operation).sort()).toEqual(['CANCEL_BOOKING', 'RESPOND_BOOKING'])
+      const estados = await prisma.reservation.findMany({ where: { id: { in: [ligada, copia] } }, select: { status: true }, take: 2 })
+      expect(estados.map(r => r.status)).toEqual(['CANCELLED', 'CANCELLED'])
+      expect(await bajasSueltas(32)).toBe(0)
+      expect(await bajasSueltas(33)).toBe(1)
+      expect((await fila(33))[0].decision).toBe('CANCELLED')
+    })
+
+    it('🔴 el estudio cambia la hora ⇒ el de la copia se cancela aquí y allá; el de la ligada pasa a la hora nueva', async () => {
+      const { s, ligada, copia } = await conLigadaYCopia('05:00', 34)
+      const nueva = new Date(s.startsAt.getTime() + 30 * 60_000)
+      await updateClassSession(venueId!, s.id, {
+        startsAt: nueva.toISOString(),
+        endsAt: new Date(nueva.getTime() + 3600_000).toISOString(),
+      } as any)
+      await expect(prisma.reservation.findUniqueOrThrow({ where: { id: copia } })).resolves.toMatchObject({
+        status: 'CANCELLED',
+        startsAt: s.startsAt,
+      })
+      await expect(prisma.reservation.findUniqueOrThrow({ where: { id: ligada } })).resolves.toMatchObject({
+        status: 'CONFIRMED',
+        startsAt: nueva,
+      })
+      expect(await bajasSueltas(34)).toBe(0)
+      expect(await bajasSueltas(35)).toBe(1)
     })
 
     it('🔴 cancelada la de ese título, con otra programada a la misma hora ⇒ DENIED CLASS_CANCELLED', async () => {

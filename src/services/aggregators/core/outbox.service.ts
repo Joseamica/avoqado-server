@@ -443,6 +443,7 @@ async function syncSession(row: OutboxRowWithConnection, adapter: PassAdapter, c
         await cancelPassBookingsOfReplacedOccurrence(
           { id: row.connectionId, venueId: row.venueId, provider: row.connection.provider },
           classSessionId,
+          prevOccurrenceId,
           replacedAt,
           now,
         )

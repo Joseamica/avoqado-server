@@ -61,11 +61,18 @@ export async function buildSessionPublication(
   const tz = s.venue.timezone || DEFAULT_TZ
   const occupied = await sumOccupiedSeats(prisma, s.id)
   const passOccupied = await sumPassSeats(prisma, s.id)
+  // Los que el proveedor cuenta dentro de la ocurrencia ligada. Quien reservó en una copia ocupa lugar aquí, pero allá no: si se contara,
+  // la ligada ofrecería lugares que ya no hay.
+  const occurrence = await prisma.aggregatorSessionLink.findUnique({
+    where: { connectionId_classSessionId: { connectionId, classSessionId: s.id } },
+    select: { externalOccurrenceId: true },
+  })
   const providerActive = await prisma.aggregatorBooking.count({
     where: {
       connectionId,
       classSessionId: s.id,
       decision: 'ACCEPTED',
+      OR: [{ externalOccurrenceId: null }, { externalOccurrenceId: occurrence?.externalOccurrenceId ?? null }],
       reservation: { status: { in: ['PENDING', 'CONFIRMED', 'CHECKED_IN'] } },
     },
   })

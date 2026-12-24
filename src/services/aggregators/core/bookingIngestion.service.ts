@@ -206,6 +206,7 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSess
       reservationId: reservation.id,
       classSessionId: session.id,
       externalBookingId: ev.externalBookingId,
+      externalOccurrenceId: ev.externalOccurrenceId,
       externalUserId: ev.externalUserId,
       externalPlanCode: ev.externalPlanCode,
       decision: 'ACCEPTED',
@@ -247,6 +248,7 @@ async function recordWithoutReservationTx(
       provider: conn.provider,
       reservationId: null,
       externalBookingId: ev.externalBookingId,
+      externalOccurrenceId: ev.externalOccurrenceId,
       externalUserId: ev.externalUserId,
       externalPlanCode: ev.externalPlanCode,
       ...data,
@@ -357,6 +359,97 @@ async function cancelPassReservationTx(
   return 'CANCELLED'
 }
 
+type CopyBooking = {
+  id: string
+  connectionId: string
+  venueId: string
+  provider: Provider
+  reservationId: string
+  classSessionId: string
+  externalBookingId: string
+}
+
+/**
+ * Socios de pase que reservaron esta clase en una COPIA (`matchUnknownOccurrence`): una ocurrencia del portal del estudio, no la que
+ * publicó Avoqado. Dar de baja o mover la ligada no los alcanza; a ellos se les cancela uno por uno en el proveedor.
+ */
+async function copyBookings(tx: Prisma.TransactionClient, classSessionId: string): Promise<CopyBooking[]> {
+  const bookings = await tx.aggregatorBooking.findMany({
+    where: { classSessionId, decision: 'ACCEPTED', reservationId: { not: null }, externalOccurrenceId: { not: null } },
+    select: {
+      id: true,
+      connectionId: true,
+      venueId: true,
+      provider: true,
+      reservationId: true,
+      classSessionId: true,
+      externalBookingId: true,
+      externalOccurrenceId: true,
+    },
+    orderBy: { reservationId: 'asc' },
+    take: REPLACED_BOOKINGS_TAKE,
+  })
+  if (bookings.length === 0) return []
+  const links = await tx.aggregatorSessionLink.findMany({
+    where: { classSessionId },
+    select: { connectionId: true, externalOccurrenceId: true },
+    take: 10, // una por proveedor
+  })
+  return bookings.filter(
+    b => !links.some(l => l.connectionId === b.connectionId && l.externalOccurrenceId === b.externalOccurrenceId),
+  ) as CopyBooking[]
+}
+
+const enqueueCancelAtProvider = (tx: Prisma.TransactionClient, b: CopyBooking) =>
+  enqueuePassOutbox(tx, { venueId: b.venueId, connectionId: b.connectionId, operation: 'CANCEL_BOOKING', aggregatorBookingId: b.id })
+
+/**
+ * El estudio canceló la clase, y con ella estas reservas: se da de baja allá a quien reservó en una copia. A los de la ocurrencia ligada NO se
+ * les toca uno por uno: el proveedor los cancela y les avisa al dar de baja la ocurrencia, y sin reservas dentro ya no tendría a quién avisar.
+ */
+export async function cancelCopiesOfCancelledClass(
+  tx: Prisma.TransactionClient,
+  classSessionId: string,
+  cancelledReservationIds: string[],
+): Promise<void> {
+  if (cancelledReservationIds.length === 0) return
+  const cancelled = new Set(cancelledReservationIds)
+  for (const b of await copyBookings(tx, classSessionId)) {
+    if (!cancelled.has(b.reservationId)) continue // quien ya había llegado se queda como está
+    await tx.aggregatorBooking.update({ where: { id: b.id }, data: { decision: 'CANCELLED' } })
+    await enqueueCancelAtProvider(tx, b)
+  }
+}
+
+/**
+ * El estudio cambió la hora de la clase: la copia sigue en el portal a la hora vieja, así que quien reservó ahí no puede pasar a la nueva. Se
+ * cancela aquí y allá, como a los de la ocurrencia ligada (founder, 3-oct, opción A). Va antes de mover las demás reservas. Devuelve a quiénes
+ * canceló, para su rastro ya fuera de la transacción (`trailRescheduledCopies`).
+ */
+export async function cancelCopiesOfMovedClass(tx: Prisma.TransactionClient, classSessionId: string, now: Date): Promise<CopyBooking[]> {
+  const cancelled: CopyBooking[] = []
+  for (const b of await copyBookings(tx, classSessionId)) {
+    const r = await cancelPassReservationTx(tx, { id: b.connectionId, venueId: b.venueId, provider: b.provider }, b, now, {
+      cancelledBy: 'SYSTEM',
+      reason: `La clase cambió de hora y la reserva era de la hora anterior en ${b.provider}`,
+      note: 'class-rescheduled',
+    })
+    if (r !== 'CANCELLED') continue
+    await enqueueCancelAtProvider(tx, b)
+    cancelled.push(b)
+  }
+  return cancelled
+}
+
+export function trailRescheduledCopies(cancelled: CopyBooking[]): void {
+  for (const b of cancelled) {
+    passTrail({ id: b.connectionId, venueId: b.venueId, provider: b.provider }, 'PASS_BOOKING_CANCELLED', 'Reservation', b.reservationId, {
+      externalBookingId: b.externalBookingId,
+      cause: 'CLASS_RESCHEDULED',
+    })
+  }
+}
+
 /** Tope por reemplazo: una clase no tiene más socios de pase que esto. */
 const REPLACED_BOOKINGS_TAKE = 500
 
@@ -366,18 +459,26 @@ const REPLACED_BOOKINGS_TAKE = 500
  * con el mismo CAS que la cancelación del socio (decisión del founder del 3-oct, opción A: es lo que TotalPass permite y lo
  * que hace buq; con Wellhub, como Mindbody, el adaptador mueve la ocurrencia y esto no se llama).
  *
- * Sólo las aceptadas ANTES del reemplazo (`createdAt < replacedAt`): las de la ocurrencia nueva no se tocan. Quien ya hizo
+ * Sólo las de ESA ocurrencia (las de una copia las cancela `cancelCopiesOfMovedClass`), aceptadas ANTES del reemplazo. Quien ya hizo
  * check-in o faltó se queda como está. Devuelve cuántas canceló; cada una deja rastro con `cause: CLASS_RESCHEDULED`, que
  * es lo que el estudio ve para saber a quién avisar.
  */
 export async function cancelPassBookingsOfReplacedOccurrence(
   conn: Conn,
   classSessionId: string,
+  replacedOccurrenceId: string,
   replacedAt: Date,
   now: Date,
 ): Promise<number> {
   const bookings = await prisma.aggregatorBooking.findMany({
-    where: { connectionId: conn.id, classSessionId, decision: 'ACCEPTED', reservationId: { not: null }, createdAt: { lt: replacedAt } },
+    where: {
+      connectionId: conn.id,
+      classSessionId,
+      decision: 'ACCEPTED',
+      reservationId: { not: null },
+      createdAt: { lt: replacedAt },
+      OR: [{ externalOccurrenceId: replacedOccurrenceId }, { externalOccurrenceId: null }],
+    },
     select: { id: true, reservationId: true, classSessionId: true, externalBookingId: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: REPLACED_BOOKINGS_TAKE,
@@ -385,23 +486,13 @@ export async function cancelPassBookingsOfReplacedOccurrence(
   let cancelled = 0
   for (const b of bookings) {
     const reservationId = b.reservationId as string
-    const result = await withSerializableRetry(async tx => {
-      const r = await cancelPassReservationTx(tx, conn, { id: b.id, reservationId, classSessionId: b.classSessionId }, now, {
+    const result = await withSerializableRetry(tx =>
+      cancelPassReservationTx(tx, conn, { id: b.id, reservationId, classSessionId: b.classSessionId }, now, {
         cancelledBy: 'SYSTEM',
         reason: `La clase cambió de hora: ${conn.provider} no deja moverla y canceló la reserva del socio`,
         note: 'class-rescheduled',
-      })
-      // Quien reservó en una copia de la clase (`matchUnknownOccurrence`) no estaba en la ocurrencia que se borró: allá sigue apuntado.
-      // De los demás el proveedor contesta «ya cancelada», que cuenta como hecho.
-      if (r === 'CANCELLED')
-        await enqueuePassOutbox(tx, {
-          venueId: conn.venueId,
-          connectionId: conn.id,
-          operation: 'CANCEL_BOOKING',
-          aggregatorBookingId: b.id,
-        })
-      return r
-    })
+      }),
+    )
     if (result !== 'CANCELLED') continue
     cancelled++
     passTrail(conn, 'PASS_BOOKING_CANCELLED', 'Reservation', reservationId, {

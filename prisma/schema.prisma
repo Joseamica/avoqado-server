@@ -17362,6 +17362,9 @@ model AggregatorBooking {
   reservation       Reservation?              @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   classSessionId    String?
   externalBookingId String
+  /// Ocurrencia del proveedor en la que reservó. Si no es la ligada a la clase (`AggregatorSessionLink`), fue una copia que el estudio tiene en
+  /// su portal: moverla o darla de baja no la alcanza. Null en lo anterior al 24-dic-2026, que siempre fue de la ligada.
+  externalOccurrenceId String?
   externalUserId    String
   externalPlanCode  String?
   decision          AggregatorBookingDecision
