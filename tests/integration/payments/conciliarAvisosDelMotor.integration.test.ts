@@ -1298,6 +1298,21 @@ describe('la venta del motor por `/fast` y su aviso por el webhook', () => {
     expect(tiras).toEqual([])
   })
 
+  // De aquí sale el expediente de un contracargo: el criptograma (`arqc`) y la verificación sólo viven en el aviso de Blumon.
+  it.each([
+    ['por chip', { authentication: 'pin', arqc: '0123456789ABCDEF', aid: 'A0000000031010', cardType: 'DEBITO' }],
+    ['sin contacto, sin `aid`', { authentication: 'signature', arqc: 'FEDCBA9876543210' }],
+  ])('de una venta del motor se llega al aviso completo de Blumon: %s', async (_, evidencia) => {
+    const folio = f.folio()
+    const aviso = { ...avisoAprobado(f.crudo, folio), ...evidencia }
+    const cobro = await cobrar(folio, aviso.operationNumber!)
+    await avisar(aviso)
+    await vuelta()
+
+    const deLaVenta = await prisma.providerEventLog.findMany({ where: { paymentId: cobro.body.data.id }, select: { payload: true } })
+    expect(deLaVenta).toEqual([{ payload: aviso }])
+  })
+
   it('testigo: el mismo aviso SIN su cobro sí queda huérfano a las 24 h, y la prueba ve la alarma', async () => {
     const folio = f.folio()
     const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 25 * HORA })
