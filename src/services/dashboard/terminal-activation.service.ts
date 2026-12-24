@@ -19,7 +19,8 @@ function toggleAvqdPrefix(serialNumber: string): string {
  * Generate Activation Code for Terminal
  *
  * Similar to Square POS device activation flow.
- * Creates a 6-character alphanumeric code that expires in 7 days.
+ * Returns a 6-character alphanumeric code good for at least 7 days. While the current one still works it returns that same
+ * code: a terminal bought online already had it emailed, and a new one on every tap silently killed it (hz:710814b0:D7).
  *
  * Scoped: the URL-scoped dashboard route passes `{ venueId }` and the organization dashboard passes
  * `{ organizationId }`, so a user cannot generate activation codes for terminals outside their scope. The
@@ -54,13 +55,16 @@ export async function generateActivationCode(terminalId: string, staffId: string
     throw new BadRequestError('Terminal already activated. To re-activate, contact support or deactivate first.')
   }
 
-  // Generate secure 6-character alphanumeric code
-  // Format: A3F9K2 (36^6 = 2.1 billion combinations)
-  const code = generateSecureCode(6)
-
-  // Set expiry to 7 days from now
-  const expiryDate = new Date()
+  const now = new Date()
+  let expiryDate = new Date(now)
   expiryDate.setUTCDate(expiryDate.getUTCDate() + 7)
+
+  // Same conditions under which `activateTerminal` accepts it. A terminal locked by failed attempts gets a new code.
+  const current = terminal.activationCodeExpiry
+  const stillWorks = !!terminal.activationCode && terminal.activationAttempts < 5 && (!current || current > now)
+  // Format: A3F9K2 (36^6 = 2.1 billion combinations)
+  const code = stillWorks ? terminal.activationCode! : generateSecureCode(6)
+  if (stillWorks && current && current > expiryDate) expiryDate = current
 
   // Update terminal with activation code, under the same scope it was read with
   await writeScopedTerminal(
@@ -83,7 +87,7 @@ export async function generateActivationCode(terminalId: string, staffId: string
   return {
     activationCode: code,
     expiresAt: expiryDate.toISOString(),
-    expiresIn: 7 * 24 * 60 * 60, // 7 days in seconds
+    expiresIn: Math.round((expiryDate.getTime() - now.getTime()) / 1000),
     terminalId: terminal.id,
     serialNumber: terminal.serialNumber,
     venueName: terminal.venue.name,

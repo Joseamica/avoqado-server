@@ -5331,63 +5331,6 @@ router.put(
 
 /**
  * @openapi
- * /api/v1/dashboard/venues/{venueId}/tpvs/{tpvId}/activate:
- *   patch:
- *     tags: [TPV (Terminals)]
- *     summary: Activate a terminal by registering its hardware serial number
- *     description: |
- *       Activates a terminal by adding its physical hardware serial number.
- *       The terminal must be in PENDING_ACTIVATION status.
- *       Serial numbers must be unique across the system.
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: path
- *         name: venueId
- *         required: true
- *         schema:
- *           type: string
- *         description: Venue ID
- *       - in: path
- *         name: tpvId
- *         required: true
- *         schema:
- *           type: string
- *         description: Terminal ID
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - serialNumber
- *             properties:
- *               serialNumber:
- *                 type: string
- *                 description: The hardware serial number printed on the physical device
- *                 example: "PAX-A910S-12345678"
- *     responses:
- *       200:
- *         description: Terminal activated successfully
- *       400:
- *         description: Bad request (invalid status, duplicate serial number, etc.)
- *       401:
- *         description: Unauthorized
- *       403:
- *         description: Forbidden
- *       404:
- *         description: Terminal not found
- */
-router.patch(
-  '/venues/:venueId/tpvs/:tpvId/activate',
-  authenticateTokenMiddleware,
-  checkPermission('tpv:update'),
-  tpvController.activateTerminal,
-)
-
-/**
- * @openapi
  * /api/v1/dashboard/venues/{venueId}/tpv/{tpvId}:
  *   delete:
  *     tags: [TPV (Terminals)]
