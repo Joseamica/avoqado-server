@@ -21,7 +21,7 @@ import { getOrCreateStripeCustomer, stripe, STRIPE_DENTRO_DEL_CANDADO } from '@/
 import { autorizarObligacionNueva } from '@/services/access/autorizarObligacionNueva'
 import { fromStripeAmount } from '@/services/payments/providers/money'
 import { hybridOfferDefinition } from './hybridOffer.schema'
-import { assertCartDependencyTerms, projectionCodes, retainedCoverage } from './hybridCoverage'
+import { assertCartDependencyTerms, lasQueDaLaGracia, ORIGEN_DE_LA_CONCESION, projectionCodes, retainedCoverage } from './hybridCoverage'
 import { buildHybridQuote, esLineaDePlan, loQueTraeLaLinea, sueltaYaIncluida, type QuoteLine } from './hybridQuote'
 import { exigirQueNingunPrepagoLaTraiga } from '@/services/planesLibres/contratoLocal.service'
 import { hybridHash } from './hybridProvider'
@@ -164,12 +164,13 @@ async function readRetained(
       startsAt: { lte: now },
       endsAt: { gt: now },
     },
-    select: { featureCode: true, endsAt: true, contractId: true },
+    select: { featureCode: true, endsAt: true, contractId: true, ...ORIGEN_DE_LA_CONCESION },
     take: 1001,
     orderBy: { id: 'asc' },
   })
   if (grants.length > 1000) throw accessUnverified()
-  return { legacy, replacedContracts, contracts, grants }
+  const deLaGracia = await lasQueDaLaGracia(db, venueId, grants, now)
+  return { legacy, replacedContracts, contracts, grants: grants.filter(grant => !deLaGracia.has(grant)) }
 }
 
 /**
@@ -982,8 +983,7 @@ export async function getHybridReplacementOptions(venueId: string) {
       orderBy: { id: 'asc' },
       take: 201,
     }),
-    prisma.capabilityGrant.groupBy({
-      by: ['featureCode'],
+    prisma.capabilityGrant.findMany({
       where: {
         venueId,
         contractId: null,
@@ -992,11 +992,13 @@ export async function getHybridReplacementOptions(venueId: string) {
         endsAt: { gt: now },
         featureCode: { in: FEATURE_CATALOG.flatMap(row => (row.featureCode ? [row.featureCode] : [])) },
       },
-      orderBy: { featureCode: 'asc' },
-      take: FEATURE_CATALOG.length,
+      select: { featureCode: true, ...ORIGEN_DE_LA_CONCESION },
+      orderBy: { id: 'asc' },
+      take: 1001,
     }),
   ])
-  if (manual.length > 200) throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
+  if (manual.length > 200 || grants.length > 1000)
+    throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
   const manualCodes = manual.flatMap(row => {
     const code = row.feature.code
     // Un plan sin Stripe (cortesía o prueba) da lo que la vigente de su plan trae.
@@ -1005,8 +1007,10 @@ export async function getHybridReplacementOptions(venueId: string) {
     return [code]
   })
   const deGratis = codigosDelPlan({ legacy: [], campana: [], pagadas: [] }, repartos)
+  const deLaGracia = await lasQueDaLaGracia(prisma, venueId, grants, now)
+  const concedidas = grants.filter(row => !deLaGracia.has(row)).map(row => row.featureCode)
   return {
-    standaloneFeatureCodes: [...new Set([...FREE_TIER_CODES, ...deGratis, ...manualCodes, ...grants.map(row => row.featureCode)])].sort(),
+    standaloneFeatureCodes: [...new Set([...FREE_TIER_CODES, ...deGratis, ...manualCodes, ...concedidas])].sort(),
     total: inventory.vivas.length,
     items: inventory.vivas.map(source => ({
       subscriptionId: source.subscriptionId,

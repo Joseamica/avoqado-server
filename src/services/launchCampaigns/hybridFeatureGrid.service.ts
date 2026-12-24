@@ -10,6 +10,7 @@ import { PLANES_LIBRES_LISTOS } from '@/services/billing/planesLibresListos'
 import { aV2, planDe } from '@/services/billing/planOfferV2'
 import { catalogVersion, conPlanMinimo } from './featureCatalog.service'
 import { bestOffersByProduct, offerView, type BestOffers } from './hybridBestOffer'
+import { lasQueDaLaGracia, ORIGEN_DE_LA_CONCESION } from './hybridCoverage'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import type { ProductKey } from './hybridProduct'
 
@@ -20,6 +21,8 @@ export interface FeatureAccess {
   contractId: string | null
   paidThrough: string | null
   cancelAt: string | null
+  /** hz:e5b93316:D6: su plan ya terminó y sólo la tiene por los 3 días de después: se apaga sola, y se puede comprar para conservarla. */
+  soloPorLaGracia?: true
 }
 
 export interface FeatureGridOffer {
@@ -118,6 +121,8 @@ export function resolveFeatureAccess(
     granted: ReadonlySet<string>
     /** Ola r3 #7: lo que dan los contratos locales vivos (prueba, prepago, cortesía); sólo con el interruptor prendido. */
     delPlanLocal?: ReadonlySet<string>
+    /** Las que sólo viven por los 3 días después de su plan ({@link lasQueDaLaGracia}). */
+    deLaGracia?: ReadonlySet<string>
   },
 ): FeatureAccess {
   if (venue.grandfathered) return accessOf('GRANDFATHERED')
@@ -126,9 +131,12 @@ export function resolveFeatureAccess(
   const contract = code ? venue.contracts.get(code) : undefined
   if (entry.offering === 'CONTACT') return contract ? accessOf('CONTRACT', contract) : accessOf('NONE')
   if (!code) return accessOf('NONE')
-  if (contract?.planTier || (PLANES_LIBRES_LISTOS && contract?.planId)) return accessOf('PLAN', contract)
-  if (elPlanIncluye(venue.plan, code, venue.repartos)) return accessOf('PLAN')
-  if (venue.delPlanLocal?.has(code)) return accessOf('PLAN')
+  const incluida = () => elPlanIncluye(venue.plan, code, venue.repartos)
+  const conSuFin = (access: FeatureAccess): FeatureAccess =>
+    venue.deLaGracia?.has(code) && !incluida() ? { ...access, soloPorLaGracia: true } : access
+  if (contract?.planTier || (PLANES_LIBRES_LISTOS && contract?.planId)) return conSuFin(accessOf('PLAN', contract))
+  if (incluida()) return accessOf('PLAN')
+  if (venue.delPlanLocal?.has(code)) return conSuFin(accessOf('PLAN'))
   if (contract) return accessOf('CONTRACT', contract)
   if (venue.granted.has(code)) return accessOf('STANDALONE')
   return accessOf('NONE')
@@ -154,7 +162,8 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
       where: { ...vivas, contractId: { not: null } },
       select: {
         featureCode: true,
-        contract: { select: { id: true, planTier: true, planId: true, paidThrough: true, cancelAt: true } },
+        ...ORIGEN_DE_LA_CONCESION,
+        contract: { select: { id: true, planTier: true, planId: true, paidThrough: true, cancelAt: true, endedAt: true } },
       },
       orderBy: { id: 'asc' },
       take: 1001,
@@ -163,7 +172,7 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
     PLANES_LIBRES_LISTOS
       ? prisma.capabilityGrant.findMany({
           where: { ...vivas, localContractId: { not: null } },
-          select: { featureCode: true },
+          select: { featureCode: true, ...ORIGEN_DE_LA_CONCESION },
           orderBy: { id: 'asc' },
           take: 1001,
         })
@@ -171,15 +180,22 @@ export async function getHybridFeatureGrid(venueId: string): Promise<FeatureGrid
   ])
   if (grants.length > 1000 || (locales?.length ?? 0) > 1000)
     throw new ConflictError('No pudimos revisar todos los accesos del negocio.', 'HYBRID_ACCESS_UNVERIFIED')
+  const concesiones = [...grants, ...(locales ?? [])]
+  const porTerminar: ReadonlySet<{ featureCode: string }> = await lasQueDaLaGracia(prisma, venueId, concesiones, now)
+  const firmes = new Set(concesiones.filter(c => !porTerminar.has(c)).map(c => c.featureCode))
+  // La que compró durante los 3 días de su plan viene de lo que compró: la que termina sola ya no cuenta.
+  const cuenta = (c: { featureCode: string }) => !porTerminar.has(c) || !firmes.has(c.featureCode)
   const contracts = new Map<string, ContractRef>()
-  for (const grant of grants) if (grant.contract && !contracts.has(grant.featureCode)) contracts.set(grant.featureCode, grant.contract)
+  for (const grant of grants.filter(cuenta))
+    if (grant.contract && !contracts.has(grant.featureCode)) contracts.set(grant.featureCode, grant.contract)
   const context = {
     grandfathered: resolveGrandfathered(venue),
     plan,
     repartos,
     contracts,
     granted: new Set(granted),
-    ...(locales ? { delPlanLocal: new Set(locales.map(l => l.featureCode)) } : {}),
+    ...(locales ? { delPlanLocal: new Set(locales.filter(cuenta).map(l => l.featureCode)) } : {}),
+    deLaGracia: new Set([...porTerminar].filter(cuenta).map(c => c.featureCode)),
   }
 
   const purchasesEnabled = process.env.HYBRID_BILLING_ENABLED === 'true'

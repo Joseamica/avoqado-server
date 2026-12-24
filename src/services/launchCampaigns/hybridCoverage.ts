@@ -98,6 +98,36 @@ export const recortarConcesiones = (
     data: { endsAt: corte },
   })
 
+/** Lo que se lee de una concesión para saber si sólo vive por los 3 días. */
+export const ORIGEN_DE_LA_CONCESION = {
+  paymentPeriod: { select: { endsAt: true } },
+  localContract: { select: { endsAt: true } },
+  contract: { select: { endedAt: true, cancelAt: true } },
+}
+type ConOrigen = Prisma.CapabilityGrantGetPayload<{ select: typeof ORIGEN_DE_LA_CONCESION }>
+/** ¿Terminó lo que la dio y nada la va a renovar? Una suscripción que sigue abierta todavía puede cobrarse: no cuenta. */
+const soloPorLaGracia = ({ paymentPeriod, localContract, contract }: ConOrigen, ahora: Date) => {
+  const fin = paymentPeriod?.endsAt ?? localContract?.endsAt
+  return !!fin && fin <= ahora && (!contract || !!contract.endedAt || (!!contract.cancelAt && contract.cancelAt <= ahora))
+}
+/**
+ * hz:e5b93316:D6: las concesiones que el negocio tiene SÓLO por los 3 días después de su plan. No cuentan como suyas para comprar: se
+ * apagan solas y conservarlas es comprarlas. La ÚNICA regla: la usan la compra, la lista de lo que ya tiene y la cuadrícula. Con el cobro
+ * de su plan guardado y todavía sin hacer, ninguna: ese cobro lo renueva con todo lo suyo (primero se quita la tarjeta).
+ */
+export async function lasQueDaLaGracia<T extends ConOrigen>(
+  db: Prisma.TransactionClient,
+  venueId: string,
+  concesiones: T[],
+  ahora: Date,
+): Promise<Set<T>> {
+  const deLaGracia = concesiones.filter(c => soloPorLaGracia(c, ahora))
+  const porCobrarse =
+    deLaGracia.length > 0 &&
+    (await db.cobroAlVencer.findFirst({ where: { venueId, estado: { in: ['PENDIENTE', 'COBRANDO'] } }, select: { id: true } }))
+  return new Set(porCobrarse ? [] : deLaGracia)
+}
+
 /** El fin de lo pagado de una compra: el `paidThrough` más nuevo de sus funciones. */
 export const pagadoHasta = (contratos: Pick<DeLaCompra, 'paidThrough'>[]) =>
   contratos.reduce<Date | null>((fin, c) => (c.paidThrough && (!fin || c.paidThrough > fin) ? c.paidThrough : fin), null)
