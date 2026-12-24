@@ -348,9 +348,7 @@
       "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/07-lista-sin-wifi.png",
       "docs/audit/2026-12-23-lista-de-espera-repetida/full-testing/fotos/08-cliente-guardado-mandando.png"
     ],
-    "filasCreadas": [
-      "lista de espera: personas «FULLTEST-…» y una cita en la base local, ya borradas"
-    ]
+    "filasCreadas": ["lista de espera: personas «FULLTEST-…» y una cita en la base local, ya borradas"]
   },
   "codex": {
     "lote": 4,
