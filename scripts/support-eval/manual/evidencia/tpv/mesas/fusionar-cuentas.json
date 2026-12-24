@@ -1,52 +1,52 @@
 {
   "pagina": "tpv/mesas/fusionar-cuentas",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3",
+  "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 807,
+      "linea": 1090,
       "cita": "Icon(Icons.Default.MoreVert, contentDescription = \"Más acciones\")"
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
-      "linea": 841,
-      "cita": "text = { Text(\"Fusionar cuentas\") },"
+      "linea": 1099,
+      "cita": "OpcionDelMenu(\"Juntar cuentas\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MergeOrdersSheet.kt",
-      "linea": 75,
-      "cita": "text = \"Elige la mesa cuya cuenta se junta con esta. La cuenta elegida se cierra y su mesa queda libre.\","
+      "linea": 119,
+      "cita": "OpcionElegible(elegida = elegida, onClick = onClick"
     },
     {
-      "paso": 2,
+      "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MergeOrdersSheet.kt",
-      "linea": 110,
-      "cita": "MergeCandidateRow(table = table, enabled = !isMerging, onClick = { onSelect(table) })"
+      "linea": 88,
+      "cita": "text = origen?.let { \"Juntar con ${etiquetaDeMesa(it.mesa.number)}"
     },
     {
-      "paso": 2,
+      "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
-      "linea": 731,
-      "cita": "\"Cuenta de Mesa ${source.number} fusionada\""
+      "linea": 1465,
+      "cita": "\"La cuenta de ${etiquetaDeMesa(origen.mesa.number)} se juntó con ésta\""
     }
   ],
   "permisos": [
     {
       "permiso": "orders:merge",
       "archivo": "avoqado-server/src/routes/tpv.routes.ts",
-      "linea": 4571
+      "linea": 4562
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/screens/WelcomeScreen.kt",
-      "linea": 603
+      "linea": 606
     }
   ],
   "sinInternet": [],
@@ -54,7 +54,7 @@
     {
       "ruta": "Antes: «Ver cuenta» desde la mesa",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableSheet.kt",
-      "linea": 280
+      "linea": 272
     },
     {
       "ruta": "Fusionar cierra la otra cuenta (CANCELLED); su mesa queda libre sólo si no tiene otra cuenta abierta",
@@ -69,27 +69,27 @@
     {
       "ruta": "Problema: sin otras cuentas abiertas",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MergeOrdersSheet.kt",
-      "linea": 97
+      "linea": 100
     },
     {
       "ruta": "Problema: la lista no cargó",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MergeOrdersSheet.kt",
-      "linea": 90
+      "linea": 99
     },
     {
       "ruta": "Problema: Reintentar del selector (componente compartido)",
-      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MoveTableSheet.kt",
-      "linea": 193
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/HojaDeMesas.kt",
+      "linea": 174
     },
     {
       "ruta": "Problema: las dos cuentas traen descuentos o cargos distintos",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 261
+      "linea": 213
     },
     {
       "ruta": "Problema: si el cobro por servicio se quita en la cuenta que se queda, el que llega no cubre lo que ya tenía (guarda 0)",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 332
+      "linea": 284
     },
     {
       "ruta": "Problema: la cuenta que se queda se recalcula completa: lo que pasó toma su % y su servicio",
@@ -104,27 +104,56 @@
     {
       "ruta": "Problema: si después de quitarlo en una vuelve a salir, la otra cuenta trae uno que ésta no tiene",
       "archivo": "avoqado-server/src/services/mobile/separarCuenta/unirPartes.ts",
-      "linea": 231
+      "linea": 183
     },
     {
       "ruta": "Problema: la app enseña «Quitar» si el SERVIDOR no manda el cobro por servicio como automático",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableCheckoutScreen.kt",
-      "linea": 544
+      "linea": 966
     },
     {
-      "ruta": "Problema: el SERVIDOR sólo dice «automático» (que la app no deja quitar) si la cuenta no se ha separado",
+      "ruta": "Problema: el SERVIDOR nunca lo manda como «automático», así la app siempre deja quitarlo",
       "archivo": "avoqado-server/src/services/shared/cargoPorRenglones.ts",
-      "linea": 29
+      "linea": 36
     },
     {
-      "ruta": "Problema: otro aparato juntó esta cuenta con otra mientras la tenías abierta",
-      "archivo": "avoqado-server/src/services/shared/cuentaCancelada.ts",
-      "linea": 34
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MergeOrdersSheet.kt",
+      "ruta": "Problema: una cuenta en gris con «Ya tiene un pago» o «No tiene productos»",
+      "linea": 39
+    },
+    {
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderScreen.kt",
+      "ruta": "Problema: «Juntar cuentas» en gris, con su razón",
+      "linea": 1063
+    },
+    {
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/MergeOrdersSheet.kt",
+      "ruta": "También la otra cuenta de la misma mesa",
+      "linea": 54
+    },
+    {
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/presentation/TableOrderViewModel.kt",
+      "ruta": "Problema: pide el PIN de un gerente",
+      "linea": 971
+    },
+    {
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/tables/data/TablesRepository.kt",
+      "ruta": "Problema: se cortó el internet justo al juntarlas",
+      "linea": 2041
     }
   ],
   "aparato": {
-    "estado": "NO PROBADO EN APARATO",
-    "fotos": [],
+    "estado": "PROBADO",
+    "aparato": "PAX A910S del laboratorio del Alien",
+    "version": "copia de QA com.jaac.avoqado_tpv.sandbox.mesasux compilada en 72397e8b (rama de 2.25.1), contra una copia del SERVIDOR detrás de Toxiproxy; reporte docs/audit/2026-12-22-mesas-ux-terminal/full-testing/report.md (workspace)",
+    "apkSha256": "81fb03347d9a18a207c71ac7530b807c1e8dd9e2e96e05256ebe0a1b56e229fd",
+    "fecha": "2026-12-23",
+    "fotos": [
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c07.jpg",
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c08.jpg",
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c09.jpg",
+      "docs/audit/2026-12-22-mesas-ux-terminal/full-testing/corrida-5-pax/fotos/c10.jpg"
+    ],
     "filasCreadas": []
   },
   "codex": {

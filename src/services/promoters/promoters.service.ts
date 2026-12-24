@@ -11,6 +11,7 @@ import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import { zonaValida } from '../../utils/datetime'
 import { addCivilDays, venueDayKey } from '../../utils/venueDateKeys'
 import { dondeHoraRealEntre } from '../shared/horaRealDelAparato'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * D19: the venue's calendar day `offset` days from `now`'s day (0 = today), as `YYYY-MM-DD`, and its midnight. Calendar
@@ -451,6 +452,7 @@ class PromotersService {
     })
 
     logAction({
+      staffId: getContext()?.userId,
       venueId,
       action: 'CASH_DEPOSIT_REJECTED',
       entity: 'CashDeposit',

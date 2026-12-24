@@ -22,6 +22,7 @@ jest.mock('../../../../../src/utils/prismaClient', () => ({
 }))
 
 const sendShippedMock = jest.fn()
+const sendOnItsWayMock = jest.fn()
 const sendPaymentConfirmedMock = jest.fn()
 const sendSerialAssignmentRequestMock = jest.fn()
 const sendSpeiInstructionsMock = jest.fn()
@@ -31,6 +32,7 @@ jest.mock('@/services/email.service', () => ({
   __esModule: true,
   default: {
     sendTerminalOrderTerminalsShipped: sendShippedMock,
+    sendTerminalOrderOnItsWay: sendOnItsWayMock,
     sendTerminalOrderPaymentConfirmed: sendPaymentConfirmedMock,
     sendTerminalOrderSerialAssignmentRequest: sendSerialAssignmentRequestMock,
     sendTerminalOrderSpeiInstructions: sendSpeiInstructionsMock,
@@ -322,6 +324,62 @@ describe('markShipped', () => {
         carrier: 'DHL',
         shippedAt: expect.any(Date),
       },
+    })
+  })
+
+  // hz:7ec64f51:D8 — el dueño recibe la guía, y quien lo marca sabe si el correo salió.
+  describe('correo «Tu pedido va en camino»', () => {
+    const enviado = { id: 'o', venueId: 'v1', orderNumber: 'TPV-1', fulfillmentStatus: 'SHIPPED', trackingNumber: 'T1', carrier: 'DHL' }
+    const marcar = () => markShipped({ orderId: 'o', trackingNumber: 'T1', carrier: 'DHL' })
+
+    beforeEach(() => {
+      ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue({
+        id: 'o',
+        venueId: 'v1',
+        paymentStatus: 'PAID',
+        fulfillmentStatus: 'SERIALS_ASSIGNED',
+      })
+      ;(prisma.terminalOrder.update as jest.Mock).mockReset().mockResolvedValue(enviado)
+      ;(prisma as any).$transaction = jest.fn(async (fn: any) => fn(prisma))
+      sendOnItsWayMock.mockReset().mockResolvedValue(true)
+    })
+    afterEach(() => jest.useRealTimers())
+
+    it('sale después de guardar, con la guía y la liga a su pedido', async () => {
+      await expect(marcar()).resolves.toEqual({ ...enviado, clienteAvisado: true })
+      expect(sendOnItsWayMock).toHaveBeenCalledTimes(1)
+      expect(sendOnItsWayMock).toHaveBeenCalledWith({
+        order: enviado,
+        orderDetailUrl: expect.stringMatching(/\/venues\/test-venue\/tpv\/orders\/o$/),
+      })
+      expect((prisma.terminalOrder.update as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
+        sendOnItsWayMock.mock.invocationCallOrder[0],
+      )
+    })
+
+    it('si el correo no salió (`false`, sin lanzar), queda enviado y lo dice', async () => {
+      sendOnItsWayMock.mockResolvedValue(false)
+      await expect(marcar()).resolves.toEqual({ ...enviado, clienteAvisado: false })
+    })
+
+    it('si el correo truena, queda enviado y lo dice', async () => {
+      sendOnItsWayMock.mockRejectedValue(new Error('sin red'))
+      await expect(marcar()).resolves.toEqual({ ...enviado, clienteAvisado: false })
+    })
+
+    it('si no contesta en 10 s, queda enviado y lo dice', async () => {
+      jest.useFakeTimers()
+      sendOnItsWayMock.mockReturnValue(new Promise(() => undefined))
+      const resultado = marcar()
+      await jest.advanceTimersByTimeAsync(10_000)
+      await expect(resultado).resolves.toEqual({ ...enviado, clienteAvisado: false })
+    })
+
+    it('dos personas lo marcan a la vez: sale un solo correo', async () => {
+      ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValueOnce(enviado).mockRejectedValueOnce({ code: 'P2025' })
+      const [a, b] = await Promise.allSettled([marcar(), marcar()])
+      expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected'])
+      expect(sendOnItsWayMock).toHaveBeenCalledTimes(1)
     })
   })
 })

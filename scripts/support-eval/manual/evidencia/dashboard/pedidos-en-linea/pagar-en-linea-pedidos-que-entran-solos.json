@@ -115,7 +115,7 @@
     {
       "paso": 5,
       "archivo": "avoqado-tpv/app/src/main/java/com/jaac/avoqado_tpv/features/onlineorders/data/VigiaDeFolios.kt",
-      "linea": 378,
+      "linea": 528,
       "cita": "// Ruling 45 · 68: «esta caja suena y enseña los pagados en línea» sólo con la app al frente y el aviso a la vista de la cajera"
     },
     {
@@ -177,7 +177,7 @@
     {
       "featureCode": "ONLINE_ORDERING",
       "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
-      "linea": 27
+      "linea": 28
     },
     {
       "featureCode": "ONLINE_ORDERING",
@@ -216,7 +216,7 @@
     {
       "ruta": "Antes: el panel no abre ni cobra estos pedidos (OPEN_FROM_CAJA)",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
-      "linea": 224
+      "linea": 111
     },
     {
       "ruta": "Antes: 10 minutos",
@@ -226,7 +226,7 @@
     {
       "ruta": "Antes: o antes, si cierra la tienda",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 181
+      "linea": 180
     },
     {
       "ruta": "Antes: sin Stripe, «Para cobrar con tarjeta en línea, date de alta en Stripe.»",
@@ -251,7 +251,7 @@
     {
       "ruta": "Antes: una caja que avisó en los últimos 7 días (NO_CARD_ALERT_DEVICE)",
       "archivo": "avoqado-server/src/services/online-ordering/settings.service.ts",
-      "linea": 236
+      "linea": 256
     },
     {
       "ruta": "Antes: 7 días",
@@ -261,57 +261,57 @@
     {
       "ruta": "Clienta: «¿Cómo quieres pagar?»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 180
+      "linea": 205
     },
     {
       "ruta": "Clienta: *Pagar ahora con tarjeta*",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 181
+      "linea": 207
     },
     {
       "ruta": "Clienta: *Pagar en caja*",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 183
+      "linea": 209
     },
     {
       "ruta": "Clienta: «Se cobra a tu tarjeta cuando <tu negocio> abra tu pedido…»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 199
+      "linea": 225
     },
     {
       "ruta": "Clienta: «Avisando a <tu negocio>… se te cobra cuando abra tu pedido.»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 319
+      "linea": 351
     },
     {
       "ruta": "Clienta: «¡Pagado! Lo están preparando»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 349
+      "linea": 381
     },
     {
       "ruta": "Clienta: «Pasa por él con tu nombre o tu folio.»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 327
+      "linea": 359
     },
     {
       "ruta": "Clienta: «<tu negocio> no pudo atender tu pedido. No se te cobró.»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 320
+      "linea": 352
     },
     {
       "ruta": "Clienta: «Si viste un cargo, tu banco lo liberará en unos días.»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 331
+      "linea": 363
     },
     {
       "ruta": "Clienta: «No lo recogiste»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 322
+      "linea": 354
     },
     {
       "ruta": "Clienta: «Si quieres que te devuelvan tu pago, habla con <tu negocio>.»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 329
+      "linea": 361
     },
     {
       "ruta": "Problema: «Actualiza la terminal o el POS para que avise los pedidos pagados» y no se guarda",
@@ -336,7 +336,7 @@
     {
       "ruta": "Problema: un POS Windows minimizado o tapado no cuenta",
       "archivo": "avoqado-android/app/src/main/java/com/avoqado/pos/onlineorders/data/VigilanteDePedidosEnLinea.kt",
-      "linea": 429
+      "linea": 534
     },
     {
       "ruta": "Problema: «… la tienda está apagada.»",
@@ -356,22 +356,22 @@
     {
       "ruta": "Problema: «Pagar en línea no está disponible ahora. Puedes pagar en caja.»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 232
+      "linea": 262
     },
     {
       "ruta": "Problema: «Ahora hay muchos pagos en línea…» (tope de la sucursal)",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 233
+      "linea": 263
     },
     {
       "ruta": "Problema: «Ya tienes pagos con tarjeta sin terminar…» (tope de la clienta)",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 234
+      "linea": 264
     },
     {
       "ruta": "Problema: «Este monto no se puede pagar con tarjeta en línea. Paga en caja.»",
       "archivo": "avoqado-booking-widget/src/order/i18n/es.json",
-      "linea": 235
+      "linea": 265
     },
     {
       "ruta": "Problema: topes 3 por clienta y 30 por sucursal",
@@ -542,6 +542,86 @@
       "ruta": "Problema: sin la casilla prendida nunca se cobra al pedir (APAGADO): el dinero sólo se aparta",
       "archivo": "avoqado-server/src/services/online-ordering/alLlegar/tarjetaAlLlegar.ts",
       "linea": 41
+    },
+    {
+      "ruta": "Configuración › «Bebidas por salida»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 86
+    },
+    {
+      "ruta": "Ayuda: «Cuántas bebidas o alimentos aceptas…»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 87
+    },
+    {
+      "ruta": "De 1 a 100",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 88
+    },
+    {
+      "ruta": "Viene en 6",
+      "archivo": "avoqado-server/src/services/online-ordering/settings.service.ts",
+      "linea": 32
+    },
+    {
+      "ruta": "Sólo con «No, entran solos», «Recibir pedidos aunque no haya nadie en caja» y clases",
+      "archivo": "src/pages/OnlineOrdering/components/SettingsTab.tsx",
+      "linea": 412
+    },
+    {
+      "ruta": "«Tus clientas todavía no lo ven…»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 89
+    },
+    {
+      "ruta": "Una caja actualizada en los últimos 7 días",
+      "archivo": "avoqado-server/src/services/online-ordering/alLlegar/cajaSignal.service.ts",
+      "linea": 146
+    },
+    {
+      "ruta": "Encendida, sin pausa, «Nadie» y «aunque no haya nadie en caja»",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/oferta.ts",
+      "linea": 45
+    },
+    {
+      "ruta": "Clases que terminan en las próximas 48 horas",
+      "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
+      "linea": 324
+    },
+    {
+      "ruta": "Barra abierta 10 minutos antes de la clase",
+      "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
+      "linea": 330
+    },
+    {
+      "ruta": "Barra abierta 30 minutos después de la salida",
+      "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
+      "linea": 326
+    },
+    {
+      "ruta": "Una reserva de invitada no lo ofrece",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/oferta.ts",
+      "linea": 65
+    },
+    {
+      "ruta": "«La barra ya está llena para tu salida. Puedes pedir directo ahí.»",
+      "archivo": "avoqado-server/src/services/online-ordering/salida/oferta.ts",
+      "linea": 105
+    },
+    {
+      "ruta": "Bandeja › Por entregar › «Salen solos a su hora»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 474
+    },
+    {
+      "ruta": "«Pagado · sale sola a las …»",
+      "archivo": "src/locales/es/onlineOrdering.json",
+      "linea": 505
+    },
+    {
+      "ruta": "Ahí no se marcan ni se devuelven; *Preparar ya* es de la caja",
+      "archivo": "src/pages/OnlineOrdering/components/FolioSections.tsx",
+      "linea": 268
     }
   ],
   "aparato": {
@@ -583,7 +663,7 @@
     "filasCreadas": [
       "Todo en bases desechables (av-db-25-d661-ft y av-db-25-d661-r2), borradas al terminar; de av-db-25 sólo se leyó. «Avoqado Full» en «No, entran solos» con «Pagar en línea» y la cuenta conectada de prueba acct_1TSIYaBDF0XCcHsh. Pedidos de la clienta: WAF37, W8ZKG, WEBN2, WPDRN, WN2UH, WSJVQ, WKWGM cobrados; WGSTH, W4HWN y H liberados sin cobrar (PaymentIntent canceled). Cuadre al centavo en full-testing/report.md."
     ],
-    "nota": "Recorrido real con Playwright (ronda 1 e I de la ronda 2, 21-nov): elegir «No, entran solos», prender *Pagar en línea*, *Guardar* con «Configuración guardada» y «Ahora tus clientes ven «Pagar ahora».»; la clienta paga, ve «Avisando a…», «¡Pagado! Lo están preparando», «No se te cobró» al vencer y «No lo recogiste»; en la Bandeja «Venció sin respuesta» y «No se cobró la tarjeta». Sin cuenta, *Pedir* lleva a «Entra a tu cuenta». La ronda 2 confirmó la configuración palabra por palabra. El DASHBOARD probado (ad725421 / 6540e22e) difiere del sourceRef f4e3180b sólo en la hoja de devolver. NO se vieron: «Liberando la tarjeta…», los tres topes de la clienta («muchos pagos», «sin terminar», «este monto»), «Pagar en línea no está disponible ahora…» ni el gris sin Stripe (la cuenta de prueba sí cobraba); salen del código. hz:be9ff982:D1 (24-dic-2026): los párrafos nuevos los respalda el recorrido de la tienda y el panel sobre DASHBOARD 430c92545, WIDGET db02752 y SERVIDOR c1ea6c44a (docs/audit/2026-12-19-tarjeta-sin-caja/recorrido-temprano.md, «Navegador · tienda y panel»; capturas en recorrido/capturas/): qué hace la casilla y «Si no hay nadie en caja, se le cobra al pedir.» = caso 11, nav-90, 91 y 98; lo que pide y sale en gris = caso 11, nav-94 («No, entran solos»), 92b («Recibir pedidos…»), 93 («Pagar en línea») y 96 (la caja; los 7 días salen del código); paso 6 = caso 11, nav-91 y 92 (*Sí, cobrar al pedir*); las dos opciones y la nota de la clienta = caso 1, nav-05 a 07 (la hora del día siguiente con menos de 60 min sale del código); «Pagado · se prepara cuando llegues» y «Enseña tu folio en caja.» = caso 2, nav-17; «Confirmando tu pago…» = caso 7, nav-37 y 38; «Tu pedido venció sin que lo recogieras» = caso 5, nav-28; «Ahora tus clientes pueden pagar con tarjeta aunque no haya nadie en caja.» y «Se queda prendida, pero así no se ofrece.» = caso 11, nav-91, y nav-92b a 94; «pagué y no me lo dan» y «Pagados en espera» = casos 4 y 12, nav-20 y 61 (la caja se simuló por API); sin caja o con la tienda cerrada sí se ofrece la tarjeta = casos 1 y 9, nav-05 y nav-45 a 47; vencido, *Ya se entregó* o *Reembolsar* = caso 12, nav-61, 63 y 64. También se vieron «Tu cuenta de Stripe todavía no puede cobrar.» (nav-99) y «Ya tienes pagos con tarjeta sin terminar…» (nav-56). Se quitaron del texto por no haberse visto: «Ahora hay una caja atendiendo…» y las cuatro «Ahora no se ofrece…» de la casilla nueva. La fecha, las capturas de la lista y el sourceRef se ponen al anclar el cierre del panel. Citas del WIDGET: las que no dicen commit son de 4d82021 (el del 21-nov); las que dicen «(WIDGET db027524b)», de ése. Al anclar quedan todas en el commit final."
+    "nota": "Recorrido real con Playwright (ronda 1 e I de la ronda 2, 21-nov): elegir «No, entran solos», prender *Pagar en línea*, *Guardar* con «Configuración guardada» y «Ahora tus clientes ven «Pagar ahora».»; la clienta paga, ve «Avisando a…», «¡Pagado! Lo están preparando», «No se te cobró» al vencer y «No lo recogiste»; en la Bandeja «Venció sin respuesta» y «No se cobró la tarjeta». Sin cuenta, *Pedir* lleva a «Entra a tu cuenta». La ronda 2 confirmó la configuración palabra por palabra. El DASHBOARD probado (ad725421 / 6540e22e) difiere del sourceRef f4e3180b sólo en la hoja de devolver. NO se vieron: «Liberando la tarjeta…», los tres topes de la clienta («muchos pagos», «sin terminar», «este monto»), «Pagar en línea no está disponible ahora…» ni el gris sin Stripe (la cuenta de prueba sí cobraba); salen del código. hz:be9ff982:D1 (24-dic-2026): los párrafos nuevos los respalda el recorrido de la tienda y el panel sobre DASHBOARD 430c92545, WIDGET db02752 y SERVIDOR c1ea6c44a (docs/audit/2026-12-19-tarjeta-sin-caja/recorrido-temprano.md, «Navegador · tienda y panel»; capturas en recorrido/capturas/): qué hace la casilla y «Si no hay nadie en caja, se le cobra al pedir.» = caso 11, nav-90, 91 y 98; lo que pide y sale en gris = caso 11, nav-94 («No, entran solos»), 92b («Recibir pedidos…»), 93 («Pagar en línea») y 96 (la caja; los 7 días salen del código); paso 6 = caso 11, nav-91 y 92 (*Sí, cobrar al pedir*); las dos opciones y la nota de la clienta = caso 1, nav-05 a 07 (la hora del día siguiente con menos de 60 min sale del código); «Pagado · se prepara cuando llegues» y «Enseña tu folio en caja.» = caso 2, nav-17; «Confirmando tu pago…» = caso 7, nav-37 y 38; «Tu pedido venció sin que lo recogieras» = caso 5, nav-28; «Ahora tus clientes pueden pagar con tarjeta aunque no haya nadie en caja.» y «Se queda prendida, pero así no se ofrece.» = caso 11, nav-91, y nav-92b a 94; «pagué y no me lo dan» y «Pagados en espera» = casos 4 y 12, nav-20 y 61 (la caja se simuló por API); sin caja o con la tienda cerrada sí se ofrece la tarjeta = casos 1 y 9, nav-05 y nav-45 a 47; vencido, *Ya se entregó* o *Reembolsar* = caso 12, nav-61, 63 y 64. También se vieron «Tu cuenta de Stripe todavía no puede cobrar.» (nav-99) y «Ya tienes pagos con tarjeta sin terminar…» (nav-56). Se quitaron del texto por no haberse visto: «Ahora hay una caja atendiendo…» y las cuatro «Ahora no se ofrece…» de la casilla nueva. La fecha, las capturas de la lista y el sourceRef se ponen al anclar el cierre del panel. Citas del WIDGET: las que no dicen commit son de 4d82021 (el del 21-nov); las que dicen «(WIDGET db027524b)», de ése. Al anclar quedan todas en el commit final. Lo de los pedidos para la salida de una clase (23-dic): «Salen solos a su hora» se vio en la Bandeja con Playwright el 22-dic (SERVIDOR 5f91df0a5, DASHBOARD a516e90c6; docs/audit/2026-12-21-shake-desde-la-reserva/recorrido/capturas/r18-espera-1280.png, r18-espera-320.png, r18-suelto.png y r18-devuelto.png). «Bebidas por salida» sale del código, no de la pantalla."
   },
   "codex": {
     "lote": 12,

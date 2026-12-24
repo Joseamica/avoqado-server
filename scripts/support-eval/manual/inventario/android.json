@@ -838,7 +838,7 @@
       "nombre": "Cortesía en la cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2414",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); con algo enviado (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2415); «Dar de cortesía» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2830).",
-      "paginas": []
+      "paginas": ["android/mesas/cortesia-y-cobro-por-servicio"]
     },
     {
       "id": "accion:nav:\"table-order\"/dividir-la-cuenta",
@@ -942,7 +942,7 @@
       "nombre": "Cobros por servicio",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2541",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); «Aplicar» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:3321).",
-      "paginas": []
+      "paginas": ["android/mesas/cortesia-y-cobro-por-servicio"]
     },
     {
       "id": "accion:nav:\"table-order\"/agregar-importe-personalizado",
@@ -3129,6 +3129,16 @@
       "origen": "app/src/main/java/com/avoqado/pos/settings/ajustes/CatalogoDelPos.kt:320",
       "quienLaVe": "Todos los que entran a Más: «Ajustes» no tiene gate de rol (app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt:834); «Ajustes» › «Este aparato»; en una Sunmi dice que se actualiza desde su tienda. Las líneas son del commit 9b1e32d42021c096a7e2eb593816150ad3a3342d de ANDROID (Ajustes rápidos del POS), posterior a la ref de este inventario.",
       "paginas": ["android/ayuda/actualizar-la-app"]
+    },
+    {
+      "id": "extra:preparar-ya-la-salida",
+      "tipo": "accion",
+      "nombre": "Preparar ya (Salen solos a su hora)",
+      "origen": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt:200",
+      "quienLaVe": "En *Más › Pedidos en línea*, abajo de «Por entregar», grupo «Salen solos a su hora» (app/src/main/java/com/avoqado/pos/onlineorders/presentation/FolioPorPagarCard.kt:426): los ya pagados que esperan la salida de su clase. Con `orders:update` o con el PIN de gerente prendido (OnlineOrdersViewModel.kt:323) y con red.",
+      "paginas": [
+        "android/pedidos-en-linea/pedidos-para-la-salida-de-una-clase"
+      ]
     }
   ]
 }

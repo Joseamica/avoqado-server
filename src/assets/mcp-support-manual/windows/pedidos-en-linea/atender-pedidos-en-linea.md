@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
+sourceRef: 589f6ccea8790ac555b3de97aef2d1d25997ec0b
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -37,6 +37,8 @@ keywords:
   - pide código de gerente
   - se necesita autorización
   - PIN de gerente en pedidos en línea
+  - salen solos a su hora
+  - preparar ya
 ---
 
 ## Antes de empezar
@@ -66,6 +68,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si aparece «No se pudo cobrar la tarjeta» en un pedido, quedó rechazado porque su tarjeta no se pudo cobrar.
 - Si aparece «Tarjeta cobrada: devuélvela desde el panel», ese pedido no se completó (se rechazó, se canceló o venció) y su tarjeta sí se cobró: la devolución se hace desde el panel.
 - Si el cliente ya no quiere un pedido aceptado y sin ningún pago, toca *Cancelar pedido* y confirma con *Cancelar pedido*. Ese botón sólo sale con el permiso de cancelar ventas sin cobrar; si el negocio tiene prendido el PIN de gerente, sale aunque no lo tengas y un gerente pone su código al tocarlo («Cancelar el pedido …»).
+- Si tocas *Ver* mientras cobras una mesa y arriba dice «Se abre al terminar el cobro», no lo toques otra vez: termina o cancela ese cobro y la bandeja se abre sola. Desde la versión 2.25.87; en una versión anterior, termina primero el cobro y luego toca *Ver*.
 - Si aparece «Ese pedido ya no está disponible», el pedido ya cambió (por ejemplo, otro aparato lo atendió, el cliente lo canceló o, si era pagado en línea, se liberó sin cobrarse).
 - Si al aceptar, rechazar o abrir un pedido sale «No tienes permiso para hacer esto. Pídele a un administrador que te active «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cobrar»), a tu usuario le falta ese permiso o se lo quitaron con la pantalla abierta. El pedido no cambió: toca *Entendido* y pídele a un administrador que lo active en el panel (Roles y permisos). Desde la versión 2.25.82; en versiones anteriores el mismo aviso sale como «Forbidden» y significa lo mismo.
 - Pausar pide el permiso de pausar pedidos en línea (de fábrica: gerente, administrador y dueño). Sin él, si el negocio tiene prendido el PIN de gerente, un gerente lo autoriza con su PIN.
@@ -75,7 +78,8 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si después de poner el código se pierde la respuesta y vuelves a tocar el mismo botón, no se pide otro código mientras siga en el aparato la misma persona. Si entra otra persona, se pide de nuevo.
 - Si aparece en *Más*, junto a *Pedidos en línea*, «Incluido en el Plan …», el plan del negocio no incluye los pedidos en línea.
 - Si la clienta ve «Este negocio no recibe pedidos en línea por el momento.» al pedir, la tienda está apagada en el panel o el plan del negocio no incluye los pedidos en línea.
-- Al abrir un pagado en línea, su comanda sale sola en un aparato con impresora. Si este POS no tiene impresora no avisa si salió en otra caja: confirma con cocina.
+- Al abrir un pagado en línea, su comanda sale sola en un aparato con impresora. Si este POS no tiene impresora no avisa si salió en otra caja: confirma con cocina. Los de la salida de una clase sí avisan: si llega su hora y su comanda no ha salido, arriba sale «La comanda del pedido … no salió en esta caja: prepáralo o avísale a quien lo prepara» con *Entendido*, aunque lo haya cobrado otra caja y este POS no tenga impresora.
+- Si en «Por entregar» un pedido está abajo, en «Salen solos a su hora», y dice «Pagado · sale sola a las …», es para la salida de una clase: su comanda sale sola a esa hora y todavía no tiene *Listo* ni *Entregado*. Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*. Desde la versión 2.25.87; para lo demás, ve la guía de pedidos para la salida de una clase.
 - Si en este POS no salen ni suenan los pagados en línea pero en otra caja sí: a tu usuario le falta el permiso de actualizar pedidos o el de cobrar (de fábrica, cocina no los ve). Si un pagado en línea dice «Pide a quien pueda atender pedidos que lo abra.», a tu usuario le falta el de actualizar pedidos.
 - Si su botón dice «Cobrándose en otra caja…», otra caja lo está abriendo: espera. Si al tocarlo sale «El pedido … ya está cerrado: no hay nada que abrir.», ya se entregó, se cerró o se devolvió.
 - El aviso de un pagado en línea suena con el sonido de notificaciones de Windows y no se silencia: suena hasta que una caja lo abre o hasta que se libera.

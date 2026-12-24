@@ -8,7 +8,8 @@ import prisma from '../../utils/prismaClient'
 import { STAFF_PUBLIC_SELECT } from '../../utils/staffPublicSelect'
 import { PaginatedPaymentsResponse } from '../../schemas/dashboard/payment.schema'
 import { logAction } from './activity-log.service'
-import { chargedTotalDe, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { aCentavos } from '../shared/repartoDescuento'
 import { sePuedeQuitarElCliente } from '../shared/ligaDeClienteEnVenta'
 import {
   MINDFORM_NEW_VENUE_ID,
@@ -17,6 +18,7 @@ import {
   filterLegacyRowsByMethodSource,
 } from '../legacy/qrPayments.legacy.service'
 import logger from '../../config/logger'
+import { getContext } from '@/observability/executionContext'
 
 export interface PaymentFilters {
   // Multi-select filter arrays (preferred)
@@ -568,6 +570,7 @@ export async function getPaymentById(venueId: string, paymentId: string) {
       transactionCost: true, // Include profit/cost information
       saleVerification: true, // Pre-payment verification photos
       tenderType: MEDIO_DE_SISTEMA, // D-3: sólo el medio de sistema (`tenderSystemKind`)
+      terminal: APARATO_DE_LA_FILA, // ficha del cobro: el aparato (sale como `device`, ver `conAparato`)
     },
   })
 
@@ -577,13 +580,11 @@ export async function getPaymentById(venueId: string, paymentId: string) {
 
   // C2 A-R4 (aditivo, opcional): lo que cobró cada renglón completo, con el MISMO cargador que usa el escritor de devoluciones. Se omite
   // si la venta no es atribuible (A-R3). El dashboard usa `chargedTotal ?? total` en la misma cuenta por unidades que hace el servidor.
-  const cobrado = payment.orderId ? await leerCobradoDeLaOrden(prisma, payment.orderId) : null
-  const conMedio = conMedioDeSistema(payment)
+  const cobrado = payment.orderId ? await leerDevolvibleDeLaOrden(prisma, payment.orderId, aCentavos(payment.amount)) : null
+  const [conMedio] = await conAparato(venueId, [conMedioDeSistema(payment)])
   if (!conMedio.order) return conMedio
-  const items = conMedio.order.items.map(it => {
-    const chargedTotal = chargedTotalDe(cobrado, it.id)
-    return chargedTotal === undefined ? it : { ...it, chargedTotal }
-  })
+  // hz:28d26371:D3: `chargedTotal` ya trae su parte del servicio en %; `chargedServiceCharge` dice cuánto.
+  const items = conMedio.order.items.map(it => ({ ...it, ...devolvibleDe(cobrado, it.id) }))
   // D34 (aditivo, opcional): si el PUT del panel aceptaría quitar el cliente de la venta. El panel sólo ofrece «Eliminar de la
   // transacción» cuando sí, y si no, enseña `reason`. Si esta lectura falla, el detalle responde igual y el campo dice que no se
   // pudo revisar (el panel no ofrece el botón y lo explica): pintar un botón no tumba el detalle del pago.
@@ -811,6 +812,7 @@ export async function updatePayment(venueId: string, paymentId: string, data: Up
   const updatedPayment = escritura.payment
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: updatedPayment.venueId,
     action: 'PAYMENT_UPDATED',
     entity: 'Payment',
@@ -877,6 +879,7 @@ export async function deletePayment(venueId: string, paymentId: string): Promise
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: payment.venueId,
     action: 'PAYMENT_DELETED',
     entity: 'Payment',

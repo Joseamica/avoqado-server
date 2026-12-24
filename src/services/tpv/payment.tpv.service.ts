@@ -30,6 +30,7 @@ import { socketManager } from '../../communication/sockets/managers/socketManage
 import { SocketEventType } from '../../communication/sockets/types'
 import { tarifaCongeladaDeLaAfiliacion, tarifaConCapturaFallida, type TarifaCongelada } from '../payments/transactionCost.service'
 import { elegirRegistroPorReferencia, huellaDelRegistro, solicitudDelRegistro, type HuellaDelCobro } from './identidadDelCobro'
+import { esFolioDelMotor } from './avisoDelMotorSql'
 import {
   evidenciaDurableDelIngreso,
   MOTIVO_EVIDENCIA_DE_OTRA_AFILIACION,
@@ -140,7 +141,9 @@ async function tarifaDeLaAfiliacion(
         pricing: tarifaConCapturaFallida(merchantAccountId, ahora, new Error(MOTIVO_EVIDENCIA_DE_OTRA_AFILIACION)),
       }
     }
-    if (origen.registradoVia === 'webhook') {
+    // hz:4583764e:D4: el aviso de Blumon de una venta del motor propio no guarda su tarifa al llegar (no es un evento con `attemptId`), y su
+    // cobro se registra a lo más 30 min después: la tarifa es la de ese momento.
+    if (origen.registradoVia === 'webhook' && !esFolioDelMotor(llave)) {
       // Codex R14-1: el registrador del webhook SIEMPRE tiene su propio evento aprobado persistido; si no se ve ninguno, algo
       // no cuadra (llave distinta, clasificación) — se conserva la incertidumbre, nunca la tarifa de hoy.
       logger.error('🚨 [Terminal-payment] Cobro nacido del webhook sin NINGÚN aprobado visible del intento: pendiente hasta acreditar', {
@@ -448,6 +451,7 @@ import {
   SeSeparoLaCuenta,
 } from '../mobile/separarCuenta/juntarLoQueNoVio'
 import { horaDelIntentoParaGuardar, revisarTarjetaTardia } from '../shared/avisoDeTarjetaTardia'
+import { mesesEnElRecibo } from '../shared/nombreDelPago'
 // El candado del toque repetido en «Efectivo». La regla vive AHÍ, pura y probada aparte.
 import { aplicaCandadoDeEfectivo, cobroEnEfectivoSobreOrdenSaldada } from '../shared/cobroEnEfectivoDuplicado'
 import { resolveTenderForCharge, computeTenderCommission, type ResolvedTenderCharge } from '../dashboard/tenderType.dashboard.service'
@@ -734,6 +738,7 @@ async function crearEvidenciaDeSegundaCaptura(
         typeOfCard: paymentData.typeOfCard,
         bank: paymentData.bank,
         currency: paymentData.currency,
+        ...mesesEnElRecibo(paymentData),
         isInternational: paymentData.isInternational,
         blumonSerialNumber: paymentData.blumonSerialNumber || null,
         blumonOperationNumber: paymentData.blumonOperationNumber || null,
@@ -3141,6 +3146,8 @@ interface PaymentCreationData {
    * recuperación de la libreta de la TPV. No cambia el cobro: sólo decide el aviso `LATE_CARD_RECORDED` de Pago rápido.
    */
   edadDelIntentoMs?: number | null
+  /** A cuántos meses sin intereses se cobró la tarjeta (hz:4583764e:D3). */
+  installments?: number | null
   // Detalle del cobro declarado a mano ("Tarjeta (terminal externa)"). Sólo aplica a
   // métodos que NO pasaron por Avoqado; en efectivo va null. iOS manda null explícito.
   externalSource?: string | null
@@ -4488,6 +4495,7 @@ export async function recordOrderPayment(
               currency: paymentData.currency,
               mentaAuthorizationReference: paymentData.mentaAuthorizationReference,
               mentaTicketId: paymentData.mentaTicketId,
+              ...mesesEnElRecibo(paymentData),
               isInternational: paymentData.isInternational,
               ...(paymentData.isInternationalFromTerminal !== undefined
                 ? { isInternationalFromTerminal: paymentData.isInternationalFromTerminal }
@@ -6326,6 +6334,7 @@ export async function recordFastPayment(
               referenceNumber: paymentData.referenceNumber,
               // D7: la hora del intento de una tarjeta que la TPV registró tarde (sólo tarjeta, legible); la lee el aviso de tarjeta tardía.
               ...horaDelIntentoParaGuardar({ method: paymentData.method, edadDelIntentoMs: paymentData.edadDelIntentoMs }, llegada),
+              ...mesesEnElRecibo(paymentData),
               isInternational: paymentData.isInternational,
               ...(paymentData.isInternationalFromTerminal !== undefined
                 ? { isInternationalFromTerminal: paymentData.isInternationalFromTerminal }

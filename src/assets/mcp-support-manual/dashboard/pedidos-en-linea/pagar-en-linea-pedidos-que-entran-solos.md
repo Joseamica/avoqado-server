@@ -31,6 +31,11 @@ keywords:
   - no me deja prender cobrar con tarjeta
   - falta una caja que pueda recibir pedidos pagados
   - confirmando el pago
+  - bebidas por salida
+  - pedir al reservar la clase
+  - las clientas no ven pedir para su salida
+  - la barra ya está llena para tu salida
+  - salen solos a su hora
 ---
 
 ## Antes de empezar
@@ -80,10 +85,19 @@ Sin nadie en caja o fuera de horario, si prendiste *Cobrar con tarjeta aunque no
 - «Confirmando tu pago…»: el banco todavía no contesta. La pantalla se actualiza sola.
 - «Tu pedido venció sin que lo recogieras» con «Pide tu devolución a <tu negocio> con tu folio.»: pasó la hora y no se registró su llegada. Lo resuelves tú en la *Bandeja*.
 
+## Pedidos para la salida de una clase
+
+Si tu negocio da clases, la clienta puede pedir algo de la barra al reservar y encontrarlo listo al salir. No necesita *Pagar en línea*: lo paga en caja al llegar y su comanda sale sola unos minutos antes de que termine su clase, según tu «Tiempo de preparación».
+
+- Se ofrece con «No, entran solos» y «Recibir pedidos aunque no haya nadie en caja» prendido. Entonces, en *Configuración*, junto a «Tiempo de preparación», sale «Bebidas por salida»: «Cuántas bebidas o alimentos aceptas para clases que terminan en los mismos 15 minutos.» Viene en 6 y acepta de 1 a 100.
+- Si debajo dice «Tus clientas todavía no lo ven: actualiza la terminal o el POS y ábrelo una vez con alguien que pueda cobrar.», haz eso: hace falta una caja actualizada que se haya abierto en los últimos 7 días.
+- En la *Bandeja*, los ya pagados que esperan su hora salen en «Por entregar», en «Salen solos a su hora», con «Pagado · sale sola a las …». Ahí no se marcan ni se devuelven, y *Preparar ya* sólo está en la terminal o el POS.
+
 ## Problemas frecuentes
 
 - Con *Cobrar con tarjeta aunque no haya nadie en caja* prendida, «Ahora tus clientes pueden pagar con tarjeta aunque no haya nadie en caja.» quiere decir que ya se ofrece. «Se queda prendida, pero así no se ofrece.» dice al lado qué falta.
-- Si la clienta dice «pagué y no me lo dan», busca su pedido en la *Bandeja*. Si sale en «Pagados en espera», ya está cobrado y se prepara hasta que en la terminal o el POS toquen *Ya llegó*, en «Se prepara al llegar». Si sale en «Por entregar», ya está cobrado y se le entrega. Si dice «No se cobró la tarjeta», venció y no se le cobró. Si acaba de pagar y no sale, su dinero sólo está apartado: ábrelo en la terminal o el POS.
+- Si la clienta dice «pagué y no me lo dan», busca su pedido en la *Bandeja*. Si sale en «Pagados en espera», ya está cobrado y se prepara hasta que en la terminal o el POS toquen *Ya llegó*, en «Se prepara al llegar». Si sale en «Por entregar», ya está cobrado y se le entrega; si ahí está en «Salen solos a su hora», falta que termine su clase. Si dice «No se cobró la tarjeta», venció y no se le cobró. Si acaba de pagar y no sale, su dinero sólo está apartado: ábrelo en la terminal o el POS.
+- Si la clienta dice que no le sale pedir para su clase: sólo se ofrece con la tienda encendida y sin pausa, en clases que todavía no empiezan y terminan en las próximas 48 horas, con la barra abierta desde 10 minutos antes de su clase hasta 30 minutos después, y si la reserva está ligada a su cuenta (una hecha como invitada, no). Si le dice «La barra ya está llena para tu salida. Puedes pedir directo ahí.», se juntaron los de «Bebidas por salida»: sube el número o que pida en la barra.
 - Si al guardar sale «Actualiza la terminal o el POS para que avise los pedidos pagados», no se guardó nada y *Pagar en línea* regresa apagado: actualiza la terminal o el POS, ábrelo con sesión y vuelve a intentarlo.
 - Si dice «Ahora no se ofrece: ninguna caja está avisando los pedidos pagados en línea. Vuelve sola en cuanto una caja actualizada (terminal o POS) esté abierta en la lista de pedidos.» (y «Una caja avisó por última vez: …»), abre una terminal o un POS actualizados con internet y la sesión de alguien que pueda abrir y cobrar pedidos, y déjalos al frente; un POS Windows minimizado o tapado por otro programa no cuenta.
 - Si dice «Ahora tus clientes no ven «Pagar ahora»: la tienda está apagada.», «… está cerrada por horario.» o «… está en pausa.», se vuelve a ofrecer en cuanto la tienda reciba pedidos.

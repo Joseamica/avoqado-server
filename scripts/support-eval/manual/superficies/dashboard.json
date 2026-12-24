@@ -1838,6 +1838,11 @@
       "linea": 943
     },
     {
+      "id": "ruta:venue/settings/service-charges",
+      "archivo": "src/routes/venueRoutes.tsx",
+      "linea": 1000
+    },
+    {
       "id": "ruta:venue/settings/tender-types",
       "archivo": "src/routes/venueRoutes.tsx",
       "linea": 955

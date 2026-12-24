@@ -23,7 +23,7 @@ import type { TerminalPaymentRequest as FilaDeCobroRemoto } from '@prisma/client
 import prisma from '../utils/prismaClient'
 import { terminalRegistry, normalizeTerminalId } from '../communication/sockets/terminal-registry'
 import { PATRON_SQL_TRIM_COMO_JS } from '../utils/terminalSerial'
-import { estadoBancarioSql } from './tpv/estadoBancario'
+import { estadoBancarioSql, rechazoDelIntentoSql } from './tpv/estadoBancario'
 import { cobradoQueCubreEnTx } from './shared/saldoReabiertoAlReembolsar'
 import {
   candadoDeIntento,
@@ -51,12 +51,14 @@ import {
   sinPagoLigadoSql,
   sinVetoDeDineroSql,
 } from './tpv/evidenciaPositivaSql'
+import { aprobadosDelMotorSql, cobradosDelMotorSql, esFolioDelMotor } from './tpv/avisoDelMotorSql'
 import { utcTs, utcTsOrNull } from '../utils/sqlDates'
 import { getContext, runOutsideContext, runWithContext } from '../observability/executionContext'
 import { sondaReportoActiva } from './tpv/sondaActiva'
 import socketManager from '../communication/sockets/managers/socketManager'
 import logger from '../config/logger'
 import { VENUE_SALES_DISABLED } from '@/utils/ventasApagadas'
+import { NON_OPERATIONAL_VENUE_STATUSES, venueStatusMessage } from '@/lib/venueStatus.constants'
 import AppError, {
   BadRequestError,
   ConflictError,
@@ -1344,6 +1346,8 @@ type MotivoDeRechazo =
   | 'REJECTED_ORDER_BALANCE_CHANGED'
   /** hz:ddfcd1d0:D5 (Codex r7 #3): la sucursal tiene las ventas apagadas (almacén): no se manda un cobro nuevo a la terminal. */
   | 'REJECTED_VENUE_SALES_DISABLED'
+  /** hz:77a30fe8:D2: la sucursal está suspendida o cerrada: no se manda un cobro nuevo a la terminal. */
+  | 'REJECTED_VENUE_NOT_OPERATIONAL'
 
 /**
  * hz:ce654971:D7 · margen para los redondeos de la caja al repartir una cuenta (dividir «por producto» reparte su total local y
@@ -1460,6 +1464,8 @@ function errorDeLapida(row: { failureCode?: string | null; resultJson: Prisma.Js
       return new TerminalUnavailableError(mensaje('La terminal no pertenece a esta sucursal'), 403, 'TERMINAL_NOT_IN_VENUE', details)
     case 'REJECTED_VENUE_SALES_DISABLED':
       return new AppError(mensaje(MENSAJE_VENTAS_APAGADAS), 403, true, VENUE_SALES_DISABLED, details)
+    case 'REJECTED_VENUE_NOT_OPERATIONAL':
+      return new AppError(mensaje('Esta sucursal no está operacional.'), 412, true, 'VENUE_NOT_OPERATIONAL', details)
     case 'REJECTED_TERMINAL_BUSY':
     case 'REJECTED_ORDER_BUSY': {
       const guardado = detallesGuardados.blockingRequest as Partial<TerminalBusyBlockingRequest> | undefined
@@ -1942,9 +1948,16 @@ class TerminalPaymentService {
       // hz:ddfcd1d0:D5 (Codex r7 #3): una sucursal con las ventas apagadas no admite un cobro NUEVO, con orden o sin ella (el de sin
       // orden no pasa por el disparador de `Order`). Con lápida, como los demás rechazos: una copia tardía del mismo POST repite el
       // 403 aunque luego se prendan las ventas. Lo que la terminal YA cobró se sigue registrando (`recordFastPayment`, B).
-      const sucursal = await tx.venue.findUnique({ where: { id: venueId }, select: { salesEnabled: true } })
+      const sucursal = await tx.venue.findUnique({ where: { id: venueId }, select: { salesEnabled: true, status: true } })
       if (sucursal?.salesEnabled === false) {
         return rechazar('REJECTED_VENUE_SALES_DISABLED', new AppError(MENSAJE_VENTAS_APAGADAS, 403, true, VENUE_SALES_DISABLED, detalles))
+      }
+      // hz:77a30fe8:D2: suspendida o cerrada, tampoco. Sólo aquí: lo que ya se cobró se registra siempre (`venueSalesGuard`, su comentario).
+      if (sucursal?.status && NON_OPERATIONAL_VENUE_STATUSES.includes(sucursal.status)) {
+        return rechazar(
+          'REJECTED_VENUE_NOT_OPERATIONAL',
+          new AppError(venueStatusMessage(sucursal.status), 412, true, 'VENUE_NOT_OPERATIONAL', detalles),
+        )
       }
       const socketId = terminalEntry.socketId
       if (!socketId) {
@@ -4562,7 +4575,8 @@ class TerminalPaymentService {
   /**
    * Veto de la ventana (Codex, Task 0, P3): un webhook APROBADO de cualquier intento vinculado a la solicitud —aunque el
    * registrador no haya creado el Payment (falló, importe distinto, PENDING)— ya es EVIDENCIA de cobro, no ausencia de señal.
-   * Misma clasificación bancaria que el receptor (`estadoBancarioSql`, R14-3). Se consulta con el cliente de la transacción
+   * Misma clasificación bancaria que el receptor (`estadoBancarioSql`, R14-3); de Blumon, el aviso del folio del motor ligado, si no consta
+   * su reverso (`aprobadosDelMotorSql`). Se consulta con el cliente de la transacción
    * que YA tiene el candado de esos intentos (R2, P3): la consulta y la decisión son una sola fotografía frente al ingreso.
    */
   private async aprobacionBancariaConocida(
@@ -4576,11 +4590,13 @@ class TerminalPaymentService {
     // por silencio a los 30 s y el POS decía «puedes volver a cobrar». Sin evento guardado, `eventLogId` es null. Por LA PUERTA.
     if (attemptIds.some(puertaDelDinero)) return { eventLogId: null }
     const [fila] = await db.$queryRaw<{ id: string }[]>`
-      SELECT e."id" FROM "ProviderEventLog" e
-      WHERE e."provider" = 'PAYMENT_PROCESSOR' AND e."venueId" = ${venueId} AND e."type" = 'send_transaction'
-        AND e."attemptId" IN (${Prisma.join(attemptIds)})
-        AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'APROBADO'
-      ORDER BY e."createdAt" ASC, e."id" ASC
+      SELECT a."id" FROM (
+        SELECT e."id", e."attemptId", e."createdAt" FROM "ProviderEventLog" e
+        WHERE e."provider" = 'PAYMENT_PROCESSOR' AND e."venueId" = ${venueId} AND e."type" = 'send_transaction'
+          AND e."attemptId" IN (${Prisma.join(attemptIds)})
+          AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'APROBADO'
+        UNION ALL ${aprobadosDelMotorSql(Prisma.join(attemptIds))}) a
+      ORDER BY a."createdAt" ASC, a."id" ASC
       LIMIT 1`
     return fila ? { eventLogId: fila.id } : null
   }
@@ -5477,7 +5493,13 @@ class TerminalPaymentService {
             `El banco aprobó el cobro de ${monto} (requestId ${requestId}, orden ${row.orderId ?? 'sin orden'}) después de que ${liberacion}, y el Payment no se creó (${variante.motivo}).`,
             lineaDeCobros,
             ...lineasDeRecobro,
-            `La solicitud volvió a TIMED_OUT/BANK_APPROVED_AWAITING_PAYMENT: la venta queda bloqueada y la terminal se suelta a los 20 min. Revisar el evento ${variante.eventLogId} y conciliar a mano.`,
+            'La solicitud volvió a TIMED_OUT/BANK_APPROVED_AWAITING_PAYMENT: la venta queda bloqueada y la terminal se suelta a los 20 min. ' +
+              (esFolioDelMotor(variante.attemptId)
+                ? 'Es del motor propio: a los 90 s del aviso se registra solo' +
+                  // El aviso al dueño sale si lo soltó el SERVIDOR; con la declaración del cajero, no (`instanteDeLiberacionPorVentana`).
+                  (previousFailureCode === 'OPERATOR_RECONCILED_NO_CHARGE' ? '. Avísale al dueño: a él no le llega. ' : ' y se le avisa al dueño. ') +
+                  'Si algo no cuadra, a los 30 min abre su caso en «Casos de dinero».'
+                : `Revisar el evento ${variante.eventLogId} y conciliar a mano.`),
           ],
         })
         return 'HELD'
@@ -8922,31 +8944,26 @@ class TerminalPaymentService {
     const rechazo = await this.rechazoGuardadoDeTodosSusIntentos(requestId, venueId)
     if (!rechazo) return false
     const { reconcileBankDeclined } = await import('./tpv/uncharged-reconciliation.service')
-    return (await reconcileBankDeclined({ venueId, requestId, origen: 'ANGELPAY', evidencia: rechazo })).closed
+    return (await reconcileBankDeclined({ venueId, requestId, origen: rechazo.origen, evidencia: rechazo })).closed
   }
 
   /** El rechazo del banco guardado para TODOS los intentos ligados (y al menos uno), o `null`. El más reciente. */
   private async rechazoGuardadoDeTodosSusIntentos(
     requestId: string,
     venueId: string,
-  ): Promise<{ eventLogId: string; attemptId: string; descripcion: string | null } | null> {
-    const filas = await prisma.$queryRaw<{ id: string; attemptId: string; descripcion: string | null }[]>`
-      SELECT e."id", e."attemptId", e."payload"->'payload'->>'description' AS "descripcion"
+  ): Promise<{ eventLogId: string; attemptId: string; origen: 'ANGELPAY' | 'BLUMON'; descripcion: string | null } | null> {
+    const filas = await prisma.$queryRaw<{ id: string; attemptId: string; origen: 'ANGELPAY' | 'BLUMON'; descripcion: string | null }[]>`
+      SELECT r."id", l."attemptId", r."origen", r."descripcion"
       FROM "TerminalPaymentAttemptLink" l
-      JOIN "ProviderEventLog" e ON e."attemptId" = l."attemptId" AND e."venueId" = l."venueId"
-        AND e."provider" = 'PAYMENT_PROCESSOR' AND e."type" = 'send_transaction'
-        AND ${estadoBancarioSql(Prisma.sql`e."payload"->'payload'->'status'`)} = 'RECHAZADO'
+      CROSS JOIN LATERAL (${rechazoDelIntentoSql(Prisma.sql`l."attemptId"`, Prisma.sql`l."venueId"`)}) r
       WHERE l."requestId" = ${requestId} AND l."venueId" = ${venueId}
         AND NOT EXISTS (
           SELECT 1 FROM "TerminalPaymentAttemptLink" l2 WHERE l2."requestId" = l."requestId" AND l2."venueId" = l."venueId"
-            AND NOT EXISTS (
-              SELECT 1 FROM "ProviderEventLog" e2 WHERE e2."attemptId" = l2."attemptId" AND e2."venueId" = l2."venueId"
-                AND e2."provider" = 'PAYMENT_PROCESSOR' AND e2."type" = 'send_transaction'
-                AND ${estadoBancarioSql(Prisma.sql`e2."payload"->'payload'->'status'`)} = 'RECHAZADO'))
-      ORDER BY e."createdAt" DESC, e."id" DESC
+            AND NOT EXISTS (${rechazoDelIntentoSql(Prisma.sql`l2."attemptId"`, Prisma.sql`l2."venueId"`)}))
+      ORDER BY r."createdAt" DESC, r."id" DESC
       LIMIT 1`
     const f = filas[0]
-    return f ? { eventLogId: f.id, attemptId: f.attemptId, descripcion: f.descripcion } : null
+    return f ? { eventLogId: f.id, attemptId: f.attemptId, origen: f.origen, descripcion: f.descripcion } : null
   }
 
   /**
@@ -8969,12 +8986,29 @@ class TerminalPaymentService {
   /**
    * S1.3 + S1.4 · la red del temporizador (reinicio, publicación) y las filas de antes de S1: el vigía cierra cada 30 s lo vencido.
    * Lotes de 50, a lo más 500 por pasada, keyset por (createdAt, id). Una fila que truena no corta el barrido.
+   *
+   * Antes suelta las que un aprobado de Blumon volvió a apartar y que ya no es dinero (consta su reverso, o una persona lo devolvió:
+   * `aprobadosDelMotorSql`, hz:4583764e:D4): sin aprobado que las retenga pasan a `AUTO_RELEASED`, sin mover `updatedAt`, y el cierre de
+   * abajo las decide como a cualquier vencida, en vez de esperar los 20 min. Si eso falla, la siguiente vuelta: lo demás se cierra igual.
    */
   async cerrarSinRespuestaVencidas(
     now: Date = new Date(),
   ): Promise<Record<'COMPLETED' | 'BANK_DECLINED' | 'APROBADO_POR_REGISTRAR' | 'NO_COBRADO' | 'NO_APLICA', number>> {
     const corte = new Date(now.getTime() - sinRespuestaMs())
     const cuenta = { COMPLETED: 0, BANK_DECLINED: 0, APROBADO_POR_REGISTRAR: 0, NO_COBRADO: 0, NO_APLICA: 0 }
+    await retry(
+      () => prisma.$executeRaw`
+        UPDATE "TerminalPaymentRequest" t SET "failureCode" = 'AUTO_RELEASED'
+        WHERE t."status" = 'TIMED_OUT' AND t."failureCode" = 'BANK_APPROVED_AWAITING_PAYMENT' AND t."paymentId" IS NULL
+          AND EXISTS (${cobradosDelMotorSql(Prisma.sql`SELECT l."attemptId" FROM "TerminalPaymentAttemptLink" l
+            WHERE l."requestId" = t."requestId" AND l."venueId" = t."venueId"`)})
+          AND NOT EXISTS (${aprobadoVinculadoDeLaFilaSql('t')})`,
+      { retries: 3, shouldRetry: shouldRetryDbConnectionError, context: 'terminal-payment-watchdog:reversadas' },
+    ).catch(err =>
+      logger.error('❌ [Terminal-payment watchdog] no se pudieron soltar las solicitudes con su cobro reversado: la siguiente vuelta', {
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    )
     let cursor: { createdAt: Date; id: string } | null = null
     for (let lote = 0; lote < 10; lote++) {
       const desde: { createdAt: Date; id: string } | null = cursor

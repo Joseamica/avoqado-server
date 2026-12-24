@@ -348,7 +348,8 @@ export async function completeReservation(req: Request, res: Response, next: Nex
   try {
     const venueId = resolveVenueId(req)
     const { id } = req.params
-    const reservation = await reservationService.completeReservation(venueId, id)
+    const { userId } = (req as any).authContext
+    const reservation = await reservationService.completeReservation(venueId, id, userId)
     res.json(reservation)
   } catch (error) {
     next(error)

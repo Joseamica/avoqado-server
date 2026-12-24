@@ -7936,6 +7936,37 @@
       "paginas": []
     },
     {
+      "id": "ruta:venue/settings/service-charges",
+      "superficie": "ruta:venue/settings/service-charges",
+      "tipo": "pantalla",
+      "nombre": "Cobros por servicio",
+      "origen": "src/pages/Settings/ServiceCharges.tsx:43",
+      "quienLaVe": "Permiso service-charges:read (src/routes/venueRoutes.tsx:1001); por omisión MANAGER, ADMIN y OWNER. Plan con TABLE_SERVICE (src/pages/Settings/ServiceCharges.tsx:185).",
+      "paginas": [
+        "dashboard/mesas/crear-cobro-por-servicio"
+      ]
+    },
+    {
+      "id": "accion:ruta:venue/settings/service-charges/crear-cobro-por-servicio",
+      "tipo": "accion",
+      "nombre": "Nuevo cobro",
+      "origen": "src/pages/Settings/ServiceCharges.tsx:195",
+      "quienLaVe": "Permiso service-charges:manage (src/pages/Settings/ServiceCharges.tsx:49); por omisión ADMIN y OWNER.",
+      "paginas": [
+        "dashboard/mesas/crear-cobro-por-servicio"
+      ]
+    },
+    {
+      "id": "accion:ruta:venue/settings/service-charges/editar-cobro-por-servicio",
+      "tipo": "accion",
+      "nombre": "Editar, apagar o prender un cobro por servicio",
+      "origen": "src/pages/Settings/ServiceCharges.tsx:163",
+      "quienLaVe": "Permiso service-charges:manage (src/pages/Settings/ServiceCharges.tsx:49); por omisión ADMIN y OWNER.",
+      "paginas": [
+        "dashboard/mesas/crear-cobro-por-servicio"
+      ]
+    },
+    {
       "id": "ruta:venue/settings/tender-types",
       "superficie": "ruta:venue/settings/tender-types",
       "tipo": "pantalla",

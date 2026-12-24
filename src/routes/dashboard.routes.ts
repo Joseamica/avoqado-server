@@ -93,6 +93,13 @@ import * as loyaltyController from '../controllers/dashboard/loyalty.dashboard.c
 import * as loyaltyPromotionController from '../controllers/dashboard/loyaltyPromotion.dashboard.controller'
 import * as discountController from '../controllers/dashboard/discount.dashboard.controller'
 import * as tenderTypeController from '../controllers/dashboard/tenderType.dashboard.controller'
+import * as serviceChargeController from '../controllers/dashboard/serviceCharge.dashboard.controller'
+import {
+  serviceChargeVenueParamsSchema,
+  serviceChargeParamsSchema,
+  createServiceChargeBodySchema,
+  updateServiceChargeBodySchema,
+} from '../schemas/dashboard/serviceCharge.schema'
 import {
   tenderTypeVenueParamsSchema,
   tenderTypeParamsSchema,
@@ -2666,6 +2673,20 @@ router.post(
  *                           last4: { type: string, example: "4242" }
  *                           exp_month: { type: number, example: 12 }
  *                           exp_year: { type: number, example: 2025 }
+ *                       cobroDelPlan:
+ *                         type: object
+ *                         nullable: true
+ *                         description: Con esta tarjeta se cobra el plan de la sucursal. null = con ésta no; si el campo no viene, no se pudo saber.
+ *                         properties:
+ *                           fecha: { type: string, format: date-time, nullable: true, description: Próximo cobro; null si no hay una fecha segura }
+ *                           siSeElimina:
+ *                             type: object
+ *                             nullable: true
+ *                             description: Con qué otra tarjeta se cobraría si ésta se elimina; null = con ninguna.
+ *                             properties:
+ *                               brand: { type: string, nullable: true, example: "mastercard" }
+ *                               last4: { type: string, nullable: true, example: "4444" }
+ *                           seCambiaEnTuPlan: { type: boolean, description: Es la guardada para cuando termine la prueba o la cortesía; se cambia en «Tu plan» }
  *       401: { $ref: '#/components/responses/UnauthorizedError' }
  *       403: { $ref: '#/components/responses/ForbiddenError' }
  *       404: { $ref: '#/components/responses/NotFoundError' }
@@ -14087,6 +14108,70 @@ router.patch(
   checkPermission('tender-types:manage'),
   validateRequest(z.object({ params: tenderTypeParamsSchema, body: updateTenderTypeBodySchema })),
   tenderTypeController.updateTenderType,
+)
+
+// ==========================================
+// COBROS POR SERVICIO (hz:bbceb700:D9): el catálogo. Va con Servicio de mesas (founder, 23-dic: «a»).
+// La lista no pide el plan: quien bajó de plan sigue viendo lo suyo.
+// ==========================================
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/service-charges:
+ *   get:
+ *     tags: [ServiceCharges]
+ *     summary: Cobros por servicio de la sucursal, encendidos y apagados
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: Catálogo }
+ *       401: { $ref: '#/components/responses/UnauthorizedError' }
+ */
+router.get(
+  '/venues/:venueId/service-charges',
+  authenticateTokenMiddleware,
+  checkPermission('service-charges:read'),
+  validateRequest(z.object({ params: serviceChargeVenueParamsSchema })),
+  serviceChargeController.listServiceCharges,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/service-charges:
+ *   post:
+ *     tags: [ServiceCharges]
+ *     summary: Dar de alta un cobro por servicio
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       201: { description: Creado }
+ *       409: { description: Ya hay uno encendido con ese nombre }
+ */
+router.post(
+  '/venues/:venueId/service-charges',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('TABLE_SERVICE'),
+  checkPermission('service-charges:manage'),
+  validateRequest(z.object({ params: serviceChargeVenueParamsSchema, body: createServiceChargeBodySchema })),
+  serviceChargeController.createServiceCharge,
+)
+
+/**
+ * @openapi
+ * /api/v1/dashboard/venues/{venueId}/service-charges/{serviceChargeId}:
+ *   patch:
+ *     tags: [ServiceCharges]
+ *     summary: Cambiar, encender o apagar un cobro por servicio (409 si alguien más lo cambió)
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200: { description: Actualizado }
+ *       409: { description: Alguien más lo cambió, o el nombre ya está en uso }
+ */
+router.patch(
+  '/venues/:venueId/service-charges/:serviceChargeId',
+  authenticateTokenMiddleware,
+  checkFeatureAccess('TABLE_SERVICE'),
+  checkPermission('service-charges:manage'),
+  validateRequest(z.object({ params: serviceChargeParamsSchema, body: updateServiceChargeBodySchema })),
+  serviceChargeController.updateServiceCharge,
 )
 
 export default router

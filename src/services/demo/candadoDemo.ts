@@ -332,6 +332,7 @@ export const PANEL_PERMITIDAS: ReadonlySet<string> = new Set([
   'rh',
   'role-config',
   'role-permissions',
+  'service-charges',
   'settings',
   'settlement-incidents',
   'shifts',

@@ -30,6 +30,7 @@ import { assembleSaleInput, LoadedOrderForCfdiResuelto } from './assembleSaleInp
 import { splitIvaIncluded } from './ivaMath'
 import { clasificarOrden, hayBloqueados, impuestosSatDe, resolverTratamiento } from './ivaDeRenglon'
 import { IvaTratamiento, tuplaDesdeTratamiento } from './ivaTratamiento'
+import { tasaDelCobroPorServicio } from './ivaDeOrden'
 import { logAction, LogActionParams } from '../dashboard/activity-log.service'
 import { sendNewCfdiByEmail } from './cfdiEmail.service'
 import { conceptoDesdeElPayload, cotaDeRedondeoCents, cuadrarConElPac, totalSegunElPacCents, type TrasladoParaElPac } from './reglaDelPac'
@@ -2062,6 +2063,10 @@ export interface OrdenParaConceptos {
   items: RenglonParaCfdi[]
   discountAmount?: any
   serviceChargeAmount?: any
+  /** hz:28d26371:D1: los cobros por servicio de la cuenta (`OrderServiceCharge`). Con importe en la cabecera y sin filas, se detiene. */
+  serviceCharges?: CobroPorServicio[] | null
+  /** Distinto de $0 = la venta cobró el IVA aparte. */
+  taxAmount?: any
   /** hz:9509ef76:D1: en un pedido de una app de reparto, sus cargos del comercio (bolsa, envío propio); los guarda la ingesta. */
   deliveryFeeAmount?: any
   /** Filas `OrderDiscount` con su reparto (B2). Ausente = ninguna. */
@@ -2095,20 +2100,58 @@ function conceptoDeCargosDeLaApp(order: OrdenParaConceptos): RenglonParaCfdi | n
   }
 }
 
+type CobroPorServicio = { name: string; amount: any; taxable: boolean }
+
+/** Los cobros por servicio como los leen la factura individual y la global (a lo más uno por cobro del catálogo: `orderId_serviceChargeId`). */
+export const COBROS_POR_SERVICIO_PARA_CONCEPTOS = {
+  select: { name: true, amount: true, taxable: true },
+  orderBy: { id: 'asc' as const },
+}
+
+// 🔴 Los tres empiezan igual a propósito: por ese inicio los reconoce la global (`INICIO_CARGO_POR_SERVICIO`, `clasificarMotivos`).
+export const MOTIVO_CARGO_POR_SERVICIO_CON_OCHO =
+  'La cuenta lleva cargo por servicio y productos al 8 % de IVA (frontera): todavía no se puede facturar en Avoqado. Pídesela a tu contador.'
+const MOTIVO_CARGO_POR_SERVICIO_IVA =
+  'La cuenta lleva cargo por servicio y no cobró el 16 % de IVA dentro de sus precios: todavía no se puede facturar en Avoqado. Pídesela a tu contador.'
+const MOTIVO_CARGO_POR_SERVICIO_NO_CUADRA =
+  'La cuenta lleva cargo por servicio y su detalle no suma lo que se cobró. No se timbró; repórtala a soporte.'
+
 /**
- * Orden con renglones → conceptos de la factura dentro del SOBRE SEGURO, o los motivos por los que se
- * bloquea. Compartido por la factura individual y la global para que las dos digan lo mismo.
+ * Los cobros por servicio cobrados, cada uno en su propio concepto con su nombre (servicio, descorche, cubierto…): forman parte del valor
+ * de lo vendido (LIVA art. 12 y 18). Clave general del SAT 90101500 «Establecimientos para comer y beber» y E48 «Unidad de servicio», UNA
+ * para todos: la factura que sale de una global guarda una sola clave para los conceptos sin renglón (`facturaDeRemanentes`).
+ * Todo cobro por servicio va al 16 %, con el IVA adentro, también con productos al 0 %, exentos o no objeto; con productos al 8 % se
+ * detiene (23-dic, delegado por el founder: hz:28d26371:D1; la regla vive en `tasaDelCobroPorServicio`).
  */
-/** Exclusiones a nivel ORDEN (aplican con y sin renglones). */
+function conceptosDeCobrosPorServicio(order: OrdenParaConceptos): RenglonParaCfdi[] {
+  if (centavos(order.serviceChargeAmount) <= 0) return []
+  return (order.serviceCharges ?? [])
+    .filter(c => centavos(c.amount) !== 0)
+    .map(c => ({
+      productName: c.name.trim() || 'Cargo por servicio',
+      quantity: 1,
+      unitPrice: c.amount,
+      discountAmount: 0,
+      product: { satProductKey: '90101500', satUnitKey: 'E48', objetoImp: '02', taxRate: 0.16, category: null },
+      tratamiento: 'IVA_16' as const,
+    }))
+}
+
+/** Exclusiones a nivel ORDEN (aplican con y sin renglones): cuándo sus cobros por servicio no se pueden facturar. */
 export function motivosDeOrden(order: OrdenParaConceptos): string[] {
-  const motivos: string[] = []
-  if (centavos(order.serviceChargeAmount) > 0) {
-    motivos.push('La cuenta lleva cargo por servicio; la facturación de cargos por servicio llega en la siguiente versión.')
-  }
-  return motivos
+  const cargosCents = centavos(order.serviceChargeAmount)
+  if (cargosCents <= 0) return []
+  const filas = order.serviceCharges ?? []
+  if (filas.some(c => centavos(c.amount) < 0) || filas.reduce((t, c) => t + centavos(c.amount), 0) !== cargosCents)
+    return [MOTIVO_CARGO_POR_SERVICIO_NO_CUADRA]
+  if (centavos(order.taxAmount) !== 0 || filas.some(c => !c.taxable)) return [MOTIVO_CARGO_POR_SERVICIO_IVA]
+  return []
 }
 
 /**
+ * Orden con renglones → conceptos de la factura dentro del SOBRE SEGURO, o los motivos por los que se
+ * bloquea. Compartido por la factura individual y la global para que las dos digan lo mismo.
+ *
  * Bloque B3a (spec §4.2): cada renglón suma su descuento propio + lo que consta para él en cada reparto (no las espejo); lo
  * que no consta va por D8. Dentro del renglón, entre producto y extras, con el repartidor de hoy (founder, 1-oct). Nunca se
  * decide con la cabecera A QUIÉN le toca un descuento.
@@ -2122,7 +2165,8 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
   // Con un motivo ya no se timbra: los conceptos que se enseñan llevan sólo su descuento propio (como hasta hoy).
   const soloPropios = () => vivos.flatMap(v => aplicarDescuentoAlRenglon(v, v.propioCents).items)
   if (motivos.length > 0) return { items: soloPropios(), motivos }
-  if (vivos.length === 0 && order.items.length > 0) return { items: [], motivos: [MOTIVO_TODO_CORTESIA] }
+  const cobrosPorServicio = conceptosDeCobrosPorServicio(order)
+  if (vivos.length === 0 && order.items.length > 0 && cobrosPorServicio.length === 0) return { items: [], motivos: [MOTIVO_TODO_CORTESIA] }
   const cuenta = descuentoDeCuentaPorRenglon({
     cabeceraCents: centavos(order.discountAmount),
     // Con un motivo ya se regresó arriba: cada renglón examinado es vivo u omitido (D9: `vivo: null`, sus filas espejo no cuentan y un
@@ -2151,7 +2195,8 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
   // la comida que se vendió. Un renglón registrado en $0 (omitido arriba) no aporta base: no decide la tasa.
   const cargos = conceptoDeCargosDeLaApp(order)
   const comidaDeLosCargos = cobrables.length > 0 ? cobrables : items
-  if (cobrables.length === 0 && !(cargos && comidaDeLosCargos.length > 0)) return { items: [], motivos: [MOTIVO_TODO_CORTESIA] }
+  if (cobrables.length === 0 && cobrosPorServicio.length === 0 && !(cargos && comidaDeLosCargos.length > 0))
+    return { items: [], motivos: [MOTIVO_TODO_CORTESIA] }
   // B3a (Codex r3 R3-1 y r4 R4-1): también es nuevo todo lo que se quita —un renglón omitido arriba o un concepto que quita este
   // filtro— y quitar un concepto mueve el subtotal y el descuento que el PAC redondea: se calcula como el PAC. Ojo: el filtro
   // quita conceptos aunque no haya descuento de cuenta, porque `repartir` le da el centavo sobrante al primer concepto con saldo
@@ -2164,10 +2209,12 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
     vivos.some(v => !!v.conceptos[0]?.orderPromotionId) ||
     // Tarea 6 (Codex r3 R3-1): un precio por kilo derivado de lo cobrado, aunque quede con 2 decimales ($2.16); y el de los extras.
     vivos.some(v => v.precioDerivado)
-  // Con comida a otra tasa no se sabe cuál llevan los cargos, y se detiene.
-  if (cargos && comidaDeLosCargos.some(c => tasaDelConcepto(c) !== 0.16))
-    return { items: cobrables, motivos: [MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO] }
-  const conceptos = cargos ? [...cobrables, cargos] : cobrables
+  // Con comida a otra tasa no se sabe cuál llevan los cargos de la app, y se detiene. El cobro por servicio tiene su propia regla.
+  const tasas = comidaDeLosCargos.map(tasaDelConcepto)
+  if (cargos && tasas.some(t => t !== 0.16)) return { items: cobrables, motivos: [MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO] }
+  if (cobrosPorServicio.length > 0 && tasaDelCobroPorServicio(tasas) === null)
+    return { items: cobrables, motivos: [MOTIVO_CARGO_POR_SERVICIO_CON_OCHO] }
+  const conceptos = [...cobrables, ...(cargos ? [cargos] : []), ...cobrosPorServicio]
   return { items: conceptos, motivos: validarConceptos(conceptos), requiereReglaDelPac }
 }
 
@@ -2325,6 +2372,7 @@ export async function loadOrderForCfdiFromDb(
       tipAmount: true,
       discountAmount: true,
       serviceChargeAmount: true,
+      serviceCharges: COBROS_POR_SERVICIO_PARA_CONCEPTOS,
       // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto (`conceptoDeCargosDeLaApp`).
       deliveryFeeAmount: true,
       // Candados de la rama mixta (plan 3): cómo se cobró el precio y si la venta está liquidada.
@@ -2603,10 +2651,13 @@ export async function loadOrderForCfdiFromDb(
   }: ConceptosDeRenglon = sinRenglones
     ? {
         items: [conceptoDeVentaSinRenglones(paidCents, orderDiscounts)],
-        // Las exclusiones de ORDEN (cargo por servicio) aplican también sin renglones.
+        // Las exclusiones de ORDEN (un cobro por servicio que no se puede facturar) aplican también sin renglones.
         motivos: motivosDeOrden(order as OrdenParaConceptos),
       }
     : reconstruirConceptos({ ...order, orderDiscounts, items: renglones } as OrdenParaConceptos, orderId)
+  // Sin renglones se factura «lo pagado», y nada lo compara con la cuenta: a medio pagar, el resto del cobro quedaría fuera de toda factura.
+  if (sinRenglones && peso(order.serviceChargeAmount) > 0 && order.paymentStatus !== 'PAID')
+    unsupportedReasons.push('Esta venta no está pagada por completo; se factura cuando se liquide.')
   unsupportedReasons.push(...Array.from(new Set(motivosComercios)))
   const items = itemsReconstruidos as unknown as typeof order.items
 
@@ -2710,7 +2761,7 @@ export async function loadOrderForCfdiFromDb(
     if (!cuadre.ok) unsupportedReasons.push(cuadre.motivo)
     else {
       for (const { indice, aCents } of cuadre.ajustes) {
-        conceptos[indice] = { ...conceptos[indice], discountAmount: new Prisma.Decimal(aCents / 100) }
+        conceptos[indice] = { ...conceptos[indice], discountAmount: new Prisma.Decimal(aCents).div(100) }
       }
       // Lo que se guarda es lo que dirá el XML: base neta del descuento, el IVA de cada tasa y el total = lo cobrado. SIEMPRE, aun
       // sin ajustes (ronda final F1, Codex final #1): con IVA aparte el escritor nativo guarda el subtotal BRUTO, y 20000 + 2880 ≠

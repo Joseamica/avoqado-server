@@ -79,6 +79,7 @@ import {
   subtotalDeRenglones,
   tasaComoSeGuarda,
 } from '../shared/purchaseOrderAmounts'
+import { getContext } from '@/observability/executionContext'
 
 export { calcularTotalesDeOrden, importeDelRenglon } from '../shared/purchaseOrderAmounts'
 
@@ -1466,6 +1467,7 @@ export async function deletePurchaseOrder(venueId: string, purchaseOrderId: stri
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PURCHASE_ORDER_DELETED',
     entity: 'PurchaseOrder',

@@ -233,13 +233,13 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       seCobraEl: '2027-01-04 23:59',
       importe: 1158.84,
     })
-    expect(r.pagadoHasta).toBe('2027-01-04 23:59')
+    expect(r.pagadoHasta).toBe('2027-01-04 23:58')
     expect(prismaMock.venue.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'v1' } }))
   })
 
   it('sin tarjeta guardada viene null; sin contrato nuevo, ni la llave', async () => {
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, cobroAlVencer: null })
-    expect(parse(await call('v1'))).toMatchObject({ cobroAlVencer: null, pagadoHasta: '2027-01-04 23:59' })
+    expect(parse(await call('v1'))).toMatchObject({ cobroAlVencer: null, pagadoHasta: '2027-01-04 23:58' })
 
     getPlanState.mockResolvedValue(base)
     const r = parse(await call('v1'))
@@ -280,14 +280,45 @@ describe('get_venue_plan_status · E9 (la tarjeta guardada y «pagado hasta»)',
       importe: 578.84,
       estado: 'FALLO',
       seCobraEl: '2027-01-04 23:59',
-      hasta: '2027-01-07 23:59',
+      hasta: '2027-01-07 23:58',
       sigueHasta: null,
     })
     // B4 P6: hasta cuándo llega lo que ya pagó de ese plan, también en la hora del negocio.
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: { tipo: 'SUSCRIPCION', seCobraEl: FIN, sigueHasta: FIN } })
-    expect(parse(await call('v1')).obligacion).toMatchObject({ sigueHasta: '2027-01-04 23:59' })
+    expect(parse(await call('v1')).obligacion).toMatchObject({ sigueHasta: '2027-01-04 23:58' })
     getPlanState.mockResolvedValue({ ...base, pagadoHasta: FIN, obligacion: null })
     expect(parse(await call('v1'))).toMatchObject({ obligacion: null })
+  })
+
+  // El fin guardado es el primer instante SIN acceso: Claude repite la fecha tal cual, así que sale el último momento CON acceso.
+  it.each([
+    ['America/Mexico_City', '2027-01-23T06:00:00.000Z', '2027-01-26T06:00:00.000Z', '2027-01-22 23:59', '2027-01-25 23:59'],
+    ['America/Mexico_City', '2027-01-22T21:00:00.000Z', '2027-01-25T21:00:00.000Z', '2027-01-22 14:59', '2027-01-25 14:59'],
+    ['America/Tijuana', '2027-01-23T08:00:00.000Z', '2027-01-26T08:00:00.000Z', '2027-01-22 23:59', '2027-01-25 23:59'],
+    ['America/Tijuana', '2027-01-22T23:00:00.000Z', '2027-01-25T23:00:00.000Z', '2027-01-22 14:59', '2027-01-25 14:59'],
+  ])('en %s, un fin %s sale en la hora del negocio y con un milisegundo menos', async (timezone, fin, gracia, hasta, finDeGracia) => {
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone })
+    const planLocal = { tipo: 'CORTESIA', planId: 'PREMIUM', planName: 'Premium', hasta: fin, finDeGracia: gracia }
+    getPlanState.mockResolvedValue({ ...base, planLocal })
+    expect(parse(await call('v1')).contratoLocal).toEqual({ ...planLocal, hasta, finDeGracia })
+    getPlanState.mockResolvedValue({ ...base, pagadoHasta: fin })
+    expect(parse(await call('v1')).pagadoHasta).toBe(hasta)
+    getPlanState.mockResolvedValue({ ...base, obligacion: { tipo: 'APUNTE', seCobraEl: fin, hasta: gracia, sigueHasta: fin } })
+    expect(parse(await call('v1')).obligacion).toMatchObject({ hasta: finDeGracia, sigueHasta: hasta })
+  })
+
+  it('con el interruptor apagado, contratoLocal sale como hoy (UTC, sin leer el negocio)', async () => {
+    mockListos = false
+    const planLocal = {
+      tipo: 'CORTESIA',
+      planId: 'PREMIUM',
+      planName: 'Premium',
+      hasta: '2027-01-23T06:00:00.000Z',
+      finDeGracia: '2027-01-26T06:00:00.000Z',
+    }
+    getPlanState.mockResolvedValue({ ...base, planLocal })
+    expect(parse(await call('v1')).contratoLocal).toEqual(planLocal)
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
   })
 
   it('Codex d3a r3 #2: pasaAGratisEl dice el día en que pasa a Gratis si nada lo renueva, en la hora del negocio', async () => {
@@ -410,7 +441,7 @@ describe('get_venue_plan_status · coherencia #4 (plan v2 con tarjeta)', () => {
 // cliente conectado). Las frases de planes libres sólo salen prendido.
 describe('get_venue_plan_status · la descripción con el interruptor', () => {
   const DE_DEVELOP =
-    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio mensual en pesos con IVA (gross) y sin IVA (base), su intervalo, hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt) y, con más planes que Gratis, Pro y Premium, el plan por su id y su nombre (planId, planName). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.'
+    'Estado del plan de un negocio al que tienes acceso. El plan puede venir de una suscripción clásica, de un contrato de campaña o de una cortesía (prueba o plan regalado): origin dice cuál (kind CLASSIC, CONTRACT, COMP o NONE si no hay plan), con su nivel (tier PRO o PREMIUM), su precio en pesos con IVA (gross) y sin IVA (base) por cada periodo, el periodo (interval: month = al mes, year = al año), hasta cuándo está pagado (currentPeriodEnd), cuándo deja de renovarse si ya se programó (cancelAt) y el contrato (contractId) cuando viene de uno. Si paga con un cupón, discount trae lo que de verdad paga en pesos con IVA (gross), el porcentaje (percentOff), si es de una vez, por meses o sin fin (duration) y hasta cuándo dura (endsAt); price sigue siendo el precio sin descuento. Lee origin primero: planTier y state no cuentan los contratos, así que un negocio que paga Premium por contrato trae planTier null y state none, pero origin CONTRACT con tier PREMIUM. También dice si el negocio es GRANDFATHERED (exento del tope de usuarios de Gratis y de todos los muros de pago), cuándo termina una prueba (trialEndsAt) y, con más planes que Gratis, Pro y Premium, el plan por su id y su nombre (planId, planName). Si un plan local manda (una prueba gratis sin tarjeta, un prepago, una cortesía o una prórroga), contratoLocal trae su tipo (PRUEBA, PREPAGO, CORTESIA o PRORROGA), el plan (planId, planName), hasta cuándo dura (hasta) y hasta cuándo sigue con acceso por la gracia de 3 días (finDeGracia); cuando viene, contratoLocal gana a origin y a planTier: ése es el plan que el negocio usa hoy. Responde «¿en qué plan está este negocio? ¿cuánto paga y hasta cuándo? ¿está grandfathered? ¿cuándo termina su prueba?». Pasa venueId. Sólo lectura: no cambia el plan, la exención ni la prueba.'
   const registrar = () => {
     const m = new Map<string, { desc: string }>()
     registerPlanAdminTools({ tool: (...a: any[]) => m.set(a[0], { desc: a[1] }) } as never, scope)
@@ -429,6 +460,9 @@ describe('get_venue_plan_status · la descripción con el interruptor', () => {
     mockListos = true
     const desc = registrar()
     expect(desc).toContain('Con planes libres, pagadoHasta dice hasta cuándo está cubierto')
+    expect(desc).toContain(
+      'pagadoHasta, contratoLocal.hasta, contratoLocal.finDeGracia, obligacion.hasta y obligacion.sigueHasta dicen el último momento de cada tramo (lo cubierto, el contrato y su gracia)',
+    )
     // La descripción explica la tarjeta guardada (sólo prendido: apagado es la de develop).
     expect(desc).toMatch(/cobroAlVencer[^.]*tarjeta/i)
     expect(desc).toMatch(/obligacion dice lo que el negocio autorizó pagar/)

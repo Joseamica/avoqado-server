@@ -172,41 +172,20 @@ describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja d
       e => e,
     )
 
-  it('🔴 sesión PIN con su sucursal suspendida: el mismo 403 que pedir otra sucursal, sin rotar ni emitir nada', async () => {
-    primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
-    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
-
-    const error = await rechazo()
-
-    expect(error).toMatchObject({ statusCode: 403, message: 'Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.' })
-    expect(error.code).toBeUndefined()
-    expect(grants.rotateGrant).not.toHaveBeenCalled()
-    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
-    expect(jwtService.generateRefreshToken).not.toHaveBeenCalled()
-  })
-
-  it('es EXACTAMENTE el mismo rechazo que una sesión PIN pidiendo otra sucursal (mismo status, mensaje y code)', async () => {
+  // hz:77a30fe8:D8: antes leía «Para cambiar de sucursal…», que no era lo que pasó. El motivo va en el bloque de abajo.
+  it('🔴 sesión PIN a la que le quitaron el acceso a su sucursal: el mismo rechazo que pedir otra, sin rotar ni emitir nada', async () => {
     primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
     const pedida = await rechazo('otro_venue')
 
-    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+    primeStaff({ venues: [venue('otro_venue')] } as any)
     const caida = await rechazo()
 
+    expect(caida).toMatchObject({ statusCode: 403, message: 'Para cambiar de sucursal necesitas iniciar sesión con tu contraseña.' })
     expect(caida.constructor).toBe(pedida.constructor)
-    expect({ status: caida.statusCode, message: caida.message, code: caida.code }).toEqual({
-      status: pedida.statusCode,
-      message: pedida.message,
-      code: pedida.code,
-    })
-  })
-
-  it('una sesión PASSWORD con su sucursal suspendida sigue cayendo al local operativo (comportamiento de hoy)', async () => {
-    primeSesion({ authMethod: 'PASSWORD', venueId: 'venue_actual' })
-    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
-
-    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
-    expect(venueDelTokenEmitido()).toBe('otro_venue')
-    expect(grants.rotateGrant).toHaveBeenCalledTimes(1)
+    expect({ message: caida.message, code: caida.code }).toEqual({ message: pedida.message, code: pedida.code })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
+    expect(jwtService.generateRefreshToken).not.toHaveBeenCalled()
   })
 
   it('una sesión PIN con su sucursal operativa renueva en ella, igual que hoy', async () => {
@@ -234,12 +213,12 @@ describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja d
     expect((jwtService.generateRefreshToken as jest.Mock).mock.calls.at(-1)![3]).toBe('venue_actual')
   })
 
-  it('sesión PIN con una llave cruzada y la suya suspendida: el mismo 403, nunca la sucursal de la llave', async () => {
+  it('sesión PIN con una llave cruzada y la suya suspendida: se corta, nunca la sucursal de la llave', async () => {
     primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
     verificaComoTokenConSid('otro_venue')
     primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
 
-    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow(/contraseña/i)
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
     expect(grants.rotateGrant).not.toHaveBeenCalled()
   })
 
@@ -250,12 +229,92 @@ describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja d
     await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
   })
 
-  it('si NINGUNA sucursal opera, una sesión PIN recibe el rechazo de siempre («Ninguno… operativo»)', async () => {
+  // hz:77a30fe8:D8: lo más común es tener UNA sucursal. Leía «Ninguna de tus sucursales está operativa», que no dice qué pasó.
+  it.each([
+    ['tiene sólo ésa', ['venue_actual']],
+    ['tiene otra, que tampoco opera', ['venue_actual', 'otro_venue']],
+  ])('la sucursal de la sesión se suspendió y la persona %s: lee el motivo de la suya', async (_caso, ids) => {
+    primeStaff({ venues: ids.map(id => venue(id, id === 'venue_actual' ? 'SUSPENDED' : 'CLOSED')) } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'VENUE_NOT_OPERATIONAL',
+      message: expect.stringContaining('suspendida temporalmente'),
+    })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
+  it('si NINGUNA sucursal opera, una sesión PIN también lee el motivo de la suya', async () => {
     primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
     primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue', 'CLOSED')] } as any)
 
-    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow('Ninguna de tus sucursales está operativa')
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
     expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+})
+
+// hz:77a30fe8:D8 (23-dic). El caso: la GERENTE tiene dos sucursales y cobra en A con su contraseña → suspenden A → la tablet
+// renueva sola → ⚠️ el SERVIDOR le daba la llave de B y la tablet seguía pintando y cobrando en A, sin límite.
+describe('refresco: con la sucursal de la sesión suspendida no se cae a otra en silencio', () => {
+  const MOTIVO = {
+    SUSPENDED: 'Esta sucursal está suspendida temporalmente. Contacta al administrador para más información.',
+    ADMIN_SUSPENDED: 'Esta sucursal ha sido suspendida por el administrador. Contacta a soporte para más información.',
+    CLOSED: 'Esta sucursal ha sido cerrada permanentemente.',
+  }
+
+  const espera401 = async (estado: keyof typeof MOTIVO) => {
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'VENUE_NOT_OPERATIONAL',
+      message: MOTIVO[estado],
+    })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+    expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
+    expect(jwtService.generateRefreshToken).not.toHaveBeenCalled()
+    expect(prismaMock.session.updateMany).not.toHaveBeenCalled()
+  }
+
+  describe.each(['PASSWORD', 'BIOMETRIC', 'GOOGLE', 'PIN'])('sesión %s', authMethod => {
+    it.each(['SUSPENDED', 'ADMIN_SUSPENDED', 'CLOSED'] as const)('🔴 %s: 401 con el motivo, sin rotar ni emitir', async estado => {
+      primeSesion({ authMethod, venueId: 'venue_actual' })
+      primeStaff({ venues: [venue('venue_actual', estado), venue('otro_venue')] } as any)
+
+      await espera401(estado)
+    })
+  })
+
+  it('🔴 una llave sin sesión (anterior a las sesiones revocables) también', async () => {
+    verificaComoTokenLegacy('venue_actual')
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    await espera401('SUSPENDED')
+  })
+
+  it('quien trabaja en una que SÍ opera no nota que suspendieron otra', async () => {
+    primeStaff({ venues: [venue('otro_venue', 'SUSPENDED'), venue('venue_actual')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'venue_actual' })
+    expect(grants.rotateGrant).toHaveBeenCalledTimes(1)
+  })
+
+  it('puede cambiarse a la que opera pidiéndola, aunque la suya esté suspendida', async () => {
+    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+
+    await expect(refreshAccessToken('refresh-viejo', 'otro_venue')).resolves.toMatchObject({ venueId: 'otro_venue' })
+  })
+
+  it('🔴 la marca: una sucursal suspendida sale como «no vende», y vuelve a vender al reactivarla', async () => {
+    const conVentas = (id: string, status?: string) => {
+      const v = venue(id, status)
+      return { ...v, venue: { ...v.venue, salesEnabled: true, operationalRole: 'SALES' } }
+    }
+    const marca = async () =>
+      (await refreshAccessToken('refresh-viejo')).marcasDeSucursal.find(m => m.venueId === 'otro_venue')?.salesEnabled
+
+    primeStaff({ venues: [conVentas('venue_actual'), conVentas('otro_venue', 'SUSPENDED')] } as any)
+    await expect(marca()).resolves.toBe(false)
+    primeStaff({ venues: [conVentas('venue_actual'), conVentas('otro_venue')] } as any)
+    await expect(marca()).resolves.toBe(true)
   })
 })
 
@@ -296,8 +355,8 @@ describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la ses
     expect(prismaMock.session.updateMany).toHaveBeenCalledTimes(1)
   })
 
-  it('🔴 D13 Codex r2 y r3 · la sucursal que el SERVIDOR elige solo (la de la llave ya no opera) NO se anota', async () => {
-    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+  it('🔴 D13 Codex r2 y r3 · la sucursal que el SERVIDOR elige solo (ya no tiene acceso a la de su llave) NO se anota', async () => {
+    primeStaff({ venues: [venue('otro_venue')] } as any)
 
     await refreshAccessToken('refresh-viejo')
 
@@ -306,7 +365,7 @@ describe('refresco: cambiar de sucursal anota la sucursal nueva sin mover la ses
   })
 
   it('🔴 D13 Codex r2 · elegida sola y la rotación falla (503): tampoco se anota', async () => {
-    primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue')] } as any)
+    primeStaff({ venues: [venue('otro_venue')] } as any)
     ;(grants.rotateGrant as jest.Mock).mockRejectedValue(
       new ServiceUnavailableError('No pudimos renovar tu sesión.', 'SESSION_REFRESH_RETRY'),
     )

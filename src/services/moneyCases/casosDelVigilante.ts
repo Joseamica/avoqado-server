@@ -5,7 +5,13 @@
 import { Prisma } from '@prisma/client'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
-import { abrirCasos, CATEGORIA_APROBADO_TARDIO, llaveDeCobroTrasLiberar } from './abrirCasos'
+import {
+  abrirCasos,
+  CATEGORIA_APROBADO_TARDIO,
+  CATEGORIA_BLUMON_HUERFANO,
+  llaveDeBlumonHuerfano,
+  llaveDeCobroTrasLiberar,
+} from './abrirCasos'
 import { AVISO_DEL_MOTOR_SQL, BLUMON_WEBHOOK_ERROR_REASONS } from '../tpv/blumon-webhook.service'
 import {
   ACCION_TARJETA_CONFIRMADA_TARDE,
@@ -624,8 +630,7 @@ export async function abrirCasosDeCobrosBlumonSinAviso(): Promise<number> {
  * Los de una venta del MOTOR no entran (hz:4583764e:D3): su caso lo abre `conciliarAvisosDelMotor` (`avisoDelMotor.ts`) a los
  * 30 min, con la misma llave y categoría.
  */
-export const CATEGORIA_BLUMON_HUERFANO = 'BLUMON_CHARGE_WITHOUT_PAYMENT'
-export const llaveDeBlumonHuerfano = (eventLogId: string) => `blumon-huerfano:${eventLogId}`
+export { CATEGORIA_BLUMON_HUERFANO, llaveDeBlumonHuerfano }
 
 /** Importe del aviso en pesos, si cabe en `Decimal(12,2)`; si no (texto raro, lista, notación científica), nulo. */
 export function montoDelAviso(valor: unknown): string | null {

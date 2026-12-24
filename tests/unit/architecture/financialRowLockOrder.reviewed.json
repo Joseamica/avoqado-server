@@ -1042,6 +1042,11 @@
       "loops": 0,
       "reason": "Una venta por efecto, o reentrada de las Orders ya tomadas por el escritor financiero; no amplía el conjunto entre porciones."
     },
+    "src/services/tpv/avisoDelMotor.ts#deshacerReversado#recordRefund": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:4583764e:D4 (el reverso de Blumon que llega tarde): recordRefund abre y cierra su propia transacción por cobro (Order → Payment, como en su controlador); la vuelta del job los hace de uno en uno y no conserva candados entre cobros. PostgreSQL real: reversoDelMotor.integration.test.ts."
+    },
     "src/services/tpv/refund.tpv.service.ts#recordRefund#lockExistingOrderForPayment": {
       "count": 1,
       "loops": 0,
@@ -1371,6 +1376,11 @@
       "count": 1,
       "loops": 0,
       "reason": "Una Order por transacción FOR NO KEY UPDATE; no toma ventas de clientes/filas previas. S2 conserva COBRO (fence y ancestros) o ATRIBUCION (FOR NO KEY UPDATE); no amplía el conjunto después de topología."
+    },
+    "src/services/mobile/service-charge.mobile.service.ts#applyServiceChargeInTransaction#bloquearCuentaParaEditar": {
+      "count": 1,
+      "loops": 0,
+      "reason": "hz:1c2e2347:D7 (4e-5): sólo con PIN; aparta la MISMA venta que luego reentra requireOpenOrder."
     },
     "src/services/mobile/service-charge.mobile.service.ts#requireOpenOrder#bloquearCuentaParaEditar": {
       "count": 1,

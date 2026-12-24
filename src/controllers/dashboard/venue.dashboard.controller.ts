@@ -573,7 +573,10 @@ export async function detachVenuePaymentMethod(
     const paymentMethodId: string = req.params.paymentMethodId
     const skipOrgCheck = await sinFiltroParaEscribir(req.authContext, venueId)
 
-    await venueDashboardService.detachVenuePaymentMethod(orgId, venueId, paymentMethodId, { skipOrgCheck })
+    await venueDashboardService.detachVenuePaymentMethod(orgId, venueId, paymentMethodId, {
+      skipOrgCheck,
+      staffId: req.authContext?.userId,
+    })
 
     res.status(200).json({
       success: true,
@@ -687,7 +690,7 @@ export async function cancelVenuePlan(
 export async function reactivateVenuePlan(req: Request<{ venueId: string }>, res: Response, next: NextFunction): Promise<void> {
   try {
     const { venueId } = req.params
-    const planState = await planStateService.reactivatePlan(venueId)
+    const planState = await planStateService.reactivatePlan(venueId, (req as any).authContext?.userId)
     res.status(200).json({ success: true, data: planState })
   } catch (error) {
     logger.error('Error reactivating venue plan', {

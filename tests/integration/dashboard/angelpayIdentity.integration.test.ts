@@ -505,7 +505,7 @@ describe('D4 identidad, reservas y carreras reales', () => {
     await updateMerchantAccount(merchant.id, { active: false })
     expect((await getMerchantAccountBlockers(merchant.id)).canDelete).toBe(false)
     await expect(deleteMerchantAccount(merchant.id)).rejects.toMatchObject({ code: 'ANGELPAY_ACCOUNT_PRESERVED' })
-    await setAngelPayUserAccountPin(login.id, '123456')
+    await setAngelPayUserAccountPin(login.id, '123456', null)
     const next = await fullSetupAngelPayMerchant({
       venueId,
       login: { mode: 'existing', angelpayUserAccountId: login.id },

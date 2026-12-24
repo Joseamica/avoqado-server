@@ -38,6 +38,8 @@ const fuente = (items: Array<{ id: string; orderPromotionId?: string | null }>) 
   items: items.map(i => ({ id: i.id, orderPromotionId: i.orderPromotionId ?? null })),
   orderDiscounts: [],
   serviceCharges: [],
+  createdAt: new Date(1),
+  cobrosPorServicioQuitados: [],
 })
 
 beforeEach(() => {
@@ -65,6 +67,7 @@ beforeEach(() => {
   prismaMock.orderItem.findMany.mockResolvedValue([])
   prismaMock.orderDiscount.findMany.mockResolvedValue([])
   prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
+  prismaMock.serviceCharge.findMany.mockResolvedValue([])
   prismaMock.order.update.mockResolvedValue({ total: 0, version: 2 })
   prismaMock.separacionDeCuenta.create.mockResolvedValue({ id: 'separacion-1' })
 })

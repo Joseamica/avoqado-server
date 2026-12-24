@@ -38,7 +38,7 @@ import {
 import { closeMoneyCase } from '@/services/superadmin/moneyCases.service'
 import { BlumonWebhookReconciliationJob } from '@/jobs/blumon-webhook-reconciliation.job'
 import { aparcarLaSiguienteTransaccion, aTiempo, enEspera, esperarBloqueado } from '@tests/__helpers__/candadosDePostgres'
-import { exigirBaseDesechable } from './webhookCheckpoint.fixture'
+import { exigir, exigirBaseDesechable } from './webhookCheckpoint.fixture'
 import { avisoAprobado, crearNegocioDelMotor, serialAlAzar, type NegocioDelMotor } from './motorDelSdkPropio.fixture'
 
 jest.setTimeout(120_000)
@@ -773,6 +773,18 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     resolutionKind: 'EXPLICADO',
     resolution: 'El pago ya quedó registrado en Avoqado.',
   }
+  /** Lo que las dos devoluciones (panel y terminal) dejan: su renglón, ligado al cobro. */
+  const devuelto = async (pagoId: string, centavos: number) => {
+    const { orderId, method } = await exigir(prisma.payment.findUnique({ where: { id: pagoId } }))
+    const amount = -centavos / 100
+    await prisma.payment.create({
+      data: {
+        ...{ venueId: f.venueId, orderId, method, status: 'COMPLETED', type: 'REFUND' },
+        ...{ amount, tipAmount: 0, feePercentage: 0, feeAmount: 0, netAmount: amount },
+        processorData: { originalPaymentId: pagoId },
+      },
+    })
+  }
   const CON_REVERSO = {
     resolvedAt: expect.any(Date),
     resolvedBy: 'SYSTEM',
@@ -838,7 +850,7 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     expect(await caso(id)).toMatchObject(CON_PAGO)
   })
 
-  it('llega un pago por otro importe: se liga, pero el caso sigue abierto y dice los dos; lo cierra su reverso', async () => {
+  it('llega un pago por otro importe: se liga, pero el caso sigue abierto y dice los dos; con su reverso, lo cierra la devolución', async () => {
     const { folio, id } = await conCaso()
     const pago = await f.pago(folio, { amount: 15 })
 
@@ -849,6 +861,12 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     expect(await caso(id)).toMatchObject({ ...ABIERTO, expectedState: porOtroImporte('20.00', '15.00') })
 
     await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await vuelta()
+
+    // hz:4583764e:D4: Avoqado sigue contando los $15 que el cliente no pagó.
+    expect(await caso(id)).toMatchObject(ABIERTO)
+
+    await devuelto(pago.id, 1500)
     await vuelta()
 
     expect(await caso(id)).toMatchObject(CON_REVERSO)
@@ -1089,28 +1107,35 @@ describe('el caso se cierra solo cuando llega el pago o consta el reverso, sin p
     expect(await caso(conPago.id)).toMatchObject(CON_PAGO)
   })
 
-  it('pago y reverso a la vez, antes de los 30 min: no hay caso', async () => {
+  // hz:4583764e:D4: el SERVIDOR ya registra sin la terminal, así que un reverso puede llegar con el pago puesto. Antes «ganaba el pago».
+  it.each([
+    ['una parte', 1999, 1],
+    ['todo', 2000, 0],
+  ])('pago y reverso a la vez, antes de los 30 min, devuelto %s', async (_, centavos, quedan) => {
     const folio = f.folio()
     const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 29 * MIN })
-    await f.pago(folio)
+    const pago = await f.pago(folio)
     await f.reporte(folio, { descripcion: 'REVERSADA' })
+    await devuelto(pago.id, centavos)
     await vuelta()
     await mover(aviso.id, 31 * MIN)
 
     await vuelta()
 
-    expect(await casos(aviso.id)).toBe(0)
+    expect(await casos(aviso.id)).toBe(quedan)
   })
 
-  it('pago y reverso a la vez, con el caso ya abierto: lo cierra el pago, una sola vez', async () => {
+  it('pago y reverso a la vez, con el caso ya abierto: sigue abierto hasta que el pago se devuelve, y se cierra una sola vez', async () => {
     const { folio, id } = await conCaso()
-    await f.pago(folio)
+    const pago = await f.pago(folio)
     await f.reporte(folio, { descripcion: 'REVERSADA' })
-
     await vuelta()
+    expect(await caso(id)).toMatchObject(ABIERTO)
 
+    await devuelto(pago.id, 2000)
+    await vuelta()
     const cerrado = await caso(id)
-    expect(cerrado).toMatchObject(CON_PAGO)
+    expect(cerrado).toMatchObject(CON_REVERSO)
 
     await vuelta()
 
@@ -1280,6 +1305,21 @@ describe('la venta del motor por `/fast` y su aviso por el webhook', () => {
     expect(tiras).toEqual([])
   })
 
+  // De aquí sale el expediente de un contracargo: el criptograma (`arqc`) y la verificación sólo viven en el aviso de Blumon.
+  it.each([
+    ['por chip', { authentication: 'pin', arqc: '0123456789ABCDEF', aid: 'A0000000031010', cardType: 'DEBITO' }],
+    ['sin contacto, sin `aid`', { authentication: 'signature', arqc: 'FEDCBA9876543210' }],
+  ])('de una venta del motor se llega al aviso completo de Blumon: %s', async (_, evidencia) => {
+    const folio = f.folio()
+    const aviso = { ...avisoAprobado(f.crudo, folio), ...evidencia }
+    const cobro = await cobrar(folio, aviso.operationNumber!)
+    await avisar(aviso)
+    await vuelta()
+
+    const deLaVenta = await prisma.providerEventLog.findMany({ where: { paymentId: cobro.body.data.id }, select: { payload: true } })
+    expect(deLaVenta).toEqual([{ payload: aviso }])
+  })
+
   it('testigo: el mismo aviso SIN su cobro sí queda huérfano a las 24 h, y la prueba ve la alarma', async () => {
     const folio = f.folio()
     const aviso = await f.avisoDeVenta({ reference: folio, haceMs: 25 * HORA })
@@ -1288,6 +1328,19 @@ describe('la venta del motor por `/fast` y su aviso por el webhook', () => {
 
     expect(await enlace(aviso.id)).toEqual({ status: 'ERROR', errorReason: 'ORPHANED', paymentId: null })
     expect(huerfanos(folio)).toHaveLength(1)
+  })
+
+  it.each([
+    ['la terminal reportó el reverso', (folio: string) => f.reporte(folio, { descripcion: 'REVERSADA' })],
+    ['Blumon avisó el reverso', (folio: string) => f.webhook({ reference: folio, operationType: 'REVERSO', operationNumber: 7_654_321 })],
+  ])('a las 24 h no suena por una venta que ya se reversó: %s', async (_, reversar) => {
+    const folio = f.folio()
+    await f.avisoDeVenta({ reference: folio, haceMs: 25 * HORA })
+    await reversar(folio)
+
+    await vuelta()
+
+    expect(huerfanos(folio)).toEqual([])
   })
 
   it.each([

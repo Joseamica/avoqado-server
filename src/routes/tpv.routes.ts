@@ -1773,6 +1773,14 @@ router.get(
  *           type: string
  *           format: date-time
  *         description: Filter shifts to this date
+ *       - in: query
+ *         name: soloCompletadasAlCorte
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: |
+ *           With `true`, `summary.ordersCount` leaves out the orders that were finished after `endTime` (to compare "today so far" with
+ *           "yesterday at this time"). Everything else in the response is unchanged. Ignored without `endTime`.
  *     responses:
  *       200:
  *         description: Shift summary retrieved successfully
@@ -1938,7 +1946,7 @@ router.get(
  *                           salesChange:
  *                             type: number
  *                             nullable: true
- *                             description: Percentage change vs previous period
+ *                             description: Percentage change vs previous period. Null while the period is still in progress, or without a positive base
  *                           ordersChange:
  *                             type: number
  *                             nullable: true
@@ -3732,6 +3740,8 @@ router.get(
  *               codigo: { type: string, nullable: true, example: SIN_RESPUESTA }
  *               operationNumber: { type: integer, nullable: true }
  *               reversadoEn: { type: string, description: 'Hora que observó la terminal, ISO 8601 con zona' }
+ *               operacion: { type: string, enum: [CANCELACION], nullable: true, description: 'Una devolución con tarjeta en duda' }
+ *               folioOriginal: { type: string, nullable: true, description: 'El folio de la venta que se quiso devolver' }
  *     responses:
  *       200:
  *         description: '{ estado, eventLogId, attemptId } en la raíz del JSON'
@@ -4561,9 +4571,8 @@ router.post(
 // 🔴 Permiso PROPIO, igual que la ruta de mobile: junta el dinero de dos
 // cheques y cierra el origen. Antes pedía `orders:update` y el candado quedaba
 // aplicado en 2 de las 3 superficies POS — el mesero bloqueado en la tablet
-// caminaba a la PAX y fusionaba sin PIN. La TPV no sabe presentar el teclado de
-// autorización, así que aquí el "no" es definitivo: quien necesite fusionar en
-// la terminal necesita el permiso en su rol. «Deshacer separación»
+// caminaba a la PAX y fusionaba sin PIN. La TPV pide el PIN del gerente desde la
+// 2.25.1 (hz:9a3fa1e1:D4); en una más vieja el "no" es definitivo. «Deshacer separación»
 // (`deshacerSeparacion: true`) pide el de separar: `permisoDeUnirCuentas`.
 router.post(
   '/venues/:venueId/orders/:orderId/merge',

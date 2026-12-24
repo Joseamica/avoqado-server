@@ -1,5 +1,6 @@
 // tests/unit/services/fiscal/assembleSaleInput.test.ts
 import { Prisma } from '@prisma/client'
+import { buildCreateInvoiceParams } from '../../../../src/services/fiscal/cfdiPayloadBuilder'
 import { assembleSaleInput, LoadedOrderForCfdi } from '../../../../src/services/fiscal/assembleSaleInput'
 
 const D = (n: number) => new Prisma.Decimal(n)
@@ -105,6 +106,21 @@ describe('assembleSaleInput', () => {
     )
     expect(conFraccion.items[0]).toMatchObject({ unitPriceCents: 4500, unitPriceDecimal: '44.996747' })
     expect(assembleSaleInput(order, opts).items[0]).not.toHaveProperty('unitPriceDecimal')
+  })
+
+  it('hz:28d26371:D4: un descuento con fracción de centavo viaja también como `discountDecimal`; uno en centavos, no', () => {
+    const opts = {
+      receptor: { rfc: 'EKU9003173C9', razonSocial: 'X', regimenFiscal: '601', codigoPostal: '42501', usoCfdi: 'G03' },
+      paymentMethod: 'CASH' as const,
+      metodoPago: 'PUE' as const,
+      idempotencyKey: 'k',
+    }
+    const con = (descuento: string) =>
+      assembleSaleInput({ ...order, items: [{ ...order.items[0], discountAmount: new Prisma.Decimal(descuento) }] }, opts)
+    expect(con('12.756213').items[0]).toMatchObject({ discountCents: 1276, discountDecimal: '12.756213' })
+    expect(buildCreateInvoiceParams(con('12.756213')).items[0]).toMatchObject({ discountCents: 1276, discountDecimal: '12.756213' })
+    expect(con('12.75').items[0]).not.toHaveProperty('discountDecimal')
+    expect(buildCreateInvoiceParams(con('12.75')).items[0]).not.toHaveProperty('discountDecimal')
   })
 
   it('hz:433063d4:D18: el renglón de un paquete toma clave y unidad SAT de su foto; sin factura en la foto, o con producto, todo como hoy', () => {

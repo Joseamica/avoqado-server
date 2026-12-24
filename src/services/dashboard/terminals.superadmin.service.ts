@@ -439,7 +439,7 @@ export async function createTerminal(data: {
   // org defaults + config.settings (Android compat) logic runs.
   if (data.configOverrides && Object.keys(data.configOverrides).length > 0) {
     try {
-      await updateTpvSettings(terminal.id, data.configOverrides)
+      await updateTpvSettings(terminal.id, data.configOverrides, { staffId: data.staffId ?? undefined })
       logger.info(`Initial TPV settings applied to terminal ${terminal.id}`, {
         keys: Object.keys(data.configOverrides),
       })

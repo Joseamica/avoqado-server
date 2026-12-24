@@ -21,10 +21,11 @@ import {
   splitOrderItems,
   updateOrderDetails,
 } from '@/services/mobile/order.mobile.service'
+import { compOrderItem } from '@/services/mobile/comp-item.mobile.service'
 import { removeServiceCharge } from '@/services/mobile/service-charge.mobile.service'
 import { processIntents } from '@/services/mobile/sync.mobile.service'
 import { applyManualDiscount, removeDiscount } from '@/services/tpv/discount.tpv.service'
-import { getOrder as cuentaDeLaTerminal } from '@/services/tpv/order.tpv.service'
+import { getOrder as cuentaDeLaTerminal, voidItems } from '@/services/tpv/order.tpv.service'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import {
   borrarLasMesas,
@@ -103,7 +104,10 @@ async function diezSeparados(precio: number, servicio: number, descuento?: numbe
   const diez: string[] = []
   for (let i = 1; i <= 10; i += 1) diez.push(await renglon(orderId, `Taco ${i}`, precio, 0, i))
   const cargo = { name: 'Servicio', type: 'PERCENTAGE' as const, value: servicio, taxable: true }
-  const regla = await prisma.serviceCharge.create({ data: { ...cargo, venueId, autoApplyMinCovers: 6 }, select: { id: true } })
+  const regla = await prisma.serviceCharge.create({
+    data: { ...cargo, venueId, autoApplyMinCovers: 6, updatedAt: new Date(0) },
+    select: { id: true },
+  })
   await prisma.orderServiceCharge.create({ data: { ...cargo, orderId, serviceChargeId: regla.id, amount: 0, isAutomatic: true } })
   if (descuento) {
     const reparto = nuevoRepartoDeCuenta({ conPromociones: false }) as unknown as Prisma.InputJsonValue
@@ -181,6 +185,53 @@ describe.each(CAJAS)('El servicio de una parte sigue a lo que hoy vale cada prod
   })
 })
 
+describe('Un servicio en PESOS de una cuenta separada (R2, hz:14c40593:D4)', () => {
+  it('cancelar el Refresco no lo baja: paga lo mismo que sin separar; separarla otra vez y juntar todo da los $50 completos', async () => {
+    const m = await mesa4({ conCupon: false })
+    await prisma.orderServiceCharge.updateMany({ where: { orderId: m.orderId }, data: { type: 'FIXED_AMOUNT', value: 50, amount: 50 } })
+    await recalcular(m.orderId)
+    expect(await servicioYTotal(m.orderId)).toEqual([50, 300])
+
+    const nueva = await separarRefrescoYPozole(m)
+    expect([await servicioYTotal(m.orderId), await servicioYTotal(nueva)]).toEqual([
+      [24, 144],
+      [26, 156],
+    ])
+    const { version } = await prisma.order.findUniqueOrThrow({ where: { id: nueva }, select: { version: true } })
+    await voidItems(m.venueId, nueva, { itemIds: [m.refresco], reason: 'Ya no lo quiso', staffId: m.staffId, expectedVersion: version })
+    expect(await servicioYTotal(nueva)).toEqual([26, 116])
+
+    // Llega una Cerveza de $100 y se va sola: los $8 del Refresco ya son de los dos que quedan, y las tres suman $50.
+    const suya = await cerveza(m.venueId, nueva)
+    expect(await servicioYTotal(nueva)).toEqual([26, 216])
+    const otra = (await splitOrderItems(m.venueId, nueva, [suya], m.staffId)).created.id
+    const [deNueva, deOtra] = [await servicioYTotal(nueva), await servicioYTotal(otra)]
+    expect(deOtra[0]).toBeGreaterThan(0)
+    expect([deNueva[0] + deOtra[0], deNueva[1] + deOtra[1]]).toEqual([26, 216])
+
+    await mergeOrders(m.venueId, nueva, otra, m.staffId, { porCuenta: true })
+    await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true })
+    expect(await servicioYTotal(m.orderId)).toEqual([50, 360])
+  })
+
+  it('con todo lo que queda en cortesía también se separa otra vez: cada quien se lleva lo que guardaba su producto', async () => {
+    const m = await mesa4({ conCupon: false })
+    await prisma.orderServiceCharge.updateMany({ where: { orderId: m.orderId }, data: { type: 'FIXED_AMOUNT', value: 50, amount: 50 } })
+    await recalcular(m.orderId)
+    await splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)
+    const [servicio] = await servicioYTotal(m.orderId)
+    for (const itemId of [m.tacos, m.refresco]) {
+      await compOrderItem({ venueId: m.venueId, orderId: m.orderId, itemId, reason: 'Tardó la cocina', staffId: m.staffId })
+    }
+    expect(await servicioYTotal(m.orderId)).toEqual([servicio, servicio])
+
+    const nueva = (await splitOrderItems(m.venueId, m.orderId, [m.refresco], m.staffId)).created.id
+    const [queda, sale] = [await servicioYTotal(m.orderId), await servicioYTotal(nueva)]
+    expect(sale[0]).toBeGreaterThan(0)
+    expect(queda[0] + sale[0]).toBe(servicio)
+  })
+})
+
 describe('Quitar el servicio automático de una cuenta separada', () => {
   const cargosDe = (orderId: string) =>
     prisma.orderServiceCharge.findMany({ where: { orderId }, select: { id: true, isAutomatic: true }, take: 5 })
@@ -191,9 +242,9 @@ describe('Quitar el servicio automático de una cuenta separada', () => {
     return [pos, tpv].map(r => r.serviceCharges.map(c => c.isAutomatic))
   }
 
-  it('sin separar, las dos respuestas dicen que es automático; ya separada, que no (la base conserva que lo puso la regla)', async () => {
+  it('separada o no, las dos respuestas dejan quitarlo (la base conserva que lo puso la regla)', async () => {
     const m = await mesa4()
-    expect(await segunLasApps(m, m.orderId)).toEqual([[true], [true]])
+    expect(await segunLasApps(m, m.orderId)).toEqual([[false], [false]])
     const nueva = await separarRefrescoYPozole(m)
     for (const id of [m.orderId, nueva]) {
       expect(await segunLasApps(m, id)).toEqual([[false], [false]])
@@ -310,16 +361,18 @@ describe('«Dividir por puesto» una cuenta que ya se separó', () => {
     expect((await porAsiento(m, nueva)).totales).toEqual([40, 90])
   })
 
-  it.each(['nunca se separó', 'se separó y se deshizo'])('%s: se divide, y el servicio sigue a cada cuenta como siempre', async caso => {
+  it.each(['nunca se separó', 'se separó y se deshizo'])('%s, con su servicio puesto: se rechaza y nada cambia', async caso => {
     const m = await mesaDesdeUno()
     if (caso === 'se separó y se deshizo') {
       const nueva = await separarRefrescoYPozole(m)
       await mergeOrders(m.venueId, m.orderId, nueva, m.staffId, { porCuenta: true, deshacerSeparacion: true })
     }
     await sentar(m.tacos, m.refresco, m.pozole)
-    const { totales, cuentas } = await porAsiento(m, m.orderId)
-    expect(totales).toEqual([132, 40, 90])
-    await cerveza(m.venueId, cuentas[1])
-    expect(await total(cuentas[1])).toBe(209)
+    const antes = await laMesa(m)
+    await expect(splitOrderBySeat(m.venueId, m.orderId, m.staffId)).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Esta cuenta trae un cobro por servicio: para dividirla, separa los productos en otra cuenta.',
+    })
+    expect(await laMesa(m)).toEqual(antes)
   })
 })

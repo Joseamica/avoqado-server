@@ -29,7 +29,13 @@ function permissionOf(router: any, method: string, path: string): { auth: boolea
     if (!routeLayers.some(rl => rl.method === method)) continue
     const handlers = routeLayers.map(rl => rl.handle)
     const permissionLayer = routeLayers.find(rl => typeof (rl.handle as any)?.requiredPermission === 'string')
-    return { auth: handlers.includes(authenticateTokenMiddleware), permission: (permissionLayer?.handle as any)?.requiredPermission }
+    // Permisos 4e-5 (hz:1c2e2347:D7): «Cortesía en la cuenta» pide su permiso por `conAutorizacionAtada` (un solo permiso, o el PIN atado).
+    const atada: string[] | undefined = (routeLayers.find(rl => Array.isArray((rl.handle as any)?.requiredPermissions))?.handle as any)
+      ?.requiredPermissions
+    return {
+      auth: handlers.includes(authenticateTokenMiddleware),
+      permission: (permissionLayer?.handle as any)?.requiredPermission ?? (atada?.length === 1 ? atada[0] : undefined),
+    }
   }
   return undefined
 }

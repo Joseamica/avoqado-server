@@ -1253,6 +1253,8 @@ describe('reservation availability controller boundaries', () => {
         cobroAceptado: expect.objectContaining({ v: 1 }),
         windowSemantics: 'base',
         appointmentHoldId: 'hold-validated',
+        // hz:a71fa74a:D7: el número que mandó la página sólo identifica el envío repetido; el apartado que vale es el validado.
+        numeroDeApartado: 'hold-untrusted',
       },
     )
     expect(occupancySpy).not.toHaveBeenCalled()

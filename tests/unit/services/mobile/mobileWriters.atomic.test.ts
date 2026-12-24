@@ -72,6 +72,8 @@ const ORDER = {
   paidAmount: 7,
   tableId: 't1',
   covers: 2,
+  createdAt: new Date(1),
+  cobrosPorServicioQuitados: [],
   servedById: 'staff',
   type: 'DINE_IN',
   shiftId: 'shift',
@@ -299,6 +301,8 @@ beforeEach(() => {
   )
   tx.orderDiscount.create.mockResolvedValue({ id: 'od-new', name: 'Diez', amount: 15 })
   tx.orderServiceCharge.findMany.mockResolvedValue([])
+  tx.serviceCharge = model()
+  tx.serviceCharge.findMany.mockResolvedValue([])
   tx.orderPromotion.findUnique.mockResolvedValue(null)
   tx.orderPromotion.findFirst.mockResolvedValue({ id: 'op', order: { paymentStatus: 'PENDING', discountAmount: 20, paidAmount: 7 } })
   tx.orderPromotion.create.mockResolvedValue({ id: 'op-new' })

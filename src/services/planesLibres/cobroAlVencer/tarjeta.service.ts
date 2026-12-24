@@ -210,27 +210,39 @@ export async function prepararTarjeta(
 }
 
 /**
- * La tarjeta de un SetupIntent que sigue ligada al cliente. `payment_method.attached` desliga la NUEVA si el cliente ya tiene otra con
- * la misma huella: entonces la que queda es esa otra (la primera de la lista, como el webhook), haya corrido el webhook o no.
+ * Con cuáles se cobraría la tarjeta de un SetupIntent, en orden: cobra la primera y, si la dueña la elimina, la siguiente. Primero otra
+ * ligada al cliente con su misma huella (como el webhook: `payment_method.attached` desliga la NUEVA si la repite, haya corrido o no) y al
+ * final ella misma, si sigue ligada.
  */
-export async function tarjetaQueSigueLigada(customer: string, pmId: string): Promise<Stripe.PaymentMethod | null> {
-  const pm = await stripe.paymentMethods.retrieve(pmId, {}, STRIPE_DENTRO_DEL_CANDADO)
+export async function tarjetasQueSiguenLigadas(
+  customer: string,
+  pmId: string,
+  opciones: Stripe.RequestOptions = STRIPE_DENTRO_DEL_CANDADO,
+): Promise<Stripe.PaymentMethod[]> {
+  const pm = await stripe.paymentMethods.retrieve(pmId, {}, opciones)
   const huella = pm.card?.fingerprint
-  const ligadas = (await stripe.paymentMethods.list({ customer, type: 'card', limit: 100 }, STRIPE_DENTRO_DEL_CANDADO)).data
-  return (
-    (huella ? ligadas.find(p => p.id !== pmId && p.card?.fingerprint === huella) : undefined) ?? ligadas.find(p => p.id === pmId) ?? null
-  )
+  const ligadas = (await stripe.paymentMethods.list({ customer, type: 'card', limit: 100 }, opciones)).data
+  return [...(huella ? ligadas.filter(p => p.id !== pmId && p.card?.fingerprint === huella) : []), ...ligadas.filter(p => p.id === pmId)]
 }
 
-/** ¿Una suscripción viva cobra con esta tarjeta (la suya, o la del cliente si no trae una)? Sin poder verlas todas, sí. */
+/** Con cuál se cobra: la guardada o la otra con su misma huella; `null` si ninguna sigue ligada al cliente. */
+export async function tarjetaQueSigueLigada(customer: string, pmId: string): Promise<Stripe.PaymentMethod | null> {
+  return (await tarjetasQueSiguenLigadas(customer, pmId))[0] ?? null
+}
+
+/**
+ * ¿Una suscripción viva cobra con esta tarjeta (la suya, o la del cliente si no trae una)? Sin poder verlas todas, sí.
+ * hz:126035cb:D16: la suya, ya borrada, no decide: Stripe la conserva con `customer: null` y cobra con la del cliente (`tarjetaQueCobraria`).
+ */
 async function laUsaUnaSuscripcion(customer: string, pmId: string): Promise<boolean> {
   const [subs, cliente] = await Promise.all([
-    stripe.subscriptions.list({ customer, limit: 100 }, STRIPE_DENTRO_DEL_CANDADO),
+    stripe.subscriptions.list({ customer, limit: 100, expand: ['data.default_payment_method'] }, STRIPE_DENTRO_DEL_CANDADO),
     stripe.customers.retrieve(customer, {}, STRIPE_DENTRO_DEL_CANDADO),
   ])
   if (subs.has_more) return true
   const delCliente = cliente.deleted ? null : idOf((cliente as Stripe.Customer).invoice_settings?.default_payment_method)
-  return subs.data.some(s => clasificarEstado(s.status) !== 'TERMINAL' && (idOf(s.default_payment_method) ?? delCliente) === pmId)
+  const laSuya = (pm: Stripe.Subscription['default_payment_method']) => (typeof pm === 'object' && pm?.customer === null ? null : idOf(pm))
+  return subs.data.some(s => clasificarEstado(s.status) !== 'TERMINAL' && (laSuya(s.default_payment_method) ?? delCliente) === pmId)
 }
 
 /**
@@ -558,6 +570,20 @@ export async function quitarTarjeta(
   }
   // Sin nada que quitar (Codex b2-s1 r2 #3: `quitada` dice si de verdad se dejó de cobrar algo; el MCP sólo audita la baja si sí).
   return { mensaje: 'Listo. No tienes una tarjeta guardada', quitada: false }
+}
+
+/**
+ * hz:126035cb:D16: la dueña borró una tarjeta en «Métodos de pago». Si con eso ya no queda con qué cobrar la guardada para cuando termine su
+ * prueba o su cortesía, es lo mismo que «Quitar tarjeta»: sin esto «Tu plan» seguía prometiendo cobrarla. Sólo la que se leyó: si el cobro
+ * del día le ganó, 409 y no cierra su compra.
+ */
+export async function quitarSiYaNoHayConQueCobrar(venueId: string, staffId: string, customer: string): Promise<void> {
+  const guardada = await prisma.cobroAlVencer.findFirst({
+    where: { venueId, estado: 'PENDIENTE' },
+    select: { id: true, revision: true, stripePaymentMethodId: true },
+  })
+  if (!guardada || (await tarjetaQueSigueLigada(customer, guardada.stripePaymentMethodId))) return
+  await quitarTarjeta(venueId, staffId, { obligacionId: guardada.id, revision: guardada.revision })
 }
 
 /**

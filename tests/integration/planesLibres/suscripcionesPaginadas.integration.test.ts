@@ -1,5 +1,18 @@
 // «Suscripciones» del SUPERADMIN contra Postgres de verdad (hz:627e2d60:D5): buscar, filtrar, ordenar y paginar en el servidor sin
 // perder ni repetir sucursales al cruzar de las que tienen plan (en memoria: su estado sale de Stripe) a las que no (en la base).
+// hz:126035cb:D11: el ingreso es lo que Stripe cobra: aquí, el importe (en pesos al mes) que trae el id de la suscripción.
+jest.mock('stripe', () =>
+  jest.fn(() => ({
+    subscriptions: {
+      retrieve: async (id: string) => ({
+        status: 'active',
+        items: {
+          data: [{ price: { unit_amount: Number(id.split('_').pop()) * 100, recurring: { interval: 'month', interval_count: 1 } } }],
+        },
+      }),
+    },
+  })),
+)
 import prisma from '@/utils/prismaClient'
 import { getSubscriptionOverview, getSubscriptionsForSuperadmin } from '@/services/superadmin/subscription.service'
 import { listSubscriptionsSchema } from '@/routes/superadmin/subscription.schemas'
@@ -12,7 +25,7 @@ const PREFIJO_RARO = `raro${Date.now()}`
 const RAROS = ['100% A_B', 'Wow! C\\D', '1000 AxB']
 const nombre = (n: string) => `${stamp} ${n}`
 
-async function sucursal(n: string, plan?: { precio: number; fin?: Date; suspendida?: boolean }, conMarca = false) {
+async function sucursal(n: string, plan?: { precio: number; fin?: Date; suspendida?: boolean; regalado?: boolean }, conMarca = false) {
   const v = await prisma.venue.create({
     data: { name: nombre(n), slug: `${stamp}-${n.toLowerCase()}`, organizationId: ids.org, conContratosNuevos: conMarca },
   })
@@ -25,6 +38,7 @@ async function sucursal(n: string, plan?: { precio: number; fin?: Date; suspendi
         featureId: f.id,
         active: true,
         monthlyPrice: plan.precio,
+        stripeSubscriptionId: plan.regalado ? null : `sub_${stamp}_${plan.precio}`,
         endDate: plan.fin ?? null,
         suspendedAt: plan.suspendida ? new Date() : null,
       },
@@ -41,7 +55,8 @@ beforeAll(async () => {
   ids.org = (await prisma.organization.create({ data: { name: stamp, email: `${stamp}@test.mx`, phone: '5500000000' } })).id
   await sucursal('PlanBarato', { precio: 100 })
   await sucursal('PlanCaro', { precio: 900 })
-  await sucursal('Prueba', { precio: 500, fin: new Date(Date.now() + 3 * DIA) })
+  await sucursal('Prueba', { precio: 500, fin: new Date(Date.now() + 3 * DIA), regalado: true })
+  await sucursal('Regalada', { precio: 999, regalado: true })
   await sucursal('Suspendida', { precio: 700, suspendida: true })
   await sucursal('ConMarcaSinPlan', undefined, true)
   for (const [i, n] of RAROS.entries()) {
@@ -68,10 +83,11 @@ describe('Suscripciones: buscar, filtrar, ordenar y paginar', () => {
     const vistas: string[] = []
     for (let page = 1; page <= 5; page++) {
       const r = await getSubscriptionsForSuperadmin({ q: stamp, page, pageSize: 3 })
-      expect(r.total).toBe(10)
+      expect(r.total).toBe(11)
       vistas.push(...r.items.map(corto))
     }
-    expect(vistas).toEqual(['PlanCaro', 'Prueba', 'PlanBarato', 'ConMarcaSinPlan', 'Suspendida', 'SinA', 'SinB', 'SinC', 'SinD', 'SinE'])
+    const enCero = ['ConMarcaSinPlan', 'Prueba', 'Regalada', 'Suspendida']
+    expect(vistas).toEqual(['PlanCaro', 'PlanBarato', ...enCero, 'SinA', 'SinB', 'SinC', 'SinD', 'SinE'])
   })
 
   it('la búsqueda llega a cualquier sucursal, tenga plan o no, y dice cuántas hay', async () => {
@@ -104,8 +120,8 @@ describe('Suscripciones: buscar, filtrar, ordenar y paginar', () => {
 
   it('ordena por la columna pedida; quien no tiene fecha va al final en los dos sentidos', async () => {
     const por = async (sort: 'mrr' | 'renewal', dir: 'asc' | 'desc') =>
-      (await getSubscriptionsForSuperadmin({ q: stamp, sort, dir, page: 1, pageSize: 5 })).items.map(corto)
-    expect((await por('mrr', 'asc')).slice(-3)).toEqual(['PlanBarato', 'Prueba', 'PlanCaro'])
+      (await getSubscriptionsForSuperadmin({ q: stamp, sort, dir, page: 1, pageSize: 6 })).items.map(corto)
+    expect((await por('mrr', 'asc')).slice(-3)).toEqual(['Suspendida', 'PlanBarato', 'PlanCaro'])
     expect((await por('renewal', 'asc'))[0]).toBe('Prueba')
     expect((await por('renewal', 'desc'))[0]).toBe('Prueba')
   })
@@ -121,7 +137,7 @@ describe('Suscripciones: buscar, filtrar, ordenar y paginar', () => {
     }) as never)
     try {
       const r = await getSubscriptionsForSuperadmin({ q: stamp, page: 1, pageSize: 50 })
-      expect(r.total).toBe(11)
+      expect(r.total).toBe(12)
       expect(r.items.find(i => corto(i) === 'Estrena')).toMatchObject({ state: 'none' })
     } finally {
       espia.mockRestore()

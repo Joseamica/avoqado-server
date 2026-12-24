@@ -24,10 +24,16 @@ export function baseDelCargo(
 
 /**
  * ¿El cargo se quita solo cuando bajan los comensales? El automático de una cuenta que ya se separó, no (repartir 6 en 3 y 3 se lo quitaría a
- * las dos): lo quita una persona. Es lo que las apps leen como `isAutomatic` (con `true` esconden «Quitar»); en la base sigue en `true`.
+ * las dos): lo quita una persona.
  */
 export const seRetiraSolo = (cargo: { isAutomatic: boolean; aplicacionId: string | null }): boolean =>
   cargo.isAutomatic && !cargo.aplicacionId
+
+/**
+ * Lo que las lecturas mandan en `isAutomatic`, siempre: con `true`, las tablets y terminales ya instaladas esconden «Quitar», y cualquier
+ * cargo se puede quitar (hz:bbceb700:D9). En la base la columna sigue diciendo si se puso solo.
+ */
+export const SE_LEE_COMO_AUTOMATICO = false
 
 /** Lo que un cargo separado guarda de cada renglón: sus centavos y lo que el renglón valía entonces. `base: null` = no depende de eso. */
 export type CentavosDelCargo = Record<string, { cents: number; base: number | null }>
@@ -36,11 +42,15 @@ export type CentavosDelCargo = Record<string, { cents: number; base: number | nu
 export const sigueSiendoLoSuyo = (cargo: { type: unknown }, suyo: { base: number | null }, hoy: number): boolean =>
   cargo.type !== 'PERCENTAGE' || suyo.base === null || suyo.base === hoy
 
-/** El importe de un cargo partido: lo guardado que sigue valiendo más, si es un %, el % de los demás, con un solo redondeo. */
+/**
+ * El importe de un cargo partido. Un % : lo guardado que sigue valiendo más el % de los demás, con un solo redondeo. Un monto fijo: todo lo
+ * guardado, cobre o no su renglón; es de toda la cuenta, así que no baja si cancelan o regalan un producto, igual que sin separar.
+ */
 export function centavosDelCargoPartido(
   cargo: { type: unknown; value: unknown; renglones: Record<string, unknown> },
   base: Record<string, number>,
 ): number {
+  if (cargo.type !== 'PERCENTAGE') return Object.values(cargo.renglones as CentavosDelCargo).reduce((s, x) => s + x.cents, 0)
   let guardado = 0
   let agregado = 0
   for (const [id, hoy] of Object.entries(base)) {
@@ -48,16 +58,16 @@ export function centavosDelCargoPartido(
     if (suyo === undefined || !sigueSiendoLoSuyo(cargo, suyo, hoy)) agregado += hoy
     else guardado += suyo.cents
   }
-  return guardado + (cargo.type === 'PERCENTAGE' ? porcentajeEnCentavos(agregado, cargo.value) : 0)
+  return guardado + porcentajeEnCentavos(agregado, cargo.value)
 }
 
 /**
  * El importe de un cargo por servicio que ya guarda sus centavos por renglón (`centavosDelCargoPartido`). Si cambió, se escribe en la fila,
  * para que quien lee `amount` (el IVA del cargo en la factura, las comisiones) vea lo mismo que el total. Un cargo sin renglones (los de
  * siempre) no se toca: se devuelve su importe. `renglones` no se reescribe aquí: si le quitan el descuento que había cambiado un renglón,
- * sus centavos guardados vuelven a valer, exactos. Los de un renglón nunca pasan a otro; los de uno en cortesía se quedan guardados y
- * vuelven si le quitan la cortesía; uno anulado o movido ya no está en la cuenta, así que no cobra (y al separar otra vez, sólo viaja lo de
- * los renglones de cada cuenta). `base`: `baseDelCargo` de TODA la cuenta. Corre en la transacción y bajo el candado de la cuenta de quien
+ * sus centavos guardados vuelven a valer, exactos. En un %, los de un renglón nunca pasan a otro; los de uno en cortesía se quedan guardados
+ * y vuelven si le quitan la cortesía; uno anulado o movido ya no está en la cuenta, así que no cobra (y al separar otra vez, sólo viaja lo
+ * de los renglones de cada cuenta). `base`: `baseDelCargo` de TODA la cuenta. Corre en la transacción y bajo el candado de la cuenta de quien
  * llama.
  */
 export async function guardarCargoPorRenglonesEnTx(
@@ -71,4 +81,27 @@ export async function guardarCargoPorRenglonesEnTx(
   const nuevo = new Prisma.Decimal(centavosDelCargoPartido({ ...cargo, renglones: renglones as Record<string, unknown> }, base)).div(100)
   if (!nuevo.equals(actual)) await tx.orderServiceCharge.update({ where: { id: cargo.id }, data: { amount: nuevo } })
   return nuevo
+}
+
+/** Cuántos cobros por servicio caben en el catálogo de una sucursal (lo hace cumplir `serviceCharge.dashboard.service.ts`). */
+export const TOPE_POR_SUCURSAL = 50
+
+/** Cuándo se abrió la cuenta de verdad: la hora del aparato si nació sin red (`createdAt` es la de llegada). Decide qué reglas le tocan. */
+export const horaDeApertura = (o: { createdAt: Date; clientCreatedAt?: Date | null }): Date => o.clientCreatedAt ?? o.createdAt
+
+/**
+ * Lo que hereda una cuenta que sale de otra (separar, por puesto, ronda tardía) en `cobrosPorServicioQuitados`: lo que ya le quitaron a la
+ * de origen y las reglas que a ésa no le tocan por ser posteriores (la nueva nace ahora y, si no, parecería abierta después de ellas).
+ */
+export async function cobrosQueNoVuelvenEnTx(
+  tx: Prisma.TransactionClient,
+  venueId: string,
+  origen: { createdAt: Date; clientCreatedAt: Date | null; cobrosPorServicioQuitados: string[] },
+): Promise<string[]> {
+  const posteriores = await tx.serviceCharge.findMany({
+    where: { venueId, autoApplyMinCovers: { not: null }, updatedAt: { gt: horaDeApertura(origen) } },
+    select: { id: true },
+    take: TOPE_POR_SUCURSAL,
+  })
+  return [...new Set([...origen.cobrosPorServicioQuitados, ...posteriores.map(r => r.id)])]
 }

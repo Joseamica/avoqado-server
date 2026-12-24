@@ -1055,7 +1055,9 @@
     },
     "src/services/mobile/creditPack.mobile.service.ts#sellPackInPerson": {
       "etiqueta": "sellPackInPerson",
-      "cantidad": 1
+      "cantidad": 1,
+      "serializable": true,
+      "nota": "hz:nube0000:na7ffe52: repite también el choque de serialización, que llega mientras la entrega gemela termina de guardar. El cuerpo sólo toca la base y su bitácora va en la misma transacción; agotados los intentos sale el error de la base."
     },
     "src/services/mobile/http-operation.mobile.service.ts#executeHttpOperation": {
       "etiqueta": "executeHttpOperation",
@@ -1139,6 +1141,10 @@
     },
     "src/services/mobile/order.mobile.service.ts#splitOrderItems": {
       "etiqueta": "splitOrderItems",
+      "cantidad": 1
+    },
+    "src/services/mobile/service-charge.mobile.service.ts#applyServiceCharge": {
+      "etiqueta": "applyServiceCharge",
       "cantidad": 1
     },
     "src/services/mobile/sync.mobile.service.ts#cerrarReservaDeSeparar": {

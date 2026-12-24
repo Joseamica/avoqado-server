@@ -2,6 +2,7 @@
 import { Prisma, PaymentMethod, VenueType } from '@prisma/client'
 import { AvoqadoSaleInput, AvoqadoSaleItemInput } from './cfdiPayloadBuilder'
 import type { IvaTratamiento } from './ivaTratamiento'
+import { descuentoParaElPac } from './reglaDelPac'
 import type { CreditPackSnapshot } from '../shared/creditPacksOnPaidOrder'
 
 const centsOf = (d: Prisma.Decimal): number => Math.round(Number(d) * 100)
@@ -96,7 +97,7 @@ export function assembleSaleInput(order: LoadedOrderForCfdi, opts: AssembleOptio
       quantity: it.quantity,
       unitPriceCents: centsOf(it.unitPrice),
       ...(conFraccion ? { unitPriceDecimal: precio.toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP).toFixed(6) } : {}),
-      discountCents: centsOf(it.discountAmount),
+      ...descuentoParaElPac(new Prisma.Decimal(String(it.discountAmount)).mul(100).toNumber()),
       taxRate,
       taxExempt: taxRate === 0,
       // IVA-included prices (gross) → the PAC extracts the IVA so the stamped total == what was paid.

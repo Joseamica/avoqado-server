@@ -101,7 +101,9 @@ async function recalcular(c: Omit<Cuenta, 'descuento' | 'iva'>): Promise<Cuenta>
   // Sin separar, el servicio sale de la cabecera (`baseDeCargos`); separado, de sus renglones.
   const cents = renglones
     ? centavosDelCargoPartido({ ...c.cargo, renglones }, base)
-    : porcentajeEnCentavos(Math.max(0, vale(c) - aCentavos(descuento)), c.cargo.value)
+    : c.cargo.type === 'PERCENTAGE'
+      ? porcentajeEnCentavos(Math.max(0, vale(c) - aCentavos(descuento)), c.cargo.value)
+      : aCentavos(c.cargo.amount) // un fijo es de toda la cuenta: no cambia si cancelan o regalan un producto
   return {
     ...c,
     filas: db.filas(),
@@ -318,13 +320,16 @@ async function unaCuenta(semilla: number, n: number) {
   if (r() < 0.7) pct('z', uno([5, 10, 12.5, 15, 50, 99]), 1)
   if (r() < 0.3) pct('y', uno([5, 10, 20]), 2)
   if (r() < 0.4) filas.push(nuevaFila('x', 'FIXED_AMOUNT', 0, Math.floor(sinCombos / uno([5, 10, 20])) / 100, entero(0, 1) ? 3 : 0, fijo()))
+  const valor = uno([5, 10, 12, 15])
+  // Una de cada cinco, con el servicio en pesos (R2, hz:14c40593:D4). Sin gastar azar: las demás cuentas son las de siempre.
+  const enPesos = n % 5 === 0
   const cargo = {
     id: 's',
     aplicacionId: null,
     serviceChargeId: 'regla',
-    type: 'PERCENTAGE',
-    value: uno([5, 10, 12, 15]),
-    amount: 0,
+    type: enPesos ? 'FIXED_AMOUNT' : 'PERCENTAGE',
+    value: valor,
+    amount: enPesos ? valor : 0,
     renglones: null,
   }
   const original = await recalcular({ renglones, filas, cargo, ivaAparte })
@@ -620,7 +625,8 @@ async function unaCuenta(semilla: number, n: number) {
   let b = await recalcular({
     ...a,
     filas: a.filas.map(f => (f.aplicacionId ? comoEntera(f, aCentavos(f.amount), ivaAparte) : f)),
-    cargo: { ...a.cargo, renglones: null, aplicacionId: null },
+    // Un servicio en pesos vuelve completo, cancelen lo que cancelen en medio.
+    cargo: { ...a.cargo, renglones: null, aplicacionId: null, ...(enPesos ? { amount: original.cargo.amount } : {}) },
   })
   comparar(
     `5 · juntar ${hechos.length === 0 ? 'sin cambios' : 'con cambios'}${dirigidaEnDestino ? ' y un descuento a un producto' : ''}`,

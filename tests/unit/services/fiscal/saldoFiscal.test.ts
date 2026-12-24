@@ -369,6 +369,33 @@ describe('C2 · repartoDeLaDevolucion — una sola política: por artículos só
       porRenglon: [{ orderItemId: 'cafe', totalCents: 20000, porTratamiento: { IVA_0: 20000 } }],
     })
   })
+  describe('🔴 hz:28d26371:D3 · el producto regresó con su parte del servicio: se acredita al 16 %, como se facturó', () => {
+    const conServicio = (cents: number, servicio: unknown, total = cents + (servicio as number)) =>
+      repartoDeLaDevolucion(
+        d({ salesRefundCents: total, refundedItems: [{ orderItemId: 'cafe', amountCents: cents, serviceChargeCents: servicio }] }),
+        ctx(),
+      )
+    it('café al 0 % de $200 con $20 de servicio ⇒ $200 al 0 % y $20 al 16 %, y el servicio es su propio renglón', () => {
+      expect(conServicio(20000, 2000)).toEqual({
+        modalidad: 'POR_ARTICULOS',
+        brutoPorTratamiento: { IVA_0: 20000, IVA_16: 2000 },
+        porRenglon: [
+          { orderItemId: 'cafe', totalCents: 20000, porTratamiento: { IVA_0: 20000 } },
+          { orderItemId: '<servicio>', totalCents: 2000, porTratamiento: { IVA_16: 2000 } },
+        ],
+      })
+    })
+    it('lo del producto se topa contra lo facturado del producto, sin contar el servicio', () => {
+      expect(conServicio(20500, 2000)).toMatchObject({ reason: 'ARTICULO_EXCEDE_LO_FACTURADO' })
+    })
+    it.each([
+      ['no suma lo devuelto', 2000, 20000],
+      ['ilegible', NaN, 20000],
+      ['negativo', -100, 19900],
+    ])('un servicio que %s ⇒ ARTICULOS_NO_CUADRAN', (_c, servicio, total) => {
+      expect(conServicio(20000, servicio, total)).toMatchObject({ reason: 'ARTICULOS_NO_CUADRAN' })
+    })
+  })
   it('🔴 un artículo facturado en dos tasas (su extra al 0 %) se reparte en proporción a lo facturado de cada una', () => {
     const conExtra = new Map([['a', { totalCents: 10000, porTratamiento: { IVA_16: 7500, IVA_0: 2500 } }]])
     expect(

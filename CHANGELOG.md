@@ -9,6 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Added
 
+- Cobro remoto con el motor propio de la TPV (hz:4583764e:D4, apagado en todas las terminales): si la terminal se queda muda, el aviso de Blumon
+  decide por el folio que la terminal ligó. Aprobado: la tablet ya no lee «no se cobró» y a los 90 s el cobro se registra solo en su cuenta.
+  Rechazado: la solicitud se cierra con el motivo del banco. Si Blumon lo reversa después de registrarlo, se devuelve solo y se avisa al dueño.
+  Índice nuevo `ProviderEventLog_folio_del_motor_idx`. Con el SDK de Blumon y con la Nexgo nada cambia.
+- Devolución con tarjeta del motor propio sin registrar (hz:4583764e:D4): si Blumon avisa que la tarjeta recibió el dinero, o la terminal no
+  supo, y a los 30 min no hay reembolso con ese folio, abre UN caso en «Casos de dinero» y se cierra solo si llega. El reporte de la terminal
+  (`.../attempts/:folio/reverso/resultado`) acepta `operacion: 'CANCELACION'` y `folioOriginal`, opcionales.
+- Prender o apagar el motor propio de una terminal (hz:4583764e:D4) la reinicia sola: en la misma transacción se encola un `RESTART` con
+  `payload.motivo = 'MOTOR_DE_COBRO'` y la respuesta dice `reinicia`. Prender pide además una sola cuenta de Blumon y una app que ya diga quién usa
+  su lector (`systemInfo.lectorDeTarjetas` del latido); apagar se guarda siempre. Cuando eso cambia, la ficha del SUPERADMIN se refresca sola. El MCP
+  (`set_terminal_in_house_sdk`) lo dice igual.
 - Ventas por categoría de un corte de caja (hz:310453f8:D3): `GET /mobile/.../cash-drawer/category-breakdown?sesionId=` suma los cobros de esa
   caja por categoría; su total es el de «Ventas netas» del corte. Con la caja abierta y conteo a ciegas contesta `{ oculto: true }`, sin importes.
   Permiso `payments:read`. El cierre, la foto del corte y `tender-breakdown` no cambian.
@@ -24,8 +35,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Facturas de Avoqado (SUPERADMIN): `GET /superadmin/billing/invoices/:id/zip` baja el PDF y el XML en un solo .zip (`<serie><folio>.zip`); `GET /superadmin/billing/sat-catalog?type=product|unit&q=` busca en el catálogo del SAT con la llave de organización del emisor de Avoqado (sin llave guardada, la de pruebas; un fallo de Facturapi sale como 502); `GET /superadmin/billing/invoices` acepta `billingTaxProfileId` opcional (las facturas de un receptor suelto). Todo con `platform-billing:view`.
 - «ZIP del mes» (SUPERADMIN): `GET /superadmin/billing/invoices/month-zip?month=AAAA-MM` baja las facturas timbradas ese mes en hora de México (ingresos y complementos de pago) con su PDF y su XML, en `vigentes/` y `canceladas/`. Hasta 200 por descarga (más: 422 con el motivo). Una que Facturapi no entregue va listada en `NO-SE-PUDIERON-BAJAR.txt` y se cuenta en el encabezado `X-Cfdi-Faltantes` (expuesto en CORS); si no llega ninguna, 502.
 
+- Reportes de la terminal (hz:3f3a16d1:D6): `GET /tpv/venues/:venueId/shifts-summary` acepta `soloCompletadasAlCorte=true`, opcional: «Órdenes»
+  (`summary.ordersCount`) deja fuera las que se terminaron de cobrar después de `endTime`, para comparar hoy con ayer hasta la misma hora. Sin él,
+  o sin `endTime`, contesta lo de siempre.
+
 ### Fixed
 
+- Historial de la terminal (hz:3f3a16d1:D6): en `GET /tpv/venues/:venueId/reports/historical`, el periodo en curso (en la zona del negocio) va con
+  `salesChange` y `ordersChange` en `null`: comparaba medio día contra un día completo. Los periodos cerrados no cambian.
 - Reportes de la terminal (hz:3f3a16d1:D3): en `GET /tpv/venues/:venueId/shifts-summary`, `staffSales[].totalOrders` contaba cobros; ahora
   cuenta órdenes con la regla de `contarOrdenesCobradas` (una cuenta dividida en 3 pagos es una; un reembolso o una venta de tarjeta de regalo
   no suma). Mismo campo y mismo tipo: las terminales viejas ven el número correcto sin actualizarse.
@@ -34,6 +51,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   también las cortesías del POS, la revisión de una cortesía pendiente, el cargo automático por comensales (al cambiarlos, tras una
   ronda o al abrir la mesa) y la cuenta destino al fusionar. Una respuesta repetida no avisa otra vez. La
   lista de Mesas de la TPV se corrige sola aunque el mesero haya regresado antes de que el descuento terminara de guardarse.
+- Terminal: el «Resumen» (`GET /tpv/venues/:id/shifts-summary`) y su «Desglose por forma de pago» (`tender-breakdown` sin `sesionId`, desde
+  una terminal) fechan lo cobrado sin internet por la hora en que se cobró, igual que el «Historial», y no por la hora en que llegó. Y «Órdenes»
+  cuenta las de la sucursal en el periodo, aunque su turno sea de otro día. Mismas llaves y tipos. El corte y los turnos siguen por la llegada
+  (hz:3f3a16d1:D7).
 - Logs del sistema (SUPERADMIN, `GET /superadmin/system-logs`): sin fecha, busca en Render sólo las últimas 24 h. Con el filtro «Error» y sin ventana, Render hojeaba todo el historial (3.6–27 s, y el 3-nov 8 fallos seguidos a los 20 s); con 24 h, 0.3–1.4 s medido el 8-nov. La respuesta suma `windowStart` y `olderEndTime` (opcionales) para «Ver anteriores», hasta los ~7 días que guarda Render. Si Render se cuelga, se rinde a los 7 s y reintenta una vez; si sigue, contesta 504 con un mensaje claro antes de los 20 s del navegador. El `limit` se acota a 1–100 también con basura.
 - Cupones al cobrar (D5): `POST /mobile/.../orders` y `POST /tpv/.../orders/with-items` aceptan `couponCode` opcional; el servidor lo valida, calcula el monto y liga la fila. El uso se cuenta al quedar pagada la venta por cualquier camino (`onOrderPaid`) y en el carrito gratis de la terminal. Validar devuelve textos en español; en la terminal, además, `couponId`, `code`, `scope`, `maxDiscountAmount` y `errorCode` opcionales.
 - AngelPay: las respuestas JSON HTTP omiten la clave de firma del webhook, también en cuentas anidadas, sin modificar sus datos persistidos ni las credenciales SDK solicitadas.

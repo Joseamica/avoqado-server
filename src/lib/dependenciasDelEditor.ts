@@ -143,6 +143,7 @@ export const DEPENDENCIAS_DEL_EDITOR: Readonly<Record<string, readonly string[]>
   'accounting:reconcile': ['accounting:read'],
   'accounting:manage': ['accounting:read'],
   'tender-types:manage': ['tender-types:read'],
+  'service-charges:manage': ['service-charges:read'],
   'cfdi:configure': ['cfdi:view'],
   'cfdi:issue': ['cfdi:view'],
   'marketing:manage': ['marketing:read'],

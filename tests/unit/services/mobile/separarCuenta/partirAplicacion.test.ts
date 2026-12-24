@@ -387,6 +387,23 @@ describe('partirCargo — el servicio automático de la Mesa 4', () => {
     expect(queda.value).toBe(10)
   })
 
+  it('un servicio en pesos: lo del Refresco cancelado o en cortesía lo ponen los demás según su base, y las dos partes suman lo de antes', () => {
+    const yaPartido = servicio({
+      type: 'FIXED_AMOUNT',
+      amount: 26,
+      aplicacionId: 'apl9',
+      renglones: { refresco: { cents: 800, base: null }, pozole: { cents: 1800, base: null } },
+    })
+    // Hoy cobran el Pozole ($90) y un Agua de $30 que llegó después: los $8 van $6 y $2.
+    const hoy = { pozole: 9000, agua: 3000 }
+    const { queda, sale: nueva } = partirCargo(yaPartido, hoy, new Set(['agua']), new Set(Object.keys(hoy)))
+    expect(queda).toMatchObject({ amount: 24, renglones: { pozole: { cents: 2400, base: null } } })
+    expect(nueva).toMatchObject({ amount: 2, renglones: { agua: { cents: 200, base: null } } })
+    // Con todo en cortesía no hay a quién pasárselo: se queda donde estaba.
+    const nadie = partirCargo(yaPartido, {}, new Set(['pozole']), new Set())
+    expect([nadie.queda.amount, nadie.sale.amount]).toEqual([8, 18])
+  })
+
   it('un cargo cuyos renglones no suman su importe, o no se leen, no se parte: lanza', () => {
     expect(() => partirCargo(servicio({ amount: 12, renglones: { tacos: { cents: 1080, base: 10800 } } }), base, sale)).toThrow(/centavo/)
     const ilegibles = [{ tacos: 1080 }, { tacos: { cents: 10.5, base: 10800 } }, { tacos: { cents: 1080 } }, { tacos: null }, ['tacos']]

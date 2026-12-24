@@ -27,12 +27,18 @@ jest.mock('@/utils/prismaClient', () => ({
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
-    order: { findFirst: jest.fn(), findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))) },
+    order: {
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      findMany: jest.fn(async (a: any) => a.where.id.in.map((id: string) => ({ id }))),
+    },
     table: { findFirst: jest.fn() },
     payment: { findUnique: jest.fn() },
     orderItem: { findMany: jest.fn() },
     separacionDeCuenta: { findUnique: jest.fn(async () => null) }, // ningún id de aquí es la llave de una separación
     kdsOrder: { findFirst: jest.fn() },
+    permissionOverride: { findFirst: jest.fn() },
+    staffVenue: { findFirst: jest.fn() },
   },
 }))
 jest.mock('@/services/tpv/table.tpv.service', () => ({
@@ -147,6 +153,89 @@ describe('OPEN_TABLE — sin la hora (petición a mano)', () => {
   })
 })
 
+describe('OPEN_TABLE — el PIN del gerente se gasta en la transacción que abre la cuenta (hz:1c2e2347:D7)', () => {
+  const LOCAL = '7F0F9C1E-52A5-4D0A-9A51-0D6A3F1B2C3D'
+  const LLAVE = `mesa:abrir:${LOCAL.toLowerCase()}`
+  const TOKEN = 'b1c7a1de-0f43-4c1e-8f55-1f6f2a7e9d10'
+  const pasos: string[] = []
+  const tx = (gastados = 1) => ({
+    order: { update: jest.fn(async () => pasos.push('hora')) },
+    posSyncIntent: { updateMany: jest.fn(async () => (pasos.push('huella'), { count: 1 })) },
+    permissionOverride: { updateMany: jest.fn(async () => (pasos.push('pin'), { count: gastados })) },
+    activityLog: { create: jest.fn(async () => pasos.push('bitacora')) },
+  })
+  const admitida = { orderId: 'cuenta-juan', isNewOrder: true }
+  const gancho = () => llamada()[5]
+  beforeEach(() => {
+    pasos.length = 0
+    ;(prisma.permissionOverride.findFirst as jest.Mock).mockResolvedValue({
+      operationKey: LLAVE,
+      permission: 'tables:update',
+      requestedById: 'sv-juan',
+      authorizedById: 'sv-gerente',
+      expiresAt: new Date(0),
+      consumedAt: null,
+      consumedRoute: null,
+    })
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({ id: 'sv-juan' })
+  })
+
+  it.each([
+    ['con la hora', Date.now() - 1_000, ['hora', 'huella', 'pin', 'bitacora']],
+    ['sin la hora', undefined, ['huella', 'pin', 'bitacora']],
+  ])('%s: primero la huella, después el gasto y su bitácora, con la transacción de la mesa', async (_caso, hora, esperado) => {
+    await abrir('i-pin', { localOrderId: LOCAL, autorizacion: TOKEN }, hora)
+    const t = tx()
+    await gancho()(t, admitida)
+    expect(pasos).toEqual(esperado)
+    expect(t.permissionOverride.updateMany).toHaveBeenCalledWith({
+      where: { token: TOKEN, venueId: VENUE, operationKey: LLAVE, consumedAt: null },
+      data: { consumedAt: expect.any(Date), consumedRoute: LLAVE },
+    })
+    expect(t.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'PERMISSION_OVERRIDE_USED',
+        entity: 'Order',
+        entityId: 'cuenta-juan',
+        staffId: STAFF,
+        venueId: VENUE,
+        data: {
+          permission: 'tables:update',
+          operationKey: LLAVE,
+          authorizedByStaffVenueId: 'sv-gerente',
+          localOrderId: LOCAL,
+          intentId: 'i-pin',
+        },
+      }),
+    })
+  })
+
+  it('también cuando la mesa ya tenía cuenta y se adopta', async () => {
+    await abrir('i-pin-adopta', { localOrderId: LOCAL, autorizacion: TOKEN })
+    const t = tx()
+    await gancho()(t, { ...admitida, isNewOrder: false })
+    expect(pasos).toEqual(['huella', 'pin', 'bitacora'])
+  })
+
+  it('si otro intento ya lo gastó, lanza el PERMISSION_DENIED de hoy y no escribe la bitácora', async () => {
+    await abrir('i-pin-tarde', { localOrderId: LOCAL, autorizacion: TOKEN })
+    await expect(gancho()(tx(0), admitida)).rejects.toMatchObject({
+      errorCode: 'PERMISSION_DENIED',
+      message: 'No tienes permiso para reproducir OPEN_TABLE.',
+    })
+    expect(pasos).toEqual(['huella', 'pin'])
+  })
+
+  it.each([
+    ['sin la hora', undefined, ['huella']],
+    ['con la hora, que es lo que manda el POS', Date.now() - 1_000, ['hora', 'huella']],
+  ])('sin PIN, el gancho de hoy: sin gasto ni bitácora (%s)', async (_caso, hora, esperado) => {
+    await abrir('i-sin-pin', { localOrderId: LOCAL }, hora)
+    await gancho()(tx(), admitida)
+    expect(pasos).toEqual(esperado)
+  })
+})
+
 describe('OPEN_TABLE — el mismo intent dos veces (respuesta perdida)', () => {
   it('la segunda vez devuelve el MISMO ack sin abrir otra cuenta', async () => {
     const [primero] = await abrir('i-repetido', { visitaNueva: true, customerName: 'Juan' }, Date.now() - 1_000)
@@ -173,6 +262,75 @@ describe('OPEN_TABLE en una ficha — sin cargo automático al reproducir', () =
     const acks = await abrir('i-sin-cargo', { visitaNueva: true, customerName: 'Juan', covers: 8 }, Date.now() - 1_000)
     expect(acks[0].status).toBe('ACKED')
     expect(serviceCharges.syncAutomaticServiceCharges).not.toHaveBeenCalled()
+  })
+})
+
+// hz:9a3fa1e1:D4: la terminal abre la barra por la cola también CON red (si se pierde la respuesta, la misma llave no abre otra). Con `edadMs`
+// dice cuánto llevaba guardada al salir: si acaba de abrirse nadie la ha cobrado, y lleva su cargo por grupo como una mesa abierta con red.
+describe('OPEN_TABLE con edadMs — cuenta que acaba de abrirse', () => {
+  const sincroniza = serviceCharges.syncAutomaticServiceCharges as jest.Mock
+  const abrirCon = (id: string, edadMs: unknown, puede: (permiso: string) => boolean = () => true) =>
+    processIntents({
+      ...baseParams([{ id, type: 'OPEN_TABLE', payload: { tableId: 'ficha-1', localOrderId: `L-${id}`, covers: 12 }, edadMs }]),
+      authorizeIntent: (_intent: any, permiso: string) => puede(permiso),
+    })
+  beforeEach(() => {
+    sincroniza.mockReset().mockResolvedValue({ total: 0 })
+    ;(prisma.order.findUnique as jest.Mock).mockResolvedValue({ version: 2 })
+  })
+
+  it('lleva su cargo aunque la abra la hostess, que sólo trae el permiso de mesas, y el ack dice la versión de después', async () => {
+    const [ack] = await abrirCon('c-hostess', 350, permiso => permiso === 'tables:update')
+    expect(sincroniza).toHaveBeenCalledWith(VENUE, 'cuenta-juan')
+    expect(ack).toMatchObject({ status: 'ACKED', result: { orderId: 'cuenta-juan', version: 2 } })
+  })
+
+  it.each([
+    ['que subió tarde', 15_000],
+    ['con el reloj movido', -1],
+    ['de una app que no lo manda', undefined],
+    ['que no es número', '350'],
+  ])('una apertura %s ⇒ sin cargo, como hoy', async (caso, edadMs) => {
+    const [ack] = await abrirCon(`c-${caso}`, edadMs)
+    expect(ack).toMatchObject({ status: 'ACKED', result: { version: 1 } })
+    expect(sincroniza).not.toHaveBeenCalled()
+  })
+
+  it('abierta y cobrada sin red en segundos: el cobro viene en el mismo envío ⇒ sin cargo; el cobro de OTRA cuenta no se lo quita', async () => {
+    const abre = (id: string) => ({
+      id,
+      seq: 1,
+      type: 'OPEN_TABLE',
+      payload: { tableId: 'ficha-1', localOrderId: `L-${id}`, covers: 12 },
+      edadMs: 5_000,
+    })
+    const cobra = (localOrderId: string) => ({
+      id: `p-${localOrderId}`,
+      seq: 2,
+      type: 'PAY_CASH',
+      payload: { localOrderId, amountCents: 24000 },
+    })
+    await processIntents(baseParams([abre('c-cobrada'), cobra('L-c-cobrada')]) as any)
+    expect(sincroniza).not.toHaveBeenCalled()
+    await processIntents(baseParams([abre('c-abierta'), cobra('L-de-otra')]) as any)
+    expect(sincroniza).toHaveBeenCalledTimes(1)
+  })
+
+  it('si la cuenta ya existía (la abrió otro aparato) no se toca', async () => {
+    ;(tableService.assignTable as jest.Mock).mockResolvedValue({
+      order: { id: 'de-otro', orderNumber: 'A-8', version: 5 },
+      isNewOrder: false,
+    })
+    const [ack] = await abrirCon('c-de-otro', 350)
+    expect(ack).toMatchObject({ status: 'ACKED', result: { version: 5 } })
+    expect(sincroniza).not.toHaveBeenCalled()
+  })
+
+  it('sin ninguna regla que aplique, la versión es la de hoy; y si el cargo truena, la cuenta queda abierta', async () => {
+    sincroniza.mockResolvedValueOnce(null)
+    expect((await abrirCon('c-sin-regla', 350))[0]).toMatchObject({ status: 'ACKED', result: { version: 1 } })
+    sincroniza.mockRejectedValueOnce(new Error('base ocupada'))
+    expect((await abrirCon('c-truena', 350))[0]).toMatchObject({ status: 'ACKED', result: { orderId: 'cuenta-juan', version: 1 } })
   })
 })
 

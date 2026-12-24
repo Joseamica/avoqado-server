@@ -53,6 +53,7 @@ import {
   sqlDeSaldosPendientesDeClientes,
   type FiltrosDeClientes,
 } from '@/services/shared/customerSearch'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * 🔴 Forma del aviso cuando el consentimiento NO se pudo capturar/actualizar (Task 5).
@@ -1229,7 +1230,7 @@ export async function settleCustomerBalance(
   // el posting queda pendiente y el sweeper lo reintenta.
   for (const postingId of postingIds) {
     try {
-      await applySalePosting(postingId, null)
+      await applySalePosting(postingId, actorStaffId)
     } catch (err) {
       logger.error('[InventoryPosting] Falló la deducción al liquidar el saldo del cliente', {
         customerId,
@@ -1287,6 +1288,7 @@ export async function settleCustomerBalance(
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'CUSTOMER_BALANCE_SETTLED',
     entity: 'Customer',

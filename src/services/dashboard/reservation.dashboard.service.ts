@@ -56,6 +56,7 @@ import {
 import { enforceBookingWindow } from '@/services/reservation/bookingWindow.service'
 import { utcTs } from '@/utils/sqlDates'
 import {
+  llaveDelApartado,
   lockAndValidateNormalAppointmentHold,
   lockAndValidateRescheduleAppointmentHold,
   lockReservationForReschedule,
@@ -328,6 +329,8 @@ export interface ReservationWriteContext {
   windowSemantics?: 'base'
   /** Tenant/live-preflighted candidate token; all identity and authorization is repeated under row lock. */
   appointmentHoldId?: string
+  /** hz:a71fa74a:D7: el número de apartado que mandó la página, haya quedado o no. La cita lo guarda y el mismo envío no crea otra. */
+  numeroDeApartado?: string
   /**
    * Trusted server-derived bridge for the public payment preflight. It may
    * replace deposits only; scheduling and every other policy remain bound to
@@ -835,7 +838,12 @@ export async function createReservation(
           depositAmount,
           depositStatus: depositStatus as any,
           depositExpiresAt,
-          idempotencyKey: depositAmount && !nacePagada ? depositIdempotencyKey : undefined,
+          idempotencyKey:
+            depositAmount && !nacePagada
+              ? depositIdempotencyKey
+              : context.numeroDeApartado
+                ? llaveDelApartado(venueId, context.numeroDeApartado)
+                : undefined,
           ...(nacePagada && {
             depositPaidAt: nacePagada.pagadaEn,
             depositProcessorRef: nacePagada.paymentIntentId,
@@ -892,6 +900,11 @@ export async function createReservation(
 
       if (consumedAppointmentHoldId) {
         await tx.slotHold.deleteMany({ where: { id: consumedAppointmentHoldId, venueId } })
+      } else if (context.numeroDeApartado) {
+        // hz:a71fa74a:D7: su apartado llegó mientras se guardaba la cita; con ella ya no aparta nada.
+        await tx.slotHold.deleteMany({
+          where: { id: context.numeroDeApartado, venueId, heldForReservationId: null, reservationCheckout: null },
+        })
       }
 
       if (context.enLaMismaTransaccion) await context.enLaMismaTransaccion(tx, reservation, modifierRows)
@@ -1451,8 +1464,8 @@ export async function confirmReservation(venueId: string, reservationId: string,
 // respuesta plana con orderId/orderCreated/orderError). Antes aquí: sólo CONFIRMED, no idempotente,
 // y el fallo de la orden se tragaba sin rastro.
 
-export async function completeReservation(venueId: string, reservationId: string) {
-  const completada = await transitionReservation(venueId, reservationId, 'COMPLETED', null)
+export async function completeReservation(venueId: string, reservationId: string, completedBy: string) {
+  const completada = await transitionReservation(venueId, reservationId, 'COMPLETED', completedBy)
   // hz:97e5caff:D1: ya quedó completada. Si leer su cuenta falla, va sin el campo («no se sabe»), nunca null («no debe nada»).
   try {
     return { ...completada, unpaidOrder: await cuentaSinCobrarDeLaReserva(prisma, { reservationId, venueId }) }

@@ -15,6 +15,7 @@ import { splitIvaIncluded } from './ivaMath'
 import {
   esCobroElegible,
   importeConceptoCents,
+  COBROS_POR_SERVICIO_PARA_CONCEPTOS,
   motivosDeOrden,
   reconstruirConceptos,
   totalDelDocumentoCents,
@@ -2535,6 +2536,8 @@ export const ORDER_SELECT = {
   total: true,
   discountAmount: true,
   serviceChargeAmount: true,
+  // hz:28d26371:D1: sus filas, como la individual (`conceptosDeCobrosPorServicio`).
+  serviceCharges: COBROS_POR_SERVICIO_PARA_CONCEPTOS,
   // hz:9509ef76:D1: los cargos del comercio de un pedido de una app de reparto, como la individual (`reconstruirConceptos`).
   deliveryFeeAmount: true,
   // C1: el contrato decide si un ticket con IVA mezclado entra (IVA incluido) o sale con su motivo.
@@ -2973,7 +2976,7 @@ export function filtrosDeExclusion(): Prisma.OrderWhereInput[] {
 }
 
 /** Fila de orden tal como la carga `loadGlobalCandidates` (PURA para poder probarla sin Prisma). */
-export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservationId' | 'originSystem'> {
+export interface GlobalCandidateOrder extends Pick<OrdenParaConceptos, 'reservationId' | 'originSystem' | 'serviceCharges'> {
   id: string
   orderNumber: string | null
   subtotal: any
@@ -3199,7 +3202,7 @@ export type TicketGlobal =
  * 2. `FORMA_DE_PAGO_SIN_DEFINIR`: la forma con la que se cobró la MAYOR cantidad (suma por forma, ronda 1 I3) no tiene forma SAT (nunca se toma
  *    otra; con '99' toda la global quedaría detenida). El `detalle` manda a Tipos de pago sólo si esa parte se cobró con tipos propios (I2).
  * 3. `OTRO` si no tiene folio o un renglón no tiene id (sin folio se pierde el NoIdentificacion; sin id no se puede sellar).
- * 4. `PRODUCTO_POR_REVISAR` (objeto 03/04) · `CARGO_POR_SERVICIO` · `OCHO_SIN_REGLA` (algún renglón al 8 %).
+ * 4. `PRODUCTO_POR_REVISAR` (objeto 03/04) · `CARGO_POR_SERVICIO` (un cobro que no se puede facturar, `motivosDeOrden`) · `OCHO_SIN_REGLA` (algún renglón al 8 %).
  * 5. Todo al 16 %: entra con sus líneas de hoy (`lineasDeHoy`; su salida temprana trae su motivo, p. ej. `NO_CUADRA`), con IVA incluido o aparte.
  * 6. IVA mezclado (o todo a una tasa distinta de 16 %): sólo con el contrato IVA incluido (`IVA_APARTE_MIXTA`, `CONTRATO_DESCONOCIDO`); los
  *    conceptos de B3a (`DESCUENTO_SIN_REPARTO`, `SIN_IMPORTE`, `OTRO` con su texto) y lo cobrado por tratamiento, que tiene que sumar lo cobrado
@@ -3254,7 +3257,8 @@ export function ticketParaGlobal(o: GlobalCandidateOrder): TicketGlobal {
       .map(it => `«${it.productName?.trim() || it.product?.name?.trim() || 'Producto'}»`)
     return fuera('PRODUCTO_POR_REVISAR', `${TEXTO_EXCLUSION_GLOBAL.PRODUCTO_POR_REVISAR} (${[...new Set(nombres)].join(', ')})`)
   }
-  if (aCentavos(o.serviceChargeAmount) > 0) return fuera('CARGO_POR_SERVICIO')
+  const motivosDelCargo = motivosDeOrden(o as OrdenParaConceptos)
+  if (motivosDelCargo.length > 0) return fuera('CARGO_POR_SERVICIO', motivosDelCargo.join(' '))
   if (tratamientos.includes('IVA_8')) return fuera('OCHO_SIN_REGLA')
 
   // C1-43 (v7): las filas D16 del ticket, congeladas en la foto; todo lector cuenta con éstas.
