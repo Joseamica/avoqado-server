@@ -42,7 +42,10 @@ const RENGLON = {
 }
 
 type Folio = {
+  status?: string
   requiresAcceptance: boolean
+  salidaDeReservaId?: string | null
+  arrivedAt?: Date | null
   createdAt?: Date
   expiredAt?: Date | null
   cancelledAt?: Date | null
@@ -119,6 +122,53 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
       })
     },
   )
+
+  it('sellado con hora de llegada pero sin ser de salida (tarjeta en línea): la supresión sigue', async () => {
+    prismaMock.orderItem.findFirst.mockReset()
+    base({ folio: { requiresAcceptance: false, expiredAt: T, arrivedAt: new Date('2026-11-10T12:10:00.000Z') } })
+    await expect(authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'ROUND' })).resolves.toEqual({ ticketIds: [] })
+    expect(planKitchenTickets).not.toHaveBeenCalled()
+  })
+
+  const DE_SALIDA = { requiresAcceptance: false, salidaDeReservaId: 'creserva0000000000000001a' }
+  // Shake al salir (hz:a5bfc2b4:D1): sólo lo suelta «aceptar». Pagado y sin soltar no se arma, sea cual sea la hora de su clase.
+  it.each<[string, Date | null]>([
+    ['PENDING_ACCEPTANCE', null],
+    ['AWAITING_ARRIVAL', null],
+    ['EXPIRED', T],
+    ['CANCELLED_BY_CUSTOMER', T],
+    ['CANCELLED_BY_STAFF', T],
+    ['REJECTED', T],
+  ])(
+    'uno de salida que nadie ha soltado (%s): 0 comandas aunque se haya cobrado a tiempo, la marca se limpia y no se lee nada más',
+    async (status, expiredAt) => {
+      prismaMock.orderItem.findFirst.mockReset()
+      base({ folio: { ...DE_SALIDA, status, expiredAt, arrivedAt: null }, horaDelCobro: new Date('2026-11-10T11:55:00.000Z') })
+      await expect(authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'PAID' })).resolves.toEqual({ ticketIds: [] })
+      expect(planKitchenTickets).not.toHaveBeenCalled()
+      expect(prismaMock.order.updateMany).toHaveBeenCalledWith({
+        where: { id: ORDER, venueId: VENUE, kitchenPendingAt: { lte: expect.any(Date) } },
+        data: { kitchenPendingAt: null },
+      })
+      expect(tocadoLeido()).toBeUndefined()
+      expect(JSON.stringify((prismaMock.$queryRaw as jest.Mock).mock.calls)).not.toContain('cadena') // su clase
+    },
+  )
+
+  // El cierre de antes de soltarlo ya se resolvió ahí; el de después cuenta como en cualquier folio.
+  const minutos = (n: number) => new Date(T.getTime() + n * 60_000)
+  it.each<[string, Omit<NonNullable<Folio>, 'requiresAcceptance'>, Date | null]>([
+    ['un minuto antes de soltarlo', { cancelledAt: T, arrivedAt: minutos(1) }, null],
+    ['en el mismo instante en que lo soltó', { cancelledAt: T, arrivedAt: T }, null],
+    ['un minuto después de soltarlo', { cancelledAt: T, arrivedAt: minutos(-1) }, T],
+    ['antes y otra vez después: sólo cuenta el segundo', { expiredAt: minutos(-9), arrivedAt: minutos(-1), cancelledAt: T }, T],
+  ])('uno de salida que «aceptar» soltó y que se cerró %s', async (_caso, folio, cuenta) => {
+    prismaMock.orderItem.findFirst.mockReset()
+    base({ folio: { ...DE_SALIDA, status: 'CANCELLED_BY_STAFF', ...folio } })
+    await authorKitchenTickets({ venueId: VENUE, orderId: ORDER, trigger: 'ROUND' })
+    expect((planKitchenTickets as jest.Mock).mock.calls.length > 0).toBe(!cuenta)
+    expect(tocadoLeido()?.where.OR[0].createdAt.gte).toEqual(cuenta ? new Date(cuenta.getTime() - 5_000) : undefined)
+  })
 
   it('sellado y un renglón creado o tocado desde T − 5 s: arma exactamente como sin sello', async () => {
     prismaMock.orderItem.findFirst.mockReset()
@@ -197,6 +247,11 @@ describe('authorKitchenTickets · folio sellado (S9 v5, U7)', () => {
       loyaltySaleAt: true,
       onlineOrder: {
         select: {
+          // hz:a5bfc2b4:D1: uno de salida que «aceptar» todavía no suelta no se arma; al que soltó no le toca lo del dinero tardío.
+          id: true,
+          status: true,
+          salidaDeReservaId: true,
+          arrivedAt: true,
           requiresAcceptance: true,
           createdAt: true,
           expiredAt: true,

@@ -1,12 +1,24 @@
 import { performance } from 'node:perf_hooks'
 import cuid from 'cuid'
 import { AlcanceDeHistorial, wherePagosVisibles } from '@/services/shared/alcanceDeHistorial'
-import { Payment, PaymentMethod, SplitType, OrderSource, PaymentSource, Prisma, type DigitalReceipt, type Order } from '@prisma/client'
+import {
+  Payment,
+  PaymentMethod,
+  SplitType,
+  OrderSource,
+  PaymentSource,
+  Prisma,
+  type DigitalReceipt,
+  type Order,
+  type Unit,
+} from '@prisma/client'
 import logger from '../../config/logger'
 import { finalizeCouponsForOrder } from '../shared/cuponDeLaVenta'
 import { cobradoQueCubreEnTx } from '../shared/saldoReabiertoAlReembolsar'
 import { BadRequestError, ConflictError, NotFoundError, ServiceUnavailableError } from '../../errors/AppError'
 import prisma from '../../utils/prismaClient'
+import { quantityInUnit } from '../../utils/unitConversion'
+import { getUnitAbbreviation } from '../labels/labelPdfRenderer'
 import { generateDigitalReceipt } from './digitalReceipt.tpv.service'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import { esRenglonDeVale, esValeRevendido } from '../shared/renglonDeVale'
@@ -1228,16 +1240,16 @@ async function validateOrderInventoryAvailability(
         name: string
         rawMaterialId: string | null
         quantityPerUnit: any // Decimal
-        unit: string | null
+        unit: Unit | null
         inventoryMode: string
       }
     }>
   }>,
 ): Promise<{
   available: boolean
-  issues?: Array<{ productId: string; productName: string; requested: number; available: number | string; reason: string }>
+  issues?: Array<{ productId: string; productName: string; requested: number; available: number | string | null; reason: string }>
 }> {
-  const issues: Array<{ productId: string; productName: string; requested: number; available: number | string; reason: string }> = []
+  const issues: Array<{ productId: string; productName: string; requested: number; available: number | string | null; reason: string }> = []
 
   // Validate each product
   for (const item of orderItems) {
@@ -1255,7 +1267,7 @@ async function validateOrderInventoryAvailability(
             productName: item.product.name,
             requested: effectiveQuantity,
             available: currentStock,
-            reason: 'Insufficient stock for product',
+            reason: 'No alcanza la existencia',
           })
         }
       }
@@ -1268,15 +1280,18 @@ async function validateOrderInventoryAvailability(
           // Gather missing ingredient details
           const missingIngredients =
             inventoryStatus.insufficientIngredients
-              ?.map(ing => `${ing.name} (need ${ing.required} ${ing.unit}, have ${ing.available} ${ing.unit})`)
-              .join(', ') || 'Unknown ingredients'
+              ?.map(
+                ing =>
+                  `${ing.name}: pide ${ing.required} ${getUnitAbbreviation(ing.unit)} y hay ${ing.available} ${getUnitAbbreviation(ing.unit)}`,
+              )
+              .join(', ') || 'algún ingrediente'
 
           issues.push({
             productId: item.productId,
             productName: item.product.name,
             requested: effectiveQuantity,
-            available: `${maxPortions} portions (missing: ${missingIngredients})`,
-            reason: 'Insufficient ingredients for recipe',
+            available: `${maxPortions} porciones`,
+            reason: `No alcanza ${missingIngredients}`,
           })
         }
       }
@@ -1292,8 +1307,8 @@ async function validateOrderInventoryAvailability(
         productId: item.productId,
         productName: item.product.name,
         requested: item.quantity,
-        available: 'Unknown',
-        reason: `Validation error: ${error.message}`,
+        available: null,
+        reason: 'No se pudo revisar su existencia',
       })
     }
 
@@ -1322,24 +1337,27 @@ async function validateOrderInventoryAvailability(
               productId: item.productId,
               productName: `${item.product.name} + ${modifier.name}`,
               requested: orderModifier.quantity,
-              available: 'Unknown',
-              reason: `Raw material not found for modifier ${modifier.name}`,
+              available: null,
+              reason: `No se encontró el insumo del extra ${modifier.name}`,
             })
             continue
           }
 
           // Calculate total quantity needed: quantityPerUnit × orderItem.quantity × modifier.quantity
-          const quantityPerUnit = parseFloat(modifier.quantityPerUnit.toString())
-          const totalNeeded = quantityPerUnit * effectiveQuantity * orderModifier.quantity
-          const currentStock = parseFloat(rawMaterial.currentStock.toString())
+          // En la unidad del insumo, como lo descuenta la venta (hz:00e03653:D10): 150 g contra 2 kg sí alcanzan. Si la unidad no se
+          // puede convertir no hay nada que comparar: el descuento de después dice que no pudo, con ese motivo.
+          // Se multiplica en Decimal: 0.07 × 5 en coma flotante da un pelo más de 0.35 y avisaba que faltaba.
+          const porPorcion = quantityInUnit(modifier.quantityPerUnit, modifier.unit, rawMaterial.unit)
+          if (!porPorcion) continue
+          const totalNeeded = porPorcion.mul(effectiveQuantity).mul(orderModifier.quantity)
 
-          if (currentStock < totalNeeded) {
+          if (totalNeeded.gt(rawMaterial.currentStock)) {
             issues.push({
               productId: item.productId,
               productName: `${item.product.name} + ${modifier.name}`,
-              requested: totalNeeded,
-              available: `${currentStock} ${rawMaterial.unit}`,
-              reason: `Insufficient ${rawMaterial.name} for modifier`,
+              requested: totalNeeded.toDecimalPlaces(3).toNumber(),
+              available: `${rawMaterial.currentStock} ${getUnitAbbreviation(rawMaterial.unit)}`,
+              reason: `No alcanza ${rawMaterial.name}`,
             })
           }
         } catch (modifierError: any) {

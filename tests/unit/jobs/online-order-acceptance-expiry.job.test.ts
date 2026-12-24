@@ -42,6 +42,8 @@ function harness(
     syncPaidFolios?: jest.Mock
     syncPaidClosedFolios?: jest.Mock
     cerrarFoliosDelDia?: jest.Mock
+    ajustarSalidas?: jest.Mock
+    soltarSalidas?: jest.Mock
   } = {},
 ) {
   const cron = { start: jest.fn(), stop: jest.fn() }
@@ -52,6 +54,8 @@ function harness(
   const syncPaidFolios = o.syncPaidFolios ?? jest.fn().mockResolvedValue(0)
   const syncPaidClosedFolios = o.syncPaidClosedFolios ?? jest.fn().mockResolvedValue(0)
   const cerrarFoliosDelDia = o.cerrarFoliosDelDia ?? jest.fn().mockResolvedValue(0)
+  const ajustarSalidas = o.ajustarSalidas ?? jest.fn().mockResolvedValue(0)
+  const soltarSalidas = o.soltarSalidas ?? jest.fn().mockResolvedValue(0)
   const leerAbonosDevueltos = o.leerAbonosDevueltos ?? jest.fn().mockResolvedValue([])
   const now = jest.fn(() => NOW)
   const job = new OnlineOrderAcceptanceExpiryJob({
@@ -63,6 +67,8 @@ function harness(
     syncPaidFolios,
     syncPaidClosedFolios,
     cerrarFoliosDelDia,
+    ajustarSalidas,
+    soltarSalidas,
     leerVencidos,
     leerAbonosDevueltos,
     now,
@@ -78,6 +84,8 @@ function harness(
     syncPaidFolios,
     syncPaidClosedFolios,
     cerrarFoliosDelDia,
+    ajustarSalidas,
+    soltarSalidas,
     now,
   }
 }
@@ -128,6 +136,47 @@ describe('online-order-acceptance-expiry.job', () => {
     await expect(h3.job.checkNow()).resolves.toMatchObject({ expired: 2, errors: 0 })
     const h2 = harness({ syncPaidClosedFolios: jest.fn().mockRejectedValue(new Error('db')) })
     await expect(h2.job.checkNow()).resolves.toMatchObject({ porEntregar: 0, expired: 2, errors: 0 })
+  })
+
+  it('Shake al salir (hz:a5bfc2b4:D1): ajusta las salidas después de lo pagado y ANTES de vencer, con el reloj; si falla, se vence igual', async () => {
+    const h = harness({ ajustarSalidas: jest.fn().mockRejectedValue(new Error('db')) })
+    await expect(h.job.checkNow()).resolves.toMatchObject({ expired: 2, errors: 0 })
+    expect(h.ajustarSalidas).toHaveBeenCalledWith(h.now, expect.any(Function))
+    const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]
+    expect(orden(h.syncPaidClosedFolios)).toBeLessThan(orden(h.ajustarSalidas))
+    expect(orden(h.ajustarSalidas)).toBeLessThan(orden(h.leerAbonosDevueltos))
+  })
+
+  it('Shake al salir (hz:a5bfc2b4:D1): suelta lo que ya toca después de lo pagado, con el reloj, y antes de cerrar el día; cuenta en «Por entregar»', async () => {
+    const h = harness({ syncPaidFolios: jest.fn().mockResolvedValue(2), soltarSalidas: jest.fn().mockResolvedValue(3) })
+    await expect(h.job.checkNow()).resolves.toMatchObject({ porEntregar: 5, errors: 0 })
+    // Su lectura se reintenta si se cae la conexión (cron-jobs.md).
+    const leer = jest.fn().mockRejectedValueOnce(Object.assign(new Error('sin base'), { code: 'P1001' }))
+    expect(h.soltarSalidas).toHaveBeenCalledWith(h.now, expect.any(Function))
+    await h.soltarSalidas.mock.calls[0][1](leer)
+    expect(leer).toHaveBeenCalledTimes(2)
+    const orden = (m: jest.Mock) => m.mock.invocationCallOrder[0]
+    expect(orden(h.syncPaidClosedFolios)).toBeLessThan(orden(h.soltarSalidas))
+    expect(orden(h.soltarSalidas)).toBeLessThan(orden(h.cerrarFoliosDelDia))
+  })
+
+  it('si falla el que suelta, los demás pasos siguen; y si fallan todos los demás, suelta igual', async () => {
+    const falla = () => jest.fn().mockRejectedValue(new Error('db'))
+    const h = harness({ syncPaidFolios: jest.fn().mockResolvedValue(2), soltarSalidas: falla() })
+    await expect(h.job.checkNow()).resolves.toMatchObject({ porEntregar: 2, expired: 2, errors: 0 })
+    expect(h.cerrarFoliosDelDia).toHaveBeenCalledTimes(1)
+    expect(h.ajustarSalidas).toHaveBeenCalledTimes(1)
+
+    const h2 = harness({
+      syncCancelled: falla(),
+      syncPaidPickups: falla(),
+      syncPaidFolios: falla(),
+      syncPaidClosedFolios: falla(),
+      cerrarFoliosDelDia: falla(),
+      ajustarSalidas: falla(),
+      soltarSalidas: jest.fn().mockResolvedValue(3),
+    })
+    await expect(h2.job.checkNow()).resolves.toMatchObject({ porEntregar: 3, expired: 2, errors: 0 })
   })
 
   it('H7: 100 bloqueados delante no tapan a uno vencible detrás: avanza por llave estable (acceptDeadlineAt, id)', async () => {

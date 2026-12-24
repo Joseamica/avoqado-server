@@ -7,6 +7,7 @@
  * quedar pagado por sus tres entradas (aceptar, el barrido de folios cerrados, la reapertura dentro del cobro). Ese estado viaja en una
  * variable (`estadoDeFolioPagado(items)`), así que el detector de abajo (`lineasQueEscribenPorPaquete`) reconoce LA FUNCIÓN: quien la
  * llame para escribir el estado de un folio entra a `PAQUETE_PERMITIDAS` a propósito.
+ * hz:a5bfc2b4:D1: y el quinto, «aceptar» un pedido de salida cuya venta se devolvió completa: queda «Devuelto», sin prepararse.
  *
  * Inventario cerrado: lee `src/` y falla si aparece otra escritura de `COMPLETED` sobre un pedido en línea, o si una de las
  * permitidas pierde su filtro. Una escritura nueva se agrega aquí A PROPÓSITO, con su razón.
@@ -25,22 +26,29 @@ function archivos(dir: string): string[] {
 
 /**
  * Detector: líneas (0-based) donde un texto pone `COMPLETED` en el `status` de un pedido en línea, en cualquier forma que lo escriba:
- * `data: { status: … }`, `status:` en su propia línea (prettier), otro orden de llaves, `update:` de un upsert, `status: { set: … }`
- * y `to:` (la tabla de transiciones). El enum `OnlineOrderStatus.COMPLETED` siempre es del pedido; el texto `'COMPLETED'` (que también
+ * `data: { status: … }`, `status:` en su propia línea (prettier), otro orden de llaves, `update:` de un upsert, `status: { set: … }`,
+ * una rama del ternario puesto directo en el objeto y `to:` (la tabla de transiciones). El enum `OnlineOrderStatus.COMPLETED` siempre es del pedido; el texto `'COMPLETED'` (que también
  * usan Order y Payment) sólo cuenta si una escritura de `onlineOrder` está a ±20 líneas. Se ignoran los `return { outcome: … }` de
  * `transitions.service.ts` (devuelven el estado, no lo escriben). SQL crudo: `UPDATE (public.)?"OnlineOrder"` con COMPLETED.
  */
-const ESCRIBE_ENUM = /\b(?:status|to):\s*(?:\{\s*set:\s*)?OnlineOrderStatus\.COMPLETED\b/
+const ESCRIBE_ENUM = /\b(?:status|to):\s*(?:\{\s*set:\s*)?(?:[^,\n{]*\?(?:[^,\n{]*:)?\s*)?OnlineOrderStatus\.COMPLETED\b/
 const ESCRIBE_TEXTO = /\b(?:status|to):\s*(?:\{\s*set:\s*)?(?:'COMPLETED'|"COMPLETED")/
+/**
+ * Y el que se le pone a una variable, se llame como se llame, directo o por una rama de su ternario, también partido por prettier (el
+ * renglón termina en `=`, `&&` o `||`, o el de abajo empieza con `?` o `:`). Compararlo o listarlo no es ponerlo.
+ */
+const ASIGNA_ENUM =
+  /\b\w+(?::[^=;\n]+)?\s*=(?![=>])(?!\s*(?:new Set\(\s*)?\[)(?:.|(?<=[=&|])\n|\n\s*[?:])*?(?<![=!]=\s*)OnlineOrderStatus\.COMPLETED\b/g
 const ESCRITURA_DE_PEDIDO = /onlineOrder\.(?:update|updateMany|upsert|create|createMany)\b/
 const SQL_CRUDO = /UPDATE\s+(?:public\.)?"OnlineOrder"/i
 function lineasQueEscribenCompleted(texto: string): number[] {
   const lineas = texto.split('\n')
   const cerca = (i: number) => lineas.slice(Math.max(0, i - 20), i + 21).join('\n')
+  const asignan = new Set([...texto.matchAll(ASIGNA_ENUM)].map(m => texto.slice(0, m.index).split('\n').length - 1))
   const out: number[] = []
   lineas.forEach((l, i) => {
     if (/\boutcome:/.test(l) || /^\s*(?:\/\/|\*)/.test(l)) return
-    if (ESCRIBE_ENUM.test(l) || (ESCRIBE_TEXTO.test(l) && ESCRITURA_DE_PEDIDO.test(cerca(i)))) out.push(i)
+    if (ESCRIBE_ENUM.test(l) || asignan.has(i) || (ESCRIBE_TEXTO.test(l) && ESCRITURA_DE_PEDIDO.test(cerca(i)))) out.push(i)
   })
   return out
 }
@@ -70,12 +78,32 @@ describe('autoprueba del detector (un escritor nuevo SÍ lo hace fallar)', () =>
     ['status: { set: … }', pedido('{ status: { set: OnlineOrderStatus.COMPLETED } }')],
     ["texto 'COMPLETED' en su línea", pedido("{\n    status:\n 'COMPLETED',\n  }").replace('status:\n ', 'status: ')],
     ['el enum en una tabla de transiciones', 'X: {\n  to: OnlineOrderStatus.COMPLETED,\n}\n'],
+    [
+      'una variable, por una rama del ternario',
+      '  const to = devuelto ? OnlineOrderStatus.COMPLETED : espera ? OnlineOrderStatus.READY : pagado\n',
+    ],
+    [
+      'una variable con otro nombre y tipo unión',
+      '  const estadoDelFolio: OnlineOrderStatus | null = devuelto ? OnlineOrderStatus.COMPLETED : null\n',
+    ],
+    [
+      'una variable, partida por prettier',
+      '  let estado: OnlineOrderStatus =\n    deSalida &&\n    devuelto\n      ? OnlineOrderStatus.COMPLETED\n      : pagado\n',
+    ],
+    ['un ternario puesto directo en el objeto', pedido('{ status: devuelto ? OnlineOrderStatus.COMPLETED : pagado }')],
+    ['un ternario directo, por su rama de «no»', pedido('{ status: espera ? pagado : OnlineOrderStatus.COMPLETED }')],
+    ['un ternario directo dentro de `set`', pedido('{ status: { set: devuelto ? OnlineOrderStatus.COMPLETED : pagado } }')],
   ])('%s', (_n, texto) => {
     expect(lineasQueEscribenCompleted(texto).length).toBe(1)
   })
   it('no marca el estado de otro modelo ni un return', () => {
     expect(lineasQueEscribenCompleted("await tx.payment.update({ data: { status: 'COMPLETED' } })\n")).toEqual([])
     expect(lineasQueEscribenCompleted("return { outcome: 'OK', status: OnlineOrderStatus.COMPLETED }\n")).toEqual([])
+    expect(lineasQueEscribenCompleted('return devuelto ? OnlineOrderStatus.COMPLETED : pagado\n')).toEqual([])
+  })
+  it('no marca una comparación, aunque su resultado se guarde en un `status`', () => {
+    expect(lineasQueEscribenCompleted("const status = fila.status === OnlineOrderStatus.COMPLETED ? 'YA' : 'NO'\n")).toEqual([])
+    expect(lineasQueEscribenCompleted("res.json({ status: fila.status === OnlineOrderStatus.COMPLETED ? 'YA' : 'NO' })\n")).toEqual([])
   })
 })
 
@@ -84,7 +112,8 @@ const ANTES = 14 // líneas hacia atrás donde debe estar el filtro del `where`
 /** Archivo (relativo a `src/`) → cuántas escrituras tiene y qué filtro debe verse justo antes de cada una. */
 const PERMITIDAS: Record<string, { veces: number; filtro: RegExp }> = {
   // Una persona: `DELIVER` (`to: COMPLETED`) pasa por `casTransitionInTx`; los folios entran porque una persona lo pidió.
-  'services/online-ordering/transitions.service.ts': { veces: 1, filtro: /DELIVER: \{/ },
+  // Y ahí mismo `ACCEPT` (hz:a5bfc2b4:D1): devuelta completa la venta de uno de salida, y sólo de salida, ya no hay qué preparar.
+  'services/online-ordering/transitions.service.ts': { veces: 2, filtro: /DELIVER: \{|\bdeSalida &&/ },
   // El fin del día del negocio: sólo folios.
   'services/online-ordering/folios.service.ts': { veces: 1, filtro: /requiresAcceptance: false/ },
   // D661 (Task 5): el cierre «Devuelto» (diseño aprobado por el founder: `COMPLETED` + `refundedAt`, sin cancelar nada; lo comparten

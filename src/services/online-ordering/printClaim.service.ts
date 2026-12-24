@@ -2,6 +2,7 @@
 import { OnlineOrderPaymentMode, OnlineOrderStatus, type Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import { PRINT_CLAIM_TTL_MS } from './constants'
+import { esperasDeSalida } from './salida/tocaPreparar'
 
 const PRINTABLE: OnlineOrderStatus[] = [OnlineOrderStatus.ACCEPTED, OnlineOrderStatus.READY]
 /**
@@ -100,6 +101,22 @@ export const comandasPorImprimirWhere = (venueId: string, now: Date) => ({
 })
 
 /**
+ * Shake al salir (hz:a5bfc2b4:D1): los otros pedidos de `comandasPorImprimir`. Uno de salida se paga antes y sale solo a su hora, cuando
+ * nadie está cobrando: su papel se pide por esta lista desde que se suelta (`arrivedAt`) y por `NO_LO_RECOGIO_PAPEL_MS`; después sigue en
+ * «Por entregar». Trae también los que todavía esperan: de ellos sale a qué hora despierta la caja.
+ */
+export const salidasDeLaCajaWhere = (venueId: string, now: Date) =>
+  ({
+    venueId,
+    salidaDeReservaId: { not: null },
+    status: { in: [OnlineOrderStatus.AWAITING_ARRIVAL, ...PRINTABLE] }, // para el índice: sin él se leen todos los del negocio
+    OR: [
+      { status: OnlineOrderStatus.AWAITING_ARRIVAL },
+      { arrivedAt: { gte: new Date(now.getTime() - NO_LO_RECOGIO_PAPEL_MS) }, ...comandaPendienteWhere(now) },
+    ],
+  }) satisfies Prisma.OnlineOrderWhereInput
+
+/**
  * «Yo la imprimo.» Lee el reclamo vigente y gana con un CAS sobre ESE valor: si otro aparato lo tomó entre la lectura y la escritura,
  * pierde. Ruling 9 («al menos una vez»): si gana sobre un reclamo anterior que venció sin confirmarse, ese papel pudo haber salido:
  * `posibleRepetida: true` para que la caja lo marque. No se le pregunta nada a la cajera.
@@ -109,6 +126,7 @@ export const comandasPorImprimirWhere = (venueId: string, now: Date) => ({
  * D661 (E, Ruling 40): sin la marca sólo se niega el reclamo vencido de OTRO aparato; el mismo aparato siempre puede repetir el suyo
  * (con `posibleRepetida: true`): si la única impresora cuelga de una caja vieja que perdió su respuesta, el pedido pagado no se queda
  * sin comanda. Si fuera mal: esa caja vieja, si sí imprimió y perdió SU confirmación, imprime dos veces su propia comanda sin la marca.
+ * Shake al salir (hz:a5bfc2b4:D1): el devuelto completo no se concede; el reembolso de la caja no escribe `refundedAt`.
  */
 export async function claimOnlineOrderPrint(
   venueId: string,
@@ -123,8 +141,9 @@ export async function claimOnlineOrderPrint(
     ...comandaPendienteWhere(now),
     ...(marcaRepetida ? {} : { NOT: { ...D661, printClaimedAt: { not: null }, printClaimedBy: { not: deviceId } } }),
   }
-  const previo = await prisma.onlineOrder.findFirst({ where, select: { printClaimedAt: true } })
+  const previo = await prisma.onlineOrder.findFirst({ where, select: { id: true, salidaDeReservaId: true, printClaimedAt: true } })
   if (!previo) return { claimed: false }
+  if ((await esperasDeSalida(prisma, [{ ...previo, venueId, orderId }])).get(previo.id)?.devuelta) return { claimed: false }
   const r = await prisma.onlineOrder.updateMany({
     where: { ...where, printClaimedAt: previo.printClaimedAt },
     data: { printClaimedAt: now, printClaimedBy: deviceId },

@@ -376,13 +376,13 @@ describe('wiring — the gates are actually present in the route files (source r
     [/'\/venues\/:venueSlug\/availability',\s*readLimit,\s*requireReservationsPlan,/, 'availability GET'],
     // Fase 0.B: venue → identidad opcional → plan. El orden importa (401 de identidad gana a 403 de plan).
     [
-      /'\/venues\/:venueSlug\/reservations',\s*writeLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
+      /'\/venues\/:venueSlug\/reservations',\s*reservaLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
       'create POST',
     ],
     // Fase 1: el hold aparta capacidad ⇒ pasa por el gate de aprobación, y para eso necesita
     // identidad. Mismo orden que crear reserva: identidad ANTES del plan.
     [
-      /'\/venues\/:venueSlug\/reservations\/hold',\s*writeLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
+      /'\/venues\/:venueSlug\/reservations\/hold',\s*reservaLimit,\s*resolveVenueBySlug,\s*authenticateCustomerOptional,\s*activarReservasSiFalta,\s*requireReservationsPlan,/,
       'hold POST',
     ],
     [
@@ -408,7 +408,7 @@ describe('wiring — the gates are actually present in the route files (source r
     // Manage-existing routes keep their original ungated chains.
     expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret\/cancel',\s*cancelLimit,\s*validateRequest/)
     expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/:cancelSecret',\s*readLimit,\s*validateRequest/)
-    expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/hold\/:holdId',\s*cancelLimit,\s*validateRequest/)
+    expect(publicRoutesSrc).toMatch(/'\/venues\/:venueSlug\/reservations\/hold\/:holdId',\s*reservaLimit,\s*validateRequest/)
     // Fase 0.B: reschedule sigue SIN gate de plan (manage-existing), pero monta el resolver
     // y la identidad opcional para rechazar un Authorization presente e inválido.
     expect(publicRoutesSrc).toMatch(
