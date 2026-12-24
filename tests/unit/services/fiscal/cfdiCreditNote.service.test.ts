@@ -41,6 +41,7 @@ import {
   MOTIVO_REPARTO_CAMBIO,
   MOTIVO_NOTA_CAMBIO,
 } from '@/services/fiscal/cfdiCreditNote.service'
+import { Prisma } from '@prisma/client'
 import { BadRequestError, ConflictError } from '@/errors/AppError'
 import * as servicioDeGlobal from '@/services/fiscal/cfdiGlobal.service'
 import { marcaDeXmlIlegible } from '@/services/fiscal/finalizadorCfdi'
@@ -590,6 +591,82 @@ describe('D9: la nota relee el precio por kilo de 6 decimales de la factura orig
   it('control: un precio decimal mal formado (7 decimales) invalida la entrada', () => {
     expect(checkCreditNoteEligibility(conEntrada(entradaPeso('44.9967471'))).reason).toBe('ORIGINAL_ENTRADA_INVALIDA')
   })
+})
+
+describe('hz:28d26371:D4: la nota relee el descuento con fracción de centavo de la factura original', () => {
+  const cuadre = regla.cuadrarConElPac(
+    [
+      {
+        precio: new Prisma.Decimal(85),
+        cantidad: 1,
+        descuentoCents: 1275,
+        ivaIncluido: true,
+        traslado: { factor: 'Tasa', tasa: 0.16 },
+      },
+    ],
+    7225,
+    { desbloqueado: false },
+  )
+  if (!cuadre.ok) throw new Error(cuadre.motivo)
+  const { subtotalCents, descuentoCents, ivaCents: taxCents, totalCents } = cuadre.documento
+  const montos = { subtotalCents: subtotalCents - descuentoCents, taxCents, totalCents }
+  const conDescuento = (descuento: object) => {
+    const entrada = {
+      version: 1,
+      orderId: 'o1',
+      fiscalEmisorId: 'e1',
+      replacesCfdiId: null,
+      contratoDePrecio: 'IVA_INCLUIDO',
+      paymentStatus: 'PAID',
+      clasificacion: 'TODO_16',
+      paidCents: 7225,
+      montos,
+      renglones: [{ orderItemId: 'oi-latte', tratamiento: 'IVA_16' }],
+      params: {
+        receptor: {
+          rfc: 'EKU9003173C9',
+          razonSocial: 'ESCUELA KEMPER URGATE SA DE CV',
+          regimenFiscal: '601',
+          codigoPostal: '64000',
+          usoCfdi: 'G03',
+        },
+        items: [
+          {
+            satProductKey: '90101500',
+            satUnitKey: 'E48',
+            description: 'Latte',
+            quantity: 1,
+            unitPriceCents: 8500,
+            ...descuento,
+            objetoImp: '02',
+            taxes: [{ type: 'IVA', factor: 'Tasa', rate: 0.16, withholding: false }],
+            taxIncluded: true,
+          },
+        ],
+        formaPago: '04',
+        metodoPago: 'PUE',
+        serie: 'F',
+        idempotencyKey: 'o1',
+      },
+    }
+    return makeLoaded({
+      refund: { ...makeLoaded().refund, salesRefundCents: 7225 },
+      original: makeOriginal({ protocoloIva: 1, entrada, entradaHuella: huellaDeEntrada(entrada as any), ...montos }),
+      grossByRate: [{ rate: 0.16, grossCents: 7225 }],
+    })
+  }
+  const bueno = regla.descuentoParaElPac(cuadre.ajustes[0].aCents)
+
+  it('🔴 con su `discountDecimal` la entrada cuadra y la nota procede', () => {
+    expect(bueno.discountDecimal).toMatch(/^12\.\d{6}$/)
+    expect(checkCreditNoteEligibility(conDescuento(bueno))).toEqual({ eligible: true, reason: null, message: null })
+  })
+  it.each(['12.7562131', '12.75.1', 12.75, '20.000000'])(
+    '🔴 un `discountDecimal` mal formado o que no es el redondeo de `discountCents` (%s) invalida la entrada',
+    discountDecimal => {
+      expect(checkCreditNoteEligibility(conDescuento({ ...bueno, discountDecimal })).reason).toBe('ORIGINAL_ENTRADA_INVALIDA')
+    },
+  )
 })
 
 describe('6b: una factura ajustada guarda los montos del PAC (base neta, IVA por tasa, total = lo cobrado)', () => {

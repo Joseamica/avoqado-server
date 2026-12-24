@@ -209,6 +209,17 @@ describe('C3 · nominativaPorExtraccion — productos reales, cuadrada y concord
     expect(r.montos?.totalCents).toBe(6250)
     expect(Math.abs(r.items[0].discountCents - 250)).toBeLessThanOrEqual(1) // el ajuste es un centavo de redondeo, nunca un descuento inventado
   })
+  it('🔴 hz:28d26371:D4: $85 con 15 % ($72.25), que ningún centavo entero cuadra ⇒ la factura del cliente sale por $72.25', () => {
+    const pan = [real('pan', 'IVA_16', '85.000000', 1, 1275)]
+    const r = nominativaPorExtraccion({ filasD16: [], reales: pan, claves, extraido: extraidoDe({ IVA_16: 7225 }) }) as any
+    expect(r.motivo).toBeUndefined()
+    expect(r.montos.totalCents).toBe(7225)
+    expect(r.items[0].discountDecimal).toMatch(/^12\.\d{6}$/)
+    expect(r.items[0].discountCents).toBe(Math.round(Number(r.items[0].discountDecimal) * 100))
+    expect(r.montosPorRenglon).toEqual([{ orderItemId: 'pan', totalCents: 7225, porTratamiento: { IVA_16: 7225 } }])
+    // Y la devolución por artículos de ese ticket ya tiene con qué repartir.
+    expect(montosDeReales(pan, { IVA_16: 7225 }, [])!.get('pan')!.totalCents).toBe(7225)
+  })
   it('🔴 C3-9: un centavo de diferencia en la base del 16 % se acepta y queda registrado con su signo', () => {
     const r = nominativaPorExtraccion({
       filasD16: [],
