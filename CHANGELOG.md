@@ -32,8 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   ronda o al abrir la mesa) y la cuenta destino al fusionar. Una respuesta repetida no avisa otra vez. La
   lista de Mesas de la TPV se corrige sola aunque el mesero haya regresado antes de que el descuento terminara de guardarse.
 - Terminal: el «Resumen» (`GET /tpv/venues/:id/shifts-summary`) y su «Desglose por forma de pago» (`tender-breakdown` sin `sesionId`, desde
-  una terminal) fechan lo cobrado sin internet por la hora en que se cobró, igual que el «Historial», y no por la hora en que llegó. Mismas
-  llaves y tipos. El corte y los turnos no cambian: siguen por la llegada (hz:3f3a16d1:D7).
+  una terminal) fechan lo cobrado sin internet por la hora en que se cobró, igual que el «Historial», y no por la hora en que llegó. Y «Órdenes»
+  cuenta las de la sucursal en el periodo, aunque su turno sea de otro día. Mismas llaves y tipos. El corte y los turnos siguen por la llegada
+  (hz:3f3a16d1:D7).
 - Logs del sistema (SUPERADMIN, `GET /superadmin/system-logs`): sin fecha, busca en Render sólo las últimas 24 h. Con el filtro «Error» y sin ventana, Render hojeaba todo el historial (3.6–27 s, y el 3-nov 8 fallos seguidos a los 20 s); con 24 h, 0.3–1.4 s medido el 8-nov. La respuesta suma `windowStart` y `olderEndTime` (opcionales) para «Ver anteriores», hasta los ~7 días que guarda Render. Si Render se cuelga, se rinde a los 7 s y reintenta una vez; si sigue, contesta 504 con un mensaje claro antes de los 20 s del navegador. El `limit` se acota a 1–100 también con basura.
 - Cupones al cobrar (D5): `POST /mobile/.../orders` y `POST /tpv/.../orders/with-items` aceptan `couponCode` opcional; el servidor lo valida, calcula el monto y liga la fila. El uso se cuenta al quedar pagada la venta por cualquier camino (`onOrderPaid`) y en el carrito gratis de la terminal. Validar devuelve textos en español; en la terminal, además, `couponId`, `code`, `scope`, `maxDiscountAmount` y `errorCode` opcionales.
 - AngelPay: las respuestas JSON HTTP omiten la clave de firma del webhook, también en cuentas anidadas, sin modificar sus datos persistidos ni las credenciales SDK solicitadas.

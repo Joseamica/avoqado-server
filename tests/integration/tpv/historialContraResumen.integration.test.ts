@@ -196,8 +196,16 @@ describe('lo cobrado sin internet antes de la medianoche, que llega al día sigu
   const h = (dia: number, hora: number, minuto = 0) => new Date(Date.UTC(2025, 10, dia, hora + 6, minuto))
   const rango = (desde: number, hasta = desde) => ({ from: h(desde, 0), to: new Date(h(hasta + 1, 0).getTime() - 1) })
 
-  /** Una venta cerrada y cobrada `real`, que llegó `llega` (sin `llega`: con internet). */
-  async function venta(p: { real: Date; llega?: Date; monto: number; tip?: number; metodo?: 'CASH' | 'OTHER'; shiftId?: string }) {
+  /** Una venta cerrada y cobrada `real`, que llegó `llega` (sin `llega`: con internet). `cobrada`: su cobro fue después, ya con internet. */
+  async function venta(p: {
+    real: Date
+    llega?: Date
+    cobrada?: Date
+    monto: number
+    tip?: number
+    metodo?: 'CASH' | 'OTHER'
+    shiftId?: string
+  }) {
     const hora = { createdAt: p.llega ?? p.real, clientCreatedAt: p.llega ? p.real : null }
     const deQuien = { venueId: n.venueId, shiftId: p.shiftId }
     const { id: orderId } = await prisma.order.create({
@@ -216,7 +224,7 @@ describe('lo cobrado sin internet antes de la medianoche, que llega al día sigu
     await prisma.payment.create({
       data: {
         ...deQuien,
-        ...hora,
+        ...(p.cobrada ? { createdAt: p.cobrada } : hora),
         orderId,
         amount: p.monto,
         tipAmount: p.tip ?? 0,
@@ -239,15 +247,21 @@ describe('lo cobrado sin internet antes de la medianoche, que llega al día sigu
     )
 
   beforeAll(async () => {
-    // El turno se abrió y se cerró ya el 12: sólo toca el 11 por la hora real de su cobro.
-    const { id } = await prisma.shift.create({
-      data: { venueId: n.venueId, staffId: n.staffId, startTime: h(12, 0, 5), endTime: h(12, 2), status: 'CLOSED' },
-      select: { id: true },
-    })
+    // Cada turno se abrió y se cerró pasada la medianoche: el del 12 sólo toca el 11 por la hora real de su cobro.
+    const turnoDel = async (dia: number) =>
+      (
+        await prisma.shift.create({
+          data: { venueId: n.venueId, staffId: n.staffId, startTime: h(dia, 0, 5), endTime: h(dia, 2), status: 'CLOSED' },
+          select: { id: true },
+        })
+      ).id
+    const id = await turnoDel(12)
     await venta({ real: h(11, 12), monto: 100 })
     await venta({ real: h(11, 23, 50), llega: h(12, 0, 10), monto: 70, tip: 7, shiftId: id })
     await venta({ real: h(11, 22, 40), llega: h(12, 0, 20), monto: 30, tip: 3, metodo: 'OTHER' })
     await venta({ real: h(12, 12), monto: 500, tip: 50 })
+    // El 13 a las 23:50 abren la mesa sin internet; llega con el turno del 14, que es donde la cobran.
+    await venta({ real: h(13, 23, 50), llega: h(14, 0, 10), cobrada: h(14, 0, 40), monto: 90, shiftId: await turnoDel(14) })
   })
 
   it.each([
@@ -266,6 +280,15 @@ describe('lo cobrado sin internet antes de la medianoche, que llega al día sigu
 
     const { tenderBreakdown } = await desgloseDe(d)
     expect(Object.fromEntries(tenderBreakdown.map(t => [t.method, t.total]))).toEqual(esperado.ticket)
+  })
+
+  it.each([
+    [13, 0, 1],
+    [14, 90, 0],
+  ])('la mesa abierta sin internet y cobrada al día siguiente: el %i, $%i y %i órdenes en los dos reportes', async (d, ventas, ordenes) => {
+    const { periods } = await getHistoricalSummaries(n.venueId, HistoricalGrouping.DAILY, rango(d).from, rango(d).to)
+    expect(periods.map(p => [p.totalSales, p.totalOrders])).toEqual([[ventas, ordenes]])
+    expect((await resumenDe(d)).summary).toMatchObject({ totalSales: ventas, ordersCount: ordenes })
   })
 
   it('la gráfica por hora pone cada cobro a la hora en que se hizo', async () => {
