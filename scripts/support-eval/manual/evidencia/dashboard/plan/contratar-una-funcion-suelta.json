@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/plan/contratar-una-funcion-suelta",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "238d6e58cc0e91958caeb38d78f06b2cc88a6b76",
+  "sourceRef": "28aabde39c1b87a8ce7658919c35eef43dc5cacf",
   "version": "main",
   "pasos": [
     {
@@ -43,25 +43,25 @@
     {
       "paso": 1,
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 93,
+      "linea": 94,
       "cita": "<h2 className=\"text-xl font-semibold\">{t(titulo)}</h2>"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 793,
+      "linea": 796,
       "cita": "\"titleSinPlanes\": \"Funciones y promociones\","
     },
     {
       "paso": 1,
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 97,
+      "linea": 98,
       "cita": "{t('hybrid.open')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 797,
+      "linea": 800,
       "cita": "\"open\": \"Ver ofertas y funciones\","
     },
     {
@@ -85,109 +85,109 @@
     {
       "paso": 2,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 824,
+      "linea": 849,
       "cita": "? t('plan.selection.netPlusIva', { net: money(String(sinIva(total))), gross: money(String(total)) })"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 818,
+      "linea": 822,
       "cita": "\"review\": \"Revisar cotización\","
     },
     {
       "paso": 3,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 540,
+      "linea": 565,
       "cita": "['due', 'dueNow'],"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 835,
+      "linea": 839,
       "cita": "\"due\": \"Total a pagar hoy\","
     },
     {
       "paso": 3,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 584,
+      "linea": 609,
       "cita": "{t('hybrid.consent')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 839,
+      "linea": 843,
       "cita": "\"consent\": \"Acepto el cargo de hoy y las condiciones de renovación mostradas.\","
     },
     {
       "paso": 3,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 601,
+      "linea": 626,
       "cita": "{t(purchase.quote.paymentMethodId ? 'hybrid.acceptAndCharge' : 'hybrid.accept')}"
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 838,
+      "linea": 842,
       "cita": "\"accept\": \"Aceptar condiciones y continuar al pago\","
     },
     {
       "paso": 4,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 493,
+      "linea": 518,
       "cita": "{t('hybrid.pay')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 845,
+      "linea": 849,
       "cita": "\"pay\": \"Abrir pago seguro\","
     },
     {
       "paso": 4,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 463,
+      "linea": 488,
       "cita": "<h2 className=\"text-2xl font-semibold\">{t('hybrid.completed')}</h2>"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 853,
+      "linea": 857,
       "cita": "\"completed\": \"Tu compra está activa\","
     },
     {
       "paso": 4,
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 478,
+      "linea": 503,
       "cita": "{t('hybrid.continue')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 854,
+      "linea": 858,
       "cita": "\"continue\": \"Continuar\","
     },
     {
       "paso": 5,
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 108,
+      "linea": 109,
       "cita": "<h3 className=\"font-medium\">{t('hybrid.contracts')}</h3>"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 858,
+      "linea": 862,
       "cita": "\"contracts\": \"Tus contratos\","
     },
     {
       "paso": 5,
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 184,
+      "linea": 185,
       "cita": "{t('hybrid.cancelContract')}"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 865,
+      "linea": 869,
       "cita": "\"cancelContract\": \"Cancelar renovación\","
     },
     {
@@ -205,13 +205,13 @@
     {
       "paso": 5,
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 145,
+      "linea": 146,
       "cita": "? t('hybrid.ends', { date: date(contract.paidThrough) })"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/billing.json",
-      "linea": 866,
+      "linea": 870,
       "cita": "\"ends\": \"Acceso pagado hasta {{date}}\","
     }
   ],
@@ -268,7 +268,7 @@
     {
       "ruta": "Antes: con los planes nuevos la sección se llama Funciones y promociones",
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 52
+      "linea": 53
     },
     {
       "ruta": "Antes: se compra para la sucursal abierta",
@@ -293,42 +293,77 @@
     {
       "ruta": "Paso 4: Abrir pago seguro sale en cuanto hay página de pago",
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 490
+      "linea": 515
     },
     {
       "ruta": "Paso 5: el plan no trae aquí Cancelar renovación",
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 177
+      "linea": 178
+    },
+    {
+      "ruta": "Problema: arriba del total, el plan más barato que ya trae todo lo que marcó",
+      "archivo": "src/components/billing/HybridCheckout.tsx",
+      "linea": 857
+    },
+    {
+      "ruta": "Problema: ese aviso va en la barra fija, junto al total",
+      "archivo": "src/components/billing/HybridCartBar.tsx",
+      "linea": 27
+    },
+    {
+      "ruta": "Problema: texto … incluye estas … y … funciones más, por … + IVA al mes.",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 307
+    },
+    {
+      "ruta": "Problema: texto Ver y el nombre del plan",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 311
+    },
+    {
+      "ruta": "Problema: Ver cierra la compra y baja la página a la tabla Planes",
+      "archivo": "src/components/billing/HybridBillingPanel.tsx",
+      "linea": 218
     },
     {
       "ruta": "Problema: al volver a abrir se retoma la compra sin pagar",
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 488
+      "linea": 513
     },
     {
       "ruta": "Problema: texto Tu compra sigue en proceso",
       "archivo": "src/locales/es/billing.json",
-      "linea": 843
+      "linea": 847
     },
     {
       "ruta": "Problema: Volver a comprobar trae la página de pago",
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 499
+      "linea": 524
     },
     {
       "ruta": "Problema: texto Volver a comprobar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 851
+      "linea": 855
     },
     {
       "ruta": "Problema: texto Cancelar este intento",
       "archivo": "src/locales/es/billing.json",
-      "linea": 852
+      "linea": 856
     },
     {
       "ruta": "Problema: quitar la tarjeta del plan avisa que las sueltas se siguen cobrando aparte",
       "archivo": "src/locales/es/billing.json",
-      "linea": 989
+      "linea": 993
+    },
+    {
+      "ruta": "Problema: sólo nombra las que se pueden cancelar",
+      "archivo": "src/pages/Settings/Billing/plan/CambioDeLaTarjeta.tsx",
+      "linea": 82
+    },
+    {
+      "ruta": "Problema: ya pagada y activa",
+      "archivo": "src/components/billing/esDePlan.ts",
+      "linea": 8
     },
     {
       "ruta": "Problema: al contratar un plan que ya la trae, la suelta se reemplaza",
@@ -338,47 +373,62 @@
     {
       "ruta": "Problema: sólo salen las que no tiene y se venden",
       "archivo": "src/components/billing/HybridCheckout.tsx",
-      "linea": 306
+      "linea": 311
+    },
+    {
+      "ruta": "Problema: la función que necesita termina antes",
+      "archivo": "src/components/billing/HybridCheckout.tsx",
+      "linea": 352
+    },
+    {
+      "ruta": "Problema: texto … necesita …, y hoy la tienes sólo por un tiempo.",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 804
+    },
+    {
+      "ruta": "Problema: texto … agrégalo con precio de lista o consérvalo.",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridDependencies.ts",
+      "linea": 59
     },
     {
       "ruta": "Problema: sin permiso el botón sale apagado",
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 96
+      "linea": 97
     },
     {
       "ruta": "Problema: texto Pide a tu administrador permiso para gestionar suscripciones.",
       "archivo": "src/locales/es/billing.json",
-      "linea": 869
+      "linea": 873
     },
     {
       "ruta": "Problema: texto La cotización venció…",
       "archivo": "src/locales/es/billing.json",
-      "linea": 841
+      "linea": 845
     },
     {
       "ruta": "Problema: texto Volver a elegir",
       "archivo": "src/locales/es/billing.json",
-      "linea": 842
+      "linea": 846
     },
     {
       "ruta": "Problema: texto Pago recibido",
       "archivo": "src/locales/es/billing.json",
-      "linea": 846
+      "linea": 850
     },
     {
       "ruta": "Problema: comprar da acceso; ajustes y permisos van en Configuración",
       "archivo": "src/locales/es/billing.json",
-      "linea": 855
+      "linea": 859
     },
     {
       "ruta": "Problema: ya cancelada no trae botón para reanudarla",
       "archivo": "src/components/billing/HybridBillingPanel.tsx",
-      "linea": 161
+      "linea": 162
     },
     {
       "ruta": "Problema: texto Renovación cancelada · termina …",
       "archivo": "src/locales/es/billing.json",
-      "linea": 867
+      "linea": 871
     }
   ],
   "aparato": {
@@ -389,7 +439,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3016 (ensayo del 24-dic: SERVIDOR 9998b442a y panel 238d6e58c, base desechable, Stripe en modo de prueba)",
+    "servidor": "http://localhost:3016 (ensayo del 24-dic: SERVIDOR 9998b442a y panel 238d6e58c, 25a9782ab, e3007963d y 28aabde39, base desechable, Stripe en modo de prueba)",
     "fecha": "2026-12-24",
     "fotos": [
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/guias/funciones-sueltas.png",
@@ -397,10 +447,14 @@
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/sueltas-e-pending-1280.png",
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/sueltas-e-pending-390.png",
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/sueltas-e-attempt-cancelled-1280.png",
-      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/sueltas-e-contratos-1280.png"
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/sueltas-e-contratos-1280.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/guias/funciones-sueltas-aviso.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/sueltas-r3-depende-prueba-1280-es.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/sueltas-r3-depende-gratis-sola-1280.png",
+      "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/d2/sueltas-r4-quitada-1280.png"
     ],
     "filasCreadas": [],
-    "nota": "24-dic, en 1280 y 390 px y con Stripe en modo de prueba: *Funciones y promociones*, *Ver ofertas y funciones*, marcar funciones y ver el total con IVA, *Revisar cotización*, *Total a pagar hoy*, aceptar, *Abrir pago seguro*, pagar en Stripe, «Tu compra está activa» y la función en *Tus contratos*. Cerrar sin pagar y volver: «Tu compra sigue en proceso», *Volver a comprobar* y entonces *Abrir pago seguro*, con un solo cobro. También *Cancelar este intento* (nada quedó por cobrar), *Cancelar renovación* (quedó «Renovación cancelada · termina …») y la ventana de *Quitar tarjeta*, que avisa que las funciones se siguen cobrando aparte. Las fotos sueltas-e-* son la misma pantalla en inglés; las de cada paso en español están en la misma carpeta. SIN PROBAR: «Pago recibido», «La cotización venció…» y el botón apagado sin permiso: su texto viene del código."
+    "nota": "24-dic, en 1280 y 390 px y con Stripe en modo de prueba: *Funciones y promociones*, *Ver ofertas y funciones*, marcar funciones y ver el total con IVA, *Revisar cotización*, *Total a pagar hoy*, aceptar, *Abrir pago seguro*, pagar en Stripe, «Tu compra está activa» y la función en *Tus contratos*. Cerrar sin pagar y volver: «Tu compra sigue en proceso», *Volver a comprobar* y entonces *Abrir pago seguro*, con un solo cobro. También *Cancelar este intento* (nada quedó por cobrar), *Cancelar renovación* (quedó «Renovación cancelada · termina …») y la ventana de *Quitar tarjeta*, que avisa que las funciones se siguen cobrando aparte. En los repasos del mismo día: el aviso de que un plan ya las trae, arriba del total, y su *Ver*, que deja la tabla *Planes* a la vista; *Quitar tarjeta* no nombra una sin pagar ni una ya cancelada, y sí la pagada; los dos avisos de una función que necesita otra, que se quitan al desmarcarla o al marcar la que pide (esto último, en 28aabde39). Las fotos sueltas-e-* son la misma pantalla en inglés; las de cada paso en español están en la misma carpeta. SIN PROBAR: «Pago recibido», «La cotización venció…» y el botón apagado sin permiso: su texto viene del código."
   },
   "codex": {
     "lote": 3,

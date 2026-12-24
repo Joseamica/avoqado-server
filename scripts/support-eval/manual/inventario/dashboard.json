@@ -8495,16 +8495,16 @@
       "id": "accion:ruta:venue/settings/billing/subscriptions/comprar-funcion-suelta",
       "tipo": "accion",
       "nombre": "Ver ofertas y funciones (comprar una función suelta)",
-      "origen": "src/components/billing/HybridBillingPanel.tsx:96",
-      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:96; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:19-20); por omisión ADMIN y OWNER. Sólo con los planes nuevos (Subscriptions.tsx:727). Las líneas son del commit 238d6e58c, posterior a la ref de este inventario.",
+      "origen": "src/components/billing/HybridBillingPanel.tsx:97",
+      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:97; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:19-20); por omisión ADMIN y OWNER. Sólo con los planes nuevos (Subscriptions.tsx:727). Las líneas son del commit 28aabde39, posterior a la ref de este inventario.",
       "paginas": ["dashboard/plan/contratar-una-funcion-suelta"]
     },
     {
       "id": "accion:ruta:venue/settings/billing/subscriptions/cancelar-funcion-suelta",
       "tipo": "accion",
       "nombre": "Cancelar renovación (de una función suelta, en «Tus contratos»)",
-      "origen": "src/components/billing/HybridBillingPanel.tsx:184",
-      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:180; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:26); por omisión ADMIN y OWNER. Sólo con los planes nuevos (Subscriptions.tsx:727). Las líneas son del commit 238d6e58c, posterior a la ref de este inventario.",
+      "origen": "src/components/billing/HybridBillingPanel.tsx:185",
+      "quienLaVe": "Permiso billing:subscriptions:manage: sin él el botón sale apagado (src/components/billing/HybridBillingPanel.tsx:181; avoqado-server src/routes/dashboard/hybridBilling.routes.ts:26); por omisión ADMIN y OWNER. Sólo con los planes nuevos (Subscriptions.tsx:727). Las líneas son del commit 28aabde39, posterior a la ref de este inventario.",
       "paginas": ["dashboard/plan/contratar-una-funcion-suelta"]
     }
   ]

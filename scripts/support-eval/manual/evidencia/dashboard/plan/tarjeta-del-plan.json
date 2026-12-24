@@ -235,7 +235,7 @@
     {
       "permiso": "billing:payment-methods:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2764
+      "linea": 2771
     }
   ],
   "plan": [],
@@ -372,6 +372,21 @@
       "linea": 39
     },
     {
+      "ruta": "Problema: lo comprado aparte se cancela en Tus contratos, no con la tarjeta",
+      "archivo": "src/components/billing/HybridBillingPanel.tsx",
+      "linea": 183
+    },
+    {
+      "ruta": "Problema: texto Tus contratos",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 850
+    },
+    {
+      "ruta": "Problema: texto Cancelar renovación",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 857
+    },
+    {
       "ruta": "Problema: no se supo si quedó guardada",
       "archivo": "src/locales/es/billing.json",
       "linea": 969
@@ -432,7 +447,7 @@
       "docs/audit/2026-12-04-planes-libres/full-testing/ensayo/fila4-7-predeterminada.png"
     ],
     "filasCreadas": [],
-    "nota": "22-dic: qué botones salen en *Tu plan* en una prueba sin tarjeta (*Guardar tarjeta*, *Paga 12 meses*), en una prueba con tarjeta, en un plan pagado y con una cortesía encima (*Paga 12 meses*, *Quitar tarjeta*, *Cambiar tarjeta*); las ventanas de *Quitar tarjeta*, sólo leídas; y los dos avisos de un cobro que no se hizo: «No se hizo el cobro de tu plan del … Tienes hasta el … para pagarlo» con *Pagar ahora*, y «No pudimos cobrar tu tarjeta el … Tienes hasta el …» sin él, porque ese banco no tenía Stripe (sólo salió *Habla con nosotros*). 20-dic, con Stripe en modo de prueba y de principio a fin, también con 3 s de demora y dos toques: *Guardar tarjeta*, *Paga 12 meses* y *Quitar tarjeta* (con más personas de las que caben, antes salió *Elige quién se queda*). 23-dic (ensayo, antes de los últimos arreglos, con Stripe en modo de prueba): «No pudimos cobrar tu tarjeta…» con *Pagar ahora*, su ventana con otro *Pagar ahora* y *Abrir la página de pago*; *Cambiar tarjeta* de un plan ya pagado, en *Métodos de pago*, hasta *Establecer como Predeterminado*; y *Pagar con tarjeta* en los 3 días. SIN FOTO: que la tarjeta con la que se paga se quede para los siguientes cobros (el 23-dic se comprobó con Stripe en modo de prueba, sólo en el SERVIDOR) y los dos avisos de la tarjeta («No supimos…», «No pudimos cargar el formulario…»): su texto viene del código. 23-dic: *Usar ésta para mi plan*, el botón que sale en la predeterminada cuando el plan se paga con otra, se leyó en el código; no se ha tocado en un navegador."
+    "nota": "22-dic: qué botones salen en *Tu plan* en una prueba sin tarjeta (*Guardar tarjeta*, *Paga 12 meses*), en una prueba con tarjeta, en un plan pagado y con una cortesía encima (*Paga 12 meses*, *Quitar tarjeta*, *Cambiar tarjeta*); las ventanas de *Quitar tarjeta*, sólo leídas; y los dos avisos de un cobro que no se hizo: «No se hizo el cobro de tu plan del … Tienes hasta el … para pagarlo» con *Pagar ahora*, y «No pudimos cobrar tu tarjeta el … Tienes hasta el …» sin él, porque ese banco no tenía Stripe (sólo salió *Habla con nosotros*). 20-dic, con Stripe en modo de prueba y de principio a fin, también con 3 s de demora y dos toques: *Guardar tarjeta*, *Paga 12 meses* y *Quitar tarjeta* (con más personas de las que caben, antes salió *Elige quién se queda*). 23-dic (ensayo, antes de los últimos arreglos, con Stripe en modo de prueba): «No pudimos cobrar tu tarjeta…» con *Pagar ahora*, su ventana con otro *Pagar ahora* y *Abrir la página de pago*; *Cambiar tarjeta* de un plan ya pagado, en *Métodos de pago*, hasta *Establecer como Predeterminado*; y *Pagar con tarjeta* en los 3 días. SIN FOTO: que la tarjeta con la que se paga se quede para los siguientes cobros (el 23-dic se comprobó con Stripe en modo de prueba, sólo en el SERVIDOR) y los dos avisos de la tarjeta («No supimos…», «No pudimos cargar el formulario…»): su texto viene del código. 23-dic: *Usar ésta para mi plan*, el botón que sale en la predeterminada cuando el plan se paga con otra, se leyó en el código; no se ha tocado en un navegador. 24-dic (ensayo, panel e3007963d): la ventana de *Quitar tarjeta* dijo que una función comprada aparte se sigue cobrando y que se cancela en «Tus contratos», y ahí se canceló; el cobro del mes siguiente no se esperó."
   },
   "codex": {
     "lote": 3,

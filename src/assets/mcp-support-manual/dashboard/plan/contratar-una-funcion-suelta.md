@@ -10,7 +10,7 @@ requiredPermissions:
   - billing:subscriptions:manage
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 238d6e58cc0e91958caeb38d78f06b2cc88a6b76
+sourceRef: 28aabde39c1b87a8ce7658919c35eef43dc5cacf
 browserTested: 2026-12-24
 keywords:
   - función suelta
@@ -39,9 +39,11 @@ keywords:
 
 ## Problemas frecuentes
 
+- Si arriba del total dice «… incluye estas … y … funciones más, por … + IVA al mes.», ese plan ya trae todo lo que marcaste y puede salirte mejor. *Ver* con el nombre del plan cierra la compra, sin cobrarte, y te lleva a la tabla *Planes*.
 - Si cerraste antes de pagar o no sale *Abrir pago seguro*, toca *Ver ofertas y funciones*: dice «Tu compra sigue en proceso». Toca *Volver a comprobar* y ahí sale *Abrir pago seguro*. Si ya no la quieres, toca *Cancelar este intento*.
-- Si dejaste tu plan o quitaste la tarjeta y te siguen cobrando una función, es porque se cobra aparte: dejar el plan no la cancela. Cancela cada una en *Tus contratos*. Si contratas en el panel un plan que ya la trae, deja de cobrarse aparte.
+- Si dejaste tu plan o quitaste la tarjeta y te siguen cobrando una función, es porque se cobra aparte: dejar el plan no la cancela. Cancela cada una en *Tus contratos*. La ventana de *Quitar tarjeta* te dice cuáles siguen: las que ya pagaste y están activas. Si contratas en el panel un plan que ya la trae, deja de cobrarse aparte.
 - Si la función que buscas no sale en la lista, ya la tienes o no se vende aparte: revisa qué plan la trae en la tabla *Planes*.
+- Si al revisar dice «… necesita …, y hoy la tienes sólo por un tiempo.», la otra función te la da tu prueba, una cortesía o un plan que no se renueva: quita de tu selección la que la necesita o elige un plan que traiga las dos. Si dice «… agrégalo con precio de lista o consérvalo.», marca también la que pide y el aviso se quita solo.
 - Si *Ver ofertas y funciones* sale apagado y dice «Pide a tu administrador permiso para gestionar suscripciones.», pídeselo al dueño o al administrador.
 - Si dice «La cotización venció. Solicita una nueva antes de aceptar.», no se cobró nada: toca *Volver a elegir*.
 - Si dice «Pago recibido», no pagues otra vez: tus funciones se están activando. Si en unos minutos no cambia, pide que lo revise una persona del equipo de Avoqado.

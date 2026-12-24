@@ -800,7 +800,7 @@
       ]
     },
     "dashboard/configuracion/comprar-addons-suscripciones": {
-      "sha256": "cdcc3f1a626044e52b876707f8e4f2b33f7cee41ff5e5913f97397bbc17722ea",
+      "sha256": "c7bdff4fdc91ff0c501c06bab2011c2c7e427e6b6729867e639fcd93f5974744",
       "requiredPermissions": [
         "billing:read"
       ]
@@ -1224,7 +1224,7 @@
       ]
     },
     "dashboard/plan/contratar-una-funcion-suelta": {
-      "sha256": "b40aa9077fbef42629b7ceaff00eae07107f34db8524b4c58347ce1aa39f6021",
+      "sha256": "e30201b237b36c08740a0a453f57ee2f5fea31c160455b1b825326b9c138ebbc",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",
@@ -1239,7 +1239,7 @@
       ]
     },
     "dashboard/plan/tarjeta-del-plan": {
-      "sha256": "05f850a8dc606398bd67fc1f50110e91788f48a2d5336fb28c78940f30feac95",
+      "sha256": "7d16ad3838d3e7998d1662c6f128b560ae549c60b7d0e1c394dd4029dc4a275f",
       "requiredPermissions": [
         "billing:read",
         "billing:subscriptions:read",

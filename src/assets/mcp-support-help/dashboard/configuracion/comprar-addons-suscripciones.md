@@ -10,7 +10,7 @@ dashboardRoutes:
 roles:
   - OWNER
   - ADMIN
-lastVerified: 2026-12-23
+lastVerified: 2026-12-24
 sourceRepo: avoqado-web-dashboard
 popular: true
 relatedArticles:
@@ -24,6 +24,8 @@ keywords:
   - add-on activo pero no aparece
   - compré reservaciones y no pueden reservar
   - el cobro del add-on no pasa
+  - cuánto cuesta el plan
+  - contratar el plan básico
 ---
 
 ## Antes de empezar
@@ -36,18 +38,27 @@ Para módulos como Reservaciones, no basta con comprar el add-on. También debes
 
 1. Abre **Configuración > Plan y facturación**.
 2. Revisa plan actual, suscripciones activas y métodos de pago.
-3. Identifica el add-on que quieres activar, por ejemplo **Reservaciones**.
-4. Revisa precio, alcance, condiciones y sucursal donde se aplicará.
-5. Confirma la compra solo cuando el responsable del negocio la haya aprobado.
-6. Después de activar, entra al módulo correspondiente para terminar la configuración operativa.
+3. Al final de la pestaña **Plan**, en **Funciones y promociones**, toca **Ver ofertas y funciones** y marca la casilla del add-on que quieres activar, por ejemplo **Reservas y citas**. Puedes marcar hasta 8; los que ya tienes no salen.
+4. Revisa el precio: la lista lo dice más IVA y abajo sale el total, ya con IVA. Si un plan ya trae todo lo que marcaste, te lo dice: puede salirte mejor.
+5. Toca **Revisar cotización** y revisa alcance, condiciones y **Total a pagar hoy**.
+6. Confirma la compra solo cuando el responsable del negocio la haya aprobado: acepta las condiciones, toca **Abrir pago seguro** y paga con tu tarjeta.
+7. Después de activar, entra al módulo correspondiente para terminar la configuración operativa.
 
-## Planes
+## Planes y precios
 
-El precio vigente de tu plan está en «Tu plan», en Facturación (precio, cuánto cuesta, mensualidad). Los planes que puedes contratar hoy, con cuántos usuarios permite cada uno y qué funciones trae, están en **Configuración > Plan y facturación > Plan**, en la tabla **Planes**. Para contratar o cambiar de plan, sigue la guía «Contratar un plan o cambiar de plan en el panel».
+Los planes que puedes contratar hoy, con su precio, cuántos usuarios permite cada uno y qué funciones trae, están en [avoqado.io/pricing](https://avoqado.io/pricing) y, dentro del Dashboard, en **Configuración > Plan y facturación > Plan**, en la tabla **Planes**. Pueden cambiar con el tiempo: si ya pagas un plan, conservas el precio con el que lo contrataste, y si ya empezaste tu prueba, conservas lo que viste al empezarla.
+
+## Dejar de pagar un add-on
+
+En ese mismo lugar, en **Tus contratos**, toca **Cancelar renovación** en el add-on y confirma con **Sí, cancelar la renovación**. Lo sigues usando hasta el día que ya pagaste. Tu plan no se contrata ni se cancela ahí: eso es arriba, en **Tu plan**.
+
+## Cambiar de plan
+
+En la tabla **Planes**, toca **Elegir** en el plan que quieres: antes de pagar ves el total, ya con IVA. Si **Elegir** abre WhatsApp (siempre pasa cuando arriba te sale **Cancelar plan**), ese cambio lo hace contigo una persona del equipo de Avoqado.
 
 ## Problemas frecuentes
 
-Si no ves facturación, tu rol no tiene permiso de billing. Si el add-on aparece activo pero el menú no cambia, recarga el Dashboard y revisa permisos del usuario. Si el cobro no se procesa, valida método de pago y datos de facturación. Si compraste Reservaciones pero el cliente no puede reservar, revisa **Reservaciones > Ajustes** y **Reservas online**.
+Si no ves facturación, tu rol no tiene permiso de billing. Si el add-on aparece activo pero el menú no cambia, recarga el Dashboard y revisa permisos del usuario. Si el cobro no se procesa, valida método de pago y datos de facturación. Si cerraste la ventana antes de pagar, toca otra vez **Ver ofertas y funciones** y luego **Volver a comprobar**: ahí sale **Abrir pago seguro**. Si compraste Reservaciones pero el cliente no puede reservar, revisa **Reservaciones > Ajustes** y **Reservas online**.
 
 ## Después de activar un add-on
 
