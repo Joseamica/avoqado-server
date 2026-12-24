@@ -795,6 +795,34 @@ describe('hz:be9ff982:D1 · el panel y un pagado «al llegar» que venció (inte
       expect([r.status, r.body.error]).toEqual([400, expect.stringContaining('Cursor inválido')])
     })
 
+    it('el detalle de la venta trae las dos fechas con la misma regla: sólo mientras espera su llegada; si no, en null', async () => {
+      const fechas = async (p: Pedido) => {
+        const r = await con(request(app).get(enPanel(`/${p.orderId}`)))
+        expect(r.status).toBe(200)
+        const { pickupDeadlineAt, noArrivalAt } = r.body.data
+        return { pickupDeadlineAt, noArrivalAt }
+      }
+      const NADA = { pickupDeadlineAt: null, noArrivalAt: null }
+      const [vigente, sinLlegada] = [await pagado(), await vencido()]
+      const enLaBase = await pedidoDe(sinLlegada)
+      expect(await fechas(vigente)).toEqual({
+        pickupDeadlineAt: (await pedidoDe(vigente)).pickupDeadlineAt!.toISOString(),
+        noArrivalAt: null,
+      })
+      expect(await fechas(sinLlegada)).toEqual({
+        pickupDeadlineAt: enLaBase.pickupDeadlineAt!.toISOString(),
+        noArrivalAt: enLaBase.noArrivalAt!.toISOString(),
+      })
+      const salida = { salidaDeReservaId: 'reserva-itest', paymentMode: 'PAY_AT_PICKUP' as const, noArrivalAt: hace(MIN) }
+      expect(await fechas(await pagado({ pedido: { ...salida, pickupDeadlineAt: hace(MIN) } }))).toEqual(NADA)
+      expect(await fechas(await pagado({ pedido: { status: 'ACCEPTED', arrivedAt: new Date() } }))).toEqual(NADA)
+      expect(await fechas(await pagado({ cargo: 'CAPTURING' }))).toEqual(NADA)
+      // Ya resuelto, aunque la base conserve su fecha.
+      await entrega(sinLlegada)
+      expect((await pedidoDe(sinLlegada)).noArrivalAt).not.toBeNull()
+      expect(await fechas(sinLlegada)).toEqual(NADA)
+    })
+
     it('la Bandeja de las cajas sigue igual: ni la sección, ni su conteo, ni un pedido que espera, aunque los pida', async () => {
       const p = await vencido()
       for (const consulta of ['/inbox', '/inbox?status=active', `/inbox?cursorEnEspera=${hace(HORA).toISOString()}_x`]) {

@@ -3,12 +3,14 @@ import {
   OnlineOrderStatus,
   PaymentStatus,
   Prisma,
+  type OnlineOrder,
   type OnlineOrderPaymentMode,
   type OnlineOrderRejectReason,
 } from '@prisma/client'
 import logger from '@/config/logger'
 import { esVentaCerrada } from '@/services/shared/orderBalance'
 import prisma from '@/utils/prismaClient'
+import { esperaLlegada } from './alLlegar/visibilidad'
 import { announceCancelledElsewhere, cerrarCanceladasReleyendo } from './cancelledOrderSync'
 import { BadRequestError } from '@/errors/AppError'
 import { ACTIVE_CURSOR_PATTERN, INBOX_PAGE_SIZE, MAX_CART_LINES, haciaAfuera, tienePreparables } from './constants'
@@ -324,19 +326,28 @@ export function fromActiveCursor(cursor: string): { createdAt: Date; id: string 
   return { createdAt, id: m[2] }
 }
 
+/** hz:be9ff982:D1 — un renglón de «pagados en espera»: el de la Bandeja, con hasta cuándo vale y si ya venció sin llegada (ISO). */
+export type PagadoEnEspera = InboxOrder & { pickupDeadlineAt: string | null; noArrivalAt: string | null }
+
+const SELECT_EN_ESPERA = { ...INBOX_SELECT, pickupDeadlineAt: true, noArrivalAt: true } satisfies Prisma.OnlineOrderSelect
+const fechasDeEspera = (r: Pick<OnlineOrder, 'pickupDeadlineAt' | 'noArrivalAt'> | null) => ({
+  pickupDeadlineAt: r?.pickupDeadlineAt?.toISOString() ?? null,
+  noArrivalAt: r?.noArrivalAt?.toISOString() ?? null,
+})
+
 /**
  * A8 (P1-08): un pedido por su cuenta (`Order.id`) DENTRO del negocio, con la misma forma que la bandeja; `null` si no existe ahí.
  * Lo usa el MCP para atender un pedido conociendo su id, sin buscarlo dentro de una página de la bandeja.
+ * hz:be9ff982:D1: con las dos fechas de `listPagadosEnEspera` si hoy saldría ahí; si no, en `null` (la base las conserva ya resuelto).
  */
-export async function getInboxOrder(p: { venueId: string; orderId: string; now?: Date }): Promise<InboxOrder | null> {
-  const row = await prisma.onlineOrder.findFirst({ where: { venueId: p.venueId, orderId: p.orderId }, select: INBOX_SELECT })
+export async function getInboxOrder(p: { venueId: string; orderId: string; now?: Date }): Promise<PagadoEnEspera | null> {
+  const row = await prisma.onlineOrder.findFirst({ where: { venueId: p.venueId, orderId: p.orderId }, select: SELECT_EN_ESPERA })
   if (!row) return null
   const comoSeVe = row.status === OnlineOrderStatus.PENDING_ACCEPTANCE ? porPagarDeHoy : yaPagados
-  return (await comoSeVe(p.venueId, [row], p.now ?? new Date()))[0]
+  const [pedido] = await comoSeVe(p.venueId, [row], p.now ?? new Date())
+  const espera = esperaLlegada(row) && row.charge?.status === OnlineOrderChargeStatus.CAPTURED
+  return { ...pedido, ...fechasDeEspera(espera ? row : null) }
 }
-
-/** hz:be9ff982:D1 — un renglón de «pagados en espera»: el de la Bandeja, con hasta cuándo vale y si ya venció sin llegada (ISO). */
-export type PagadoEnEspera = InboxOrder & { pickupDeadlineAt: string | null; noArrivalAt: string | null }
 
 /**
  * hz:be9ff982:D1 — lo pagado con tarjeta que espera a que llegue la clienta, hasta que se resuelva (llega, se entrega o se devuelve). Es
@@ -366,7 +377,7 @@ export async function listPagadosEnEspera(p: { venueId: string; cursor?: string;
       },
       orderBy: [{ pickupDeadlineAt: 'asc' }, { id: 'asc' }],
       take: INBOX_PAGE_SIZE + 1,
-      select: { ...INBOX_SELECT, pickupDeadlineAt: true, noArrivalAt: true },
+      select: SELECT_EN_ESPERA,
     }),
     prisma.onlineOrder.count({ where, select: { _all: true, noArrivalAt: true } }),
   ])
@@ -374,13 +385,7 @@ export async function listPagadosEnEspera(p: { venueId: string; cursor?: string;
   const pagina = filas.slice(0, INBOX_PAGE_SIZE)
   const ultimo = filas.length > INBOX_PAGE_SIZE ? pagina[pagina.length - 1] : null
   return {
-    orders: pagina.map(
-      (r): PagadoEnEspera => ({
-        ...toInboxOrder(r, now),
-        pickupDeadlineAt: r.pickupDeadlineAt?.toISOString() ?? null,
-        noArrivalAt: r.noArrivalAt?.toISOString() ?? null,
-      }),
-    ),
+    orders: pagina.map((r): PagadoEnEspera => ({ ...toInboxOrder(r, now), ...fechasDeEspera(r) })),
     total: cuantos._all,
     sinLlegada: cuantos.noArrivalAt,
     nextCursor: ultimo?.pickupDeadlineAt ? toActiveCursor({ createdAt: ultimo.pickupDeadlineAt, id: ultimo.id }) : null,
