@@ -111,8 +111,8 @@ export interface KioskQrCheckInResult {
   reservationId: string
   /** El «No asistió» automático le había ganado mientras entraba a su cuenta, y se corrigió solo. */
   corrected?: boolean
-  /** Su cuenta, sólo si esta llegada la abrió (hz:0e9fdf20:D1). */
   orderId?: string
+  orderError?: string
 }
 
 /**

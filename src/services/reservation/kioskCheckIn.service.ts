@@ -209,11 +209,10 @@ export interface ConsumeChallengeResult {
     /** «Tapete 4». Opcional: sólo la respuesta del teléfono lo trae. */
     spotLabel?: string | null
   }
-  /** Su cuenta, sólo si esta llegada la abrió (hz:0e9fdf20:D1). */
   orderId?: string
+  orderError?: string
 }
 
-/** Lo que contestan el QR y el teléfono: su llegada y, si ya pagó el anticipo que le pidió el personal, su cuenta. hz:0e9fdf20:D1 */
 export async function conSuCuenta<T extends { reservationId: string | null }>(
   venueId: string,
   { llegada, ...r }: T & { llegada?: LlegadaRegistrada },

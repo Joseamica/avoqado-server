@@ -15,9 +15,9 @@
  * Antes (reservation.dashboard.service.ts checkInReservation): sólo CONFIRMED→CHECKED_IN,
  * no idempotente, la orden se creaba en otra tx y el error se tragaba sin rastro.
  */
-import { cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
+import { type AnticipoDeLaCita, cerrarLigaViva } from '@/services/reservation/anticipoDelPersonal.service'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
-import { Prisma, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
+import { Prisma, type Reservation, ReservationCheckInMethod, ReservationStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ConflictError, NotFoundError, ValidationError } from '@/errors/AppError'
@@ -246,7 +246,7 @@ export async function enTxDelKiosco<T>(fn: (tx: TxConReintento) => Promise<T>): 
   return withDeadlockRetry(tx => fn(tx), { etiqueta: 'enTxDelKiosco' })
 }
 
-export interface CheckInResult<R = any> {
+export interface CheckInResult<R = Reservation> {
   outcome: 'CHECKED_IN' | 'ALREADY_CHECKED_IN'
   /** Ya estaba, y la marcó ESTE toque: su primera respuesta se perdió. */
   repetida?: boolean
@@ -432,8 +432,12 @@ export async function checkInReservationAndOpenOrder(cmd: CheckInCommand): Promi
  * hz:ea4f509b:D6 (Codex A3 #4): la llegada ya quedó guardada, así que nada de aquí la vuelve un error. Si truena (la consulta de
  * pases, releer la cuenta), contesta la llegada sin cuenta: un 500 borraría la llave y su repetición diría «already» sin comanda.
  */
-export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
-  result = { ...result, reservation: { ...result.reservation, ...(await anticipoAlLlegar(cmd, result.reservation)) } }
+export async function abrirOrdenTrasLlegada(
+  cmd: CheckInCommand,
+  result: CheckInResult<AnticipoDeLaCita | undefined>,
+): Promise<CheckInAndOpenOrderResponse> {
+  const anticipo = await cerrarLigaViva(cmd, result.reservation)
+  if (anticipo) result = { ...result, reservation: { ...result.reservation, ...anticipo } }
   try {
     return await abrirOrden(cmd, result)
   } catch (err: any) {
@@ -449,12 +453,7 @@ export async function abrirOrdenTrasLlegada(cmd: CheckInCommand, result: CheckIn
   }
 }
 
-/** Lo que contestó quien la registró: la llegada o la corrección de un «No asistió». */
-export type LlegadaRegistrada = { outcome: CheckInResult['outcome'] | UndoNoShowResult['outcome']; reservation: any }
-
-/** hz:0e9fdf20:D1: una llegada repetida puede venir sin su fila; sólo entonces se lee. */
-const anticipoAlLlegar = (cmd: Pick<CheckInCommand, 'reservationId' | 'venueId'>, reservation?: any) =>
-  cerrarLigaViva(cmd, reservation?.id ? reservation : undefined)
+export type LlegadaRegistrada = { outcome: CheckInResult['outcome'] | UndoNoShowResult['outcome']; reservation: AnticipoDeLaCita }
 
 /**
  * Para las puertas que sólo registran la llegada (QR, teléfono, «Sí llegó»): si la CLIENTA ya pagó el anticipo que le pidió el personal,
@@ -463,15 +462,15 @@ const anticipoAlLlegar = (cmd: Pick<CheckInCommand, 'reservationId' | 'venueId'>
 export async function abrirCuentaDelAnticipo(
   cmd: Pick<CheckInCommand, 'reservationId' | 'venueId' | 'actor' | 'source'>,
   llegada?: LlegadaRegistrada,
-): Promise<{ orderId?: string }> {
-  const cita = await anticipoAlLlegar(cmd, llegada?.reservation)
+): Promise<{ orderId?: string; orderError?: string }> {
+  const cita = await cerrarLigaViva(cmd, llegada?.reservation)
   if (!cita?.depositRequestedAt || !reservaTraeAnticipoPorAplicar(cita)) return {}
   const nueva = llegada?.outcome === 'CHECKED_IN' || llegada?.outcome === 'UNDONE'
-  const { orderId } = await abrirOrdenTrasLlegada(
+  const { orderId, orderError } = await abrirOrdenTrasLlegada(
     { ...cmd, now: new Date() },
     { outcome: nueva ? 'CHECKED_IN' : 'ALREADY_CHECKED_IN', reservation: cita, services: [] },
   )
-  return orderId ? { orderId } : {}
+  return { ...(orderId ? { orderId } : {}), ...(orderError ? { orderError } : {}) }
 }
 
 /** ¿La llegada guardada sólo registró asistencia? Sólo la lista y el código del kiosco abren cuenta (QR y teléfono no; la corrección
@@ -493,7 +492,7 @@ async function llegadaSinIntentoDeCuenta(reservationId: string, venueId: string)
   return !r || r.noShowCorrection != null || (r.checkInMethod !== 'KIOSK_LIST' && r.checkInMethod !== 'KIOSK_CODE')
 }
 
-async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<CheckInAndOpenOrderResponse> {
+async function abrirOrden(cmd: CheckInCommand, result: CheckInResult<AnticipoDeLaCita | undefined>): Promise<CheckInAndOpenOrderResponse> {
   const outcome = result.outcome === 'CHECKED_IN' || result.repetida ? 'applied' : 'already'
   // Conector de pases: la visita la paga el agregador; abrir una orden al precio de lista le cobraría al socio algo
   // que ya está pagado (spec §7). Misma respuesta plana, sin orden y sin error.
@@ -508,7 +507,8 @@ async function abrirOrden(cmd: CheckInCommand, result: CheckInResult): Promise<C
   // guardarse entre las dos lecturas y el perdedor contestaba «ya hubo cuenta» con orderId null.
   // Codex c1 #5 (hz:fa9494ad:D14): el kiosco también reintenta la que nunca nació; antes contestaba «ya llegaste» sin cuenta para siempre.
   // Codex c2 #2: pero sólo la de una llegada que SÍ intentó abrirla (su lista o su código). La que sólo registró asistencia (QR,
-  // teléfono, la corrección de un «No asistió») nunca abre cuenta desde el kiosco: se trata como «ya hubo cuenta», como antes de c1 #5.
+  // teléfono, la corrección de un «No asistió») no abre cuenta desde el kiosco: se trata como «ya hubo cuenta», como antes de c1 #5. Salvo
+  // que traiga pagado el anticipo que pidió el personal (hz:0e9fdf20:D1).
   // Codex c4 #2: la cuenta que anuló «Deshacer llegada» es de la llegada anterior: no cuenta, y el reintento abre la de la vigente.
   if (result.outcome === 'ALREADY_CHECKED_IN') {
     const yaHuboCuenta =

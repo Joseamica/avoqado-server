@@ -2433,8 +2433,9 @@ async function rechazoPorElAnticipo(
 
 /**
  * hz:62375354:D2 · ¿La venta de este carrito se rechazaría HOY por su cita? El POS lo pregunta al abrir el cobro, antes de que la cajera
- * reciba el dinero. Sólo lee, y contesta con las mismas reglas y textos que `crearVentaDeMostradorEnTx`, que es quien decide: entre esta
+ * reciba el dinero. Contesta con las mismas reglas y textos que `crearVentaDeMostradorEnTx`, que es quien decide: entre esta
  * respuesta y la venta otra caja puede ganarle. Null = se puede (también un folio desconocido: la venta sólo le quita la liga).
+ * hz:0e9fdf20:D1: antes vence la liga del anticipo que pidió el personal, para que la CLIENTA no la pague mientras le cobran.
  */
 export async function rechazoDeCobrarLaCita(
   venueId: string,
@@ -2442,6 +2443,7 @@ export async function rechazoDeCobrarLaCita(
   /** hz:539f3754:D1: con cuántas personas se armó el carrito y cuántos lugares trae hoy; sin él no se revisan las personas. */
   carrito?: { personas: number; lugares: number },
 ): Promise<{ code: string; message: string } | null> {
+  await cerrarLigaViva({ venueId, reservationId: await leerReservaDeHoy(prisma, { reservationId: folioDelCarrito, venueId }) })
   const rechazo = await prisma.$transaction(
     async tx => {
       const reservationId = await leerReservaDeHoy(tx, { reservationId: folioDelCarrito, venueId })

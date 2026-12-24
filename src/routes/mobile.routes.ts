@@ -879,7 +879,7 @@ router.post(
 
 /**
  * hz:62375354:D2: el POS pregunta, al abrir el cobro, si la cita del carrito todavía se puede cobrar (ya tiene otra cuenta o un anticipo en
- * línea). Sólo lee y es un aviso: quien decide es el alta de abajo. `orders:create`, el mismo permiso con que se va a vender.
+ * línea). Es un aviso: quien decide es el alta de abajo. `orders:create`, el mismo permiso con que se va a vender.
  */
 router.get(
   '/venues/:venueId/orders/reservation-check/:reservationId',

@@ -14,7 +14,7 @@
  * `VALID_TRANSITIONS` no cambia: NO_SHOW → CHECKED_IN sólo existe aquí.
  */
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
-import { Prisma, PrismaClient, ReservationCheckInMethod } from '@prisma/client'
+import { Prisma, PrismaClient, type Reservation, ReservationCheckInMethod } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { ConflictError, NotFoundError } from '@/errors/AppError'
@@ -247,7 +247,7 @@ export interface UndoNoShowCommand {
 
 export interface UndoNoShowResult {
   outcome: 'UNDONE' | 'ALREADY_UNDONE'
-  reservation: unknown
+  reservation: Reservation
   plan: UndoNoShowPlan
   correction: { id: string; pending: string[]; resolvedAt: Date | null }
   /** Lugares que tenía y ya ocupa otra reserva de la clase: la corrección no se los regresa (el panel lo dice; Codex r2 #5). */

@@ -261,7 +261,7 @@ export const ANTICIPO_DE_LA_CITA = {
   checkoutSessionId: true,
   ecommerceMerchantId: true,
 } satisfies Prisma.ReservationSelect
-type AnticipoDeLaCita = Prisma.ReservationGetPayload<{ select: typeof ANTICIPO_DE_LA_CITA }>
+export type AnticipoDeLaCita = Prisma.ReservationGetPayload<{ select: typeof ANTICIPO_DE_LA_CITA }>
 
 /**
  * Al llegar la CLIENTA o al cobrarle su cita: la liga que dejó sin pagar se vence, y si ya la había pagado se registra. Contesta el

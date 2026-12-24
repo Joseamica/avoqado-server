@@ -146,17 +146,19 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     )
   }
 
-  const panel = (c: Cita, ruta: string, encabezados: Record<string, string> = {}) => {
+  const sesion = () => {
     const token = jwt.sign({ sub: staffId, orgId, venueId, role: 'OWNER' }, process.env.ACCESS_TOKEN_SECRET as string, {
       expiresIn: '15m',
     })
-    return request(server)
+    return { Authorization: `Bearer ${token}` }
+  }
+  const panel = (c: Cita, ruta: string, encabezados: Record<string, string> = {}) =>
+    request(server)
       .post(`/api/v1/dashboard/venues/${venueId}/reservations/${c.id}/${ruta}`)
-      .set({ Authorization: `Bearer ${token}`, ...encabezados })
+      .set({ ...sesion(), ...encabezados })
       .send({})
       .expect(200)
       .then(r => r.body)
-  }
   const porMcp = async (name: string, args: Record<string, unknown>) => {
     const r = await mcp.callTool({ name, arguments: { venueId, ...args } })
     return JSON.parse((r.content as Array<{ text: string }>)[0].text)
@@ -168,7 +170,7 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
 
   /** Lo que la puerta contesta al tocarla; tocarla otra vez es repetir lo mismo (doble toque, respuesta perdida). */
   type Toque = () => Promise<any>
-  type Puerta = { abreSiempre?: true; noAsistio?: true; tocar: (c: Cita) => Toque | Promise<Toque> }
+  type Puerta = { abreSiempre?: true; noAsistio?: true; callaElError?: true; tocar: (c: Cita) => Toque | Promise<Toque> }
   const PUERTAS: Record<string, Puerta> = {
     '«Llegó» del panel': { abreSiempre: true, tocar: c => () => panel(c, 'check-in') },
     '«Llegó» del POS': {
@@ -185,10 +187,12 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     },
     'la lista del kiosco': {
       abreSiempre: true,
+      callaElError: true,
       tocar: c => () => kioskCheckInReservation({ venueId: venueId!, reservationId: c.id, now: new Date() }),
     },
     'el código del kiosco': {
       abreSiempre: true,
+      callaElError: true,
       tocar: async c => {
         await prisma.kioskCheckInCode.create({
           data: {
@@ -249,6 +253,7 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     },
     'la lista del kiosco al corregir': {
       noAsistio: true,
+      callaElError: true,
       tocar: async c => {
         const grace = (await getReservationSettings(venueId!)).scheduling.noShowGraceMin
         const closesAt = new Date(c.startsAt.getTime() + grace * MIN)
@@ -380,7 +385,7 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     if (server) await new Promise<void>(listo => server.close(() => listo()))
     const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
     if (venueId) {
-      await step(() => prisma.moneyAnomaly.deleteMany({ where: { reservation: { venueId } } }))
+      await step(() => prisma.moneyAnomaly.deleteMany({ where: { venueId } }))
       await step(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
       await step(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } }))
       await step(() => prisma.payment.deleteMany({ where: { venueId } }))
@@ -431,24 +436,25 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     it('pagó un segundo antes y el aviso de Stripe no ha llegado: su cuenta sale con el descuento', async () => {
       const { c, tocar } = await llegaPor(puerta, { ...pedido(), ...conLiga('PAID') })
 
-      const { orderId, depositStatus = 'PAID' } = await tocar()
+      const r = await tocar()
 
-      expect(depositStatus).toBe('PAID') // las que contestan la reserva entera dicen lo de ahora
-      expect(await cuentas(c.id)).toEqual([{ id: orderId, ...DESCONTADO }])
+      if ('depositStatus' in r) expect(r.depositStatus).toBe('PAID') // las que contestan la reserva entera dicen lo de ahora
+      expect(await cuentas(c.id)).toEqual([{ id: r.orderId, ...DESCONTADO }])
       expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN', depositStatus: 'PAID' })
     })
 
-    it('la llegada quedó y su cuenta no se pudo abrir: repetir el toque la abre', async () => {
+    it('la llegada quedó y su cuenta no se pudo abrir: lo dice, y repetir el toque la abre', async () => {
       const { c, tocar } = await llegaPor(puerta, { ...pedido(), ...cobrado() })
       noAbreLaCuenta = true
-      await tocar()
+      expect((await tocar()).orderError).toBe(puerta.callaElError ? undefined : 'ORDER_CREATION_FAILED')
       expect(await leer(c.id)).toMatchObject({ status: 'CHECKED_IN' })
       expect(await cuentas(c.id)).toEqual([])
       noAbreLaCuenta = false
 
-      const { orderId } = await tocar()
+      const r = await tocar()
 
-      expect(await cuentas(c.id)).toEqual([{ id: orderId, ...DESCONTADO }])
+      expect(await cuentas(c.id)).toEqual([{ id: r.orderId, ...DESCONTADO }])
+      expect(r).not.toHaveProperty('orderError')
     })
 
     it('el negocio anuló su cuenta: repetir el toque no abre otra', async () => {
@@ -531,16 +537,24 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
       ...extra,
     } as any)
 
-  it('Stripe no contesta: se le espera menos de 5 s, y la llegada y la venta quedan, sin la cuenta que no toca', async () => {
+  /** Lo que el POS pregunta al abrir el cobro, antes de recibir el dinero. */
+  const preguntar = (c: Cita) =>
+    request(server)
+      .get(`/api/v1/mobile/venues/${venueId}/orders/reservation-check/${c.id}`)
+      .set(sesion())
+      .expect(200)
+      .then(r => r.body)
+
+  it('Stripe no contesta: se le espera menos de 5 s, y la llegada, la pregunta del POS y la venta quedan, sin la cuenta que no toca', async () => {
     const [muda, enCarrito] = [await cita({ ...pedido(), ...conLiga('PENDING') }), await cita({ ...pedido(), ...conLiga('PENDING') })]
-    const tarda = await cita({ ...pedido(), ...conLiga('PAID') })
+    const [enPregunta, tarda] = [await cita({ ...pedido(), ...conLiga('PENDING') }), await cita({ ...pedido(), ...conLiga('PAID') })]
     // Sólo lo que se espera a Stripe (de la primera llamada al último aviso de que no contestó): la base puede ir lenta.
     const [empezo, dejo] = [new Map<string, number>(), new Map<string, number>()]
     const avisos = jest.spyOn(logger, 'warn').mockImplementation(((_texto: string, d: any) => {
       if (d?.venueId === venueId) dejo.set(d.reservationId ?? d.checkoutId, Date.now())
     }) as any)
     provider.expireAuthorizationCheckout.mockImplementation(async (_comercio, id: string) => {
-      empezo.set(id, Date.now())
+      if (!empezo.has(id)) empezo.set(id, Date.now())
       if (id !== tarda.checkoutSessionId) return nuncaContesta()
       await new Promise(r => setTimeout(r, 2_000))
       throw new Error('esa liga ya no está abierta')
@@ -549,10 +563,15 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
     const [enPanel, conQr] = [await PUERTAS['«Llegó» del panel'].tocar(muda), await PUERTAS['el QR fijo'].tocar(tarda)]
     const desde = Date.now()
 
-    const tardo = await Promise.all([enPanel, conQr, () => vender(enCarrito)].map(tocar => tocar().then(() => Date.now() - desde)))
+    let contesta: unknown
+    const pregunta = async () => (contesta = await preguntar(enPregunta))
+    const tardo = await Promise.all(
+      [enPanel, conQr, pregunta, () => vender(enCarrito)].map(tocar => tocar().then(() => Date.now() - desde)),
+    )
 
     avisos.mockRestore()
-    for (const c of [muda, enCarrito, tarda]) expect(dejo.get(c.id)! - empezo.get(c.checkoutSessionId!)!).toBeLessThan(5_000)
+    expect(contesta).toEqual({ success: true, chargeable: true })
+    for (const c of [muda, enCarrito, enPregunta, tarda]) expect(dejo.get(c.id)! - empezo.get(c.checkoutSessionId!)!).toBeLessThan(5_000)
     expect(Math.max(...tardo)).toBeLessThan(10_000) // lo que espera el POS
     expect((await Promise.all([leer(muda.id), leer(tarda.id)])).map(r => r.status)).toEqual(['CHECKED_IN', 'CHECKED_IN'])
     expect(await cuentas(muda.id)).toMatchObject([{ enLinea: [], falta: 350 }])
@@ -608,6 +627,46 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
       expect(ligas.get(c.checkoutSessionId!)).toBe('PENDING')
       expect(await cuentas(c.id)).toMatchObject([{ id: venta.id, falta: 350 }])
       nadieLlamoAStripe()
+    })
+
+    describe('el POS pregunta antes de recibir el dinero', () => {
+      const MANDA_A_LLEGO = { success: true, chargeable: false, code: 'RESERVATION_PREPAYMENT_NEEDS_CHECK_IN', message: expect.any(String) }
+
+      it('con su liga abierta: se puede cobrar, y ya quedó vencida', async () => {
+        const c = await cita({ ...pedido(), ...conLiga('PENDING') })
+
+        expect(await preguntar(c)).toEqual({ success: true, chargeable: true })
+
+        expect(ligas.get(c.checkoutSessionId!)).toBe('EXPIRED')
+      })
+
+      it('con su liga recién pagada: no se cobra, manda a «Llegó» y el pago queda registrado', async () => {
+        const c = await cita({ ...pedido(), ...conLiga('PAID') })
+
+        expect(await preguntar(c)).toEqual(MANDA_A_LLEGO)
+
+        expect(await leer(c.id)).toMatchObject({ depositStatus: 'PAID', depositProcessorRef: `pi_${c.checkoutSessionId}` })
+      })
+
+      it('el carrito es de antes de cambiarla de clase: mira la liga de su reserva de hoy', async () => {
+        const deHoy = await cita({ ...pedido(), ...conLiga('PAID') })
+        const deAntes = await cita({ status: 'CANCELLED', changedToReservationId: deHoy.id })
+
+        expect(await preguntar(deAntes)).toEqual(MANDA_A_LLEGO)
+
+        expect((await leer(deHoy.id)).depositStatus).toBe('PAID')
+      })
+
+      it.each([
+        ['sin anticipo', () => ({})],
+        [
+          'con el depósito de su reserva en línea por pagar',
+          () => ({ depositAmount: pesos(300), depositStatus: 'PENDING', ...conLiga('PENDING') }),
+        ],
+      ] as Array<[string, () => Extra]>)('%s: igual que antes, sin llamar a Stripe', async (_caso, extra) => {
+        expect(await preguntar(await cita(extra()))).toEqual({ success: true, chargeable: true })
+        nadieLlamoAStripe()
+      })
     })
   })
 })
