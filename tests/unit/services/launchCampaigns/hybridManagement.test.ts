@@ -238,11 +238,12 @@ describe('cancelHybridContract: the owner reason reaches Stripe only when the wh
       publication: { ...contract.publication, stripePriceId: 'price' },
       purchase: { status: 'COMPLETED', stripeCustomerId: 'cus', contracts: [], operations: [] },
     })
+    prismaMock.hybridContract.findMany.mockResolvedValue([{ publication: { stripePriceId: 'price', stripeRenewalPriceId: null } }])
     stripe.subscriptions.retrieve.mockResolvedValue({
       id: 'sub',
       customer: 'cus',
       metadata: { hybridPurchaseId: 'purchase' },
-      items: { has_more: false },
+      items: { has_more: false, data: [{ price: { id: 'price' } }] },
       status: 'active',
     })
     stripe.subscriptionSchedules.create.mockResolvedValue({ id: 'sched', customer: 'cus', subscription: 'sub', phases: [] })

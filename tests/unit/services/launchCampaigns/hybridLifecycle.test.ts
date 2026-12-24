@@ -130,7 +130,7 @@ describe('safe purchase recovery and abandonment', () => {
       await expect(vuelta).rejects.toMatchObject({ code: 'HYBRID_CONTRACT_STALE' })
       return expect(deliver).not.toHaveBeenCalled()
     }
-    await expect(vuelta).resolves.toEqual({ status: 'COMPLETED' })
+    await expect(vuelta).resolves.toEqual({ status: 'COMPLETED', issue: 'HYBRID_CONTRACT_STALE' })
     expect(deliver).toHaveBeenCalledWith('venue', 'purchase', 'in_renewal')
     expect(logger.warn).toHaveBeenCalledWith(
       expect.any(String),
