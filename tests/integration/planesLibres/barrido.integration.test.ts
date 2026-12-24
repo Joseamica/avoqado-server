@@ -32,6 +32,7 @@ import { planQueManda, tomarCandadosDelPlan } from '@/services/planesLibres/plan
 import { vigilarNegocio } from '@/services/planesLibres/vigilante.service'
 import { hybridHash } from '@/services/launchCampaigns/hybridProvider'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+import { alas19 } from './reloj.fixture'
 import { estreno, habiaEstreno } from '../depositos/depositos.fixture'
 
 /** E7: Stripe en memoria (funciones simples: `restoreAllMocks` no las toca). Una suscripción que no conoce no existe. */
@@ -127,7 +128,10 @@ beforeEach(() => {
   envio = jest.spyOn(emailService, 'sendEmail').mockResolvedValue(true)
 })
 
-afterEach(() => jest.restoreAllMocks())
+afterEach(() => {
+  jest.restoreAllMocks()
+  jest.useRealTimers()
+})
 
 afterAll(async () => {
   // E7: la compra, la publicación, el periodo y las concesiones híbridas son inmutables por trigger: se borran con los triggers apagados
@@ -440,6 +444,7 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
   }, 30_000)
 
   it('(ola 7, Codex b1d r7 #2) un prepago futuro que empieza y termina el mismo día: al procesar su inicio, el barrido deja su «vence» del día PENDIENTE en la misma vuelta', async () => {
+    alas19()
     const venueId = await negocio()
     const inicio = new Date(Date.now() + 2500)
     const fin = new Date(inicio.getTime() + 2 * MIN)
@@ -447,12 +452,13 @@ describe('D2 · el barrido de los 3 días (Postgres de verdad)', () => {
     // Al crearlo todavía no manda (empieza después): ni tier ni aviso; la pasada del día de hoy ya pudo haber corrido.
     expect(await avisos(venueId)).toEqual([])
 
-    await espera(Math.max(0, inicio.getTime() - Date.now()) + 200)
+    jest.setSystemTime(inicio.getTime() + 200)
     expect(await barrerNegocio(venueId, new Date())).toBe('INICIO')
 
     expect(await tier(venueId)).toBe('PRO')
-    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
-    expect(await avisos(venueId)).toEqual([expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })])
+    expect(await avisos(venueId)).toEqual([
+      expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
+    ])
   }, 30_000)
 
   it('un solo reloj bajo el candado: un prepago pegado cuya gracia vence entre el `ahora` de la pasada y este momento se cierra en la MISMA vuelta, con UNA auditoría y su `fin` (Codex b1d r2 #4)', async () => {

@@ -30,7 +30,7 @@ const params = (intents: any[], over: Partial<{ staffId: string; deviceId: strin
   authorizeIntent: () => over.permiso ?? true,
 })
 async function mesa(): Promise<string> {
-  const t = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })
+  const t = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
   return t.id
 }
 

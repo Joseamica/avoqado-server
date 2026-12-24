@@ -23,7 +23,6 @@ import { crearContratoLocal, moverFinDelContratoLocal, terminarContratoLocal } f
 import {
   avisarRenovacionFallida,
   diaLocal,
-  diasHastaElFin,
   mandarAviso,
   mandarAvisosDelDia,
   registrarAviso,
@@ -58,6 +57,7 @@ import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
 import { avisarPlanTerminado } from '@/services/billing/avisosDelBasico'
 import { stripe } from '@/services/stripe.service'
 import { renglon } from './pantallas.fixture'
+import { alas19 } from './reloj.fixture'
 
 jest.mock('@/services/billing/planesLibresListos', () => ({
   ...jest.requireActual('@/services/billing/planesLibresListos'),
@@ -252,7 +252,10 @@ beforeEach(() => {
   mockFactura = {}
 })
 
-afterEach(() => jest.restoreAllMocks())
+afterEach(() => {
+  jest.restoreAllMocks()
+  jest.useRealTimers()
+})
 
 afterAll(async () => {
   const deEstos = { venueId: { in: ids.venues } }
@@ -1044,6 +1047,7 @@ describe('ola r5 · A: suscripción impagada, cancelada por ella, cancelada por 
   )
 
   it('P6 T4 · quitó su tarjeta con el plan ya pagado: la pasada del día le registra los tres «vence»; con ella viva, sólo el de 7 días', async () => {
+    alas19()
     const correo = jest.spyOn(emailService, 'sendAvisoDelPlanEmail').mockResolvedValue(true)
     const casos = []
     for (const fin of [enDias(7), enDias(1), new Date(Date.now() + 60_000)]) {
@@ -1062,13 +1066,12 @@ describe('ola r5 · A: suscripción impagada, cancelada por ella, cancelada por 
 
     await mandarAvisosDelDia(new Date())
     const vences = async (venueId: string) => (await avisos(venueId)).filter(a => a.tipo.startsWith('VENCE'))
-    /** A menos de un minuto de la medianoche, «hoy» ya es mañana o ayer: el día lo dice la misma cuenta del aviso. */
     const vence = (tipo: string, fin: Date) => [{ tipo, paraFecha: diaLocal(fin, ZONA) }]
     const [siete, uno, hoy] = casos
     expect(await vences(siete.sinTarjeta)).toEqual(vence('VENCE_7D', siete.fin))
     expect(await vences(uno.sinTarjeta)).toEqual(vence('VENCE_1D', uno.fin))
-    if (diasHastaElFin(new Date(), hoy.fin, ZONA) === 0) expect(await vences(hoy.sinTarjeta)).toEqual(vence('VENCE_HOY', hoy.fin))
-    if (diasHastaElFin(new Date(), finDeHoy, ZONA) === 0) expect(await vences(enLaGracia)).toEqual(vence('VENCE_HOY', finDeHoy))
+    expect(await vences(hoy.sinTarjeta)).toEqual(vence('VENCE_HOY', hoy.fin))
+    expect(await vences(enLaGracia)).toEqual(vence('VENCE_HOY', finDeHoy))
     expect(await vences(siete.conTarjeta)).toEqual(vence('VENCE_7D', siete.fin))
     expect(await vences(uno.conTarjeta)).toEqual([])
     expect(await vences(hoy.conTarjeta)).toEqual([])

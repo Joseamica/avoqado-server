@@ -66,7 +66,7 @@ const pausa = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /** Abre una mesa con un café de $300 por la cola (como el POS sin red) y devuelve su orden y su id local. */
 async function mesa(): Promise<{ orderId: string; localOrderId: string }> {
-  const table = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 2, qrCode: randomUUID() } })
+  const table = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 2, qrCode: randomUUID() } })
   const localOrderId = randomUUID()
   const [abierta, pedido] = await processIntents(
     params([
