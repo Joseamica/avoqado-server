@@ -12760,7 +12760,7 @@
       },
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
-        "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f"
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
@@ -12950,7 +12950,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/asistenciaAClases.service.ts": [
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
-        "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f"
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -14016,7 +14016,7 @@
       },
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
-        "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f"
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -14142,7 +14142,7 @@
     "avoqado-web-dashboard:src/config/plan-catalog.ts": [
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
-        "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f"
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -14698,7 +14698,7 @@
       },
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
-        "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f"
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -14732,7 +14732,7 @@
     "avoqado-web-dashboard:src/locales/es/reservations.json": [
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
-        "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f"
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
@@ -15006,7 +15006,7 @@
       },
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
-        "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f"
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -16006,7 +16006,7 @@
     "avoqado-web-dashboard:src/pages/Reports/ClassAttendance.tsx": [
       {
         "pagina": "dashboard/reportes/asistencia-a-clases",
-        "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f"
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/KitchenHistory.tsx": [

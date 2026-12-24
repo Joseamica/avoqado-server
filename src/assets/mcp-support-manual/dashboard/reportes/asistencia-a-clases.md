@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-web-dashboard
-sourceRef: bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f
+sourceRef: 832984e877159bf3d1325f1bd9f403b28d0063ac
 keywords:
   - cuántas alumnas asistieron
   - asistencia a clases
@@ -39,7 +39,7 @@ Necesitas permiso para ver reportes. Viene con las reservaciones, en el plan Pro
 ## Problemas frecuentes
 
 - *Inscritos* no es lo mismo que *Llegaron*: el primero es quién apartó su lugar; el segundo, a quién le marcaron la llegada.
-- *En automático*, junto a *No se presentaron*: nadie marcó su llegada y el sistema les puso la falta al pasar la tolerancia. Pudieron haber ido. Para corregirlo, abre la reserva en *Reservaciones* y toca *Sí llegó*.
+- *En automático*, junto a *No se presentaron*: nadie marcó su llegada y el sistema les puso la falta al pasar la tolerancia. Pudieron haber ido. Para corregirlo, abre la reserva en *Reservaciones* y toca *Sí llegó*. No se puede con una reserva de TotalPass o Wellhub ni con una clase cancelada.
 - *Sin marcar*: la clase ya empezó y todavía nadie marcó si llegaron o no.
 - Una reserva de 2 personas cuenta como 2, también si llegó una sola: la llegada se marca por reserva.
 - Las reservas canceladas no cuentan. Una clase cancelada sale con *Cancelada* y ni su cupo ni su gente suman en los totales.

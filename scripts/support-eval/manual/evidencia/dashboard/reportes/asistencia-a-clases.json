@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reportes/asistencia-a-clases",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "bcc9d0a2bb52bee6aae7cdfaa3c582f32126ac4f",
+  "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac",
   "version": "develop (rama feat/hz99e19f75-d4-asistencia-a-clases, sin publicar; hz:99e19f75:D4)",
   "pasos": [
     {
@@ -141,7 +141,7 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "browse",
-    "servidor": "SERVIDOR de la rama (3ea17d88d) en http://localhost:3044 sobre una base de prueba; panel de la rama con Vite en el 5214",
+    "servidor": "SERVIDOR de la rama (4aedc3a52) en http://localhost:3044 sobre una base de prueba; panel de la rama con Vite en el 5214",
     "fecha": "2026-12-24",
     "fotos": [
       "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/01-reporte.png",
