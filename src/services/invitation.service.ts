@@ -14,6 +14,7 @@ import { assertCanAddSeatsBulk, lockSeatCap } from './access/seatCap.service'
 import { motivoContrasenaInvalida } from '../utils/contrasenaNueva'
 import { esCorreoDemo } from './demo/candadoDemo'
 import { esCuentaProvisional } from './cuentaProvisional'
+import { comprobarContrasena } from './auth/comprobarContrasena'
 
 interface AcceptInvitationData {
   firstName?: string
@@ -169,11 +170,36 @@ export function retenerSucursales(
     ORDER BY "id" FOR KEY SHARE`
 }
 
+/**
+ * Quien ya tiene cuenta demuestra que es suya con su contraseña. Cuenta los fallos y bloquea igual que el inicio de sesión
+ * (hz:99e19f75:D13), y va antes de la transacción para que un rechazo no borre el fallo. Regresa el hash que comprobó; `null` si no
+ * había nada que comprobar (liga que ya no sirve, usuario demo o cuenta sin contraseña): eso lo contesta la aceptación.
+ */
+async function comprobarContrasenaDeQuienAcepta(token: string, contrasena: string): Promise<string | null> {
+  const invitacion = await prisma.invitation.findFirst({
+    where: { token, status: InvitationStatus.PENDING, expiresAt: { gt: new Date() } },
+    select: { email: true },
+  })
+  if (!invitacion || esCorreoDemo(invitacion.email)) return null
+  const staff = await prisma.staff.findUnique({
+    where: { email: invitacion.email.toLowerCase() },
+    select: { id: true, password: true, lockedUntil: true, venues: { where: { active: true }, select: { venueId: true }, take: 1 } },
+  })
+  if (!staff?.password) return null
+  const cuenta = { id: staff.id, password: staff.password, lockedUntil: staff.lockedUntil }
+  if (!(await comprobarContrasena(cuenta, contrasena, staff.venues[0]?.venueId ?? null))) {
+    throw new AppError('Contraseña incorrecta', 401)
+  }
+  return staff.password
+}
+
 export async function acceptInvitation(
   token: string,
   userData: AcceptInvitationData,
   opciones: { sesionStaffId?: string } = {},
 ): Promise<AcceptInvitationResult> {
+  const hashComprobado = userData.password ? await comprobarContrasenaDeQuienAcepta(token, userData.password) : null
+
   // Hash the password OUTSIDE the transaction (bcrypt is ~250ms of CPU and needs no DB state) —
   // never hold a pooled connection open while hashing. Only existing users without a password and
   // brand-new users consume it. null when no password was provided (existing user verifying via PIN).
@@ -308,8 +334,8 @@ export async function acceptInvitation(
         // This allows existing users to accept invitations by verifying their password
         // instead of going through the full login flow (which fails if they have no active venues)
         if (existingStaff.password && userData.password) {
-          const isPasswordValid = await bcrypt.compare(userData.password, existingStaff.password)
-          if (!isPasswordValid) {
+          // Ya se comprobó arriba. Si no es la misma, la cuenta cambió en ese instante: se vuelve a intentar.
+          if (existingStaff.password !== hashComprobado) {
             throw new AppError('Contraseña incorrecta', 401)
           }
         } else if (existingStaff.password && !userData.password) {

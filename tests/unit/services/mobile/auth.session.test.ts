@@ -84,6 +84,7 @@ function staffFixture(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   jest.spyOn(bcrypt, 'compare').mockImplementation(() => Promise.resolve(true) as any)
+  prismaMock.$queryRaw.mockResolvedValue([{ fallos: 0 }]) // `comprobarContrasena`: entró y la cuenta quedó en cero
   jest.spyOn(jwtService, 'generateAccessToken').mockReturnValue('access-token')
   jest.spyOn(jwtService, 'generateRefreshToken').mockReturnValue('refresh-token')
   prismaMock.staff.update.mockResolvedValue({})
