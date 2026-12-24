@@ -17,6 +17,9 @@ keywords:
   - cobrar
   - teclado
   - turnos de caja
+  - se borró la venta
+  - botón de atrás
+  - descartar y salir
 ---
 
 ## Antes de empezar
@@ -34,4 +37,5 @@ keywords:
 ## Problemas frecuentes
 
 - Si aparece «Abre la caja primero» en *Cobrar*, abre la caja en *Caja* (en versiones anteriores, *Turnos de caja*).
+- *Salí de Cobrar y se borró la venta*. Con productos en el carrito, la flecha y el botón de atrás del aparato preguntan antes de salir: toca *Volver al carrito* para seguir o *Descartar y salir* para borrar esa venta. En versiones anteriores, el botón de atrás del aparato salía sin preguntar y la venta se perdía: vuelve a agregar los productos y actualiza la app.
 - Si aparece «Registra tu entrada» en *Cobrar*, registra tu entrada en la tarjeta de asistencia del inicio.

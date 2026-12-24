@@ -395,7 +395,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "db84aaf826c39ea7c4881096653c390b04baf25e34c280d9ce8c2b3a4671888a",
+      "sha256": "da272f262149d8e4309f9bb33dd8a7b1075d34b9d76ce6525d42da794eabffba",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -1785,7 +1785,7 @@
       "requiredPermissions": []
     },
     "tpv/ventas/vender-con-cobrar": {
-      "sha256": "0bb2fe5b7b930b31bce45cfeab89286322c885e6d1903da8ab2790889ab5ebec",
+      "sha256": "5af690a7146ce5bc38247736682d7c05b8b61ae53c956b70ceae186a69733eb5",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -2176,7 +2176,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "4d9060ea6f72515ea1a7ca23f3aa0520866f2db1dc0561a57f5b1da2165961c0",
+      "sha256": "cf3019ba46a1fc46cfc9eb428c4341b6b564f8cc1d1ca161c97b71c0823cc78b",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
