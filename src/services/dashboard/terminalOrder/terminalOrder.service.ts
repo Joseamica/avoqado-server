@@ -351,7 +351,7 @@ export async function corregirGuia(input: MarkShippedInput) {
   const antes = { carrier: order.carrier, trackingNumber: order.trackingNumber }
   if (antes.carrier === ahora.carrier && antes.trackingNumber === ahora.trackingNumber) return order
 
-  // Si alguien más la corrigió o lo marcó entregado mientras tanto, no se pisa.
+  // Dos a la vez dejan una. Quien traía la pantalla abierta desde antes sí pisa la corrección ajena: las dos quedan en la bitácora.
   const corregido = await prisma.terminalOrder
     .update({ where: { id: order.id, fulfillmentStatus: 'SHIPPED', ...antes }, data: ahora })
     .catch(siElPedidoCambio)

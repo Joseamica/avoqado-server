@@ -446,7 +446,7 @@ describe('corregirGuia', () => {
     expect(logActionMock).not.toHaveBeenCalled()
   })
 
-  it('si otra persona la cambió primero, no la pisa y lo dice', async () => {
+  it('si dos la corrigen en el mismo instante, sólo queda una y la otra lo sabe', async () => {
     ;(prisma.terminalOrder.update as jest.Mock).mockRejectedValue({ code: 'P2025' })
     await expect(corregir()).rejects.toThrow(/cambió mientras/)
     expect(sendOnItsWayMock).not.toHaveBeenCalled()
