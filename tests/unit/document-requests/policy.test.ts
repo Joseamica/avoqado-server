@@ -49,7 +49,8 @@ describe('document requests security policy', () => {
     const image = '/Subtype /Image /Filter /DCTDecode'
     const action = '/OpenAction << /S /JavaScript /JS (app.alert\\(1\\)) >>'
 
-    test.each(['\n', '\r\n'])('acepta 4 MB de foto cuyos bytes parecen nombres activos (salto %j)', eol => {
+    // Los dos primeros son los de la norma; «espacio + salto» y CR solo los escriben algunos escáneres y los lectores los abren.
+    test.each(['\n', '\r\n', ' \n', ' \r\n', '\r'])('acepta 4 MB de foto cuyos bytes parecen nombres activos (salto %j)', eol => {
       const data = '\xff\xd8/AA \x00/JS \x01#2FJS \x02(%'.repeat(200_000)
       expect(data.length).toBeGreaterThan(4_000_000)
       expect(check(scan(image, data, eol))).not.toThrow()

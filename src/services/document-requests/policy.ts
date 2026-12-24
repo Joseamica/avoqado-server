@@ -72,9 +72,10 @@ export function getRequirements(provider: string, entityType: string) {
 }
 // El PDF sin lo que va dentro de cada «stream … endstream»: ahí hay fotos comprimidas y cualquier nombre sale por azar.
 // Un solo recorrido, en tiempo lineal: la ruta es pública. Sólo cuenta el stream de la norma (ISO 32000-1, 7.3.8.1): tras el «>>» de su
-// diccionario y seguido de CRLF o LF. En un comentario o en un texto entre paréntesis no cuenta, y sin «endstream» no se quita nada.
+// diccionario y con salto de línea (algunos escáneres escriben espacio + salto o CR solo, y los lectores los abren). En un comentario o
+// en un texto entre paréntesis no cuenta, y sin «endstream» no se quita nada.
 function withoutStreamContent(pdf: string) {
-  const streamStart = />>[ \t\f\r\n]*stream\r?\n/y
+  const streamStart = />>[ \t\f\r\n]*stream[ \t]*(?:\r\n?|\n)/y
   let kept = ''
   let from = 0
   let depth = 0
