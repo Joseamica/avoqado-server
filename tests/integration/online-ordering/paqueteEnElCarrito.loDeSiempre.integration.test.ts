@@ -239,6 +239,22 @@ describe('Créditos en el carrito: lo de siempre (integración, base real)', () 
     })
   })
 
+  const ponerComision = (mas: Partial<Prisma.CommissionConfigUncheckedCreateInput> = {}) =>
+    prisma.commissionConfig.create({
+      data: {
+        venueId: m.venueId,
+        name: 'Comisión 10 %',
+        createdById: m.staffId!,
+        recipient: 'PROCESSOR',
+        defaultRate: D('0.1'),
+        includeTax: true,
+        effectiveFrom: new Date('2020-01-01T00:00:00Z'),
+        ...mas,
+      },
+    })
+  const comisiones = async (orderId: string) =>
+    (await prisma.paymentEffect.findMany({ where: { orderId, kind: 'COMMISSION' }, select: { payload: true } })).map(c => c.payload)
+
   const conProteina = (quantity: number, conPaquete: number, note?: string) => ({
     productId: shake,
     quantity,
@@ -257,11 +273,14 @@ describe('Créditos en el carrito: lo de siempre (integración, base real)', () 
   })
 
   it('🔴 el pedido de $0 también sale en la comanda y baja su existencia; sin sello, sin puntos y sin comisión', async () => {
+    await ponerComision()
     const id = await pideYPaga([{ productId: shake, quantity: 1, conPaquete: 1 }], 0)
     expect(await enCocina(id)).toEqual([{ productName: 'Shake', quantity: 1, notes: 'Pagado con paquete', modifiers: null }])
     expect(await quedan(id)).toEqual([9, 10])
     expect(await lealtad(id)).toEqual({ sellos: 0, puntos: 0 })
     expect(await prisma.payment.count({ where: { orderId: id } })).toBe(0)
+    expect(await comisiones(id)).toEqual([])
+    expect(await prisma.commissionCalculation.count({ where: { orderId: id } })).toBe(0)
   })
 
   it.each<[string, () => object[], number, { sellos: number; puntos: number }]>([
@@ -285,21 +304,9 @@ describe('Créditos en el carrito: lo de siempre (integración, base real)', () 
     ['a precio de lista', () => ({ includeDiscount: true })],
     ['de la categoría de la barra', () => ({ filterByCategories: true, categoryIds: [barraId] })],
   ])('🔴 la comisión de 10 %% %s sale sobre los $20 que pagó, no sobre el shake', async (_caso, esquema) => {
-    await prisma.commissionConfig.create({
-      data: {
-        venueId: m.venueId,
-        name: 'Comisión 10 %',
-        createdById: m.staffId!,
-        recipient: 'PROCESSOR',
-        defaultRate: D('0.1'),
-        includeTax: true,
-        effectiveFrom: new Date('2020-01-01T00:00:00Z'),
-        ...esquema(),
-      },
-    })
+    await ponerComision(esquema())
     const id = await pideYPaga([conProteina(1, 1)], 20)
     // El cobro la congela en su cola, en la misma transacción; el trabajo que la pasa a su tabla no corre aquí.
-    const congeladas = await prisma.paymentEffect.findMany({ where: { orderId: id, kind: 'COMMISSION' }, select: { payload: true } })
-    expect(congeladas.map(c => c.payload)).toEqual([expect.objectContaining({ baseAmount: 20, netCommission: 2 })])
+    expect(await comisiones(id)).toEqual([expect.objectContaining({ baseAmount: 20, netCommission: 2 })])
   })
 })
