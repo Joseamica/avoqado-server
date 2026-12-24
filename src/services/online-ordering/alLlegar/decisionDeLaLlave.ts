@@ -30,8 +30,9 @@ export async function decisionDeLaLlave(
   })
   if (p.camino !== 'GUARDADO') {
     if (await tx.onlineOrderGuardado.findUnique({ where: llave, select: { id: true } })) return conflicto()
-    // Codex C4: el `MODALIDAD_CAMBIO` final de un guardado vive en la fila de rechazo de la llave. La cuenta ya la lee (es su misma
-    // fila); el borrador, sólo ese código: los demás rechazos de la cuenta de hoy siguen sin tocarlo.
+    // Codex C4: el `MODALIDAD_CAMBIO` final de un guardado, y los `SALIDA_*` de uno para la salida (hz:a5bfc2b4:D1), viven en la fila de
+    // rechazo de la llave. La cuenta ya la lee (es su misma fila); el borrador, sólo esos códigos: los demás rechazos de la cuenta de hoy
+    // siguen sin tocarlo.
     if (p.camino === 'BORRADOR') {
       for (const where of [
         rejectionKey(venueId, null, idempotencyKey),
@@ -41,7 +42,8 @@ export async function decisionDeLaLlave(
           where: { organizationId_actorStaffId_endpoint_idempotencyKey: where },
           select: { responseBody: true },
         })
-        if ((fila?.responseBody as { code?: string } | null)?.code === 'MODALIDAD_CAMBIO') return conflicto()
+        const code = (fila?.responseBody as { code?: string } | null)?.code
+        if (code === 'MODALIDAD_CAMBIO' || code?.startsWith('SALIDA_')) return conflicto()
       }
     }
     return null

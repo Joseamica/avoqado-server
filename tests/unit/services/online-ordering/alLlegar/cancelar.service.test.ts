@@ -253,6 +253,7 @@ describe('seguimientoPorToken (GET /orders/:trackingToken)', () => {
       { id: P2, name: 'Gorditas' },
     ] as never)
     prismaMock.modifier.findMany.mockResolvedValue([{ id: M1, name: 'Verde' }] as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: 'America/Tijuana' } as never)
 
     expect(await seguimientoPorToken(VENUE, TOKEN, AHORA)).toEqual({
       guardado: {
@@ -265,6 +266,7 @@ describe('seguimientoPorToken (GET /orders/:trackingToken)', () => {
           { name: 'Flautas', quantity: 2, note: 'sin cebolla', modifiers: [{ name: 'Verde', quantity: 2 }] },
           { name: 'Gorditas', quantity: 1, note: null, modifiers: [] },
         ],
+        venueTimezone: 'America/Tijuana',
       },
     })
     expect(prismaMock.onlineOrderGuardado.findFirst).toHaveBeenCalledWith({ where: { trackingToken: TOKEN, venueId: VENUE } })
@@ -278,6 +280,17 @@ describe('seguimientoPorToken (GET /orders/:trackingToken)', () => {
       select: { id: true, name: true },
       take: 1,
     })
+    // hz:a5bfc2b4:D1: la zona, con una sola lectura y sólo de esa columna.
+    expect(prismaMock.venue.findUnique.mock.calls).toEqual([[{ where: { id: VENUE }, select: { timezone: true } }]])
+  })
+
+  it('un negocio sin zona: la de CDMX, como el seguimiento de una cuenta', async () => {
+    ;(getTrackingByToken as jest.Mock).mockResolvedValue(null)
+    prismaMock.onlineOrderGuardado.findFirst.mockResolvedValue(guardado() as never)
+    prismaMock.product.findMany.mockResolvedValue([] as never)
+    prismaMock.modifier.findMany.mockResolvedValue([] as never)
+    prismaMock.venue.findUnique.mockResolvedValue({ timezone: '' } as never)
+    expect(await seguimientoPorToken(VENUE, TOKEN, AHORA)).toMatchObject({ guardado: { venueTimezone: 'America/Mexico_City' } })
   })
 
   it.each([

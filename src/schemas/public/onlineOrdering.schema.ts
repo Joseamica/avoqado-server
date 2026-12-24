@@ -84,7 +84,16 @@ const beneficios = z.object({
   cupon: sinControl(CONTROL, z.string().trim().min(1, 'Escribe tu cupón').max(50, 'Cupón demasiado largo')).optional(),
 })
 
-export const quoteSchema = z.object({ params: slugParams, body: z.object({ items, beneficios: beneficios.optional() }) })
+/** Shake al salir (hz:a5bfc2b4:D1): el código de la reserva para cuya salida se pide. */
+const salidaCodigo = safeId('Reserva inválida')
+
+/** La carta; con `?salida=`, la de la hora en que termina esa clase. */
+export const menuSchema = z.object({ params: slugParams, query: z.object({ salida: salidaCodigo.optional() }).passthrough() })
+
+export const quoteSchema = z.object({
+  params: slugParams,
+  body: z.object({ items, beneficios: beneficios.optional(), salidaCodigo: salidaCodigo.optional() }),
+})
 
 /** Pedir sin caja prendida: la hora que la tienda le enseñó a la clienta (la misma que dio `GET /info`, en ISO). */
 const horaVista = z.string().datetime({ offset: true, message: 'Hora inválida' })
@@ -115,7 +124,17 @@ export const createOrderSchema = z.object({
       modalidad: z.enum(['AL_LLEGAR', 'AHORA'], { errorMap: () => ({ message: 'Modalidad inválida' }) }).optional(),
       abrimosVisto: horaVista.nullable().optional(),
       valeHastaVisto: horaVista.optional(),
+      // Shake al salir (hz:a5bfc2b4:D1, aditivos): para la salida de qué reserva es y qué salida vio la clienta. Van los dos o ninguno.
+      salidaCodigo: salidaCodigo.optional(),
+      salidaVista: horaVista.optional(),
     })
+    // Siempre «al llegar» y pagado en la barra, aunque un día se admita apartar la tarjeta con «al llegar».
+    .refine(b => !(b.salidaCodigo || b.salidaVista) || (b.modalidad === 'AL_LLEGAR' && b.paymentMode === 'PAY_AT_PICKUP'), {
+      message: 'Lo que pides para tu salida se paga en la barra al llegar',
+      path: ['salidaCodigo'],
+    })
+    .refine(b => !b.salidaCodigo || !!b.salidaVista, { message: 'Falta la salida que viste', path: ['salidaVista'] })
+    .refine(b => !b.salidaVista || !!b.salidaCodigo, { message: 'Falta la reserva de tu salida', path: ['salidaCodigo'] })
     // «Al llegar» se paga en caja: la tarjeta apartada desde la noche es la fase 2.
     .refine(b => !(b.modalidad === 'AL_LLEGAR' && b.paymentMode === 'CARD_ONLINE'), {
       message: 'Para que se prepare al llegar, se paga en caja',
@@ -126,3 +145,6 @@ export const createOrderSchema = z.object({
 export const trackingSchema = z.object({
   params: slugParams.extend({ trackingToken: z.string().regex(TRACKING_TOKEN_PATTERN, 'Seguimiento inválido') }),
 })
+
+/** Shake al salir (hz:a5bfc2b4:D1): el código de la reserva, el de su confirmación. */
+export const salidaSchema = z.object({ params: slugParams.extend({ codigo: salidaCodigo }) })
