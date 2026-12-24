@@ -5,6 +5,7 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
+import { buildItemDiscountRow, filaDeDescuentoDeCuenta } from '@/services/shared/discount.service'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
 
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
@@ -30,18 +31,37 @@ const renglon = (id: string, nombre: string, total: number, extra: Record<string
   ...extra,
 })
 
-/** Un descuento libre de la caja: así se guarda también la «Cortesía» de toda la venta en Cobrar. */
+/** Un descuento libre de la caja, con la fila que escribe la caja: así se guarda también la «Cortesía» de toda la venta en Cobrar. */
 const fila = (extra: Record<string, unknown> = {}) => ({
-  type: 'FIXED_AMOUNT',
-  isManual: true,
+  id: 'od_1',
   discountId: null,
+  discount: null,
   couponCodeId: null,
   loyaltyTransactionId: null,
   appliedToItemIds: [],
+  ...filaDeDescuentoDeCuenta({ orderId: 'o_1', montoPesos: 25, appliedById: null }),
   ...extra,
 })
 
-const detalleDe = async (items: unknown[], cobro: Record<string, unknown> = {}, orderDiscounts: unknown[] = []): Promise<any> => {
+/** Un descuento de un producto elegido del catálogo, como lo escriben la caja y la terminal. */
+const filaDeProducto = (itemId: string, type: string, pesos: number) =>
+  fila({
+    ...buildItemDiscountRow({
+      orderId: 'o_1',
+      itemId,
+      discount: { id: 'd_1', type, name: 'Invita la casa', value: 100 },
+      discountAmountPesos: pesos,
+      appliedById: null,
+    }),
+    discount: { type },
+  })
+
+const detalleDe = async (
+  items: unknown[],
+  cobro: Record<string, unknown> = {},
+  orderDiscounts: unknown[] = [],
+  orden: Record<string, unknown> = {},
+): Promise<any> => {
   prismaMock.payment.findFirst.mockResolvedValue({
     id: 'pay_1',
     amount: new Prisma.Decimal(55),
@@ -61,6 +81,8 @@ const detalleDe = async (items: unknown[], cobro: Record<string, unknown> = {}, 
       table: null,
       items,
       orderDiscounts,
+      _count: { payments: 0 },
+      ...orden,
     },
     ...cobro,
   })
@@ -78,6 +100,7 @@ beforeEach(() => {
   prismaMock.orderPromotion.findMany.mockResolvedValue([])
   prismaMock.order.findUnique.mockResolvedValue(null)
   prismaMock.$queryRaw.mockResolvedValue([])
+  prismaMock.stampReward.findMany.mockResolvedValue([])
 })
 
 describe('getTransactionDetail · producto que la app retiró (D19)', () => {
@@ -109,7 +132,16 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
 
   it.each([
     ['la «Cortesía» de toda la venta en Cobrar', [fila()]],
-    ['un descuento de cortesía del catálogo', [fila({ type: 'COMP', discountId: 'd_1', appliedToItemIds: ['a'] })]],
+    // La caja la manda como importe libre y luego se le pone su id: en la fila ya no se ve que era de cortesía, sólo en el catálogo.
+    ['una cortesía del catálogo para toda la cuenta', [fila({ isManual: false, discountId: 'd_1', discount: { type: 'COMP' } })]],
+    [
+      'el descuento del cliente (20 %) y «Cortesía» por el resto',
+      [
+        fila({ id: 'od_2', amount: new Prisma.Decimal(5), isManual: false, discountId: 'd_1', discount: { type: 'PERCENTAGE' } }),
+        fila({ amount: new Prisma.Decimal(20) }),
+      ],
+    ],
+    ['un cupón de cortesía', [fila({ isManual: false, couponCodeId: 'c_1', discountId: 'd_1', discount: { type: 'COMP' } })]],
     ['la cortesía de toda la cuenta puesta a mano', [fila({ type: 'COMP' })]],
     ['una venta vieja, sin filas de descuento', []],
   ])('en $0 por %s: regalada completa', async (_caso, filas) => {
@@ -121,7 +153,11 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
     ['puntos', [fila({ loyaltyTransactionId: 'lt_1' })]],
     ['un descuento del 100 % del catálogo', [fila({ type: 'PERCENTAGE', discountId: 'd_1' })]],
     ['un cupón del 100 %', [fila({ type: 'PERCENTAGE', couponCodeId: 'c_1' })]],
-    ['el descuento del cliente', [fila({ isManual: false })]],
+    ['el descuento del cliente', [fila({ isManual: false, discountId: 'd_1', discount: { type: 'PERCENTAGE' } })]],
+    [
+      '10 % a mano y el resto con puntos',
+      [fila({ amount: new Prisma.Decimal(2.5) }), fila({ id: 'od_2', amount: new Prisma.Decimal(22.5), loyaltyTransactionId: 'lt_1' })],
+    ],
   ])('en $0 por %s: no es cortesía', async (_caso, filas) => {
     const detalle = await detalleDe([renglon('a', 'Coca', 25)], { amount: new Prisma.Decimal(0) }, filas)
     expect(regalados(detalle)).toEqual([false])
@@ -134,6 +170,31 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
       [fila({ loyaltyTransactionId: 'lt_1' }), fila({ type: 'COMP', appliedToItemIds: ['b'] })],
     )
     expect(regalados(detalle)).toEqual([false, true])
+  })
+
+  it('un producto regalado con un descuento de cortesía del catálogo; uno con otro descuento, no', async () => {
+    const detalle = await detalleDe(
+      [
+        renglon('a', 'Coca', 25, { discountAmount: new Prisma.Decimal(25) }),
+        renglon('b', 'Agua', 20, { discountAmount: new Prisma.Decimal(20) }),
+        renglon('c', 'Café', 55),
+      ],
+      {},
+      [filaDeProducto('a', 'COMP', 25), filaDeProducto('b', 'PERCENTAGE', 20)],
+    )
+    expect(regalados(detalle)).toEqual([true, false, false])
+  })
+
+  it('en $0 por un premio de la tarjeta de sellos: no es cortesía, aunque su fila sea igual a la de una', async () => {
+    prismaMock.stampReward.findMany.mockResolvedValue([{ orderDiscountId: 'od_1' }])
+    const detalle = await detalleDe([renglon('a', 'Coca', 25)], { amount: new Prisma.Decimal(0) }, [fila()])
+    expect(regalados(detalle)).toEqual([false])
+    expect(prismaMock.stampReward.findMany.mock.calls[0][0].where).toEqual({ orderDiscountId: { in: ['od_1'] } })
+  })
+
+  it('un registro en $0 de una venta que se pagó con otro cobro no regaló nada', async () => {
+    const detalle = await detalleDe([renglon('a', 'Coca', 25)], { amount: new Prisma.Decimal(0) }, [], { _count: { payments: 1 } })
+    expect(regalados(detalle)).toEqual([false])
   })
 
   it('un producto que ya cuesta $0 (una clase gratis) no es cortesía', async () => {
