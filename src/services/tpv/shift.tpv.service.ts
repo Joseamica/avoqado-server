@@ -968,7 +968,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
 
       if (!isNaN(paymentAmount)) {
         // R3 (r1 B-3; B5 r1): la venta de tarjetas no suma a las ventas del resumen, ni a las de cada cajero, ni a la tendencia; su
-        // método y su cajón, sí (dinero que entró). Propinas y número de cobros, como siempre.
+        // método y su cajón, sí (dinero que entró). Las propinas, como siempre.
         const esVentaDeTarjetas = (payment.order?.items?.length ?? 0) > 0
         const venta = esVentaDeTarjetas ? 0 : paymentAmount
         totalSales += venta
@@ -1032,7 +1032,7 @@ export async function getShiftsSummary(venueId: string, filters: ShiftFilters = 
 
     if (!isNaN(paymentAmount)) {
       // R3 (r1 B-3; B5 r1): la venta de tarjetas no suma a las ventas del resumen, ni a las de cada cajero, ni a la tendencia; su
-      // método y su cajón, sí (dinero que entró). Propinas y número de cobros, como siempre.
+      // método y su cajón, sí (dinero que entró). Las propinas, como siempre.
       const esVentaDeTarjetas = (payment.order?.items?.length ?? 0) > 0
       const venta = esVentaDeTarjetas ? 0 : paymentAmount
       totalSales += venta
