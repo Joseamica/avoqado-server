@@ -289,6 +289,21 @@ describe('textos', () => {
     for (const otro of TODOS.filter(t => t !== '9')) expect(armarCorreo(otro, datos()).html).not.toContain('api.test/baja')
   })
 
+  it('los de documentos y terminal llevan su video, arriba del botón', () => {
+    for (const [ids, correos] of [
+      ['wngzJOtP1zw', ['2', '3A', '3B', '3C']],
+      ['d00_qdepldY', ['7B']],
+    ] as const) {
+      for (const correo of correos) {
+        const c = armarCorreo(correo, datos({ documentos: { ...NINGUNO, ine: true } }))
+        expect(c.html).toContain(`href="https://youtu.be/${ids}"`)
+        expect(c.html).toContain(`https://i.ytimg.com/vi/${ids}/`)
+        expect(c.html.indexOf(`youtu.be/${ids}`)).toBeLessThan(c.html.indexOf('background-color:#000000'))
+        expect(c.text).toContain(`https://youtu.be/${ids}`)
+      }
+    }
+  })
+
   it('escapa lo que escribió el usuario', () => {
     for (const correo of TODOS) {
       const c = armarCorreo(correo, datos({ nombre: '<b>Ana</b>', negocio: '<script>alert(1)</script> & "Cía"' }))

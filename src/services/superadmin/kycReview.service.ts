@@ -28,7 +28,7 @@ import { logAction } from '../dashboard/activity-log.service'
 import { porQueNoSale } from '../dashboard/terminalOrder/puedeSalir'
 import { avisarPedidosPorEnviar } from '../dashboard/terminalOrder/terminalOrder.service'
 import { filterDeliverableRecipients } from '@/utils/undeliverableEmail'
-import { videoParaEmpezar } from '@/utils/videosDeAyuda'
+import { VIDEO, videoParaEmpezar } from '@/utils/videosDeAyuda'
 import { duenoDeLosAvisos, ligaDeDocumentos } from '@/services/onboarding/ligaDeDocumentos'
 
 /**
@@ -881,7 +881,7 @@ export async function notifyVenueOwnerKycApproved(venueId: string, venueName: st
     }
     return {
       ...base,
-      message: `${listo}\n\nEl siguiente paso es tu terminal. Mientras te llega, nosotros terminamos de abrir tu cuenta de cobros.\n\n¿No sabes cuál te conviene? Escríbenos y te ayudamos.`,
+      message: `${listo}\n\nEl siguiente paso es tu terminal. Mientras te llega, nosotros terminamos de abrir tu cuenta de cobros.\n\n¿No sabes cuál te conviene? Escríbenos y te ayudamos.\n\nEn este video ves cómo pedirla: ${VIDEO.terminal.url}`,
       actionUrl: `/venues/${venue.slug}/devices?action=buy`,
       actionLabel: 'Comprar mi terminal',
     }
