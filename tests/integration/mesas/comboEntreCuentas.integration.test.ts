@@ -71,7 +71,7 @@ const combosEnElNegocio = async (instancia: string) => ({
  * respuesta se pierde (el SERVIDOR sí la guardó). La caja 2 separa el combo a una cuenta nueva B. A queda con la coca.
  */
 async function comboSeparadoPorLaOtraCaja(): Promise<{ t: string; a: string; b: string; r: string; instancia: string }> {
-  const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
   const a = (await assignTable(venueId, t, mesera, 2)).order.id
   const p = randomUUID()
   await addItemsToOrder(venueId, a, [{ productId: coca, quantity: 1, externalId: `sync:${p}:0` }] as any, await versionDe(a), true)
@@ -203,7 +203,7 @@ describe('D34 · un combo que otra caja separó no se vuelve a crear con el reen
   })
 
   it('vecina: el combo sigue en A (nadie lo separó); el reenvío no lo duplica (como hoy)', async () => {
-    const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+    const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
     const a = (await assignTable(venueId, t, mesera, 2)).order.id
     const r = randomUUID()
     const instancia = randomUUID()
@@ -228,7 +228,7 @@ describe('D34 · un combo que otra caja separó no se vuelve a crear con el reen
     await prisma.orderPromotion.create({
       data: { orderId: ajena.id, promotionId, instanceId: instancia, snapshotJson: {}, grossCents: 0, discountCents: 0, netCents: 0 },
     })
-    const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+    const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
     const a = (await assignTable(venueId, t, mesera, 2)).order.id
 
     await addItemsToOrder(venueId, a, [lineaDeCombo(randomUUID(), instancia)] as any, await versionDe(a), true)
@@ -238,7 +238,7 @@ describe('D34 · un combo que otra caja separó no se vuelve a crear con el reen
   })
 
   it('capacidad: con miles de combos vendidos, la búsqueda de la instancia en otra cuenta entra por el índice de la instancia', async () => {
-    const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+    const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
     const a = (await assignTable(venueId, t, mesera, 2)).order.id
     await prisma.orderPromotion.createMany({
       data: Array.from({ length: 3000 }, () => ({

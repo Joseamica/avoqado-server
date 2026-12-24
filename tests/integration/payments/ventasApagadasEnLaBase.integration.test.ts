@@ -657,7 +657,7 @@ describe('el «no» de la base llega como el del código', () => {
   it('cola sin red: abrir mesa en una sucursal con las ventas apagadas queda REJECTED (cuarentena), nunca RETRY', async () => {
     await ventasApagadas()
     const mesa = await prisma.table.create({
-      data: { venueId: f.venueId, number: `M-${randomUUID().slice(0, 6)}`, capacity: 4, qrCode: randomUUID() },
+      data: { venueId: f.venueId, number: `M-${randomUUID()}`, capacity: 4, qrCode: randomUUID() },
     })
     const acks = await processIntents({
       venueId: f.venueId,

@@ -68,7 +68,7 @@ const visto = (m: Menu, centavos = 1500, mas: Record<string, unknown> = {}) => (
 })
 
 async function mesa(): Promise<string> {
-  return (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  return (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
 }
 /** Mesa abierta con internet, sin productos. */
 async function cuentaAbierta(): Promise<{ t: string; orderId: string; version: number }> {

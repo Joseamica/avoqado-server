@@ -434,7 +434,7 @@ describe('S3 — una venta de la cola de un turno ya cerrado nunca cae en el tur
   it('mesa abierta sin red: OPEN_TABLE → ADD_ITEMS → PAY_CASH con la caja A y B ya abierto ⇒ la cuenta y el cobro aparte', async () => {
     const { n, a, b } = await aCerradaYBAbierta()
     const mesa = await prisma.table.create({
-      data: { venueId: n.venueId, number: `M-${randomUUID().slice(0, 6)}`, capacity: 4, qrCode: randomUUID() },
+      data: { venueId: n.venueId, number: `M-${randomUUID()}`, capacity: 4, qrCode: randomUUID() },
     })
     const local = `local-${randomUUID()}`
     const acks = await processIntents({

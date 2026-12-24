@@ -51,7 +51,7 @@ afterAll(async () => {
 
 /** Una cuenta de mesa de $100 (2 × $50). */
 async function cuenta() {
-  const table = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })
+  const table = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
   const orden = await prisma.order.create({
     data: {
       venueId,

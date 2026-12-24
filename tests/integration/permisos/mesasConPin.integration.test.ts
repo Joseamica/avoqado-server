@@ -328,7 +328,7 @@ describe('Permisos 4e-5 · la cuenta de una mesa con el PIN del gerente (integra
   const nuevaMesa = async () =>
     (
       await prisma.table.create({
-        data: { venueId, number: randomUUID().slice(0, 8), capacity: 4, qrCode: randomUUID() },
+        data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() },
         select: { id: true },
       })
     ).id
