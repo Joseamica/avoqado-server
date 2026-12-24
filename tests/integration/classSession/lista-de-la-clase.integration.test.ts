@@ -177,6 +177,9 @@ beforeAll(async () => {
   const abonoDevuelto = await llega(await persona('Abono devuelto'))
   await cobra(abonoDevuelto, 100)
   await devuelve(abonoDevuelto, { pesos: 100 })
+  const abonoConPropina = await llega(await persona('Abono con propina, devuelto con «Incluir propina» marcada'))
+  await cobra(abonoConPropina, 100, 10)
+  await devuelve(abonoConPropina, { pesos: 100, conPropina: true })
   const devueltaLaClase = await llegaYPideAgua('Se le devolvió la clase, no el agua')
   await cobra(devueltaLaClase, 300)
   await devuelve(devueltaLaClase, { items: [await renglon(devueltaLaClase, yoga)] })
@@ -308,6 +311,7 @@ describe('la lista de una clase', () => {
       'Cuenta sin cobrar': { kind: 'NONE' },
       'Pagó y se le devolvió todo': { kind: 'REFUNDED' },
       'Abono devuelto': { kind: 'REFUNDED' },
+      'Abono con propina, devuelto con «Incluir propina» marcada': { kind: 'REFUNDED' },
       'Se le devolvió la clase, no el agua': { kind: 'REFUNDED' },
       'Se le devolvió el agua, no la clase': { kind: 'PAID_ORDER' },
       'Cortesía en toda la cuenta': { kind: 'NO_CHARGE' },
@@ -433,8 +437,17 @@ describe('la lista de una clase', () => {
     }
     const laClase = async (id: string) => ({ items: [await renglon(id, yoga)] })
     expect(await siLlego('Cobrada dos veces, un cobro devuelto', {}, cobradaDosVeces(0, laClase))).toEqual([])
-    const conSuPropina = cobradaDosVeces(30, () => ({ pesos: 330, conPropina: true }))
+    const conSuPropina = cobradaDosVeces(60, () => ({ pesos: 360, conPropina: true }))
     expect(await siLlego('Cobrada dos veces, un cobro devuelto con su propina', {}, conSuPropina)).toEqual([])
+    // Y con dos devoluciones de distinto modo: cada una cuenta por lo que fue.
+    const aguaYClase = async (id: string) => {
+      await cobra(id, 300, 30)
+      await devuelve(id, { items: [await renglon(id, agua)] })
+      await devuelve(id, { pesos: 250, conPropina: true })
+    }
+    expect(await siLlego('El agua por artículo y la clase por importe', {}, aguaYClase)).toEqual(['CLASS_UNPAID'])
+    const lasDos = cobradaDosVeces(0, async id => ({ items: [await renglon(id, yoga), await renglon(id, agua)] }))
+    expect(await siLlego('Cobrada dos veces, todo un cobro devuelto por artículo', {}, lasDos)).toEqual([])
     const tapete = async (id: string) => {
       await prisma.product.update({ where: { id: agua }, data: { price: 600 } })
       await addItemsToOrder(venueId, id, [{ productId: agua, quantity: 1 }] as any, await version(id), true)
