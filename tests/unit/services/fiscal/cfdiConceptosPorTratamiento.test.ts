@@ -26,7 +26,7 @@ import {
   loadOrderForCfdiFromDb,
   reconstruirConceptos,
   RenglonParaCfdi,
-  MOTIVO_CARGO_POR_SERVICIO_CON_IVA_DISTINTO,
+  MOTIVO_CARGO_POR_SERVICIO_CON_OCHO,
   MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO,
   MOTIVO_CONTRATO_DESCONOCIDO,
   MOTIVO_IVA_APARTE,
@@ -1093,7 +1093,7 @@ describe('hz:9509ef76:D1 · cargos del comercio de una app de reparto', () => {
 
 /**
  * hz:28d26371:D1 · Una cuenta con COBROS POR SERVICIO (porcentaje, descorche…). Todo cobro va al 16 %, con el IVA adentro, en su propio
- * concepto; con productos a otra tasa se detiene. El total de la factura siempre es lo cobrado.
+ * concepto, también con productos al 0 %, exentos o no objeto; con productos al 8 % se detiene. El total siempre es lo cobrado.
  */
 describe('hz:28d26371:D1 · cobros por servicio', () => {
   const cargo = (name: string, amount: number, over: Record<string, any> = {}) => ({ name, amount: D(amount), taxable: true, ...over })
@@ -1157,11 +1157,108 @@ describe('hz:28d26371:D1 · cobros por servicio', () => {
     expect(conceptos(r)).toEqual([['Descorche', 1, 25000, 0]])
   })
 
-  it.each(['IVA_0', 'EXENTO', 'IVA_8'] as const)('🔴 con un producto %s: se detiene y dice por qué', async tratamiento => {
-    const otro = conTratamiento(tratamiento, 'Libro', 50)
-    const r = await resultadoDe(conCargos(165, [cargo('Servicio 10 %', 15)], { items: [comida(100), otro] }))
+  // El cobro remunera el servicio de mesa: lleva la tasa del servicio, no la del producto que lo acompaña.
+  it.each([
+    ['IVA_0', TASA_0, '02'],
+    ['EXENTO', [{ type: 'IVA', factor: 'Exento', withholding: false }], '02'],
+    ['NO_OBJETO', [], '01'],
+  ] as const)(
+    '🔴 $100 al 16 %% + $50 %s + servicio de $15: el servicio va al 16 %% y la factura da $165',
+    async (tratamiento, taxes, objetoImp) => {
+      const r = await resultadoDe(
+        conCargos(165, [cargo('Servicio 10 %', 15)], { items: [comida(100), conTratamiento(tratamiento, 'Libro', 50)] }),
+      )
+      timbrada(r, 16500)
+      expect(conceptos(r)).toEqual([
+        ['Comida', 1, 10000, 0],
+        ['Libro', 1, 5000, 0],
+        ['Servicio 10 %', 1, 1500, 0],
+      ])
+      expect(r.payload.items[1]).toMatchObject({ objetoImp, taxes })
+      expect(r.payload.items[2]).toMatchObject(CLAVES)
+      // Base al 16 %: (100 + 15) / 1.16 = 99.14 ⇒ IVA $15.86; los $50 no llevan IVA.
+      expect(r.guardado).toEqual({ subtotalCents: 14914, taxCents: 1586, totalCents: 16500 })
+    },
+  )
+
+  it('🔴 sin ningún producto gravado ($200 al 0 %) y servicio de $20: sólo el servicio lleva IVA, al 16 %', async () => {
+    const r = await resultadoDe(conCargos(220, [cargo('Servicio 10 %', 20)], { items: [conTratamiento('IVA_0', 'Grano', 200)] }))
+    timbrada(r, 22000)
+    expect(r.guardado).toEqual({ subtotalCents: 21724, taxCents: 276, totalCents: 22000 })
+  })
+
+  it('🔴 mezcla con 10 % de descuento de la cuenta: cada producto su parte y el servicio completo', async () => {
+    const r = await resultadoDe(
+      conCargos(148.5, [cargo('Servicio 10 %', 13.5)], {
+        items: [comida(100), conTratamiento('IVA_0', 'Libro', 50)],
+        discountAmount: D(15),
+        orderDiscounts: [{ amount: D(15), reparto: cuenta({ 'oi-comida': 1000, 'oi-Libro': 500 }) }],
+      }),
+    )
+    timbrada(r, 14850)
+    expect(conceptos(r)).toEqual([
+      ['Comida', 1, 10000, 1000],
+      ['Libro', 1, 5000, 500],
+      ['Servicio 10 %', 1, 1350, 0],
+    ])
+  })
+
+  it.each([
+    ['la comida al 16 % es cortesía: quedan el libro y el servicio', { total: D(0), isCortesia: true }, {}, ['Libro', 'Servicio 10 %']],
+    ['el libro al 0 % es cortesía: quedan la comida y el servicio', {}, { total: D(0), isCortesia: true }, ['Comida', 'Servicio 10 %']],
+  ])('🔴 mezcla y %s', async (_caso, enComida, enLibro, quedan) => {
+    const r = await resultadoDe(
+      conCargos(110, [cargo('Servicio 10 %', 10)], { items: [comida(100, enComida), conTratamiento('IVA_0', 'Libro', 100, enLibro)] }),
+    )
+    timbrada(r, 11000)
+    expect(conceptos(r).map((c: any) => c[0])).toEqual(quedan)
+    expect(r.payload.items[1]).toMatchObject(CLAVES)
+  })
+
+  it('🔴 centavos con mezcla y uno o dos cargos: la factura da siempre lo cobrado', async () => {
+    const malas: string[] = []
+    for (const [a, b] of [
+      [0.05, 0.03],
+      [33.33, 66.67],
+      [87.5, 12.35],
+      [99.99, 0.01],
+      [120.01, 333.33],
+    ]) {
+      for (const t of ['IVA_0', 'EXENTO']) {
+        for (const porcentajes of [[10], [10, 12.5]]) {
+          const cargos = porcentajes.map(p => cargo(`Servicio ${p} %`, Math.round((a + b) * p) / 100)).filter(c => c.amount.gt(0))
+          const pagado = D(a).plus(b).plus(suma(cargos)).toNumber()
+          const r = await resultadoDe(conCargos(pagado, cargos, { items: [comida(a), conTratamiento(t, 'Libro', b)] }))
+          const cents = Math.round(pagado * 100)
+          if (r.status !== 'STAMPED' || r.guardado.totalCents !== cents || r.guardado.subtotalCents + r.guardado.taxCents !== cents)
+            malas.push(`${a} + ${b} ${t} + ${porcentajes.join('/')} %: ${r.status} ${r.guardado.totalCents} ${r.motivos.join(' ')}`)
+        }
+      }
+    }
+    expect(malas).toEqual([])
+  })
+
+  // No hay dónde comprobar el estímulo de la frontera (ni emisor ni sucursal lo guardan): con 8 % no se sabe la tasa del servicio.
+  it.each([
+    ['todo al 8 %', () => [conTratamiento('IVA_8', 'Tacos', 150)]],
+    ['8 % y 16 % juntos', () => [comida(100), conTratamiento('IVA_8', 'Tacos', 50)]],
+    ['8 % y 0 % juntos', () => [conTratamiento('IVA_0', 'Libro', 100), conTratamiento('IVA_8', 'Tacos', 50)]],
+  ])('🔴 %s: se detiene y dice por qué', async (_caso, items) => {
+    const r = await resultadoDe(conCargos(165, [cargo('Servicio 10 %', 15)], { items: items() }))
     expect(r.status).toBe('VALIDATION_FAILED')
-    expect(r.motivos).toEqual([MOTIVO_CARGO_POR_SERVICIO_CON_IVA_DISTINTO])
+    expect(r.motivos).toEqual([MOTIVO_CARGO_POR_SERVICIO_CON_OCHO])
+  })
+
+  it.each([
+    ['un cargo sin IVA', { serviceCharges: [cargo('Servicio 10 %', 15, { taxable: false })] }, 'La cuenta lleva cargo por servicio'],
+    ['las filas no suman', { serviceCharges: [cargo('Servicio 10 %', 14)] }, 'La cuenta lleva cargo por servicio'],
+    ['el IVA se cobró aparte', { taxAmount: D(16), contratoDePrecio: 'IVA_APARTE' }, 'La cuenta lleva cargo por servicio'],
+    ['no consta que el precio traía IVA', { contratoDePrecio: 'DESCONOCIDO' }, MOTIVO_CONTRATO_DESCONOCIDO],
+  ])('con mezcla y %s: sigue detenida', async (_caso, over, inicio) => {
+    const items = [comida(100), conTratamiento('IVA_0', 'Libro', 50)]
+    const r = await resultadoDe(conCargos(165, [cargo('Servicio 10 %', 15)], { items, ...over }))
+    expect(r.status).toBe('VALIDATION_FAILED')
+    expect(r.motivos.some(m => m.startsWith(inicio))).toBe(true)
   })
 
   it('un producto a otra tasa registrado en $0 no aporta base: no detiene la factura', async () => {

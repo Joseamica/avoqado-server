@@ -551,7 +551,7 @@ export const TEXTO_EXCLUSION_GLOBAL: Readonly<Record<MotivoExclusionGlobal, stri
   OCHO_SIN_REGLA:
     'Lleva productos al 8 % (frontera) y todavía no está comprobado cómo redondea el SAT esa tasa, así que no se puede asegurar que la factura dé exactamente lo cobrado. Factúrala con tu contador.',
   CARGO_POR_SERVICIO:
-    'La cuenta lleva cargo por servicio y todavía no se puede facturar en Avoqado (por ejemplo, porque tiene productos con IVA distinto de 16 %). El detalle dice por qué; factúrala con tu contador.',
+    'La cuenta lleva cargo por servicio y todavía no se puede facturar en Avoqado (por ejemplo, porque su detalle no suma lo cobrado). El detalle dice por qué; factúrala con tu contador.',
   SIN_IMPORTE: 'No tiene importe que facturar: todos sus productos son cortesía o tienen descuento completo, o se cobró $0.',
   NO_CUADRA:
     'Lo cobrado no coincide con sus productos, o no hay forma de que la factura dé exactamente lo cobrado con el redondeo del SAT. No se declara con centavos inventados; revísala o repórtala a soporte.',

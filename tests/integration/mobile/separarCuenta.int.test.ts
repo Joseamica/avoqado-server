@@ -279,6 +279,21 @@ describe('Separar cuenta con descuento de cuenta y servicio, una sola operación
     }
   })
 
+  it('🔴 hz:28d26371:D1 · con productos de varias tasas, cada cuenta declara su parte del servicio al 16 %', async () => {
+    const m = await mesa4()
+    await prisma.orderItem.update({ where: { id: m.refresco }, data: { ivaTratamiento: 'IVA_0' } })
+    const r = await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId)
+    const tasas = async (id: string) => {
+      const cuenta = await prisma.order.findUniqueOrThrow({ where: { id }, select: ORDER_SELECT })
+      const pago = { method: 'CREDIT_CARD', tenderSatFormaPago: null, amount: cuenta.total, type: 'REGULAR' }
+      const t = ticketParaGlobal({ ...cuenta, payments: [pago] })
+      return t.ok ? [t.orden.paidCents, t.orden.porTratamiento] : t.detalle
+    }
+    // Tacos $120 − 10 % + $10.80 de servicio; y refresco $40 (0 %) + pozole $90, − 10 %, + $11.70 de servicio.
+    expect(await tasas(m.orderId)).toEqual([11880, { IVA_16: 11880 }])
+    expect(await tasas(r.created.id)).toEqual([12870, { IVA_0: 3600, IVA_16: 9270 }])
+  })
+
   it('IVA aparte: 17.32 y 17.33', async () => {
     const m = await mesaConIvaAparte()
     const r = await splitOrderItems(m.venueId, m.orderId, [m.pozole], m.staffId)

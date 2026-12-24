@@ -195,7 +195,14 @@ export const sqlDeLasDevoluciones = (venueId: string, ids: string[]) => Prisma.s
   WHERE p.id IN (${Prisma.join(ids)}) AND p."venueId" = ${venueId} AND p.type = 'REFUND'`
 
 type Tx = Prisma.TransactionClient
-type Orden = { id: string; discountAmount: Prisma.Decimal; contratoDePrecio: string | null; originSystem: string | null }
+type Orden = {
+  id: string
+  discountAmount: Prisma.Decimal
+  contratoDePrecio: string | null
+  originSystem: string | null
+  /** A lo más uno por cobro del catálogo (`orderId_serviceChargeId`): no necesita tope propio. */
+  serviceCharges: Array<{ amount: Prisma.Decimal; taxable: boolean }>
+}
 type Conteo = { orderId: string; folio: string } & Record<Tope, number>
 const centavos = (d: unknown) => Math.round(Number(d ?? 0) * 100)
 const despuesDe = (id: string | undefined) => (id ? { id: { gt: id } } : {})
@@ -203,6 +210,7 @@ const cuentaDe = (o: Orden): CuentaDeMezcla => ({
   discountAmount: o.discountAmount,
   contratoDePrecio: o.contratoDePrecio,
   originSystem: o.originSystem,
+  serviceCharges: o.serviceCharges,
   orderDiscounts: [],
 })
 const filasDe = (c: Conteo) => c.renglones + c.descuentos + c.destinos + c.movimientos + c.articulos
@@ -350,7 +358,13 @@ export async function recorrerLibros(
   const ordenes: Orden[] = await tx.order.findMany({
     take: pedidas.length,
     where: { id: { in: pedidas }, venueId: p.venueId, status: { not: OrderStatus.CANCELLED } },
-    select: { id: true, discountAmount: true, contratoDePrecio: true, originSystem: true },
+    select: {
+      id: true,
+      discountAmount: true,
+      contratoDePrecio: true,
+      originSystem: true,
+      serviceCharges: { select: { amount: true, taxable: true } },
+    },
   })
   lectura.consultas += 1
   lectura.filas += ordenes.length

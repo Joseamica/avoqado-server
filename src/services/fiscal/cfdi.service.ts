@@ -30,6 +30,7 @@ import { assembleSaleInput, LoadedOrderForCfdiResuelto } from './assembleSaleInp
 import { splitIvaIncluded } from './ivaMath'
 import { clasificarOrden, hayBloqueados, impuestosSatDe, resolverTratamiento } from './ivaDeRenglon'
 import { IvaTratamiento, tuplaDesdeTratamiento } from './ivaTratamiento'
+import { tasaDelCobroPorServicio } from './ivaDeOrden'
 import { logAction, LogActionParams } from '../dashboard/activity-log.service'
 import { sendNewCfdiByEmail } from './cfdiEmail.service'
 import { conceptoDesdeElPayload, cotaDeRedondeoCents, cuadrarConElPac, totalSegunElPacCents, type TrasladoParaElPac } from './reglaDelPac'
@@ -2108,8 +2109,8 @@ export const COBROS_POR_SERVICIO_PARA_CONCEPTOS = {
 }
 
 // 🔴 Los tres empiezan igual a propósito: por ese inicio los reconoce la global (`INICIO_CARGO_POR_SERVICIO`, `clasificarMotivos`).
-export const MOTIVO_CARGO_POR_SERVICIO_CON_IVA_DISTINTO =
-  'La cuenta lleva cargo por servicio y productos con IVA distinto de 16 %: todavía no se puede facturar en Avoqado. Revisa el IVA de esos productos o pídesela a tu contador.'
+export const MOTIVO_CARGO_POR_SERVICIO_CON_OCHO =
+  'La cuenta lleva cargo por servicio y productos al 8 % de IVA (frontera): todavía no se puede facturar en Avoqado. Pídesela a tu contador.'
 const MOTIVO_CARGO_POR_SERVICIO_IVA =
   'La cuenta lleva cargo por servicio y no cobró el 16 % de IVA dentro de sus precios: todavía no se puede facturar en Avoqado. Pídesela a tu contador.'
 const MOTIVO_CARGO_POR_SERVICIO_NO_CUADRA =
@@ -2119,7 +2120,8 @@ const MOTIVO_CARGO_POR_SERVICIO_NO_CUADRA =
  * Los cobros por servicio cobrados, cada uno en su propio concepto con su nombre (servicio, descorche, cubierto…): forman parte del valor
  * de lo vendido (LIVA art. 12 y 18). Clave general del SAT 90101500 «Establecimientos para comer y beber» y E48 «Unidad de servicio», UNA
  * para todos: la factura que sale de una global guarda una sola clave para los conceptos sin renglón (`facturaDeRemanentes`).
- * Todo cobro por servicio va al 16 %, con el IVA adentro; con productos a otra tasa se detiene (founder, 23-dic: hz:28d26371:D1).
+ * Todo cobro por servicio va al 16 %, con el IVA adentro, también con productos al 0 %, exentos o no objeto; con productos al 8 % se
+ * detiene (23-dic, delegado por el founder: hz:28d26371:D1; la regla vive en `tasaDelCobroPorServicio`).
  */
 function conceptosDeCobrosPorServicio(order: OrdenParaConceptos): RenglonParaCfdi[] {
   if (centavos(order.serviceChargeAmount) <= 0) return []
@@ -2207,10 +2209,11 @@ export function reconstruirConceptos(order: OrdenParaConceptos, _orderId: string
     vivos.some(v => !!v.conceptos[0]?.orderPromotionId) ||
     // Tarea 6 (Codex r3 R3-1): un precio por kilo derivado de lo cobrado, aunque quede con 2 decimales ($2.16); y el de los extras.
     vivos.some(v => v.precioDerivado)
-  // Con comida a otra tasa no se sabe cuál llevan los cargos, y se detiene.
-  const aOtraTasa = comidaDeLosCargos.some(c => tasaDelConcepto(c) !== 0.16)
-  if (cargos && aOtraTasa) return { items: cobrables, motivos: [MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO] }
-  if (cobrosPorServicio.length > 0 && aOtraTasa) return { items: cobrables, motivos: [MOTIVO_CARGO_POR_SERVICIO_CON_IVA_DISTINTO] }
+  // Con comida a otra tasa no se sabe cuál llevan los cargos de la app, y se detiene. El cobro por servicio tiene su propia regla.
+  const tasas = comidaDeLosCargos.map(tasaDelConcepto)
+  if (cargos && tasas.some(t => t !== 0.16)) return { items: cobrables, motivos: [MOTIVO_CARGOS_DE_LA_APP_CON_IVA_DISTINTO] }
+  if (cobrosPorServicio.length > 0 && tasaDelCobroPorServicio(tasas) === null)
+    return { items: cobrables, motivos: [MOTIVO_CARGO_POR_SERVICIO_CON_OCHO] }
   const conceptos = [...cobrables, ...(cargos ? [cargos] : []), ...cobrosPorServicio]
   return { items: conceptos, motivos: validarConceptos(conceptos), requiereReglaDelPac }
 }
