@@ -2618,7 +2618,7 @@
       "nombre": "Agregar asistente",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:256",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase, si no está llena («Sesión llena»); «Solo inscribir» (:453).",
-      "paginas": []
+      "paginas": ["android/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/inscribir-y-cobrar",
@@ -2626,7 +2626,7 @@
       "nombre": "Inscribir y cobrar",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:440",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase; lleva a Cobrar con la venta lista (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:762).",
-      "paginas": []
+      "paginas": ["android/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/quitar-asistente",
@@ -2634,7 +2634,7 @@
       "nombre": "Quitar",
       "origen": "app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt:200",
       "quienLaVe": "Quien ve Calendario: todos los roles, con reservas activadas y plan RESERVATIONS (Pro) (app/src/main/java/com/avoqado/pos/navigation/MainTabsPolicy.kt:37; app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt:518). Quien abre la clase; «¿Quitar a {nombre} de la clase?» (:195).",
-      "paginas": []
+      "paginas": ["android/reservas/inscribir-a-una-clase"]
     },
     {
       "id": "accion:nav:\"class-sessions/{sessionId}\"/deshacer-no-se-presento-en-clase",

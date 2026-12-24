@@ -116,7 +116,7 @@
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "3be04537a74c2b96e3eb504ffb9597f9cd8d10067c2785a39e31211e45d9c8d0",
+      "sha256": "53ca919a28337daeeebd238c327a96a60c1a392effccdd4c5aba7dad0a61471a",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -159,7 +159,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "04ddcdb3308ad6d24f62b6c4027c288e5c714df559c8bab932e113528cc70525",
+      "sha256": "cd3d5ddfa9c3bd7c997e802adbb3a84a79d24836d2ddc378f0d2bc50a3e509b3",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -387,7 +387,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "0e674c57f8b2b775ba465b37cbc203ecb4191612faff3bbcab1db8912b74ab89",
+      "sha256": "4d9e1e36340264739a3dd2de2cafe68b0e343b6035e3d57501cf8fdafb2be801",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
@@ -504,7 +504,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "d1ef78a790ef211021d088c90128e07e923dc47d16de0184a008efbb6382b7ba",
+      "sha256": "1b78d3dae3e17add4c7e0f054563d06810a634fdde2455d36cc3007ad344a5bb",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -527,6 +527,16 @@
         "reservations:create",
         "customers:read",
         "menu:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "android/reservas/inscribir-a-una-clase": {
+      "sha256": "90352e3de134afee3d2c911fd395dd8d7cce8f858a0e3e6a6d076a51777f8a6f",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:create",
+        "customers:read"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
@@ -593,7 +603,7 @@
       ]
     },
     "dashboard/aparatos/comprar-una-terminal": {
-      "sha256": "013108e233bf998af79e8d6fe877f127f88837229ee045c191b2429fc7d3bcaa",
+      "sha256": "d8839c30336e887ef175a99e88f7b4f5fbb158672abc996d7207ad0400cfbe2e",
       "requiredPermissions": [
         "tpv:create"
       ]
@@ -1146,7 +1156,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "d9032bd151c4f9cc94470c942e746f094d3dd09c4d106fa9233cd78038a0dcd6",
+      "sha256": "cc985533cc26eec48ac505184cebb1fe7f358dd37454c513a23647ef2390d9e4",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1277,6 +1287,14 @@
         "creditPacks:delete",
         "orders:read"
       ]
+    },
+    "dashboard/reportes/asistencia-a-clases": {
+      "sha256": "cd402e3936d5cd7dcf3a9ce6780ec790b40ffc64b4a853df0c2ad66b66d2165f",
+      "requiredPermissions": [
+        "reports:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
     },
     "dashboard/reportes/comparar-con-otro-periodo": {
       "sha256": "e8069922f7266c911779e25e320895422029a9d856c0c752a6a22524ca1eff2f",
@@ -1436,6 +1454,10 @@
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
+    },
+    "dashboard/sucursal/subir-tus-documentos": {
+      "sha256": "73507d74441b49e645a24b5e56448db9b9e28ebbed0c4fcff5f9f0e70c86a7a4",
+      "requiredPermissions": []
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
       "sha256": "b0e496eee3654b3dae44fcb6eef78ee8e351966a6bb7813375b97d496f0f703f",
@@ -1940,7 +1962,7 @@
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "ed75363d95be5a91c871a6fc2cd40db3b756c28d54428edf862fd27c8476bf0a",
+      "sha256": "673b62e8f5d23552625dfe1565ca6c767136b685de40282672efe8284e711959",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1983,7 +2005,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e52644fefef1edd29c6ec8ba69ba5141442c0c049286be6d611016abf54828e1",
+      "sha256": "92c8f034134043e60d5d682c91021538f35f835938f63dc2bab7bc3e37676ee0",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2208,7 +2230,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/cortesia-y-cobro-por-servicio": {
-      "sha256": "bc65d648b80ef3d166c7582a1ba24435cfcf4902bb876ea9c7fcd3399f83b02a",
+      "sha256": "bd92e4cb6877339b74dc008ad1a32fad923e6146807838ebf9ecddea58508c96",
       "requiredPermissions": [
         "tables:read",
         "orders:read"
@@ -2328,7 +2350,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "a0460ccef9db03b16108c5a8360f1dfcd67b25ca154ae7bc54e0a8b3c389eb6c",
+      "sha256": "c8bc5ca4e1687d62bac9c3b7566f09b5de5b0951821e8c5e65c83e7a3757ce48",
       "requiredPermissions": [
         "reservations:update"
       ],
@@ -2349,6 +2371,16 @@
         "reservations:create",
         "customers:read",
         "menu:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
+    "windows/reservas/inscribir-a-una-clase": {
+      "sha256": "e09ed04534391e726230ef2f8e64f465a5299aef479fcd5e2698e3f018b3b183",
+      "requiredPermissions": [
+        "reservations:read",
+        "reservations:create",
+        "customers:read"
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"

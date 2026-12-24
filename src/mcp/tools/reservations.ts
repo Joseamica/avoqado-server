@@ -31,6 +31,7 @@ import { previewUndoNoShow, undoNoShow, type UndoNoShowPlan } from '@/services/r
 import { afterNoShowCorrection, PENDING_TEXT } from '@/services/reservation/noShowNotices.service'
 import { getMyClassNow } from '@/services/reservation/coachClass.service'
 import { canVenueChargeOnline } from '@/services/payments/ecommerceCapability'
+import { leerAsistenciaAClases } from '@/services/dashboard/asistenciaAClases.service'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { getWaitlist, addToWaitlist } from '@/services/dashboard/reservationWaitlist.service'
 import { auditMcpWrite, mcpProvenance } from '../audit'
@@ -131,7 +132,7 @@ const RESERVATION_FIELD_LABELS: Record<string, string> = {
   autoConfirm: 'Confirmar automáticamente',
   maxAdvanceDays: 'Días máximos de anticipación',
   minNoticeMin: 'Aviso mínimo (min)',
-  noShowGraceMin: 'Gracia para «No se presentó» (min)',
+  noShowGraceMin: 'Gracia para «No se presentó» (min; 0 = no se marca automáticamente)',
   nightlyOutreachEnabled: 'Aviso nocturno de renovación',
   pacingMaxPerSlot: 'Máximo por slot',
   onlineCapacityPercent: 'Capacidad online (%)',
@@ -215,7 +216,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
 
   server.tool(
     'create_reservation',
-    'Create a NEW reservation in a venue you can access. Give the start date/time (ISO 8601) and party size; optionally the guest name/phone/email, a duration, a service/product to book, and special requests. The service re-validates availability (table/staff overlap, pacing, external calendar) and auto-confirms when no deposit is required. This WRITES — requires reservations:create. Returns the new reservation + its confirmation code. To change/cancel it afterwards use reschedule_reservation / set_reservation_status / cancel_reservation.',
+    'Create a NEW reservation in a venue you can access. Give the start date/time (ISO 8601) and party size; optionally the guest name/phone/email, a duration, a service/product to book, and special requests. The service re-validates availability (table/staff overlap, pacing, external calendar) and confirms it right away when the venue has automatic confirmation on. The venue deposit is only asked for ONLINE bookings: a reservation created here never asks for it. This WRITES — requires reservations:create. Returns the new reservation + its confirmation code. To change/cancel it afterwards use reschedule_reservation / set_reservation_status / cancel_reservation.',
     {
       venueId: z.string().describe('Venue for the reservation (must be in your scope)'),
       startsAt: z.string().min(1).describe('Start date/time, ISO 8601 (e.g. 2026-06-06T19:00:00.000Z)'),
@@ -1135,7 +1136,14 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
       autoConfirm: z.boolean().optional().describe('Auto-confirm new bookings instead of leaving them PENDING'),
       maxAdvanceDays: z.number().int().positive().optional().describe('How many days ahead guests can book'),
       minNoticeMin: z.number().int().min(0).optional().describe('Minimum minutes of notice before a booking start'),
-      noShowGraceMin: z.number().int().min(0).optional().describe('Grace minutes before a booking counts as a no-show'),
+      noShowGraceMin: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          'Grace minutes before a booking is marked as a no-show automatically. 0 = never marked automatically (the staff marks it by hand), and the kiosk accepts arrivals only until the start time',
+        ),
       nightlyOutreachEnabled: z
         .boolean()
         .optional()
@@ -1166,11 +1174,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe('Only require a deposit when party size ≥ this (or null)'),
       depositPaymentWindow: z.number().int().positive().nullable().optional().describe('Hours the guest has to pay the deposit (or null)'),
       // Type-aware upfront payment
-      appointmentUpfrontDefault: z
-        .enum(['required', 'at_venue', 'optional'])
-        .optional()
-        .describe('Default upfront payment for appointments'),
-      classUpfrontDefault: z.enum(['required', 'at_venue', 'optional']).optional().describe('Default upfront payment for classes'),
+      // Sin 'optional': la clienta nunca pudo elegir, la página de reservas lo trata como 'at_venue' (hz:0adff0ce:D2).
+      appointmentUpfrontDefault: z.enum(['required', 'at_venue']).optional().describe('Default upfront payment for appointments'),
+      classUpfrontDefault: z.enum(['required', 'at_venue']).optional().describe('Default upfront payment for classes'),
       // Cancellation
       allowCustomerCancel: z.boolean().optional().describe('Allow the guest to cancel'),
       allowCustomerReschedule: z.boolean().optional().describe('Allow the guest to reschedule'),
@@ -1534,6 +1540,52 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         })
       } catch {
         return text({ found: false, error: `No encontré la sesión "${sessionId}" en este local.` })
+      }
+    },
+  )
+
+  server.tool(
+    'class_attendance_report',
+    'Class ATTENDANCE history of a venue you can access: for every class session that already started in the period, how many people were enrolled (inscritos), arrived (llegaron), did not show up (noLlegaron) or were never marked either way (sinMarcar), its capacity (cupo) and instructor, newest first, plus exact totals for the whole period. Enrolled is not the same as attended: use llegaron for "¿cuántas alumnas asistieron?". It counts people, not bookings; a group booking counts whole once its arrival is marked; cancelled bookings are left out, and cancelled classes are listed but add nothing to the totals. sinMarcar means nobody marked the arrival, and noLlegaronPorSistema is the part of noLlegaron that the system set by itself after the waiting time because nobody marked the arrival: in both cases it is unknown whether they came, so say so instead of stating they were absent. Answers "¿cuántas asistieron a cada clase este mes?" / "¿cuántas llegaron a las clases de Luz?". For who was in one class use class_session_detail. Pass venueId.',
+    {
+      venueId: z.string().describe('Venue (must be in your scope)'),
+      from: z
+        .string()
+        .optional()
+        .describe('First day, YYYY-MM-DD (venue business day). Send together with "to"; without both, the last 7 days'),
+      to: z.string().optional().describe('Last day, YYYY-MM-DD (venue business day). Send together with "from"; max range 366 days'),
+      productId: z.string().optional().describe('Only this class (ids come in "clases")'),
+      staffId: z.string().optional().describe('Only this instructor (ids come in "instructores")'),
+      page: z.number().int().min(1).optional().describe('Page of the list (default 1)'),
+      pageSize: z.number().int().min(1).max(100).optional().describe('Classes per page (default 50, max 100)'),
+    },
+    async ({ venueId, ...filtros }) => {
+      guard.venueFilter(venueId) // throws ScopeError if the venue is out of scope
+      guard.requirePermission('reports:read', venueId) // los mismos candados que la ruta del DASHBOARD: permiso y plan
+      const gate = await planGateMessage(venueId, ...RESERVATIONS_GATE)
+      if (gate) return text({ ok: false, planRequired: true, error: gate })
+      try {
+        // El MCP siempre usa el día de negocio (4:00 a. m. a 3:59:59.999, hz:117e7d39:D6).
+        const r = await leerAsistenciaAClases(venueId, { ...filtros, diaDeNegocio: true })
+        if (!r.conClases) {
+          return text({
+            ok: true,
+            conClases: false,
+            mensaje: 'Este negocio todavía no ha tenido clases, así que no hay asistencia que contar.',
+          })
+        }
+        const { timezone } = await prisma.venue.findUniqueOrThrow({ where: { id: venueId }, select: { timezone: true } })
+        const hora = (d: Date) => formatInTimeZone(d, timezone, 'yyyy-MM-dd HH:mm')
+        const { from, to, rows, ...lo } = r
+        return text({
+          ok: true,
+          timezone,
+          periodo: { from: hora(from), to: hora(to) },
+          ...lo,
+          rows: rows.map(c => ({ ...c, empieza: hora(c.empieza) })),
+        })
+      } catch (error) {
+        return text(reservationToolError(error))
       }
     },
   )

@@ -23,6 +23,7 @@ describe('buildSessionPublication', () => {
     prismaMock.aggregatorProductLink.findFirst.mockResolvedValueOnce({ externalPlanId: '305' } as any)
     jest.spyOn(classBooking, 'sumOccupiedSeats').mockResolvedValueOnce(4)
     jest.spyOn(classBooking, 'sumPassSeats').mockResolvedValueOnce(1)
+    prismaMock.aggregatorSessionLink.findUnique.mockResolvedValueOnce({ externalOccurrenceId: 'occ-1' } as any)
     prismaMock.aggregatorBooking.count.mockResolvedValueOnce(1)
     prismaMock.aggregatorCapacityRule.findMany.mockResolvedValueOnce([
       { scope: 'DEFAULT', weekday: null, startMinute: null, classSessionId: null, maxSpots: 3 },
@@ -36,6 +37,10 @@ describe('buildSessionPublication', () => {
       timezone: 'America/Mexico_City',
     })
     expect(r.spots).toBe(3) // 1 activo + min(8 libres, 3−1)
+    // 🔴 «Activo» es sólo quien el proveedor cuenta en ESA ocurrencia: quien reservó en una copia ocupa lugar aquí, pero allá no.
+    expect(prismaMock.aggregatorBooking.count.mock.calls[0][0]?.where).toMatchObject({
+      OR: [{ externalOccurrenceId: null }, { externalOccurrenceId: 'occ-1' }],
+    })
   })
   // nuevo
   it('producto no ligado ⇒ NOT_LINKED', async () => {

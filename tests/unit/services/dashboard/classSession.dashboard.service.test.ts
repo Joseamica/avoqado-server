@@ -151,6 +151,7 @@ const makeLockedSession = (overrides: Record<string, any> = {}) => ({
 
 describe('ClassSession Dashboard Service', () => {
   beforeEach(() => {
+    prismaMock.aggregatorConnection.findMany.mockResolvedValue([]) // negocio sin pases
     prismaMock.product.findFirst.mockReset()
     prismaMock.staffVenue.findFirst.mockReset()
     prismaMock.classSession.findFirst.mockReset()

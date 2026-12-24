@@ -28,7 +28,8 @@ import { logAction } from '../dashboard/activity-log.service'
 import { porQueNoSale } from '../dashboard/terminalOrder/puedeSalir'
 import { avisarPedidosPorEnviar } from '../dashboard/terminalOrder/terminalOrder.service'
 import { filterDeliverableRecipients } from '@/utils/undeliverableEmail'
-import { videoParaEmpezar } from '@/utils/videosDeAyuda'
+import { VIDEO, videoParaEmpezar } from '@/utils/videosDeAyuda'
+import { duenoDeLosAvisos, ligaDeDocumentos } from '@/services/onboarding/ligaDeDocumentos'
 
 /**
  * Get all venues pending KYC review
@@ -763,15 +764,13 @@ type AvisoAlDueno = {
   message: string
   /** Relativa al panel (`/venues/<slug>/…`; el correo le pone el dominio) o completa. */
   actionUrl: string
+  /** A dónde va el botón del correo, si no es el mismo lugar que en la campana. */
+  emailActionUrl?: string
   actionLabel: string
   priority?: NotificationPriority
   channels?: NotificationChannel[]
   metadata?: Record<string, unknown>
 }
-
-/** El dueño al que le llegan los avisos de sus documentos; también los correos de su prueba (`correosDeLaPrueba.service.ts`). */
-export const duenoDeLosAvisos = (venueId: string) =>
-  prisma.staffVenue.findFirst({ where: { venueId, role: 'OWNER', active: true }, select: { staffId: true } })
 
 /**
  * Los avisos de documentos para el dueño (hz:7ec64f51:D1): en español y sin «KYC», que él no conoce. Textos aprobados por el founder el
@@ -779,7 +778,7 @@ export const duenoDeLosAvisos = (venueId: string) =>
  */
 async function avisarAlDueno(
   venueId: string,
-  armar: (venue: { slug: string; type: VenueType }) => AvisoAlDueno | Promise<AvisoAlDueno>,
+  armar: (venue: { slug: string; type: VenueType }, dueno: { staffId: string }) => AvisoAlDueno | Promise<AvisoAlDueno>,
 ): Promise<void> {
   try {
     const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { slug: true, type: true } })
@@ -788,7 +787,7 @@ async function avisarAlDueno(
       logger.warn(`No owner found for venue ${venueId} to notify about its documents`)
       return
     }
-    const aviso = await armar(venue)
+    const aviso = await armar(venue, owner)
     await notificationService.sendNotification({
       recipientId: owner.staffId,
       venueId,
@@ -882,7 +881,7 @@ export async function notifyVenueOwnerKycApproved(venueId: string, venueName: st
     }
     return {
       ...base,
-      message: `${listo}\n\nEl siguiente paso es tu terminal. Mientras te llega, nosotros terminamos de abrir tu cuenta de cobros.\n\n¿No sabes cuál te conviene? Escríbenos y te ayudamos.`,
+      message: `${listo}\n\nEl siguiente paso es tu terminal. Mientras te llega, nosotros terminamos de abrir tu cuenta de cobros.\n\n¿No sabes cuál te conviene? Escríbenos y te ayudamos.\n\nEn este video ves cómo pedirla: ${VIDEO.terminal.url}`,
       actionUrl: `/venues/${venue.slug}/devices?action=buy`,
       actionLabel: 'Comprar mi terminal',
     }
@@ -908,7 +907,7 @@ export async function notifyVenueOwnerKycRejected(
 ): Promise<void> {
   const cuales = [...new Set(rejectedDocuments.map(d => NOMBRE_DEL_DOCUMENTO[d]).filter(Boolean))]
   const uno = cuales.length === 1
-  await avisarAlDueno(venueId, venue => ({
+  await avisarAlDueno(venueId, (venue, dueno) => ({
     type: NotificationType.KYC_REJECTED,
     title: uno ? 'Necesitamos otra vez un documento' : 'Necesitamos otra vez tus documentos',
     message:
@@ -918,6 +917,7 @@ export async function notifyVenueOwnerKycRejected(
       `Sube ${uno ? 'uno nuevo' : 'los nuevos'} y toca «Enviar a Revisión».` +
       (cuales.length ? ' Los demás están bien, no hace falta mandarlos otra vez.' : ''),
     actionUrl: `/venues/${venue.slug}/settings/local/documents`,
+    emailActionUrl: ligaDeDocumentos(venueId, dueno.staffId), // sin entrar al panel (hz:7ec64f51:D4)
     actionLabel: uno ? 'Subirlo de nuevo' : 'Subirlos de nuevo',
     priority: NotificationPriority.URGENT,
     metadata: { venueName, rejectionReason },

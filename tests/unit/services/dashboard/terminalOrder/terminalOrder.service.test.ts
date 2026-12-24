@@ -67,6 +67,7 @@ import {
   assignSerials,
   markShipped,
   markDelivered,
+  corregirGuia,
   uploadSpeiProof,
   approveSpei,
   rejectSpei,
@@ -225,6 +226,7 @@ describe('assignSerials', () => {
     ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue({
       ...orderWithItemsPaid,
       fulfillmentStatus: 'SERIALS_ASSIGNED',
+      terminals: [{ serialNumber: 'S1', name: 'A1', brand: 'PAX', model: 'A910S' }],
     })
     await expect(assignSerials({ orderId: 'ord_paid', assignedBy: 's@a.io', items: [] })).rejects.toThrow(/ya está asignado/i)
   })
@@ -291,6 +293,7 @@ describe('assignSerials', () => {
     expect(sendShippedMock).toHaveBeenCalledTimes(1)
     const callArgs = sendShippedMock.mock.calls[0][0]
     expect(callArgs.terminals).toHaveLength(2)
+    expect(logActionMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'PEDIDO_TERMINAL_SERIES_ASIGNADAS' }))
   })
 })
 
@@ -313,9 +316,9 @@ describe('markShipped', () => {
       paymentStatus: 'PAID',
       fulfillmentStatus: 'SERIALS_ASSIGNED',
     })
-    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'o' })
+    ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'o', venueId: 'v1', orderNumber: 'TPV-1' })
     ;(prisma as any).$transaction = jest.fn(async (fn: any) => fn(prisma))
-    await markShipped({ orderId: 'o', trackingNumber: 'T1', carrier: 'DHL' })
+    await markShipped({ orderId: 'o', trackingNumber: 'T1', carrier: 'DHL', staffId: 'ana' })
     expect(prisma.terminalOrder.update).toHaveBeenCalledWith({
       where: { id: 'o', paymentStatus: 'PAID', fulfillmentStatus: 'SERIALS_ASSIGNED' },
       data: {
@@ -325,6 +328,14 @@ describe('markShipped', () => {
         shippedAt: expect.any(Date),
       },
     })
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staffId: 'ana',
+        action: 'PEDIDO_TERMINAL_ENVIADO',
+        entityId: 'o',
+        data: { orderNumber: 'TPV-1', carrier: 'DHL', trackingNumber: 'T1' },
+      }),
+    )
   })
 
   // hz:7ec64f51:D8 — el dueño recibe la guía, y quien lo marca sabe si el correo salió.
@@ -381,6 +392,75 @@ describe('markShipped', () => {
       expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected'])
       expect(sendOnItsWayMock).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+// hz:7ec64f51:D15 — la guía mal tecleada se corrige y el cliente recibe la buena.
+describe('corregirGuia', () => {
+  const enviado = { id: 'o', venueId: 'v1', orderNumber: 'TPV-1', fulfillmentStatus: 'SHIPPED', trackingNumber: 'MALA', carrier: 'DHL' }
+  const corregido = { ...enviado, trackingNumber: 'BUENA', carrier: 'Estafeta' }
+  const corregir = (extra = {}) => corregirGuia({ orderId: 'o', trackingNumber: ' BUENA ', carrier: 'Estafeta', staffId: 'ana', ...extra })
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(enviado)
+    ;(prisma.terminalOrder.update as jest.Mock).mockReset().mockResolvedValue(corregido)
+    sendOnItsWayMock.mockReset().mockResolvedValue(true)
+  })
+
+  it('cambia paquetería y guía, avisa al cliente que ésta es la correcta y deja la anterior en la bitácora', async () => {
+    await expect(corregir()).resolves.toEqual({ ...corregido, clienteAvisado: true })
+    expect(prisma.terminalOrder.update).toHaveBeenCalledWith({
+      where: { id: 'o', fulfillmentStatus: 'SHIPPED', trackingNumber: 'MALA', carrier: 'DHL' },
+      data: { trackingNumber: 'BUENA', carrier: 'Estafeta' },
+    })
+    expect(sendOnItsWayMock).toHaveBeenCalledWith(expect.objectContaining({ order: corregido, corrige: true }))
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staffId: 'ana',
+        venueId: 'v1',
+        action: 'PEDIDO_TERMINAL_GUIA_CORREGIDA',
+        entityId: 'o',
+        data: {
+          orderNumber: 'TPV-1',
+          antes: { carrier: 'DHL', trackingNumber: 'MALA' },
+          despues: { carrier: 'Estafeta', trackingNumber: 'BUENA' },
+        },
+      }),
+    )
+  })
+
+  it.each(['AWAITING_SERIALS', 'SERIALS_ASSIGNED', 'DELIVERED', 'CANCELLED'])(
+    'con el pedido en %s no hay guía que corregir',
+    async estado => {
+      ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue({ ...enviado, fulfillmentStatus: estado })
+      await expect(corregir()).rejects.toThrow(/en camino/)
+      expect(prisma.terminalOrder.update).not.toHaveBeenCalled()
+    },
+  )
+
+  it('la misma guía otra vez (se perdió la respuesta) no manda otro correo ni otro asiento', async () => {
+    ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(corregido)
+    await expect(corregir()).resolves.toEqual(corregido)
+    expect(prisma.terminalOrder.update).not.toHaveBeenCalled()
+    expect(sendOnItsWayMock).not.toHaveBeenCalled()
+    expect(logActionMock).not.toHaveBeenCalled()
+  })
+
+  it('si dos la corrigen en el mismo instante, sólo queda una y la otra lo sabe', async () => {
+    ;(prisma.terminalOrder.update as jest.Mock).mockRejectedValue({ code: 'P2025' })
+    await expect(corregir()).rejects.toThrow(/cambió mientras/)
+    expect(sendOnItsWayMock).not.toHaveBeenCalled()
+  })
+
+  it('si el correo no salió, la guía queda corregida y lo dice', async () => {
+    sendOnItsWayMock.mockResolvedValue(false)
+    await expect(corregir()).resolves.toEqual({ ...corregido, clienteAvisado: false })
+  })
+
+  it('en blanco no se guarda', async () => {
+    await expect(corregir({ trackingNumber: '   ' })).rejects.toThrow(/guía/)
+    expect(prisma.terminalOrder.update).not.toHaveBeenCalled()
   })
 })
 
@@ -733,7 +813,8 @@ describe('rejectSpei', () => {
 
 /**
  * Planes libres C2 (r7 #6, r17 #2, r19 #1, Astra 4): la subida lee la forma del pedido en la consulta que ya hacía; un pedido LIGA
- * (todo pedido de antes del estreno) sube EXACTAMENTE como B; uno CON_DEPOSITO tiene archivo propio y escritura condicionada.
+ * (todo pedido de antes del estreno) escribe como B; uno CON_DEPOSITO tiene escritura condicionada. Los dos guardan un archivo por subida
+ * (hz:7ec64f51:D13): con el mismo nombre, el navegador y el correo podían enseñar hasta una hora el comprobante ya rechazado.
  */
 describe('uploadSpeiProof · familia A (hoy no cambia) y CON_DEPOSITO', () => {
   const archivo = { buffer: Buffer.from('hola'), mimetype: 'application/pdf', originalname: 'r.pdf', size: 100 }
@@ -751,7 +832,7 @@ describe('uploadSpeiProof · familia A (hoy no cambia) y CON_DEPOSITO', () => {
     uploadFileMock.mockResolvedValue('https://firebase-storage.test/url?token=abc')
   })
 
-  it('LIGA: la misma consulta (más la forma), la ruta proof.<ext> de develop y update where { id } sin rechazo nuevo', async () => {
+  it('LIGA: la misma consulta (más la forma), archivo propio proof-<cuid>.<ext> y update where { id } sin rechazo nuevo', async () => {
     ;(prisma.terminalOrder.findUnique as jest.Mock).mockResolvedValue(pedido('LIGA', 'REJECTED'))
     ;(prisma.terminalOrder.update as jest.Mock).mockResolvedValue({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', items: [] })
 
@@ -759,7 +840,11 @@ describe('uploadSpeiProof · familia A (hoy no cambia) y CON_DEPOSITO', () => {
 
     expect(prisma.terminalOrder.findUnique).toHaveBeenCalledTimes(1)
     expect(prisma.terminalOrder.findUnique).toHaveBeenCalledWith({ where: { id: 'ord_1' }, omit: { aprobacionSpei: false } })
-    expect(uploadFileMock).toHaveBeenCalledWith(archivo.buffer, 'dev/venues/v/tpv-orders/ord_1/proof.pdf', 'application/pdf')
+    expect(uploadFileMock).toHaveBeenCalledWith(
+      archivo.buffer,
+      expect.stringMatching(/^dev\/venues\/v\/tpv-orders\/ord_1\/proof-c[a-z0-9]{24}\.pdf$/),
+      'application/pdf',
+    )
     const llamada = (prisma.terminalOrder.update as jest.Mock).mock.calls[0][0]
     expect(llamada.where).toEqual({ id: 'ord_1' })
     expect(llamada.include).toEqual({ items: true })
@@ -867,5 +952,124 @@ describe('approveSpei · familia A (la liga del correo no hace consultas nuevas)
     expect(prisma.$transaction).not.toHaveBeenCalled()
     expect(sendPaymentConfirmedMock).toHaveBeenCalledTimes(1)
     expect(sendSerialAssignmentRequestMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+/**
+ * hz:7ec64f51:D13 — aprobar o rechazar con sesión, desde el pedido en el SUPERADMIN. No depende de la liga (que vence a los 7 días o
+ * pudo no llegar): lo que casa es la hora en que se subió el comprobante que la persona tenía en pantalla.
+ */
+describe('approveSpei y rejectSpei con sesión (SUPERADMIN)', () => {
+  const SUBIDO = new Date('2026-12-24T15:00:00.123Z')
+  const OTRO = new Date('2026-12-24T16:00:00.456Z')
+  const pedido = (extra: Record<string, unknown> = {}) => ({
+    id: 'ord_1',
+    orderNumber: 'AVO-0001',
+    venueId: 'v',
+    totalCents: 116000,
+    paymentStatus: 'PROOF_UPLOADED',
+    // La liga venció hace mucho: aquí no cuenta.
+    speiApprovalToken: 'T-VENCIDA',
+    speiTokenExpiresAt: new Date('2026-01-01T00:00:00.000Z'),
+    speiProofUploadedAt: SUBIDO,
+    aprobacionSpei: 'LIGA',
+    items: [],
+    ...extra,
+  })
+  const quien = { staffId: 'staff_1', comprobanteSubidoEn: SUBIDO }
+  const aprobar = () => approveSpei({ orderId: 'ord_1', approvedBy: 'ana@avoqado.test', ...quien })
+  const rechazar = () => rejectSpei({ orderId: 'ord_1', reason: 'El monto no coincide', rejectedBy: 'ana@avoqado.test', ...quien })
+  const noCaso = () => Object.assign(new Error('not found'), { code: 'P2025' })
+  const buscar = prisma.terminalOrder.findUnique as jest.Mock
+  const escribir = prisma.terminalOrder.update as jest.Mock
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    escribir.mockReset().mockResolvedValue(pedido({ paymentStatus: 'PAID' }))
+    buscar.mockReset()
+  })
+
+  it('aprueba aunque la liga haya vencido: casa con el comprobante, guarda quién fue y deja asiento a su nombre', async () => {
+    buscar.mockResolvedValue(pedido())
+    await aprobar()
+    const { where, data } = escribir.mock.calls[0][0]
+    expect(where).toEqual({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', speiProofUploadedAt: SUBIDO })
+    expect(data).toMatchObject({ paymentStatus: 'PAID', fulfillmentStatus: 'AWAITING_SERIALS', speiApprovedBy: 'ana@avoqado.test' })
+    expect(logActionMock).toHaveBeenCalledTimes(1)
+    expect(logActionMock).toHaveBeenCalledWith({
+      staffId: 'staff_1',
+      venueId: 'v',
+      action: 'PEDIDO_TERMINAL_SPEI_APROBADO',
+      entity: 'TerminalOrder',
+      entityId: 'ord_1',
+      data: { orderNumber: 'AVO-0001', totalCents: 116000, aprobadoPor: 'ana@avoqado.test' },
+    })
+    expect(sendPaymentConfirmedMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('rechaza: casa con el comprobante, avisa al cliente y deja asiento a su nombre', async () => {
+    buscar.mockResolvedValue(pedido())
+    escribir.mockResolvedValue(pedido({ paymentStatus: 'REJECTED' }))
+    await rechazar()
+    const { where, data } = escribir.mock.calls[0][0]
+    expect(where).toEqual({ id: 'ord_1', paymentStatus: 'PROOF_UPLOADED', speiProofUploadedAt: SUBIDO })
+    expect(data).toMatchObject({
+      paymentStatus: 'REJECTED',
+      speiRejectionReason: 'El monto no coincide',
+      speiApprovedBy: 'ana@avoqado.test',
+    })
+    expect(logActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        staffId: 'staff_1',
+        action: 'PEDIDO_TERMINAL_COMPROBANTE_RECHAZADO',
+        data: { orderNumber: 'AVO-0001', motivo: 'El monto no coincide', via: 'superadmin' },
+      }),
+    )
+    expect(sendSpeiRejectedMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['aprobar', aprobar],
+    ['rechazar', rechazar],
+  ])('%s: subieron otro comprobante → 409 COMPROBANTE_CAMBIO, sin escribir ni mandar correos', async (_, decidir) => {
+    buscar.mockResolvedValue(pedido({ speiProofUploadedAt: OTRO }))
+    await expect(decidir()).rejects.toMatchObject({ statusCode: 409, code: 'COMPROBANTE_CAMBIO' })
+    expect(escribir).not.toHaveBeenCalled()
+
+    // Lo mismo si cambió entre leer y escribir: la garantía es la escritura.
+    buscar.mockReset().mockResolvedValueOnce(pedido()).mockResolvedValueOnce({ paymentStatus: 'PROOF_UPLOADED' })
+    escribir.mockRejectedValue(noCaso())
+    await expect(decidir()).rejects.toMatchObject({ statusCode: 409, code: 'COMPROBANTE_CAMBIO' })
+
+    expect(logActionMock).not.toHaveBeenCalled()
+    expect(sendPaymentConfirmedMock).not.toHaveBeenCalled()
+    expect(sendSpeiRejectedMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['aprobar', aprobar],
+    ['rechazar', rechazar],
+  ])('%s: otra persona lo decidió primero → 409 SIN_COMPROBANTE con el estado, sin correos', async (_, decidir) => {
+    buscar.mockResolvedValueOnce(pedido()).mockResolvedValueOnce({ paymentStatus: 'PAID' })
+    escribir.mockRejectedValue(noCaso())
+    await expect(decidir()).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'SIN_COMPROBANTE',
+      message: expect.stringContaining('estado actual: PAID'),
+    })
+    expect(logActionMock).not.toHaveBeenCalled()
+    expect(sendPaymentConfirmedMock).not.toHaveBeenCalled()
+  })
+
+  it('un pedido que no existe es 404', async () => {
+    buscar.mockResolvedValue(null)
+    await expect(aprobar()).rejects.toMatchObject({ statusCode: 404 })
+    await expect(rechazar()).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('la liga del correo sigue sin asiento: no identifica a nadie', async () => {
+    buscar.mockResolvedValue(pedido({ speiApprovalToken: 'T1' }))
+    await approveSpei({ orderId: 'ord_1', approvedBy: 'magic-link', token: 'T1' })
+    expect(logActionMock).not.toHaveBeenCalled()
   })
 })

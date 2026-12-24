@@ -1252,6 +1252,9 @@ describe('C3 · la nota de extracción de un ticket que está en la factura glob
       await esperarHasta(barrera.alcanzada) // la primera admisión tiene el candado de la orden
       cancelacion = cancelarExtraccion(ext.id)
       await esperarHasta(() => alguienEsperaLaOrden(t.id)) // la cancelación está formada en él
+      // Postgres no garantiza el turno: si quien espera despierta tarde, la segunda admisión le gana el candado y la cancelación llega después
+      // (así falló el 22-dic). El PAC, que se consulta entre las dos admisiones, contesta cuando la cancelación ya terminó.
+      provider.findByExternalId.mockImplementation(async () => (await Promise.allSettled([cancelacion]), null))
     } finally {
       barrera.soltar()
     }
