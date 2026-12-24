@@ -3196,6 +3196,40 @@ describe('reservation availability controller boundaries', () => {
     await publicController.getVenueInfo({ params: { venueSlug: 'venue' } } as any, res2, jest.fn())
     expect(res2.json.mock.calls[0][0].cancellationPolicy).toBeNull()
   })
+
+  // hz:0e9fdf20:D1 (R4): la página de su cita abre aunque el negocio ya no reciba reservas en línea.
+  it('public venue info con las reservas en línea apagadas: 200 con lo mínimo, sin catálogo, precios ni horarios', async () => {
+    jest.spyOn(settingsService, 'getReservationSettings').mockResolvedValue({
+      ...settings,
+      publicBooking: { ...settings.publicBooking, enabled: false },
+    } as any)
+    prismaMock.venue.findFirst.mockResolvedValue({
+      id: 'venue-1',
+      name: 'Venue',
+      slug: 'venue',
+      logo: null,
+      type: 'SERVICES',
+      timezone: null,
+      website: null,
+      phone: '5550000000',
+    } as any)
+    const res = responseMock()
+    const next = jest.fn()
+
+    await publicController.getVenueInfo({ params: { venueSlug: 'venue' } } as any, res, next)
+
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledWith({
+      name: 'Venue',
+      slug: 'venue',
+      phone: '5550000000',
+      timezone: 'America/Mexico_City',
+      products: [],
+      publicBooking: { enabled: false },
+    })
+    // Ni siquiera lee el catálogo.
+    expect(prismaMock.venue.findUnique).not.toHaveBeenCalled()
+  })
   // ---- Reserva de clases en línea: los 409 traen código y el GET de una reserva de clase trae su ficha ----
   describe('reserva de clase: 409 con código y GET con ficha', () => {
     const preparaPost = (opts: { enrolled: bigint; layoutConfig?: unknown; taken?: { spotIds: string[] }[] }) => {

@@ -488,6 +488,7 @@ async function resolveVenueBySlug(venueSlug: string) {
       type: true,
       timezone: true,
       website: true,
+      phone: true,
     },
   })
   if (!venue) throw new NotFoundError('Negocio no encontrado')
@@ -582,10 +583,18 @@ export async function getVenueInfo(req: Request, res: Response, next: NextFuncti
 
     // Hard gate — when the venue admin disabled public booking, refuse to
     // expose the catalog so the host page doesn't render a working storefront
-    // that would just bounce the customer at checkout. Mirrors the gates in
-    // getAvailability/createReservation/createHold.
+    // that would just bounce the customer at checkout. The booking routes
+    // (getAvailability/createReservation/createHold) keep rejecting.
+    // hz:0e9fdf20:D1 (R4): 200 con lo mínimo y no 400: la CLIENTA de una cita que agendó el personal abre su página aquí mismo.
     if (settings.publicBooking?.enabled === false) {
-      throw new BadRequestError('Las reservaciones en línea están deshabilitadas para esta sucursal.')
+      return res.json({
+        name: venue.name,
+        slug: venue.slug,
+        phone: venue.phone,
+        timezone: venue.timezone || 'America/Mexico_City',
+        products: [],
+        publicBooking: { enabled: false },
+      })
     }
 
     // Get public-safe venue info
