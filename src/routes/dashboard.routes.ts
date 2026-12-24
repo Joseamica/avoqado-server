@@ -6,7 +6,7 @@ import pagarAhoraRoutes from './dashboard/pagarAhora.routes'
 import serviceCourseRoutes from './dashboard/serviceCourse.routes'
 import express, { RequestHandler } from 'express'
 import { soloConAltaConCodigo } from '../config/altaLandingConCodigo'
-import { ipDelCliente } from '../utils/clientIp'
+import { ipDelCliente, llavePorCorreoOIp } from '../utils/clientIp'
 import { z } from 'zod'
 import {
   OrdersListQuerySchema,
@@ -498,7 +498,7 @@ const loginRateLimiter = rateLimit({
   message: 'Too many login attempts from this account. Please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: req => req.body.email || req.ip || 'unknown',
+  keyGenerator: llavePorCorreoOIp,
   skipSuccessfulRequests: true, // Don't count successful logins against the limit
 })
 
