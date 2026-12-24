@@ -17357,7 +17357,7 @@ model AggregatorBooking {
   connection        AggregatorConnection      @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   venueId           String
   provider          AggregatorProvider
-  /// Null cuando la reserva se rechazó (no se creó Reservation).
+  /// Null cuando no se creó Reservation: se rechazó, o se aceptó una clase que Avoqado no publicó (entonces `classSessionId` también es null).
   reservationId     String?                   @unique
   reservation       Reservation?              @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   classSessionId    String?

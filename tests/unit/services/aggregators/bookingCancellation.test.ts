@@ -228,6 +228,11 @@ describe('cancelPassBookingsOfReplacedOccurrence', () => {
         data: expect.objectContaining({ cause: 'CLASS_RESCHEDULED' }),
       }),
     )
+    // 🔴 También allá: quien reservó en una copia de la clase (otra ocurrencia) no lo canceló el proveedor al borrar la ligada.
+    const bajas = prismaMock.aggregatorOutbox.create.mock.calls
+      .map((c: any) => c[0].data)
+      .filter((d: any) => d.operation === 'CANCEL_BOOKING')
+    expect(bajas.map((d: any) => d.aggregatorBookingId)).toEqual(['b1', 'b2'])
   })
 
   // nuevo

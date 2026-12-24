@@ -82,8 +82,8 @@ const normalizedTitle = (s: string): string => s.trim().toLowerCase()
  * ¿Qué tiene Avoqado a la hora de una ocurrencia que no conocemos?
  * - Una clase programada con ese título, cuyo producto está ligado y activo en esta conexión ⇒ es ésa (el estudio la tenía repetida
  *   en el portal, o se perdió la respuesta al publicarla): se decide con su candado y su cupo.
- * - Sólo clases canceladas, de cualquier producto ⇒ `CANCELLED`: el estudio no abre a esa hora (vacaciones). Va por hora y no por
- *   título porque el del proveedor («HATHA») no es el de Avoqado («HATHA YOGA»).
+ * - La de ese título está cancelada, o a esa hora sólo hay canceladas de cualquier producto ⇒ `CANCELLED`: esa clase no se da (vacaciones).
+ *   Lo segundo va por hora porque el título del proveedor («HATHA») no siempre es el de Avoqado («HATHA YOGA»).
  * - Otra cosa, o una hora que no se puede leer ⇒ `null`: no es nuestra.
  *
  * ponytail: dos clases ligadas con el mismo título en el mismo minuto (dos salones) ⇒ la de menor id, aunque la otra tenga lugar.
@@ -109,11 +109,12 @@ async function matchUnknownOccurrence(conn: Conn, ev: BookingEv): Promise<{ clas
     orderBy: { id: 'asc' },
     take: SAME_START_TAKE,
   })
-  const scheduled = sessions.filter(s => s.status === 'SCHEDULED')
   const title = normalizedTitle(ev.classTitle ?? '')
-  const ours = scheduled.find(s => s.product.aggregatorProductLinks.length > 0 && normalizedTitle(s.product.name) === title)
+  const sameTitle = sessions.filter(s => normalizedTitle(s.product.name) === title)
+  const ours = sameTitle.find(s => s.status === 'SCHEDULED' && s.product.aggregatorProductLinks.length > 0)
   if (ours) return { classSessionId: ours.id }
-  return scheduled.length === 0 && sessions.some(s => s.status === 'CANCELLED') ? 'CANCELLED' : null
+  const atThatTime = sameTitle.length > 0 ? sameTitle : sessions
+  return atThatTime.some(s => s.status === 'CANCELLED') && !atThatTime.some(s => s.status === 'SCHEDULED') ? 'CANCELLED' : null
 }
 
 async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSessionId: string, now: Date): Promise<Outcome> {
@@ -384,13 +385,23 @@ export async function cancelPassBookingsOfReplacedOccurrence(
   let cancelled = 0
   for (const b of bookings) {
     const reservationId = b.reservationId as string
-    const result = await withSerializableRetry(tx =>
-      cancelPassReservationTx(tx, conn, { id: b.id, reservationId, classSessionId: b.classSessionId }, now, {
+    const result = await withSerializableRetry(async tx => {
+      const r = await cancelPassReservationTx(tx, conn, { id: b.id, reservationId, classSessionId: b.classSessionId }, now, {
         cancelledBy: 'SYSTEM',
         reason: `La clase cambió de hora: ${conn.provider} no deja moverla y canceló la reserva del socio`,
         note: 'class-rescheduled',
-      }),
-    )
+      })
+      // Quien reservó en una copia de la clase (`matchUnknownOccurrence`) no estaba en la ocurrencia que se borró: allá sigue apuntado.
+      // De los demás el proveedor contesta «ya cancelada», que cuenta como hecho.
+      if (r === 'CANCELLED')
+        await enqueuePassOutbox(tx, {
+          venueId: conn.venueId,
+          connectionId: conn.id,
+          operation: 'CANCEL_BOOKING',
+          aggregatorBookingId: b.id,
+        })
+      return r
+    })
     if (result !== 'CANCELLED') continue
     cancelled++
     passTrail(conn, 'PASS_BOOKING_CANCELLED', 'Reservation', reservationId, {

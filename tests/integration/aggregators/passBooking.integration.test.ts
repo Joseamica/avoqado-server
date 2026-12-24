@@ -22,6 +22,7 @@ import {
 import { claimPassOutbox } from '@/services/aggregators/core/outbox.service'
 import { expireVisits, ingestCheckin, requeueCheckedInVisits } from '@/services/aggregators/core/visit.service'
 import { listPassVisits } from '@/services/aggregators/passVisits.service'
+import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
 import { totalPassAdapter } from '@/services/aggregators/providers/totalpass/totalpass.adapter'
 
 const RUN = Date.now()
@@ -371,6 +372,23 @@ describe('Conector de pases — reserva de un socio (integration, real DB)', () 
         classSessionId: s.id,
         status: 'CONFIRMED',
       })
+    })
+
+    it('🔴 el estudio cancela esa clase ⇒ también se da de baja en el proveedor a quien entró por la copia', async () => {
+      const s = await clase('20:00', 5)
+      const r = await ingestBookingRequested(conn(), aviso(20, '20:00'), new Date())
+      expect(r.reservationId).toBeTruthy()
+      await cancelClassSession(venueId!, s.id)
+      const [b] = await fila(20)
+      expect(b.decision).toBe('CANCELLED')
+      expect((await salidas(b.id)).map(o => o.operation).sort()).toEqual(['CANCEL_BOOKING', 'RESPOND_BOOKING'])
+    })
+
+    it('🔴 cancelada la de ese título, con otra programada a la misma hora ⇒ DENIED CLASS_CANCELLED', async () => {
+      await clase('21:00', 5, 'CANCELLED')
+      await clase('21:00', 5, 'SCHEDULED', otroProductId)
+      const r = await ingestBookingRequested(conn(), aviso(21, '21:00'), new Date())
+      expect(r).toEqual({ decision: 'DENIED', reason: 'CLASS_CANCELLED' })
     })
 
     it('🔴 último lugar: una por la ocurrencia ligada y otra por la que no conocemos, a la vez ⇒ exactamente una entra', async () => {

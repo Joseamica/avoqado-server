@@ -25,6 +25,7 @@ import { avisarClaseCancelada, avisarClaseMovida } from '@/services/reservation/
 import logger from '../../config/logger'
 import { assertOrganizationStaffAvailability } from './appointmentStaffAssignment.service'
 import { enqueuePassSessionSync } from '@/services/aggregators/core/sessionSync.service'
+import { cancelPassBookingFromVenue } from '@/services/aggregators/core/venueCancellation'
 import { passesForSessions } from '@/services/aggregators/passCapacity.service'
 import { bloquearSaldosYComprasPorId } from '@/services/reservation/creditRedemption.service'
 import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePrimeraClase'
@@ -822,6 +823,8 @@ export async function cancelClassSession(venueId: string, sessionId: string, act
           tx,
         )
         creditsRefunded += devolucion.creditsRefunded
+        // Socio de pase: dar de baja la ocurrencia ligada no alcanza a quien reservó en una copia de la clase; se cancela su reserva allá.
+        await cancelPassBookingFromVenue(tx, reserva.id)
       }
 
       const cancelled = await tx.classSession.findUniqueOrThrow({ where: { id: sessionId }, include: SESSION_INCLUDE })

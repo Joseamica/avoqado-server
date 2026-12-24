@@ -60,6 +60,11 @@ describe('ganchos de sincronización de sesiones de pases', () => {
     expect(count(src, /await cancelPassBookingFromVenue\(tx, reservationId\)/g)).toBe(1)
   })
 
+  it('cancelar la clase también da de baja en el proveedor a cada socio de pase, en la misma transacción', () => {
+    const src = read('src/services/dashboard/classSession.dashboard.service.ts')
+    expect(count(src, /await cancelPassBookingFromVenue\(tx, reserva\.id\)/g)).toBe(1)
+  })
+
   // D10: quitar a un asistente ES cancelar su reserva, y por ahí pasan el aviso al conector y el del roster. Si vuelve a
   // escribir CANCELLED por su cuenta, esta guardia truena: perdería esos avisos y la devolución del paquete.
   it('quitar a un asistente va por cancelReservation', () => {

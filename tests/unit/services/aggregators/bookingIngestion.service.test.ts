@@ -325,6 +325,21 @@ describe('ingestBookingRequested', () => {
       await esperaAjena(suelta)
     })
 
+    it.each([
+      ['ligada', true],
+      ['sin ligar', false],
+    ])(
+      '🔴 la de ese título (%s) está cancelada, aunque haya otra programada a esa hora ⇒ DENIED CLASS_CANCELLED',
+      async (_caso, ligada) => {
+        sinLiga([
+          candidata({ id: 's0', status: 'CANCELLED', product: producto('Hatha Flow', ligada) }),
+          candidata({ product: producto('Barre') }),
+        ])
+        await expect(ingestBookingRequested(conn, suelta, NOW)).resolves.toMatchObject({ decision: 'DENIED', reason: 'CLASS_CANCELLED' })
+        expect(lockSpy).not.toHaveBeenCalled()
+      },
+    )
+
     it('🔴 mismo título y hora, programada pero SIN ligar ⇒ ajena, se acepta sin ocupar lugar', async () => {
       sinLiga([candidata({ product: producto('Hatha Flow', false) })])
       await esperaAjena(suelta)
