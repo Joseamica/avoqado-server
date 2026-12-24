@@ -209,7 +209,8 @@ export class BlumonWebhookReconciliationJob {
 
     for (const row of toOrphan) {
       const p = row.payload as unknown as BlumonWebhookPayload
-      if (await ventaDelMotorReversada(p?.reference)) continue
+      // Si no se puede saber, la alarma suena: una falsa se revisa; un cargo callado, no.
+      if (await ventaDelMotorReversada(p?.reference).catch(() => false)) continue
       logger.error('🚨 [Blumon recon] ORPHANED webhook — Blumon charge with NO Avoqado payment', {
         eventLogId: row.id,
         venueId: row.venueId,

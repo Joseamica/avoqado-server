@@ -7,6 +7,7 @@ jest.mock('../../../src/services/tpv/avisoDelMotor', () => ({ conciliarAvisosDel
 import logger from '../../../src/config/logger'
 import { BlumonWebhookReconciliationJob } from '../../../src/jobs/blumon-webhook-reconciliation.job'
 import { conciliarAvisosDelMotor } from '../../../src/services/tpv/avisoDelMotor'
+import { prismaMock } from '../../__helpers__/setup'
 
 const NADA = { registrados: 0, deshechos: 0, ligados: 0, abiertos: 0, cerrados: 0 }
 const correr = (job: BlumonWebhookReconciliationJob) => (Reflect.get(job, 'run').bind(job) as () => Promise<void>)()
@@ -37,5 +38,22 @@ describe('job de conciliación de Blumon · avisos del motor', () => {
     expect(conciliar).toHaveBeenCalledTimes(2)
     expect(conciliarAvisosDelMotor).toHaveBeenCalledTimes(2)
     expect(logger.error).toHaveBeenCalledWith('❌ [Motor] la vuelta de avisos falló', expect.anything())
+  })
+
+  it('si no se puede saber si una venta del motor quedó reversada, su alarma suena y la de los demás también', async () => {
+    const aviso = (id: string, reference: string) => ({ id, venueId: 'v', terminalId: 't', createdAt: new Date(0), payload: { reference } })
+    prismaMock.providerEventLog.findMany.mockResolvedValue([
+      aviso('motor', 'a'.repeat(32)),
+      aviso('sdk', '7c1f0a52-0000-4000-8000-000000000001'),
+    ])
+    prismaMock.providerEventLog.updateMany.mockResolvedValue({ count: 2 })
+    prismaMock.$queryRaw.mockRejectedValueOnce(new Error('caída'))
+    const job = new BlumonWebhookReconciliationJob()
+
+    await (Reflect.get(job, 'markOrphaned').bind(job) as () => Promise<number>)()
+
+    const alarmas = (logger.error as jest.Mock).mock.calls.filter(([mensaje]) => String(mensaje).includes('ORPHANED'))
+    expect(alarmas.map(([, datos]) => datos.eventLogId)).toEqual(['motor', 'sdk'])
+    expect(prismaMock.providerEventLog.updateMany).toHaveBeenCalledTimes(1)
   })
 })
