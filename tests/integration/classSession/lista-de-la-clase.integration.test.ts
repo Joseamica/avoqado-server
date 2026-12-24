@@ -446,8 +446,22 @@ describe('la lista de una clase', () => {
       await devuelve(id, { pesos: 250, conPropina: true })
     }
     expect(await siLlego('El agua por artículo y la clase por importe', {}, aguaYClase)).toEqual(['CLASS_UNPAID'])
-    const lasDos = cobradaDosVeces(0, async id => ({ items: [await renglon(id, yoga), await renglon(id, agua)] }))
-    expect(await siLlego('Cobrada dos veces, todo un cobro devuelto por artículo', {}, lasDos)).toEqual([])
+    const soloLaClaseOtraVez = async (id: string) => {
+      await cobra(id, 300)
+      const cobro = await prisma.payment.findFirstOrThrow({ where: { orderId: id } })
+      await prisma.payment.create({ data: { ...cobro, id: undefined, amount: 250, idempotencyKey: randomUUID() } as any })
+      await devuelve(id, { items: [await renglon(id, yoga), await renglon(id, agua)] })
+    }
+    expect(await siLlego('La clase cobrada otra vez, y clase y agua devueltas', {}, soloLaClaseOtraVez)).toEqual([])
+    const abonoReabierto = async (id: string) => {
+      await addItemsToOrder(venueId, id, [{ productId: agua, quantity: 8 }] as any, await version(id), true) // $700
+      await cobra(id, 300)
+      await devuelve(id, { pesos: 300 })
+      await cobra(id, 700)
+      const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId: id, amount: 700 } })
+      await issueRefund({ venueId, paymentId, items: [{ orderItemId: await renglon(id, yoga) }], reason: 'RETURNED_GOODS', staffId })
+    }
+    expect(await siLlego('Abono devuelto, todo cobrado otra vez y la clase devuelta', {}, abonoReabierto)).toEqual(['CLASS_UNPAID'])
     const tapete = async (id: string) => {
       await prisma.product.update({ where: { id: agua }, data: { price: 600 } })
       await addItemsToOrder(venueId, id, [{ productId: agua, quantity: 1 }] as any, await version(id), true)

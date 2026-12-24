@@ -105,7 +105,7 @@ export async function conQueEntraron(
       serviceChargeAmount: true,
       payments: {
         where: { status: 'COMPLETED' },
-        select: { amount: true, tipAmount: true, type: true, tenderType: { select: { systemKind: true } } },
+        select: { amount: true, tipAmount: true, reopenedAmount: true, type: true, tenderType: { select: { systemKind: true } } },
       },
       // Por tipo y no sólo por producto: al cambiarla de clase, su cuenta conserva el renglón de la anterior.
       items: {
@@ -158,8 +158,10 @@ export async function conQueEntraron(
       const queda = venta - devuelto
       // La clase devuelta por artículo, salvo que se haya cobrado dos veces: sin ese dinero, lo demás todavía paga la cuenta (hz:2d212ea6:D5).
       const laCuenta = atribuible ? [...cobradoCents.values()].reduce((suma, n) => suma + n, cents(c.serviceChargeAmount)) : Infinity
+      // Un abono devuelto que se volvió a deber no es dinero de más: lo cobraron otra vez.
+      const reabierto = devoluciones.reduce((suma, p) => suma + cents(p.reopenedAmount), 0)
       const todaPorArticulo = renglones.every(i => (articulos.get(i.id)?.quantity ?? 0) >= i.quantity)
-      if (todaPorArticulo && venta - suClase < laCuenta) return { kind: 'REFUNDED' }
+      if (todaPorArticulo && venta - reabierto - suClase < laCuenta) return { kind: 'REFUNDED' }
       // Por importe no se guarda qué se devolvió: es la clase si lo que queda ya no le alcanza y lo devuelto así la cubre. Con su propina: quien
       // teclea el precio de la clase con «Incluir propina» marcada devuelve ese total, y el sistema lo reparte entre venta y propina.
       const porImporte = devoluciones.reduce((suma, p) => suma + cents(p.tipAmount), devuelto) - porArticulo([...articulos.keys()])
