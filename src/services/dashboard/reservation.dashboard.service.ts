@@ -1560,7 +1560,7 @@ export async function cancelReservation(
             // escritura: si no, una cancelación aceptada antes del corte se escribía después y perdía lo prometido.
             ahora: decididaEn,
             policy: {
-              creditRefundMode: politica.creditRefundMode,
+              creditRefundMode: recienInscrita(cancelada, cancelledBy, decididaEn) ? 'ALWAYS' : politica.creditRefundMode,
               creditFreeRefundHoursBefore: politica.creditFreeRefundHoursBefore,
               creditLateRefundPercent: politica.creditLateRefundPercent,
             },
@@ -1617,6 +1617,16 @@ export async function cancelReservation(
   if (cancelledBy !== 'CUSTOMER') void avisarClaseCancelada({ venueId, reservationIds: [updated.id], tipo: 'RESERVACION' })
 
   return Object.assign(updated, refundResult, { yaEstabaCancelada: false as const })
+}
+
+/**
+ * hz:99e19f75:D3: el negocio la inscribió hace 15 min o menos y él mismo la cancela: se corrige un error (la Ana equivocada) y su clase regresa
+ * completa. En la puerta siempre faltan menos de 12 h, y con la política de fábrica la perdería. Sólo la clase del paquete; el depósito, no.
+ */
+const MINUTOS_PARA_CORREGIR = 15
+function recienInscrita(reserva: { channel: string; createdById: string | null; createdAt: Date }, quien: string, ahora: Date): boolean {
+  if (quien === 'CUSTOMER' || quien === 'SYSTEM' || reserva.channel !== 'DASHBOARD' || !reserva.createdById) return false
+  return ahora.getTime() - reserva.createdAt.getTime() <= MINUTOS_PARA_CORREGIR * 60_000
 }
 
 /** Lo del depósito que la respuesta de «Cancelar» lee al final, después del intento de devolución. */
