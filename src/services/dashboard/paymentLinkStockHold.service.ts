@@ -253,6 +253,25 @@ export async function releaseHold(holdId: string, reason: string, opciones: { so
   })
 }
 
+/**
+ * Stripe confirmó `canceled` para el intento de esta ficha: su sesión pasa de PENDING a CANCELLED y el cliente que recarga deja de
+ * leer «Pago pendiente» de un cobro que ya no puede existir (hz:dfe25992:D5).
+ *
+ * 🔴 Contrato de quien llama: sólo con `canceled` visto en Stripe (nunca por un error ni por la hora), y ANTES de cerrar la ficha
+ * como `intento_cancelado`: si el proceso muere en medio, la ficha sigue sin cierre cierto y se vuelve a revisar. CAS: sólo desde
+ * PENDING (nunca pisa COMPLETED, FAILED ni otro estado) y sólo si la sesión es de la liga de esta ficha.
+ */
+export async function cancelarSesionDelIntento(
+  holdId: string,
+  paymentIntentId: string,
+  db: Pick<typeof prisma, 'checkoutSession'> = prisma,
+): Promise<{ count: number }> {
+  return db.checkoutSession.updateMany({
+    where: { sessionId: paymentIntentId, status: 'PENDING', paymentLink: { stockHolds: { some: { id: holdId } } } },
+    data: { status: 'CANCELLED', cancelledAt: new Date() },
+  })
+}
+
 /** En la transacción del cierre del cobro: la ficha del intento pasa a CONSUMED. Devuelve cuántas cambió (0 si no había o ya no estaba ACTIVE). */
 export async function consumeHoldInTx(tx: Prisma.TransactionClient, paymentIntentId: string): Promise<number> {
   const { count } = await tx.paymentLinkStockHold.updateMany({

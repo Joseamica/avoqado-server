@@ -1,7 +1,9 @@
+import type { Prisma } from '@prisma/client'
 import type { CronJob } from 'cron'
 import Stripe from 'stripe'
 import logger from '../config/logger'
 import { scheduleJob } from '../observability/jobContext'
+import { cancelarSesionDelIntento } from '../services/dashboard/paymentLinkStockHold.service'
 import prisma from '../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../utils/retry'
 import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
@@ -13,12 +15,16 @@ import { DATABASE_JOB_SCHEDULES } from './jobSchedules'
  * ficha `RELEASED` y se cierra el intento para acotar un cobro tardío. Por eso la ficha se suelta ANTES de hablar con Stripe y
  * un Stripe caído no la regresa.
  *
- * Por intento, con la cuenta CONGELADA en la ficha: cancelable → se cancela y, con `canceled` confirmado, `intento_cancelado`;
- * `succeeded` → `intento_cobrado` (NO se cancela: su cierre normal lo vende); `processing` o error → se queda `vencida` y lo
- * revisa el siguiente POST del mismo navegador (`cerrarIntentoPrevio`).
+ * Por intento, con la cuenta CONGELADA en la ficha: cancelable → se cancela y, con `canceled` confirmado, su sesión pasa a
+ * CANCELLED y la ficha a `intento_cancelado`; `succeeded` → `intento_cobrado` (NO se cancela: su cierre normal lo vende);
+ * `processing`, error o un proceso que murió a la mitad → se queda `vencida` y la retoma la siguiente pasada, o el siguiente POST
+ * del mismo navegador (`cerrarIntentoPrevio`).
  */
 
 const BATCH_LIMIT = 100
+// ponytail: una `vencida` se retoma cada minuto durante 1 h; si Stripe tarda más, su sesión se queda PENDING hasta el siguiente POST
+// de ese navegador. Alargarla sólo si pasa: un error permanente de Stripe se repite (y se registra) cada minuto de la ventana.
+const RETOMAR_MS = 60 * 60_000
 const CANCELABLE = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action'])
 
 type CronHandle = Pick<CronJob, 'start' | 'stop'>
@@ -82,21 +88,33 @@ export class PaymentLinkHoldSweeperJob {
     try {
       const { prisma: db } = this.dependencies
       const now = this.dependencies.now()
+      const porCerrar = {
+        OR: [
+          { status: 'ACTIVE', expiresAt: { lte: now } },
+          {
+            status: 'RELEASED',
+            releasedReason: 'vencida',
+            stripePaymentIntentId: { not: null },
+            expiresAt: { gt: new Date(now.getTime() - RETOMAR_MS) },
+          },
+        ],
+      } satisfies Prisma.PaymentLinkStockHoldWhereInput
       const vencidas = await this.dependencies.retryEntry(
         () =>
           db.paymentLinkStockHold.findMany({
-            where: { status: 'ACTIVE', expiresAt: { lte: now } },
+            where: porCerrar,
             select: { id: true },
-            orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+            // Por el orden del enum, ACTIVE va primero: las que se retoman nunca le quitan el lugar a una recién vencida.
+            orderBy: [{ status: 'asc' }, { expiresAt: 'asc' }, { id: 'asc' }],
             take: BATCH_LIMIT,
           }),
         { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'payment-link-hold-sweeper.findExpired' },
       )
       if (vencidas.length === 0) return { released: 0, canceled: 0, errors: 0 }
 
-      // CAS: sólo las que siguen ACTIVE (el cierre del cobro pudo consumir una entre la lectura y aquí).
+      // CAS: sólo las que siguen por cerrar (el cierre del cobro pudo consumir una entre la lectura y aquí).
       const soltadas = await db.paymentLinkStockHold.updateManyAndReturn({
-        where: { id: { in: vencidas.map(v => v.id) }, status: 'ACTIVE', expiresAt: { lte: now } },
+        where: { id: { in: vencidas.map(v => v.id) }, ...porCerrar },
         data: { status: 'RELEASED', releasedReason: 'vencida' },
         select: { id: true, venueId: true, stripePaymentIntentId: true, stripeAccountId: true },
       })
@@ -110,7 +128,10 @@ export class PaymentLinkHoldSweeperJob {
           let pi = await this.stripe().paymentIntents.retrieve(h.stripePaymentIntentId, undefined, opciones)
           if (CANCELABLE.has(pi.status)) pi = await this.stripe().paymentIntents.cancel(h.stripePaymentIntentId, undefined, opciones)
           const reason = pi.status === 'canceled' ? 'intento_cancelado' : pi.status === 'succeeded' ? 'intento_cobrado' : null
-          if (reason === 'intento_cancelado') canceled += 1
+          if (reason === 'intento_cancelado') {
+            await cancelarSesionDelIntento(h.id, h.stripePaymentIntentId, db)
+            canceled += 1
+          }
           if (reason) {
             await db.paymentLinkStockHold.updateMany({
               where: { id: h.id, status: 'RELEASED', releasedReason: 'vencida' },
@@ -128,7 +149,7 @@ export class PaymentLinkHoldSweeperJob {
         }
       }
 
-      logger.info('🧹 [PaymentLinkHoldSweeper] Fichas vencidas soltadas', { released: soltadas.length, canceled, errors })
+      logger.info('🧹 [PaymentLinkHoldSweeper] Fichas vencidas soltadas o retomadas', { released: soltadas.length, canceled, errors })
       return { released: soltadas.length, canceled, errors }
     } finally {
       this.running = false
