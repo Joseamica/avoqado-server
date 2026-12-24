@@ -1499,7 +1499,7 @@ const VENUE_PUBLIC_SELECT = {
 } as const
 /** Fase 2: la página de regreso de Stripe confirma sola si el aviso no llegó en estos ms (sin martillar a Stripe en cada consulta). */
 const DRAFT_CONFIRM_AFTER_MS = 5_000
-/** hz:be9ff982:D1: confirmar también cobra, y Stripe puede tardar ~2 min en contestar: la clienta espera a lo más esto. */
+/** hz:be9ff982:D1: confirmar también cobra, y Stripe puede tardar ~2 min en contestar: la clienta espera a lo más esto por cada paso. */
 const ESPERA_DE_LA_CLIENTA_MS = 5_000
 
 /**
@@ -1557,7 +1557,11 @@ export async function abandonCardPayment(i: { venueId: string; trackingToken: st
     const merchant = chargeMerchant(charge)
     let expiredByUs = false
     try {
-      await getProvider(merchant).expireAuthorizationCheckout(merchant, charge.checkoutSessionId)
+      // Ella mira un «Cargando…»: a los 5 s se contesta lo mismo que sin respuesta, y al reintentar decide la confirmación.
+      await getProvider(merchant).expireAuthorizationCheckout(merchant, charge.checkoutSessionId, {
+        timeoutMs: ESPERA_DE_LA_CLIENTA_MS,
+        plazoMs: ESPERA_DE_LA_CLIENTA_MS,
+      })
       expiredByUs = true
     } catch (error: any) {
       // Stripe contestó que ya no se puede (vencida o completada): la confirmación decide. Sin respuesta, la página puede seguir

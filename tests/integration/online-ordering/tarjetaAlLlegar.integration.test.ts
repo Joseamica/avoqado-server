@@ -10,6 +10,7 @@
  */
 import { Prisma } from '@prisma/client'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import Stripe from 'stripe'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { socketManager } from '@/communication/sockets/managers/socketManager'
@@ -1054,6 +1055,51 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
       await quieto(b.chargeId)
       expect(await leer(b.tienda.trackingToken)).toMatchObject({ cardStatus: 'CAPTURED', paid: true })
       await cobradoUnaVez(b)
+    }, 30_000)
+  })
+
+  /** El proveedor de verdad (lleva el tope al SDK); sólo la llamada del SDK que cierra la página es un doble. */
+  describe('volver de Stripe sin pagar, y Stripe no contesta al cerrar su página', () => {
+    const noSeVence = () => Object.assign(new Error('Only open sessions can be expired'), { type: 'StripeInvalidRequestError' })
+    let cierra: jest.SpyInstance
+    beforeEach(() => {
+      cierra = jest.spyOn(Object.getPrototypeOf(new Stripe('sk_test_itest').checkout.sessions), 'expire')
+      cierra.mockImplementationOnce(() => new Promise(() => {})).mockImplementation(async () => Promise.reject(noSeVence()))
+    })
+    afterEach(() => cierra.mockRestore())
+
+    /** El primer intento: contesta en segundos que no se pudo, no afirma nada y el borrador sigue como estaba. */
+    const sinRespuesta = async () => {
+      const b = await borrador()
+      const antes = await cargo(b.chargeId)
+      const volver = () => abandonCardPayment({ venueId: m.venueId, trackingToken: b.tienda.trackingToken })
+      const desde = Date.now()
+      await expect(volver()).rejects.toMatchObject({ statusCode: 502, code: 'CARD_PROVIDER_UNAVAILABLE' })
+      expect(Date.now() - desde).toBeLessThan(TOPE_CON_HOLGURA_MS)
+      expect(await cargo(b.chargeId)).toEqual(antes)
+      expect(antes.status).toBe('PENDING_AUTH')
+      return { ...b, volver }
+    }
+
+    it('🔴 le contesta en segundos; al reintentar, Stripe ya la había cerrado y la confirmación lo sabe: no se cobró nada', async () => {
+      const b = await sinRespuesta()
+      authSpy.mockImplementationOnce(async () => ({
+        sessionStatus: 'expired',
+        piStatus: null,
+        paymentIntentId: null,
+        amountCapturableCents: 0,
+      }))
+      expect(await b.volver()).toMatchObject({ status: 'PAYMENT_NOT_COMPLETED', paid: false })
+      expect(cierra).toHaveBeenCalledTimes(2)
+      expect(await cargo(b.chargeId)).toMatchObject({ status: 'ABANDONED', onlineOrderId: null })
+      expect(await ordenesDe(b.chargeId)).toBe(0)
+    }, 30_000)
+
+    it('🔴 mientras tanto sí pagó: al reintentar nace su pedido y se cobra una vez; ni se pierde ni se libera', async () => {
+      const b = await sinRespuesta()
+      const pi = await pagar(b.chargeId)
+      expect(await b.volver()).toMatchObject({ status: 'ACCEPTED', cardStatus: 'CAPTURED', paid: true, alLlegar: alLlegarDe(b, true) })
+      await cobradoUnaVez({ ...b, pi })
     }, 30_000)
   })
 
