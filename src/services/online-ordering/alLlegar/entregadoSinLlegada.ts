@@ -15,6 +15,10 @@ import { announceCancelledElsewhere } from '../cancelledOrderSync'
 import { casTransitionInTx, settled, type TransitionResult } from '../transitions.service'
 import { emitOnlineOrderUpdated } from '../traySocket'
 
+/** El `PAYMENT_REQUIRED` de aquí: ya se había pagado, así que si hoy debe algo es por sus cobros o devoluciones. Nunca se manda a cobrar. */
+export const MENSAJE_YA_NO_ESTA_PAGADA =
+  'La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.'
+
 export async function entregadoSinLlegada(p: {
   venueId: string
   orderId: string

@@ -90,6 +90,7 @@ jest.mock('@/services/online-ordering/inbox.service', () => ({
   listPagadosEnEspera: (...a: unknown[]) => mockPagadosEnEspera(...(a as [])),
 }))
 jest.mock('@/services/online-ordering/alLlegar/entregadoSinLlegada', () => ({
+  ...jest.requireActual('@/services/online-ordering/alLlegar/entregadoSinLlegada'),
   entregadoSinLlegada: (...a: unknown[]) => mockYaSeEntrego(...(a as [])),
 }))
 jest.mock('@/services/online-ordering/folios.service', () => ({
@@ -637,7 +638,8 @@ describe('online_order_respond', () => {
     })
     mockDelivered.mockResolvedValue({ outcome: 'PAYMENT_REQUIRED' })
     const r = parse(await call('online_order_respond', { venueId: 'v1', orderId: 'ord1', action: 'DELIVERED', confirm: true }))
-    expect(r).toMatchObject({ ok: false, code: 'PAYMENT_REQUIRED' })
+    // Éste sí se paga en caja: el texto de «Ya se entregó» es otro.
+    expect(r).toEqual({ ok: false, code: 'PAYMENT_REQUIRED', error: 'Cobra el pedido antes de marcarlo entregado.' })
     expect(mockAudit).toHaveBeenCalledTimes(1) // sólo la de READY
   })
 
@@ -1972,6 +1974,9 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       pickupDeadlineAt: new Date('2026-12-22T20:00:00.000Z'),
       noArrivalAt: new Date('2026-12-22T20:01:00.000Z'),
     }
+    /** Ya se cobró con tarjeta: nunca se manda a cobrar otra vez. El mismo texto que la ruta del panel. */
+    const YA_NO_ESTA_PAGADA =
+      'La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.'
     // La Bandeja lo enseña ACCEPTED: el estado de espera nunca sale.
     const pagado = {
       ...enPreparacion,
@@ -2119,7 +2124,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       // El que debe algo tampoco se marca al vencer: no se le promete «en un minuto».
       for (const noArrivalAt of [FILA.noArrivalAt, null]) {
         fila({ noArrivalAt })
-        await seNiega('DELIVERED_NO_ARRIVAL', { code: 'PAYMENT_REQUIRED', error: 'Cobra el pedido antes de marcarlo entregado.' })
+        await seNiega('DELIVERED_NO_ARRIVAL', { code: 'PAYMENT_REQUIRED', error: YA_NO_ESTA_PAGADA })
       }
     })
 
@@ -2134,7 +2139,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
           { outcome: 'STALE', status: 'COMPLETED', refundedAt: HORA },
           { status: 'COMPLETED', refundedAt: HORA, error: expect.stringMatching(/ya se devolvió/) },
         ],
-        [{ outcome: 'PAYMENT_REQUIRED' }, { code: 'PAYMENT_REQUIRED', error: expect.any(String) }],
+        [{ outcome: 'PAYMENT_REQUIRED' }, { code: 'PAYMENT_REQUIRED', error: YA_NO_ESTA_PAGADA }],
         [{ outcome: 'CONFIRMING_PAYMENT' }, { error: expect.stringMatching(/Confirmando el pago/) }],
         [{ outcome: 'NOT_FOUND' }, { error: 'Ese pedido no existe en este negocio.' }],
       ] as const) {

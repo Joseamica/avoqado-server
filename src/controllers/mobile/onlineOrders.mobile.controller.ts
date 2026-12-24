@@ -40,7 +40,7 @@ import {
 import { confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
-import { entregadoSinLlegada } from '@/services/online-ordering/alLlegar/entregadoSinLlegada'
+import { entregadoSinLlegada, MENSAJE_YA_NO_ESTA_PAGADA } from '@/services/online-ordering/alLlegar/entregadoSinLlegada'
 import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
@@ -437,12 +437,7 @@ export const entregadoSinLlegadaPanel = async (req: Request, res: Response, next
     const { venueId, orderId } = req.params
     const r = await entregadoSinLlegada({ venueId, orderId, staffId: staffOf(req) })
     if (r.outcome !== 'PAYMENT_REQUIRED') return reply(res, r)
-    // Ya se había pagado: si hoy debe algo es por sus cobros o devoluciones, no porque falte cobrarlo.
-    return res.status(409).json({
-      success: false,
-      code: 'PAYMENT_REQUIRED',
-      error: 'La cuenta de este pedido ya no está pagada completa. Revisa sus cobros y devoluciones antes de marcarlo entregado.',
-    })
+    return res.status(409).json({ success: false, code: 'PAYMENT_REQUIRED', error: MENSAJE_YA_NO_ESTA_PAGADA })
   } catch (e) {
     return next(e)
   }

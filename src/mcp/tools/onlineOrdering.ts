@@ -36,7 +36,7 @@ import { settingsView } from '@/services/online-ordering/settingsView.service'
 import { cancelarGuardado, type CancelarGuardadoResultado } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { estadoDeCajas, MENSAJE_NO_AL_LLEGAR_DEVICE } from '@/services/online-ordering/alLlegar/cajaSignal.service'
 import { GUARDADO_EN_LISTA_SELECT, guardadosParaCaja } from '@/services/online-ordering/alLlegar/listaDeLaCaja'
-import { entregadoSinLlegada } from '@/services/online-ordering/alLlegar/entregadoSinLlegada'
+import { entregadoSinLlegada, MENSAJE_YA_NO_ESTA_PAGADA } from '@/services/online-ordering/alLlegar/entregadoSinLlegada'
 import { esperaLlegada } from '@/services/online-ordering/alLlegar/visibilidad'
 import { ajustesAdmitenSalidas } from '@/services/online-ordering/salida/oferta'
 import prisma from '@/utils/prismaClient'
@@ -415,7 +415,7 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
       let vencio = ''
       if (yaSeEntrego) {
         if (!enEspera?.pickupDeadlineAt) return niega(NO_ES_SIN_LLEGADA)
-        if (order.paymentStatus !== 'PAID') return text(fallo({ outcome: 'PAYMENT_REQUIRED' }))
+        if (order.paymentStatus !== 'PAID') return text({ ok: false, code: 'PAYMENT_REQUIRED', error: MENSAJE_YA_NO_ESTA_PAGADA })
         ;[vencio] = await enHoraDelNegocio(venueId, enEspera.pickupDeadlineAt.toISOString())
         if (!enEspera.noArrivalAt) {
           return niega(
@@ -554,6 +554,9 @@ export function registerOnlineOrderingTools(server: McpServer, scope: McpScope) 
       }
       if ((action === 'ACCEPT' || action === 'PREPARE_NOW') && result.outcome === 'PAYMENT_REQUIRED') {
         return text({ ok: false, code: 'PAYMENT_REQUIRED', error: FOLIO_SIN_PAGAR })
+      }
+      if (yaSeEntrego && result.outcome === 'PAYMENT_REQUIRED') {
+        return text({ ok: false, code: 'PAYMENT_REQUIRED', error: MENSAJE_YA_NO_ESTA_PAGADA })
       }
       if (result.outcome !== 'OK') return text(fallo(result, action === 'READY' ? 'listo' : 'entregado'))
       // A12: ya estaba entregado (se entregó solo entre la vista previa y la confirmación): éxito sin otra bitácora.

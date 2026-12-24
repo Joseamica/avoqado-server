@@ -42,7 +42,10 @@ jest.mock('@/services/online-ordering/printClaim.service', () => ({
 }))
 jest.mock('@/services/online-ordering/alLlegar/yaLlego.service', () => ({ __esModule: true, yaLlego: jest.fn() }))
 jest.mock('@/services/online-ordering/alLlegar/yaLlegoPagado.service', () => ({ __esModule: true, yaLlegoPagado: jest.fn() }))
-jest.mock('@/services/online-ordering/alLlegar/entregadoSinLlegada', () => ({ __esModule: true, entregadoSinLlegada: jest.fn() }))
+jest.mock('@/services/online-ordering/alLlegar/entregadoSinLlegada', () => ({
+  ...jest.requireActual('@/services/online-ordering/alLlegar/entregadoSinLlegada'),
+  entregadoSinLlegada: jest.fn(),
+}))
 jest.mock('@/services/online-ordering/alLlegar/cancelar.service', () => ({ __esModule: true, cancelarGuardado: jest.fn() }))
 jest.mock('@/services/online-ordering/alLlegar/cajaSignal.service', () => ({
   __esModule: true,
