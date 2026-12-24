@@ -779,6 +779,109 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
     throw new Error('esperarHasta: no se cumplió en 5 s')
   }
 
+  // hz:28d26371:D1: el cobro por servicio no es un artículo (ningún reembolso por artículos lo toca): se queda en la factura con su nombre.
+  describe('hz:28d26371:D1 · una venta con cobros por servicio', () => {
+    /** Comida $116 + postre $58 (16 %), servicio 10 % ($17.40) y descorche ($250): $441.40 cobrados. */
+    async function ventaConCargos() {
+      const cargos = [
+        { name: 'Servicio 10 %', type: 'PERCENTAGE' as const, value: 10, amount: 17.4 },
+        { name: 'Descorche', type: 'FIXED_AMOUNT' as const, value: 250, amount: 250 },
+      ]
+      const t = await venta([
+        { productId: p16, precio: 116 },
+        { productId: p16, precio: 58 },
+      ])
+      await prisma.payment.updateMany({ where: { orderId: t.id }, data: { amount: 441.4, netAmount: 441.4 } })
+      await prisma.order.update({
+        where: { id: t.id },
+        data: { serviceChargeAmount: 267.4, total: 441.4, serviceCharges: { create: cargos } },
+      })
+      return t
+    }
+    const enviados = () => {
+      const items: any[] = provider.createInvoice.mock.calls.at(-1)![0].items
+      return items.map(i => [i.description, i.unitPriceCents, i.satProductKey, i.satUnitKey])
+    }
+    const SERVICIO = ['Servicio 10 %', 1740, '90101500', 'E48']
+    const DESCORCHE = ['Descorche', 25000, '90101500', 'E48']
+
+    it('🔴 sin devoluciones: la factura da lo cobrado, con un concepto por cargo, y sólo se sellan los productos', async () => {
+      const t = await ventaConCargos()
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      const f = await facturaDe(t.id)
+      expect(f.totalCents).toBe(44140)
+      expect(enviados()).toEqual(expect.arrayContaining([SERVICIO, DESCORCHE]))
+      expect(enviados()).toHaveLength(4)
+      expect(await prisma.orderItemSelloIva.count({ where: { cfdiId: f.id } })).toBe(2)
+    })
+
+    it('🔴 el postre devuelto antes de facturar: quedan la comida y los dos cargos', async () => {
+      const t = await ventaConCargos()
+      await refundItems(t, [{ productId: p16, precio: 58 }])
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).totalCents).toBe(38340)
+      expect(enviados()).toHaveLength(3)
+      expect(enviados()).toEqual(expect.arrayContaining([SERVICIO, DESCORCHE]))
+    })
+
+    it('🔴 todos los productos devueltos y los cargos no: se facturan sólo los cargos', async () => {
+      const t = await ventaConCargos()
+      await refundItems(t, [
+        { productId: p16, precio: 116 },
+        { productId: p16, precio: 58 },
+      ])
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).totalCents).toBe(26740)
+      expect([...enviados()].sort()).toEqual([DESCORCHE, SERVICIO])
+    })
+
+    it('🔴 por importe: la factura por el total y su nota', async () => {
+      const t = await ventaConCargos()
+      const d = await refundAmount(t, 50)
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).totalCents).toBe(44140)
+      expect(await notaDe(d.id)).toMatchObject({ status: 'STAMPED', totalCents: 5000 })
+    })
+
+    it('la cuenta completa devuelta: no se factura', async () => {
+      const t = await ventaConCargos()
+      await refundAmount(t, 441.4)
+      await expect(facturar(t.id)).rejects.toMatchObject({ code: CODIGO_VENTA_DEVUELTA })
+    })
+
+    it('🔴 después de facturar: la nota del postre, y luego la de los cargos por importe, dejan la factura en $0 por acreditar', async () => {
+      const t = await ventaConCargos()
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      const postre = await refundItems(t, [{ productId: p16, precio: 58 }])
+      const n1 = await emitRefundCreditNote({ venueId, refundPaymentId: postre.id, sandbox: true })
+      expect(n1.cfdi).toMatchObject({ status: 'STAMPED', totalCents: 5800 })
+      const resto = await refundAmount(t, 383.4)
+      const n2 = await emitRefundCreditNote({ venueId, refundPaymentId: resto.id, sandbox: true })
+      expect(n2.cfdi).toMatchObject({ status: 'STAMPED', totalCents: 38340 })
+    })
+
+    it('🔴 entra completa a la global y de ahí sale la factura del cliente con sus dos cargos', async () => {
+      const t = await ventaConCargos()
+      const g = await laGlobal()
+      expect(g.totalCents).toBe(44140)
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect(await prisma.cfdi.findFirstOrThrow({ where: { orderId: t.id, type: 'EGRESO' } })).toMatchObject({ totalCents: 44140 })
+      expect((await facturaDe(t.id)).totalCents).toBe(44140)
+      expect(enviados()).toEqual(expect.arrayContaining([SERVICIO, DESCORCHE]))
+      expect(enviados()).toHaveLength(4)
+    })
+
+    it('🔴 en la global con el postre devuelto y su nota: la factura del cliente lleva la comida y los dos cargos', async () => {
+      const t = await ventaConCargos()
+      await laGlobal()
+      const postre = await refundItems(t, [{ productId: p16, precio: 58 }])
+      await emitRefundCreditNote({ venueId, refundPaymentId: postre.id, sandbox: true })
+      expect((await facturar(t.id)).status).toBe('STAMPED')
+      expect((await facturaDe(t.id)).totalCents).toBe(38340)
+      expect(enviados()).toHaveLength(3)
+    })
+  })
+
   it('🔴 decisión 3: por importe ⇒ la factura por el total y la nota de esa devolución, emitida sola contra ella', async () => {
     const t = await venta([{ productId: p16, precio: 116 }])
     const r1 = await refundAmount(t, 50)

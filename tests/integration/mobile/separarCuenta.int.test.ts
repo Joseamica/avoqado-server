@@ -14,6 +14,8 @@ import prisma from '@/utils/prismaClient'
 import { getOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
 import { recalculateOrderTotals } from '@/services/mobile/comp-item.mobile.service'
 import { syncAutomaticServiceCharges } from '@/services/mobile/service-charge.mobile.service'
+import { reconstruirConceptos, totalDelDocumentoCents } from '@/services/fiscal/cfdi.service'
+import { ORDER_SELECT, ticketParaGlobal } from '@/services/fiscal/cfdiGlobal.service'
 import { CUENTA_CON_COBRO_SIN_SEPARAR } from '@/services/shared/cuentaConAbono'
 import { nuevoRepartoDeCuenta } from '@/services/shared/repartoDescuento'
 import { borrarLasMesas } from '@tests/__helpers__/mesaSeparada'
@@ -253,6 +255,28 @@ describe('Separar cuenta con descuento de cuenta y servicio, una sola operación
     expect(separacion.movidos).toEqual([m.refresco, m.pozole].sort())
     expect(separacion.huellaOrigen).toEqual(expect.any(String))
     expect(separacion.huellaNueva).toEqual(expect.any(String))
+  })
+
+  it('hz:28d26371:D1 · cada cuenta declara su parte del servicio en su propio concepto: $118.80 y $128.70', async () => {
+    const m = await mesa4()
+    const r = await splitOrderItems(m.venueId, m.orderId, [m.refresco, m.pozole], m.staffId)
+    for (const [id, cents, servicio] of [
+      [m.orderId, 11880, 10.8],
+      [r.created.id, 12870, 11.7],
+    ] as const) {
+      const cuenta = await prisma.order.findUniqueOrThrow({ where: { id }, select: ORDER_SELECT })
+      const { items, motivos } = reconstruirConceptos(cuenta, id)
+      expect(motivos).toEqual([])
+      expect(items.at(-1)!.productName).toBe('Servicio 10 % desde 6 personas')
+      expect(Number(items.at(-1)!.unitPrice)).toBe(servicio)
+      expect(totalDelDocumentoCents({ items, pricesIncludeIva: true })).toBe(cents)
+      // Cobrada con tarjeta por su total (el cobro no está a prueba aquí): su línea de la global es lo cobrado.
+      const pago = { method: 'CREDIT_CARD', tenderSatFormaPago: null, amount: cuenta.total, type: 'REGULAR' }
+      expect(ticketParaGlobal({ ...cuenta, payments: [pago] })).toMatchObject({
+        ok: true,
+        orden: { paidCents: cents, lineas: [{ totalCents: cents, taxRate: 0.16 }] },
+      })
+    }
   })
 
   it('IVA aparte: 17.32 y 17.33', async () => {
