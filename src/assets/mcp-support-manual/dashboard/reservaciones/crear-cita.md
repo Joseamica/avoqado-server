@@ -40,9 +40,10 @@ Reservaciones es para los negocios que tienen incluida esa función. Necesitas p
 - Si sale «No sabemos si la reserva se guardó», se cortó la conexión. Vuelve a tocar *Guardar* sin cambiar nada: si ya se había guardado, no se crea otra.
 - Si sale «Tu reserva anterior quizá ya se guardó», cambiaste algo después de un corte. Búscala en *Reservaciones* › *Resumen*; si no está, cierra la ventana y créala de nuevo.
 - Si sale «¿Sobre-agendar este horario?», ese horario ya está lleno y la cita todavía no se guarda. Confirma si la quieres de todos modos, o cancela y elige otra hora.
-- Si sale «Cambió la duración del servicio», la cita no se guardó. Revisa la hora y toca *Guardar* otra vez.
+- Si sale «Cambió la duración del servicio», la cita no se guardó. Elige otra vez el servicio, revisa la hora y toca *Guardar*. Si tu negocio agenda por personal y cambiaste la *Duración* a mano, déjala como viene con el servicio.
 - Si el botón dice «Buscando horarios…», espera unos segundos: está revisando si la hora está libre.
-- Si sale «Las 10:00 no están entre los horarios disponibles» (con la hora que elegiste), tu hora no se borra. Elige otra de la lista o toca *Guardar*: te pregunta «¿Guardar así?». Con *Guardar así* la cita se guarda a esa hora; con *Cambiar* regresas.
+- Si sale «Las 10:00 no están entre los horarios disponibles» (con la hora que elegiste), tu hora no se borra. Elige otra de la lista o toca *Guardar*: te pregunta «¿Guardar así?». Con *Guardar así* la cita se guarda a esa hora; con *Cambiar* regresas. Si tu negocio agenda por personal y nadie está libre, no se guarda: sale «No hay profesionistas disponibles para este horario».
 - Si sale que tu mesa «no está libre a esa hora para esas personas», elige otra mesa u otra hora. Si tocas *Guardar así*, la cita queda sin mesa.
 - Si sale «No pudimos cargar los horarios», toca *Reintentar*.
+- Si sale «Elige un servicio para ver los horarios disponibles», elige primero el servicio: tu negocio agenda por personal y los horarios dependen de él.
 - Si al crear el cliente sale un error, no lo crees otra vez: pudo quedar creado. Pide que lo revise una persona del equipo de Avoqado.
