@@ -85,6 +85,8 @@ export class ReservationReminderJob {
       const reservations = await retry(
         () =>
           prisma.reservation.findMany({
+            orderBy: { startsAt: 'asc' },
+            take: this.MAX_PER_TICK,
             where: {
               // La PENDIENTE no recibe nada hasta confirmarse, como en los demás avisos (founder, 7-dic): hz:ea4f509b:D2.
               status: 'CONFIRMED',
@@ -121,8 +123,6 @@ export class ReservationReminderJob {
                 },
               },
             },
-            orderBy: { startsAt: 'asc' },
-            take: this.MAX_PER_TICK,
           }),
         { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'reservation-reminder.findDue' },
       )
