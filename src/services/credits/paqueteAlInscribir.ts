@@ -43,6 +43,8 @@ const no = (reason: Motivo, message: string): UsoDelPaquete => ({ used: false, r
 async function preguntarSiYaSeConto(tx: Prisma.TransactionClient, { venueId, customerId, clase }: Pedido) {
   const lugares = await tx.reservation.findMany({
     where: { venueId, customerId, classSessionId: clase.id, status: { in: LUGAR_DEL_PASE } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 50, // los lugares de UNA persona en UNA clase
     select: {
       status: true,
       creditTransactions: {
