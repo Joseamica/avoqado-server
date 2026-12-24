@@ -1887,6 +1887,10 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       expect(d).toMatch(/pagado: true.*no se cobran otra vez.*«Ya llegó».*online_order_card_refund.*vencido: true.*sin_llegada/)
       expect(d).toMatch(/orderId y pagado: false.*confirmando/)
       expect(descriptions.get('online_saved_order_cancel')).toMatch(/guardadoId.*ya pagados.*online_order_card_refund/)
+      // La lista encuentra además por el final del teléfono (4 dígitos o más).
+      const BUSCA = /folio, nombre o los últimos 4 dígitos \(o más\) del teléfono/
+      expect(d).toMatch(BUSCA)
+      expect(shapes.get('online_orders_list')!.q.description).toMatch(BUSCA)
     })
 
     it('hz:a5bfc2b4:D1: dice para la salida de qué clase es cada apuntado, y también el folio por pagar; los normales, sin ese dato', async () => {
@@ -1948,7 +1952,7 @@ describe('Pedir sin caja prendida («al llegar») por el MCP', () => {
       expect(mal).toEqual({ ok: false, code: 'INVALID_CURSOR', error: 'Cursor inválido' })
       mockPagadosEnEspera.mockClear()
       const q = parse(await call('online_orders_list', { venueId: 'v1', status: 'sin_llegada', q: 'ana' }))
-      expect(q).toMatchObject({ ok: false, error: expect.stringMatching(/al_llegar/) })
+      expect(q).toMatchObject({ ok: false, error: expect.stringMatching(/esperan a que llegue.*guardados o ya pagados.*al_llegar/) })
       expect(mockPagadosEnEspera).not.toHaveBeenCalled()
     })
 
