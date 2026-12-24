@@ -100,6 +100,7 @@ import {
   cambiarIntervalo,
   fechaDelCobro,
   prepararTarjeta,
+  quitarSiYaNoHayConQueCobrar,
   quitarTarjeta,
 } from '@/services/planesLibres/cobroAlVencer/tarjeta.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
@@ -785,6 +786,83 @@ describe('E4 · ronda 1 de arreglos', () => {
     expect(r.mensaje).toBe('Listo. Ya no se cobrará el 4-ene. Tu plan sigue hasta el 4-ene')
     expect(apuntes[0].estado).toBe('QUITADO')
     expect(s.detach).not.toHaveBeenCalled()
+  })
+
+  // hz:126035cb:D16: borrada, Stripe conserva su id en la suscripción y la contesta con `customer: null`; cobra con la predeterminada.
+  it.each([
+    ['borrada: la que paga es la predeterminada, y no se suelta', null, false],
+    ['ligada: la predeterminada no la paga, y se suelta', 'cus_1', true],
+  ])('la suscripción viva trae su propia tarjeta %s', async (_, customer, seSuelta) => {
+    apuntes.push(apunte())
+    s.customer.mockResolvedValue({ id: 'cus_1', invoice_settings: { default_payment_method: 'pm_1' } })
+    s.subsList.mockImplementation(async (q: { expand?: string[] }) => ({
+      data: [
+        {
+          id: 'sub_1',
+          status: 'active',
+          default_payment_method: q.expand?.includes('data.default_payment_method')
+            ? tarjeta('pm_suya', 'fp_suya', '1111', customer)
+            : 'pm_suya',
+        },
+      ],
+      has_more: false,
+    }))
+    await quitarTarjeta(VENUE, 'staff_1')
+    expect(apuntes[0].estado).toBe('QUITADO')
+    expect(s.detach.mock.calls.map(c => c[0])).toEqual(seSuelta ? ['pm_1'] : [])
+  })
+})
+
+describe('la dueña borró una tarjeta en «Métodos de pago» (hz:126035cb:D16)', () => {
+  const borradas = (...ids: string[]) => {
+    s.pmRetrieve.mockImplementation(async (id: string) => tarjeta(id, 'fp_guardada', '4242', ids.includes(id) ? null : 'cus_1'))
+    s.pmList.mockImplementation(async () => ({
+      data: [tarjeta('pm_1', 'fp_guardada'), tarjeta('pm_copia', 'fp_guardada'), tarjeta('pm_otra', 'fp_otra', '1111')].filter(
+        p => !ids.includes(p.id),
+      ),
+    }))
+  }
+
+  it('era la última con la que se cobraría la guardada: es lo mismo que «Quitar tarjeta»', async () => {
+    apuntes.push(apunte())
+    borradas('pm_1', 'pm_copia')
+    await quitarSiYaNoHayConQueCobrar(VENUE, 'staff_1', 'cus_1')
+    expect(apuntes[0]).toMatchObject({ estado: 'QUITADO', revision: 2 })
+    expect(venue.revisionDeTarjeta).toBe(5)
+    expect(prismaMock.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'TARJETA_DEL_PLAN_QUITADA', staffId: 'staff_1', entityId: 'cav_1' }),
+    })
+  })
+
+  it('queda otra copia de la misma tarjeta, o borró otra: se sigue cobrando y no se toca nada', async () => {
+    apuntes.push(apunte())
+    borradas('pm_1')
+    await quitarSiYaNoHayConQueCobrar(VENUE, 'staff_1', 'cus_1')
+    borradas('pm_otra')
+    await quitarSiYaNoHayConQueCobrar(VENUE, 'staff_1', 'cus_1')
+    expect(apuntes[0]).toMatchObject({ estado: 'PENDIENTE', revision: 1 })
+    expect(venue.revisionDeTarjeta).toBe(4)
+  })
+
+  it('sin una guardada pendiente, o ya cobrándose, ni le pregunta a Stripe', async () => {
+    apuntes.push(apunte({ estado: 'COBRANDO', purchaseId: 'hp_1' }))
+    await quitarSiYaNoHayConQueCobrar(VENUE, 'staff_1', 'cus_1')
+    expect(s.pmRetrieve).not.toHaveBeenCalled()
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(apuntes[0].estado).toBe('COBRANDO')
+  })
+
+  it('el cobro del día le ganó: no quita ni cierra la compra que ya empezó', async () => {
+    apuntes.push(apunte())
+    // Lo leído es una foto, como en la base: lo que cambie después no la toca.
+    prismaMock.cobroAlVencer.findFirst.mockResolvedValueOnce({ ...apuntes[0] })
+    s.pmList.mockImplementation(async () => {
+      Object.assign(apuntes[0], { estado: 'COBRANDO', purchaseId: 'hp_1', revision: 2 })
+      return { data: [] }
+    })
+    await expect(quitarSiYaNoHayConQueCobrar(VENUE, 'staff_1', 'cus_1')).rejects.toMatchObject({ code: 'CONFIRMACION_VIEJA' })
+    expect(mockCerrar).not.toHaveBeenCalled()
+    expect(apuntes[0].estado).toBe('COBRANDO')
   })
 })
 

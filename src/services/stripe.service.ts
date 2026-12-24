@@ -2593,8 +2593,9 @@ export async function listPaymentMethods(customerId: string): Promise<
  *
  * @param customerId - Stripe customer ID of the venue
  * @param paymentMethodId - Stripe payment method ID
+ * @returns cuál era («visa ••4242»), o null si no es una tarjeta
  */
-export async function detachPaymentMethod(customerId: string, paymentMethodId: string) {
+export async function detachPaymentMethod(customerId: string, paymentMethodId: string): Promise<string | null> {
   const tarjeta = await stripe.paymentMethods.retrieve(paymentMethodId).catch((error: any) => {
     if (stripeAfirmaQueNoExiste(error)) return null
     throw error
@@ -2603,6 +2604,7 @@ export async function detachPaymentMethod(customerId: string, paymentMethodId: s
   if (cliente !== customerId) throw new NotFoundError('Método de pago no encontrado')
   await stripe.paymentMethods.detach(paymentMethodId)
   logger.info(`✅ Payment method ${paymentMethodId} detached`)
+  return tarjeta?.card ? `${tarjeta.card.brand} ••${tarjeta.card.last4}` : null
 }
 
 /**
