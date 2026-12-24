@@ -14,7 +14,7 @@ import {
 } from '@/services/access/repartoDePlanes'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
-import { terminaSuPromocion } from './hybridCoverage'
+import { conQuienesSeCancela, DE_LA_COMPRA, funcionesVivas, pagadoHasta, renovacionSinCobrar } from './hybridCoverage'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { problemaDePago } from './launchCampaignEnums'
 import { previewHybridOffer } from './hybridOffer.service'
@@ -41,46 +41,9 @@ const parse = <T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> =
   }
   return result.data
 }
-/** Lo que se lee de todas las funciones de una compra para saber cuáles siguen vivas (nunca hay más de 8). */
-const DE_LA_COMPRA = {
-  select: {
-    id: true,
-    planId: true,
-    startsAt: true,
-    paidThrough: true,
-    cancelAt: true,
-    endedAt: true,
-    publication: { select: { name: true, definition: true } },
-  },
-  orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
-  take: 9,
-}
-type DeLaCompra = Prisma.HybridContractGetPayload<Pick<typeof DE_LA_COMPRA, 'select'>>
-
-/** El fin de lo pagado de una compra: el `paidThrough` más nuevo de sus funciones. */
-const pagadoHasta = (contratos: Pick<DeLaCompra, 'paidThrough'>[]) =>
-  contratos.reduce<Date | null>((fin, c) => (c.paidThrough && (!fin || c.paidThrough > fin) ? c.paidThrough : fin), null)
-/** Las que Stripe todavía renueva. Una promoción que terminó sola deja su contrato abierto: ya no cuenta, se haya cobrado o no la otra. */
-const funcionesVivas = <T extends DeLaCompra>(contratos: T[]) => {
-  const hasta = pagadoHasta(contratos)
-  if (!hasta) return []
-  return contratos.filter(c => !c.endedAt && !c.cancelAt && c.paidThrough?.getTime() === hasta.getTime() && !terminaSuPromocion(c, hasta))
-}
-/**
- * hz:126035cb:D19: ¿se acabó lo pagado y no vemos el cobro de su renovación? La ÚNICA regla: la usan la vista (`unpaidRenewal`) y la baja.
- * `otras` son las que se cobran en la misma factura: se cancelan juntas. Un plan nuevo (`planId`) tiene sus 3 días y su propia salida.
- */
-export function renovacionSinCobrar<T extends DeLaCompra>(contratos: T[], contractId: string, ahora = new Date()) {
-  const hasta = pagadoHasta(contratos)
-  if (!hasta || hasta > ahora || contratos.some(c => c.planId)) return null
-  const vivas = funcionesVivas(contratos)
-  return vivas.some(c => c.id === contractId) ? { hasta, otras: vivas.filter(c => c.id !== contractId) } : null
-}
-
 const PARA_LA_VISTA = { publication: true, purchase: { select: { lastIssue: true, contracts: DE_LA_COMPRA } } }
 function hybridContractView(row: Prisma.HybridContractGetPayload<{ include: typeof PARA_LA_VISTA }>) {
   const definition = hybridOfferDefinition.parse(row.publication.definition)
-  const sinCobrar = renovacionSinCobrar(row.purchase?.contracts ?? [], row.id)
   return {
     id: row.id,
     purchaseId: row.purchaseId,
@@ -99,7 +62,7 @@ function hybridContractView(row: Prisma.HybridContractGetPayload<{ include: type
     pendingEffectiveAt: row.pendingEffectiveAt,
     paymentIssue: problemaDePago(row.purchase?.lastIssue),
     // Con quién se cancela: la ventana lo dice antes y lo devuelve en `alsoCancelContractIds`.
-    unpaidRenewal: sinCobrar && { cancelsWith: sinCobrar.otras.map(c => ({ id: c.id, name: c.publication.name })) },
+    unpaidRenewal: conQuienesSeCancela(row.purchase?.contracts ?? [], row.id),
   }
 }
 

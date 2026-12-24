@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
 import { PAID_PLAN_TIER_CODES } from '@/services/access/basePlan.service'
 import type { InventarioDeObligaciones } from '@/services/access/inventarioDeObligaciones'
@@ -47,8 +48,51 @@ const endOfPromotion = (terms: HybridOfferDefinition['terms'], from: Date) =>
   terms.renewal.kind === 'END' ? addUtcMonths(from, terms.promotionCycles ?? 0) : null
 /** ¿Su promoción se acaba con lo pagado (`hasta`)? Stripe ya no la cobra, aunque su contrato siga abierto mientras viva la suscripción. */
 export const terminaSuPromocion = (contract: { startsAt: Date; publication: { definition: unknown } }, hasta: Date) => {
-  const fin = endOfPromotion(hybridOfferDefinition.parse(contract.publication.definition).terms, contract.startsAt)
+  // Una oferta guardada que no se puede leer cuenta como que sí se renueva: se pide confirmarla, nunca se deja fuera callada.
+  const oferta = hybridOfferDefinition.safeParse(contract.publication.definition)
+  const fin = oferta.success ? endOfPromotion(oferta.data.terms, contract.startsAt) : null
   return !!fin && fin <= hasta
+}
+
+/** Lo que se lee de todas las funciones de una compra para saber cuáles siguen vivas (nunca hay más de 8). */
+export const DE_LA_COMPRA = {
+  select: {
+    id: true,
+    planId: true,
+    startsAt: true,
+    paidThrough: true,
+    cancelAt: true,
+    endedAt: true,
+    publication: { select: { name: true, definition: true } },
+  },
+  orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+  take: 9,
+}
+type DeLaCompra = Prisma.HybridContractGetPayload<Pick<typeof DE_LA_COMPRA, 'select'>>
+
+/** El fin de lo pagado de una compra: el `paidThrough` más nuevo de sus funciones. */
+export const pagadoHasta = (contratos: Pick<DeLaCompra, 'paidThrough'>[]) =>
+  contratos.reduce<Date | null>((fin, c) => (c.paidThrough && (!fin || c.paidThrough > fin) ? c.paidThrough : fin), null)
+/** Las que Stripe todavía renueva. Una promoción que terminó sola deja su contrato abierto: ya no cuenta, se haya cobrado o no la otra. */
+export const funcionesVivas = <T extends DeLaCompra>(contratos: T[]) => {
+  const hasta = pagadoHasta(contratos)
+  if (!hasta) return []
+  return contratos.filter(c => !c.endedAt && !c.cancelAt && c.paidThrough?.getTime() === hasta.getTime() && !terminaSuPromocion(c, hasta))
+}
+/**
+ * hz:126035cb:D19: ¿se acabó lo pagado y no vemos el cobro de su renovación? La ÚNICA regla: la usan la vista (`unpaidRenewal`) y la baja.
+ * `otras` son las que se cobran en la misma factura: se cancelan juntas. Un plan nuevo (`planId`) tiene sus 3 días y su propia salida.
+ */
+export function renovacionSinCobrar<T extends DeLaCompra>(contratos: T[], contractId: string, ahora = new Date()) {
+  const hasta = pagadoHasta(contratos)
+  if (!hasta || hasta > ahora || contratos.some(c => c.planId)) return null
+  const vivas = funcionesVivas(contratos)
+  return vivas.some(c => c.id === contractId) ? { hasta, otras: vivas.filter(c => c.id !== contractId) } : null
+}
+/** Lo mismo, como lo leen «Tus contratos» y «Tu plan»: con cuáles se cancela, o null si no hay renovación sin cobrar. */
+export function conQuienesSeCancela(contratos: DeLaCompra[], contractId: string) {
+  const sinCobrar = renovacionSinCobrar(contratos, contractId)
+  return sinCobrar && { cancelsWith: sinCobrar.otras.map(c => ({ id: c.id, name: c.publication.name })) }
 }
 
 /** New cart lines as coverage: END lines end at now + promotionCycles months; others never. */

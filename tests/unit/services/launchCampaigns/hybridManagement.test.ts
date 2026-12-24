@@ -28,13 +28,13 @@ jest.mock('@/services/launchCampaigns/hybridSchedule', () => ({
 }))
 import logger from '@/config/logger'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
+import { renovacionSinCobrar } from '@/services/launchCampaigns/hybridCoverage'
 import {
   scheduleHybridSelection,
   listHybridContracts,
   cancellationForAttempt,
   cancelHybridContract,
   getHybridContract,
-  renovacionSinCobrar,
 } from '@/services/launchCampaigns/hybridManagement.service'
 const contract = {
   id: 'contract',
