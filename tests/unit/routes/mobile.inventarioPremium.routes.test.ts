@@ -1,8 +1,9 @@
 /**
  * hz:76b83345:D2: conteos, órdenes de compra y traslados del POS piden el MISMO plan que el panel (`INVENTORY_TRACKING`,
  * Premium; decisión del 29-sep-2026: contar piezas es de todos, estas tres no). Antes sólo pedían permiso y el candado vivía
- * nada más en la pantalla de las apps.
- * Recorre TODAS las rutas de esas tres familias: una nueva sin candado hace fallar esta prueba.
+ * nada más en la pantalla de las apps. Lo piden las que escriben; leer sigue abierto porque las apps dibujan la sección borrosa
+ * detrás de su aviso de Premium (y un 403 ahí le abre al iPad una ventana de error).
+ * Recorre TODAS las rutas de esas tres familias: una nueva que escriba sin candado hace fallar esta prueba.
  */
 jest.mock('@/config/logger', () => ({
   __esModule: true,
@@ -27,13 +28,19 @@ const rutas = (mobileRouter as any).stack
 const planDe = (pasos: any[]) => pasos.map(p => p.featureCode).filter(Boolean)
 
 describe('hz:76b83345:D2 · inventario avanzado del POS: el mismo plan que el panel', () => {
-  const premium = rutas.filter((r: any) => FAMILIA.test(r.path))
+  const familia = rutas.filter((r: any) => FAMILIA.test(r.path))
+  const escriben = familia.filter((r: any) => !r.nombre.startsWith('GET '))
+  const leen = familia.filter((r: any) => r.nombre.startsWith('GET '))
 
-  it('están las 17 rutas de conteos, órdenes de compra y traslados', () => {
-    expect(premium).toHaveLength(17)
+  it('están las 10 que escriben y las 7 que leen', () => {
+    expect([escriben.length, leen.length]).toEqual([10, 7])
   })
 
-  it.each(premium.map((r: any) => [r.nombre, r.pasos]))('🔴 %s: sesión, plan y permiso, en ese orden', (_nombre, pasos: any) => {
+  it.each(leen.map((r: any) => [r.nombre, r.pasos]))('%s: leer no pide plan', (_nombre, pasos: any) => {
+    expect(planDe(pasos)).toEqual([])
+  })
+
+  it.each(escriben.map((r: any) => [r.nombre, r.pasos]))('🔴 %s: sesión, plan y permiso, en ese orden', (_nombre, pasos: any) => {
     expect(planDe(pasos)).toEqual(['INVENTORY_TRACKING'])
     const plan = pasos.findIndex((p: any) => p.featureCode)
     expect(pasos.indexOf(authenticateTokenMiddleware)).toBe(plan - 1)

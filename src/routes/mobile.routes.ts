@@ -3631,10 +3631,12 @@ router.post('/venues/:venueId/inventory/waste/void', authenticateTokenMiddleware
  * GET /api/v1/mobile/venues/:venueId/inventory/stock-counts
  * List stock counts for a venue.
  */
+// hz:76b83345:D2: conteos, órdenes de compra y traslados piden el plan (`INVENTORY_TRACKING`, Premium) en todo lo que ESCRIBE. Leer
+// sigue abierto a propósito: sin Premium las apps dibujan la sección borrosa detrás de su aviso y piden la lista; con un 403, el
+// iPad abriría encima una ventana de error.
 router.get(
   '/venues/:venueId/inventory/stock-counts',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   inventoryMobileController.getStockCounts,
 )
@@ -4374,7 +4376,6 @@ router.get(
 router.get(
   '/venues/:venueId/purchase-orders',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   purchaseOrderMobileController.listPurchaseOrders,
 )
@@ -4399,7 +4400,6 @@ router.post(
 router.get(
   '/venues/:venueId/purchase-orders/costos-sugeridos',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   purchaseOrderMobileController.getCostosSugeridos,
 )
@@ -4413,7 +4413,6 @@ router.get(
 router.get(
   '/venues/:venueId/purchase-orders/on-order',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   validateRequest(YaPedidoQuerySchema),
   getYaPedido,
@@ -4426,7 +4425,6 @@ router.get(
 router.get(
   '/venues/:venueId/purchase-orders/:poId',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   purchaseOrderMobileController.getPurchaseOrder,
 )
@@ -4484,7 +4482,6 @@ router.post(
 router.get(
   '/venues/:venueId/transfers',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   transferMobileController.listTransfers,
 )
@@ -4510,7 +4507,6 @@ router.post(
 router.get(
   '/venues/:venueId/transfers/:id',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:read'),
   transferMobileController.getTransfer,
 )
