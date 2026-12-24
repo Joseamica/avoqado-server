@@ -314,6 +314,29 @@ export function prendeCobroEnLinea(
   )
 }
 
+interface AjusteDeDeposito {
+  depositMode?: unknown
+  depositFixedAmount?: unknown
+  depositPercentage?: unknown
+}
+
+export const MENSAJE_DEPOSITO_SIN_MONTO =
+  'Para pedir depósito o prepago elige un monto fijo o un porcentaje (100 % cobra el total). Sin eso no se cobra nada al reservar.'
+
+/**
+ * ¿Este cambio deja PRENDIDO un depósito que no cobra nada (sin monto fijo ni porcentaje, o en cero)? `calculateDepositAmount` lo toma
+ * como «sin depósito» y nadie avisaba (hz:0ce0cab8:D14). Quien ya lo tenía así sigue pudiendo guardar sus demás ajustes.
+ */
+export function dejaDepositoSinMonto(current: AjusteDeDeposito | null, next: AjusteDeDeposito): boolean {
+  const queda = (campo: keyof AjusteDeDeposito) => (next[campo] !== undefined ? next[campo] : current?.[campo])
+  const sinMonto = (modo: unknown, fijo: unknown, porcentaje: unknown) =>
+    (modo ?? 'none') !== 'none' && !Number(fijo) && !Number(porcentaje)
+  return (
+    sinMonto(queda('depositMode'), queda('depositFixedAmount'), queda('depositPercentage')) &&
+    !sinMonto(current?.depositMode, current?.depositFixedAmount, current?.depositPercentage)
+  )
+}
+
 /**
  * Update reservation settings for a venue.
  */
@@ -348,6 +371,8 @@ export async function updateReservationSettings(venueId: string, data: Reservati
         'Para cobrar por adelantado o pedir depósito en reservaciones necesitas conectar Stripe en Configuración › Integraciones. Mientras tanto elige «Pagar en el local» (y «Sin depósito»).',
       )
     }
+
+    if (dejaDepositoSinMonto(current, normalized)) throw new BadRequestError(MENSAJE_DEPOSITO_SIN_MONTO)
 
     // 🔴 Fase 1 — aprobar clientes exige que se pida cuenta: sin cuenta no hay a quién
     // aprobar. El CHECK de la migración lo garantiza en la base, pero ahí el fallo sale como
@@ -493,7 +518,8 @@ export function normalizeReservationSettingsUpdate(data: ReservationSettingsUpda
   if (data.creditNoShowRefund !== undefined) normalized.creditNoShowRefund = data.creditNoShowRefund
   if (data.allowCustomerReschedule !== undefined) normalized.allowCustomerReschedule = data.allowCustomerReschedule
   if (data.remindersEnabled !== undefined) normalized.remindersEnabled = data.remindersEnabled
-  if (data.reminderChannels !== undefined) normalized.reminderChannels = data.reminderChannels
+  // En mayúsculas: la MCP manda «email» y el envío sólo conoce «EMAIL» (hz:0ce0cab8:D13).
+  if (data.reminderChannels !== undefined) normalized.reminderChannels = data.reminderChannels.map(c => c.toUpperCase())
   if (data.reminderMinBefore !== undefined) normalized.reminderMinBefore = data.reminderMinBefore
   if (data.appointmentUpfrontDefault !== undefined) normalized.appointmentUpfrontDefault = data.appointmentUpfrontDefault
   if (data.classUpfrontDefault !== undefined) normalized.classUpfrontDefault = data.classUpfrontDefault
@@ -559,7 +585,7 @@ export function normalizeReservationSettingsUpdate(data: ReservationSettingsUpda
 
   if (data.reminders) {
     if (data.reminders.enabled !== undefined) normalized.remindersEnabled = data.reminders.enabled
-    if (data.reminders.channels !== undefined) normalized.reminderChannels = data.reminders.channels
+    if (data.reminders.channels !== undefined) normalized.reminderChannels = data.reminders.channels.map(c => c.toUpperCase())
     if (data.reminders.minutesBefore !== undefined) normalized.reminderMinBefore = data.reminders.minutesBefore
   }
 

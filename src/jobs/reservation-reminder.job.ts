@@ -32,8 +32,8 @@ export class ReservationReminderJob {
   // come due any time from (offset - 5) min ago up to (offset + 2) min from now.
   private readonly DUE_WINDOW_BEFORE_MIN = 5
   private readonly DUE_WINDOW_AFTER_MIN = 2
-  // Scan cap — 25h covers the longest reasonable offset (24h) plus tick slack.
-  private readonly SCAN_HORIZON_MS = 25 * 60 * 60_000
+  // Una vuelta sólo lee lo que ya toca (ventana de 7 min por anticipo), así que este tope es de envíos, no de la agenda.
+  private readonly MAX_PER_TICK = 500
 
   constructor() {
     this.job = scheduleJob('reservation-reminder', this.CRON_PATTERN, this.run.bind(this), null, false, 'America/Mexico_City')
@@ -56,7 +56,18 @@ export class ReservationReminderJob {
   private async run(): Promise<void> {
     try {
       const now = new Date()
-      const horizon = new Date(now.getTime() + this.SCAN_HORIZON_MS)
+      const minutesFromNow = (min: number) => new Date(now.getTime() + min * 60_000)
+
+      // Los anticipos que usan los negocios (24 h, 2 h, 1 semana…). Antes se leían las próximas 25 h y los de 48 h y 1 semana, que el
+      // panel sí deja elegir, no salían nunca (hz:0ce0cab8:D13).
+      const configured = await retry(
+        () => prisma.$queryRaw<{ minutes: number }[]>`
+          SELECT DISTINCT unnest("reminderMinBefore") AS "minutes" FROM "ReservationSettings" WHERE "remindersEnabled"
+        `,
+        { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'reservation-reminder.offsets' },
+      )
+      const dueOffsets = configured.map(c => c.minutes)
+      if (dueOffsets.length === 0) return
 
       // Entry read only. Retry on transient DB connection blips (P1001 during the cron
       // stampede); the email/WhatsApp dispatch below is NOT retried. See .claude/rules/cron-jobs.md
@@ -65,14 +76,18 @@ export class ReservationReminderJob {
           prisma.reservation.findMany({
             where: {
               status: { in: ['CONFIRMED', 'PENDING'] },
-              startsAt: { gt: now, lt: horizon },
+              startsAt: { gt: now },
               venue: {
                 // Sin LIVE_DEMO: el cliente que un prospecto agende en el demo no recibe recordatorios (candado demo, capa 3).
                 status: { not: 'LIVE_DEMO' },
-                reservationSettings: {
-                  remindersEnabled: true,
-                },
               },
+              OR: dueOffsets.map(offset => ({
+                startsAt: {
+                  gte: minutesFromNow(offset - this.DUE_WINDOW_BEFORE_MIN),
+                  lte: minutesFromNow(offset + this.DUE_WINDOW_AFTER_MIN),
+                },
+                venue: { reservationSettings: { remindersEnabled: true, reminderMinBefore: { has: offset } } },
+              })),
             },
             include: {
               venue: {
@@ -87,10 +102,17 @@ export class ReservationReminderJob {
                 },
               },
             },
-            take: 500,
+            orderBy: { startsAt: 'asc' },
+            take: this.MAX_PER_TICK,
           }),
         { retries: 2, initialDelay: 1500, shouldRetry: shouldRetryDbConnectionError, context: 'reservation-reminder.findDue' },
       )
+
+      if (reservations.length === this.MAX_PER_TICK) {
+        logger.warn(
+          `📩 [RESERVATION REMINDERS] ${this.MAX_PER_TICK} o más por mandar en una vuelta: las que pasen del tope pueden quedarse sin recordatorio`,
+        )
+      }
 
       let scanned = 0
       let sent = 0
@@ -100,7 +122,8 @@ export class ReservationReminderJob {
         const settings = reservation.venue.reservationSettings
         if (!settings) continue
         const offsets = settings.reminderMinBefore ?? []
-        const channels = (settings.reminderChannels ?? []) as ReminderChannel[]
+        // La MCP los guardaba en minúsculas («email») y no salía ninguno.
+        const channels = (settings.reminderChannels ?? []).map(c => c.toUpperCase()) as ReminderChannel[]
         if (offsets.length === 0 || channels.length === 0) continue
 
         const minutesUntilStart = (reservation.startsAt.getTime() - now.getTime()) / 60_000
