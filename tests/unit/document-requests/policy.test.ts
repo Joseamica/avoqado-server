@@ -121,4 +121,78 @@ describe('document requests security policy', () => {
     ).not.toThrow()
     expect(() => assertComplete('ANGELPAY', 'PERSONA_FISICA', 'PASSPORT', images)).not.toThrow()
   })
+
+  describe('PDF que sólo indica en qué página abrir (/OpenAction de copiadoras y de generadores de PDF)', () => {
+    const check = (content: string) => () => {
+      const buffer = Buffer.from(content, 'latin1')
+      return validateFile({ originalname: 'a.pdf', mimetype: 'application/pdf', buffer, size: buffer.length })
+    }
+    const page = '3 0 obj << /Type /Page >> endobj\n'
+    const direct = (action: string) => `%PDF-1.7\n1 0 obj\n<< /Type /Catalog /OpenAction ${action} /Pages 2 0 R >>\nendobj\n${page}%%EOF\n`
+    const indirect = (objects: string, ref = '5 0 R') => direct(ref).replace(page, `${page}${objects}\n`)
+    const fit = '[3 0 R /Fit]'
+    const web = '<< /S /URI /URI (https://example.com) >>'
+
+    test.each([
+      ['destino /Fit', direct(fit)],
+      ['destino /FitH null, /XYZ con decimales y pegado', direct('[3 0 R /FitH null]') + direct('[3 0 R/XYZ null 792.5 -1]')],
+      ['página por número y sin página', direct('[0 /Fit]') + direct('[null/XYZ null null 1]')],
+      ['acción /GoTo', direct(`<< /Type /Action /S /GoTo /D ${fit} >>`)],
+      ['acción /GoTo con las llaves en otro orden y saltos', direct(`<<\r\n/D${fit}\0/S\n/GoTo/Type/Action>>`)],
+      ['destino en otro objeto', indirect(`5 0 obj\n${fit}\nendobj`)],
+      ['acción /GoTo en otro objeto, definida dos veces', indirect(`5 0 obj<</D${fit}/S/GoTo>>endobj\n05 0 obj ${fit} endobj`)],
+      [
+        'destino en un PDF con ligas y objetos comprimidos',
+        direct(fit) + `6 0 obj ${web} endobj 7 0 obj << /Type /ObjStm >> endobj\n%%EOF`,
+      ],
+    ])('acepta %s', (_, content) => {
+      expect(check(content)).not.toThrow()
+    })
+    test.each([
+      ...['/URI /URI (https://example.com)', '/SubmitForm /F (https://example.com)', '/GoToR /F (b.pdf)', '/GoToE /T 6 0 R'].map(a => [a]),
+      ...['/Named /N /Print', '/ImportData /F (b.fdf)', '/Hide /T (campo)', '/JavaScript /JS (x)', '/Launch /F (b.exe)'].map(a => [a]),
+    ])('rechaza la acción %s, directa o en otro objeto', action => {
+      expect(check(direct(`<< /S ${action} >>`))).toThrow('contenido activo')
+      expect(check(indirect(`5 0 obj << /S ${action} >> endobj`))).toThrow('contenido activo')
+    })
+    test.each([
+      ['/GoTo que encadena otra acción', direct(`<< /S /GoTo /D ${fit} /Next ${web} >>`)],
+      ['/S repetido', direct(`<< /S /GoTo /D ${fit} /S /URI /URI (https://example.com) >>`)],
+      ['/S repetido antes', direct(`<< /S /URI /URI (https://example.com) /S /GoTo /D ${fit} >>`)],
+      ['/S repetido sin nada más', direct(`<< /S /GoTo /D ${fit} /S /URI >>`)],
+      ['/GoTo en un diccionario interno', direct(`<< /D << /S /GoTo /D ${fit} >> /S /URI /URI (https://example.com) >>`)],
+      ['/GoTo dentro de un texto', direct(`<< /URI (<< /S /GoTo /D ${fit} >>) /S /URI >>`)],
+      ['>> dentro de un texto', direct('<< /S /GoTo /D (>>) /S /URI /URI (https://example.com) >>')],
+      ['un paréntesis escrito con #xx', direct('<< /S /GoTo /D #28 /S /URI /URI <6874> #29 >>')],
+      ['un comentario en medio', direct(`<< /S /GoTo % ${fit}\n/D ${fit} /S /URI >>`)],
+      ['/Open#41ction', direct(web).replace('OpenAction', 'Open#41ction')],
+      ['otro /OpenAction además del bueno', direct(`${fit} /OpenAction ${web}`)],
+      ['otro /OpenAction con #xx además del bueno', direct(`${fit} /Open#41ction ${web}`)],
+      ['un objeto que apunta a otro', indirect(`5 0 obj 6 0 R endobj\n6 0 obj ${web} endobj`)],
+      ['un objeto con dos definiciones y una mala', indirect(`5 0 obj ${fit} endobj\n5 0 obj ${web} endobj`)],
+      ['una definición mala escondida en un texto', indirect(`5 0 obj ${fit} endobj\n(\n5 0 obj ${web} endobj\n)`)],
+      ['un objeto que puede estar comprimido', indirect('6 0 obj << /Type /ObjStm /Filter /FlateDecode >>\nstream\nx\nendstream endobj')],
+      ['un destino y además /AA', direct(`${fit} /AA << /O ${web} >>`)],
+    ])('rechaza %s', (_, content) => {
+      expect(check(content)).toThrow('contenido activo')
+    })
+    test.each([
+      ['objetos y referencias', (i: number) => `/OpenAction ${i} 0 R ${i} 0 obj[0/Fit]endobj\n`],
+      ['espacios sueltos', (i: number) => (i ? ' '.repeat(50) : '/OpenAction')],
+      ['destinos sin cerrar', () => '/OpenAction[0/Fit '],
+    ])('8 MB de %s no traban el servidor', (_, unit) => {
+      let content = '%PDF-1.7\n'
+      for (let i = 0; content.length < LIMITS.maxFileBytes - 80; i++) content += unit(i)
+      const run = check(content + '\n%%EOF')
+      // Tiempo de procesador, no de reloj: con la máquina cargada el reloj da rojos falsos.
+      const start = process.cpuUsage()
+      try {
+        run()
+      } catch (error) {
+        expect((error as Error).message).toContain('contenido activo')
+      }
+      const { user, system } = process.cpuUsage(start)
+      expect((user + system) / 1000).toBeLessThan(1000)
+    })
+  })
 })

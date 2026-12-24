@@ -101,6 +101,12 @@ function withoutStreamContent(pdf: string) {
   }
   return kept + pdf.slice(from)
 }
+// /OpenAction dice qué pasa al abrir el PDF. Un destino «[…]» sólo elige página y zoom, nunca es una acción (ISO 32000-1, tabla 28): lo
+// escriben copiadoras y generadores de PDF, y entra. Si trae una acción o apunta a otro objeto, entra sólo cuando a la vista no hay otra acción
+// que /GoTo (son todas las de la tabla 198) ni objetos comprimidos donde no se alcance a ver.
+const OPENS_WITH_ACTION = /\/OpenAction(?![\0\s]*\[)/i
+const MAY_NOT_BE_GOTO =
+  /\/(ObjStm|GoToR|GoToE|GoToDp|GoTo3DView|Thread|URI|Sound|Movie|Hide|Named|SubmitForm|ResetForm|ImportData|SetOCGState|Rendition|Trans|RichMediaExecute)\b/i
 export function validateFile(file: { originalname: string; mimetype: string; buffer: Buffer; size: number }) {
   if (!file.size || file.size > LIMITS.maxFileBytes || file.size !== file.buffer.length)
     throw new BadRequestError('Archivo vacío o mayor de 8 MiB')
@@ -121,7 +127,11 @@ export function validateFile(file: { originalname: string; mimetype: string; buf
   if (pdf) {
     const content = withoutStreamContent(b.toString('latin1')).replace(/#([a-f0-9]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
     // shortcut: detects visible active names; compressed malicious payloads need a dedicated scanner.
-    if (!/%%EOF\s*$/.test(content) || /\/(JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|Filespec|RichMedia|XFA|Encrypt)\b/i.test(content))
+    if (
+      !/%%EOF\s*$/.test(content) ||
+      /\/(JavaScript|JS|Launch|AA|EmbeddedFile|Filespec|RichMedia|XFA|Encrypt)\b/i.test(content) ||
+      (OPENS_WITH_ACTION.test(content) && MAY_NOT_BE_GOTO.test(content))
+    )
       throw new BadRequestError('Este PDF tiene contenido activo, adjuntos o una estructura no admitida; exporta un PDF simple')
   }
   return {
