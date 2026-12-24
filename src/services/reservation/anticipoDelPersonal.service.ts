@@ -1,6 +1,8 @@
 // hz:0e9fdf20:D1: sólo se pide lo que de verdad se le va a poder descontar a la clienta: hasta lo que cobraría la cuenta de su llegada.
 import { randomUUID } from 'crypto'
 import { Prisma, type Reservation } from '@prisma/client'
+import { es } from 'date-fns/locale'
+import { formatInTimeZone } from 'date-fns-tz'
 import { z } from 'zod'
 import logger from '@/config/logger'
 import type AppError from '@/errors/AppError'
@@ -18,6 +20,8 @@ import {
   toStripeAmount,
 } from '@/services/payments/providers/money'
 import { getVatRateBps } from '@/services/superadmin/platformSettings.service'
+import { sendPaymentLinkShareWhatsApp } from '@/services/whatsapp.service'
+import { sanitizeTemplateVar } from '@/utils/whatsappSanitize'
 import { ligaDeLaReserva } from './avisosDeClase'
 import { CONTACTO_DE_LA_FICHA, contactoDeLaReserva } from './contactoDeLaReserva'
 import { rechazoPorLaCuentaDeLaCita } from './createOrderFromReservation'
@@ -206,7 +210,7 @@ type PagoDelAnticipo = { checkoutUrl: string } | { paid: true }
 async function citaPorCobrar(venueId: string, reservationId: string) {
   const cita = await prisma.reservation.findFirst({
     where: { id: reservationId, venueId },
-    include: { customer: { select: CONTACTO_DE_LA_FICHA }, venue: { select: { name: true } } },
+    include: { customer: { select: CONTACTO_DE_LA_FICHA }, venue: { select: { name: true, slug: true, timezone: true } } },
   })
   if (!cita) throw new NotFoundError('Reservacion no encontrada')
   return cita
@@ -331,4 +335,76 @@ export async function ligaParaPagarElAnticipo(a: {
     (await loQueYaHay(cita)) ?? (await ligaNueva(cita, regreso)) ?? (await loQueYaHay(await citaPorCobrar(venueId, reservationId)))
   if (!pago) throw noSePudoAbrir()
   return pago
+}
+
+export async function mandarLigaDelAnticipo(a: {
+  venueId: string
+  reservationId: string
+  staffId: string
+}): Promise<'SENT' | 'FAILED' | 'NO_PHONE'> {
+  const { venueId, reservationId, staffId } = a
+  try {
+    const cita = await citaPorCobrar(venueId, reservationId)
+    const { venue, customer, customerId, guestPhone, depositAmount, depositRequestedAt } = cita
+    if (!depositAmount || !depositRequestedAt) return 'FAILED'
+    const { phone } = contactoDeLaReserva(cita)
+    if (!phone) return 'NO_PHONE'
+    const cuando = formatInTimeZone(cita.startsAt, venue.timezone, 'EEE d MMM, HH:mm', { locale: es })
+    const cuanto = depositAmount.toNumber().toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
+    await sendPaymentLinkShareWhatsApp(
+      phone,
+      {
+        venueName: sanitizeTemplateVar(venue.name, 60),
+        concepto: sanitizeTemplateVar(`Anticipo de tu cita del ${cuando} — ${cuanto} MXN`, 100),
+        paymentLinkUrl: ligaDeLaReserva(venue.slug, cita.cancelSecret),
+      },
+      10_000,
+    )
+    // hz:0e9fdf20:D1: mientras WhatsApp contestaba pudieron pedir otro importe o corregir el teléfono: «Enviada» no hablaría de éste.
+    await prisma.reservation
+      .updateMany({
+        where: {
+          id: reservationId,
+          venueId,
+          depositRequestedAt,
+          guestPhone,
+          customerId,
+          ...(customer && { customer: { phone: customer.phone } }),
+        },
+        data: { depositLinkSentAt: new Date() },
+      })
+      .catch(error => logger.error('[ANTICIPO DEL PERSONAL] Liga enviada sin anotar', { reservationId, venueId, error }))
+    void logAction({
+      staffId,
+      venueId,
+      action: 'RESERVATION_DEPOSIT_LINK_SENT',
+      entity: 'Reservation',
+      entityId: reservationId,
+      data: { confirmationCode: cita.confirmationCode },
+    })
+    return 'SENT'
+  } catch (error) {
+    logger.warn('[ANTICIPO DEL PERSONAL] No se pudo mandar la liga por WhatsApp', { reservationId, venueId, error })
+    return 'FAILED'
+  }
+}
+
+/** Lo que `laCitaEsta` no dice, dicho para el personal. */
+const PORQUE_NO_SE_MANDA: Partial<Record<MotivoDeNoPagar, string>> = {
+  ENDED: 'la cita ya terminó',
+  NOT_REQUESTED: 'no tiene un anticipo por pagar',
+  ALREADY_PAID: 'la clienta ya lo pagó',
+  HAS_BILL: 'la cita ya tiene su cuenta, y ahí se cobra',
+  ABOVE_TOTAL: 'el anticipo es mayor que lo que cobra la cita',
+  ONLINE_CHARGES_OFF: 'los cobros en línea están apagados',
+}
+
+export async function reenviarLigaDelAnticipo(a: { venueId: string; reservationId: string; staffId: string }) {
+  const cita = await citaPorCobrar(a.venueId, a.reservationId)
+  const { motivo } = await depositPayable(cita)
+  if (motivo) {
+    const porque = PORQUE_NO_SE_MANDA[motivo] ?? laCitaEsta(cita.status)
+    throw new ConflictError(`No se puede mandar la liga: ${porque}.`, 'DEPOSIT_NOT_PAYABLE', { motivo })
+  }
+  return mandarLigaDelAnticipo(a)
 }

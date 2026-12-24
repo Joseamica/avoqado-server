@@ -111,7 +111,11 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
     (logAction as jest.Mock).mock.calls.map(c => c[0]).filter(r => r.entityId === id && r.action === 'RESERVATION_DEPOSIT_REQUESTED')
 
   /** Por la ruta real, como el panel. */
-  const llamar = (metodo: 'post' | 'get', ruta: string, o: { cuerpo?: object; llave?: string; quien?: string; role?: string } = {}) => {
+  const llamar = (
+    metodo: 'post' | 'get' | 'delete',
+    ruta: string,
+    o: { cuerpo?: object; llave?: string; quien?: string; role?: string } = {},
+  ) => {
     const token = jwt.sign(
       { sub: o.quien ?? staffId, orgId, venueId, role: o.role ?? 'OWNER' },
       process.env.ACCESS_TOKEN_SECRET as string,
@@ -354,7 +358,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
     it('por la ruta: queda pendiente con su fecha, la cita sigue igual y contesta la ficha con la liga de la clienta', async () => {
       const antes = await cita()
 
-      const r = await llamar('post', `${antes.id}/deposit-request`, { cuerpo: { amount: 300, sendWhatsApp: true } }).expect(200)
+      const r = await llamar('post', `${antes.id}/deposit-request`, { cuerpo: { amount: 300 } }).expect(200)
 
       const fila = await leer(antes.id)
       expect(fila).toMatchObject({
@@ -366,7 +370,6 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         startsAt: antes.startsAt,
       })
       expect(fila.depositAmount?.toFixed(2)).toBe('300.00')
-      // Mandar el WhatsApp lo termina otra tarea: hoy se acepta el campo y se dice la verdad.
       expect(r.body.whatsapp).toBe('NOT_SENT')
       expect(r.body.payUrl).toMatch(new RegExp(`/${slug}\\?manage=${antes.cancelSecret}$`))
       expect(r.body.reservation).toMatchObject({
@@ -439,11 +442,13 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       expect((await leer(id)).depositStatus).toBe('PENDING')
     })
 
-    it('sin permiso de editar reservas: 403 y no escribe', async () => {
+    it.each([
+      ['pedir', 'post', 'deposit-request'],
+      ['mandar la liga', 'post', 'deposit-request/send'],
+    ] as const)('sin permiso de editar reservas, %s: 403 y no escribe', async (_caso, metodo, ruta) => {
       const { id } = await cita()
-      await llamar('post', `${id}/deposit-request`, { cuerpo: { amount: 100 }, llave: `k-${id}`, quien: miradorId, role: 'VIEWER' }).expect(
-        403,
-      )
+      const quien = { quien: miradorId, role: 'VIEWER' }
+      await llamar(metodo, `${id}/${ruta}`, { cuerpo: { amount: 100 }, llave: `k-${id}`, ...quien }).expect(403)
       expect((await leer(id)).depositStatus).toBeNull()
     })
 

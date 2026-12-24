@@ -257,13 +257,24 @@ export async function sendCfdiWhatsApp(phone: string, data: { venueName: string;
  * we can swap to a renamed/v2 template without a code change if Meta ever
  * asks us to.
  */
-export async function sendPaymentLinkShareWhatsApp(phone: string, data: WhatsAppPaymentLinkShareData): Promise<boolean> {
+export async function sendPaymentLinkShareWhatsApp(
+  phone: string,
+  data: WhatsAppPaymentLinkShareData,
+  timeoutMs?: number,
+): Promise<boolean> {
   const template = process.env.WHATSAPP_TEMPLATE_PAYMENT_LINK_SHARE || 'payment_link_share'
-  await sendTemplateMessage(phone, template, [
-    { type: 'text', text: data.venueName },
-    { type: 'text', text: data.concepto },
-    { type: 'text', text: data.paymentLinkUrl },
-  ])
+  await sendTemplateMessage(
+    phone,
+    template,
+    [
+      { type: 'text', text: data.venueName },
+      { type: 'text', text: data.concepto },
+      { type: 'text', text: data.paymentLinkUrl },
+    ],
+    undefined,
+    'es_MX',
+    timeoutMs,
+  )
   return true
 }
 

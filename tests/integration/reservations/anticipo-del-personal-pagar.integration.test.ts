@@ -1,6 +1,7 @@
 /**
- * Integration (REAL DB) — hz:0e9fdf20:D1 · la CLIENTA paga, desde la página de su cita, el anticipo que le pidió el personal.
- * R5: nunca dos ligas que se puedan pagar, ni una viva que su reserva no conozca. Stripe va simulado (`ligas`); la base es real.
+ * Integration (REAL DB) — hz:0e9fdf20:D1 · la CLIENTA paga, desde la página de su cita, el anticipo que le pidió el personal; RECEPCIÓN
+ * le manda la liga por WhatsApp. R5: nunca dos ligas que se puedan pagar, ni una viva que su reserva no conozca. Stripe va simulado
+ * (`ligas`) y WhatsApp también (`fetch`); la base es real.
  */
 process.env.NODE_ENV = process.env.NODE_ENV || 'test'
 process.env.BOOKING_PUBLIC_URL = 'https://book.avoqado.io'
@@ -29,16 +30,24 @@ jest.mock('@/communication/rabbitmq/gcal-push-consumer', () => ({
   __esModule: true,
   publishPushNotification: jest.fn(async () => undefined),
 }))
+// El plan (Reservas) no es lo que se prueba.
+jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
+  ...jest.requireActual('@/middlewares/checkFeatureAccess.middleware'),
+  checkFeatureAccess: () => (_req: any, _res: any, next: any) => next(),
+}))
 
 import '../../__helpers__/integration-setup'
 import { aparcarLaSiguienteTransaccion, aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
 import { randomUUID } from 'crypto'
 import type { Server } from 'http'
 import { Prisma } from '@prisma/client'
+import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
+import { logAction } from '@/services/dashboard/activity-log.service'
+import { updateCustomer } from '@/services/dashboard/customer.dashboard.service'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
 import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
@@ -64,6 +73,16 @@ const crearLiga = async (_comercio: unknown, p: { idempotencyKey: string; expire
   return { id, url: direccion(id), expiresAt: p.expiresAt }
 }
 const vivas = () => [...ligas].filter(([, l]) => l.status === 'PENDING').map(([id]) => id)
+
+/** Meta: lo que se le pidió mandar. Nada sale: `fetch` va simulado en todo el archivo. */
+const meta = jest.fn()
+const aceptada = async () => ({ ok: true, json: async () => ({ messages: [{ id: 'wamid.D1' }] }) })
+const mensajes = () =>
+  meta.mock.calls.map(([, o]) => JSON.parse(o.body)).map(m => ({ a: m.to, plantilla: m.template.name, dice: textos(m) }))
+const textos = (m: any) => m.template.components[0].parameters.map((x: { text: string }) => x.text)
+/** Teléfonos de prueba, uno por clienta. */
+let tel = 0
+const telefono = () => `55123400${String(++tel).padStart(2, '0')}`
 
 describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)', () => {
   let orgId: string | undefined
@@ -100,6 +119,10 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     return { checkoutSessionId, ecommerceMerchantId: merchantId }
   }
   const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
+  const otroImporte = async (id: string) => {
+    const otra = { depositAmount: pesos(200), depositRequestedAt: new Date(Date.now() + 1), checkoutSessionId: null }
+    await prisma.reservation.update({ where: { id }, data: otra })
+  }
   const abrirCuenta = (reservationId: string, db: Prisma.TransactionClient = prisma) =>
     db.order.create({
       data: {
@@ -123,6 +146,19 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       .send(cuerpo)
     return { status: r.status, body: r.body }
   }
+  /** Por la ruta real, como el panel. */
+  const panel = (metodo: 'post' | 'put' | 'delete', ruta: string, o: { cuerpo?: object; llave?: string } = {}) => {
+    const token = jwt.sign({ sub: staffId, orgId, venueId, role: 'OWNER' }, process.env.ACCESS_TOKEN_SECRET as string, {
+      expiresIn: '15m',
+    })
+    const req = request(server)[metodo](`/api/v1/dashboard/venues/${venueId}/reservations/${ruta}`).set('Authorization', `Bearer ${token}`)
+    if (o.llave) req.set('Idempotency-Key', o.llave)
+    return req.send(o.cuerpo)
+  }
+  const ficha = async (phone: string | null = telefono()) => (await prisma.customer.create({ data: { venueId: venueId!, phone } })).id
+  /** La bitácora va simulada en toda integración: se cuentan sus llamadas para esta cita. */
+  const rastros = (id: string, action: string) =>
+    (logAction as jest.Mock).mock.calls.map(c => c[0]).filter(r => r.entityId === id && r.action === action)
   const laPagina = async (cancelSecret: string) =>
     (await request(server).get(ruta(cancelSecret)).set('CF-Connecting-IP', ip()).expect(200)).body
   const llegada = (reservationId: string) =>
@@ -164,7 +200,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
           state: 'X',
           country: 'MX',
           zipCode: '00000',
-          timezone: 'America/Mexico_City',
+          timezone: 'America/Cancun', // no la de la máquina ni la de siempre
         },
       })
     ).id
@@ -176,6 +212,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
           email: `itest-d1g-${RUN}@example.test`,
           firstName: 'Recepción',
           lastName: 'D1',
+          organizations: { create: { organizationId: org.id, role: 'OWNER', isPrimary: true, isActive: true } },
           venues: { create: { venueId, role: 'OWNER' } },
         },
       })
@@ -217,6 +254,9 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
         },
       })
     ).id
+    process.env.WHATSAPP_PHONE_NUMBER_ID = 'id-de-prueba'
+    process.env.WHATSAPP_ACCESS_TOKEN = 'llave-de-prueba'
+    jest.spyOn(global, 'fetch').mockImplementation(meta)
     server = app.listen(0, '127.0.0.1')
     await new Promise<void>(listo => server.once('listening', () => listo()))
   })
@@ -226,6 +266,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     plazos.length = 0
     apurar = false
     avisarCitaConfirmada.mockReset()
+    meta.mockReset().mockImplementation(aceptada)
     provider.createCheckoutSession.mockReset().mockImplementation(crearLiga)
     provider.getPaymentStatus.mockReset().mockImplementation(async (_comercio, id: string) => {
       const { status } = ligas.get(id)!
@@ -240,6 +281,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
   afterAll(async () => {
     if (server) await new Promise<void>(listo => server.close(() => listo()))
     const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    if (orgId) await step(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } }))
     if (venueId) {
       await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
       await step(() => prisma.payment.deleteMany({ where: { venueId } }))
@@ -255,6 +297,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       await step(() => prisma.staffVenue.deleteMany({ where: { venueId } }))
       await step(() => prisma.venue.deleteMany({ where: { id: venueId } }))
     }
+    if (staffId) await step(() => prisma.staffOrganization.deleteMany({ where: { staffId } }))
     if (staffId) await step(() => prisma.staff.deleteMany({ where: { id: staffId } }))
     if (orgId) await step(() => prisma.organization.deleteMany({ where: { id: orgId } }))
   })
@@ -456,6 +499,167 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     })
   })
 
+  describe('mandar la liga por WhatsApp', () => {
+    // Sábado 5 de enero de 2030, 17:00 en el negocio.
+    const SABADO = { startsAt: new Date('2030-01-05T22:00:00Z'), endsAt: new Date('2030-01-05T23:00:00Z') }
+
+    it('al pedir: sale después de guardar, al teléfono de su ficha, con la hora del negocio, y queda cuándo salió y quién la mandó', async () => {
+      const tope = jest.spyOn(AbortSignal, 'timeout')
+      const phone = telefono()
+      const { id, cancelSecret, confirmationCode } = await cita({ ...SABADO, customerId: await ficha(phone), guestPhone: telefono() })
+      let alMandar: unknown
+      meta.mockImplementation(async () => {
+        alMandar = (await leer(id)).depositStatus
+        return aceptada()
+      })
+
+      const r = await panel('post', `${id}/deposit-request`, { cuerpo: { amount: 300, sendWhatsApp: true } }).expect(200)
+
+      expect(alMandar).toBe('PENDING')
+      expect(mensajes()).toEqual([
+        {
+          a: `52${phone}`,
+          plantilla: 'payment_link_share',
+          dice: [
+            'ITEST D1G Venue',
+            'Anticipo de tu cita del sáb 5 ene, 17:00 — $300.00 MXN',
+            `https://book.avoqado.io/${slug}?manage=${cancelSecret}`,
+          ],
+        },
+      ])
+      expect(tope.mock.calls).toEqual([[10_000]])
+      tope.mockRestore()
+      const { depositLinkSentAt } = await leer(id)
+      expect(depositLinkSentAt).toBeInstanceOf(Date)
+      expect(r.body).toMatchObject({ whatsapp: 'SENT', reservation: { id, depositLinkSentAt: depositLinkSentAt!.toISOString() } })
+      expect(rastros(id, 'RESERVATION_DEPOSIT_LINK_SENT')).toEqual([
+        { staffId, venueId, action: 'RESERVATION_DEPOSIT_LINK_SENT', entity: 'Reservation', entityId: id, data: { confirmationCode } },
+      ])
+    })
+
+    /** Meta no contesta y se cumple el tope: el reloj es `AbortSignal.timeout`, y aquí se adelanta. */
+    const seCumpleElTope = () => {
+      const reloj = new AbortController()
+      jest.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(reloj.signal)
+      meta.mockImplementation(
+        (_url, { signal }) =>
+          new Promise((_, no) => {
+            signal.addEventListener('abort', () => no(signal.reason))
+            reloj.abort(new DOMException('pasaron 10 s', 'TimeoutError'))
+          }),
+      )
+    }
+    it.each<[string, () => void]>([
+      ['Meta la rechaza', () => meta.mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: { message: 'no' } }) })],
+      ['Meta no contesta en 10 s', seCumpleElTope],
+      ['no hay red', () => meta.mockRejectedValue(new Error('sin red'))],
+    ])('%s: el anticipo queda pedido y dice que no salió', async (_caso, preparar) => {
+      const { id } = await cita({ customerId: await ficha() })
+      preparar()
+
+      const r = await panel('post', `${id}/deposit-request`, { cuerpo: { amount: 300, sendWhatsApp: true } }).expect(200)
+
+      expect(r.body.whatsapp).toBe('FAILED')
+      expect(await leer(id)).toMatchObject({ depositStatus: 'PENDING', depositLinkSentAt: null })
+      expect(rastros(id, 'RESERVATION_DEPOSIT_LINK_SENT')).toEqual([])
+    })
+
+    it('sin teléfono en su ficha usa el que dio en la cita; sin ninguno, no hay a quién', async () => {
+      const guestPhone = telefono()
+      const conUno = await pedida({ customerId: await ficha(null), guestPhone })
+      const sinNinguno = await pedida({ customerId: await ficha(null) })
+
+      expect((await panel('post', `${conUno.id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'SENT' })
+      expect((await panel('post', `${sinNinguno.id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'NO_PHONE' })
+
+      expect(mensajes().map(m => m.a)).toEqual([`52${guestPhone}`])
+      expect((await leer(sinNinguno.id)).depositLinkSentAt).toBeNull()
+    })
+
+    it('la misma Idempotency-Key dos veces, al pedir y al reenviar: un solo mensaje cada vez', async () => {
+      const { id } = await cita({ customerId: await ficha() })
+      const dosVeces = async (ruta: string, cuerpo?: object) => {
+        const una = await panel('post', ruta, { cuerpo, llave: `k-${id}` }).expect(200)
+        const otra = await panel('post', ruta, { cuerpo, llave: `k-${id}` }).expect(200)
+        expect(otra.body).toEqual(una.body)
+        expect(una.body.whatsapp).toBe('SENT')
+      }
+
+      await dosVeces(`${id}/deposit-request`, { amount: 300, sendWhatsApp: true })
+      expect(meta).toHaveBeenCalledTimes(1)
+      await dosVeces(`${id}/deposit-request/send`)
+      expect(meta).toHaveBeenCalledTimes(2)
+    })
+
+    it('reenviar y que esta vez no salga no borra cuándo salió la anterior', async () => {
+      const antes = new Date(Date.now() - HORA)
+      const { id } = await pedida({ customerId: await ficha(), depositLinkSentAt: antes })
+      meta.mockRejectedValue(new Error('sin red'))
+      expect((await panel('post', `${id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'FAILED' })
+      expect((await leer(id)).depositLinkSentAt).toEqual(antes)
+    })
+
+    it('Meta la aceptó y la base no guardó la hora: dice que salió', async () => {
+      const { id } = await pedida({ customerId: await ficha() })
+      const falla = jest.spyOn(prisma.reservation, 'updateMany').mockRejectedValueOnce(new Error('la base no contestó'))
+      const r = await panel('post', `${id}/deposit-request/send`)
+      falla.mockRestore()
+      expect(r).toMatchObject({ status: 200, body: { whatsapp: 'SENT' } })
+    })
+
+    it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, string, string]>([
+      ['cancelada', { status: 'CANCELLED' }, 'CANCELLED', 'la cita ya está cancelada'],
+      ['con «Llegó»', { status: 'CHECKED_IN' }, 'ARRIVED', 'la cita ya está marcada como «Llegó»'],
+      ['ya pagado', { depositStatus: 'PAID' }, 'ALREADY_PAID', 'la clienta ya lo pagó'],
+      ['mayor que la cita', { depositAmount: pesos(351) }, 'ABOVE_TOTAL', 'el anticipo es mayor que lo que cobra la cita'],
+      ['depósito de una reserva en línea', { depositRequestedAt: null }, 'NOT_REQUESTED', 'no tiene un anticipo por pagar'],
+    ])('reenviar uno que ya no se puede pagar (%s): 409 con su motivo, dicho para el personal', async (_caso, extra, motivo, porque) => {
+      const { id } = await pedida({ customerId: await ficha(), ...extra })
+      const r = await panel('post', `${id}/deposit-request/send`).expect(409)
+      expect(r.body).toMatchObject({ code: 'DEPOSIT_NOT_PAYABLE', details: { motivo }, message: `No se puede mandar la liga: ${porque}.` })
+      expect(meta).not.toHaveBeenCalled()
+      expect((await leer(id)).depositLinkSentAt).toBeNull()
+    })
+
+    it('una cita que no es de este negocio: 404 y no manda nada', async () => {
+      await panel('post', 'no-existe/deposit-request/send').expect(404)
+      expect(meta).not.toHaveBeenCalled()
+    })
+
+    describe('«Enviada» nunca habla de otro número ni de otro anticipo', () => {
+      const conOtroTelefono = (id: string, guestPhone: string) => panel('put', id, { cuerpo: { guestPhone } }).expect(200)
+      const otraFicha = async (id: string, phone: string) => updateCustomer(venueId!, (await leer(id)).customerId!, { phone }, staffId)
+
+      it.each<[string, (id: string) => Promise<unknown>]>([
+        ['corrigen el teléfono de la cita', id => conOtroTelefono(id, telefono())],
+        ['corrigen el teléfono de su ficha', id => otraFicha(id, telefono())],
+        ['piden otro importe', id => otroImporte(id)],
+      ])('%s mientras Meta contesta: no guarda que salió', async (_caso, accion) => {
+        const { id } = await pedida({ customerId: await ficha() })
+        meta.mockImplementation(async () => {
+          await accion(id)
+          return aceptada()
+        })
+        expect((await panel('post', `${id}/deposit-request/send`).expect(200)).body).toEqual({ whatsapp: 'SENT' })
+        expect((await leer(id)).depositLinkSentAt).toBeNull()
+      })
+
+      it.each<[string, (id: string, numero: string) => Promise<unknown>, boolean]>([
+        ['otro teléfono en la cita', id => conOtroTelefono(id, telefono()), false],
+        ['el mismo escrito distinto', (id, numero) => conOtroTelefono(id, `+52 1 ${numero}`), true],
+        ['otro correo en la cita', id => panel('put', id, { cuerpo: { guestEmail: 'otra@example.test' } }).expect(200), true],
+        ['otro teléfono en su ficha', id => otraFicha(id, telefono()), false],
+        ['el de su ficha escrito distinto', (id, numero) => otraFicha(id, `+52 ${numero}`), true],
+      ])('ya enviada y después %s', async (_caso, accion, sigue) => {
+        const depositLinkSentAt = new Date(Date.now() - HORA)
+        const numero = telefono()
+        const { id } = await pedida({ customerId: await ficha(numero), guestPhone: numero, depositLinkSentAt })
+        await accion(id, numero)
+        expect((await leer(id)).depositLinkSentAt).toEqual(sigue ? depositLinkSentAt : null)
+      })
+    })
+  })
+
   describe('dos a la vez: nunca dos ligas que se puedan pagar', () => {
     it('dos toques: una liga guardada, la otra vencida, y las dos respuestas llevan a la misma', async () => {
       const { id, cancelSecret } = await pedida()
@@ -474,10 +678,6 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       for (const r of respuestas) expect(r).toEqual({ status: 200, body: { checkoutUrl: direccion(checkoutSessionId!) } })
     })
 
-    const otroImporte = async (id: string) => {
-      const otra = { depositAmount: pesos(200), depositRequestedAt: new Date(Date.now() + 1), checkoutSessionId: null }
-      await prisma.reservation.update({ where: { id }, data: otra })
-    }
     it.each<[string, (id: string) => Promise<unknown>, object]>([
       ['«Llegó»', llegada, { code: 'DEPOSIT_NOT_PAYABLE', details: { motivo: 'ARRIVED' } }],
       ['«Cancelar»', id => reservas.cancelReservation(venueId!, id, staffId!), { details: { motivo: 'CANCELLED' } }],

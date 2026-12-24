@@ -1807,18 +1807,17 @@ function synchronizeUpdatedProductIdentity(
 const igualContacto = (nuevo: string | null | undefined, previo: string | null | undefined) =>
   (nuevo?.trim() || null) === (previo?.trim() || null)
 
+/** ¿Este cambio mueve el teléfono de la reserva? El mismo en otro formato no cuenta. */
+const cambiaElTelefono = (data: { guestPhone?: string | null }, actual: { guestPhone?: string | null } | null | undefined): boolean =>
+  data.guestPhone !== undefined &&
+  !igualContacto(data.guestPhone, actual?.guestPhone) &&
+  !(data.guestPhone && actual?.guestPhone && phonesMatch(data.guestPhone, actual.guestPhone))
+
 /** ¿Este cambio mueve el teléfono (en cualquier formato) o el correo de la reserva? Lo usan el candado del titular y la marca del kiosco. */
-function cambiaElContacto(
+const cambiaElContacto = (
   data: { guestPhone?: string | null; guestEmail?: string | null },
   actual: { guestPhone?: string | null; guestEmail?: string | null } | null | undefined,
-): boolean {
-  return (
-    (data.guestEmail !== undefined && !igualContacto(data.guestEmail, actual?.guestEmail)) ||
-    (data.guestPhone !== undefined &&
-      !igualContacto(data.guestPhone, actual?.guestPhone) &&
-      !(data.guestPhone && actual?.guestPhone && phonesMatch(data.guestPhone, actual.guestPhone)))
-  )
-}
+): boolean => (data.guestEmail !== undefined && !igualContacto(data.guestEmail, actual?.guestEmail)) || cambiaElTelefono(data, actual)
 
 /** hz:nube0000:na59c6c6: el cobro que revive una cuenta toma la reserva al guardar; si la edición ya la tiene, se cruzan y Postgres suelta a uno. */
 const SI_SE_TRABA_SE_REPITE = { reintentarInterbloqueo: true, etiqueta: 'updateReservation' } as const
@@ -2248,6 +2247,8 @@ export async function updateReservation(
         ...(data.guestEmail !== undefined && { guestEmail: data.guestEmail }),
         // El kiosco de llegadas deja de confiar en el contacto de la reserva si el personal lo cambió: misma escritura.
         ...(contactoCambia && { contactEditedByStaffAt: new Date() }),
+        // hz:0e9fdf20:D1 (R13): la liga del anticipo salió al número de antes: «Enviada» ya no es verdad.
+        ...(cambiaElTelefono(data, actual) && { depositLinkSentAt: null }),
         ...(data.partySize !== undefined && { partySize: data.partySize }),
         ...(data.tableId !== undefined && { tableId: data.tableId }),
         ...(data.productId !== undefined && { productId: newProductId, productIds: newProductIds }),

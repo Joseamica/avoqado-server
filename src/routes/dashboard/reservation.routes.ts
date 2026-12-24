@@ -207,6 +207,7 @@ router.post(
   validateRequest(z.object({ body: requestDepositBodySchema })),
   controller.requestDeposit,
 )
+router.post('/:id/deposit-request/send', conClave, checkPermission('reservations:update'), controller.sendDepositLink)
 
 // ---- State Transitions ----
 
