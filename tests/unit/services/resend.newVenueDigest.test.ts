@@ -350,7 +350,8 @@ describe('sendNewVenueOnboardingDigest', () => {
     mockSend.mockResolvedValue({ data: { id: 'resend-4' }, error: null })
     const mod = await import('../../../src/services/resend.service')
     const equipo = ['altas@equipo.mx', 'ana@equipo.mx', 'beto@equipo.mx']
-    const mandar = () => mod.sendKycSubmissionNotification({ venueName: 'X', venueId: 'venue-x', actionUrl: '/super/x', recipients: equipo })
+    const mandar = () =>
+      mod.sendKycSubmissionNotification({ venueName: 'X', venueId: 'venue-x', actionUrl: '/super/x', recipients: equipo })
 
     expect(await mandar()).toBe(true)
     expect(mockSend).toHaveBeenCalledTimes(1)
