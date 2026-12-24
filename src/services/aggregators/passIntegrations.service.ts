@@ -9,6 +9,8 @@ import { logAction } from '@/services/dashboard/activity-log.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { adapterFor } from './core/adapterRegistry'
 import { encryptCredential, newWebhookToken } from './core/credentials'
+import { ctxOf } from './core/outbox.service'
+import { ActionResult, ConnectionCtx } from './core/types'
 import { autoConfirmVisit } from './core/visit.service'
 import { countLiveFutureSessions, enqueueHorizonSessionsSync, enqueueLiveSessionsSync } from './passSessionSync'
 
@@ -131,6 +133,36 @@ function trail(venueId: string, staffId: string | null, action: string, data: Pr
   void logAction({ staffId: staffId ?? undefined, venueId, action, entity: 'AggregatorConnection', data })
 }
 
+/** Ya desconectada del todo: sin llave ni sucursal. (REVOKED por un 401 todavía guarda las dos.) */
+const isDisconnected = (r: { status: string; credentialCiphertext: Uint8Array | null; externalPlaceId: string | null }) =>
+  r.status === 'REVOKED' && !r.credentialCiphertext && !r.externalPlaceId
+
+/** Relee la conexión: ¿otra petición ya la desconectó mientras ésta hablaba con el proveedor? */
+async function disconnectedMeanwhile(connectionId: string): Promise<boolean> {
+  const now = await prisma.aggregatorConnection.findUnique({
+    where: { id: connectionId },
+    select: { status: true, credentialCiphertext: true, externalPlaceId: true },
+  })
+  return !!now && isDisconnected(now)
+}
+
+/**
+ * Le dice al proveedor que deje de esperar la confirmación de Avoqado en cada reserva (hz:a9278bba:D14). Nunca lanza: una llave
+ * que no se puede descifrar también es un fallo. El log no lleva llaves ni URLs.
+ */
+async function teardownProvider(conn: { id: string; provider: PassProvider }, ctx: () => ConnectionCtx): Promise<ActionResult> {
+  let r: ActionResult
+  try {
+    r = await adapterFor(conn.provider).teardown(ctx())
+  } catch (err: any) {
+    r = { ok: false, retryable: true, code: 'EXCEPTION', message: String(err?.message ?? err) }
+  }
+  const what = `[PASES] ${conn.provider}, conexión ${conn.id}: confirmación de reservas`
+  if (r.ok) logger.info(`${what} apagada`)
+  else logger.warn(`${what} SIN apagar: ${sanitizeProviderError(`${r.code}: ${r.message}`)}`)
+  return r
+}
+
 export async function getPassIntegrationsOverview(venueId: string): Promise<PassIntegrationsOverview> {
   const rows = await prisma.aggregatorConnection.findMany({
     where: { venueId },
@@ -239,8 +271,9 @@ async function reservePlace(venueId: string, placeId: string, key: string, token
  * Conecta este negocio con su sucursal de TotalPass pegando la `place_api_key`. Orden (nadie le quita los webhooks a otro
  * negocio y un reintento no deja secretos distintos a cada lado): identificar la sucursal sin tocar nada allá → rechazar
  * si este negocio está ligado a OTRA sucursal → reservar la sucursal (índice único) reutilizando el token del webhook →
- * suscribir webhooks → ACTIVE con los planes, y volver a publicar lo que ya estaba ligado. Una conexión ya ACTIVE de esa
- * misma sucursal se refresca sin apagarla: la llave nueva sólo se guarda si `setup` sale bien.
+ * suscribir webhooks y, ya suscritos, prender la confirmación de reservas → ACTIVE con los planes, y volver a publicar lo que
+ * ya estaba ligado. Una conexión ya ACTIVE de esa misma sucursal se refresca sin apagarla: la llave nueva sólo se guarda si
+ * `setup` sale bien.
  */
 export async function connectTotalPass(venueId: string, placeApiKey: string, staffId: string | null): Promise<PassConnectionView> {
   const key = placeApiKey.trim()
@@ -286,14 +319,12 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
     booking: `${baseUrl}/api/v1/webhooks/aggregators/totalpass/${conn.webhookToken}/booking`,
     checkin: `${baseUrl}/api/v1/webhooks/aggregators/totalpass/${conn.webhookToken}/checkin`,
   }
-  const r = await adapter.setup(
-    { id: conn.id, venueId, provider: 'TOTALPASS', externalPlaceId: placeId, credential: key, config: {} },
-    urls,
-  )
+  const ctx: ConnectionCtx = { id: conn.id, venueId, provider: 'TOTALPASS', externalPlaceId: placeId, credential: key, config: {} }
+  const r = await adapter.setup(ctx, urls)
   // Al refrescar no se anota el fallo en la conexión: sigue sana con la credencial anterior.
   if (!r.ok) return failConnect(venueId, refresh ? null : conn.id, r, [conn.webhookToken, key])
 
-  await prisma.$transaction(async tx => {
+  const activated = await prisma.$transaction(async tx => {
     const data = {
       externalPlaceName: r.externalPlaceName ?? who.externalPlaceName ?? null,
       config: { hasSlotConfirmation: true, plans: normalizePlans((r.data as { plans?: unknown } | undefined)?.plans) },
@@ -301,15 +332,13 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
     }
     // Con candado de estado: un desconectar mientras corría `setup` la dejó REVOKED sin llave ni sucursal, y revivirla
     // como ACTIVE (o ponerle la llave nueva) mentiría («Conectado») y dejaría la bandeja fallando con un 401 que no pasó.
-    const activated = refresh
+    const { count } = refresh
       ? await tx.aggregatorConnection.updateMany({
           where: { id: conn.id, status: 'ACTIVE', externalPlaceId: placeId },
           data: { ...data, credentialCiphertext: encryptCredential(key) },
         })
       : await tx.aggregatorConnection.updateMany({ where: { id: conn.id, status: 'PENDING' }, data: { ...data, status: 'ACTIVE' } })
-    if (activated.count === 0) {
-      throw new ConflictError('La conexión cambió mientras se conectaba. Recarga y vuelve a intentar.', 'PASS_CONNECT_INTERRUPTED')
-    }
+    if (count === 0) return false
     // Reconectar: lo que ya estaba ligado se vuelve a publicar con la credencial nueva.
     const links = await tx.aggregatorProductLink.findMany({
       where: { connectionId: conn.id, active: true },
@@ -323,7 +352,14 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
       links.map(l => l.productId),
       new Date(),
     )
+    return true
   })
+  if (!activated) {
+    // Un Desconectar ganó mientras corría `setup`, que prende la confirmación al final: ya no queda llave guardada con qué
+    // apagarla, sólo la que se acaba de pegar. Si en cambio la activó otra ventana, sigue viva y no se le toca.
+    if (await disconnectedMeanwhile(conn.id)) await teardownProvider({ id: conn.id, provider: 'TOTALPASS' }, () => ctx)
+    throw new ConflictError('La conexión cambió mientras se conectaba. Recarga y vuelve a intentar.', 'PASS_CONNECT_INTERRUPTED')
+  }
   trail(venueId, staffId, 'PASS_INTEGRATION_CONNECTED', { provider: 'TOTALPASS', externalPlaceName: r.externalPlaceName ?? null })
   return viewOf('TOTALPASS', await loadConnection(venueId, 'TOTALPASS'))
 }
@@ -549,6 +585,10 @@ async function countAbandonedUnpublish(tx: Prisma.TransactionClient, connectionI
  * las desliga sola, encola su baja allá (la llave todavía sirve) y pide volver a presionar en unos minutos (R65). Una que
  * no está ACTIVE (REVOKED por un 401, PENDING tras reconectar mal, PAUSED) se desconecta siempre: desliga todo y deja dicho
  * lo que quedó publicado allá. En los dos casos borra la credencial y libera la sucursal.
+ *
+ * Antes de borrar la llave apaga la confirmación de reservas en el proveedor: prendida y sin nadie que conteste, niega TODAS
+ * las reservas de la sucursal, también de clases que no publicó Avoqado (hz:a9278bba:D14). Una ACTIVE que no lo logra NO se
+ * desconecta, porque esa llave es lo único con que se puede apagar; una que no está ACTIVE lo intenta y sigue.
  */
 export async function disconnectPassProvider(
   venueId: string,
@@ -558,20 +598,35 @@ export async function disconnectPassProvider(
 ): Promise<void> {
   const row = await prisma.aggregatorConnection.findUnique({
     where: { venueId_provider: { venueId, provider } },
-    select: { id: true, status: true, credentialCiphertext: true, externalPlaceId: true },
+    select: { id: true, venueId: true, provider: true, status: true, credentialCiphertext: true, externalPlaceId: true, config: true },
   })
-  // Nada que limpiar: nunca conectado, o ya desconectado. (Una conexión REVOKED por un 401 todavía guarda la sucursal y la
-  // credencial: ésa SÍ se limpia.)
-  if (!row || (row.status === 'REVOKED' && !row.credentialCiphertext && !row.externalPlaceId)) return
+  // Nada que limpiar: nunca conectado, o ya desconectado. (Una conexión REVOKED por un 401 SÍ se limpia.)
+  if (!row || isDisconnected(row)) return
   const livePublished = { connectionId: row.id, live: true, publishedStartsAt: { gt: now } }
   const liveBookings = {
     connectionId: row.id,
     decision: 'ACCEPTED' as const,
     reservation: { status: { in: [...LIVE_RESERVATION] }, endsAt: { gt: now } },
   }
-  const revoke = { status: 'REVOKED' as const, credentialCiphertext: null, externalPlaceId: null, lastError: null }
+  // La llamada al proveedor tarda segundos: sólo se revoca la conexión que se leyó, en el mismo estado y con la MISMA llave (la
+  // que se usó allá). `false` = otra petición la cambió mientras tanto.
+  const revokeTx = async (tx: Prisma.TransactionClient): Promise<boolean> => {
+    const { count } = await tx.aggregatorConnection.updateMany({
+      where: { id: row.id, status: row.status, credentialCiphertext: row.credentialCiphertext },
+      data: { status: 'REVOKED', credentialCiphertext: null, externalPlaceId: null, lastError: null },
+    })
+    return count > 0
+  }
+  /** Dos «Desconectar» a la vez: el segundo termina bien, sin otro rastro. Cualquier otro cambio (p. ej. una llave nueva), 409. */
+  const lostRace = async (): Promise<void> => {
+    if (await disconnectedMeanwhile(row.id)) return
+    throw new ConflictError('La conexión cambió mientras se desconectaba. Recarga y vuelve a intentar.', 'PASS_DISCONNECT_BLOCKED')
+  }
+  /** `null` = no hay llave guardada: no hay con qué llamar. */
+  const teardown = async () => (row.credentialCiphertext ? teardownProvider(row, () => ctxOf(row)) : null)
 
   if (row.status !== 'ACTIVE') {
+    const off = await teardown()
     // R41: sin una llave que funcione no se puede dar de baja nada allá, así que bloquear sólo dejaría al estudio atado a la
     // sucursal. Se desliga todo aquí; lo que quedó publicado allá lo quita el estudio desde el portal del proveedor. Las
     // ocurrencias quedan sin vida: al reconectar este registro (aun a otra sucursal) el worker no las toma por suyas.
@@ -583,12 +638,20 @@ export async function disconnectPassProvider(
       `[PASES] desconexión de ${provider} sin llave válida (venue ${venueId}, conexión ${row.status}): ` +
         `${leftPublished} clases quedan publicadas allá y ${futureBookings} reservas de socios próximas; se quitan desde el portal del proveedor`,
     )
-    await prisma.$transaction(async tx => {
+    const revoked = await prisma.$transaction(async tx => {
+      if (!(await revokeTx(tx))) return false
       await tx.aggregatorProductLink.updateMany({ where: { connectionId: row.id, active: true }, data: { active: false } })
       await tx.aggregatorSessionLink.updateMany({ where: { connectionId: row.id, live: true }, data: { live: false } })
-      await tx.aggregatorConnection.update({ where: { id: row.id }, data: revoke })
+      return true
     })
-    trail(venueId, staffId, 'PASS_INTEGRATION_DISCONNECTED', { provider, forced: true, leftPublished, futureBookings })
+    if (!revoked) return lostRace()
+    trail(venueId, staffId, 'PASS_INTEGRATION_DISCONNECTED', {
+      provider,
+      forced: true,
+      leftPublished,
+      futureBookings,
+      teardown: !off ? 'NO_KEY' : off.ok ? 'OK' : off.code,
+    })
     return
   }
 
@@ -597,7 +660,10 @@ export async function disconnectPassProvider(
   // SERIALIZABLE, como desligar a mano (`setPassProductLinks`): una reserva que entra a la vez se reintenta y ya ve la liga
   // apagada, y una liga que se prende a la vez no se queda viva con la conexión ya revocada. Lo que se encola aquí sólo
   // cuenta si la transacción termina: por eso los «todavía no» de los pasos 2 y 3 se lanzan ya fuera.
-  const outcome = await withSerializableRetry(async (tx): Promise<{ unlinked: number } | { live: number; abandoned: number } | null> => {
+  // Corre dos veces, cada una en su transacción: la primera sólo revisa (la llamada al proveedor va fuera de cualquier
+  // transacción) y la segunda vuelve a revisar TODO antes de revocar, por lo que haya entrado durante la llamada.
+  type Outcome = { unlinked: number } | { live: number; abandoned: number } | { changed: true } | null
+  const review = async (tx: Prisma.TransactionClient, thenRevoke: boolean): Promise<Outcome> => {
     // 1) Esas clases sí van a ocurrir: no se toca nada.
     const [futureBookings, pendingVisits] = await Promise.all([
       tx.aggregatorBooking.count({ where: liveBookings }),
@@ -639,9 +705,21 @@ export async function disconnectPassProvider(
       return { live, abandoned }
     }
     // 4) Nada pendiente.
-    await tx.aggregatorConnection.update({ where: { id: row.id }, data: revoke })
-    return null
-  })
+    return !thenRevoke || (await revokeTx(tx)) ? null : { changed: true }
+  }
+  let outcome = await withSerializableRetry(tx => review(tx, false))
+  if (!outcome) {
+    const off = await teardown()
+    if (off && !off.ok) {
+      if (await disconnectedMeanwhile(row.id)) return
+      throw new ConflictError(
+        `No le pudimos avisar a ${label(provider)}, así que la conexión sigue activa. Vuelve a presionar Desconectar en unos minutos; si sigue, avísanos a soporte.`,
+        'PASS_DISCONNECT_BLOCKED',
+      )
+    }
+    outcome = await withSerializableRetry(tx => review(tx, true))
+  }
+  if (outcome && 'changed' in outcome) return lostRace()
   if (outcome && 'unlinked' in outcome) {
     const { unlinked } = outcome
     trail(venueId, staffId, 'PASS_INTEGRATION_PRODUCTS_UPDATED', { provider, linked: 0, removed: unlinked, reason: 'disconnect' })

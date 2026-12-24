@@ -19,6 +19,7 @@ describe('registro de adaptadores de pases', () => {
       'validateVisit',
       'identify',
       'setup',
+      'teardown',
     ]) {
       expect(typeof (a as any)[fn]).toBe('function')
     }
