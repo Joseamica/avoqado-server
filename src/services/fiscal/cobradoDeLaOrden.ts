@@ -8,9 +8,9 @@
 import { Prisma } from '@prisma/client'
 import { SELECT_RENGLON, TOPES_POR_ORDEN, sqlDeLosDescuentos } from './librosDeOrdenes'
 import { cobradoPorRenglon } from './mezclaDeOrden'
-import { repartirProporcional } from './ivaMath'
-import { aCentavos } from '../shared/repartoDescuento'
 import { TOPE_POR_SUCURSAL } from '../shared/cargoPorRenglones'
+import { baseDeLosCargosPartidos } from '../shared/serviceCharges'
+import { partirCargo } from '../mobile/separarCuenta/partirAplicacion'
 
 type Db = Pick<Prisma.TransactionClient, 'order' | 'orderItem' | '$queryRaw'>
 
@@ -18,6 +18,7 @@ type Db = Pick<Prisma.TransactionClient, 'order' | 'orderItem' | '$queryRaw'>
 export const NO_SE_PUEDE_POR_ARTICULOS = {
   DESCUENTOS: 'Esta venta tiene descuentos que no se pueden repartir por producto; haz la devolución por importe.',
   TOPE: 'Esta venta tiene demasiados productos, descuentos o devoluciones para devolverla por producto; haz la devolución por importe.',
+  SERVICIO: 'El cobro por servicio de esta venta no se puede repartir por producto; haz la devolución por importe.',
   SIN_ORDEN: 'No se encontró la venta de este cobro; haz la devolución por importe.',
   SIN_ARTICULO: 'No se pudo leer lo que cobró este producto; haz la devolución por importe.',
 } as const
@@ -122,31 +123,44 @@ export type DevolvibleDeLaOrden = CobradoDeLaOrden & { servicioCents: Map<string
 
 /**
  * hz:28d26371:D3 (como Square): quien devuelve un producto recupera también lo que ese producto pagó de servicio. Cada cobro en PORCENTAJE
- * reparte SU importe guardado entre los renglones, en proporción a lo que cobró cada uno: las partes suman exactamente el importe, así que
- * devolver todo nunca pasa de lo cobrado. Un monto FIJO no es de ningún producto: se devuelve por importe. La usan el escritor de
- * devoluciones y los dos detalles que alimentan sus pantallas; quien mide lo que cobró un producto (comisión, «Cambio», separar) usa
- * `leerCobradoDeLaOrden`.
+ * da a cada renglón lo mismo que al separar la cuenta (`partirCargo`): lo guardado si ya se separó o se fusionó, y si no, en proporción.
+ * Las partes suman exactamente el importe, así que devolver todo nunca pasa de lo cobrado. Un monto FIJO no es de ningún producto: se
+ * devuelve por importe. La usan el escritor de devoluciones y los dos detalles que alimentan sus pantallas; quien mide lo que cobró un
+ * producto (comisión, «Cambio», separar) usa `leerCobradoDeLaOrden`.
+ *
+ * `ventaDelCobroCents`: lo que cobró ESE cobro, sin propina. En una cuenta dividida el producto puede caber en él y su servicio no: regresa
+ * el servicio que cabe, en vez de no poder devolver el producto. Es la venta original, no lo que queda, para que la pantalla y el escritor
+ * digan siempre lo mismo. Sólo con renglones de una pieza: a los demás les bajaría el importe de cada pieza.
  */
 export async function leerDevolvibleDeLaOrden(
-  db: Db & Pick<Prisma.TransactionClient, 'orderServiceCharge'>,
+  db: Db & Pick<Prisma.TransactionClient, 'orderServiceCharge' | 'orderDiscount'>,
   orderId: string,
+  ventaDelCobroCents: number,
 ): Promise<DevolvibleDeLaOrden> {
   const cobrado = await leerCobradoDeLaOrden(db, orderId)
-  const ids = [...cobrado.cobradoCents.keys()]
-  const pesos = [...cobrado.cobradoCents.values()]
   const servicioCents = new Map<string, number>()
-  if (pesos.some(p => p > 0)) {
-    // A lo más uno por cobro del catálogo de la sucursal (`orderId_serviceChargeId`).
-    const cargos = await db.orderServiceCharge.findMany({
-      take: TOPE_POR_SUCURSAL,
-      where: { orderId, type: 'PERCENTAGE' },
-      orderBy: { id: 'asc' },
-      select: { amount: true },
-    })
-    for (const { amount } of cargos)
-      repartirProporcional(Math.max(0, aCentavos(amount)), pesos).forEach((c, i) => {
-        if (c > 0) servicioCents.set(ids[i], (servicioCents.get(ids[i]) ?? 0) + c)
-      })
+  if (![...cobrado.cobradoCents.values()].some(c => c > 0)) return { ...cobrado, servicioCents }
+  // A lo más uno por cobro del catálogo de la sucursal (`orderId_serviceChargeId`).
+  const cargos = await db.orderServiceCharge.findMany({
+    take: TOPE_POR_SUCURSAL,
+    where: { orderId, type: 'PERCENTAGE' },
+    orderBy: { id: 'asc' },
+    select: { type: true, value: true, amount: true, renglones: true },
+  })
+  if (cargos.length === 0) return { ...cobrado, servicioCents }
+  const base = await baseDeLosCargosPartidos(db, orderId)
+  try {
+    for (const cargo of cargos) {
+      const suyos = partirCargo(cargo, base, new Set(), new Set(Object.keys(base))).queda.renglones
+      for (const id of Object.keys(base)) if (suyos[id]?.cents > 0) servicioCents.set(id, (servicioCents.get(id) ?? 0) + suyos[id].cents)
+    }
+  } catch {
+    // Lo guardado no se lee o no suma lo cobrado: no se adivina (A-R3).
+    return { ...cobrado, atribuible: false, motivo: NO_SE_PUEDE_POR_ARTICULOS.SERVICIO, cobradoCents: new Map(), servicioCents: new Map() }
+  }
+  for (const { id, quantity } of cobrado.renglones) {
+    const cabe = ventaDelCobroCents - (cobrado.cobradoCents.get(id) ?? 0)
+    if (quantity === 1 && cabe >= 0 && cabe < (servicioCents.get(id) ?? 0)) servicioCents.set(id, cabe)
   }
   return { ...cobrado, servicioCents }
 }

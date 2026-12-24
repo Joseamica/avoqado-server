@@ -231,12 +231,22 @@ describe('C2 A-1 · el cargador único de lo cobrado de una orden', () => {
 describe('hz:28d26371:D3 · lo que se devuelve de cada renglón: lo que cobró más su parte del servicio en %', () => {
   const conCargos = (o: Parameters<typeof db>[0], importes: number[]) => ({
     ...db(o),
-    orderServiceCharge: { findMany: jest.fn().mockResolvedValue(importes.map(amount => ({ amount: new Decimal(amount) }))) },
+    // La base del servicio se lee sin las cortesías, como en Postgres.
+    orderItem: {
+      findMany: jest.fn(async ({ where }: any) => (o.renglones ?? []).filter((r: any) => where.isCortesia === undefined || !r.isCortesia)),
+    },
+    orderDiscount: { findMany: jest.fn().mockResolvedValue(o.descuentos ?? []) },
+    orderServiceCharge: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue(importes.map(amount => ({ type: 'PERCENTAGE', value: 10, amount: new Decimal(amount), renglones: null }))),
+    },
   })
+  const SIN_TOPE = 1_000_000
 
   it('🔴 $300 de una cuenta de $1,000 con servicio de 10 % ($100) ⇒ se devuelven $330, y $30 son de servicio', async () => {
     const base = conCargos({ renglones: [R('a', { unitPrice: 300, total: 300 }), R('b', { unitPrice: 700, total: 700 })] }, [100])
-    const c = await leerDevolvibleDeLaOrden(base as any, 'o1')
+    const c = await leerDevolvibleDeLaOrden(base as any, 'o1', SIN_TOPE)
     expect(devolvibleDe(c, 'a')).toEqual({ chargedTotal: 330, chargedServiceCharge: 30 })
     expect(devolvibleDe(c, 'b')).toEqual({ chargedTotal: 770, chargedServiceCharge: 70 })
     // Sólo los de porcentaje: el fijo no es de ningún producto.
@@ -254,23 +264,27 @@ describe('hz:28d26371:D3 · lo que se devuelve de cada renglón: lo que cobró m
       },
       [29, 0.01],
     )
-    const c = await leerDevolvibleDeLaOrden(base as any, 'o1')
+    const c = await leerDevolvibleDeLaOrden(base as any, 'o1', SIN_TOPE)
     expect([...c.servicioCents.values()].reduce((s, x) => s + x, 0)).toBe(2901)
     expect(devolvibleDe(c, 'a')).toEqual({ chargedTotal: 99, chargedServiceCharge: 9 }) // $90 cobrados + 10 %
     expect(devolvibleDe(c, 'regalo')).toEqual({ chargedTotal: 0 })
   })
 
   it('control — sin cobros por servicio, lo mismo que `chargedTotalDe`; sin poder repartir, se omite y no se leen los cargos', async () => {
-    const sin = await leerDevolvibleDeLaOrden(conCargos({ renglones: [R('a')] }, []) as any, 'o1')
+    const sin = await leerDevolvibleDeLaOrden(conCargos({ renglones: [R('a')] }, []) as any, 'o1', SIN_TOPE)
     expect(devolvibleDe(sin, 'a')).toEqual({ chargedTotal: 100 })
     const base = conCargos({ orden: null, renglones: [R('a')] }, [10])
-    expect(devolvibleDe(await leerDevolvibleDeLaOrden(base as any, 'o1'), 'a')).toEqual({})
+    expect(devolvibleDe(await leerDevolvibleDeLaOrden(base as any, 'o1', SIN_TOPE), 'a')).toEqual({})
     expect(base.orderServiceCharge.findMany).not.toHaveBeenCalled()
     expect(devolvibleDe(null, 'a')).toEqual({})
   })
 
   it('control — un cobro en % sobre productos que no cobraron nada no se le carga a ninguno', async () => {
-    const c = await leerDevolvibleDeLaOrden(conCargos({ renglones: [R('regalo', { isCortesia: true, total: 0 })] }, [10]) as any, 'o1')
+    const c = await leerDevolvibleDeLaOrden(
+      conCargos({ renglones: [R('regalo', { isCortesia: true, total: 0 })] }, [10]) as any,
+      'o1',
+      SIN_TOPE,
+    )
     expect(devolvibleDe(c, 'regalo')).toEqual({ chargedTotal: 0 })
   })
 })

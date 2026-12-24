@@ -309,7 +309,7 @@ export async function getTransactionDetail(venueId: string, paymentId: string) {
 
   const refunds = payment.status !== 'PENDING' && payment.status !== 'REFUNDED' ? await listRefundsForPayment(venueId, payment.id) : []
   // C2 A-R4: lo que cobró cada artículo, con el MISMO cargador que usa el escritor de devoluciones (la pantalla y el servidor no difieren).
-  const cobrado = payment.orderId ? await leerDevolvibleDeLaOrden(prisma, payment.orderId) : null
+  const cobrado = payment.orderId ? await leerDevolvibleDeLaOrden(prisma, payment.orderId, toCents(payment.amount)) : null
   // IVA por producto, plan 7a: el MISMO comprobante que vio el cliente (r2 R2-9). Sólo aquí, con el cobro ya comprobado dentro del
   // negocio de la ruta (sin IDOR): del recibo digital si existe; si no, de la orden y el pago.
   const { totales: totalesDelTicket, ordenDelRecibo, snapshotDelRecibo } = await comprobanteDelPago(prisma, paymentId)

@@ -1595,7 +1595,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
           if (orderItems.some(o => o.creditPackId)) throw errorDePaquete('PACK_MONEY_RESERVED')
 
           // C2 A-R1/A-R2: lo que cobró cada renglón (el mismo cargador que usan las pantallas), leído bajo el candado del cobro.
-          const cobrado = await leerDevolvibleDeLaOrden(tx, original.orderId)
+          const cobrado = await leerDevolvibleDeLaOrden(tx, original.orderId, toCents(original.amount))
           // Una promoción se reembolsa completa o nada: se evalúa contra TODAS las
           // líneas de la orden, no sólo las seleccionadas.
           assertRefundableLines(cobrado.renglones, orderItemIds)
