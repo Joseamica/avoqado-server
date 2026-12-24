@@ -898,10 +898,11 @@ export async function dashboardLoginController(req: Request, res: Response, next
     const rememberMe = loginData.rememberMe === true
 
     // Llamar al servicio
-    const { accessToken, refreshToken, staff } = await authService.loginStaff(loginData, {
+    const result = await authService.loginStaff(loginData, {
       ipAddress: req.ip,
       userAgent: req.get('user-agent'),
     })
+    const { accessToken, refreshToken, staff } = result
     logger.info('[AUTH] 🔐 Login service success', { staffId: staff.id, email: staff.email })
 
     // Cookie maxAge must match JWT expiration to prevent premature logout
@@ -939,6 +940,8 @@ export async function dashboardLoginController(req: Request, res: Response, next
       user: staff, // Ya viene sanitizado del servicio
       accessToken, // For mobile apps (stored in Keychain/SecureStorage)
       refreshToken, // For mobile apps
+      // Igual que la entrada con Google: sin esto la pantalla nunca lleva a la invitación pendiente (hz:99e19f75:D15).
+      ...('pendingInvitations' in result ? { pendingInvitations: result.pendingInvitations } : {}),
     })
   } catch (error) {
     logger.error('[AUTH] 🔐 Login failed', { email: req.body?.email, error })
