@@ -200,7 +200,7 @@ export async function getClassSession(venueId: string, sessionId: string) {
           aggregatorBooking: { select: { id: true, provider: true } }, // falta de pase: se etiqueta y no lleva «Sí llegó»
           ...PARA_SABER_CON_QUE_ENTRO,
         },
-        orderBy: [status === 'NO_SHOW' ? { noShowAt: 'asc' } : { checkedInAt: 'asc' }, { id: 'asc' }],
+        orderBy: [status === 'NO_SHOW' ? { noShowAt: 'asc' } : { createdAt: 'asc' }, { id: 'asc' }],
         take: TOPE_APARTE,
       }),
       prisma.reservation.count({ where }),
