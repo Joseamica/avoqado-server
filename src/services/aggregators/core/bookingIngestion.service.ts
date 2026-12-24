@@ -1,5 +1,5 @@
 import { Prisma, ReservationStatus } from '@prisma/client'
-import { formatInTimeZone } from 'date-fns-tz'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 import prisma from '@/utils/prismaClient'
 import logger from '@/config/logger'
 import { NotFoundError } from '@/errors/AppError'
@@ -17,14 +17,20 @@ type BookingEv = Extract<CanonicalEvent, { kind: 'BOOKING_REQUESTED' }>
 type Conn = { id: string; venueId: string; provider: Provider }
 export type BookingIngestionResult = { decision: 'ACCEPTED' | 'DENIED' | 'DUPLICATE'; reservationId?: string; reason?: DenyReason }
 
-/** Lo que sale de la transacción: el resultado más el id de la fila para el rastro (que se escribe ya fuera). */
+/**
+ * Lo que sale de la transacción: el resultado más el id de la fila para el rastro (que se escribe ya fuera). Aceptada con
+ * `reservationId: null` = la clase no la publicó Avoqado.
+ */
 type Outcome =
-  | { decision: 'ACCEPTED'; reservationId: string }
+  | { decision: 'ACCEPTED'; reservationId: string | null; bookingId: string }
   | { decision: 'DENIED'; reason: DenyReason; bookingId: string }
   | { decision: 'DUPLICATE'; reservationId?: string }
 
 /** Tope de reglas de lugares que se leen por clase: son pocas por negocio (default + semanales + de sesión). */
 const MAX_CAPACITY_RULES = 200
+/** Clases de un estudio que empiezan en el mismo minuto: son sus salones. */
+const SAME_START_TAKE = 100
+const DEFAULT_TZ = 'America/Mexico_City'
 
 /**
  * Reserva nueva de un socio de pase (spec §6-§7): bajo el candado de la sesión decide si cabe y, si cabe, crea la
@@ -34,6 +40,10 @@ const MAX_CAPACITY_RULES = 200
  * Nunca vende el último lugar dos veces: la suma de ocupados se hace bajo el FOR UPDATE de la sesión y en SERIALIZABLE,
  * igual que el widget. Un mismo `externalBookingId` sólo se decide una vez (se revisa otra vez bajo el candado, por si
  * otra copia del mismo evento ganó mientras ésta esperaba).
+ *
+ * Una ocurrencia que no tenemos ligada se decide por título y hora (`matchUnknownOccurrence`). Si no es nuestra, se acepta sin
+ * clase: al conectar, TODAS las reservas de la sucursal esperan nuestro «sí», también las de clases que Avoqado no publicó, y
+ * negarlas le apagaba al estudio sus demás clases (hz:a9278bba:D13). Su cupo lo cuida el proveedor, como antes de conectar.
  *
  * Errores de base (incluido un P2002 que `resolvePassCustomer` deje escapar) se propagan: el procesador los reintenta.
  */
@@ -46,22 +56,65 @@ export async function ingestBookingRequested(conn: Conn, ev: BookingEv, now: Dat
     select: { classSessionId: true },
   })
 
+  const match = link ?? (await matchUnknownOccurrence(conn, ev))
   let outcome: Outcome
-  if (!link) {
-    logger.warn(`[PASES] reserva ${ev.externalBookingId} para una ocurrencia desconocida ${ev.externalOccurrenceId}`)
-    outcome = await withSerializableRetry(async tx => {
+  if (match === null || match === 'CANCELLED') {
+    outcome = await withSerializableRetry(async (tx): Promise<Outcome> => {
       const again = await findExistingBooking(tx, conn, ev)
-      if (again) return { decision: 'DUPLICATE' as const, reservationId: again.reservationId ?? undefined }
-      return denyTx(tx, conn, ev, null, 'OTHER')
+      if (again) return { decision: 'DUPLICATE', reservationId: again.reservationId ?? undefined }
+      if (match === 'CANCELLED') return denyTx(tx, conn, ev, null, 'CLASS_CANCELLED')
+      const bookingId = await recordWithoutReservationTx(tx, conn, ev, { classSessionId: null, decision: 'ACCEPTED' })
+      return { decision: 'ACCEPTED', reservationId: null, bookingId }
     })
   } else {
-    outcome = await withSerializableRetry(tx => decideTx(tx, conn, ev, link.classSessionId, now), {
+    outcome = await withSerializableRetry(tx => decideTx(tx, conn, ev, match.classSessionId, now), {
       reintentarInterbloqueo: true,
       etiqueta: 'ingestBookingRequested',
     })
   }
 
   return finish(conn, ev, outcome)
+}
+
+const normalizedTitle = (s: string): string => s.trim().toLowerCase()
+
+/**
+ * ¿Qué tiene Avoqado a la hora de una ocurrencia que no conocemos?
+ * - Una clase programada con ese título, cuyo producto está ligado y activo en esta conexión ⇒ es ésa (el estudio la tenía repetida
+ *   en el portal, o se perdió la respuesta al publicarla): se decide con su candado y su cupo.
+ * - La de ese título está cancelada, o a esa hora sólo hay canceladas de cualquier producto ⇒ `CANCELLED`: esa clase no se da (vacaciones).
+ *   Lo segundo va por hora porque el título del proveedor («HATHA») no siempre es el de Avoqado («HATHA YOGA»).
+ * - Otra cosa, o una hora que no se puede leer ⇒ `null`: no es nuestra.
+ *
+ * ponytail: dos clases ligadas con el mismo título en el mismo minuto (dos salones) ⇒ la de menor id, aunque la otra tenga lugar.
+ */
+async function matchUnknownOccurrence(conn: Conn, ev: BookingEv): Promise<{ classSessionId: string } | 'CANCELLED' | null> {
+  if (!ev.classLocalStart) return null
+  const venue = await prisma.venue.findUniqueOrThrow({ where: { id: conn.venueId }, select: { timezone: true } })
+  const start = fromZonedTime(ev.classLocalStart, venue.timezone || DEFAULT_TZ)
+  if (Number.isNaN(start.getTime())) return null
+  const sessions = await prisma.classSession.findMany({
+    // Un minuto: al proveedor se le publica la hora sin segundos.
+    where: { venueId: conn.venueId, startsAt: { gte: start, lt: new Date(start.getTime() + 60e3) } },
+    select: {
+      id: true,
+      status: true,
+      product: {
+        select: {
+          name: true,
+          aggregatorProductLinks: { where: { connectionId: conn.id, active: true }, select: { id: true }, take: 1 },
+        },
+      },
+    },
+    orderBy: { id: 'asc' },
+    take: SAME_START_TAKE,
+  })
+  const title = normalizedTitle(ev.classTitle ?? '')
+  const sameTitle = sessions.filter(s => normalizedTitle(s.product.name) === title)
+  const ours = sameTitle.find(s => s.status === 'SCHEDULED' && s.product.aggregatorProductLinks.length > 0)
+  if (ours) return { classSessionId: ours.id }
+  const atThatTime = sameTitle.length > 0 ? sameTitle : sessions
+  return atThatTime.some(s => s.status === 'CANCELLED') && !atThatTime.some(s => s.status === 'SCHEDULED') ? 'CANCELLED' : null
 }
 
 async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSessionId: string, now: Date): Promise<Outcome> {
@@ -96,7 +149,7 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSess
     take: MAX_CAPACITY_RULES,
   })
   const venue = await tx.venue.findUniqueOrThrow({ where: { id: conn.venueId }, select: { timezone: true } })
-  const tz = venue.timezone || 'America/Mexico_City'
+  const tz = venue.timezone || DEFAULT_TZ
   const [hh, mm] = formatInTimeZone(session.startsAt, tz, 'HH:mm').split(':').map(Number)
   const cap = resolvePassCap(rules, {
     id: session.id,
@@ -153,6 +206,7 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSess
       reservationId: reservation.id,
       classSessionId: session.id,
       externalBookingId: ev.externalBookingId,
+      externalOccurrenceId: ev.externalOccurrenceId,
       externalUserId: ev.externalUserId,
       externalPlanCode: ev.externalPlanCode,
       decision: 'ACCEPTED',
@@ -166,7 +220,7 @@ async function decideTx(tx: TxConReintento, conn: Conn, ev: BookingEv, classSess
     aggregatorBookingId: booking.id,
   })
   await enqueuePassOutbox(tx, { venueId: conn.venueId, connectionId: conn.id, operation: 'SYNC_SESSION', classSessionId: session.id })
-  return { decision: 'ACCEPTED', reservationId: reservation.id }
+  return { decision: 'ACCEPTED', reservationId: reservation.id, bookingId: booking.id }
 }
 
 async function denyTx(
@@ -176,18 +230,28 @@ async function denyTx(
   classSessionId: string | null,
   reason: DenyReason,
 ): Promise<Outcome> {
+  const bookingId = await recordWithoutReservationTx(tx, conn, ev, { classSessionId, decision: 'DENIED', denyReason: reason })
+  return { decision: 'DENIED', reason, bookingId }
+}
+
+/** Guarda una decisión sin Reservation (rechazo, o aceptada de una clase que no es nuestra) y encola la respuesta al proveedor. */
+async function recordWithoutReservationTx(
+  tx: Prisma.TransactionClient,
+  conn: Conn,
+  ev: BookingEv,
+  data: { classSessionId: string | null; decision: 'ACCEPTED' | 'DENIED'; denyReason?: DenyReason },
+): Promise<string> {
   const booking = await tx.aggregatorBooking.create({
     data: {
       connectionId: conn.id,
       venueId: conn.venueId,
       provider: conn.provider,
       reservationId: null,
-      classSessionId,
       externalBookingId: ev.externalBookingId,
+      externalOccurrenceId: ev.externalOccurrenceId,
       externalUserId: ev.externalUserId,
       externalPlanCode: ev.externalPlanCode,
-      decision: 'DENIED',
-      denyReason: reason,
+      ...data,
     },
     select: { id: true },
   })
@@ -197,7 +261,7 @@ async function denyTx(
     operation: 'RESPOND_BOOKING',
     aggregatorBookingId: booking.id,
   })
-  return { decision: 'DENIED', reason, bookingId: booking.id }
+  return booking.id
 }
 
 function findExistingBooking(db: Prisma.TransactionClient, conn: Conn, ev: BookingEv) {
@@ -214,9 +278,15 @@ function finish(conn: Conn, ev: BookingEv, outcome: Outcome): BookingIngestionRe
     return outcome
   }
   if (outcome.decision === 'ACCEPTED') {
-    logger.info(`[PASES] reserva aceptada ${ev.externalBookingId} → ${outcome.reservationId}`)
-    passTrail(conn, 'PASS_BOOKING_ACCEPTED', 'Reservation', outcome.reservationId, { externalBookingId: ev.externalBookingId })
-    return { decision: 'ACCEPTED', reservationId: outcome.reservationId }
+    const { reservationId, bookingId } = outcome
+    if (!reservationId) {
+      logger.info(`[PASES] reserva ${ev.externalBookingId} aceptada sin clase: Avoqado no publicó la ocurrencia ${ev.externalOccurrenceId}`)
+      passTrail(conn, 'PASS_BOOKING_ACCEPTED', 'AggregatorBooking', bookingId, { externalBookingId: ev.externalBookingId, sinClase: true })
+      return { decision: 'ACCEPTED' }
+    }
+    logger.info(`[PASES] reserva aceptada ${ev.externalBookingId} → ${reservationId}`)
+    passTrail(conn, 'PASS_BOOKING_ACCEPTED', 'Reservation', reservationId, { externalBookingId: ev.externalBookingId })
+    return { decision: 'ACCEPTED', reservationId }
   }
   logger.info(`[PASES] reserva rechazada ${ev.externalBookingId}: ${outcome.reason}`)
   passTrail(conn, 'PASS_BOOKING_DENIED', 'AggregatorBooking', outcome.bookingId, {
@@ -289,6 +359,97 @@ async function cancelPassReservationTx(
   return 'CANCELLED'
 }
 
+type CopyBooking = {
+  id: string
+  connectionId: string
+  venueId: string
+  provider: Provider
+  reservationId: string
+  classSessionId: string
+  externalBookingId: string
+}
+
+/**
+ * Socios de pase que reservaron esta clase en una COPIA (`matchUnknownOccurrence`): una ocurrencia del portal del estudio, no la que
+ * publicó Avoqado. Dar de baja o mover la ligada no los alcanza; a ellos se les cancela uno por uno en el proveedor.
+ */
+async function copyBookings(tx: Prisma.TransactionClient, classSessionId: string): Promise<CopyBooking[]> {
+  const bookings = await tx.aggregatorBooking.findMany({
+    where: { classSessionId, decision: 'ACCEPTED', reservationId: { not: null }, externalOccurrenceId: { not: null } },
+    select: {
+      id: true,
+      connectionId: true,
+      venueId: true,
+      provider: true,
+      reservationId: true,
+      classSessionId: true,
+      externalBookingId: true,
+      externalOccurrenceId: true,
+    },
+    orderBy: { reservationId: 'asc' },
+    take: REPLACED_BOOKINGS_TAKE,
+  })
+  if (bookings.length === 0) return []
+  const links = await tx.aggregatorSessionLink.findMany({
+    where: { classSessionId },
+    select: { connectionId: true, externalOccurrenceId: true },
+    take: 10, // una por proveedor
+  })
+  return bookings.filter(
+    b => !links.some(l => l.connectionId === b.connectionId && l.externalOccurrenceId === b.externalOccurrenceId),
+  ) as CopyBooking[]
+}
+
+const enqueueCancelAtProvider = (tx: Prisma.TransactionClient, b: CopyBooking) =>
+  enqueuePassOutbox(tx, { venueId: b.venueId, connectionId: b.connectionId, operation: 'CANCEL_BOOKING', aggregatorBookingId: b.id })
+
+/**
+ * El estudio canceló la clase, y con ella estas reservas: se da de baja allá a quien reservó en una copia. A los de la ocurrencia ligada NO se
+ * les toca uno por uno: el proveedor los cancela y les avisa al dar de baja la ocurrencia, y sin reservas dentro ya no tendría a quién avisar.
+ */
+export async function cancelCopiesOfCancelledClass(
+  tx: Prisma.TransactionClient,
+  classSessionId: string,
+  cancelledReservationIds: string[],
+): Promise<void> {
+  if (cancelledReservationIds.length === 0) return
+  const cancelled = new Set(cancelledReservationIds)
+  for (const b of await copyBookings(tx, classSessionId)) {
+    if (!cancelled.has(b.reservationId)) continue // quien ya había llegado se queda como está
+    await tx.aggregatorBooking.update({ where: { id: b.id }, data: { decision: 'CANCELLED' } })
+    await enqueueCancelAtProvider(tx, b)
+  }
+}
+
+/**
+ * El estudio cambió la hora de la clase: la copia sigue en el portal a la hora vieja, así que quien reservó ahí no puede pasar a la nueva. Se
+ * cancela aquí y allá, como a los de la ocurrencia ligada (founder, 3-oct, opción A). Va antes de mover las demás reservas. Devuelve a quiénes
+ * canceló, para su rastro ya fuera de la transacción (`trailRescheduledCopies`).
+ */
+export async function cancelCopiesOfMovedClass(tx: Prisma.TransactionClient, classSessionId: string, now: Date): Promise<CopyBooking[]> {
+  const cancelled: CopyBooking[] = []
+  for (const b of await copyBookings(tx, classSessionId)) {
+    const r = await cancelPassReservationTx(tx, { id: b.connectionId, venueId: b.venueId, provider: b.provider }, b, now, {
+      cancelledBy: 'SYSTEM',
+      reason: `La clase cambió de hora y la reserva era de la hora anterior en ${b.provider}`,
+      note: 'class-rescheduled',
+    })
+    if (r !== 'CANCELLED') continue
+    await enqueueCancelAtProvider(tx, b)
+    cancelled.push(b)
+  }
+  return cancelled
+}
+
+export function trailRescheduledCopies(cancelled: CopyBooking[]): void {
+  for (const b of cancelled) {
+    passTrail({ id: b.connectionId, venueId: b.venueId, provider: b.provider }, 'PASS_BOOKING_CANCELLED', 'Reservation', b.reservationId, {
+      externalBookingId: b.externalBookingId,
+      cause: 'CLASS_RESCHEDULED',
+    })
+  }
+}
+
 /** Tope por reemplazo: una clase no tiene más socios de pase que esto. */
 const REPLACED_BOOKINGS_TAKE = 500
 
@@ -298,18 +459,26 @@ const REPLACED_BOOKINGS_TAKE = 500
  * con el mismo CAS que la cancelación del socio (decisión del founder del 3-oct, opción A: es lo que TotalPass permite y lo
  * que hace buq; con Wellhub, como Mindbody, el adaptador mueve la ocurrencia y esto no se llama).
  *
- * Sólo las aceptadas ANTES del reemplazo (`createdAt < replacedAt`): las de la ocurrencia nueva no se tocan. Quien ya hizo
+ * Sólo las de ESA ocurrencia (las de una copia las cancela `cancelCopiesOfMovedClass`), aceptadas ANTES del reemplazo. Quien ya hizo
  * check-in o faltó se queda como está. Devuelve cuántas canceló; cada una deja rastro con `cause: CLASS_RESCHEDULED`, que
  * es lo que el estudio ve para saber a quién avisar.
  */
 export async function cancelPassBookingsOfReplacedOccurrence(
   conn: Conn,
   classSessionId: string,
+  replacedOccurrenceId: string,
   replacedAt: Date,
   now: Date,
 ): Promise<number> {
   const bookings = await prisma.aggregatorBooking.findMany({
-    where: { connectionId: conn.id, classSessionId, decision: 'ACCEPTED', reservationId: { not: null }, createdAt: { lt: replacedAt } },
+    where: {
+      connectionId: conn.id,
+      classSessionId,
+      decision: 'ACCEPTED',
+      reservationId: { not: null },
+      createdAt: { lt: replacedAt },
+      OR: [{ externalOccurrenceId: replacedOccurrenceId }, { externalOccurrenceId: null }],
+    },
     select: { id: true, reservationId: true, classSessionId: true, externalBookingId: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: REPLACED_BOOKINGS_TAKE,
@@ -344,6 +513,7 @@ export async function cancelPassBookingsOfReplacedOccurrence(
  * PENDING/CONFIRMED, la fila del proveedor queda CANCELLED y se encola la nueva cuenta de lugares de la clase.
  *
  * - `NOT_FOUND`: todavía no conocemos esa reserva (puede venir en camino: el procesador reintenta). No se toca nada.
+ * - Aceptada sin clase (no la publicó Avoqado): no hay Reservation; su fila pasa a CANCELLED con un CAS sobre `decision`.
  * - `ALREADY`: la rechazamos (nunca tendrá Reservation), o la Reservation ya no está en un estado cancelable (check-in,
  *   completada, no-show, ya cancelada), es de otro negocio, u otro proceso la cambió entre leer y escribir. Nunca se le
  *   cancela a quien ya llegó.
@@ -358,6 +528,20 @@ export async function ingestBookingCancelled(conn: Conn, ev: CancelEv, now: Date
   if (!booking) {
     logger.info(`[PASES] cancelación de una reserva que aún no tenemos (${ev.externalBookingId}); se reintentará`)
     return 'NOT_FOUND'
+  }
+  if (!booking.reservationId && booking.decision === 'ACCEPTED') {
+    const cas = await prisma.aggregatorBooking.updateMany({
+      where: { id: booking.id, decision: 'ACCEPTED' },
+      data: { decision: 'CANCELLED' },
+    })
+    if (cas.count === 0) return 'ALREADY'
+    logger.info(`[PASES] reserva ${ev.externalBookingId} (sin clase) cancelada por el socio${ev.late ? ' (tarde)' : ''}`)
+    passTrail(conn, 'PASS_BOOKING_CANCELLED', 'AggregatorBooking', booking.id, {
+      externalBookingId: ev.externalBookingId,
+      late: ev.late,
+      sinClase: true,
+    })
+    return 'CANCELLED'
   }
   if (!booking.reservationId) {
     logger.info(`[PASES] cancelación de una reserva que rechazamos (${ev.externalBookingId}); nada que cancelar`)
