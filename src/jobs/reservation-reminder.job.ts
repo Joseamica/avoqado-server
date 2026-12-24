@@ -37,8 +37,8 @@ export class ReservationReminderJob {
   // No repite: `ReservationReminderSent` recuerda lo que ya salió.
   private readonly DUE_WINDOW_BEFORE_MIN = 12
   private readonly DUE_WINDOW_AFTER_MIN = 2
-  // Moverla hasta 10 min no repite el aviso (serían dos seguidos). Desde 15 sí, aunque sea el mismo día: el aviso de cambio de hora es
-  // opcional («Sin notificación»), y sin repetirlo lo último que leyó la clienta sería la hora vieja.
+  // Moverla unos 10 min no repite el aviso (serían dos seguidos). Desde 15 sí, si a la hora nueva todavía le falta esa anticipación: el
+  // aviso de cambio de hora es opcional («Sin notificación»), y sin repetirlo lo último que leyó la clienta sería la hora vieja.
   private readonly SAME_DATE_MARGIN_MIN = 10
   // Una vuelta sólo lee lo que ya toca (ventana de 14 min por anticipo), así que este tope es de envíos, no de la agenda.
   private readonly MAX_PER_TICK = 500
