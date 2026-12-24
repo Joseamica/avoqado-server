@@ -9,6 +9,7 @@ requiredPermissions:
   - orders:update
 money: true
 versionMin: 2.22.7
+versionMax: 2.25.1
 sourceRepo: avoqado-tpv
 sourceRef: 8c0f0216a97f908779c261fff336782340057d12
 deviceTested: 2026-12-16

@@ -440,7 +440,14 @@
       "requiredPermissions": []
     },
     "android/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "488e839386f30e80bc7bb19239e9cf44ec8d30cf92d80cfc44d6342aa4a848a8",
+      "sha256": "4f321a74a635f63e9a763ad539405c130cefcdea1e1879883d6d95357cde5b69",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "android/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "f483c4b5497a7645a0b53e27dfcb8b11897c2a4d67767b15c08f9f1d2701740e",
       "requiredPermissions": [
         "payments:create",
         "orders:update"
@@ -1196,18 +1203,24 @@
       ]
     },
     "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea": {
-      "sha256": "e58dbd43e3459652ab18fdca7953b95211f707e2a362974ce7152f1e53e574ca",
+      "sha256": "ca3f275ea3aa0d252ac010b29bcad5798d00f32abad788b799d7f70c6e02cf12",
       "requiredPermissions": [
         "payments:refund"
       ]
     },
     "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos": {
-      "sha256": "4861e71026649d6bf7f1e0bd6ed413ca8537acecfb231c9cf889f3711e29d5a1",
+      "sha256": "98497933e0b79ccea05586bcbe7e49303c83dfc846785206e319d39ab606eb7b",
       "requiredPermissions": [
         "online-orders:manage"
       ],
       "featureCode": "ONLINE_ORDERING",
       "gateKind": "FEATURE"
+    },
+    "dashboard/pedidos-en-linea/pedidos-pagados-sin-llegada-registrada": {
+      "sha256": "5f352e42f64a86d4005faf2ebf54fdaae8a0164d19c9b97e8d16541801c7e9cf",
+      "requiredPermissions": [
+        "orders:update"
+      ]
     },
     "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea": {
       "sha256": "3af7659b4de185944d01349badb88c4a187484b606c23bbd0d283599dfd970e1",
@@ -1792,7 +1805,14 @@
       ]
     },
     "tpv/pedidos-en-linea/cobrar-pedidos-que-se-preparan-al-llegar": {
-      "sha256": "3678d30d5ae2ca07cf24e9d2c1962b17f4a3288760f89c51313aaa7d8a08f7c6",
+      "sha256": "08bdfcdbc496cb32a8faa077532af23f75135c11c77db1a0620a5fa22f69e7ff",
+      "requiredPermissions": [
+        "payments:create",
+        "orders:update"
+      ]
+    },
+    "tpv/pedidos-en-linea/entregar-y-cobrar-pedidos-que-se-preparan-al-llegar": {
+      "sha256": "d6ca0f5399b147f9d494075a7e9faa8b6a7800437ba8c80406766305ad83eb36",
       "requiredPermissions": [
         "payments:create",
         "orders:update"

@@ -157,12 +157,12 @@
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
-      "linea": 61
+      "linea": 69
     },
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/tpv/onlineOrders.tpv.routes.ts",
-      "linea": 65
+      "linea": 73
     },
     {
       "permiso": "orders:update",
@@ -177,7 +177,7 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
-      "linea": 338
+      "linea": 366
     }
   ],
   "plan": [],
@@ -220,7 +220,7 @@
     {
       "afirmacion": "Si nadie lo abre en 10 min se libera",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 217
+      "linea": 229
     },
     {
       "afirmacion": "Sin caja con red la tienda deja de ofrecer la tarjeta",
@@ -237,22 +237,22 @@
     {
       "ruta": "Antes: el ajuste «No, entran solos»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 134
+      "linea": 136
     },
     {
       "ruta": "Antes: el interruptor «Pagar en línea»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 153
+      "linea": 155
     },
     {
       "ruta": "Antes: 10 minutos",
       "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
-      "linea": 46
+      "linea": 60
     },
     {
       "ruta": "Antes: o antes, si cierra la tienda",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 173
+      "linea": 180
     },
     {
       "ruta": "Antes: suena cada 4 s",
@@ -397,7 +397,7 @@
     {
       "ruta": "Problema: devolver es del panel, la terminal no devuelve estos pedidos",
       "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
-      "linea": 78
+      "linea": 86
     },
     {
       "ruta": "Problema: la tienda sólo ofrece la tarjeta con una caja que avisa y Stripe que cobra",
@@ -412,12 +412,12 @@
     {
       "ruta": "Problema: el panel dice si hoy se ofrece",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 155
+      "linea": 158
     },
     {
       "ruta": "Problema: sin abrir a tiempo se libera la tarjeta apartada",
-      "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 105
+      "archivo": "avoqado-server/src/services/online-ordering/card/release.service.ts",
+      "linea": 3
     },
     {
       "ruta": "Problema: si no suena, el volumen de notificaciones",
@@ -452,7 +452,7 @@
     {
       "ruta": "Problema (D4): cocina no ve ni le suenan los pagados en línea (le falta orders:update o payments:create)",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
-      "linea": 136
+      "linea": 141
     },
     {
       "ruta": "Varias comandas que no salieron: la franja nombra los folios",
@@ -480,14 +480,14 @@
       "linea": 290
     },
     {
-      "ruta": "Problema (DASHBOARD 430c92545): la casilla «Cobrar con tarjeta aunque no haya nadie en caja»",
+      "ruta": "Problema (DASHBOARD 50c0a8617): la casilla «Cobrar con tarjeta aunque no haya nadie en caja»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 204
+      "linea": 206
     },
     {
-      "ruta": "Problema (DASHBOARD 430c92545): el que esta caja no enseña está en «Pagados en espera»",
+      "ruta": "Problema (DASHBOARD 50c0a8617): el que esta caja no enseña está en «Pagados en espera»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 360
+      "linea": 363
     }
   ],
   "aparato": {

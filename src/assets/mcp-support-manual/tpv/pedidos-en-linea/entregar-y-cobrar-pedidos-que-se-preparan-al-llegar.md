@@ -8,9 +8,10 @@ requiredPermissions:
   - payments:create
   - orders:update
 money: true
-versionMin: 2.25.1
+versionMin: 2.25.2
 sourceRepo: avoqado-tpv
-sourceRef: ec1568491ac3df2caf7abe7fe661a89357f3327b
+sourceRef: f0e620994283b643e0016189b2c4ec244d10a851
+deviceTested: 2026-12-24
 keywords:
   - se prepara al llegar
   - se preparan al llegar
@@ -39,6 +40,9 @@ keywords:
   - sin llegada registrada
   - devolver pedido pagado
   - necesita conexión
+  - toco ya llegó y no pasa nada
+  - no me hace caso el botón
+  - la comanda no salió
   - no se pudo confirmar si ya llegó
   - tu puesto ya no puede cobrar pedidos en línea
   - tu puesto ya no puede recibir pedidos en línea
@@ -71,7 +75,7 @@ Un pedido que dice «Para la salida de hoy, 09:00 · Yoga» lo pidió la clienta
 
 ## Problemas frecuentes
 
-- Si la clienta dice «pagué y no me lo dan» o «ya pagué en línea» y su pedido dice «Pagado», su pago sí entró: toca *Ya llegó* y entrégaselo, nunca lo cobres. Si no trae marca, no se ha pagado: se cobra al tocar *Ya llegó*. Si no lo encuentras aquí, no la cobres todavía: búscalo en esta misma pantalla en «Pagados en línea · ábrelo para cobrar» y en «Por entregar», y luego en el panel, en *Ventas* › *Pedidos en línea* › *Bandeja*, «Pagados en espera».
+- Si la clienta dice «pagué y no me lo dan» o «ya pagué en línea» y su pedido dice «Pagado», su pago sí entró: toca *Ya llegó* y entrégaselo, nunca lo cobres. Si no trae marca, no se ha pagado: se cobra al tocar *Ya llegó*. Si no lo encuentras aquí, no la cobres todavía: búscalo en esta misma pantalla en «Pagados en línea · ábrelo para cobrar» y en «Por entregar», y luego en el panel, en *Ventas* › *Pedidos en línea* › *Bandeja*, «Pagados en espera». Si tampoco está ahí, búscalo en la *Bandeja* por su folio: «No se cobró la tarjeta» quiere decir que no se le cobró, cóbralo como venta nueva; si dice «Entregado» o «Reembolsado», o no sale en el panel, que lo revise un gerente antes de cobrar o entregar.
 - «Confirmando el pago» en el pedido, o «Confirmando el pago: espera unos segundos y vuelve a tocar «Ya llegó». No lo cobres.»: el banco todavía no contesta si se cobró. Espera y vuelve a tocar *Ya llegó*; si un gerente ya autorizó, no se lo vuelve a pedir. Si además ya venció, sólo dice «Confirmando el pago» y no trae botón: no lo cobres; en cuanto el banco contesta, la lista dice cómo quedó.
 - «La cuenta de este pedido cambió y le falta un pago. Pídele al gerente que la revise en el panel.»: es de uno ya pagado al que alguien le cambió la cuenta. No lo cobres aquí; que el gerente lo revise en el panel.
 - El aviso de uno «Pagado» sólo se cierra con sus botones, para que alguien lo lea: *Ver en «Por entregar»* deja la lista en ese pedido y *Entendido* la deja donde iba.
@@ -79,7 +83,8 @@ Un pedido que dice «Para la salida de hoy, 09:00 · Yoga» lo pidió la clienta
 - «No se pudo confirmar si ya llegó: vuelve a tocar «Ya llegó» o búscalo en «Por entregar»»: es de uno ya pagado y la respuesta no llegó. Vuelve a tocar *Ya llegó*: es seguro. Si ya no sale en la sección, está en «Por entregar».
 - «No sé cómo quedó el pedido …: no lo cobres y revisa con el gerente»: es de uno ya pagado. Que el gerente lo busque en «Por entregar» o en el panel.
 - Uno «Pagado» no trae *Cancelar pedido*: devolverlo es del panel.
-- Si la comanda de uno «Pagado» no sale aquí en unos 45 segundos, arriba sale «La comanda del pedido … no salió en esta terminal: avísale a cocina». Se quita solo cuando sale en cualquier caja.
+- Si la comanda de uno «Pagado» no sale, arriba dice «La comanda del pedido … no salió en esta terminal: avísale a cocina». Puede tardar un minuto o más, también si se cortó el internet justo después de *Ya llegó*: avísale tú a cocina. Al volver el internet, la comanda sale sola y el aviso se quita.
+- Tocaste *Ya llegó*, *Listo* o *Entregado* y no pasó nada: cuando la lista se acaba de mover, esos botones esperan medio segundo sin toques para no marcar otro pedido. Espera un momento y toca una sola vez.
 - Lo cobraste y no salió su comanda: si dice «Pagado · sale sola a las …», es para la salida de una clase y todavía no es su hora. Está en «Por entregar», abajo, en «Salen solos a su hora». Si lo quiere antes, toca *Preparar ya* y confirma *Sí, preparar*.
 - «Este pedido venció: cóbralo como venta nueva» (uno sin pagar): pasó la hora hasta la que valía el pedido. Cobra lo que pida la clienta como una venta normal en *Cobrar*. En la tarjeta sale «Venció».
 - «Ya no hay … : cóbralo como venta nueva»: un producto del pedido ya no se vende. El pedido se cierra solo; cobra lo que sí quiera como venta normal. Si no se sabe cuál, sale «Uno de los productos ya no está disponible».

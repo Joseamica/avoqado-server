@@ -384,7 +384,7 @@
     {
       "permiso": "orders:update",
       "archivo": "avoqado-server/src/routes/mobile/onlineOrders.mobile.routes.ts",
-      "linea": 96
+      "linea": 111
     },
     {
       "permiso": "orders:update",
@@ -399,7 +399,7 @@
     {
       "permiso": "payments:create",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
-      "linea": 338
+      "linea": 366
     },
     {
       "permiso": "online-orders:pause",
@@ -414,7 +414,7 @@
     {
       "permiso": "orders:cancel-unpaid",
       "archivo": "avoqado-server/src/routes/mobile/onlineOrders.mobile.routes.ts",
-      "linea": 118
+      "linea": 126
     },
     {
       "permiso": "orders:cancel-unpaid",
@@ -493,7 +493,7 @@
     {
       "afirmacion": "Sin internet, a los 2 min la tienda queda fuera de línea",
       "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
-      "linea": 48
+      "linea": 62
     },
     {
       "afirmacion": "D661: sin red el botón dice «Abrir y cobrar necesita conexión»",
@@ -518,7 +518,7 @@
     {
       "afirmacion": "D661: si nadie lo abre en 10 min se libera",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 217
+      "linea": 229
     },
     {
       "afirmacion": "D661: sin caja con red la tienda deja de ofrecer la tarjeta",
@@ -528,7 +528,7 @@
     {
       "afirmacion": "D661: ventana de 90 s de la caja que avisa",
       "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
-      "linea": 72
+      "linea": 86
     },
     {
       "afirmacion": "El PIN del gerente necesita conexión: «Necesitas conexión para pedir autorización»",
@@ -575,12 +575,12 @@
     {
       "ruta": "Antes: el latido sólo cuenta con la sesión de alguien con orders:update",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
-      "linea": 131
+      "linea": 204
     },
     {
       "ruta": "Antes: sin latido en 2 min la tienda de «Sí, alguien del personal lo acepta» queda fuera de línea",
       "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
-      "linea": 48
+      "linea": 62
     },
     {
       "ruta": "Antes: la clienta ve «El negocio no está conectado. Intenta en unos minutos.»",
@@ -590,17 +590,17 @@
     {
       "ruta": "Antes: el ajuste se llama «Sí, alguien del personal lo acepta»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 129
+      "linea": 131
     },
     {
       "ruta": "Antes (D661): el ajuste se llama «No, entran solos»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 134
+      "linea": 136
     },
     {
       "ruta": "Antes (D661): el interruptor se llama «Pagar en línea»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 153
+      "linea": 155
     },
     {
       "ruta": "Antes (D661): se cobra al abrirlo, sin pasar tarjeta",
@@ -610,12 +610,12 @@
     {
       "ruta": "Antes (D661): 10 minutos",
       "archivo": "avoqado-server/src/services/online-ordering/constants.ts",
-      "linea": 46
+      "linea": 60
     },
     {
       "ruta": "Antes (D661): o antes, si cierra la tienda (el cierre de la franja)",
       "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 173
+      "linea": 180
     },
     {
       "ruta": "Antes (D661): Abrir y cobrar pide el mismo permiso que Aceptar",
@@ -640,7 +640,7 @@
     {
       "ruta": "Problema: «Cobra el pedido antes de entregarlo.» (409 PAYMENT_REQUIRED)",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
-      "linea": 89
+      "linea": 94
     },
     {
       "ruta": "Problema: «No se pudo cobrar la tarjeta» (PAYMENT_FAILED)",
@@ -705,7 +705,7 @@
     {
       "ruta": "Problema (D4): cocina no ve ni le suenan los pagados en línea (le falta orders:update o payments:create)",
       "archivo": "avoqado-server/src/controllers/mobile/onlineOrders.mobile.controller.ts",
-      "linea": 136
+      "linea": 141
     },
     {
       "ruta": "Problema (D661): «Cobrándose en otra caja…»",
@@ -740,12 +740,12 @@
     {
       "ruta": "Problema (D661): «No lo recogió» al terminar el día",
       "archivo": "avoqado-server/src/services/online-ordering/folios.service.ts",
-      "linea": 463
+      "linea": 545
     },
     {
       "ruta": "Problema (D661): devolver es del panel (payments:refund), no del POS",
       "archivo": "avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts",
-      "linea": 78
+      "linea": 86
     },
     {
       "ruta": "Problema (D661): la tienda sólo ofrece la tarjeta con una caja que avisa y Stripe que cobra",
@@ -755,12 +755,12 @@
     {
       "ruta": "Problema (D661): el panel dice si hoy se ofrece",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 155
+      "linea": 158
     },
     {
       "ruta": "Problema (D661): sin abrir a tiempo se libera la tarjeta apartada",
-      "archivo": "avoqado-server/src/services/online-ordering/card/confirm.service.ts",
-      "linea": 105
+      "archivo": "avoqado-server/src/services/online-ordering/card/release.service.ts",
+      "linea": 3
     },
     {
       "ruta": "Antes: el vigilante corre en WINDOWS (espejo de AvoqadoApp)",
@@ -820,7 +820,7 @@
     {
       "ruta": "Problema: «Cancelar el pedido …» pide el código de un gerente",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 338
+      "linea": 340
     },
     {
       "ruta": "Problema: con el PIN prendido, un código guardado de la misma persona se manda otra vez sin pedirlo",
@@ -855,22 +855,22 @@
     {
       "ruta": "El que espera su hora trae *Preparar ya*, no *Listo* ni *Entregado*",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 267
+      "linea": 269
     },
     {
       "ruta": "*Preparar ya* › *Sí, preparar*",
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 271
+      "linea": 273
     },
     {
-      "ruta": "Problema (DASHBOARD 430c92545): la casilla «Cobrar con tarjeta aunque no haya nadie en caja»",
+      "ruta": "Problema (DASHBOARD 50c0a8617): la casilla «Cobrar con tarjeta aunque no haya nadie en caja»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 204
+      "linea": 206
     },
     {
-      "ruta": "Problema (DASHBOARD 430c92545): el que esta caja no enseña está en «Pagados en espera»",
+      "ruta": "Problema (DASHBOARD 50c0a8617): el que esta caja no enseña está en «Pagados en espera»",
       "archivo": "avoqado-web-dashboard/src/locales/es/onlineOrdering.json",
-      "linea": 360
+      "linea": 363
     }
   ],
   "aparato": {
