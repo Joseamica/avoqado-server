@@ -242,6 +242,7 @@ export const getAuthStatus = async (req: Request, res: Response) => {
                 type: true, // Business type for sector-aware UI terminology
                 status: true, // Single source of truth for venue state
                 kycStatus: true, // Include KYC status for access control
+                onboardingCompletedAt: true, // Sólo la trae la sucursal que creó el alta propia; la del equipo, no (hz:99e19f75:D9)
                 // Contact & Address fields (needed for TPV purchase wizard pre-fill)
                 address: true,
                 city: true,
@@ -787,7 +788,17 @@ export const getAuthStatus = async (req: Request, res: Response) => {
     // gate on this flag instead, otherwise a mid-onboarding OWNER with a provisional
     // venue would be bounced into a half-built dashboard.
     const primaryStaffOrgForOnboarding = staff.organizations.find(so => so.isPrimary) ?? staff.organizations[0]
-    const onboardingCompleted = primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null
+    // Su alta quedó a medias, pero el equipo ya le creó una sucursal ahí y ella la aceptó como dueña: entra a su panel (hz:99e19f75:D9).
+    // Se decide aquí y NO marcando la organización: esa marca en null es lo que recupera un alta ya pagada (`altas-a-medio-pago`), frena un
+    // segundo cobro mientras el primero va en vuelo y le da su código a quien se registró desde la landing.
+    const onboardingCompleted =
+      primaryStaffOrgForOnboarding?.organization?.onboardingCompletedAt != null ||
+      staff.venues.some(
+        sv =>
+          sv.role === StaffRole.OWNER &&
+          sv.venue.organizationId === primaryStaffOrgForOnboarding?.organizationId &&
+          sv.venue.onboardingCompletedAt === null,
+      )
 
     // V2 wizard detection: resolve wizardVersion whenever onboarding is incomplete
     // (not only when there are zero venues — a provisional venue would otherwise
