@@ -2457,7 +2457,7 @@ describe('the sync reducer classifies the locked writers as before', () => {
     // Codex r4 #3: la TPV no manda `porCuenta`; unir una ficha con dos cuentas se rechaza, y ese toque ya no vuelve a decidir.
     it('una ficha con dos cuentas, sin porCuenta: el rechazo se guarda y el reenvío dice lo mismo aunque la ficha ya tenga una', async () => {
       const ficha = await prisma.table.create({
-        data: { venueId, number: randomUUID().slice(0, 8), capacity: 1, qrCode: randomUUID(), isTabSlot: true },
+        data: { venueId, number: randomUUID(), capacity: 1, qrCode: randomUUID(), isTabSlot: true },
       })
       const [destino, origen, otra] = [await newOrder(), await newOrder(), await newOrder()]
       await prisma.order.updateMany({ where: { id: { in: [origen.id, otra.id] } }, data: { tableId: ficha.id } })
@@ -2533,7 +2533,7 @@ describe('the sync reducer classifies the locked writers as before', () => {
       jest.spyOn(tableOwnership, 'isTableOwnershipEnforced').mockResolvedValue(true)
       jest.spyOn(tableOwnership, 'staffCanManageAllTables').mockResolvedValue(false)
       const otro = await prisma.staff.create({ data: { email: `${randomUUID()}@t.test`, firstName: 'Otro', lastName: 'Mesero' } })
-      const mesa = await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 8), capacity: 4, qrCode: randomUUID() } })
+      const mesa = await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })
       const [destino, origen] = [await newOrder(), await newOrder()]
       const ajena = (id: string) => prisma.order.update({ where: { id }, data: { tableId: mesa.id, servedById: otro.id } })
       await ajena(origen.id)
