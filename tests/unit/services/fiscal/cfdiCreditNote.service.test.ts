@@ -610,8 +610,8 @@ describe('hz:28d26371:D4: la nota relee el descuento con fracción de centavo de
   if (!cuadre.ok) throw new Error(cuadre.motivo)
   const { subtotalCents, descuentoCents, ivaCents: taxCents, totalCents } = cuadre.documento
   const montos = { subtotalCents: subtotalCents - descuentoCents, taxCents, totalCents }
-  const conDescuento = (descuento: object) => {
-    const entrada = {
+  const entradaCon = (descuento: object) => {
+    return {
       version: 1,
       orderId: 'o1',
       fiscalEmisorId: 'e1',
@@ -649,9 +649,17 @@ describe('hz:28d26371:D4: la nota relee el descuento con fracción de centavo de
         idempotencyKey: 'o1',
       },
     }
+  }
+  /** El XML es el de la factura que sí se timbró ([bueno]); lo que cambia es la entrada guardada. */
+  const conDescuento = (descuento: object) => {
+    const entrada = entradaCon(descuento)
     return makeLoaded({
       refund: { ...makeLoaded().refund, salesRefundCents: 7225 },
-      original: makeOriginal({ protocoloIva: 1, entrada, entradaHuella: huellaDeEntrada(entrada as any), ...montos }),
+      original: {
+        ...makeOriginal({ protocoloIva: 1, entrada: entradaCon(bueno), ...montos }),
+        entrada,
+        entradaHuella: huellaDeEntrada(entrada as any),
+      },
       grossByRate: [{ rate: 0.16, grossCents: 7225 }],
     })
   }
