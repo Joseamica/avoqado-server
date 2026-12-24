@@ -223,6 +223,8 @@ export class TpvHealthService {
           ? {
               ...((systemInfo as any) || (terminal.systemInfo as any) || {}),
               ...(authAttempts ? { authAttempts } : {}),
+              // `lastHeartbeat` lo mueve cualquier petición suya: ésta es la hora en que ELLA dijo con cuál motor cobra.
+              ...((systemInfo as any)?.lectorDeTarjetas ? { lectorDeTarjetasEn: heartbeatDate.toISOString() } : {}),
             }
           : terminal.systemInfo
 

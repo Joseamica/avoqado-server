@@ -40,3 +40,16 @@ it.each([
   expect(broadcastSuperadminTerminalUpdate).toHaveBeenCalledTimes(veces)
   if (veces) expect(broadcastSuperadminTerminalUpdate).toHaveBeenCalledWith('t1')
 })
+
+// `lastHeartbeat` lo mueve cualquier petición de la terminal: la ficha enseña la hora en que ELLA dijo con cuál cobra.
+it('guarda a qué hora lo dijo, y un latido que no lo dice conserva la de antes', async () => {
+  const guardado = () => (prisma.terminal.update as jest.Mock).mock.calls.at(-1)[0].data
+  await latido({ lectorDeTarjetas: 'SDK', lectorDeTarjetasEn: '2026-01-01T00:00:00.000Z' }, { lectorDeTarjetas: 'MOTOR' })
+  expect(guardado().systemInfo).toEqual({ lectorDeTarjetas: 'MOTOR', lectorDeTarjetasEn: guardado().lastHeartbeat.toISOString() })
+
+  await latido({ lectorDeTarjetas: 'SDK', lectorDeTarjetasEn: '2026-01-01T00:00:00.000Z' })
+  expect(guardado().systemInfo).toEqual({ lectorDeTarjetas: 'SDK', lectorDeTarjetasEn: '2026-01-01T00:00:00.000Z' })
+
+  await latido({ platform: 'Android' }, { platform: 'Android', uptime: 9 })
+  expect(guardado().systemInfo).toEqual({ platform: 'Android', uptime: 9 })
+})
