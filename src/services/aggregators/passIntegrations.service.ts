@@ -272,6 +272,16 @@ async function reservePlace(venueId: string, placeId: string, key: string, token
   }
 }
 
+/** La desconectaron mientras se conectaba: la confirmación pudo quedar prendida y la única llave que queda es la recién pegada. */
+async function turnOffDisconnected(ctx: ConnectionCtx): Promise<void> {
+  const off = await teardownProvider({ id: ctx.id, provider: 'TOTALPASS' }, () => ctx)
+  if (off.ok) return
+  throw new ConflictError(
+    'Desconectaron TotalPass desde otra ventana mientras se conectaba, y no le pudimos avisar. Conéctalo y desconéctalo otra vez; si no, TotalPass va a negar las reservas de tu sucursal.',
+    'PASS_CONNECT_INTERRUPTED',
+  )
+}
+
 /**
  * Conecta este negocio con su sucursal de TotalPass pegando la `place_api_key`. Orden (nadie le quita los webhooks a otro
  * negocio y un reintento no deja secretos distintos a cada lado): identificar la sucursal sin tocar nada allá → rechazar
@@ -329,7 +339,7 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
   if (!r.ok) {
     // El último paso pudo aplicarse allá sin contestar a tiempo: si mientras la desconectaron, se apaga con la llave recién pegada.
     const gone = await disconnectedMeanwhile(conn.id)
-    if (gone) await teardownProvider({ id: conn.id, provider: 'TOTALPASS' }, () => ctx)
+    if (gone) await turnOffDisconnected(ctx)
     // Al refrescar no se anota el fallo en la conexión: sigue sana con la credencial anterior. Ni en una ya desconectada.
     return failConnect(venueId, refresh || gone ? null : conn.id, r, [conn.webhookToken, key])
   }
@@ -374,12 +384,7 @@ export async function connectTotalPass(venueId: string, placeApiKey: string, sta
     // la vieja (suscribir reemplaza): se vuelve a suscribir la que vale. Con la misma URL no se toca nada.
     const live = await prisma.aggregatorConnection.findUnique({ where: { id: conn.id } })
     if (live && isDisconnected(live)) {
-      const off = await teardownProvider({ id: conn.id, provider: 'TOTALPASS' }, () => ctx)
-      if (!off.ok)
-        throw new ConflictError(
-          'Desconectaron TotalPass desde otra ventana mientras se conectaba, y no le pudimos avisar. Conéctalo y desconéctalo otra vez; si no, TotalPass va a negar las reservas de tu sucursal.',
-          'PASS_CONNECT_INTERRUPTED',
-        )
+      await turnOffDisconnected(ctx)
     } else if (live && live.webhookToken !== conn.webhookToken) {
       const again = await (async () => adapter.setup(ctxOf(live), urlsOf(live.webhookToken)))().catch(() => null)
       logger.warn(
@@ -636,6 +641,7 @@ export async function disconnectPassProvider(
       externalPlaceId: true,
       config: true,
       lastError: true,
+      updatedAt: true,
     },
   })
   // Nada que limpiar: nunca conectado, o ya desconectado. (Una conexión REVOKED por un 401 SÍ se limpia.)
@@ -673,15 +679,19 @@ export async function disconnectPassProvider(
     // Prender tarda segundos: si otra ventana terminó de desconectarla mientras tanto, esta llave en memoria es la última que queda.
     if (await disconnectedMeanwhile(row.id)) await teardownProvider(live, () => ctxOf(live))
   }
-  /** No se pudo apagar y esperar no lo arregla. Desconectar así deja negadas las reservas de la sucursal: la primera vez no se
-   *  desconecta y queda dicho en `lastError`, que la tarjeta enseña; la siguiente sí, ya avisado. `true` = ya la desconectó otro clic. */
+  /** No se pudo apagar: desconectar así deja negadas las reservas de la sucursal. La primera vez no se desconecta y se dice; la
+   *  siguiente sí. La nota va en `lastError` SIN mover el estado ni `updatedAt`: con otro valor el panel da por vieja esta respuesta y
+   *  la borra, y una llave que aún sirve dejaría de contestar reservas. `true` = ya la desconectó otro clic. */
   const warnFirst = async (off: ActionResult | null): Promise<boolean> => {
+    if (!off || off.ok) return false
     const p = label(provider)
-    const warning = `No pudimos avisarle a ${p} que ya no espere a Avoqado. Antes de desconectar, pega tu llave nueva y vuelve a conectar; si no la tienes, avísanos a soporte. Si presionas Desconectar otra vez así, ${p} va a negar las reservas de tu sucursal.`
-    if (!off || off.ok || row.lastError === warning) return false
+    const warning = off.retryable
+      ? `${p} no contesta, así que todavía no se desconecta. Espera unos minutos y vuelve a presionar Desconectar. Si entonces sigue sin contestar, se desconecta y puede seguir negando las reservas de tu sucursal.`
+      : `${p} no acepta la llave guardada y está negando las reservas de tu sucursal. Pega tu llave nueva, vuelve a conectar y entonces desconecta; si no la tienes o no ves dónde pegarla, avísanos a soporte. Si presionas Desconectar otra vez así, se desconecta y las va a seguir negando.`
+    if (row.lastError === warning) return false
     const { count } = await prisma.aggregatorConnection.updateMany({
       where: { id: row.id, status: row.status, credentialCiphertext: row.credentialCiphertext },
-      data: { status: row.status === 'ACTIVE' ? 'REVOKED' : row.status, lastError: warning },
+      data: { lastError: warning, updatedAt: row.updatedAt },
     })
     if (count > 0) throw new ConflictError(warning, 'PASS_DISCONNECT_BLOCKED')
     await lostRace()
@@ -775,6 +785,7 @@ export async function disconnectPassProvider(
     return !thenRevoke || (await revokeTx(tx)) ? null : { changed: true }
   }
   let outcome = await withSerializableRetry(tx => review(tx, false))
+  let notTurnedOff: string | undefined
   if (!outcome) {
     const off = await teardown()
     if (off && !off.ok) {
@@ -786,6 +797,7 @@ export async function disconnectPassProvider(
         )
       // Llave rechazada o sucursal que ya no existe: esperar no lo arregla.
       if (await warnFirst(off)) return
+      notTurnedOff = off.code
     }
     let revoked = false
     try {
@@ -821,5 +833,5 @@ export async function disconnectPassProvider(
         : `${outcome.live} clases todavía publicadas (espera unos minutos a que se den de baja)`,
     ])
   }
-  trail(venueId, staffId, 'PASS_INTEGRATION_DISCONNECTED', { provider })
+  trail(venueId, staffId, 'PASS_INTEGRATION_DISCONNECTED', { provider, ...(notTurnedOff ? { teardown: notTurnedOff } : {}) })
 }
