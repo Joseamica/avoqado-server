@@ -61,6 +61,8 @@ export interface WizardStep1Data {
   upfrontPolicy?: 'inherit' | 'required' | 'at_venue' | 'optional'
   /** «Disponible» del alta de servicios y clases. Sin él (apps y pestañas viejas), nace activo. */
   active?: boolean
+  /** Tiempo de limpieza después de la cita: aparta agenda, no mueve la hora del cliente. Sin él, ninguno. */
+  bufferAfterMin?: number | null
 }
 
 export interface WizardStep2Data {
@@ -143,6 +145,7 @@ async function crearProductoEnTx(tx: Prisma.TransactionClient, venueId: string, 
       active,
       ...(data.type && { type: data.type as any }),
       ...(data.duration && { duration: data.duration }),
+      bufferAfterMin: data.bufferAfterMin,
       ...(data.maxParticipants && { maxParticipants: data.maxParticipants }),
       ...(data.layoutConfig !== undefined && {
         layoutConfig: data.layoutConfig ? (data.layoutConfig as Prisma.InputJsonValue) : Prisma.JsonNull,
