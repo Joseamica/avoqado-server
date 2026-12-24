@@ -338,6 +338,20 @@ describe('Credit Pack Dashboard Service', () => {
       })
     })
 
+    // hz:00e03653:D11: con `undefined` la base pone su default (a la venta).
+    it.each([
+      [false, false],
+      [true, true],
+      [undefined, undefined],
+    ])('un paquete creado con active=%s se guarda con %s', async (active, guardado) => {
+      prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }, { id: 'product-456' }])
+      prismaMock.creditPack.create.mockResolvedValue(createMockPack())
+
+      await createCreditPack('venue-123', { ...createData, active })
+
+      expect(prismaMock.creditPack.create.mock.calls[0][0].data.active).toBe(guardado)
+    })
+
     it('should validate all products exist in venue', async () => {
       prismaMock.product.findMany.mockResolvedValue([{ id: 'product-123' }, { id: 'product-456' }])
       prismaMock.creditPack.create.mockResolvedValue(createMockPack())

@@ -49,6 +49,10 @@ export const settingsPatchBody = z
     cardOnlineNadie: z.boolean(),
     // Pedir sin caja prendida: su propio interruptor, apagado de fábrica; se guarda en los dos modos.
     prepareOnArrival: z.boolean(),
+    // Shake al salir de clase: piezas que la barra acepta, entre todas las clientas, para clases que terminan en los mismos 15 min.
+    bebidasPorSalida: z.number().int('Debe ser un número entero').min(1, 'Mínimo 1').max(100, 'Máximo 100'),
+    // Tarjeta con la caja apagada (hz:be9ff982:D1): su propio interruptor, apagado de fábrica; el servicio pide las cuatro condiciones al prenderlo.
+    cardAlLlegar: z.boolean(),
     manualPause: z.boolean(),
     // ISO 8601 en UTC (`…Z`) o con desfase (`…-06:00`): el MCP (tarea 14) comparte este esquema y puede mandar hora local.
     pausedUntil: z.string().datetime({ offset: true, message: 'Fecha inválida' }).nullable(),
@@ -113,6 +117,8 @@ export const toPaySchema = z.object({
       section: z.enum(['toPay', 'toDeliver', 'alLlegar'], { errorMap: () => ({ message: 'Sección inválida' }) }).optional(),
       cursor: activeCursor.optional(),
       q: busquedaAlLlegar,
+      // Shake al salir (hz:a5bfc2b4:D1): el panel nuevo avisa que sabe mostrar el que espera su hora (una caja lo dice en su cabecera).
+      salidas: z.literal('1', { errorMap: () => ({ message: 'salidas inválido' }) }).optional(),
     })
     .refine(q => q.cursor === undefined || q.section !== undefined, {
       message: 'El cursor necesita la sección (section) a la que sigue',

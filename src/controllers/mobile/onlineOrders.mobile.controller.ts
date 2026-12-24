@@ -33,6 +33,7 @@ import {
   cancelOnlineOrderByStaff,
   markOnlineOrderDelivered,
   markOnlineOrderReady,
+  prepararYaMismo,
   rejectOnlineOrder,
   type TransitionResult,
 } from '@/services/online-ordering/transitions.service'
@@ -41,6 +42,8 @@ import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlega
 import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
+import { pideLosPagados } from '@/services/online-ordering/alLlegar/pagadosSenal'
+import { pideLasSalidas } from '@/services/online-ordering/salida/senal'
 import { llegadaDeLaPeticion } from '@/services/shared/horaRealDelAparato'
 import logger from '@/config/logger'
 import type { BeneficioElegido } from '@/services/online-ordering/beneficios.service'
@@ -107,6 +110,12 @@ function reply(res: Response, r: TransitionResult, accion: 'entregado' | 'listo'
   }
 }
 
+/** Aceptar sólo puede exigir pago en un folio (QR o liga): se cobra antes de prepararlo. */
+const replyDeAceptar = (res: Response, r: TransitionResult) =>
+  r.outcome === 'PAYMENT_REQUIRED'
+    ? res.status(409).json({ success: false, code: 'PAYMENT_REQUIRED', error: 'Este pedido se cobra antes de prepararlo' })
+    : reply(res, r)
+
 /**
  * H3 (r2): ¿quien consulta tiene `permission` EFECTIVO en ESTE negocio? Misma resolución que `checkPermission` (rol en el negocio +
  * lista propia o permisos personalizados); la consulta del rol ya está memoizada en `req` por el `checkPermission` de la ruta.
@@ -153,6 +162,10 @@ async function anotarLaCaja(req: Request, venueId: string, tipo: TipoDeSenal | n
       at,
       terminalId,
       appVersion: cabecera(req, 'x-app-version-name') ?? cabecera(req, 'x-app-version'),
+      // hz:be9ff982:D1 (Task 3): la caja CAPAZ que además manda la cabecera de pagados anota en la MISMA señal que sabe mostrarlos.
+      ...(tipo === 'CAPAZ' && pideLosPagados(req) ? { pagados: true } : {}),
+      // hz:a5bfc2b4:D1: y, por su lado, la que sabe mostrar lo ya pagado que espera su salida.
+      ...(tipo === 'CAPAZ' && pideLasSalidas(req) ? { salida: true } : {}),
     })
   } catch (error) {
     logger.warn('[al-llegar] no se pudo anotar la señal de la caja; la caja recibe su lista igual', { venueId, tipo, error })
@@ -217,11 +230,14 @@ const makeToPay = (puedeLatir: boolean) => async (req: Request, res: Response, n
     // panel (que no manda cabeceras: el CORS no las deja pasar). La caja vieja recibe exactamente lo de hoy.
     const conGuardados = !puedeLatir || req.header(ONLINE_ORDERS_AL_LLEGAR_HEADER) === '1'
     const q = typeof req.query.q === 'string' ? req.query.q : undefined
+    // Shake al salir (hz:a5bfc2b4:D1): lo ya pagado que espera su hora, sólo para la caja que sabe mostrarlo y el panel que lo pide.
+    const conSalidas = puedeLatir ? pideLasSalidas(req) : req.query.salidas === '1'
     const data = await listFolios({
       venueId,
       ...(section ? { section } : {}),
       ...(cursor ? { cursor } : {}),
       ...(conGuardados ? { alLlegar: q ? { q } : {} } : {}),
+      ...(conSalidas ? { salidas: true } : {}),
     })
     // Pedir sin caja prendida (§3.9): la caja nueva (`x-online-orders-al-llegar: 1`) es CAPAZ si cobra y abre pedidos, si no SIN_PERMISO;
     // la vieja (sólo `x-online-orders-to-pay: 1`) es VIEJA si cobra. El panel nunca anota. Anotar no cambia la respuesta.
@@ -311,11 +327,7 @@ const makeAccept = (desdeCaja: boolean) => async (req: Request, res: Response, n
       // Permisos 4e-1 (hz:1c2e2347:D7): el PIN de un gerente atado a ESTE pedido (sólo lo pone la ruta del POS).
       autorizacion: autorizacionDelRequest(req),
     })
-    // Aceptar sólo puede exigir pago en un folio (QR o liga): se cobra antes de prepararlo.
-    if (r.outcome === 'PAYMENT_REQUIRED') {
-      return res.status(409).json({ success: false, code: 'PAYMENT_REQUIRED', error: 'Este pedido se cobra antes de prepararlo' })
-    }
-    return reply(res, r)
+    return replyDeAceptar(res, r)
   } catch (e) {
     return next(e)
   }
@@ -339,6 +351,19 @@ export const accept = async (req: Request, res: Response, next: NextFunction) =>
 }
 /** Panel: la MISMA aceptación, pero nunca abre (cobra) un pedido pagado con tarjeta en «Nadie». */
 export const acceptPanel = makeAccept(false)
+
+/** Shake al salir (hz:a5bfc2b4:D1): la barra no espera a la salida de su clase. Contesta como «Aceptar». */
+export const prepararYa = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, orderId } = req.params
+    return replyDeAceptar(
+      res,
+      await prepararYaMismo({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
+    )
+  } catch (e) {
+    return next(e)
+  }
+}
 
 export const reject = async (req: Request, res: Response, next: NextFunction) => {
   try {

@@ -1,19 +1,19 @@
 {
   "pagina": "android/impresoras/pantalla-de-cocina-sin-internet",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "7be3eb0b431b3ea6bacceb91b9d8fcfa9173e28b",
+  "sourceRef": "7439ca8460f0b659f28fe074c753f55b96c72d58",
   "version": "2.25.85",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 226,
+      "linea": 228,
       "cita": "1 -> \"La pantalla de cocina de ${nombres.single()} no está conectada a internet\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 227,
+      "linea": 229,
       "cita": "else -> \"Las pantallas de cocina de ${lista(nombres)} no están conectadas a internet\""
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 648,
+      "linea": 633,
       "cita": "avisoDePantallas = avisoDePantallas,"
     },
     {
@@ -43,7 +43,7 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 258,
+      "linea": 262,
       "cita": "get() = hasVenuePermission(\"orders:update\", fallbackRoles = KDS_RESPALDO)"
     },
     {
@@ -61,7 +61,7 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 418,
+      "linea": 420,
       "cita": "val lectura = kdsRepository.fetchBoardPage(tablero.estacion.id, requestedOffset, conCerradas, folios)"
     },
     {
@@ -73,13 +73,13 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 321,
+      "linea": 323,
       "cita": "delay(10_000)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 401,
+      "linea": 403,
       "cita": "val tablero = _vista.value as? VistaDeCocina.Tablero ?: return"
     },
     {
@@ -117,29 +117,29 @@
     {
       "permiso": "orders:update",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/RoleManager.kt",
-      "linea": 258
+      "linea": 262
     },
     {
       "permiso": "orders:read",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4843
+      "linea": 4875
     },
     {
       "permiso": "orders:read",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 294
+      "linea": 315
     }
   ],
   "plan": [
     {
       "featureCode": "KITCHEN_DISPLAY",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/presentation/KDSViewModel.kt",
-      "linea": 389
+      "linea": 391
     },
     {
       "featureCode": "KITCHEN_DISPLAY",
       "archivo": "avoqado-server/src/services/kds/kitchenDisplayStations.ts",
-      "linea": 109
+      "linea": 128
     }
   ],
   "sinInternet": [
@@ -161,7 +161,7 @@
     {
       "afirmacion": "Sin red = sin conexión o sin alcanzar al servidor",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 485
+      "linea": 490
     },
     {
       "afirmacion": "Sin red el sondeo no contesta: «no se sabe» y la lista queda vacía",
@@ -171,7 +171,7 @@
     {
       "afirmacion": "Si aparece «Las comandas de … salen en papel si la pantalla no contesta»: estaciones sólo pantalla",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 197
+      "linea": 199
     },
     {
       "afirmacion": "Ese aviso va pegado a «Sin conexión — …» con « · » (o la racha en su lugar)",
@@ -181,22 +181,22 @@
     {
       "afirmacion": "Sólo pantalla sin acuse por el WiFi: papel de respaldo, con o sin internet",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 56
+      "linea": 57
     },
     {
       "afirmacion": "Venta encolada sin red: servidorLaTiene es false",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 9953
+      "linea": 9978
     },
     {
       "afirmacion": "Ronda encolada sin red: servidorLaTiene = false",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2002
+      "linea": 2172
     },
     {
       "afirmacion": "Sin servidorLaTiene == true el aviso por orden no se calla",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt",
-      "linea": 620
+      "linea": 624
     },
     {
       "afirmacion": "Desde la 2.25.85: la pantalla que se abre tarde recibe lo de las últimas 8 horas, de lo más viejo a lo más nuevo",
@@ -216,12 +216,12 @@
     {
       "afirmacion": "Desde la 2.25.85: la franja sólo promete papel si hay en qué imprimirlo",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 458
+      "linea": 463
     },
     {
       "afirmacion": "Desde la 2.25.85: el aviso se quita solo cuando la comanda llega",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ReplayDeEntregasKds.kt",
-      "linea": 97
+      "linea": 95
     }
   ],
   "rutas": [
@@ -238,12 +238,12 @@
     {
       "ruta": "Antes: la franja va arriba, en la barra superior (tablet)",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 642
+      "linea": 627
     },
     {
       "ruta": "Antes: la franja va arriba, en la barra superior (teléfono)",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 976
+      "linea": 963
     },
     {
       "ruta": "Antes: la franja sale con red si hay aviso de pantallas",
@@ -263,22 +263,22 @@
     {
       "ruta": "Antes: el texto sale de lo que dice el SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 478
+      "linea": 483
     },
     {
       "ruta": "Antes: el sondeo arranca con la sesión y sigue a la sucursal",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 235
+      "linea": 240
     },
     {
       "ruta": "Antes: la ruta que sondea la caja",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 294
+      "linea": 315
     },
     {
       "ruta": "Antes: la ruta en el SERVIDOR",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 4840
+      "linea": 4872
     },
     {
       "ruta": "Antes: conectada = leyó su tablero hace 90 s o menos",
@@ -288,12 +288,12 @@
     {
       "ruta": "Antes: sólo estaciones activas con pantalla de cocina",
       "archivo": "avoqado-server/src/services/kds/kitchenDisplayStations.ts",
-      "linea": 103
+      "linea": 122
     },
     {
       "ruta": "Antes: recién arrancado el servidor no da a ninguna por desconectada",
       "archivo": "avoqado-server/src/services/kds/kitchenDisplayStations.ts",
-      "linea": 118
+      "linea": 137
     },
     {
       "ruta": "Antes: la caja pregunta cada 20 s (con pantallas)",
@@ -313,7 +313,7 @@
     {
       "ruta": "Paso 1: la franja no promete entrega",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 221
+      "linea": 223
     },
     {
       "ruta": "Paso 3: el SERVIDOR marca viva la estación del tablero que se leyó",
@@ -323,7 +323,7 @@
     {
       "ruta": "Paso 4: el tablero pide sus comandas con su estación",
       "archivo": "app/src/main/java/com/avoqado/pos/kds/data/KDSRepository.kt",
-      "linea": 116
+      "linea": 117
     },
     {
       "ruta": "Problema: el tablero dice arriba el nombre de su estación",
@@ -348,17 +348,17 @@
     {
       "ruta": "Si aparece «La pantalla de … no se alcanza por el WiFi»",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 212
+      "linea": 214
     },
     {
       "ruta": "Si aparece «Las pantallas de … no se alcanzan por el WiFi»",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 214
+      "linea": 216
     },
     {
       "ruta": "Si aparece: la racha sólo nombra estaciones activas con pantalla",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 209
+      "linea": 211
     },
     {
       "ruta": "Si aparece: sale a las 3 entregas seguidas sin acuse",
@@ -383,37 +383,37 @@
     {
       "ruta": "Problema: el papel de respaldo usa la impresora de la estación default",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
-      "linea": 114
+      "linea": 115
     },
     {
       "ruta": "Problema: si no, la de cocina de esta caja",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
-      "linea": 311
+      "linea": 312
     },
     {
       "ruta": "Problema: y sólo el respaldo cae a la de recibos de la caja",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/data/ComandaPrinter.kt",
-      "linea": 314
+      "linea": 315
     },
     {
       "ruta": "Problema: encabezado «RESPALDO · … · pantalla sin conexión»",
       "archivo": "app/src/main/java/com/avoqado/pos/printing/routing/KitchenDeliveryPolicy.kt",
-      "linea": 160
+      "linea": 162
     },
     {
       "ruta": "Problema: lo que salió en papel de respaldo se marca",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt",
-      "linea": 577
+      "linea": 581
     },
     {
       "ruta": "Problema: no siempre se marca (papel de un tiempo compartido)",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt",
-      "linea": 730
+      "linea": 733
     },
     {
       "ruta": "Problema: el tablero del SERVIDOR no trae lo marcado como papel de respaldo",
       "archivo": "avoqado-server/src/services/mobile/kds.mobile.service.ts",
-      "linea": 170
+      "linea": 171
     },
     {
       "ruta": "Problema: el aviso por orden en el cobro, «No salió la comanda de: …»",
@@ -423,17 +423,17 @@
     {
       "ruta": "Problema: el aviso por orden en la mesa",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 880
+      "linea": 922
     },
     {
       "ruta": "Problema: se calla sólo con la venta en el servidor y todo lo saltado de estaciones sólo pantalla",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt",
-      "linea": 620
+      "linea": 624
     },
     {
       "ruta": "Problema: …que el SERVIDOR confirmó como pantalla en el último sondeo",
       "archivo": "app/src/main/java/com/avoqado/pos/core/domain/printing/ComandaDispatcher.kt",
-      "linea": 622
+      "linea": 626
     },
     {
       "ruta": "Problema: sin respuesta del servidor no se calla",
@@ -446,29 +446,34 @@
       "linea": 441
     },
     {
-      "ruta": "Problema: el cobro no calla con un abono",
+      "ruta": "Problema: el cobro sólo deja de callar con el abono de una venta con vales por área",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 10167
+      "linea": 10194
     },
     {
       "ruta": "Problema: abono = queda saldo por cobrar",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 9958
+      "linea": 9982
+    },
+    {
+      "ruta": "Problema: abono con vales por área",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
+      "linea": 9985
     },
     {
       "ruta": "Problema: la mesa calla la ronda que llegó en línea",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2094
+      "linea": 2264
     },
     {
       "ruta": "Problema: la ronda en línea va con servidorLaTiene = true",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1568
+      "linea": 1738
     },
     {
       "ruta": "Problema: sin orders:read el sondeo es de fondo (no abre diálogo) y queda en «no se sabe»",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 293
+      "linea": 314
     },
     {
       "ruta": "Problema: un error del sondeo sólo se anota",
