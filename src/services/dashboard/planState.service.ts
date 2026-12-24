@@ -605,7 +605,15 @@ export async function getPlanStateYSuscripcion(
   const { state, basicPlan } = deHoy.planState
   const tarjeta = await loDeLaTarjeta(venueId, nuevo, deHoy.planState.origin ?? null, ahora, {
     debe: state === 'past_due' || state === 'suspended',
-    basico: basicPlan?.active && basicPlan.subscriptionId ? basicPlan : null,
+    basico:
+      basicPlan?.active && basicPlan.subscriptionId
+        ? {
+            name: basicPlan.name,
+            subscriptionId: basicPlan.subscriptionId,
+            currentPeriodEnd: basicPlan.currentPeriodEnd ?? null,
+            cancelAt: basicPlan.cancelAt ?? null,
+          }
+        : null,
     ...(stripeHasta ? { stripeHasta } : {}),
     ...(conContratosNuevos ? { conContratosNuevos } : {}),
   })
