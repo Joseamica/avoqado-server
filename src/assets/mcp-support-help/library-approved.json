@@ -116,7 +116,7 @@
       "requiredPermissions": []
     },
     "android/cobro/agregar-propina": {
-      "sha256": "3be04537a74c2b96e3eb504ffb9597f9cd8d10067c2785a39e31211e45d9c8d0",
+      "sha256": "53ca919a28337daeeebd238c327a96a60c1a392effccdd4c5aba7dad0a61471a",
       "requiredPermissions": [
         "payments:create"
       ]
@@ -1943,7 +1943,7 @@
       "requiredPermissions": []
     },
     "windows/cobro/agregar-propina": {
-      "sha256": "ed75363d95be5a91c871a6fc2cd40db3b756c28d54428edf862fd27c8476bf0a",
+      "sha256": "673b62e8f5d23552625dfe1565ca6c767136b685de40282672efe8284e711959",
       "requiredPermissions": [
         "payments:create"
       ]
