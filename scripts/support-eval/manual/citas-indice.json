@@ -835,6 +835,10 @@
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
       },
       {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
         "pagina": "windows/cobro/dar-descuento-o-cortesia",
         "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
       },
@@ -849,6 +853,10 @@
       {
         "pagina": "windows/promociones/crear-editar-o-eliminar-cupones-y-descuentos",
         "sourceRef": "7fd2597f4b6eaaa178d2e5c1d3c4fad5d8bd41b8"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ManagerOverrideCoordinator.kt": [
@@ -898,7 +906,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/core/data/network/ServerErrorText.kt": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
@@ -910,7 +918,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/pedidos-en-linea/atender-pedidos-en-linea",
@@ -1362,7 +1370,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayPrefs.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -1374,7 +1382,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -1398,7 +1406,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/customerdisplay/CustomerDisplayState.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -1410,7 +1418,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -1820,7 +1828,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -1864,7 +1872,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -3212,7 +3220,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -3320,7 +3328,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -3356,7 +3364,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -3411,6 +3419,10 @@
         "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
       },
       {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
         "pagina": "android/reservas/lista-de-espera",
         "sourceRef": "1fce0855de435e5ead13eea0fedd2844027c63cd"
       },
@@ -3460,7 +3472,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -3504,7 +3516,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -3561,6 +3573,10 @@
       {
         "pagina": "windows/reservas/crear-cita",
         "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       },
       {
         "pagina": "windows/reservas/lista-de-espera",
@@ -3639,6 +3655,10 @@
         "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
       },
       {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
         "pagina": "windows/ayuda/cambiar-modo-del-aparato",
         "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d"
       },
@@ -3681,6 +3701,10 @@
       {
         "pagina": "windows/reservas/crear-cita",
         "sourceRef": "f8ab99cfc47f9c94d2baebbe677669d5464e187b"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/onlineorders/data/ImpresionDePedidoEnLinea.kt": [
@@ -3906,7 +3930,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -3950,7 +3974,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -4323,6 +4347,16 @@
         "sourceRef": "5799db48ffea56d1972a3f0ea33e4c87bdad70e9"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/PagoMixto.kt": [
+      {
+        "pagina": "android/cobro/agregar-propina",
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
+      },
+      {
+        "pagina": "windows/cobro/agregar-propina",
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/domain/PreparacionDeMesa.kt": [
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -4407,8 +4441,16 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PagosDelCobro.kt": [
       {
+        "pagina": "android/cobro/agregar-propina",
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+      },
+      {
+        "pagina": "windows/cobro/agregar-propina",
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -4418,7 +4460,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cancelar-cobro-en-la-terminal",
@@ -4466,7 +4508,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cancelar-cobro-en-la-terminal",
@@ -4520,7 +4562,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -4552,7 +4594,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -4604,7 +4646,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -4636,7 +4678,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -4698,7 +4740,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -4714,7 +4756,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -4730,7 +4772,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -4750,7 +4792,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -4792,7 +4834,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -4858,7 +4900,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/RatingScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -4870,7 +4912,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -4907,12 +4949,20 @@
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt": [
       {
+        "pagina": "android/cobro/agregar-propina",
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
+      },
+      {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
+      },
+      {
+        "pagina": "windows/cobro/agregar-propina",
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/TerminalSelectionScreen.kt": [
@@ -4940,7 +4990,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/TipSelectionScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -4952,7 +5002,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -4974,7 +5024,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/payment/presentation/WaitingForCustomerScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -4986,7 +5036,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -5064,11 +5114,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/domain/UpsellAcceptor.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/LadoDelCarrito.kt": [
@@ -5126,7 +5176,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -5150,7 +5200,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -5186,7 +5236,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -5214,7 +5264,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -5252,7 +5302,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/lealtad/canjear-puntos",
@@ -5296,7 +5346,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/lealtad/canjear-puntos",
@@ -5358,7 +5408,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/aplicar-cupon-o-promocion",
@@ -5386,7 +5436,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/lealtad/aplicar-premio-de-sellos",
@@ -5438,7 +5488,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/aplicar-cupon-o-promocion",
@@ -5470,7 +5520,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/lealtad/aplicar-premio-de-sellos",
@@ -5754,7 +5804,7 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/pos/presentation/upsell/UpsellCashierStrip.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -5766,7 +5816,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -6101,6 +6151,16 @@
         "sourceRef": "88ce27e99d5f0cf424487753b5ac3b4572f8590a"
       }
     ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/ClassSessionApi.kt": [
+      {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      }
+    ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/data/ReservationApi.kt": [
       {
         "pagina": "android/reservas/atender-una-cita",
@@ -6235,6 +6295,26 @@
       {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
         "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailScreen.kt": [
+      {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      }
+    ],
+    "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/classsessions/ClassSessionDetailViewModel.kt": [
+      {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/reservations/presentation/create/CreateReservationScreen.kt": [
@@ -7086,7 +7166,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/cobrar-con-terminal",
@@ -7102,7 +7182,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -7116,11 +7196,11 @@
     "avoqado-android:app/src/main/java/com/avoqado/pos/settings/presentation/SetupWizardScreen.kt": [
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/sync/presentation/QuarantineSheet.kt": [
@@ -7272,7 +7352,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/abrir-cuenta-sin-mesa",
@@ -7280,17 +7360,17 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/LlavesDeMesa.kt": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       }
     ],
     "avoqado-android:app/src/main/java/com/avoqado/pos/tables/domain/TextosDeMesaConPin.kt": [
@@ -7300,7 +7380,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -7312,7 +7392,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -7393,12 +7473,20 @@
         "sourceRef": "eae03a684d6b06530c6bc188fce4acfc5a286202"
       },
       {
+        "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
+      },
+      {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
         "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
         "sourceRef": "399be377279175997842c2b5526ab391ba98821d"
+      },
+      {
+        "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -7444,7 +7532,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -7496,7 +7584,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -7554,7 +7642,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/pagar-mesa-con-varias-formas",
@@ -7598,7 +7686,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/pagar-mesa-con-varias-formas",
@@ -8209,6 +8297,16 @@
         "sourceRef": "1fce0855de435e5ead13eea0fedd2844027c63cd"
       }
     ],
+    "avoqado-android:avoqado-server/src/routes/dashboard/classSession.routes.ts": [
+      {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      }
+    ],
     "avoqado-android:avoqado-server/src/routes/dashboard/inventory.routes.ts": [
       {
         "pagina": "android/inventario/despachar-traslado",
@@ -8342,7 +8440,7 @@
       },
       {
         "pagina": "android/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "android/cobro/caja-cerrada-al-cobrar",
@@ -8374,7 +8472,7 @@
       },
       {
         "pagina": "android/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "android/cobro/redondeo-de-efectivo",
@@ -8438,7 +8536,7 @@
       },
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/mover-o-unir-cuentas",
@@ -8554,7 +8652,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/caja-cerrada-al-cobrar",
@@ -8590,7 +8688,7 @@
       },
       {
         "pagina": "windows/cobro/dividir-la-cuenta",
-        "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622"
+        "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c"
       },
       {
         "pagina": "windows/cobro/redondeo-de-efectivo",
@@ -8666,7 +8764,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/mover-o-unir-cuentas",
@@ -8805,6 +8903,16 @@
         "sourceRef": "3084d8d1ac720a4e1c683d951f3b0c080b12c6e3"
       }
     ],
+    "avoqado-android:avoqado-server/src/services/credits/paqueteAlInscribir.ts": [
+      {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      }
+    ],
     "avoqado-android:avoqado-server/src/services/dashboard/correoDeLaOrden.service.ts": [
       {
         "pagina": "android/inventario/enviar-orden-de-compra",
@@ -8913,8 +9021,16 @@
         "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd"
       },
       {
+        "pagina": "android/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
+      },
+      {
         "pagina": "windows/reservas/cancelar-o-reagendar-cita",
         "sourceRef": "73dd321c273c87eee51568679098a5d808ae01dd"
+      },
+      {
+        "pagina": "windows/reservas/inscribir-a-una-clase",
+        "sourceRef": "78ba6a59d7e469d939f1b5e8494347e9831f1956"
       }
     ],
     "avoqado-android:avoqado-server/src/services/dashboard/reservationWaitlist.service.ts": [
@@ -9192,11 +9308,11 @@
     "avoqado-android:avoqado-server/src/services/mobile/service-charge.mobile.service.ts": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       }
     ],
     "avoqado-android:avoqado-server/src/services/mobile/transaction.mobile.service.ts": [
@@ -9456,7 +9572,7 @@
     "avoqado-android:avoqado-server/src/services/shared/cuentaConAbono.ts": [
       {
         "pagina": "android/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "android/mesas/separar-en-otra-cuenta",
@@ -9464,7 +9580,7 @@
       },
       {
         "pagina": "windows/mesas/cortesia-y-cobro-por-servicio",
-        "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83"
+        "sourceRef": "7b41bec2d547558fe972e81730d576a7d7212f05"
       },
       {
         "pagina": "windows/mesas/separar-en-otra-cuenta",
@@ -9880,7 +9996,7 @@
     "avoqado-android:desktop/pos/src/main/kotlin/com/avoqado/pos/customerdisplay/CustomerDisplayManager.kt": [
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -9910,7 +10026,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-terminal",
@@ -9976,7 +10092,7 @@
       },
       {
         "pagina": "windows/cobro/agregar-propina",
-        "sourceRef": "159d7df2e341d1ba7269d42ab4541283b933c2c7"
+        "sourceRef": "601f639b619743d702646233be9f8ab21b8330e6"
       },
       {
         "pagina": "windows/cobro/cobrar-con-el-teclado",
@@ -12564,7 +12680,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/pagos/enviar-recibo-por-correo",
@@ -12632,7 +12748,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -12704,7 +12820,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -12741,6 +12857,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
+      },
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
@@ -12782,7 +12902,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -12797,6 +12917,12 @@
       {
         "pagina": "dashboard/aparatos/bloqueo-de-pantalla",
         "sourceRef": "65187d1d02098b6bc38f5fb397e85573d91df5d7"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/routes/public/documentosDelNegocio.routes.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/creditPack.schema.ts": [
@@ -12878,7 +13004,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/ilimitado.ts": [
@@ -12900,7 +13026,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/credits/saldosDeLaCompra.ts": [
@@ -12925,6 +13051,12 @@
       {
         "pagina": "dashboard/clientes/importar-clientes",
         "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/asistenciaAClases.service.ts": [
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -12958,7 +13090,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/customer.dashboard.service.ts": [
@@ -13082,7 +13214,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/productInventoryIntegration.service.ts": [
@@ -13377,6 +13509,24 @@
         "sourceRef": "9eb44764124c1cbacd8fb0c65cf4bf07b92b261d"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/onboarding/correosDeLaPrueba.textos.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/onboarding/documentosPorLiga.service.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/onboarding/ligaDeDocumentos.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/online-ordering/alLlegar/cajaSignal.service.ts": [
       {
         "pagina": "dashboard/pedidos-en-linea/pagar-en-linea-pedidos-que-entran-solos",
@@ -13471,6 +13621,12 @@
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
       }
     ],
+    "avoqado-web-dashboard:avoqado-server/src/services/resend.service.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/checkIn.service.ts": [
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -13495,6 +13651,10 @@
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/reservation/createOrderFromReservation.ts": [
       {
+        "pagina": "dashboard/menu/crear-o-editar-servicio",
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
+      },
+      {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
       },
@@ -13513,6 +13673,12 @@
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
         "sourceRef": "2be5686e1983ad1413de6ad94fa9f4782b631910"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/reservation/undoNoShow.service.ts": [
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/shared/avisoDeRappiEfectivo.ts": [
@@ -13615,6 +13781,12 @@
       {
         "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
         "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/superadmin/kycReview.service.ts": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/terminal-payment.service.ts": [
@@ -13734,7 +13906,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -13762,7 +13934,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/turnos/editar-o-eliminar-turno",
@@ -13946,7 +14118,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -13987,6 +14159,10 @@
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+      },
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -14030,7 +14206,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -14111,6 +14287,10 @@
     ],
     "avoqado-web-dashboard:src/config/plan-catalog.ts": [
       {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
+      },
+      {
         "pagina": "dashboard/reportes/historial-de-cocina",
         "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a"
       }
@@ -14134,7 +14314,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14346,7 +14526,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14392,7 +14572,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -14540,7 +14720,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -14639,6 +14819,12 @@
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
       }
     ],
+    "avoqado-web-dashboard:src/locales/es/publicDocuments.json": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
     "avoqado-web-dashboard:src/locales/es/purchaseOrders.json": [
       {
         "pagina": "dashboard/inventario/crear-orden-de-compra",
@@ -14661,6 +14847,10 @@
       {
         "pagina": "dashboard/menu/crear-o-editar-categoria",
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
+      },
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -14693,6 +14883,10 @@
     ],
     "avoqado-web-dashboard:src/locales/es/reservations.json": [
       {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
+      },
+      {
         "pagina": "dashboard/reservaciones/agregar-a-lista-de-espera",
         "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       },
@@ -14706,7 +14900,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -14963,6 +15157,10 @@
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
       },
       {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
+      },
+      {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
         "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
       },
@@ -15004,7 +15202,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -15079,6 +15277,10 @@
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
         "sourceRef": "c1496d157bb199a6654ccdcac3b2dbaafdb1d005"
+      },
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
       },
       {
         "pagina": "dashboard/sucursal/suspender-o-reactivar-sucursal",
@@ -15258,7 +15460,7 @@
     "avoqado-web-dashboard:src/pages/CreditPacks/PaquetesQueDejanDeVenderse.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:src/pages/CreditPacks/PurchaseOrigin.tsx": [
@@ -15330,7 +15532,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:src/pages/Customers/components/ImportCustomersDialog.tsx": [
@@ -15746,7 +15948,7 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceFormDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15756,13 +15958,13 @@
     "avoqado-web-dashboard:src/pages/Menu/Services/ServiceTypeSelectorDialog.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:src/pages/Menu/Services/Services.tsx": [
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:src/pages/OnlineOrdering/OnlineOrderingPage.tsx": [
@@ -15957,6 +16159,18 @@
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
       }
     ],
+    "avoqado-web-dashboard:src/pages/PublicDocuments/DocumentosDelNegocio.tsx": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reports/ClassAttendance.tsx": [
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "832984e877159bf3d1325f1bd9f403b28d0063ac"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Reports/KitchenHistory.tsx": [
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
@@ -16042,7 +16256,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/CreateReservation.tsx": [
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
@@ -16090,7 +16304,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -16411,6 +16625,12 @@
         "sourceRef": "274664472a9928f09c4c6d8b79b4cab9d8446edc"
       }
     ],
+    "avoqado-web-dashboard:src/pages/Venue/Edit/Documents.tsx": [
+      {
+        "pagina": "dashboard/sucursal/subir-tus-documentos",
+        "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9"
+      }
+    ],
     "avoqado-web-dashboard:src/pages/Venue/Edit/components/CashRoundingSetting.tsx": [
       {
         "pagina": "dashboard/caja/redondeo-de-efectivo",
@@ -16586,7 +16806,7 @@
       },
       {
         "pagina": "dashboard/menu/crear-o-editar-servicio",
-        "sourceRef": "d942f19f0884f9a6a2f00ccb3c104d9bd0e9bedd"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/menu/crear-producto",
@@ -16654,7 +16874,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       },
       {
         "pagina": "dashboard/reservaciones/deshacer-llegada",
@@ -16722,7 +16942,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:src/services/permissionSet.service.ts": [
@@ -16754,7 +16974,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/crear-cita",
-        "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10"
+        "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4"
       }
     ],
     "avoqado-web-dashboard:src/types/creditPack.ts": [

@@ -1084,7 +1084,7 @@ export async function activateTerminal(venueId: string, tpvId: string, serialNum
     where: { serialNumber: normalizedSerialNumber },
   })
 
-  if (existingTerminal) {
+  if (existingTerminal && existingTerminal.id !== terminal.id) {
     throw new BadRequestError(`Serial number ${normalizedSerialNumber} is already registered to another terminal`)
   }
 

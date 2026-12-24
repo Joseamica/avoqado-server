@@ -44,6 +44,18 @@ describe('activateTerminal — registrar la serie escribe dentro del negocio', (
     expect(auditActions()).toContain('TPV_ACTIVATED')
   })
 
+  // Una terminal comprada en línea ya trae su serie cuando el dueño toca «Activar» en Dispositivos y la teclea (hz:710814b0:D6).
+  it('la serie que ya es de esa misma terminal no está «en uso»; la de otra, sí', async () => {
+    prismaMock.terminal.findUnique.mockResolvedValue({ id: terminalId } as any)
+    prismaMock.terminal.update.mockResolvedValue({ id: terminalId, name: 'Caja 1' } as any)
+    await activateTerminal(venueId, terminalId, '2841548417')
+    expect(prismaMock.terminal.update).toHaveBeenCalledTimes(1)
+
+    prismaMock.terminal.findUnique.mockResolvedValue({ id: 'terminal-2' } as any)
+    await expect(activateTerminal(venueId, terminalId, '2841548417')).rejects.toThrow(/already registered to another terminal/)
+    expect(prismaMock.terminal.update).toHaveBeenCalledTimes(1)
+  })
+
   it('si la terminal se mudó entre la lectura y la escritura, responde 404 y no deja bitácora de éxito', async () => {
     prismaMock.terminal.update.mockRejectedValue(p2025())
 

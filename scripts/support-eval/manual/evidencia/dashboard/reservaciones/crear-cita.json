@@ -1,19 +1,19 @@
 {
   "pagina": "dashboard/reservaciones/crear-cita",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "ffbab0a16cf10c9d9144c97a3b99fa952fe3ce10",
+  "sourceRef": "16c55d520abcb0ff9d099c26d91875bc8790dca4",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1230,
+      "linea": 1239,
       "cita": "title: t('sidebar:routes.reservations'),"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 180,
+      "linea": 181,
       "cita": "\"reservations\": \"Reservaciones\","
     },
     {
@@ -25,7 +25,7 @@
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 250,
+      "linea": 252,
       "cita": "\"overview\": \"Resumen\","
     },
     {
@@ -43,43 +43,43 @@
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 552,
+      "linea": 611,
       "cita": "<h3 className=\"text-base font-semibold\">{t('form.sections.customer', { defaultValue: 'Cliente' })}</h3>"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 575,
+      "linea": 634,
       "cita": "placeholder={t('form.searchCustomer', { defaultValue: 'Buscar cliente por nombre, teléfono o email...' })}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 588,
+      "linea": 647,
       "cita": "createNewLabel={() => `+ ${t('form.createCustomer', { defaultValue: 'Crear cliente' })}`}"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 966,
+      "linea": 1039,
       "cita": "queryClient.invalidateQueries({ queryKey: ['customers-search', venueId] })"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 581,
+      "linea": 640,
       "cita": "setGuestMode('existing')"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 137,
+      "linea": 152,
       "cita": "const [guestMode, setGuestMode] = useState<'existing' | 'new'>('new')"
     },
     {
       "paso": 2,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 915,
+      "linea": 988,
       "cita": "<Label className=\"text-xs text-muted-foreground\">{t('form.fields.guestName', { defaultValue: 'Nombre' })}</Label>"
     },
     {
@@ -91,7 +91,7 @@
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 598,
+      "linea": 657,
       "cita": "<h3 className=\"text-base font-semibold\">{t('form.sections.service', { defaultValue: 'Servicios y productos' })}</h3>"
     },
     {
@@ -103,8 +103,8 @@
     {
       "paso": 3,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 246,
-      "cita": "setValue('duration', selectedProduct.duration)"
+      "linea": 286,
+      "cita": "duracionPropia ?? deLosAjustes ?? 60"
     },
     {
       "paso": 3,
@@ -115,7 +115,7 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 674,
+      "linea": 735,
       "cita": "<h3 className=\"text-base font-semibold\">{t('form.sections.dateTime', { defaultValue: 'Fecha y hora' })}</h3>"
     },
     {
@@ -127,19 +127,19 @@
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 760,
+      "linea": 835,
       "cita": "{t('form.availableSlots', { defaultValue: 'Horarios disponibles' })}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 777,
-      "cita": "onClick={() => handleSlotSelect(slot)}"
+      "linea": 850,
+      "cita": "onClick={() => setValue('startTime', timeStr, { shouldValidate: true })}"
     },
     {
       "paso": 4,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 772,
+      "linea": 845,
       "cita": "const isFull = slot.available === false && slot.reason === 'FULL'"
     },
     {
@@ -151,8 +151,8 @@
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 106,
-      "cita": "{guardando ? t('actions.saving') : t('actions.save')}"
+      "linea": 121,
+      "cita": "{guardando ? t('actions.saving') : buscando ? t('form.loadingSlots') : t('actions.save')}"
     },
     {
       "paso": 5,
@@ -163,13 +163,13 @@
     {
       "paso": 5,
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 453,
+      "linea": 499,
       "cita": "toast({ title: t('toasts.createSuccess') })"
     },
     {
       "paso": 5,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 839,
+      "linea": 857,
       "cita": "\"createSuccess\": \"Reservación creada exitosamente\","
     }
   ],
@@ -177,7 +177,7 @@
     {
       "permiso": "reservations:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 636
+      "linea": 646
     },
     {
       "permiso": "reservations:create",
@@ -209,7 +209,7 @@
     {
       "featureCode": "RESERVATIONS",
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1274
+      "linea": 1283
     },
     {
       "featureCode": "RESERVATIONS",
@@ -232,27 +232,27 @@
     {
       "ruta": "Antes: buscar cliente llama a GET customers",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 290
+      "linea": 317
     },
     {
       "ruta": "Antes: crear cliente abre el formulario de clientes",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 587
+      "linea": 646
     },
     {
       "ruta": "Paso 5: crear la cita llama a POST reservations",
       "archivo": "src/services/reservation.service.ts",
-      "linea": 84
+      "linea": 86
     },
     {
       "ruta": "Paso 5: la hora se manda en la zona del negocio",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 405
+      "linea": 451
     },
     {
       "ruta": "Problema: horario al límite pide confirmar",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 470
+      "linea": 524
     },
     {
       "ruta": "Problema: título del aviso",
@@ -270,14 +270,9 @@
       "linea": 154
     },
     {
-      "ruta": "Problema: cambió la duración borra la hora",
+      "ruta": "Problema: cambió la duración: no se guardó y se revisa",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 474
-    },
-    {
-      "ruta": "Problema: se borra la hora",
-      "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 476
+      "linea": 528
     },
     {
       "ruta": "Problema: texto",
@@ -287,22 +282,22 @@
     {
       "ruta": "Problema: sin cliente elegido, el invitado necesita nombre",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 83
+      "linea": 82
     },
     {
       "ruta": "Problema: los avisos de nombre y de profesionistas salen antes de mandar (handleSubmit)",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 521
+      "linea": 569
     },
     {
       "ruta": "Problema: profesionistas: se corta antes del envío",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 522
+      "linea": 577
     },
     {
       "ruta": "T11-10: el panel reintenta solo ante error de red",
       "archivo": "src/api.ts",
-      "linea": 109
+      "linea": 115
     },
     {
       "ruta": "T11-10: reintento",
@@ -312,12 +307,12 @@
     {
       "ruta": "T11-10: confirmar sobre-agendado manda otra alta",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 1012
+      "linea": 1084
     },
     {
       "ruta": "Problema: texto bajo el campo",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 918
+      "linea": 991
     },
     {
       "ruta": "Problema: texto",
@@ -327,17 +322,17 @@
     {
       "ruta": "Problema: servicio sin profesionistas",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 525
+      "linea": 580
     },
     {
       "ruta": "Problema: cualquier otro error sólo muestra el aviso, sin revisar si se creó",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 510
+      "linea": 559
     },
     {
       "ruta": "Problema: texto por omisión",
       "archivo": "src/locales/es/reservations.json",
-      "linea": 766
+      "linea": 782
     },
     {
       "ruta": "Problema: texto",
@@ -352,7 +347,7 @@
     {
       "ruta": "Problema (D11): mientras guarda, el botón se apaga",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 105
+      "linea": 120
     },
     {
       "ruta": "Problema (D11): texto «Guardando…»",
@@ -362,7 +357,7 @@
     {
       "ruta": "Problema (D11): una llave por ventana; el SERVIDOR reconoce el reintento",
       "archivo": "src/pages/Reservations/CreateReservation.tsx",
-      "linea": 149
+      "linea": 175
     },
     {
       "ruta": "Problema (D11): sin respuesta clara, «No sabemos si la reserva se guardó»",
@@ -383,6 +378,66 @@
       "ruta": "Problema (D11): qué hacer",
       "archivo": "src/locales/es/reservations.json",
       "linea": 164
+    },
+    {
+      "ruta": "Problema (D9): mientras busca horarios, «Buscando horarios…»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 167
+    },
+    {
+      "ruta": "Problema (D9): la hora no está en la lista: se dice y no se borra",
+      "archivo": "src/pages/Reservations/CreateReservation.tsx",
+      "linea": 414
+    },
+    {
+      "ruta": "Problema (D9): texto",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 168
+    },
+    {
+      "ruta": "Problema (D9): pregunta «¿Guardar así?»",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 176
+    },
+    {
+      "ruta": "Problema (D9): la mesa escogida ya no está libre",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 172
+    },
+    {
+      "ruta": "Problema (D9): se guardará sin mesa",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 175
+    },
+    {
+      "ruta": "Problema (D9): no cargaron los horarios",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 171
+    },
+    {
+      "ruta": "Problema (D9): por personal, primero el servicio",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 179
+    },
+    {
+      "ruta": "Paso 3 (D11): la duración: a mano, la del servicio, la de Ajustes o 60",
+      "archivo": "src/pages/Reservations/CreateReservation.tsx",
+      "linea": 286
+    },
+    {
+      "ruta": "Paso 3 (D11): «Duración predeterminada» en Ajustes",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 622
+    },
+    {
+      "ruta": "Problema (D8): por personal la Duración no se cambia",
+      "archivo": "src/pages/Reservations/CreateReservation.tsx",
+      "linea": 777
+    },
+    {
+      "ruta": "Problema (D6): el depósito sólo se pide en línea",
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 763
     }
   ],
   "aparato": {

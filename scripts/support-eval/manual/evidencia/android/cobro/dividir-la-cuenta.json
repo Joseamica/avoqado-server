@@ -1,7 +1,7 @@
 {
   "pagina": "android/cobro/dividir-la-cuenta",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "da64c69420e3a1ea9e771ee757831a90fd9c8622",
+  "sourceRef": "f5fde817f81cb580886f9b704e5363d8ff83812c",
   "version": "2.25.42",
   "pasos": [
     {
@@ -19,73 +19,73 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentMethodSelectionScreen.kt",
-      "linea": 652,
+      "linea": 668,
       "cita": "text = \"Dividir importe\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 141,
+      "linea": 155,
       "cita": "title = \"Por producto\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 149,
+      "linea": 163,
       "cita": "title = \"Partes iguales\","
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 155,
+      "linea": 169,
       "cita": "title = \"Monto personalizado\","
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 334,
+      "linea": 348,
       "cita": "text = \"Confirmar selección\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 389,
+      "linea": 403,
       "cita": "text = if (personasQueFaltan == null) \"Número de personas\" else \"Faltan por pagar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 469,
+      "linea": 483,
       "cita": "text = if (parts == 1) \"Cobrar lo que falta\" else \"Dividir en $parts partes\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 526,
+      "linea": 540,
       "cita": "label = { Text(\"Monto a cobrar\") },"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
-      "linea": 570,
+      "linea": 584,
       "cita": "text = \"Cobrar ${formatMoney(amountCents / 100.0)}\","
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2553,
+      "linea": 2558,
       "cita": "val cobro = cartViewModel.aplicarCobroConfirmado("
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3417,
+      "linea": 3451,
       "cita": "addCustomAmount(name = \"Saldo pendiente\", amountCents = remainingBalanceCents)"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3395,
+      "linea": 3429,
       "cita": ".forEach { removeItem(it) }"
     },
     {
@@ -112,44 +112,49 @@
     {
       "afirmacion": "Fuera de Mesas, el «⋯ Dividir cuenta» sin conexión se detiene con DIVIDIR_SIN_CONEXION",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1145
+      "linea": 1146
     },
     {
       "afirmacion": "«Dividir importe» también se detiene sin conexión",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2702
+      "linea": 2707
     },
     {
       "afirmacion": "Texto «Dividir necesita conexión con Avoqado…»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 847
+      "linea": 856
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: «Por producto» sólo con más de un renglón",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 2778
+      "linea": 2783
     },
     {
       "ruta": "Problema: con membresía no se divide",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 1143
+      "linea": 1144
     },
     {
       "ruta": "Problema: texto de la membresía",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3018
+      "linea": 3026
     },
     {
       "ruta": "Problema (desde la 2.25.87): la comanda sale completa con el primer cobro y lo que queda no se manda otra vez",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3400
+      "linea": 3434
     },
     {
       "ruta": "Problema (desde la 2.25.87): en el siguiente cobro sólo va a cocina lo agregado o lo que cambió de nota",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 10130
+      "linea": 10363
+    },
+    {
+      "ruta": "Problema (desde la 2.25.87): al dividir se quita la propina de toda la cuenta y la hoja lo avisa",
+      "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/SplitPaymentSheet.kt",
+      "linea": 142
     }
   ],
   "aparato": {
@@ -175,7 +180,7 @@
       "Payment cmwmnljpx017vwayd2rzcjhoh — $20.00 CASH (Agua)",
       "Payment cmwmnqfjr018bwaydmq9ohm0j — $30.00 CASH (Café)"
     ],
-    "nota": "Carrito Agua $20 + Café $30 → *Opciones de sección* → *Dividir cuenta* → *Por producto*, *Partes iguales*, *Monto personalizado* → *Por producto*: marcar Agua → *Confirmar selección* → cobro de $20 en efectivo → la pantalla final sólo ofrece *Venta nueva*; al tocarla, el carrito trae lo que falta (Café, *Cobrar $30.00*). Con un solo renglón no sale *Por producto* (foto 7); en *Dividir importe* se ven *Partes iguales* (*Número de personas*, *Dividir en 2 partes*) y *Monto personalizado* (*Monto a cobrar*, *Cobrar …*). El resto se cobró en efectivo. CORREGIDA: el paso 6 ahora dice que se toca *Venta nueva* para volver al carrito con lo que falta."
+    "nota": "Carrito Agua $20 + Café $30 → *Opciones de sección* → *Dividir cuenta* → *Por producto*, *Partes iguales*, *Monto personalizado* → *Por producto*: marcar Agua → *Confirmar selección* → cobro de $20 en efectivo → la pantalla final sólo ofrece *Venta nueva*; al tocarla, el carrito trae lo que falta (Café, *Cobrar $30.00*). Con un solo renglón no sale *Por producto* (foto 7); en *Dividir importe* se ven *Partes iguales* (*Número de personas*, *Dividir en 2 partes*) y *Monto personalizado* (*Monto a cobrar*, *Cobrar …*). El resto se cobró en efectivo. CORREGIDA: el paso 6 ahora dice que se toca *Venta nueva* para volver al carrito con lo que falta. · 24-dic-2026 (hz:14c40593:D13 y hz:2ff61ccf:D2, Sunmi D3 y CPAD): en Mesas, 10 % elegido para toda la cuenta → *Dividir importe* avisa que se quita → cada parte con su propina; y propina elegida con el WiFi apagado que sigue puesta al volver la red. Fotos y detalle en el workspace: docs/audit/2026-12-23-ronda-por-subir-y-propina-al-dividir/full-testing/report.md"
   },
   "codex": {
     "lote": 2,

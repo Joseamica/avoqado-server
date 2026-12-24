@@ -8,7 +8,7 @@ requiredPermissions:
   - payments:create
 money: true
 sourceRepo: avoqado-android
-sourceRef: 159d7df2e341d1ba7269d42ab4541283b933c2c7
+sourceRef: 601f639b619743d702646233be9f8ab21b8330e6
 deviceTested: 2026-12-15
 keywords:
   - propina
@@ -19,6 +19,9 @@ keywords:
   - no se registró la propina
   - se borró la propina
   - forma de pago sin propina
+  - se quitó la propina al dividir
+  - la última persona pagó toda la propina
+  - la propina sale sobre toda la cuenta al dividir
 ---
 
 ## Antes de empezar
@@ -41,3 +44,9 @@ Estos pasos son para el carrito de *Cobrar*. En *Mesas*, abre la cuenta y toca *
 - En *Propina*, *Continuar* se prende hasta que eliges un porcentaje o escribes una cantidad.
 - Si el cliente dejó propina y en *Ya pagó de otra forma* eliges una forma de pago que no la lleva, sale «Esta forma de pago no lleva propina». *Elegir otra forma* la conserva; *Registrar … sin propina* la quita.
 - Si esta computadora tiene prendido *El cliente elige propina y calificación* y la pantalla del cliente está en un segundo monitor, la calificación y la propina las da el cliente en su pantalla: el POS dice «El cliente está calificando» o «El cliente está eligiendo propina». Para seguir sin eso, a los 8 segundos sale *Continuar sin calificación* o *Continuar sin propina*.
+- En una mesa, desde la 2.25.87, si ya elegiste propina y divides en *Partes iguales* o *Monto personalizado*, sale «Al dividir se quita la propina de $… que ya estaba elegida.»: cada persona elige la suya con *+ Agregar propina* antes de pagar. Con una versión anterior no se quita y la acaba pagando la última persona: toca *Propina ✎*, elige *Sin propina* y luego divide.
+- En una mesa que se paga por partes, desde la 2.25.88, el porcentaje sale de lo que paga cada persona y abajo de *Propina* dice «Porcentajes sobre $…». Con una versión anterior, a partir de la segunda persona sale sobre toda la cuenta: si no va con lo que paga, usa *Otra cantidad*.
+- Si una sola persona paga una mesa en dos formas (una parte en efectivo y otra con tarjeta), el porcentaje sigue siendo sobre toda la cuenta.
+- Si en una mesa sale «Ya se cobró una parte de esta cuenta: se quitó la propina anterior de $…», otra persona u otra caja cobró una parte después de elegirla. Si quien paga sí quiere dejar propina, toca *+ Agregar propina*.
+- Sin internet, una mesa que ya traía propina no la vuelve a preguntar: se suma sola. Si sale «La cuenta bajó: se quitó la propina anterior de $…», ya falta menos que cuando la elegiste: agrégala otra vez con *+ Agregar propina* al volver la conexión.
+- Si al volver el internet sale «La cuenta cambió: ahora faltan $…», otra caja agregó, quitó o cobró algo mientras tanto. El total en pantalla ya es el correcto.

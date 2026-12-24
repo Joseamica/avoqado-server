@@ -2522,7 +2522,7 @@ model Product {
   //                                       product type (class vs appointment).
   //                'required'           → cash payment captured before booking confirms.
   //                'at_venue'           → customer pays on arrival; reservation confirms instantly.
-  //                'optional'           → customer chooses at checkout.
+  //                'optional'           → legacy, no longer offered: never let the customer choose; no prepayment (hz:0adff0ce:D2).
   creditCost    Int? // null = follow legacy 1-credit-per-seat behavior
   upfrontPolicy String? @default("inherit")
 
@@ -17357,11 +17357,14 @@ model AggregatorBooking {
   connection        AggregatorConnection      @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   venueId           String
   provider          AggregatorProvider
-  /// Null cuando la reserva se rechazó (no se creó Reservation).
+  /// Null cuando no se creó Reservation: se rechazó, o se aceptó una clase que Avoqado no publicó (entonces `classSessionId` también es null).
   reservationId     String?                   @unique
   reservation       Reservation?              @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   classSessionId    String?
   externalBookingId String
+  /// Ocurrencia del proveedor en la que reservó. Si no es la ligada a la clase (`AggregatorSessionLink`), fue una copia que el estudio tiene en
+  /// su portal: moverla o darla de baja no la alcanza. Null en lo anterior al 24-dic-2026, que siempre fue de la ligada.
+  externalOccurrenceId String?
   externalUserId    String
   externalPlanCode  String?
   decision          AggregatorBookingDecision

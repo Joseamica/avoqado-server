@@ -16,6 +16,7 @@ import { CardBrand, CardEntryMode, PaymentMethod, Prisma, type Payment } from '@
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
 import { logAction } from '../dashboard/activity-log.service'
+import { mesesEnElRecibo } from '../shared/nombreDelPago'
 import { RECIBO_CANONICO } from '../shared/reciboCanonico'
 import type { CardInternationalityDecision } from '../payments/cardInternationality.service'
 import { sqlPaymentIsNotExchangeCredit } from '../exchanges/exchangeMarks'
@@ -49,6 +50,8 @@ export interface RegistroEntrante {
   last4?: string
   typeOfCard?: string
   bank?: string
+  /** A cuántos meses sin intereses fue (hz:4583764e:D3): el aviso del banco no lo sabe. */
+  installments?: number | null
   blumonOperationNumber?: number
   blumonSerialNumber?: string
   mentaAuthorizationReference?: string
@@ -183,6 +186,7 @@ export function planDeConsolidacion(existente: Payment, entrante: RegistroEntran
     last4: limpio(entrante.last4),
     typeOfCard: limpio(entrante.typeOfCard),
     bank: limpio(entrante.bank),
+    installments: mesesEnElRecibo(entrante).installments ?? null,
     blumonOperationNumber: entrante.blumonOperationNumber ?? null,
     blumonSerialNumber: limpio(entrante.blumonSerialNumber),
     mentaAuthorizationReference: limpio(entrante.mentaAuthorizationReference),

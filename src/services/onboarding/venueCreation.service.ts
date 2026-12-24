@@ -351,6 +351,7 @@ export async function createVenueFromOnboarding(input: CreateVenueInput): Promis
     if (ownerStaff?.email && !provisional) {
       void resendService
         .sendOnboardingWelcomeEmail({
+          venueId: venue.id,
           ownerEmail: ownerStaff.email,
           ownerFirstName: ownerStaff.firstName || '',
           venueName: venue.name,

@@ -93,6 +93,7 @@ describe('Parte A — el dashboard web emite sesiones revocables', () => {
     createSessionMock.mockResolvedValue({ id: SESSION_ID })
     mockPrisma.staff.update = jest.fn().mockResolvedValue({})
     mockPrisma.staff.updateMany = jest.fn().mockResolvedValue({ count: 1 })
+    mockPrisma.$queryRaw = jest.fn().mockResolvedValue([{ fallos: 0 }]) // la cuenta de fallos (comprobarContrasena)
     mockPrisma.invitation = { findMany: jest.fn().mockResolvedValue([]) }
     mockPrisma.venueRoleConfig = { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null) }
     mockPrisma.venueRolePermission = { findMany: jest.fn().mockResolvedValue([]) }

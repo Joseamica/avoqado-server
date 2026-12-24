@@ -68,8 +68,9 @@ declare global {
 }
 
 const handlers = new Map<string, (a: Record<string, unknown>, e: unknown) => Promise<{ content: Array<{ text: string }> }>>()
-const shapes = new Map<string, z.ZodRawShape>()
 const scope = { staffId: 's1', activeOrg: 'o1', allowedVenueIds: ['v1'], perVenueAccess: new Map() } as McpScope
+/** Lo que cada herramienta acepta, como lo recibe el asistente. */
+const entradas = new Map<string, z.ZodTypeAny>()
 const call = (n: string, args: Record<string, unknown>) => handlers.get(n)!(args, {})
 const parse = (r: { content: Array<{ text: string }> }) => JSON.parse(r.content[0].text)
 const fakeConfig = {
@@ -80,11 +81,15 @@ const fakeConfig = {
 }
 
 beforeAll(() => {
-  const tool = (...a: unknown[]) => {
-    handlers.set(a[0] as string, a[a.length - 1] as never)
-    shapes.set(a[0] as string, a[2] as z.ZodRawShape)
-  }
-  registerReservationTools({ tool } as never, scope)
+  registerReservationTools(
+    {
+      tool: (...a: unknown[]) => {
+        handlers.set(a[0] as string, a[a.length - 1] as never)
+        entradas.set(a[0] as string, z.object(a[2] as z.ZodRawShape))
+      },
+    } as never,
+    scope,
+  )
 })
 beforeEach(() => {
   jest.clearAllMocks()
@@ -143,6 +148,12 @@ describe('configure_reservations (write)', () => {
     })
 
     expect(mockUpdate).toHaveBeenCalledWith('v1', { capacityMode: 'per_staff', showStaffPicker: true })
+  })
+
+  it('la duración y el intervalo llevan los topes del panel: fuera de ellos «Crear cita» no podría guardar', () => {
+    const acepta = (campo: string, v: number) => entradas.get('configure_reservations')!.safeParse({ venueId: 'v1', [campo]: v }).success
+    expect([14, 15, 480, 481].map(v => acepta('defaultDurationMin', v))).toEqual([false, true, true, false])
+    expect([4, 5, 120, 121].map(v => acepta('slotIntervalMin', v))).toEqual([false, true, true, false])
   })
 
   it('without confirm → human-readable preview (label + current→new), the service is NOT called', async () => {
@@ -230,6 +241,14 @@ describe('configure_reservations (write)', () => {
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
+  // hz:0adff0ce:D2: 'optional' prometía que la clienta elige y la página de reservas lo trata como «paga en el local».
+  it.each(['appointmentUpfrontDefault', 'classUpfrontDefault'])('no ofrece «optional» en %s', campo => {
+    const acepta = (valor: string) => entradas.get('configure_reservations')!.safeParse({ venueId: 'v1', [campo]: valor }).success
+    expect(acepta('optional')).toBe(false)
+    expect(acepta('at_venue')).toBe(true)
+    expect(acepta('required')).toBe(true)
+  })
+
   it('D18: a venue with no row and no rail can save while resending the class default it already runs on', async () => {
     mockCanCharge.mockResolvedValue(false)
     mockSettingsFindUnique.mockResolvedValue(null) // nunca guardó ajustes: rige classUpfrontDefault='required'
@@ -275,7 +294,7 @@ describe('configure_reservations — un depósito sin monto (hz:0ce0cab8:D14)', 
 
 describe('configure_reservations — el plazo para pagar el depósito va en minutos (hz:0adff0ce:D5)', () => {
   const acepta = (depositPaymentWindow: number | null) =>
-    z.object(shapes.get('configure_reservations')!).safeParse({ venueId: 'v1', depositPaymentWindow }).success
+    entradas.get('configure_reservations')!.safeParse({ venueId: 'v1', depositPaymentWindow }).success
 
   it('24 horas son 1440; un «24» (pensado en horas) se rechaza en vez de dejar 35 minutos', () => {
     expect([1440, 35, null].map(acepta)).toEqual([true, true, true])

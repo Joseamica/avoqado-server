@@ -234,6 +234,8 @@ export const getAvailabilityQuerySchema = z
     productId: bookedProductIdWireSchema.optional(),
     productIds: bookedProductIdsWireSchema.optional(),
     includeFull: availabilityBooleanSchema.optional(),
+    // Sólo la atiende el panel (`SlotOptions.includePast`).
+    includePast: availabilityBooleanSchema.optional(),
     windowSemantics: availabilityWindowSemanticsSchema.optional(),
     type: z.enum(['class', 'appointment']).optional(),
   })

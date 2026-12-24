@@ -197,7 +197,7 @@ describe('createReservation with modifiers', () => {
     prismaMock.productStaff.findMany.mockResolvedValue([{ productId }] as any)
     prismaMock.staffSchedule.findFirst.mockResolvedValue(null)
     prismaMock.staffScheduleException.findMany.mockResolvedValue([])
-    prismaMock.reservationSettings.findUnique.mockResolvedValue({ showStaffPicker: true } as any)
+    prismaMock.reservationSettings.findUnique.mockResolvedValue({ showStaffPicker: true, reminderChannels: [] } as any)
     prismaMock.reservation.create.mockImplementation(async ({ data }: any) => ({ ...mockReservation, ...data }) as any)
 
     await createReservation(

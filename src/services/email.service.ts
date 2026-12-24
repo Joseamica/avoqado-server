@@ -562,6 +562,8 @@ export interface TerminalOrderShippedEmailData extends TerminalOrderEmailData {
 export interface TerminalOrderOnItsWayEmailData {
   order: Pick<TerminalOrderEmailData['order'], 'orderNumber' | 'contactEmail'> & { carrier: string | null; trackingNumber: string | null }
   orderDetailUrl: string
+  /** Ya le habíamos mandado otra guía, que estaba mal (hz:7ec64f51:D15). */
+  corrige?: true
 }
 
 export interface SpeiInstructionsEmailData extends TerminalOrderEmailData {
@@ -2831,7 +2833,7 @@ Avoqado Dashboard
     </div>`
     }
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
+      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Abrir el pedido en el SUPERADMIN (con tu sesión) →</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
@@ -2924,12 +2926,16 @@ Avoqado Dashboard
   /** «Tu pedido va en camino», con paquetería y guía, al marcar enviado el pedido (hz:7ec64f51:D8). `false` = no salió. */
   async sendTerminalOrderOnItsWay(data: TerminalOrderOnItsWayEmailData): Promise<boolean> {
     const h = escaparTextos(data) // la paquetería y la guía las teclea una persona; el texto plano usa `data`
-    const { order, orderDetailUrl } = data
+    const { order, orderDetailUrl, corrige } = data
     const logoUrl = 'https://avoqado.io/isotipo.svg'
+    const titulo = corrige ? 'Corregimos el número de guía de tu pedido' : 'Tu pedido va en camino'
+    const comoSeguirlo = corrige
+      ? 'La que te mandamos antes estaba mal: usa ésta para seguir tu paquete en la página de la paquetería.'
+      : 'Con ese número puedes seguir tu paquete en la página de la paquetería.'
 
     const html = `
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Tu pedido va en camino</title></head>
+<html><head><meta charset="utf-8"><title>${titulo}</title></head>
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; margin: 0; padding: 0; background-color: #ffffff; color: #000000;">
   <div style="max-width: 600px; margin: 0 auto; padding: 32px 24px;">
     <div style="padding-bottom: 32px;">
@@ -2937,7 +2943,7 @@ Avoqado Dashboard
       <span style="font-size: 18px; font-weight: 700; color: #000; vertical-align: middle; margin-left: 8px;">Avoqado</span>
     </div>
     <div style="padding-bottom: 24px;">
-      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400;">🚚 Tu pedido va en camino</h1>
+      <h1 style="margin: 0 0 8px 0; font-size: 32px; font-weight: 400;">🚚 ${titulo}</h1>
       <p style="margin: 0; font-size: 16px; color: #666;">Pedido ${h.order.orderNumber}</p>
     </div>
     <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
@@ -2945,7 +2951,7 @@ Avoqado Dashboard
         Paquetería: <strong>${h.order.carrier}</strong><br>
         Número de guía: <strong style="font-family: monospace;">${h.order.trackingNumber}</strong>
       </p>
-      <p style="font-size: 14px; color: #666; margin: 16px 0 0 0;">Con ese número puedes seguir tu paquete en la página de la paquetería.</p>
+      <p style="font-size: 14px; color: #666; margin: 16px 0 0 0;">${comoSeguirlo}</p>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
       <a href="${h.orderDetailUrl}" style="display: inline-block; background: #000; color: #fff; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 16px;">Ver mi pedido</a>
@@ -2958,12 +2964,12 @@ Avoqado Dashboard
 </body></html>`
 
     const text =
-      `Tu pedido va en camino (${order.orderNumber})\n\n` +
+      `${titulo} (${order.orderNumber})\n\n` +
       `Paquetería: ${order.carrier}\nNúmero de guía: ${order.trackingNumber}\n` +
-      `Con ese número puedes seguir tu paquete en la página de la paquetería.\n\n` +
+      `${comoSeguirlo}\n\n` +
       `Ver mi pedido: ${orderDetailUrl}\n\nAvoqado`
 
-    return this.sendEmail({ to: order.contactEmail, subject: `🚚 Tu pedido va en camino (${order.orderNumber})`, html, text })
+    return this.sendEmail({ to: order.contactEmail, subject: `🚚 ${titulo} (${order.orderNumber})`, html, text })
   }
 
   /**
@@ -3144,11 +3150,11 @@ Avoqado Dashboard
       <a href="${h.rejectUrl}" style="display: inline-block; background: #dc2626; color: #fff; padding: 14px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 15px;">❌ Rechazar pago</a>
     </div>
     <div style="text-align: center; margin-bottom: 32px;">
-      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Ver en admin UI (login requerido) →</a>
+      <a href="${h.adminUiUrl}" style="font-size: 13px; color: #666; text-decoration: none;">Abrir el pedido en el SUPERADMIN (con tu sesión) →</a>
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
-      <p style="margin: 0; font-size: 14px; color: #666;">Los botones expiran a los 7 días. Token único, single-use.</p>
+      <p style="margin: 0; font-size: 14px; color: #666;">Los botones sirven 7 días. Después, apruébalo o recházalo desde el pedido en el SUPERADMIN.</p>
     </div>
   </div>
 </body></html>`
