@@ -116,7 +116,8 @@ import { checkFeatureAccess } from '../middlewares/checkFeatureAccess.middleware
 import onlineOrdersMobileRoutes from './mobile/onlineOrders.mobile.routes'
 import { checkAnyPermission, checkPermission } from '../middlewares/checkPermission.middleware'
 import { conAutorizacionAtada } from '../middlewares/conAutorizacionAtada.middleware'
-import { llaveDeCancelarCuenta, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { llaveDeCancelarCuenta, llaveDeCargo, llaveDeCortesia, llaveDeRegresarSaldo } from '../lib/llavesDeCuenta'
+import { llaveDeAbrirCuenta } from '../lib/llavesDeMesa'
 import {
   centavosDeLaVenta,
   llaveDeCancelarVentaDeTarjetas,
@@ -1187,7 +1188,8 @@ router.post(
   // aviso exige el permiso justo detrás), y ANTES de validar
   // el cuerpo: esta ruta no tiene `validateRequest`, pero si se le pone uno reemplazaría el cuerpo y borraría `cajaDelCobro`.
   cajaDelCobroDelCuerpo,
-  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true }),
+  // Permisos 4e-5 (hz:1c2e2347:D7): el PIN del gerente para cobrar ESTA mesa ajena sólo vale aquí y en `/pay-gift-card`.
+  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { dineroCapturado: true, pinDeMesaAjena: true }),
   orderMobileController.payCash,
 )
 
@@ -1408,7 +1410,8 @@ router.get(
  * para ESE permiso y ESE venue. No ejecuta nada: el POS reintenta su request
  * original con el header `X-Permission-Override`.
  *
- * Mismo rate limit que el login por PIN (prod: 10/15 min por IP, 20 por venue).
+ * Mismo rate limit que el login por PIN (prod: 10/15 min por IP, 20 por venue)
+ * y 120 autorizaciones por negocio cada 15 min, salgan como salgan.
  */
 router.post(
   '/venues/:venueId/permission-overrides',
@@ -2219,7 +2222,7 @@ router.post(
   validateRequest(giftCardMobileSchemas.payGiftCardSchema),
   checkPermission('giftCards:redeem'),
   ...giftCardPayFailureRateLimiters,
-  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES),
+  checkTableOwnership('order', PAYMENT_OWNERSHIP_OVERRIDES, { pinDeMesaAjena: true }),
   giftCardMobileController.payWithBalance,
 )
 // S2b (Q58, Q61): una venta de mostrador nace y se cobra con saldo en UNA transacción. Crear la cuenta es crear una venta
@@ -3421,12 +3424,14 @@ router.post(
   tableMobileController.openTable,
 )
 
-// Fichas de barra (cuenta con nombre): reabasto del surtido libre. Mismo permiso que abrir una mesa.
+// Fichas de barra (cuenta con nombre): reabasto del surtido libre. Mismo permiso que abrir una mesa, o el PIN del gerente atado a la
+// cuenta que se va a abrir en una (Permisos 4e-5, hz:1c2e2347:D7): aquí sólo se revisa, lo gasta su `OPEN_TABLE` en la cola.
 router.post(
   '/venues/:venueId/tab-slots/ensure',
   authenticateTokenMiddleware,
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('tables:update'),
+  autorizacionUuid,
+  conAutorizacionAtada(['tables:update'], req => llaveDeAbrirCuenta(req.body?.localOrderId)),
   tableMobileController.ensureTabSlots,
 )
 
@@ -4004,12 +4009,15 @@ router.delete(
 // ADD_ITEMS con isCortesia). Hasta el 25-oct pedía `orders:update` (WAITER y CASHIER):
 // decisión del founder «A» (21-oct), cerrarla. De fábrica regala MANAGER+; el dueño se lo
 // da a otro rol desde el panel (`tpv-orders:comp`), y sin él el 403 abre el PIN de gerente.
+// Permisos 4e-5 (hz:1c2e2347:D7): ese PIN va atado a ESTA cuenta, a la versión que vio el gerente y a los centavos que regala como máximo
+// (`autorizacion`, `version` y `hastaCentavos` en el cuerpo); sin `autorizacion`, la misma cadena de hoy.
 router.post(
   '/venues/:venueId/orders/:orderId/comp',
   authenticateTokenMiddleware,
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:comp'),
+  autorizacionUuid,
+  conAutorizacionAtada(['orders:comp'], req => llaveDeCortesia(req.params.orderId, req.body?.version, req.body?.hastaCentavos)),
   checkTableOwnership('order'),
   orderMobileController.compWholeOrder,
 )
@@ -4043,7 +4051,8 @@ router.post(
   authenticateTokenMiddleware,
   httpOperationGuard(true),
   checkFeatureAccess('TABLE_SERVICE'),
-  checkPermission('orders:update'),
+  autorizacionUuid,
+  conAutorizacionAtada(['orders:update'], req => llaveDeCargo(req.params.orderId, req.body?.serviceChargeId, req.body?.hastaCentavos)),
   checkTableOwnership('order'),
   serviceChargeMobileController.applyServiceCharge,
 )

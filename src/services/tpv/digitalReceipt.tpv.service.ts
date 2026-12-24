@@ -12,7 +12,7 @@ import {
 import { copiaGuardada, type LineasDelTicket } from '../shared/lineasDelTicket'
 import { reciboCanonicoDelPago } from '../shared/reciboCanonico'
 import { redondeoDelRecibo } from '../shared/redondeoDeEfectivo'
-import { nombreEnElRecibo } from '../shared/nombreDelPago'
+import { mesesEnElRecibo, nombreEnElRecibo } from '../shared/nombreDelPago'
 import { agruparCombos, nombresDeLosCombos } from '../shared/combosDelRecibo'
 
 /**
@@ -27,6 +27,7 @@ interface ReceiptDataSnapshot {
     method: string
     /** Nombre de la forma de pago cuando `method` es `OTHER` («Tarjeta de regalo»); ausente si no. Mismo contrato que el DASHBOARD. */
     tenderLabel?: string
+    installments?: number
     status: string
     splitType: string
     cardBrand?: string
@@ -248,6 +249,7 @@ export async function generateDigitalReceipt(paymentId: string): Promise<Digital
           tipAmount: Number(paymentData.tipAmount),
           method: paymentData.method,
           ...nombreEnElRecibo(paymentData),
+          ...mesesEnElRecibo(paymentData.processorData),
           status: paymentData.status,
           splitType: paymentData.splitType,
           cardBrand: paymentData.cardBrand || undefined,

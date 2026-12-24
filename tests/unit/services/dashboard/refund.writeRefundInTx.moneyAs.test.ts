@@ -386,13 +386,16 @@ describe('refundedItemsOfOrder — lo ya devuelto de cada renglón, en TODA la o
   it('sums the quantities and cents returned by every refund of the order, whatever payment it came from', async () => {
     prismaMock.$queryRaw.mockResolvedValueOnce([
       { id: 'cmviy09ma0001mywaffvohgms', processorData: { refundedItems: [{ orderItemId: ORDER_ITEM, quantity: 1, amountCents: 5000 }] } },
-      { id: 'cmviy09ma0002mywa4zt0g4mj', processorData: { refundedItems: [{ orderItemId: ORDER_ITEM, quantity: 0, amountCents: 2000 }] } },
+      {
+        id: 'cmviy09ma0002mywa4zt0g4mj',
+        processorData: { refundedItems: [{ orderItemId: ORDER_ITEM, quantity: 0, amountCents: 2000, serviceChargeCents: 700 }] },
+      },
       { id: 'cmviy09ma0003mywa79ni97du', processorData: { refundedItems: null } },
     ])
 
     const devuelto = await refundedItemsOfOrder(tx, VENUE, ORDER)
 
-    expect([...devuelto.values()]).toEqual([{ orderItemId: ORDER_ITEM, quantity: 1, amountCents: 7000 }])
+    expect([...devuelto.values()]).toEqual([{ orderItemId: ORDER_ITEM, quantity: 1, amountCents: 7000, serviceChargeCents: 700 }])
     const { sql, valores } = consulta(prismaMock.$queryRaw.mock.calls[0])
     expect(sql).toContain(`jsonb_build_object('refundedItems'`)
     // SIN filtro de `status` a propósito: son CANTIDADES devueltas (una devolución no completada sigue contando).
@@ -462,6 +465,7 @@ describe('issueRefund — por artículos y de $0, por el camino de siempre', () 
     jest.clearAllMocks()
     prismaMock.$queryRaw.mockReset()
     prismaMock.orderItem.findMany.mockReset()
+    prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     devolucionesDeLaOrden = []
     sqlDeLaOrden = []
     prismaMock.payment.findFirst.mockResolvedValue({ orderId: ORDER, order: { updatedAt: new Date('2026-10-20T09:00:00.000Z') } } as never)

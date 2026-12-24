@@ -281,7 +281,7 @@ export class FacturapiProvider implements FiscalProvider {
   private itemFacturapi(it: CfdiItemInput) {
     return {
       quantity: it.quantity,
-      discount: toPesos(it.discountCents),
+      discount: it.discountDecimal != null ? Number(it.discountDecimal) : toPesos(it.discountCents),
       product: {
         description: it.description,
         product_key: it.satProductKey,

@@ -63,6 +63,7 @@ describe('GET /public/receipt/:accessKey', () => {
     const { res, next } = await pedir('text/html')
 
     expect(res.redirect).not.toHaveBeenCalled()
-    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404 }))
+    // La página pinta este texto tal cual: lo lee el CLIENTE (hz:6e9bf65f:D6).
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 404, message: 'No encontramos este ticket.' }))
   })
 })

@@ -19,7 +19,12 @@ jest.mock('../../../../src/config/logger', () => ({
 
 import { importeConceptoCents, reconstruirConceptos, renglonConTratamiento } from '../../../../src/services/fiscal/cfdi.service'
 import { desglosePorTratamiento } from '../../../../src/services/fiscal/ivaMath'
-import { mezclaDeLaOrden, mezclaPorTratamiento, type RenglonDeMezcla } from '../../../../src/services/fiscal/mezclaDeOrden'
+import {
+  cobradoPorRenglon,
+  mezclaDeLaOrden,
+  mezclaPorTratamiento,
+  type RenglonDeMezcla,
+} from '../../../../src/services/fiscal/mezclaDeOrden'
 import { D, orden, producto, renglon } from './fixtures/ivaPorProductoGoldenOrders'
 
 /** Café al 16 % de $116; `o` cambia lo que haga falta. */
@@ -328,5 +333,49 @@ describe('B4b · D17: un solo cálculo — la composición es lo que la factura 
     expect(Object.fromEntries(comp.mezcla.map(m => [m.tratamiento, m.grossCents]))).toEqual(enLaFactura)
     // A mano: café 70 − 5 − 3 = 62 · combo 80 − 2 = 78 ⇒ 16 %: 140 · grano 100 − 5 = 95 ⇒ 0 %: 95 · galleta regalada: nada.
     expect(enLaFactura).toEqual({ IVA_16: 14000, IVA_0: 9500 })
+  })
+})
+
+// hz:28d26371:D1: el libro (estado de resultados, IVA de flujo, ISR) le da al cobro por servicio la MISMA tasa que la factura y la póliza.
+describe('hz:28d26371:D1 · el cobro por servicio en la composición', () => {
+  const cargos = (...montos: number[]) => ({ serviceCharges: montos.map(amount => ({ amount, taxable: true })) })
+
+  it('🔴 con productos al 16 % y al 0 %, todo el cargo se suma al 16 %', () => {
+    const c = mezclaDeLaOrden([L(), G()], cargos(23.2, 50))
+    expect(c.mezcla).toEqual([
+      { ...CAFE, grossCents: 18920 },
+      { ...GRANO, grossCents: 10000 },
+    ])
+    expect(c.aproximada).toBe(false)
+  })
+  it('🔴 sin productos gravados, el cargo abre su grupo al 16 %', () => {
+    expect(mezclaDeLaOrden([G()], cargos(10)).mezcla).toEqual([
+      { ...GRANO, grossCents: 10000 },
+      { ...CAFE, grossCents: 1000 },
+    ])
+  })
+  it('🔴 lo cobrado se reparte igual que la factura: $226 = $116 + $100 al 0 % + $10 de servicio', () => {
+    const items = [
+      renglon({ id: 'a', unitPrice: D(116), total: D(116) }),
+      renglon({ id: 'b', unitPrice: D(100), total: D(100), product: producto({ ivaTratamiento: 'IVA_0', taxRate: D(0) }) }),
+    ]
+    const serviceCharges = [{ name: 'Servicio', amount: D(10), taxable: true }]
+    const factura: Record<string, number> = {}
+    const o = orden(226, { items, serviceChargeAmount: D(10), serviceCharges }) as never as { items: any[] }
+    for (const c of reconstruirConceptos({ ...o, items: o.items.map(renglonConTratamiento) } as never, 'o1').items)
+      factura[c.tratamiento!] = (factura[c.tratamiento!] ?? 0) + importeConceptoCents(c)
+    const libro = Object.fromEntries(mezclaDeLaOrden(items as never, { serviceCharges }).mezcla.map(m => [m.tratamiento, m.grossCents]))
+    expect(libro).toEqual(factura)
+    expect(libro).toEqual({ IVA_16: 12600, IVA_0: 10000 })
+  })
+  it('control — sin cargos, con un cargo sin IVA o con un producto al 8 % (la factura se detiene): igual que antes', () => {
+    const antes = mezclaDeLaOrden([L(), G()], {})
+    expect(mezclaDeLaOrden([L(), G()], cargos())).toEqual(antes)
+    expect(mezclaDeLaOrden([L(), G()], { serviceCharges: [{ amount: 10, taxable: false }] })).toEqual(antes)
+    const ocho = [L(), G({ product: { taxRate: 0.08, ivaTratamiento: 'IVA_8' } })]
+    expect(mezclaDeLaOrden(ocho, cargos(10))).toEqual(mezclaDeLaOrden(ocho, {}))
+  })
+  it('control — el dinero de una devolución por artículos no ve el cargo', () => {
+    expect(cobradoPorRenglon([L(), G()], cargos(23.2))).toEqual(cobradoPorRenglon([L(), G()], {}))
   })
 })

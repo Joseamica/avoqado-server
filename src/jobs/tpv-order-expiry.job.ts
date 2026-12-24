@@ -124,7 +124,8 @@ export class TpvOrderExpiryJob {
 
     let sent = 0
     for (const days of this.REMINDER_DAYS) {
-      // 6-hour window centered on the target day so the job catches each order exactly once
+      // Ventana de 12 h con la tarea cada 6 h: cada pedido cae en DOS corridas, por si una falla. Llega un solo correo porque las dos
+      // llevan la misma llave y Resend descarta la repetida por 24 h; el contenido debe ser idéntico (hz:7ec64f51:D11).
       const windowStart = new Date(Date.now() - (days + 0.25) * 24 * 60 * 60 * 1000)
       const windowEnd = new Date(Date.now() - (days - 0.25) * 24 * 60 * 60 * 1000)
 
@@ -141,15 +142,16 @@ export class TpvOrderExpiryJob {
         try {
           const orderDetailUrl = `${baseUrl}/venues/${order.venue.slug}/tpv/orders/${order.id}`
           const daysRemaining = this.SPEI_EXPIRY_DAYS - days
-          await emailService.sendTerminalOrderSpeiReminder({
+          const salio = await emailService.sendTerminalOrderSpeiReminder({
             order: order as any,
             items: order.items as any,
             daysSinceCreation: days,
             daysRemaining,
             orderDetailUrl,
             speiRecipient,
+            idempotencyKey: `recordatorio-spei:${order.id}:${days}`,
           })
-          sent++
+          if (salio) sent++
         } catch (err) {
           logger.error('SPEI reminder failed for order', {
             orderId: order.id,

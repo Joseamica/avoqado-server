@@ -165,7 +165,7 @@ export const sqlDelConteo = (venueId: string, orderIds: string[], hasta: Date) =
 /**
  * De cada devolución, sólo lo que usa el libro, por rutas de jsonb (Codex r5 R5-5): `provenance` y `originalMethod` si son texto,
  * `fiscalByRateCents` (su tamaño ya lo revisó el conteo) y, de cada artículo, `orderItemId` (texto), `quantity`, `amountCents` y
- * `amount` (números), en su orden. Un campo de otro tipo llega como null, que el libro trata igual que hoy.
+ * `amount` y `serviceChargeCents` (números), en su orden. Un campo de otro tipo llega como null, que el libro trata igual que hoy.
  * Saldo a favor (spec 2026-10-30 §5.3): `incluirOrigen` es el interruptor `includeInAccounting` del comercio del cobro de ORIGEN (la
  * raíz de la cadena o el cobro devuelto, `sqlOrigenEconomico`); la devolución a saldo no lleva comercio y su alcance es el de ese cobro.
  * No viaja en el processorData: el cargador lo usa sólo para esas devoluciones, así que sólo para ellas se calcula (minor 13 de S10: un
@@ -187,7 +187,8 @@ export const sqlDeLasDevoluciones = (venueId: string, ids: string[]) => Prisma.s
           'orderItemId', CASE WHEN jsonb_typeof(e.v -> 'orderItemId') = 'string' THEN left(e.v ->> 'orderItemId', 64) END,
           'quantity', CASE WHEN jsonb_typeof(e.v -> 'quantity') = 'number' THEN e.v -> 'quantity' END,
           'amountCents', CASE WHEN jsonb_typeof(e.v -> 'amountCents') = 'number' THEN e.v -> 'amountCents' END,
-          'amount', CASE WHEN jsonb_typeof(e.v -> 'amount') = 'number' THEN e.v -> 'amount' END
+          'amount', CASE WHEN jsonb_typeof(e.v -> 'amount') = 'number' THEN e.v -> 'amount' END,
+          'serviceChargeCents', CASE WHEN jsonb_typeof(e.v -> 'serviceChargeCents') = 'number' THEN e.v -> 'serviceChargeCents' END
         ) ORDER BY e.n), '[]'::jsonb)
       FROM jsonb_array_elements(p."processorData" -> 'refundedItems') WITH ORDINALITY AS e(v, n)
     ) END AS "refundedItems"
@@ -195,7 +196,14 @@ export const sqlDeLasDevoluciones = (venueId: string, ids: string[]) => Prisma.s
   WHERE p.id IN (${Prisma.join(ids)}) AND p."venueId" = ${venueId} AND p.type = 'REFUND'`
 
 type Tx = Prisma.TransactionClient
-type Orden = { id: string; discountAmount: Prisma.Decimal; contratoDePrecio: string | null; originSystem: string | null }
+type Orden = {
+  id: string
+  discountAmount: Prisma.Decimal
+  contratoDePrecio: string | null
+  originSystem: string | null
+  /** A lo más uno por cobro del catálogo (`orderId_serviceChargeId`): no necesita tope propio. */
+  serviceCharges: Array<{ amount: Prisma.Decimal; taxable: boolean }>
+}
 type Conteo = { orderId: string; folio: string } & Record<Tope, number>
 const centavos = (d: unknown) => Math.round(Number(d ?? 0) * 100)
 const despuesDe = (id: string | undefined) => (id ? { id: { gt: id } } : {})
@@ -203,6 +211,7 @@ const cuentaDe = (o: Orden): CuentaDeMezcla => ({
   discountAmount: o.discountAmount,
   contratoDePrecio: o.contratoDePrecio,
   originSystem: o.originSystem,
+  serviceCharges: o.serviceCharges,
   orderDiscounts: [],
 })
 const filasDe = (c: Conteo) => c.renglones + c.descuentos + c.destinos + c.movimientos + c.articulos
@@ -350,7 +359,13 @@ export async function recorrerLibros(
   const ordenes: Orden[] = await tx.order.findMany({
     take: pedidas.length,
     where: { id: { in: pedidas }, venueId: p.venueId, status: { not: OrderStatus.CANCELLED } },
-    select: { id: true, discountAmount: true, contratoDePrecio: true, originSystem: true },
+    select: {
+      id: true,
+      discountAmount: true,
+      contratoDePrecio: true,
+      originSystem: true,
+      serviceCharges: { select: { amount: true, taxable: true } },
+    },
   })
   lectura.consultas += 1
   lectura.filas += ordenes.length

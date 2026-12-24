@@ -12,10 +12,12 @@
 
 import { StaffRole } from '@prisma/client'
 import {
+  checkTableOwnership,
   DEFAULT_OWNERSHIP_OVERRIDES,
   PAYMENT_OWNERSHIP_OVERRIDES,
   staffCanManageAllTables,
 } from '@/middlewares/checkTableOwnership.middleware'
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 
 jest.mock('@/utils/prismaClient', () => ({
@@ -30,6 +32,7 @@ jest.mock('@/utils/prismaClient', () => ({
     // Con una fila menor que OWNER, el resolutor pregunta en UNA consulta si es dueña de la org del venue (P2-6).
     staffOrganization: { findUnique: jest.fn(), findFirst: jest.fn(async () => null) },
     venueRolePermission: { findUnique: jest.fn() },
+    permissionOverride: { findFirst: jest.fn() },
   },
 }))
 
@@ -143,5 +146,114 @@ describe('La otra rama: PermissionSet (lista efectiva que REEMPLAZA al rol)', ()
   it('sin ninguno de los dos permisos, no se salta nada', async () => {
     conPermissionSet(['payments:create', 'tables:read'])
     await expect(staffCanManageAllTables(USER, VENUE, undefined, undefined, PAYMENT_OWNERSHIP_OVERRIDES)).resolves.toBe(false)
+  })
+})
+
+describe('Permisos 4e-5 (hz:1c2e2347:D7) · el PIN del gerente para cobrar ESTA mesa ajena', () => {
+  const CUENTA = 'ckm1cuentadeotromesero0001'
+  const buscarPin = prisma.permissionOverride.findFirst as jest.Mock
+
+  /** Pasa por el candado de `/pay` una cuenta de otro mesero, con el PIN aceptado o no. */
+  const pasar = async (role: StaffRole, opciones: Parameters<typeof checkTableOwnership>[2], source: 'order' | 'table' = 'order') => {
+    ;(prisma.staffVenue.findUnique as jest.Mock).mockResolvedValue({ role, active: true, permissionSetId: null, permissionSet: null })
+    const req: any = {
+      authContext: { userId: USER, venueId: VENUE, role },
+      params: { venueId: VENUE, orderId: CUENTA, tableId: 'mesa-1' },
+      // Un cobro de la cola vieja: sin PIN pasaría con la marca de la mesa ajena.
+      body: { amount: 10000, isOfflineReplay: true },
+    }
+    const res: any = { locals: {}, status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() }
+    const next = jest.fn()
+    await checkTableOwnership(source, PAYMENT_OWNERSHIP_OVERRIDES, opciones)(req, res, next)
+    return { res, paso: next.mock.calls.length === 1, estado: res.status.mock.calls[0]?.[0] }
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    const deOtro = { tableId: 'mesa-1', servedById: 'staff-otro', servedBy: { firstName: 'Otro', lastName: 'Mesero' } }
+    ;(prisma.venueSettings.findUnique as jest.Mock).mockResolvedValue({ enforceTableOwnership: true })
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue(deOtro)
+    ;(prisma.order.findMany as jest.Mock).mockResolvedValue([deOtro])
+    ;(prisma.venueRolePermission.findUnique as jest.Mock).mockResolvedValue(null)
+    // Quien no es superadmin, y su membresía en esta sucursal.
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockImplementation(async ({ where }: any) =>
+      where.staffId === USER && where.venueId === VENUE && !where.role ? { id: 'sv-cajero' } : null,
+    )
+    buscarPin.mockReset().mockResolvedValue({ id: 'pin-1' })
+  })
+
+  it('busca UNA vez: de esta sucursal, esta cuenta, este permiso y esta persona, de los últimos 60 días, sin mirar si venció', async () => {
+    const antes = Date.now()
+    const r = await pasar(StaffRole.WAITER, { pinDeMesaAjena: true })
+    expect([r.paso, r.estado]).toEqual([true, undefined])
+    expect(buscarPin).toHaveBeenCalledTimes(1)
+    const { where } = buscarPin.mock.calls[0][0]
+    expect(where).toEqual({
+      venueId: VENUE,
+      permission: 'tables:pay-any',
+      operationKey: `cuenta:cobrar-ajena:${CUENTA}`,
+      requestedById: 'sv-cajero',
+      createdAt: { gte: expect.any(Date) },
+    })
+    const dias = (antes - where.createdAt.gte.getTime()) / 86_400_000
+    expect(Math.round(dias)).toBe(60)
+  })
+
+  it('sin PIN, el 403 de hoy', async () => {
+    buscarPin.mockResolvedValue(null)
+    const r = await pasar(StaffRole.WAITER, { pinDeMesaAjena: true })
+    expect([r.paso, r.estado]).toEqual([false, 403])
+    expect(r.res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TABLE_OWNED_BY_OTHER' }))
+  })
+
+  it('quien ya puede cobrarla no paga la consulta', async () => {
+    expect((await pasar(StaffRole.CASHIER, { pinDeMesaAjena: true })).paso).toBe(true)
+    expect(buscarPin).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['una ruta que no lo acepta', {}, 'order'],
+    ['liberar o abrir la mesa', { pinDeMesaAjena: true }, 'table'],
+  ] as const)('%s ni lo busca: 403', async (_que, opciones, source) => {
+    expect((await pasar(StaffRole.WAITER, opciones, source)).estado).toBe(403)
+    expect(buscarPin).not.toHaveBeenCalled()
+  })
+
+  it('ya pasó con su PIN: bajo el candado del cobro contesta el mismo «sí» sin volver a preguntarle nada a la base', async () => {
+    const { res } = await pasar(StaffRole.WAITER, { dineroCapturado: true, pinDeMesaAjena: true })
+    expect(res.locals.mesaAjena).toBeUndefined()
+    jest.clearAllMocks()
+    buscarPin.mockResolvedValue(null)
+    await expect(res.locals.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(true)
+    for (const consulta of [buscarPin, prisma.staffVenue.findFirst, prisma.staffVenue.findUnique, prisma.venueRolePermission.findUnique]) {
+      expect(consulta).not.toHaveBeenCalled()
+    }
+  })
+
+  it('la mesa era suya al pasar y cambió de dueño en esa ventana: bajo el candado sí se pregunta, y un «no» no se recuerda', async () => {
+    ;(prisma.order.findFirst as jest.Mock).mockResolvedValue({ tableId: 'mesa-1', servedById: USER, servedBy: null })
+    const { res, paso } = await pasar(StaffRole.WAITER, { dineroCapturado: true, pinDeMesaAjena: true })
+    expect(paso).toBe(true)
+    expect(buscarPin).not.toHaveBeenCalled()
+    buscarPin.mockResolvedValueOnce(null)
+    await expect(res.locals.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(false)
+    await expect(res.locals.propiedadDeMesa.puedeCobrarAjena()).resolves.toBe(true)
+    expect(buscarPin).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['el PIN', StaffRole.WAITER, 'PIN del gerente'],
+    ['su permiso', StaffRole.CASHIER, '[tables:manage-all, tables:pay-any]'],
+  ])('el log dice que lo dejó pasar %s', async (_que, role, dice) => {
+    await pasar(role, { pinDeMesaAjena: true })
+    expect((logger.debug as jest.Mock).mock.calls.map(([linea]) => linea)).toEqual([
+      `checkTableOwnership: override ${dice} para ${USER} en venue ${VENUE}`,
+    ])
+  })
+
+  it('la base falla al buscarlo: 500, nunca un «no» ni un «sí»', async () => {
+    buscarPin.mockRejectedValue(new Error('sin base'))
+    const r = await pasar(StaffRole.WAITER, { pinDeMesaAjena: true })
+    expect([r.paso, r.estado]).toEqual([false, 500])
   })
 })

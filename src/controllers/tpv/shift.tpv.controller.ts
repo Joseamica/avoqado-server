@@ -268,6 +268,7 @@ export async function getShiftsSummary(req: Request, res: Response, next: NextFu
       staffId: req.query.staffId as string,
       startTime: req.query.startTime as string,
       endTime: req.query.endTime as string,
+      soloCompletadasAlCorte: req.query.soloCompletadasAlCorte === 'true',
     }
 
     // 5. Call service with clean data (Controller delegates)

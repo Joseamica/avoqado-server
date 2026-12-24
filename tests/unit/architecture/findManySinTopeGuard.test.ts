@@ -232,7 +232,7 @@ const INVENTARIO: Record<string, number> = {
   'src/services/dashboard/merchantRouting.dashboard.service.ts': 1,
   'src/services/dashboard/modifierInventoryAnalytics.service.ts': 2,
   'src/services/dashboard/notification.dashboard.service.ts': 2,
-  'src/services/dashboard/notification.service.ts': 2,
+  'src/services/dashboard/notification.service.ts': 1,
   'src/services/dashboard/order.dashboard.service.ts': 2,
   'src/services/dashboard/orderSummary.dashboard.service.ts': 2,
   'src/services/dashboard/orgItemCategory.dashboard.service.ts': 1,

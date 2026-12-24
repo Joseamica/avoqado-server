@@ -247,6 +247,7 @@ describe('getTransactionDetail · comprobante junto al `chargedTotal` de C2 (cob
     // Lo que lee `leerCobradoDeLaOrden` (C2): cabecera, renglones y filas de descuento.
     prismaMock.order.findUnique.mockResolvedValue({ discountAmount: new Decimal(10), contratoDePrecio: null, originSystem: null })
     prismaMock.orderItem.findMany.mockResolvedValue(E2)
+    prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     prismaMock.$queryRaw.mockResolvedValue([
       {
         id: 'd0',

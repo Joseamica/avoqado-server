@@ -8,8 +8,8 @@ requiredPermissions:
   - tpv:create
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: fd9dc8841827804366097a501b929482c1b7122c
-browserTested: 2026-12-23
+sourceRef: 9c2e43b3b33d21f26a33971ae81dccda0b5f56be
+browserTested: 2026-12-24
 keywords:
   - comprar terminal
   - pedir una terminal
@@ -18,6 +18,9 @@ keywords:
   - puedo comprar la terminal sin documentos
   - mi pedido de terminal
   - cuánto cuesta la terminal
+  - me rechazaron el comprobante
+  - mi pedido de terminal dice vencido
+  - número de guía de mi terminal
 ---
 
 ## Antes de empezar
@@ -38,6 +41,9 @@ Puedes comprar tu terminal desde el primer día, aunque todavía no mandes tus d
 - Si tu pedido dice *Pagado* y «Para enviarla faltan tus documentos», toca *Activar mis cobros* y súbelos. No pagues otra vez.
 - Si dice «Estamos revisando tus documentos», no tienes que hacer nada: normalmente tarda de 1 a 2 días hábiles y te avisamos por correo.
 - Si pagaste por SPEI y dice *Comprobante recibido*, todavía estamos revisando tu transferencia. No la hagas otra vez.
+- Si dice *Rechazado*, tu pedido sigue vivo: ábrelo, lee el motivo y sube otro comprobante. Si ya transferiste el total, no vuelvas a pagar.
+- Si dice *Vencido*, pasó el plazo para pagarlo: 14 días por transferencia o 7 con tarjeta. Si ya transferiste, no vuelvas a pagar: abre el pedido y escribe al correo que ahí aparece, con tu comprobante y el número del pedido. Si no has pagado, haz otro pedido.
+- Si dice *Enviado*, dentro del pedido están la paquetería y el número de guía. También te los mandamos por correo.
 - Para volver a tu pedido, abre *Dispositivos* › *Pedidos* y tócalo.
 - Si dice *Reembolsado*, ese pedido ya no se envía.
 - Si el pedido dice que le pidas los documentos al dueño o a un administrador, es porque tu usuario no puede subirlos: sólo ellos pueden.

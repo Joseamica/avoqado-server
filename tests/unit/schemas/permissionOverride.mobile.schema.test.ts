@@ -67,3 +67,42 @@ describe('4d-3 · la llave del PIN de «Cerrar caja» atada a ESA caja y ESE cie
     expect(createPermissionOverrideSchema.safeParse(con(k)).success).toBe(false)
   })
 })
+
+describe('4e-5 · las llaves del PIN del gerente en Mesas', () => {
+  const ORDEN = 'cmn3a6xr8000kn227eg8zeh50'
+  const CARGO = 'cmn3a6xr8000kn227eg8zeh51'
+  const LOCAL = '6f1c2a8e-1234-4abc-9def-0123456789ab'
+  const con = (operationKey: string) => base({ permission: 'orders:comp', operationKey })
+
+  it.each([
+    `mesa:abrir:${LOCAL}`,
+    `cuenta:cobrar-ajena:${ORDEN}`,
+    `cuenta:cortesia:${ORDEN}:7:45000`,
+    `cuenta:cargo:${ORDEN}:${CARGO}:45000`,
+  ])('acepta %s', k => {
+    expect(createPermissionOverrideSchema.parse(con(k)).body.operationKey).toBe(k)
+  })
+  it.each([
+    `cuenta:cortesia:${ORDEN}`, // sin versión ni centavos
+    `cuenta:cortesia:${ORDEN}:45000`, // falta uno de los dos
+    `cuenta:cortesia:${ORDEN}::45000`,
+    `cuenta:cortesia:${ORDEN}:7:`,
+    `cuenta:cortesia:${ORDEN}:sin-importe`,
+    `cuenta:cortesia:${ORDEN}:7:45000:1`,
+    `cuenta:cortesia:${ORDEN}:7:12345678901`, // 11 cifras
+    `cuenta:cargo:${ORDEN}:${CARGO}:p100000`, // un %, no centavos
+    `cuenta:cargo:${ORDEN}:${CARGO}`,
+    `cuenta:cargo:${ORDEN}:45000`,
+    `cuenta:cargo:${ORDEN}:${CARGO}:sin-importe`,
+    'cuenta:cobrar-ajena:',
+    `cuenta:cobrar-ajena:${ORDEN}:45000`,
+    'mesa:abrir:',
+    'mesa:abrir:sin-cuenta',
+    `mesa:abrir:${ORDEN}`,
+    `mesa:abrir:${LOCAL}:1`,
+    `mesa:abrir:${LOCAL.toUpperCase()}`, // el SERVIDOR la arma en minúsculas: un PIN pedido así nunca serviría
+    `mesa:cerrar:${LOCAL}`,
+  ])('rechaza %s', k => {
+    expect(createPermissionOverrideSchema.safeParse(con(k)).success).toBe(false)
+  })
+})

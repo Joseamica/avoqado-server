@@ -8,7 +8,8 @@ import prisma from '../../utils/prismaClient'
 import { STAFF_PUBLIC_SELECT } from '../../utils/staffPublicSelect'
 import { PaginatedPaymentsResponse } from '../../schemas/dashboard/payment.schema'
 import { logAction } from './activity-log.service'
-import { chargedTotalDe, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { devolvibleDe, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { aCentavos } from '../shared/repartoDescuento'
 import { sePuedeQuitarElCliente } from '../shared/ligaDeClienteEnVenta'
 import {
   MINDFORM_NEW_VENUE_ID,
@@ -579,13 +580,11 @@ export async function getPaymentById(venueId: string, paymentId: string) {
 
   // C2 A-R4 (aditivo, opcional): lo que cobró cada renglón completo, con el MISMO cargador que usa el escritor de devoluciones. Se omite
   // si la venta no es atribuible (A-R3). El dashboard usa `chargedTotal ?? total` en la misma cuenta por unidades que hace el servidor.
-  const cobrado = payment.orderId ? await leerCobradoDeLaOrden(prisma, payment.orderId) : null
+  const cobrado = payment.orderId ? await leerDevolvibleDeLaOrden(prisma, payment.orderId, aCentavos(payment.amount)) : null
   const [conMedio] = await conAparato(venueId, [conMedioDeSistema(payment)])
   if (!conMedio.order) return conMedio
-  const items = conMedio.order.items.map(it => {
-    const chargedTotal = chargedTotalDe(cobrado, it.id)
-    return chargedTotal === undefined ? it : { ...it, chargedTotal }
-  })
+  // hz:28d26371:D3: `chargedTotal` ya trae su parte del servicio en %; `chargedServiceCharge` dice cuánto.
+  const items = conMedio.order.items.map(it => ({ ...it, ...devolvibleDe(cobrado, it.id) }))
   // D34 (aditivo, opcional): si el PUT del panel aceptaría quitar el cliente de la venta. El panel sólo ofrece «Eliminar de la
   // transacción» cuando sí, y si no, enseña `reason`. Si esta lectura falla, el detalle responde igual y el campo dice que no se
   // pudo revisar (el panel no ofrece el botón y lo explica): pintar un botón no tumba el detalle del pago.

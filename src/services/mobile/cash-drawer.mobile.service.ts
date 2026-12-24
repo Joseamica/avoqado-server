@@ -6,6 +6,7 @@
  */
 
 import { horaDelMovimientoDeLaCola } from '@/services/shared/horaRealSinRed'
+import { dondeHoraRealEntre } from '@/services/shared/horaRealDelAparato'
 import prisma from '../../utils/prismaClient'
 import { retry, shouldRetryDbConnectionError } from '../../utils/retry'
 import logger from '../../config/logger'
@@ -1299,7 +1300,7 @@ const MAX_ADOPTADOS_POR_SESION = 2000
 
 /**
  * El alcance del desglose (D-M17d). Con `sesionId`: los pagos de SU caja que llegaron en `[openedAt, closedAt]` más los que esa sesión
- * adoptó antes de abrir (los ids salen de sus movimientos; el importe, del pago). Sin él, desde la TPV: todo, como hoy (sus «Reportes»);
+ * adoptó antes de abrir (los ids salen de sus movimientos; el importe, del pago). Sin él, desde la TPV: todo (sus «Reportes»);
  * desde un POS: sólo la caja del que llama (app vieja o sin aparato = la principal). Los movimientos del cajón nunca alimentan las ventas.
  */
 export async function alcanceDelDesglose(
@@ -1310,7 +1311,8 @@ export async function alcanceDelDesglose(
 ): Promise<{ where: Prisma.PaymentWhereInput; from: Date; to: Date }> {
   const base = { venueId, status: 'COMPLETED' as const }
   if (!sesionId) {
-    if (getContext()?.terminalSerial) return { where: { ...base, createdAt: { gte: from, lte: to } }, from, to }
+    // Sale en el mismo ticket que su «Resumen»: los dos por la hora real del cobro (hz:3f3a16d1:D7). Una caja, abajo, va por la llegada.
+    if (getContext()?.terminalSerial) return { where: dondeHoraRealEntre(base, from, to), from, to }
     const caja = await cajaDeLaPeticion(prisma, venueId)
     // «Ninguna» no tiene corte propio: lee la principal, como una app vieja.
     const cashRegisterId = caja.tipo === 'EXTRA' ? caja.id : null

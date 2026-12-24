@@ -191,6 +191,14 @@ describe('filtro de respuestas del catálogo de directorio', () => {
     })
   })
 
+  // hz:4583764e:D3: a cuántos meses fue un cobro nació después de la revisión.
+  it('🔴 pagos certificados: sin `installments`; el resto del cobro, intacto, y otra herramienta la conserva', () => {
+    const deHoy = { id: 'pago1', method: 'CREDIT_CARD', total: 450 }
+    const pagos = { payments: [{ ...deHoy, installments: 3 }] }
+    expect(parsed(redactDirectoryResult(asText(pagos), 'list_payments'))).toEqual({ payments: [deHoy] })
+    expect(parsed(redactDirectoryResult(asText(pagos), 'otra'))).toEqual(pagos)
+  })
+
   // hz:de3ca3e4:D1 (v12.3 B11): lo que agregó «Caja que no falla» a cada sesión vive sólo en el MCP libre; el certificado responde lo
   // revisado. El MCP libre no pasa por aquí: lo devuelve todo.
   it('🔴 B11: las gavetas certificadas no publican llegoDespues, sus totales, su cursor, desgloseAlFirmar ni eventoId', () => {

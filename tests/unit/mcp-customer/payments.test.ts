@@ -905,6 +905,19 @@ describe('list_payments y list_refunds — «Pagado en línea» no es dinero que
     expect(r.payments[1]).not.toHaveProperty('tenderLabel')
   })
 
+  it('🔴 hz:4583764e:D3: un cobro a meses dice a cuántos; el de contado no lleva la llave, y `processorData` sigue sin salir', async () => {
+    mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
+    mockGroupBy.mockResolvedValue([])
+    mockFindMany.mockResolvedValue([
+      filaDePago({ id: 'meses', method: 'CREDIT_CARD', processorData: { installments: 3 }, tenderType: null }),
+      filaDePago({ id: 'contado', method: 'CREDIT_CARD', processorData: { cardBrand: 'VISA' }, tenderType: null }),
+    ])
+    const r = parse(await call({ venueId: 'v1' }))
+    expect(r.payments[0]).toMatchObject({ method: 'CREDIT_CARD', installments: 3 })
+    expect(r.payments[0]).not.toHaveProperty('processorData')
+    expect(r.payments[1]).not.toHaveProperty('installments')
+  })
+
   it('regresión — sin anticipos en la lista no hay marca ni nota', async () => {
     mockVenueFind.mockResolvedValue({ timezone: 'America/Mexico_City' })
     mockGroupBy.mockResolvedValue([])

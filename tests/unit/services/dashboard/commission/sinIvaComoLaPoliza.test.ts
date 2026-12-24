@@ -169,6 +169,16 @@ describe('final-fix I1 · «Lo cobrado» sin IVA es la venta neta de la póliza 
       127.6,
       110,
     ],
+    [
+      '🔴 hz:28d26371:D1 · cargo de $23.20 sobre $116 al 16 % + $100 al 0 %, paga $239.20: el cargo va al 16 %',
+      () =>
+        ordenDe([renglon('a', 116), renglon('b', 100, { tratamiento: 'IVA_0' })], {
+          subtotal: 216,
+          cargos: [{ monto: 23.2, gravable: true }],
+        }),
+      239.2,
+      220,
+    ],
   ])('%s', (_n, orden, cobro, esperado) => {
     const order = orden()
     expect(baseSinIva(order, cobro)).toBe(esperado)
@@ -234,6 +244,15 @@ describe('final-fix I1, hermano · «precio de lista» sin IVA con la misma regl
       'cargo GRAVABLE de $11.60: $127.60 sin IVA = $110',
       () => ordenDe([renglon('a', 116)], { subtotal: 116, cargos: [{ monto: 11.6, gravable: true }] }),
       110,
+    ],
+    [
+      '🔴 hz:28d26371:D1 · cargo de $23.20 sobre $116 al 16 % + $100 al 0 %: $239.20 sin IVA = $220',
+      () =>
+        ordenDe([renglon('a', 116), renglon('b', 100, { tratamiento: 'IVA_0' })], {
+          subtotal: 216,
+          cargos: [{ monto: 23.2, gravable: true }],
+        }),
+      220,
     ],
     ['sin renglones, la cabecera al 16 %', () => ordenDe([], { subtotal: 116 }), 100],
   ])('%s', (_n, orden, esperado) => {
