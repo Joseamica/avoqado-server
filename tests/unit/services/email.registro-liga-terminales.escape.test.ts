@@ -224,3 +224,21 @@ describe('pedido de terminal: preparada no es enviada', () => {
     await expect(emailService.sendTerminalOrderOnItsWay({ order: pedido, orderDetailUrl: 'x' } as any)).resolves.toBe(false)
   })
 })
+
+// hz:7ec64f51:D11 — Resend descarta la segunda sólo si la llave llega hasta él y el correo es idéntico.
+it('el recordatorio SPEI lleva su llave hasta `sendEmail` y sale idéntico otro día', async () => {
+  const datos = {
+    order,
+    speiRecipient,
+    orderDetailUrl: 'https://app.avoqado.io/p',
+    daysSinceCreation: 3,
+    daysRemaining: 11,
+    idempotencyKey: 'recordatorio-spei:o1:3',
+  } as any
+  await emailService.sendTerminalOrderSpeiReminder(datos)
+  jest.useFakeTimers({ now: Date.now() + 6 * 60 * 60 * 1000 })
+  await emailService.sendTerminalOrderSpeiReminder(datos)
+  jest.useRealTimers()
+  expect(envio.mock.calls[0][0].idempotencyKey).toBe('recordatorio-spei:o1:3')
+  expect(envio.mock.calls[1][0]).toEqual(envio.mock.calls[0][0])
+})

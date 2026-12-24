@@ -589,6 +589,8 @@ export interface SpeiRejectedEmailData extends TerminalOrderEmailData {
 export interface SpeiReminderEmailData extends TerminalOrderEmailData {
   daysSinceCreation: number // 3 or 7
   daysRemaining: number // 11 or 7 (14-day SPEI expiry minus daysSinceCreation)
+  /** La misma para las dos corridas que alcanzan al pedido: Resend manda sólo una. */
+  idempotencyKey?: string
   orderDetailUrl: string
   speiRecipient: {
     beneficiary: string
@@ -3270,7 +3272,7 @@ Avoqado Dashboard
       `Concepto: ${order.orderNumber}\n\n` +
       `Sube tu comprobante en: ${orderDetailUrl}\n\nAvoqado`
 
-    return this.sendEmail({ to: order.contactEmail, subject, html, text })
+    return this.sendEmail({ to: order.contactEmail, subject, html, text, idempotencyKey: data.idempotencyKey })
   }
 
   /**
