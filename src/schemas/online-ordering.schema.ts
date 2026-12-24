@@ -93,6 +93,8 @@ export const inboxSchema = z.object({
       cursor: activeCursor.optional(),
       // D662 v4: el panel nuevo avisa que entiende la pausa sola (si no, recibe la forma de la pestaña vieja).
       pausaSola: z.literal('1', { errorMap: () => ({ message: 'pausaSola inválido' }) }).optional(),
+      // hz:be9ff982:D1: la siguiente página de `pagadosEnEspera` (su propio `nextCursor`). Sólo la lee el panel; a la caja no le sirve.
+      cursorEnEspera: activeCursor.optional(),
     })
     .refine(q => q.cursor === undefined || q.status === 'active', {
       message: 'El cursor sólo sirve para los pedidos activos (status=active)',

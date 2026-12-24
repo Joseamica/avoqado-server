@@ -17,7 +17,7 @@ import {
 } from '@/services/online-ordering/constants'
 import { CARD_ALERT_HEADER, apagarMarcaRapida, touchCardAlertPoll } from '@/services/online-ordering/cardAlertPresence'
 import { MENSAJE_ABRIR_DESDE_LA_CAJA, mensajeNoSeEntrega } from '@/services/online-ordering/card/guards'
-import { listInbox, type InboxFilter } from '@/services/online-ordering/inbox.service'
+import { listInbox, listPagadosEnEspera, type InboxFilter } from '@/services/online-ordering/inbox.service'
 import { listFolios, reclamarComanda, type FolioSection } from '@/services/online-ordering/folios.service'
 import { listDeliveryCashPending } from '@/services/delivery-channels/core/deliveryCashPending.service'
 import {
@@ -40,6 +40,7 @@ import {
 import { confirmOnlineOrderPrinted } from '@/services/online-ordering/printClaim.service'
 import { yaLlego as convertirGuardado } from '@/services/online-ordering/alLlegar/yaLlego.service'
 import { yaLlegoPagado } from '@/services/online-ordering/alLlegar/yaLlegoPagado.service'
+import { entregadoSinLlegada } from '@/services/online-ordering/alLlegar/entregadoSinLlegada'
 import { autorizacionDelRequest } from '@/middlewares/conAutorizacionAtada.middleware'
 import { cancelarGuardado as cancelarElGuardado, type PuertaDeCancelar } from '@/services/online-ordering/alLlegar/cancelar.service'
 import { anotarSenalDeCaja, terminalDeLaCaja, type TipoDeSenal } from '@/services/online-ordering/alLlegar/cajaSignal.service'
@@ -176,13 +177,18 @@ async function anotarLaCaja(req: Request, venueId: string, tipo: TipoDeSenal | n
   }
 }
 
-export const inbox = async (req: Request, res: Response, next: NextFunction) => {
+const makeInbox = (delPanel: boolean) => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { venueId } = req.params
     const filter = ((req.query.status as InboxFilter | undefined) ?? 'all') as InboxFilter
     // A8: el Zod de la ruta ya validó el cursor (y que sólo venga con `status=active`).
     const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined
-    const data = await listInbox({ venueId, filter, ...(cursor ? { activeCursor: cursor } : {}) })
+    // hz:be9ff982:D1: los pagados que esperan su llegada, sólo para el panel. La caja los pide por su lista («Se prepara al llegar»).
+    const cursorEnEspera = typeof req.query.cursorEnEspera === 'string' ? req.query.cursorEnEspera : undefined
+    const [data, enEspera] = await Promise.all([
+      listInbox({ venueId, filter, ...(cursor ? { activeCursor: cursor } : {}) }),
+      delPanel ? listPagadosEnEspera({ venueId, ...(cursorEnEspera ? { cursor: cursorEnEspera } : {}) }) : null,
+    ])
     // R13: el latido va DESPUÉS de listar bien (una bandeja que falla no mantiene abierta la tienda) y sólo con la app a la vista
     // (D662: también el POS en cualquier pantalla). H3: y sólo de quien puede contestar; un lector mira sin mantener abierta la tienda. Nunca le
     // cuesta la lista al restaurante.
@@ -199,10 +205,12 @@ export const inbox = async (req: Request, res: Response, next: NextFunction) => 
       panelNuevo ? proximaHoraLimite(venueId, leidoEn).catch(() => null) : Promise.resolve(null),
     ])
     const store = state ? storeView(state, { pestanaVieja: !panelNuevo }) : null
+    const { sinLlegada, ...pagadosEnEspera } = enEspera ?? {}
     return res.json({
       success: true,
       data: {
         ...data,
+        ...(enEspera ? { counts: { ...data.counts, sinLlegada }, pagadosEnEspera } : {}),
         store,
         ...(panelNuevo
           ? {
@@ -217,6 +225,11 @@ export const inbox = async (req: Request, res: Response, next: NextFunction) => 
     return next(e)
   }
 }
+
+/** Apps (TPV y POS): su Bandeja, sin los pagados en espera. */
+export const inbox = makeInbox(false)
+/** Panel: la MISMA Bandeja, con la sección `pagadosEnEspera` y `counts.sinLlegada`. */
+export const inboxPanel = makeInbox(true)
 
 /**
  * Tienda híbrida (T12): «Por pagar» y «Por entregar». El latido (`x-online-orders-to-pay: 1`) dice a la tienda que hay una caja viva y
@@ -404,6 +417,16 @@ export const delivered = async (req: Request, res: Response, next: NextFunction)
       res,
       await markOnlineOrderDelivered({ venueId, orderId, staffId: staffOf(req), autorizacion: autorizacionDelRequest(req) }),
     )
+  } catch (e) {
+    return next(e)
+  }
+}
+
+/** hz:be9ff982:D1: «Ya se entregó», sólo del panel: un pagado con tarjeta que venció sin que nadie marcara la llegada. */
+export const entregadoSinLlegadaPanel = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { venueId, orderId } = req.params
+    return reply(res, await entregadoSinLlegada({ venueId, orderId, staffId: staffOf(req) }))
   } catch (e) {
     return next(e)
   }

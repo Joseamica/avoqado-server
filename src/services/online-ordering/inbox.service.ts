@@ -1,8 +1,8 @@
 import {
+  OnlineOrderChargeStatus,
   OnlineOrderStatus,
   PaymentStatus,
   Prisma,
-  type OnlineOrderChargeStatus,
   type OnlineOrderPaymentMode,
   type OnlineOrderRejectReason,
 } from '@prisma/client'
@@ -332,6 +332,56 @@ export async function getInboxOrder(p: { venueId: string; orderId: string; now?:
   if (!row) return null
   const comoSeVe = row.status === OnlineOrderStatus.PENDING_ACCEPTANCE ? porPagarDeHoy : yaPagados
   return (await comoSeVe(p.venueId, [row], p.now ?? new Date()))[0]
+}
+
+/** hz:be9ff982:D1 — un renglón de «pagados en espera»: el de la Bandeja, con hasta cuándo vale y si ya venció sin llegada (ISO). */
+export type PagadoEnEspera = InboxOrder & { pickupDeadlineAt: string | null; noArrivalAt: string | null }
+
+/**
+ * hz:be9ff982:D1 — lo pagado con tarjeta que espera a que llegue la clienta, hasta que se resuelva (llega, se entrega o se devuelve). Es
+ * del panel: va aparte de `listInbox`, que también leen las cajas, y ellas no lo reciben. Primero el que vence antes; `total` y
+ * `sinLlegada` (los que ya vencieron sin «Ya llegó») cuentan todos, no la página. El cursor es el de los activos, con `pickupDeadlineAt`.
+ */
+export async function listPagadosEnEspera(p: { venueId: string; cursor?: string; now?: Date }) {
+  const despuesDe = p.cursor ? fromActiveCursor(p.cursor) : null
+  const where = {
+    venueId: p.venueId,
+    status: OnlineOrderStatus.AWAITING_ARRIVAL,
+    // El de la salida de una clase usa el mismo estado: se cobró en caja y ya está en «Por entregar».
+    salidaDeReservaId: null,
+    charge: { is: { status: OnlineOrderChargeStatus.CAPTURED } },
+  } satisfies Prisma.OnlineOrderWhereInput
+  const [filas, cuantos] = await Promise.all([
+    prisma.onlineOrder.findMany({
+      where: {
+        ...where,
+        ...(despuesDe
+          ? {
+              OR: [{ pickupDeadlineAt: { gt: despuesDe.createdAt } }, { pickupDeadlineAt: despuesDe.createdAt, id: { gt: despuesDe.id } }],
+            }
+          : {}),
+      },
+      orderBy: [{ pickupDeadlineAt: 'asc' }, { id: 'asc' }],
+      take: INBOX_PAGE_SIZE + 1,
+      select: { ...INBOX_SELECT, pickupDeadlineAt: true, noArrivalAt: true },
+    }),
+    prisma.onlineOrder.count({ where, select: { _all: true, noArrivalAt: true } }),
+  ])
+  const now = p.now ?? new Date()
+  const pagina = filas.slice(0, INBOX_PAGE_SIZE)
+  const ultimo = filas.length > INBOX_PAGE_SIZE ? pagina[pagina.length - 1] : null
+  return {
+    orders: pagina.map(
+      (r): PagadoEnEspera => ({
+        ...toInboxOrder(r, now),
+        pickupDeadlineAt: r.pickupDeadlineAt?.toISOString() ?? null,
+        noArrivalAt: r.noArrivalAt?.toISOString() ?? null,
+      }),
+    ),
+    total: cuantos._all,
+    sinLlegada: cuantos.noArrivalAt,
+    nextCursor: ultimo?.pickupDeadlineAt ? toActiveCursor({ createdAt: ultimo.pickupDeadlineAt, id: ultimo.id }) : null,
+  }
 }
 
 /**

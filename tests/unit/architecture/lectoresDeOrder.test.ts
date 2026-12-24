@@ -215,7 +215,8 @@ const A_MANO: Record<string, Decision> = {
   'services/online-ordering/printClaim.service.ts': 'CUBIERTO: AWAITING_ARRIVAL no es un estado que se imprima',
   'services/online-ordering/alLlegar/listaDeLaCaja.ts':
     'CUBIERTO: «Se prepara al llegar» enseña los pagados como en espera, sólo a la caja que los pide; no los prepara ni imprime',
-  'services/online-ordering/inbox.service.ts': 'CUBIERTO: la bandeja lista por estado, sin AWAITING_ARRIVAL de tarjeta',
+  'services/online-ordering/inbox.service.ts':
+    'CUBIERTO: la bandeja lista por estado, sin AWAITING_ARRIVAL de tarjeta; los pagados en espera van aparte, sólo al panel',
 }
 
 type Archivo = { rel: string; codigo: string }

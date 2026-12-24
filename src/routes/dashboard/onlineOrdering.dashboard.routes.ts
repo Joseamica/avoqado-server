@@ -48,8 +48,9 @@ router.get('/menu/products', validateRequest(menuProductsSchema), checkPermissio
 router.post('/pause', validateRequest(pauseSchema), checkPermission('online-orders:pause'), orders.pause)
 
 // La bandeja del panel comparte manejadores con las apps; late sólo si su página de bandeja manda `x-online-orders-tray: 1`
-// (permitida en CORS, H2) y quien mira tiene `orders:update` efectivo (H3).
-router.get('/orders', validateRequest(inboxSchema), checkPermission('orders:read'), orders.inbox)
+// (permitida en CORS, H2) y quien mira tiene `orders:update` efectivo (H3). hz:be9ff982:D1: además trae `pagadosEnEspera`, que la de
+// las apps no lleva.
+router.get('/orders', validateRequest(inboxSchema), checkPermission('orders:read'), orders.inboxPanel)
 // Tienda híbrida (T12): la misma lista de folios, sin latido (el panel no cuenta como caja). ANTES de `/orders/:orderId`, o «to-pay» se leería como id.
 router.get('/orders/to-pay', validateRequest(toPaySchema), checkPermission('orders:read'), orders.toPayPanel)
 // S3 (clientes): UN pedido por su cuenta, para devolver a la tarjeta después de las 24 h de la bandeja. Sin plan (R14).
@@ -59,6 +60,13 @@ router.post('/orders/:orderId/accept', validateRequest(acceptSchema), checkPermi
 router.post('/orders/:orderId/reject', validateRequest(rejectSchema), checkPermission('orders:update'), orders.reject)
 router.post('/orders/:orderId/ready', validateRequest(orderActionSchema), checkPermission('orders:update'), orders.ready)
 router.post('/orders/:orderId/delivered', validateRequest(orderActionSchema), checkPermission('orders:update'), orders.delivered)
+// Pedir sin caja prendida, pagado con tarjeta: venció sin llegada registrada y el dueño dice que sí se lo llevaron.
+router.post(
+  '/orders/:orderId/entregado-sin-llegada',
+  validateRequest(orderActionSchema),
+  checkPermission('orders:update'),
+  orders.entregadoSinLlegadaPanel,
+)
 router.post('/orders/:orderId/cancel', validateRequest(orderActionSchema), checkPermission('orders:cancel-unpaid'), orders.cancel)
 // Pedir sin caja prendida: cancelar un pedido guardado desde el panel (mismo permiso; sin plan, R14).
 router.post(
