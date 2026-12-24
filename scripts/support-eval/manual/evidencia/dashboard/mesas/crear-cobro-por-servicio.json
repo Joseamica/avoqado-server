@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/mesas/crear-cobro-por-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "e3a2fd1cb4a5ad708df98d2005e025901e4b7b8e",
+  "sourceRef": "27ec5058e9454e4563514d2254631a801e656c85",
   "version": "develop",
   "pasos": [
     {
@@ -137,7 +137,7 @@
     {
       "ruta": "Problema: el cliente pide factura",
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 36
+      "linea": 42
     },
     {
       "ruta": "Problema: dos que se ponen solos se suman",

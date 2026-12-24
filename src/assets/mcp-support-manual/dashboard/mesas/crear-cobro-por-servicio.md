@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: e3a2fd1cb4a5ad708df98d2005e025901e4b7b8e
+sourceRef: 27ec5058e9454e4563514d2254631a801e656c85
 browserTested: 2026-12-23
 keywords:
   - cobro por servicio

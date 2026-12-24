@@ -1150,7 +1150,7 @@
       ]
     },
     "dashboard/mesas/crear-cobro-por-servicio": {
-      "sha256": "87c1fed4545b850449e83391a265deea4315da830098ad4b479a2f4732d44b09",
+      "sha256": "0108ee46a903a9e9301d6d7fd0583f0e9737040fe5830dc3e92f883c355e027f",
       "requiredPermissions": [
         "service-charges:read"
       ],

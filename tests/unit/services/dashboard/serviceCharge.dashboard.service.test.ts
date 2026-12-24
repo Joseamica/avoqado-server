@@ -161,14 +161,21 @@ describe('serviceCharge.dashboard.service', () => {
       ['desde 201 personas', { ...base, autoApplyMinCovers: 201 }, false],
       ['a mano', { ...base, autoApplyMinCovers: null }, true],
     ])('%s', (_caso, body, ok) => expect(createServiceChargeBodySchema.safeParse(body).success).toBe(ok))
-    it.each(['Propina', 'PROPINA 15%', 'Servicio (propina sugerida)', 'Própinas', 'Tip', 'Group gratuity'])(
-      '«%s» es propina: no se guarda',
-      name => {
-        const alta = createServiceChargeBodySchema.safeParse({ name, type: 'PERCENTAGE', value: 15 })
-        expect(alta.error?.issues[0].message).toMatch(/^La propina es voluntaria/)
-        expect(updateServiceChargeBodySchema.safeParse({ expectedUpdatedAt: VISTO.toISOString(), name }).success).toBe(false)
-      },
-    )
+    it.each([
+      'Propina',
+      'PROPINA 15%',
+      'Servicio (propina sugerida)',
+      'Própinas',
+      'Tip',
+      'Group gratuity',
+      'Propina15%',
+      'Propina_15',
+      'Tip15',
+    ])('«%s» es propina: no se guarda', name => {
+      const alta = createServiceChargeBodySchema.safeParse({ name, type: 'PERCENTAGE', value: 15 })
+      expect(alta.error?.issues[0].message).toMatch(/^La propina es voluntaria/)
+      expect(updateServiceChargeBodySchema.safeParse({ expectedUpdatedAt: VISTO.toISOString(), name }).success).toBe(false)
+    })
     it.each(['Servicio de grupo', 'Tipi para fiestas', 'Propinoteca', 'Descorche'])('«%s» sí', name =>
       expect(createServiceChargeBodySchema.safeParse({ name, type: 'PERCENTAGE', value: 15 }).success).toBe(true),
     )
