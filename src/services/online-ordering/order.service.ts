@@ -1499,21 +1499,25 @@ const VENUE_PUBLIC_SELECT = {
 } as const
 /** Fase 2: la página de regreso de Stripe confirma sola si el aviso no llegó en estos ms (sin martillar a Stripe en cada consulta). */
 const DRAFT_CONFIRM_AFTER_MS = 5_000
-/** hz:be9ff982:D1: confirmar también cobra, y Stripe puede tardar ~2 min en contestar: la clienta espera a lo más esto por cada paso. */
+/** hz:be9ff982:D1: confirmar también cobra, y Stripe puede tardar ~2 min en contestar: la clienta espera a lo más esto en TOTAL. */
 const ESPERA_DE_LA_CLIENTA_MS = 5_000
 
 /**
  * Confirma la tarjeta sin hacerla esperar de más: pasado el tope se le contesta con lo que haya en la base («Confirmando tu pago…») y la
  * confirmación sigue sola. Un error, antes o después del tope, se registra y no tumba nada: el conciliador la retoma.
  */
-async function confirmarMientrasElla(chargeId: string, quien: 'seguimiento' | 'abandono'): Promise<void> {
+async function confirmarMientrasElla(
+  chargeId: string,
+  quien: 'seguimiento' | 'abandono',
+  plazoMs = ESPERA_DE_LA_CLIENTA_MS,
+): Promise<void> {
   let reloj: NodeJS.Timeout | undefined
   await Promise.race([
     confirmCardAuthorization(chargeId).catch(error =>
       logger.warn(`[OnlineOrdering] el ${quien} no pudo confirmar la tarjeta (sigue esperando)`, { chargeId, error }),
     ),
     new Promise(resolve => {
-      reloj = setTimeout(resolve, ESPERA_DE_LA_CLIENTA_MS)
+      reloj = setTimeout(resolve, plazoMs)
     }),
   ])
   clearTimeout(reloj)
@@ -1556,6 +1560,7 @@ export async function abandonCardPayment(i: { venueId: string; trackingToken: st
   if (charge?.checkoutSessionId && cardDraftTrackingStatus(charge) === 'AWAITING_PAYMENT') {
     const merchant = chargeMerchant(charge)
     let expiredByUs = false
+    const desde = Date.now()
     try {
       // Ella mira un «Cargando…»: a los 5 s se contesta lo mismo que sin respuesta, y al reintentar decide la confirmación.
       await getProvider(merchant).expireAuthorizationCheckout(merchant, charge.checkoutSessionId, {
@@ -1579,7 +1584,8 @@ export async function abandonCardPayment(i: { venueId: string; trackingToken: st
         data: { checkoutExpiresAt: new Date() },
       })
     }
-    await confirmarMientrasElla(charge.id, 'abandono')
+    // Cerrar la página y confirmar comparten el plazo: sin resto se contesta con lo que haya y la confirmación sigue sola.
+    await confirmarMientrasElla(charge.id, 'abandono', Math.max(0, ESPERA_DE_LA_CLIENTA_MS - (Date.now() - desde)))
   }
   const tracking = (await orderTracking(i.trackingToken)) ?? (await draftTracking(i.trackingToken))
   return tracking?.venueId === i.venueId ? tracking : null

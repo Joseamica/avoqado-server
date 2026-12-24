@@ -1103,6 +1103,32 @@ describe('hz:be9ff982:D1 · confirmar la tarjeta «al llegar» (integration, rea
     }, 30_000)
   })
 
+  it('🔴 volver de Stripe: cerrar la página y confirmar comparten UN plazo; la confirmación sigue sola y cobra una vez', async () => {
+    const b = await pagado()
+    const vence = paginaCompletada().mockImplementation(async () => {
+      await new Promise(r => setTimeout(r, 4_500))
+      throw Object.assign(new Error('completed'), { type: 'StripeInvalidRequestError' })
+    })
+    const deSiempre = captureSpy.getMockImplementation()!
+    let contesta = () => {}
+    const silencio = new Promise<void>(r => (contesta = r))
+    captureSpy.mockImplementationOnce(async (...a: unknown[]) => {
+      await silencio
+      return deSiempre(...a)
+    })
+    try {
+      const desde = Date.now()
+      await abandonCardPayment({ venueId: m.venueId, trackingToken: b.tienda.trackingToken })
+      // Sumando los dos topes serían 9.5 s; con uno solo, 5 s y la holgura de una máquina cargada.
+      expect(Date.now() - desde).toBeLessThan(7_500)
+    } finally {
+      contesta()
+      vence.mockRestore()
+    }
+    await hastaQue(async () => (await cargo(b.chargeId)).status === 'CAPTURED', 10_000)
+    await cobradoUnaVez(b)
+  }, 30_000)
+
   it('después de «Confirmando tu pago…» el banco no cobró: lee que su pago falló, ahí y en «Mi cuenta», y ya nada dice que espera', async () => {
     const clienta = await m.clienta()
     const b = await pagado({ clienta })
