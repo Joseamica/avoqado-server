@@ -62,7 +62,7 @@ describe('hz:97e5caff:D1 — completar una cita dice si su cuenta sigue sin cobr
   }
   const cobrar = (orderId: string, pesos: number, propina = 0) =>
     payCashOrder(venueId!, orderId, { amount: pesos * 100, tip: propina * 100, staffId: staffId!, idempotencyKey: randomUUID() } as any)
-  const completar = (id: string) => completeReservation(venueId!, id) as Promise<any>
+  const completar = (id: string) => completeReservation(venueId!, id, staffId!) as Promise<any>
   const ficha = (id: string) => getReservationById(venueId!, id) as Promise<any>
 
   beforeAll(async () => {

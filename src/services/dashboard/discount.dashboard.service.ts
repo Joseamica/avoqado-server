@@ -17,6 +17,7 @@ import { DiscountType, DiscountScope, OrderStatus, Prisma } from '@prisma/client
 import { logAction } from './activity-log.service'
 import { esCompatibleConLigas } from './paymentLinkDiscount'
 import { cuantasAplicaciones, PARTE_QUE_CUENTA } from '@/services/shared/aplicacionDelDescuento'
+import { getContext } from '@/observability/executionContext'
 
 // ==========================================
 // TYPES & INTERFACES
@@ -566,6 +567,7 @@ export async function updateDiscount(venueId: string, discountId: string, data: 
   logger.info(`🎟️ Discount updated: ${discount.name} (${discount.id})`)
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'DISCOUNT_UPDATED',
     entity: 'Discount',
@@ -605,6 +607,7 @@ export async function deleteDiscount(venueId: string, discountId: string): Promi
   logger.info(`🗑️ Discount deleted: ${existing.name} (${discountId})`)
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'DISCOUNT_DELETED',
     entity: 'Discount',

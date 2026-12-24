@@ -76,7 +76,15 @@ export async function mesa4({
 } = {}) {
   const { venueId, staffId, tableId } = await negocio()
   const regla = await prisma.serviceCharge.create({
-    data: { venueId, name: 'Servicio 10 % desde 6 personas', type: 'PERCENTAGE', value: 10, taxable: true, autoApplyMinCovers: 6 },
+    data: {
+      venueId,
+      name: 'Servicio 10 % desde 6 personas',
+      type: 'PERCENTAGE',
+      value: 10,
+      taxable: true,
+      autoApplyMinCovers: 6,
+      updatedAt: new Date(0),
+    },
     select: { id: true },
   })
   const orden = await prisma.order.create({

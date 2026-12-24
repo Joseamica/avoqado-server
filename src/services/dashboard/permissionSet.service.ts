@@ -16,6 +16,7 @@ import logger from '@/config/logger'
 import { exigirRangoSobreConjunto } from '@/services/access/rangoEnLaSucursal'
 import type { CreatePermissionSetInput, UpdatePermissionSetInput } from '../../schemas/dashboard/permissionSet.schema'
 import { logAction } from './activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 const MAX_PERMISSION_SETS_PER_VENUE = 20
 
@@ -198,6 +199,7 @@ export async function update(venueId: string, id: string, data: UpdatePermission
   })
 
   void logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PERMISSION_SET_UPDATED',
     entity: 'permission-set',
@@ -298,6 +300,7 @@ export async function remove(venueId: string, id: string, callerRole?: StaffRole
   })
 
   void logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'PERMISSION_SET_DELETED',
     entity: 'permission-set',

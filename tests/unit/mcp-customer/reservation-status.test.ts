@@ -9,12 +9,13 @@ const mockCheckIn = jest.fn(async () => ({ id: 'r1', status: 'CHECKED_IN' }))
 const mockComplete = jest.fn(async () => ({ id: 'r1', status: 'COMPLETED' }))
 const mockNoShow = jest.fn(async () => ({ id: 'r1', status: 'NO_SHOW' }))
 const mockReschedule = jest.fn(async () => ({ id: 'r1', status: 'CONFIRMED' }))
+const mockCancel = jest.fn(async () => ({ id: 'r1', status: 'CANCELLED' }))
 const mockFindFirst = jest.fn(async () => ({ id: 'r1', venueId: 'v1', status: 'PENDING' }))
 const mockLogAction = jest.fn()
 
 jest.mock('@/services/dashboard/reservation.dashboard.service', () => ({
   rescheduleAppointmentReservation: (...a: unknown[]) => mockReschedule(...(a as [])),
-  cancelReservation: jest.fn(),
+  cancelReservation: (...a: unknown[]) => mockCancel(...(a as [])),
   confirmReservation: (...a: unknown[]) => mockConfirm(...(a as [])),
   completeReservation: (...a: unknown[]) => mockComplete(...(a as [])),
   markNoShow: (...a: unknown[]) => mockNoShow(...(a as [])),
@@ -55,13 +56,18 @@ describe('set_reservation_status dispatch', () => {
       venueId: 'v1',
       reservationId: 'r1',
       newStartsAt: new Date('2026-08-21T15:00:00.000Z'),
-      rescheduledBy: 'SYSTEM',
+      rescheduledBy: 's1',
       writeOrigin: 'MCP',
     })
   })
-  it("'confirmed' → confirmReservation(venueId, id, 'SYSTEM')", async () => {
+  // hz:00e03653:D9: quien pide el cambio es la persona de la conexión; con 'SYSTEM' la Bitácora la borraba.
+  it('cancel_reservation firma la persona de la conexión', async () => {
+    await handlers.get('cancel_reservation')!({ venueId: 'v1', confirmationCode: 'RES-1', reason: 'Lo pidió', confirm: true }, {})
+    expect(mockCancel).toHaveBeenCalledWith('v1', 'r1', 's1', 'Lo pidió')
+  })
+  it("'confirmed' → confirmReservation(venueId, id, staff de la conexión)", async () => {
     await call('confirmed')
-    expect(mockConfirm).toHaveBeenCalledWith('v1', 'r1', 'SYSTEM')
+    expect(mockConfirm).toHaveBeenCalledWith('v1', 'r1', 's1')
     expect(mockCheckIn).not.toHaveBeenCalled()
   })
   it("'checked_in' → checkInReservationAndOpenOrder con actor HUMAN = staff de la conexión y source=MCP (Fase 0.C)", async () => {
@@ -76,9 +82,9 @@ describe('set_reservation_status dispatch', () => {
       }),
     )
   })
-  it("'completed' → completeReservation (no actor arg)", async () => {
+  it("'completed' → completeReservation con el staff de la conexión", async () => {
     await call('completed')
-    expect(mockComplete).toHaveBeenCalledWith('v1', 'r1')
+    expect(mockComplete).toHaveBeenCalledWith('v1', 'r1', 's1')
   })
   it("'no_show' → markNoShow con el staff de la conexión (manual), no 'SYSTEM'", async () => {
     await call('no_show')

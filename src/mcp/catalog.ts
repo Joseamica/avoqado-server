@@ -404,6 +404,7 @@ export const TOOL_EFFECTS: Record<string, 'read' | 'write'> = {
   sales_per_labor_hour: 'read',
   sales_vs_target: 'read',
   save_hybrid_campaign: 'write',
+  save_service_charge: 'write',
   schedule_hybrid_selection: 'write',
   search_orders: 'read',
   seed_chart_of_accounts: 'write',

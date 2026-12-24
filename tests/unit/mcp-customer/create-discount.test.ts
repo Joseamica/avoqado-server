@@ -52,6 +52,7 @@ describe('create_discount (write)', () => {
       'v1',
       expect.objectContaining({ name: '2x1', type: 'PERCENTAGE', value: 50, minPurchaseAmount: 100 }),
       'sv-1',
+      's1', // firma la Bitácora: la ficha (sv-1) no es una persona y salía «Sistema» (hz:00e03653:D9)
     )
     expect(mockStaffVenue).toHaveBeenCalledWith(expect.objectContaining({ where: { staffId_venueId: { staffId: 's1', venueId: 'v1' } } }))
     expect(out).toMatchObject({ ok: true, discount: { id: 'd-1', type: 'PERCENTAGE', value: 50 } })

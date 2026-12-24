@@ -62,6 +62,7 @@ import { desactivarSobresPendientesDeCuentaEnTx } from '../giftCards/cuentaDeTar
 import { formatoPesos } from '../giftCards/giftCardLimits'
 import { CAMPOS_DE_LA_REGLA, estadoDeFacturaDeLaVenta, FACTURAS_QUE_CUENTAN_DE_LA_VENTA } from '../fiscal/facturaDeLaVenta'
 import { FICHA_SOLO_SE_ABRE, rechazarSiEsFicha } from '../tpv/fichas.service'
+import { getContext } from '@/observability/executionContext'
 
 /**
  * Flatten order modifiers from nested structure to flat array
@@ -931,6 +932,7 @@ export async function updateOrder(
   // vía posting durable.
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: updatedOrder.venueId,
     action: 'ORDER_UPDATED',
     entity: 'Order',
@@ -978,7 +980,9 @@ export async function deleteOrder(venueId: string, orderId: string, performedBy?
     async tx => {
       let valesSoltados: ValesSoltados | null = null
       // Primero el candado de comandas (mismo orden que el armado): la cocina deja de ver la cuenta anulada.
-      await retirarComandasDeVentaAnulada(tx, venueId, orderId)
+      // Quien la borra se aparta antes que la cocina, como en `updateOrder` (hz:e82938e1:D40): así firma también lo que se retira.
+      const actor = await apartarActorDeLaAnulacion(tx, venueId, performedBy)
+      await retirarComandasDeVentaAnulada(tx, venueId, orderId, { staffId: actor })
       await assertOrderCancellableUnderLock(
         tx,
         { venueId, orderId },
@@ -1008,6 +1012,7 @@ export async function deleteOrder(venueId: string, orderId: string, performedBy?
   )
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: cancelledOrder.venueId,
     action: 'ORDER_CANCELLED',
     entity: 'Order',
@@ -1412,7 +1417,7 @@ export async function settleOrder(
   // sweeper lo reintente — visible, no perdido.
   if (postingId) {
     try {
-      await applySalePosting(postingId, null)
+      await applySalePosting(postingId, actorStaffId)
     } catch (err) {
       logger.error('[InventoryPosting] Falló la deducción al liquidar (la liquidación NO se afecta)', {
         orderId,
@@ -1439,6 +1444,7 @@ export async function settleOrder(
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORDER_SETTLED',
     entity: 'Order',

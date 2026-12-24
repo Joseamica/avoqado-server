@@ -11,6 +11,7 @@
 import prisma from '../../../utils/prismaClient'
 import { NotFoundError } from '../../../errors/AppError'
 import { logAction } from '../activity-log.service'
+import { getContext } from '@/observability/executionContext'
 
 // ==========================================
 // TYPES
@@ -146,6 +147,7 @@ export async function upsertOrgPayoutConfig(venueId: string, input: OrgPayoutCon
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORG_PAYOUT_CONFIG_UPDATED',
     entity: 'OrganizationPayoutConfig',
@@ -164,6 +166,7 @@ export async function deleteOrgPayoutConfig(venueId: string) {
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId,
     action: 'ORG_PAYOUT_CONFIG_DELETED',
     entity: 'OrganizationPayoutConfig',

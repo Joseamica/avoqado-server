@@ -11,6 +11,7 @@ import {
   type CambioDePosicion,
   type ConfirmacionDePosiciones,
 } from '@/services/shared/candadoDePosiciones'
+import { getContext } from '@/observability/executionContext'
 
 interface VenuePaymentConfigCreateInput {
   venueId: string
@@ -144,6 +145,7 @@ export async function createVenuePaymentConfig(data: VenuePaymentConfigCreateInp
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: data.venueId,
     action: 'VENUE_PAYMENT_CONFIG_CREATED',
     entity: 'VenuePaymentConfig',
@@ -256,6 +258,7 @@ export async function updateVenuePaymentConfig(configId: string, data: VenuePaym
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: existingConfig.venueId,
     action: 'VENUE_PAYMENT_CONFIG_UPDATED',
     entity: 'VenuePaymentConfig',
@@ -295,6 +298,7 @@ export async function deleteVenuePaymentConfig(configId: string, positionConfirm
   })
 
   logAction({
+    staffId: getContext()?.userId,
     venueId: existingConfig.venueId,
     action: 'VENUE_PAYMENT_CONFIG_DELETED',
     entity: 'VenuePaymentConfig',
