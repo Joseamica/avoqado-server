@@ -62,6 +62,7 @@ describe('la liga del correo', () => {
   it('approve/check con la liga vigente: folio, negocio, monto y comprobante, sin aprobar nada', async () => {
     const token = liga()
     prismaMock.terminalOrder.findUnique.mockResolvedValue(enBase({ speiApprovalToken: token }) as any)
+    prismaMock.terminalOrder.findMany.mockResolvedValue([])
     const res = await check(token)
     expect(res.status).toBe(200)
     expect(res.body.data).toEqual({
@@ -74,6 +75,7 @@ describe('la liga del correo', () => {
       totalCents: 116000,
       currency: 'MXN',
       speiProofUrl: 'https://almacen.test/proof.pdf',
+      otrosPedidosSpei: [],
     })
     expect(mockApprove).not.toHaveBeenCalled()
   })
@@ -141,16 +143,35 @@ describe('el SUPERADMIN, con su sesión', () => {
     expect(mockReject).not.toHaveBeenCalled()
   })
 
-  it('el detalle con un comprobante por revisar trae los otros pedidos SPEI del negocio que pudieron usar el mismo depósito', async () => {
-    const otro = { id: 'ord_2', orderNumber: 'AVO-0002', paymentStatus: 'PAID', totalCents: 116000, currency: 'MXN', createdAt: SUBIDO }
-    prismaMock.terminalOrder.findUnique.mockResolvedValue(enBase({ id: 'ord_1', venueId: 'v1', paymentMethod: 'SPEI' }) as any)
+  it('🔴 el pedido y la liga traen los otros pedidos SPEI de la organización que pudieron usar el mismo depósito', async () => {
+    const otro = {
+      id: 'ord_2',
+      orderNumber: 'AVO-0002',
+      paymentStatus: 'PAID',
+      totalCents: 116000,
+      currency: 'MXN',
+      createdAt: SUBIDO,
+      venue: { name: 'Sucursal Sur' },
+    }
+    const porRevisar = enBase({ id: 'ord_1', paymentMethod: 'SPEI', venue: { name: 'Sucursal Norte', organizationId: 'org_1' } })
+    prismaMock.terminalOrder.findUnique.mockResolvedValue(porRevisar as any)
     prismaMock.terminalOrder.findMany.mockResolvedValue([otro] as any)
     const res = await request(app).get('/superadmin/tpv-orders/ord_1')
     expect(res.body.data.otrosPedidosSpei).toEqual([otro])
     expect(prismaMock.terminalOrder.findMany.mock.calls[0][0]).toMatchObject({
-      where: { venueId: 'v1', id: { not: 'ord_1' }, paymentMethod: 'SPEI', paymentStatus: { in: ['PROOF_UPLOADED', 'PAID', 'REFUNDED'] } },
+      where: {
+        venue: { organizationId: 'org_1' },
+        id: { not: 'ord_1' },
+        paymentMethod: 'SPEI',
+        paymentStatus: { in: ['PROOF_UPLOADED', 'PAID', 'REFUNDED'] },
+      },
       take: 5,
     })
+
+    // La liga del correo también tiene el botón «Aprobar».
+    const token = signApprovalToken({ orderId: 'ord_1', action: 'approve' })
+    prismaMock.terminalOrder.findUnique.mockResolvedValue({ ...porRevisar, speiApprovalToken: token } as any)
+    expect((await request(app).get('/public/tpv-orders/ord_1/approve/check').query({ token })).body.data.otrosPedidosSpei).toEqual([otro])
 
     // Sin comprobante por revisar no hay nada que comparar.
     prismaMock.terminalOrder.findMany.mockClear()

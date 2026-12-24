@@ -3148,7 +3148,7 @@ Avoqado Dashboard
     </div>
     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 0;">
     <div style="padding-top: 24px;">
-      <p style="margin: 0; font-size: 14px; color: #666;">Los botones abren el pedido para que confirmes y sirven 7 días. Después, apruébalo o recházalo desde el pedido en el SUPERADMIN.</p>
+      <p style="margin: 0; font-size: 14px; color: #666;">Los botones sirven 7 días. Después, apruébalo o recházalo desde el pedido en el SUPERADMIN.</p>
     </div>
   </div>
 </body></html>`

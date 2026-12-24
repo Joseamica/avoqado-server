@@ -487,6 +487,32 @@ async function decidirComprobante(orderId: string, i: ComprobanteRevisado, data:
   }
 }
 
+/**
+ * Quien repitió su pedido, aunque sea desde otra sucursal, pudo mandar el MISMO depósito en los dos: quien aprueba ve los otros
+ * (hz:7ec64f51:D13).
+ */
+export function buscarOtrosPedidosSpei(order: { id: string; venue: { organizationId: string } }) {
+  return prisma.terminalOrder.findMany({
+    where: {
+      venue: { organizationId: order.venue.organizationId },
+      id: { not: order.id },
+      paymentMethod: 'SPEI',
+      paymentStatus: { in: ['PROOF_UPLOADED', 'PAID', 'REFUNDED'] },
+    },
+    select: {
+      id: true,
+      orderNumber: true,
+      paymentStatus: true,
+      totalCents: true,
+      currency: true,
+      createdAt: true,
+      venue: { select: { name: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+  })
+}
+
 export async function approveSpei(input: ApproveSpeiInput) {
   const order = await prisma.terminalOrder.findUnique({
     where: { id: input.orderId },

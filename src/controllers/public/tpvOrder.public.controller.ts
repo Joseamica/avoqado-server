@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import { verifyApprovalToken, verifySerialAssignmentToken } from '@/services/dashboard/terminalOrder/token.service'
-import { approveSpei, assignSerials, rejectSpei } from '@/services/dashboard/terminalOrder/terminalOrder.service'
+import { approveSpei, assignSerials, buscarOtrosPedidosSpei, rejectSpei } from '@/services/dashboard/terminalOrder/terminalOrder.service'
 import { buildMagicLinkUrls } from '@/services/dashboard/terminalOrder/urls'
 
 /**
@@ -141,8 +141,8 @@ export async function rejectOrderHandler(req: Request, res: Response, next: Next
 /**
  * GET /api/v1/public/tpv-orders/:id/approve/check?token=...
  *
- * Lo que enseñan las páginas de las ligas «Aprobar» y «Rechazar» antes de decidir: qué pedido es, cuánto, su comprobante y si la liga
- * todavía sirve (`vigente`). Never mutates the order.
+ * Lo que enseñan las páginas de las ligas «Aprobar» y «Rechazar» antes de decidir: qué pedido es, cuánto, su comprobante, otros
+ * pedidos que pudieron usar el mismo depósito y si la liga todavía sirve (`vigente`). Never mutates the order.
  */
 export async function approveCheckHandler(req: Request, res: Response, next: NextFunction) {
   const { id } = req.params
@@ -163,13 +163,14 @@ export async function approveCheckHandler(req: Request, res: Response, next: Nex
     const order = await prisma.terminalOrder.findUnique({
       where: { id },
       select: {
+        id: true,
         orderNumber: true,
         paymentStatus: true,
         totalCents: true,
         currency: true,
         speiProofUrl: true,
         speiApprovalToken: true,
-        venue: { select: { name: true } },
+        venue: { select: { name: true, organizationId: true } },
       },
     })
     if (!order) {
@@ -189,6 +190,7 @@ export async function approveCheckHandler(req: Request, res: Response, next: Nex
         totalCents: order.totalCents,
         currency: order.currency,
         speiProofUrl: vigente ? order.speiProofUrl : null,
+        otrosPedidosSpei: vigente ? await buscarOtrosPedidosSpei(order) : [],
       },
     })
   } catch (error) {

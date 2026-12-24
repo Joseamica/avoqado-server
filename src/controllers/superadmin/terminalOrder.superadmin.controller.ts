@@ -5,6 +5,7 @@ import { ConflictError } from '@/errors/AppError'
 import {
   approveSpei,
   assignSerials,
+  buscarOtrosPedidosSpei,
   markDelivered,
   markShipped,
   quienAprueba,
@@ -49,7 +50,7 @@ export async function getOrderHandler(req: Request, res: Response, next: NextFun
       where: { id: req.params.id },
       include: {
         items: true,
-        venue: { select: { id: true, name: true, slug: true } },
+        venue: { select: { id: true, name: true, slug: true, organizationId: true } },
         terminals: {
           select: {
             id: true,
@@ -67,21 +68,8 @@ export async function getOrderHandler(req: Request, res: Response, next: NextFun
       res.status(404).json({ success: false, error: 'Not found' })
       return
     }
-    // Un negocio que repitió su pedido pudo mandar el MISMO depósito en los dos: quien aprueba ve los otros (hz:7ec64f51:D13).
     const otrosPedidosSpei =
-      order.paymentMethod === 'SPEI' && order.paymentStatus === 'PROOF_UPLOADED'
-        ? await prisma.terminalOrder.findMany({
-            where: {
-              venueId: order.venueId,
-              id: { not: order.id },
-              paymentMethod: 'SPEI',
-              paymentStatus: { in: ['PROOF_UPLOADED', 'PAID', 'REFUNDED'] },
-            },
-            select: { id: true, orderNumber: true, paymentStatus: true, totalCents: true, currency: true, createdAt: true },
-            orderBy: { createdAt: 'desc' },
-            take: 5,
-          })
-        : []
+      order.paymentMethod === 'SPEI' && order.paymentStatus === 'PROOF_UPLOADED' ? await buscarOtrosPedidosSpei(order) : []
     res.json({ success: true, data: { ...order, otrosPedidosSpei } })
   } catch (error) {
     next(error)
