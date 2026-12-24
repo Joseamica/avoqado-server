@@ -12,8 +12,9 @@ import { checkRendered, template, type Rendered } from './check'
 /**
  * El estado del plan más el nombre de cada plan (el de la versión vigente del editor). `planesLibres` lo pone `plan_status` sólo con el
  * interruptor prendido: entonces un plan local que manda (`planLocal`) se dice por su nombre (coherencia B1 r1 #4).
+ * `pruebaSinTarjeta`: la suscripción empezó como prueba sin tarjeta (sigue así aunque después la ponga).
  */
-export type PlanData = PlanState & { nombres?: NombresDeLosPlanes; planesLibres?: true }
+export type PlanData = PlanState & { nombres?: NombresDeLosPlanes; planesLibres?: true; pruebaSinTarjeta?: true }
 
 /** Coherencia #4: hasta cuándo, según el tipo del plan local que manda (las mismas palabras que el panel: prueba, cortesía, pagado). */
 const HASTA_DEL_LOCAL: Record<string, (plan: Nombre, dia: Nombre) => string> = {
@@ -22,6 +23,9 @@ const HASTA_DEL_LOCAL: Record<string, (plan: Nombre, dia: Nombre) => string> = {
   PREPAGO: (plan, dia) => `Tu plan ${plan()} está pagado hasta el ${dia()}.`,
   PRORROGA: (plan, dia) => `Tu plan ${plan()} sigue hasta el ${dia()}.`,
 }
+
+/** `instante` es el primero SIN acceso: «hasta el X» dice el último día CON él. */
+const ultimoDia = (instante: string | Date) => new Date(new Date(instante).getTime() - 1)
 
 /** Lo de hoy, byte por byte, cuando no hay una versión del editor (sin base: este módulo es puro). */
 const NOMBRES_DE_HOY: NombresDeLosPlanes = { FREE: 'Gratis', PRO: 'Pro', PREMIUM: 'Premium' }
@@ -72,7 +76,11 @@ function planSentence(
     return state.state === 'trial'
       ? `Tu prueba termina el ${t.date(until)}. Si para entonces la sucursal sigue suspendida, no se te cobrará y el plan terminará.`
       : `Está pagado hasta el ${t.date(until)} y no se renovará mientras la sucursal esté suspendida.`
-  return state.state === 'trial' ? `Tu primer cobro será el ${t.date(until)}.` : `Se renueva el ${t.date(until)}.`
+  if (state.state !== 'trial') return `Se renueva el ${t.date(until)}.`
+  // Sin tarjeta no hay cobro: la frase es verdad la haya guardado ya o no, en «Tu plan» o en «Métodos de pago».
+  return state.pruebaSinTarjeta
+    ? `Tu prueba termina el ${t.date(until)}. Ese día sólo se cobra si ya guardaste una tarjeta.`
+    : `Tu primer cobro será el ${t.date(until)}.`
 }
 
 /**
@@ -104,7 +112,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   // Ola r3 #8: un cobro de su plan que no se hizo se dice como «Tu plan» (sus mismas fechas y su misma frase), antes que sus fechas de fin.
   const fallo = state.planesLibres && !state.grandfathered ? state.cobroFallido : null
   const noSeHizo = (f: { el: string; hasta: string }) =>
-    `${fraseDelCobroSinHacer(state.obligacion?.estado === 'REVISAR' ? 'REVISAR' : 'FALLO', t.date(f.el), t.date(f.hasta))}.`
+    `${fraseDelCobroSinHacer(state.obligacion?.estado === 'REVISAR' ? 'REVISAR' : 'FALLO', t.date(f.el), t.date(ultimoDia(f.hasta)))}.`
   // Ola r5 (D): lo que ella paga y cuándo (sin precio: el bot no los dice), aparte de lo que usa hoy (una cortesía o una prueba).
   // Ola r6 (E): cada frase anota sus huecos cuando se escribe, en el orden del texto (checkRendered los coteja en ese orden).
   const ob = state.planesLibres && !state.grandfathered && !fallo ? state.obligacion : null
@@ -118,7 +126,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
   if (local && hasta) {
     const plan = () => t.text(local.planName)
     const line = `Plan de ${t.text(scope.venueName)} (corte ${t.time(scope.now)}): ${plan()}.`
-    const cuando = fallo ? noSeHizo(fallo) : hasta(plan, () => t.date(local.hasta))
+    const cuando = fallo ? noSeHizo(fallo) : hasta(plan, () => t.date(ultimoDia(local.hasta)))
     return listo(line, cuando, paga())
   }
   // Un plan v2 pagado con tarjeta (CONTRACT con su `planId`, sólo con el interruptor prendido): su nombre, aunque no tenga tier clásico.
@@ -151,7 +159,7 @@ function planText(scope: DataScope, state: PlanData): Rendered {
     state.obligacion === null &&
     !origin.cancelAt &&
     state.finDeGracia
-      ? `Tu plan ${tier()} sigue hasta el ${t.date(state.finDeGracia)}.`
+      ? `Tu plan ${tier()} sigue hasta el ${t.date(ultimoDia(state.finDeGracia))}.`
       : null
   return listo(line, fallo ? noSeHizo(fallo) : (sinRenovar() ?? planSentence(t, state, origin, tier, free, scope.now) ?? paga()))
 }

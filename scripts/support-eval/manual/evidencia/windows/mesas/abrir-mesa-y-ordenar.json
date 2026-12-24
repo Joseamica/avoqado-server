@@ -1,8 +1,8 @@
 {
   "pagina": "windows/mesas/abrir-mesa-y-ordenar",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "84b7b77caade4e2526ac44b0e5a18d1041473909",
-  "version": "rama feat/hza9657299-d1-peso-en-mesas (sin publicar, PR #655): en una mesa, un producto por kilo pide su peso, también al repetirlo (hz:a9657299:D1)",
+  "sourceRef": "399be377279175997842c2b5526ab391ba98821d",
+  "version": "2.25.86",
   "pasos": [
     {
       "paso": 1,
@@ -13,37 +13,37 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 258,
+      "linea": 263,
       "cita": "viewModel.selectTable(t.id)"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1003,
+      "linea": 1022,
       "cita": "Text(\"Comensales\", modifier = Modifier.weight(1f))"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1469,
+      "linea": 1489,
       "cita": "estado !is TableActionState.Working -> \"Abrir mesa y ordenar\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 1021,
+      "linea": 1040,
       "cita": ") { Text(\"Sin comensales\") }"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 489,
+      "linea": 500,
       "cita": "if (product.hasModifiers) selectedProduct = product else viewModel.addProduct(product)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1042,
+      "linea": 1041,
       "cita": "ProductDetailPanel("
     },
     {
@@ -55,20 +55,20 @@
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1198,
+      "linea": 1197,
       "cita": "catalogViewModel.codigosEscaneados.collect { alDisparar(it) }"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2028,
+      "linea": 2031,
       "cita": "text = if (isSending) \"Enviando...\" else \"Enviar\","
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 822,
-      "cita": "text = \"Ver cheque\","
+      "linea": 829,
+      "cita": "text = \"Ver cuenta\","
     },
     {
       "paso": 4,
@@ -79,25 +79,25 @@
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2090,
+      "linea": 2097,
       "cita": ") { Text(\"Guardar\") }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1764,
-      "cita": "contentDescription = \"Volver al plano\""
+      "linea": 1767,
+      "cita": "contentDescription = \"Volver\", modifier = Modifier.size(20.dp)"
     },
     {
       "paso": 6,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 256,
+      "linea": 261,
       "cita": "viewModel.startOrdering(t, onReady = onOpenTableOrder)"
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 4110,
+      "linea": 4168,
       "cita": "internal fun VentanaDePeso("
     }
   ],
@@ -110,7 +110,7 @@
     {
       "permiso": "tables:update",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 377
+      "linea": 408
     },
     {
       "permiso": "orders:create",
@@ -120,14 +120,14 @@
     {
       "permiso": "orders:create",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/network/ApiService.kt",
-      "linea": 355
+      "linea": 386
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 143
+      "linea": 148
     },
     {
       "featureCode": "TABLE_SERVICE",
@@ -154,57 +154,57 @@
     {
       "afirmacion": "La sesión arranca la cola (outbox) del negocio, también en Windows",
       "archivo": "app/src/main/java/com/avoqado/pos/auth/presentation/AppState.kt",
-      "linea": 209
+      "linea": 218
     },
     {
       "afirmacion": "La cola reintenta sola cuando vuelve la conexión con el servidor",
       "archivo": "app/src/main/java/com/avoqado/pos/core/data/sync/SyncOutbox.kt",
-      "linea": 222
+      "linea": 224
     },
     {
       "afirmacion": "Si aparece «Sin conexión — ronda guardada; se sincronizará sola»: la ronda quedó en la cola (ADD_ITEMS)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 410
+      "linea": 419
     },
     {
       "afirmacion": "Si aparece el aviso: la ronda se encola en el outbox",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1121
+      "linea": 1176
     },
     {
       "afirmacion": "Si aparece «No se pudo confirmar la ronda — se guardó; se reintentará sola»: con red, la ronda quedó suelta en la cola",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 418
+      "linea": 427
     },
     {
       "afirmacion": "Si aparece cualquiera de los dos avisos: lo pendiente se vacía (no queda para recapturar)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 1184
+      "linea": 1278
     },
     {
       "afirmacion": "«La ronda quedó en la cuenta #…. Ábrela desde el plano.»: el acuse trae la cuenta aparte donde quedó la ronda",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 876
+      "linea": 917
     },
     {
       "afirmacion": "Ese aviso sale al confirmarse la ronda con cuenta aparte",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2883
+      "linea": 2986
     },
     {
       "afirmacion": "«La ronda ya está guardada, pero ya no está en esta cuenta…»: su texto",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 879
+      "linea": 920
     },
     {
       "afirmacion": "La ronda confirmada antes de leer que la cuenta ya no trae entera sale de «Por sincronizar» (y no se cobra aquí)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 944
+      "linea": 992
     },
     {
       "afirmacion": "El aviso de otra cuenta sale si ninguno de sus renglones está en esta cuenta y el aparato sí la quitó",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 953
+      "linea": 1002
     },
     {
       "afirmacion": "Cada producto de la ronda, enviada o guardada sin internet, dice el precio que mostraba el aparato",
@@ -214,7 +214,7 @@
     {
       "afirmacion": "«Revisa el precio»: lo que el SERVIDOR cobró distinto de lo que mostró el aparato, al enviar y al subir lo guardado",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2857
+      "linea": 2960
     }
   ],
   "rutas": [
@@ -231,7 +231,7 @@
     {
       "ruta": "Antes: sin el plan, la pantalla de Mesas pide el plan",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 144
+      "linea": 149
     },
     {
       "ruta": "Antes: la pestaña no depende del plan (sólo del rol)",
@@ -271,22 +271,22 @@
     {
       "ruta": "Problema: «Pagar» apagado con productos sin enviar",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1727
+      "linea": 1754
     },
     {
       "ruta": "Problema: salir con productos sin enviar",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1426
+      "linea": 1449
     },
     {
       "ruta": "Problema: «Descartar y salir» borra lo no enviado",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 1428
+      "linea": 1431
     },
     {
       "ruta": "Problema: mesa reservada",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt",
-      "linea": 964
+      "linea": 983
     },
     {
       "ruta": "Si aparece «… está atendiendo esta mesa en otro dispositivo»: el Hub LAN la tiene apartada para otro aparato y no se abre",
@@ -301,12 +301,12 @@
     {
       "ruta": "Si aparece «Mesa de … — solo lectura»: la cuenta es de otro mesero (propiedad de mesa)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 322
+      "linea": 332
     },
     {
       "ruta": "Si aparece el aviso: la regla de propiedad de mesa",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 189
+      "linea": 190
     }
   ],
   "aparato": {

@@ -1,61 +1,61 @@
 {
   "pagina": "tpv/cobro/agregar-propina",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "031f14db2969606125a4a04c9f8f30bdd402a660",
-  "version": "2.16.0",
+  "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3",
+  "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/TipScreen.kt",
-      "linea": 150,
+      "linea": 157,
       "cita": "TipPercentageCard("
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/TipScreen.kt",
-      "linea": 315,
-      "cita": "text = \"$$amount\""
+      "linea": 159,
+      "cita": "amount = tipAmount,"
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/TipScreen.kt",
-      "linea": 195,
-      "cita": "\"Monto personalizado\""
+      "linea": 177,
+      "cita": "?: \"Otra cantidad\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TipInputBottomSheet.kt",
-      "linea": 75,
+      "linea": 87,
       "cita": "text = \"Propina personalizada\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/CustomKeyboard.kt",
-      "linea": 124,
+      "linea": 128,
       "cita": "text = \"$/%\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/TipInputBottomSheet.kt",
-      "linea": 99,
+      "linea": 111,
       "cita": "text = if (isPercentageMode) \"Porcentaje\" else \"Monto fijo\""
     },
     {
       "paso": 3,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/components/CustomKeyboard.kt",
-      "linea": 143,
+      "linea": 148,
       "cita": "icon = Icons.Default.Check"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/TipScreen.kt",
-      "linea": 227,
+      "linea": 206,
       "cita": "text = \"Continuar\""
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/TipScreen.kt",
-      "linea": 214,
+      "linea": 195,
       "cita": "text = \"Sin propina\""
     }
   ],
@@ -77,12 +77,12 @@
     {
       "ruta": "PAX: la pantalla Propina sólo con showTipScreen",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 1967
+      "linea": 2305
     },
     {
       "ruta": "Nexgo: la pantalla Propina sólo con showTipScreen",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 4798
+      "linea": 5475
     }
   ],
   "aparato": {
