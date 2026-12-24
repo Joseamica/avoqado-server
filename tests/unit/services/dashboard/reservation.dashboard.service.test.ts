@@ -5590,7 +5590,7 @@ describe('rescheduleAppointmentReservation', () => {
       await expect(updateReservation(VENUE, 'res-appt-1', { partySize: 2 }, { writeOrigin: 'DASHBOARD' }, 'staff-1')).rejects.toMatchObject(
         {
           code: 'CREDIT_UNLIMITED_ONE_SEAT',
-          message: 'El Ilimitado es personal: cubre 1 lugar por clase, a nombre de quien lo compró. Los demás lugares se pagan aparte.',
+          message: 'El Ilimitado es personal: cubre 1 lugar por reserva, a nombre de quien lo compró. Los demás lugares se pagan aparte.',
         },
       )
     })

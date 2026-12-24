@@ -8,6 +8,7 @@
  *
  * 1. TPV historical summaries multiplied each order's total by its number of
  *    order lines (a LEFT JOIN added for `total_products` fanned out `SUM(o.total)`).
+ *    They add up payments now, so the fixture also splits the sale in two payments.
  * 2. "Discount analysis" only looked at Order.discountAmount, so a combo/promo
  *    giveaway written on OrderItem.discountAmount reported zero.
  * 3. Item-revenue reports summed unitPrice * quantity and ignored
@@ -72,7 +73,7 @@ beforeAll(async () => {
   extrasVenueId = await makeVenue(`extras-${suffix}`)
   piezasVenueId = await makeVenue(`piezas-${suffix}`)
 
-  // ── Venue A — bug 1: one order worth $30 spread over THREE lines ──────────
+  // ── Venue A — bug 1: one order worth $30 spread over THREE lines and TWO payments ──────────
   // Previous day: a single one-line order also worth $30, so a correct
   // salesChange is exactly 0%.
   await prisma.order.create({
@@ -86,6 +87,21 @@ beforeAll(async () => {
       status: 'COMPLETED',
       paymentStatus: 'PAID',
       items: { create: [{ quantity: 1, unitPrice: 30, discountAmount: 0, taxAmount: 0, total: 30 }] },
+      payments: {
+        create: [
+          {
+            venueId: fanoutVenueId,
+            amount: 30,
+            tipAmount: 0,
+            method: 'CASH',
+            status: 'COMPLETED',
+            feePercentage: 0,
+            feeAmount: 0,
+            netAmount: 30,
+            createdAt: PREV_DAY,
+          },
+        ],
+      },
     },
   })
   await prisma.order.create({
@@ -103,6 +119,32 @@ beforeAll(async () => {
           { quantity: 1, unitPrice: 10, discountAmount: 0, taxAmount: 0, total: 10 },
           { quantity: 1, unitPrice: 10, discountAmount: 0, taxAmount: 0, total: 10 },
           { quantity: 1, unitPrice: 10, discountAmount: 0, taxAmount: 0, total: 10 },
+        ],
+      },
+      payments: {
+        create: [
+          {
+            venueId: fanoutVenueId,
+            amount: 15,
+            tipAmount: 0,
+            method: 'CASH',
+            status: 'COMPLETED',
+            feePercentage: 0,
+            feeAmount: 0,
+            netAmount: 15,
+            createdAt: DAY,
+          },
+          {
+            venueId: fanoutVenueId,
+            amount: 15,
+            tipAmount: 0,
+            method: 'CASH',
+            status: 'COMPLETED',
+            feePercentage: 0,
+            feeAmount: 0,
+            netAmount: 15,
+            createdAt: DAY,
+          },
         ],
       },
     },
@@ -425,6 +467,7 @@ beforeAll(async () => {
 afterAll(async () => {
   const venueIds = [fanoutVenueId, itemVenueId, extrasVenueId, piezasVenueId].filter(Boolean)
   if (venueIds.length) {
+    await prisma.payment.deleteMany({ where: { venueId: { in: venueIds } } })
     await prisma.orderItemModifier.deleteMany({ where: { orderItem: { order: { venueId: { in: venueIds } } } } })
     await prisma.orderItem.deleteMany({ where: { order: { venueId: { in: venueIds } } } })
     await prisma.order.deleteMany({ where: { venueId: { in: venueIds } } })
@@ -439,8 +482,8 @@ afterAll(async () => {
 // ===========================================================================
 // Bug 1 — the TPV historical report multiplied sales by the line count
 // ===========================================================================
-describe('getHistoricalSummaries — sales are per ORDER, not per order LINE', () => {
-  it('reports a 3-line $30 order as $30, not $90', async () => {
+describe('getHistoricalSummaries — neither the lines nor the payments of an order multiply the sale', () => {
+  it('reports a 3-line, 2-payment $30 order as $30, not $90 nor $60', async () => {
     const result = await getHistoricalSummaries(fanoutVenueId, HistoricalGrouping.DAILY, RANGE.from, RANGE.to)
     const period = result.periods.find(p => p.totalOrders === 1 && p.label && p.periodStart >= new Date('2025-03-11T00:00:00.000Z'))
 

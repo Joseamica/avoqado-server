@@ -71,6 +71,7 @@ field-level detail read `docs/DATABASE_SCHEMA.md`.
 - `CobroAlVencer`
 - `ComprobanteDePago`
 - `ContratoLocal`
+- `CorreoDeLaPrueba`
 - `DepositoRecibido`
 - `Estimate`
 - `EstimateItem`

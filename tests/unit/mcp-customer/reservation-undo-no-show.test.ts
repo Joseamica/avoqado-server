@@ -62,7 +62,7 @@ jest.mock('@/services/reservation/noShowNotices.service', () => ({
   afterNoShowCorrection: (...a: unknown[]) => mockAfter(...(a as [])),
   PENDING_TEXT: {
     CLASS_UNPAID: 'Esta clase no estaba pagada: cóbrala en caja',
-    CREDIT_NOT_RECONSUMED: 'No había clase que descontar: cóbrala o regálala',
+    CREDIT_NOT_RECONSUMED: 'No había crédito que descontar: cóbralo o regálalo',
     FEE_CAPTURED: 'La multa ya se cobró a la tarjeta: si corresponde, reembólsala desde el pago',
   },
 }))
@@ -183,7 +183,7 @@ describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => 
   it('explica en español qué se va a revertir: clase, multa, depósito', async () => {
     const out = parse(await call(ARGS))
     expect(out.message).toContain('RES-ABC')
-    expect(out.message).toMatch(/vuelve a descontar 1 clase/)
+    expect(out.message).toMatch(/vuelve a descontar 1 crédito/)
     expect(out.message).toMatch(/multa/)
     expect(out.message).toMatch(/depósito/)
     expect(out.message).toMatch(/nunca se devuelve dinero a la tarjeta/i)
@@ -220,7 +220,7 @@ describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => 
   it('sin montos ni nombre (plan de una corrección vieja) cae al texto genérico de siempre', async () => {
     mockPreview.mockResolvedValue({ creditToReconsume: 1, clearFee: true, restoreDeposit: true, pending: [] }) // sin las 3 llaves nuevas
     const out = parse(await call(ARGS))
-    expect(out.message).toMatch(/vuelve a descontar 1 clase del paquete del cliente/)
+    expect(out.message).toMatch(/vuelve a descontar 1 crédito del paquete del cliente/)
     expect(out.message).toContain('Se anula la multa por no presentarse que estaba anotada')
     expect(out.message).toContain('El depósito retenido vuelve a quedar como pagado')
     expect(out.message).not.toMatch(/\$|undefined|null|NaN/)
@@ -230,7 +230,7 @@ describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => 
     mockPreview.mockResolvedValue({ ...NADA, pending: ['CLASS_UNPAID', 'CREDIT_NOT_RECONSUMED', 'FEE_CAPTURED'] })
     const out = parse(await call(ARGS))
     expect(out.message).toContain('Esta clase no estaba pagada: cóbrala en caja')
-    expect(out.message).toContain('No había clase que descontar: cóbrala o regálala')
+    expect(out.message).toContain('No había crédito que descontar: cóbralo o regálalo')
     expect(out.message).toContain('La multa ya se cobró a la tarjeta: si corresponde, reembólsala desde el pago')
     expect(out.message).not.toMatch(/vuelve a descontar/)
     nothingWritten()
@@ -239,7 +239,7 @@ describe('undo_no_show — primera llamada (vista previa, sin escribir)', () => 
   it('sin clase, multa ni depósito que revertir lo dice y sólo cambia el estado', async () => {
     mockPreview.mockResolvedValue(NADA)
     const out = parse(await call(ARGS))
-    expect(out.message).toMatch(/sólo cambia el estado/)
+    expect(out.message).toContain('No hay crédito, multa ni depósito que revertir: sólo cambia el estado')
     expect(out.message).not.toMatch(/Se vuelve a descontar|Se anula la multa|depósito retenido/)
   })
 
@@ -318,7 +318,7 @@ describe('undo_no_show — segunda llamada (con el token)', () => {
       correction: { id: 'c1', pending: [], resolvedAt: null },
     })
     const generico = parse(await call({ ...ARGS, confirmationToken: token() }))
-    expect(generico.message).toMatch(/Se volvió a descontar 1 clase del paquete del cliente/)
+    expect(generico.message).toMatch(/Se volvió a descontar 1 crédito del paquete del cliente/)
     expect(generico.message).toContain('Se anuló la multa por no presentarse que estaba anotada')
     expect(generico.message).toContain('El depósito retenido volvió a quedar como pagado')
 

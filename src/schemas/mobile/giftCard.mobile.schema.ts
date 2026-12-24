@@ -166,6 +166,8 @@ export const payGiftCardSchema = z.object({
     tip: pesos('la propina').optional(),
     ...segunElAparato,
     cajaDelCobro: cajaDelCobroSchema.optional(),
+    // hz:e37ffebf:D4: la calificación del cliente. Sin forma a propósito: la lee `calificacionDelCobro` y una mala nunca impide el cobro.
+    reviewRating: z.unknown(),
   }),
   query: z.any().optional(),
 })

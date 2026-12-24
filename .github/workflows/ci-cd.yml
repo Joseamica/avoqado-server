@@ -74,6 +74,9 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: avoqado_h1a_test_20260808
+          # Sin JIT, como producción (allá `pg_jit_available()` es falso). Aquí venía prendido: con tablas casi vacías Postgres calcula
+          # millones de filas, compila consultas que leen dos y la prueba se pasaba de sus 60 s (hz:develop0:4cad32f2).
+          POSTGRES_INITDB_ARGS: '-c jit=off'
         ports:
           - 5432:5432
         options: >-
@@ -145,6 +148,8 @@ jobs:
         # solas: con los otros 3 procesos sobre el mismo Postgres la misma prueba tardó de 2.7 a 26.7 s y se pasó del
         # tope el 29-oct (run 40996059064). Solas miden el tope de producción sin el ruido de los vecinos.
         run: |
+          [ "$(docker exec "${{ job.services.postgres.id }}" psql -U postgres -Atc 'show jit')" = off ] ||
+            { echo "::error::el Postgres del CI trae JIT y producción no (POSTGRES_INITDB_ARGS)"; exit 1; }
           npm run migrate:deploy:bounded
           for w in 1 2 3 4; do
             docker exec "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 \

@@ -31,6 +31,7 @@ import {
 import { logAction } from '../dashboard/activity-log.service'
 import { CuentaDeLaMaquinaYaExiste, venderLoQueCobroLaMaquina, type CreateOrderInput } from '../mobile/order.mobile.service'
 import { candadoDeLaLlave } from '../mobile/pagarDespuesLlave'
+import { calificacionDelCobro } from '../shared/calificacionDelCobro'
 import {
   acumularEnLaIncidencia,
   decidirSobreElFolio,
@@ -1156,6 +1157,7 @@ async function terminar(
       tipCents,
       procesadoPor: dec.userId,
       horaDelCierre: hora,
+      reviewRating: calificacionDelCobro((folio.pedido as { reviewRating?: unknown }).reviewRating),
       turno: { shiftIdDeLaVenta: turno.expectedShiftId, porConciliar: turno.porConciliar },
       cerrarEnTx: async (tx, cobro) => {
         const shiftStatus: EstadoDelTurnoDeLaMaquina = cobro.shiftId ? 'EN_TURNO' : turno.porConciliar ? 'POR_CONCILIAR' : 'TURNO_CERRADO'

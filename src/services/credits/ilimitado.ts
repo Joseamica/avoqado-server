@@ -31,7 +31,7 @@ export const CREDIT_RESERVATION_NOT_ALIVE = 'CREDIT_RESERVATION_NOT_ALIVE'
 export const CREDIT_UNLIMITED_LEAVES_OUT = 'CREDIT_UNLIMITED_LEAVES_OUT'
 
 const TEXTOS = {
-  [CREDIT_UNLIMITED_ONE_SEAT]: 'Tu Ilimitado es personal: cubre 1 lugar por clase a tu nombre. Los demás lugares se pagan aparte.',
+  [CREDIT_UNLIMITED_ONE_SEAT]: 'Tu Ilimitado es personal: cubre 1 lugar por reserva a tu nombre. Los demás lugares se pagan aparte.',
   [CREDIT_UNLIMITED_SAME_CLASS]: 'Ya tienes un lugar en esta clase con tu Ilimitado.',
   [CREDIT_UNLIMITED_TITULAR]:
     'Esta reserva se pagó con un Ilimitado y va a nombre de su titular: no se le puede cambiar el nombre ni el contacto.',
@@ -52,7 +52,7 @@ export type Audiencia = 'CLIENTA' | 'PERSONAL'
 /** Sólo los textos que le hablan de «tu» a quien lo compró y le pueden salir al personal; los demás ya son neutros. */
 const TEXTOS_PERSONAL: Partial<Record<keyof typeof TEXTOS, string>> = {
   [CREDIT_UNLIMITED_ONE_SEAT]:
-    'El Ilimitado es personal: cubre 1 lugar por clase, a nombre de quien lo compró. Los demás lugares se pagan aparte.',
+    'El Ilimitado es personal: cubre 1 lugar por reserva, a nombre de quien lo compró. Los demás lugares se pagan aparte.',
 }
 
 /** El 400 con su texto y su código. */
@@ -74,15 +74,15 @@ export function errorVenceAntes(expiresAt: Date, timezone: string, audiencia: Au
 }
 
 /**
- * hz:79185340:D6 · «Con lo que ya reservaste, tu Ilimitado cubre clases desde el 13 de enero…» (al personal: «Con lo ya reservado, este
+ * hz:79185340:D6 · «Con lo que ya reservaste, tu Ilimitado cubre reservas desde el 13 de enero…» (al personal: «Con lo ya reservado, este
  * Ilimitado…»), con la fecha en la zona del negocio.
  */
 export function errorDejaFuera(desde: Date, timezone: string, audiencia: Audiencia = 'CLIENTA'): BadRequestError {
   const fecha = formatInTimeZone(desde, timezone, "d 'de' MMMM", { locale: es })
   return new BadRequestError(
     audiencia === 'PERSONAL'
-      ? `Con lo ya reservado, este Ilimitado cubre clases desde el ${fecha}. Elige otra fecha o cancela la última reserva.`
-      : `Con lo que ya reservaste, tu Ilimitado cubre clases desde el ${fecha}. Elige otra fecha o cancela tu última reserva.`,
+      ? `Con lo ya reservado, este Ilimitado cubre reservas desde el ${fecha}. Elige otra fecha o cancela la última reserva.`
+      : `Con lo que ya reservaste, tu Ilimitado cubre reservas desde el ${fecha}. Elige otra fecha o cancela tu última reserva.`,
     CREDIT_UNLIMITED_LEAVES_OUT,
   )
 }

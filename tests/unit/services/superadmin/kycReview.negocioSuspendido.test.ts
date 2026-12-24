@@ -1,7 +1,10 @@
-/** hz:446f6f48:D1 — aprobar los documentos deja ACTIVO a un negocio nuevo, y NO reactiva a uno suspendido o cerrado. */
+/**
+ * hz:446f6f48:D1 — aprobar los documentos deja ACTIVO a un negocio nuevo, y NO reactiva a uno suspendido o cerrado.
+ * hz:10fba840:D2 — `statusChangedAt` es «desde cuándo está así» y decide el cobro de una suspendida: sólo se mueve si el estado cambia.
+ */
 import { Prisma, VenueStatus } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
-import { approveKyc } from '@/services/superadmin/kycReview.service'
+import { approveKyc, markKycInReview, rejectKyc } from '@/services/superadmin/kycReview.service'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { sendNotification } from '@/services/dashboard/notification.service'
 
@@ -25,17 +28,16 @@ const aprobar = async (status: VenueStatus) => {
 beforeEach(() => jest.clearAllMocks())
 
 it.each([VenueStatus.ONBOARDING, VenueStatus.TRIAL, VenueStatus.PENDING_ACTIVATION, VenueStatus.ACTIVE])(
-  'un negocio %s queda ACTIVE con active=true, y al dueño se le avisa',
+  'un negocio %s queda ACTIVE con active=true, y al dueño se le avisa; la fecha sólo se mueve si no estaba ACTIVE',
   async status => {
     const { escrito } = await aprobar(status)
-    expect(escrito.data).toMatchObject({
+    expect(escrito.data).toEqual({
       kycStatus: 'VERIFIED',
       kycCompletedAt: expect.any(Date),
       kycVerifiedBy: 'sa',
       status: 'ACTIVE',
       active: true,
-      statusChangedAt: expect.any(Date),
-      statusChangedBy: 'sa',
+      ...(status !== 'ACTIVE' && { statusChangedAt: expect.any(Date), statusChangedBy: 'sa' }),
     })
     expect(sendNotification).toHaveBeenCalledWith(expect.objectContaining({ recipientId: 'dueno' }))
     expect(logAction).toHaveBeenCalledWith(
@@ -64,3 +66,30 @@ it('si lo suspenden o alguien más lo aprueba en ese momento, no lo pisa ni lo r
   expect(db.venue.update.mock.calls[0][0].where).toEqual({ id: 'v1', status: 'ACTIVE', kycStatus: 'IN_REVIEW' })
   expect(logAction).not.toHaveBeenCalled()
 })
+
+describe.each([VenueStatus.SUSPENDED, VenueStatus.ADMIN_SUSPENDED, VenueStatus.CLOSED, VenueStatus.ACTIVE, VenueStatus.PENDING_ACTIVATION])(
+  'un negocio %s: ni rechazar ni revisar sus documentos cambia su estado, ni desde cuándo está así',
+  status => {
+    const venue = { id: 'v1', name: 'Estética Luna', kycStatus: 'PENDING_REVIEW', status }
+    beforeEach(() => {
+      db.venue.findUnique.mockResolvedValue(venue)
+      db.staffVenue.findFirst.mockResolvedValue({ staffId: 'dueno' })
+      db.venue.update.mockImplementation(({ data }: any) => Promise.resolve({ ...venue, ...data }))
+    })
+
+    it('al rechazar', async () => {
+      await rejectKyc('v1', 'sa', 'La identificación está borrosa', ['ineUrl'])
+      expect(db.venue.update.mock.calls[0][0].data).toEqual({
+        kycStatus: 'REJECTED',
+        kycRejectionReason: 'La identificación está borrosa',
+        kycRejectedDocuments: ['ineUrl'],
+        kycVerifiedBy: 'sa',
+      })
+    })
+
+    it('al empezar a revisar', async () => {
+      await markKycInReview('v1', 'sa')
+      expect(db.venue.update.mock.calls[0][0].data).toEqual({ kycStatus: 'IN_REVIEW', kycVerifiedBy: 'sa' })
+    })
+  },
+)
