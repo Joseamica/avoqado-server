@@ -98,7 +98,7 @@ describe('mobile refreshAccessToken — non-operational venue', () => {
     primeStaff([venue('venue_1', status)], null)
     refreshTokenIssued(iatMinutesAgo(1), 'venue_1')
 
-    await expect(refreshAccessToken('any-refresh')).rejects.toThrow(/operativ[oa]/i)
+    await expect(refreshAccessToken('any-refresh')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
     expect(jwtService.generateAccessToken).not.toHaveBeenCalled()
   })
 

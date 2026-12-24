@@ -1054,19 +1054,19 @@ export async function refreshAccessToken(refreshToken: string, requestedVenueId?
   if (requested && !OPERATIONAL_VENUE_STATUSES.includes(requested.venue.status)) {
     throw new ForbiddenError('Esta sucursal no está operativa')
   }
+  // hz:77a30fe8:D8 (23-dic): la sucursal de la sesión dejó de operar. Si la persona tenía otra, caer a ella le daba una llave de B a una
+  // tablet que sigue pintando y cobrando en A, sin límite. Se corta con el motivo de SU sucursal, tenga otras o no, y al volver a entrar
+  // cae en la que opera. Es 401 y no 403: las apps publicadas cierran la sesión con los dos, pero con 403 ANDROID deja además un aviso
+  // falso de «No tienes permiso». Va antes de la guarda de PIN para que también lea el motivo.
+  if (!requested && sesionEn && !OPERATIONAL_VENUE_STATUSES.includes(sesionEn.venue.status)) {
+    throw new AuthenticationError(venueStatusMessage(sesionEn.venue.status), 'VENUE_NOT_OPERATIONAL')
+  }
   if (operationalVenues.length === 0) {
     if (staff.venues.every(sv => altaSinTerminar(sv.venue))) throw new ForbiddenError(ALTA_SIN_TERMINAR, 'ALTA_SIN_TERMINAR')
     throw new ForbiddenError('Ninguna de tus sucursales está operativa')
   }
 
   const carried = venueDeLaSesion ? operationalVenues.find(v => v.venueId === venueDeLaSesion) : undefined
-  // hz:77a30fe8:D8 (23-dic): la sucursal de la sesión dejó de operar y la persona tiene otra que sí. Caer a esa otra le daba una llave
-  // de B a una tablet que sigue pintando y cobrando en A, sin límite. Se corta y al volver a entrar cae en la que opera. Es 401 y no
-  // 403: las apps publicadas cierran la sesión con los dos, pero con 403 ANDROID deja además un aviso falso de «No tienes permiso».
-  // Va antes de la guarda de PIN para que también lea el motivo.
-  if (!requested && sesionEn && !carried) {
-    throw new AuthenticationError(venueStatusMessage(sesionEn.venue.status), 'VENUE_NOT_OPERATIONAL')
-  }
   const selectedVenue = requested ?? carried ?? operationalVenues[0]
 
   // hz:4e87da3e:D14: la guarda de arriba sólo mira la sucursal PEDIDA. Si a una sesión por PIN le quitan el acceso a la suya, la caída

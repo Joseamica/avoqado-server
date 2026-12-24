@@ -229,11 +229,26 @@ describe('refresco: una sesión PIN no cae a otra sucursal cuando la suya deja d
     await expect(refreshAccessToken('refresh-viejo')).resolves.toMatchObject({ venueId: 'otro_venue' })
   })
 
-  it('si NINGUNA sucursal opera, una sesión PIN recibe el rechazo de siempre («Ninguno… operativo»)', async () => {
+  // hz:77a30fe8:D8: lo más común es tener UNA sucursal. Leía «Ninguna de tus sucursales está operativa», que no dice qué pasó.
+  it.each([
+    ['tiene sólo ésa', ['venue_actual']],
+    ['tiene otra, que tampoco opera', ['venue_actual', 'otro_venue']],
+  ])('la sucursal de la sesión se suspendió y la persona %s: lee el motivo de la suya', async (_caso, ids) => {
+    primeStaff({ venues: ids.map(id => venue(id, id === 'venue_actual' ? 'SUSPENDED' : 'CLOSED')) } as any)
+
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({
+      statusCode: 401,
+      code: 'VENUE_NOT_OPERATIONAL',
+      message: expect.stringContaining('suspendida temporalmente'),
+    })
+    expect(grants.rotateGrant).not.toHaveBeenCalled()
+  })
+
+  it('si NINGUNA sucursal opera, una sesión PIN también lee el motivo de la suya', async () => {
     primeSesion({ authMethod: 'PIN', venueId: 'venue_actual' })
     primeStaff({ venues: [venue('venue_actual', 'SUSPENDED'), venue('otro_venue', 'CLOSED')] } as any)
 
-    await expect(refreshAccessToken('refresh-viejo')).rejects.toThrow('Ninguna de tus sucursales está operativa')
+    await expect(refreshAccessToken('refresh-viejo')).rejects.toMatchObject({ statusCode: 401, code: 'VENUE_NOT_OPERATIONAL' })
     expect(grants.rotateGrant).not.toHaveBeenCalled()
   })
 })
