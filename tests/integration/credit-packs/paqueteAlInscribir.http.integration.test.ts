@@ -110,6 +110,7 @@ afterAll(async () => {
   await step(() => prisma.classSession.deleteMany({ where: { venueId } }))
   await step(() => prisma.creditItemBalance.deleteMany({ where: { creditPackPurchase: { venueId } } }))
   await step(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
+  await step(() => prisma.creditPackItem.deleteMany({ where: { creditPack: { venueId } } }))
   await step(() => prisma.creditPack.deleteMany({ where: { venueId } }))
   await step(() => prisma.product.deleteMany({ where: { venueId } }))
   await step(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
@@ -143,7 +144,9 @@ async function conPaquete(customerId: string, p: Paquete = {}) {
     productId = yogaId,
     tambien = [],
   } = p
-  const pack = await prisma.creditPack.create({ data: { venueId, name: nombre, price: new Prisma.Decimal(800), validityDays: 30 } })
+  const pack = await prisma.creditPack.create({
+    data: { venueId, name: nombre, price: new Prisma.Decimal(800), validityDays: 30, items: { create: [{ productId, quantity: 8 }] } },
+  })
   const compra = await prisma.creditPackPurchase.create({
     data: {
       venueId,
@@ -287,14 +290,31 @@ describe('D3 · cuando no se puede, la inscribe igual y dice por qué', () => {
     expect(r.body.packageUse.message).toMatch(/^Este paquete vence el .+, antes de este horario\.$/)
   })
 
-  it('una clase que no acepta paquetes, y una invitada sin ficha', async () => {
+  it('una invitada sin ficha', async () => {
+    const r = await inscribir(await nuevaClase(), { guestName: 'Eva', usePackage: true })
+    expect(r.status).toBe(201)
+    expect(r.body.packageUse).toEqual({ used: false, reason: 'NO_PACKAGE', message: 'No tiene un paquete vigente para esta clase.' })
+  })
+
+  it('una clase que no se vende con paquetes no menciona paquetes: ni una que no los acepta ni una sin ninguno en venta', async () => {
     const ana = await nuevaClienta()
     await conPaquete(ana, { productId: sinPaqueteId })
-    const taller = await nuevaClase(undefined, { productId: sinPaqueteId })
-    expect((await inscribir(taller, { customerId: ana, usePackage: true })).body.packageUse.reason).toBe('NO_PACKAGE')
-    const invitada = await inscribir(taller, { guestName: 'Eva', usePackage: true })
-    expect(invitada.status).toBe(201)
-    expect(invitada.body.packageUse).toEqual({ used: false, reason: 'NO_PACKAGE', message: 'No tiene un paquete vigente para esta clase.' })
+    const barre = await prisma.product.create({
+      data: {
+        venueId,
+        sku: `INS-solo-${randomUUID()}`,
+        name: 'Barre',
+        type: 'CLASS',
+        categoryId: categoriaId,
+        price: new Prisma.Decimal(200),
+        allowCreditRedemption: true,
+      },
+    })
+    for (const productId of [sinPaqueteId, barre.id]) {
+      const r = await inscribir(await nuevaClase(undefined, { productId }), { customerId: ana, usePackage: true })
+      expect(r.status).toBe(201)
+      expect(r.body).not.toHaveProperty('packageUse')
+    }
   })
 })
 

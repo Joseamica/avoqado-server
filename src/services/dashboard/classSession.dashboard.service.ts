@@ -1036,7 +1036,7 @@ export async function addAttendee(venueId: string, sessionId: string, data: AddA
         if (!orderResult) {
           logger.warn(
             `[addAttendee] Could not build Order from reservation ${reservation.id} ` +
-              `(productId=${session.productId} may be soft-deleted). Reservation is CHECKED_IN but uncharged.`,
+              `(clase sin costo, o su producto ya no existe: productId=${session.productId}). Reservation is CHECKED_IN but uncharged.`,
           )
         }
         orderId = orderResult?.orderId ?? null
