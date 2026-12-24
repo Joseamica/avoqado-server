@@ -56,11 +56,13 @@ Antes de activar comunicaciones o invitaciones, define tono, responsable y datos
 ## Pasos
 
 1. Abre **Reservaciones > Ajustes** para confirmar reglas base de capacidad, horarios y disponibilidad. La pantalla tiene tres pestañas:
+
    - **General**: lo que no es sólo de clases ni sólo de citas. Reservaciones en línea; intervalo entre horarios, duración por defecto y máximo por horario; anticipación y aviso mínimo; confirmación automática; porcentaje del cupo en línea (aplica a clases y productos con cupo, no a citas); depósitos; cancelación; créditos que regresan al cancelar; lista de espera; Google Calendar y recordatorios. Si un ajuste aplica sólo a unas reservas, su ayuda (i) lo dice.
    - **Clases**: cómo se cobran las clases por defecto, y un atajo a tus clases y tus paquetes de créditos.
    - **Citas**: capacidad para citas (el ritmo del negocio o el personal disponible), si el cliente elige profesionista, los profesionistas y sus horarios, y cómo se cobran las citas.
 
    **Guardar Cambios** guarda lo de las tres pestañas a la vez; un punto junto al nombre de una pestaña marca que tiene cambios sin guardar. Los horarios y la asignación de profesionistas se guardan con sus propios botones.
+
 2. Revisa **Comunicaciones** cuando la pantalla esté disponible para controlar mensajes relacionados con reservas.
 3. Entra a **Reservaciones > Reservas en línea > Invitar clientes** si el local tiene habilitado el flujo de invitaciones.
 4. Usa **Widget avanzado** para revisar opciones de personalización o instalación cuando esté habilitado.
@@ -75,7 +77,7 @@ Si una entrada avanzada no abre, puede seguir marcada como próximamente. Si los
 
 Los tres están en **Reservaciones > Ajustes > General**.
 
-- **Recordatorios:** salen por Email, WhatsApp o los dos, con la anticipación que elijas, desde 30 minutos hasta 1 semana antes. Puedes elegir varias. A la reserva que se hizo con menos anticipación que ésa ya no le toca ese recordatorio. **SMS (muy pronto)** todavía no se puede elegir. Si a alguien no le llegó, revisa que su reserva tenga correo (para Email) o teléfono (para WhatsApp).
+- **Recordatorios:** salen por Email, WhatsApp o los dos, con la anticipación que elijas, desde 30 minutos hasta 1 semana antes. Puedes elegir varias. A la reserva que se hizo con menos anticipación que ésa ya no le toca ese recordatorio. **SMS (muy pronto)** todavía no se puede elegir. Si a alguien no le llegó, revisa que su reserva esté confirmada y que la reserva o la ficha del cliente tenga correo (para Email) o teléfono (para WhatsApp).
 - **Lista de espera:** la lleva tu equipo. Avoqado todavía no le avisa solo a la gente cuando se libera un lugar: llámale o escríbele a quien sigue.
 - **Depósitos:** si eliges **Depósito parcial** o **Prepago total**, pon también un **Monto fijo** o un **Porcentaje** (100 % cobra el precio completo del servicio). Sin eso no se cobra nada al reservar, y al guardar sale «Elige un monto fijo o un porcentaje». Una reserva sin servicio no tiene precio: para ésas usa un monto fijo.
 

@@ -22,31 +22,27 @@ keywords:
 
 ## Antes de empezar
 
-Reservaciones es para los negocios que tienen incluida esa función. Necesitas permiso para ver y para crear reservaciones. Para elegir el
-servicio necesitas permiso para ver el menú; para buscar al cliente, permiso para ver clientes, y para darlo de alta ahí mismo, permiso para
-crear clientes.
+Reservaciones es para los negocios que tienen incluida esa función. Necesitas permiso para ver y para crear reservaciones. Para elegir el servicio necesitas permiso para ver el menú; para buscar al cliente, permiso para ver clientes, y para darlo de alta ahí mismo, permiso para crear clientes.
 
 ## Pasos
 
-1. En _Reservaciones_ › _Resumen_, toca _Crear_ y elige _Cita_.
-2. En _Cliente_, busca al cliente y elígelo. Si no existe, elige _+ Crear cliente_ y, al terminar, búscalo y elígelo. Si no lo vas a
-   registrar, escribe su _Nombre del invitado_.
-3. En _Servicios y productos_, busca el servicio y elígelo. Si el servicio tiene duración, la _Duración_ se llena sola.
-4. En _Fecha y hora_, elige el día y la hora. Si salen _Horarios disponibles_, puedes tocar uno; los que dicen «Lleno» ya no tienen lugar.
-5. Toca _Guardar_: sale «Reservación creada exitosamente».
+1. En *Reservaciones* › *Resumen*, toca *Crear* y elige *Cita*.
+2. En *Cliente*, busca al cliente y elígelo. Si no existe, elige *+ Crear cliente* y, al terminar, búscalo y elígelo. Si no lo vas a registrar, escribe su *Nombre del invitado*.
+3. En *Servicios y productos*, busca el servicio y elígelo. Si el servicio tiene duración, la *Duración* se llena sola.
+4. En *Fecha y hora*, elige el día y la hora. Si salen *Horarios disponibles*, puedes tocar uno; los que dicen «Lleno» ya no tienen lugar.
+5. Toca *Guardar*: sale «Reservación creada exitosamente».
 
 ## Problemas frecuentes
 
-- Si sale «El nombre es requerido», elige al cliente en _Cliente_ o escribe el _Nombre del invitado_. Ese aviso sale antes de mandar la
-  cita.
-- Si sale «Este servicio no tiene profesionistas configurados…», asígnale personal al servicio en la configuración de reservaciones. Ese
-  aviso también sale antes de mandar la cita.
+- Si sale «El nombre es requerido», elige al cliente en *Cliente* o escribe el *Nombre del invitado*. Ese aviso sale antes de mandar la cita.
+- Si sale «Este servicio no tiene profesionistas configurados…», asígnale personal al servicio en la configuración de reservaciones. Ese aviso también sale antes de mandar la cita.
 - Mientras se guarda, el botón dice «Guardando…» y no se puede tocar otra vez. Espera: con internet lento puede tardar unos segundos.
-- Si sale «No sabemos si la reserva se guardó», se cortó la conexión. Vuelve a tocar _Guardar_ sin cambiar nada: si ya se había guardado, no
-  se crea otra.
-- Si sale «Tu reserva anterior quizá ya se guardó», cambiaste algo después de un corte. Búscala en _Reservaciones_ › _Resumen_; si no está,
-  cierra la ventana y créala de nuevo.
-- Si después de tocar _Guardar_ sale cualquier otro aviso o error en lugar de «Reservación creada exitosamente», por ejemplo «¿Sobre-agendar
-  este horario?» o «Cambió la duración del servicio», no la guardes otra vez ni confirmes el sobre-agendado: la cita pudo quedar creada en
-  un primer intento. Pide que lo revise una persona del equipo de Avoqado.
+- Si sale «No sabemos si la reserva se guardó», se cortó la conexión. Vuelve a tocar *Guardar* sin cambiar nada: si ya se había guardado, no se crea otra.
+- Si sale «Tu reserva anterior quizá ya se guardó», cambiaste algo después de un corte. Búscala en *Reservaciones* › *Resumen*; si no está, cierra la ventana y créala de nuevo.
+- Si sale «¿Sobre-agendar este horario?», ese horario ya está lleno y la cita todavía no se guarda. Confirma si la quieres de todos modos, o cancela y elige otra hora.
+- Si sale «Cambió la duración del servicio», la cita no se guardó. Revisa la hora y toca *Guardar* otra vez.
+- Si el botón dice «Buscando horarios…», espera unos segundos: está revisando si la hora está libre.
+- Si sale «Las 10:00 no están entre los horarios disponibles» (con la hora que elegiste), tu hora no se borra. Elige otra de la lista o toca *Guardar*: te pregunta «¿Guardar así?». Con *Guardar así* la cita se guarda a esa hora; con *Cambiar* regresas.
+- Si sale que tu mesa «no está libre a esa hora para esas personas», elige otra mesa u otra hora. Si tocas *Guardar así*, la cita queda sin mesa.
+- Si sale «No pudimos cargar los horarios», toca *Reintentar*.
 - Si al crear el cliente sale un error, no lo crees otra vez: pudo quedar creado. Pide que lo revise una persona del equipo de Avoqado.
