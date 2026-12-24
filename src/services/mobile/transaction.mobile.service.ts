@@ -247,7 +247,14 @@ async function queSeRegalo(cobro: { amount: unknown; tipAmount: unknown }, venta
     if (Number(cobro.amount) !== 0 || Number(cobro.tipAmount) < 0 || (venta?._count.payments ?? 0) > 0) return false
     if (filas.length === 0) return true
     const libres = filas.filter(
-      f => esDeLaCuenta(f) && !esCortesia(f) && f.isManual && !f.discountId && !f.couponCodeId && !f.loyaltyTransactionId,
+      f =>
+        esDeLaCuenta(f) &&
+        !esCortesia(f) &&
+        f.isManual &&
+        !f.discountId &&
+        !f.couponCodeId &&
+        !f.loyaltyTransactionId &&
+        f.appliedToItemIds.length === 0, // Con ids fue uno del catálogo que después se borró.
     )
     // El premio de sellos escribe la misma fila que un descuento libre: sólo lo distingue su `StampReward`.
     const premios = libres.length
@@ -260,8 +267,9 @@ async function queSeRegalo(cobro: { amount: unknown; tipAmount: unknown }, venta
     const cortesiasDeLaCuenta = filas.filter(
       f => esDeLaCuenta(f) && (esCortesia(f) || (libres.includes(f) && !premios.some(p => p.orderDiscountId === f.id))),
     )
-    // Lo regalado producto por producto no cuenta de ningún lado: ya lleva su marca.
-    const loDemas = filas.filter(f => !cortesiasDeLaCuenta.includes(f) && !esCortesia(f))
+    // Lo que ya vive en su producto (una rebaja, un precio a mano, un producto regalado) no cuenta de ningún lado: no dejó la venta en $0.
+    const yaEnSuProducto = (f: (typeof filas)[number]) => leerReparto(f.reparto)?.espejo ?? f.appliedToItemIds.length > 0
+    const loDemas = filas.filter(f => !cortesiasDeLaCuenta.includes(f) && !esCortesia(f) && !yaEnSuProducto(f))
     const suma = (fs: typeof filas) => fs.reduce((total, f) => total + toCents(f.amount), 0)
     return suma(cortesiasDeLaCuenta) > suma(loDemas)
   }

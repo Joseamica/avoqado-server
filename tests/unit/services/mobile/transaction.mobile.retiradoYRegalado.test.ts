@@ -5,7 +5,12 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/utils/prismaClient'
 import * as refundService from '@/services/dashboard/refund.dashboard.service'
-import { buildItemDiscountRow, filaDeDescuentoDeCatalogoEnCuenta, filaDeDescuentoDeCuenta } from '@/services/shared/discount.service'
+import {
+  buildItemDiscountRow,
+  filaDeAjustesDePrecio,
+  filaDeDescuentoDeCatalogoEnCuenta,
+  filaDeDescuentoDeCuenta,
+} from '@/services/shared/discount.service'
 import { getTransactionDetail } from '@/services/mobile/transaction.mobile.service'
 
 jest.mock('@/services/dashboard/refund.dashboard.service', () => ({ listRefundsForPayment: jest.fn() }))
@@ -145,7 +150,7 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
     expect(regalados(detalle)).toEqual([true, false])
   })
 
-  it.each([
+  const REGALADA: Array<[string, unknown[]]> = [
     ['la «Cortesía» de toda la venta en Cobrar', [fila()]],
     // La caja la manda como importe libre y luego se le pone su id: en la fila ya no se ve que era de cortesía, sólo en el catálogo.
     ['una cortesía del catálogo para toda la cuenta', [fila({ isManual: false, discountId: 'd_1', discount: { type: 'COMP' } })]],
@@ -161,12 +166,14 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
     ['un cupón de cortesía, con combo', [fila({ isManual: false, couponCodeId: 'c_1', discountId: 'd_1', discount: { type: 'COMP' } })]],
     ['la cortesía de toda la cuenta puesta a mano', [fila({ type: 'COMP' })]],
     ['una venta vieja, sin filas de descuento', []],
-  ])('en $0 por %s: regalada completa', async (_caso, filas) => {
+  ]
+
+  it.each(REGALADA)('en $0 por %s: regalada completa', async (_caso, filas) => {
     const detalle = await detalleDe([renglon('a', 'Coca', 25)], { amount: new Prisma.Decimal(0) }, filas)
     expect(regalados(detalle)).toEqual([true])
   })
 
-  it.each([
+  const NO_REGALADA: Array<[string, unknown[]]> = [
     ['puntos', [fila({ loyaltyTransactionId: 'lt_1' })]],
     ['un descuento del 100 % del catálogo', [fila({ type: 'PERCENTAGE', discountId: 'd_1' })]],
     [
@@ -177,6 +184,10 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
       'una cortesía con tope y el resto con puntos',
       [filaDelCatalogo('COMP', 10), fila({ id: 'od_2', amount: new Prisma.Decimal(15), loyaltyTransactionId: 'lt_1' })],
     ],
+    [
+      'un descuento del 100 % de la terminal, si después lo borran',
+      [filaDelCatalogo('PERCENTAGE', 25, { discountId: null, discount: null, couponCodeId: null })],
+    ],
     ['un cupón del 100 %, sin combos', [filaDelCatalogo('PERCENTAGE', 25)]],
     ['un cupón del 100 %', [fila({ type: 'PERCENTAGE', couponCodeId: 'c_1' })]],
     ['el descuento del cliente', [fila({ isManual: false, discountId: 'd_1', discount: { type: 'PERCENTAGE' } })]],
@@ -184,9 +195,26 @@ describe('getTransactionDetail · producto regalado (D21)', () => {
       '10 % a mano y el resto con puntos',
       [fila({ amount: new Prisma.Decimal(2.5) }), fila({ id: 'od_2', amount: new Prisma.Decimal(22.5), loyaltyTransactionId: 'lt_1' })],
     ],
-  ])('en $0 por %s: no es cortesía', async (_caso, filas) => {
+  ]
+
+  it.each(NO_REGALADA)('en $0 por %s: no es cortesía', async (_caso, filas) => {
     const detalle = await detalleDe([renglon('a', 'Coca', 25)], { amount: new Prisma.Decimal(0) }, filas)
     expect(regalados(detalle)).toEqual([false])
+  })
+
+  // Un producto ya rebajado (50 % o precio a mano) y luego la venta en $0: su rebaja vive en el renglón y no cambia por qué quedó en $0.
+  const REBAJAS = [
+    filaDeProducto('a', 'PERCENTAGE', 500),
+    fila({ ...filaDeAjustesDePrecio({ orderId: 'o_1', renglones: [{ itemId: 'a', pesos: 500 }], appliedById: null }), id: 'od_9' }),
+  ]
+  it.each([
+    ...REGALADA.filter(([, filas]) => filas.length > 0).map(([caso, filas]) => [caso, filas, true] as const),
+    ...NO_REGALADA.map(([caso, filas]) => [caso, filas, false] as const),
+  ])('en $0 por %s, con el producto ya rebajado: igual que sin rebaja', async (_caso, filas, esperado) => {
+    for (const rebaja of REBAJAS) {
+      const detalle = await detalleDe([renglon('a', 'Coca', 25)], { amount: new Prisma.Decimal(0) }, [rebaja, ...filas])
+      expect(regalados(detalle)).toEqual([esperado])
+    }
   })
 
   it('en $0 con puntos y un producto regalado: sólo ése', async () => {
