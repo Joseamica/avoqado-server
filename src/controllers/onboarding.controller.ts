@@ -1951,6 +1951,7 @@ export async function completeV2Onboarding(req: Request, res: Response, next: Ne
         .then(target =>
           target.email
             ? resendService.sendOnboardingWelcomeEmail({
+                venueId: result.venue.id,
                 ownerEmail: target.email,
                 ownerFirstName: target.ownerName ?? '',
                 venueName: target.venueName ?? result.venue.name,

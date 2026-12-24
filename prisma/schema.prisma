@@ -2522,7 +2522,7 @@ model Product {
   //                                       product type (class vs appointment).
   //                'required'           → cash payment captured before booking confirms.
   //                'at_venue'           → customer pays on arrival; reservation confirms instantly.
-  //                'optional'           → customer chooses at checkout.
+  //                'optional'           → legacy, no longer offered: never let the customer choose; no prepayment (hz:0adff0ce:D2).
   creditCost    Int? // null = follow legacy 1-credit-per-seat behavior
   upfrontPolicy String? @default("inherit")
 

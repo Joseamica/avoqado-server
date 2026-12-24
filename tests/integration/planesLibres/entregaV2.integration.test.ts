@@ -557,7 +557,7 @@ describe('E3 · la entrega de BASICO_2', () => {
     invoices.set(renovacion.id, renovacion)
     Object.assign(c.sub, { status: 'canceled', latest_invoice: renovacion })
     await prisma.hybridPurchase.updateMany({
-      where: { id: { in: ids.purchases.filter(id => id !== c.purchaseId) } },
+      where: { id: { not: c.purchaseId } },
       data: { nextAttemptAt: new Date(Date.now() + DIA) },
     })
     const vencer = () =>
@@ -803,9 +803,9 @@ describe('E3 · la entrega de BASICO_2', () => {
     await aprovisionar(venueId, nueva.purchaseId)
     await reconcileHybridInvoice(venueId, nueva.purchaseId, nueva.invoiceId)
     expect((await prisma.hybridContract.findUniqueOrThrow({ where: { id: contrato.id } })).endedAt).not.toBeNull()
-    // El conciliador sólo con la compra vieja vencida (las demás de este archivo, después).
+    // El conciliador sólo con la compra vieja vencida (las demás de la base, también las de otros archivos, después).
     await prisma.hybridPurchase.updateMany({
-      where: { id: { in: ids.purchases.filter(id => id !== vieja.purchaseId) } },
+      where: { id: { not: vieja.purchaseId } },
       data: { nextAttemptAt: new Date(Date.now() + DIA) },
     })
     const vencer = () =>
@@ -2124,7 +2124,8 @@ describe('(B4 P6) comprar encima de lo que ya paga: de la cotización a la entre
   /** Una vuelta del conciliador sólo con estas compras, en orden y vencidas hace `vencioHace` (las demás de este archivo, después). */
   const otraVuelta = async (vencioHace: number, ...compras: string[]) => {
     const manana = new Date(Date.now() + DIA)
-    await prisma.hybridPurchase.updateMany({ where: { id: { in: ids.purchases } }, data: { nextAttemptAt: manana } })
+    // Todas las de la base, no sólo las de este archivo: el lote toma 10 de toda la base y entraban las que dejó otro archivo.
+    await prisma.hybridPurchase.updateMany({ data: { nextAttemptAt: manana } })
     for (const [orden, id] of compras.entries()) {
       const data = { paymentExpiresAt: new Date(Date.now() - vencioHace), nextAttemptAt: new Date(orden) }
       await prisma.hybridPurchase.update({ where: { id }, data })

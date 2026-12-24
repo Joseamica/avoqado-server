@@ -269,6 +269,9 @@ const hashDe = (emails: string[]) =>
     .update(emails.map(e => `${e}\n`).join(''))
     .digest('hex')
 
+/** Recién llenadas, Postgres las cree como las midió otro archivo (vacías): cada consulta pasaba de décimas a casi 3 s (medición del 24-dic). */
+const medirTablas = () => prisma.$executeRaw`ANALYZE "Staff", "StaffVenue", "Venue", "Organization", "CrmHiddenClient"`
+
 describe('Públicos de las campañas del CRM contra Postgres', () => {
   beforeAll(async () => {
     vendedor = await persona(correo('vendedor'), { firstName: 'Rafa', lastName: 'Vendedor' })
@@ -735,6 +738,7 @@ describe('Públicos de las campañas del CRM contra Postgres', () => {
         take: 2_000,
       })
       await prisma.staffVenue.createMany({ data: personas.map(p => ({ staffId: p.id, venueId: v, role: StaffRole.HOST })) })
+      await medirTablas()
 
       const lotes: Destinatario[][] = []
       const tardia = emails[1_200]
@@ -763,6 +767,7 @@ describe('Públicos de las campañas del CRM contra Postgres', () => {
       })
       expect(personas).toHaveLength(2_500)
       await prisma.staffVenue.createMany({ data: personas.map(p => ({ staffId: p.id, venueId: v, role: StaffRole.KITCHEN })) })
+      await medirTablas()
       // Tres de ellos son además el correo de un cliente: justo en la orilla de los lotes (999 cierra el primero, 1000 abre el
       // segundo) y en medio del tercero. Salen UNA vez, como CLIENTE.
       for (const i of [999, 1_000, 2_000]) {

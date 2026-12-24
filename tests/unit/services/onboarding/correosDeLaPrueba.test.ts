@@ -159,6 +159,7 @@ const datos = (d: Partial<DatosDelCorreo> = {}): DatosDelCorreo => ({
   nombre: 'Mariana',
   negocio: 'Negocio de prueba',
   panel: 'https://panel.test/venues/negocio-de-prueba',
+  subir: 'https://panel.test/documentos/liga#token=clave',
   giro: 'SALON',
   esEmpresa: false,
   documentos: NINGUNO,
@@ -234,7 +235,14 @@ describe('textos', () => {
       /Si tu negocio es una empresa .* antes agrega el acta constitutiva y el poder de quien firma\./,
     )
     expect(c.html).toContain('no nos mandes tus documentos por WhatsApp ni por correo')
-    expect(c.html).toContain('href="https://panel.test/venues/negocio-de-prueba/settings/local/documents"')
+    expect(c.html).toContain('súbelos aquí')
+  })
+
+  it.each(['2', '3A', '3B', '3C', '4', '4B'] as const)('%s lleva a la liga privada, no al panel (hz:7ec64f51:D4)', correo => {
+    const { html, text } = armarCorreo(correo, datos({ documentos: { ...CUATRO, caratula: correo === '3B' } }))
+    expect(html).toContain('href="https://panel.test/documentos/liga#token=clave"')
+    expect(text).toContain('https://panel.test/documentos/liga#token=clave')
+    expect(html).not.toMatch(/settings\/local\/documents|activar-cobros/)
   })
 
   it('4B lleva los días y la fecha de SU prueba', () => {
@@ -279,6 +287,21 @@ describe('textos', () => {
     expect(c.text).toContain('https://api.test/baja?token=abc')
     // Los demás son avisos de su cuenta: sin baja.
     for (const otro of TODOS.filter(t => t !== '9')) expect(armarCorreo(otro, datos()).html).not.toContain('api.test/baja')
+  })
+
+  it('los de documentos y terminal llevan su video, arriba del botón', () => {
+    for (const [ids, correos] of [
+      ['wngzJOtP1zw', ['2', '3A', '3B', '3C']],
+      ['d00_qdepldY', ['7B']],
+    ] as const) {
+      for (const correo of correos) {
+        const c = armarCorreo(correo, datos({ documentos: { ...NINGUNO, ine: true } }))
+        expect(c.html).toContain(`href="https://youtu.be/${ids}"`)
+        expect(c.html).toContain(`https://i.ytimg.com/vi/${ids}/`)
+        expect(c.html.indexOf(`youtu.be/${ids}`)).toBeLessThan(c.html.indexOf('background-color:#000000'))
+        expect(c.text).toContain(`https://youtu.be/${ids}`)
+      }
+    }
   })
 
   it('escapa lo que escribió el usuario', () => {
