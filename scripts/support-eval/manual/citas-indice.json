@@ -12976,7 +12976,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/manualPayment.routes.ts": [
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/onlineOrdering.dashboard.routes.ts": [
@@ -13318,7 +13318,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/manualPayment.service.ts": [
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/menu.dashboard.service.ts": [
@@ -14099,10 +14099,6 @@
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
       },
       {
-        "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
-      },
-      {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
       },
@@ -14150,13 +14146,13 @@
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx": [
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
     "avoqado-web-dashboard:src/components/ManualPaymentDialog/ManualPaymentDialog.tsx": [
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       }
     ],
     "avoqado-web-dashboard:src/components/PaymentSourceBadge.tsx": [
@@ -14722,7 +14718,7 @@
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -15310,7 +15306,7 @@
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/devolver-pedido-pagado-en-linea",
@@ -16314,7 +16310,7 @@
       },
       {
         "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
+        "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204"
       },
       {
         "pagina": "dashboard/reembolsos/reembolsar-un-pago",
@@ -17175,12 +17171,6 @@
       {
         "pagina": "dashboard/menu/crear-producto",
         "sourceRef": "290a2355c043a8ea9fb8464a2feefba85d0f30f8"
-      }
-    ],
-    "avoqado-web-dashboard:src/services/manualPayment.service.ts": [
-      {
-        "pagina": "dashboard/pagos/registrar-pago-manual",
-        "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a"
       }
     ],
     "avoqado-web-dashboard:src/services/menu.service.ts": [

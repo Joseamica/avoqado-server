@@ -1,147 +1,147 @@
 {
   "pagina": "dashboard/pagos/registrar-pago-manual",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1fe15c5cd61ffe8386b239114ea6c8eb6f5e006a",
+  "sourceRef": "eb3c24f29ea59a273359441e2c2800f0654c2204",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 46,
+      "linea": 47,
       "cita": "\"title\": \"Ventas\","
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/sidebar.json",
-      "linea": 48,
+      "linea": 49,
       "cita": "\"transactions\": \"Transacciones\","
     },
     {
       "paso": 1,
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1134,
+      "linea": 1185,
       "cita": "{tCommon('newManualPayment')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/common.json",
-      "linea": 4,
+      "linea": 5,
       "cita": "\"newManualPayment\": \"Nuevo pago manual\","
     },
     {
       "paso": 2,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 227,
-      "cita": "<FormLabel>Monto</FormLabel>"
+      "linea": 281,
+      "cita": "<FormLabel>{t('manualPayment.amount', { defaultValue: 'Monto' })}</FormLabel>"
     },
     {
       "paso": 2,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 240,
-      "cita": "<FormLabel>Propina (opcional)</FormLabel>"
+      "linea": 294,
+      "cita": "<FormLabel>{t('manualPayment.tip', { defaultValue: 'Propina (opcional)' })}</FormLabel>"
     },
     {
       "paso": 2,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 257,
-      "cita": "<FormLabel>IVA (opcional)</FormLabel>"
+      "linea": 311,
+      "cita": "<FormLabel>{t('manualPayment.tax', { defaultValue: 'IVA (opcional)' })}</FormLabel>"
     },
     {
       "paso": 2,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 270,
-      "cita": "<FormLabel>Descuento (opcional)</FormLabel>"
+      "linea": 324,
+      "cita": "<FormLabel>{t('manualPayment.discount', { defaultValue: 'Descuento (opcional)' })}</FormLabel>"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 286,
-      "cita": "<FormLabel>Método</FormLabel>"
+      "linea": 340,
+      "cita": "<FormLabel>{t('manualPayment.method', { defaultValue: 'Método' })}</FormLabel>"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 122,
+      "linea": 142,
       "cita": "method: 'CASH',"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 78,
-      "cita": "CASH: 'Efectivo',"
+      "linea": 115,
+      "cita": "CASH: t('manualPayment.methods.CASH', { defaultValue: 'Efectivo' }),"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 310,
-      "cita": "<FormLabel>Origen</FormLabel>"
+      "linea": 364,
+      "cita": "<FormLabel>{t('manualPayment.source', { defaultValue: 'Origen' })}</FormLabel>"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 126,
+      "linea": 146,
       "cita": "source: 'OTHER',"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 96,
-      "cita": "OTHER: 'Otro (proveedor externo)',"
+      "linea": 132,
+      "cita": "OTHER: t('manualPayment.sources.OTHER', { defaultValue: 'Otro (proveedor externo)' }),"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 331,
+      "linea": 385,
       "cita": "{source === 'OTHER' && ("
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 337,
-      "cita": "<FormLabel>Proveedor externo</FormLabel>"
+      "linea": 391,
+      "cita": "<FormLabel>{t('manualPayment.provider', { defaultValue: 'Proveedor externo' })}</FormLabel>"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx",
-      "linea": 60,
-      "cita": "<CommandGroup heading=\"Ya usados en este venue\">"
+      "linea": 62,
+      "cita": "<CommandGroup heading={t('manualPayment.providerUsed', { defaultValue: 'Ya usados en esta sucursal' })}>"
     },
     {
       "paso": 3,
       "archivo": "src/components/ManualPaymentDialog/ExternalSourceCombobox.tsx",
-      "linea": 73,
-      "cita": "Agregar \"{search.trim()}\""
+      "linea": 75,
+      "cita": "{t('manualPayment.providerAdd', { name: search.trim(), defaultValue: 'Agregar \"{{name}}\"', interpolation: { escapeValue: false } })}"
     },
     {
       "paso": 4,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 357,
-      "cita": "<FormLabel>Mesero (opcional)</FormLabel>"
+      "linea": 411,
+      "cita": "{t('manualPayment.staffOptional', { staff: term('waiter'), defaultValue: '{{staff}} (opcional)' })}"
     },
     {
       "paso": 4,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 386,
-      "cita": "<FormLabel>Razón (opcional)</FormLabel>"
+      "linea": 440,
+      "cita": "<FormLabel>{t('manualPayment.reason', { defaultValue: 'Razón (opcional)' })}</FormLabel>"
     },
     {
       "paso": 5,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 404,
-      "cita": "Registrar pago"
+      "linea": 458,
+      "cita": "{t('manualPayment.submit', { defaultValue: 'Registrar pago' })}"
     },
     {
       "paso": 5,
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 178,
-      "cita": "title: 'Pago registrado',"
+      "linea": 201,
+      "cita": "title: t('manualPayment.successTitle', { defaultValue: 'Pago registrado' }),"
     }
   ],
   "permisos": [
     {
       "permiso": "payment:create-manual",
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 116
+      "linea": 123
     },
     {
       "permiso": "payment:create-manual",
@@ -155,12 +155,12 @@
     {
       "ruta": "Antes: el botón sólo sale con el permiso",
       "archivo": "src/pages/Payment/Payments.tsx",
-      "linea": 1131
+      "linea": 1182
     },
     {
       "ruta": "Antes: es un pago hecho fuera del sistema",
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 215
+      "linea": 269
     },
     {
       "ruta": "Antes: el SERVIDOR crea el pago ya COMPLETED, sin procesador",
@@ -175,47 +175,37 @@
     {
       "ruta": "Problema: monto mayor a 0",
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 28
+      "linea": 39
     },
     {
       "ruta": "Problema: proveedor externo con Otro",
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 57
+      "linea": 68
     },
     {
       "ruta": "Problema: el aviso va debajo del campo",
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 231
+      "linea": 285
     },
     {
-      "ruta": "Problema: aviso «Error» con la razón",
+      "ruta": "Problema: sin respuesta sale «Pago sin confirmar»",
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 193
+      "linea": 228
     },
     {
-      "ruta": "Problema: la razón del SERVIDOR o de la conexión",
+      "ruta": "Problema: lo que entró con otros datos sale «Ya se había registrado un pago»",
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 188
+      "linea": 215
     },
     {
-      "ruta": "Problema: el envío no lleva llave de idempotencia (repetir puede duplicar)",
-      "archivo": "src/services/manualPayment.service.ts",
-      "linea": 42
-    },
-    {
-      "ruta": "T11-10: el panel reintenta una vez cualquier petición tras un error de red, sin llave",
-      "archivo": "src/api.ts",
-      "linea": 98
-    },
-    {
-      "ruta": "T11-10: el reintento",
-      "archivo": "src/api.ts",
-      "linea": 101
-    },
-    {
-      "ruta": "T11-10: el error tras Registrar pago puede seguir a un primer intento que sí quedó",
+      "ruta": "Problema: reintentar en la misma ventana lleva la misma llave",
       "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
-      "linea": 188
+      "linea": 255
+    },
+    {
+      "ruta": "Problema: un rechazo sale «Error» con la razón",
+      "archivo": "src/components/ManualPaymentDialog/ManualPaymentDialog.tsx",
+      "linea": 245
     }
   ],
   "aparato": {
