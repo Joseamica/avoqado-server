@@ -145,6 +145,10 @@ describe('document requests security policy', () => {
         'destino en un PDF con ligas y objetos comprimidos',
         direct(fit) + `6 0 obj ${web} endobj 7 0 obj << /Type /ObjStm >> endobj\n%%EOF`,
       ],
+      [
+        'una liga a un sitio que se llama parecido',
+        `%PDF-1.7\n1 0 obj << /S /URI /URI (https://example.com/OpenActionGroup) >> endobj\n%%EOF`,
+      ],
     ])('acepta %s', (_, content) => {
       expect(check(content)).not.toThrow()
     })
@@ -187,6 +191,7 @@ describe('document requests security policy', () => {
     })
     test.each([
       ['objetos y referencias', (i: number) => `/OpenAction ${i} 0 R ${i} 0 obj[0/Fit]endobj\n`],
+      ['nombres escritos con #xx', (i: number) => (i ? '#41' : '/OpenAction 5 0 R ')],
       ['espacios sueltos', (i: number) => (i ? ' '.repeat(50) : '/OpenAction')],
       ['destinos sin cerrar', () => '/OpenAction[0/Fit '],
     ])('8 MB de %s no traban el servidor', (_, unit) => {

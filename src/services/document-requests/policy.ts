@@ -101,12 +101,32 @@ function withoutStreamContent(pdf: string) {
   }
   return kept + pdf.slice(from)
 }
+// -999 si no es un dígito: la suma de los dos queda negativa.
+const hexDigit = (c: number) => (c >= 48 && c <= 57 ? c - 48 : (c | 32) >= 97 && (c | 32) <= 102 ? (c | 32) - 87 : -999)
+// Los «#xx» de los nombres (/Java#53cript), byte por byte: con un replace, 8 MB de «#41» ocupaban el SERVIDOR más de un segundo.
+function decodeNames(pdf: string) {
+  const bytes = Buffer.from(pdf, 'latin1')
+  let length = 0
+  for (let i = 0; i < bytes.length; i++) {
+    let byte = bytes[i]
+    if (byte === 0x23) {
+      const code = hexDigit(bytes[i + 1]) * 16 + hexDigit(bytes[i + 2])
+      if (code >= 0) {
+        byte = code
+        i += 2
+      }
+    }
+    bytes[length++] = byte
+  }
+  return bytes.toString('latin1', 0, length)
+}
 // /OpenAction dice qué pasa al abrir el PDF. Un destino «[…]» sólo elige página y zoom, nunca es una acción (ISO 32000-1, tabla 28): lo
 // escriben copiadoras y generadores de PDF, y entra. Si trae una acción o apunta a otro objeto, entra sólo cuando en TODO el archivo, también
-// dentro de los streams, no hay otra acción que /GoTo (son todas las de la tabla 198) ni objetos comprimidos donde no se alcance a ver.
-const OPENS_WITH_ACTION = /\/OpenAction(?![\0\s]*\[)/i
+// dentro de los streams, no hay otra acción que /GoTo (son todas las de la tabla 198) ni objetos comprimidos donde no se alcance a ver. Con
+// mayúsculas exactas, como las leen los lectores: si no, los bytes de una foto grande darían más rechazos por azar.
+const OPENS_WITH_ACTION = /\/OpenAction\b(?![\0\s]*\[)/i
 const MAY_NOT_BE_GOTO =
-  /\/(ObjStm|XRef|JavaScript|Launch|GoToR|GoToE|GoToDp|GoTo3DView|Thread|URI|Sound|Movie|Hide|Named|SubmitForm|ResetForm|ImportData|SetOCGState|Rendition|Trans|RichMediaExecute)\b/i
+  /\/(ObjStm|XRef|JavaScript|Launch|GoToR|GoToE|GoToDp|GoTo3DView|Thread|URI|Sound|Movie|Hide|Named|SubmitForm|ResetForm|ImportData|SetOCGState|Rendition|Trans|RichMediaExecute)\b/
 export function validateFile(file: { originalname: string; mimetype: string; buffer: Buffer; size: number }) {
   if (!file.size || file.size > LIMITS.maxFileBytes || file.size !== file.buffer.length)
     throw new BadRequestError('Archivo vacío o mayor de 8 MiB')
@@ -126,7 +146,6 @@ export function validateFile(file: { originalname: string; mimetype: string; buf
     throw new BadRequestError('Sólo se aceptan archivos PDF, JPEG y PNG válidos')
   if (pdf) {
     const raw = b.toString('latin1')
-    const decodeNames = (text: string) => text.replace(/#([a-f0-9]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
     const content = decodeNames(withoutStreamContent(raw))
     // shortcut: detects visible active names; compressed malicious payloads need a dedicated scanner.
     if (
