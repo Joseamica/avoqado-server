@@ -69,7 +69,7 @@ export async function getOrderHandler(req: Request, res: Response, next: NextFun
       return
     }
     const otrosPedidosSpei =
-      order.paymentMethod === 'SPEI' && order.paymentStatus === 'PROOF_UPLOADED' ? await buscarOtrosPedidosSpei(order) : []
+      order.paymentMethod === 'SPEI' && order.paymentStatus === 'PROOF_UPLOADED' ? await buscarOtrosPedidosSpei(order) : null
     res.json({ success: true, data: { ...order, otrosPedidosSpei } })
   } catch (error) {
     next(error)

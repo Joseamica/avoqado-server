@@ -190,7 +190,7 @@ export async function approveCheckHandler(req: Request, res: Response, next: Nex
         totalCents: order.totalCents,
         currency: order.currency,
         speiProofUrl: vigente ? order.speiProofUrl : null,
-        otrosPedidosSpei: vigente ? await buscarOtrosPedidosSpei(order) : [],
+        otrosPedidosSpei: vigente ? await buscarOtrosPedidosSpei(order) : null,
       },
     })
   } catch (error) {

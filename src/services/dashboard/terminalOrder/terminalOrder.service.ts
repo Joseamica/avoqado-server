@@ -488,29 +488,41 @@ async function decidirComprobante(orderId: string, i: ComprobanteRevisado, data:
 }
 
 /**
- * Quien repitió su pedido, aunque sea desde otra sucursal, pudo mandar el MISMO depósito en los dos: quien aprueba ve los otros
- * (hz:7ec64f51:D13).
+ * Quien repitió su pedido, aunque sea desde otra sucursal, pudo mandar el MISMO depósito en los dos: quien aprueba ve los otros por
+ * ese monto. `total` cuenta también los que no caben, para que la pantalla no calle ninguno (hz:7ec64f51:D13).
  */
-export function buscarOtrosPedidosSpei(order: { id: string; venue: { organizationId: string } }) {
-  return prisma.terminalOrder.findMany({
-    where: {
-      venue: { organizationId: order.venue.organizationId },
-      id: { not: order.id },
-      paymentMethod: 'SPEI',
-      paymentStatus: { in: ['PROOF_UPLOADED', 'PAID', 'REFUNDED'] },
-    },
-    select: {
-      id: true,
-      orderNumber: true,
-      paymentStatus: true,
-      totalCents: true,
-      currency: true,
-      createdAt: true,
-      venue: { select: { name: true } },
-    },
-    orderBy: { createdAt: 'desc' },
-    take: 5,
-  })
+export async function buscarOtrosPedidosSpei(order: {
+  id: string
+  totalCents: number
+  currency: string
+  venue: { organizationId: string }
+}) {
+  const where: Prisma.TerminalOrderWhereInput = {
+    venue: { organizationId: order.venue.organizationId },
+    id: { not: order.id },
+    paymentMethod: 'SPEI',
+    paymentStatus: { in: ['PROOF_UPLOADED', 'PAID', 'REFUNDED'] },
+    totalCents: order.totalCents,
+    currency: order.currency,
+  }
+  const [pedidos, total] = await Promise.all([
+    prisma.terminalOrder.findMany({
+      where,
+      select: {
+        id: true,
+        orderNumber: true,
+        paymentStatus: true,
+        totalCents: true,
+        currency: true,
+        createdAt: true,
+        venue: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+    prisma.terminalOrder.count({ where }),
+  ])
+  return { pedidos, total }
 }
 
 export async function approveSpei(input: ApproveSpeiInput) {
