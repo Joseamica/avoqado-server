@@ -3631,9 +3631,10 @@ router.post('/venues/:venueId/inventory/waste/void', authenticateTokenMiddleware
  * GET /api/v1/mobile/venues/:venueId/inventory/stock-counts
  * List stock counts for a venue.
  */
-// hz:76b83345:D2: conteos, órdenes de compra y traslados piden el plan (`INVENTORY_TRACKING`, Premium) en todo lo que ESCRIBE. Leer
-// sigue abierto a propósito: sin Premium las apps dibujan la sección borrosa detrás de su aviso y piden la lista; con un 403, el
-// iPad abriría encima una ventana de error.
+// hz:76b83345:D2: conteos, órdenes de compra y traslados piden el plan (`INVENTORY_TRACKING`, Premium) al crear, terminar,
+// enviar y recibir. Sin plan a propósito: LEER (sin Premium las apps dibujan la sección borrosa detrás de su aviso y piden la lista;
+// con un 403, el iPad abriría encima una ventana de error) y guardar el avance o descartar un conteo YA abierto: no mueven existencias
+// y la app los manda sola al volver la red, quizá con el plan recién vencido.
 router.get(
   '/venues/:venueId/inventory/stock-counts',
   authenticateTokenMiddleware,
@@ -3672,7 +3673,6 @@ router.post(
 router.put(
   '/venues/:venueId/inventory/stock-counts/:countId',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
   inventoryMobileController.updateStockCount,
 )
@@ -3696,7 +3696,6 @@ router.post(
 router.post(
   '/venues/:venueId/inventory/stock-counts/:countId/cancel',
   authenticateTokenMiddleware,
-  checkFeatureAccess('INVENTORY_TRACKING'),
   checkPermission('inventory:update'),
   inventoryMobileController.cancelStockCount,
 )
