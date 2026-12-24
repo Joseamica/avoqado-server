@@ -235,12 +235,21 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
   const articulo = (t: Venta, productId: string, precio: number) =>
     t.items.find(i => i.productId === productId && Number(i.total) === precio)!
   /** Un reembolso por ARTÍCULOS como lo guarda el dashboard (`processorData.refundedItems` con cantidad e importe). */
-  async function refundItems(t: Venta, cuales: Array<{ productId: string; precio: number; amountCents?: number }>, db: any = prisma) {
+  async function refundItems(
+    t: Venta,
+    cuales: Array<{ productId: string; precio: number; amountCents?: number; serviceChargeCents?: number }>,
+    db: any = prisma,
+  ) {
     const filas = cuales.map(c => {
       const it = articulo(t, c.productId, c.precio)
-      return { orderItemId: it.id, quantity: 1, amountCents: c.amountCents ?? Math.round(Number(it.total) * 100) }
+      return {
+        orderItemId: it.id,
+        quantity: 1,
+        amountCents: c.amountCents ?? Math.round(Number(it.total) * 100),
+        ...(c.serviceChargeCents ? { serviceChargeCents: c.serviceChargeCents } : {}),
+      }
     })
-    const cents = filas.reduce((s, f) => s + f.amountCents, 0)
+    const cents = filas.reduce((s, f) => s + f.amountCents + (f.serviceChargeCents ?? 0), 0)
     return db.payment.create({
       data: {
         venueId,
@@ -949,6 +958,42 @@ describe('F6 · facturar desde Pedidos una venta que tuvo devolución', () => {
         expect(nota()).toEqual(tasasDelResto)
       },
     )
+
+    describe('🔴 hz:28d26371:D3 · el producto regresa con su parte del servicio de 10 %', () => {
+      const libroConServicio = () => [{ ...libro()[0], serviceChargeCents: 2000 }]
+      const comidaConServicio = () => [{ ...comida()[0], serviceChargeCents: 1160 }]
+      const SOLO_EL_DESCORCHE = { '0.16': 5000 }
+
+      it('antes de facturar: la factura completa y su nota sola, con el libro al 0 % y su servicio al 16 %', async () => {
+        const t = await ventaMixta()
+        const d = await refundItems(t, libroConServicio())
+        expect((await facturar(t.id)).status).toBe('STAMPED')
+        expect((await facturaDe(t.id)).totalCents).toBe(39760)
+        expect(await notaDe(d.id)).toMatchObject({ status: 'STAMPED', totalCents: 22000 })
+        expect(nota()).toEqual({ '0': 20000, '0.16': 2000 })
+      })
+
+      it('ya facturada, los dos productos uno por uno: las notas dejan sólo el descorche, y su devolución por importe lo agota', async () => {
+        const t = await ventaMixta()
+        expect((await facturar(t.id)).status).toBe('STAMPED')
+        const n1 = await emitir((await refundItems(t, libroConServicio())).id)
+        expect(n1.cfdi).toMatchObject({ status: 'STAMPED', totalCents: 22000 })
+        expect(nota()).toEqual({ '0': 20000, '0.16': 2000 })
+        const n2 = await emitir((await refundItems(t, comidaConServicio())).id)
+        expect(n2.cfdi).toMatchObject({ status: 'STAMPED', totalCents: 12760 })
+        expect(nota()).toEqual({ '0.16': 12760 })
+        expect((await emitir((await refundAmount(t, 50)).id)).cfdi).toMatchObject({ status: 'STAMPED', totalCents: 5000 })
+        expect(nota()).toEqual(SOLO_EL_DESCORCHE)
+      })
+
+      it('ya en la global: su nota sale igual, y la factura del cliente se detiene con el aviso de siempre (no consta qué queda del servicio)', async () => {
+        const t = await ventaMixta()
+        await laGlobal()
+        expect((await emitir((await refundItems(t, libroConServicio())).id)).cfdi).toMatchObject({ status: 'STAMPED', totalCents: 22000 })
+        expect(nota()).toEqual({ '0': 20000, '0.16': 2000 })
+        await expect(facturar(t.id)).resolves.toMatchObject({ status: 'VALIDATION_FAILED', reasons: [MOTIVO_REMANENTE_NO_TRAZABLE] })
+      })
+    })
 
     it('🔴 por importe, antes de facturar: la factura completa y la nota en proporción a lo que queda de cada tasa', async () => {
       const t = await ventaMixta()

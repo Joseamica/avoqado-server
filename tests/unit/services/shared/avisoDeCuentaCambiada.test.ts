@@ -292,7 +292,8 @@ describe('mobile (POS, cola sin red, MCP) · servicios', () => {
 
   it('cargo por servicio: poner y quitar avisan después de guardar; si falla, no', async () => {
     const tx = diferido<unknown>()
-    prismaMock.$transaction.mockReturnValueOnce(tx.promesa as any)
+    // hz:1c2e2347:D7: poner corre por `withDeadlockRetry`, como la cortesía; quitar sigue abriendo su transacción directo.
+    retryMock.mockReturnValueOnce(tx.promesa)
     const aplicado = applyServiceCharge(VENUE, ORDEN, 'csc', 'cstaff')
     await Promise.resolve()
     expect(mockBroadcast).not.toHaveBeenCalled()

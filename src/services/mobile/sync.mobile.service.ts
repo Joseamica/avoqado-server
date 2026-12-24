@@ -78,6 +78,8 @@ import {
   type CerrarRechazo,
 } from './separarCuenta/separarEnLaCola'
 import type { OperationReply } from './http-operation.mobile.service'
+import { autorizadoACobrarAjena } from './cobrarMesaAjena'
+import { gastarPinDeLaColaEnTx, pinDeLaCola, type PinDeLaCola } from './pinDeLaCola'
 import * as orderTpvService from '../tpv/order.tpv.service'
 import * as orderMobileService from './order.mobile.service'
 import { logAction } from '../dashboard/activity-log.service'
@@ -272,6 +274,24 @@ export function cerrarRechazoCon(venueId: string, intentId: string, reclamo: Dat
       data: { status: ack.status, errorCode: ack.errorCode ?? null, resultJson: resultadoGuardado(ack, itemRefs) },
     })
     if (count !== 1) throw new ReservaPerdida(intentId)
+  }
+}
+
+/** La base no contestó antes de aplicar nada: se reintenta. */
+const sinPoderReservar = (intentId: string, error: any): SyncIntentAck => ({
+  id: intentId,
+  status: 'RETRY',
+  errorCode: error?.code ?? 'INTENT_RESERVATION_FAILED',
+  message: 'No se pudo reservar la operación de forma segura. Reintenta.',
+})
+
+/**
+ * Permisos 4e-5 (hz:1c2e2347:D7): la base falló al buscar el PIN de un cobro. Ese efectivo ya está en la caja: cualquier falla de esa
+ * búsqueda sale RETRY, también una sin código conocido, antes de cobrar o con la cuenta ya bloqueada (cruza `payCashOrder`).
+ */
+class SinPoderBuscarElPin extends Error {
+  constructor(readonly causa: unknown) {
+    super('No se pudo buscar el PIN del cobro')
   }
 }
 
@@ -903,12 +923,7 @@ export async function processIntents(params: {
           }
         }
         logger.error(`❌ [POS SYNC] No se pudo reservar el intent ${intent.id}`, reserveError)
-        acks.push({
-          id: intent.id,
-          status: 'RETRY',
-          errorCode: reserveError?.code ?? 'INTENT_RESERVATION_FAILED',
-          message: 'No se pudo reservar la operación de forma segura. Reintenta.',
-        })
+        acks.push(sinPoderReservar(intent.id, reserveError))
         blockedLanes.add(lane)
         continue
       }
@@ -927,10 +942,32 @@ export async function processIntents(params: {
         message: 'La operación pertenece a otra sesión. Requiere revisión del gerente.',
       }
     } else {
-      const requiredPermissions = permisosParaReproducir(intent, authorizeIntent)
-      const missingPermission = requiredPermissions.find(permission => !authorizeIntent(intent, permission))
-      const yaHecho = missingPermission ? await ackDeLoYaHecho(venueId, deviceId, intent, localRefMap) : null
-      if (yaHecho) {
+      const pide = permisosParaReproducir(intent, authorizeIntent)
+      const faltan = pide.filter(permission => !authorizeIntent(intent, permission))
+      const anotarSinPermiso = (permission: string) =>
+        void logAction({
+          staffId,
+          venueId,
+          action: 'PERMISSION_DENIED',
+          entity: 'pos-sync-intent',
+          entityId: intent.id,
+          data: { permission, intentType: intent.type, deviceId },
+        })
+      // Permisos 4e-5 (hz:1c2e2347:D7): con el PIN de un gerente para ESTA cuenta el permiso ya no falta. Se busca aunque no falte, para
+      // gastarlo y anotar quién autorizó. En su propio `try`: una excepción aquí contestaría 500 a todo el lote.
+      let pin: PinDeLaCola | null = null
+      let sinBase: SyncIntentAck | null = null
+      try {
+        pin = await pinDeLaCola(prisma, { venueId, staffId, intent, faltan, yaOcurrio: !!huellaPrevia })
+      } catch (error) {
+        logger.error(`❌ [POS SYNC] No se pudo buscar el PIN del intent ${intent.id}`, error)
+        sinBase = sinPoderReservar(intent.id, error)
+      }
+      const missingPermission = pin ? undefined : faltan[0]
+      const yaHecho = missingPermission && !sinBase ? await ackDeLoYaHecho(venueId, deviceId, intent, localRefMap) : null
+      if (sinBase) {
+        ack = sinBase
+      } else if (yaHecho) {
         ack = yaHecho
       } else if (missingPermission) {
         ack = {
@@ -939,14 +976,7 @@ export async function processIntents(params: {
           errorCode: 'PERMISSION_DENIED',
           message: `No tienes permiso para reproducir ${intent.type}.`,
         }
-        void logAction({
-          staffId,
-          venueId,
-          action: 'PERMISSION_DENIED',
-          entity: 'pos-sync-intent',
-          entityId: intent.id,
-          data: { permission: missingPermission, intentType: intent.type, deviceId },
-        })
+        anotarSinPermiso(missingPermission)
       } else if (huellaPrevia && intent.type !== 'PAY_CASH') {
         ack = await ackDesdeHuella(venueId, intent, huellaPrevia, localRefMap)
       } else {
@@ -961,7 +991,10 @@ export async function processIntents(params: {
           cerrarRechazo: cerrarRechazoCon(venueId, intent.id, turno, intent.payload?.itemRefs),
           authorizeIntent,
           terminalSerialNumber: params.terminalSerialNumber,
+          pin: pin ?? undefined,
         })
+        // Permisos 4e-5 (hz:1c2e2347:D7): otro intento gastó el mismo PIN en medio: se rechaza como quien no lo trae.
+        if (pin && ack.errorCode === 'PERMISSION_DENIED') anotarSinPermiso(pide[0])
       }
     }
 
@@ -1118,10 +1151,20 @@ async function intentarRetomar(p: {
     existing.staffId === p.staffId &&
     (existing.seq ?? null) === (intent.seq ?? null) &&
     (!intent.staffId || intent.staffId === p.staffId)
-  const sinPermiso = mismoDueño
-    ? permisosParaReproducir(intent, p.authorizeIntent).find(permission => !p.authorizeIntent(intent, permission))
-    : undefined
-  if (!mismoDueño || sinPermiso) {
+  const faltan = mismoDueño
+    ? permisosParaReproducir(intent, p.authorizeIntent).filter(permission => !p.authorizeIntent(intent, permission))
+    : []
+  let pin: PinDeLaCola | null = null
+  if (faltan.length > 0) {
+    // Permisos 4e-5 (hz:1c2e2347:D7): aquí el PIN sólo decide si se puede retomar; se vuelve a buscar, y se gasta, al aplicar.
+    try {
+      pin = await pinDeLaCola(prisma, { venueId: p.venueId, staffId: p.staffId, intent, faltan, yaOcurrio: !!marca.huella })
+    } catch (error) {
+      logger.error(`❌ [POS SYNC] No se pudo buscar el PIN del intent ${intent.id} al retomarlo`, error)
+      return { tipo: 'contestar', ack: sinPoderReservar(intent.id, error) }
+    }
+  }
+  if (!mismoDueño || (faltan.length > 0 && !pin)) {
     // D20: antes de rechazar, ¿la huella ya prueba el cobro? Entonces el dinero está registrado y se contesta con él.
     const ack = (await ackDelCobroYaRegistrado({ ...p, marca })) ??
       (await ackDeLoYaHecho(p.venueId, p.deviceId, intent, p.localRefMap)) ?? {
@@ -1389,6 +1432,8 @@ async function applyIntent(ctx: {
   cerrarRechazo: CerrarRechazo
   /** El del lote: lo pide UPDATE_DETAILS para saber si quien encoló puede cambiar el cliente de una venta cobrada (R4-2). */
   authorizeIntent?: (intent: SyncIntentInput, requiredPermission: string) => boolean
+  /** Permisos 4e-5 (hz:1c2e2347:D7): el PIN del gerente que autorizó abrir esta cuenta; `applyOpenTable` lo gasta. */
+  pin?: PinDeLaCola
 }): Promise<SyncIntentAck> {
   const { venueId, staffId, intent, localRefMap, dejarHuella, authorizeIntent } = ctx
 
@@ -1401,7 +1446,7 @@ async function applyIntent(ctx: {
   try {
     switch (intent.type) {
       case 'OPEN_TABLE':
-        return await applyOpenTable(venueId, staffId, intent, localRefMap, dejarHuella, ctx.deviceId)
+        return await applyOpenTable(venueId, staffId, intent, localRefMap, dejarHuella, ctx.deviceId, ctx.pin)
       case 'ADD_ITEMS':
         return await applyAddItems(venueId, staffId, intent, localRefMap, dejarHuella, ctx.deviceId)
       case 'PAY_CASH':
@@ -1467,6 +1512,10 @@ async function applyIntent(ctx: {
       }
     }
   } catch (error: any) {
+    if (error instanceof SinPoderBuscarElPin) {
+      logger.error(`❌ [POS SYNC] No se pudo buscar el PIN del intent ${intent.id}`, error.causa)
+      return sinPoderReservar(intent.id, error.causa)
+    }
     const rechazo = ackDelRechazo(intent.id, error)
     const { errorCode } = rechazo
     // TRANSITORIO (conflicto de versión, etc.) → RETRY: el cliente lo deja
@@ -1700,6 +1749,7 @@ async function applyOpenTable(
   localRefMap: Map<string, string>,
   dejarHuella?: DejarHuella,
   deviceId?: string,
+  pin?: PinDeLaCola,
 ): Promise<SyncIntentAck> {
   // D93: la hora del aparato al abrir la mesa, SIN el recorte al futuro de `abiertaSinRedEn` (Codex r2 #1), acotada a 24 h antes de
   // ahora. Sólo para reportes: la cuenta que NACE la guarda en la misma transacción (`huellaYNota`).
@@ -1767,6 +1817,23 @@ async function applyOpenTable(
     }
   }
 
+  // Permisos 4e-5 (hz:1c2e2347:D7): lo último de la transacción que abre la cuenta, también si la mesa ya tenía una: la huella y, con PIN,
+  // su gasto. Con PIN va siempre, aunque la reserva no lleve huella.
+  const alAdmitir: Parameters<typeof tableService.assignTable>[5] =
+    dejarHuella || pin
+      ? async (tx, admitida) => {
+          await dejarHuella?.(tx, admitida)
+          if (pin)
+            await gastarPinDeLaColaEnTx(tx, {
+              venueId,
+              staffId,
+              pin,
+              orderId: admitida.orderId,
+              localOrderId: localOrderId!,
+              intentId: intent.id,
+            })
+        }
+      : undefined
   // La nota de la cuenta aparte va dentro de la transacción de assignTable (bajo el candado de la mesa; Codex r1 #3): una caída
   // después del commit no la pierde. D71: nombra cuáles de las otras cuentas son de otro mesero (Codex r2 #2 rechazaba aquí; ya no
   // hace falta: assignTable nunca adopta una cuenta ajena con `soloCuentasDe`).
@@ -1804,7 +1871,7 @@ async function applyOpenTable(
         },
       })
     }
-    await dejarHuella?.(tx, admitida)
+    await alAdmitir?.(tx, admitida)
   }
   // Sin caja, hora ni nombre, la llamada de hoy byte a byte (sin un séptimo argumento): los opcionales vacíos del final
   // no se mandan.
@@ -1828,7 +1895,7 @@ async function applyOpenTable(
         staffId,
         covers,
         undefined,
-        dejarHuella ? (tx, admitida) => dejarHuella(tx, admitida) : undefined,
+        alAdmitir,
         ...(sinVaciosAlFinal([caja, undefined, undefined, undefined, customerName]) as [
           { cashDrawerSessionId: string }?,
           Date?,
@@ -2840,7 +2907,21 @@ async function applyPayCash(
   })
   // R5-2: «ya cobrado» = un COBRO COMPLETADO de esta orden (no un intento fallido ni una devolución con esa llave).
   const yaCobrado = !!pagoDeLaLlave && esCobroCompletadoDeLaOrden(pagoDeLaLlave, orderId)
-  const mesaAjena = await mesaAjenaDe(venueId, staffId, orderId, PAYMENT_OWNERSHIP_OVERRIDES)
+  // Permisos 4e-5 (hz:1c2e2347:D7): con el PIN del gerente para ESTA cuenta y ESTA persona, como si la mesa no fuera ajena: sin marca ni
+  // rastro, y el $0 la cierra. Se busca con la cuenta ya resuelta: si la juntaron con otra antes de subir, el PIN nombra la primera y el
+  // cobro queda con la marca de siempre. Su «sí» se recuerda (vale al darlo y nadie lo borra): con la cuenta bloqueada sólo se pregunta si
+  // la mesa cambió de dueño después de la revisión de aquí.
+  let tienePin = false
+  const conPin = async () => {
+    try {
+      tienePin ||= await autorizadoACobrarAjena({ venueId, orderId, staffId })
+    } catch (error) {
+      throw new SinPoderBuscarElPin(error)
+    }
+    return tienePin
+  }
+  const ajena = await mesaAjenaDe(venueId, staffId, orderId, PAYMENT_OWNERSHIP_OVERRIDES)
+  const mesaAjena = ajena && !(await conPin()) ? ajena : null
   const hayDinero = hayDineroQueSeGuarda(amountCents, tipCents)
   // 🔴 R3-1 (Codex r2, P2): $0 + $0 NO es dinero capturado (cerraría la mesa de otro sin un peso): conserva el rechazo de antes.
   // R4-4: medido como se guarda (centavos enteros): una fracción de centavo es $0.
@@ -2856,7 +2937,8 @@ async function applyPayCash(
     ? {
         propiedadDeMesa: {
           userId: staffId,
-          puedeCobrarAjena: () => staffCanManageAllTables(staffId, venueId, undefined, undefined, PAYMENT_OWNERSHIP_OVERRIDES),
+          puedeCobrarAjena: async () =>
+            tienePin || (await staffCanManageAllTables(staffId, venueId, undefined, undefined, PAYMENT_OWNERSHIP_OVERRIDES)) || conPin(),
         },
       }
     : {}
@@ -3136,9 +3218,13 @@ async function applyOrderMutation(
     case 'COMP_ORDER': {
       const reason = typeof p.reason === 'string' && p.reason.trim().length > 0 ? p.reason : null
       if (!reason) return invalid(intent, 'COMP_ORDER requiere reason')
+      // Permisos 4e-5 (hz:1c2e2347:D7): los renglones que la caja VEÍA al dar la cortesía, como en `APPLY_DISCOUNT`: regala sólo ésos. Una
+      // app vieja y la TPV no los mandan y regalan todo.
+      const base = baseDeLaCola(p.baseItemIds)
+      if (base === 'INVALIDO') return invalid(intent, 'COMP_ORDER: baseItemIds inválido')
       const { compWholeOrder, CUENTA_YA_DE_CORTESIA } = await import('./comp-item.mobile.service')
       try {
-        await compWholeOrder({ venueId, orderId, reason, staffId })
+        await compWholeOrder({ venueId, orderId, reason, staffId, ...(base ? { soloRenglones: base } : {}) })
       } catch (error) {
         // 🔴 hz:95925cb6:D15: todo en la cuenta ya es cortesía (casi siempre: el POST entró y se perdió la respuesta). Lo que pedía el
         // intent ya es cierto y no se escribió nada: ACKED, sin la falsa «operación por revisar» (como el descuento, hz:6d7988af:D3).
@@ -3397,7 +3483,7 @@ const DESCUENTO_QUE_YA_ESTA: ReadonlySet<string> = new Set([DESCUENTO_YA_APLICAD
 export const TOPE_BASE_DE_LA_COLA = 500
 
 /**
- * hz:a3cf9914:D15: `baseItemIds` del intent `APPLY_DISCOUNT` = los renglones que la caja veía al aplicar la cortesía sin red, cada uno
+ * hz:a3cf9914:D15: `baseItemIds` de `APPLY_DISCOUNT` y `COMP_ORDER` = los renglones que la caja veía al dar la cortesía sin red, cada uno
  * con su id del SERVIDOR o, si lo envió sin red, con su llave EXACTA de renglón: `sync:<ronda>:<n>`, y la de cada pieza de un combo,
  * `sync:<ronda>:<n>:g:<grupo>` (la que ya estampa la tablet; `sync:<ronda>:<n>` a secas no nombra sus piezas: Codex r5 #2). Ausente o
  * null ⇒ sin lista (como hoy). Presente pero mal formado (no lista, un renglón vacío o que no es texto, más del tope) ⇒ `'INVALIDO'`.

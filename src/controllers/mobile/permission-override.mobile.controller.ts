@@ -8,6 +8,8 @@
 import { NextFunction, Request, Response } from 'express'
 import prisma from '../../utils/prismaClient'
 import logger from '../../config/logger'
+import { cuentaDeCobrarAjena, pideSaberQuien } from '../../lib/llavesDeCuenta'
+import { resolveUserRoleForVenue } from '../../middlewares/checkPermission.middleware'
 import { logAction } from '../../services/dashboard/activity-log.service'
 import {
   CajaNoAbiertaParaCerrarError,
@@ -30,13 +32,19 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
     // Quién estaba bloqueado. 🔴 No es sólo para la bitácora: con `operationKey`, de este dato depende quién puede usar el PIN
     // (`conAutorizacionAtada`, «Cerrar caja») y descartar su folio de merma (permisos 4e-4, hz:1c2e2347:D7). Por eso sale de la sesión
     // y NUNCA del cuerpo. Si no se resuelve queda en null: el PIN suelto se crea igual; el atado, ahí, no le sirve a nadie.
+    // Permisos 4e-5 (hz:1c2e2347:D7): abrir una cuenta y cobrar la de otro mesero valen al DARLAS: con null no se dan (400). Por eso ahí
+    // sólo cuenta quien está activo, lo mismo que se exige al usar una autorización (`conAutorizacionAtada`): la dueña de la organización
+    // llega hasta aquí aunque su membresía de la sucursal esté apagada.
     let requestedById: string | null = null
     const userId = (req as any).authContext?.userId
     if (userId) {
       const requester = await prisma.staffVenue
-        .findUnique({ where: { staffId_venueId: { staffId: userId, venueId } }, select: { id: true } })
+        .findUnique({
+          where: { staffId_venueId: { staffId: userId, venueId } },
+          select: { id: true, active: true, staff: { select: { active: true } } },
+        })
         .catch(() => null)
-      requestedById = requester?.id ?? null
+      requestedById = requester && (!pideSaberQuien(operationKey) || (requester.active && requester.staff.active)) ? requester.id : null
     }
 
     const result = await createPermissionOverride({
@@ -55,6 +63,29 @@ export const createOverride = async (req: Request, res: Response, next: NextFunc
       authorizedById: result.authorizedBy.id,
       requestedById,
     })
+
+    // Permisos 4e-5 (hz:1c2e2347:D7): cobrar la cuenta de otro mesero vale al DARLA, así que queda escrita aquí; las demás, al usarse. Con
+    // otro permiso la llave no deja cobrar nada: no hay qué escribir.
+    const cuentaAjena = cuentaDeCobrarAjena(operationKey)
+    if (cuentaAjena && permission === 'tables:pay-any') {
+      // El puesto en ESTA sucursal, ya resuelto por `requireVenueMembership` en esta petición; el del token puede ser de otra.
+      const { role } = await resolveUserRoleForVenue({ userId, targetVenueId: venueId, req })
+      void logAction({
+        staffId: userId,
+        venueId,
+        action: 'PERMISSION_OVERRIDE_USED',
+        entity: 'Order',
+        entityId: cuentaAjena,
+        data: {
+          permission,
+          userRole: role,
+          authorizedByStaffVenueId: result.authorizedBy.id,
+          operationKey,
+        },
+        ipAddress: req.ip,
+        userAgent: typeof req.get === 'function' ? req.get('user-agent') : undefined,
+      })
+    }
 
     return res.status(201).json({
       success: true,

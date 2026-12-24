@@ -47,8 +47,8 @@ import {
 import { isGiftCardTenderKind } from '../giftCards/giftCardTender'
 import { cajaParaDevolverEnTx, marcaDeLaCajaAlGuardar, postCashRefundToDrawer, salidaDelReembolsoEnTx } from '../shared/cashDrawerPosting'
 import { reverseStampForOrder } from '../wallet/stampLedger.service'
-import { parteDeUnidades as getUnitRefundCents } from '../shared/parteDeUnidades'
-import { NO_SE_PUEDE_POR_ARTICULOS, leerCobradoDeLaOrden } from '../fiscal/cobradoDeLaOrden'
+import { devueltoDeLasPiezas } from '../shared/parteDeUnidades'
+import { NO_SE_PUEDE_POR_ARTICULOS, leerDevolvibleDeLaOrden } from '../fiscal/cobradoDeLaOrden'
 import { TOPES_POR_ORDEN } from '../fiscal/librosDeOrdenes'
 import { computeTenderCommission } from './tenderType.dashboard.service'
 import {
@@ -300,7 +300,9 @@ interface RefundPaymentRow {
 export interface ExistingRefundedItem {
   orderItemId: string
   quantity: number
+  /** Lo del producto. Su parte del servicio va aparte (`serviceChargeCents`, hz:28d26371:D3). */
   amountCents: number
+  serviceChargeCents: number
   /** Alguna devolución guardada trae una fracción de pieza. Se marca por devolución: 0.1 + 0.05 + 0.05 + 0.8 suman 1 exacto. */
   traeFraccion?: true
 }
@@ -308,8 +310,11 @@ export interface ExistingRefundedItem {
 interface RefundedItemSnapshot {
   orderItemId: string
   quantity: number
+  /** Lo del PRODUCTO, sin su parte del servicio: lo que comparan la factura, la comisión y los reportes contra lo que cobró el producto. */
   amountCents: number
   amount: number
+  /** hz:28d26371:D3: lo que regresó de su parte de los cobros por servicio en %. La venta devuelta = Σ (`amountCents` + `serviceChargeCents`). */
+  serviceChargeCents?: number
   productName: string | null
   productId: string | null
   /** Lo que cobraba el renglón entero, y sus piezas, en el momento de devolver. Sólo una devolución por piezas lo dice. */
@@ -381,9 +386,10 @@ export function collectExistingRefundedItems(
       const amountCents =
         typeof item.amountCents === 'number' ? item.amountCents : typeof item.amount === 'number' ? Math.round(item.amount * 100) : 0
 
-      const current = byOrderItemId.get(orderItemId) || { orderItemId, quantity: 0, amountCents: 0 }
+      const current = byOrderItemId.get(orderItemId) || { orderItemId, quantity: 0, amountCents: 0, serviceChargeCents: 0 }
       current.quantity += quantity
       current.amountCents += amountCents
+      current.serviceChargeCents += typeof item.serviceChargeCents === 'number' ? item.serviceChargeCents : 0
       if (!Number.isInteger(quantity)) current.traeFraccion = true
       byOrderItemId.set(orderItemId, current)
     }
@@ -771,7 +777,7 @@ interface WriteRefundBase {
   salesRefundCents: number
   tipRefundCents: number
   /** Viaja tal cual a `processorData.refundedItems` (el dashboard añade nombre y producto). */
-  refundedItems: Array<{ orderItemId: string; quantity: number; amountCents: number }>
+  refundedItems: Array<{ orderItemId: string; quantity: number; amountCents: number; serviceChargeCents?: number }>
   reason: RefundReason
   note?: string | null
   staffId?: string | null
@@ -1589,7 +1595,7 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
           if (orderItems.some(o => o.creditPackId)) throw errorDePaquete('PACK_MONEY_RESERVED')
 
           // C2 A-R1/A-R2: lo que cobró cada renglón (el mismo cargador que usan las pantallas), leído bajo el candado del cobro.
-          const cobrado = await leerCobradoDeLaOrden(tx, original.orderId)
+          const cobrado = await leerDevolvibleDeLaOrden(tx, original.orderId, toCents(original.amount))
           // Una promoción se reembolsa completa o nada: se evalúa contra TODAS las
           // líneas de la orden, no sólo las seleccionadas.
           assertRefundableLines(cobrado.renglones, orderItemIds)
@@ -1640,20 +1646,23 @@ export async function issueRefund(input: IssueRefundInput): Promise<IssueRefundR
             // A-R2: lo que cobraron las unidades devueltas (neto de su descuento y de su parte de los de la cuenta), no el bruto.
             const lineChargedCents = cobrado.cobradoCents.get(orderItem.id)!
             // Ronda 1 (I1, M3): y nunca más que lo cobrado del renglón menos lo ya devuelto de él en la orden (otro cobro, o una devolución
-            // bruta de antes de A, ya se llevó su parte).
-            const lineRefundCents = Math.max(
-              0,
-              Math.min(
-                getUnitRefundCents(lineChargedCents, orderItem.quantity, alreadyRefundedQty, refundQty),
-                lineChargedCents - (yaEnLaOrden?.amountCents ?? 0),
-              ),
-            )
-            refundCents += lineRefundCents
+            // bruta de antes de A, ya se llevó su parte). hz:28d26371:D3: con su parte del servicio en %.
+            const { productoCents: lineRefundCents, servicioCents } = devueltoDeLasPiezas({
+              cobradoCents: lineChargedCents,
+              servicioCents: cobrado.servicioCents.get(orderItem.id) ?? 0,
+              cantidad: orderItem.quantity,
+              desde: alreadyRefundedQty,
+              piezas: refundQty,
+              yaProductoCents: yaEnLaOrden?.amountCents ?? 0,
+              yaServicioCents: yaEnLaOrden?.serviceChargeCents ?? 0,
+            })
+            refundCents += lineRefundCents + servicioCents
             refundedItems.push({
               orderItemId: orderItem.id,
               quantity: refundQty,
               amountCents: lineRefundCents,
               amount: centsToNumber(lineRefundCents),
+              ...(servicioCents > 0 ? { serviceChargeCents: servicioCents } : {}),
               productName: orderItem.productName,
               productId: orderItem.productId,
               // A cuánto estaba el renglón al devolver: la comisión necesita saber si subió de precio después del cobro (`comisionPorRenglon.ts`).

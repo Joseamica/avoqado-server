@@ -211,6 +211,21 @@ export async function anotarCortesiaEnTx(
 }
 
 /**
+ * Los renglones que veía la caja al dar una cortesía sin red (por su id del SERVIDOR o por la llave con que los envió), en la cuenta del
+ * negocio donde estén hoy: si la separaron, algunos viven en otra. Los de una cuenta cancelada ya no cuentan.
+ */
+export const renglonesVistosEnTx = (tx: Prisma.TransactionClient, venueId: string, vistos: string[]) =>
+  tx.orderItem.findMany({
+    where: {
+      creditPackId: null, // hz:433063d4:D18: un paquete nunca es cortesía
+      order: { venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
+      OR: [{ id: { in: vistos } }, { externalId: { in: vistos } }],
+    },
+    select: { id: true, orderId: true, total: true, discountAmount: true, orderPromotionId: true, isCortesia: true, cortesiaReason: true },
+    take: 2_000, // la lista trae ≤ 500 y un `externalId` es único por cuenta
+  })
+
+/**
  * 🔴 hz:a3cf9914:D23 · la ÚNICA decisión de la cola sobre un toque que trae los renglones que veía su caja, con la cuenta y el descuento ya
  * apartados. El reenvío de un toque que SÍ entró no llega aquí: lo contesta su recibo. Regresa si hay que dar el descuento; si no, lanza:
  *  - `nadaPendiente()` ⇒ hecho: nada de lo que pedía se sigue debiendo, o esta rebaja ya les dio su tope a los productos que veía;
@@ -246,15 +261,7 @@ export async function exigirAlgoPendienteEnTx(
     return
   }
 
-  const renglones = await tx.orderItem.findMany({
-    where: {
-      creditPackId: null, // hz:433063d4:D18: un paquete nunca es cortesía
-      order: { venueId, status: { notIn: ['CANCELLED', 'DELETED'] } },
-      OR: [{ id: { in: vistos } }, { externalId: { in: vistos } }],
-    },
-    select: { id: true, orderId: true, total: true, discountAmount: true, orderPromotionId: true, isCortesia: true },
-    take: 2_000, // la lista trae ≤ 500 y un `externalId` es único por cuenta
-  })
+  const renglones = await renglonesVistosEnTx(tx, venueId, vistos)
   if (renglones.length === 0) throw noSePuede ?? new BadRequestError('Los productos de la cortesía ya no están en la cuenta')
   const tope = discount.maxDiscountAmount
   const dado = suyas.reduce((suma, f) => suma + renglones.reduce((s, r) => s + (f.partes[r.id] ?? 0), 0), 0)

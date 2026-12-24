@@ -7,6 +7,7 @@ import { resolveUserRoleForVenue } from './checkPermission.middleware'
 import { esSuperadminReal } from '@/services/access/rolVigente'
 import { hayDineroQueSeGuarda } from '@/services/shared/orderBalance'
 import { cuerpoMesaAjena, esCobroCompletadoDeLaOrden } from '@/services/shared/cuentaCancelada'
+import { autorizadoACobrarAjena } from '@/services/mobile/cobrarMesaAjena'
 
 /**
  * Propiedad de mesa — "Solo el propietario puede modificar sus mesas".
@@ -104,6 +105,8 @@ type OwnershipSource = 'order' | 'table'
  *        R3-1: sólo con importe + propina > 0 (`esDineroCapturado`); un $0 + $0 sobre mesa ajena sigue 403.
  *        R4-1: el reintento cuya llave YA tiene pago de esta orden pasa siempre (`laLlaveYaTienePagoDeEstaOrden`): es idempotente.
  *        R5-1: y pasa SÓLO a recuperar ese pago (`res.locals.soloRecuperarPago`): si desapareció, el servicio responde este 403.
+ * @param opciones.pinDeMesaAjena Permisos 4e-5 (hz:1c2e2347:D7): SÓLO las dos rutas que cobran una cuenta. A quien no trae el permiso,
+ *        el PIN que un gerente tecleó para que ÉL cobre ESTA cuenta también lo exime (`autorizadoACobrarAjena`). La app no manda nada.
  */
 /**
  * 🔴 R3-1 (Codex r2, P2): ¿el cuerpo trae dinero de verdad? Importe y propina válidos (las mismas reglas del controller de cobro) y
@@ -138,7 +141,7 @@ async function laLlaveYaTienePagoDeEstaOrden(venueId: string, orderId: string | 
 export const checkTableOwnership = (
   source: OwnershipSource = 'order',
   overridePermissions: readonly string[] = DEFAULT_OWNERSHIP_OVERRIDES,
-  opciones: { dineroCapturado?: boolean } = {},
+  opciones: { dineroCapturado?: boolean; pinDeMesaAjena?: boolean } = {},
 ) => {
   const middleware = async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -155,14 +158,26 @@ export const checkTableOwnership = (
       // Switch apagado (default) → no-op.
       if (!(await isTableOwnershipEnforced(venueId))) return next()
 
+      // El PIN se busca al final: sólo si la mesa es de otro y a la persona le falta el permiso.
+      // Permisos 4e-5 (hz:1c2e2347:D7): su «sí» se recuerda (vale al darlo y nadie lo borra). Así el cobro no vuelve a preguntarlo, por otra
+      // conexión, con la cuenta bloqueada: ahí sólo se pregunta si la mesa cambió de dueño después de pasar por aquí.
+      let conPin = false
+      const puedeCobrarAjena = async () => {
+        if (conPin) return true
+        if (await staffCanManageAllTables(authContext.userId, venueId, authContext.venueId, authContext.role, overridePermissions, req)) {
+          return true
+        }
+        conPin =
+          opciones.pinDeMesaAjena === true &&
+          source === 'order' &&
+          (await autorizadoACobrarAjena({ venueId, orderId: req.params.orderId, staffId: authContext.userId }))
+        return conPin
+      }
+
       // 🔴 R6-3 (Codex r5 #3): lo de abajo se decide ANTES del candado del cobro; si la cuenta cambia de dueño en esa ventana, el cobro
       // vuelve a revisar la propiedad bajo el candado con la MISMA regla. Marca interna (nunca del body), sólo en la ruta de cobro.
       if (opciones.dineroCapturado) {
-        res.locals.propiedadDeMesa = {
-          userId: authContext.userId,
-          puedeCobrarAjena: () =>
-            staffCanManageAllTables(authContext.userId, venueId, authContext.venueId, authContext.role, overridePermissions, req),
-        }
+        res.locals.propiedadDeMesa = { userId: authContext.userId, puedeCobrarAjena }
       }
 
       // Dueño(s) de la(s) orden(es) afectada(s).
@@ -204,8 +219,9 @@ export const checkTableOwnership = (
       const foreign = owners.find(o => o.servedById && o.servedById !== authContext.userId)
       if (!foreign) return next()
 
-      if (await staffCanManageAllTables(authContext.userId, venueId, authContext.venueId, authContext.role, overridePermissions, req)) {
-        logger.debug(`checkTableOwnership: override [${overridePermissions.join(', ')}] para ${authContext.userId} en venue ${venueId}`)
+      if (await puedeCobrarAjena()) {
+        const override = conPin ? 'PIN del gerente' : `[${overridePermissions.join(', ')}]`
+        logger.debug(`checkTableOwnership: override ${override} para ${authContext.userId} en venue ${venueId}`)
         return next()
       }
 
@@ -234,5 +250,6 @@ export const checkTableOwnership = (
   // endpoint sin ejecutar el middleware (mismo patrón que `requiredPermission`).
   ;(middleware as any).ownershipOverridePermissions = [...overridePermissions]
   ;(middleware as any).dejaPasarDineroCapturado = opciones.dineroCapturado === true
+  ;(middleware as any).aceptaPinDeMesaAjena = opciones.pinDeMesaAjena === true
   return middleware
 }

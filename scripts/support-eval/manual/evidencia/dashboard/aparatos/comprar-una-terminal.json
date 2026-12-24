@@ -1,19 +1,19 @@
 {
   "pagina": "dashboard/aparatos/comprar-una-terminal",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "fd9dc8841827804366097a501b929482c1b7122c",
-  "version": "sin publicar; sale con el PR de hz:7ec64f51:D2 a develop",
+  "sourceRef": "9c2e43b3b33d21f26a33971ae81dccda0b5f56be",
+  "version": "sin publicar; sale con el PR de hz:7ec64f51:D9 a develop",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/locales/es/tpv.json",
-      "linea": 1034,
+      "linea": 1042,
       "cita": "\"button\": \"Agregar dispositivo\""
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/tpv.json",
-      "linea": 1035,
+      "linea": 1043,
       "cita": "\"buy\": \"Comprar una terminal\""
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/tpv.json",
-      "linea": 1050,
+      "linea": 1058,
       "cita": "\"next\": \"Siguiente\""
     },
     {
@@ -73,13 +73,13 @@
     {
       "paso": 6,
       "archivo": "src/locales/es/tpv.json",
-      "linea": 911,
+      "linea": 913,
       "cita": "\"bankDetailsTitle\": \"Datos para tu transferencia SPEI\""
     },
     {
       "paso": 6,
       "archivo": "src/locales/es/tpv.json",
-      "linea": 917,
+      "linea": 919,
       "cita": "\"uploadTitle\": \"Sube tu comprobante\""
     }
   ],
@@ -111,12 +111,12 @@
     {
       "ruta": "Problema: pagado y faltan documentos",
       "archivo": "src/locales/es/tpv.json",
-      "linea": 894
+      "linea": 896
     },
     {
       "ruta": "Problema: estamos revisando tus documentos",
       "archivo": "src/locales/es/tpv.json",
-      "linea": 893
+      "linea": 895
     },
     {
       "ruta": "Problema: comprobante recibido",
@@ -126,7 +126,7 @@
     {
       "ruta": "Problema: con el comprobante arriba ya no pide la transferencia",
       "archivo": "src/pages/Tpv/TerminalOrderDetail.tsx",
-      "linea": 366
+      "linea": 423
     },
     {
       "ruta": "Problema: volver a tu pedido",
@@ -141,7 +141,22 @@
     {
       "ruta": "Problema: pedírselo al dueño",
       "archivo": "src/locales/es/tpv.json",
-      "linea": 897
+      "linea": 899
+    },
+    {
+      "ruta": "Problema: comprobante rechazado, no volver a pagar",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 938
+    },
+    {
+      "ruta": "Problema: pedido vencido, escribir al equipo",
+      "archivo": "src/locales/es/tpv.json",
+      "linea": 934
+    },
+    {
+      "ruta": "Problema: enviado, paquetería y número de guía",
+      "archivo": "src/pages/Tpv/TerminalOrderDetail.tsx",
+      "linea": 244
     }
   ],
   "aparato": {
@@ -153,7 +168,7 @@
     "estado": "PROBADO",
     "herramienta": "browse",
     "servidor": "SERVIDOR de esta rama con una base desechable y Stripe de mentira",
-    "fecha": "2026-12-23",
+    "fecha": "2026-12-24",
     "fotos": [
       "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/01-asistente-aviso-paso-1.jpg",
       "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/02-aviso-antes-de-pagar.jpg",
@@ -169,7 +184,10 @@
       "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/12-asistente-telefono-red-lenta.jpg",
       "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/13-campana.jpg",
       "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/14-doble-toque-un-solo-pedido.jpg",
-      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/15-pedido-gerente-sin-boton.jpg"
+      "docs/audit/2026-12-23-terminal-antes-de-los-documentos/capturas/15-pedido-gerente-sin-boton.jpg",
+      "docs/audit/2026-12-23-pedido-de-terminal-avisos-y-spei/capturas/01-pedido-rechazado.jpg",
+      "docs/audit/2026-12-23-pedido-de-terminal-avisos-y-spei/capturas/02-pedido-vencido.jpg",
+      "docs/audit/2026-12-23-pedido-de-terminal-avisos-y-spei/capturas/03-pedido-enviado-guia.jpg"
     ],
     "filasCreadas": [],
     "nota": "Con el navegador integrado de Claude. Compra por SPEI y con tarjeta sin documentos, freno al enviar, documentos enviados, rechazados y aprobados, y devolución."

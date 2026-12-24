@@ -12,6 +12,7 @@ export type TrasladoParaElPac = { factor: 'Tasa'; tasa: number } | { factor: 'Ex
 export type ConceptoParaElPac = {
   precio: Prisma.Decimal
   cantidad: number
+  /** En centavos; con fracción (hasta 4 decimales) sólo si lo movió `conFraccionDeCentavo`. */
   descuentoCents: number
   ivaIncluido: boolean
   traslado: TrasladoParaElPac
@@ -26,6 +27,7 @@ export type ConceptoParaElPac = {
 
 /** B3a Tarea 6b (founder, 5-oct): lo que dirá el XML, en centavos: SubTotal, Descuento, la suma del IVA de cada tasa y Total. */
 export type DocumentoSegunElPac = { subtotalCents: number; descuentoCents: number; ivaCents: number; totalCents: number }
+/** `aCents` trae fracción (hasta 4 decimales) sólo cuando ningún centavo entero cuadraba: `conFraccionDeCentavo`. */
 export type AjusteAlCobro = { indice: number; deCents: number; aCents: number }
 export type CuadreConElPac =
   | { ok: true; conceptos: ConceptoParaElPac[]; ajustes: AjusteAlCobro[]; documento: DocumentoSegunElPac }
@@ -215,6 +217,7 @@ type Solucion = { costo: number; tocados: number; centavosConIva: number; rangos
  * Gana el de menor costo (centavos movidos), luego menos productos tocados entre las combinaciones probadas, luego menos centavos
  * en productos con IVA, luego el orden de preferencia (con descuento, mayor importe, clave fiscal): no depende del orden de
  * captura. El 8 % y la zona del medio centavo no se ajustan. Puro.
+ * hz:28d26371:D4: si ningún centavo entero cuadra, `conFraccionDeCentavo` es el último recurso.
  */
 export function cuadrarConElPac(
   conceptos: ConceptoParaElPac[],
@@ -404,7 +407,13 @@ export function cuadrarConElPac(
   }
   const elegida = mejor
   const completa = R.length === 0 || (parejas && trios)
-  if (!elegida) return { ok: false, motivo: completa ? motivoNoCuadra(documento.totalCents, cobradoCents) : MOTIVO_BUSQUEDA_LIMITADA }
+  if (!elegida)
+    return (
+      conFraccionDeCentavo(conceptos, aportes, sumas, preferencia, importe, cobradoCents) ?? {
+        ok: false,
+        motivo: completa ? motivoNoCuadra(documento.totalCents, cobradoCents) : MOTIVO_BUSQUEDA_LIMITADA,
+      }
+    )
   const nuevos = new Map<number, ConceptoParaElPac>(
     elegida.movidas.map(([i, d]) => [i, { ...conceptos[i], descuentoCents: conceptos[i].descuentoCents + d }]),
   )
@@ -413,6 +422,63 @@ export function cuadrarConElPac(
     .sort((p, q) => p - q)
     .map(i => ({ indice: i, deCents: conceptos[i].descuentoCents, aCents: nuevos.get(i)!.descuentoCents }))
   return confirmarCuadre(resultado, ajustes, cobradoCents, documento.totalCents)
+}
+
+/** Partes de un centavo que caben en los 6 decimales de peso del XML. */
+const PARTES_DE_CENTAVO = 10_000
+
+/**
+ * hz:28d26371:D4: el último recurso cuando ningún centavo ENTERO cuadra (con descuentos en %, 1 de cada 5 cuentas con descuento). Un
+ * centavo entero mueve el Descuento 0.86 ¢ y el IVA 0.14 ¢, y ese paso se salta totales. En partes de centavo, el total baja de uno en
+ * uno conforme sube el descuento: se busca por bisección el tramo que da lo cobrado y se toma su MITAD, lejos de donde el PAC redondea.
+ * Mueve UN concepto con IVA que YA trae descuento (nunca inventa uno), en el orden de preferencia de siempre y con el mismo tope de
+ * centavos. Medido en el sandbox (23-dic): el PAC acepta el descuento con fracción y lo calcula igual que `conceptoSegunElPac`.
+ */
+function conFraccionDeCentavo(
+  conceptos: ConceptoParaElPac[],
+  aportes: Aporte[],
+  sumas: Sumas,
+  preferencia: number[],
+  importe: number[],
+  cobradoCents: number,
+): CuadreConElPac | null {
+  for (const i of preferencia) {
+    const c = conceptos[i]
+    if (c.descuentoCents <= 0 || c.ajustable === false || tasaDe(c).isZero()) continue
+    const demas = sumar(sumas, c, aportes[i], -1)
+    const con = (partes: number) => ({ ...c, descuentoCents: (c.descuentoCents * PARTES_DE_CENTAVO + partes) / PARTES_DE_CENTAVO })
+    const total = (partes: number) => cerrar(sumar(demas, c, aporteDe(con(partes)), 1)).totalCents
+    const tope = MAX_CENTAVOS_NO_LINEAL * PARTES_DE_CENTAVO
+    const lo = Math.max(-tope, 1 - c.descuentoCents * PARTES_DE_CENTAVO)
+    const hi = Math.min(tope, (importe[i] - c.descuentoCents) * PARTES_DE_CENTAVO - 1)
+    const primeroHasta = (k: number) => {
+      let a = lo
+      let b = hi + 1
+      while (a < b) {
+        const m = Math.floor((a + b) / 2)
+        if (total(m) <= k) b = m
+        else a = m + 1
+      }
+      return a // el primer paso con total ≤ k, o hi + 1
+    }
+    const desde = primeroHasta(cobradoCents)
+    const hasta = primeroHasta(cobradoCents - 1) - 1
+    if (desde > hasta) continue
+    const nuevo = con(Math.floor((desde + hasta) / 2))
+    const r = confirmarCuadre(
+      conceptos.map((x, j) => (j === i ? nuevo : x)),
+      [{ indice: i, deCents: c.descuentoCents, aCents: nuevo.descuentoCents }],
+      cobradoCents,
+      cobradoCents,
+    )
+    if (r.ok) return r
+  }
+  return null
+}
+
+/** Cómo viaja un descuento al PAC: en centavos y, si trae fracción (`conFraccionDeCentavo`), también en pesos con 6 decimales. */
+export function descuentoParaElPac(cents: number): Pick<CfdiItemInput, 'discountCents' | 'discountDecimal'> {
+  return { discountCents: Math.round(cents), ...(Number.isInteger(cents) ? {} : { discountDecimal: new D(cents).div(100).toFixed(6) }) }
 }
 
 /**
@@ -436,7 +502,15 @@ export function confirmarCuadre(
 export function conceptoDesdeElPayload(
   i: Pick<
     CfdiItemInput,
-    'description' | 'unitPriceCents' | 'unitPriceDecimal' | 'quantity' | 'discountCents' | 'taxIncluded' | 'objetoImp' | 'taxes'
+    | 'description'
+    | 'unitPriceCents'
+    | 'unitPriceDecimal'
+    | 'quantity'
+    | 'discountCents'
+    | 'discountDecimal'
+    | 'taxIncluded'
+    | 'objetoImp'
+    | 'taxes'
   >,
 ): ConceptoParaElPac {
   // C1: un concepto con varias bases o con más de un traslado de IVA no es UN concepto de la 6b: leerlo con el primer traslado lo
@@ -448,7 +522,7 @@ export function conceptoDesdeElPayload(
     // Revisión Men-3: la MISMA condición y conversión que el proveedor (`facturapi.provider.ts`: `!= null ? Number(…)`).
     precio: i.unitPriceDecimal != null ? new D(Number(i.unitPriceDecimal)) : new D(i.unitPriceCents).div(100),
     cantidad: i.quantity,
-    descuentoCents: i.discountCents,
+    descuentoCents: i.discountDecimal != null ? new D(i.discountDecimal).mul(100).toNumber() : i.discountCents,
     ivaIncluido: i.taxIncluded === true,
     traslado: i.objetoImp !== '02' || !iva ? null : iva.factor === 'Exento' ? { factor: 'Exento' } : { factor: 'Tasa', tasa: iva.rate },
     nombre: i.description,

@@ -59,7 +59,7 @@ export interface HistoricalPeriod {
   totalOrders: number
   totalProducts: number
   averageOrderValue: number
-  // Comparison vs previous period
+  // Comparison vs previous period; null while the period is still in progress, or without a positive base
   salesChange: number | null // +12.5 (percentage)
   ordersChange: number | null // -3.2 (percentage)
 }
@@ -385,6 +385,11 @@ export async function getHistoricalSummaries(
   // 4. Bulk-fetch all previous period metrics in ONE query (instead of N)
   const prevMap = await calculatePreviousPeriodsBulk(venueId, periods, grouping, timezone)
 
+  // El periodo en curso (en la zona del negocio) no lleva porcentaje: a media mañana, «hoy» contra ayer completo siempre decía que las ventas
+  // cayeron (hz:3f3a16d1:D6). El avance contra la misma hora lo da el Resumen.
+  const ahora = new Date()
+  const { from: inicioDelPeriodoEnCurso } = toWholePeriods(ahora, ahora, grouping, timezone)
+
   const periodsWithComparison = periods.map(period => {
     const prevKey = calculatePreviousStart(period.period_start, grouping).toISOString().split('T')[0]
     const previousPeriod = prevMap.get(prevKey) || { total_sales: 0, total_orders: 0 }
@@ -393,6 +398,7 @@ export async function getHistoricalSummaries(
     const totalOrders = Number(period.total_orders)
     const totalProducts = Number(period.total_products)
     const averageOrderValue = totalOrders > 0 ? totalSales / totalOrders : 0
+    const enCurso = period.period_start >= inicioDelPeriodoEnCurso
 
     return {
       periodStart: period.period_start,
@@ -404,8 +410,8 @@ export async function getHistoricalSummaries(
       totalOrders,
       totalProducts,
       averageOrderValue,
-      salesChange: calculatePercentageChange(totalSales, previousPeriod.total_sales),
-      ordersChange: calculatePercentageChange(totalOrders, previousPeriod.total_orders),
+      salesChange: enCurso ? null : calculatePercentageChange(totalSales, previousPeriod.total_sales),
+      ordersChange: enCurso ? null : calculatePercentageChange(totalOrders, previousPeriod.total_orders),
     }
   })
 

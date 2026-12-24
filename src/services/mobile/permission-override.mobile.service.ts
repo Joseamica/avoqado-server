@@ -21,6 +21,7 @@ import { SELECT_FILA_DE_ROL, filaConcedeSinQueQuitarConceda } from '@/lib/permis
 import { llaveDelDescuentoDelCliente } from '@/services/shared/descuentoDelCliente.service'
 import { ParaLaHuella, revisarPinDeLaHuella } from '@/services/mobile/dactilar/pinDeLaHuella'
 import { cajaDeLaLlave } from '@/lib/llaveDelCierre'
+import { pideSaberQuien } from '@/lib/llavesDeCuenta'
 
 /** Vida del token. Suficiente para reintentar la request, corto para no dejar la terminal elevada. */
 export const OVERRIDE_TTL_MS = 60_000
@@ -68,11 +69,14 @@ export class CajaNoAbiertaParaCerrarError extends Error {
   }
 }
 
-/** Permisos 4d-3: no se pudo saber quién pide cerrar la caja; el cierre busca la autorización por esa persona. */
+/**
+ * Permisos 4d-3: no se pudo saber quién pide cerrar la caja; el cierre busca la autorización por esa persona.
+ * Permisos 4e-5 (hz:1c2e2347:D7): lo mismo al abrir una cuenta o cobrar la de otro mesero, con su propio texto.
+ */
 export class CierreSinQuienLoPideError extends Error {
   readonly code = 'CIERRE_SIN_QUIEN_LO_PIDE' as const
-  constructor() {
-    super('No se pudo saber quién cierra la caja. Vuelve a entrar e inténtalo otra vez.')
+  constructor(texto = 'No se pudo saber quién cierra la caja. Vuelve a entrar e inténtalo otra vez.') {
+    super(texto)
     this.name = 'CierreSinQuienLoPideError'
   }
 }
@@ -174,6 +178,9 @@ export async function createPermissionOverride(params: {
     if (!requestedById) throw new CierreSinQuienLoPideError()
     const caja = await prisma.shift.findFirst({ where: { id: cajaACerrar, venueId }, select: { id: true, status: true } })
     if (caja?.status !== 'OPEN') throw new CajaNoAbiertaParaCerrarError()
+  }
+  if (!requestedById && pideSaberQuien(operationKey)) {
+    throw new CierreSinQuienLoPideError('No se pudo saber quién pide la autorización. Vuelve a entrar e inténtalo otra vez.')
   }
 
   const staffVenue = await prisma.staffVenue.findFirst({
@@ -543,11 +550,13 @@ export type AutorizacionAtada = {
   autorizadoPor?: string
 }
 
-type MotivoDelPin = 'NO_SIRVE' | 'GERENTE' | 'CIERRE'
+type MotivoDelPin = 'NO_SIRVE' | 'GERENTE' | 'CIERRE' | 'CUENTA_CAMBIO'
 const TEXTO_DEL_MOTIVO: Record<MotivoDelPin, string> = {
   CIERRE: 'La autorización no sirve para cerrar esta caja. Pide el PIN otra vez.',
   NO_SIRVE: 'La autorización ya no sirve para este pedido. Pide el PIN otra vez.',
   GERENTE: 'El gerente que autorizó ya no puede autorizar esto. Pide el PIN a otro.',
+  // Permisos 4e-5 (hz:1c2e2347:D7): la cuenta ya no es la que vio el gerente (otra versión u otro importe).
+  CUENTA_CAMBIO: 'La cuenta cambió mientras se autorizaba. Revísala y pide el PIN otra vez.',
 }
 
 /** Permisos 4e (hz:1c2e2347:D7): con `NO_SIRVE`, el prefijo de la llave dice de qué era el PIN; las demás llaves, «este pedido». */
@@ -555,6 +564,7 @@ const TEXTO_DE_LA_LLAVE: Partial<Record<string, string>> = {
   cuenta: 'La autorización ya no sirve para esta cuenta. Pide el PIN otra vez.',
   tarjetas: 'La autorización ya no sirve para esta venta de tarjetas de regalo. Pide el PIN otra vez.',
   merma: 'La autorización ya no sirve para esta merma. Pide el PIN otra vez.',
+  mesa: 'La autorización ya no sirve para abrir esta cuenta. Pide el PIN otra vez.',
 }
 
 /** 403 propio: la TPV lo distingue del «tu puesto no puede» por su `code` y enseña su texto. */
@@ -565,7 +575,7 @@ export class AutorizacionNoSirveError extends ForbiddenError {
   }
 }
 
-type DbDelPin = Pick<
+export type DbDelPin = Pick<
   Prisma.TransactionClient,
   'permissionOverride' | 'staffVenue' | 'venueSettings' | 'venueRolePermission' | '$executeRaw'
 >
@@ -592,7 +602,7 @@ export async function gerentePuedeTodosEnTx(db: DbDelPin, venueId: string, staff
   return permisos.every(p => filaConcedeSinQueQuitarConceda(gerente.role, fila, p))
 }
 
-const filaDelPin = (db: DbDelPin, venueId: string, token: string) =>
+export const filaDelPin = (db: DbDelPin, venueId: string, token: string) =>
   db.permissionOverride.findFirst({
     where: { token, venueId },
     select: {

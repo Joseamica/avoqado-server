@@ -160,6 +160,7 @@ describe('riel del POS y del panel (issueRefund)', () => {
     prismaMock.$queryRaw.mockReset()
     prismaMock.orderItem.findMany.mockReset()
     prismaMock.orderItem.findMany.mockResolvedValue([])
+    prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     cajaAbierta = { id: 'caja-1' }
     orden = []
     eventosEnTx = { create: jest.fn().mockResolvedValue({ id: 'evento-1' }), createMany: jest.fn() }

@@ -18,6 +18,7 @@
 
 import { StaffRole } from '@prisma/client'
 import mobileRouter from '@/routes/mobile.routes'
+import tpvRouter from '@/routes/tpv.routes'
 import { DEFAULT_PERMISSIONS, INDIVIDUAL_PERMISSIONS_BY_RESOURCE, hasPermission, resolvePermissions } from '@/lib/permissions'
 
 /** Lee la lista de permisos-override con la que se montó `checkTableOwnership` en una ruta. */
@@ -44,6 +45,16 @@ function dejaPasarDineroCapturado(router: any, method: string, path: string): bo
   return undefined
 }
 
+/** Todas las rutas del router (y de los que monta) cuyo candado de propiedad acepta el PIN del gerente para cobrar una mesa ajena. */
+function rutasConPinDeMesaAjena(router: any): string[] {
+  return (router.stack ?? []).flatMap((layer: any) => {
+    if (!layer.route) return rutasConPinDeMesaAjena(layer.handle ?? {})
+    return (layer.route.stack ?? [])
+      .filter((rl: any) => (rl.handle as any)?.aceptaPinDeMesaAjena === true)
+      .map((rl: any) => `${rl.method} ${layer.route.path}`)
+  })
+}
+
 const PAY = '/venues/:venueId/orders/:orderId/pay'
 
 describe('Sólo la ruta de COBRO se exime del candado de propiedad de mesa', () => {
@@ -66,6 +77,29 @@ describe('Sólo la ruta de COBRO se exime del candado de propiedad de mesa', () 
 
   it('🔴 R2-6: sólo la ruta de COBRO deja pasar el dinero ya capturado (la cola sin red) sobre una mesa ajena', () => {
     expect(dejaPasarDineroCapturado(mobileRouter, 'post', PAY)).toBe(true)
+  })
+})
+
+describe('Permisos 4e-5 (hz:1c2e2347:D7) · el PIN del gerente para cobrar la mesa de otro mesero', () => {
+  it('/pay y /pay-gift-card aceptan el PIN; «regresar saldo y cancelar», agregar, descontar, cortesía, separar, mover y cancelar, no', () => {
+    // La lista completa: una ruta nueva que lo acepte se nota aquí.
+    expect(rutasConPinDeMesaAjena(mobileRouter).sort()).toEqual([`post ${PAY}`, `post ${PAY}-gift-card`])
+    // Estas rutas existen, con su candado, y no lo aceptan.
+    for (const [method, path] of [
+      ['post', '/venues/:venueId/orders/:orderId/gift-balance-return-and-cancel'],
+      ['post', '/venues/:venueId/orders/:orderId/items'],
+      ['post', '/venues/:venueId/orders/:orderId/discounts'],
+      ['post', '/venues/:venueId/orders/:orderId/comp'],
+      ['post', '/venues/:venueId/orders/:orderId/split'],
+      ['post', '/venues/:venueId/orders/:orderId/move'],
+      ['delete', '/venues/:venueId/orders/:orderId'],
+    ]) {
+      expect([path, ownershipOverridesOf(mobileRouter, method, path)]).toEqual([path, expect.arrayContaining(['tables:manage-all'])])
+    }
+  })
+
+  it('la terminal no lo acepta en ninguna ruta', () => {
+    expect(rutasConPinDeMesaAjena(tpvRouter)).toEqual([])
   })
 })
 
