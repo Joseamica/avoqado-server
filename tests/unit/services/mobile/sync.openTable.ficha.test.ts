@@ -37,6 +37,8 @@ jest.mock('@/utils/prismaClient', () => ({
     orderItem: { findMany: jest.fn() },
     separacionDeCuenta: { findUnique: jest.fn(async () => null) }, // ningún id de aquí es la llave de una separación
     kdsOrder: { findFirst: jest.fn() },
+    permissionOverride: { findFirst: jest.fn() },
+    staffVenue: { findFirst: jest.fn() },
   },
 }))
 jest.mock('@/services/tpv/table.tpv.service', () => ({
@@ -148,6 +150,89 @@ describe('OPEN_TABLE — sin la hora (petición a mano)', () => {
   it('sin nombre, la llamada de hoy (seis argumentos)', async () => {
     await abrir('i-de-hoy', {})
     expect(llamada()).toHaveLength(6)
+  })
+})
+
+describe('OPEN_TABLE — el PIN del gerente se gasta en la transacción que abre la cuenta (hz:1c2e2347:D7)', () => {
+  const LOCAL = '7F0F9C1E-52A5-4D0A-9A51-0D6A3F1B2C3D'
+  const LLAVE = `mesa:abrir:${LOCAL.toLowerCase()}`
+  const TOKEN = 'b1c7a1de-0f43-4c1e-8f55-1f6f2a7e9d10'
+  const pasos: string[] = []
+  const tx = (gastados = 1) => ({
+    order: { update: jest.fn(async () => pasos.push('hora')) },
+    posSyncIntent: { updateMany: jest.fn(async () => (pasos.push('huella'), { count: 1 })) },
+    permissionOverride: { updateMany: jest.fn(async () => (pasos.push('pin'), { count: gastados })) },
+    activityLog: { create: jest.fn(async () => pasos.push('bitacora')) },
+  })
+  const admitida = { orderId: 'cuenta-juan', isNewOrder: true }
+  const gancho = () => llamada()[5]
+  beforeEach(() => {
+    pasos.length = 0
+    ;(prisma.permissionOverride.findFirst as jest.Mock).mockResolvedValue({
+      operationKey: LLAVE,
+      permission: 'tables:update',
+      requestedById: 'sv-juan',
+      authorizedById: 'sv-gerente',
+      expiresAt: new Date(0),
+      consumedAt: null,
+      consumedRoute: null,
+    })
+    ;(prisma.staffVenue.findFirst as jest.Mock).mockResolvedValue({ id: 'sv-juan' })
+  })
+
+  it.each([
+    ['con la hora', Date.now() - 1_000, ['hora', 'huella', 'pin', 'bitacora']],
+    ['sin la hora', undefined, ['huella', 'pin', 'bitacora']],
+  ])('%s: primero la huella, después el gasto y su bitácora, con la transacción de la mesa', async (_caso, hora, esperado) => {
+    await abrir('i-pin', { localOrderId: LOCAL, autorizacion: TOKEN }, hora)
+    const t = tx()
+    await gancho()(t, admitida)
+    expect(pasos).toEqual(esperado)
+    expect(t.permissionOverride.updateMany).toHaveBeenCalledWith({
+      where: { token: TOKEN, venueId: VENUE, operationKey: LLAVE, consumedAt: null },
+      data: { consumedAt: expect.any(Date), consumedRoute: LLAVE },
+    })
+    expect(t.activityLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'PERMISSION_OVERRIDE_USED',
+        entity: 'Order',
+        entityId: 'cuenta-juan',
+        staffId: STAFF,
+        venueId: VENUE,
+        data: {
+          permission: 'tables:update',
+          operationKey: LLAVE,
+          authorizedByStaffVenueId: 'sv-gerente',
+          localOrderId: LOCAL,
+          intentId: 'i-pin',
+        },
+      }),
+    })
+  })
+
+  it('también cuando la mesa ya tenía cuenta y se adopta', async () => {
+    await abrir('i-pin-adopta', { localOrderId: LOCAL, autorizacion: TOKEN })
+    const t = tx()
+    await gancho()(t, { ...admitida, isNewOrder: false })
+    expect(pasos).toEqual(['huella', 'pin', 'bitacora'])
+  })
+
+  it('si otro intento ya lo gastó, lanza el PERMISSION_DENIED de hoy y no escribe la bitácora', async () => {
+    await abrir('i-pin-tarde', { localOrderId: LOCAL, autorizacion: TOKEN })
+    await expect(gancho()(tx(0), admitida)).rejects.toMatchObject({
+      errorCode: 'PERMISSION_DENIED',
+      message: 'No tienes permiso para reproducir OPEN_TABLE.',
+    })
+    expect(pasos).toEqual(['huella', 'pin'])
+  })
+
+  it.each([
+    ['sin la hora', undefined, ['huella']],
+    ['con la hora, que es lo que manda el POS', Date.now() - 1_000, ['hora', 'huella']],
+  ])('sin PIN, el gancho de hoy: sin gasto ni bitácora (%s)', async (_caso, hora, esperado) => {
+    await abrir('i-sin-pin', { localOrderId: LOCAL }, hora)
+    await gancho()(tx(), admitida)
+    expect(pasos).toEqual(esperado)
   })
 })
 

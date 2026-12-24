@@ -1,7 +1,7 @@
 {
   "pagina": "windows/personal/cambiar-de-usuario",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "8bc878ca21bd603aff606d275e03f575263a1ac5",
+  "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b",
   "version": "rama feat/huella-dactilar-windows en 8a85b302 (árbol 2.25.74, sin publicar; la huella sale en 2.25.75 o después)",
   "pasos": [
     {
@@ -13,13 +13,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1628,
+      "linea": 1630,
       "cita": "text = \"Cambiar usuario\","
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1620,
+      "linea": 1622,
       "cita": ".clickable(onClick = onSwitchUser)"
     },
     {
@@ -31,7 +31,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 663,
+      "linea": 700,
       "cita": "onUserTap = { showSwitchUser = true }"
     },
     {
@@ -103,19 +103,19 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/CambiarUsuario.kt",
-      "linea": 40,
+      "linea": 48,
       "cita": "onSuccess = { onCerrar(); onEntro() }"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1648,
+      "linea": 1650,
       "cita": "text = \"Cerrar sesión\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/settings/MoreMenuScreen.kt",
-      "linea": 1640,
+      "linea": 1642,
       "cita": ".clickable(onClick = onLogout)"
     }
   ],

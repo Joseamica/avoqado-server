@@ -1,7 +1,7 @@
 {
   "pagina": "android/pedidos-en-linea/atender-pedidos-en-linea",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "cbf6b96d234ecd0e8adf8925bc38817182809015",
+  "sourceRef": "589f6ccea8790ac555b3de97aef2d1d25997ec0b",
   "version": "posterior a 2.25.85; sale en 2.25.87 (rama feat/hza5bfc2b4-d1-shake-al-salir de ANDROID, cbf6b96d2)",
   "pasos": [
     {
@@ -97,13 +97,13 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 331,
+      "linea": 333,
       "cita": "com.avoqado.pos.onlineorders.data.AccionDeFolio.ACEPTAR -> \"Aceptar el pedido $folio\""
     },
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 332,
+      "linea": 334,
       "cita": "com.avoqado.pos.onlineorders.data.AccionDeFolio.RECHAZAR -> \"Rechazar el pedido $folio\""
     },
     {
@@ -175,13 +175,13 @@
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 333,
+      "linea": 335,
       "cita": "com.avoqado.pos.onlineorders.data.AccionDeFolio.LISTO -> \"Marcar listo el pedido $folio\""
     },
     {
       "paso": 2,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/TextosPedidosEnLinea.kt",
-      "linea": 334,
+      "linea": 336,
       "cita": "com.avoqado.pos.onlineorders.data.AccionDeFolio.ENTREGADO -> \"Marcar entregado el pedido $folio\""
     },
     {
@@ -253,8 +253,8 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDePagadosEnLinea.kt",
-      "linea": 53,
-      "cita": "text = TextosPedidosEnLinea.avisoDePagadosEnLinea(porAbrir.size),"
+      "linea": 57,
+      "cita": "text = conEspera(TextosPedidosEnLinea.avisoDePagadosEnLinea(porAbrir.size), espera),"
     },
     {
       "paso": 4,
@@ -265,7 +265,7 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/onlineorders/presentation/BannerDePagadosEnLinea.kt",
-      "linea": 59,
+      "linea": 63,
       "cita": "TextButton(onClick = { vigilante.pedirAbrirBandeja() }) { Text(TextosPedidosEnLinea.VER) }"
     },
     {

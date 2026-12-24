@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.25.32
 sourceRepo: avoqado-android
-sourceRef: cbf6b96d234ecd0e8adf8925bc38817182809015
+sourceRef: 589f6ccea8790ac555b3de97aef2d1d25997ec0b
 keywords:
   - pedidos en línea
   - tienda en línea
@@ -68,6 +68,7 @@ Si el negocio eligió «No, entran solos» y prendió «Pagar en línea», la cl
 - Si aparece «No se pudo cobrar la tarjeta» en un pedido, quedó rechazado porque su tarjeta no se pudo cobrar.
 - Si aparece «Tarjeta cobrada: devuélvela desde el panel», ese pedido no se completó (se rechazó, se canceló o venció) y su tarjeta sí se cobró: la devolución se hace desde el panel.
 - Si el cliente ya no quiere un pedido aceptado y sin ningún pago, toca *Cancelar pedido* y confirma con *Cancelar pedido*. Ese botón sólo sale con el permiso de cancelar ventas sin cobrar; si el negocio tiene prendido el PIN de gerente, sale aunque no lo tengas y un gerente pone su código al tocarlo («Cancelar el pedido …»).
+- Si tocas *Ver* mientras cobras una mesa y arriba dice «Se abre al terminar el cobro», no lo toques otra vez: termina o cancela ese cobro y la bandeja se abre sola. Desde la versión 2.25.87; en una versión anterior, termina primero el cobro y luego toca *Ver*.
 - Si aparece «Ese pedido ya no está disponible», el pedido ya cambió (por ejemplo, otro aparato lo atendió, el cliente lo canceló o, si era pagado en línea, se liberó sin cobrarse).
 - Si al aceptar, rechazar o abrir un pedido sale «No tienes permiso para hacer esto. Pídele a un administrador que te active «…»» (con el nombre de la acción, por ejemplo «modificar la cuenta» o «cobrar»), a tu usuario le falta ese permiso o se lo quitaron con la pantalla abierta. El pedido no cambió: toca *Entendido* y pídele a un administrador que lo active en el panel (Roles y permisos). Desde la versión 2.25.82; en versiones anteriores el mismo aviso sale como «Forbidden» y significa lo mismo.
 - Pausar pide el permiso de pausar pedidos en línea (de fábrica: gerente, administrador y dueño). Sin él, si el negocio tiene prendido el PIN de gerente, un gerente lo autoriza con su PIN.

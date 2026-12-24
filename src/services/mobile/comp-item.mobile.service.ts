@@ -22,9 +22,9 @@ import {
  */
 
 import { Prisma } from '@prisma/client'
-import prisma from '../../utils/prismaClient'
 import { withDeadlockRetry, type TxConReintento } from '../../utils/serializableRetry'
 import { BadRequestError, NotFoundError } from '../../errors/AppError'
+import { esEntero } from '../../lib/llavesDeCuenta'
 import { logAction } from '../dashboard/activity-log.service'
 import { avisarQueCambioLaCuenta } from '../shared/avisoDeCuentaCambiada'
 import { ORDER_LOCK_WAIT_BUDGET } from '../shared/paymentShiftClaim'
@@ -34,7 +34,8 @@ import { rechazarSiEsImportada } from '../shared/ordenImportada'
 import { rechazarSiEsCuentaDeTarjetas } from '../giftCards/cuentaDeTarjetas'
 import { errorDePaquete } from '../creditPacks/erroresDelPaquete'
 import { esRenglonDePaquete } from '../shared/baseSinPaquete'
-import { importesDeLasFilas } from '../shared/repartoDescuento'
+import { CORTESIA_EN_OTRA_CUENTA, renglonesVistosEnTx } from '../shared/llaveDelDescuentoDeMesa'
+import { aCentavos, aportacionCents, importesDeLasFilas } from '../shared/repartoDescuento'
 import { baseDeCargos, importeDeCargo } from '../shared/serviceCharges'
 import { baseDelCargo, guardarCargoPorRenglonesEnTx } from '../shared/cargoPorRenglones'
 import {
@@ -43,6 +44,12 @@ import {
   recortarDescuentosDeRenglones,
   sincronizarRepartos,
 } from '../shared/repartoDescuentoTx'
+import {
+  AutorizacionNoSirveError,
+  exigirPinDeOperacionEnTx,
+  pinGastadoEnSuLlave,
+  type AutorizacionAtada,
+} from './permission-override.mobile.service'
 
 /** Square's comp reasons (`39_cortesia.png`). Kept as free text + validated here. */
 export const COMP_REASONS = [
@@ -171,6 +178,32 @@ export async function compOrderItem(params: { venueId: string; orderId: string; 
   return { itemId, reason: reason.trim(), ...totals }
 }
 
+type Recorte = Awaited<ReturnType<typeof recortarDescuentosDeRenglones>>
+
+/** Permisos 4e-5 (hz:1c2e2347:D7): lo que vio el gerente al poner su PIN, tal como llegó en el cuerpo (sin validar). */
+type CortesiaConPin = { autorizacion: AutorizacionAtada; version: number; hastaCentavos: number }
+
+/** La fila `ORDER_COMPED`: con PIN se escribe en la transacción que regala; sin él, después del commit, como siempre. */
+const bitacoraDeLaCortesia = (
+  { venueId, orderId, reason, staffId }: { venueId: string; orderId: string; reason: string; staffId?: string },
+  hecha: { order: { orderNumber: string }; items: unknown[]; compedAmount: number; recorte: { retiradas: Recorte['retiradas'] } },
+  autorizadoPor?: string,
+) => ({
+  action: 'ORDER_COMPED',
+  entity: 'Order',
+  entityId: orderId,
+  staffId,
+  venueId,
+  data: {
+    reason: reason.trim(),
+    items: hecha.items.length,
+    amount: hecha.compedAmount,
+    orderNumber: hecha.order.orderNumber,
+    ...(hecha.recorte.retiradas.length > 0 ? { descuentosRetirados: hecha.recorte.retiradas } : {}),
+    ...(autorizadoPor ? { autorizadoPor } : {}),
+  },
+})
+
 /**
  * Square's "Cortesía en la cuenta": comps EVERY not-yet-comped line of the
  * open order with one reason, then recomputes totals once. Same money guards
@@ -187,23 +220,59 @@ export async function compWholeOrderInTransaction(
     /**
      * hz:a3cf9914:D15: la cortesía que llega por la cola sin red regala SÓLO los renglones que la caja veía al darla (id del SERVIDOR o
      * `externalId` de lo enviado sin red), si siguen en la cuenta y sin cortesía; lo que otra caja agregó mientras tanto se cobra.
-     * Sin la lista, todo lo que hay (botón, COMP_ORDER, MCP y la ruta en línea).
+     * Sin la lista, todo lo que hay (botón, el `COMP_ORDER` de una app vieja, MCP y la ruta en línea).
      */
     soloRenglones?: string[]
+    /**
+     * Permisos 4e-5 (hz:1c2e2347:D7): la cortesía con la `autorizacion` de un gerente cubre TODO, pero sólo si la cuenta sigue en la
+     * versión que vio y no regala más de `hastaCentavos`; se revisa también si la persona ya tiene el permiso. El PIN se gasta aquí, y la
+     * bitácora se escribe aquí.
+     */
+    conPin?: CortesiaConPin
   },
 ) {
-  const { venueId, orderId, reason, staffId, soloRenglones } = params
+  const { venueId, orderId, reason, staffId, soloRenglones, conPin } = params
 
   if (!reason?.trim()) {
     throw new BadRequestError('reason es requerido para dar de cortesía')
   }
+  if (conPin && ![conPin.version, conPin.hastaCentavos].every(esEntero)) {
+    throw new AutorizacionNoSirveError('NO_SIRVE', conPin.autorizacion.llave)
+  }
 
   if (!(await bloquearCuentaParaEditar(tx, { venueId, orderId }))) throw new NotFoundError('Orden no encontrada')
+  // Permisos 4e-5 (hz:1c2e2347:D7): la misma petición otra vez (se perdió la respuesta): ya se dio, así que contesta la cuenta de hoy sin
+  // escribir nada, aunque después haya cambiado o ya esté pagada. Si después se CANCELÓ, contesta el 400 de cuenta cancelada (lo da el
+  // candado de arriba), que es verdad.
+  if (conPin && (await pinGastadoEnSuLlave(tx, venueId, conPin.autorizacion))) {
+    const { orderNumber, version, ...pesos } = await tx.order.findUniqueOrThrow({
+      where: { id: orderId, venueId },
+      select: { orderNumber: true, subtotal: true, discountAmount: true, serviceChargeAmount: true, total: true, version: true },
+    })
+    const totals = {
+      subtotal: Number(pesos.subtotal),
+      discountAmount: Number(pesos.discountAmount),
+      serviceChargeAmount: Number(pesos.serviceChargeAmount),
+      total: Number(pesos.total),
+      version,
+    }
+    const recorte: Recorte = { recortadoPesos: 0, impuestoDevuelto: new Prisma.Decimal(0), retiradas: [] }
+    return { order: { orderNumber }, items: [], compedAmount: 0, totals, recorte, yaHecha: true as const }
+  }
   // Pedidos en línea fase 2: un pedido de tarjeta sin cobrar tiene un total fijo (el de la tarjeta apartada).
   await assertCardOrderMoneyFrozenInTx(tx, { venueId, orderId })
   const order = await tx.order.findUnique({
     where: { id: orderId, venueId },
-    select: { id: true, paymentStatus: true, discountAmount: true, paidAmount: true, orderNumber: true, originSystem: true },
+    select: {
+      id: true,
+      paymentStatus: true,
+      discountAmount: true,
+      paidAmount: true,
+      orderNumber: true,
+      originSystem: true,
+      version: true,
+      total: true,
+    },
   })
   if (!order) throw new NotFoundError('Orden no encontrada')
   // R11 (Codex r5): la cabecera de una importada manda y sus renglones traen el IVA dentro y por pieza; rearmarla aquí cobraría
@@ -217,19 +286,23 @@ export async function compWholeOrderInTransaction(
   // rechazo definitivo nunca sale como el 409 que deja la cola esperando.
   await rechazarCortesiaSiYaEstaPagada(tx, venueId, order)
   await rechazarQuitarConAbonoEnTx(tx, { venueId, orderId })
+  // Permisos 4e-5 (hz:1c2e2347:D7): la cuenta ya no es la que vio el gerente. Bajo su candado y antes de escribir.
+  if (conPin && order.version !== conPin.version) throw new AutorizacionNoSirveError('CUENTA_CAMBIO', conPin.autorizacion.llave)
 
+  // hz:a3cf9914:D15: la cola con lista regala sólo lo que veía la caja y sigue aquí por regalar. Permisos 4e-5 (hz:1c2e2347:D7): si separaron
+  // la cuenta y algo suyo se debe en la otra, no se regala sólo una parte, igual que la cortesía del catálogo (`exigirAlgoPendienteEnTx`).
+  const vistos = soloRenglones && (await renglonesVistosEnTx(tx, venueId, soloRenglones))
+  if (vistos?.some(r => r.orderId !== orderId && aportacionCents(r) > 0)) throw new BadRequestError(CORTESIA_EN_OTRA_CUENTA)
   // hz:433063d4:D18: «Cortesía en la cuenta» salta el renglón del paquete (se cobra a su precio): el folio sigue debiéndolo.
-  const items = await tx.orderItem.findMany({
-    where: {
-      orderId,
-      isCortesia: false,
-      creditPackId: null,
-      ...(soloRenglones ? { OR: [{ id: { in: soloRenglones } }, { externalId: { in: soloRenglones } }] } : {}),
-    },
-    select: { id: true, total: true },
-  })
-  // hz:a3cf9914:D15: con la lista, «ninguno» = lo que veía la caja se quitó o ya se regaló. Sin código, para que la cola lo deje a la vista.
-  if (items.length === 0 && soloRenglones) throw new BadRequestError('Los productos de la cortesía ya no están en la cuenta')
+  const items =
+    vistos?.filter(r => r.orderId === orderId && !r.isCortesia) ??
+    (await tx.orderItem.findMany({ where: { orderId, isCortesia: false, creditPackId: null }, select: { id: true, total: true } }))
+  if (items.length === 0 && vistos) {
+    // Nada suyo se debe: si algo quedó regalado por este motivo, ESTA cortesía ya había entrado y la cola lo da por hecho. Si no, lo que veía
+    // la caja se quitó o se regaló por otra razón: sin código, para que quede a la vista.
+    const yaDada = vistos.some(r => r.isCortesia && (r.cortesiaReason === reason || r.cortesiaReason === reason.trim()))
+    throw new BadRequestError('Los productos de la cortesía ya no están en la cuenta', yaDada ? CUENTA_YA_DE_CORTESIA : undefined)
+  }
   if (items.length === 0) {
     // hz:95925cb6:D15: ¿no quedaba nada porque ESTA cortesía ya entró (se perdió la respuesta)? El texto es el mismo; el código lo
     // distingue para la cola. La prueba es el motivo que la cortesía dejó en sus renglones, en su misma transacción (POS y TPV). No basta
@@ -268,32 +341,38 @@ export async function compWholeOrderInTransaction(
     tx,
   )
 
-  return { order, items, compedAmount, totals, recorte }
+  let autorizadoPor: string | undefined
+  if (conPin) {
+    // Permisos 4e-5 (hz:1c2e2347:D7): la TPV cambia un descuento sin subir la versión, así que el tope es lo que de verdad se regaló.
+    // Cualquier error de aquí en adelante revierte la cortesía entera, el gasto del PIN y su bitácora.
+    if (aCentavos(order.total) - aCentavos(totals.total) > conPin.hastaCentavos) {
+      throw new AutorizacionNoSirveError('CUENTA_CAMBIO', conPin.autorizacion.llave)
+    }
+    if (conPin.autorizacion.requerido) autorizadoPor = await exigirPinDeOperacionEnTx(tx, venueId, conPin.autorizacion)
+    await tx.activityLog.create({ data: bitacoraDeLaCortesia(params, { order, items, compedAmount, recorte }, autorizadoPor) })
+  }
+
+  return { order, items, compedAmount, totals, recorte, autorizadoPor }
 }
 
-export async function compWholeOrder(params: { venueId: string; orderId: string; reason: string; staffId?: string }) {
-  const { venueId, orderId, reason, staffId } = params
+export async function compWholeOrder(params: {
+  venueId: string
+  orderId: string
+  reason: string
+  staffId?: string
+  soloRenglones?: string[]
+  conPin?: CortesiaConPin
+}) {
+  const { venueId, orderId, reason, conPin } = params
 
-  const { order, items, compedAmount, totals, recorte } = await withDeadlockRetry(tx => compWholeOrderInTransaction(tx, params), {
+  const hecha = await withDeadlockRetry(tx => compWholeOrderInTransaction(tx, params), {
     etiqueta: 'compWholeOrder',
     ...ORDER_LOCK_WAIT_BUDGET,
   })
-  avisarQueCambioLaCuenta(venueId, orderId)
-
-  void logAction({
-    action: 'ORDER_COMPED',
-    entity: 'Order',
-    entityId: orderId,
-    staffId,
-    venueId,
-    data: {
-      reason: reason.trim(),
-      items: items.length,
-      amount: compedAmount,
-      orderNumber: order.orderNumber,
-      ...(recorte.retiradas.length > 0 ? { descuentosRetirados: recorte.retiradas } : {}),
-    },
-  })
+  const { items, compedAmount, totals } = hecha
+  // Permisos 4e-5 (hz:1c2e2347:D7): la repetida no cambió nada, y con PIN la bitácora ya se escribió en la transacción.
+  if (!hecha.yaHecha) avisarQueCambioLaCuenta(venueId, orderId)
+  if (!conPin) void logAction(bitacoraDeLaCortesia(params, hecha))
 
   return { itemsComped: items.length, compedAmount, reason: reason.trim(), ...totals }
 }

@@ -40,6 +40,7 @@ describe('refund.dashboard.service', () => {
     devolucionesDeLaOrden = null
     sqlDeLaOrden = null
     prismaMock.order.findUnique.mockResolvedValue({ discountAmount: new Decimal(0), contratoDePrecio: null, originSystem: null })
+    prismaMock.orderServiceCharge.findMany.mockResolvedValue([])
     prismaMock.payment.findFirst.mockResolvedValue({
       orderId: 'order-1',
       order: { updatedAt: ORDER_GENERATION },
