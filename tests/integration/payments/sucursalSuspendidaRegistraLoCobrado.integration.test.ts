@@ -125,7 +125,14 @@ describe('hz:77a30fe8:D2 · sucursal suspendida: lo que ya se movió se registra
       idempotencyKey: llave,
     })
     expect(r.status).toBe(201)
-    expect(await guardado(llave)).toEqual([expect.objectContaining({ type: 'REFUND' })])
+    // Su llave se guarda como huella (`refund.tpv.service`): se busca por su referencia del banco.
+    expect(
+      await prisma.payment.findMany({
+        where: { venueId: f.venueId, referenceNumber: llave },
+        select: { type: true, status: true },
+        take: 5,
+      }),
+    ).toEqual([{ type: 'REFUND', status: 'COMPLETED' }])
   })
 })
 
