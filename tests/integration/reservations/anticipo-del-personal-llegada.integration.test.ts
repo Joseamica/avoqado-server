@@ -383,7 +383,7 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
   afterAll(async () => {
     await mcp?.close()
     if (server) await new Promise<void>(listo => server.close(() => listo()))
-    const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    const step = (fn: () => Promise<unknown>) => fn().catch(e => console.warn('no se pudo limpiar', e))
     if (venueId) {
       await step(() => prisma.moneyAnomaly.deleteMany({ where: { venueId } }))
       await step(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
@@ -614,6 +614,16 @@ describe('D1 · la llegada con el anticipo que pidió el personal (integration, 
 
       expect(await leer(c.id)).toMatchObject({ depositStatus: 'PAID', depositProcessorRef: `pi_${c.checkoutSessionId}` })
       expect(await cuentas(c.id)).toEqual([])
+    })
+
+    it('el carrito es de antes de cambiarla de clase: vence la liga de su reserva de hoy, y la venta queda ahí', async () => {
+      const deHoy = await cita({ ...pedido(), ...conLiga('PENDING') })
+      const deAntes = await cita({ status: 'CANCELLED', changedToReservationId: deHoy.id })
+
+      const venta = await vender(deAntes)
+
+      expect(ligas.get(deHoy.checkoutSessionId!)).toBe('EXPIRED')
+      expect(await cuentas(deHoy.id)).toEqual([{ id: venta.id, total: 350, enLinea: [], falta: 350 }])
     })
 
     it.each([

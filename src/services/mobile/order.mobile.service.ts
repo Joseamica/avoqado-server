@@ -2055,7 +2055,7 @@ function validarOrigenYTipoDeVenta(input: Pick<CreateOrderInput, 'source' | 'ord
   }
 }
 
-/** Lo que la venta de mostrador resuelve ANTES de su transacción. Sólo LEE, con `prisma` (una transacción no pide otra conexión). */
+/** Lo que la venta de mostrador resuelve ANTES de su transacción, con `prisma`. Vence la liga del anticipo en Stripe: nunca se llama dentro de una transacción. */
 export interface PreparacionDeVenta {
   precioMostrado: { horaDeLaVenta: Date; llegada: Date | undefined; rechazarSiNoSeReconoce: boolean; revisaPorRenglon: boolean }
   enLaCola: boolean
@@ -2268,8 +2268,9 @@ export async function prepararVentaDeMostrador(
   // so an unknown/foreign reservationId is simply dropped with a warning.
   let linkedReservationId: string | null = null
   if (input.reservationId) {
+    // La de HOY: el carrito pudo armarse antes de cambiarla de clase, y la liga se fue con la reserva nueva.
     let reservation = await prisma.reservation.findFirst({
-      where: { id: input.reservationId, venueId },
+      where: { id: await leerReservaDeHoy(prisma, { reservationId: input.reservationId, venueId }), venueId },
       select: ANTICIPO_DE_LA_CITA,
     })
     // hz:0e9fdf20:D1: la CLIENTA puede tener abierta la liga que le mandó el personal: se vence aquí para que no la pague después de esta venta.

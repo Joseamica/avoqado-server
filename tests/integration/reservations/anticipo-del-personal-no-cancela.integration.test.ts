@@ -140,7 +140,7 @@ describe('D1 · el anticipo que pidió el personal no cancela la cita (integrati
   afterEach(() => prisma.reservation.deleteMany({ where: { venueId: venueId ?? 'ninguno' } }))
 
   afterAll(async () => {
-    const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    const step = (fn: () => Promise<unknown>) => fn().catch(e => console.warn('no se pudo limpiar', e))
     await step(() => prisma.processedStripeEvent.deleteMany({ where: { account: `acct_d1nc_${RUN}` } }))
     await step(() => prisma.processedStripeEvent.deleteMany({ where: { stripeEventId: { startsWith: `reconciliation:cs_d1nc_${RUN}` } } }))
     if (venueId) {
@@ -349,21 +349,23 @@ describe('D1 · el anticipo que pidió el personal no cancela la cita (integrati
       expect(await leer(changedToReservationId!)).toMatchObject({ ...fechas, depositStatus: 'PAID', classSessionId: otraId })
     })
 
-    it.each<[string, Extra]>([
-      ['en curso', { refundStatus: 'PENDING' }],
-      ['hecha', { refundStatus: 'SUCCEEDED', depositStatus: 'REFUNDED' }],
-      ['que no se pudo hacer', { refundStatus: 'FAILED' }],
-    ])('con una devolución %s: 409, y sigue en su clase', async (_caso, devolucion) => {
-      const antes = await enSuClase({ depositRequestedAt: new Date(), ...pagado, ...devolucion })
+    describe.each(['CUSTOMER', 'staff'])('con una devolución, lo pide %s', quien => {
+      it.each<[string, Extra]>([
+        ['en curso', { refundStatus: 'PENDING' }],
+        ['hecha', { refundStatus: 'SUCCEEDED', depositStatus: 'REFUNDED' }],
+        ['que no se pudo hacer', { refundStatus: 'FAILED' }],
+      ])('%s: 409, y sigue en su clase', async (_caso, devolucion) => {
+        const antes = await enSuClase({ depositRequestedAt: new Date(), ...pagado, ...devolucion })
 
-      await expect(cambiar(antes.id)).rejects.toMatchObject({
-        statusCode: 409,
-        code: 'DEPOSIT_NOT_SETTLED',
-        message: 'Esta reserva ya tiene una devolución. Cancélala y reserva la otra clase.',
+        await expect(cambiar(antes.id, quien)).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'DEPOSIT_NOT_SETTLED',
+          message: 'Esta reserva ya tiene una devolución. Cancélala y reserva la otra clase.',
+        })
+
+        expect(await leer(antes.id)).toEqual(antes)
+        expect(await prisma.reservation.count({ where: { venueId, classSessionId: otraId } })).toBe(0)
       })
-
-      expect(await leer(antes.id)).toEqual(antes)
-      expect(await prisma.reservation.count({ where: { venueId, classSessionId: otraId } })).toBe(0)
     })
 
     const ESPERA = 'Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada'

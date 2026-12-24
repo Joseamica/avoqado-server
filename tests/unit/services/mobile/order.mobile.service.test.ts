@@ -268,6 +268,7 @@ describe('order.mobile.service', () => {
   it('🔴 un anticipo que se paga entre la lectura y la escritura se vuelve a leer bajo el candado de la reserva: no nace la cuenta', async () => {
     mockBaseOrderCreate()
     prismaMock.reservation.findFirst
+      .mockResolvedValueOnce({ changedToReservationId: null }) // ¿es la de hoy?
       .mockResolvedValueOnce({ id: 'res-1', depositStatus: 'PENDING', depositAmount: new Decimal(80), refundStatus: null })
       .mockResolvedValueOnce({ id: 'res-1', depositStatus: 'PAID', depositAmount: new Decimal(80), refundStatus: null })
     const original = prismaMock.$queryRaw.getMockImplementation()

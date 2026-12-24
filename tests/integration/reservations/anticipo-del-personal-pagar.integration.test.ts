@@ -282,7 +282,7 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
 
   afterAll(async () => {
     if (server) await new Promise<void>(listo => server.close(() => listo()))
-    const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    const step = (fn: () => Promise<unknown>) => fn().catch(e => console.warn('no se pudo limpiar', e))
     if (orgId) await step(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } }))
     if (venueId) {
       await step(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))

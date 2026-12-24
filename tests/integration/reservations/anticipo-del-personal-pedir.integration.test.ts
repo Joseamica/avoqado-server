@@ -281,7 +281,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
   afterAll(async () => {
     await mcp?.close()
     if (server) await new Promise<void>(listo => server.close(() => listo()))
-    const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
+    const step = (fn: () => Promise<unknown>) => fn().catch(e => console.warn('no se pudo limpiar', e))
     if (orgId) await step(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } }))
     if (venueId) {
       await step(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
