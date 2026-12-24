@@ -12,6 +12,12 @@ Fechas de actualización de las páginas (frontmatter `updatedAt`): la mayoría 
 `update-configs` 2026-05-27; la Overview legacy 2026-08-03. Los ejemplos internos datan de 2023-2024 (hay
 inconsistencias, señaladas abajo).
 
+🔴 **24-dic-2026: la referencia cambió de direcciones.** Las ligas `…/reference/<verbo>_partner-…` de este documento ya dan 404. Las
+vigentes salen de `https://dev.totalpass.com/llms.txt` y llevan otro nombre (`https://dev.totalpass.com/reference/<slug>.md`):
+`bookinglistevents`, `bookinggeteventoccurrence`, `bookingcreateeventoccurrence`, `bookingupdateeventoccurrence`,
+`bookingupdateeventoccurrenceslot`, `bookingdeleteeventoccurrence`, `bookinglistslots`, `bookingconfirmslot`, `bookingcancelslot`,
+`bookingsubscribewebhook`, `bookinggetwebhook`, `bookingdeletewebhook`, `bookingupdateplaceconfigs`, `checkinvalidatecheckin`.
+
 ---
 
 ## 0. Las dos APIs que nos tocan (y las que NO)
@@ -270,7 +276,16 @@ Errores 400 extra: `"bookingWindow.minTimeToBook is required when bookingWindow 
 ### 3.3 Listar — `GET /partner/events`
 Sin parámetros (sólo `Authorization`). Devuelve un **arreglo de eventos**, cada uno con `Places` y
 `EventOccurrences[]` (`id, eventId, startTime, occurrenceUuid, endTime, eventDate, responsible, duration, status,
-slots, createdAt, updatedAt, deletedAt`). Paginación/filtros por fecha: **NO DOCUMENTADO**.
+slots, createdAt, updatedAt, deletedAt`). Paginación: **NO DOCUMENTADO**.
+
+**Filtros nuevos (leídos el 24-dic-2026 en `bookinglistevents`; SIN PROBAR contra su API):**
+- `eventDate=YYYY-MM-DD`: sólo las ocurrencias de ese día. Sin filtros: las de los últimos 60 días en adelante.
+- `plancode`: sólo los eventos de ese plan. Un código que no es de la sucursal **se ignora** (devuelve todo).
+- `externalReferenceNull`: sólo junto con `plancode`; con cualquier valor (también `false`) devuelve sólo las ocurrencias **sin**
+  `externalReference`. Nosotros siempre la mandamos: serviría para listar las clases que Avoqado NO publicó.
+- Con un filtro que no encuentra nada contesta 404 «Occurrences not found».
+
+Ningún GET documentado devuelve la `externalReference` de la clase ni quién la creó (tampoco el de una ocurrencia, §3.4).
 
 ### 3.4 Ver una ocurrencia — `GET /partner/events/{occurrenceUuid}`
 Respuesta 200 con la ocurrencia + `Event`; si hay mapa: `availableSeats` (identifiers), `Event.SeatMaps`,
@@ -386,7 +401,9 @@ Notas:
   fuerte: sí). 🔴 `place.place` = la **`place_api_key`** de la sucursal, no su `identifier`
   (medido en producción el 24-dic-2026, en reservas y check-ins; antes aquí decía `identifier`). Es un secreto: no se copia a errores ni a logs.
   Avoqado no la compara: el estudio la cambia cuando quiere. Quién manda lo dice la URL con secreto, que se estrena al desconectar.
-- `slot.date` en UTC ISO-8601. `user.document_type` en MX: valores posibles **NO DOCUMENTADOS** (ejemplos sólo `cpf`;
+- 🔴 `slot.date` trae la **hora LOCAL del estudio con una «Z» falsa**, no UTC: `2026-12-24T10:00:00.000Z` es la clase de las 10:00 en
+  México (medido en producción el 24-dic-2026 con 4 avisos reales; antes aquí decía UTC). Se lee como hora de pared en la zona del
+  venue; nunca con `new Date` a secas. `user.document_type` en MX: valores posibles **NO DOCUMENTADOS** (ejemplos sólo `cpf`;
   la API legacy acepta `curp`, `rfc`, `email`).
 - `confirmation_url` sólo es útil si la sucursal tiene `hasSlotConfirmation = true`.
 
@@ -412,7 +429,8 @@ Authorization: Bearer <token de la sucursal>
 ```
 - 400: `"state must be one of the following values: confirmed, denied"`, `"state should not be empty"`, enum de `reason`.
   404: `"Original slot not found with ID: …"`.
-- **Qué pasa si no respondemos en 5 min: NO DOCUMENTADO** (¿se confirma sola, se cae, se queda pendiente?). Preguntar.
+- **Qué pasa si no respondemos en 5 min: NO DOCUMENTADO.** Medido en producción el 24-dic-2026: TotalPass la niega sola a los **15 min**.
+- La bandera vale para TODA la sucursal: también llegan y esperan respuesta las reservas de clases que Avoqado no publicó.
 - Sin confirmación activada (default `false`), la reserva queda firme al crearse (inferencia).
 
 ### 4.3 Cancelación, listado y no-show
@@ -673,7 +691,7 @@ Fuentes: https://dev.totalpass.com/reference/post_partner-seat-maps-1 · …/get
 | Fechas (entrada) | `startDate`/`endDate`/`eventDate`: `YYYY-MM-DD`. Horas: `"hh:mm AM/PM"`. Ventanas: `'YYYY-MM-DD hh:mm AM/PM'`. |
 | Fechas (salida) | ISO-8601 UTC (`2023-09-06T03:00:00.000Z` = medianoche local de São Paulo). Horas como `"03:00 PM"`; en slots `"18:00"` (24 h). |
 | Webhook check-in | ISO-8601 **con offset local** (`2024-08-07T17:54:16.271-03:00`). |
-| Webhook booking | `slot.date` ISO-8601 UTC. |
+| Webhook booking | `slot.date`: hora local del estudio con una «Z» falsa (§4.1). |
 | Errores | Formato NestJS: `{"statusCode":400,"message":[…],"error":"Bad Request"}`; algunos `{"message":"…"}` o `{"title":"…","message":"…"}`; check-in `{"errors":[{status,title,detail,source{message,label}}]}`. |
 | Idioma de mensajes | Mezcla inglés / portugués (labels estables en `source.label` y `title` — usar ésos, no el texto). |
 

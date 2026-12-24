@@ -219,6 +219,21 @@ describe('pedido de terminal: preparada no es enviada', () => {
     }
   })
 
+  it('al corregir la guía dice que ésta es la correcta, no «va en camino» otra vez (hz:7ec64f51:D15)', async () => {
+    await emailService.sendTerminalOrderOnItsWay({
+      order: { ...pedido, carrier: 'DHL', trackingNumber: 'BUENA' },
+      orderDetailUrl: 'https://app.avoqado.io/pedido',
+      corrige: true,
+    } as any)
+    const { subject, html, text } = envio.mock.calls[0][0]
+    expect(subject).toContain('Corregimos el número de guía de tu pedido')
+    for (const parte of [html, text]) {
+      expect(parte).toContain('BUENA')
+      expect(parte).toMatch(/La que te mandamos antes estaba mal/)
+      expect(parte).not.toContain('va en camino')
+    }
+  })
+
   it('si Resend no lo aceptó, devuelve `false`', async () => {
     envio.mockResolvedValue(false)
     await expect(emailService.sendTerminalOrderOnItsWay({ order: pedido, orderDetailUrl: 'x' } as any)).resolves.toBe(false)

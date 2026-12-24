@@ -18,6 +18,7 @@ import { salesSummaryReport, salesSummaryExport } from '@/controllers/dashboard/
 import { salesByItemReport } from '@/controllers/dashboard/sales-by-item.dashboard.controller'
 import { promotionSalesReport } from '@/controllers/dashboard/promotion-sales.dashboard.controller'
 import { refundsReport } from '@/controllers/dashboard/refunds.dashboard.controller'
+import { classAttendanceReport } from '@/controllers/dashboard/class-attendance.dashboard.controller'
 import { kitchenHistoryReport } from '@/controllers/dashboard/kitchen-history.dashboard.controller'
 import { checkPermission, resolveRequestVenueId } from '@/middlewares/checkPermission.middleware'
 import { checkFeatureAccess } from '@/middlewares/checkFeatureAccess.middleware'
@@ -187,5 +188,22 @@ router.get('/refunds', checkFeatureAccess('ADVANCED_REPORTS'), checkPermission('
  * @feature KITCHEN_DISPLAY (Pro)
  */
 router.get('/venues/:venueId/kitchen-history', checkFeatureAccess('KITCHEN_DISPLAY'), checkPermission('reports:read'), kitchenHistoryReport)
+
+/**
+ * GET /api/v1/dashboard/reports/venues/:venueId/class-attendance
+ *
+ * Asistencia a clases (hz:99e19f75:D4): por cada clase que ya empezó, cuántas personas estaban inscritas, llegaron, no se presentaron o se
+ * quedaron sin marcar, con los totales del periodo (`conClases: false` = nunca ha tenido una clase).
+ *
+ * Query params:
+ * - from, to: YYYY-MM-DD (opcionales; por omisión los últimos 7 días; máximo 366 días)
+ * - diaDeNegocio: '1' = cada día va de 4:00 a 4:00 (opcional)
+ * - page, pageSize: por omisión 1 y 50; máximo 100 por página (opcionales)
+ * - productId, staffId: sólo esa clase, sólo quien la da (opcionales)
+ *
+ * @permission reports:read
+ * @feature RESERVATIONS (Pro), el plan que ya trae las clases
+ */
+router.get('/venues/:venueId/class-attendance', checkFeatureAccess('RESERVATIONS'), checkPermission('reports:read'), classAttendanceReport)
 
 export default router

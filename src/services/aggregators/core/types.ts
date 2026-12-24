@@ -25,6 +25,10 @@ export type CanonicalEvent =
       placeId: string | null
       user: PassUser
       seatRef: string | null
+      /** Título y hora de la clase como los dice el aviso: con ellos se decide una ocurrencia que no tenemos ligada. */
+      classTitle?: string | null
+      /** Hora de PARED del estudio, sin zona (`2026-12-24T10:00:00`): se lee en la zona del venue. */
+      classLocalStart?: string | null
     }
   | { kind: 'BOOKING_CANCELLED'; externalBookingId: string; late: boolean; placeId: string | null }
   | {

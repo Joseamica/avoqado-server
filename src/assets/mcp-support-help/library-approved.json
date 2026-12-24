@@ -504,7 +504,7 @@
       ]
     },
     "android/reservas/atender-una-cita": {
-      "sha256": "d1ef78a790ef211021d088c90128e07e923dc47d16de0184a008efbb6382b7ba",
+      "sha256": "1b78d3dae3e17add4c7e0f054563d06810a634fdde2455d36cc3007ad344a5bb",
       "requiredPermissions": [
         "reservations:read",
         "reservations:update"
@@ -593,7 +593,7 @@
       ]
     },
     "dashboard/aparatos/comprar-una-terminal": {
-      "sha256": "013108e233bf998af79e8d6fe877f127f88837229ee045c191b2429fc7d3bcaa",
+      "sha256": "d8839c30336e887ef175a99e88f7b4f5fbb158672abc996d7207ad0400cfbe2e",
       "requiredPermissions": [
         "tpv:create"
       ]
@@ -1146,7 +1146,7 @@
       ]
     },
     "dashboard/menu/crear-o-editar-servicio": {
-      "sha256": "d9032bd151c4f9cc94470c942e746f094d3dd09c4d106fa9233cd78038a0dcd6",
+      "sha256": "cc985533cc26eec48ac505184cebb1fe7f358dd37454c513a23647ef2390d9e4",
       "requiredPermissions": [
         "menu:read"
       ]
@@ -1268,6 +1268,14 @@
         "creditPacks:delete",
         "orders:read"
       ]
+    },
+    "dashboard/reportes/asistencia-a-clases": {
+      "sha256": "cd402e3936d5cd7dcf3a9ce6780ec790b40ffc64b4a853df0c2ad66b66d2165f",
+      "requiredPermissions": [
+        "reports:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
     },
     "dashboard/reportes/comparar-con-otro-periodo": {
       "sha256": "e8069922f7266c911779e25e320895422029a9d856c0c752a6a22524ca1eff2f",
@@ -1427,6 +1435,10 @@
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
+    },
+    "dashboard/sucursal/subir-tus-documentos": {
+      "sha256": "73507d74441b49e645a24b5e56448db9b9e28ebbed0c4fcff5f9f0e70c86a7a4",
+      "requiredPermissions": []
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
       "sha256": "b0e496eee3654b3dae44fcb6eef78ee8e351966a6bb7813375b97d496f0f703f",
@@ -2319,7 +2331,7 @@
       ]
     },
     "windows/reservas/atender-una-cita": {
-      "sha256": "a0460ccef9db03b16108c5a8360f1dfcd67b25ca154ae7bc54e0a8b3c389eb6c",
+      "sha256": "c8bc5ca4e1687d62bac9c3b7566f09b5de5b0951821e8c5e65c83e7a3757ce48",
       "requiredPermissions": [
         "reservations:update"
       ],
