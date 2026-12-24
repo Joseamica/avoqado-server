@@ -72,6 +72,7 @@ import {
 import { autorizarObligacionNueva } from '../access/autorizarObligacionNueva'
 import { exigirPrecioDeStripe, resolverPrecioDelPlan } from '../billing/precioDelPlan'
 import { tarjetasDelPlan } from '../billing/tarjetaDelPlan'
+import { quitarSiYaNoHayConQueCobrar } from '../planesLibres/cobroAlVencer/tarjeta.service'
 import { exigirNombreDelPlanAlDia } from '../billing/nombreDelPlanEnStripe'
 import {
   MENSAJE_PLAN_NO_CONFIGURADO,
@@ -2862,7 +2863,7 @@ export async function detachVenuePaymentMethod(
   orgId: string,
   venueId: string,
   paymentMethodId: string,
-  options: { skipOrgCheck?: boolean } = {},
+  options: { skipOrgCheck?: boolean; staffId?: string } = {},
 ) {
   const venue = await prisma.venue.findFirst({
     where: {
@@ -2872,6 +2873,7 @@ export async function detachVenuePaymentMethod(
     select: {
       id: true,
       stripeCustomerId: true,
+      conContratosNuevos: true,
     },
   })
 
@@ -2885,6 +2887,18 @@ export async function detachVenuePaymentMethod(
 
   await detachPaymentMethod(venue.stripeCustomerId, paymentMethodId)
   logger.info('✅ Payment method detached from venue', { venueId, paymentMethodId })
+
+  // `Venue.stripePaymentMethodId` se queda a propósito: vacío, la lista pondría sola otra como predeterminada y el plan se cobraría a una
+  // tarjeta que nadie eligió (hz:126035cb:D16; workspace, docs/audit/2026-12-23-tarjeta-borrada-plan/promesa.md).
+  if (!venue.conContratosNuevos || !options.staffId) return
+  // Ya está borrada: si esto falla, el día del cobro lo descubre y le avisa a la dueña, como antes.
+  await quitarSiYaNoHayConQueCobrar(venueId, options.staffId, venue.stripeCustomerId).catch(error =>
+    logger.warn('Métodos de pago: la tarjeta se borró, pero no se pudo quitar el cobro que la esperaba', {
+      venueId,
+      paymentMethodId,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  )
 }
 
 /**
