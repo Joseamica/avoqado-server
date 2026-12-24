@@ -369,8 +369,13 @@ export async function getSummaryById(summaryId: string, venueId: string): Promis
  * el `increment` del agregador y su COMMIT no ve las filas que éste acaba de marcar y las borra del resumen al escribir.
  * El orden de candados no cambia: quien llama ya tiene las filas; el resumen va después.
  */
-export async function recalculateSummary(summaryId: string, venueId: string, db?: Prisma.TransactionClient): Promise<any> {
-  if (!db) return prisma.$transaction(tx => recalculateSummary(summaryId, venueId, tx))
+export async function recalculateSummary(
+  summaryId: string,
+  venueId: string,
+  staffId: string | null,
+  db?: Prisma.TransactionClient,
+): Promise<any> {
+  if (!db) return prisma.$transaction(tx => recalculateSummary(summaryId, venueId, staffId, tx))
   await db.$queryRaw(Prisma.sql`SELECT id FROM "CommissionSummary" WHERE id = ${summaryId} AND "venueId" = ${venueId} FOR UPDATE`)
   const summary = await db.commissionSummary.findFirst({
     where: { id: summaryId, venueId },
@@ -432,6 +437,7 @@ export async function recalculateSummary(summaryId: string, venueId: string, db?
   })
 
   await writeLegacyActivityAuditTx(db, {
+    staffId,
     venueId,
     action: 'COMMISSION_SUMMARY_RECALCULATED',
     entity: 'CommissionSummary',

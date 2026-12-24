@@ -1417,7 +1417,7 @@ export async function settleOrder(
   // sweeper lo reintente — visible, no perdido.
   if (postingId) {
     try {
-      await applySalePosting(postingId, null)
+      await applySalePosting(postingId, actorStaffId)
     } catch (err) {
       logger.error('[InventoryPosting] Falló la deducción al liquidar (la liquidación NO se afecta)', {
         orderId,

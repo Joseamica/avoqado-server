@@ -331,6 +331,16 @@ describe('rejectOnlineOrder', () => {
     expect(logAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'ONLINE_ORDER_REJECTED' }))
   })
 
+  // hz:00e03653:D9: lo que regresa el rechazo (puntos, premio) se firma con quien rechazó; si falló la tarjeta, no fue nadie.
+  it.each([
+    ['OUT_OF_ITEMS', base.staffId],
+    ['PAYMENT_FAILED', null],
+  ])('rechazo por %s: sus canjes regresados y su renglón van a nombre de %s', async (reason, quien) => {
+    await rejectOnlineOrder({ ...base, reason: reason as any })
+    expect((devolverCanjesDeVentaAnuladaEnTx as jest.Mock).mock.calls[0][1].staffId ?? null).toBe(quien)
+    expect((logAction as jest.Mock).mock.calls.map(([a]) => [a.action, a.staffId ?? null])).toEqual([['ONLINE_ORDER_REJECTED', quien]])
+  })
+
   it('M-7: el socket del rechazo dice que la cuenta quedó cancelada', async () => {
     await rejectOnlineOrder({ ...base, reason: 'OUT_OF_ITEMS' })
     expect(socketManager.broadcastToVenue).toHaveBeenCalledWith(

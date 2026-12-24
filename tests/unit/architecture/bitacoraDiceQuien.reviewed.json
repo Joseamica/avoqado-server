@@ -35,6 +35,8 @@
       "src/services/dashboard/fifoBatch.service.ts#'STOCK_BATCH_EXPIRED'",
       "src/services/dashboard/paymentLink.service.ts#'INVENTORY_DEDUCTION_FAILED'",
       "src/services/dashboard/paymentLink.service.ts#'MERCADOPAGO_CHARGE_RECOVERED'",
+      "src/services/dashboard/seatReconciliation.service.ts#'SEAT_CAP_ENFORCED'",
+      "src/services/launchCampaigns/hybridPlanCatchUp.ts#'HYBRID_PLAN_FEATURE_ADDED'",
       "src/services/loyalty/vencimientoDePuntos.ts#'LOYALTY_EXPIRATION_CLOCK_STARTED'",
       "src/services/mobile/areaTicketV7.mobile.service.ts#'AREA_TICKET_CHECKOUT_CANCELLED'",
       "src/services/pos-sync/exclusionIva.ts#'POS_EXTERNO_RECHAZADO_POR_IVA'",
@@ -130,7 +132,6 @@
       "src/services/document-requests/documentRequests.service.ts#audit",
       "src/services/document-requests/documentRequests.service.ts#audit",
       "src/services/document-requests/documentRequests.service.ts#audit",
-      "src/services/online-ordering/transitions.service.ts#devolverCanjesDeVentaAnuladaEnTx",
       "src/services/reservation/citaPagada.service.ts#createReservation",
       "src/services/reservation/citaPorPagar.service.ts#createReservation"
     ],
@@ -140,12 +141,18 @@
       "src/jobs/abandoned-orders-cleanup.job.ts#publishCancelledOrder",
       "src/jobs/altas-a-medio-pago.job.ts#terminarAltaCobrada",
       "src/jobs/altas-a-medio-pago.job.ts#terminarAltaCobrada",
+      "src/jobs/exchange-card-settlement.job.ts#cancelExchange",
       "src/jobs/publishScheduledAnnouncements.job.ts#publishAnnouncement",
+      "src/jobs/reservation-auto-no-show.job.ts#markNoShow",
       "src/jobs/ventas-cobrar-abandonadas.job.ts#cancelOrderInTransaction",
       "src/jobs/ventas-cobrar-abandonadas.job.ts#publishCancelledOrder",
       "src/services/liveDemo.service.ts#createDashboardReservation",
+      "src/services/online-ordering/card/reconcile.service.ts#failCapture",
+      "src/services/online-ordering/card/reconcile.service.ts#failCapture",
       "src/services/planesLibres/barrido.service.ts#crearContratoLocal",
       "src/services/planesLibres/barrido.service.ts#moverFinDelContratoLocal",
+      "src/services/planesLibres/barrido.service.ts#terminarContratoLocal",
+      "src/services/planesLibres/barrido.service.ts#terminarContratoLocal",
       "src/services/planesLibres/barrido.service.ts#vencerSuApunte",
       "src/services/tpv/payment.tpv.service.ts#updateOrderTotalsForStandalonePayment",
       "src/services/tpv/paymentEffects.service.ts#enviarAvisoDeVentaSinRed"
@@ -171,6 +178,24 @@
       "src/services/mobile/order.mobile.service.ts#runAutoReorderForVenue",
       "src/services/tpv/payment.tpv.service.ts#runAutoReorderForVenue",
       "src/services/tpv/payment.tpv.service.ts#runAutoReorderForVenue"
+    ],
+    "Pedido en línea: aceptar, preparar y entregar no regresan canjes; si vence o cancela la clienta, no es del negocio": [
+      "src/services/online-ordering/card/capture.service.ts#casTransitionInTx",
+      "src/services/online-ordering/folios.service.ts#casTransitionInTx",
+      "src/services/online-ordering/folios.service.ts#prepararFolioPagado",
+      "src/services/online-ordering/order.service.ts#trasCerrarFolioEnCero",
+      "src/services/online-ordering/transitions.service.ts#casTransition",
+      "src/services/online-ordering/transitions.service.ts#casTransition",
+      "src/services/online-ordering/transitions.service.ts#casTransition",
+      "src/services/online-ordering/transitions.service.ts#casTransition",
+      "src/services/online-ordering/transitions.service.ts#casTransition"
+    ],
+    "Aplicaciones que dispara el propio sistema: pedido de reparto, demo, factura recién timbrada, tarjeta que no se cobró": [
+      "src/services/delivery-channels/core/deliveryOrderIngestion.service.ts#applySalePosting",
+      "src/services/demo/negociosDemo.service.ts#createProduct",
+      "src/services/demo/negociosDemo.service.ts#createProduct",
+      "src/services/fiscal/cfdiEmail.service.ts#enviar",
+      "src/services/payments/reservation-deposit-webhook.service.ts#rejectOnlineOrder"
     ]
   }
 }

@@ -1230,7 +1230,7 @@ export async function settleCustomerBalance(
   // el posting queda pendiente y el sweeper lo reintenta.
   for (const postingId of postingIds) {
     try {
-      await applySalePosting(postingId, null)
+      await applySalePosting(postingId, actorStaffId)
     } catch (err) {
       logger.error('[InventoryPosting] Falló la deducción al liquidar el saldo del cliente', {
         customerId,

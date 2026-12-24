@@ -35,7 +35,7 @@ function asientoDe(e: ts.Expression): ts.Expression | undefined {
 
 /** Los asientos escritos con un objeto literal. `quien` es el texto de `staffId`, o `null` si no lo trae (ni un `...spread` que pudiera). */
 export function escriturasDeBitacora(archivo: string, codigo: string): Escritura[] {
-  if (!/logAction|activityLog/.test(codigo)) return []
+  if (!/logAction|activityLog|writeLegacyActivityAuditTx/.test(codigo)) return []
   const sf = ts.createSourceFile(archivo, codigo, ts.ScriptTarget.Latest, true)
   const salida: Escritura[] = []
   const visita = (n: ts.Node) => {
@@ -43,6 +43,7 @@ export function escriturasDeBitacora(archivo: string, codigo: string): Escritura
       const funcion = n.expression.getText(sf)
       let asiento: ts.Expression | undefined
       if (/(^|\.)logAction$/.test(funcion)) asiento = n.arguments[0]
+      else if (funcion === 'writeLegacyActivityAuditTx') asiento = n.arguments[1]
       else if (/activityLog\.create(Many)?$/.test(funcion) && n.arguments[0] && ts.isObjectLiteralExpression(n.arguments[0])) {
         const data = n.arguments[0].properties.find(p => llave(p, sf) === 'data')
         asiento = data && ts.isPropertyAssignment(data) ? asientoDe(data.initializer) : undefined
@@ -159,7 +160,10 @@ export function llamadasSinPersona(fuentes: { archivo: string; codigo: string }[
   }
   /** De qué parámetro de `fn` sale `texto`: `staffId`, `actor?.staffId` o un `const { staffId } = params`. */
   const origen = (fn: Funcion, texto: string): [number, string | null] | undefined => {
-    const limpio = texto.replace(/\s*(\?\?|\|\|)\s*(null|undefined)$/, '').trim()
+    const limpio = texto
+      .replace(/\s*(\?\?|\|\|)\s*(null|undefined)$/, '')
+      .replace(/^[^?]*\?\s*([\w.?]+)\s*:\s*(null|undefined)$/, '$1') // `esPersona ? by : undefined`
+      .trim()
     if (!/^\w+(\??\.\w+)?$/.test(limpio)) return undefined
     const [raiz, campo] = limpio.split(/\??\./)
     for (const [i, p] of fn.params.entries()) {
@@ -176,10 +180,13 @@ export function llamadasSinPersona(fuentes: { archivo: string; codigo: string }[
   const loQueManda = (x: Leido, n: ts.CallExpression, [i, campo]: [number, string | null]) => {
     const a = n.arguments[i]
     if (n.arguments.slice(0, i + 1).some(ts.isSpreadElement)) return '...'
-    if (!a || a.getText(x.sf) === 'undefined') return null
-    if (!campo) return a.getText(x.sf)
-    if (!ts.isObjectLiteralExpression(a)) return `${a.getText(x.sf)}.${campo}`
-    return valor(a, x.sf, campo) ?? (a.properties.some(ts.isSpreadAssignment) ? '...' : null)
+    if (!a) return null
+    const dice = !campo
+      ? a.getText(x.sf)
+      : ts.isObjectLiteralExpression(a)
+        ? (valor(a, x.sf, campo) ?? (a.properties.some(ts.isSpreadAssignment) ? '...' : null))
+        : `${a.getText(x.sf)}.${campo}`
+    return dice && /^(undefined|null|'SYSTEM')$/.test(dice) ? null : dice
   }
   const llamadas: { x: Leido; n: ts.CallExpression; en?: Funcion; a: Funcion }[] = []
   for (const x of archivosLeidos) {
@@ -221,7 +228,8 @@ describe('la Bitácora dice quién (hz:00e03653:D9)', () => {
       'x.ts',
       `logAction({ action: 'A' }); void logAction({ staffId, action: 'B' }); logAction({ ...quien, action: 'C' })
        tx.activityLog.create({ data: { action: 'D' } }); prisma.activityLog.create({ data: { staffId: null, action: 'E' } })
-       tx.activityLog.createMany({ data: filas.map(f => ({ action: 'F' })) })`,
+       tx.activityLog.createMany({ data: filas.map(f => ({ action: 'F' })) })
+       writeLegacyActivityAuditTx(tx, { venueId, action: 'G' }); writeLegacyActivityAuditTx(tx, { staffId: i.actorId, action: 'H' })`,
     )
     expect(leidas.map(e => [e.clave, e.quien])).toEqual([
       [`x.ts#'A'`, null],
@@ -230,6 +238,8 @@ describe('la Bitácora dice quién (hz:00e03653:D9)', () => {
       [`x.ts#'D'`, null],
       [`x.ts#'E'`, 'null'],
       [`x.ts#'F'`, null],
+      [`x.ts#'G'`, null],
+      [`x.ts#'H'`, 'i.actorId'],
     ])
     expect(escrituras.length).toBeGreaterThan(900)
   })
@@ -258,16 +268,21 @@ describe('la Bitácora dice quién (hz:00e03653:D9)', () => {
               const { id, staffId } = params
               logAction({ action: 'B', entity: 'X', staffId: staffId ?? null })
             }
-            export async function envuelve(id: string, actor?: { staffId?: string }) { await borrar(id, actor?.staffId) }`,
+            export async function envuelve(id: string, actor?: { staffId?: string }) { await borrar(id, actor?.staffId) }
+            export async function completar(id: string, by: string | null) {
+              const esPersona = !!by && by !== 'SYSTEM'
+              logAction({ staffId: esPersona ? by : undefined, action: 'C', entity: 'X' })
+            }`,
         },
         {
           archivo: 'src/c.ts',
           codigo: `import * as s from './s'
             export const bien = () => { s.borrar('1', yo); s.cambiar({ id: '1', staffId: yo }); s.envuelve('1', { staffId: yo }); s.envuelve('1', yo) }
-            export const mal = () => { s.borrar('1'); s.cambiar({ id: '1' }); s.envuelve('1', {}); s.borrar('1', undefined) }`,
+            export const mal = () => { s.borrar('1'); s.cambiar({ id: '1' }); s.envuelve('1', {}); s.borrar('1', undefined) }
+            export const niNadieNiSistema = () => { s.completar('1', yo); s.completar('1', null); s.completar('1', 'SYSTEM') }`,
         },
       ]),
-    ).toEqual(['src/c.ts#borrar', 'src/c.ts#borrar', 'src/c.ts#cambiar', 'src/c.ts#envuelve'])
+    ).toEqual(['borrar', 'borrar', 'cambiar', 'completar', 'completar', 'envuelve'].map(f => `src/c.ts#${f}`))
   })
 
   it('ninguna llamada deja vacío el lugar de la persona, salvo las del sistema', () => {
