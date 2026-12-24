@@ -1884,7 +1884,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
   } catch (error) {
     // D7: el mismo envío iba al mismo tiempo y ganó el otro (chocó con el horario, el apartado o la llave): los dos reciben esa cita.
     const yaQuedo = res.headersSent ? null : await laQueYaQuedo?.().catch(() => null)
-    if (yaQuedo) return res.status(201).json(yaQuedo)
+    if (yaQuedo) {
+      logger.warn(`⚠️ [BOOKING] La cita ${yaQuedo.confirmationCode} ya había quedado; se contesta esa y no el error`, { error })
+      return res.status(201).json(yaQuedo)
+    }
     next(error)
   }
 }

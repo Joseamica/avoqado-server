@@ -256,6 +256,15 @@ describe('la respuesta de la reserva también se pierde', () => {
     expect(await citas()).toBe(1)
   })
 
+  it('una mesa (sin servicio, no se aparta): vuelve a tocar y recibe la misma reserva', async () => {
+    const pedido = { ...hora(20), productId: undefined, partySize: 4, holdIdSinConfirmar: miId() }
+    const primera = await reservar(pedido)
+    expect(primera.status).toBe(201)
+    const segunda = await reservar(pedido)
+    expect([segunda.status, segunda.body]).toEqual([201, primera.body])
+    expect(await citas()).toBe(1)
+  })
+
   it('sin número (página o integración de antes), dos envíos siguen siendo dos citas', async () => {
     await conLugares(2)
     expect((await reservar(hora(15))).status).toBe(201)
