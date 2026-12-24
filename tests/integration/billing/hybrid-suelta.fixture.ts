@@ -16,6 +16,10 @@ beforeAll(async () => {
   organizationId = (await prisma.organization.create({ data: { name: sello, email: `${sello}@example.test`, phone: '5550000000' } })).id
   staffId = (await prisma.staff.create({ data: { email: `${sello}@example.test`, firstName: 'Dueña', lastName: 'Prueba' } })).id
 })
+// Fuera de la cola: en el CI otra suite sigue con esta misma base, y su conciliador visitaría estas compras.
+afterAll(() =>
+  prisma.hybridPurchase.updateMany({ where: { venue: { organizationId } }, data: { nextAttemptAt: new Date('2100-01-01T00:00:00Z') } }),
+)
 beforeEach(() => {
   pedido.falla = null
   pedido.alTerminar = {}
