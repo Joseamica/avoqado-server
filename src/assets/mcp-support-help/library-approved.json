@@ -532,7 +532,7 @@
       "gateKind": "FEATURE"
     },
     "android/reservas/inscribir-a-una-clase": {
-      "sha256": "f1854c4830bdbe1fc051356cc58cdd7c230272b39db6176c8cdeaa6a93d19abd",
+      "sha256": "90352e3de134afee3d2c911fd395dd8d7cce8f858a0e3e6a6d076a51777f8a6f",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",
@@ -2367,7 +2367,7 @@
       "gateKind": "FEATURE"
     },
     "windows/reservas/inscribir-a-una-clase": {
-      "sha256": "0b47e34790fd8d49c5df5d719dd416753830701fa1300418db9070a013bf4636",
+      "sha256": "e09ed04534391e726230ef2f8e64f465a5299aef479fcd5e2698e3f018b3b183",
       "requiredPermissions": [
         "reservations:read",
         "reservations:create",

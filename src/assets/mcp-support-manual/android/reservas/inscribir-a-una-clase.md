@@ -64,5 +64,5 @@ keywords:
 
 ## Sin internet
 
-- Inscribir necesita internet. Si sale «Sin conexión, intenta de nuevo», no se inscribió a nadie ni se descontó nada.
+- Inscribir necesita internet. Si sale «Sin conexión, intenta de nuevo», no se inscribió a nadie ni se descontó nada, salvo que antes haya salido «No se pudo confirmar»: en ese caso, revisa la lista de asistentes cuando vuelva el internet.
 - Si sale «No se pudo confirmar», no llegó la respuesta. Toca *Intentar otra vez*: si la primera sí quedó, no se inscribe ni se descuenta dos veces.
