@@ -15,7 +15,10 @@ jest.mock('@/services/access/autorizarObligacionNueva', () => ({ autorizarObliga
 const keepCheck = jest.fn()
 jest.mock('@/services/dashboard/seatReconciliation.service', () => ({ assertKeepSelection: (...args: unknown[]) => keepCheck(...args) }))
 const creditSource = jest.fn()
-jest.mock('@/services/launchCampaigns/hybridSources', () => ({ readHybridCreditSource: (...args: unknown[]) => creditSource(...args) }))
+jest.mock('@/services/launchCampaigns/hybridSources', () => ({
+  readHybridCreditSource: (...args: unknown[]) => creditSource(...args),
+  tarjetaQueHereda: async () => null,
+}))
 // Planes editables F2, Task 12a: la cotización lee la vigente estricta y sin caché (por default, la v1).
 const mockRepartos = jest.fn()
 jest.mock('@/services/access/repartosDeLaOferta', () => ({

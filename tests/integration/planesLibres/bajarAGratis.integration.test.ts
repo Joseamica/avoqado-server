@@ -169,6 +169,16 @@ describe('mientras su plan vive: la compra lo reemplaza', () => {
     expect(await enLaCuadricula(quien.venueId)).toMatchObject({ source: 'CONTRACT' })
   })
 
+  it('cuando hoy no paga nada le dice a qué tarjeta van sus siguientes cobros; cuando paga, no', async () => {
+    const { quien, sub } = await conPlanPagado(10)
+    const sinPagar = await cambiar(quien, sub)
+    expect(sinPagar).toMatchObject({ quote: { dueNow: '0.00' }, paymentCard: { last4: expect.any(String), brand: 'visa' } })
+    // No es la tarjeta de hoy: ésa viaja dentro de la cotización.
+    expect(sinPagar.quote).not.toHaveProperty('paymentMethodId')
+    const otro = await conPlanPagado(20)
+    expect((await cambiar(otro.quien, otro.sub)).paymentCard).toBeNull()
+  })
+
   it('en sus últimas 24 horas con la baja puesta también; sin la baja, le dice la hora', async () => {
     const { quien, sub } = await conPlanPagado(29.5)
     await expect(cambiar(quien, sub)).rejects.toMatchObject({

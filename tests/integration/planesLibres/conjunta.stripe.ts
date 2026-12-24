@@ -37,10 +37,10 @@ const lista = (data: any[]) =>
       for (const x of copia(data)) if ((await cada(x)) === false) return
     },
   })
-const tarjetaDe = (id: string) => ({
+const tarjetaDe = (id: string, duena?: string) => ({
   id,
   type: 'card',
-  customer: [...intentos.values()].find(si => si.payment_method === id)?.customer ?? null,
+  customer: [...intentos.values()].find(si => si.payment_method === id)?.customer ?? duena ?? null,
   card: { brand: 'visa', last4: id.slice(-4) },
 })
 /** Sin `expand`, Stripe contesta sólo el id de la última factura y el de la tarjeta. */
@@ -50,7 +50,7 @@ const verSuscripcion = (id: string, expand: string[] = []) => {
   return copia({
     ...sub,
     latest_invoice: pide('latest_invoice') ? leer(facturas, latest_invoice) : latest_invoice,
-    default_payment_method: pm && pide('default_payment_method') ? tarjetaDe(pm) : pm,
+    default_payment_method: pm && pide('default_payment_method') ? tarjetaDe(pm, sub.customer) : pm,
   })
 }
 

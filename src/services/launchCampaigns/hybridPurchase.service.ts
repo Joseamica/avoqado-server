@@ -39,6 +39,8 @@ import {
   apunteCambio,
   derechoALaPublicacion,
   exigirQueSeCobreHoy,
+  sinRevisar,
+  tarjetaDeLosSiguientesCobros,
   type DerechoALaPublicacion,
 } from '@/services/planesLibres/compraDePlan.service'
 
@@ -655,7 +657,11 @@ export async function createHybridQuote(
     },
   })
   // The owner sees which card is charged before accepting; its ending is read now and never stored.
-  return { ...created, paymentCard: observed.card ? { last4: observed.card.last4, brand: observed.card.brand } : null }
+  // B4 P6: con $0 hoy no se abre la página de Stripe, y los siguientes cobros van a una tarjeta que ya tenemos, también si la había quitado: se
+  // le dice antes cuál. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
+  const { dueNow, sources } = observed.quote
+  const card = observed.card ?? (Number(dueNow) > 0 ? null : await tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar))
+  return { ...created, paymentCard: card ? { last4: card.last4, brand: card.brand } : null }
 }
 
 const acceptanceBody = z

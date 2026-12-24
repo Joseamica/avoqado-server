@@ -93,7 +93,7 @@ export function casoDeDisputaGanada(
     key: `disputa-ganada:${disputa.id}`,
     venueId,
     amount: fromStripeAmount(disputa.amount).toFixed(2),
-    expectedState: { texto: 'Una factura pagada respalda un plan', compra, suscripcion },
+    expectedState: { texto: 'Una factura pagada respalda un plan o funciones', compra, suscripcion },
     observedState: {
       texto:
         'Avoqado ganó la disputa y ese dinero volvió, pero su compra ya había terminado: hoy no respalda un plan. Revisa en Stripe cuánto sigue con Avoqado: devuélvelo o dale una cortesía.',
