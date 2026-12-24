@@ -11,7 +11,7 @@ requiredPermissions:
 featureCode: RESERVATIONS
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 80d667281df5c89ceb45e10b349750ac51e98a75
+sourceRef: 34d9921851d12555a99acfda83eb5f9a06d0850f
 keywords:
   - crear cita
   - agendar cita
@@ -36,6 +36,9 @@ keywords:
   - no se pudieron cargar las clases
   - sin actualizar desde
   - no aparece una cita nueva en el calendario
+  - no encuentro a un cliente
+  - no me sale la alumna al buscar
+  - buscar cliente no lo encuentra
 ---
 
 ## Antes de empezar
@@ -52,6 +55,9 @@ keywords:
 
 ## Problemas frecuentes
 
+- No te sale alguien que sí es tu cliente: con internet, *Buscar cliente* encuentra a cualquiera del negocio por nombre, teléfono o correo. En una versión anterior a la 2.25.87 sólo busca entre los 50 clientes dados de alta más recientemente: actualiza la app; mientras, créale la cita desde el panel. No lo des de alta otra vez: quedaría repetido.
+- «50 de 120: escribe más para afinar»: hay más personas con ese texto. Escribe también su apellido o su teléfono.
+- «Sin conexión: buscando sólo entre los clientes guardados en este aparato» o «No se pudo buscar en el servidor: mostrando sólo los clientes guardados en este aparato»: que no salga no quiere decir que no exista. Búscalo otra vez cuando vuelva el internet.
 - Si *Crear* no se prende, arriba dice qué falta, por ejemplo «Elige el cliente y el servicio para crear la cita».
 - Si sale «Horario lleno», *Sobre-agendar* la agenda de todos modos.
 - Si aparece «Este servicio no tiene profesionistas configurados…», asígnalos desde el panel antes de crear la cita.
