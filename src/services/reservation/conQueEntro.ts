@@ -62,6 +62,8 @@ export async function conQueEntraron(
   venueId: string,
   personas: Persona[],
   clase: { id: string; price: Prisma.Decimal; requireCreditForBooking: boolean },
+  /** La transacción de quien ya tiene tomada la reserva («Sí llegó»): se lee por ella y no por otra conexión. */
+  client: Prisma.TransactionClient = prisma,
 ): Promise<Map<string, ConQueEntro>> {
   if (personas.length === 0) return new Map()
   const ids = personas.map(p => p.id)
@@ -69,7 +71,7 @@ export async function conQueEntraron(
   // Una clase es un solo servicio: a lo más dos renglones, lo de paquete y lo demás.
   const marcas = ids.flatMap(id => marcasDeLaLlegada(id).slice(0, 2))
   const [movimientos, marcados] = await Promise.all([
-    prisma.creditTransaction.findMany({
+    client.creditTransaction.findMany({
       where: { venueId, reservationId: { in: ids }, type: { in: ['REDEEM', 'REFUND'] } },
       select: {
         reservationId: true,
@@ -80,7 +82,7 @@ export async function conQueEntraron(
       orderBy: { createdAt: 'asc' },
       take: ids.length * MOVIMIENTOS_POR_RESERVA,
     }),
-    prisma.orderItem.findMany({
+    client.orderItem.findMany({
       where: { externalId: { in: marcas }, order: viva },
       select: { orderId: true, externalId: true, order: { select: { tags: true } } },
       orderBy: { id: 'asc' }, // si hubiera dos, manda la más nueva
@@ -94,15 +96,16 @@ export async function conQueEntraron(
     if (!order.tags.includes(etiquetaDeSuLlegadaDeshecha(reservationId))) cuentaDeSuMarca.set(reservationId, orderId)
   }
   // Donde está su renglón o, si no nació con la llegada («Inscribir y cobrar» en la caja), la cuenta viva de la reserva.
-  const cuentas = await prisma.order.findMany({
+  const cuentas = await client.order.findMany({
     where: { ...viva, OR: [{ reservationId: { in: ids } }, { id: { in: [...cuentaDeSuMarca.values()] } }] },
     select: {
       id: true,
       reservationId: true,
       paymentStatus: true,
+      serviceChargeAmount: true,
       payments: {
         where: { status: 'COMPLETED' },
-        select: { amount: true, tipAmount: true, type: true, tenderType: { select: { systemKind: true } } },
+        select: { amount: true, tipAmount: true, reopenedAmount: true, type: true, tenderType: { select: { systemKind: true } } },
       },
       // Por tipo y no sólo por producto: al cambiarla de clase, su cuenta conserva el renglón de la anterior.
       items: {
@@ -114,7 +117,7 @@ export async function conQueEntraron(
   })
   const conPago = cuentas.filter(c => c.paymentStatus === 'PAID' || c.paymentStatus === 'PARTIAL')
   const cobrado = await leerCobradoDeLasOrdenes(
-    prisma,
+    client,
     venueId,
     conPago.map(c => c.id),
   )
@@ -147,12 +150,23 @@ export async function conQueEntraron(
     if (deLaClase <= 0) return { kind: 'NO_CHARGE' }
     if (devoluciones.length > 0) {
       // Devolver es raro: se pregunta cuenta por cuenta qué artículos fueron.
-      const articulos = await refundedItemsOfOrder(prisma, venueId, c.id)
-      if (renglones.every(i => (articulos.get(i.id)?.quantity ?? 0) >= i.quantity)) return { kind: 'REFUNDED' }
-      // Por importe no se guarda qué se devolvió: es la clase si lo que queda ya no le alcanza y cabe en lo demás. Con su propina: quien
+      const articulos = await refundedItemsOfOrder(client, venueId, c.id)
+      const porArticulo = (ids: string[]) =>
+        ids.reduce((suma, id) => suma + (articulos.get(id)?.amountCents ?? 0) + (articulos.get(id)?.serviceChargeCents ?? 0), 0)
+      const suClase = porArticulo(renglones.map(i => i.id))
+      const devuelto = devoluciones.reduce((suma, p) => suma + cents(p.amount), 0)
+      const queda = venta - devuelto
+      // La clase devuelta por artículo, salvo que se haya cobrado dos veces: sin ese dinero, lo demás todavía paga la cuenta (hz:2d212ea6:D5).
+      const laCuenta = atribuible ? [...cobradoCents.values()].reduce((suma, n) => suma + n, cents(c.serviceChargeAmount)) : Infinity
+      // Un abono devuelto que se volvió a deber no es dinero de más: lo cobraron otra vez.
+      const reabierto = devoluciones.reduce((suma, p) => suma + cents(p.reopenedAmount), 0)
+      const todaPorArticulo = renglones.every(i => (articulos.get(i.id)?.quantity ?? 0) >= i.quantity)
+      if (todaPorArticulo && venta - reabierto - suClase < laCuenta) return { kind: 'REFUNDED' }
+      // Por importe no se guarda qué se devolvió: es la clase si lo que queda ya no le alcanza y lo devuelto así la cubre. Con su propina: quien
       // teclea el precio de la clase con «Incluir propina» marcada devuelve ese total, y el sistema lo reparte entre venta y propina.
-      const queda = venta - devoluciones.reduce((suma, p) => suma + cents(p.amount) + cents(p.tipAmount), 0)
-      if (queda <= 0 || (articulos.size === 0 && queda < deLaClase && queda <= venta - deLaClase)) return { kind: 'REFUNDED' }
+      const porImporte = devoluciones.reduce((suma, p) => suma + cents(p.tipAmount), devuelto) - porArticulo([...articulos.keys()])
+      const falta = deLaClase - suClase
+      if (queda <= 0 || (queda < deLaClase && porImporte >= Math.min(venta, falta > 0 ? falta : deLaClase))) return { kind: 'REFUNDED' }
     }
     if (c.paymentStatus === 'PARTIAL') return { kind: 'PARTIAL_ORDER' }
     // La llegada aplica en la cuenta lo que ya había pagado en línea: si no hay otro cobro, sigue siendo eso.
