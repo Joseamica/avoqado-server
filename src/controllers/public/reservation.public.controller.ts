@@ -40,7 +40,7 @@ import {
 } from '@/services/reservation/appointmentSlotHold.service'
 import { venueHasFeatureAccess } from '@/services/access/basePlan.service'
 import { buildReservationBookingCapabilities } from '@/services/reservation/publicReservationCapabilities'
-import { buildReservationCheckoutReturnUrls } from '@/services/reservation/reservationReturnUrl'
+import { buildReservationCheckoutReturnUrls, sanitizeReservationReturnUrl } from '@/services/reservation/reservationReturnUrl'
 import { noEsDeUnaCitaPorPagar } from '@/services/reservation/apartadosDePago'
 import {
   abrirCitaPorPagar,
@@ -1977,7 +1977,9 @@ export async function payRequestedDeposit(req: Request, res: Response, next: Nex
       bookingPublicUrl: process.env.BOOKING_PUBLIC_URL || 'http://localhost:5174',
       venueSlug,
       venueWebsite: venue.website,
-      requestedSuccessUrl: req.body.successUrl ?? ligaDeLaReserva(venue.slug, reservation.cancelSecret),
+      requestedSuccessUrl:
+        sanitizeReservationReturnUrl(req.body.successUrl, { venueWebsite: venue.website }) ??
+        ligaDeLaReserva(venue.slug, reservation.cancelSecret),
       requestedCancelUrl: req.body.cancelUrl,
       reservationId: reservation.id,
     })

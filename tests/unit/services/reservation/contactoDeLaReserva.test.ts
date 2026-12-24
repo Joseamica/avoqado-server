@@ -17,19 +17,28 @@ import { avisarCitaConfirmada } from '@/services/reservation/avisoDeCitaConfirma
 import { contactoDeLaReserva } from '@/services/reservation/contactoDeLaReserva'
 import { prismaMock } from '../../../__helpers__/setup'
 
-const deLaCita = { guestPhone: '5511111111', guestEmail: 'cita@ejemplo.mx' }
-const deLaFicha = { phone: '5522222222', email: 'ficha@ejemplo.mx' }
+const deLaCita = { guestName: null, guestPhone: '5511111111', guestEmail: 'cita@ejemplo.mx' }
+const deLaFicha = { firstName: 'Ana', lastName: 'Ruiz', phone: '5522222222', email: 'ficha@ejemplo.mx' }
 
 describe('contactoDeLaReserva', () => {
   it.each([
-    ['la ficha gana', { ...deLaCita, customer: deLaFicha }, deLaFicha],
-    ['sin ficha, el de la cita', { ...deLaCita, customer: null }, { phone: '5511111111', email: 'cita@ejemplo.mx' }],
+    ['la ficha gana', { ...deLaCita, customer: deLaFicha }, { name: 'Ana Ruiz', phone: '5522222222', email: 'ficha@ejemplo.mx' }],
+    ['sin ficha, el de la cita', { ...deLaCita, customer: null }, { name: null, phone: '5511111111', email: 'cita@ejemplo.mx' }],
     [
       'cada dato por su lado, y uno vacío no cuenta',
-      { ...deLaCita, customer: { phone: '', email: 'ficha@ejemplo.mx' } },
-      { phone: '5511111111', email: 'ficha@ejemplo.mx' },
+      { ...deLaCita, customer: { ...deLaFicha, lastName: null, phone: '' } },
+      { name: 'Ana', phone: '5511111111', email: 'ficha@ejemplo.mx' },
     ],
-    ['ninguno', { guestPhone: null, guestEmail: '', customer: { phone: null, email: null } }, { phone: null, email: null }],
+    [
+      'el nombre, al revés: primero el que se dio en la cita',
+      { ...deLaCita, guestName: 'Anita', customer: deLaFicha },
+      { name: 'Anita', phone: '5522222222', email: 'ficha@ejemplo.mx' },
+    ],
+    [
+      'ninguno',
+      { guestName: ' ', guestPhone: null, guestEmail: '', customer: { firstName: null, lastName: ' ', phone: null, email: null } },
+      { name: null, phone: null, email: null },
+    ],
   ])('%s', (_caso, reserva, esperado) => {
     expect(contactoDeLaReserva(reserva)).toEqual(esperado)
   })
@@ -43,8 +52,8 @@ describe('avisarCitaConfirmada: a quién y cuánto falta', () => {
       depositStatus: 'PAID',
       confirmationCode: 'RES-UNO',
       cancelSecret: 'secreto',
-      guestName: 'Ana',
       ...deLaCita,
+      guestName: 'Ana',
       customer: deLaFicha,
       startsAt: new Date('2026-12-28T17:00:00Z'),
       productId: null,
@@ -72,5 +81,15 @@ describe('avisarCitaConfirmada: a quién y cuánto falta', () => {
     await avisarCitaConfirmada('r1')
     expect(correo).toHaveBeenCalledWith('cita@ejemplo.mx', expect.objectContaining({ depositPaidMxn: 200, owedAtVenueMxn: 650 }))
     expect(whatsapp).toHaveBeenCalledWith('5511111111', expect.anything())
+  })
+
+  it.each([
+    ['el anticipo que pidió el personal: saluda con el nombre de su ficha', new Date(), 'Ana Ruiz'],
+    ['el depósito que se pagó al reservar en línea: como siempre', null, 'Cliente'],
+  ])('sin nombre en la cita, %s', async (_caso, depositRequestedAt, customerName) => {
+    pagada({ depositRequestedAt, guestName: null })
+    await avisarCitaConfirmada('r1')
+    expect(correo).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ customerName }))
+    expect(whatsapp).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ customerName }))
   })
 })

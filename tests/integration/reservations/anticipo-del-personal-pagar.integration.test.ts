@@ -37,6 +37,7 @@ import type { Server } from 'http'
 import { Prisma } from '@prisma/client'
 import request from 'supertest'
 import app from '@/app'
+import logger from '@/config/logger'
 import prisma from '@/utils/prismaClient'
 import * as reservas from '@/services/dashboard/reservation.dashboard.service'
 import { processStripeConnectWebhookEvent } from '@/services/payments/reservation-deposit-webhook.service'
@@ -99,6 +100,17 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     return { checkoutSessionId, ecommerceMerchantId: merchantId }
   }
   const leer = (id: string) => prisma.reservation.findUniqueOrThrow({ where: { id } })
+  const abrirCuenta = (reservationId: string, db: Prisma.TransactionClient = prisma) =>
+    db.order.create({
+      data: {
+        venueId: venueId!,
+        reservationId,
+        orderNumber: `D1G-${alAzar()}`,
+        subtotal: pesos(350),
+        taxAmount: pesos(0),
+        total: pesos(350),
+      },
+    })
 
   /** Cada petición, de una visitante distinta: el tope de intentos por IP no es lo que se prueba. */
   const ruta = (cancelSecret: string) => `/api/v1/public/venues/${slug}/reservations/${cancelSecret}`
@@ -277,11 +289,15 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       expect(minutos).toBeLessThanOrEqual(60)
     })
 
-    it('sin dirección de regreso vuelve a su cita, y un correo mal escrito no impide pagar', async () => {
+    it.each([
+      ['sin dirección de regreso', {}],
+      ['con una vacía', { successUrl: '', cancelUrl: '' }],
+      ['con una de un sitio ajeno', { successUrl: 'https://sitio-ajeno.example/robar' }],
+    ])('%s vuelve a su cita, y un correo mal escrito no impide pagar', async (_caso, cuerpo) => {
       const { cancelSecret } = await pedida({ customerId: null, guestEmail: 'no es un correo' })
-      expect((await pagar(cancelSecret)).status).toBe(200)
+      expect((await pagar(cancelSecret, cuerpo)).status).toBe(200)
       const p = provider.createCheckoutSession.mock.calls[0][1]
-      expect(new URL(p.successUrl).searchParams.get('manage')).toBe(cancelSecret)
+      for (const regreso of [p.successUrl, p.cancelUrl]) expect(new URL(regreso).searchParams.get('manage')).toBe(cancelSecret)
       expect(p.customerEmail).toBeUndefined()
     })
 
@@ -355,6 +371,13 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       })
     })
 
+    it('con liga guardada y su comercio borrado: «Intenta de nuevo», y queda en el log para que alguien lo vea', async () => {
+      const { id, cancelSecret } = await pedida({ checkoutSessionId: nuevaLiga() })
+      expect((await pagar(cancelSecret)).body.code).toBe('DEPOSIT_LINK_UNAVAILABLE')
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('sin comercio'), expect.objectContaining({ reservationId: id }))
+      expect(provider.createCheckoutSession).not.toHaveBeenCalled()
+    })
+
     it('Stripe falla al hacer la liga: «Intenta de nuevo», no guarda nada, y el siguiente toque la hace', async () => {
       const { id, cancelSecret } = await pedida()
       provider.createCheckoutSession.mockRejectedValueOnce(new Error('caído'))
@@ -419,6 +442,15 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       }
     })
 
+    it('con su cuenta ya abierta o ya cobrada: le dice que la tiene el negocio', async () => {
+      const { id, cancelSecret } = await pedida()
+      await abrirCuenta(id)
+      expect((await pagar(cancelSecret)).body).toMatchObject({
+        message: 'El negocio ya tiene la cuenta de tu cita: si falta algo, lo pagas ahí',
+        details: { motivo: 'HAS_BILL' },
+      })
+    })
+
     it('una cita que no existe: 404', async () => {
       expect(await pagar(randomUUID())).toMatchObject({ status: 404, body: { message: 'Reservacion no encontrada' } })
     })
@@ -446,17 +478,6 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
       const otra = { depositAmount: pesos(200), depositRequestedAt: new Date(Date.now() + 1), checkoutSessionId: null }
       await prisma.reservation.update({ where: { id }, data: otra })
     }
-    const abrirCuenta = (reservationId: string, db: Prisma.TransactionClient = prisma) =>
-      db.order.create({
-        data: {
-          venueId: venueId!,
-          reservationId,
-          orderNumber: `D1G-${alAzar()}`,
-          subtotal: pesos(350),
-          taxAmount: pesos(0),
-          total: pesos(350),
-        },
-      })
     it.each<[string, (id: string) => Promise<unknown>, object]>([
       ['«Llegó»', llegada, { code: 'DEPOSIT_NOT_PAYABLE', details: { motivo: 'ARRIVED' } }],
       ['«Cancelar»', id => reservas.cancelReservation(venueId!, id, staffId!), { details: { motivo: 'CANCELLED' } }],
