@@ -660,6 +660,244 @@ describe('D1 · pagar el anticipo que pidió el personal (integration, real DB)'
     })
   })
 
+  describe('quitar el anticipo', () => {
+    const quitar = (id: string) => panel('delete', `${id}/deposit-request`)
+    const SIN_ANTICIPO = {
+      depositAmount: null,
+      depositStatus: null,
+      checkoutSessionId: null,
+      ecommerceMerchantId: null,
+      depositRequestedAt: null,
+      depositLinkSentAt: null,
+    }
+    /** Stripe ya no la vence: la pagó, ya venció o no se sabe. */
+    const noSeDejaVencer = () => provider.expireAuthorizationCheckout.mockRejectedValue(new Error('no se pudo vencer'))
+    const avisoDeVencida = (id: string) =>
+      processStripeConnectWebhookEvent({
+        id: `evt_${id}_${alAzar()}`,
+        type: 'checkout.session.expired',
+        account: undefined,
+        livemode: false,
+        data: { id, metadata: { type: 'reservation_deposit' } },
+      })
+
+    it('sin liga: la cita sigue igual, sin rastro del anticipo, y queda quién lo quitó y de cuánto era', async () => {
+      const { id, cancelSecret, confirmationCode } = await pedida({ depositLinkSentAt: new Date() })
+
+      const r = await quitar(id).expect(200)
+
+      expect(r.body.reservation).toMatchObject({ id, status: 'CONFIRMED', ...SIN_ANTICIPO, depositRequestable: { ok: true } })
+      expect(await leer(id)).toMatchObject({ status: 'CONFIRMED', ...SIN_ANTICIPO })
+      expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
+      expect(rastros(id, 'RESERVATION_DEPOSIT_REQUEST_REMOVED')).toEqual([
+        {
+          staffId,
+          venueId,
+          action: 'RESERVATION_DEPOSIT_REQUEST_REMOVED',
+          entity: 'Reservation',
+          entityId: id,
+          data: { confirmationCode, amount: '300.00' },
+        },
+      ])
+      expect((await pagar(cancelSecret)).body).toMatchObject({ details: { motivo: 'NOT_REQUESTED' } })
+    })
+
+    it('con la liga abierta: primero la vence, con el comercio que la hizo; el aviso de que venció ya no cambia nada', async () => {
+      const liga = conLiga()
+      const { id } = await pedida(liga)
+      let alVencer: unknown
+      provider.expireAuthorizationCheckout.mockImplementationOnce(async (comercio, sesion: string) => {
+        alVencer = { comercio: comercio.id, sesion, guardada: (await leer(id)).checkoutSessionId }
+        ligas.get(sesion)!.status = 'EXPIRED'
+      })
+
+      await quitar(id).expect(200)
+
+      expect(alVencer).toEqual({ comercio: merchantId, sesion: liga.checkoutSessionId, guardada: liga.checkoutSessionId })
+      expect(vivas()).toEqual([])
+      await avisoDeVencida(liga.checkoutSessionId)
+      expect(await leer(id)).toMatchObject({ status: 'CONFIRMED', ...SIN_ANTICIPO })
+    })
+
+    it('con la liga ya vencida se quita, aunque Stripe no deje vencerla otra vez', async () => {
+      const { id } = await pedida(conLiga('EXPIRED'))
+      noSeDejaVencer()
+      await quitar(id).expect(200)
+      expect(await leer(id)).toMatchObject(SIN_ANTICIPO)
+    })
+
+    it('ya pagada y sin registrar: la registra y no lo quita', async () => {
+      const liga = conLiga('PAID')
+      const { id } = await pedida({ ...liga, status: 'PENDING' })
+      noSeDejaVencer()
+
+      const r = await quitar(id).expect(409)
+
+      expect(r.body).toMatchObject({ code: 'DEPOSIT_ALREADY_PAID', message: 'La clienta ya lo pagó' })
+      expect(await leer(id)).toMatchObject({ ...liga, status: 'CONFIRMED', depositStatus: 'PAID', depositAmount: pesos(300) })
+      expect(rastros(id, 'RESERVATION_DEPOSIT_REQUEST_REMOVED')).toEqual([])
+    })
+
+    it.each<[string, () => void]>([
+      ['no contesta', () => ((apurar = true), provider.getPaymentStatus.mockReturnValue(new Promise(() => undefined)))],
+      ['contesta un error', () => provider.getPaymentStatus.mockRejectedValue(new Error('caído'))],
+      ['dice que sigue abierta', () => undefined],
+    ])('no se pudo vencer y Stripe %s: no lo quita, y la cita sigue conociendo su liga', async (_caso, preparar) => {
+      const liga = conLiga()
+      const { id } = await pedida(liga)
+      noSeDejaVencer()
+      preparar()
+
+      const r = await quitar(id).expect(409)
+
+      expect(r.body).toMatchObject({ code: 'DEPOSIT_LINK_NOT_CLOSED', message: 'No pudimos cerrar la liga. Intenta de nuevo' })
+      expect(await leer(id)).toMatchObject({ ...liga, depositStatus: 'PENDING', depositAmount: pesos(300) })
+    })
+
+    it('con liga guardada y su comercio borrado: no lo quita, y queda en el log para que alguien lo vea', async () => {
+      const checkoutSessionId = nuevaLiga()
+      const { id } = await pedida({ checkoutSessionId })
+      expect((await quitar(id).expect(409)).body.code).toBe('DEPOSIT_LINK_NOT_CLOSED')
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('sin comercio'), expect.objectContaining({ reservationId: id }))
+      expect(await leer(id)).toMatchObject({ checkoutSessionId, depositStatus: 'PENDING' })
+    })
+
+    const NO = 'No se puede quitar el anticipo: '
+    const NADA_QUE_QUITAR = 'Esta cita no tiene un anticipo pedido por el negocio que se pueda quitar.'
+    it.each<[string, Partial<Prisma.ReservationUncheckedCreateInput>, string, string]>([
+      ['depósito de una reserva en línea', { depositRequestedAt: null }, 'DEPOSIT_NOT_REMOVABLE', NADA_QUE_QUITAR],
+      ['ya pagado', { depositStatus: 'PAID' }, 'DEPOSIT_ALREADY_PAID', 'La clienta ya lo pagó'],
+      ['pagado y perdido', { depositStatus: 'FORFEITED' }, 'DEPOSIT_ALREADY_PAID', 'La clienta ya lo pagó'],
+      ['ya devuelto', { depositStatus: 'REFUNDED' }, 'DEPOSIT_NOT_REMOVABLE', NADA_QUE_QUITAR],
+      ['cita cancelada', { status: 'CANCELLED' }, 'DEPOSIT_NOT_REMOVABLE', `${NO}la cita ya está cancelada.`],
+      ['no asistió', { status: 'NO_SHOW' }, 'DEPOSIT_NOT_REMOVABLE', `${NO}la cita está marcada como «No se presentó».`],
+      ['cita completada', { status: 'COMPLETED' }, 'DEPOSIT_NOT_REMOVABLE', `${NO}la cita ya está completada.`],
+      [
+        'la hora ya pasó',
+        { startsAt: new Date(Date.now() - 2 * HORA), endsAt: new Date(Date.now() - HORA) },
+        'DEPOSIT_NOT_REMOVABLE',
+        `${NO}la cita ya terminó.`,
+      ],
+    ])('%s: lo rechaza con su razón y no toca nada', async (_caso, extra, code, message) => {
+      const { id } = await pedida({ ...conLiga(), ...extra })
+      const antes = await leer(id)
+      expect((await quitar(id).expect(409)).body).toMatchObject({ code, message })
+      expect(await leer(id)).toEqual(antes)
+      expect(provider.expireAuthorizationCheckout).not.toHaveBeenCalled()
+    })
+
+    it('sin anticipo, o una cita que no es de este negocio', async () => {
+      const { id } = await cita()
+      expect((await quitar(id).expect(409)).body).toMatchObject({
+        code: 'DEPOSIT_NOT_REMOVABLE',
+        message: NADA_QUE_QUITAR,
+      })
+      await quitar('no-existe').expect(404)
+    })
+
+    it('con «Llegó» todavía se puede quitar', async () => {
+      const { id } = await pedida({ ...conLiga(), status: 'CHECKED_IN' })
+      await quitar(id).expect(200)
+      expect(await leer(id)).toMatchObject({ status: 'CHECKED_IN', ...SIN_ANTICIPO })
+      expect(vivas()).toEqual([])
+    })
+
+    it('quitado y guardado, pero la ficha no se pudo releer: contesta bien, sin el anticipo', async () => {
+      const { id } = await pedida()
+      const falla = jest.spyOn(reservas, 'getReservationById').mockRejectedValueOnce(new Error('la base no contestó'))
+      const r = await quitar(id)
+      falla.mockRestore()
+      expect(r).toMatchObject({ status: 200, body: { reservation: { id, ...SIN_ANTICIPO } } })
+    })
+
+    it('quitar y pedir otro importe: la liga nueva cobra el nuevo', async () => {
+      const { id, cancelSecret } = await pedida(conLiga())
+      await quitar(id).expect(200)
+      await panel('post', `${id}/deposit-request`, { cuerpo: { amount: 200 } }).expect(200)
+
+      expect((await pagar(cancelSecret)).status).toBe(200)
+
+      expect(provider.createCheckoutSession.mock.calls.map(([, p]) => p.amount)).toEqual([20_000])
+      expect(vivas()).toEqual([(await leer(id)).checkoutSessionId])
+    })
+
+    describe('dos a la vez: nunca queda una liga viva que la cita no conozca', () => {
+      /** Al vencer cada liga guardada, antes de que «Quitar» escriba, pasa `algo`. */
+      const alVencer = (algo: (sesion: string) => Promise<unknown>, veces = 1) => {
+        for (let i = 0; i < veces; i++)
+          provider.expireAuthorizationCheckout.mockImplementationOnce(async (_comercio, sesion: string) => {
+            ligas.get(sesion)!.status = 'EXPIRED'
+            await algo(sesion)
+          })
+      }
+
+      it('la CLIENTA abre otra liga mientras se vence la suya: también se vence, y se quita', async () => {
+        const { id, cancelSecret } = await pedida(conLiga())
+        let suyo: Awaited<ReturnType<typeof pagar>> | undefined
+        alVencer(async () => (suyo = await pagar(cancelSecret)))
+
+        await quitar(id).expect(200)
+
+        expect(suyo!.status).toBe(200)
+        expect(ligas.size).toBe(2)
+        expect(vivas()).toEqual([])
+        expect(await leer(id)).toMatchObject(SIN_ANTICIPO)
+        expect(rastros(id, 'RESERVATION_DEPOSIT_REQUEST_REMOVED')).toHaveLength(1)
+      })
+
+      it('la CLIENTA abre otra cada vez: a la tercera se rinde, y la cita conoce la única viva', async () => {
+        const { id, cancelSecret } = await pedida(conLiga())
+        alVencer(() => pagar(cancelSecret), 3)
+
+        expect((await quitar(id).expect(409)).body.code).toBe('DEPOSIT_LINK_NOT_CLOSED')
+
+        expect(provider.expireAuthorizationCheckout).toHaveBeenCalledTimes(3)
+        expect(vivas()).toEqual([(await leer(id)).checkoutSessionId])
+        expect((await leer(id)).depositStatus).toBe('PENDING')
+      })
+
+      it('Stripe le hacía su liga a la CLIENTA y ya se pidió otro importe: la vieja se vence y sólo se paga el nuevo', async () => {
+        const { id, cancelSecret } = await pedida()
+        const stripe = stripeTarda()
+        const toque = pagar(cancelSecret)
+        await stripe.llego
+        await quitar(id).expect(200)
+        await panel('post', `${id}/deposit-request`, { cuerpo: { amount: 200 } }).expect(200)
+        stripe.soltar()
+
+        expect((await toque).status).not.toBe(200)
+        expect(vivas()).toEqual([])
+        expect((await pagar(cancelSecret)).status).toBe(200)
+        expect(provider.createCheckoutSession.mock.calls.map(([, p]) => p.amount)).toEqual([30_000, 20_000])
+        expect(vivas()).toEqual([(await leer(id)).checkoutSessionId])
+      })
+
+      it('el aviso de que venció llega antes que «Quitar»: se quita igual y la cita no se cancela', async () => {
+        const { id } = await pedida(conLiga())
+        alVencer(avisoDeVencida)
+        await quitar(id).expect(200)
+        expect(await leer(id)).toMatchObject({ status: 'CONFIRMED', ...SIN_ANTICIPO })
+      })
+
+      it('otra persona pide otro importe mientras se vence la liga: vuelve a empezar y quita el que hay', async () => {
+        const { id } = await pedida(conLiga())
+        alVencer(() => otroImporte(id))
+        await quitar(id).expect(200)
+        expect(await leer(id)).toMatchObject(SIN_ANTICIPO)
+        expect(rastros(id, 'RESERVATION_DEPOSIT_REQUEST_REMOVED')).toEqual([
+          expect.objectContaining({ data: expect.objectContaining({ amount: '200.00' }) }),
+        ])
+      })
+
+      it('«Cancelar» mientras se vence la liga: contesta que ya está cancelada', async () => {
+        const { id } = await pedida(conLiga())
+        alVencer(() => reservas.cancelReservation(venueId!, id, staffId!))
+        expect((await quitar(id).expect(409)).body.message).toBe(`${NO}la cita ya está cancelada.`)
+        expect(vivas()).toEqual([])
+      })
+    })
+  })
+
   describe('dos a la vez: nunca dos ligas que se puedan pagar', () => {
     it('dos toques: una liga guardada, la otra vencida, y las dos respuestas llevan a la misma', async () => {
       const { id, cancelSecret } = await pedida()

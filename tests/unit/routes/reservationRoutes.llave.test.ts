@@ -52,6 +52,7 @@ describe('D6 · B — las rutas que escriben una reserva pasan por la llave', ()
     ['post', '/r1/reschedule', 'rescheduleReservation'],
     ['post', '/r1/deposit-request', 'requestDeposit'],
     ['post', '/r1/deposit-request/send', 'sendDepositLink'],
+    ['delete', '/r1/deposit-request', 'removeDepositRequest'],
   ])('%s %s lleva la llave hasta %s', async (method, path, handler) => {
     const r = await (request(app()) as any)[method](`/venues/v1/reservations${path}`).set('Idempotency-Key', 'k-1').send({})
     expect(r.status).toBe(200)

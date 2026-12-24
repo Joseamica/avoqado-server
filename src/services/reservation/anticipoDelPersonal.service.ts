@@ -217,30 +217,25 @@ async function citaPorCobrar(venueId: string, reservationId: string) {
 }
 type CitaPorCobrar = Awaited<ReturnType<typeof citaPorCobrar>>
 
-async function loQueYaHay(cita: CitaPorCobrar): Promise<PagoDelAnticipo | null> {
-  const { motivo } = await depositPayable(cita)
-  if (motivo === 'ALREADY_PAID') return { paid: true }
-  if (motivo) throw noSePaga(motivo)
-  const { checkoutSessionId, venueId, ecommerceMerchantId } = cita
-  if (!checkoutSessionId) return null
-
-  // hz:0e9fdf20:D1: sin saber cómo va la guardada no se hace otra: podrían quedar dos que se pueden pagar.
+/** Cómo va en Stripe la liga guardada; si ya la pagó, lo registra. `null`: no se sabe. */
+async function estadoDeLaLiga(cita: Pick<Reservation, 'id' | 'venueId' | 'ecommerceMerchantId'>, checkoutSessionId: string) {
+  const { id: reservationId, venueId, ecommerceMerchantId } = cita
   const comercio =
     ecommerceMerchantId &&
     (await prisma.ecommerceMerchant.findFirst({ where: { id: ecommerceMerchantId, venueId }, include: { provider: true } }))
   if (!comercio) {
     logger.error('[ANTICIPO DEL PERSONAL] Liga guardada sin comercio: no se puede cobrar ni vencer', {
-      reservationId: cita.id,
+      reservationId,
       venueId,
       checkoutSessionId,
     })
-    throw noSePudoAbrir()
+    return null
   }
   const sesion = await conPlazo(getProvider(comercio).getPaymentStatus(comercio, checkoutSessionId), 5_000).catch(error => {
-    logger.warn('[ANTICIPO DEL PERSONAL] No se supo cómo va la liga guardada', { reservationId: cita.id, venueId, err: error?.message })
-    throw noSePudoAbrir()
+    logger.warn('[ANTICIPO DEL PERSONAL] No se supo cómo va la liga guardada', { reservationId, venueId, err: error?.message })
+    return null
   })
-  if (sesion.pagado) {
+  if (sesion?.pagado) {
     // hz:0e9fdf20:D1: el mismo aviso que manda la tarea de cada hora. Si falla, ella ya pagó: lo registran el aviso de Stripe o esa tarea.
     const { processStripeConnectWebhookEvent } = await import('@/services/payments/reservation-deposit-webhook.service')
     await processStripeConnectWebhookEvent({
@@ -249,13 +244,22 @@ async function loQueYaHay(cita: CitaPorCobrar): Promise<PagoDelAnticipo | null> 
       account: comercio.providerMerchantId ?? undefined,
       livemode: false,
       data: { id: checkoutSessionId, payment_status: 'paid', payment_intent: sesion.paymentIntentId },
-    }).catch(error =>
-      logger.error('[ANTICIPO DEL PERSONAL] Pagado sin registrar', { reservationId: cita.id, venueId, checkoutSessionId, error }),
-    )
-    return { paid: true }
+    }).catch(error => logger.error('[ANTICIPO DEL PERSONAL] Pagado sin registrar', { reservationId, venueId, checkoutSessionId, error }))
   }
-  if (sesion.status === 'EXPIRED') return null
-  if (sesion.status === 'PENDING' && sesion.url) return { checkoutUrl: sesion.url }
+  return sesion
+}
+
+async function loQueYaHay(cita: CitaPorCobrar): Promise<PagoDelAnticipo | null> {
+  const { motivo } = await depositPayable(cita)
+  if (motivo === 'ALREADY_PAID') return { paid: true }
+  if (motivo) throw noSePaga(motivo)
+  if (!cita.checkoutSessionId) return null
+
+  const sesion = await estadoDeLaLiga(cita, cita.checkoutSessionId)
+  if (sesion?.pagado) return { paid: true }
+  if (sesion?.status === 'EXPIRED') return null
+  if (sesion?.status === 'PENDING' && sesion.url) return { checkoutUrl: sesion.url }
+  // hz:0e9fdf20:D1: sin saber cómo va la guardada no se hace otra: podrían quedar dos que se pueden pagar.
   throw noSePudoAbrir()
 }
 
@@ -407,4 +411,56 @@ export async function reenviarLigaDelAnticipo(a: { venueId: string; reservationI
     throw new ConflictError(`No se puede mandar la liga: ${porque}.`, 'DEPOSIT_NOT_PAYABLE', { motivo })
   }
   return mandarLigaDelAnticipo(a)
+}
+
+const SIN_ANTICIPO = {
+  depositAmount: null,
+  depositStatus: null,
+  checkoutSessionId: null,
+  ecommerceMerchantId: null,
+  depositRequestedAt: null,
+  depositLinkSentAt: null,
+}
+const noSeQuita = (porque: string) => new ConflictError(porque, 'DEPOSIT_NOT_REMOVABLE')
+const yaLoPago = () => new ConflictError('La clienta ya lo pagó', 'DEPOSIT_ALREADY_PAID')
+const ligaSinCerrar = () => new ConflictError('No pudimos cerrar la liga. Intenta de nuevo', 'DEPOSIT_LINK_NOT_CLOSED')
+
+export async function quitarAnticipo(a: { venueId: string; reservationId: string; staffId: string }) {
+  const { venueId, reservationId: id, staffId } = a
+  const { vencerLaLiga } = await import('./citaPorPagar.service')
+  // hz:0e9fdf20:D1: mientras Stripe vence la liga, ella pudo abrir otra: sólo se quita con la que se venció; si no, se empieza otra vez.
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
+    const cita = await prisma.reservation.findFirst({ where: { id, venueId } })
+    if (!cita) throw new NotFoundError('Reservacion no encontrada')
+    if (cita.changedToReservationId) throw await reservaCambiada(venueId, id)
+    const { status, depositStatus, depositAmount, depositRequestedAt, checkoutSessionId, ecommerceMerchantId } = cita
+    if (depositRequestedAt && depositStatus && ['PAID', 'FORFEITED', 'DISPUTED'].includes(depositStatus)) throw yaLoPago()
+    if (!depositRequestedAt || !depositAmount || depositStatus !== 'PENDING')
+      throw noSeQuita('Esta cita no tiene un anticipo pedido por el negocio que se pueda quitar.')
+    if (status !== 'PENDING' && status !== 'CONFIRMED' && status !== 'CHECKED_IN')
+      throw noSeQuita(`No se puede quitar el anticipo: ${laCitaEsta(status)}.`)
+    if (cita.endsAt <= new Date()) throw noSeQuita('No se puede quitar el anticipo: la cita ya terminó.')
+
+    if (checkoutSessionId && !(ecommerceMerchantId && (await vencerLaLiga({ id, venueId, ecommerceMerchantId }, checkoutSessionId)))) {
+      const sesion = await estadoDeLaLiga(cita, checkoutSessionId)
+      if (sesion?.pagado) throw yaLoPago()
+      if (sesion?.status !== 'EXPIRED') throw ligaSinCerrar()
+    }
+
+    const { count } = await prisma.reservation.updateMany({
+      where: { id, venueId, status, depositStatus, depositAmount, depositRequestedAt, checkoutSessionId },
+      data: SIN_ANTICIPO,
+    })
+    if (!count) continue
+    void logAction({
+      staffId,
+      venueId,
+      action: 'RESERVATION_DEPOSIT_REQUEST_REMOVED',
+      entity: 'Reservation',
+      entityId: id,
+      data: { confirmationCode: cita.confirmationCode, amount: depositAmount.toFixed(2) },
+    })
+    return { ...cita, ...SIN_ANTICIPO }
+  }
+  throw ligaSinCerrar()
 }

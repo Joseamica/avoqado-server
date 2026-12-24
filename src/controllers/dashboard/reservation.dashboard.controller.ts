@@ -1,6 +1,11 @@
 import { Request, Response, NextFunction } from 'express'
 import * as reservationService from '../../services/dashboard/reservation.dashboard.service'
-import { mandarLigaDelAnticipo, pedirAnticipo, reenviarLigaDelAnticipo } from '../../services/reservation/anticipoDelPersonal.service'
+import {
+  mandarLigaDelAnticipo,
+  pedirAnticipo,
+  quitarAnticipo,
+  reenviarLigaDelAnticipo,
+} from '../../services/reservation/anticipoDelPersonal.service'
 import { checkInReservationAndOpenOrder, deriveCheckInSource, deshacerLlegada } from '../../services/reservation/checkIn.service'
 import * as availabilityService from '../../services/dashboard/reservationAvailability.service'
 import { getReservationSettings, isStaffAware, updateReservationSettings } from '../../services/dashboard/reservationSettings.service'
@@ -269,6 +274,13 @@ export async function deleteReservation(req: Request, res: Response, next: NextF
   }
 }
 
+/** Ya quedó guardado: si la relectura falla, un 500 haría que RECEPCIÓN lo repitiera (hz:0e9fdf20:D1). */
+const laFichaDespuesDe = <T extends { id: string; venueId: string }>(guardada: T) =>
+  reservationService.getReservationById(guardada.venueId, guardada.id).catch(error => {
+    logger.warn('[ANTICIPO] Guardado, pero no se pudo releer la ficha', { reservationId: guardada.id, error })
+    return guardada
+  })
+
 /**
  * POST /venues/:venueId/reservations/:id/deposit-request (hz:0e9fdf20:D1)
  */
@@ -280,11 +292,7 @@ export async function requestDeposit(req: Request, res: Response, next: NextFunc
 
     const guardada = await pedirAnticipo({ venueId, reservationId: id, amount: req.body.amount, staffId: userId })
     const whatsapp = req.body.sendWhatsApp ? await mandarLigaDelAnticipo({ venueId, reservationId: id, staffId: userId }) : 'NOT_SENT'
-    // Ya quedó pedido: si la relectura falla, un 500 haría que RECEPCIÓN lo pidiera otra vez (hz:0e9fdf20:D1).
-    const reservation = await reservationService.getReservationById(venueId, id).catch(error => {
-      logger.warn('[ANTICIPO] Pedido y guardado, pero no se pudo releer la ficha', { reservationId: id, error })
-      return guardada
-    })
+    const reservation = await laFichaDespuesDe(guardada)
     res.json({ reservation, payUrl: reservation.depositPayUrl, whatsapp })
   } catch (error) {
     next(error)
@@ -299,6 +307,19 @@ export async function sendDepositLink(req: Request, res: Response, next: NextFun
     const venueId = resolveVenueId(req)
     const { userId } = (req as any).authContext
     res.json({ whatsapp: await reenviarLigaDelAnticipo({ venueId, reservationId: req.params.id, staffId: userId }) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * DELETE /venues/:venueId/reservations/:id/deposit-request (hz:0e9fdf20:D1)
+ */
+export async function removeDepositRequest(req: Request, res: Response, next: NextFunction) {
+  try {
+    const venueId = resolveVenueId(req)
+    const { userId } = (req as any).authContext
+    res.json({ reservation: await laFichaDespuesDe(await quitarAnticipo({ venueId, reservationId: req.params.id, staffId: userId })) })
   } catch (error) {
     next(error)
   }

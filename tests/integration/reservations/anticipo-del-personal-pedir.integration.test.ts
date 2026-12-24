@@ -445,6 +445,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
     it.each([
       ['pedir', 'post', 'deposit-request'],
       ['mandar la liga', 'post', 'deposit-request/send'],
+      ['quitar', 'delete', 'deposit-request'],
     ] as const)('sin permiso de editar reservas, %s: 403 y no escribe', async (_caso, metodo, ruta) => {
       const { id } = await cita()
       const quien = { quien: miradorId, role: 'VIEWER' }

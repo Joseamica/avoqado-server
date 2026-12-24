@@ -208,6 +208,7 @@ router.post(
   controller.requestDeposit,
 )
 router.post('/:id/deposit-request/send', conClave, checkPermission('reservations:update'), controller.sendDepositLink)
+router.delete('/:id/deposit-request', conClave, checkPermission('reservations:update'), controller.removeDepositRequest)
 
 // ---- State Transitions ----
 
