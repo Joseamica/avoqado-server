@@ -1,8 +1,8 @@
 {
   "pagina": "tpv/cobro/cobrar-sin-internet",
   "sourceRepo": "avoqado-tpv",
-  "sourceRef": "a92d40a8ef34c89875dfcfe7c0144db8fce686ff",
-  "version": "2.25.0",
+  "sourceRef": "29d612cc09fd1f27d399c9a201c22e5553b867f3",
+  "version": "2.25.1",
   "pasos": [
     {
       "paso": 1,
@@ -37,7 +37,7 @@
     {
       "paso": 4,
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 1519,
+      "linea": 1526,
       "cita": "queueResult.onSuccess {"
     }
   ],
@@ -53,17 +53,17 @@
     {
       "afirmacion": "PAX: si registrar el efectivo falla, el cobro entra a la cola de la terminal y se ve el recibo",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 6853
+      "linea": 6870
     },
     {
       "afirmacion": "PAX: con la fila en la cola, la pantalla pasa al recibo (Success)",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 1519
+      "linea": 1526
     },
     {
       "afirmacion": "Nexgo: el efectivo sin red queda en la cola de la terminal",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 1044
+      "linea": 1045
     },
     {
       "afirmacion": "La cola vive en Room (PaymentQueueRepositoryImpl)",
@@ -78,7 +78,7 @@
     {
       "afirmacion": "PAX ≥ 2.11.1: el efectivo usa la última caja abierta guardada cuando el servidor no contesta",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 2472
+      "linea": 2479
     },
     {
       "afirmacion": "Sin red, Método de pago sale en sólo efectivo: Tarjeta apagada",
@@ -103,9 +103,9 @@
   ],
   "rutas": [
     {
-      "ruta": "Aviso «Sin conexión a internet» (prioridad 0: el primero del aviso)",
+      "ruta": "Aviso «Sin internet» (el primero de la franja)",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
-      "linea": 592
+      "linea": 626
     },
     {
       "ruta": "Problema: Pago rápido apagado con «Sin conexión»",
@@ -115,7 +115,7 @@
     {
       "ruta": "Problema PAX: «No se pudo confirmar que la caja esté abierta…» (el cobro no se registró)",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 6703
+      "linea": 6720
     },
     {
       "ruta": "Problema PAX: «Sin conexión a internet. ¿Cobrar en efectivo?»",
@@ -125,12 +125,12 @@
     {
       "ruta": "Problema PAX: botón «Cobrar en Efectivo»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentScreen.kt",
-      "linea": 3002
+      "linea": 3026
     },
     {
       "ruta": "Problema Nexgo: «Sin conexión con el servidor.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/angelpay/AngelPayPaymentViewModel.kt",
-      "linea": 2108
+      "linea": 2109
     },
     {
       "ruta": "Problema PAX: «Sin conexión con el servidor: no se cobró.» (y sus dos remates, según quién mandó el cobro)",
@@ -140,12 +140,22 @@
     {
       "ruta": "Problema PAX: ese aviso sale al cobrar con tarjeta si el servidor no contesta por la caja",
       "archivo": "app/src/production/java/com/jaac/avoqado_tpv/features/payment/presentation/PaymentViewModel.kt",
-      "linea": 3898
+      "linea": 3905
     },
     {
       "ruta": "Problema: «Este cobro ya se cerró. Pídele al POS que lo vuelva a enviar.»",
       "archivo": "app/src/main/java/com/jaac/avoqado_tpv/features/payment/presentation/CobroRemotoDelPos.kt",
       "linea": 21
+    },
+    {
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "ruta": "Aviso «Sin conexión con Avoqado» (hay internet y Avoqado no contesta)",
+      "linea": 649
+    },
+    {
+      "archivo": "app/src/main/java/com/jaac/avoqado_tpv/core/presentation/viewmodels/DeviceHealthViewModel.kt",
+      "ruta": "«Lo cobrado se guarda y sube solo»",
+      "linea": 590
     }
   ],
   "aparato": {

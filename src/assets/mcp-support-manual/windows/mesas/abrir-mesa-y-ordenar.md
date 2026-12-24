@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: 84b7b77caade4e2526ac44b0e5a18d1041473909
+sourceRef: 399be377279175997842c2b5526ab391ba98821d
 keywords:
   - la ronda se quedó por sincronizar
   - la ronda quedó en otra cuenta

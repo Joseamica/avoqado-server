@@ -9,7 +9,7 @@ requiredPermissions:
 money: true
 versionMin: 2.11.1
 sourceRepo: avoqado-tpv
-sourceRef: a92d40a8ef34c89875dfcfe7c0144db8fce686ff
+sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
 deviceTested: 2026-11-18
 keywords:
   - sin internet

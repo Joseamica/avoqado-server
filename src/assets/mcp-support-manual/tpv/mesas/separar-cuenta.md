@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.8.1
 sourceRepo: avoqado-tpv
-sourceRef: 4feb2a8faba07d4bac47e18b3eb0e71087ab11be
+sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
 keywords:
   - separar cuenta
   - cada quien paga lo suyo

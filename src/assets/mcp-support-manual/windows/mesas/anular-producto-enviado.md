@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-android
-sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
+sourceRef: 399be377279175997842c2b5526ab391ba98821d
 keywords:
   - cancelar un producto
   - quitar un producto que ya se mandó

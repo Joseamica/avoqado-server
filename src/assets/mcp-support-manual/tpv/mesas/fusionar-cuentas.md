@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 031f14db2969606125a4a04c9f8f30bdd402a660
+sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
 keywords:
   - juntar mesas
   - juntar cuentas

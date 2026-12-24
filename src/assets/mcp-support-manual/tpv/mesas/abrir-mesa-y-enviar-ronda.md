@@ -11,7 +11,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 60f3e38ed9146329deaf0a2d901454050c8ccaa0
+sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
 keywords:
   - mi ronda quedó en otra cuenta
   - abrir mesa

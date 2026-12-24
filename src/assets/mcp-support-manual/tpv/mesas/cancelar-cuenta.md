@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 versionMin: 2.9.1
 sourceRepo: avoqado-tpv
-sourceRef: 0b8e548eecbe1dcae189596e173b218f18e4a045
+sourceRef: 29d612cc09fd1f27d399c9a201c22e5553b867f3
 keywords:
   - cancelar cuenta
   - cancelar mesa

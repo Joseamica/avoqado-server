@@ -12,7 +12,7 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.59
 sourceRepo: avoqado-android
-sourceRef: 6eff35a3f7f15b01f03394eaac2589673478b337
+sourceRef: 399be377279175997842c2b5526ab391ba98821d
 keywords:
   - canjear puntos
   - canjear recompensa

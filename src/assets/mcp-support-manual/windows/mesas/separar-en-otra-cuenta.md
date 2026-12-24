@@ -9,7 +9,7 @@ requiredPermissions:
 featureCode: TABLE_SERVICE
 gateKind: FEATURE
 sourceRepo: avoqado-android
-sourceRef: d0a3aacba8f022206d71312a9ad67e9257b56d4a
+sourceRef: 399be377279175997842c2b5526ab391ba98821d
 keywords:
   - separar cuenta
   - separar en otra cuenta
