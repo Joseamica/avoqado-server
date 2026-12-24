@@ -1166,11 +1166,9 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
         .describe('Only require a deposit when party size ≥ this (or null)'),
       depositPaymentWindow: z.number().int().positive().nullable().optional().describe('Hours the guest has to pay the deposit (or null)'),
       // Type-aware upfront payment
-      appointmentUpfrontDefault: z
-        .enum(['required', 'at_venue', 'optional'])
-        .optional()
-        .describe('Default upfront payment for appointments'),
-      classUpfrontDefault: z.enum(['required', 'at_venue', 'optional']).optional().describe('Default upfront payment for classes'),
+      // Sin 'optional': la clienta nunca pudo elegir, la página de reservas lo trata como 'at_venue' (hz:0adff0ce:D2).
+      appointmentUpfrontDefault: z.enum(['required', 'at_venue']).optional().describe('Default upfront payment for appointments'),
+      classUpfrontDefault: z.enum(['required', 'at_venue']).optional().describe('Default upfront payment for classes'),
       // Cancellation
       allowCustomerCancel: z.boolean().optional().describe('Allow the guest to cancel'),
       allowCustomerReschedule: z.boolean().optional().describe('Allow the guest to reschedule'),
