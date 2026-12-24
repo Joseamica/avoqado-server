@@ -23,11 +23,14 @@ jest.mock('@/middlewares/checkFeatureAccess.middleware', () => ({
 
 import '../../__helpers__/integration-setup'
 import { aTiempo, esperarBloqueado } from '../../__helpers__/candadosDePostgres'
+import { conectarPorElCatalogo } from '../../__helpers__/mcp-por-el-catalogo'
 import type { Server } from 'http'
 import { Prisma } from '@prisma/client'
 import jwt from 'jsonwebtoken'
 import request from 'supertest'
 import app from '@/app'
+import type { McpScope } from '@/mcp/scope'
+import { registerReservationTools } from '@/mcp/tools/reservations'
 import prisma from '@/utils/prismaClient'
 import { logAction } from '@/services/dashboard/activity-log.service'
 import { cancelClassSession } from '@/services/dashboard/classSession.dashboard.service'
@@ -53,6 +56,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
   let merchantId: string
   let miradorId: string
   let server: Server
+  let mcp: Awaited<ReturnType<typeof conectarPorElCatalogo>> | undefined
   const slug = `itest-d1p-${RUN}`
 
   const cita = (extra: Partial<Prisma.ReservationUncheckedCreateInput> = {}) =>
@@ -112,7 +116,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
 
   /** Por la ruta real, como el panel. */
   const llamar = (
-    metodo: 'post' | 'get' | 'delete',
+    metodo: 'post' | 'get' | 'put' | 'delete',
     ruta: string,
     o: { cuerpo?: object; llave?: string; quien?: string; role?: string } = {},
   ) => {
@@ -184,6 +188,7 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
           country: 'MX',
           zipCode: '00000',
           timezone: 'America/Mexico_City',
+          seatCapExempt: true, // el MCP también revisa el plan
         },
       })
     ).id
@@ -261,11 +266,20 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
         },
       })
     ).id
+    const scope = {
+      staffId,
+      activeOrg: orgId,
+      allowedVenueIds: [venueId],
+      scopes: ['mcp:read', 'mcp:write'],
+      perVenueAccess: new Map([[venueId, { role: 'OWNER', corePermissions: ['*:*'] }]]),
+    } as unknown as McpScope
+    mcp = await conectarPorElCatalogo(s => registerReservationTools(s, scope), scope)
     server = app.listen(0, '127.0.0.1')
     await new Promise<void>(listo => server.once('listening', () => listo()))
   })
 
   afterAll(async () => {
+    await mcp?.close()
     if (server) await new Promise<void>(listo => server.close(() => listo()))
     const step = (fn: () => Promise<unknown>) => fn().catch(() => {})
     if (orgId) await step(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } }))
@@ -533,6 +547,145 @@ describe('D1 · pedir un anticipo (integration, real DB)', () => {
       expect(r[0].status).toBe('fulfilled')
       expect(r[1]).toMatchObject({ status: 'rejected', reason: { code: 'RESERVATION_INVALID_TRANSITION' } })
       expect(await leer(id)).toMatchObject({ status: 'CHECKED_IN', depositStatus: null, depositAmount: null })
+    })
+  })
+
+  describe('cambiar la cita con un anticipo que pidió el personal', () => {
+    type Extra = Partial<Prisma.ReservationUncheckedCreateInput>
+    const PENDIENTE = (): Extra => ({
+      depositStatus: 'PENDING',
+      channel: 'WEB',
+      checkoutSessionId: `cs_d1p_${RUN}_${alAzar()}`,
+      ecommerceMerchantId: merchantId,
+    })
+    const PAGADO = (): Extra => ({ depositStatus: 'PAID', depositPaidAt: new Date(), depositProcessorRef: `pi_${alAzar()}` })
+    const conAnticipo = (importe: number, extra: Extra) =>
+      cita({ depositAmount: new Prisma.Decimal(importe), depositRequestedAt: new Date(), ...extra })
+    const editar = (id: string, cuerpo: object) => llamar('put', id, { cuerpo })
+    let turno = 0
+    const servicios = { corte: () => corteId, tinte: () => tinteId, nada: () => null }
+    /** Corte $350, tinte $1,200.50: con cuántas personas queda y qué servicio. */
+    type Cambio = { partySize?: number; productId?: keyof typeof servicios }
+    const cuerpoDe = ({ productId, ...resto }: Cambio) => ({ ...resto, ...(productId && { productId: servicios[productId]() }) })
+
+    describe.each([
+      ['pendiente, con su liga abierta', PENDIENTE, 'Quita el anticipo y vuelve a pedirlo.'],
+      ['ya pagado', PAGADO, 'Devuelve el anticipo y después cambia la cita.'],
+    ])('%s', (_estado, anticipo, salida) => {
+      const extras = (): Extra => ({
+        partySize: 2,
+        modifiers: { create: { productId: corteId, name: 'Esmalte', quantity: 2, price: new Prisma.Decimal(15.25) } },
+      })
+
+      it.each<[string, number, () => Extra, Cambio, string]>([
+        ['a un servicio más caro', 350, () => ({}), { productId: 'tinte' }, '1200.50'],
+        ['a uno más barato que cobra justo el anticipo', 350, () => ({ productId: tinteId }), { productId: 'corte' }, '350.00'],
+        ['a menos personas que cobran justo el anticipo', 700, () => ({ partySize: 3 }), { partySize: 2 }, '700.00'],
+        ['a menos personas: sus extras también cuentan', 380.5, extras, { partySize: 1 }, '380.50'],
+        ['a más personas', 350, () => ({}), { partySize: 2 }, '700.00'],
+      ])('%s: se cambia y el anticipo sigue igual', async (_caso, importe, extra, cambio, queda) => {
+        const antes = await conAnticipo(importe, { ...anticipo(), ...extra() })
+
+        await editar(antes.id, cuerpoDe(cambio)).expect(200)
+
+        expect((await total(antes.id))?.toFixed(2)).toBe(queda)
+        const { depositAmount, depositStatus, depositRequestedAt, checkoutSessionId } = antes
+        expect(await leer(antes.id)).toMatchObject({ depositAmount, depositStatus, depositRequestedAt, checkoutSessionId })
+      })
+
+      it.each<[string, number, () => Extra, Cambio, string]>([
+        [
+          'un centavo abajo por el servicio',
+          350.01,
+          () => ({ productId: tinteId }),
+          { productId: 'corte' },
+          '$350.01 y la cita quedaría en $350',
+        ],
+        ['un centavo abajo por las personas', 700.01, () => ({ partySize: 3 }), { partySize: 2 }, '$700.01 y la cita quedaría en $700'],
+        ['un centavo abajo con sus extras', 380.51, extras, { partySize: 1 }, '$380.51 y la cita quedaría en $380.50'],
+        ['sin servicio', 300, () => ({}), { productId: 'nada' }, '$300 y la cita quedaría en $0'],
+      ])('%s: 409, dice qué hacer y no se cambia nada', async (_caso, importe, extra, cambio, texto) => {
+        const antes = await conAnticipo(importe, { ...anticipo(), ...extra() })
+
+        const { body } = await editar(antes.id, { ...cuerpoDe(cambio), internalNotes: 'otra nota' }).expect(409)
+
+        expect(body).toMatchObject({ code: 'DEPOSIT_ABOVE_NEW_TOTAL', message: `El anticipo es de ${texto}. ${salida}` })
+        expect(await leer(antes.id)).toEqual(antes)
+      })
+
+      it('por el MCP, igual: menos personas que no alcanzan se rechaza, y si alcanzan se cambia', async () => {
+        const { id, confirmationCode } = await conAnticipo(700, { ...anticipo(), partySize: 3 })
+        const cambiar = (partySize: number) => mcp!.call('update_reservation', { venueId, confirmationCode, partySize })
+
+        expect(await cambiar(1)).toMatchObject({ ok: false, error: `El anticipo es de $700 y la cita quedaría en $350. ${salida}` })
+        expect((await leer(id)).partySize).toBe(3)
+
+        expect(await cambiar(2)).toMatchObject({ ok: true })
+        expect((await leer(id)).partySize).toBe(2)
+      })
+
+      it('la hora, las notas o quién atiende se cambian siempre, aunque el servicio haya bajado de precio y ya no alcance', async () => {
+        const antes = await conAnticipo(900, { ...anticipo(), partySize: 2 })
+        const mas = ++turno * 2 * HORA // quien atiende no puede tener dos a la vez
+        const [startsAt, endsAt] = [antes.startsAt, antes.endsAt].map(d => new Date(d.getTime() + mas))
+        // La ficha del panel manda también lo que no cambió.
+        const igual = { partySize: 2, productId: corteId }
+
+        await editar(antes.id, { ...igual, startsAt, endsAt, duration: 60 }).expect(200)
+        await editar(antes.id, { ...igual, internalNotes: 'llega tarde', assignedStaffId: staffId }).expect(200)
+
+        expect(await leer(antes.id)).toMatchObject({ startsAt, internalNotes: 'llega tarde', assignedStaffId: staffId, partySize: 2 })
+      })
+    })
+
+    it('ya con su devolución: no hay nada que descontar y se cambia', async () => {
+      const { id } = await conAnticipo(700, { ...PAGADO(), partySize: 2, refundStatus: 'PENDING', refundRequestedAt: new Date() })
+      await editar(id, { partySize: 1 }).expect(200)
+      expect((await leer(id)).partySize).toBe(1)
+    })
+
+    it('a la vez que otra persona pide el anticipo, pedir primero: la cita no se cambia', async () => {
+      const { id } = await cita({ partySize: 3 })
+      const r = await formadas(
+        id,
+        () => pedir(id, 1050),
+        () => editar(id, { partySize: 1 }).then(x => x),
+      )
+      expect(r[0].status).toBe('fulfilled')
+      expect(r[1]).toMatchObject({ value: { status: 409, body: { code: 'DEPOSIT_ABOVE_NEW_TOTAL' } } })
+      const fila = await leer(id)
+      expect([fila.partySize, fila.depositAmount?.toFixed(2)]).toEqual([3, '1050.00'])
+    })
+
+    it('a la vez que otra persona pide el anticipo, cambiar primero: ya no se pide más de lo que cobra', async () => {
+      const { id } = await cita({ partySize: 3 })
+      const r = await formadas(
+        id,
+        () => editar(id, { partySize: 1 }).then(x => x),
+        () => pedir(id, 1050),
+      )
+      expect(r[0]).toMatchObject({ value: { status: 200 } })
+      expect(r[1]).toMatchObject({ status: 'rejected', reason: { code: 'DEPOSIT_ABOVE_TOTAL' } })
+      expect(await leer(id)).toMatchObject({ partySize: 1, depositAmount: null, depositStatus: null })
+    })
+
+    describe('el depósito que se paga al reservar en línea: igual que hoy', () => {
+      const enLinea = (extra: Extra) => conAnticipo(700, { partySize: 2, ...extra, depositRequestedAt: null })
+
+      it('pendiente: no se cambian las personas ni el servicio, aunque alcance', async () => {
+        const antes = await enLinea(PENDIENTE())
+        for (const cambio of [{ partySize: 1 }, { partySize: 3 }, { productId: tinteId }]) {
+          const { body } = await editar(antes.id, cambio).expect(400)
+          expect(body.code).toBe('DEPOSIT_PENDING_EDIT_LOCKED')
+        }
+        expect(await leer(antes.id)).toEqual(antes)
+      })
+
+      it('pagado: se cambia, aunque la cita quede en menos', async () => {
+        const { id } = await enLinea(PAGADO())
+        await editar(id, { partySize: 1 }).expect(200)
+        expect(await leer(id)).toMatchObject({ partySize: 1, depositStatus: 'PAID' })
+      })
     })
   })
 

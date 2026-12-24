@@ -293,55 +293,103 @@ describe('D1 · el anticipo que pidió el personal no cancela la cita (integrati
     })
   })
 
-  it('al cambiar de clase, las tres fechas del anticipo pasan a la reserva nueva y salen de la vieja', async () => {
-    const categoria = await prisma.menuCategory.create({
-      data: { venueId: venueId!, name: `D1NC-${RUN}`, slug: `d1nc-${RUN}`, availableDays: [] },
-    })
-    const producto = await prisma.product.create({
-      data: {
-        venueId: venueId!,
-        sku: `D1NC-${RUN}`,
-        name: 'Yoga',
-        categoryId: categoria.id,
-        price: new Prisma.Decimal(200),
-        type: 'CLASS',
-      },
-    })
-    const clase = (dias: number) =>
-      prisma.classSession.create({
-        data: {
-          venueId: venueId!,
-          productId: producto.id,
-          startsAt: new Date(Date.now() + dias * 24 * HORA),
-          endsAt: new Date(Date.now() + (dias * 24 + 1) * HORA),
-          duration: 60,
-          capacity: 10,
-        },
+  describe('al cambiar de clase', () => {
+    type Extra = Partial<Prisma.ReservationUncheckedCreateInput>
+    let productId: string
+    let unaId: string
+    let otraId: string
+    const enSuClase = (extra: Extra) => cita({ classSessionId: unaId, productId, ...extra })
+    const cambiar = (reservationId: string, rescheduledBy = 'CUSTOMER') =>
+      rescheduleClassReservation({ venueId: venueId!, reservationId, newClassSessionId: otraId, rescheduledBy })
+    const pagado: Extra = { depositStatus: 'PAID', depositPaidAt: new Date() }
+
+    beforeAll(async () => {
+      const categoria = await prisma.menuCategory.create({
+        data: { venueId: venueId!, name: `D1NC-${RUN}`, slug: `d1nc-${RUN}`, availableDays: [] },
       })
-    const [una, otra] = [await clase(2), await clase(3)]
-    const fechas = {
-      depositRequestedAt: new Date('2026-12-20T10:00:00.000Z'),
-      depositLinkSentAt: new Date('2026-12-20T10:01:00.000Z'),
-      depositSettledAt: new Date('2026-12-20T10:02:00.000Z'),
-    }
-    const vieja = await cita({
-      ...fechas,
-      classSessionId: una.id,
-      productId: producto.id,
-      depositStatus: 'PAID',
-      depositPaidAt: new Date(),
+      productId = (
+        await prisma.product.create({
+          data: {
+            venueId: venueId!,
+            sku: `D1NC-${RUN}`,
+            name: 'Yoga',
+            categoryId: categoria.id,
+            price: new Prisma.Decimal(200),
+            type: 'CLASS',
+          },
+        })
+      ).id
+      const clase = (dias: number) =>
+        prisma.classSession.create({
+          data: {
+            venueId: venueId!,
+            productId,
+            startsAt: new Date(Date.now() + dias * 24 * HORA),
+            endsAt: new Date(Date.now() + (dias * 24 + 1) * HORA),
+            duration: 60,
+            capacity: 10,
+          },
+        })
+      unaId = (await clase(2)).id
+      otraId = (await clase(3)).id
     })
 
-    await rescheduleClassReservation({
-      venueId: venueId!,
-      reservationId: vieja.id,
-      newClassSessionId: otra.id,
-      rescheduledBy: 'CUSTOMER',
+    it('ya pagado: las tres fechas del anticipo pasan a la reserva nueva y salen de la vieja', async () => {
+      const fechas = {
+        depositRequestedAt: new Date('2026-12-20T10:00:00.000Z'),
+        depositLinkSentAt: new Date('2026-12-20T10:01:00.000Z'),
+        depositSettledAt: new Date('2026-12-20T10:02:00.000Z'),
+      }
+      const vieja = await enSuClase({ ...fechas, ...pagado })
+
+      await cambiar(vieja.id)
+
+      const { changedToReservationId, ...antes } = await leer(vieja.id)
+      expect(antes).toMatchObject({ depositRequestedAt: null, depositLinkSentAt: null, depositSettledAt: null })
+      expect(await leer(changedToReservationId!)).toMatchObject({ ...fechas, depositStatus: 'PAID', classSessionId: otraId })
     })
 
-    const { changedToReservationId, ...antes } = await leer(vieja.id)
-    expect(antes).toMatchObject({ depositRequestedAt: null, depositLinkSentAt: null, depositSettledAt: null })
-    expect(await leer(changedToReservationId!)).toMatchObject({ ...fechas, depositStatus: 'PAID', classSessionId: otra.id })
+    it.each<[string, Extra]>([
+      ['en curso', { refundStatus: 'PENDING' }],
+      ['hecha', { refundStatus: 'SUCCEEDED', depositStatus: 'REFUNDED' }],
+      ['que no se pudo hacer', { refundStatus: 'FAILED' }],
+    ])('con una devolución %s: 409, y sigue en su clase', async (_caso, devolucion) => {
+      const antes = await enSuClase({ depositRequestedAt: new Date(), ...pagado, ...devolucion })
+
+      await expect(cambiar(antes.id)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'DEPOSIT_NOT_SETTLED',
+        message: 'Esta reserva ya tiene una devolución. Cancélala y reserva la otra clase.',
+      })
+
+      expect(await leer(antes.id)).toEqual(antes)
+      expect(await prisma.reservation.count({ where: { venueId, classSessionId: otraId } })).toBe(0)
+    })
+
+    const ESPERA = 'Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada'
+    it.each<[string, Extra, string, string]>([
+      ['por pagar, a RECEPCIÓN le dice que también puede quitarlo', { depositRequestedAt: new Date() }, 'staff', ' o quita el anticipo.'],
+      ['por pagar, a la CLIENTA no: ella no puede', { depositRequestedAt: new Date() }, 'CUSTOMER', '.'],
+      ['de su reserva en línea por pagar: el texto de siempre', { channel: 'WEB', status: 'PENDING' }, 'staff', '.'],
+    ])('%s', async (_caso, extra, quien, final) => {
+      const antes = await enSuClase(extra)
+
+      await expect(cambiar(antes.id, quien)).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'DEPOSIT_NOT_SETTLED',
+        message: ESPERA + final,
+      })
+
+      expect(await leer(antes.id)).toEqual(antes)
+    })
+
+    it('el depósito de su reserva en línea, con una devolución que no se pudo hacer: se cambia igual que hoy', async () => {
+      const { id } = await enSuClase({ channel: 'WEB', ...pagado, refundStatus: 'FAILED' })
+
+      await cambiar(id)
+
+      expect(await leer((await leer(id)).changedToReservationId!)).toMatchObject({ classSessionId: otraId, depositStatus: 'PAID' })
+    })
   })
 
   describe('regresión: sin la fecha del personal todo sigue como hoy', () => {

@@ -29,7 +29,7 @@ import { totalDeLaLlegada } from './cuentaDeLaLlegada'
 import { laCitaEsta } from './estadoDeCita'
 import { creditosDeLaReserva } from './loYaPagadoDeLaReserva'
 
-const enPesos = (d: Prisma.Decimal) =>
+export const enPesos = (d: Prisma.Decimal) =>
   `$${d.toNumber().toLocaleString('es-MX', { minimumFractionDigits: d.isInteger() ? 0 : 2, maximumFractionDigits: 2 })}`
 
 const topesDelCobro = () => {

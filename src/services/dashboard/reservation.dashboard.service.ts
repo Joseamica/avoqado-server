@@ -1,7 +1,8 @@
 import crypto from 'crypto'
 import { vencerLigasAlCancelar } from '@/services/reservation/vencerLigasAlCancelar'
 import { avisarClaseCancelada } from '@/services/reservation/avisosDeClase'
-import { anticipoEnLaFicha } from '@/services/reservation/anticipoDelPersonal.service'
+import { anticipoEnLaFicha, enPesos } from '@/services/reservation/anticipoDelPersonal.service'
+import { totalDeLaLlegada } from '@/services/reservation/cuentaDeLaLlegada'
 import { buscarCitaIgual, MENSAJE_CITA_DUPLICADA, POSSIBLE_DUPLICATE_RESERVATION } from '@/services/reservation/citaIgual'
 import { laCitaEsta } from '@/services/reservation/estadoDeCita'
 import {
@@ -1975,14 +1976,14 @@ export async function updateReservation(
     // La fila ya está bajo candado (arriba): el anticipo no cambia entre esta lectura y la escritura.
     // r6 #4: sólo una reserva EN LÍNEA: con liga, o hecha en la página mientras su liga se instala (r7 #3: clases y mesas no
     // guardan lo aceptado). Una hecha en el panel con depósito fijo queda «pendiente» sin liga que la clienta pueda pagar, y se
-    // edita como antes.
+    // edita como antes. El anticipo que pidió el personal (hz:0e9fdf20:D1) se revisa abajo, ya con el total nuevo.
     if (cambiaLoAceptado) {
       const anticipo = await tx.reservation.findUnique({
         where: { id: reservationId },
-        select: { depositStatus: true, checkoutSessionId: true, cobroAceptado: true, channel: true },
+        select: { depositStatus: true, depositRequestedAt: true, checkoutSessionId: true, cobroAceptado: true, channel: true },
       })
       const enLinea = anticipo?.checkoutSessionId != null || anticipo?.cobroAceptado != null || anticipo?.channel === 'WEB'
-      if (anticipo?.depositStatus === 'PENDING' && enLinea) {
+      if (anticipo?.depositStatus === 'PENDING' && !anticipo.depositRequestedAt && enLinea) {
         throw new BadRequestError(
           'Esta cita tiene un anticipo en línea pendiente de pago: no se le pueden cambiar los servicios ni el número de personas hasta que la clienta pague o venza su liga. Si hace falta cambiarla ya, cancélala y vuelve a agendarla.',
           'DEPOSIT_PENDING_EDIT_LOCKED',
@@ -2261,6 +2262,19 @@ export async function updateReservation(
       },
       include: RESERVATION_INCLUDE,
     })
+    // hz:0e9fdf20:D1: el anticipo se descuenta de la cuenta de la llegada: con la cita ya cambiada tiene que seguir cabiendo, o no se guarda.
+    const { depositStatus, depositAmount } = updated
+    const porDescontar = updated.depositRequestedAt && !updated.refundStatus && (depositStatus === 'PENDING' || depositStatus === 'PAID')
+    if (cambiaLoAceptado && porDescontar && depositAmount) {
+      const total = (await totalDeLaLlegada(tx, { venueId, reservationId })) ?? new Prisma.Decimal(0)
+      if (depositAmount.gt(total)) {
+        const salida = depositStatus === 'PAID' ? 'Devuelve el anticipo y después cambia la cita.' : 'Quita el anticipo y vuelve a pedirlo.'
+        throw new ConflictError(
+          `El anticipo es de ${enPesos(depositAmount)} y la cita quedaría en ${enPesos(total)}. ${salida}`,
+          'DEPOSIT_ABOVE_NEW_TOTAL',
+        )
+      }
+    }
     // hz:79185340:D6: la cita que cambia de hora mueve la vigencia de los paquetes que cuentan desde la primera clase.
     if (newStartsAt.getTime() !== reservation.startsAt.getTime()) {
       await recalcularVigenciaDeReservas(tx, { id: reservationId, venueId })
@@ -3002,12 +3016,17 @@ export async function rescheduleClassReservation(args: {
       }
       // Un pago en camino o en disputa no se puede pasar a otra reserva: Stripe lo resolvería contra la vieja.
       if (reservation.depositStatus === 'PENDING' || reservation.depositStatus === 'DISPUTED') {
+        const oQuitarlo = reservation.depositRequestedAt && !esClienta ? ' o quita el anticipo' : ''
         throw new ConflictError(
           reservation.depositStatus === 'PENDING'
-            ? 'Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada.'
+            ? `Esta reserva todavía espera su pago en línea: cámbiala de clase cuando esté pagada${oQuitarlo}.`
             : 'El pago de esta reserva está en disputa: no se puede cambiar de clase.',
           'DEPOSIT_NOT_SETTLED',
         )
+      }
+      // hz:0e9fdf20:D1: la devolución se queda en la reserva vieja; en la nueva, el anticipo se volvería a descontar.
+      if (reservation.depositRequestedAt && reservation.refundStatus) {
+        throw new ConflictError('Esta reserva ya tiene una devolución. Cancélala y reserva la otra clase.', 'DEPOSIT_NOT_SETTLED')
       }
 
       if (newSession.status !== 'SCHEDULED') {
