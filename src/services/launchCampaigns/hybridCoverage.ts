@@ -45,6 +45,11 @@ const earliest = (...dates: Array<Date | null | undefined>) =>
   dates.reduce<Date | null>((min, date) => (date && (!min || date < min) ? date : min), null)
 const endOfPromotion = (terms: HybridOfferDefinition['terms'], from: Date) =>
   terms.renewal.kind === 'END' ? addUtcMonths(from, terms.promotionCycles ?? 0) : null
+/** ¿Su promoción se acaba con lo pagado (`hasta`)? Stripe ya no la cobra, aunque su contrato siga abierto mientras viva la suscripción. */
+export const terminaSuPromocion = (contract: { startsAt: Date; publication: { definition: unknown } }, hasta: Date) => {
+  const fin = endOfPromotion(hybridOfferDefinition.parse(contract.publication.definition).terms, contract.startsAt)
+  return !!fin && fin <= hasta
+}
 
 /** New cart lines as coverage: END lines end at now + promotionCycles months; others never. */
 export function lineCoverage(

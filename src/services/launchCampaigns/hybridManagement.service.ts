@@ -14,6 +14,7 @@ import {
 } from '@/services/access/repartoDePlanes'
 import { repartosPublicados } from '@/services/access/repartosDeLaOferta'
 import { FEATURE_CATALOG } from '@/config/featureCatalog'
+import { terminaSuPromocion } from './hybridCoverage'
 import { hybridOfferDefinition } from './hybridOffer.schema'
 import { problemaDePago } from './launchCampaignEnums'
 import { previewHybridOffer } from './hybridOffer.service'
@@ -40,10 +41,46 @@ const parse = <T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> =
   }
   return result.data
 }
-function hybridContractView(
-  row: Prisma.HybridContractGetPayload<{ include: { publication: true; purchase: { select: { lastIssue: true } } } }>,
-) {
+/** Lo que se lee de todas las funciones de una compra para saber cuáles siguen vivas (nunca hay más de 8). */
+const DE_LA_COMPRA = {
+  select: {
+    id: true,
+    planId: true,
+    startsAt: true,
+    paidThrough: true,
+    cancelAt: true,
+    endedAt: true,
+    publication: { select: { name: true, definition: true } },
+  },
+  orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+  take: 9,
+}
+type DeLaCompra = Prisma.HybridContractGetPayload<Pick<typeof DE_LA_COMPRA, 'select'>>
+
+/** El fin de lo pagado de una compra: el `paidThrough` más nuevo de sus funciones. */
+const pagadoHasta = (contratos: Pick<DeLaCompra, 'paidThrough'>[]) =>
+  contratos.reduce<Date | null>((fin, c) => (c.paidThrough && (!fin || c.paidThrough > fin) ? c.paidThrough : fin), null)
+/** Las que Stripe todavía renueva. Una promoción que terminó sola deja su contrato abierto: ya no cuenta, se haya cobrado o no la otra. */
+const funcionesVivas = <T extends DeLaCompra>(contratos: T[]) => {
+  const hasta = pagadoHasta(contratos)
+  if (!hasta) return []
+  return contratos.filter(c => !c.endedAt && !c.cancelAt && c.paidThrough?.getTime() === hasta.getTime() && !terminaSuPromocion(c, hasta))
+}
+/**
+ * hz:126035cb:D19: ¿se acabó lo pagado y no vemos el cobro de su renovación? La ÚNICA regla: la usan la vista (`unpaidRenewal`) y la baja.
+ * `otras` son las que se cobran en la misma factura: se cancelan juntas. Un plan nuevo (`planId`) tiene sus 3 días y su propia salida.
+ */
+export function renovacionSinCobrar<T extends DeLaCompra>(contratos: T[], contractId: string, ahora = new Date()) {
+  const hasta = pagadoHasta(contratos)
+  if (!hasta || hasta > ahora || contratos.some(c => c.planId)) return null
+  const vivas = funcionesVivas(contratos)
+  return vivas.some(c => c.id === contractId) ? { hasta, otras: vivas.filter(c => c.id !== contractId) } : null
+}
+
+const PARA_LA_VISTA = { publication: true, purchase: { select: { lastIssue: true, contracts: DE_LA_COMPRA } } }
+function hybridContractView(row: Prisma.HybridContractGetPayload<{ include: typeof PARA_LA_VISTA }>) {
   const definition = hybridOfferDefinition.parse(row.publication.definition)
+  const sinCobrar = renovacionSinCobrar(row.purchase?.contracts ?? [], row.id)
   return {
     id: row.id,
     purchaseId: row.purchaseId,
@@ -61,13 +98,15 @@ function hybridContractView(
     pendingFeatureCodes: row.pendingFeatureCodes,
     pendingEffectiveAt: row.pendingEffectiveAt,
     paymentIssue: problemaDePago(row.purchase?.lastIssue),
+    // Con quién se cancela: la ventana lo dice antes y lo devuelve en `alsoCancelContractIds`.
+    unpaidRenewal: sinCobrar && { cancelsWith: sinCobrar.otras.map(c => ({ id: c.id, name: c.publication.name })) },
   }
 }
 
 export async function getHybridContract(venueId: string, contractId: string) {
   const contract = await prisma.hybridContract.findUnique({
     where: { id: contractId, venueId },
-    include: { publication: true, purchase: { select: { lastIssue: true } } },
+    include: PARA_LA_VISTA,
   })
   if (!contract) throw new NotFoundError('Contrato no encontrado.')
   // Task 12b: lo que el dueño perdería al terminarlo (el diálogo lo enseña y lo devuelve en `dropFeatureCodes` al confirmar). Sin
@@ -101,7 +140,7 @@ export async function listHybridContracts(venueId: string, input: unknown) {
     prisma.hybridContract.count({ where }),
     prisma.hybridContract.findMany({
       where,
-      include: { publication: true, purchase: { select: { lastIssue: true } } },
+      include: PARA_LA_VISTA,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: pageSize,
       skip: (page - 1) * pageSize,
@@ -275,7 +314,9 @@ export async function scheduleHybridSelection(venueId: string, contractId: strin
 
 import type Stripe from 'stripe'
 import { stripe, STRIPE_DENTRO_DEL_CANDADO as stripeOptions } from '@/services/stripe.service'
-import { hybridHash, recordedStripeWrite } from './hybridProvider'
+import { bajaAMedias, hybridHash, recordedStripeWrite } from './hybridProvider'
+import { conCandadoDeLaEntrega, reconcileHybridInvoice } from './hybridDelivery.service'
+import { TIMEOUT_CON_ESPERA_DEL_CANDADO_MS, tomarCandadoDeObligaciones } from '@/services/planesLibres/planQueManda'
 import { buildHybridCancellationPhases, hybridScheduleReceipt } from './hybridSchedule'
 import logger from '@/config/logger'
 import {
@@ -295,6 +336,11 @@ export const hybridCancellationBody = z
       .max(100)
       .optional()
       .describe('Las funciones que el dueño vio que pierde (featureCodesLostOnCancel); si ahora pierde más, se rechaza'),
+    alsoCancelContractIds: z
+      .array(z.string().min(1).max(64))
+      .max(8)
+      .optional()
+      .describe('Con la renovación sin cobrar (unpaidRenewal): los contratos de cancelsWith que el dueño aceptó cancelar juntos'),
   })
   .strict()
 const perdidasCambiaron = () => new ConflictError('Cambió lo que pierdes; revísalo.', 'HYBRID_LOSSES_CHANGED')
@@ -313,6 +359,16 @@ const idOf = (value: string | { id: string } | null | undefined) => (typeof valu
 
 export async function cancelHybridContract(venueId: string, contractId: string, staffId: string, input: unknown) {
   const body = parse(hybridCancellationBody, input)
+  return (await cancelarSinCobrar(venueId, contractId, staffId, body)) ?? terminarAlFinDeLoPagado(venueId, contractId, staffId, body)
+}
+
+/** La baja con el mes pagado: deja de renovarse y conserva su acceso hasta el fin de lo pagado. */
+async function terminarAlFinDeLoPagado(
+  venueId: string,
+  contractId: string,
+  staffId: string,
+  body: z.output<typeof hybridCancellationBody>,
+) {
   const deadline = Date.now() + 120000
   const outcome = await prisma.$transaction(
     async tx => {
@@ -543,4 +599,213 @@ export async function cancelHybridContract(venueId: string, contractId: string, 
     }
   }
   return { contractId: outcome.contractId, revision: outcome.revision, cancelAt: outcome.cancelAt }
+}
+
+/**
+ * hz:126035cb:D19: el cierre de una compra cuya renovación no se cobró, un paso por periodo (`CLOSE_UNPAID:<fin de lo pagado>`). PENDING =
+ * alguien pidió la baja y falta terminarla (la petición o, si murió, el conciliador). OBSERVED con `providerId` = la suscripción quedó
+ * cancelada; sin él, no hay nada que terminar: el banco sí cobró y todas quedaron de baja, o se le pidió esperar.
+ */
+const PASO_DEL_CIERRE = 'CLOSE_UNPAID:'
+const pasoDelCierre = (hasta: Date) => `${PASO_DEL_CIERRE}${hasta.toISOString()}`
+type QuienCancela = { staffId: string; cancellation?: CancellationInput }
+
+/**
+ * La baja de una función suelta con su renovación sin cobrar: anula el cobro y cancela la suscripción, con todas las que se cobran juntas.
+ * Contesta como la baja de siempre: con `cancelAt` pasado quedó cancelada; futuro, el banco sí había cobrado, conserva ese mes y no se
+ * renueva. `null`: no es este caso, sigue la baja de siempre.
+ */
+async function cancelarSinCobrar(venueId: string, contractId: string, staffId: string, body: z.output<typeof hybridCancellationBody>) {
+  const leer = (db: Prisma.TransactionClient) =>
+    db.hybridContract.findUnique({
+      where: { id: contractId, venueId },
+      select: {
+        purchaseId: true,
+        stripeSubscriptionId: true,
+        planId: true,
+        revision: true,
+        paidThrough: true,
+        cancelAt: true,
+        endedAt: true,
+        publication: { select: { name: true } },
+        purchase: {
+          select: {
+            status: true,
+            contracts: DE_LA_COMPRA,
+            operations: {
+              where: { step: { startsWith: PASO_DEL_CIERRE } },
+              select: { step: true, status: true, providerId: true },
+              take: 100,
+            },
+          },
+        },
+      },
+    })
+  const contrato = await leer(prisma)
+  if (!contrato?.paidThrough || contrato.planId || contrato.purchase.status !== 'COMPLETED') return null
+  const { purchaseId } = contrato
+  const given = cancellationAuditData(body)
+  const quien: QuienCancela = { staffId, ...(given.reason || given.comment ? { cancellation: given } : {}) }
+  const respuesta = (c: { revision: number; endedAt: Date | null; cancelAt: Date | null; paidThrough: Date | null }) => ({
+    contractId,
+    revision: c.revision,
+    cancelAt: (c.endedAt ?? c.cancelAt ?? c.paidThrough!).toISOString(),
+  })
+
+  // Un cierre a medias se termina, aunque la suya ya haya quedado: «Listo» es con todas.
+  let step = contrato.purchase.operations.find(o => o.status === 'PENDING')?.step
+  if (!step && contrato.endedAt) {
+    // La terminó un cierre: es la misma respuesta. Terminada por otra cosa (la reemplazó otra compra), «El contrato cambió».
+    const cierre = contrato.purchase.operations.find(o => o.step === pasoDelCierre(contrato.paidThrough!))
+    return cierre?.providerId ? respuesta(contrato) : null
+  }
+  if (!step) {
+    if (!renovacionSinCobrar(contrato.purchase.contracts, contractId)) return null
+    // Se anota ANTES de tocar Stripe, con los candados de siempre: si el SERVIDOR muere, el conciliador sabe que ella ya pidió la baja.
+    step = await prisma.$transaction(
+      async tx => {
+        await tomarCandadoDeObligaciones(tx, venueId, { esperar: true })
+        const actual = await leer(tx)
+        const sinCobrar = actual && renovacionSinCobrar(actual.purchase.contracts, contractId)
+        if (!sinCobrar) return undefined
+        if (actual.revision !== body.expectedRevision) throw stale()
+        // Su baja normal ya empezó en Stripe: termina ésa, sin arrastrar a las otras.
+        const empezada =
+          sinCobrar.otras.length > 0 &&
+          (await tx.hybridBillingOperation.findUnique({
+            where: { purchaseId_step: { purchaseId, step: `SCHEDULE_CONFIGURE:${contractId}:${body.expectedRevision}` } },
+            select: { id: true },
+          }))
+        if (empezada) return undefined
+        const pendiente = await tx.hybridPurchase.findFirst({
+          where: { venueId, status: { notIn: ['QUOTED', 'COMPLETED', 'CANCELLED', 'EXPIRED'] } },
+          select: { id: true },
+        })
+        if (pendiente) throw new ConflictError('Resuelve primero la compra pendiente.', 'HYBRID_PROVIDER_UNKNOWN')
+        if (sinCobrar.otras.some(otra => !body.alsoCancelContractIds?.includes(otra.id)))
+          throw new ConflictError(
+            `${new Intl.ListFormat('es').format([actual, ...sinCobrar.otras].map(c => c.publication.name))} se cobran juntas y se cancelan juntas. Recarga la página y cancélalas en «Tus contratos».`,
+            'HYBRID_CANCEL_TOGETHER',
+          )
+        const paso = pasoDelCierre(sinCobrar.hasta)
+        const request = { subscriptionId: actual.stripeSubscriptionId, hasta: sinCobrar.hasta.toISOString(), ...quien }
+        await tx.hybridBillingOperation.createMany({
+          data: [{ purchaseId, step: paso, request, requestHash: hybridHash(request) }],
+          skipDuplicates: true,
+        })
+        return paso
+      },
+      { timeout: TIMEOUT_CON_ESPERA_DEL_CANDADO_MS },
+    )
+    if (!step) return null
+  }
+
+  try {
+    await terminarCierre(venueId, purchaseId, step, quien)
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code === 'HYBRID_RENEWAL_PROCESSING') throw error
+    logger.warn('Cancelar sin cobrar: no se confirmó; el conciliador lo termina', {
+      venueId,
+      purchaseId,
+      contractId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    throw Object.assign(
+      new ConflictError(
+        'No pudimos confirmar la cancelación. Seguimos intentándolo: revisa «Tus contratos» en unos minutos.',
+        'HYBRID_PROVIDER_UNKNOWN',
+      ),
+      { cause: error },
+    )
+  }
+  return respuesta((await leer(prisma))!)
+}
+
+/** El conciliador: termina, igual que la petición, la baja sin cobrar que se quedó a medias. */
+export async function retomarCierreSinCobrar(venueId: string, purchaseId: string) {
+  const paso = await prisma.hybridBillingOperation.findFirst({
+    where: { purchaseId, step: { startsWith: PASO_DEL_CIERRE }, status: 'PENDING' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { step: true },
+  })
+  if (paso) await terminarCierre(venueId, purchaseId, paso.step)
+}
+
+/**
+ * Una a la vez por compra. Cada vuelta relee lo pagado: si el banco sí cobró, la baja de siempre de CADA una (sin eso se le cobraría otro
+ * mes a quien ya pidió cancelar); si no, anula lo que falte, cancela la suscripción y termina sus funciones. `quien`: la petición; sin él,
+ * la retomada, que sólo sigue un paso todavía PENDING y lo deja así si el banco está procesando.
+ */
+async function terminarCierre(venueId: string, purchaseId: string, step: string, quien?: QuienCancela): Promise<void> {
+  const where = { purchaseId_step: { purchaseId, step } }
+  const soltar = () => prisma.hybridBillingOperation.update({ where, data: { status: 'OBSERVED' } })
+  const cerrar = async () => {
+    const paso = await prisma.hybridBillingOperation.findUniqueOrThrow({ where })
+    if (!quien && paso.status !== 'PENDING') return
+    // Otro toque pudo soltarlo mientras éste esperaba su turno: si aquí se corta, el conciliador tiene que verlo.
+    if (paso.status !== 'PENDING' && !paso.providerId) await prisma.hybridBillingOperation.update({ where, data: { status: 'PENDING' } })
+    const { staffId, cancellation } = quien ?? (paso.request as unknown as QuienCancela)
+    // Import perezoso: el barrido importa la entrega, y la entrega al conciliador, que importa este archivo.
+    const { cerrarLaSuscripcion } = await import('@/services/planesLibres/barrido.service')
+    for (let vuelta = 0; vuelta < 3; vuelta++) {
+      const contratos = await prisma.hybridContract.findMany({
+        where: { purchaseId, venueId },
+        ...DE_LA_COMPRA,
+        select: { ...DE_LA_COMPRA.select, revision: true, stripeSubscriptionId: true, featureCodes: true },
+      })
+      const vivas = funcionesVivas(contratos)
+      const hasta = pagadoHasta(contratos)!
+      if (hasta > new Date()) {
+        // Primero la que ya tenía su baja empezada: mientras no termine, la de siempre no deja empezar otra.
+        const empezada = (await bajaAMedias(prisma, purchaseId))?.step.split(':')[1]
+        for (const viva of [...vivas].sort((a, b) => Number(b.id === empezada) - Number(a.id === empezada)))
+          await terminarAlFinDeLoPagado(venueId, viva.id, staffId, { expectedRevision: viva.revision, ...cancellation })
+        await soltar()
+        return
+      }
+      const [{ id, stripeSubscriptionId }] = vivas.length ? vivas : contratos
+      const cierre = await cerrarLaSuscripcion(venueId, { id, purchaseId, stripeSubscriptionId }, hasta)
+      if (cierre === 'EN_PROCESO') {
+        // A ella se le dice que no se canceló nada: que nadie la cancele después por su cuenta.
+        if (quien) await soltar()
+        throw new ConflictError(
+          'El banco todavía está procesando tu pago. No cancelamos nada: espera unos minutos y vuelve a intentarlo.',
+          'HYBRID_RENEWAL_PROCESSING',
+        )
+      }
+      if (cierre === 'ENTREGADA') continue
+      const sub = await stripe.subscriptions.retrieve(stripeSubscriptionId, { expand: ['latest_invoice'] }, stripeOptions)
+      const factura = sub.latest_invoice as Stripe.Invoice
+      // El paso y la bitácora, antes de terminar las funciones: si se corta aquí, siguen abiertas y el conciliador todavía visita la compra.
+      await prisma.$transaction(async tx => {
+        const { count } = await tx.hybridBillingOperation.updateMany({
+          where: { purchaseId, step, providerId: null },
+          data: { status: 'OBSERVED', providerId: sub.id },
+        })
+        if (!count) return
+        for (const viva of vivas) {
+          const actor = normalizeLegacyActivityActor(staffId, {
+            cancelAt: new Date().toISOString(),
+            featureCodes: viva.featureCodes,
+            ...(factura.status === 'void' ? { voidedInvoiceId: factura.id } : {}),
+            ...cancellation,
+          })
+          await tx.activityLog.create({
+            data: {
+              venueId,
+              staffId: actor.staffId,
+              entity: 'HybridContract',
+              entityId: viva.id,
+              action: 'HYBRID_RENEWAL_CANCELLED',
+              data: actor.data,
+            },
+          })
+        }
+      })
+      await reconcileHybridInvoice(venueId, purchaseId, factura.id!)
+      return
+    }
+    throw new ConflictError('La renovación cambió mientras la cerrábamos.', 'HYBRID_PROVIDER_UNKNOWN')
+  }
+  await conCandadoDeLaEntrega(purchaseId, cerrar, 'hybrid-close')
 }

@@ -294,10 +294,20 @@ export type SuscripcionDelContrato = Pick<HibridoVencido, 'id' | 'purchaseId' | 
  * cancela sin cobrar nada más (`CANCELADA`). Una renovación cobrada a tiempo y sin entregar se entrega (antes de `endedAt`, que la dejaría
  * sin concesiones) y no se cancela (`ENTREGADA`); si no se puede entregar (no cuadra), se abre su caso de dinero y el error sigue: el log
  * solo no es un control. Con el cobro en proceso en Stripe, `EN_PROCESO`. Fuera de toda transacción; repetirlo no cancela dos veces.
+ * `hasta` (hz:126035cb:D19, cancelar una función suelta sin cobrar): el fin de lo pagado que leyó quien llama. Un mes posterior ya entregado
+ * también gana (`ENTREGADA`): sin él, el aviso de Stripe que se adelanta haría cancelar un mes pagado. El devuelto no: no cubre nada.
  */
-export async function cerrarLaSuscripcion(venueId: string, h: SuscripcionDelContrato): Promise<'CANCELADA' | 'ENTREGADA' | 'EN_PROCESO'> {
+export async function cerrarLaSuscripcion(
+  venueId: string,
+  h: SuscripcionDelContrato,
+  hasta?: Date,
+): Promise<'CANCELADA' | 'ENTREGADA' | 'EN_PROCESO'> {
   const periodos = await prisma.hybridPaymentPeriod.findMany({
-    where: { venueId, stripeSubscriptionId: h.stripeSubscriptionId },
+    where: {
+      venueId,
+      stripeSubscriptionId: h.stripeSubscriptionId,
+      ...(hasta ? { OR: [{ endsAt: { lte: hasta } }, { revertidoAt: { not: null } }] } : {}),
+    },
     select: { stripeInvoiceId: true },
     // Los más nuevos, como la página de facturas de Stripe: cada pagada de esa página encuentra aquí su periodo.
     orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],

@@ -128,14 +128,19 @@ export const vencerSuApunte =
 
 /**
  * Una a la vez por compra: la entrega y la salida de la que no se pudo entregar (`terminarCompraSinEntregar`) comparten este candado.
- * `assertLive`: que siga tomado, antes de cada escritura.
+ * `assertLive`: que siga tomado, antes de cada escritura. `hybrid-close` es el del cierre sin cobrar (hz:126035cb:D19): va aparte porque
+ * por dentro entrega, y con la misma llave se esperaría a sí mismo.
  */
-export async function conCandadoDeLaEntrega<T>(purchaseId: string, hacer: (assertLive: () => Promise<void>) => Promise<T>): Promise<T> {
+export async function conCandadoDeLaEntrega<T>(
+  purchaseId: string,
+  hacer: (assertLive: () => Promise<void>) => Promise<T>,
+  candado: 'hybrid-delivery' | 'hybrid-close' = 'hybrid-delivery',
+): Promise<T> {
   const deadline = Date.now() + 550000
   // ponytail: one connection per in-flight purchase; move to fenced leases only if this becomes material load.
   return prisma.$transaction(
     async lock => {
-      await lock.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`hybrid-delivery:${purchaseId}`}))::text`
+      await lock.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`${candado}:${purchaseId}`}))::text`
       return hacer(async () => {
         if (Date.now() >= deadline) throw mismatch()
         await lock.$queryRaw`SELECT 1`

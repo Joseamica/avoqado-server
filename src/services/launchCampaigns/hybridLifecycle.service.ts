@@ -215,10 +215,11 @@ export async function reconcileHybridPurchase(venueId: string, purchaseId: strin
   }
   let invoiceId = purchase.initialInvoiceId!
   if (purchase.status === 'COMPLETED' && purchase.stripeSubscriptionId) {
+    const { cancelHybridContract, retomarCierreSinCobrar } = await import('./hybridManagement.service')
+    await retomarCierreSinCobrar(venueId, purchaseId)
     const unfinished = await bajaAMedias(prisma, purchaseId)
     if (unfinished) {
       const [, contractId, revision] = unfinished.step.split(':')
-      const { cancelHybridContract } = await import('./hybridManagement.service')
       await cancelHybridContract(venueId, contractId, purchase.quotedById, { expectedRevision: Number(revision) })
     }
     const sub = await stripe.subscriptions.retrieve(purchase.stripeSubscriptionId, {}, options)

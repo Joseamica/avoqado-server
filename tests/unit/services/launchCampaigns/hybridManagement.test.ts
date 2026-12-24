@@ -34,6 +34,7 @@ import {
   cancellationForAttempt,
   cancelHybridContract,
   getHybridContract,
+  renovacionSinCobrar,
 } from '@/services/launchCampaigns/hybridManagement.service'
 const contract = {
   id: 'contract',
@@ -234,7 +235,7 @@ describe('cancelHybridContract: the owner reason reaches Stripe only when the wh
       ...contract,
       stripeSubscriptionId: 'sub',
       publication: { ...contract.publication, stripePriceId: 'price' },
-      purchase: { status: 'COMPLETED', stripeCustomerId: 'cus' },
+      purchase: { status: 'COMPLETED', stripeCustomerId: 'cus', contracts: [], operations: [] },
     })
     stripe.subscriptions.retrieve.mockResolvedValue({
       id: 'sub',
@@ -316,5 +317,64 @@ describe('Task 12c: leer un contrato no falla por su campo opcional de pérdidas
     const view = await getHybridContract('venue', 'contract')
     expect(view).toMatchObject({ featureCodesLostOnCancel: ['CFDI'] })
     expect(logger.warn).not.toHaveBeenCalled()
+  })
+})
+
+// hz:126035cb:D19: la única regla de «se acabó lo pagado y no vemos su cobro»: la usan la vista y la baja.
+describe('renovacionSinCobrar', () => {
+  const ahora = new Date('2026-12-24T18:00:00Z')
+  const fin = new Date('2026-12-24T06:00:00Z')
+  const funcion = (id: string, mas = {}) => ({
+    id,
+    planId: null as string | null,
+    paidThrough: fin as Date | null,
+    cancelAt: null as Date | null,
+    endedAt: null as Date | null,
+    startsAt: new Date('2026-11-24T06:00:00Z'),
+    publication: { name: id, definition: contract.publication.definition as unknown },
+    ...mas,
+  })
+  /** Una promoción de `meses` que no se renueva al terminar. */
+  const promocion = (id: string, meses: number, mas = {}) =>
+    funcion(id, {
+      publication: {
+        name: id,
+        definition: {
+          ...contract.publication.definition,
+          terms: { ...contract.publication.definition.terms, promotionCycles: meses, renewal: { kind: 'END' } },
+        },
+      },
+      ...mas,
+    })
+  const otras = (contratos: ReturnType<typeof funcion>[], id = 'a') => renovacionSinCobrar(contratos, id, ahora)?.otras.map(c => c.id)
+
+  it('vencida y sin cobrar: dice con quién se cancela, y no cuenta a las que ya no se renuevan', () => {
+    expect(otras([funcion('a')])).toEqual([])
+    expect(otras([funcion('a'), funcion('b')])).toEqual(['b'])
+    expect(otras([funcion('a'), funcion('b', { cancelAt: fin }), funcion('c', { endedAt: fin })])).toEqual([])
+    expect(renovacionSinCobrar([funcion('a')], 'a', ahora)?.hasta).toEqual(fin)
+  })
+  it('el corte exacto: un instante antes de que termine lo pagado, no; al terminar, sí', () => {
+    expect(renovacionSinCobrar([funcion('a', { paidThrough: new Date(ahora.getTime() + 1) })], 'a', ahora)).toBeNull()
+    expect(renovacionSinCobrar([funcion('a', { paidThrough: ahora })], 'a', ahora)).not.toBeNull()
+  })
+  it('no aplica a un plan nuevo, a una ya cancelada o terminada, a una sin periodo ni a la promoción que terminó sola', () => {
+    expect(renovacionSinCobrar([funcion('a', { planId: 'PRO' })], 'a', ahora)).toBeNull()
+    expect(renovacionSinCobrar([funcion('a', { cancelAt: fin })], 'a', ahora)).toBeNull()
+    expect(renovacionSinCobrar([funcion('a', { endedAt: fin })], 'a', ahora)).toBeNull()
+    expect(renovacionSinCobrar([funcion('a', { paidThrough: null })], 'a', ahora)).toBeNull()
+    const vieja = funcion('a', { paidThrough: new Date('2026-11-24T06:00:00Z') })
+    expect(renovacionSinCobrar([vieja, funcion('b')], 'a', ahora)).toBeNull()
+    expect(otras([vieja, funcion('b')], 'b')).toEqual([])
+  })
+  it('la promoción que se acaba con lo pagado no se renueva, aunque la otra siga sin cobrarse; a la que le quedan meses, sí', () => {
+    expect(otras([promocion('a', 1)])).toBeUndefined()
+    expect(otras([promocion('a', 1), funcion('b')], 'a')).toBeUndefined()
+    expect(otras([promocion('a', 1), funcion('b')], 'b')).toEqual([])
+    expect(otras([promocion('a', 2), funcion('b')], 'b')).toEqual(['a'])
+    // Del 31 de octubre, un mes es el 30 de noviembre, como lo cuenta Stripe.
+    const finDeMes = { startsAt: new Date('2026-10-31T06:00:00Z'), paidThrough: new Date('2026-11-30T06:00:00Z') }
+    expect(otras([promocion('a', 1, finDeMes)])).toBeUndefined()
+    expect(otras([promocion('a', 2, finDeMes)])).toEqual([])
   })
 })
