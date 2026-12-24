@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/mesas/crear-cobro-por-servicio",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a",
+  "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339",
   "version": "develop",
   "pasos": [
     {
@@ -31,43 +31,43 @@
     {
       "paso": 2,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 25,
+      "linea": 26,
       "cita": "\"type\": \"Tipo\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 27,
+      "linea": 28,
       "cita": "\"PERCENTAGE\": \"Porcentaje de la cuenta\","
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 28,
+      "linea": 29,
       "cita": "\"FIXED_AMOUNT\": \"Monto fijo en pesos\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 36,
+      "linea": 37,
       "cita": "\"auto\": \"Se pone solo\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 38,
+      "linea": 39,
       "cita": "\"covers\": \"Desde cuántas personas\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 44,
+      "linea": 45,
       "cita": "\"save\": \"Guardar\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 48,
+      "linea": 49,
       "cita": "\"created\": \"Cobro por servicio creado\","
     },
     {
@@ -92,14 +92,14 @@
     {
       "permiso": "service-charges:manage",
       "archivo": "src/pages/Settings/ServiceCharges.tsx",
-      "linea": 49
+      "linea": 51
     }
   ],
   "plan": [
     {
       "featureCode": "TABLE_SERVICE",
       "archivo": "src/pages/Settings/ServiceCharges.tsx",
-      "linea": 186
+      "linea": 189
     }
   ],
   "sinInternet": [],
@@ -132,22 +132,27 @@
     {
       "ruta": "Problema: no se pudo confirmar si se guardó",
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 51
+      "linea": 52
     },
     {
       "ruta": "Problema: la cuenta no se puede facturar",
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 35
+      "linea": 36
     },
     {
       "ruta": "Problema: dos que se ponen solos se suman",
       "archivo": "src/pages/Settings/ServiceCharges.tsx",
-      "linea": 313
+      "linea": 316
+    },
+    {
+      "ruta": "Problema: el nombre dice «propina»",
+      "archivo": "src/pages/Settings/ServiceCharges.tsx",
+      "linea": 118
     },
     {
       "ruta": "Sin internet: no se pone solo; se revisa al volver la conexión",
       "archivo": "src/locales/es/serviceCharges.json",
-      "linea": 41
+      "linea": 42
     }
   ],
   "aparato": {

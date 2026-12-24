@@ -10,7 +10,7 @@ featureCode: TABLE_SERVICE
 gateKind: FEATURE
 money: true
 sourceRepo: avoqado-web-dashboard
-sourceRef: 6263eceb121d385b988a85a3891d6a3df887e63a
+sourceRef: 7c1dc0cf4276dd09e04f86c0ef44211d85502339
 browserTested: 2026-12-23
 keywords:
   - cobro por servicio
@@ -43,6 +43,7 @@ Es para los negocios que tienen incluido el servicio de mesas. Para verlos neces
 - Lo cambiaste o lo apagaste y una mesa sigue igual: las cuentas que ya están abiertas no cambian. Si hace falta, quítalo ahí mismo.
 - Dos cobros que se ponen solos se suman: con uno desde 6 personas y otro desde 12, una mesa de 12 lleva los dos. Si quieres uno solo, apaga el otro.
 - El porcentaje es un número entero entre 1 y 100, sin decimales.
+- «La propina es voluntaria y va aparte …»: el nombre dice «propina». La propina la deja el cliente al pagar; aquí escribe el servicio que cobras, por ejemplo «Servicio de grupo».
 - «Ya tienes un cobro por servicio encendido que se llama …»: usa otro nombre, o cambia el que ya tienes.
 - «Alguien más cambió este cobro mientras lo editabas. …»: revisa cómo quedó y vuelve a intentarlo.
 - «No pudimos confirmar si se guardó»: se cortó la conexión. Mira si ya sale en la lista antes de crearlo otra vez.

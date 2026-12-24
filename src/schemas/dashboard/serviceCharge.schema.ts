@@ -11,11 +11,18 @@ export const PORCENTAJE_INVALIDO = 'El porcentaje debe ser un número entero ent
 /** Sin decimales: las tablets y terminales instaladas lo enseñan redondeado, y cada una distinto (12.5 → «12%» y «13%»). */
 export const esPorcentajeValido = (valor: number) => Number.isInteger(valor) && valor >= 1 && valor <= 100
 
+// La propina no se da de alta como cobro (founder, 23-dic-2026, delegado con «regla del mercado»): es voluntaria, no lleva IVA y no se factura;
+// un cobro por servicio sí. Pasos y fuentes: docs/audit/2026-12-23-facturar-cobro-por-servicio/mercado.md (workspace), hz:28d26371:D1.
+export const NOMBRE_DE_PROPINA =
+  'La propina es voluntaria y va aparte: el cliente la deja al pagar. Escribe qué servicio cobras, por ejemplo «Servicio de grupo».'
+const esPropina = (texto: string) => /\b(propinas?|tips?|gratuit(y|ies))\b/i.test(texto.normalize('NFD').replace(/\p{M}/gu, ''))
+
 const nombre = z
   .string({ required_error: 'El nombre es requerido', invalid_type_error: 'El nombre es requerido' })
   .trim()
   .min(1, 'El nombre es requerido')
   .max(60, 'El nombre no puede exceder 60 caracteres')
+  .refine(n => !esPropina(n), NOMBRE_DE_PROPINA)
 const tipo = z.enum(['PERCENTAGE', 'FIXED_AMOUNT'], { errorMap: () => ({ message: 'Elige porcentaje o monto fijo' }) })
 const valor = z
   .number({ required_error: 'El valor es requerido', invalid_type_error: 'El valor debe ser un número' })

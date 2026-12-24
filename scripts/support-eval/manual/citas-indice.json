@@ -12296,7 +12296,7 @@
     "avoqado-web-dashboard:avoqado-server/src/schemas/dashboard/serviceCharge.schema.ts": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a"
+        "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/access/basePlan.service.ts": [
@@ -12664,7 +12664,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/serviceCharge.dashboard.service.ts": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a"
+        "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/shift.dashboard.service.ts": [
@@ -12826,7 +12826,7 @@
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/service-charge.mobile.service.ts": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a"
+        "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/mobile/sync.mobile.service.ts": [
@@ -14142,7 +14142,7 @@
     "avoqado-web-dashboard:src/locales/es/serviceCharges.json": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a"
+        "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339"
       }
     ],
     "avoqado-web-dashboard:src/locales/es/settings.json": [
@@ -14160,7 +14160,7 @@
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a"
+        "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339"
       },
       {
         "pagina": "dashboard/pedidos-en-linea/vender-paquetes-en-la-tienda-en-linea",
@@ -15604,7 +15604,7 @@
     "avoqado-web-dashboard:src/pages/Settings/ServiceCharges.tsx": [
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a"
+        "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339"
       }
     ],
     "avoqado-web-dashboard:src/pages/Settings/SettingsLayout.tsx": [
@@ -15622,7 +15622,7 @@
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a"
+        "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
@@ -15984,7 +15984,7 @@
       },
       {
         "pagina": "dashboard/mesas/crear-cobro-por-servicio",
-        "sourceRef": "6263eceb121d385b988a85a3891d6a3df887e63a"
+        "sourceRef": "7c1dc0cf4276dd09e04f86c0ef44211d85502339"
       },
       {
         "pagina": "dashboard/plan/cambiar-tarjeta-del-plan",
