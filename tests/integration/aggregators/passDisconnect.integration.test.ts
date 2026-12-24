@@ -249,6 +249,23 @@ describe('Conector de pases — desconectar con bajas fallidas (integration, rea
       },
     )
 
+    // El panel borra la respuesta de Desconectar si la conexión cambió de estado o de fecha: el aviso no puede mover ninguno.
+    it('TotalPass rechaza la llave ⇒ queda la nota con el mismo estado, fecha y llave; el segundo clic sí la desconecta', async () => {
+      adapter.teardown.mockResolvedValue({ ok: false, retryable: false, code: 'UNAUTHORIZED', message: '401' })
+      const before = await connection()
+      const press = () => disconnectPassProvider(venueId!, 'TOTALPASS', null, new Date())
+      await expect(press()).rejects.toMatchObject({ statusCode: 409, code: 'PASS_DISCONNECT_BLOCKED' })
+      const noted = await connection()
+      expect(noted).toMatchObject({ status: before.status, updatedAt: before.updatedAt, webhookToken: before.webhookToken })
+      expect(noted.lastError).toMatch(/está negando las reservas de tu sucursal/)
+      expect(decryptCredential(noted.credentialCiphertext)).toBe(LLAVE)
+      expect(trails()).toHaveLength(0)
+
+      await expect(press()).resolves.toBeUndefined()
+      expect(await connection()).toMatchObject({ status: 'REVOKED', credentialCiphertext: null, lastError: null })
+      expect(trails()).toEqual([expect.objectContaining({ data: { provider: 'TOTALPASS', teardown: 'UNAUTHORIZED' } })])
+    })
+
     it('TotalPass no contesta ⇒ sigue conectada, con su llave; al volver, el siguiente clic la desconecta', async () => {
       adapter.teardown.mockResolvedValueOnce({ ok: false, retryable: true, code: 'TIMEOUT', message: 'no respondió' })
       await expect(disconnectPassProvider(venueId!, 'TOTALPASS', null, new Date())).rejects.toMatchObject({
