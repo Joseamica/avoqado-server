@@ -108,13 +108,17 @@ describe('getSalesByItem — la hora real de lo vendido sin internet (D1)', () =
     expect((await horas())?.[0]).toBe('04:00')
   })
 
-  it('una hora que no se entiende no llega al SQL: el reporte sale sin filtro, como siempre', async () => {
-    await getSalesByItem('venue-1', { ...RANGO, reportType: 'hourlySum', startHour: `00:00'; --`, endHour: '14:18' })
-    for (const sql of consultas()) {
-      expect(sql).not.toContain('--')
-      expect(sql).not.toContain('EXTRACT(MINUTE')
-    }
-  })
+  it.each([`00:00'; --`, '99:00', '-1:00'])(
+    'una hora que no se entiende (%s) no llega al SQL: el reporte sale sin filtro, como siempre',
+    async startHour => {
+      await getSalesByItem('venue-1', { ...RANGO, reportType: 'hourlySum', startHour, endHour: '14:18' })
+      expect(consultas().length).toBeGreaterThan(0)
+      for (const sql of consultas()) {
+        expect(sql).not.toContain('--')
+        expect(sql).not.toContain('EXTRACT(MINUTE')
+      }
+    },
+  )
 
   it('regresión: las fechas siguen viajando como parámetros ($2, $3), nunca pegadas al texto', async () => {
     await getSalesByItem('venue-1', { ...RANGO, reportType: 'summary' })

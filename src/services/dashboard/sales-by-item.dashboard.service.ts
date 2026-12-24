@@ -347,7 +347,7 @@ function minutosDelHorario(startHour?: string, endHour?: string): [desde: number
     const [hora, minuto = 0] = hhmm.split(':').map(Number)
     return hora * 60 + minuto
   })
-  return isFinite(desde) && isFinite(hasta) ? [desde, hasta] : null
+  return [desde, hasta].every(m => m >= 0 && m < 1440) ? [desde, hasta] : null
 }
 
 /**
