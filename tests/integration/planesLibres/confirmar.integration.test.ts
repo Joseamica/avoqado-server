@@ -91,6 +91,7 @@ import { llaveDeCancelarElPlan, planQueManda, tomarCandadoDeObligaciones } from 
 import { MENSAJE_FACTURA_SIN_PAGAR } from '@/services/planesLibres/sinPlanQueStripeCobre'
 import { MENSAJE_COMPRA_CON_TARJETA_ABIERTA } from '@/services/access/autorizarObligacionNueva'
 import { definicionV2DePrueba } from '../../__helpers__/planOfferFixtures'
+import { alas19 } from './reloj.fixture'
 import {
   BANCO_DE_AVOQADO,
   bancoDeAvoqadoConfigurado,
@@ -143,6 +144,7 @@ beforeEach(async () => {
   mockStripe.checkout.sessions.expire.mockReset()
 })
 afterEach(async () => {
+  jest.useRealTimers()
   const venueId = { in: [f.venueA, f.venueB] }
   await prisma.venue.updateMany({ where: { id: venueId }, data: { stripeCustomerId: null } })
   // La compra y la publicación híbridas son inmutables por trigger: se borran con los triggers apagados SÓLO por lo sembrado.
@@ -1405,20 +1407,19 @@ describe('«No llegó» (C6-2, ruling C)', () => {
   })
 
   it('(Codex b1d r5 #2, r6 #3) con el plan que vence hoy: «No llegó» deja el VENCE_HOY PENDIENTE aunque sea fuera de la pasada (p. ej. a las 21:00); repetirlo no lo duplica', async () => {
+    alas19()
     const fin = new Date(Date.now() + 2 * MIN)
     await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: fin })
-    // A dos minutos de la medianoche de la zona, el fin cae mañana: entonces el que toca es el de 1 día.
-    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
-    const pendiente = [expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })]
+    const pendiente = [expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })]
     const avisosDelPlan = () => prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })
     // Ola 6: el escritor del plan lo registró al crearlo, en su transacción.
     expect(await avisosDelPlan()).toEqual(pendiente)
     const a = await aviso()
 
     // Mientras el aviso de pago está AVISADO no se le pide que pague: el reintento lo descarta sin mandar, y registrar no lo revive.
-    expect(await mandarAviso(f.venueA, tipo, diaLocal(fin, ZONA))).toBe(false)
+    expect(await mandarAviso(f.venueA, 'VENCE_HOY', diaLocal(fin, ZONA))).toBe(false)
     await registrarAvisoDelDia(f.venueA, new Date())
-    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, estado: 'DESCARTADO' })])
+    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo: 'VENCE_HOY', estado: 'DESCARTADO' })])
 
     await noLlego(a)
     expect(await avisosDelPlan()).toEqual(pendiente)
@@ -1429,6 +1430,7 @@ describe('«No llegó» (C6-2, ruling C)', () => {
   })
 
   it('(ola 6b) «No llegó» al mismo tiempo que un escritor del plan (aquí, el que mueve el fin a hoy): espera su commit y registra el aviso del día del fin nuevo', async () => {
+    alas19()
     const c = await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 30 * DIA) })
     const a = await aviso()
     const fin = new Date(Date.now() + 2 * MIN)
@@ -1448,9 +1450,8 @@ describe('«No llegó» (C6-2, ruling C)', () => {
     await yaMovido
     await Promise.all([noLlego(a), escritor])
 
-    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
     expect(await prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })).toEqual([
-      expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
+      expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
     ])
     expect(await leerIntento(a.id)).toMatchObject({ estado: 'NO_LLEGO' })
   })
@@ -1475,19 +1476,20 @@ describe('«No llegó» (C6-2, ruling C)', () => {
 describe('«Devolver» (C6-2, r7 #7)', () => {
   // Ola 6c: sin el aviso de pago AVISADO, el «tu plan vence» vuelve a aplicar, como con «No llegó».
   it('(ola 6c) con el plan que vence hoy: «Devolver» deja el VENCE_HOY PENDIENTE en su misma transacción (el reintento lo había descartado mientras estaba AVISADO)', async () => {
+    alas19()
     const fin = new Date(Date.now() + 2 * MIN)
     await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: fin })
-    // A dos minutos de la medianoche de la zona, el fin cae mañana: entonces el que toca es el de 1 día.
-    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
     const avisosDelPlan = () => prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })
     const a = await aviso()
-    expect(await mandarAviso(f.venueA, tipo, diaLocal(fin, ZONA))).toBe(false)
-    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, estado: 'DESCARTADO' })])
+    expect(await mandarAviso(f.venueA, 'VENCE_HOY', diaLocal(fin, ZONA))).toBe(false)
+    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo: 'VENCE_HOY', estado: 'DESCARTADO' })])
 
     await devolver(a, f.spei(49900))
 
     expect(await leerIntento(a.id)).toMatchObject({ estado: 'EN_DEVOLUCION' })
-    expect(await avisosDelPlan()).toEqual([expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' })])
+    expect(await avisosDelPlan()).toEqual([
+      expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
+    ])
   })
 
   it('(ola 6c) si registrar el aviso del día falla, «Devolver» no se confirma: el aviso de pago sigue AVISADO y el abono, registrado y SIN_APLICAR', async () => {
@@ -1509,6 +1511,7 @@ describe('«Devolver» (C6-2, r7 #7)', () => {
   })
 
   it('(ola 6c) «Devolver» al mismo tiempo que un escritor del plan (el que mueve el fin a hoy): espera su commit y registra el aviso del día del fin nuevo', async () => {
+    alas19()
     const c = await contrato({ startsAt: new Date(Date.now() - 20 * DIA), endsAt: new Date(Date.now() + 30 * DIA) })
     const a = await aviso()
     const fin = new Date(Date.now() + 2 * MIN)
@@ -1526,9 +1529,8 @@ describe('«Devolver» (C6-2, r7 #7)', () => {
     await yaMovido
     await Promise.all([devolver(a, f.spei(49900)), escritor])
 
-    const tipo = diaLocal(fin, ZONA).getTime() === diaLocal(new Date(), ZONA).getTime() ? 'VENCE_HOY' : 'VENCE_1D'
     expect(await prisma.avisoDelPlan.findMany({ where: { venueId: f.venueA }, take: 10 })).toEqual([
-      expect.objectContaining({ tipo, paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
+      expect.objectContaining({ tipo: 'VENCE_HOY', paraFecha: diaLocal(fin, ZONA), estado: 'PENDIENTE' }),
     ])
     expect(await leerIntento(a.id)).toMatchObject({ estado: 'EN_DEVOLUCION' })
   })

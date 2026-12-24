@@ -68,7 +68,7 @@ const fotoDe = async (orderId: string) => {
  * SERVIDOR sí la guardó). La caja 2 separa el pan y el agua a una cuenta nueva B. A queda con la coca.
  */
 async function rondaSeparadaPorLaOtraCaja(): Promise<{ t: string; a: string; b: string; r: string; aguaId: string }> {
-  const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+  const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
   const a = (await assignTable(venueId, t, mesera, 2)).order.id
   const p = randomUUID()
   await addItemsToOrder(
@@ -182,7 +182,7 @@ describe('D29 · la lápida de una llave de ronda vale en todo el negocio', () =
   })
 
   it('vecina: anulada en la MISMA cuenta A (como hoy), el reenvío no la revive', async () => {
-    const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+    const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
     const a = (await assignTable(venueId, t, mesera, 2)).order.id
     await addItemsToOrder(venueId, a, [{ productId: coca, quantity: 1 }] as any, await versionDe(a), true)
     const r = randomUUID()
@@ -232,7 +232,7 @@ describe('D29 · la lápida de una llave de ronda vale en todo el negocio', () =
   })
 
   it('capacidad (Codex r2 #1): una ronda de 300 renglones contra una anulación de 300 llaves se cruza exacta y rápido, sólo en su negocio', async () => {
-    const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+    const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
     const a = (await assignTable(venueId, t, mesera, 2)).order.id
     const ronda = randomUUID()
     const anuladas = Array.from({ length: 300 }, (_, i) => `sync:${ronda}:${i}`)
@@ -261,7 +261,7 @@ describe('D29 · la lápida de una llave de ronda vale en todo el negocio', () =
   })
 
   it('capacidad: con miles de anulaciones de otras llaves, la búsqueda de lápidas entra por el índice GIN parcial', async () => {
-    const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+    const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
     const a = (await assignTable(venueId, t, mesera, 2)).order.id
     await prisma.orderAction.createMany({
       data: Array.from({ length: 3000 }, (_, i) => ({
@@ -284,7 +284,7 @@ describe('D29 · la lápida de una llave de ronda vale en todo el negocio', () =
   })
 
   it('capacidad: con miles de renglones con llave, la búsqueda de llaves en otra cuenta entra por el índice de la llave', async () => {
-    const t = (await prisma.table.create({ data: { venueId, number: randomUUID().slice(0, 6), capacity: 4, qrCode: randomUUID() } })).id
+    const t = (await prisma.table.create({ data: { venueId, number: randomUUID(), capacity: 4, qrCode: randomUUID() } })).id
     const a = (await assignTable(venueId, t, mesera, 2)).order.id
     await prisma.orderItem.createMany({
       data: Array.from({ length: 3000 }, (_, i) => ({
