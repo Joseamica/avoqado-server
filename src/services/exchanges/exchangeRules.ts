@@ -43,7 +43,7 @@ export function effectiveExchangesEnabled(setting: boolean | null | undefined, v
  * Por qué un renglón de la venta original no se puede cambiar, o null (spec §5.2). Primero lo que el renglón ES y al final lo que
  * le queda. El serializado va ANTES que «sin producto»: un renglón lleva producto O pieza con número de serie, nunca los dos, y
  * una pieza así (un SIM) tiene identidad propia: no se cambia. Lo que pagó un paquete tampoco (hz:a5bfc2b4:D1): costó $0, así que su
- * cambio cobraría completo lo nuevo o regalaría la talla más grande. Va con un motivo que las apps ya saben decir.
+ * cambio cobraría completo lo nuevo o regalaría la talla más grande. Una app que no conoce el motivo dice «Esta venta no se puede cambiar».
  */
 export function lineBlockReason(line: {
   productId: string | null
