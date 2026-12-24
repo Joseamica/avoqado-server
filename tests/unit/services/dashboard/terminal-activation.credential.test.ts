@@ -87,7 +87,7 @@ describe('pedir el código otra vez no mata el que ya se mandó (hz:710814b0:D7)
   const pedir = async (cambios: object) => {
     db.terminal.findFirst.mockResolvedValue({ ...terminal, ...cambios })
     db.terminal.update.mockResolvedValue({})
-    const r = await generateActivationCode('t1', 'staff-1')
+    const r = await generateActivationCode('t1', 'staff-1', { venueId: 'v1' })
     // Lo que se enseña es lo que quedó guardado.
     expect(db.terminal.update.mock.calls[0][0].data).toMatchObject({
       activationCode: r.activationCode,
@@ -116,6 +116,14 @@ describe('pedir el código otra vez no mata el que ya se mandó (hz:710814b0:D7)
   ])('%s: uno nuevo, de 7 días', async (_, cambios) => {
     const r = await pedir(cambios)
     expect(r.activationCode).toMatch(/^[A-Z0-9]{6}$/)
+    expect(r.activationCode).not.toBe('ABC123')
+    expect(r.expiresIn).toBe(7 * 86_400)
+  })
+
+  it('«Regenerar código» del SUPERADMIN (sin negocio en la ruta) siempre da uno nuevo, aunque haya uno vigente', async () => {
+    db.terminal.findFirst.mockResolvedValue({ ...terminal, activationCodeExpiry: new Date(Date.now() + 25 * DIA) })
+    db.terminal.update.mockResolvedValue({})
+    const r = await generateActivationCode('t1', 'staff-1')
     expect(r.activationCode).not.toBe('ABC123')
     expect(r.expiresIn).toBe(7 * 86_400)
   })

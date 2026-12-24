@@ -19,8 +19,9 @@ function toggleAvqdPrefix(serialNumber: string): string {
  * Generate Activation Code for Terminal
  *
  * Similar to Square POS device activation flow.
- * Returns a 6-character alphanumeric code good for at least 7 days. While the current one still works it returns that same
- * code: a terminal bought online already had it emailed, and a new one on every tap silently killed it (hz:710814b0:D7).
+ * Returns a 6-character alphanumeric code good for at least 7 days. In the venue and organization dashboards «Activar» shows
+ * the current code while it still works: a terminal bought online already had it emailed, and a new one on every tap silently
+ * killed it (hz:710814b0:D7). Without a scope (superadmin, «Regenerar código») it is always a new one.
  *
  * Scoped: the URL-scoped dashboard route passes `{ venueId }` and the organization dashboard passes
  * `{ organizationId }`, so a user cannot generate activation codes for terminals outside their scope. The
@@ -61,7 +62,7 @@ export async function generateActivationCode(terminalId: string, staffId: string
 
   // Same conditions under which `activateTerminal` accepts it. A terminal locked by failed attempts gets a new code.
   const current = terminal.activationCodeExpiry
-  const stillWorks = !!terminal.activationCode && terminal.activationAttempts < 5 && (!current || current > now)
+  const stillWorks = !!scope && !!terminal.activationCode && terminal.activationAttempts < 5 && (!current || current > now)
   // Format: A3F9K2 (36^6 = 2.1 billion combinations)
   const code = stillWorks ? terminal.activationCode! : generateSecureCode(6)
   if (stillWorks && current && current > expiryDate) expiryDate = current
