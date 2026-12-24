@@ -26,7 +26,7 @@ import { provisionHybridPurchase } from '@/services/launchCampaigns/hybridProvis
 import { acceptHybridQuote, createHybridQuote } from '@/services/launchCampaigns/hybridPurchase.service'
 import { cotizarPlan } from '@/services/planesLibres/compraDePlan.service'
 import { handleStripeWebhookEvent } from '@/services/stripe.webhook.service'
-import { cobrar, stripe, suscripciones } from './conjunta.stripe'
+import { cobrar, facturas, stripe, suscripciones } from './conjunta.stripe'
 
 process.env.HYBRID_BILLING_ENABLED = 'true'
 
@@ -265,13 +265,19 @@ type Cotizacion = Awaited<ReturnType<typeof cotizarPlan>>
 export const aceptar = ({ venueId, duena }: Negocio, { id, quoteHash }: Pick<Cotizacion, 'id' | 'quoteHash'>) =>
   acceptHybridQuote(venueId, duena, id, { quoteHash, clientKey: id })
 
-/** La dueña acepta su cotización, la paga con tarjeta y Stripe avisa. Devuelve su suscripción de Stripe. */
-async function pagar(quienCompra: Negocio, cotizacion: Pick<Cotizacion, 'id' | 'quoteHash'>): Promise<string> {
+/**
+ * La dueña acepta su cotización, la paga con tarjeta y Stripe avisa. Devuelve su suscripción de Stripe. La que su plan anterior cubre entera
+ * nace pagada: no hay tarjeta que cobrar.
+ */
+export async function pagar(quienCompra: Negocio, cotizacion: Pick<Cotizacion, 'id' | 'quoteHash'>): Promise<string> {
   const { venueId } = quienCompra
   await aceptar(quienCompra, cotizacion)
-  expect(await provisionHybridPurchase(venueId, cotizacion.id)).toMatchObject({ status: 'PAYMENT_PENDING' })
+  const abierta = await provisionHybridPurchase(venueId, cotizacion.id)
   const { stripeSubscriptionId } = await prisma.hybridPurchase.findUniqueOrThrow({ where: { id: cotizacion.id } })
-  await avisar('invoice.paid', cobrar(suscripciones.get(stripeSubscriptionId!).latest_invoice, TARJETA))
+  const factura = suscripciones.get(stripeSubscriptionId!).latest_invoice
+  const nacioPagada = facturas.get(factura).status === 'paid'
+  expect(abierta).toMatchObject({ status: nacioPagada ? 'ACTIVATION_PENDING' : 'PAYMENT_PENDING' })
+  await avisar('invoice.paid', nacioPagada ? facturas.get(factura) : cobrar(factura, TARJETA))
   return stripeSubscriptionId!
 }
 

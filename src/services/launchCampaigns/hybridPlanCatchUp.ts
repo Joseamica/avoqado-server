@@ -4,6 +4,7 @@ import { writeLegacyActivityAuditTx } from '@/services/activityAudit.service'
 import { elPlanConcede } from '@/services/access/basePlan.service'
 import { hayVersionConFunciones, tomarCandadoDeLaOferta } from '@/services/billing/planOffer'
 import { isTransientDbConnectionError } from '@/utils/retry'
+import { finDeLaConcesion } from './hybridCoverage'
 
 /**
  * Funciones que entraron a PRO y PREMIUM cuando ya había contratos de plan vivos: SERVICE_PAY (founder D3, 5-oct),
@@ -135,7 +136,10 @@ export async function addPlanFeatureToLivePlanContracts(featureCode: PlanCatchUp
             if (await hayVersionConFunciones(tx)) throw new CorridaDetenida()
             const purchase = await tx.hybridPurchase.findUniqueOrThrow({ where: { id: purchaseId }, select: { status: true } })
             if (purchase.status !== 'COMPLETED') throw new SkipContract(`PURCHASE_NOT_COMPLETED:${purchase.status}`)
-            const contract = await tx.hybridContract.findUniqueOrThrow({ where: { id } })
+            const contract = await tx.hybridContract.findUniqueOrThrow({
+              where: { id },
+              include: { publication: { select: { definition: true } } },
+            })
             if (contract.endedAt) return { selection: false, grants: 0 }
             const selection = !contract.featureCodes.includes(featureCode)
             if (selection) {
@@ -186,7 +190,7 @@ export async function addPlanFeatureToLivePlanContracts(featureCode: PlanCatchUp
                     contractId: id,
                     paymentPeriodId: periodo.id,
                     startsAt: periodo.startsAt,
-                    endsAt: periodo.endsAt,
+                    endsAt: finDeLaConcesion(contract, periodo.endsAt),
                     revokedAt: hermano ? hermano.revokedAt : now,
                   },
                 ],

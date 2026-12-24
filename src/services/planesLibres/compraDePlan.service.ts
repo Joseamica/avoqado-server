@@ -192,7 +192,7 @@ export interface CotizarPlan {
 }
 
 /** Stripe no contestó: el mismo 503 del inventario. */
-const sinRevisar = (cause: unknown): never => {
+export const sinRevisar = (cause: unknown): never => {
   throw Object.assign(
     new AppError(
       'No pudimos revisar todos los cobros de este negocio en Stripe (su plan actual). Inténtalo de nuevo en unos minutos.',
@@ -263,7 +263,7 @@ export async function quienSeQuedaAlComprar(
  * B4 P6: a qué tarjeta irán los siguientes cobros de una compra que hoy no cobra nada: la que hereda o, sin ella, la predeterminada del
  * cliente, que es la que usa Stripe en una suscripción sin tarjeta propia. Por eso la entrega no la fija: así sigue la que ella marque después.
  */
-async function tarjetaDeLosSiguientesCobros(venueId: string, origenes: HybridQuoteSnapshot['sources']) {
+export async function tarjetaDeLosSiguientesCobros(venueId: string, origenes: HybridQuoteSnapshot['sources']) {
   const heredada = await tarjetaQueHereda(origenes)
   if (heredada) return heredada
   const venue = await prisma.venue.findUnique({ where: { id: venueId }, select: { stripeCustomerId: true } })
@@ -311,15 +311,9 @@ export async function cotizarPlan(
     // E9 (E2 menor #2): una suelta viva que el plan ya trae se reemplaza con él, con crédito, en vez de rechazar la compra.
     { reemplazarSueltasQueTrae: true, ...(i.ligaToken ? { ligaToken: i.ligaToken } : {}) },
   )
-  const { dueNow, creditBalanceAfter, seSumaAlSiguiente, sources } = quote.quote as unknown as HybridQuoteSnapshot
-  // B4 P6: con $0 hoy no se abre la página de Stripe, y los siguientes cobros van a una tarjeta que ya tenemos, también si la había quitado: se
-  // le dice antes cuál. Sólo en la respuesta: `paymentMethodId` en la cotización quiere decir «se cobra hoy a ésta».
+  const { dueNow, creditBalanceAfter, seSumaAlSiguiente } = quote.quote as unknown as HybridQuoteSnapshot
   const seCobraHoy = Number(dueNow) > 0
-  const tarjeta = seCobraHoy ? null : await tarjetaDeLosSiguientesCobros(venueId, sources).catch(sinRevisar)
-  const vista = compra.hybridPurchaseView({
-    ...quote,
-    paymentCard: tarjeta ? { last4: tarjeta.last4, brand: tarjeta.brand } : quote.paymentCard,
-  })
+  const vista = compra.hybridPurchaseView(quote)
   const avisos: string[] = []
   // E2 (fallo del revisor): su cortesía sigue corriendo y el plan nuevo se cobra hoy, sin descuento: se le dice hasta cuándo, sea de un
   // plan mayor (sigue mandando) o menor (R3-3). La del mismo plan no llega aquí mientras sigue (antes se le dice que guarde su tarjeta);
