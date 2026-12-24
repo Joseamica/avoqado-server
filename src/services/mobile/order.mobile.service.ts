@@ -901,6 +901,8 @@ export interface OrderDetailResponse {
     parteCents?: number | null
     /** hz:97e5caff:D4 (aditivo): se agregó a la cuenta de una cita desde el POS y todavía se puede cancelar (`voidOrderItem`). */
     sePuedeCancelar?: boolean
+    /** hz:4e5813dd:D2 (aditivo): lo retiró la app de reparto (`OrderItem.removedAt`); sólo viene si es así. Su importe no cambia. */
+    retirado?: true
   }>
   /** hz:14c40593:D4 (aditivo): por qué esta cuenta no se puede separar, con el texto que contestaría separar; null = se puede. */
   noSePuedeSeparar?: string | null
@@ -4312,6 +4314,7 @@ export async function getOrder(
       cortesiaReason: item.cortesiaReason ?? null,
       parteCents: partes?.get(item.id) ?? null,
       sePuedeCancelar: aceptaProductos && esLlaveDeRonda(item.externalId) && !item.orderPromotionId,
+      ...(item.removedAt ? { retirado: true as const } : {}),
     })),
     noSePuedeSeparar: porQueNo,
     separadaDe: salioDe,
