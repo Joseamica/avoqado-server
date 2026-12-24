@@ -905,8 +905,11 @@ export function savedGuidesNeed(
  * Planes libres (23-dic, hz:e5b93316:D6): las guías de la tarjeta del plan y de la prueba gratis llevan la app más grande (WINDOWS)
  * a 221 (266 con el 20 %), que caben en los mismos 270 (225 entre 1.2). Las 2 agregan 983 caracteres medidos (~285 tokens,
  * ~US$0.00003 por mensaje sin caché), lejos del tope de la barra 7.
+ * Funciones sueltas (24-dic, hz:e5b93316:D6): con «Comprar o cancelar una función suelta» y las que ya traía develop, la app más grande llega
+ * a 226 (272 con el 20 %), así que sube a 280 (233 entre 1.2). Ninguna app pasa de 270, así que con 270 y con 280 la petición de hoy
+ * es la misma; la guía de más agrega ~140 tokens (~US$0.000016 por mensaje sin caché), lejos del tope de la barra 7.
  */
-export const UNDERSTAND_INDEX_CAP = 270
+export const UNDERSTAND_INDEX_CAP = 280
 /** Los ids de las guías que cita una respuesta guardada (`id@hash8`); una aclaración aporta sus opciones. */
 export const guideIdsOf = (sourceIds: string[]): string[] =>
   sourceIds.flatMap(ref => (ref === '#clarify' ? [] : (parseSourceRef(ref)?.id ?? [])))
