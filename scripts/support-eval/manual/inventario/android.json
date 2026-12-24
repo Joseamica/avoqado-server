@@ -838,7 +838,7 @@
       "nombre": "Cortesía en la cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2414",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); con algo enviado (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2415); «Dar de cortesía» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2830).",
-      "paginas": []
+      "paginas": ["android/mesas/cortesia-y-cobro-por-servicio"]
     },
     {
       "id": "accion:nav:\"table-order\"/dividir-la-cuenta",
@@ -942,7 +942,7 @@
       "nombre": "Cobros por servicio",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2541",
       "quienLaVe": "quien abre la cuenta de una mesa desde Mesas (app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt:569) con plan con featureCode TABLE_SERVICE (sin él sale «Servicio de mesas · PRO», app/src/main/java/com/avoqado/pos/tables/presentation/TablesScreen.kt:143-144); «Aplicar» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:3321).",
-      "paginas": []
+      "paginas": ["android/mesas/cortesia-y-cobro-por-servicio"]
     },
     {
       "id": "accion:nav:\"table-order\"/agregar-importe-personalizado",

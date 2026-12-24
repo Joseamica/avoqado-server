@@ -12,9 +12,10 @@ gateKind: FEATURE
 money: true
 versionMin: 2.25.65
 sourceRepo: avoqado-android
-sourceRef: b0243e9a0b15204991e59d5b6e55528a9628e128
-deviceTested: 2026-11-30
+sourceRef: 62fa489e14ede6bbaf8f8be2de3533dd87c7df83
+deviceTested: 2026-12-23
 keywords:
+  - cobrar la mesa de otro mesero
   - la terminal no cobró
   - no aparece dividir cuenta
   - pagar mixto
@@ -41,6 +42,8 @@ keywords:
   - son otros pagos
   - otro mesero ya cobró la mesa
   - no me deja cobrar abono
+  - pídele que la cobre él
+  - me pide código para cobrar una mesa
 ---
 
 ## Antes de empezar
@@ -71,6 +74,8 @@ Desde *Mesas*, abre la cuenta y toca *Pagar*. Si aún hay productos sin enviar, 
 - Si tu negocio tiene redondeo, los abonos parciales en efectivo van exactos. Al liquidar en efectivo, revisa la línea de *Redondeo* y el importe que debes recibir; la casilla *Recibí* calcula el cambio contra ese importe.
 - Si la mesa ya tiene abonos, usa una de las formas habilitadas para el saldo restante. Una tarjeta de regalo se canjea desde *Otra forma de pago* cuando esté disponible.
 - Para una tarjeta aprobada, *Imprimir comprobante de la tarjeta* imprime su comprobante individual. El ticket final impreso desglosa los pagos de la cuenta. El recibo digital se comparte por pago.
+- *Al tocar Pagar dice «Mesa de … — pídele que la cobre él»*. La mesa es de otro mesero y el negocio sólo deja moverla a quien la atiende. Si el negocio tiene prendido el PIN de gerente, en lugar de ese aviso sale «Se necesita autorización · Cobrar la cuenta de la Mesa 5 (de …): $…»: un gerente pone su PIN y puedes cobrar toda la cuenta, también en varios pagos con ese mismo PIN. No sirve para agregar ni quitar productos. Si sales de la mesa y vuelves a tocar *Pagar*, pide otro PIN. En versiones anteriores del POS siempre sale el aviso: actualízalo.
+- *El teclado dice «Ese PIN no autoriza «cobrar la mesa de otro mesero»»*. Ese PIN es de alguien que tampoco puede cobrar mesas de otros: que lo ponga un gerente.
 
 ## Sin internet
 
@@ -79,3 +84,5 @@ Si al tocar *Pagar* o *Dividir la cuenta* en una mesa sale *No se pudo confirmar
 El POS conserva en este aparato los pagos que agregaste. Para cobrar varias partes o enviar una tarjeta a la terminal, espera a que vuelva la conexión: el botón *Tarjeta* se ve apagado (en pantallas anchas dice *Necesita internet*). Si esta mesa admite efectivo sin red, puedes cobrar todo el saldo en un solo pago en efectivo y tocar *Finalizar cobro*.
 
 Si el POS indica que el pago quedó guardado y falta confirmar el saldo, espera la confirmación. *Volver a consultar* revisa el saldo de la mesa. Si aparece *Revisar*, abre el aviso y pide al gerente revisar ese pago antes de volver a cobrarlo.
+
+Para cobrar la mesa de otro mesero, el PIN del gerente necesita internet: sin él sale «Necesitas conexión para pedir autorización». Si el gerente ya lo puso y después se va el internet, cobra en efectivo: se guarda en la computadora y sube solo.

@@ -320,7 +320,7 @@
       "nombre": "Cortesía en la cuenta",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2414",
       "quienLaVe": "Quien abre la mesa, con una ronda ya enviada (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2415); confirma con «Dar de cortesía» (:2830). Si el negocio activó la propiedad de mesa, la cuenta de otro mesero queda «solo lectura» salvo con tables:manage-all (app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt:138; app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:304).",
-      "paginas": []
+      "paginas": ["windows/mesas/cortesia-y-cobro-por-servicio"]
     },
     {
       "id": "accion:nav:\"table-order\"/dividir-la-cuenta",
@@ -424,7 +424,7 @@
       "nombre": "Cobros por servicio",
       "origen": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:2541",
       "quienLaVe": "Quien abre la mesa; «Aplicar» y «Quitar» (app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:3321, :3291). Si el negocio activó la propiedad de mesa, la cuenta de otro mesero queda «solo lectura» salvo con tables:manage-all (app/src/main/java/com/avoqado/pos/tables/data/TableServiceRepository.kt:138; app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt:304).",
-      "paginas": []
+      "paginas": ["windows/mesas/cortesia-y-cobro-por-servicio"]
     },
     {
       "id": "accion:nav:\"table-order\"/agregar-importe-personalizado",

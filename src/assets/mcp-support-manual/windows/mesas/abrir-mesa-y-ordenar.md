@@ -56,7 +56,7 @@ keywords:
 - «Falta el peso de …»: ese producto quedó guardado sin kilos. Quítalo, agrégalo otra vez y pésalo.
 - *Repetir* no copia los kilos: pide el peso de cada pieza («Pieza 1 de 2»). Si dice «cambia la pieza de la báscula», quita la anterior y pon la siguiente. La X salta esa pieza.
 - Si aparece «… está atendiendo esta mesa en otro dispositivo», otro aparato ya tiene esa mesa: aquí no se abre.
-- Si aparece «Mesa de … — solo lectura», la mesa es de otro mesero: pídele a él que agregue los productos.
+- Si aparece «Mesa de … — solo lectura», la mesa es de otro mesero: pídele a él que agregue los productos. Para cobrarla, ve la guía «Pagar una mesa con varias formas de pago».
 
 ## Sin internet
 

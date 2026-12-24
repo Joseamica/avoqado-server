@@ -1,0 +1,61 @@
+---
+title: Dar de cortesía una cuenta o ponerle un cobro por servicio en el POS Windows
+description: Regala toda la cuenta de una mesa o súmale un cobro por servicio (descorche, servicio por grupo), también con el PIN de un gerente.
+product: windows
+category: mesas
+task: cortesia-y-cobro-por-servicio
+requiredPermissions:
+  - tables:read
+  - orders:read
+featureCode: TABLE_SERVICE
+gateKind: FEATURE
+money: true
+sourceRepo: avoqado-android
+sourceRef: 62fa489e14ede6bbaf8f8be2de3533dd87c7df83
+deviceTested: 2026-12-23
+keywords:
+  - cortesía en la cuenta
+  - regalar la cuenta
+  - cobro por servicio
+  - cargo por servicio
+  - descorche
+  - propina automática por grupo
+  - me pide código para dar cortesía
+  - la cuenta cambió mientras se autorizaba
+  - esta mesa tiene cambios sin sincronizar
+  - cortesía en gris
+  - el mesero no puede dar cortesía
+  - quitar el cobro por servicio
+  - no hay más cobros configurados
+---
+
+## Antes de empezar
+
+*Mesas* sale con esta computadora en el modo *Mesas*; si tu plan no la trae, dice «Esta función es parte del plan …». *Cortesía en la cuenta* pide el permiso de dar cortesías (de fábrica: gerente, administrador y dueño); *Cobros por servicio*, el de modificar la cuenta. Si el negocio tiene prendido el PIN de gerente, quien no tiene el permiso también puede: sale «Se necesita autorización» con la acción y su importe, y un gerente pone su PIN. Ese PIN sirve sólo para esa cuenta y ese importe.
+
+## Pasos
+
+1. En *Mesas*, toca la mesa y luego la pestaña *Acciones*. Si la ventana está angosta, toca antes *Ver cuenta* (en versiones anteriores, *Ver cheque*).
+2. Para regalar la cuenta, toca *Cortesía en la cuenta*, elige el *Motivo* y toca *Dar de cortesía*.
+3. Si sale «Se necesita autorización», un gerente escribe su PIN y toca *Autorizar*. Sale «Cuenta de cortesía — …» y los productos quedan en $0.00. Para cerrar la mesa, toca *Pagar*.
+4. Para sumar un cobro por servicio, toca *Cobros por servicio* y, en «Disponibles», *Aplicar*. Si pide PIN, lo pone un gerente. Sale «Cobro por servicio aplicado» y se suma al total.
+5. Para quitarlo, entra a *Cobros por servicio* y, en «Aplicados», toca *Quitar*. Con *Listo* se cierra la ventana.
+
+## Problemas frecuentes
+
+- *Cortesía en la cuenta* sale en gris: primero toca *Enviar*. Regala lo ya enviado; lo que agregues después se cobra.
+- «La cuenta cambió mientras se autorizaba. Revísala y pide el PIN otra vez.»: alguien la cambió mientras el gerente ponía su PIN. No se regaló ni se sumó nada: revísala y repítelo.
+- «Esta mesa tiene cambios sin sincronizar. Pide la autorización cuando terminen de subir.»: con internet tarda segundos; espera y vuelve a tocar.
+- «Esta cuenta tiene un efectivo por revisar. Que un gerente lo revise primero.»: lo resuelve en *Operaciones por revisar*.
+- «No se pudo confirmar. Revisa la cuenta»: se cortó la conexión y pudo haber quedado. Si los productos no están en $0.00, o el cobro no sale en «Aplicados», toca otra vez: no se hace dos veces.
+- «Esta cuenta ya tiene un pago: para quitar o regalar productos, primero devuelve el pago.» (o «… para poner o quitar cargos por servicio, …»): cobra lo que falta o devuelve ese pago.
+- «Ese PIN no autoriza «dar una cortesía»» (o «modificar la cuenta»): que lo ponga un gerente.
+- «No tienes permiso para hacer esto. …»: el negocio tiene apagado el PIN de gerente. Que lo haga alguien con ese permiso desde su sesión.
+- Un cobro «automático» no tiene *Quitar*: sale desde cierto número de comensales y se quita solo si los corriges.
+- «No hay más cobros configurados para esta sucursal.»: no se crean en el POS ni en el panel. Pide que lo dé de alta una persona del equipo de Avoqado.
+- «Mesa de … — solo lectura»: la mesa es de otro mesero: que lo haga él. El PIN del gerente deja cobrarla, no cambiarla.
+
+## Sin internet
+
+- Con tu permiso sí se puede: sale «Se aplicará al sincronizar», se guarda en la computadora y se pone solo al volver el internet; no lo repitas. La cortesía regala sólo lo que se veía al tocarla: lo que otra caja agregó mientras tanto se cobra.
+- «Necesitas conexión para pedir autorización»: el PIN del gerente necesita internet. *Quitar* un cobro por servicio, también.

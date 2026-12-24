@@ -8,7 +8,7 @@ requiredPermissions:
   - discounts:apply
 money: true
 sourceRepo: avoqado-android
-sourceRef: 217e15168f44865ee10b37b68ef282215d5f859d
+sourceRef: 62fa489e14ede6bbaf8f8be2de3533dd87c7df83
 deviceTested: 2026-11-18
 keywords:
   - el descuento de la cuenta salió menos
@@ -110,6 +110,7 @@ Los pasos son para una venta con productos en el carrito de *Cobrar*. En una cue
 - Si en una cuenta de *Mesas* aparece «Sin conexión: no supimos si el descuento se aplicó. Al volver la red revisa «Aplicados» y los productos (una cortesía de toda la cuenta los deja en $0.00) antes de darlo otra vez.» (en versiones anteriores: «… Revisa «Aplicados» al volver la red antes de darlo otra vez.»), no lo apliques otra vez hasta revisar la cuenta con internet: un descuento, o una cortesía con monto máximo, sale en «Aplicados»; una cortesía sin monto máximo no sale ahí, sino que deja los productos en $0.00, cada uno con «Cortesía · <nombre del descuento>».
 - Si en una cuenta de *Mesas*, sin conexión, al poner un descuento, un cobro por servicio o *Cortesía en la cuenta* aparece «Se aplicará al sincronizar», quedó guardado en el aparato y se pone solo al volver el internet: no lo repitas. Mientras espera, un descuento de la lista dice «Se aplicará al sincronizar» en «Disponibles» y no se puede volver a tocar, tampoco si cierras y abres la app; si al volver el internet no se pudo aplicar, dice otra vez «Aplicar». En una versión anterior del POS se podía tocar otra vez, o decía «Descuento aplicado» o «Cobro por servicio aplicado» aunque todavía no se hubiera aplicado.
 - Una cortesía de la lista de *Descuentos* dada sin conexión en una cuenta de *Mesas* regala sólo los productos que ese aparato tenía en la cuenta al tocarla. Lo que otra caja agregó mientras tanto se cobra. En la versión 2.25.84 y anteriores también se regalaba lo que agregó otra caja: revisa la cuenta con internet antes de cobrar.
+- *Cortesía en la cuenta* dada sin conexión regala sólo los productos que se veían al tocarla. Lo que otra caja agregó mientras tanto se cobra. En versiones anteriores del POS también se regalaba: revisa la cuenta con internet antes de cobrar.
 - Lo hecho sin conexión con un descuento que tiene tope de usos (cobrar en *Cobrar* o aplicarlo en una cuenta de *Mesas*) no se rechaza al volver el internet: se guarda y su uso cuenta, aunque pase del tope.
 - Si en una cuenta de *Mesas* la tablet guarda un descuento sin conexión mientras sigue vigente, al volver el internet se aplica aunque ya haya vencido (si fue en las últimas 24 horas). Cuenta la hora en que la tablet lo guardó sin conexión, que casi siempre es al tocarlo. Si a esa hora ya había vencido, sólo se aplica si al volver el internet vuelve a estar vigente; si no, o si el dueño lo apagó mientras tanto, no se aplica y la tablet avisa que hay operaciones que necesitan revisión.
 - Si un descuento dado sin conexión en una cuenta de *Mesas* no rebaja nada (por ejemplo, un porcentaje en una cuenta que sólo trae combos), al volver el internet no se aplica ni gasta un uso, y la tablet avisa que hay operaciones que necesitan revisión.

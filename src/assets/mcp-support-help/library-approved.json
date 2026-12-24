@@ -159,7 +159,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "6ec2e0a29dc5274438c652f84721bc61927389f238714bbc9b3ffa4cb90f807b",
+      "sha256": "04ddcdb3308ad6d24f62b6c4027c288e5c714df559c8bab932e113528cc70525",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -335,7 +335,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-cuenta-sin-mesa": {
-      "sha256": "950c19b0678f4eca73e1130a9ad96bd58e1975940039ea8829754581237f8f1e",
+      "sha256": "cb1500185751874e6d682943f3d9067fc49cd9404e7cfbf5ae5461dc1b6394b7",
       "requiredPermissions": [
         "tables:read",
         "tables:update"
@@ -344,7 +344,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "c75c9447f709313ba9e239e3918b1feb22c2b344b9405297586a21e68f6fd23d",
+      "sha256": "f961b4da1ad556b31d8a704e24b5ff064fbdf3671c2d4f0c1364c1817e52f744",
       "requiredPermissions": [
         "tables:read",
         "menu:read",
@@ -386,6 +386,15 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "android/mesas/cortesia-y-cobro-por-servicio": {
+      "sha256": "d15e5091d4284f237a604f29ef155a0ef10072865d1919af4b5f871a06c73b95",
+      "requiredPermissions": [
+        "tables:read",
+        "orders:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "android/mesas/mover-o-unir-cuentas": {
       "sha256": "865a5af7731fa19e8239218893d0a1154a71d451d27ac5d1e3a759219a4aba65",
       "requiredPermissions": [
@@ -395,7 +404,7 @@
       "gateKind": "FEATURE"
     },
     "android/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "db84aaf826c39ea7c4881096653c390b04baf25e34c280d9ce8c2b3a4671888a",
+      "sha256": "328c7be81ec2d2dca358d2d3517e9d160baa8493c32be37e4d5a1fe7876c27d1",
       "requiredPermissions": [
         "tables:read",
         "payments:create"
@@ -1943,7 +1952,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "2702a5b9cfa1e5bf16a455654b4fa39d4ee9c73c727b2f32a4117311b4d6b864",
+      "sha256": "e52644fefef1edd29c6ec8ba69ba5141442c0c049286be6d611016abf54828e1",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -2135,7 +2144,7 @@
       ]
     },
     "windows/mesas/abrir-cuenta-sin-mesa": {
-      "sha256": "0c9916ae6b3807221fef0271f9dc3c7c8568181a6372e86c3812f570b8f18075",
+      "sha256": "3a3b8d366089f7bf6ebc5ee249b18369272b9f779031343684efe8e48bc1b53d",
       "requiredPermissions": [
         "tables:read",
         "tables:update"
@@ -2144,7 +2153,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/abrir-mesa-y-ordenar": {
-      "sha256": "5b8d7f830cf8ee03ed5a0cff95eb55f963d439151a6dff7d0029775171975d41",
+      "sha256": "f33b04b0254bda156ca911b3c0e32ed50133379895da06ae81160b2f25437c59",
       "requiredPermissions": [
         "orders:create"
       ],
@@ -2167,6 +2176,15 @@
       "featureCode": "TABLE_SERVICE",
       "gateKind": "FEATURE"
     },
+    "windows/mesas/cortesia-y-cobro-por-servicio": {
+      "sha256": "c0c7c375ac61fc1beb00cbc35c9b5a814904d144cf9d8e69ca1e77662f774b0a",
+      "requiredPermissions": [
+        "tables:read",
+        "orders:read"
+      ],
+      "featureCode": "TABLE_SERVICE",
+      "gateKind": "FEATURE"
+    },
     "windows/mesas/mover-o-unir-cuentas": {
       "sha256": "5cdf098eb6a99f56fdb159bb215a7ab1ee677807a16def788ab66f565489f354",
       "requiredPermissions": [
@@ -2176,7 +2194,7 @@
       "gateKind": "FEATURE"
     },
     "windows/mesas/pagar-mesa-con-varias-formas": {
-      "sha256": "4d9060ea6f72515ea1a7ca23f3aa0520866f2db1dc0561a57f5b1da2165961c0",
+      "sha256": "11581a3d82410a455656d670dbfdd610780476174161066479fbb7b31ea81aec",
       "requiredPermissions": [
         "tables:read",
         "payments:create"

@@ -1,8 +1,8 @@
 {
   "pagina": "windows/cobro/dar-descuento-o-cortesia",
   "sourceRepo": "avoqado-android",
-  "sourceRef": "217e15168f44865ee10b37b68ef282215d5f859d",
-  "version": "rama fix/a08efaeb-d7-ticket-producto (sin publicar): textos de la fase 3c de «un mismo nombre» (hz:a08efaeb:D7)",
+  "sourceRef": "62fa489e14ede6bbaf8f8be2de3533dd87c7df83",
+  "version": "2.25.86",
   "pasos": [
     {
       "paso": 1,
@@ -13,7 +13,7 @@
     {
       "paso": 1,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 123,
+      "linea": 124,
       "cita": "SHORTCUTS(\"Atajos\"),"
     },
     {
@@ -79,61 +79,61 @@
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3558,
+      "linea": 3572,
       "cita": "onToggleCortesia(true, \"Cortesía del administrador\")"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3556,
+      "linea": 3570,
       "cita": "onToggleCortesia(false, null)"
     },
     {
       "paso": 4,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3578,
+      "linea": 3592,
       "cita": "text = item.cortesiaReason ?: \"Activado\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3133,
+      "linea": 3142,
       "cita": "product.hasModifiers -> onSelectForDetail(product)"
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 663,
+      "linea": 672,
       "cita": "title = \"Descuentos\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 466,
+      "linea": 475,
       "cita": "it.appliesTo("
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 687,
+      "linea": 696,
       "cita": "title = \"Cortesía\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 1031,
+      "linea": 1042,
       "cita": "\"Especial del administrador\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 1160,
+      "linea": 1171,
       "cita": "text = \"Aplicar cortesía\","
     },
     {
       "paso": 5,
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 755,
+      "linea": 764,
       "cita": "\"Agregar al carrito\","
     },
     {
@@ -171,7 +171,7 @@
     {
       "permiso": "discounts:apply",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 810
+      "linea": 812
     },
     {
       "permiso": "discounts:apply",
@@ -181,7 +181,7 @@
     {
       "permiso": "orders:comp",
       "archivo": "avoqado-server/src/routes/mobile.routes.ts",
-      "linea": 809
+      "linea": 811
     },
     {
       "permiso": "orders:comp",
@@ -209,7 +209,7 @@
     {
       "afirmacion": "La venta de la cola: el tope de usos no la rechaza; el uso cuenta",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 2297
+      "linea": 2318
     },
     {
       "afirmacion": "Si aparece al tocar un descuento en Cobrar «Sin conexión: este descuento necesita internet para que lo autorice un gerente…», el descuento no se puso",
@@ -219,7 +219,7 @@
     {
       "afirmacion": "Lo mismo al tocarlo en una cuenta de Mesas sin el permiso: sin red no hay PIN y no se encola",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2480
+      "linea": 2650
     },
     {
       "afirmacion": "Con el PIN ya escrito, el token viaja en la venta; una venta nueva de la cola entra aunque el PIN haya vencido y queda marcada",
@@ -229,24 +229,29 @@
     {
       "afirmacion": "El token del PIN viaja en el cuerpo de la venta (también la que se guarda sin red)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 2094
+      "linea": 2097
     },
     {
       "afirmacion": "Si aparece «Sin conexión: este descuento o ajuste de precio necesita internet para que lo apruebe un gerente…»: el descuento con aprobación no se cobra sin red",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/model/PaymentModels.kt",
-      "linea": 532
+      "linea": 550
     },
     {
       "afirmacion": "El descuento con aprobación sin red no entra ni a la cola (la venta no se guarda para después)",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/presentation/PaymentFlowViewModel.kt",
-      "linea": 7498
+      "linea": 7525
+    },
+    {
+      "afirmacion": "«Cortesía en la cuenta» sin conexión cubre sólo los renglones que se veían al tocarla",
+      "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
+      "linea": 2471
     }
   ],
   "rutas": [
     {
       "ruta": "Problema: un solo descuento de la venta; elegir otro lo reemplaza",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 4254
+      "linea": 4257
     },
     {
       "ruta": "Problema: con renglones de vales (locked) no se aplica el descuento de la venta",
@@ -261,12 +266,12 @@
     {
       "ruta": "Si aparece «Este artículo no tiene descuentos propios»",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/product/ProductDetailPanel.kt",
-      "linea": 1372
+      "linea": 1383
     },
     {
       "ruta": "Ventana angosta: Ver carrito",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/CheckoutScreen.kt",
-      "linea": 3746
+      "linea": 3760
     },
     {
       "ruta": "WINDOWS: el tamaño de la ventana decide el diseño (WindowSizeClass del ancho real)",
@@ -276,12 +281,12 @@
     {
       "ruta": "Diseño de tableta desde el ancho Medium (600 dp); más angosta, el de teléfono",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 169
+      "linea": 156
     },
     {
       "ruta": "Si aparece al cobrar «No tienes permiso»: diálogo del 403 sobre cualquier pantalla",
       "archivo": "app/src/main/java/com/avoqado/pos/navigation/AvoqadoNavGraph.kt",
-      "linea": 537
+      "linea": 524
     },
     {
       "ruta": "Si aparece: el diálogo nombra la acción que falta",
@@ -301,7 +306,7 @@
     {
       "ruta": "Si aparece: crear la venta va por la ruta del dinero (FAIL_FAST): un 403 no abre el teclado del PIN",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/OrderRepository.kt",
-      "linea": 88
+      "linea": 89
     },
     {
       "ruta": "Si aparece: con FAIL_FAST no se pide el PIN y cae al diálogo",
@@ -311,7 +316,7 @@
     {
       "ruta": "Si aparece: un 403 no se encola (sólo 5xx o red): la venta no se registró",
       "archivo": "app/src/main/java/com/avoqado/pos/payment/data/OrderRepository.kt",
-      "linea": 343
+      "linea": 344
     },
     {
       "ruta": "Problema D11 (área): «El descuento «…» tiene tope de usos y no se puede poner en un vale…» (400 AREA_TICKET_DISCOUNT_HAS_LIMIT del SERVIDOR)",
@@ -341,7 +346,7 @@
     {
       "ruta": "Problema D15: tocar la fila enseña la razón",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3546
+      "linea": 3613
     },
     {
       "ruta": "Problema D15, versión anterior: el 400 «Este descuento quedó fijo al cobrar los vales…»",
@@ -356,7 +361,7 @@
     {
       "ruta": "Problema tope: Mesas enseña el texto del SERVIDOR tal cual (humanize lo deja pasar)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2628
+      "linea": 2803
     },
     {
       "ruta": "Problema tope: Mesas gasta un uso al aplicar y en línea dice «ya no hay» (D19)",
@@ -376,37 +381,37 @@
     {
       "ruta": "Antes de empezar (Mesas): ACCIONES(\"Acciones\")",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2613
+      "linea": 2677
     },
     {
       "ruta": "Antes de empezar (Mesas): label = \"Descuentos\",",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 2945
+      "linea": 3009
     },
     {
       "ruta": "Antes de empezar (Mesas): Text(\"Disponibles\", fontWeight = FontWeight.SemiBold)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3639
+      "linea": 3706
     },
     {
       "ruta": "Antes de empezar (Mesas): if (enCurso == d.id) \"Aplicando…\" else \"Aplicar\",",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3959
+      "linea": 4026
     },
     {
       "ruta": "Antes de empezar (Mesas): titulo = \"Motivo del descuento\",",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3478
+      "linea": 3545
     },
     {
       "ruta": "Antes de empezar (Mesas): Text(\"Aplicados\", fontWeight = FontWeight.SemiBold)",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3543
+      "linea": 3610
     },
     {
       "ruta": "Antes de empezar (Mesas): else -> \"Quitar\"",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderScreen.kt",
-      "linea": 3577
+      "linea": 3644
     },
     {
       "ruta": "Antes de empezar (D6): sin «Aplicar descuentos», al tocar un descuento de toda la venta sale el teclado del PIN con el descuento y su monto",
@@ -426,12 +431,12 @@
     {
       "ruta": "Antes de empezar (D6): el cupón, el del cliente y el que pide aprobación no piden este PIN al tocarlos (el de aprobación lo sigue pidiendo al cobrar)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 2844
+      "linea": 2911
     },
     {
       "ruta": "Antes de empezar (D6): en una cuenta de Mesas, sin el permiso, al tocar el descuento el SERVIDOR contesta 403 y sale el teclado de gerente",
       "archivo": "app/src/main/java/com/avoqado/pos/tables/presentation/TableOrderViewModel.kt",
-      "linea": 2478
+      "linea": 2648
     },
     {
       "ruta": "Antes de empezar (D6): en una versión anterior del POS el teclado sale al cobrar: el SERVIDOR pide discounts:apply o el PIN del encabezado",
@@ -451,17 +456,17 @@
     {
       "ruta": "Problema (D6): «El código del gerente para este descuento ya se usó en otra venta (también si se anuló)…»: el PIN vale para una sola venta, aunque se anule",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1242
+      "linea": 1263
     },
     {
       "ruta": "Problema (publicar 6-dic): «El descuento «…» cambió mientras lo aplicabas: ya no se puede usar en toda la cuenta…»: el dueño le quitó «Toda la cuenta» con la venta abierta; se quita de la cuenta para cobrar",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1250
+      "linea": 1271
     },
     {
       "ruta": "Problema (D6 B v2): «El gerente que autorizó este descuento ya no está activo…» o «El gerente que autorizó ya no está activo en el negocio…»: al gerente del PIN lo quitaron; otro gerente lo autoriza",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1236
+      "linea": 1257
     },
     {
       "ruta": "Problema (D6 B v2): «El gerente que autorizó ya no está activo en el negocio. Pide el código de otro gerente.» (Mesas, o un descuento que pide aprobación): otro gerente lo autoriza",
@@ -521,7 +526,7 @@
     {
       "ruta": "Problema descuento manual (D21): con ese aviso, «Aplicar descuento» no hace nada (sólo aplica un número válido)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/checkout/ShortcutsGridView.kt",
-      "linea": 907
+      "linea": 911
     },
     {
       "ruta": "Problema descuento manual (D21): en una cuenta de Mesas el SERVIDOR topa igual el monto fijo en $999,999.99",
@@ -541,7 +546,7 @@
     {
       "ruta": "Problema «Este descuento lo autoriza un gerente…» (D21): cambiar o quitar el cliente después del PIN lo borra (ponerle cliente a una venta sin él, no)",
       "archivo": "app/src/main/java/com/avoqado/pos/pos/presentation/cart/CartViewModel.kt",
-      "linea": 3757
+      "linea": 3760
     },
     {
       "ruta": "Problema «Este descuento lo autoriza un gerente…» (D21): quitar todos los productos después del PIN lo borra",
@@ -551,17 +556,17 @@
     {
       "ruta": "Problema al cobrar (D21): «El descuento cambió o es de otro carrito…»: el PIN vale sólo para ese carrito y ese valor; la venta no se registra",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 1229
+      "linea": 1250
     },
     {
       "ruta": "Problema al cobrar con saldo de tarjeta (D21): la caja enseña ese mismo texto del SERVIDOR",
       "archivo": "app/src/main/java/com/avoqado/pos/giftcards/data/CobroConSaldoCoordinator.kt",
-      "linea": 325
+      "linea": 328
     },
     {
       "ruta": "Problema compra mínima (D16): en Mesas, «El descuento \"…\" requiere una compra mínima de $…; la cuenta va en $…» (texto del SERVIDOR, contra lo que queda por pagar con los descuentos ya puestos); la cola sin red no se rechaza",
       "archivo": "avoqado-server/src/services/mobile/order.mobile.service.ts",
-      "linea": 3931
+      "linea": 3952
     }
   ],
   "aparato": {
