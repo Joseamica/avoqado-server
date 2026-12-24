@@ -26,9 +26,9 @@ const PENDING_RETRY_MS = 60e3
  *   estar esperando su reintento, y si la cancelación se diera por procesada, la reserva entraría después y dejaría un
  *   lugar fantasma. Con la conexión todavía `PENDING` (llegó una reserva entre suscribir los webhooks y
  *   activar) también FAILED, sin ingerir, con otro intento fijo en 1 minuto (cuenta para el tope). Si el payload trae
- *   otra sucursal que la de la conexión, FAILED sin reintento (`nextAttemptAt: null`): repetirlo no lo va a arreglar.
+ *   otra sucursal que la de la conexión, también se reintenta: puede ser la llave nueva del estudio, aún sin pegar aquí.
  *
- * Un FAILED sin `nextAttemptAt` (sucursal ajena o intentos agotados) es terminal: no se vuelve a tocar.
+ * Un FAILED sin `nextAttemptAt` (intentos agotados) es terminal: no se vuelve a tocar.
  *
  * Nunca rechaza la promesa: el webhook lo llama sin esperar y el job de reintentos lo llama en lote.
  */
@@ -92,13 +92,8 @@ export async function processInboundEvent(eventId: string, now: Date = new Date(
       parsed.placeId !== conn.externalPlaceId &&
       !tokensEqual(parsed.placeId, decryptCredential(conn.credentialCiphertext) ?? '')
     ) {
-      await markEvent(ev.id, {
-        status: 'FAILED',
-        error: 'el aviso trae otra sucursal que la de la conexión',
-        processedAt: now,
-        nextAttemptAt: null,
-      })
-      logger.error(`[PASES] evento ${ev.id}: la sucursal del payload no es la de la conexión ${conn.id}`)
+      // Se reintenta: puede ser la llave nueva del estudio, que todavía no pegan en Avoqado. Uno de verdad ajeno se agota solo.
+      await markFailed(ev, 'el aviso trae otra sucursal que la de la conexión', backoffMs(ev.attemptCount), now)
       return
     }
 

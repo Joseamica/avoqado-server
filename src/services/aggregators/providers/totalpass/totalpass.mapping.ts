@@ -84,7 +84,8 @@ export function parseBookingWebhook(body: unknown): CanonicalEvent {
       seatRef: isObj(slot.seat) ? text(slot.seat.externalReference) : null,
     }
   }
-  if (/cancel/i.test(status)) return { kind: 'BOOKING_CANCELLED', externalBookingId: slotId, late: /late/i.test(status), placeId }
+  // `denied`: TotalPass la negó (p. ej. contestamos tarde). Si aquí ya se había aceptado, su lugar se libera igual que al cancelar.
+  if (/cancel|denied/i.test(status)) return { kind: 'BOOKING_CANCELLED', externalBookingId: slotId, late: /late/i.test(status), placeId }
   return { kind: 'IGNORED', reason: `slot.status=${status || '(vacío)'}` }
 }
 

@@ -82,14 +82,14 @@ describe('processInboundEvent', () => {
   })
 
   // nuevo — seguridad: el payload trae otra sucursal
-  it('place distinto al de la conexión ⇒ FAILED sin crear nada y sin reintento', async () => {
+  it('place distinto al de la conexión ⇒ FAILED sin crear nada, con reintento (puede ser la llave nueva del estudio)', async () => {
     prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(evRow('BOOKING') as any)
     useParsed(cancelled('OTRA'))
     await processInboundEvent('e1', NOW)
     expect(cancelledSpy).not.toHaveBeenCalled()
     const data = lastUpdateData()
     expect(data.status).toBe('FAILED')
-    expect(data.nextAttemptAt).toBeNull()
+    expect(data.nextAttemptAt.toISOString()).toBe('2030-01-01T00:02:00.000Z')
     // Lo que trae el aviso puede ser la llave de un estudio: nunca se copia al error.
     expect(data.error).not.toContain('OTRA')
   })
@@ -137,8 +137,37 @@ describe('processInboundEvent', () => {
     it('control: con el identifier (lo que dice su documentación) también entra', async () => {
       expect((await llega('BOOKING', reserva('place-1'))).status).toBe('PROCESSED')
     })
-    it('control: la llave de OTRO estudio no entra, no se reintenta y no queda escrita', async () => {
-      const data = await llega('CHECKIN', checkin('llave-de-otro'))
+    it('🔴 el estudio cambió su llave: el aviso espera, y entra cuando la pegan en Avoqado', async () => {
+      const antes = await llega('CHECKIN', checkin('llave-nueva'))
+      expect(antes).toMatchObject({ status: 'FAILED', attemptCount: 1 })
+      expect(antes.nextAttemptAt).not.toBeNull()
+      expect(checkinSpy).not.toHaveBeenCalled()
+
+      prismaMock.aggregatorInboundEvent.update.mockClear()
+      const row = evRow(
+        'CHECKIN',
+        { payload: checkin('llave-nueva'), status: 'FAILED', attemptCount: 1, nextAttemptAt: NOW },
+        { credentialCiphertext: encryptCredential('llave-nueva') },
+      )
+      prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(row as any)
+      await processInboundEvent('e1', NOW)
+      expect(lastUpdateData().status).toBe('PROCESSED')
+      expect(checkinSpy).toHaveBeenCalledTimes(1)
+    })
+    it('🔴 si TotalPass niega una reserva que aquí se aceptó, su lugar se libera', async () => {
+      expect((await llega('BOOKING', reserva(LLAVE, 'denied'))).status).toBe('PROCESSED')
+      expect(cancelledSpy).toHaveBeenCalledTimes(1)
+    })
+    it('control: la llave de OTRO estudio nunca entra, se agota sola y no queda escrita', async () => {
+      const row = evRow(
+        'CHECKIN',
+        { payload: checkin('llave-de-otro'), status: 'FAILED', attemptCount: MAX_EVENT_ATTEMPTS - 1, nextAttemptAt: NOW },
+        { credentialCiphertext: encryptCredential(LLAVE) },
+      )
+      prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(row as any)
+      adapterSpy.mockReturnValue(totalPassAdapter)
+      await processInboundEvent('e1', NOW)
+      const data = lastUpdateData()
       expect(data).toMatchObject({ status: 'FAILED', nextAttemptAt: null })
       expect(JSON.stringify(data)).not.toContain('llave-de-otro')
       expect(checkinSpy).not.toHaveBeenCalled()
@@ -252,7 +281,7 @@ describe('processInboundEvent', () => {
     expect(prismaMock.aggregatorInboundEvent.update).not.toHaveBeenCalled()
   })
 
-  // nuevo — R10: FAILED sin próxima vuelta (sucursal ajena) es terminal aunque le queden intentos
+  // nuevo — R10: FAILED sin próxima vuelta es terminal aunque le queden intentos
   it('FAILED sin nextAttemptAt no se vuelve a procesar', async () => {
     prismaMock.aggregatorInboundEvent.findUnique.mockResolvedValueOnce(
       evRow('BOOKING', { status: 'FAILED', attemptCount: 0, nextAttemptAt: null }) as any,
