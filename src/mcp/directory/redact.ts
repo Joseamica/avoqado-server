@@ -110,6 +110,8 @@ const OMITTED_OUTPUT_DEEP: Record<string, ReadonlySet<string>> = {
   // hz:cf6cbc51:D5: la lista de clases de un paquete con un solo total; su nombre junto ya sale en `product`.
   list_credit_packs: new Set(['goodFor']),
   customer_credit_balance: new Set(['goodFor']),
+  // hz:4583764e:D3: a cuántos meses fue un cobro nace sólo en el MCP libre.
+  list_payments: new Set(['installments']),
 }
 
 const UPSELL = / ?El dueño puede subir de plan en el dashboard \(Configuración → Plan\)\./g
