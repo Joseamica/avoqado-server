@@ -9,7 +9,8 @@ jest.mock('@/services/credits/vigenciaDesdePrimeraClase', () => ({
 }))
 // Con qué entró cada persona se prueba contra Postgres (integration/classSession/lista-de-la-clase).
 jest.mock('@/services/reservation/conQueEntro', () => ({
-  PARA_SABER_CON_QUE_ENTRO: { depositStatus: true, depositAmount: true },
+  PARA_SABER_CON_QUE_ENTRO: { depositStatus: true, depositAmount: true, checkedInAt: true, statusLog: true },
+  horaDeLlegada: jest.fn(() => null),
   conQueEntraron: jest.fn(async (_venueId: string, personas: { id: string }[]) => new Map(personas.map(p => [p.id, { kind: 'NONE' }]))),
 }))
 jest.mock('@/services/venueSalesGuard', () => ({
@@ -347,7 +348,7 @@ describe('ClassSession Dashboard Service', () => {
 
       const result = await getClassSession(VENUE_ID, SESSION_ID)
 
-      expect(result.noShows).toEqual(faltas.map(f => ({ ...f, access: { kind: 'NONE' } })))
+      expect(result.noShows).toEqual(faltas.map(f => ({ ...f, arrivedAt: null, access: { kind: 'NONE' } })))
       expect(result.noShowsTotal).toBe(1)
       expect(result.enrolled).toBe(5) // igual que antes: las apps viejas cuentan con reservations/enrolled
       expect(result.available).toBe(5)
@@ -369,6 +370,7 @@ describe('ClassSession Dashboard Service', () => {
           'noShowAt',
           'partySize',
           'status',
+          'statusLog',
         ].sort(),
       )
       expect(args.select.aggregatorBooking).toEqual({ select: { id: true, provider: true } })
@@ -399,6 +401,7 @@ describe('ClassSession Dashboard Service', () => {
       expect(r).toHaveProperty('access')
       expect(r).not.toHaveProperty('depositStatus')
       expect(r).not.toHaveProperty('depositAmount')
+      expect(r).not.toHaveProperty('statusLog')
     })
 
     it('should return enrolled=0 and available=capacity when no active reservations', async () => {

@@ -1,7 +1,7 @@
 {
   "pagina": "dashboard/reservaciones/lista-de-una-clase",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "1eb275761c09eaa93295fe3a4c225fbc4eea9c64",
+  "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9",
   "version": "develop (rama feat/hz99e19f75-d14-lista-de-la-clase, sin publicar; hz:99e19f75:D14)",
   "pasos": [
     {
@@ -26,12 +26,12 @@
       "paso": 2,
       "archivo": "src/pages/Reservations/components/EditClassSessionDialog.tsx",
       "linea": 561,
-      "cita": "{formatTime(a.checkedInAt)}"
+      "cita": "{formatTime(a.arrivedAt)}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/reservations.json",
-      "linea": 923,
+      "linea": 924,
       "cita": "\"rosterTitle\": \"No se presentó\""
     },
     {
@@ -50,18 +50,24 @@
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
       "linea": 341,
-      "cita": "\"FREE\": \"Clase gratis\""
+      "cita": "\"NO_CHARGE\": \"Cortesía o descuento: $0\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
       "linea": 342,
-      "cita": "\"REFUNDED\": \"Pago devuelto\""
+      "cita": "\"FREE\": \"Clase gratis\""
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/reservations.json",
       "linea": 343,
+      "cita": "\"REFUNDED\": \"Pago devuelto\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/reservations.json",
+      "linea": 344,
       "cita": "\"NONE\": \"Sin pago registrado\""
     },
     {
@@ -113,6 +119,11 @@
       "ruta": "Problema: el paquete cubre 1 de 2 lugares",
       "archivo": "src/locales/es/reservations.json",
       "linea": 337
+    },
+    {
+      "ruta": "Problema: Llegó sin hora",
+      "archivo": "src/services/classSession.service.ts",
+      "linea": 71
     }
   ],
   "aparato": {
@@ -131,8 +142,8 @@
       "docs/audit/2026-12-24-lista-de-la-clase/full-testing/fotos/4-celular-lista.png",
       "docs/audit/2026-12-24-lista-de-la-clase/full-testing/fotos/9-recepcion.png"
     ],
-    "filasCreadas": ["2 clases y 14 reservas de prueba, en la base de prueba"],
-    "nota": "Se siguieron los pasos tal cual: abrir la clase desde el calendario, leer estado y con qué entró de 13 personas, y abrir el Excel descargado, que trae a las mismas. También con 3 s de demora, a 375 px en oscuro, con el SERVIDOR anterior y como recepción."
+    "filasCreadas": ["2 clases y 17 reservas de prueba, en la base de prueba"],
+    "nota": "Se siguieron los pasos tal cual: abrir la clase desde el calendario, leer estado y con qué entró de 16 personas, y abrir el Excel descargado, que trae a las mismas. También con 3 s de demora, a 375 px en oscuro, con el SERVIDOR anterior y como recepción."
   },
   "codex": {
     "lote": 3,

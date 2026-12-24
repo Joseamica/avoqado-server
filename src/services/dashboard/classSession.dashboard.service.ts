@@ -31,7 +31,7 @@ import { recalcularVigenciaDeReservas } from '@/services/credits/vigenciaDesdePr
 import { cancelReservation } from './reservation.dashboard.service'
 import { devolucionPedida, devolverDepositoPedido } from '@/services/payments/devolucionDelDeposito'
 import { PROVIDER_LABEL, type Provider } from '@/services/aggregators/core/types'
-import { conQueEntraron, PARA_SABER_CON_QUE_ENTRO } from '@/services/reservation/conQueEntro'
+import { conQueEntraron, horaDeLlegada, PARA_SABER_CON_QUE_ENTRO } from '@/services/reservation/conQueEntro'
 
 // ==========================================
 // CLASS SESSION SERVICE
@@ -160,8 +160,9 @@ const DETALLE_INCLUDE = {
   ...SESSION_INCLUDE,
   reservations: {
     ...SESSION_INCLUDE.reservations,
-    select: { ...SESSION_INCLUDE.reservations.select, checkedInAt: true, ...PARA_SABER_CON_QUE_ENTRO },
+    select: { ...SESSION_INCLUDE.reservations.select, ...PARA_SABER_CON_QUE_ENTRO },
   },
+  product: { select: { ...SESSION_INCLUDE.product.select, requireCreditForBooking: true } },
 }
 /** Tope de cada lista aparte (faltas, completadas): el total exacto va junto. */
 const TOPE_APARTE = 500
@@ -195,7 +196,6 @@ export async function getClassSession(venueId: string, sessionId: string) {
           guestPhone: true,
           customer: { select: { id: true, firstName: true, lastName: true, phone: true } },
           noShowAt: true,
-          checkedInAt: true,
           status: true,
           aggregatorBooking: { select: { id: true, provider: true } }, // falta de pase: se etiqueta y no lleva «Sí llegó»
           ...PARA_SABER_CON_QUE_ENTRO,
@@ -207,16 +207,15 @@ export async function getClassSession(venueId: string, sessionId: string) {
     ])
   }
   const [[noShows, noShowsTotal], [completed, completedTotal]] = await Promise.all([aparte('NO_SHOW'), aparte('COMPLETED')])
-  const access = await conQueEntraron(venueId, [...session.reservations, ...noShows, ...completed], session.product.price)
-  // El anticipo sólo sirve para decidir `access`: no sale en la respuesta.
-  const conAccess = <R extends { id: string; depositStatus: unknown; depositAmount: unknown }>({
+  const access = await conQueEntraron(venueId, [...session.reservations, ...noShows, ...completed], session.product)
+  // El anticipo, el historial y la hora guardada sólo sirven para decidir `access` y `arrivedAt`: no salen en la respuesta.
+  const conAccess = <R extends Prisma.ReservationGetPayload<{ select: typeof PARA_SABER_CON_QUE_ENTRO & { id: true } }>>({
     depositStatus: _s,
     depositAmount: _a,
+    checkedInAt,
+    statusLog,
     ...r
-  }: R) => ({
-    ...r,
-    access: access.get(r.id)!,
-  })
+  }: R) => ({ ...r, arrivedAt: horaDeLlegada(checkedInAt, statusLog, session.endsAt), access: access.get(r.id)! })
   return {
     ...session,
     reservations: session.reservations.map(r => ({ ...conAccess(r), passVisit: visits.get(r.id) ?? null })),

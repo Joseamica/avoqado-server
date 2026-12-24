@@ -1486,7 +1486,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
   // Aparte de `class_session_detail`, que está certificada en /mcp/directory: cambiar lo que contesta cambia lo que revisaron.
   server.tool(
     'class_session_access',
-    'WHO CAME to one class session and HOW each person got in, by its sessionId (from list_class_sessions). For every person: arrived (status CHECKED_IN or COMPLETED, with arrivedAt), still expected (CONFIRMED / PENDING) or NO_SHOW, plus access.kind: CREDIT_PACK (packName; coveredSeats < partySize means the pack did not cover everyone), PASS (TotalPass/Wellhub), PAID_ORDER, PARTIAL_ORDER (partly paid), ONLINE_PAYMENT (amount in MXN), FREE, REFUNDED, or NONE = no payment is linked to this booking. NONE does NOT mean the person owes: credits deducted by hand on the pack are not linked to a class. Say "sin pago registrado", never "debe". Answers "¿quién llegó a la clase de las 6 y con qué paquete entró?".',
+    'WHO CAME to one class session and HOW each person got in, by its sessionId (from list_class_sessions). For every person: arrived (status CHECKED_IN or COMPLETED; arrivedAt is null when the real time is unknown because staff marked it afterwards), still expected (CONFIRMED / PENDING) or NO_SHOW, plus access.kind: CREDIT_PACK (packName; coveredSeats < partySize means the pack did not cover everyone), PASS (TotalPass/Wellhub), PAID_ORDER, PARTIAL_ORDER (partly paid), ONLINE_PAYMENT (amount in MXN), NO_CHARGE (bill closed at $0: courtesy, discount or points), FREE (the class costs $0), REFUNDED, or NONE = no payment is linked to this booking. NONE does NOT mean the person owes: credits deducted by hand on the pack are not linked to a class. Say "sin pago registrado", never "debe". Answers "¿quién llegó a la clase de las 6 y con qué paquete entró?".',
     {
       venueId: z.string().describe('Venue that owns the session (must be in your scope)'),
       sessionId: z.string().min(1).describe('Class session id (from list_class_sessions)'),
@@ -1510,7 +1510,7 @@ export function registerReservationTools(server: McpServer, scope: McpScope) {
           name: r.customer ? `${r.customer.firstName ?? ''} ${r.customer.lastName ?? ''}`.trim() || null : r.guestName,
           partySize: r.partySize,
           status: r.status,
-          arrivedAt: r.checkedInAt?.toISOString() ?? null,
+          arrivedAt: r.arrivedAt?.toISOString() ?? null,
           access: r.access,
         })),
         // Las faltas y las completadas traen hasta 500 cada una; con su total se sabe si falta alguien en `people`.

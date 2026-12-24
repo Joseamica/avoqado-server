@@ -12670,7 +12670,7 @@
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/classSession.routes.ts": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "1eb275761c09eaa93295fe3a4c225fbc4eea9c64"
+        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/routes/dashboard/creditPack.routes.ts": [
@@ -14736,7 +14736,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "1eb275761c09eaa93295fe3a4c225fbc4eea9c64"
+        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16074,7 +16074,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/ReservationCalendar.tsx": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "1eb275761c09eaa93295fe3a4c225fbc4eea9c64"
+        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16148,7 +16148,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/EditClassSessionDialog.tsx": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "1eb275761c09eaa93295fe3a4c225fbc4eea9c64"
+        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/components/ReservationStaffConfiguration.tsx": [
@@ -16160,7 +16160,7 @@
     "avoqado-web-dashboard:src/pages/Reservations/components/conQueEntro.ts": [
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "1eb275761c09eaa93295fe3a4c225fbc4eea9c64"
+        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reservations/create-reservation-staff.ts": [
@@ -16704,7 +16704,7 @@
       },
       {
         "pagina": "dashboard/reservaciones/lista-de-una-clase",
-        "sourceRef": "1eb275761c09eaa93295fe3a4c225fbc4eea9c64"
+        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
       },
       {
         "pagina": "dashboard/reservaciones/por-que-no-salen-horarios-en-linea",
@@ -16731,6 +16731,12 @@
       {
         "pagina": "dashboard/facturas/facturar-una-venta",
         "sourceRef": "17c489b4e9103f1b2b0e61dc96b4d18dd658ca07"
+      }
+    ],
+    "avoqado-web-dashboard:src/services/classSession.service.ts": [
+      {
+        "pagina": "dashboard/reservaciones/lista-de-una-clase",
+        "sourceRef": "39bd213260c7195a939f01ecd272f0d264fff3d9"
       }
     ],
     "avoqado-web-dashboard:src/services/customerImport.service.ts": [

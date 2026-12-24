@@ -1,12 +1,28 @@
 /**
  * La lista de una clase dice quién llegó y con qué entró cada persona (hz:99e19f75:D14), contra Postgres de verdad: una clase con una persona
  * de cada tipo. Lo que no quedó ligado a la reserva no se adivina: dice «nada registrado», nunca «debe».
+ *
+ * 🔴 Las cuentas se hacen con los caminos de verdad (llegada, cobro, cortesía, reembolso, separar, juntar): una devolución no cambia
+ * `paymentStatus` y una cortesía deja la cuenta PAID, así que sembrar el estado a mano prueba algo que nunca pasa.
  */
 import '../../__helpers__/integration-setup'
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { getClassSession } from '@/services/dashboard/classSession.dashboard.service'
+import { issueRefund } from '@/services/dashboard/refund.dashboard.service'
+import { compOrderItem, compWholeOrder } from '@/services/mobile/comp-item.mobile.service'
+import { mergeOrders, payCashOrder, splitOrderItems } from '@/services/mobile/order.mobile.service'
+import { checkInReservationAndOpenOrder } from '@/services/reservation/checkIn.service'
+import { undoNoShow } from '@/services/reservation/undoNoShow.service'
+import { addItemsToOrder } from '@/services/tpv/order.tpv.service'
 import prisma from '@/utils/prismaClient'
+
+jest.mock('@/communication/sockets/managers/socketManager', () => {
+  const sm = { getServer: jest.fn(), getBroadcastingService: jest.fn(() => null), broadcastToVenue: jest.fn() }
+  return { __esModule: true, default: sm, socketManager: sm }
+})
+jest.mock('@/services/alerts/opsAlert.service', () => ({ sendOpsAlert: jest.fn() }))
+jest.mock('@/services/dashboard/receipt.dashboard.service', () => ({ generateAndStoreReceipt: jest.fn().mockResolvedValue(undefined) }))
 
 const RUN = `lista-${Date.now()}-${process.pid}`
 const EMPIEZA = new Date('2026-12-02T15:00:00Z')
@@ -17,6 +33,8 @@ let orgId: string
 let venueId: string
 let clase: string
 let yoga: string
+let agua: string
+let staffId: string
 let conexion: string
 const saldos: Record<'ocho' | 'ilimitado', { customerId: string; creditPackPurchaseId: string; creditItemBalanceId: string }> = {} as any
 
@@ -40,11 +58,34 @@ async function persona(guestName: string, extra: Partial<Prisma.ReservationUnche
 }
 const movimiento = (reservationId: string, paquete: keyof typeof saldos, type: 'REDEEM' | 'REFUND', quantity: number) =>
   prisma.creditTransaction.create({ data: { venueId, reservationId, ...saldos[paquete], type, quantity } })
-const cuenta = (extra: Partial<Prisma.OrderUncheckedCreateInput>) =>
-  prisma.order.create({
-    data: { venueId, orderNumber: randomUUID().slice(0, 12), subtotal: 250, taxAmount: 0, total: 250, ...extra },
-    select: { id: true },
-  })
+
+/** RECEPCIÓN marca su llegada y nace su cuenta de $250. */
+const llega = async (reservationId: string) => {
+  const actor = { type: 'HUMAN' as const, staffId }
+  const { orderId } = await checkInReservationAndOpenOrder({ reservationId, venueId, actor, source: 'DASHBOARD', now: LLEGO })
+  return orderId!
+}
+const cobra = (orderId: string, pesos: number) =>
+  payCashOrder(venueId, orderId, { amount: pesos * 100, tip: 0, staffId, idempotencyKey: randomUUID() } as any)
+const devuelve = async (orderId: string, que: { pesos: number } | { items: string[] }) => {
+  const { id: paymentId } = await prisma.payment.findFirstOrThrow({ where: { orderId, type: { not: 'REFUND' } } })
+  const parte = 'pesos' in que ? { amount: que.pesos * 100 } : { items: que.items.map(orderItemId => ({ orderItemId })) }
+  await issueRefund({ venueId, paymentId, ...parte, reason: 'RETURNED_GOODS', staffId })
+}
+const renglon = async (orderId: string, productId: string) =>
+  (await prisma.orderItem.findFirstOrThrow({ where: { orderId, productId }, select: { id: true } })).id
+/** Su cuenta de la llegada con la clase ($250) y además un agua ($50). */
+const llegaYPideAgua = async (guestName: string) => {
+  const orderId = await llega(await persona(guestName))
+  const { version } = await prisma.order.findUniqueOrThrow({ where: { id: orderId } })
+  await addItemsToOrder(venueId, orderId, [{ productId: agua, quantity: 1 }] as any, version, true)
+  return orderId
+}
+const enLinea = {
+  depositAmount: 250,
+  depositStatus: 'PAID',
+  depositPaidAt: new Date('2026-12-01T15:00:00Z'),
+} satisfies Partial<Prisma.ReservationUncheckedCreateInput>
 
 async function paquete(clave: keyof typeof saldos, name: string, cantidad: number, unlimited: boolean) {
   const customerId = (await prisma.customer.create({ data: { venueId, firstName: clave } })).id
@@ -71,6 +112,17 @@ beforeAll(async () => {
       data: { venueId, sku: `yoga-${RUN}`, name: 'Yoga', type: 'CLASS', price: 250, categoryId: categoria.id },
     })
   ).id
+  agua = (await prisma.product.create({ data: { venueId, sku: `agua-${RUN}`, name: 'Agua', price: 50, categoryId: categoria.id } })).id
+  staffId = (
+    await prisma.staff.create({
+      data: {
+        email: `${RUN}@staff.test`,
+        firstName: 'Recepción',
+        lastName: 'ITEST',
+        venues: { create: { venueId, role: 'MANAGER', active: true } },
+      },
+    })
+  ).id
   clase = (
     await prisma.classSession.create({ data: { venueId, productId: yoga, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 30 } })
   ).id
@@ -90,18 +142,43 @@ beforeAll(async () => {
   // Paquete y además su cuenta de la llegada abierta en $0: manda el paquete.
   const conCuentaEnCero = await persona('Paquete con cuenta en cero')
   await movimiento(conCuentaEnCero, 'ocho', 'REDEEM', -1)
-  await cuenta({ reservationId: conCuentaEnCero, total: 0, subtotal: 0 })
+  await llega(conCuentaEnCero)
 
-  await cuenta({ reservationId: await persona('Cuenta pagada'), paymentStatus: 'PAID', status: 'COMPLETED' })
-  await cuenta({ reservationId: await persona('Cuenta con abono'), paymentStatus: 'PARTIAL' })
-  await cuenta({ reservationId: await persona('Cuenta sin cobrar') })
-  await cuenta({ reservationId: await persona('Cuenta anulada'), paymentStatus: 'PAID', status: 'CANCELLED' })
-  await cuenta({ reservationId: await persona('Cuenta devuelta'), paymentStatus: 'REFUNDED', status: 'COMPLETED' })
-  const juntas = await cuenta({ paymentStatus: 'PAID', status: 'COMPLETED' })
-  await cuenta({ reservationId: await persona('Cuenta juntada con otra'), status: 'CANCELLED', mergedIntoOrderId: juntas.id })
+  await cobra(await llega(await persona('Cuenta pagada')), 250)
+  await cobra(await llega(await persona('Cuenta con abono')), 100)
+  await llega(await persona('Cuenta sin cobrar'))
 
-  await persona('Pagó en línea', { depositStatus: 'PAID', depositAmount: 250 })
-  await persona('Anticipo devuelto', { depositStatus: 'REFUNDED', depositAmount: 250 })
+  const devueltaToda = await llega(await persona('Pagó y se le devolvió todo'))
+  await cobra(devueltaToda, 250)
+  await devuelve(devueltaToda, { pesos: 250 })
+  const abonoDevuelto = await llega(await persona('Abono devuelto'))
+  await cobra(abonoDevuelto, 100)
+  await devuelve(abonoDevuelto, { pesos: 100 })
+  const devueltaLaClase = await llegaYPideAgua('Se le devolvió la clase, no el agua')
+  await cobra(devueltaLaClase, 300)
+  await devuelve(devueltaLaClase, { items: [await renglon(devueltaLaClase, yoga)] })
+  const devueltaElAgua = await llegaYPideAgua('Se le devolvió el agua, no la clase')
+  await cobra(devueltaElAgua, 300)
+  await devuelve(devueltaElAgua, { items: [await renglon(devueltaElAgua, agua)] })
+
+  const cortesia = await llega(await persona('Cortesía en toda la cuenta'))
+  await compWholeOrder({ venueId, orderId: cortesia, reason: 'Cortesía', staffId })
+  await cobra(cortesia, 0)
+  const cortesiaDeLaClase = await llegaYPideAgua('Cortesía sólo en la clase, pagó el agua')
+  await compOrderItem({ venueId, orderId: cortesiaDeLaClase, itemId: await renglon(cortesiaDeLaClase, yoga), reason: 'Cortesía', staffId })
+  await cobra(cortesiaDeLaClase, 50)
+
+  const separada = await llegaYPideAgua('La clase se pasó a otra cuenta sin cobrar')
+  await splitOrderItems(venueId, separada, [await renglon(separada, yoga)], staffId)
+  await cobra(separada, 50)
+  const [juntada, destino] = [await llega(await persona('Cuenta juntada con otra')), await llega(await persona('La que la recibió'))]
+  await mergeOrders(venueId, destino, juntada, staffId)
+  await cobra(destino, 500)
+
+  await persona('Pagó en línea', enLinea)
+  await llega(await persona('Pagó en línea y ya llegó', enLinea))
+  await persona('Anticipo que cubre una parte', { ...enLinea, depositAmount: 100 })
+  await llega(await persona('Anticipo de una parte y ya llegó', { ...enLinea, depositAmount: 100 }))
   await persona('Tarjeta apartada', { depositStatus: 'CARD_HOLD', depositAmount: 250 })
   await persona('Gratis', { depositAmount: 0 })
   await persona('Nada', { status: 'PENDING' })
@@ -124,21 +201,33 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  // 🔴 Sin fixture no se limpia NADA. Cada paso aparte: un residuo no debe tapar el resultado de la prueba.
+  const paso = (fn: () => Promise<unknown>) => fn().catch(() => {})
   if (venueId) {
-    await prisma.creditTransaction.deleteMany({ where: { venueId } })
-    await prisma.creditPackPurchase.deleteMany({ where: { venueId } })
-    await prisma.creditPack.deleteMany({ where: { venueId } })
-    await prisma.aggregatorBooking.deleteMany({ where: { venueId } })
-    await prisma.aggregatorConnection.deleteMany({ where: { venueId } })
-    await prisma.order.deleteMany({ where: { venueId } })
-    await prisma.reservation.deleteMany({ where: { venueId } })
-    await prisma.classSession.deleteMany({ where: { venueId } })
-    await prisma.product.deleteMany({ where: { venueId } })
-    await prisma.menuCategory.deleteMany({ where: { venueId } })
-    await prisma.customer.deleteMany({ where: { venueId } })
-    await prisma.venue.deleteMany({ where: { id: venueId } })
+    await paso(() => prisma.paymentEffect.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.paymentAllocation.deleteMany({ where: { order: { venueId } } }))
+    await paso(() => prisma.payment.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.orderItem.deleteMany({ where: { order: { venueId } } }))
+    await paso(() => prisma.order.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.creditTransaction.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.creditPackPurchase.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.creditPack.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.aggregatorBooking.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.aggregatorConnection.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.activityLog.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.idempotencyRequest.deleteMany({ where: { organizationId: orgId } }))
+    await paso(() => prisma.reservation.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.classSession.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.venueTenderTypeRevision.deleteMany({ where: { tenderType: { venueId } } }))
+    await paso(() => prisma.venueTenderType.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.product.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.menuCategory.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.customer.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.staffVenue.deleteMany({ where: { venueId } }))
+    await paso(() => prisma.venue.deleteMany({ where: { id: venueId } }))
   }
-  if (orgId) await prisma.organization.deleteMany({ where: { id: orgId } })
+  if (staffId) await paso(() => prisma.staff.deleteMany({ where: { id: staffId } }))
+  if (orgId) await paso(() => prisma.organization.deleteMany({ where: { id: orgId } }))
   await prisma.$disconnect()
 })
 
@@ -157,11 +246,19 @@ describe('la lista de una clase', () => {
       'Cuenta pagada': { kind: 'PAID_ORDER' },
       'Cuenta con abono': { kind: 'PARTIAL_ORDER' },
       'Cuenta sin cobrar': { kind: 'NONE' },
-      'Cuenta anulada': { kind: 'NONE' },
-      'Cuenta devuelta': { kind: 'REFUNDED' },
+      'Pagó y se le devolvió todo': { kind: 'REFUNDED' },
+      'Abono devuelto': { kind: 'REFUNDED' },
+      'Se le devolvió la clase, no el agua': { kind: 'REFUNDED' },
+      'Se le devolvió el agua, no la clase': { kind: 'PAID_ORDER' },
+      'Cortesía en toda la cuenta': { kind: 'NO_CHARGE' },
+      'Cortesía sólo en la clase, pagó el agua': { kind: 'NO_CHARGE' },
+      'La clase se pasó a otra cuenta sin cobrar': { kind: 'NONE' },
       'Cuenta juntada con otra': { kind: 'PAID_ORDER' },
+      'La que la recibió': { kind: 'PAID_ORDER' },
       'Pagó en línea': { kind: 'ONLINE_PAYMENT', amount: 250 },
-      'Anticipo devuelto': { kind: 'REFUNDED' },
+      'Pagó en línea y ya llegó': { kind: 'ONLINE_PAYMENT', amount: 250 },
+      'Anticipo que cubre una parte': { kind: 'ONLINE_PAYMENT', amount: 100 },
+      'Anticipo de una parte y ya llegó': { kind: 'PARTIAL_ORDER' },
       'Tarjeta apartada': { kind: 'NONE' },
       Gratis: { kind: 'FREE' },
       Nada: { kind: 'NONE' },
@@ -171,12 +268,54 @@ describe('la lista de una clase', () => {
 
   it('trae a qué hora llegó, y a quien ya se marcó «Completada» aparte: el cupo de las apps viejas no cambia', async () => {
     const s = await getClassSession(venueId, clase)
-    expect(s.reservations.find(r => r.guestName === 'Paquete')).toMatchObject({ status: 'CHECKED_IN', checkedInAt: LLEGO })
-    expect(s.enrolled).toBe(19) // 18 personas, una con dos lugares; ni completada, ni falta, ni cancelada
+    expect(s.reservations.find(r => r.guestName === 'Paquete')).toMatchObject({ status: 'CHECKED_IN', arrivedAt: LLEGO })
+    expect(s.reservations.find(r => r.guestName === 'Ilimitado')).toMatchObject({ status: 'CONFIRMED', arrivedAt: null })
+    expect(s.enrolled).toBe(s.reservations.length + 1) // una persona con dos lugares; ni completada, ni falta, ni cancelada
     expect(s.completed).toEqual([
-      expect.objectContaining({ guestName: 'Completada', status: 'COMPLETED', checkedInAt: LLEGO, access: PAQUETE('Paquete 8 clases') }),
+      expect.objectContaining({ guestName: 'Completada', status: 'COMPLETED', arrivedAt: LLEGO, access: PAQUETE('Paquete 8 clases') }),
     ])
     expect(s.completedTotal).toBe(1)
+  })
+
+  it('🔴 una llegada corregida después no inventa la hora; la del kiosco sí es la de la persona', async () => {
+    const corregida = await prisma.classSession.create({
+      data: { venueId, productId: yoga, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+    })
+    const falta = { classSessionId: corregida.id, status: 'NO_SHOW', noShowAt: TERMINA } as const
+    const now = new Date('2026-12-02T15:30:00Z') // a media clase: la falta automática ya cayó
+    const actor = { type: 'HUMAN' as const, staffId }
+    const siLlego = (reservationId: string, extra: object) =>
+      prisma.$transaction(tx => undoNoShow(tx, { reservationId, venueId, actor, now, ...extra } as any))
+    await siLlego(await persona('Sí llegó, a mano', falta), { source: 'DASHBOARD' })
+    await siLlego(await persona('Sí llegó, desde el kiosco', falta), { source: 'KIOSK', arrivedAt: LLEGO })
+    await persona('Marcada con la clase terminada', {
+      classSessionId: corregida.id,
+      status: 'CHECKED_IN',
+      checkedInAt: new Date('2026-12-03T16:15:00Z'),
+    })
+
+    const { reservations } = await getClassSession(venueId, corregida.id)
+    expect(Object.fromEntries(reservations.map(r => [r.guestName, [r.status, r.arrivedAt]]))).toEqual({
+      'Sí llegó, a mano': ['CHECKED_IN', null],
+      'Sí llegó, desde el kiosco': ['CHECKED_IN', LLEGO],
+      'Marcada con la clase terminada': ['CHECKED_IN', null],
+    })
+  })
+
+  it('🔴 una clase en $0 «sólo con paquete» no es gratis para quien entró sin paquete', async () => {
+    const enCero = async (requireCreditForBooking: boolean) => {
+      const { categoryId } = await prisma.product.findUniqueOrThrow({ where: { id: yoga } })
+      const p = await prisma.product.create({
+        data: { venueId, sku: randomUUID(), name: 'En cero', type: 'CLASS', price: 0, categoryId, requireCreditForBooking },
+      })
+      const s = await prisma.classSession.create({
+        data: { venueId, productId: p.id, startsAt: EMPIEZA, endsAt: TERMINA, duration: 60, capacity: 5 },
+      })
+      await persona('Sin paquete', { classSessionId: s.id, productId: p.id })
+      return (await getClassSession(venueId, s.id)).reservations[0].access
+    }
+    expect(await enCero(false)).toEqual({ kind: 'FREE' })
+    expect(await enCero(true)).toEqual({ kind: 'NONE' })
   })
 
   it('una falta dice qué perdió', async () => {

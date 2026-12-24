@@ -117,7 +117,7 @@ describe('list_class_sessions (read, PRO-gated)', () => {
 })
 
 describe('class_session_access (hz:99e19f75:D14)', () => {
-  const persona = (extra: object) => ({ partySize: 1, status: 'CONFIRMED', guestName: null, customer: null, checkedInAt: null, ...extra })
+  const persona = (extra: object) => ({ partySize: 1, status: 'CONFIRMED', guestName: null, customer: null, arrivedAt: null, ...extra })
 
   it('dice quién llegó y con qué entró; las completadas y las faltas también', async () => {
     mockGetClassSession.mockResolvedValueOnce({
@@ -131,7 +131,7 @@ describe('class_session_access (hz:99e19f75:D14)', () => {
         persona({
           customer: { firstName: 'Mar', lastName: null },
           status: 'COMPLETED',
-          checkedInAt: new Date('2026-07-01T17:55:00Z'),
+          arrivedAt: new Date('2026-07-01T17:55:00Z'),
           access: { kind: 'CREDIT_PACK', packName: 'Paquete 8 clases', coveredSeats: 1 },
         }),
       ],
