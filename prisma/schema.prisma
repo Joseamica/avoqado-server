@@ -17813,6 +17813,10 @@ model CreditTransaction {
   orderId       String?
   order         Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
+  /// El pedido guardado («se prepara al llegar») que gastó o regresó el crédito (hz:a5bfc2b4:D1).
+  guardadoId String?
+  guardado   OnlineOrderGuardado? @relation(fields: [guardadoId], references: [id], onDelete: SetNull)
+
   reason      String?     @db.Text
   createdById String?
   createdBy   StaffVenue? @relation("CreditTransactionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -17828,6 +17832,7 @@ model CreditTransaction {
   @@index([customerId, createdAt])
   @@index([reservationId])
   @@index([orderId])
+  @@index([guardadoId])
 }
 
 enum CreditTransactionType {
@@ -23314,6 +23319,9 @@ model OnlineOrderGuardado {
   /// puede purgarse y el pedido sigue. «Mi cuenta» los busca con el índice parcial `(customerId) WHERE "salidaDeReservaId" IS NOT NULL`
   /// (CONCURRENTLY, sólo en la migración 20261222100100: Prisma no expresa índices parciales).
   salidaDeReservaId String?
+
+  /// Los créditos de paquete que gastó o regresó este pedido (hz:a5bfc2b4:D1).
+  creditTransactions CreditTransaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -23,9 +23,11 @@ export function noAntesDe(usos: UsoVivo[], vence: Date | null, dias: number, tim
 }
 
 /**
- * Los usos vivos de cada compra, del más temprano al último. Vivo = la suma de `REDEEM` y `REFUND` de esa reserva en esa compra es
- * menor que 0, o un cambio de clase hecho cuando la clase ya había empezado (la liga real, no el motivo escrito). Hora: la de la clase;
- * en una cita, la de la reserva; un canje a mano, su `createdAt`. `ADJUST` y `PURCHASE` no cuentan.
+ * Los usos vivos de cada compra, del más temprano al último. Vivo = la suma de `REDEEM` y `REFUND` de esa reserva o ese pedido en esa
+ * compra es menor que 0, o un cambio de clase hecho cuando la clase ya había empezado (la liga real, no el motivo escrito). Hora: la de
+ * la clase; en una cita, la de la reserva; un pedido en línea, la hora en que se pidió; un canje a mano, su `createdAt`. `ADJUST` y
+ * `PURCHASE` no cuentan.
+ * El pedido guardado va antes que la cuenta: al llegar nace su `orderId`, y su regreso trae los dos (hz:a5bfc2b4:D1).
  * Una reserva cambiada de clase usa SU hora (la de la clase al cambiarse), para «tardío» y como hora del uso: mover la clase sólo mueve
  * las reservas vivas, así que el estudio que corre después la clase vieja no vuelve uso un cambio hecho a tiempo (Codex código r1 H1).
  * Es para compras NO devueltas: la devolución de la compra entera escribe un `REFUND` negativo sin reserva, que aquí se leería como un
@@ -42,7 +44,7 @@ export async function usosVivos(db: Prisma.TransactionClient, purchaseIds: strin
     LEFT JOIN "Reservation" r ON r.id = t."reservationId"
     LEFT JOIN "ClassSession" cs ON cs.id = r."classSessionId"
     WHERE t."creditPackPurchaseId" IN (${Prisma.join(purchaseIds)}) AND t.type IN ('REDEEM','REFUND')
-    GROUP BY t."creditPackPurchaseId", COALESCE(r.id, t.id), r.id, cs.id
+    GROUP BY t."creditPackPurchaseId", COALESCE(r.id, t."guardadoId", t."orderId", t.id), r.id, cs.id
     HAVING SUM(t.quantity) < 0
         OR (r."changedToReservationId" IS NOT NULL AND r."cancelledAt" >= r."startsAt")
     ORDER BY hora, compra, "reservationId"`
