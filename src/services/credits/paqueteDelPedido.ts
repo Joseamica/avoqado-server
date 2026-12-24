@@ -22,6 +22,18 @@ export const pagadoConPaquete = (
   renglon: { externalId: string | null; sequence: number; unitPrice: Prisma.Decimal | number },
 ): boolean => !!cuenta.externalId && renglon.externalId === `${cuenta.externalId}-${renglon.sequence}p` && Number(renglon.unitPrice) === 0
 
+/**
+ * Un renglón del carrito, en las partes en que se guarda y se ve: lo que pagó su paquete, con su nota, y lo demás. Sin paquete, una sola: el
+ * renglón de siempre. La cuenta del pedido y la lista de la caja (cuando todavía no hay cuenta) parten aquí.
+ */
+export const partesDelRenglon = (r: { quantity: number; conPaquete?: number; note?: string | null }) => {
+  const cubiertas = r.conPaquete ?? 0
+  return [
+    { cubierta: true, quantity: cubiertas, note: [NOTA_CON_PAQUETE, r.note].filter(Boolean).join(' · ') },
+    { cubierta: false, quantity: r.quantity - cubiertas, note: r.note ?? null },
+  ].filter(parte => parte.quantity > 0)
+}
+
 export type RenglonPorCubrir = { lineIndex: number; productId: string; unidades: number }
 export type SaldoParaPedir = {
   id: string

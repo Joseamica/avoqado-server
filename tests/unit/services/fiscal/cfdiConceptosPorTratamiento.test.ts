@@ -1575,6 +1575,38 @@ describe('B3a · lo que no cobra nada no aparece (D9)', () => {
     expect(r.motivos).toEqual([MOTIVO_TODO_CORTESIA])
   })
 
+  // hz:a5bfc2b4:D1: en un pedido de la tienda, lo que pagó su paquete es un renglón en $0 con sus extras a su precio.
+  const conProteina = (base: number) =>
+    renglon({
+      id: `oi-shake-${base}`,
+      productName: 'Shake',
+      unitPrice: D(base),
+      total: D(base + 20),
+      modifiers: [{ name: 'Proteína', price: D(20), quantity: 1 }],
+      product: producto({ name: 'Shake' }),
+    })
+
+  it('🔴 de 2 shakes con proteína, 1 pagado con paquete: la factura es por los $135 cobrados, sin el shake en $0', async () => {
+    const r = await resultadoDe(orden(135, { originSystem: 'AVOQADO', items: [conProteina(0), conProteina(95)] }))
+    expect(r.motivos).toEqual([])
+    expect(r.payload.items.map((i: any) => [i.description, i.quantity, i.unitPriceCents])).toEqual([
+      ['Proteína (Shake)', 1, 2000],
+      ['Shake', 1, 9500],
+      ['Proteína (Shake)', 1, 2000],
+    ])
+    expect(r.guardado.totalCents).toBe(13500)
+  })
+
+  it('🔴 todo pagado con paquete: no hay importe que facturar, y el motivo lo dice', async () => {
+    const r = await resultadoDe(
+      orden(0, { originSystem: 'AVOQADO', items: [renglon({ productName: 'Shake', unitPrice: D(0), total: D(0) })] }),
+    )
+    expect(r.status).toBe('VALIDATION_FAILED')
+    expect(r.motivos).toEqual([
+      'Esta venta no tiene importe que facturar: todos sus productos son cortesía, tienen descuento completo o se pagaron con un paquete.',
+    ])
+  })
+
   it('C4 un producto por revisar regalado sigue deteniendo con su motivo', async () => {
     const r = await resultadoDe(
       orden(100, { items: [conTratamiento('BLOQUEADO_04', 'Servicio', 100, { discountAmount: D(100), isCortesia: true })] }),

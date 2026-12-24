@@ -75,7 +75,7 @@ import {
 } from './quote.service'
 import type { CreditPackSnapshot } from '@/services/shared/creditPacksOnPaidOrder'
 import { errorDePaquete, textoDePaquete } from '@/services/creditPacks/erroresDelPaquete'
-import { gastarPaqueteEnTx, NOTA_CON_PAQUETE, PaqueteNoAlcanza, type RenglonPorCubrir } from '@/services/credits/paqueteDelPedido'
+import { gastarPaqueteEnTx, partesDelRenglon, PaqueteNoAlcanza, type RenglonPorCubrir } from '@/services/credits/paqueteDelPedido'
 import { traePaquete, versionDelPaquete } from './paqueteDeLaTienda'
 import { generateTrackingToken } from './trackingToken'
 import { CAPTURED_OUTSIDE, confirmCardAuthorization } from './card/confirm.service'
@@ -668,26 +668,13 @@ export async function crearCuentaDelPedidoEnTx(tx: TxConReintento, i: CuentaDelP
             const lugar = line.lineIndex ?? idx
             // hz:a5bfc2b4:D1: lo que pagó su paquete va en su propio renglón, en $0 más sus extras y con el mismo lugar del carrito; lo
             // demás, a su precio. Sin paquete, un solo renglón, el de siempre.
-            const cubiertas = line.conPaquete ?? 0
-            const extrasCubiertos = line.modifiers.reduce((s, m) => s.plus(m.unitPrice.mul(m.quantity)), zero).mul(cubiertas)
-            const partes = [
-              {
-                quantity: cubiertas,
-                unitPrice: zero,
-                total: extrasCubiertos,
-                notes: [NOTA_CON_PAQUETE, line.note].filter(Boolean).join(' · '),
-                externalId: `${i.externalId}-${lugar}p`,
-              },
-              {
-                quantity: line.quantity - cubiertas,
-                unitPrice: line.unitPrice,
-                total: line.lineTotal.minus(extrasCubiertos),
-                notes: line.note,
-                externalId: `${i.externalId}-${lugar}`,
-              },
-            ].filter(parte => parte.quantity > 0)
-            return partes.map(parte => ({
-              ...parte,
+            const extrasCubiertos = line.modifiers.reduce((s, m) => s.plus(m.unitPrice.mul(m.quantity)), zero).mul(line.conPaquete ?? 0)
+            return partesDelRenglon(line).map(({ cubierta, quantity, note }) => ({
+              quantity,
+              unitPrice: cubierta ? zero : line.unitPrice,
+              total: cubierta ? extrasCubiertos : line.lineTotal.minus(extrasCubiertos),
+              notes: note,
+              externalId: `${i.externalId}-${lugar}${cubierta ? 'p' : ''}`,
               productId: line.productId,
               productName: line.productName,
               productSku: line.productSku,
