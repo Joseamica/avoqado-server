@@ -46,6 +46,7 @@ keywords:
   - no se pudo diferir el pago
   - no se pudo dejar para después
   - al llegar se abrió otra cuenta
+  - la clase gratis no abrió cuenta
   - deshacer llegada
   - marqué la llegada por error
   - le di check-in a otra clienta
@@ -99,6 +100,7 @@ keywords:
 - Ese aviso sale como «No se cobró» en cuanto tocas *Cobrar*, antes de elegir cómo pagar, y su único botón es *Volver al carrito*: no recibas el dinero ahí. Sin internet no sale y se cobra como siempre. En una versión anterior sale hasta después de elegir cómo pagar, como «Error en el pago».
 - Si además dice «Si ya recibiste el dinero, no quedó registrado.», ese dinero no entró a ninguna venta: si la cuenta del aviso todavía debe, cóbrala con él; si ya estaba pagada, regrésaselo.
 - Para cobrar un extra junto con la cita (desde la versión 2.25.85): en *Más*, *Cuentas*, abre la cuenta que se abrió al llegar (empieza con «RES-») y toca *Agregar productos*. Toca o escanea lo que lleva y luego *Agregar $… a la cuenta*: *Cobrar* ya trae todo junto. Su comanda sale en ese momento; si la cocina usa pantalla, aparece ahí al cobrar. Lo que se vende por peso y los combos no salen: cóbralos aparte, en *Cobrar*. En una versión anterior no hay ese botón: cobra el extra en una venta nueva.
+- Si la clase o la cita es gratis y no lleva extras con costo, al marcar la llegada no se abre cuenta: no hay nada que cobrar. Lo que la clienta compre ese día se cobra aparte, como venta nueva.
 - *Agregar productos* sólo sale en la cuenta que se abrió al marcar la llegada y mientras no esté pagada. La de una cita con mesa se atiende en *Mesas*. Sale apagado, y dice por qué, sin internet, si tu puesto no puede crear ventas o si el plan no lo incluye.
 - Si al agregar dice «Esta cuenta cambió: ahora dice $…. Revísala antes de agregar.», alguien le agregó o le quitó algo mientras elegías: mira lo que ya trae y, si todavía falta lo tuyo, toca *Agregar $… a la cuenta* otra vez. Si dice «No sabemos si se agregó. Toca «Agregar» otra vez: no se duplica.», hazlo así; si saliste sin hacerlo y el producto sí quedó en la cuenta, saca su comanda con *Reimprimir comanda*. Si dice «Esta cuenta ya se cobró. No se agregó: cóbralo en una venta nueva.», cobra el extra aparte.
 - Si agregaste algo por error (desde la versión 2.25.85): en *Más*, *Cuentas*, abre la cuenta «RES-…», toca *Cancelar producto* debajo de ese producto, elige el motivo y toca *Cancelar producto*. *Cobrar* baja solo. Si tu puesto no puede cancelar productos, sale el teclado para que un gerente ponga su código. La comanda que ya salió no se regresa: avísale a quien lo prepara. Antes de tocar *Agregar* se quita con el botón de menos.
