@@ -159,7 +159,7 @@
       ]
     },
     "android/cobro/dar-descuento-o-cortesia": {
-      "sha256": "04ddcdb3308ad6d24f62b6c4027c288e5c714df559c8bab932e113528cc70525",
+      "sha256": "cd3d5ddfa9c3bd7c997e802adbb3a84a79d24836d2ddc378f0d2bc50a3e509b3",
       "requiredPermissions": [
         "discounts:apply"
       ]
@@ -603,7 +603,7 @@
       ]
     },
     "dashboard/aparatos/comprar-una-terminal": {
-      "sha256": "013108e233bf998af79e8d6fe877f127f88837229ee045c191b2429fc7d3bcaa",
+      "sha256": "d8839c30336e887ef175a99e88f7b4f5fbb158672abc996d7207ad0400cfbe2e",
       "requiredPermissions": [
         "tpv:create"
       ]
@@ -1279,6 +1279,14 @@
         "orders:read"
       ]
     },
+    "dashboard/reportes/asistencia-a-clases": {
+      "sha256": "cd402e3936d5cd7dcf3a9ce6780ec790b40ffc64b4a853df0c2ad66b66d2165f",
+      "requiredPermissions": [
+        "reports:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reportes/comparar-con-otro-periodo": {
       "sha256": "e8069922f7266c911779e25e320895422029a9d856c0c752a6a22524ca1eff2f",
       "requiredPermissions": [
@@ -1437,6 +1445,10 @@
       ],
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
+    },
+    "dashboard/sucursal/subir-tus-documentos": {
+      "sha256": "73507d74441b49e645a24b5e56448db9b9e28ebbed0c4fcff5f9f0e70c86a7a4",
+      "requiredPermissions": []
     },
     "dashboard/sucursal/suspender-o-reactivar-sucursal": {
       "sha256": "b0e496eee3654b3dae44fcb6eef78ee8e351966a6bb7813375b97d496f0f703f",
@@ -1984,7 +1996,7 @@
       ]
     },
     "windows/cobro/dar-descuento-o-cortesia": {
-      "sha256": "e52644fefef1edd29c6ec8ba69ba5141442c0c049286be6d611016abf54828e1",
+      "sha256": "92c8f034134043e60d5d682c91021538f35f835938f63dc2bab7bc3e37676ee0",
       "requiredPermissions": [
         "discounts:apply"
       ]

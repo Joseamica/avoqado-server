@@ -1,0 +1,162 @@
+{
+  "pagina": "dashboard/sucursal/subir-tus-documentos",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "e56ce2d10007840cec034d5cc3b89f0e1a64bcd9",
+  "version": "sin publicar; sale con el PR de hz:7ec64f51:D4 a develop",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/services/onboarding/correosDeLaPrueba.textos.ts",
+      "linea": 103,
+      "cita": "Subir mis documentos"
+    },
+    {
+      "paso": 1,
+      "archivo": "avoqado-server/src/services/resend.service.ts",
+      "linea": 1072,
+      "cita": "Activar mis cobros"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 96,
+      "cita": "\"elegirArchivo\": \"Tomar foto o elegir archivo\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 92,
+      "cita": "\"guardado\": \"Guardado\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 99,
+      "cita": "\"enviar\": \"Enviar a Revisión\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 59,
+      "cita": "\"successTitle\": \"Recibimos tus documentos\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 106,
+      "cita": "\"ponerDireccion\": \"Poner la dirección\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/PublicDocuments/DocumentosDelNegocio.tsx",
+      "linea": 120,
+      "cita": "<a href={data.faltaDireccion}>"
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 361,
+      "cita": "\"documents\": \"Documentación\""
+    },
+    {
+      "paso": 5,
+      "archivo": "src/locales/es/venue.json",
+      "linea": 472,
+      "cita": "\"uploadDocument\": \"Subir Documentación\""
+    },
+    {
+      "paso": 6,
+      "archivo": "src/pages/Venue/Edit/Documents.tsx",
+      "linea": 334,
+      "cita": "t('edit.documents.submitForReview'"
+    }
+  ],
+  "permisos": [],
+  "plan": [],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Liga vencida",
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 82
+    },
+    {
+      "ruta": "Liga que ya no sirve",
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 84
+    },
+    {
+      "ruta": "Sin la clave",
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 80
+    },
+    {
+      "ruta": "Rechazo que no señaló cuál",
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 91
+    },
+    {
+      "ruta": "Reemplaza al guardado",
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 103
+    },
+    {
+      "ruta": "Carga sin confirmar",
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 98
+    },
+    {
+      "ruta": "Tipo de archivo",
+      "archivo": "avoqado-server/src/services/onboarding/documentosPorLiga.service.ts",
+      "linea": 148
+    },
+    {
+      "ruta": "Tope del día",
+      "archivo": "avoqado-server/src/routes/public/documentosDelNegocio.routes.ts",
+      "linea": 26
+    },
+    {
+      "ruta": "Archivo que se quedó fuera",
+      "archivo": "src/locales/es/publicDocuments.json",
+      "linea": 104
+    },
+    {
+      "ruta": "Vence a los 30 días",
+      "archivo": "avoqado-server/src/services/onboarding/ligaDeDocumentos.ts",
+      "linea": 17
+    },
+    {
+      "ruta": "El plazo de revisión",
+      "archivo": "avoqado-server/src/services/superadmin/kycReview.service.ts",
+      "linea": 814
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "playwright",
+    "servidor": "http://localhost:3047 (SERVIDOR y DASHBOARD de la rama, base desechable, correos atrapados en disco)",
+    "fecha": "2026-12-24",
+    "fotos": [
+      "docs/audit/2026-12-24-documentos-desde-el-correo/fotos/1-abre.png",
+      "docs/audit/2026-12-24-documentos-desde-el-correo/fotos/6-cuatro.png",
+      "docs/audit/2026-12-24-documentos-desde-el-correo/fotos/7-enviado.png",
+      "docs/audit/2026-12-24-documentos-desde-el-correo/fotos/10-rechazado.png",
+      "docs/audit/2026-12-24-documentos-desde-el-correo/fotos/14-vencida.png",
+      "docs/audit/2026-12-24-documentos-desde-el-correo/fotos/30-reemplaza.png",
+      "docs/audit/2026-12-24-documentos-desde-el-correo/fotos/31-falta-direccion.png",
+      "docs/audit/2026-12-24-documentos-desde-el-correo/fotos/32-no-guardado.png"
+    ],
+    "filasCreadas": [],
+    "nota": "Con tamaño de teléfono, desde el correo hasta «Recibimos tus documentos»; rechazo, liga vencida, dos teléfonos, red lenta y sin red."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

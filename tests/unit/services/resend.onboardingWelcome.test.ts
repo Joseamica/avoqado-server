@@ -22,6 +22,7 @@ jest.mock('resend', () => ({
 
 describe('sendOnboardingWelcomeEmail', () => {
   const buildData = (overrides: Partial<any> = {}) => ({
+    venueId: 'venue-1',
     ownerEmail: 'gibrangonzalez0303@gmail.com',
     ownerFirstName: 'Gibran bernardo',
     venueName: 'AUTO DETAILING MEXA',
@@ -83,6 +84,21 @@ describe('sendOnboardingWelcomeEmail', () => {
     expect(mockWelcomeSend.mock.calls[0][0].subject).toBe('Ya tienes tu cuenta en Avoqado')
     expect(mockWelcomeSend.mock.calls[0][0].text).toContain('Recibimos tus documentos')
     expect(mockWelcomeSend.mock.calls[0][0].text).not.toMatch(/activar-cobros|nos faltan/)
+  })
+
+  it('si el correo es el de un dueño activo, «Activar mis cobros» abre su liga privada; ya enviados, no lleva ninguna (hz:7ec64f51:D4)', async () => {
+    process.env.RESEND_API_KEY = 're_test_key'
+    mockWelcomeSend.mockResolvedValue({ data: { id: 'welcome-4' }, error: null })
+    const mod = await import('../../../src/services/resend.service')
+    const prisma = (await import('../../../src/utils/prismaClient')).default as any
+    prisma.staffVenue.findFirst.mockResolvedValue({ staffId: 'dueno' })
+
+    await mod.sendOnboardingWelcomeEmail(buildData())
+    await mod.sendOnboardingWelcomeEmail(buildData({ hasKycDocuments: true }))
+    const [sin, con] = mockWelcomeSend.mock.calls.map(c => c[0].text)
+    expect(sin).toMatch(/\/documentos\/[\w-]+#token=[a-f0-9]{64}/)
+    expect(sin).not.toContain('activar-cobros')
+    expect(con).not.toContain('/documentos/')
   })
 
   it('sets replyTo to the onboarding alias so customer replies reach the team', async () => {

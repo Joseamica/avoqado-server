@@ -63,6 +63,7 @@ describe('aprobados', () => {
     expect(n.title).toBe('Tus documentos quedaron aprobados')
     expect(n.message).not.toMatch(/ya puedes cobrar/i)
     expect(n).toMatchObject({ actionLabel: 'Comprar mi terminal', actionUrl: '/venues/estetica-luna/devices?action=buy' })
+    expect(n.message).toContain('https://youtu.be/d00_qdepldY')
     expect(porEnviar).toHaveBeenCalledWith('v1')
   })
 
@@ -130,7 +131,9 @@ describe('por cambiar', () => {
     expect(n.message).toMatch(/Comprobante de domicilio/i)
     expect(n.message).toMatch(/La foto salió borrosa/)
     expect(n.message).toMatch(/Los demás están bien/)
+    // La campana se guarda en la base: nunca lleva la liga privada. El correo sí (hz:7ec64f51:D4).
     expect(n.actionUrl).toBe('/venues/estetica-luna/settings/local/documents')
+    expect(n.emailActionUrl).toMatch(/\/documentos\/[\w-]+#token=[a-f0-9]{64}$/)
   })
 
   it('sin decir cuál, no afirma que los demás están bien', async () => {
