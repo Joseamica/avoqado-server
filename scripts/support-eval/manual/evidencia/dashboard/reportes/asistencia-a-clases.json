@@ -1,0 +1,147 @@
+{
+  "pagina": "dashboard/reportes/asistencia-a-clases",
+  "sourceRepo": "avoqado-web-dashboard",
+  "sourceRef": "c47d1e9c9d27e8b9e568545e99d50798170f1987",
+  "version": "develop (rama feat/hz99e19f75-d4-asistencia-a-clases, sin publicar; hz:99e19f75:D4)",
+  "pasos": [
+    {
+      "paso": 1,
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 976,
+      "cita": "title: t('sidebar:reportsMenu.classAttendance'),"
+    },
+    {
+      "paso": 1,
+      "archivo": "src/locales/es/sidebar.json",
+      "linea": 127,
+      "cita": "\"classAttendance\": \"Asistencia a clases\""
+    },
+    {
+      "paso": 1,
+      "archivo": "src/pages/Reports/ClassAttendance.tsx",
+      "linea": 42,
+      "cita": "const DIAS_MAXIMOS = 366"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/pages/Reports/ClassAttendance.tsx",
+      "linea": 206,
+      "cita": "<Cifras resumen={data.resumen} />"
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1798,
+      "cita": "\"enrolled\": \"Inscritos\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1799,
+      "cita": "\"arrived\": \"Llegaron\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1800,
+      "cita": "\"noShow\": \"No se presentaron\""
+    },
+    {
+      "paso": 2,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1801,
+      "cita": "\"unmarked\": \"Sin marcar\""
+    },
+    {
+      "paso": 3,
+      "archivo": "src/pages/Reports/ClassAttendance.tsx",
+      "linea": 259,
+      "cita": "if (!elegida && todas.length < 2) return null"
+    },
+    {
+      "paso": 4,
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1809,
+      "cita": "\"export\": \"Exportar a Excel\""
+    },
+    {
+      "paso": 4,
+      "archivo": "src/pages/Reports/ClassAttendance.tsx",
+      "linea": 121,
+      "cita": "await fetchAllClassAttendance(venueId!, filtros)"
+    }
+  ],
+  "permisos": [
+    {
+      "permiso": "reports:read",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 979
+    },
+    {
+      "permiso": "reports:read",
+      "archivo": "avoqado-server/src/routes/dashboard/reports.routes.ts",
+      "linea": 107
+    }
+  ],
+  "plan": [
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/pages/Reports/ClassAttendance.tsx",
+      "linea": 55
+    },
+    {
+      "featureCode": "RESERVATIONS",
+      "archivo": "src/config/plan-catalog.ts",
+      "linea": 71
+    }
+  ],
+  "sinInternet": [],
+  "rutas": [
+    {
+      "ruta": "Problema: qué cuenta como llegó, no se presentó y sin marcar",
+      "archivo": "avoqado-server/src/services/dashboard/asistenciaAClases.service.ts",
+      "linea": 94
+    },
+    {
+      "ruta": "Problema: Sin marcar, con su explicación",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1790
+    },
+    {
+      "ruta": "Problema: una clase cancelada va aparte",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1786
+    },
+    {
+      "ruta": "Problema: el negocio nunca ha dado una clase",
+      "archivo": "src/locales/es/reports.json",
+      "linea": 1816
+    }
+  ],
+  "aparato": {
+    "estado": "NO APLICA",
+    "fotos": [],
+    "filasCreadas": []
+  },
+  "navegador": {
+    "estado": "PROBADO",
+    "herramienta": "browse",
+    "servidor": "SERVIDOR de la rama (3783f6d2d) en http://localhost:3044 sobre una base de prueba; panel de la rama con Vite en el 5214",
+    "fecha": "2026-12-24",
+    "fotos": [
+      "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/01-reporte.png",
+      "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/02-filtro-yoga.png",
+      "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/03-telefono.png",
+      "docs/audit/2026-12-24-asistencia-a-clases/full-testing/fotos/04-oscuro.png"
+    ],
+    "filasCreadas": [
+      "64 clases y 48 lugares de prueba, en la base de prueba"
+    ],
+    "nota": "Se siguieron los pasos tal cual: el menú, los totales contra lo sembrado, el filtro por clase, la página 2 y el Excel, que trae las 64 clases y suma igual que la pantalla. También con 3 s de demora, el servidor colgado (a los 30 s dice «No se pudo exportar»), teléfono y oscuro."
+  },
+  "codex": {
+    "lote": 3,
+    "ronda": 0,
+    "veredicto": "PENDIENTE"
+  }
+}

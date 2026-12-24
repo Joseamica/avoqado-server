@@ -12759,6 +12759,10 @@
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
       },
       {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "c47d1e9c9d27e8b9e568545e99d50798170f1987"
+      },
+      {
         "pagina": "dashboard/reportes/comparar-inicio-y-resumen-de-ventas",
         "sourceRef": "fc7ad7c84b91b22b4549d21a4786d3f3be045c83"
       },
@@ -12941,6 +12945,12 @@
       {
         "pagina": "dashboard/clientes/importar-clientes",
         "sourceRef": "ab32cca096e73a3a1531957bf5f49c4a56813ab0"
+      }
+    ],
+    "avoqado-web-dashboard:avoqado-server/src/services/dashboard/asistenciaAClases.service.ts": [
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "c47d1e9c9d27e8b9e568545e99d50798170f1987"
       }
     ],
     "avoqado-web-dashboard:avoqado-server/src/services/dashboard/availableBalance.dashboard.service.ts": [
@@ -14005,6 +14015,10 @@
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
       },
       {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "c47d1e9c9d27e8b9e568545e99d50798170f1987"
+      },
+      {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
         "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
       },
@@ -14126,6 +14140,10 @@
       }
     ],
     "avoqado-web-dashboard:src/config/plan-catalog.ts": [
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "c47d1e9c9d27e8b9e568545e99d50798170f1987"
+      },
       {
         "pagina": "dashboard/reportes/historial-de-cocina",
         "sourceRef": "f873dad373a061d62ad29ec2e1bd514c20eec45a"
@@ -14679,6 +14697,10 @@
         "sourceRef": "c766ecb769b99144ce54df893191cb7600661f9a"
       },
       {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "c47d1e9c9d27e8b9e568545e99d50798170f1987"
+      },
+      {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
         "sourceRef": "6481f012bc27ce3eb062de86ec51d26742ec591f"
       },
@@ -14977,6 +14999,10 @@
       {
         "pagina": "dashboard/reembolsos/retirar-paquete-devuelto-en-la-terminal",
         "sourceRef": "0171663fb58189c1e215345361e27713fc1a869d"
+      },
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "c47d1e9c9d27e8b9e568545e99d50798170f1987"
       },
       {
         "pagina": "dashboard/reportes/comparar-con-otro-periodo",
@@ -15971,6 +15997,12 @@
       {
         "pagina": "dashboard/promociones/crear-o-editar-cupon",
         "sourceRef": "6632a3e7b673a803c714bdd4216a71d262522038"
+      }
+    ],
+    "avoqado-web-dashboard:src/pages/Reports/ClassAttendance.tsx": [
+      {
+        "pagina": "dashboard/reportes/asistencia-a-clases",
+        "sourceRef": "c47d1e9c9d27e8b9e568545e99d50798170f1987"
       }
     ],
     "avoqado-web-dashboard:src/pages/Reports/KitchenHistory.tsx": [

@@ -1269,6 +1269,14 @@
         "orders:read"
       ]
     },
+    "dashboard/reportes/asistencia-a-clases": {
+      "sha256": "32c225db6eaa43678f3a33e678645f87dee7f9bad704bf4033af1269c1659fcb",
+      "requiredPermissions": [
+        "reports:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reportes/comparar-con-otro-periodo": {
       "sha256": "e8069922f7266c911779e25e320895422029a9d856c0c752a6a22524ca1eff2f",
       "requiredPermissions": [
