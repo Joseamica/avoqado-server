@@ -1428,6 +1428,14 @@
       "featureCode": "RESERVATIONS",
       "gateKind": "FEATURE"
     },
+    "dashboard/reservaciones/lista-de-una-clase": {
+      "sha256": "84072814ee5d3674f9bc0f46f0e9b492e84eed32e2b27bc161c91f4f09dec4b5",
+      "requiredPermissions": [
+        "reservations:read"
+      ],
+      "featureCode": "RESERVATIONS",
+      "gateKind": "FEATURE"
+    },
     "dashboard/reservaciones/por-que-no-salen-horarios-en-linea": {
       "sha256": "4f065ca400e3030efa495d18bf8220adeba90a3a59bbc147010ac199ff41d3d4",
       "requiredPermissions": [
