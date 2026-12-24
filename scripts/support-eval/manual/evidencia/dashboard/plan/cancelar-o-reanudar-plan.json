@@ -1,13 +1,13 @@
 {
   "pagina": "dashboard/plan/cancelar-o-reanudar-plan",
   "sourceRepo": "avoqado-web-dashboard",
-  "sourceRef": "00a2c4e51e2e3000680635b117d6afe1cb759252",
+  "sourceRef": "5d497406963747f31c2f2f836f64d4c3c2e02fc9",
   "version": "main",
   "pasos": [
     {
       "paso": 1,
       "archivo": "src/components/Sidebar/app-sidebar.tsx",
-      "linea": 1306,
+      "linea": 1316,
       "cita": "title: t('sidebar:settingsMenu.title', { defaultValue: 'Configuración' }),"
     },
     {
@@ -19,7 +19,7 @@
     {
       "paso": 1,
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 93,
+      "linea": 94,
       "cita": "? [{ to: 'billing', label: t('hub.items.billing'), icon: CreditCard, dataTour: 'settings-nav-billing' }]"
     },
     {
@@ -42,38 +42,38 @@
     },
     {
       "paso": 1,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 267,
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 140,
       "cita": "{t('currentPlan.actions.cancel')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 413,
+      "linea": 422,
       "cita": "\"cancel\": \"Cancelar plan\","
     },
     {
       "paso": 1,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 281,
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 154,
       "cita": "{origin.kind === 'CONTRACT' && !origin.cancelAt && ("
     },
     {
       "paso": 1,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 283,
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 156,
       "cita": "{t('hybrid.cancelContract')}"
     },
     {
       "paso": 1,
       "archivo": "src/locales/es/billing.json",
-      "linea": 845,
+      "linea": 872,
       "cita": "\"cancelContract\": \"Cancelar renovación\","
     },
     {
       "paso": 2,
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 101,
+      "linea": 109,
       "cita": "<DialogTitle>{t('plan.cancel.reason.title')}</DialogTitle>"
     },
     {
@@ -85,13 +85,13 @@
     {
       "paso": 2,
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 116,
+      "linea": 124,
       "cita": "{t(`plan.cancel.reason.options.${id}`)}"
     },
     {
       "paso": 2,
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 139,
+      "linea": 147,
       "cita": "placeholder={t('plan.cancel.reason.otherPlaceholder')}"
     },
     {
@@ -103,25 +103,25 @@
     {
       "paso": 2,
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 732,
+      "linea": 788,
       "cita": "kind: 'PLAN',"
     },
     {
       "paso": 2,
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 164,
+      "linea": 172,
       "cita": ": t(isPlan ? 'plan.cancel.confirm.cancelCta' : 'plan.cancel.reason.confirmContractCta')}"
     },
     {
       "paso": 2,
       "archivo": "src/locales/es/billing.json",
-      "linea": 45,
+      "linea": 47,
       "cita": "\"cancelCta\": \"Sí, cancelar mi plan\","
     },
     {
       "paso": 3,
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 512,
+      "linea": 538,
       "cita": "if (preview.required) {"
     },
     {
@@ -133,14 +133,14 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 52,
+      "linea": 54,
       "cita": "\"title\": \"Elige quién se queda\","
     },
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 54,
-      "cita": "\"explainBody\": \"El plan Gratis permite {{cap}} usuarios y tienes {{currentActive}} activos. Elige quién se queda; los demás se desactivarán cuando termine tu plan (no se borran: si vuelves a un plan de pago, las activas de nuevo en Equipo con un toque).\","
+      "linea": 56,
+      "cita": "\"explainBody\": \"El plan Gratis permite {{cap}} usuarios y tienes {{currentActive}} activos. Elige quién se queda; los demás se desactivarán cuando termine tu plan (no se borran: si vuelves a un plan de pago, las activas de nuevo en RH › Personas con un toque).\","
     },
     {
       "paso": 3,
@@ -151,49 +151,49 @@
     {
       "paso": 3,
       "archivo": "src/locales/es/billing.json",
-      "linea": 60,
+      "linea": 62,
       "cita": "\"confirmCta\": \"Confirmar y cambiar a Gratis\","
     },
     {
       "paso": 4,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 105,
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 69,
       "cita": "? t(origin.kind === 'CONTRACT' ? 'plan.row.endsContract' : 'plan.row.endsClassic', { tier: originTier, date: untilText })"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 248,
+      "linea": 250,
       "cita": "\"endsClassic\": \"Tu plan {{tier}} sigue activo hasta el {{date}}; después pasas a Gratis.\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 249,
+      "linea": 251,
       "cita": "\"endsContract\": \"Tu plan {{tier}} deja de renovarse el {{date}}.\","
     },
     {
       "paso": 4,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 262,
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 135,
       "cita": "<Button size=\"sm\" disabled={!canManage || busy} onClick={props.onReactivate} data-tour=\"plan-reactivate\">"
     },
     {
       "paso": 4,
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 263,
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 136,
       "cita": "{basic?.kind === 'TRIAL_ENDS_FREE' ? t('plan.basic.stayPro', { pro }) : t('plan.row.resume')}"
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 98,
+      "linea": 100,
       "cita": "\"stayPro\": \"Quedarme en {{pro}}\","
     },
     {
       "paso": 4,
       "archivo": "src/locales/es/billing.json",
-      "linea": 256,
+      "linea": 258,
       "cita": "\"resume\": \"Reanudar\","
     }
   ],
@@ -201,17 +201,17 @@
     {
       "permiso": "billing:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 914
+      "linea": 923
     },
     {
       "permiso": "billing:read",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 92
+      "linea": 93
     },
     {
       "permiso": "billing:subscriptions:read",
       "archivo": "src/routes/venueRoutes.tsx",
-      "linea": 922
+      "linea": 931
     },
     {
       "permiso": "billing:subscriptions:manage",
@@ -220,18 +220,23 @@
     },
     {
       "permiso": "billing:subscriptions:manage",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 266
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 139
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2535
+      "linea": 2554
     },
     {
       "permiso": "billing:subscriptions:manage",
       "archivo": "avoqado-server/src/routes/dashboard.routes.ts",
-      "linea": 2412
+      "linea": 2431
+    },
+    {
+      "permiso": "billing:subscriptions:manage",
+      "archivo": "avoqado-server/src/routes/dashboard/hybridBilling.routes.ts",
+      "linea": 26
     }
   ],
   "plan": [],
@@ -240,7 +245,7 @@
     {
       "ruta": "Antes: Plan y facturación se abre por permiso (Ver suscripciones, historial o métodos de pago)",
       "archivo": "src/pages/Settings/SettingsLayout.tsx",
-      "linea": 92
+      "linea": 93
     },
     {
       "ruta": "Antes: el plan sigue hasta el final del periodo pagado",
@@ -255,57 +260,57 @@
     {
       "ruta": "Antes: aviso al terminar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 64
+      "linea": 66
     },
     {
       "ruta": "Antes: con el cobro suspendido sale el aviso, no la fecha",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 233
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 91
     },
     {
       "ruta": "Antes: con el cobro pendiente también",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 238
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 96
     },
     {
       "ruta": "Antes: la fecha sólo en el último caso",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 250
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 113
     },
     {
       "ruta": "Antes: texto suspendido (el acceso en pausa)",
       "archivo": "src/locales/es/billing.json",
-      "linea": 253
+      "linea": 255
     },
     {
       "ruta": "Antes: texto pendiente",
       "archivo": "src/locales/es/billing.json",
-      "linea": 254
+      "linea": 256
     },
     {
       "ruta": "Paso 4: Reanudar no sale mientras haya un cobro pendiente",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 260
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 133
     },
     {
       "ruta": "Paso 1: Cancelar plan sólo en un plan clásico sin cancelación pedida",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 266
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 139
     },
     {
       "ruta": "Paso 2: la razón es opcional",
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 94
+      "linea": 102
     },
     {
       "ruta": "Paso 2: con Cancelar renovación se cancela la contratación",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 495
+      "linea": 516
     },
     {
       "ruta": "Paso 3: el plan clásico pide la vista previa antes de bajar",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 507
+      "linea": 533
     },
     {
       "ruta": "Paso 3: los dueños vienen marcados",
@@ -315,42 +320,42 @@
     {
       "ruta": "Paso 4: Reanudar llama a reactivar",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 644
+      "linea": 694
     },
     {
       "ruta": "Paso 4: aviso al reanudar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 426
+      "linea": 435
     },
     {
       "ruta": "Problema: Reanudar sólo en un plan clásico con cancelación pedida",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 260
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 133
     },
     {
       "ruta": "Problema: la oferta sólo en plan clásico y con la razón",
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 90
+      "linea": 98
     },
     {
       "ruta": "Problema: no se puede pausar; con «Cierre o pausa temporal» sale el texto de Gratis",
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 123
+      "linea": 131
     },
     {
       "ruta": "Problema: botones de la oferta",
       "archivo": "src/components/billing/CancelPlanDialog.tsx",
-      "linea": 130
+      "linea": 138
     },
     {
       "ruta": "Problema: texto Aceptar y quedarme",
       "archivo": "src/locales/es/billing.json",
-      "linea": 39
+      "linea": 41
     },
     {
       "ruta": "Problema: texto de Gratis en vez de pausar",
       "archivo": "src/locales/es/billing.json",
-      "linea": 36
+      "linea": 38
     },
     {
       "ruta": "Problema: razón con oferta",
@@ -365,12 +370,12 @@
     {
       "ruta": "Problema: los no elegidos no se borran",
       "archivo": "src/locales/es/billing.json",
-      "linea": 59
+      "linea": 61
     },
     {
       "ruta": "Problema: se desactivan (no se borran)",
       "archivo": "avoqado-server/src/services/dashboard/seatReconciliation.service.ts",
-      "linea": 519
+      "linea": 521
     },
     {
       "ruta": "Problema: al volver a un plan de pago nadie vuelve solo (la dueña usa «Volver a activarlas»)",
@@ -379,133 +384,223 @@
     },
     {
       "ruta": "Problema: cortesía sin botones",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 259
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 132
     },
     {
       "ruta": "Problema: texto cortesía",
       "archivo": "src/locales/es/billing.json",
-      "linea": 250
+      "linea": 252
     },
     {
       "ruta": "Problema: fundador sin botones",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 227
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 85
     },
     {
       "ruta": "Problema: texto fundador",
       "archivo": "src/locales/es/billing.json",
-      "linea": 252
+      "linea": 254
     },
     {
       "ruta": "Problema: error en rojo con el texto del servidor",
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 57
+      "linea": 60
     },
     {
       "ruta": "Problema: bajar a Gratis no lleva llave de idempotencia",
       "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
-      "linea": 516
+      "linea": 542
     },
     {
       "ruta": "Problema: si Stripe no contesta, Plan sale con datos incompletos",
       "archivo": "avoqado-server/src/services/dashboard/planState.service.ts",
-      "linea": 687
+      "linea": 723
     },
     {
       "ruta": "Problema: reanudar también avisa con el texto del servidor",
       "archivo": "src/pages/Settings/Billing/plan/usePlanOperations.ts",
-      "linea": 128
+      "linea": 151
     },
     {
-      "ruta": "Problema: volver a activarlas en Equipo (aviso)",
+      "ruta": "Problema: volver a activarlas en RH › Personas (aviso)",
       "archivo": "src/locales/es/team.json",
-      "linea": 141
+      "linea": 153
     },
     {
-      "ruta": "Problema: volver a activarlas en Equipo (botón)",
+      "ruta": "Problema: volver a activarlas en RH › Personas (botón)",
       "archivo": "src/locales/es/team.json",
-      "linea": 157
+      "linea": 169
     },
     {
       "ruta": "Problema: plan lleno → Mejora tu plan",
       "archivo": "src/locales/es/team.json",
-      "linea": 158
+      "linea": 170
     },
     {
-      "ruta": "Problema: el aviso en Equipo",
+      "ruta": "Problema: el aviso en RH › Personas",
       "archivo": "src/pages/Team/Teams.tsx",
-      "linea": 1005
-    },
-    {
-      "ruta": "Problema: la ventana dice quiénes volvieron (Volvieron N: …)",
-      "archivo": "src/locales/es/team.json",
-      "linea": 147
+      "linea": 1046
     },
     {
       "ruta": "Problema: la ventana dice quiénes no cupieron",
       "archivo": "src/locales/es/team.json",
-      "linea": 150
-    },
-    {
-      "ruta": "Problema: la ventana se cierra con Entendido",
-      "archivo": "src/locales/es/team.json",
-      "linea": 156
+      "linea": 162
     },
     {
       "ruta": "Problema: el resultado sale en una ventana (parada 3, founder «a»)",
       "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
-      "linea": 228
+      "linea": 219
     },
     {
       "ruta": "Problema: con lugar en el plan sale «Volver a activarlas»",
       "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
-      "linea": 206
+      "linea": 197
     },
     {
       "ruta": "Problema: con el plan lleno sale «Mejora tu plan» en lugar de «Volver a activarlas»",
       "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
-      "linea": 200
+      "linea": 191
     },
     {
       "ruta": "Problema: con el plan lleno el aviso lo dice",
       "archivo": "src/locales/es/team.json",
-      "linea": 144
+      "linea": 156
     },
     {
       "ruta": "Problema: sin respuesta del servidor dice «No supimos si volvieron»",
       "archivo": "src/locales/es/team.json",
-      "linea": 162
+      "linea": 174
     },
     {
       "ruta": "Problema: el aviso sólo le sale a quien puede editar el equipo",
       "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
-      "linea": 174
+      "linea": 165
     },
     {
       "ruta": "Problema: «Mejora tu plan» sólo a quien además maneja la facturación",
-      "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
-      "linea": 149
+      "archivo": "src/pages/Team/usePuedeMejorarElPlan.ts",
+      "linea": 13
     },
     {
       "ruta": "Problema: vuelven hasta 20 por toque (el aviso trae 20 y el botón manda esas)",
       "archivo": "avoqado-server/src/services/dashboard/seatReconciliation.service.ts",
-      "linea": 621
+      "linea": 623
     },
     {
       "ruta": "Problema: si tenías más de 20, tocas otra vez",
       "archivo": "src/pages/Team/components/SeatCapSuspendedNotice.tsx",
-      "linea": 217
+      "linea": 208
     },
     {
       "ruta": "Problema: con un cobro pendiente se paga en «Actualizar método de pago»",
-      "archivo": "src/pages/Settings/Billing/plan/PlanRow.tsx",
-      "linea": 278
+      "archivo": "src/pages/Settings/Billing/plan/EstadoDelPlanDeHoy.tsx",
+      "linea": 151
     },
     {
       "ruta": "Problema: el botón se llama «Actualizar método de pago»",
       "archivo": "src/locales/es/billing.json",
-      "linea": 415
+      "linea": 424
+    },
+    {
+      "ruta": "Problema: RH en el menú",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 1278
+    },
+    {
+      "ruta": "Problema: Personas, dentro de RH",
+      "archivo": "src/components/Sidebar/app-sidebar.tsx",
+      "linea": 703
+    },
+    {
+      "ruta": "Función aparte: la sección sale en Plan",
+      "archivo": "src/pages/Settings/Billing/Subscriptions.tsx",
+      "linea": 758
+    },
+    {
+      "ruta": "Función aparte: Tus contratos",
+      "archivo": "src/components/billing/HybridBillingPanel.tsx",
+      "linea": 188
+    },
+    {
+      "ruta": "Función aparte: texto Tus contratos",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 865
+    },
+    {
+      "ruta": "Función aparte: el botón Cancelar renovación",
+      "archivo": "src/components/billing/HybridBillingPanel.tsx",
+      "linea": 281
+    },
+    {
+      "ruta": "Función aparte: texto Sí, cancelar la renovación",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 35
+    },
+    {
+      "ruta": "Función aparte: con el mes pagado, la usa hasta ese día",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 31
+    },
+    {
+      "ruta": "Función aparte: texto Todavía no vemos el pago de la renovación",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 874
+    },
+    {
+      "ruta": "Función aparte: cuándo está sin cobrar y con cuáles se cancela (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridCoverage.ts",
+      "linea": 152
+    },
+    {
+      "ruta": "Función aparte: sin cobrar, se quita hoy y ya no se intenta el cobro",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 33
+    },
+    {
+      "ruta": "Función aparte: las que se cobran juntas se cancelan juntas",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 34
+    },
+    {
+      "ruta": "Función aparte: el banco sí había cobrado",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 879
+    },
+    {
+      "ruta": "Aviso: ajuste especial, texto",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 881
+    },
+    {
+      "ruta": "Aviso: ajuste especial, un descuento, impuesto o precio puesto a mano (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridManagement.service.ts",
+      "linea": 489
+    },
+    {
+      "ruta": "Aviso: ajuste especial, se revisa antes de escribir nada (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridManagement.service.ts",
+      "linea": 514
+    },
+    {
+      "ruta": "Aviso: pide esperar y no canceló nada (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridManagement.service.ts",
+      "linea": 829
+    },
+    {
+      "ruta": "Aviso: pide esperar y lo sigue intentando (SERVIDOR)",
+      "archivo": "avoqado-server/src/services/launchCampaigns/hybridManagement.service.ts",
+      "linea": 771
+    },
+    {
+      "ruta": "Aviso: se perdió la respuesta, el panel relee",
+      "archivo": "src/locales/es/billing.json",
+      "linea": 880
+    },
+    {
+      "ruta": "Aviso: sale en rojo dentro de la misma ventana",
+      "archivo": "src/components/billing/CancelPlanDialog.tsx",
+      "linea": 158
     }
   ],
   "aparato": {
@@ -516,8 +611,8 @@
   "navegador": {
     "estado": "PROBADO",
     "herramienta": "playwright",
-    "servidor": "http://localhost:3000 (develop, 12-nov) · http://localhost:3037 (SERVIDOR fix/d13-removido-de-organizacion, base desechable, 13-dic)",
-    "fecha": "2026-12-14",
+    "servidor": "http://localhost:3000 (develop, 12-nov) · http://localhost:3037 (SERVIDOR fix/d13-removido-de-organizacion, base desechable, 13-dic) · banco propio, puerto 3014, con Stripe de prueba y sus relojes (ramas de D19 y D20, 24-dic)",
+    "fecha": "2026-12-24",
     "fotos": [
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/1.png",
       "docs/audit/2026-11-11-soporte-whatsapp-ampliar/manual/lote-3b/fotos/cancelar-o-reanudar-plan/2.png",
@@ -540,7 +635,16 @@
       "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots-ventana/d13-c2-pago-gerente-tardia-3-despues.png",
       "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots-ventana/d13-c5-gratis-uno-375-oscuro-3-despues.png",
       "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots-ventana/d13-p4-duena-lenta-3-despues.png",
-      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots-ventana/d13-p4-duena-lenta-4-tras-entendido.png"
+      "docs/audit/2026-12-13-d13-removido-de-organizacion/full-testing/screenshots-ventana/d13-p4-duena-lenta-4-tras-entendido.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/codigo-una-1280-1-contratos.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/codigo-una-1280-4-despues.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/codigo-dos-1280-2-ventana.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/codigo-dos-1280-4-despues.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/codigo-justo-1280-4-despues.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/codigo-lenta-390-4-despues.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/codigo-pierde-1280-4-despues.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/d26mano-1280-4-despues.png",
+      "docs/audit/2026-12-24-funcion-suelta-rechazada/recorrido/capturas/d27paga-1280-4-despues.png"
     ],
     "filasCreadas": [
       "ActivityLog cmwegxuog01exwald9t33mkx4 — PLAN_CANCEL_SCHEDULED (Cafetería Prueba QA)",
@@ -551,7 +655,7 @@
       "ActivityLog cmxmulxvf0019gtri6p9tjhx3 — SEAT_CAP_RESTORED por la dueña: 4 (doble clic, una sola fila)",
       "ActivityLog cmxmurr27002vgtri4l3cs77l — SEAT_CAP_RESTORED por la dueña: 1 (plan Gratis con un lugar)"
     ],
-    "nota": "Avoqado Full (OWNER): plan de cortesía sin *Cancelar plan* (foto 1). Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico, Stripe EN MODO DE PRUEBA): pasos 1 y 2 hasta «Antes de irte, ¿por qué cancelas?» (fotos 2-6); *Sí, cancelar mi plan* (POST /plan/downgrade 200) dejó junto al plan «Tu plan Pro sigue activo hasta el 16 nov 2026; después pasas a Gratis.» con *Reanudar* (foto 7); *Reanudar* (POST /plan/reactivate 200) lo regresó a «Se renueva el 16 nov 2026» con *Cancelar plan* (foto 8). El paso 3 es condicional y no salió: el negocio tiene 1 usuario y Gratis admite 2, así que *Elige quién se queda* no aparece (el diálogo sí avisa «En Gratis caben 2 usuarios… Puedes elegir quién se queda.»). Su texto viene del código (DowngradeReconcileDialog), no del navegador. Con «Es muy caro» y «Cierre o pausa temporal» no salió oferta: ese plan no es elegible. 13-dic (D13, «Volver a activarlas»): Avoqado Full con 4 personas apagadas por el tope. Plan de pago: la dueña ve «Volverán: Admin Venue 1, María González, Ana Martínez, Carlos Rodríguez.» y *Volver a activarlas* (foto 9); el gerente ve sólo a las 3 meseras, «1 más se queda apagada: tiene un puesto mayor al tuyo.» y *Volver a activar a 3* (foto 10), lo toca con la red lenta y sale «Volvieron 3 personas» (foto 11). Gratis lleno: «Tu plan ya está lleno. Para volver a activarlas, mejora tu plan.» con *Mejora tu plan* (foto 12), que abre Plan y Facturación (foto 13); el gerente ve «pídele a quien administra el plan que lo mejore» sin botón. Gratis con un lugar: «Volverán: Admin Venue 1. … 3 más se quedan apagadas: ya no caben en tu plan.» con *Volver a activar a 1* (foto 14); con una invitación pendiente sale «plan lleno» y al cancelarla vuelve el botón sin recargar (foto 15); tras volver a activar, el aviso queda en «plan lleno» con 3 apagadas (foto 16). Ojo (Codex c5 #8): esa escena apaga a las personas y prende el plan directo en la base; el navegador prueba el aviso y el botón, no el cobro. Que un pago de Stripe ya no las prende solo lo prueban las pruebas del aviso de Stripe (stripe.webhook.seatReconciliation.test.ts) y la línea citada de stripe.webhook.service.ts. 14-dic (parada 3, founder «a»): el resultado ya sale en una ventana. Gratis con un lugar: «Volviendo a activar…» (no se cierra con Escape ni deja tocar «Invitaciones Pendientes»), luego «Volvió Admin Venue 1. María González, Carlos Rodríguez, Ana Martínez no volvieron: ya no caben en tu plan. Para que vuelvan, mejora tu plan.» con *Mejora tu plan* y *Entendido*. Gerente con plan de pago: «Volvieron 3: … Admin Venue 1 no volvió: tiene un puesto mayor al tuyo. Pídeselo a quien administra el negocio.» Si vuelven todas no sale ventana: sólo el aviso flotante. Parada 4 (14-dic, founder «a», DASHBOARD d520a461 contra el SERVIDOR de la rama): la ventana sólo dice quién volvió y por qué no, con «Entendido»; al cerrarla, el aviso de atrás ya dice «Tu plan ya está lleno… Mejora tu plan» con el cupo de la respuesta, sin otra lectura; sin red sale «No supimos si volvieron. Revisa la lista en un momento.» c10 (DASHBOARD 14e9c0c0): el cupo de la respuesta se vuelve a leer al momento y el botón espera esa lectura; la ventana se cierra con su resultado (antes enseñaba «Volviendo a activar…» durante la animación de salida). c11 (DASHBOARD 00d577b9): el botón ya no espera la relectura del cupo; quien ya volvió sale del aviso con la respuesta del SERVIDOR; recorridos de dueña lenta, gerente tardía, doble clic y cierre repetidos sin errores. c11 #3 (DASHBOARD 73d57c0d): una respuesta tardía ya no pisa una lectura del cupo que llegó mientras se mandaba; recorridos repetidos sin errores. c12 (DASHBOARD 424d5ca0, SERVIDOR f1bcf7ce7): el aviso se queda con la lectura del cupo que el SERVIDOR empezó después (readAt); sin cupo en la respuesta o sin respuesta, el botón espera la relectura; recorridos de dueña lenta, gerente tardía, doble clic y sin red sin errores. c13 (DASHBOARD 7dcae6ff): el botón ya no espera la relectura de la lista; volver a tocar es seguro y la ventana dice quién ya había vuelto. c14 (DASHBOARD f05140ed): la lectura del cupo vuelve a tener tope y un 503 rápido no deja pasar el segundo clic. c15 (DASHBOARD 5680dee6): cancelar una invitación ya procesada y «Entendido» vuelven a leer el cupo. c16 (DASHBOARD bb3bf98c): tras un resultado que no se supo se lee la lista otra vez a los 10 s; cancelar una invitación refresca «Miembros». c17 (DASHBOARD 06999fd5): la relectura de 10 s no corta una lectura en camino; cancelar una invitación corta la lectura vieja. c18 (DASHBOARD 4d6d7b06): al cancelar una invitación la lectura en camino se deja terminar. Recorridos sobre el DASHBOARD 06999fd5 (dueña lenta, gerente tardía, doble clic, sin red y cancelar invitación): sin errores. c19 (DASHBOARD e87492a7): esa espera ya no apaga «Cancelar» de las demás invitaciones. Final (DASHBOARD 32252c7b): cancelar una invitación vuelve a sólo pedir la lista otra vez (parada 8)."
+    "nota": "Avoqado Full (OWNER): plan de cortesía sin *Cancelar plan* (foto 1). Cafetería Prueba QA (SUPERADMIN del seed; plan Pro clásico, Stripe EN MODO DE PRUEBA): pasos 1 y 2 hasta «Antes de irte, ¿por qué cancelas?» (fotos 2-6); *Sí, cancelar mi plan* (POST /plan/downgrade 200) dejó junto al plan «Tu plan Pro sigue activo hasta el 16 nov 2026; después pasas a Gratis.» con *Reanudar* (foto 7); *Reanudar* (POST /plan/reactivate 200) lo regresó a «Se renueva el 16 nov 2026» con *Cancelar plan* (foto 8). El paso 3 es condicional y no salió: el negocio tiene 1 usuario y Gratis admite 2, así que *Elige quién se queda* no aparece (el diálogo sí avisa «En Gratis caben 2 usuarios… Puedes elegir quién se queda.»). Su texto viene del código (DowngradeReconcileDialog), no del navegador. Con «Es muy caro» y «Cierre o pausa temporal» no salió oferta: ese plan no es elegible. 13-dic (D13, «Volver a activarlas»): Avoqado Full con 4 personas apagadas por el tope. Plan de pago: la dueña ve «Volverán: Admin Venue 1, María González, Ana Martínez, Carlos Rodríguez.» y *Volver a activarlas* (foto 9); el gerente ve sólo a las 3 meseras, «1 más se queda apagada: tiene un puesto mayor al tuyo.» y *Volver a activar a 3* (foto 10), lo toca con la red lenta y sale «Volvieron 3 personas» (foto 11). Gratis lleno: «Tu plan ya está lleno. Para volver a activarlas, mejora tu plan.» con *Mejora tu plan* (foto 12), que abre Plan y Facturación (foto 13); el gerente ve «pídele a quien administra el plan que lo mejore» sin botón. Gratis con un lugar: «Volverán: Admin Venue 1. … 3 más se quedan apagadas: ya no caben en tu plan.» con *Volver a activar a 1* (foto 14); con una invitación pendiente sale «plan lleno» y al cancelarla vuelve el botón sin recargar (foto 15); tras volver a activar, el aviso queda en «plan lleno» con 3 apagadas (foto 16). Ojo (Codex c5 #8): esa escena apaga a las personas y prende el plan directo en la base; el navegador prueba el aviso y el botón, no el cobro. Que un pago de Stripe ya no las prende solo lo prueban las pruebas del aviso de Stripe (stripe.webhook.seatReconciliation.test.ts) y la línea citada de stripe.webhook.service.ts. 14-dic (parada 3, founder «a»): el resultado ya sale en una ventana. Gratis con un lugar: «Volviendo a activar…» (no se cierra con Escape ni deja tocar «Invitaciones Pendientes»), luego «Volvió Admin Venue 1. María González, Carlos Rodríguez, Ana Martínez no volvieron: ya no caben en tu plan. Para que vuelvan, mejora tu plan.» con *Mejora tu plan* y *Entendido*. Gerente con plan de pago: «Volvieron 3: … Admin Venue 1 no volvió: tiene un puesto mayor al tuyo. Pídeselo a quien administra el negocio.» Si vuelven todas no sale ventana: sólo el aviso flotante. Parada 4 (14-dic, founder «a», DASHBOARD d520a461 contra el SERVIDOR de la rama): la ventana sólo dice quién volvió y por qué no, con «Entendido»; al cerrarla, el aviso de atrás ya dice «Tu plan ya está lleno… Mejora tu plan» con el cupo de la respuesta, sin otra lectura; sin red sale «No supimos si volvieron. Revisa la lista en un momento.» c10 (DASHBOARD 14e9c0c0): el cupo de la respuesta se vuelve a leer al momento y el botón espera esa lectura; la ventana se cierra con su resultado (antes enseñaba «Volviendo a activar…» durante la animación de salida). c11 (DASHBOARD 00d577b9): el botón ya no espera la relectura del cupo; quien ya volvió sale del aviso con la respuesta del SERVIDOR; recorridos de dueña lenta, gerente tardía, doble clic y cierre repetidos sin errores. c11 #3 (DASHBOARD 73d57c0d): una respuesta tardía ya no pisa una lectura del cupo que llegó mientras se mandaba; recorridos repetidos sin errores. c12 (DASHBOARD 424d5ca0, SERVIDOR f1bcf7ce7): el aviso se queda con la lectura del cupo que el SERVIDOR empezó después (readAt); sin cupo en la respuesta o sin respuesta, el botón espera la relectura; recorridos de dueña lenta, gerente tardía, doble clic y sin red sin errores. c13 (DASHBOARD 7dcae6ff): el botón ya no espera la relectura de la lista; volver a tocar es seguro y la ventana dice quién ya había vuelto. c14 (DASHBOARD f05140ed): la lectura del cupo vuelve a tener tope y un 503 rápido no deja pasar el segundo clic. c15 (DASHBOARD 5680dee6): cancelar una invitación ya procesada y «Entendido» vuelven a leer el cupo. c16 (DASHBOARD bb3bf98c): tras un resultado que no se supo se lee la lista otra vez a los 10 s; cancelar una invitación refresca «Miembros». c17 (DASHBOARD 06999fd5): la relectura de 10 s no corta una lectura en camino; cancelar una invitación corta la lectura vieja. c18 (DASHBOARD 4d6d7b06): al cancelar una invitación la lectura en camino se deja terminar. Recorridos sobre el DASHBOARD 06999fd5 (dueña lenta, gerente tardía, doble clic, sin red y cancelar invitación): sin errores. c19 (DASHBOARD e87492a7): esa espera ya no apaga «Cancelar» de las demás invitaciones. Final (DASHBOARD 32252c7b): cancelar una invitación vuelve a sólo pedir la lista otra vez (parada 8). 24-dic (hz:126035cb:D19), sólo lo de una función comprada aparte, a 1280 y 390 px: con la renovación rechazada, *Cancelar renovación* › *Sí, cancelar la renovación* la quitó ese día (sola y dos juntas, con sus nombres en la ventana); con el banco ya cobrado, el aviso dijo hasta qué día se conserva; con el mes pagado, quedó «Renovación cancelada · termina …»; y «Tu suscripción tiene un ajuste especial…» salió en rojo dentro de la ventana, sin cancelar nada. No se vio en navegador «El banco todavía está procesando tu pago…» ni «Seguimos intentándolo…» (pruebas de integración y código). *RH* › *Personas* se leyó en el código de hoy: las fotos del 13 y 14-dic todavía dicen *Equipo*. Los pasos 1 a 4 no se repitieron ese día."
   },
   "codex": {
     "lote": 3,
